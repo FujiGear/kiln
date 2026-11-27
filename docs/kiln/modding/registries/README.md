@@ -793,6 +793,14 @@ decision D6: mechanism, not policy).
   next start tries again).
 - **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
   follow the game's own new values where the package set a field (the recorded value is set as it was). A data pack's
+- **Saves checks, whole:** a replayed package's own values are judged against the value under them on every field of it,
+  restart and live, at the stage (next release; before, a live field only at the world's load, field by field): a field
+  whose edit would change what saves hold in a way Kiln refuses (a narrower level range) refuses the package whole. At
+  each world's load its live fields are judged again, whole: a field of it the saves check refuses there, a lowered max
+  stack where Kiln's stack guard is not available, or a field this world cannot write (an entry it lacks, a value that no
+  longer converts) takes every live layer of the package off for that world. `registry.json` `replay` then says `refused`
+  ("refused in this world: ..."), one refusal row names the package and the field, and kiln.log says so once; its restart
+  fields keep what the start wrote until the next start, which judges the package again.
   value on a live field (items, recipes) sits below every registry edit, a stand-in's too, while the package's own archive
   value sat below the pack: on such a field the replayed value wins over the pack, and the Conflicts page says so (a
   parity difference not yet closed). The saves check of a live field runs at the world's load, field by field: one that

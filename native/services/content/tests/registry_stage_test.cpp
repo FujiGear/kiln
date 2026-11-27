@@ -1797,6 +1797,22 @@ void effect_replay(const std::string& dir) {
             for (const json& w : (*pb)["writers"]) stood = stood || w.value("mod", "") == "replay.sf.betterstacks";
         check(row0(b2.rep).value("state", "") == "refused" && row0(b2.rep).value("text", "").find("oldmod/stacks") != std::string::npos && !stood,
               "an old document's relative change of a replayed field: refused whole, named: " + b2.rep.value("replay", json()).dump());
+    }    // J3c: a live field's saves check refuses the replayed package whole at the stage (as a restart field's does), never that
+    // field alone at the world's load: a narrower level range on one field of it takes its stacks out too
+    {
+        Files narrow = later;
+        json nr = json::parse(narrow.data[file]);
+        nr["fields"].push_back({{"registry", "items"}, {"id", "game:plank"}, {"field", "levels.min"}, {"value", 2}});
+        narrow.data[file] = nr.dump();
+        Start s = start(narrow, other, journal(false, "1.0.0"), &no_sections);
+        bool any = false;
+        for (const json& f : s.rep["fields"])
+            for (const json& w : f["writers"]) any = any || w.value("mod", "") == "replay.sf.betterstacks";
+        check(row0(s.rep).value("state", "") == "refused" && row0(s.rep).value("text", "").find("narrows the level range") != std::string::npos && !any,
+              "a live field's saves check (a narrower level range) refuses the replayed package whole, its stacks too: " + s.rep.value("replay", json()).dump());
+        // the same package without that field replays
+        Start ok = start(later, other, journal(false, "1.0.0"), &no_sections);
+        check(row0(ok.rep).value("state", "") == "replayed", "without it the package replays: " + ok.rep.value("replay", json()).dump());
     }
 }
 
