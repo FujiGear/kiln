@@ -350,4 +350,30 @@ public class ProducerTests
         Assert.Equal("small", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonNode.Parse("\"none\""), row))!.GetValue<string>());
         Assert.Null(Call("ConfigKindProbe", "float", JsonNode.Parse("0.5"), row));
     }
+    // dev.32 R2d: a raw map row (buffs.configs) is sampled per key kind: a whole number one more and its fractional refusal, a float
+    // a fractional step, a time a quarter second more, a bool the other one, an enum another of the key's own names (the game's);
+    // the registry's kind of a key must agree with the raw config's coarse kind
+    [Fact]
+    public void Raw_map_probes_fit_their_key_kind()
+    {
+        var values = JsonNode.Parse("""["None", "Small", "Big"]""")!.AsArray();
+        Assert.Equal(8.0, ((JsonNode?)Call("MapKindProbe", "sint32", JsonNode.Parse("7"), null))!.GetValue<double>());
+        Assert.Equal(7.5, ((JsonNode?)Call("MapKindProbe", "sint32-refusal", JsonNode.Parse("7"), null))!.GetValue<double>());
+        Assert.Equal(4294967294.0, ((JsonNode?)Call("MapKindProbe", "uint32", JsonNode.Parse("4294967295"), null))!.GetValue<double>());
+        var f = ((JsonNode?)Call("MapKindProbe", "float", JsonNode.Parse("0.75"), null))!.GetValue<double>();
+        Assert.True(f != Math.Floor(f) && f != 0.75, $"a float probe is fractional and another value: {f}");
+        Assert.Equal(1.15, ((JsonNode?)Call("MapKindProbe", "time", JsonNode.Parse("0.9"), null))!.GetValue<double>(), 6);
+        Assert.True(((JsonNode?)Call("MapKindProbe", "bool", JsonNode.Parse("false"), null))!.GetValue<bool>());
+        Assert.Equal("None", ((JsonNode?)Call("MapKindProbe", "enum", JsonNode.Parse("\"Small\""), values))!.GetValue<string>());
+        Assert.Null(Call("MapKindProbe", "enum", JsonNode.Parse("\"Small\""), null));
+        Assert.Null(Call("MapKindProbe", "sint32", JsonNode.Parse("\"x\""), null));
+        Assert.True((bool)Call("KindsAgree", "uint32", "whole")!);
+        Assert.True((bool)Call("KindsAgree", "enum", "enum")!);
+        Assert.False((bool)Call("KindsAgree", "float", "whole")!);
+        Assert.False((bool)Call("KindsAgree", "sint32", "float")!);
+        Assert.True((bool)Call("KindsAgree", "scaled", null)!);
+        Assert.Equal("enum", Call("RawKindOf", new ContentValue(ContentValueType.Int, 1, 1, Guid.Empty, "Small")));
+        Assert.Equal("whole", Call("RawKindOf", new ContentValue(ContentValueType.Int, 3, 3, Guid.Empty, null)));
+        Assert.Equal("time", Call("RawKindOf", new ContentValue(ContentValueType.Time, 0, 0.9, Guid.Empty, null)));
+    }
 }
