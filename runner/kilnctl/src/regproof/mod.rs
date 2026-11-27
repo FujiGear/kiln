@@ -678,6 +678,8 @@ pub fn roots(map: &regmap::RegMap) -> Vec<String> {
             v.extend(f.entries.with_component.iter().map(|c| refl::component_type(c)));
             // dev.32 R3c: the components a trait is read from (storage's container, station)
             v.extend(f.entries.traits.values().flatten().map(|c| refl::component_type(c)));
+            // review of R3c: the components a hasComponent row needs a template to hold (storage.craftingStock: an inventory)
+            v.extend(f.rows.values().flat_map(|r| r.needs.iter()).map(|c| refl::component_type(c)));
             for row in f.rows.values() {
                 for p in &row.paths {
                     let first = p.split(['.', '[']).next().unwrap_or_default();

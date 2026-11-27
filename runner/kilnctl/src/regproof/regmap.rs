@@ -118,6 +118,9 @@ pub struct Row {
     /// why an unproven or unmapped row is not mapped, in Kiln words (players read it)
     #[serde(default)]
     pub reason: Option<String>,
+    /// a hasComponent row's components a template must hold to be given its own (storage.craftingStock: an inventory)
+    #[serde(default)]
+    pub needs: Vec<String>,
 }
 
 impl Row {
