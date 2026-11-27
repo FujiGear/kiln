@@ -1,0 +1,10 @@
+{
+  "id": "base-storage",
+  "name": "Base storage (registry example)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT",
+  "description": "A data pack for the storage registry (since 0.2.0-dev.32, KILNX031): every ordinary storage chest counts as its base's crafting stock, as a Magic chest does (the stations' fill and crafting from base storage take from it), and takes area deposits; the refilling fruit plants no longer count. Crafting stock is a restart field read by both sides, so the pack runs on the server and on each player's game (side both, clients mod)."
+}

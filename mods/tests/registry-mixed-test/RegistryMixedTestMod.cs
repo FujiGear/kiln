@@ -114,6 +114,21 @@ public sealed unsafe class RegistryMixedTestMod : Mod
     // dev.32: Airborne Architect's cost (the skills registry over kiln.gamedata's skills slot): the old pack sets 2, the section x2
     private const uint Node = 0x4475e8dd;
     private static double Cost() => Content.Skills.Get(Node)?.GetNumber("costs") ?? double.NaN;
+    // dev.32 R3c: an attribute node's amount (skills.amount over the old skills section's 2: x3 is 6) and the Magic chest's area
+    // deposit switch (storage.areaDeposit true over the old templates section's false)
+    private const uint Attr = 0x81d8b64f;
+    private static double Amount() => Content.Skills.Get(Attr)?.GetNumber("configValues.0x0a0c87e7") ?? double.NaN;
+    private static bool? Deposit()
+    {
+        var v = Content.Templates.Get("Prop_Decoration_T1_Storage_24_Magic")?.GetJson("InventoryCraftingStock.canReceiveAreaDeposit");
+        if (v is JsonObject o && o.ContainsKey("value")) v = o["value"];  // the member wrapped ({"path", "type", "value"})
+        return v is JsonValue x ? (x.TryGetValue<bool>(out var b) ? b : x.TryGetValue<double>(out var d) ? d != 0 : null) : null;
+    }
+    private void CheckR3c(string when, bool registry)
+    {
+        Check(Amount() == (registry ? 6 : 2), $"{when}: skills.amount {(registry ? "x3 composed on the old skills section's 2" : "the old skills section's 2 alone")}: {Amount()}");
+        Check(Deposit() == registry, $"{when}: storage.areaDeposit {(registry ? "true over the old templates section's false" : "the old templates section's false alone")}: {Deposit()}");
+    }
 
     private JsonNode? Row(JsonNode doc, string registry, string id, string field)
     {
@@ -134,6 +149,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
                 Check(Num(Wood) == 2 * _wood0, $"old-only: the old pack's x2 alone: {Num(Wood)} (game {_wood0})");
                 CheckGamedata("old-only", false);
                 Check(Cost() == 2, $"old-only: the old skills section's cost 2 alone: {Cost()}");
+                CheckR3c("old-only", false);
                 _step = 99;
                 Done();
                 return;
@@ -169,6 +185,13 @@ public sealed unsafe class RegistryMixedTestMod : Mod
             var cost = Row(doc, "skills", "game:skill_4475e8dd", "cost");
             Check(cost is not null && (int?)cost["result"] == 4 && cost["writers"]!.AsArray().Any(w => (string?)w?["kind"] == "oldPack"),
                 $"registry.json at world load: skills.cost's row has the old skills section below and the live result: {cost?.ToJsonString()}");
+            CheckR3c("world load", true);
+            var amount = Row(doc, "skills", "game:skill_81d8b64f", "amount");
+            Check(amount is not null && (double?)amount["result"] == 6 && amount["writers"]!.AsArray().Any(w => (string?)w?["kind"] == "oldPack"),
+                $"registry.json at world load: skills.amount's row has the old skills section below and the live result: {amount?.ToJsonString()}");
+            var deposit = Row(doc, "storage", "game:prop_decoration_t1_storage_24_magic", "areaDeposit");
+            Check(deposit is not null && (bool?)deposit["result"] == true && deposit["writers"]!.AsArray().Any(w => (string?)w?["kind"] == "oldPack"),
+                $"registry.json at world load: storage.areaDeposit's row has the old templates section below and the live result: {deposit?.ToJsonString()}");
             _step = 1;
             File.WriteAllText(SectionPath, _section.Replace("\"mul\": 4", "\"mul\": 3"));
             Content.ReloadPacks();
@@ -181,6 +204,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
             CheckGamedata("reload, the section edited", true);
             Check(Num(Fibre) == 500, $"reload: the C# edit stays: {Num(Fibre)}");
             Check(Cost() == 4, $"reload, the section edited: skills.cost x2 stays: {Cost()}");
+            CheckR3c("reload, the section edited", true);
             _step = 2;
             File.Delete(SectionPath);
             Content.ReloadPacks();
@@ -193,6 +217,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
             Check(d == d0, $"reload, the section removed: {Recipe} craftingDuration back to the game's {d0}: {d}");
             CheckGamedata("reload, the section removed (no residue)", false);
             Check(Cost() == 2, $"reload, the section removed: the old skills section's cost 2 alone, no residue: {Cost()}");
+            CheckR3c("reload, the section removed (no residue)", false);
             _step = 3;
             File.WriteAllText(SectionPath, _section);
             Content.ReloadPacks();
@@ -202,6 +227,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
             Check(Num(Wood) == 8 * _wood0, $"reload, the section back: x8 again: {Num(Wood)}");
             CheckGamedata("reload, the section back", true);
             Check(Cost() == 4, $"reload, the section back: skills.cost 4 again: {Cost()}");
+            CheckR3c("reload, the section back", true);
             _step = 99;
             Done();
         }

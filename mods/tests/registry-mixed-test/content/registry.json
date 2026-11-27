@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals and perks over the old pack's gamedata sections",
+  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals and perks over the old pack's gamedata sections; R3c: storage.areaDeposit over the old templates section, skills.amount over the old skills section",
   "registry": {
     "alter": [
       {
@@ -65,6 +65,24 @@
         "field": "cost",
         "op": {
           "mul": 2
+        }
+      },
+      {
+        "registry": "storage",
+        "select": {
+          "id": "game:prop_decoration_t1_storage_24_magic"
+        },
+        "field": "areaDeposit",
+        "op": true
+      },
+      {
+        "registry": "skills",
+        "select": {
+          "id": "game:skill_81d8b64f"
+        },
+        "field": "amount",
+        "op": {
+          "mul": 3
         }
       }
     ]

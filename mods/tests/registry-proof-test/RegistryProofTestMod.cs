@@ -37,7 +37,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         public fixed byte Reason[192];
     }
     private const uint Manual = 4, Applied = 0, Refused = 2, Reverted = 5;
-    private static readonly string[] Live = { "items", "recipes", "loot", "drops", "creatures", "arsenals", "perks", "lootRules", "randomLoot" };
+    private static readonly string[] Live = { "items", "recipes", "loot", "drops", "creatures", "arsenals", "perks", "lootRules", "randomLoot", "storage" };
     private byte* _table;
     private ulong _owner;
     private int _pass, _fail;
@@ -146,7 +146,9 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     /// <summary>The kiln.gamedata section of a dev.32 registry, or null for kiln.content's.</summary>
     private static GameDataRegistry? DataOf(string name) => name switch
     {
-        "creatures" => Content.Templates, "arsenals" => Content.Arsenals, "perks" => Content.Perks, _ => null,
+        "creatures" => Content.Templates, "arsenals" => Content.Arsenals, "perks" => Content.Perks,
+        "storage" => Content.Templates, "skills" => Content.Skills,  // dev.32 R3c: a container's template; the skill tree's nodes
+        _ => null,
     };
 
     private static IEnumerable<Probed> RegistryOf(string name) => DataOf(name) is { } data
@@ -174,6 +176,8 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         "creatures" => ("keen::ecs::TemplateResource", false),
         "perks" => ("keen::Perk", false),
         "arsenals" => ("keen::enemy::EnemyArsenalRegistryResource", true),
+        "storage" => ("keen::ecs::TemplateResource", false),
+        "skills" => ("keen::SkillTreeResource", true),
         "randomLoot" => ("keen::DefaultLootLabelCollectionResource", true),  // a label table; a world table: Scene below
         _ => ("keen::LootableItemsResource", true),
     };
@@ -267,7 +271,12 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
 
     /// <summary>The member path of an impactConfig row's value on one entry: a named config's (items' costs); null for "shown".</summary>
     private static string? ConfigPathOf(Probed e, JsonObject row, string configsPath) =>
-        (string?)row["config"] != "shown" && ConfigId((string?)row["config"]) is { } id ? configsPath + "." + id + ".value" : null;
+        (string?)row["config"] != "shown" ? ConfigMemberPath(configsPath, (string?)row["config"]) : null;
+
+    /// <summary>A named config's raw member path: its value (<c>impactValues.0x&lt;id&gt;.value</c>), or the member a row names
+    /// after the id (dev.32 R3c: <c>configValues.0x0a0c87e7.scaleFactor</c>, a scaled config's growth); null for no id.</summary>
+    internal static string? ConfigMemberPath(string configsPath, string? config) =>
+        ConfigId(config) is { } id ? configsPath + "." + id + (id.Contains('.', StringComparison.Ordinal) ? "" : ".value") : null;
 
     /// <summary>The kind (Int: Sint32, Float) and raw value of an impactConfig row on one entry.</summary>
     private static (ContentValueType Type, JsonNode? Raw)? ConfigOf(Probed e, JsonObject row, string configsPath)
@@ -486,13 +495,14 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         Check(exe.Length == 64, $"the running build {exe}");
         foreach (var registry in Live.Where(r => r != "drops")) SampleRegistry(registry);
         SampleSkills();  // dev.32: kiln.gamedata's skills section (RegistryProofTestMod.Skills.cs)
+        SampleRegistry("skills", row => (string?)row["conv"] == "impactConfig");  // dev.32 R3c: amount, amountPerLevel (config kinds)
         foreach (var registry in GameDataLive) SampleGameData(registry);  // dev.32: kiln.gamedata's entries (RegistryProofTestMod.GameData.cs)
         return true;
     }
 
     /// <summary>Every mapped row of one live registry over the entries Content lists now (a field it gets no sample of: the
     /// log says why, and <see cref="_unsampled"/> where the producer knows why in Kiln words).</summary>
-    private void SampleRegistry(string registry)
+    private void SampleRegistry(string registry, Func<JsonObject, bool>? rowFilter = null)
     {
         var (ids, samples, kinds, notInWorld, unsampled) = (_ids, _samples, _kinds, _notInWorld, _unsampled);
         {
@@ -528,12 +538,14 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                         if ((string?)rowNode?["state"] != "unmapped")
                             unsampled[$"{registry}.{field}"] = _noTables;
             }
+            var hasBoot = map["rows"]!.AsObject().Any(p => (string?)p.Value?["backend"] == "boot");
             foreach (var (field, rowNode) in map["rows"]!.AsObject())
             {
                 var row = rowNode!.AsObject();
                 var paths = row["paths"]?.AsArray().Select(p => (string)p!).ToList() ?? new List<string>();
                 if ((string?)row["state"] == "unmapped" || paths.Count == 0) continue;
                 var backend = (string?)row["backend"] ?? "";
+                if (!LiveSuiteRow(backend, hasBoot) || (rowFilter != null && !rowFilter(row))) continue;
                 if ((string?)row["conv"] == "impactConfig")
                     kinds[$"{registry}.{field}"] = CountKinds(registry, field, row, paths, entries, table, notInWorld);
                 // Never infer the config's representation from whether its current value is whole.
@@ -575,7 +587,11 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             return new JsonObject { ["unknown"] = table.Count };
         }
         var byKey = new Dictionary<string, Probed>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (e, _) in entries) { byKey[e.Guid.ToString()] = e; byKey[BytesText(e.Guid)] = e; }
+        foreach (var (e, _) in entries)
+        {
+            if (e.Guid != Guid.Empty) { byKey[e.Guid.ToString()] = e; byKey[BytesText(e.Guid)] = e; }
+            byKey["#" + e.Id.ToString(CultureInfo.InvariantCulture)] = e;  // an entry the id table names by its 32-bit id (a skill node)
+        }
         foreach (var (key, idNode) in table)
         {
             if ((string?)idNode is not { } id) continue;
@@ -601,8 +617,19 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     {
         "ManaCost" => "0xaf236ece",
         "StaminaCost" => "0x727d7f78",
+        // dev.32 R3c: the id itself (skills.amount), optionally a member of the config (skills.amountPerLevel)
+        { } c when System.Text.RegularExpressions.Regex.IsMatch(c, @"^0x[0-9a-fA-F]{8}(\.[A-Za-z_][A-Za-z0-9_]*)?$") => c,
         _ => null,
     };
+
+    /// <summary>A probe that is a whole number (kilnctl takes only a fractional probe as float evidence and as a Sint32
+    /// refusal).</summary>
+    internal static bool IsWhole(JsonNode? probe) =>
+        probe is JsonValue v && v.TryGetValue<double>(out var d) && Math.Abs(d - Math.Round(d)) == 0;
+
+    /// <summary>Whether the live suite samples a row: its live rows; a registry with boot rows (storage) has its boot and
+    /// read-only rows sampled in the boot generation (registry/proof.cpp), other registries' read-only rows here too.</summary>
+    internal static bool LiveSuiteRow(string backend, bool registryHasBoot) => backend == "live" || (backend != "boot" && !registryHasBoot);
 
     private JsonObject Constants(JsonObject ids)
     {
@@ -690,6 +717,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                 ? JsonValue.Create(integer + (integer < int.MaxValue ? 1 : -1)) : ProbeOf(read, s["rawBefore"] as JsonArray, row, ids);
             if (mode.Length > 0) s["configKind"] = mode == "float" ? "float" : "sint32";
             if (probe is null || JsonNode.DeepEquals(probe, read)) { Skip("no probe"); continue; } // another entry may take one
+            if (mode is "float" or "sint32-refusal" && IsWhole(probe)) { Skip("a whole probe (no fractional evidence)"); continue; }
             JsonNode op = probe;
             if (element)
             {

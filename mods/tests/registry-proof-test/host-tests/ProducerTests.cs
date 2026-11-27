@@ -336,4 +336,46 @@ public class ProducerTests
         Assert.Equal(expected, probe is null ? null : probe.GetValue<double>());
         if (probe is not null) Assert.True(probe.GetValue<double>() < read);
     }
+
+    // dev.32 R3c: skills.amount / amountPerLevel name their config by its id ("0x0a0c87e7"), the growth by a member of it
+    // ("0x0a0c87e7.scaleFactor"): the raw read is the config's value, or that member
+    [Theory]
+    [InlineData("0x0a0c87e7", "0x0a0c87e7")]
+    [InlineData("0x0a0c87e7.scaleFactor", "0x0a0c87e7.scaleFactor")]
+    [InlineData("0xzz", null)]
+    [InlineData("0x0a0c87e7.", null)]
+    public void Config_ids_are_hex_ids_with_an_optional_member(string config, string? expected) =>
+        Assert.Equal(expected, (string?)Call("ConfigId", config));
+
+    [Theory]
+    [InlineData("0x0a0c87e7", "configValues.0x0a0c87e7.value")]
+    [InlineData("0x0a0c87e7.scaleFactor", "configValues.0x0a0c87e7.scaleFactor")]
+    [InlineData("ManaCost", "configValues.0xaf236ece.value")]
+    public void A_named_configs_raw_path_is_its_value_or_its_member(string config, string expected) =>
+        Assert.Equal(expected, (string?)Call("ConfigMemberPath", "configValues", config));
+
+    [Theory]
+    [InlineData("skills", "keen::SkillTreeResource", true)]
+    [InlineData("storage", "keen::ecs::TemplateResource", false)]
+    public void The_r3c_registries_name_their_resource(string registry, string type, bool shared) =>
+        Assert.Equal((type, shared), ((string, bool))Call("ResourceTypeOf", registry)!);
+
+    // kilnctl takes a fractional probe as the float evidence and as the Sint32 refusal: a whole probe (a scaled config's base 0
+    // probed 1) is passed over for another entry, never written as evidence that proves nothing
+    [Theory]
+    [InlineData(1.0, true)]
+    [InlineData(1.25, false)]
+    [InlineData(-3.0, true)]
+    public void A_whole_probe_is_no_fractional_evidence(double probe, bool whole) =>
+        Assert.Equal(whole, (bool)Call("IsWhole", JsonValue.Create(probe))!);
+
+    // a registry with boot rows (storage) has its boot and read-only rows sampled in the boot generation (registry/proof.cpp);
+    // the live suite takes its live rows only
+    [Theory]
+    [InlineData("live", true, true)]
+    [InlineData("boot", true, false)]
+    [InlineData("none", true, false)]
+    [InlineData("none", false, true)]
+    public void The_live_suite_samples_the_rows_of_its_generation(string backend, bool registryHasBoot, bool sampled) =>
+        Assert.Equal(sampled, (bool)Call("LiveSuiteRow", backend, registryHasBoot)!);
 }
