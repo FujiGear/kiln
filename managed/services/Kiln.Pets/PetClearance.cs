@@ -10,9 +10,10 @@
 //     calibrated on the build at the scale and every one passed with the same pair (the routes kiln.queries finds do not
 //     depend on the creature, and the walk is the movement collider's: tools/pets-clearance, docs/kiln/services/pets.md).
 //     It applies to every walking creature with that body.
-// A creature profile wins over a body profile; where profiles come from, first match wins:
-//   1. the defining mod's own <mod folder>/pets/clearance.json, for that mod's pets only (its creature, its scale);
-//   2. the server's kiln/data/kiln.pets/clearance.json (an operator's or a calibration run's file);
+// A creature profile wins over a body profile; where profiles come from, first match wins (owner 11-27: the server
+// operator's file wins, and kiln.log notes once per creature when it overrides a mod's):
+//   1. the server's kiln/data/kiln.pets/clearance.json (an operator's or a calibration run's file);
+//   2. the defining mod's own <mod folder>/pets/clearance.json, for that mod's pets only (its creature, its scale);
 //   3. Kiln's shipped profiles (clearance.json, embedded in Kiln.Pets.dll; tools/pets-clearance makes them).
 // Format 1 (docs/kiln/services/pets.md):
 //   {"format": 1, "profiles": [{"creature": "game:enemy_wildbeast_wolf", "scale": 1, "game": 1287369,
@@ -91,6 +92,8 @@ internal static class PetClearance
     internal static Func<PetDefinition, PetClearanceBody?> BodyOf { get; set; } = TemplateBody;
     /// <summary>Kiln's shipped profiles (the embedded clearance.json), or null.</summary>
     internal static Func<string?> ShippedJson { get; set; } = ReadShipped;
+    /// <summary>Where an operator override is noted (kiln.log; tests capture it).</summary>
+    internal static Action<string> Note { get; set; } = m => PetsRuntime.Log(LogLevel.Info, m);
     /// <summary>The server's file (kiln/data/kiln.pets/clearance.json).</summary>
     internal static Func<string> ServerFile { get; set; } = () => Path.Combine(KilnPaths.Root, "data", "kiln.pets", FileName);
     /// <summary>A mod's folder by its id (case-insensitive), or null.</summary>
@@ -143,6 +146,7 @@ internal static class PetClearance
         foreach (var c in mine)
             if (!c.ByBody && c.Body.Same(body))
             {
+                Overrode(def, where, c, mine.Where(x => !x.ByBody && x.Body.Same(body)));
                 why = null;
                 return c.Profile;
             }
@@ -150,6 +154,7 @@ internal static class PetClearance
             foreach (var c in mine)
                 if (c.ByBody && c.Body.Same(body))
                 {
+                    Overrode(def, where, c, mine.Where(x => x.ByBody && x.Body.Same(body)));
                     why = null;
                     return c.Profile;
                 }
@@ -162,17 +167,32 @@ internal static class PetClearance
         return null;
     }
 
+    private const string ServerSource = "the server's kiln/data/kiln.pets";
+    private static readonly HashSet<string> Noted = new(StringComparer.Ordinal);
+
+    // the server operator's profile answered where the defining mod's own would have: noted once per creature and scale
+    private static void Overrode(PetDefinition def, string where, PetClearanceEntry chosen, IEnumerable<PetClearanceEntry> same)
+    {
+        if (chosen.Source != ServerSource || same.FirstOrDefault(x => x.Source.StartsWith("mod ", StringComparison.Ordinal)) is not { } mods) return;
+        lock (Gate)
+            if (!Noted.Add($"{def.Creature.ToLowerInvariant()}|{where}|{mods.Source}"))
+                return;
+        Note($"Kiln.Pets: the server's clearance profile for {where} ({chosen.Profile.HorizontalSpace}/{chosen.Profile.VerticalSpace}) overrides " +
+             $"{mods.Source}'s ({mods.Profile.HorizontalSpace}/{mods.Profile.VerticalSpace}): the operator's file wins; remove its entry in " +
+             "kiln/data/kiln.pets/clearance.json to use the mod's");
+    }
+
     /// <summary>Every profile at the scale for the creature (its own) or for a body, in the order of the sources (the
-    /// defining mod's, the server's, Kiln's).</summary>
+    /// server operator's, the defining mod's, Kiln's).</summary>
     private static List<PetClearanceEntry> Candidates(PetDefinition def, double scale)
     {
         var all = new List<PetClearanceEntry>();
         lock (Gate)
         {
             if (!SourcesOn) return all;
+            all.AddRange(Read(ServerFile(), ServerSource));
             var mod = ModOf(def.Id);
             if (mod is not null && ModFolder(mod) is { } dir) all.AddRange(Read(Path.Combine(dir, "pets", FileName), $"mod {mod}"));
-            all.AddRange(Read(ServerFile(), "the server's kiln/data/kiln.pets"));
             all.AddRange(Shipped());
         }
         return all.Where(e => (e.ByBody || SameCreature(e.Creature!, def.Creature)) && Math.Abs(e.Scale - scale) < 1e-6).ToList();
@@ -464,6 +484,7 @@ internal static class PetClearance
             Overrides.Clear();
             Files.Clear();
             Warned.Clear();
+            Noted.Clear();
             Bodies.Clear();
             _shipped = null;
             SourcesOn = false;
@@ -474,6 +495,7 @@ internal static class PetClearance
             ServerFile = () => Path.Combine(KilnPaths.Root, "data", "kiln.pets", FileName);
             ModFolder = ModDirectory;
             Clock = () => Environment.TickCount64 / 1000.0;
+            Note = m => PetsRuntime.Log(LogLevel.Info, m);
         }
     }
 }

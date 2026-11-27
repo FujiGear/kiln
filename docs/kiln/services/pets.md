@@ -300,13 +300,19 @@ colliders, 10 templates with a scale of their own (1.3, 0.8, 1.2, 0.4, 1.4, 3) a
 radius 1). At any other pet scale only the three scale 1.5 creature profiles above apply.
 
 **Where profiles come from**: a creature profile from any source before a body profile; within each kind, first match
-wins:
+wins, and **the server operator's file comes first** (owner decision 11-27):
 
 | Source | Applies to |
 |---|---|
-| `<mod folder>/pets/clearance.json` | the pets that mod defines (its own creature block, or a game creature at its scale) |
 | `kiln/data/kiln.pets/clearance.json` | every pet on this server (an operator's file, a calibration run's output) |
+| `<mod folder>/pets/clearance.json` | the pets that mod defines (its own creature block, or a game creature at its scale) |
 | Kiln's shipped profiles (`clearance.json` inside `Kiln.Pets.dll`) | every pet |
+
+So an operator overrides a mod's profile for that mod's pets by writing a profile for the same creature (or body), scale
+and game build into the server's file; kiln.log notes it once per creature and scale ("the server's clearance profile
+for ... overrides mod ...'s"). To undo the override, remove that entry (or the file): the mod's own profile applies again
+within 10 s (the files are read again then). A body profile in the server's file still gives way to a creature profile
+of the mod's (a creature profile always wins over a body profile); write a creature profile to override one.
 
 **Format 1:**
 ```json

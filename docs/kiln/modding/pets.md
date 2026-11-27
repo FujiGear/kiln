@@ -153,7 +153,8 @@ it needs what Kiln's developers use:
    server ends before the lab mod's last line.
 2. Ship `.out/my-clearance/clearance.json` as `pets/clearance.json` in your mod's folder. It applies to your mod's pets
    only, and only on the game build it names. It may hold body profiles too, when you calibrated three or more creatures
-   of one body.
+   of one body. A server operator's `kiln/data/kiln.pets/clearance.json` comes before it: an operator may override your
+   profile for your pets on their server (kiln.log says so once per creature).
 3. Calibrate again after a game update (the profile names the build), and after you change the creature's `Body.Size`
    or `Body.Scale` (the profile names the body it was measured on; a running server notices a changed body within 10 s).
 

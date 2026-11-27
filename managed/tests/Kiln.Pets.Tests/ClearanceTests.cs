@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Measured path clearance (19d §4.3a, gate C6): clearance.json format 1, keyed by creature, scale and game build, checked
-// against the body it was measured on; the defining mod's profiles, then the server's, then Kiln's shipped ones; a game
+// against the body it was measured on; the server operator's profiles, then the defining mod's, then Kiln's shipped ones; a game
 // update or a changed body means catch-up only (ClearanceMappingUnverified), and the follower asks for exactly the
 // accepted pair.
 using System.Numerics;
@@ -301,18 +301,37 @@ public sealed class ClearanceTests : IDisposable
     }
 
     [Fact]
-    public void The_defining_mods_own_profiles_come_first_and_apply_to_its_pets_only()
+    public void The_operators_server_file_comes_first_then_the_defining_mods_own_for_its_pets_only_then_Kilns()
     {
+        // owner 11-27: the server operator's profile wins (it can override a mod's profile for that mod's pets)
         Put(ServerFile, File1(Profile(h: 1, v: 2)));
         PetClearance.ShippedJson = () => File1(Profile(h: 2, v: 3));
         Put(ModFile("mod-a"), File1(Profile(h: 0.5, v: 1)));
-        Assert.Equal(new PetClearanceProfile(0.5, 1), PetClearance.For(_def, out _));
-        // another mod's pet of the same creature: the server's file, not mod-a's
+        Assert.Equal(new PetClearanceProfile(1, 2), PetClearance.For(_def, out _));
         Assert.Equal(new PetClearanceProfile(1, 2), PetClearance.For(_def with { Id = "mod-b:wolf" }, out _));
-        // no server file: Kiln's shipped profile
+        // the operator removes its entry (the undo): the mod's own profile for its pets, Kiln's for another mod's
         File.Delete(ServerFile);
         _clock += 11;
+        Assert.Equal(new PetClearanceProfile(0.5, 1), PetClearance.For(_def, out _));
         Assert.Equal(new PetClearanceProfile(2, 3), PetClearance.For(_def with { Id = "mod-b:wolf" }, out _));
+    }
+
+    [Fact]
+    public void An_operator_profile_overriding_a_mods_is_noted_once_per_creature()
+    {
+        var notes = new List<string>();
+        PetClearance.Note = notes.Add;
+        Put(ServerFile, File1(Profile(h: 1, v: 2), Profile("game:enemy_wildbeast_boar", h: 1, v: 2)));
+        Put(ModFile("mod-a"), File1(Profile(h: 0.5, v: 1), Profile("game:enemy_wildbeast_boar", h: 0.5, v: 1)));
+        for (var i = 0; i < 3; i++) Assert.Equal(new PetClearanceProfile(1, 2), PetClearance.For(_def, out _));
+        var wolf = Assert.Single(notes);
+        Assert.Contains("game:enemy_wildbeast_wolf", wolf);
+        Assert.Contains("mod-a", wolf);
+        PetClearance.For(_def with { Creature = "game:enemy_wildbeast_boar" }, out _);
+        Assert.Equal(2, notes.Count);
+        // no mod profile under it (another mod's pet; or the server file alone): no override, no note
+        PetClearance.For(_def with { Id = "mod-b:wolf" }, out _);
+        Assert.Equal(2, notes.Count);
     }
 
     [Fact]
