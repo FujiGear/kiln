@@ -278,7 +278,8 @@ internal sealed partial class PetRoster
         if (LiveOf(p.Owner) >= rv.Def.Caps.LivePerCharacter) return "Capacity: no live slot for the revived pet";
         if (!_world.CanMakeBodies(out var off)) return off;
         var creature = PetCreatures.Resolve(rv.Def.Creature, out var why);
-        if (creature is null || creature.Problem is not null) return creature?.Problem ?? why;
+        if (creature is null) return why;
+        if ((creature.Problem ?? MovementProblem(rv.Def, creature)) is { } problem) return problem;
         rv.Creature = creature;
         return null;
     }

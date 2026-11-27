@@ -907,9 +907,10 @@ internal sealed partial class PetRoster
             return;
         }
         var creature = PetCreatures.Resolve(def.Creature, out var unknown);
-        if (creature is null || creature.Problem is not null)
+        var unfit = creature is null ? unknown : creature.Problem ?? MovementProblem(def, creature);
+        if (creature is null || unfit is not null)
         {
-            Complete(op, false, creature?.Problem ?? unknown, null);
+            Complete(op, false, unfit, null);   // before anything changes: the creature stays
             return;
         }
         var options = op.Adopt ?? new PetAdoptOptions();
@@ -981,9 +982,10 @@ internal sealed partial class PetRoster
             return;
         }
         var creature = PetCreatures.Resolve(def.Creature, out var why);
-        if (creature is null || creature.Problem is not null)
+        var unfit = creature is null ? why : creature.Problem ?? MovementProblem(def, creature);
+        if (creature is null || unfit is not null)
         {
-            Complete(op, false, creature?.Problem ?? why, p);
+            Complete(op, false, unfit, p);
             return;
         }
         if (LiveOf(p.Owner) >= def.Caps.LivePerCharacter)
@@ -1084,6 +1086,14 @@ internal sealed partial class PetRoster
 
     /// <summary>A pet's body became live (package 3/4 start its lease and follower).</summary>
     internal event Action<PetState>? BodyActivated;
+
+    /// <summary>Why a body of <paramref name="creature"/> cannot move as <paramref name="def"/> says (null: it can). Define
+    /// checks it when the creature catalog is readable then; a definition made before that (a mod's OnLoad on a dedicated
+    /// server) is checked here, when a body is first made.</summary>
+    internal static string? MovementProblem(PetDefinition def, PetCreatureInfo creature) =>
+        def.Movement.Mode == PetMovementMode.EngineGuard && !creature.CanFight
+            ? $"CreatureUnsupported: movement mode EngineGuard is the game's enemy guard; {def.Creature} is {creature.Kind.ToString().ToLowerInvariant()} (use QueryInput)"
+            : null;
 
     private void SummonAnchor(Op op, PetState p)
     {
