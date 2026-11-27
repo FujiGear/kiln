@@ -273,7 +273,9 @@ internal static class MapActionClient
 
     internal static Task<MapActionResult> Run(string mod, string id, MapClick click, string? argument)
     {
-        MapRuntime.EnsureStarted();
+        // on a game client also the client step that fails a request after the limit (Expire): a mod may run actions
+        // without ever touching the map's menu or clicks (a chat command, a key)
+        MapRuntime.EnsureClient();
         var t = MapRuntime.Transport;
         var req = (uint)Interlocked.Increment(ref _next);
         var w = new MapActionWire(req, mod, id, click.Position.X, click.Position.Z, click.Height, (byte)click.Button,
