@@ -1214,7 +1214,7 @@ What it becomes when it goes down.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `outcome` | `"recoveryAnchor"` \| `"absent"` \| `"release"` |  | recoveryAnchor (default): a bodyless anchor where it fell; absent: no anchor until its owner summons one; release: its record ends. |
+| `outcome` | `"recoveryAnchor"` \| `"absent"` \| `"release"` \| `"body"` |  | recoveryAnchor (default): a bodyless anchor where it fell; absent: no anchor until its owner summons one; release: its record ends; body: a decorative body lies at its anchor until it is revived. |
 
 ## petHud
 
@@ -1245,7 +1245,7 @@ How it follows: the mod's distances and catch-up.
 | `catchUpDistance` | number |  | Farther than this it is put next to its owner on safe ground, with allowCatchUp (default 60). min 10 max 160 |
 | `followDistance` | number |  | Metres from the owner where it stops (default 3). min 1 max 10 |
 | `groundSearchMeters` | number |  | How far up and down Kiln looks for ground at a catch-up spot (default 4). min 0.5 max 8 |
-| `mode` | `"queryInput"` \| `"engineGuard"` |  | queryInput (default): Kiln walks it along walk-only routes; engineGuard: the game's own guard keeps it near. |
+| `mode` | `"queryInput"` \| `"engineGuard"` \| `"brain"` |  | queryInput (default): Kiln walks it along walk-only routes; engineGuard: the game's own guard keeps it near; brain: its creature block's own brain moves it (a creature block with a brain). |
 | `repathSeconds` | number |  | Seconds between new routes (default 0.5). min 0.1 max 5 |
 | `runDistance` | number |  | Farther than this it runs, at least followDistance (default 10). min 1 max 30 |
 | `stuckSeconds` | number |  | Seconds without progress before a stuck pet catches up (default 5). min 1 max 30 |
