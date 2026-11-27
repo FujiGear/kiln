@@ -56,7 +56,7 @@
       }
     },
     "op": {
-      "description": "A value (set), or relative operations evaluated as data packs evaluate them: r = clamp(v * mul + add, min, max), then raiseOnly / lowerOnly against v.",
+      "description": "A value (set), or relative operations evaluated as data packs evaluate them: r = clamp(v * mul + add, min, max), then raiseOnly / lowerOnly against v; v is the value beneath, or the game's value with \"base\": \"game\".",
       "anyOf": [
         {
           "type": [
@@ -89,6 +89,9 @@
             },
             "lowerOnly": {
               "type": "boolean"
+            },
+            "base": {
+              "const": "game"
             }
           }
         }

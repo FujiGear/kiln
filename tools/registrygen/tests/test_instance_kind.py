@@ -33,7 +33,7 @@ CREATURE = {
             "stamina": {"type": "float", "min": 0, "max": 100000, "ops": "number", "holds": ["pin", "min", "max", "range"], "cadence": "step"}}},
         "invulnerable": {"type": "bool", "ops": "set", "holds": ["pin"], "cadence": "inline", "save": "session"},
         "faction": {"type": "enum", "values": ["wild", "friendly"], "ops": "set", "reason": "the faction's write is not traced yet"},
-        "buffs": {"type": "list", "of": {"type": "struct", "fields": {"buff": {"type": "ref", "registry": "things"}}}, "ops": "list"},
+        "buffs": {"type": "list", "of": {"type": "struct", "fields": {"buff": {"type": "ref", "registry": "things", "ops": "set"}}}, "ops": "list"},
     },
     "actions": {"damage": {"doc": "Damages the creature through the game's own code.", "arguments": {"amount": {"type": "number"}}}},
 }
