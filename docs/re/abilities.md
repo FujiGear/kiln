@@ -785,8 +785,19 @@ the sub-sequence's events at every step and stops at the first event whose time 
   TriggerNoiseEvent `0xed2e6db7` (`0x7a12e`) among others. No server function uses VfxNotifierEvent `0x8e653f0` as an immediate:
   the server never reads a visual effect's time. On client 5d9ef2f1, `0x2653f1` and `0x2fe42f` dispatch VfxNotifierEvent with
   SfxNotifierEvent, `0x2674d1` SfxNotifierEvent with TriggerNoiseEvent, `0x264f1e` CameraShakeEvent and `0x260a7d`
-  TriggerNoiseEvent: the notifiers the client plays from its own sequence copy (below) [hyp that they take their windows from
-  the client's walker; their shape is the server's]. These are `abilities.timing.sound`, `.effect`, `.shake` and `.noise`.
+  TriggerNoiseEvent: the notifiers the client plays from its own sequence copy (below). These are `abilities.timing.sound`,
+  `.effect`, `.shake` and `.noise`.
+- (review of J1b, client 5d9ef2f1, capstone over a read-only copy) the client's window walker is `0x217580` -> `0x217680`, the
+  server's `0x34520` -> `0x34620` instruction for instruction (`test byte [rdx+0x1b1], 1`, the sub-sequence accessor `0xe8b790`,
+  the window's ends from `+0x1b8`/`+0x1c0`). `0x2653f1` calls it at `0x265737` with no type filter (the filter's flag
+  `[rbp-8]` cleared at `0x2656ed`) and switches on each window event's type hash: VfxNotifierEvent at `0x2657bc`,
+  SfxNotifierEvent at `0x2657d4`; `0x264f1e` calls it at `0x264fae` (CameraShakeEvent at `0x264fdb`) and `0x2674d1` at
+  `0x267581` (SfxNotifierEvent `0x2675c9`, TriggerNoiseEvent `0x26794e`). So on the client too these times are **read now**, at
+  each playback **[dis]**, `effect`'s included (its one reader). `0x2fe42f` and `0x260a7d` walk a list another path builds
+  (`0x25c1e0`, not the sequence walker; not traced), and the server's other TriggerNoiseEvent user `0x73bbd` walks the list
+  `0x9a5600` builds (a normalised-time walker, not the sequence walker; not traced). Server `0x79cb1`'s SfxNotifierEvent case
+  (`0x79eeb`) makes a 0xa8-byte record (hash `0xd079d101`, through `0x5fcfc0`) for each sound with a non-zero `+0xa4`; what reads
+  it on a dedicated server is not traced.
 
 So an event's time is **read now**, at each playback (Kiln keeps the list sorted after a change: gamedata.md "Event order").
 The sub-sequence accessors `0x9328d0` / `0x932930` (registry Find `0x9327c0`) hand the sub-sequence to the walkers; no caller
