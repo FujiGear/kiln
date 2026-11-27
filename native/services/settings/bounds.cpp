@@ -138,9 +138,16 @@ bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_si
     }
     int64_t i = in.integer;
     if (given_float) {
-        if (!std::isfinite(in.number) || in.number != std::floor(in.number) || std::fabs(in.number) > 9e15)
-            return *why = name + ": needs a whole number", false;
-        i = static_cast<int64_t>(in.number);
+        // a whole number given as a double (SET's Admin.changeSettings, a native caller): any one the game's 64-bit count holds
+        // (SET-NOLIMITS; it was refused above 9e15 as "needs a whole number", as Kiln.Settings did before its review)
+        const double x = in.number;
+        if (!std::isfinite(x)) return *why = name + ": not a finite number", false;
+        if (x != std::floor(x)) return *why = name + ": needs a whole number", false;
+        if (!(x >= -9223372036854775808.0 && x < 9223372036854775808.0))
+            return *why = name + ": " + num(x) + " is beyond what the game's 64-bit " +
+                          (kind == KILN_SETTING_DURATION ? "nanosecond count holds" : "whole number holds"),
+                   false;
+        i = static_cast<int64_t>(x);
     }
     out->integer = i;
     out->number = static_cast<double>(i);

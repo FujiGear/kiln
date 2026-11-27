@@ -61,8 +61,9 @@ void effective_range(uint32_t kind, double cat_min, double cat_max, const Regist
 // What a setting of `kind` can store, without a range: a number for a number (a finite one that a float32 holds, for a factor:
 // enshrouded_server.json and the registry's bounds are JSON, which has no NaN or infinity), a whole number for a whole number
 // or a duration (one that fits the field's `width` bytes, signed or not, for KILN_SETTING_INT; any 64-bit nanosecond count
-// for a duration), on or off for a switch. KILN_SETTING_ENUM is checked by the caller against the option list (*out set to
-// the value). false + *why (the setting's name first) when it cannot be stored.
+// for a duration; given as a double, a whole one inside the 64-bit count), on or off for a switch. KILN_SETTING_ENUM is checked
+// by the caller against the option list (*out set to the value). false + *why (the setting's name first) when it cannot be
+// stored. kiln-set's Admin.changeSettings checks a SET mod's value with it too (SET-NOLIMITS), before it queues the change.
 bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_signed, const KilnSettingValue& in, KilnSettingValue* out,
               std::string* why);
 

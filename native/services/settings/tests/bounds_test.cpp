@@ -162,6 +162,29 @@ int main() {
         CHECK(kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, I(1), &out, &why) && out.integer == 1, "a 1 ns day (any duration)");
         CHECK(kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, I(int64_t{30} * 86400 * 1000000000), &out, &why), "a 30-day day");
         CHECK(!kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, F(1.5), &out, &why), "a duration needs whole nanoseconds");
+        // SET-NOLIMITS: a whole number given as a double (SET's Admin.changeSettings, a native caller) is taken up to the game's 64-bit
+        // count and refused past it as such (it was refused as "needs a whole number" above 9e15, as Kiln.Settings did before its review)
+        CHECK(kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, F(3.6e12), &out, &why) && out.integer == 3600000000000 &&
+                  out.kind == KILN_SETTING_DURATION,
+              "a 1 h day given as a double: " + why);
+        CHECK(kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, F(9e18), &out, &why) && out.integer == 9000000000000000000,
+              "a 285-year day as a double: the 64-bit count holds it (no range for a mod): " + why);
+        CHECK(kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, F(-9223372036854775808.0), &out, &why) && out.integer == INT64_MIN,
+              "-2^63 ns is the count's own lowest: " + why);
+        CHECK(!kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, F(9223372036854775808.0), &out, &why) &&
+                  why.find("64-bit nanosecond count") != std::string::npos,
+              "2^63 ns is past the count: " + why);
+        CHECK(!kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, F(-1e300), &out, &why) &&
+                  why.find("64-bit nanosecond count") != std::string::npos,
+              "-1e300 ns is past the count: " + why);
+        CHECK(!kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, F(NAN), &out, &why) && why.find("finite") != std::string::npos,
+              "a NaN day is no number: " + why);
+        CHECK(!kset::storable("flameLevelFogRemoval", KILN_SETTING_INT, 1, false, F(1e19), &out, &why) &&
+                  why.find("64-bit whole number") != std::string::npos,
+              "1e19 is past a 64-bit whole number: " + why);
+        CHECK(!kset::storable("flameLevelFogRemoval", KILN_SETTING_INT, 1, false, F(300), &out, &why) && why.find("8-bit") != std::string::npos,
+              "300.0 is whole, then does not fit the byte: " + why);
+        CHECK(kset::storable("flameLevelFogRemoval", KILN_SETTING_INT, 1, false, F(12), &out, &why) && out.integer == 12, "12.0 is 12");
         CHECK(kset::storable("flameLevelFogRemoval", KILN_SETTING_INT, 1, false, I(200), &out, &why), "200 fits the byte (readme's 20)");
         CHECK(!kset::storable("flameLevelFogRemoval", KILN_SETTING_INT, 1, false, I(300), &out, &why) && why.find("8-bit") != std::string::npos,
               "300 does not fit the game's byte: " + why);
