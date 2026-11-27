@@ -263,6 +263,33 @@ describe("untrusted registry report", () => {
     expect(out.fields[0].writers.map(w => w.element)).toEqual(["entries[3].chance", "element details hidden", ""]);
     expect(JSON.stringify(out)).not.toContain("SecretList");
   });
+  test("a raw map (buffs.configs, 0.2.0-dev.32): a key's own row, a writer that named a field by its key, its conflict and refusal say raw map", () => {
+    const r = registryFixture();
+    const buff = { registry: "buffs", id: "game:buff_748645cd", applies: "now", base: { origin: "archive", value: 7 } };
+    const out = parse({ ...r,
+      fields: [{ ...buff, field: "configs.0x33333333", rawMap: true, writers: [
+                 { kind: "registry", mod: "power", stage: "alter", n: 0, op: 9, value: 9, certainty: "certain" }], result: 9, winner: "power" },
+               { ...buff, field: "magnitude", base: { origin: "archive", value: 3 }, writers: [
+                 { kind: "registry", mod: "named", stage: "alter", n: 0, op: 5, value: 5, certainty: "certain" },
+                 { kind: "registry", mod: "power", stage: "alter", n: 1, op: 6, value: 6, rawMap: "configs.0xfe2ff8bc", certainty: "certain" },
+                 { kind: "registry", mod: "odd", stage: "alter", n: 2, op: 7, value: 7, rawMap: "SecretList.0xfe2ff8bc", certainty: "certain" }],
+                 result: 7, winner: "odd" }],
+      conflicts: [{ field: "buffs[game:buff_748645cd].magnitude", registry: "buffs", id: "game:buff_748645cd", kind: "overridden", winner: "power", loser: "named",
+                    certainty: "certain", rawMap: "configs.0xfe2ff8bc",
+                    text: "buffs[game:buff_748645cd].magnitude (as configs.0xfe2ff8bc, raw map): power sets 6 over named's 5 (the later one wins) at 0xDEADBEEF" }],
+      refused: [{ mod: "power", source: "content/raw.json", stage: "alter", n: 3, registry: "buffs", id: "game:buff_748645cd", field: "configs.0x44444444", rawMap: true,
+                  reason: "buffs[game:buff_748645cd].configs.0x44444444: this buff carries no config 0x44444444 (a raw map edits the configs an entry has, it adds none); this edit was not applied" }],
+    });
+    expect(out.fields[0].rawMap).toBe(true);
+    expect(out.fields[0].field).toBe("configs.0x33333333 (raw map: what this config means is not proven)");
+    expect(out.fields[1].rawMap).toBe(false);
+    expect(out.fields[1].writers.map(w => w.rawMap)).toEqual(["", "configs.0xfe2ff8bc", ""]);  // a key of no map field is no raw map key
+    expect(out.conflicts[0].rawMap).toBe("configs.0xfe2ff8bc");
+    expect(out.conflicts[0].text).toContain("configs.0xfe2ff8bc");
+    expect(out.conflicts[0].text).not.toContain("DEADBEEF");  // a native address stays hidden
+    expect(out.refused[0].field).toBe("buffs · game:buff_748645cd · configs.0x44444444");
+    expect(JSON.stringify(out)).not.toContain("SecretList");
+  });
   test("raw paths and native offsets never enter the view model", () => {
     const r = registryFixture();
     const field = { ...r.fields[0], raw: true, field: "SecretSetup.Offset" };

@@ -6722,7 +6722,10 @@
       "notJson": "Raport rejestru nie jest prawidłowym JSON.",
       "format": "Nieobsługiwany format raportu rejestru (oczekiwano 1).",
       "malformed": "Nieprawidłowy raport rejestru ({part})."
-    }
+    },
+    "rawMapField": "{field} (surowa mapa: znaczenie tej konfiguracji nie jest potwierdzone)",
+    "rawMapWriter": "Zapisano jako {key} (surowa mapa)",
+    "rawMapConflict": "Jeden cel pod dwiema nazwami: {key} (surowa mapa) i jego nazwane pole"
   },
   "playerStorage": {
     "tab": "Schowek",

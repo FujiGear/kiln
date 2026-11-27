@@ -6412,7 +6412,10 @@
       "notJson": "Il rapporto del registro non è JSON valido.",
       "format": "Formato del rapporto del registro non supportato (atteso 1).",
       "malformed": "Rapporto del registro non valido ({part})."
-    }
+    },
+    "rawMapField": "{field} (mappa grezza: il significato di questa configurazione non è dimostrato)",
+    "rawMapWriter": "Scritto come {key} (mappa grezza)",
+    "rawMapConflict": "Un bersaglio con due nomi: {key} (mappa grezza) e il suo campo con nome"
   },
   "playerStorage": {
     "tab": "Deposito",

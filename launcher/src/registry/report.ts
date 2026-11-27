@@ -4,21 +4,34 @@ import published from "../../../schema/registry/ids.lock.json";
 import { t } from "../i18n";
 export const REPORT_LIMITS = { bytes: 8 * 1024 * 1024, containers: 8 * 1024 * 1024 / 16, rows: 500, writers: 64, text: 2048, depth: 48 } as const;
 const kilnFields = new Map(Object.entries(published.registries).map(([name, spec]) => [name, new Set(Object.keys(spec.fields))]));
+// Raw maps (since 0.2.0-dev.32, buffs.configs): fields of kind map, whose keys are the game's config ids ("configs.0x765574f2")
+const rawMaps = new Map(Object.entries(published.registries).map(([name, spec]) =>
+  [name, new Set(Object.entries(spec.fields as Record<string, { kind?: string }>).filter(([, f]) => f.kind === "map").map(([k]) => k))]));
+const MAP_KEY = /^([a-z][A-Za-z0-9]*)\.0x[0-9a-f]{8}$/;
+/** A raw map key of a Kiln map field ("configs.0x765574f2"), or false. */
+export function isRawMapKey(registry: string, field: string): boolean {
+  const m = MAP_KEY.exec(field);
+  return !!m && !!rawMaps.get(registry)?.has(m[1]);
+}
 function isKilnField(registry: string, field: string): boolean {
   const normalized = field.replace(/\[(?:\d+|\*)\]/g, "[]");
   const fields = kilnFields.get(registry);
-  return !!fields && (fields.has(normalized) || fields.has(normalized.replace(/\[\]$/, "")));
+  return (!!fields && (fields.has(normalized) || fields.has(normalized.replace(/\[\]$/, "")))) || isRawMapKey(registry, field);
 }
 type ObjectRow = Record<string, unknown>;
 // certainty is the label in the current language; certain says whether Kiln observed it (the page's tone).
-export interface RegistryWriter { element: string; owner: string; kind: string; stage: string; operation: string; value: string; certainty: string; certain: boolean }
+/** rawMap: the raw map key the writer named this field by (since 0.2.0-dev.32: "configs.0xfe2ff8bc", one target with the named
+ * field), else "". */
+export interface RegistryWriter { element: string; owner: string; kind: string; stage: string; operation: string; value: string; certainty: string; certain: boolean; rawMap: string }
 export interface RegistryField {
   /** registry|id|field|n (n: earlier rows with the same place): a React key that follows the row across pages and refetches. */
   key: string;
   registry: string; id: string; field: string; applies: string; baseOrigin: string; base: string;
   result: string; winner: string; writers: RegistryWriter[]; writersOmitted: number; formulaInputs: string;
+  /** A raw map key's own row (since 0.2.0-dev.32: the raw tier, what the key means is not proven). */
+  rawMap: boolean;
 }
-export interface RegistryConflict { field: string; kind: string; winner: string; loser: string; certainty: string; certain: boolean; text: string }
+export interface RegistryConflict { field: string; kind: string; winner: string; loser: string; certainty: string; certain: boolean; text: string; rawMap: string }
 export interface RegistryRefusal { owner: string; field: string; stage: string; reason: string }
 /** Edits that wait for a restart: refused rows whose reason starts with the stable token
  * "RestartRequired: " (native report.h). total: counts.restartRequired (every row, also those the native cap left out). */
@@ -54,7 +67,7 @@ function text(x: unknown): string {
   let cut = x.slice(0, REPORT_LIMITS.text);
   if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
   const s = cut.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "")
-    .replace(/\b(?:RVA|offset)\s*[:=]?\s*(?:0x[\da-f]+|\d+)\b|\b0x[\da-f]{6,}\b/gi, "[native detail hidden]");
+    .replace(/\b(?:RVA|offset)\s*[:=]?\s*(?:0x[\da-f]+|\d+)\b|(?<!\.)\b0x[\da-f]{6,}\b/gi, "[native detail hidden]");
   return s + (x.length > REPORT_LIMITS.text ? "…" : "");
 }
 function count(x: unknown): number {
@@ -227,14 +240,15 @@ export function parseRegistryReport(input: string): RegistryReport {
     const skip = Math.max(0, chain.length - REPORT_LIMITS.writers);
     launcherWriterCut += skip;
     const raw = f.raw === true, unknown = !raw && !isKilnField(text(f.registry), text(f.field));
-    const field = raw ? ADVANCED_FIELD() : unknown ? unknownField(text(f.field)) : text(f.field);
+    const rawMap = !raw && f.rawMap === true && isRawMapKey(text(f.registry), text(f.field));
+    const field = raw ? ADVANCED_FIELD() : unknown ? unknownField(text(f.field)) : rawMap ? t("registry.rawMapField", { field: text(f.field) }) : text(f.field);
     const place = `${text(f.registry)}|${text(f.id)}|${raw ? "raw" : text(f.field)}`, n = seen.get(place) ?? 0;  // never a raw path
     seen.set(place, n + 1);
     return {
       key: `${place}|${n}`,
       registry: text(f.registry), id: text(f.id), field, applies: text(f.applies),
       baseOrigin: text(b.origin), base: value(b.value, b.entriesLeftOut), result: value(f.result, f.resultEntriesLeftOut), winner: owner(f.winner),
-      formulaInputs: f.formulaInputs === undefined ? "" : value(f.formulaInputs),
+      formulaInputs: f.formulaInputs === undefined ? "" : value(f.formulaInputs), rawMap,
       writersOmitted: omitted(f.writersLeftOut) + skip,
       writers: chain.slice(skip).map(x => {
         const w = object(x);
@@ -246,7 +260,8 @@ export function parseRegistryReport(input: string): RegistryReport {
           // an archive-writer package: kiln-eml's journal names the entry (or the field) it wrote, not what it did there
           operation: kind === "archiveWriter" ? t(w.named === "field" ? "registry.archiveOpField" : "registry.archiveOp")
             : w.list !== undefined ? value(w.list, w.listEntriesLeftOut) : w.op !== undefined ? value(w.op, w.opEntriesLeftOut) : t("registry.referenceOp"),
-          value: value(w.value, w.valueEntriesLeftOut), certainty: certainty(w.certainty, kind === "runtimeWriter"), certain: w.certainty === "certain" };
+          value: value(w.value, w.valueEntriesLeftOut), certainty: certainty(w.certainty, kind === "runtimeWriter"), certain: w.certainty === "certain",
+          rawMap: !raw && typeof w.rawMap === "string" && isRawMapKey(text(f.registry), w.rawMap) ? w.rawMap : "" };
       }),
     };
   });
@@ -273,7 +288,8 @@ export function parseRegistryReport(input: string): RegistryReport {
       const raw = c.raw === true || !field.startsWith(prefix), unknown = !raw && !isKilnField(registry, field.slice(prefix.length));
       return { field: raw ? ADVANCED_FIELD() : unknown ? unknownField(field) : field, kind: text(c.kind), winner: owner(c.winner), loser: c.loser === null ? t("registry.noOwner") : owner(c.loser),
         certainty: certainty(c.certainty, [c.winner, c.loser].some(p => typeof p === "string" && runtimeNamed.has(`${field}|${p}`))),
-        certain: c.certainty === "certain", text: raw ? t("registry.advancedConflict") : redactRaw(text(c.text)) };
+        certain: c.certainty === "certain", text: raw ? t("registry.advancedConflict") : redactRaw(text(c.text)),
+        rawMap: !raw && typeof c.rawMap === "string" && isRawMapKey(registry, c.rawMap) ? c.rawMap : "" };
     }),
     refused: refusedRows,
     entries: [added, removed].flatMap((rows, index) => rows.slice(0, REPORT_LIMITS.rows).map(x => {

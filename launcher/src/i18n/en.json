@@ -7013,7 +7013,10 @@
       "notJson": "Registry report is not valid JSON.",
       "format": "Unsupported registry report format (expected 1).",
       "malformed": "Invalid registry report ({part})."
-    }
+    },
+    "rawMapField": "{field} (raw map: what this config means is not proven)",
+    "rawMapWriter": "Written as {key} (raw map)",
+    "rawMapConflict": "One target named two ways: {key} (raw map) and its named field"
   },
   "playerStorage": {
     "tab": "Storage",
