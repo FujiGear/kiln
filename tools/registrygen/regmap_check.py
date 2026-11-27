@@ -460,6 +460,10 @@ def check(root, db):
     maps = load_regmap(root)
     for name, reg in model.registries.items():
         m = maps.get(name)
+        if reg.instance:  # the Gate's instance registries: a service's binder, proven by its lab (DESIGN 2.1, 2.8), no rows
+            if m is not None:
+                res.errors.append(f"{name}: an instance registry has no regmap rows (regmap/common/{name}.json): its binder is a service's code")
+            continue
         if m is None:
             res.errors.append(f"{name}: no regmap/common/{name}.json")
             continue

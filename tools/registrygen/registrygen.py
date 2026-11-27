@@ -39,6 +39,9 @@ CS_DIR = "managed/services/Kiln.Registry/Generated"
 SECTION = "schema/registry-section.schema.json"
 DOCS = "docs/kiln/modding/registries"
 HINTS = "managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs"
+# The Gate's instance registries ("kind": "instance", DESIGN 2.1): their GateField<T> statics and the binders' field descriptors
+GATE_CS_DIR = "managed/services/Kiln.Gate/Generated"
+GATE_NATIVE = "native/core/src/gate_schema.g.h"
 HAND_PAGES = ("README.md", "views.md")  # pages of the registries' folder that no schema makes
 # The old paths' sections and the game type their paths start from: kiln.gamedata's (native gamedata_res.cpp builds each from
 # that type; tests check the two agree) and the item data section. kiln.content's items, recipes, loot and drops sections start
@@ -138,6 +141,12 @@ class Registry:
         """How many edits of this registry one call (an OnRegistry callback's batch, a Registry.Change draft) takes."""
         return self.doc.get("editsPerCall", DEFAULT_EDITS_PER_CALL)
 
+    @property
+    def instance(self):
+        """A Gate instance registry (live values of one creature, character, item, holder or the world): no entries, no regmap
+        rows, no stage; its binder is a service's code (DESIGN 2.1)."""
+        return self.doc.get("kind") == "instance"
+
 
 @dataclass
 class Model:
@@ -178,8 +187,13 @@ def load(root):
     known = set(docs) | set(LATER_REGISTRIES)
     for name, (src, d) in docs.items():
         reg = Registry(name, src, d)
-        errors += check_registry(d, name)
-        walk(reg, d.get("fields") or {}, "", None, None, False, errors, known)
+        if reg.instance:
+            errors += check_instance(d, name)
+            walk(reg, d.get("fields") or {}, "", "now", None, False, errors, known)
+            errors += check_instance_fields(reg)
+        else:
+            errors += check_registry(d, name)
+            walk(reg, d.get("fields") or {}, "", None, None, False, errors, known)
         regs[name] = reg
     errors += check_lengths(regs)
     errors += check_type_names(regs)
@@ -302,7 +316,9 @@ def check_registry(d, name):
     for k in need:
         if k not in d:
             errs.append(f"{name}: \"{k}\" is missing")
-    allowed = set(need) | {"$schema", "experimentalId", "traits", "typeName", "editsPerCall"}
+    allowed = set(need) | {"$schema", "experimentalId", "traits", "typeName", "editsPerCall", "kind"}
+    if d.get("kind", "definitions") not in ("definitions", "instance"):
+        errs.append(f"{name}: kind is definitions or instance")
     for k in d:
         if k not in allowed:
             errs.append(f"{name}: unknown key \"{k}\"")
@@ -339,7 +355,104 @@ def check_registry(d, name):
 
 
 FIELD_KEYS = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "unit", "values", "registry", "fields", "of",
-              "maxItems", "formula", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset", "joinedClient"}
+              "maxItems", "formula", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset", "joinedClient",
+              # instance registries (the Gate, DESIGN 2.1)
+              "holds", "cadence", "holdLimit", "save", "replicates", "state", "reason"}
+
+# ---------------------------------------------------------------- instance registries (the Gate, DESIGN 2.1-2.3)
+
+INSTANCE_KEYS = {"entity": "KILN_GATE_KEY_ENTITY", "character": "KILN_GATE_KEY_CHARACTER", "item": "KILN_GATE_KEY_ITEM",
+                 "holder": "KILN_GATE_KEY_HOLDER", "world": "KILN_GATE_KEY_WORLD", "pet": "KILN_GATE_KEY_PET"}
+HOLD_KINDS = ("pin", "min", "max", "range")
+CADENCES = ("step", "change", "inline")
+INSTANCE_ONLY = ("holds", "cadence", "holdLimit", "save", "replicates")
+NAME_OR_DOT = re.compile(r"^[a-z][A-Za-z0-9]*$")
+
+
+def check_instance(d, name):
+    """An instance registry's own keys: kind, key (what one value belongs to), side, actions; no entries, ids, raw or traits."""
+    errs = []
+    need = ["registrySchema", "registry", "version", "stability", "doc", "kind", "key", "fields"]
+    for k in need:
+        if k not in d:
+            errs.append(f"{name}: \"{k}\" is missing")
+    allowed = set(need) | {"$schema", "experimentalId", "typeName", "side", "actions", "worldKind"}
+    for k in d:
+        if k not in allowed:
+            errs.append(f"{name}: unknown key \"{k}\" (an instance registry has no entries, ids, raw paths or traits)")
+    if d.get("registrySchema") != 1:
+        errs.append(f"{name}: registrySchema must be 1")
+    if not NAME.match(name or ""):
+        errs.append(f"{name}: a registry name is lower camel case (Kiln names only)")
+    if not re.match(r"^[0-9]+\.[0-9]+\.[0-9]+$", str(d.get("version", ""))):
+        errs.append(f"{name}: version must be <major>.<minor>.<patch>")
+    if d.get("stability") not in ("experimental", "stable"):
+        errs.append(f"{name}: stability is experimental or stable")
+    if d.get("stability") == "experimental" and not re.match(r"^KILNX[0-9]{3}$", str(d.get("experimentalId", ""))):
+        errs.append(f"{name}: an experimental registry needs its experimentalId (KILNX0nn)")
+    if "typeName" in d and not TYPE_NAME.match(str(d["typeName"])):
+        errs.append(f"{name}: typeName must be a C# type name")
+    if d.get("key") not in INSTANCE_KEYS:
+        errs.append(f"{name}: key is one of {', '.join(INSTANCE_KEYS)} (what one value belongs to)")
+    if d.get("side", "server") not in ("server", "client"):
+        errs.append(f"{name}: side is server (shared, the server owns it) or client (client-owned, never sent)")
+    if d.get("worldKind", "server") not in ("server", "client", "prediction"):
+        errs.append(f"{name}: worldKind is server, client or prediction")
+    actions = d.get("actions") or {}
+    if not isinstance(actions, dict):
+        errs.append(f"{name}: actions is an object (action name -> its doc and arguments)")
+        actions = {}
+    for a, spec in actions.items():
+        if not NAME.match(a):
+            errs.append(f"{name}: action {a!r} is not a Kiln name (lower camel case)")
+        if not isinstance(spec, dict) or not isinstance(spec.get("doc"), str) or not isinstance(spec.get("arguments", {}), dict):
+            errs.append(f"{name}: action {a!r} needs a doc and its arguments (an object of argument name -> JSON schema)")
+        elif set(spec) - {"doc", "arguments"}:
+            errs.append(f"{name}: action {a!r} takes doc and arguments only")
+    if set(actions) & set((d.get("fields") or {}).keys()):
+        errs.append(f"{name}: an action and a field share a name")
+    return errs
+
+
+def check_instance_fields(reg):
+    """Each instance field: applies now, its holds and their cadence, holdLimit, save, replicates; structs only group fields."""
+    errs = []
+    for r in reg.rows:
+        q = f"{reg.name}.{r.path}"
+        sp = r.spec
+        if r.applies != "now":
+            errs.append(f"{q}: an instance field applies now (a live value)")
+        if r.list_path:
+            for k in INSTANCE_ONLY:
+                if k in sp:
+                    errs.append(f"{q}: {k} is the list's, not its elements'")
+            continue
+        holds = sp.get("holds", [])
+        if not isinstance(holds, list) or any(h not in HOLD_KINDS for h in holds) or len(set(holds)) != len(holds):
+            errs.append(f"{q}: holds is a list of {', '.join(HOLD_KINDS)} (each once), or []")
+            holds = []
+        if holds and (r.read_only or r.kind not in ("int", "float", "time", "bool", "enum")):
+            errs.append(f"{q}: only a writable number, bool or enum takes holds")
+        if holds and r.kind in ("bool", "enum") and set(holds) - {"pin"}:
+            errs.append(f"{q}: a bool or enum is held by pin only")
+        cad = sp.get("cadence")
+        if holds and cad not in CADENCES:
+            errs.append(f"{q}: a field with holds needs its cadence ({', '.join(CADENCES)})")
+        if not holds and cad is not None:
+            errs.append(f"{q}: cadence is for a field with holds")
+        if sp.get("holdLimit") not in (None, "step"):
+            errs.append(f"{q}: holdLimit is \"step\" (the game acts on the field inside one step) or absent")
+        if sp.get("save", "world") not in ("world", "session"):
+            errs.append(f"{q}: save is world or session")
+        if sp.get("replicates", "none") not in ("game", "kiln", "none"):
+            errs.append(f"{q}: replicates is game, kiln or none")
+    for r in reg.rows:
+        st = r.spec.get("state", "unproven")
+        if st not in ("proven", "unproven"):
+            errs.append(f"{reg.name}.{r.path}: state is proven (a lab showed it) or unproven (writes refused, with a reason)")
+        if r.spec.get("reason") is not None and (st != "unproven" or not isinstance(r.spec["reason"], str)):
+            errs.append(f"{reg.name}.{r.path}: reason is the text of an unproven field")
+    return errs
 
 
 def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
@@ -679,6 +792,8 @@ def update_lock(root):
             used_reg.append(nid)
             lr = regs[name] = {"id": nid, "version": reg.version, "since": reg.version,
                                "history": [{"version": reg.version}], "fields": {}, "retired": {}}
+        if reg.instance:
+            lr["kind"] = "instance"  # the Gate's instance registry (no regmap rows, not the stage's)
         fields, retired = lr.setdefault("fields", {}), lr.setdefault("retired", {})
         history = lr.setdefault("history", [{"version": lr.get("version", reg.version)}])
         used = [f["id"] for f in fields.values()] + [f["id"] for f in retired.values()]
@@ -1490,14 +1605,180 @@ def render_hints(model, root):
 # ---------------------------------------------------------------- driver
 
 def render(model, lock):
-    out = {NATIVE: render_native(model, lock),
-           f"{CS_DIR}/RegistrySchema.gen.cs": render_cs_catalog(model, lock),
-           SECTION: render_section(model, lock),
-           HINTS: render_hints(model, model.root)}
-    for reg in ordered(model, lock):
-        out[f"{CS_DIR}/{pascal(reg.name)}.gen.cs"] = CsWriter(model, lock, reg).render()
-        out[f"{DOCS}/{reg.name}.md"] = render_doc(model, lock, reg)
+    # the definitions registries (the stage's, data packs', Kiln.Registry's); the Gate's instance registries apart
+    defs = Model({n: r for n, r in model.registries.items() if not r.instance}, model.errors, model.root)
+    out = {NATIVE: render_native(defs, lock),
+           f"{CS_DIR}/RegistrySchema.gen.cs": render_cs_catalog(defs, lock),
+           SECTION: render_section(defs, lock),
+           HINTS: render_hints(defs, model.root)}
+    for reg in ordered(defs, lock):
+        out[f"{CS_DIR}/{pascal(reg.name)}.gen.cs"] = CsWriter(defs, lock, reg).render()
+        out[f"{DOCS}/{reg.name}.md"] = render_doc(defs, lock, reg)
+    inst = [r for r in ordered(model, lock) if r.instance]
+    if inst:
+        out[GATE_NATIVE] = render_gate_native(inst, lock)
+        for reg in inst:
+            out[f"{GATE_CS_DIR}/{reg.type_name}.gen.cs"] = render_gate_cs(reg)
+            out[f"{DOCS}/{reg.name}.md"] = render_gate_doc(reg, lock)
     return out
+
+
+# ---------------------------------------------------------------- the Gate's instance registries: outputs
+
+GATE_TYPE = {"int": "KILN_REGISTRY_TYPE_INT", "float": "KILN_REGISTRY_TYPE_FLOAT", "time": "KILN_REGISTRY_TYPE_FLOAT",
+             "bool": "KILN_REGISTRY_TYPE_BOOL", "enum": "KILN_REGISTRY_TYPE_ENUM", "ref": "KILN_REGISTRY_TYPE_ID",
+             "list": "KILN_REGISTRY_TYPE_LIST", "flags": "KILN_REGISTRY_TYPE_LIST"}
+GATE_CS_TYPE = {"int": "int", "float": "double", "time": "double", "bool": "bool"}  # everything else reads as JSON text
+GATE_CADENCE = {"step": "KILN_GATE_CADENCE_STEP", "change": "KILN_GATE_CADENCE_CHANGE", "inline": "KILN_GATE_CADENCE_INLINE"}
+GATE_HOLD = {"pin": "KILN_GATE_PIN", "min": "KILN_GATE_MIN", "max": "KILN_GATE_MAX", "range": "KILN_GATE_RANGE"}
+
+
+def gate_fields(reg):
+    """The instance registry's addressable fields in schema order: every row but a list element's leaves."""
+    return [r for r in reg.rows if not r.list_path]
+
+
+def gate_flags(reg, r):
+    f = []
+    if r.read_only:
+        f.append("KILN_GATE_F_READ_ONLY")
+    if reg.doc.get("side", "server") == "client":
+        f.append("KILN_GATE_F_CLIENT_OWNED")
+    if r.spec.get("save", "world") == "world":
+        f.append("KILN_GATE_F_SAVED")
+    if r.spec.get("replicates") == "game":
+        f.append("KILN_GATE_F_GAME_REPLICATES")
+    if r.spec.get("holdLimit") == "step":
+        f.append("KILN_GATE_F_HOLD_STEP_LIMIT")
+    if r.kind in ("list", "flags"):
+        f.append("KILN_GATE_F_LIST")
+    return " | ".join(f) or "0u"
+
+
+def render_gate_native(regs, lock):
+    out = ["// SPDX-License-Identifier: MIT",
+           "// Generated by tools/registrygen/registrygen.py from the instance registries of schema/registry (\"kind\": \"instance\"). Do not edit.",
+           "// The Gate's binder descriptors (kiln.internal.gate register_kind, native/core/src/gate_internal.h): one KilnGateFieldDesc per",
+           "// field, in schema order (the kind-local field index), with its ids.lock id. A binder copies the array into its KilnGateKindDesc.",
+           "#pragma once",
+           "#include <cstdint>",
+           "",
+           "#include \"gate_internal.h\"",
+           "#include \"services/kiln_registry.h\"",
+           "",
+           "namespace kiln::gate::schema {",
+           ""]
+    for reg in regs:
+        t = reg.type_name
+        out.append(f"// {reg.name} {reg.version}: key {reg.doc['key']}, side {reg.doc.get('side', 'server')}")
+        out.append(f"inline constexpr const char k{t}Registry[] = {cstr(reg.name)};")
+        out.append(f"inline constexpr uint32_t k{t}Key = {INSTANCE_KEYS[reg.doc['key']]};")
+        out.append(f"inline constexpr uint32_t k{t}Side = {'KILN_SIDE_CLIENT' if reg.doc.get('side') == 'client' else 'KILN_SIDE_SERVER'};")
+        out.append(f"inline constexpr KilnGateFieldDesc k{t}Fields[] = {{")
+        for r in gate_fields(reg):
+            holds = " | ".join(f"(1u << {GATE_HOLD[h]})" for h in r.spec.get("holds", [])) or "0u"
+            cad = GATE_CADENCE.get(r.spec.get("cadence"), "KILN_GATE_CADENCE_DEFAULT")
+            save = "KILN_GATE_SAVE_SESSION" if r.spec.get("save") == "session" else "KILN_GATE_SAVE_WORLD"
+            proven = r.spec.get("state", "unproven") == "proven"
+            reason = "" if proven else r.spec.get("reason") or "no lab proof of this field on this game build yet"
+            lo = r.spec.get("min")
+            hi = r.spec.get("max")
+            lo_t, hi_t = (cnum(lo), cnum(hi)) if lo is not None or hi is not None else ("1.0", "0.0")  # min > max: no range
+            if lo is None and hi is not None:
+                lo_t = "-1e308"
+            if hi is None and lo is not None:
+                hi_t = "1e308"
+            out.append(f"    {{{{{cstr(r.path)}, {len(r.path.encode())}}}, {GATE_TYPE[r.kind]}, KILN_REGISTRY_APPLIES_NOW, {holds}, {cad},")
+            out.append(f"     {gate_flags(reg, r)}, {save}, {'KILN_REGISTRY_MAPPED' if proven else 'KILN_REGISTRY_UNPROVEN'}, {field_id(lock, r)}u,")
+            out.append(f"     {lo_t}, {hi_t}, {{{cstr(reason)}, {len(reason.encode())}}}}},")
+        out.append("};")
+        out.append(f"inline constexpr uint32_t k{t}FieldCount = sizeof(k{t}Fields) / sizeof(k{t}Fields[0]);")
+        out.append("")
+    out.append("}  // namespace kiln::gate::schema")
+    return "\n".join(out) + "\n"
+
+
+def render_gate_cs(reg):
+    xid = reg.doc.get("experimentalId")
+    exp = f'[global::System.Diagnostics.CodeAnalysis.Experimental("{xid}")]\n' if reg.doc.get("stability") == "experimental" and xid else ""
+    lines = [CS_HEADER.format(src=reg.src).rstrip("\n"), "#nullable enable", "namespace Kiln;", ""]
+    lines += summary(reg.doc.get("doc", reg.name) + f" The Gate's instance registry {reg.name}: one value per {reg.doc['key']} key.", "")
+    lines.append(f"{exp}public static class {reg.type_name}")
+    lines.append("{")
+    lines.append(f"    /// <summary>The registry's name: <c>{xml(reg.name)}</c>.</summary>")
+    lines.append(f"    public const string Name = {json.dumps(reg.name)};")
+    # nested static classes for struct paths ("attributes.stamina" -> Attributes.Stamina)
+    tree = {}
+    for r in gate_fields(reg):
+        node = tree
+        parts = r.path.split(".")
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = r
+
+    def emit(node, indent):
+        for key, v in node.items():
+            pad = " " * indent
+            if isinstance(v, dict):
+                lines.append(f"{pad}/// <summary>The <c>{xml(key)}</c> fields.</summary>")
+                lines.append(f"{pad}public static class {pascal(key)}")
+                lines.append(f"{pad}{{")
+                emit(v, indent + 4)
+                lines.append(f"{pad}}}")
+                continue
+            r = v
+            cs = GATE_CS_TYPE.get(r.kind, "string")
+            bits = []
+            if r.read_only:
+                bits.append("read-only")
+            if r.spec.get("holds"):
+                bits.append("holds " + ", ".join(r.spec["holds"]) + f" ({r.spec.get('cadence')})")
+            if r.spec.get("holdLimit") == "step":
+                bits.append("the game acts on it inside one step: a hold restores it after the step")
+            if cs == "string":
+                bits.append("read and written as JSON")
+            tail = f" ({'; '.join(bits)})" if bits else ""
+            lines.extend(summary((r.spec.get("doc") or r.path) + tail, pad))
+            lines.append(f"{pad}public static readonly global::Kiln.GateField<{cs}> {pascal(key)} = new({json.dumps(reg.name)}, {json.dumps(r.path)});")
+    emit(tree, 4)
+    for a, spec in (reg.doc.get("actions") or {}).items():
+        lines.extend(summary(spec.get("doc", a) + " Arguments: a JSON object (the registry's docs).", "    "))
+        lines.append(f"    public static global::Kiln.GateAction {pascal(a)}(global::Kiln.GateKey key, string arguments) =>")
+        lines.append(f"        new({json.dumps(reg.name + '[')} + key + {json.dumps('].' + a)}, arguments);")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def render_gate_doc(reg, lock):
+    q = "\x60"
+    lines = [f"# {reg.name} (instance registry)", "",
+             f"Generated from schema/registry/{reg.src} by tools/registrygen/registrygen.py: edit the schema, never this page.", "",
+             reg.doc.get("doc", ""), "",
+             f"- Key: {q}{reg.doc['key']}{q} (one value per {reg.doc['key']}); side: {reg.doc.get('side', 'server')}; version {reg.version}"
+             + (f", experimental ({reg.doc.get('experimentalId')})" if reg.doc.get("stability") == "experimental" else ""),
+             "- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence "
+             "until released. Kiln.Gate: " + q + f"{reg.type_name}.<Field>" + q + "; refs: " + q + f"{reg.name}[<key>].<field>" + q + ".", "",
+             "| Field | Type | Holds | Cadence | Saved | Notes |", "|---|---|---|---|---|---|"]
+    for r in gate_fields(reg):
+        notes = []
+        if r.read_only:
+            notes.append("read-only")
+        if r.spec.get("holdLimit") == "step":
+            notes.append("the game acts on it inside one step: a min hold does not prevent what the game did meanwhile")
+        if r.spec.get("replicates"):
+            notes.append(f"replicated by {r.spec['replicates']}")
+        if r.spec.get("state", "unproven") == "unproven":
+            notes.append("unproven: writes refused (" + (r.spec.get("reason") or "no lab proof of this field on this game build yet") + ")")
+        if r.spec.get("doc"):
+            notes.append(r.spec["doc"])
+        lines.append(f"| {q}{r.path}{q} | {type_text(r)} | {', '.join(r.spec.get('holds', [])) or '-'} | {r.spec.get('cadence', '-')} | "
+                     f"{r.spec.get('save', 'world')} | {'; '.join(notes)} |")
+    acts = reg.doc.get("actions") or {}
+    if acts:
+        lines += ["", "| Action | Arguments | What it does |", "|---|---|---|"]
+        for a, spec in acts.items():
+            lines.append(f"| {q}{a}{q} | {', '.join(q + k + q for k in (spec.get('arguments') or {})) or '-'} | {spec.get('doc', '')} |")
+    return "\n".join(lines) + "\n"
 
 
 def write_outputs(root, outputs):
@@ -1511,7 +1792,7 @@ def write_outputs(root, outputs):
 def stale(root, outputs):
     bad = [rel for rel, text in sorted(outputs.items())
            if not (Path(root) / rel).is_file() or (Path(root) / rel).read_text(encoding="utf-8") != text]
-    for d, pat in ((CS_DIR, "*.cs"), (DOCS, "*.md")):
+    for d, pat in ((CS_DIR, "*.cs"), (DOCS, "*.md"), (GATE_CS_DIR, "*.gen.cs")):
         folder = Path(root) / d
         for p in sorted(folder.glob(pat)) if folder.is_dir() else []:
             rel = f"{d}/{p.name}"
