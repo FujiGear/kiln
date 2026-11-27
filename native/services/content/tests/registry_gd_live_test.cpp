@@ -447,7 +447,8 @@ void skill_amounts() {
                  {"registry": "skills", "select": "game:skill_a598792e", "field": "amountPerLevel", "op": {"mul": 2}}])");
     check(at<int32_t>(SK_ATTR_AT) == 2 && std::fabs(at<float>(SK_PASSIVE_AT + 4) - 0.2f) < 1e-6f && g_last_report.refused.empty(),
           "an attribute node gives 2, the passive grows 0.2 a level" + refusals());
-    check(read("skills", "game:skill_81d8b64f", "amount") == "2" && read("skills", "game:skill_a598792e", "amountPerLevel") != "ERR",
+    check(read("skills", "game:skill_81d8b64f", "amount") != "ERR" && std::stod(read("skills", "game:skill_81d8b64f", "amount")) == 2.0 &&
+              read("skills", "game:skill_a598792e", "amountPerLevel") != "ERR" && std::fabs(std::stod(read("skills", "game:skill_a598792e", "amountPerLevel")) - 0.2) < 1e-6,
           "read back: " + read("skills", "game:skill_81d8b64f", "amount") + " " + read("skills", "game:skill_a598792e", "amountPerLevel"));
     apply_registry_files(pack("[]"));
     check(at<int32_t>(SK_ATTR_AT) == 1 && std::fabs(at<float>(SK_PASSIVE_AT + 4) - 0.1f) < 1e-6f, "the section goes: the game's values again");

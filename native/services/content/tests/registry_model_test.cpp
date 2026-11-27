@@ -236,7 +236,7 @@ void entries_and_ids(const std::string& dir) {
     check(ids_of(*f.m, "balance") == "game:balance", "the one balance table: " + ids_of(*f.m, "balance"));
     check(ids_of(*f.m, "stations") == "game:sword_t1,game:station_b326e042,game:item_000003ec",
           "stations take the id of the item that builds them, else station_<id>: " + ids_of(*f.m, "stations"));
-    check(ids_of(*f.m, "skills") == "game:skill_4475e8dd,game:skill_8efcc472", "skill nodes by their node id: " + ids_of(*f.m, "skills"));
+    check(ids_of(*f.m, "skills") == "game:skill_4475e8dd,game:skill_8efcc472,game:skill_a598792e", "skill nodes by their node id: " + ids_of(*f.m, "skills"));
     const auto* station = f.m->find("stations", "game:sword_t1");
     check(station && station->num == 0x4da88f73 && station->guid == g(501), "a station's number is its own 32-bit id (what recipes name), not its item's");
     check(ids_of(*f.m, "buffs") == "game:buff_cdbe9c80,game:buff_5f425faf", "buffs: buff_<32-bit id> (no debug name): " + ids_of(*f.m, "buffs"));
