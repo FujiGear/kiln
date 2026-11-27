@@ -76,7 +76,8 @@ A value outside the game's own range is set like any other:
   launcher's server settings (the Servers page and kiln-manage, which edit `enshrouded_server.json`) keep their own
   table, as before; the launcher's live world settings (Kiln.Admin's `settings_set`) refuse a value outside the game's
   own range, Min..Max (`enemyDamageFactor: allowed 0.25 to 2.5 (the game's own range; ...)`), so an operator's change never
-  gets a widened bound.
+  gets a widened bound. A value as text is read as kiln.settings reads it (`"90m"` is 90 minutes, outside a 2 to 60
+  minute day), and text it cannot read is refused there.
 
 kiln.settings reads the bounds once, at the end of its start stage (the registry's report and its resolved values), so
 they are what this start's game got.

@@ -42,22 +42,46 @@ internal static partial class Ops
 
     /// <summary>An operator's change (the launcher's live world settings) keeps the game's own range, as the game's admin menu
     /// and the launcher's server settings do: since 0.2.0-dev.32 kiln.settings limits no mod's value (owner 2026-11-27, "no limits
-    /// for mods"), so this op checks it here. The refusal, or null: inside the range, not a number this can read (a duration
-    /// as "45m": kiln.settings' own parsing then), or a setting without a range.</summary>
+    /// for mods"), and Kiln.Admin is a mod, so this op checks it here. A value as text is read as kiln.settings reads it (a
+    /// duration's "45m", "1.5h", "90s"), and text it cannot read is refused here, never let past the check (review of OWNER-CALLS:
+    /// "90m" went to kiln.settings unchecked and was kept past a restart through Kiln.Admin's widened bound). The refusal, or
+    /// null: inside the range, not a number or text (kiln.settings refuses it for its kind), or a setting without a range.</summary>
     internal static string? OperatorRefusal(SettingInfo info, JsonElement value)
     {
         if (info.Kind is not (SettingKind.Float or SettingKind.Int or SettingKind.Duration) || (info.Flags & SettingFlags.DocumentedRange) == 0)
             return null;
         double x;
         if (value.ValueKind == JsonValueKind.Number) x = value.GetDouble();
-        else if (value.ValueKind != JsonValueKind.String ||
-                 !double.TryParse(value.GetString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out x))
-            return null;
+        else if (value.ValueKind == JsonValueKind.String)
+        {
+            var text = value.GetString()!;
+            if (OperatorNumber(info.Kind, text) is not { } read)
+                return $"{info.Name}: '{text}' is not a value the operator range check can read (a number" +
+                       (info.Kind == SettingKind.Duration ? " of nanoseconds, or a duration such as 45m, 90s or 1.5h)" : ")");
+            x = read;
+        }
+        else return null;
         if (!double.IsFinite(x) || (x >= info.Min - 1e-6 && x <= info.Max + 1e-6)) return null;
         string Show(double v) => info.Kind == SettingKind.Duration
             ? (v / 60e9).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " min"
             : v.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
         return $"{info.Name}: allowed {Show(info.Min)} to {Show(info.Max)} (the game's own range; a mod's Settings.Set has no limit)";
+    }
+
+    /// <summary>The number kiln.settings reads from text for a setting of <paramref name="kind"/> (Kiln.Settings' Settings.Parse,
+    /// kept the same): a duration's "45m" / "45 min" / "90s" / "1.5h" / "500ns" in nanoseconds or a nanosecond count, any other
+    /// kind's number as it is; null when it reads none.</summary>
+    internal static double? OperatorNumber(SettingKind kind, string text)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var s = text.Trim();
+        if (kind != SettingKind.Duration)
+            return double.TryParse(s, System.Globalization.NumberStyles.Float, inv, out var d) ? d : null;
+        var t = s.ToLowerInvariant().Replace(" ", "");
+        foreach (var (suffix, ns) in new (string, double)[] { ("min", 60e9), ("m", 60e9), ("h", 3600e9), ("s", 1e9), ("ns", 1) })
+            if (t.EndsWith(suffix, StringComparison.Ordinal) && double.TryParse(t[..^suffix.Length], System.Globalization.NumberStyles.Float, inv, out var x))
+                return Math.Round(x * ns);
+        return long.TryParse(t, System.Globalization.NumberStyles.Integer, inv, out var raw) ? raw : null;
     }
 
     private static JsonNode? JsonValue(object? v) => v switch
