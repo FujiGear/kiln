@@ -14,6 +14,7 @@
 #pragma once
 #include <cstdint>
 #include <map>
+#include <unordered_map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -258,8 +259,8 @@ private:
     std::vector<Pending> pending_;   // loaded records not adopted, removed or dropped (carried into the next saves)
     std::vector<Opaque> opaque_;
     std::map<std::string, std::string> schemas_;   // registry -> the schema version its loaded bundle named
-    std::map<std::string, uint64_t> since_;       // (registry, field, persistent key, owner, kind) -> first saved revision
-    std::map<std::string, uint64_t> since_live_;  // the same by live key: an adopted record keeps its since when it moves
+    std::unordered_map<std::string, uint64_t> since_live_;  // (registry, field, live key, owner, kind) -> the revision
+                                                            // that first saved it (an adopted record keeps its since)
     std::vector<ReportRow> rows_;
     std::string kiln_;
     uint64_t loaded_at_ = 0;

@@ -95,15 +95,24 @@ public:
     size_t waiting(uint32_t peer) const;  // entries that changed for the peer and did not fit yet
 
 private:
+    struct Sent {
+        std::string text;  // the entry's JSON as sent
+        std::string gone;  // its removal item ({"r", "f", "k"})
+    };
     struct Peer {
-        std::map<std::string, std::string> sent;  // entry id -> the entry's JSON as sent
+        std::map<std::string, Sent> sent;  // entry id -> what it holds
         uint32_t seq = 0;
         size_t waiting = 0;
+        uint64_t version = 0, interest = 0;  // what its last pass saw: nothing moved since, nothing to do
     };
-    std::vector<Entry> entries_;
-    std::map<std::string, size_t> index_;  // entry id -> position in entries_
+    struct Cached {                        // one entry with holds, its JSON made once per update (not once per peer)
+        std::string id, text, gone;
+    };
+    std::vector<Cached> cached_;
+    std::map<Key, std::vector<size_t>> by_key_;  // key -> its entries in cached_ (a pass looks up only a peer's keys)
     std::map<uint32_t, Peer> peers_;
     uint32_t next_seq_ = 1;
+    uint64_t version_ = 1;  // moves at every update
 };
 
 // The client's side: the server's views as the updates left them.

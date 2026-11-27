@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Cost of G1b's parts on the host (-O2, no sanitizers; DESIGN 9.1, 9.2): staging and loading 16,000 saved records (a save's
 // share on the tick thread), a pump with 16,000 waiting keys, and the server's view pass (every 250 ms) for 64 peers
-// with 10,000 holds and with none. Prints the numbers; fails only when a pass is wildly over budget (a regression, not a
-// tight bound: runners differ). Run by test-gate-net.sh.
+// with 10,000 holds and with none. Prints the numbers; fails when a pass is over its budget (5x DESIGN 9.2's targets: host
+// runners differ and run loaded). Run by test-gate-net.sh.
 #include <chrono>
 #include <cstdio>
 #include <string>
@@ -79,8 +79,11 @@ int main() {
     const double pump_ms = ms(t);
     std::printf("bench: stage 16000 records %.2f ms (%zu KiB), load and re-arm them %.2f ms, a pump with 16000 waiting keys %.2f ms\n",
                 stage_ms, bytes / 1024, load_ms, pump_ms);
-    if (stage_ms > 500 || load_ms > 500 || pump_ms > 500) {
-        std::printf("FAIL bench: a G1b pass over 500 ms\n");
+    // DESIGN 9.2 estimates 2-5 ms for a save's staging of 16,000 records (on the tick thread, twice per autosave); this
+    // build measures ~2 us a record on a loaded host runner (the DOM encoder of the first version: 6 us). Budget: 50 ms
+    // for 16,000 (a few hundred records, the usual world, stay under 1 ms). A load happens once per world.
+    if (stage_ms > 50 || load_ms > 500 || pump_ms > 25) {
+        std::printf("FAIL bench: staging over 50 ms, a load over 500 ms or a pump over 25 ms\n");
         ++bad;
     }
 
@@ -120,8 +123,9 @@ int main() {
     std::printf("bench: view pass, 64 peers, no hold anywhere %.3f ms; 10000 holds: rebuild %.2f ms, 64 join snapshots of 200 "
                 "holds %.2f ms, a pass with nothing changed %.2f ms (%zu KiB sent)\n",
                 idle_ms, update_ms, join_ms, steady_ms, sent / 1024);
-    if (idle_ms > 50 || steady_ms > 500) {
-        std::printf("FAIL bench: a view pass over budget\n");
+    // a view pass runs every 250 ms on the tick thread: with nothing changed it must cost next to nothing
+    if (idle_ms > 1 || steady_ms > 5 || join_ms > 40) {
+        std::printf("FAIL bench: a view pass over budget (idle 1 ms, unchanged 5 ms, 64 joins 40 ms)\n");
         ++bad;
     }
     return bad;

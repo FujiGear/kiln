@@ -5,8 +5,8 @@
 #include "gate_net.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
-#include <set>
 
 #include "nlohmann/json.hpp"
 
@@ -79,7 +79,107 @@ bool key_of(const json& j, Key& k) {
     return true;
 }
 
-json entry_json(const Entry& e) {
+// The view entries are written directly (a world with 10,000 holds rebuilds them whenever a hold changes): the same
+// members entry_json has, in the order r, f, k, h.
+void put_str(std::string& o, std::string_view v) {
+    o += '"';
+    for (const char ch : v) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c == '"' || c == '\\') {
+            o += '\\';
+            o += ch;
+        } else if (c < 0x20) {
+            static const char* d = "0123456789abcdef";
+            o += "\\u00";
+            o += d[c >> 4];
+            o += d[c & 15];
+        } else {
+            o += ch;
+        }
+    }
+    o += '"';
+}
+template <class T>
+void put_num(std::string& o, T v) {
+    char b[40];
+    const auto r = std::to_chars(b, b + sizeof b, v);
+    o.append(b, r.ptr);
+}
+void put_value(std::string& o, const KilnContentValue& v) {
+    switch (v.type) {
+        case KILN_CV_BOOL: o += v.i != 0 ? "true" : "false"; return;
+        case KILN_CV_INT: put_num(o, v.i); return;
+        case KILN_CV_FLOAT:
+        case KILN_CV_TIME: {
+            if (!std::isfinite(v.f)) {
+                o += "null";
+                return;
+            }
+            if (v.type == KILN_CV_TIME) o += "{\"time\":";
+            const size_t at = o.size();
+            put_num(o, v.f);
+            if (o.find_first_of(".eE", at) == std::string::npos) o += ".0";
+            if (v.type == KILN_CV_TIME) o += '}';
+            return;
+        }
+        default: o += "null";
+    }
+}
+void put_key(std::string& o, const Key& k) {
+    o += '[';
+    put_num(o, k.kind);
+    o += ',';
+    put_num(o, k.a);
+    o += ',';
+    put_num(o, k.b);
+    o += ']';
+}
+std::string entry_text(const Entry& e) {
+    std::string o = "{\"r\":";
+    put_str(o, e.registry);
+    o += ",\"f\":";
+    put_str(o, e.field);
+    o += ",\"k\":";
+    put_key(o, e.key);
+    o += ",\"h\":[";
+    for (size_t i = 0; i < e.holds.size(); ++i) {
+        const Hold& h = e.holds[i];
+        if (i) o += ',';
+        o += "{\"m\":";
+        put_str(o, h.mod);
+        if (!h.label.empty() && h.label != h.mod) {
+            o += ",\"l\":";
+            put_str(o, h.label);
+        }
+        o += ",\"k\":";
+        put_num(o, h.kind);
+        o += ",\"g\":";
+        put_num(o, h.generation);
+        if (h.kind == KILN_GATE_PIN || h.kind == KILN_GATE_MIN || h.kind == KILN_GATE_RANGE) {
+            o += ",\"lo\":";
+            put_value(o, h.lo);
+        }
+        if (h.kind == KILN_GATE_MAX || h.kind == KILN_GATE_RANGE) {
+            o += ",\"hi\":";
+            put_value(o, h.hi);
+        }
+        o += '}';
+    }
+    o += "]}";
+    return o;
+}
+std::string gone_text(const Entry& e) {
+    std::string o = "{\"r\":";
+    put_str(o, e.registry);
+    o += ",\"f\":";
+    put_str(o, e.field);
+    o += ",\"k\":";
+    put_key(o, e.key);
+    o += '}';
+    return o;
+}
+
+[[maybe_unused]] json entry_json(const Entry& e) {
     json holds = json::array();
     for (const Hold& h : e.holds) {
         json o{{"m", h.mod}, {"k", h.kind}, {"g", h.generation}};
@@ -159,16 +259,25 @@ std::vector<Request> Outbox::take() {
 
 // ---- views: the server ----
 void Views::update(std::vector<Entry> entries) {
-    entries_ = std::move(entries);
-    index_.clear();
-    for (size_t i = 0; i < entries_.size(); ++i) index_[entry_id(entries_[i].registry, entries_[i].field, entries_[i].key)] = i;
+    ++version_;
+    cached_.clear();
+    by_key_.clear();
+    for (const Entry& e : entries) {
+        if (e.holds.empty()) continue;
+        Cached c;
+        c.id = entry_id(e.registry, e.field, e.key);
+        c.text = entry_text(e);
+        c.gone = gone_text(e);
+        by_key_[e.key].push_back(cached_.size());
+        cached_.push_back(std::move(c));
+    }
 }
 
 std::vector<Key> Views::keys() const {
-    std::set<Key> s;
-    for (const Entry& e : entries_)
-        if (!e.holds.empty()) s.insert(e.key);
-    return {s.begin(), s.end()};
+    std::vector<Key> out;
+    out.reserve(by_key_.size());
+    for (const auto& [k, list] : by_key_) out.push_back(k);
+    return out;
 }
 
 size_t Views::waiting(uint32_t peer) const {
@@ -180,62 +289,63 @@ void Views::forget(uint32_t peer) { peers_.erase(peer); }
 
 std::string Views::next(uint32_t peer, const std::vector<Key>& interest, size_t budget, bool reset) {
     Peer& p = peers_[peer];
+    // nothing moved since its last pass (the holds, its interest set) and nothing waits for room: nothing to do. The usual
+    // pass is this one, and it must cost next to nothing (every 250 ms, every peer)
+    uint64_t ih = 1469598103934665603ull;
+    for (const Key& k : interest) ih = (ih ^ (k.a * 0x9E3779B97F4A7C15ull + k.b * 31 + k.kind)) * 1099511628211ull;
+    if (!reset && p.waiting == 0 && p.version == version_ && p.interest == ih) return "";
+    p.version = version_;
+    p.interest = ih;
     if (reset) p.sent.clear();
-    const std::set<Key> want(interest.begin(), interest.end());
-    // what the peer should hold now: every entry with a hold whose key is in its interest set
-    std::map<std::string, const Entry*> desired;
-    for (const auto& [id, i] : index_) {
-        const Entry& e = entries_[i];
-        if (!e.holds.empty() && want.count(e.key)) desired[id] = &e;
-    }
-    json gone = json::array(), set = json::array();
-    std::vector<std::pair<std::string, std::string>> sent_now;  // entry id -> JSON (or "" for gone)
-    const std::string head = json{{"v", kVersion}, {"seq", 0xFFFFFFFFu}, {"prev", 0xFFFFFFFFu}, {"reset", reset}}.dump();
-    size_t used = head.size() + 32, left = 0;
+    // what the peer should hold now: the entries of the keys in its interest set (looked up, never a walk of the world)
+    std::map<std::string, const Cached*> desired;
+    for (const Key& k : interest)
+        if (auto it = by_key_.find(k); it != by_key_.end())
+            for (const size_t i : it->second) desired.emplace(cached_[i].id, &cached_[i]);
+    std::string gone, set;
+    size_t n_gone = 0, n_set = 0, left = 0;
+    std::vector<std::pair<std::string, const Cached*>> sent_now;  // entry id -> what was sent (null: gone)
+    size_t used = 96;  // the header
     // removals first: they never wait behind values
-    for (const auto& [id, text] : p.sent) {
+    for (const auto& [id, was] : p.sent) {
         if (desired.count(id)) continue;
-        const json g = json::parse(text, nullptr, false);
-        if (g.is_discarded()) continue;
-        json item{{"r", g["r"]}, {"f", g["f"]}, {"k", g["k"]}};
-        const size_t n = item.dump().size() + 1;
-        if (used + n > budget && (!gone.empty() || !set.empty())) {
+        const size_t n = was.gone.size() + 1;
+        if (used + n > budget && (n_gone || n_set)) {
             ++left;
             continue;
         }
         used += n;
-        gone.push_back(std::move(item));
-        sent_now.emplace_back(id, "");
+        if (n_gone++) gone += ',';
+        gone += was.gone;
+        sent_now.emplace_back(id, nullptr);
     }
-    for (const auto& [id, e] : desired) {
-        std::string text = entry_json(*e).dump();
-        if (auto it = p.sent.find(id); it != p.sent.end() && it->second == text) continue;
-        const size_t n = text.size() + 1;
-        if (used + n > budget && (!gone.empty() || !set.empty())) {
+    for (const auto& [id, c] : desired) {
+        if (auto it = p.sent.find(id); it != p.sent.end() && it->second.text == c->text) continue;
+        const size_t n = c->text.size() + 1;
+        if ((used + n > budget && (n_gone || n_set)) || n_gone + n_set >= kMaxUpdateEntries) {
             ++left;  // waits: the next update sends its state then (the newest one)
             continue;
         }
-        if (gone.size() + set.size() >= kMaxUpdateEntries) {
-            ++left;
-            continue;
-        }
         used += n;
-        set.push_back(json::parse(text));
-        sent_now.emplace_back(id, std::move(text));
+        if (n_set++) set += ',';
+        set += c->text;
+        sent_now.emplace_back(id, c);
     }
     p.waiting = left;
-    if (gone.empty() && set.empty() && !reset) return "";
-    for (auto& [id, text] : sent_now) {
-        if (text.empty()) p.sent.erase(id);
-        else p.sent[id] = std::move(text);
+    if (!n_gone && !n_set && !reset) return "";
+    for (const auto& [id, c] : sent_now) {
+        if (!c) p.sent.erase(id);
+        else p.sent[id] = Sent{c->text, c->gone};
     }
     const uint32_t prev = reset ? 0 : p.seq;
     p.seq = next_seq_++;
     if (next_seq_ == 0) next_seq_ = 1;
-    json o{{"v", kVersion}, {"seq", p.seq}, {"prev", prev}, {"reset", reset}};
-    if (!gone.empty()) o["gone"] = std::move(gone);
-    if (!set.empty()) o["set"] = std::move(set);
-    return o.dump();
+    std::string o = "{\"v\":" + std::to_string(kVersion) + ",\"seq\":" + std::to_string(p.seq) + ",\"prev\":" + std::to_string(prev) +
+                    ",\"reset\":" + (reset ? "true" : "false");
+    if (n_gone) o += ",\"gone\":[" + gone + "]";
+    if (n_set) o += ",\"set\":[" + set + "]";
+    o += "}";
+    return o;
 }
 
 // ---- views: the client ----

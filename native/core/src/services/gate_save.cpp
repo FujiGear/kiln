@@ -5,6 +5,7 @@
 #include "gate_save.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstring>
 
@@ -73,17 +74,6 @@ bool unhex(const std::string& s, uint8_t* out, size_t n) {
 
 // A value in JSON: null (none), a bool, an integer (INT), a number with a fraction or exponent (FLOAT), {"time": s},
 // {"guid": hex}, or an array (a list field). The JSON number form keeps int and float apart (50 vs 50.0).
-ojson value_json(const Value& v) {
-    if (!v.list.empty()) return ojson::parse(v.list, nullptr, false);
-    switch (v.type) {
-        case kCvBool: return ojson(v.i != 0);
-        case kCvInt: return ojson(v.i);
-        case kCvFloat: return std::isfinite(v.f) ? ojson(v.f) : ojson(nullptr);
-        case kCvTime: return ojson{{"time", v.f}};
-        case kCvGuid: return ojson{{"guid", hex(v.guid, 16)}};
-        default: return ojson(nullptr);
-    }
-}
 bool value_of(const ojson& j, Value& v) {
     v = Value{};
     if (j.is_null()) return true;
@@ -131,34 +121,138 @@ bool known_member(const std::string& k) {
     return false;
 }
 
-ojson record_json(const Record& r) {
-    ojson o;
-    o["key"] = r.key;
-    o["field"] = r.field;
-    o["name"] = r.name;
-    o["owner"] = r.owner;
-    o["generation"] = r.generation;
-    o["kind"] = r.kind == Kind::Hold ? "hold" : "once";
-    if (r.kind == Kind::Hold) {
-        if (const char* h = hold_name(r.hold)) o["hold"] = h;
-        if (r.hold == kHoldPin || r.hold == kHoldMin || r.hold == kHoldRange) o["lo"] = value_json(r.lo);
-        if (r.hold == kHoldMax || r.hold == kHoldRange) o["hi"] = value_json(r.hi);
-        if (const char* c = cadence_name(r.cadence)) o["cadence"] = c;
+// ---- the writer: JSON text written directly (a staging of 16,000 records runs on the tick thread, twice per autosave;
+// a DOM per record cost 20x as much). The same form a DOM would write: members in the design's order, integers as
+// integers, a float always with a fraction or an exponent (50.0), strings escaped as JSON.
+void put_str(std::string& o, std::string_view v) {
+    o += '"';
+    for (const char ch : v) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        switch (c) {
+            case '"': o += "\\\""; break;
+            case '\\': o += "\\\\"; break;
+            case '\b': o += "\\b"; break;
+            case '\f': o += "\\f"; break;
+            case '\n': o += "\\n"; break;
+            case '\r': o += "\\r"; break;
+            case '\t': o += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    static const char* d = "0123456789abcdef";
+                    o += "\\u00";
+                    o += d[c >> 4];
+                    o += d[c & 15];
+                } else {
+                    o += ch;
+                }
+        }
     }
-    o["removal"] = r.removal == kRemovalKeep ? "keep" : "revert";
-    o["base"] = value_json(r.base);
-    o["last"] = value_json(r.last);
-    o["since"] = r.since;
-    if (r.game.count != 0) o["game"] = ojson{{"count", r.game.count}, {"last", value_json(r.game.last)}, {"step", r.game.step}};
-    if (r.missed != 0) o["missed"] = r.missed;
-    if (!r.parked.empty()) o["parked"] = r.parked;
+    o += '"';
+}
+void put_int(std::string& o, int64_t v) {
+    char b[24];
+    const auto r = std::to_chars(b, b + sizeof b, v);
+    o.append(b, r.ptr);
+}
+void put_uint(std::string& o, uint64_t v) {
+    char b[24];
+    const auto r = std::to_chars(b, b + sizeof b, v);
+    o.append(b, r.ptr);
+}
+void put_float(std::string& o, double v) {
+    if (!std::isfinite(v)) {
+        o += "null";
+        return;
+    }
+    char b[40];
+    const auto r = std::to_chars(b, b + sizeof b, v);  // shortest text that reads back as the same double
+    const std::string_view t(b, static_cast<size_t>(r.ptr - b));
+    o += t;
+    if (t.find_first_of(".eE") == std::string_view::npos) o += ".0";  // 50.0 stays a float when read back
+}
+void put_value(std::string& o, const Value& v) {
+    if (!v.list.empty()) {
+        const ojson j = ojson::parse(v.list, nullptr, false);
+        o += j.is_discarded() ? std::string("null") : j.dump();
+        return;
+    }
+    switch (v.type) {
+        case kCvBool: o += v.i != 0 ? "true" : "false"; break;
+        case kCvInt: put_int(o, v.i); break;
+        case kCvFloat: put_float(o, v.f); break;
+        case kCvTime: o += "{\"time\":"; put_float(o, v.f); o += '}'; break;
+        case kCvGuid: o += "{\"guid\":"; put_str(o, hex(v.guid, 16)); o += '}'; break;
+        default: o += "null";
+    }
+}
+void put_record(std::string& o, const Record& r) {
+    o += "{\"key\":";
+    put_str(o, r.key);
+    o += ",\"field\":";
+    put_uint(o, r.field);
+    o += ",\"name\":";
+    put_str(o, r.name);
+    o += ",\"owner\":";
+    put_str(o, r.owner);
+    o += ",\"generation\":";
+    put_uint(o, r.generation);
+    o += r.kind == Kind::Hold ? ",\"kind\":\"hold\"" : ",\"kind\":\"once\"";
+    if (r.kind == Kind::Hold) {
+        if (const char* h = hold_name(r.hold)) {
+            o += ",\"hold\":\"";
+            o += h;
+            o += '"';
+        }
+        if (r.hold == kHoldPin || r.hold == kHoldMin || r.hold == kHoldRange) {
+            o += ",\"lo\":";
+            put_value(o, r.lo);
+        }
+        if (r.hold == kHoldMax || r.hold == kHoldRange) {
+            o += ",\"hi\":";
+            put_value(o, r.hi);
+        }
+        if (const char* c = cadence_name(r.cadence)) {
+            o += ",\"cadence\":\"";
+            o += c;
+            o += '"';
+        }
+    }
+    o += r.removal == kRemovalKeep ? ",\"removal\":\"keep\"" : ",\"removal\":\"revert\"";
+    o += ",\"base\":";
+    put_value(o, r.base);
+    o += ",\"last\":";
+    put_value(o, r.last);
+    o += ",\"since\":";
+    put_uint(o, r.since);
+    if (r.game.count != 0) {
+        o += ",\"game\":{\"count\":";
+        put_uint(o, r.game.count);
+        o += ",\"last\":";
+        put_value(o, r.game.last);
+        o += ",\"step\":";
+        put_uint(o, r.game.step);
+        o += '}';
+    }
+    if (r.missed != 0) {
+        o += ",\"missed\":";
+        put_uint(o, r.missed);
+    }
+    if (!r.parked.empty()) {
+        o += ",\"parked\":";
+        put_str(o, r.parked);
+    }
     if (!r.extra.empty()) {
         const ojson x = ojson::parse(r.extra, nullptr, false);
         if (x.is_object())
             for (const auto& [k, v] : x.items())
-                if (!known_member(k)) o[k] = v;
+                if (!known_member(k)) {
+                    o += ',';
+                    put_str(o, k);
+                    o += ':';
+                    o += v.dump();
+                }
     }
-    return o;
+    o += '}';
 }
 
 template <class T>
@@ -244,15 +338,23 @@ bool operator==(const Value& a, const Value& b) {
 }
 
 std::string encode(const Bundle& b) {
-    ojson o;
-    o["format"] = kFormat;
-    o["registry"] = b.registry;
-    o["schema"] = b.schema;
-    o["kiln"] = b.kiln;
-    ojson recs = ojson::array();
-    for (const Record& r : b.records) recs.push_back(record_json(r));
-    o["records"] = std::move(recs);
-    return o.dump();
+    std::string o;
+    o.reserve(128 + b.records.size() * 240);
+    o += "{\"format\":";
+    put_int(o, kFormat);
+    o += ",\"registry\":";
+    put_str(o, b.registry);
+    o += ",\"schema\":";
+    put_str(o, b.schema);
+    o += ",\"kiln\":";
+    put_str(o, b.kiln);
+    o += ",\"records\":[";
+    for (size_t i = 0; i < b.records.size(); ++i) {
+        if (i) o += ',';
+        put_record(o, b.records[i]);
+    }
+    o += "]}";
+    return o;
 }
 
 DecodeResult decode(std::string_view text) {
@@ -333,7 +435,13 @@ const char* migration_token(Migration m) {
 // ---- the engine ----
 namespace {
 std::string live_text(const Key& k) {
-    return std::to_string(k.kind) + ":" + std::to_string(k.a) + "." + std::to_string(k.b);
+    char b[64];
+    char* p = std::to_chars(b, b + 20, k.kind).ptr;
+    *p++ = ':';
+    p = std::to_chars(p, p + 20, k.a).ptr;
+    *p++ = '.';
+    p = std::to_chars(p, b + sizeof b, k.b).ptr;
+    return std::string(b, p);
 }
 const char* kind_text(Kind k) { return k == Kind::Hold ? "hold" : "once"; }
 // the stable token a refusal starts with ("gate:unmapped: not mapped on this build" -> "gate:unmapped")
@@ -348,7 +456,19 @@ bool key_refusal(const std::string& reason) {   // the core says the matched key
 
 std::string Engine::since_key(const std::string& registry, uint32_t field, const std::string& key, const std::string& owner,
                               Kind kind) const {
-    return registry + '\n' + std::to_string(field) + '\n' + key + '\n' + owner + '\n' + kind_text(kind);
+    std::string s;
+    s.reserve(registry.size() + key.size() + owner.size() + 24);
+    s += registry;
+    s += '\n';
+    char b[12];
+    s.append(b, std::to_chars(b, b + sizeof b, field).ptr);
+    s += '\n';
+    s += key;
+    s += '\n';
+    s += owner;
+    s += '\n';
+    s += kind_text(kind);
+    return s;
 }
 
 OwnerState Engine::owner_state(const std::string& mod) {
@@ -384,7 +504,6 @@ void Engine::close() {
     pending_.clear();
     opaque_.clear();
     schemas_.clear();
-    since_.clear();
     since_live_.clear();
     rows_.clear();
     loaded_ = window_over_ = false;
@@ -500,7 +619,6 @@ void Engine::load(const std::vector<std::pair<std::string, std::string>>& bundle
             Pending p;
             p.registry = registry;
             p.rec = rec;
-            since_[since_key(registry, rec.field, rec.key, rec.owner, rec.kind)] = rec.since;
             bool known = false;
             const Migration m = core_.migrate_record(registry, p.rec, known);
             if (!known) {
@@ -561,11 +679,14 @@ void Engine::pump(uint64_t now_ms) {
 std::vector<std::pair<std::string, std::string>> Engine::stage(uint32_t revision, uint64_t now_ms) {
     pump(now_ms);
     std::map<std::string, Bundle> out;
-    std::map<std::string, bool> live_ids;  // since_key of every live record: a carried record of the same identity is superseded
+    std::unordered_map<std::string, bool> live_ids;  // since_key of every live record, when records are carried: a carried
+                                                     // record of the same identity is superseded
     for (const std::string& registry : core_.registries()) {
         const std::string schema = core_.schema(registry);
         std::vector<LiveRecord> live;
         core_.records(registry, live);
+        out[registry].records.reserve(live.size() + pending_.size());
+        since_live_.reserve(since_live_.size() + live.size());
         for (const LiveRecord& lr : live) {
             std::string text;
             if (!host_.persist(registry, lr.key, text) && !core_.persist_key(registry, lr.field, lr.key, text)) {
@@ -587,14 +708,10 @@ std::vector<std::pair<std::string, std::string>> Engine::stage(uint32_t revision
             r.base = lr.base;
             r.last = lr.last;
             r.game = lr.game;
-            const std::string sk = since_key(registry, r.field, text, r.owner, r.kind);
             const std::string lk = since_key(registry, r.field, live_text(lr.key), r.owner, r.kind);
-            if (auto it = since_live_.find(lk); it != since_live_.end()) r.since = it->second;
-            else if (auto jt = since_.find(sk); jt != since_.end()) r.since = jt->second;
-            else r.since = revision;
-            since_live_[lk] = r.since;
-            since_[sk] = r.since;
-            live_ids[sk] = true;
+            auto [it, fresh] = since_live_.try_emplace(lk, revision);
+            r.since = it->second;
+            if (!pending_.empty()) live_ids.emplace(since_key(registry, r.field, text, r.owner, r.kind), true);
             Bundle& b = out[registry];
             b.registry = registry;
             b.schema = schema;
