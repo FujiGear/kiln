@@ -1408,8 +1408,8 @@ typedef struct EmfApi {
     bool (*world_setting_get)(const char* key, double* value); /* now; false: unknown key or no server world */
     bool (*world_setting_set)(const char* key, double value, uint32_t flags); /* true: queued for the next server
         step, flags EMF_WS_PERSIST or 0; false (logged): unknown key, a value that is not a finite number (or not a
-        whole one where the setting is), other flag bits, no server world. No range since Kiln 0.2.0-dev.32 (a value
-        outside min..max is kept as it is, never clamped) */
+        whole one where the setting is, or past the game's 64-bit count), other flag bits, no server world. No range
+        since Kiln 0.2.0-dev.32 (a value outside min..max is kept as it is, never clamped) */
     bool (*world_setting_reset)(const char* key, uint32_t flags); /* back to the world's own value; key NULL or
         "all": every setting. With EMF_WS_PERSIST the kept value is forgotten too */
     bool (*on_world_setting_changed)(EmfWorldSettingCallback cb, void* user); /* cb runs once per changed setting
