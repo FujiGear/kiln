@@ -116,6 +116,22 @@ public sealed class ReplayGateTests : IDisposable
     }
 
     [Fact]
+    public void A_list_cut_to_its_budget_says_so_and_what_it_left_out_is_never_called_missing()
+    {
+        var rows = string.Join(",", Enumerable.Range(0, 120).Select(i => $$"""{"who": "shroudforge:package_{{i:000}}", "state": "ran"}"""));
+        using var doc = JsonDocument.Parse("{\"format\": 1, \"packages\": [" + rows + "]}");
+        var server = ReplayGate.FromSync(doc.RootElement, out var left)!;
+        Assert.True(left > 0 && server.Length <= ReplayGate.MaxValueBytes && server.EndsWith(",+", StringComparison.Ordinal), server[^40..]);
+        var listed = ReplayGate.Decode(server)!;
+        Assert.Equal(120 - left, listed.Count);
+        Assert.Equal(Enumerable.Range(0, listed.Count).Select(i => $"shroudforge:package_{i:000}"), listed.Keys.OrderBy(k => k, StringComparer.Ordinal));  // a prefix
+        // the client replays package_119, which the server's cut list does not reach: not "this server does not have that package"
+        Assert.Empty(ReplayGate.Differences(server, "1:shroudforge:package_119=r:0123456789abcdef", false));
+        // one the server's list holds is compared as before
+        Assert.Contains("its Lua runs on the server", Assert.Single(ReplayGate.Differences(server, "1:shroudforge:package_000=r:0123456789abcdef", false)));
+    }
+
+    [Fact]
     public void Replay_sync_opts_in_what_the_server_replays_and_keeps_the_rest()
     {
         var path = ReplayGate.OptInPath();

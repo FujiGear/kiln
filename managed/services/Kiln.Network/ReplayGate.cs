@@ -20,7 +20,8 @@ internal static partial class ReplayGate
 {
     /// <summary>The handshake property: <c>1:</c> then <c>&lt;who&gt;=r:&lt;16 hex&gt;</c> (replayed, the digest of the recorded effect: its fields and values), <c>=a</c> (its Lua
     /// ran) or <c>=f</c> (its Lua failed and it is not replayed), comma-separated in ordinal order of who (<c>shroudforge:&lt;id&gt;</c>,
-    /// <c>eml:&lt;id&gt;</c>). <c>1:</c> alone: the start lists no package. Absent: an older Kiln, or a start whose stage did not run.</summary>
+    /// <c>eml:&lt;id&gt;</c>); a list cut to <see cref="MaxValueBytes"/> lists a prefix and ends in the part <c>+</c>. <c>1:</c> alone: the
+    /// start lists no package. Absent: an older Kiln, or a start whose stage did not run.</summary>
     internal const string Key = "kiln.registry.replay";
     /// <summary>WELCOME: <c>1</c> when the server's replay sync is on.</summary>
     internal const string SyncKey = "kiln.registry.replay.sync";
@@ -71,7 +72,8 @@ internal static partial class ReplayGate
 
     /// <summary>The property's value from the registry's start snapshot's <c>replaySync</c> object
     /// (<c>{"format": 1, "packages": [{"who", "state": "ran"|"replayed"|"failed", "record"}]}</c>): null when it is not one. Whole entries
-    /// within <see cref="MaxValueBytes"/>; <paramref name="left"/>: how many did not fit (they are not compared).</summary>
+    /// within <see cref="MaxValueBytes"/>: a list that does not fit is a prefix of the ordinal order ending in the part <c>+</c>;
+    /// <paramref name="left"/>: how many did not fit (they are not compared, and the peer knows nothing of them).</summary>
     internal static string? FromSync(JsonElement sync, out int left)
     {
         left = 0;
@@ -93,26 +95,45 @@ internal static partial class ReplayGate
             };
             if (code != null) rows.TryAdd(who, code);
         }
+        var all = new StringBuilder("1:");
+        foreach (var (who, code) in rows) all.Append(all.Length > 2 ? "," : "").Append(who).Append('=').Append(code);
+        if (all.Length <= MaxValueBytes) return all.ToString();
+        // review-j3c: cut to its budget, a prefix of the ordinal order ending in the marker "+": the peer then knows that a package
+        // after the last one listed is not known, never that this side does not have it
         var sb = new StringBuilder("1:");
-        var first = true;
+        var listed = 0;
         foreach (var (who, code) in rows)
         {
-            var cost = (first ? 0 : 1) + who.Length + 1 + code.Length;
-            if (sb.Length + cost > MaxValueBytes) { left++; continue; }
-            if (!first) sb.Append(',');
+            var cost = (listed == 0 ? 0 : 1) + who.Length + 1 + code.Length;
+            if (sb.Length + cost > MaxValueBytes - 2) break;
+            if (listed > 0) sb.Append(',');
             sb.Append(who).Append('=').Append(code);
-            first = false;
+            listed++;
         }
-        return sb.ToString();
+        left = rows.Count - listed;
+        return sb.Append(listed == 0 ? "+" : ",+").ToString();
     }
 
     /// <summary>A peer's property back: who -> state. Null: absent, malformed or another version (compares nothing).</summary>
-    internal static Dictionary<string, Package>? Decode(string? value)
+    internal static Dictionary<string, Package>? Decode(string? value) => Decode(value, out _);
+
+    /// <summary>The same, and <paramref name="cutAfter"/>: for a list cut to its budget (it ends in the part <c>+</c>), the last package
+    /// it lists ("" when none): a package after it in ordinal order is not known on that side. Null when the list is whole.</summary>
+    internal static Dictionary<string, Package>? Decode(string? value, out string? cutAfter)
     {
+        cutAfter = null;
         if (value is null || !value.StartsWith("1:", StringComparison.Ordinal) || value.Length > MaxValueBytes) return null;
         var d = new Dictionary<string, Package>(StringComparer.Ordinal);
-        foreach (var part in value[2..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+        var parts = value[2..].Split(',', StringSplitOptions.RemoveEmptyEntries);
+        string? last = null;
+        for (var i = 0; i < parts.Length; i++)
         {
+            var part = parts[i];
+            if (part == "+" && i == parts.Length - 1)
+            {
+                cutAfter = last ?? "";
+                break;
+            }
             var eq = part.LastIndexOf('=');
             if (eq <= 0) return null;
             var who = part[..eq];
@@ -128,9 +149,14 @@ internal static partial class ReplayGate
             };
             if (p is null) return null;
             d[who] = p.Value;
+            if (last is null || string.CompareOrdinal(who, last) > 0) last = who;
         }
         return d;
     }
+
+    /// <summary>A package a side's cut list does not reach (review-j3c): not listed, and after the last one it lists, so that side's state of
+    /// it is not known (never "does not have that package").</summary>
+    private static bool Unknown(string who, bool listed, string? cutAfter) => !listed && cutAfter is not null && string.CompareOrdinal(who, cutAfter) > 0;
 
     /// <summary>"big_stacks (ShroudForge package)", as the Conflicts page names one.</summary>
     internal static string Label(string who)
@@ -146,13 +172,14 @@ internal static partial class ReplayGate
     internal static List<string> Differences(string? server, string? client, bool sync)
     {
         var lines = new List<string>();
-        var s = Decode(server);
-        var c = Decode(client);
+        var s = Decode(server, out var sCut);
+        var c = Decode(client, out var cCut);
         if (s is null || c is null) return lines;
         foreach (var who in s.Keys.Union(c.Keys).OrderBy(k => k, StringComparer.Ordinal))
         {
             var hs = s.TryGetValue(who, out var sp);
             var hc = c.TryGetValue(who, out var cp);
+            if (Unknown(who, hs, sCut) || Unknown(who, hc, cCut)) continue;  // past a side's cut (review-j3c): not known there
             var sr = hs && sp.State == State.Replayed;
             var cr = hc && cp.State == State.Replayed;
             var name = Label(who);
