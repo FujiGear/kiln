@@ -325,4 +325,20 @@ public sealed class NativeAttributionTests : IDisposable
         Assert.Single(_events.OfType<NativeTamedEvent>());
         Assert.Contains(_logged, l => l.Contains("did not remove") && l.Contains("spawn.destroy"));
     }
+
+    // kiln.creatures could not name the animal when the watch first saw it (not ready yet): its id is read again, or a
+    // mod's hook on it never applies.
+    [Fact]
+    public void A_creature_id_unknown_at_first_sight_is_read_again()
+    {
+        var fox = new EntityId(3002);
+        _w.AddDog(fox);
+        var seen = new List<NativeTamingProgressEvent>();
+        using var h = NativeTaming.Hook("my-mod:fox", new NativeTamingHook { Progress = seen.Add });
+        for (var i = 0; i < 10; i++) Tick();
+        _w.Ids[fox] = "my-mod:fox";
+        _w.Set(fox, NativeTamingRuntime.StateEat, bait: 0, progress: 1);
+        Tick();
+        Assert.Equal("my-mod:fox", Assert.Single(seen).CreatureId);
+    }
 }

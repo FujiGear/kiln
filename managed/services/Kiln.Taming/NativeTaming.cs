@@ -732,6 +732,7 @@ internal static class NativeTamingRuntime
                 Watched[e] = first;
                 continue;
             }
+            was.CreatureId ??= s.CreatureId;   // kiln.creatures could not name it at first sight: read again until it can
             Named(e, was);
             if (observe && (eating || was.Eating || s.Progress != was.Progress)) Observe(e, was, eating, ref hosts);
             if (s.Progress != was.Progress)
