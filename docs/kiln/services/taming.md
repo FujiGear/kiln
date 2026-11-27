@@ -60,7 +60,8 @@ Fields and bounds:
 | `SummonPet` | true | with a pet |
 | `HoldRefundsSeconds` | 0 (no hold) | 0 to 86400: with `RefundOnFail` or `Escrow`, how long Kiln holds a refund for an owner who left ([below](#costs-and-the-refund-policy)) |
 
-The same in JSON: `Taming.DefineJson(json)`, one object or an array ([modding/taming.md](../modding/taming.md)).
+The same in JSON: `Taming.DefineJson(json)`, one object or an array ([modding/taming.md](../modding/taming.md)); the
+schema is `schema/kiln-taming.schema.json` (kiln lint and the editor check `tamings/*.json` with it).
 
 ## An attempt
 

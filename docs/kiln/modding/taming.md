@@ -37,6 +37,11 @@ JSON, the same definition (`Taming.DefineJson`; one object or an array):
   "refund": "refundOnFail", "removeTarget": true, "summonPet": true, "holdRefundsSeconds": 0 }
 ```
 
+The schema is [`schema/kiln-taming.schema.json`](../../../schema/kiln-taming.schema.json) (page:
+[schemas/kiln-taming.md](schemas/kiln-taming.md)): keep your tamings in `tamings/*.json` and `kiln lint` and the editor
+check them (comments and trailing commas allowed, as `DefineJson` reads them); read the file and pass its text to
+`Taming.DefineJson` in `OnLoad`.
+
 **A refund for a player who left** is your choice too: with `RefundOnFail` or `Escrow`, `holdRefundsSeconds` (C#
 `HoldRefundsSeconds`, default 0: none) is how long Kiln holds the refund of an owner who is not in game when the attempt
 ends, and gives it to the same character once they are back in the same server world (`TamingRefundsReturnedEvent`;
