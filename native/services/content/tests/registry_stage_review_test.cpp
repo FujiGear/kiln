@@ -618,6 +618,32 @@ void warm_on_request(const std::string& dir) {
     plain.warm();
     check(plain.read(2, "items", "game:plank", "maxStack", &value) == KILN_OK && value == "20", "without a worker the first use prepares as before");
 }
+// review of J1b: the view service asks for a warm once, at its first call after the stage (phase start). A first call that lands
+// in the live handoff (the installer copying the runner's maps, right after phase start) must still get the base prepared on the
+// worker: warm() declined there, and nothing asked again, so the first stable read decoded on its caller's thread after all.
+void warm_during_the_live_handoff(const std::string& dir) {
+    TreeView view = world(); Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections);
+    env.prepare_live = true;
+    int opens = 0, posts = 0;
+    std::thread::id opener;
+    auto source = env.source;
+    env.source = [&](std::string* why) { ++opens, opener = std::this_thread::get_id(); return source(why); };
+    std::thread worker;
+    env.post_work = [&](std::function<void()> fn) { ++posts; worker = std::thread(std::move(fn)); };
+    stage::Runner runner(std::move(env));
+    bool handed = false;
+    runner.set_live([&](const stage::LiveHandoff&) { handed = true; runner.warm(); });  // the view service's first call, meanwhile
+    runner.run({}); runner.finish({});
+    if (worker.joinable()) worker.join();
+    check(handed && posts == 1, "a warm asked for during the live handoff is posted (posts " + std::to_string(posts) + ")");
+    check(opens == 1 && opener != std::this_thread::get_id(), "the worker prepared the base once the handoff was over");
+    std::string value;
+    check(runner.read(2, "items", "game:plank", "maxStack", &value) == KILN_OK && value == "20" && opens == 1,
+          "the first read takes the prepared base: no decode on the caller's thread");
+    runner.warm();
+    check(posts == 1, "warm() still posts at most once per start");
+}
 // J1b: a base preparation in progress (seconds on the game's data) holds back no other runner call: it decodes outside the
 // runner's lock. A second first user waits for it and reads the same base (one preparation).
 void preparation_holds_back_no_other_call(const std::string& dir) {
@@ -1240,6 +1266,7 @@ int main(int argc, char** argv) {
         {"NS1 registry_users_decode_at_the_stage", [&] { registry_users_decode_at_the_stage(dir); }},
         {"J1b view_readers_decode_at_the_stage", [&] { view_readers_decode_at_the_stage(dir); }},
         {"J1b warm_on_request", [&] { warm_on_request(dir); }},
+        {"J1b review warm_during_the_live_handoff", [&] { warm_during_the_live_handoff(dir); }},
         {"J1b preparation_holds_back_no_other_call", [&] { preparation_holds_back_no_other_call(dir); }},
         {"P2 full_live_base_uses_cache", [&] { full_live_base_uses_cache(dir); }},
         {"P2 cache_without_entry_metadata_is_rejected", [&] { cache_without_entry_metadata_is_rejected(dir); }},

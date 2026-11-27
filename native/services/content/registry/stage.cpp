@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <functional>
 #include <iterator>
+#include <thread>
 
 #include "services/kiln_caps.h"
 #include "../../../core/src/services/boot_gamedata.h"
@@ -995,11 +996,20 @@ void Runner::warm() {
     if (!d.env.post_work || !d.env.prepare_live) return;
     {
         std::lock_guard lk(d.mu);
-        if (phase_.load() < Phase::Start || d.full_live || d.warm_posted || d.installing_live || !d.inputs.empty() || !d.lazy_error.empty()) return;
+        // review of J1b: a warm asked for during the live handoff is posted too, its job waiting for the handoff to end; the view
+        // service asks once, right after phase start, which is where the handoff runs
+        if (phase_.load() < Phase::Start || d.full_live || d.warm_posted || !d.inputs.empty() || !d.lazy_error.empty()) return;
         d.warm_posted = true;
     }
     // the runner outlives the job: kiln-content.dll's runner is never destroyed (a test joins its worker first)
     d.env.post_work([this] {
+        for (;;) {  // the installer copies the runner's maps outside its lock (finish): a preparation then is refused, so wait
+            {
+                std::lock_guard lk(d_->mu);
+                if (!d_->installing_live) break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
         const auto t0 = std::chrono::steady_clock::now();
         std::string why;
         const bool ok = prepare_live(nullptr, &why);

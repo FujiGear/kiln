@@ -226,7 +226,8 @@ class Runner {
     // use) finds it ready; a read meanwhile waits for that preparation, never runs its own. The view service calls it at its
     // first call, finish() when Kiln.Host's order names a mod that reads registry views ("views": true) whose base the stage
     // could not read (such a mod makes the stage decode it at resources-ready, as a registry user does). Nothing when
-    // the base is not deferred, already prepared or being prepared, or the start cannot prepare it. Any thread.
+    // the base is not deferred, already prepared or being prepared, or the start cannot prepare it; during the live handoff
+    // the job waits for the handoff to end (review of J1b). Any thread.
     void warm();
     Phase phase() const { return phase_.load(); }
     uint64_t generation() const;
