@@ -229,6 +229,37 @@ public sealed class DefinitionTests : IDisposable
         finally { PetsRuntime.Brains = was; }
     }
 
+    // review of PETS-2: the pet-body mark outlived its world. The roster forgets a world's bodies when it ends without
+    // retiring them (they went with it), so their ids stayed marked: a creature of the next world that got such an id was a
+    // "pet body" (Kiln.Blocks never ran its brain and dropped its moves, Pets.Adopt refused it AlreadyAPet)
+    [Fact]
+    public void A_pet_body_mark_holds_in_its_own_world_only()
+    {
+        var was = PetsRuntime.WorldEpochNow;
+        ulong epoch = 1;
+        PetsRuntime.WorldEpochNow = () => epoch;
+        var old = new EntityId(41001);
+        var now = new EntityId(41002);
+        try
+        {
+            PetsRuntime.BodyMade(old);
+            Assert.True(PetsRuntime.IsPetBody(old));
+            epoch = 2;   // the world ended, another started
+            Assert.False(PetsRuntime.IsPetBody(old));
+            PetsRuntime.BodyMade(now);
+            Assert.True(PetsRuntime.IsPetBody(now));
+            Assert.False(PetsRuntime.IsPetBody(old));
+            PetsRuntime.BodyGone(now);
+            Assert.False(PetsRuntime.IsPetBody(now));
+        }
+        finally
+        {
+            PetsRuntime.BodyGone(old);
+            PetsRuntime.BodyGone(now);
+            PetsRuntime.WorldEpochNow = was;
+        }
+    }
+
     // PETS-2 item 2: wildlife and farm animals walk and can be pets; they cannot be the game's enemy guard (no enemy AI)
     [Fact]
     public void Wildlife_and_farm_animals_can_be_pets_that_walk_but_never_the_games_guard()

@@ -300,8 +300,7 @@ internal sealed partial class GamePetWorld : IPetWorld
         if (body.WorldEpoch != WorldEpoch)
         {
             _live.Remove(body.Generation);
-            PetsRuntime.BodyGone(body.Entity.Id);
-            return true;  // another world: nothing of it is here to remove
+            return true;  // another world: nothing of it is here to remove (its pet-body mark went with that world; the id may be this world's pet now)
         }
         if (!Detach(body, cause)) return false;   // producers revoked; a rider gets its two steps to get off first
         try
