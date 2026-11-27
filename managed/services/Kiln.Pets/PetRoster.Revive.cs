@@ -139,6 +139,7 @@ internal sealed partial class PetRoster
                 {
                     if (_world.Read(lying).Exists && !_world.Retire(lying, PetChangeCause.Channel)) return;   // tried again next step
                     Mutate(p, Guid.Empty, PetChangeCause.Channel, s => s.Decor = null, bump: false);
+                    return;   // placed at the next step: the world's entity query may still see the removed body in this one
                 }
                 var spot = _world.SafeGround(p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id);
                 if (spot is null)

@@ -138,4 +138,24 @@ public sealed class AdoptTests : IDisposable
         Step(3);
         Assert.True(stay.Result.Ok, stay.Result.Reason);
     }
+
+    // lab r2: the game's peaceful wildlife (a tameable dog) has no Health component; such a body is no down by its reading
+    [Fact]
+    public void A_body_with_no_health_at_all_is_never_downed_by_its_health_but_still_when_it_is_lost()
+    {
+        _world.Sources[5008] = new PetSourceReading(true, false, false, Dog, 0, 0);
+        var pet = Adopt(5008).Pet!.Id;
+        Step(10);
+        var live = _roster.Get(pet)!;
+        Assert.Equal(PetPresence.Live, live.Presence);
+        var body = _world.Bodies[live.Body.Id.Value];
+        body.NoHealth = true;
+        body.Health = 0;
+        body.Max = 0;
+        Step(5);
+        Assert.Equal((PetLife.Ready, PetPresence.Live), (_roster.Get(pet)!.Life, _roster.Get(pet)!.Presence));
+        _world.Bodies.Remove(body.Entity);
+        Step(5);
+        Assert.Equal(PetLife.Downed, _roster.Get(pet)!.Life);
+    }
 }

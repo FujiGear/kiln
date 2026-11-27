@@ -247,6 +247,8 @@ internal sealed partial class GamePetWorld : IPetWorld
             reason = why;
             return PetBodyPoll.Failed;
         }
+        // a body with no health at all (peaceful wildlife: no Health component) is ready once its lease is
+        if (info.Value.NoHealth && !info.Value.Dead && control == PetBodyPoll.Ready) return PetBodyPoll.Ready;
         if (info.Value.HealthMax > 0 && info.Value.Health > 0 && !info.Value.Dead && control == PetBodyPoll.Ready)
         {
             if (!tag.HealthSet)
@@ -270,19 +272,22 @@ internal sealed partial class GamePetWorld : IPetWorld
     {
         var info = Inspect(body.Entity.Id);
         if (info is null || body.WorldEpoch != WorldEpoch) return new PetBodyReading(false, 0, 0, false, false, default);
-        var (hp, max, dead, pos) = info.Value;
-        return new PetBodyReading(true, hp, max, dead, NativeDownPending(body), pos, ProtectionLost(body), ControlLost(body));
+        var (hp, max, dead, pos, none) = info.Value;
+        return new PetBodyReading(true, hp, max, dead, NativeDownPending(body), pos, ProtectionLost(body), ControlLost(body), none);
     }
 
-    private static (int Health, int HealthMax, bool Dead, WorldPosition Position)? Inspect(EntityId e)
+    private static (int Health, int HealthMax, bool Dead, WorldPosition Position, bool NoHealth)? Inspect(EntityId e)
     {
         try
         {
             if (!Spawn.Exists(e)) return null;
             var c = Creatures.Of(e).Inspect();
             World.TryGetPosition(e, out var pos);
-            if (c is null) return (0, 0, false, pos);
-            return (c.Health, c.HealthMax, c.State == EnemyState.Dead, pos);
+            if (c is { HealthMax: > 0 }) return (c.Health, c.HealthMax, c.State == EnemyState.Dead, pos, false);
+            // a body with no enemy AI state (wildlife, a farm animal): the engine's own health (kiln.combat), when it has one;
+            // the game's peaceful wildlife has no Health component at all (lab r2: a tameable dog)
+            if (Combat.TryGetHealth(e, out var h) && h.Max > 0) return (h.Current, h.Max, h.Dead, pos, false);
+            return (c?.Health ?? 0, c?.HealthMax ?? 0, c?.State == EnemyState.Dead, pos, !World.Has(e, "Health"));
         }
         catch (Exception x) when (x is NotSupportedException or InvalidOperationException)
         {

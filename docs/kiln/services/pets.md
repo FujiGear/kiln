@@ -155,7 +155,10 @@ kind; no boss, villager or creature of no known kind: `CreatureUnsupported`). A 
 and leased like any other: the broker's PetFollow removes its SteeringAgent (its wildlife program steers through it), so
 Kiln's follower walks it; it has no enemy AI, so the broker needs no AI-off layer for it. It never fights: an attack order
 answers `CannotFight` (no lease, no threat), and `EngineGuard` (the game's enemy guard) is refused at `Define`. The
-native hit rule protects it as any pet.
+native hit rule protects it as any pet. The game's peaceful wildlife (a tameable dog, lab r2) has **no Health component**:
+its body is ready once its lease is, shows no health (0/0) and is never downed by a reading of its health (only a lost
+body, the engine's dead flag or a latched down count); the native death guard, which works on Health, has nothing to
+guard there.
 
 `Pets.Adopt(owner, definition, creature, request, options)` makes a pet record over a creature in the world: a wild or
 farm animal its owner tamed, or any creature a mod gives a player. Checks, in order, before anything changes: the

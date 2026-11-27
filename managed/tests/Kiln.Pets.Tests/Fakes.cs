@@ -28,7 +28,7 @@ internal sealed class FakeWorld : IPetWorld
     {
         public uint Entity;
         public int Health = 100, Max = 100;
-        public bool Dead, DownPending, ProtectionLost;
+        public bool Dead, DownPending, ProtectionLost, NoHealth;
         public string? ControlLost;
         public WorldPosition Position;
         public int ReadyIn;
@@ -108,7 +108,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public PetBodyReading Read(PetBody body) =>
         Bodies.TryGetValue(body.Entity.Id.Value, out var b) && body.WorldEpoch == WorldEpoch
-            ? new PetBodyReading(true, b.Health, b.Max, b.Dead, b.DownPending, b.Position, b.ProtectionLost, b.ControlLost)
+            ? new PetBodyReading(true, b.Health, b.Max, b.Dead, b.DownPending, b.Position, b.ProtectionLost, b.ControlLost, b.NoHealth)
             : new PetBodyReading(false, 0, 0, false, false, default);
 
     public readonly Dictionary<CharacterKey, int> OwnerHp = [];

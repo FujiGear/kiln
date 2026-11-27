@@ -41,10 +41,12 @@ internal sealed class PetBody(EntityRef entity, ulong worldEpoch, ulong generati
 /// <param name="Position">Where it is.</param>
 /// <param name="ProtectionLost">Kiln can no longer protect it (its rows or a capability went away).</param>
 /// <param name="ControlLost">A lease of the pet's ended without its asking (the broker failed it): why; null otherwise.</param>
+/// <param name="NoHealth">The body has no health at all (the game's peaceful wildlife has no Health component): it cannot be
+/// hurt to a down; only a lost body, the engine's dead flag or a latched down count.</param>
 internal readonly record struct PetBodyReading(bool Exists, int Health, int HealthMax, bool Dead, bool DownPending, WorldPosition Position, bool ProtectionLost = false,
-    string? ControlLost = null)
+    string? ControlLost = null, bool NoHealth = false)
 {
-    public bool Lethal => Exists && (Dead || DownPending || Health <= 0);
+    public bool Lethal => Exists && (Dead || DownPending || (!NoHealth && Health <= 0));
 }
 
 internal enum PetBodyPoll { Pending, Ready, Failed }
