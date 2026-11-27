@@ -5,8 +5,8 @@
   "gameBuild": "1287369",
   "steamBuild": "26430253",
   "verified": true,
-  "proof": "kilnctl regproof (2026-11-27 13:24:10Z): first build (no reflection diff); formulas 10/10; round trip 262/277 fields; ids 0 kept, 28516 added, 0 removed, 0 GUID changes; rows ok 262/277 (15 unproven)",
-  "regmapDigest": "effd0a09c8ed2063f73f6dd9d7171644774a88a3ab76ae71969e9eb0ee4b4d99",
+  "proof": "kilnctl regproof (2026-11-27 17:04:03Z): first build (no reflection diff); formulas 10/10; round trip 270/285 fields; ids 0 kept, 29379 added, 0 removed, 0 GUID changes; rows ok 270/285 (15 unproven)",
+  "regmapDigest": "48d6e675dfe6d77ad2a6e6dfff853fcd5e75be70c306157e55dfa5c18bd077f7",
   "provenBy": "lab",
   "layouts": {
     "keen::BalancingTable": "0xe9f12710",
@@ -36,6 +36,7 @@
     "keen::enemy::EnemyArsenalResource": "0x30a5d455"
   },
   "rows": {
+    "abilities.length": "ok",
     "abilities.timing.buff": "ok",
     "abilities.timing.cost": "ok",
     "abilities.timing.hit": "ok",
@@ -88,8 +89,10 @@
     "balance.xpPerLevel": "ok",
     "buffs.duration": "ok",
     "buffs.kind": "ok",
+    "buffs.magnitude": "ok",
     "buffs.saved": "ok",
     "buffs.stacking": "ok",
+    "buffs.tick.interval": "ok",
     "creatures.arsenal": "ok",
     "creatures.damage.multiplier": "ok",
     "creatures.damage.perPlayer": "ok",
@@ -190,6 +193,9 @@
     "drops.entries[].count.min": "ok",
     "drops.entries[].item": "ok",
     "drops.entries[].weight": "ok",
+    "impacts.kind": "ok",
+    "impacts.lifetime": "ok",
+    "impacts.pushBack": "ok",
     "items.armor.blunt": "ok",
     "items.armor.cut": "ok",
     "items.armor.fire": "ok",
@@ -217,6 +223,8 @@
     "items.fuel.burnTime": "unproven",
     "items.hasArmor": "ok",
     "items.hasDamage": "ok",
+    "items.launch.lift": "ok",
+    "items.launch.speed": "ok",
     "items.levels.max": "ok",
     "items.levels.min": "ok",
     "items.manaCost": "ok",
@@ -491,6 +499,31 @@
         "guid": "783fc511-0fb1-4662-949e-f8a1d00ce5a6",
         "id": "game:base_animal_wildlife_flying",
         "registry": "creatures"
+      },
+      {
+        "guid": "4807ba92-9a8f-44e5-b3d1-69867b6fb1ab",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged",
+        "registry": "impacts"
+      },
+      {
+        "guid": "53431928-2ca5-483e-b286-837aa68c9217",
+        "id": "game:explosion_enemy_mushroom_sporecloud_big_death",
+        "registry": "impacts"
+      },
+      {
+        "guid": "760b378e-a5e2-456e-91a6-cda7e192bfb1",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary",
+        "registry": "impacts"
+      },
+      {
+        "guid": "7ab831ae-2c10-41ce-83ea-46b03ab17299",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged",
+        "registry": "impacts"
+      },
+      {
+        "guid": "c7505379-96b6-4594-92a6-7669b51db500",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow",
+        "registry": "impacts"
       },
       {
         "guid": "023b8911-d151-4d56-887b-40c0f09da660",
@@ -870,6 +903,46 @@
         "registry": "creatures"
       },
       {
+        "guid": "88615f56-587b-4eb8-95d0-aa2e07865623",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary~88615f56",
+        "registry": "impacts"
+      },
+      {
+        "guid": "983c94e6-94c2-4db7-b17f-5b4909ca875b",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary~983c94e6",
+        "registry": "impacts"
+      },
+      {
+        "guid": "98933d96-bde3-4a98-9f35-d5b8f933bb58",
+        "id": "game:explosion_enemy_mushroom_sporecloud_big_death~98933d96",
+        "registry": "impacts"
+      },
+      {
+        "guid": "d66ffc3c-b2d3-428a-88ad-3e1a09f343be",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow~d66ffc3c",
+        "registry": "impacts"
+      },
+      {
+        "guid": "dd17a648-30d0-4868-8596-0718907abc1a",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged~dd17a648",
+        "registry": "impacts"
+      },
+      {
+        "guid": "e1d92262-abdd-45a9-9c43-d6ff2f024f61",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged~e1d92262",
+        "registry": "impacts"
+      },
+      {
+        "guid": "f7ae8928-2024-4204-ad11-2bb04d188429",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged~f7ae8928",
+        "registry": "impacts"
+      },
+      {
+        "guid": "f7e3f47c-d44d-449f-86fe-6d9856e0669a",
+        "id": "game:base_enemy_spawner_crittereggcluster~f7e3f47c",
+        "registry": "impacts"
+      },
+      {
         "guid": "1d18b507-c5ba-4d37-8c46-c58ddde298a1",
         "id": "game:prop_wetland_bamboo_cage_02_a~1d18b507",
         "registry": "templates"
@@ -1094,6 +1167,20 @@
     "perks.damage.wood": "when the game reads a perk's damage bonus is not traced yet"
   },
   "kinds": {
+    "buffs.magnitude": {
+      "float": "proven (37 entries on this build)",
+      "sint32": "proven (19 entries on this build)"
+    },
+    "buffs.tick.interval": {
+      "float": "none on this build",
+      "sint32": "none on this build",
+      "time": "proven (16 entries on this build)"
+    },
+    "impacts.pushBack": {
+      "enum": "proven (267 entries on this build)",
+      "float": "none on this build",
+      "sint32": "none on this build"
+    },
     "items.manaCost": {
       "float": "none on this build",
       "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)",
