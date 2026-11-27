@@ -71,9 +71,21 @@ def check_table(table, registries):
     errs = []
     if not isinstance(table, dict) or table.get("views") != 1:
         return ["regmap/views.json: \"views\" is not 1"]
-    types = table.get("types") or {}
+    def section(key):  # kiln.content refuses a section that is not an object (the whole table is then unused)
+        rows = table.get(key, {})
+        if not isinstance(rows, dict):
+            errs.append(f"\"{key}\" is not an object")
+            return {}
+        return rows
+
+    def rows_of(key, view, rows):
+        if not isinstance(rows, dict):
+            errs.append(f"{key}.{view} is not an object")
+            return {}
+        return rows
+
     seen = {}
-    for view, t in types.items():
+    for view, t in section("types").items():
         if view in registries:
             errs.append(f"types.{view}: a registry's name is never an advanced view's")
         if not NAME.match(view):
@@ -85,12 +97,14 @@ def check_table(table, registries):
         else:
             seen[t] = view
     for key in ("fields", "removed"):
-        for view, rows in (table.get(key) or {}).items():
-            for field, value in (rows or {}).items():
+        for view, rows in section(key).items():
+            for field, value in rows_of(key, view, rows).items():
                 if not PATH.match(field) or not isinstance(value, str) or not value:
                     errs.append(f"{key}.{view}.{field}: not a Kiln field with a text value")
-    for view, fields in (table.get("values") or {}).items():
-        for field, names in (fields or {}).items():
+    for view, fields in section("values").items():
+        if view in registries:  # a stable view's values are its schema's: kiln.content never applies such a row
+            errs.append(f"values.{view}: a registry's values are its schema's, never the alias table's")
+        for field, names in rows_of("values", view, fields).items():
             if not PATH.match(field) or not isinstance(names, dict):
                 errs.append(f"values.{view}.{field}: not a Kiln field with its values")
                 continue

@@ -72,6 +72,16 @@ class ViewsCheck(unittest.TestCase):
         self.assertTrue(any("two Kiln names" in e for e in errs), errs)
         self.assertEqual(vc.check_table(EMPTY, {"items"}), [])
 
+    def test_rows_kiln_content_ignores_or_refuses_fail(self):
+        # review of J1b: a registry's values are its schema's (kiln.content never applies a values row to a stable view), and a
+        # section or view that is not an object is refused by kiln.content (the whole table unused): the check says so, in its
+        # own words, instead of passing or stopping with a traceback
+        errs = vc.check_table(dict(EMPTY, values={"items": {"rarity": {"common": "Common"}}}), {"items"})
+        self.assertTrue(any("values.items" in e and "registry" in e for e in errs), errs)
+        for bad in ({"values": []}, {"values": {"quest": 1}}, {"fields": {"quest": "x"}}, {"types": []}):
+            errs = vc.check_table(dict(EMPTY, **bad), {"items"})
+            self.assertTrue(errs and all(e.startswith("regmap/views.json: ") for e in errs), (bad, errs))
+
     def test_the_committed_table_passes(self):
         table = json.loads((REPO / "regmap" / "views.json").read_text(encoding="utf-8"))
         registries = {p.stem for p in (REPO / "schema" / "registry").glob("*.json") if p.stem != "ids.lock"}
