@@ -2427,6 +2427,56 @@ void plan_cache_never_trusts_a_damaged_entry(const std::string& dir) {
     check(plan_run(files, dir).hit, "a damaged index loses nothing: the plan is found by its key");
 }
 
+// review-p3x: a header or index that is JSON with a member of another type (a hand edit, another tool's file) is damaged like
+// any other: ignored with a warning, never thrown out of the stage (resources-ready has no handler: the start would end there)
+void plan_cache_header_of_another_type(const std::string& dir) {
+    Files files;
+    const PlanRun first = plan_run(files, dir);
+    std::string rel;
+    for (const auto& [k, v] : files.data)
+        if (k.rfind("plan-cache/", 0) == 0 && k != "plan-cache/index.json") rel = k;
+    check(!rel.empty(), "the kept plan's file");
+    const std::string good = files.data[rel];
+    const size_t nl = good.find('\n');
+    const json header = json::parse(good.substr(0, nl));
+    auto start = [&](const std::string& how) {
+        PlanRun r;
+        try {
+            r = plan_run(files, dir);
+        } catch (const std::runtime_error&) {
+            throw;  // a check of plan_run
+        } catch (const std::exception& e) {
+            check(false, how + ": the stage threw (" + e.what() + ")");
+        }
+        return r;
+    };
+    for (const auto& [member, value] : std::vector<std::pair<std::string, json>>{{"format", 1}, {"key", 7}, {"format", nullptr}, {"key", json::array()}}) {
+        json h = header;
+        h[member] = value;
+        files.data[rel] = h.dump() + good.substr(nl);
+        const std::string how = "the header's " + member + " is " + value.dump();
+        const PlanRun r = start(how);
+        check(!r.hit && same_part(r.report) == same_part(first.report), how + ": ignored, the start composes and gives the same: " + plan_line(r));
+        bool said = false;
+        for (const std::string& l : r.log) said = said || (l.rfind("1 registry: plan cache: ", 0) == 0 && l.find("is ignored") != std::string::npos);
+        check(said, how + ": a warning names the file and why");
+        check(files.data[rel] == good, how + ": the plan is kept again, whole");
+    }
+    // the index: read at a miss (what differs), after a start keeps its plan and after a hit
+    for (const json& idx : {json{{"format", 1}, {"kept", json::array()}}, json{{"format", "kiln-plan-cache 1"}, {"kept", json::array({{{"key", std::string(64, 'a')}, {"bytes", 1}, {"parts", 5}}})}}}) {
+        files.data["plan-cache/index.json"] = idx.dump();
+        files.data.erase(rel);  // a miss: the index is read for what differs
+        const std::string how = "the index " + idx.dump();
+        const PlanRun miss = start(how + " at a miss");
+        check(miss.miss && same_part(miss.report) == same_part(first.report), how + ": the start composes: " + plan_line(miss));
+        check(files.data.count(rel) && files.data[rel] == good, how + ": its plan is kept");
+        files.data["plan-cache/index.json"] = idx.dump();
+        const PlanRun hit = start(how + " at a hit");
+        check(hit.hit, how + ": a damaged index loses no plan: " + plan_line(hit));
+        check(plan_cache::read_index(files.data["plan-cache/index.json"]).size() >= 1, how + ": the index is written again");
+    }
+}
+
 void plan_cache_is_bounded(const std::string& dir) {
     Files files;
     files.data["plan-cache/stray.json"] = "{}";  // a file no index names (another Kiln's, a lost index)
@@ -2618,6 +2668,7 @@ int main(int argc, char** argv) {
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
         {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},
+        {"plan_cache_header_of_another_type", [&] { plan_cache_header_of_another_type(dir); }},
         {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},

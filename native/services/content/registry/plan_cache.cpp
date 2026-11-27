@@ -475,13 +475,20 @@ std::string entry_text(const std::string& key, const json& parts, const Plan& p)
     return header.dump() + "\n" + body;
 }
 
+// A text member of j, or empty when it is missing or of another type (json::value throws on another type: a hand-edited
+// header or index must read as damaged, never throw out of the stage; review-p3x).
+static std::string text_of(const json& j, const char* k) {
+    const auto it = j.find(k);
+    return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
+}
+
 bool read_entry(const std::string& text, const std::string& key, const Schema& schema, Plan* out, std::string* why) {
     const size_t nl = text.find('\n');
     if (nl == std::string::npos) return *why = "it is not a plan entry (cut short or damaged)", false;
     const json h = json::parse(std::string_view(text).substr(0, nl), nullptr, false);
     if (!h.is_object()) return *why = "its header is not JSON (damaged)", false;
-    if (h.value("format", std::string()) != kFormat) return *why = "another format", false;
-    if (h.value("key", std::string()) != key) return *why = "it is another start's plan", false;
+    if (text_of(h, "format") != kFormat) return *why = "another format", false;
+    if (text_of(h, "key") != key) return *why = "it is another start's plan", false;
     const std::string_view body = std::string_view(text).substr(nl + 1);
     if (!h.contains("bytes") || !h["bytes"].is_number_unsigned() || h["bytes"].get<size_t>() != body.size())
         return *why = "its plan is not as long as its header says (cut short)", false;
@@ -495,7 +502,7 @@ bool read_entry(const std::string& text, const std::string& key, const Schema& s
 std::vector<Kept> read_index(const std::string& text) {
     std::vector<Kept> out;
     const json j = json::parse(text, nullptr, false);
-    if (!j.is_object() || j.value("format", std::string()) != kFormat || !j.contains("kept") || !j["kept"].is_array()) return out;
+    if (!j.is_object() || text_of(j, "format") != kFormat || !j.contains("kept") || !j["kept"].is_array()) return out;
     for (const json& k : j["kept"]) {
         if (!k.is_object() || !k.contains("key") || !k["key"].is_string() || k["key"].get<std::string>().size() != 64 || !k.contains("bytes") ||
             !k["bytes"].is_number_unsigned())

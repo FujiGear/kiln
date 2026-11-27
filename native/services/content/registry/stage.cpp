@@ -966,6 +966,7 @@ struct Runner::Impl {
                 {"verified", rm.verified()}, {"schema", plan_cache::schema_digest(schema)}, {"base", base_id}, {"archive", sha_hex(named)},
                 {"inputs", sha_hex(mods.dump())}, {"old", old_key}, {"fronts", front_candidates}};
     }
+    size_t plan_bytes = 0;  // a hit: its entry's length (plan_touch lists it again in an index that lost it)
     // The kept plan of this key, or none (a miss; a damaged entry is ignored, said, and kept again after this start composes).
     std::optional<plan_cache::Plan> plan_lookup(const std::string& key, const json& parts) {
         const std::string rel = plan_cache::file_of(key);
@@ -994,6 +995,7 @@ struct Runner::Impl {
         log(0, "registry: plan cache: this start's inputs have a kept plan (" + short_hash(key) + ", " + std::to_string(p.result.fields.size()) +
                    " field(s), " + std::to_string((text->size() + 1023) / 1024) + " KiB read and checked in " + ms_text(ms() - t0) +
                    "): the edits are not composed again");
+        plan_bytes = text->size();
         return p;
     }
     // Runs fn on the report writer's thread (a plan of thousands of fields is megabytes of JSON), or here without one.
@@ -1037,16 +1039,16 @@ struct Runner::Impl {
                        std::to_string(now.size()) + " plan(s) kept" + (removed ? ", " + std::to_string(removed) + " removed" : std::string()) + ")");
         });
     }
-    // After a hit: the plan is the newest again (it is kept longest).
-    void plan_touch(const std::string& key) {
-        off_stage([key, read = env.read_data, write = env.write_data] {
+    // After a hit: the plan is the newest again (it is kept longest). An index that lost it (damaged, removed, another tool's)
+    // lists it again, so the next start that keeps a plan does not take its file for a stray one (review-p3x).
+    void plan_touch(const std::string& key, const json& parts, size_t bytes) {
+        off_stage([key, parts, bytes, read = env.read_data, write = env.write_data] {
             const auto idx = read(plan_cache::kIndex);
-            if (!idx) return;
-            std::vector<plan_cache::Kept> kept = plan_cache::read_index(*idx), now;
+            std::vector<plan_cache::Kept> kept = idx ? plan_cache::read_index(*idx) : std::vector<plan_cache::Kept>{}, now;
             std::vector<std::string> gone;
             const auto it = std::find_if(kept.begin(), kept.end(), [&](const plan_cache::Kept& k) { return k.key == key; });
-            if (it == kept.end() || it == kept.begin()) return;
-            plan_cache::keep(kept, *it, &now, &gone);
+            if (it != kept.end() && it == kept.begin()) return;
+            plan_cache::keep(kept, it != kept.end() ? *it : plan_cache::Kept{key, parts, bytes}, &now, &gone);
             write(plan_cache::kIndex, plan_cache::index_text(now));
         });
     }
@@ -2122,7 +2124,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             }
     }
     if (to_keep) d.plan_keep(plan_key, plan_parts, std::move(*to_keep));
-    else if (cached) d.plan_touch(plan_key);
+    else if (cached) d.plan_touch(plan_key, plan_parts, d.plan_bytes);
     lap(&d.times.boot);
     std::lock_guard lk(d.mu);
     if (first_use) d.lazy_source = std::move(first_use);
