@@ -5,7 +5,7 @@
   "gameBuild": "1287369",
   "steamBuild": "26430253",
   "verified": true,
-  "proof": "kilnctl regproof (2026-11-27 18:20:26Z): first build (no reflection diff); formulas 10/10; round trip 268/283 fields; ids 0 kept, 29124 added, 0 removed, 0 GUID changes; rows ok 268/283 (15 unproven)",
+  "proof": "kilnctl regproof (2026-11-27 23:12:51Z): first build (no reflection diff); formulas 10/10; round trip 268/283 fields; ids 0 kept, 29124 added, 0 removed, 0 GUID changes; rows ok 268/283 (15 unproven)",
   "regmapDigest": "d4431081ac5160481f966e14daf3f67b9a82b73fd1a4759cefab5d1e01c03c80",
   "provenBy": "lab",
   "layouts": {
@@ -1113,23 +1113,28 @@
     "items.manaCost": {
       "float": "none on this build",
       "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)",
-      "sint32": "proven (138 entries on this build)"
+      "sint32": "proven (138 entries on this build)",
+      "uint32": "none on this build"
     },
     "items.staminaCost": {
       "float": "none on this build",
-      "sint32": "proven (48 entries on this build)"
+      "sint32": "proven (48 entries on this build)",
+      "uint32": "none on this build"
     },
     "perks.value": {
       "float": "proven (128 entries on this build)",
-      "sint32": "proven (222 entries on this build)"
+      "sint32": "proven (222 entries on this build)",
+      "uint32": "none on this build"
     },
     "skills.amount": {
       "float": "proven (70 entries on this build)",
-      "sint32": "proven (81 entries on this build)"
+      "sint32": "proven (80 entries on this build)",
+      "uint32": "proven (1 entries on this build)"
     },
     "skills.amountPerLevel": {
       "float": "proven (65 entries on this build)",
-      "sint32": "none on this build"
+      "sint32": "none on this build",
+      "uint32": "none on this build"
     }
   }
 }

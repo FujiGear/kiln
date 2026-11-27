@@ -5,7 +5,7 @@
   "gameBuild": "1287369",
   "steamBuild": "26430625",
   "verified": true,
-  "proof": "kilnctl regproof --mirror (2026-11-27 18:20:35Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 283 rows the same as the server build's, 0 differ; rows ok 268/283 (15 unproven)",
+  "proof": "kilnctl regproof --mirror (2026-11-27 23:13:13Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 283 rows the same as the server build's, 0 differ; rows ok 268/283 (15 unproven)",
   "regmapDigest": "d4431081ac5160481f966e14daf3f67b9a82b73fd1a4759cefab5d1e01c03c80",
   "provenBy": "mirror",
   "layouts": {
