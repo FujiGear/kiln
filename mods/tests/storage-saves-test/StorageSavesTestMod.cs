@@ -89,10 +89,11 @@ public sealed class StorageSavesTestMod : Mod
         return t is { Exists: true } && at >= 0 ? t[$"components[{at}].canReceiveAreaDeposit"] : null;
     }
 
-    /// <summary>The one entity of a template at a recorded place (a placed chest does not move), or none.</summary>
+    /// <summary>The entity of a template at a recorded place (a placed chest does not move; the lab save's Magic chests stand 0.8 m
+    /// apart, so the radius is smaller than that), or none.</summary>
     private static EntityId At(Guid template, WorldPosition p)
     {
-        var found = Spawn.Find(template, p, 1.0, 4);
+        var found = Spawn.Find(template, p, 0.3, 4);
         return found.Count == 1 ? found[0] : EntityId.None;
     }
 
