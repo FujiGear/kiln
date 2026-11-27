@@ -642,8 +642,10 @@ internal sealed partial class PetRoster
     // ---- decorative bodies (PetDownedOutcome.Body) ----
 
     /// <summary>Every step: a decorative body lies only while its pet is downed at that anchor with its owner in game and its
-    /// definition loaded; it is held still, and retired the step that stops being so (a revive, a dismiss, a release, a
-    /// re-anchor, a logout, an unload). One the world lost is retired all the same (its guard row and broker binding, which
+    /// definition loaded, and while it is still inert: alive, its guard row holding (a withdrawn guard would leave a killable
+    /// creature with loot and XP) and its lease the broker's (an ended lease gives its AI and SteeringAgent back). It is held
+    /// still, and retired the step that stops being so (a revive, a dismiss, a release, a re-anchor, a logout, an unload, a
+    /// lost guard or lease: the pet keeps its bodyless anchor). One the world lost is retired all the same (its guard row and broker binding, which
     /// the native guard matches by world and entity id, go only with the retirement: never left for the next creature that
     /// gets the id).</summary>
     private void TidyDecor()
@@ -653,7 +655,7 @@ internal sealed partial class PetRoster
             if (p.Decor is not { } d) continue;
             var keep = p.Life == PetLife.Downed && p.Presence == PetPresence.RecoveryAnchor && p.Anchor is { } a &&
                        _world.OnlineOwner(p.Owner) is not null && PetsRuntime.Definition(p.Definition) is not null &&
-                       _world.Read(d) is { Exists: true } r && r.Position.DistanceTo(a) <= 2;
+                       _world.Read(d) is { Exists: true, Dead: false, ProtectionLost: false, ControlLost: null } r && r.Position.DistanceTo(a) <= 2;
             if (keep && _world.HoldDecor(d)) continue;
             if (!_world.Retire(d, PetChangeCause.Request)) continue;   // tried again next step
             Mutate(p, Guid.Empty, PetChangeCause.Request, s => s.Decor = null, bump: false);

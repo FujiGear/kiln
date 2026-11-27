@@ -112,6 +112,28 @@ public sealed class DecorTests : IDisposable
         Assert.Equal(PetPresence.RecoveryAnchor, _t.Roster.Get(p.Id)!.Presence);   // the bodyless anchor stays
     }
 
+    // review of PETS-2: a decorative body whose guard row was withdrawn (decisions.native_guards went off: every pet body is
+    // retired) or whose lease the broker ended (its AI and SteeringAgent given back) was kept lying, a killable creature with
+    // loot and XP or one walking off on its own program; one that died was kept as well
+    [Theory]
+    [InlineData("protection")]
+    [InlineData("control")]
+    [InlineData("dead")]
+    public void A_decorative_body_that_lost_its_guard_or_its_lease_goes_and_the_pet_keeps_its_bodyless_anchor(string lost)
+    {
+        var p = Downed("mod-a:lying");
+        var decor = p.DownedBody.Id.Value;
+        var b = _t.World.Bodies[decor];
+        if (lost == "protection") b.ProtectionLost = true;
+        else if (lost == "control") b.ControlLost = "ControlFailed: Failed: the broker ended it";
+        else b.Dead = true;
+        _t.Step(2);
+        var now = _t.Roster.Get(p.Id)!;
+        Assert.True(now.DownedBody.IsNone);
+        Assert.False(_t.World.Bodies.ContainsKey(decor));
+        Assert.Equal((PetLife.Downed, PetPresence.RecoveryAnchor), (now.Life, now.Presence));
+    }
+
     // lab r2/r3: the revive's placement counted the decorative body at the anchor in the way (NoSafeGround)
     [Fact]
     public void A_revive_does_not_count_the_decorative_body_in_the_way_and_replaces_it()
