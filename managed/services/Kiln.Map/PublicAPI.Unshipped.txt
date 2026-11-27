@@ -16,6 +16,7 @@ Kiln.MapActionRequest.Deconstruct(out string! Action, out string! Mod, out Kiln.
 Kiln.MapActionRequest.Equals(Kiln.MapActionRequest? other) -> bool
 override Kiln.MapActionRequest.Equals(object? obj) -> bool
 Kiln.MapActionRequest.FindGround(double fromHeight = 1500) -> Kiln.WorldPosition?
+Kiln.MapActionRequest.FindGroundAsync(double fromHeight = 1500, System.TimeSpan? timeout = null) -> System.Threading.Tasks.Task<Kiln.WorldPosition?>!
 override Kiln.MapActionRequest.GetHashCode() -> int
 Kiln.MapActionRequest.Height.get -> double?
 Kiln.MapActionRequest.Height.init -> void

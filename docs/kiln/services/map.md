@@ -84,8 +84,8 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
   message), refused (with the reason the player sees) or failed. Without `OnResult` Kiln shows a refusal or a failure as a
   toast.
 - `MapActionRequest`: the action and mod, the asking player (`Player`, `PlayerName`, `AccountId`: from the connection,
-  never from the message), the clicked `Position`, the `Marker`, the `Argument`, `Hosted`, and `FindGround()` (the ground
-  there when that part of the world is loaded, `queries.ground`).
+  never from the message), the clicked `Position`, the `Marker`, the `Argument`, `Hosted`, `FindGround()` (the ground
+  there in what the server has loaded, `queries.ground`) and `FindGroundAsync()` (loads the spot first, `Build.Load`).
 - **Dedicated server:** the request travels over Kiln.Network's channel `kiln:map` v1 (not required: players without it
   are not refused). **Hosted game:** client and server are this process: the request is served on the server world's
   tick thread with the host's own player as the sender, without the network.

@@ -43,21 +43,18 @@ public sealed class MapActionsSampleMod : Mod
         Context.Tick.Post += OnServerStep;
     }
 
-    // The map has no heights: on the ground when the server has that part of the world loaded; else high above it first
-    // (a long teleport with the game's checkpoint, as fast travel does), then down onto the ground once it has loaded.
-    private async Task<MapActionResult> TeleportHere(MapActionRequest r)
+    // The map has no heights: the ground there, loaded first when no player is near (FindGroundAsync); where it does not
+    // load in time, high above the spot first (a long teleport with the game's checkpoint, as fast travel does), then down
+    // onto the ground once it has loaded.
+    private static async Task<MapActionResult> TeleportHere(MapActionRequest r)
     {
         if (!Teleport.Available) return MapActionResult.Fail("teleports are not available on this server");
-        var ground = r.FindGround();
+        var ground = await r.FindGroundAsync();
         if (ground is null)
         {
             var up = await Teleport.To(r.Player, new WorldPosition(r.Position.X, 1200, r.Position.Z), new TeleportOptions { Checkpoint = true });
             if (!up.Ok) return MapActionResult.Fail(up.Reason);
-            for (var i = 0; i < 150 && ground is null; i++)  // up to 6 s
-            {
-                await Context.Scheduler.NextTick();
-                if (i % 5 == 4) ground = r.FindGround();
-            }
+            ground = await r.FindGroundAsync(timeout: TimeSpan.FromSeconds(6));
             if (ground is null) return MapActionResult.Fail("the ground there did not load in time");
         }
         var moved = await Teleport.To(r.Player, ground.Value with { Y = ground.Value.Y + 0.5 },

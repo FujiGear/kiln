@@ -63,10 +63,11 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
     /// <summary>The game is hosted by the player who asked: client and server are this process.</summary>
     public bool Hosted { get; init; }
 
-    /// <summary>The ground at <see cref="Position"/> on the server world, if that part of the world is loaded: the first
-    /// voxel surface below <paramref name="fromHeight"/> (rays of <c>Queries.MaxRayLength</c> metres, one below the other,
-    /// down to 200 m under the sea), or null (nothing loaded there, nothing found, or <c>queries.ground</c> is off). Tick
-    /// thread (where the handler runs).</summary>
+    /// <summary>The ground at <see cref="Position"/> on the server world as far as it is loaded now: the first voxel surface
+    /// below <paramref name="fromHeight"/> (rays of <c>Queries.MaxRayLength</c> metres, one below the other, down to 200 m
+    /// under the sea; a segment that is not loaded, high air for one, is skipped), or null (no surface found in what is
+    /// loaded, or <c>queries.ground</c> is off). Tick thread (where the handler runs). <see cref="FindGroundAsync"/> loads
+    /// the spot first.</summary>
     public WorldPosition? FindGround(double fromHeight = 1500)
     {
         try
@@ -75,8 +76,7 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
             for (var top = fromHeight; top > -200; top -= step - 1)
             {
                 var hit = Queries.GroundBelow(new WorldPosition(Position.X, top, Position.Z), step);
-                if (!hit.Ok) return null;                   // not loaded (or refused): nothing is known there
-                if (hit.Hit is { } h) return h.Position;
+                if (hit.Ok && hit.Hit is { } h) return h.Position;
             }
             return null;
         }
@@ -84,6 +84,34 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
         {
             return null;
         }
+    }
+
+    /// <summary><see cref="FindGround"/>, after asking the server to load the column under <see cref="Position"/>
+    /// (<c>Build.Load</c>) when nothing is found there yet: a spot far from every player is not loaded on a server. Null
+    /// when it did not load within <paramref name="timeout"/> (default 10 s) or has no surface. Tick thread, from a mod's
+    /// handler (it waits on that mod's steps).</summary>
+    public async Task<WorldPosition?> FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null)
+    {
+        if (FindGround(fromHeight) is { } now) return now;
+        var mod = ModContext.CurrentMod;
+        if (mod is null) return null;
+        try
+        {
+            var box = Build.BoxBetween(new WorldPosition(Position.X - 1, -200, Position.Z - 1),
+                new WorldPosition(Position.X + 1, fromHeight, Position.Z + 1));
+            if (!await Build.Load(box, timeout ?? TimeSpan.FromSeconds(10))) return null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or BuildException)
+        {
+            return null;
+        }
+        // the rays' own cell cache follows some steps after the tiles are there (docs/kiln/services/queries.md)
+        for (var i = 0; i < 50; i++)
+        {
+            if (FindGround(fromHeight) is { } g) return g;
+            await mod.Scheduler.NextTick();
+        }
+        return null;
     }
 }
 

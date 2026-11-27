@@ -20,8 +20,9 @@
     <ProjectReference Include="../Kiln.Client/Kiln.Client.csproj" Private="false" />
     <!-- MapPermission.Admin and MapPermission.Node -->
     <ProjectReference Include="../Kiln.Permissions/Kiln.Permissions.csproj" Private="false" />
-    <!-- MapActionRequest.FindGround -->
+    <!-- MapActionRequest.FindGround, FindGroundAsync -->
     <ProjectReference Include="../Kiln.Queries/Kiln.Queries.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Build/Kiln.Build.csproj" Private="false" />
     <InternalsVisibleTo Include="Kiln.Map.Tests" />
   </ItemGroup>
 </Project>

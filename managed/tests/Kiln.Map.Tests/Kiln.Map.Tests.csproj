@@ -25,5 +25,6 @@
     <ProjectReference Include="../../services/Kiln.Client/Kiln.Client.csproj" />
     <ProjectReference Include="../../services/Kiln.Permissions/Kiln.Permissions.csproj" />
     <ProjectReference Include="../../services/Kiln.Queries/Kiln.Queries.csproj" />
+    <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
   </ItemGroup>
 </Project>
