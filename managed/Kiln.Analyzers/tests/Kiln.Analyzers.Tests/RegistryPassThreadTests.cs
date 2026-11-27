@@ -310,6 +310,44 @@ public sealed class RegistryPassThreadTests
     }
 
     [Fact]
+    public async Task A_local_function_takes_the_entry_point_checks_around_its_calls()
+    {
+        // review of OWNER-CALLS: a local function runs where it is called (analyzers.md), so the checks of context.EntryPoint
+        // around its calls narrow it as they narrow the call's own code
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    if (context.EntryPoint == RegistryEntryPoint.WorldLoad) Greet();
+                    if (context.EntryPoint == RegistryEntryPoint.GameStart) return;
+                    Greet();
+                    Kiln.Registry.Registry.For(context).Alter(view => Greet());
+                    void Greet() => Chat.Broadcast("x");
+                }
+            }
+            """));
+        // one call that can run at GameStart is enough: reported in the local function, with the GameStart text
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    if (context.EntryPoint == RegistryEntryPoint.WorldLoad) Greet();
+                    Greet();
+                    void Greet() => Chat.Broadcast("x");
+                }
+            }
+            """);
+        Ids(d, "KILN101");
+        Assert.Contains("GameStart", d[0].GetMessage());
+    }
+
+    [Fact]
     public async Task Other_rules_keep_their_view_of_a_pass()
     {
         // KILN105 still reports a blocking call in a stage callback as a game thread's (the rule is KILN101's only)

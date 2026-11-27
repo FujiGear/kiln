@@ -630,10 +630,27 @@ internal sealed class ThreadClassifier
                         use = WithTaskHome(use, expr, model, ct, visiting);
                     }
                 }
+                // a call in an OnRegistry pass (KILN101): the checks of context.EntryPoint around the call narrow the points
+                // the local function runs at, as they narrow the call's own code (review of OWNER-CALLS)
+                if (use.Kind == ThreadKind.Off && use.Pass is { } p)
+                {
+                    var narrowed = p.At(p.Points & PointsAt(id, p.Method, model, ct));
+                    use = new ThreadContext(ThreadKind.Off, narrowed.Text, use.Task, use.Home, narrowed);
+                }
                 (uses ??= new List<ThreadContext>()).Add(use);
             }
             if (uses is null || uses.Count == 0)
                 return OuterFunction(lf) is { } outer ? EntryContext(outer, model, ct, visiting) : ThreadContext.Unknown;
+            // every call in the same pass: the local function runs at the points of all of them (InPass reads its own checks,
+            // and leaves it unknown when no point off the tick is left)
+            if (uses.All(u => u.Kind == ThreadKind.Off && u.Pass is { } up && up.Method == uses[0].Pass!.Method))
+            {
+                var points = 0;
+                foreach (var u in uses) points |= u.Pass!.Points;
+                var joined = uses[0].Pass!.At(points);
+                var meet = Meet(uses);
+                return new ThreadContext(ThreadKind.Off, joined.Text, meet.Task, meet.Home, joined);
+            }
             return Meet(uses);
         }
         finally
