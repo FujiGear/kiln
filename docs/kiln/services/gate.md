@@ -1,0 +1,213 @@
+# The Gate (`kiln.gate`)
+
+`native/core/abi/services/kiln_gate.h` (public, v1), `native/core/src/gate_internal.h` (Kiln's binders,
+`kiln.internal.gate` v1), `native/core/src/services/gate_core.{h,cpp}` (the core), `gate_service.cpp` (the in-core service),
+`gate_host.h` (the core's own seams). Since 0.2.0-dev.32 round 3. Design: `out/gate-design/DESIGN.md` of the wave
+(sections 1, 5.1, 9). C#: `Kiln.Gate` (lane G2).
+
+The owner's goal: "all game data, including live, goes through the registries and the registries should be updated live
+for live states. Registries should be the only gate that interacts with game data." The Gate is that one path. Every Kiln
+service that knows a game area registers a **binder** for it; only binder code dereferences game memory. Mods, plugins,
+native mods and hosted loaders read and write through the Gate (directly, through `Kiln.Gate`, or through an old API that
+became a front-end of it). The Gate holds the policy: owners, order, the queue, holds, the journal, removal, the report,
+budgets and sides. It knows no game layout.
+
+## Fields and refs
+
+Every value is a field of a space, named by one text form (the report uses it too):
+
+| Space | Ref | Key |
+|---|---|---|
+| definitions | `items[game:material_t1_wood_logs].maxStack` | a Kiln id (interned by the Gate) |
+| instance | `creatureState[e:4711.3].health`, `worldState[world].timeOfDay` | the registry's key (entity, character, item, holder, world, pet) |
+| frame | `frame[e:4711.3].transform.position` | a live entity |
+| event | `event[ImpactStarting].damage` | none (no per-cast key) |
+| raw (Advanced) | `raw[addr:0x7ff6...:4]`, `raw[sym:<sigdb name>+0x18:4]`, `raw[game:<view>/<id>/<member path>]` | address and length |
+| assets | `assets[game:texture/<guid>].source` | an asset id |
+| declared | `<mod>:lootTables[<id>].weight` | the declaring mod's ids |
+
+`resolve(ref)` gives the field (`KilnGateField`: its handle `id`, space, type, holds, cadence, flags, side, mapping, world and
+key kind, and `reason` when it cannot be written here) and the binary key (`KilnGateKey`). A ref without a key
+(`creatureState.health`) resolves the field alone. Hot paths keep the handle and pass binary keys. Handles are stable for the
+process while the binder is loaded.
+
+## Owners and generations
+
+Every call names its `KilnOwner`. Owner 0 (the core) is refused. The Gate binds an owner to:
+- a **mod**: the owner's core id without its kind prefix, lower case (`mod:BigStacks` gives `bigstacks`), as kiln.registry does;
+- a **kind**: a Kiln mod (`mod:`), a native mod (`native:`), a plugin (`plugin:`, `early:`), a hosted package
+  (`emf:`, `shroudforge:`, `eml:`, `set:`, `shroudtopia:`, `greeneye:`, `enshwick:`, `flame:`, `dllmod:`, `ember:`, `sfi:`), or
+  a Kiln service (`service:kiln-<name>` and the core's `kiln.<name>`, labelled `kiln.<name>`);
+- a **generation**: 0 for a mod built before the Gate (its relative ops keep the game-value base), 1 for one built for it
+  (they stack on the value beneath). The order rows from Kiln.Host (`"gate": 0|1`, passed on through
+  `kiln.internal.gate` `set_mod_order`) decide for mods. `declare_generation` decides for plugins and native mods. Hosted
+  packages are always 0, Kiln's own services are 1, and anything else is 0.
+
+`bind_foreign(host, loader, package)` gives a hosting plugin one sub-owner per package (reported `emf:big_stacks`,
+generation 0). The same three arguments give the same owner, and revoking the host revokes its sub-owners.
+
+## Writes
+
+| Kind | Applies | Re-applied | On the owner's removal |
+|---|---|---|---|
+| `KILN_GATE_ONCE` | at the next Gate turn of the field's world | never: the game carries on from it | reverted when the field still holds the value Kiln wrote for that mod, else kept and reported `drifted` |
+| hold (`hold()`: PIN, MIN, MAX, RANGE) | at the next turn, then at the field's cadence | until released | released; reverted as a ONCE against the value the hold left |
+| definitions (a `LAYERED` kind) | as the binder's layer (kiln.content's store and live registry) | the binder's recomposition | the binder's (its owner revoke) |
+| `KILN_GATE_ACTION` | at the next turn, through the game's own code (give, damage, spawn, ...) | never | nothing to revert; reported |
+| `KILN_GATE_RAW_WRITE` / `RAW_PATCH` (Advanced) | write: next turn (`KILN_GATE_NOW`: at once, on the world thread); patch: at once | a patch is held by the back-end | write: reverted as a ONCE; patch: restored by the back-end |
+
+`write()` returns `KILN_OK` and a ticket for every write that is well formed. What happened is in `result(ticket)` (and in
+notices): `QUEUED`, `APPLIED`, `CLAMPED` (a hold changed it, and the reason names the hold's owner), `REFUSED`, `DROPPED` (the key
+went away, the owner was revoked, the transaction was aborted, the world stopped), `PENDING` (the binder answers later, for example an ECS
+tracked write), `UNCERTAIN`. A result is kept 10 minutes, or until it is read twice, and at most 131,072 finished
+results are kept per process (the oldest go first; an open one is never dropped). Return codes are for malformed calls only:
+`KILN_ERR_INVALID_ARGUMENT` (NULL, a bad size, owner 0), `KILN_ERR_REVOKED`, `KILN_ERR_BUFFER_TOO_SMALL` (4,096 entries per
+owner per turn, 65,536 waiting per world: `gate:queue_full`).
+
+**The turn, per field (normative):** generation-0 ONCE writes in submission order, then generation-1 writes in load order
+(a mod the order does not name comes after every named one, by mod id), then holds in the same order (a pin sets the value,
+a min raises it, a max lowers it, a range clamps it), then one binder write of the result if it differs from memory.
+Relative ops (`ADD`, `MUL`) compute on the value beneath at the turn. Whole-number fields round a relative result; an
+absolute value that is not whole is `gate:not_exact`. Two owners writing one field in one turn is never a refusal: both apply
+in that order, both results carry `KILN_GATE_RESULT_SAME_TURN`, and the report's `sameTurn` names winner and loser.
+
+**Transactions:** writes with `txn` set wait for `txn_commit` and then apply in one turn, all or nothing. A refusal refuses
+them all. A binder refusal halfway rolls back the cells already written.
+
+**Where the turn runs:** in each world's Pre, after its last Pre subscriber, before its sim step (`tick.cpp`): the server
+world on the tick thread, and the client and prediction worlds on the game's main thread. Kiln.content's registry pump is a
+Pre subscriber, so its recomposition comes first. Writes queued by mods during this Pre land in this step. A turn spends at
+most its budget (1.0 ms on the server, 0.5 ms on the client, `kiln.json` `"gate": {"turnBudgetUs": n}`) and leaves the rest
+for the next turn, keeping per-field FIFO order.
+
+## Holds
+
+`hold(owner, h, &handle, &ticket)` with `KILN_GATE_PIN`, `MIN`, `MAX` or `RANGE`; `release(owner, handle, removal)`. Each mod
+has one hold per (field, key): a second hold replaces the first. Bounds are 1,024 holds per mod and 16,384 per world
+(`gate:hold_limit`). A definitions field takes no hold (`gate:use_a_layer`). The hold's ticket carries its first
+application.
+
+Cadence (the binder declares the default; a hold may ask STEP of any field, and CHANGE or INLINE only of a field whose
+default they are):
+- **step**: checked every step at the kind's hold point. For plain memory that is the turn. For ECS components
+  (`KILN_GATE_POINT_AFTER_PROGRAMS`) it is the binder's own program after the game's programs, which calls `run_holds`.
+  Past the 0.5 ms hold budget (`"holdBudgetUs"`) the Gate checks holds round-robin and reports `holdLag` (steps behind);
+- **change**: re-applied at the turn after the binder reported a write (`foreign`);
+- **inline**: the binder enforces the composed interval in the game's own code path (`BIND_ARM` / `BIND_DISARM`).
+
+A field the game acts on inside one step carries `KILN_GATE_F_HOLD_STEP_LIMIT`. A hold on it is re-applied after the step,
+so it cannot prevent what the game did meanwhile: a min health hold does not prevent death, and invulnerability does (owner
+answer Q3). The game's own changes between two checks become one coalesced journal entry (count, last value, last step),
+never one per hit. The operator's switch `"gate": {"holds": false}` turns re-application off, and the report says so
+(`holdsEnabled`).
+
+## The journal
+
+A record for a (field, key) exists only once a mod has written or held it (D10). It holds the value before the first touch
+(`base`), the value Kiln last wrote (`last`), one row per mod (kind, op, value, the value before and after its write, step,
+removal choice), the last 8 events, and the game's coalesced changes. `journal_json(ref)` reads it; for a definitions ref it
+is the binder's own (kiln.content's store slot and layers). Bounds are 262,144 records and 64 MiB per world. When the journal
+is full, closed records (no hold, the value no longer the mod's) are compacted, then the oldest are dropped and counted
+(`journalDropped`). A record with a hold is never dropped.
+
+## Removal: revert, keep, drifted, parked
+
+When an owner is revoked (mod unload, hot reload, failed start), its queued writes are `DROPPED`, its later calls are
+`KILN_ERR_REVOKED`, and its live values are removed after a grace of one turn:
+- **revert** (the default, D11): a ONCE is put back to the value before that mod's write, but only if the field still holds
+  the value Kiln wrote for it (compare-before-write). Otherwise the value stays and the report says `drifted` and who changed
+  it if the journal knows. A hold is released; with no other hold on the field, the field gets back the game's own value (its
+  last change seen while held, else the value before the hold), but only if the field still holds what the hold left;
+- **keep** (`removal` `KEEP`, or `set_removal` later): the value stays as plain game data, reported `kept`;
+- **reload grace**: when a new owner of the same mod appears (a hot reload), ONCE rows are re-owned and not reverted.
+  Holds the new instance takes again replace the old ones with no flicker. The rest are released one turn after the new
+  instance appeared. `kiln.internal.gate` `mod_reload(mod, BEGIN/END)` makes the window exact;
+- **parked**: at world load, a saved record of a mod that is in the order but failed to load is set aside for the session
+  and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`).
+
+Every outcome is a row of the report's `removed[]`: `reverted`, `kept`, `drifted`, `parked`, `dropped` (the thing is gone),
+`restored` (a patch).
+
+## Reads, frames, events
+
+- `read(owner, field, key)`: on the field's world thread, live through the binder. On another thread: the last turn's
+  published value of a field the Gate wrote or held, else `KILN_ERR_WRONG_THREAD` (a binder whose values are its own sets
+  `KILN_GATE_KIND_READ_ANY_THREAD`). Lists and text: `read_json(ref)`.
+- **Frame leases** (per-frame state is not a registry, D3): `frame_open` on the world's thread gives a lease, and
+  `frame_component(lease, entity, component_hash)` gives a const pointer into the component's own memory, valid until
+  `frame_close` or the end of the callback (kiln.world's frame back-end, G10). Reads are counted in the lease, so each read
+  costs one decrement. The budget is 20,000 component reads per owner per step. It is soft by default (owner answer Q4:
+  counted, with one warning per world), and `"frameBudget": {"reads": n, "hard": true}` makes it a refusal (`KILN_ERR_UNAVAILABLE`).
+- **Raw reads** (Advanced): `raw_read(owner, ref or address, out, n)`, SEH-guarded by the back-end, classified (unmapped
+  memory is refused), counted against the same budget, never journaled.
+- **Events** (D4): `event_write(owner, event_context, field, value)` from inside the event's dispatch only (the event's binder
+  checks the context). One counter per (event field, mod) records writes and overrides, and never a record per cast. The
+  report's `events[]` shows which mods touch which event.
+
+## The raw tier (Native tier, D7)
+
+The Native tier's back-end (G5a, over kiln.hooks) registers with `register_raw`: classify, resolve, read, write, patch,
+unpatch, covered. The Gate classifies every raw write. Game data takes writes, and game code and read-only data take
+patches. Kiln's image and unmapped memory take nothing (`gate:raw_unsafe`). A write inside memory a mapped Kiln field covers
+is `gate:raw_covered:<field>`. **Generation 0 is never refused for class or coverage**: its writes work as today and are
+labelled in the report (risk R3). Generation 1 is refused. A raw write is journaled with its bytes before and after, and
+reverted with compare-before-write. A patch is restored by the back-end when its owner is revoked (today's kiln.hooks rule).
+
+## Multiplayer seams (lane G1b)
+
+A server-owned field written on a joined client becomes a request (`request()`, or `write()` itself). G1b's channel sends it
+(`gate_host.h` `set_request_sink`), and the server applies it only when a server-side mod accepts it (`apply_request`, under
+the accepting mod's owner, with source `client:<steam id> via <mod>`). Without a channel the write is refused
+`gate:server_owned`. A client-owned kind (camera, UI, local visuals) exists only in the client's Gate and is refused
+`gate:client_owned` on a server. Client views of the server's holds come in through `set_view`.
+
+## Binders (`kiln.internal.gate`, Kiln's services only)
+
+`register_kind(service, desc, &kind, &first_field)`: one registry of one space, its fields (`KilnGateFieldDesc`: name,
+type, applies, holds mask, default cadence, flags, save, mapping, ids.lock id, schema range), its key kind, world, side, hold
+point and callbacks (`resolve_key`, `format_key`, `key_alive`, `read`, `read_json`, `write`, `action`, `persist_key`,
+`match_key`, `journal_json`). Field `i` gets handle `first_field + i`. The Gate calls `write` with one `KilnGateBindWrite`
+whose `bind` says why: ONCE (the turn's composed absolute value), HOLD, REVERT, ARM/DISARM (inline), LAYER (definitions:
+op, value and the owner's generation as asked), EVENT, RAW, ACTION. Rules:
+- callbacks run on the kind's world thread at the turn or the hold point, under the core's fault guard. A binder that
+  faults has its fields refused `gate:no_binder` from then on, and kiln.log says so;
+- `resolve_key` and `format_key` may run on any thread (pure parsing, or a table the binder owns);
+- a binder never calls the Gate's `write`/`hold`/report members while holding its own lock. It tells the Gate about a write
+  it made itself (an old API for a generation-0 caller, an action's effect, a hosted loader's diff) with `note`, and about
+  another writer's change of a journaled or held field with `foreign`. Both may be called from any thread and are queued;
+- a write the binder makes later answers `PENDING`, then `complete(ticket, result)`;
+- `set_mapping` changes a field's mapping after a proof; `set_mod_order` takes Kiln.Host's order rows
+  (`[{"mod", "gate", "state"}]`); `register_frame` registers the per-frame back-end.
+
+Lock order: the queue lock is a leaf; the turn lock is held by the world thread running a turn and by readers of the
+journal and report (they wait for a turn to end); no Gate lock other than the turn lock is held across a binder call.
+
+## The report
+
+`report_json` (any thread, consistent between turns) gives `{"format": 1, "gate": {<world>: {step, turns, queued, holds,
+journal, journalDropped, applied, clamped, refused, dropped, turnUsLast, turnUsMax, holdsUsLast, holdLag, holdChecks,
+gameChanges, frameReads, frameOver}}, "holdsEnabled", "owners": [...], "instance": [{registry, field, keys, gameChanges,
+holdLag, sample, writers: [{who, kind, generation, keys, removal}]}], "raw": [...], "events": [...], "actions": [...],
+"sameTurn": [...], "removed": [...], "refusals": [{who, token, space, count}]}`. Lane G14 turns these into registry.json's
+`instance`, `raw`, `events`, `loaders` and `gate` sections, kilnctl `gate` and the launcher's Conflicts page. Each distinct
+(mod, refusal token, space) is written to kiln.log once per world.
+
+## Keeping "nothing else touches game data" true: gate-check
+
+`tools/check.sh` stage `gate` runs `tools/gate/gate_check.py`. It scans every non-test native source for game-memory access
+(G0's inventory patterns). A flagged file passes when it carries `// gate: binder <kind>`, or `// gate: exempt <class>` with
+a closed class (process plumbing, kiln record, offline cook, lab tier), or when `tools/gate/inventory.tsv` lists it as exempt
+or as a row a round-3 lane still has to move (pending, counted per lane). A new file outside all of these fails the check,
+and so does an exempt tag with any other class. `KILN_GATE_STRICT=1` (`--strict`) also fails the pending rows; that is the
+TM3/INT3 gate, once every lane has landed. Tests: `python3 -I tools/gate/test_gate_check.py`.
+
+## Tests and cost
+
+- `native/core/tests/test-gate-abi.sh`: the three headers' layouts (C11/C++20, host and Windows x64);
+- `test-gate-core.sh` (ASan/UBSan): order with generations and unnamed mods, same-turn writes, hold composition, cadences,
+  budget carry-over and round-robin, journal bounds, revert/keep/drifted/parked, reload grace, transactions, revoke, wrong
+  thread, sides, sub-owners, layered kinds, actions, events, PENDING, notices, the persistence seams;
+- `test-gate-raw.sh`: classification, coverage, generation 0 kept as today, revert, NOW, symbols, raw reads;
+- `test-gate-tsan.sh` (ThreadSanitizer): producers, readers, revokes and the world thread together;
+- `test-gate-perf.sh`: the per-step cost (the lane report has the numbers). An idle turn, which is every mod set that
+  does not use the Gate, costs microseconds.
