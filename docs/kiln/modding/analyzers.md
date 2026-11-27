@@ -259,6 +259,9 @@ So KILN101 treats the override as off the tick when the mod declares GameStart, 
   copied into a variable, a helper) lets every point in.
 - The registry stage's own callbacks (`RegistryStage.Add/Alter/Final`, an entry list's `Alter/Final`, `AddLike`'s
   configure, a list's `RemoveWhere`) run at once in the pass, so they take its thread.
+- `Config.Register`, `Config.RegisterWorld` and `WorldConfig` stay unreported in a pass: there Kiln answers them from the
+  pass's input snapshot, on the pass's thread (`var settings = Config.Register<Settings>().Value;` in a GameStart pass, as
+  the samples do). Elsewhere off the tick they are reported as before.
 - A mod with neither trigger stays as before: its passes run on the world's thread.
 - The other rules (KILN105, KILN109) keep their view of a pass: its body not known, a stage callback a Kiln callback's game
   thread.

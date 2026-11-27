@@ -38,6 +38,9 @@ public sealed class TickThreadAnalyzer : DiagnosticAnalyzer
                 if (where.Kind != ThreadKind.Off) return;
                 if (where.Pass is { } pass)
                 {
+                    // Config.Register / RegisterWorld / WorldConfig read the pass's input snapshot there, on its thread (review of
+                    // OWNER-CALLS: the samples' `Config.Register<Settings>().Value` in a GameStart pass)
+                    if (cache.WorksInPass(member)) return;
                     // a registry pass: no Scheduler.Post fix (work posted from the pass runs after it, outside it); the message says
                     // where the pass runs, what Kiln does at run time and what to do instead
                     ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.TickThreadInRegistryPass, ReportAt(ctx.Operation.Syntax),

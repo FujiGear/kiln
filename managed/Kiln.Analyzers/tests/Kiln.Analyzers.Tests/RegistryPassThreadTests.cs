@@ -276,6 +276,40 @@ public sealed class RegistryPassThreadTests
     }
 
     [Fact]
+    public async Task Config_read_in_a_pass_comes_from_its_inputs_and_stays_quiet()
+    {
+        // review of OWNER-CALLS: inside OnRegistry Kiln serves Config.Register, Config.RegisterWorld and Mod.WorldConfig from
+        // the pass's input snapshot (`if (RegistryContext.Current is ...) return ...`), on the pass's thread: the samples'
+        // pattern (RegistryEdits, SpellRegistry: `Config.Register<Settings>().Value` in a GameStart pass) is no tick-thread call
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Mod
+            {
+                public sealed class Settings { public int Stack { get; set; } = 1; }
+                public override void OnRegistry(RegistryContext context)
+                {
+                    var a = Config.Register<Settings>().Value.Stack;
+                    var b = Config.RegisterWorld<Settings>().Value.Stack;
+                    var c = WorldConfig<Settings>().Value.Stack;
+                    Kiln.Registry.Registry.For(context).Alter(view => _ = Config.Register<Settings>(ConfigKind.Server).Value);
+                }
+            }
+            """));
+        // outside a pass it is still the tick thread's (Task.Run from the pass: KILN101, as before)
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            public sealed class M : Mod
+            {
+                public sealed class Settings { public int Stack { get; set; } = 1; }
+                public override void OnRegistry(RegistryContext context) => Task.Run(() => Config.Register<Settings>());
+            }
+            """);
+        Ids(d, "KILN101");
+        Assert.Contains("Task.Run", d[0].GetMessage());
+    }
+
+    [Fact]
     public async Task Other_rules_keep_their_view_of_a_pass()
     {
         // KILN105 still reports a blocking call in a stage callback as a game thread's (the rule is KILN101's only)
