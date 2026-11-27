@@ -3,6 +3,8 @@
 #include "plan_cache.h"
 
 #include <algorithm>
+#include <optional>
+#include <string_view>
 
 #include "../../../core/src/services/boot_gamedata.h"
 
@@ -21,31 +23,10 @@ const json& at(const json& j, const char* k) {
     if (!j.is_object() || !j.contains(k)) bad(std::string("no ") + k);
     return j[k];
 }
-std::string str(const json& j, const char* k) {
-    const json& v = at(j, k);
-    if (!v.is_string()) bad(std::string(k) + " is not text");
-    return v.get<std::string>();
-}
-bool flag(const json& j, const char* k) {
-    const json& v = at(j, k);
-    if (!v.is_boolean()) bad(std::string(k) + " is not true or false");
-    return v.get<bool>();
-}
-uint64_t num(const json& j, const char* k) {
-    const json& v = at(j, k);
-    if (!v.is_number_integer() || (!v.is_number_unsigned() && v.get<int64_t>() < 0)) bad(std::string(k) + " is not a whole number");
-    return v.get<uint64_t>();
-}
 const json& arr(const json& j, const char* k) {
     const json& v = at(j, k);
     if (!v.is_array()) bad(std::string(k) + " is not a list");
     return v;
-}
-template <class E>
-E small_enum(const json& j, const char* k, int last) {
-    const uint64_t v = num(j, k);
-    if (v > static_cast<uint64_t>(last)) bad(std::string(k) + " is out of range");
-    return static_cast<E>(v);
 }
 
 // ---- values, with their kinds kept (an int stays an int) ----
@@ -116,24 +97,85 @@ std::map<std::string, Value> value_map_from(const json& o) {
     return out;
 }
 json opt_json(const std::optional<double>& d) { return d ? json(*d) : json(nullptr); }
-std::optional<double> opt_from(const json& j, const char* k) {
-    const json& v = at(j, k);
-    if (v.is_null()) return std::nullopt;
-    if (!v.is_number()) bad(std::string(k) + " is not a number");
-    return v.get<double>();
-}
 
 // ---- the parts of a result ----
+// A member equal to its default is left out (a plan of thousands of fields is read at every start that takes it); a member that
+// is there must have its type. The entry's digest (read_entry) guards the text against damage.
+const json* opt(const json& j, const char* k) {
+    if (!j.is_object()) bad("not an object");
+    const auto it = j.find(k);
+    return it == j.end() ? nullptr : &*it;
+}
+std::string ostr(const json& j, const char* k) {
+    const json* v = opt(j, k);
+    if (!v) return {};
+    if (!v->is_string()) bad(std::string(k) + " is not text");
+    return v->get<std::string>();
+}
+bool oflag(const json& j, const char* k) {
+    const json* v = opt(j, k);
+    if (!v) return false;
+    if (!v->is_boolean()) bad(std::string(k) + " is not true or false");
+    return v->get<bool>();
+}
+uint64_t onum(const json& j, const char* k, uint64_t def = 0) {
+    const json* v = opt(j, k);
+    if (!v) return def;
+    if (!v->is_number_integer() || (!v->is_number_unsigned() && v->get<int64_t>() < 0)) bad(std::string(k) + " is not a whole number");
+    return v->get<uint64_t>();
+}
+uint32_t ou32(const json& j, const char* k) {
+    const uint64_t v = onum(j, k);
+    if (v > UINT32_MAX) bad(std::string(k) + " is out of range");
+    return static_cast<uint32_t>(v);
+}
+template <class E>
+E oenum(const json& j, const char* k, E def, int last) {
+    const uint64_t v = onum(j, k, static_cast<uint64_t>(def));
+    if (v > static_cast<uint64_t>(last)) bad(std::string(k) + " is out of range");
+    return static_cast<E>(v);
+}
+Value oval(const json& j, const char* k) {
+    const json* v = opt(j, k);
+    return v ? value_from(*v) : Value{};
+}
+std::optional<double> odbl(const json& j, const char* k) {
+    const json* v = opt(j, k);
+    if (!v) return std::nullopt;
+    if (!v->is_number()) bad(std::string(k) + " is not a number");
+    return v->get<double>();
+}
+void put(json& j, const char* k, const std::string& v) {
+    if (!v.empty()) j[k] = v;
+}
+void put(json& j, const char* k, bool v) {
+    if (v) j[k] = true;
+}
+void put_num(json& j, const char* k, uint64_t v, uint64_t def = 0) {
+    if (v != def) j[k] = v;
+}
+void put_val(json& j, const char* k, const Value& v) {
+    if (v.kind != Value::None) j[k] = value_json(v);
+}
+
 json op_json(const Op& op) {
-    return {{"set", op.set}, {"value", value_json(op.value)}, {"mul", opt_json(op.mul)}, {"add", opt_json(op.add)}, {"min", opt_json(op.min)},
-            {"max", opt_json(op.max)}, {"raiseOnly", op.raise_only}, {"lowerOnly", op.lower_only}};
+    json j = json::object();
+    put(j, "s", op.set);
+    put_val(j, "v", op.value);
+    if (op.mul) j["mul"] = *op.mul;
+    if (op.add) j["add"] = *op.add;
+    if (op.min) j["min"] = *op.min;
+    if (op.max) j["max"] = *op.max;
+    put(j, "r", op.raise_only);
+    put(j, "l", op.lower_only);
+    return j;
 }
 Op op_from(const json& j) {
     Op op;
-    op.set = flag(j, "set");
-    op.value = value_from(at(j, "value"));
-    op.mul = opt_from(j, "mul"), op.add = opt_from(j, "add"), op.min = opt_from(j, "min"), op.max = opt_from(j, "max");
-    op.raise_only = flag(j, "raiseOnly"), op.lower_only = flag(j, "lowerOnly");
+    op.set = oflag(j, "s");
+    op.value = oval(j, "v");
+    op.mul = odbl(j, "mul"), op.add = odbl(j, "add"), op.min = odbl(j, "min"), op.max = odbl(j, "max");
+    op.raise_only = oflag(j, "r"), op.lower_only = oflag(j, "l");
     return op;
 }
 json field_ref_json(const FieldRef& f) { return json::array({f.registry, f.id, f.field}); }
@@ -146,27 +188,30 @@ EntryRef entry_ref_from(const json& j) {
     if (!j.is_array() || j.size() != 2 || !j[0].is_string() || !j[1].is_string()) bad("not an entry");
     return {j[0].get<std::string>(), j[1].get<std::string>()};
 }
-json element_json(const ElementRef& e) { return {{"on", e.on}, {"list", e.list}, {"all", e.all}, {"index", e.index}, {"leaf", e.leaf}}; }
+// an element: [list, all, index, leaf]; none: left out
+json element_json(const ElementRef& e) { return json::array({e.list, e.all, e.index, e.leaf}); }
 ElementRef element_from(const json& j) {
+    if (!j.is_array() || j.size() != 4 || !j[0].is_string() || !j[1].is_boolean() || !j[2].is_number_unsigned() || !j[3].is_string())
+        bad("not an element");
     ElementRef e;
-    e.on = flag(j, "on"), e.list = str(j, "list"), e.all = flag(j, "all"), e.leaf = str(j, "leaf");
-    const uint64_t i = num(j, "index");
+    e.on = true, e.list = j[0].get<std::string>(), e.all = j[1].get<bool>(), e.leaf = j[3].get<std::string>();
+    const uint64_t i = j[2].get<uint64_t>();
     if (i > UINT32_MAX) bad("an element index is out of range");
     e.index = static_cast<uint32_t>(i);
     return e;
 }
 json refusal_json(const Refusal& x) {
-    return {{"mod", x.mod}, {"source", x.source}, {"stage", static_cast<int>(x.stage)}, {"n", x.n}, {"reason", x.reason}, {"entry", x.entry},
-            {"registry", x.registry}, {"id", x.id}, {"field", x.field}, {"raw", x.raw}};
+    json j = json::object();
+    put(j, "mod", x.mod), put(j, "source", x.source), put_num(j, "stage", static_cast<uint64_t>(x.stage), 1), put_num(j, "n", x.n);
+    put(j, "reason", x.reason), put(j, "entry", x.entry), put(j, "registry", x.registry), put(j, "id", x.id), put(j, "field", x.field);
+    put(j, "raw", x.raw);
+    return j;
 }
 Refusal refusal_from(const json& j) {
     Refusal x;
-    x.mod = str(j, "mod"), x.source = str(j, "source"), x.stage = small_enum<Stage>(j, "stage", 2);
-    const uint64_t n = num(j, "n");
-    if (n > UINT32_MAX) bad("an edit number is out of range");
-    x.n = static_cast<uint32_t>(n);
-    x.reason = str(j, "reason"), x.entry = str(j, "entry"), x.registry = str(j, "registry"), x.id = str(j, "id"), x.field = str(j, "field");
-    x.raw = flag(j, "raw");
+    x.mod = ostr(j, "mod"), x.source = ostr(j, "source"), x.stage = oenum<Stage>(j, "stage", Stage::Alter, 2), x.n = ou32(j, "n");
+    x.reason = ostr(j, "reason"), x.entry = ostr(j, "entry"), x.registry = ostr(j, "registry"), x.id = ostr(j, "id"), x.field = ostr(j, "field");
+    x.raw = oflag(j, "raw");
     return x;
 }
 json refusals_json(const std::vector<Refusal>& rs) {
@@ -179,11 +224,6 @@ std::vector<Refusal> refusals_from(const json& a) {
     std::vector<Refusal> out;
     for (const json& x : a) out.push_back(refusal_from(x));
     return out;
-}
-uint32_t u32(const json& j, const char* k) {
-    const uint64_t v = num(j, k);
-    if (v > UINT32_MAX) bad(std::string(k) + " is out of range");
-    return static_cast<uint32_t>(v);
 }
 
 // An element row's spec, as compose made it (compose.cpp field_targets, the old paths' element rows, the removal's check rows):
@@ -207,91 +247,129 @@ std::shared_ptr<const FieldSpec> element_spec_of(const Schema& schema, const std
     return std::make_shared<const FieldSpec>(std::move(spec));
 }
 
+// a chain row: k kind (always), raw, el element, mod, who, af archiveField, si standIn, st stage (Alter left out), src source,
+// n, op, lo list op, lv list values, x exclusive, f front, a after, es the element spec's name
 json chain_row_json(const ChainRow& c) {
-    json j = {{"kind", static_cast<int>(c.kind)}, {"raw", c.raw}, {"element", element_json(c.element)}, {"mod", c.mod}, {"who", c.who},
-              {"archiveField", c.archive_field}, {"standIn", c.stand_in}, {"stage", static_cast<int>(c.stage)}, {"source", c.source},
-              {"n", c.n}, {"op", op_json(c.op)}, {"list", static_cast<int>(c.list)}, {"listValues", values_json(c.list_values)},
-              {"exclusive", c.exclusive}, {"front", c.front}, {"after", value_json(c.after)}};
-    j["elementSpec"] = c.element_spec ? json(c.element_spec->name) : json(nullptr);
+    json j = {{"k", static_cast<int>(c.kind)}};
+    put(j, "raw", c.raw);
+    if (c.element.on) j["el"] = element_json(c.element);
+    put(j, "mod", c.mod), put(j, "who", c.who), put(j, "af", c.archive_field), put(j, "si", c.stand_in);
+    put_num(j, "st", static_cast<uint64_t>(c.stage), 1);
+    put(j, "src", c.source), put_num(j, "n", c.n);
+    if (json op = op_json(c.op); !op.empty()) j["op"] = std::move(op);
+    put_num(j, "lo", static_cast<uint64_t>(c.list));
+    if (!c.list_values.empty()) j["lv"] = values_json(c.list_values);
+    put(j, "x", c.exclusive), put(j, "f", c.front);
+    put_val(j, "a", c.after);
+    if (c.element_spec) j["es"] = c.element_spec->name;
     return j;
 }
 ChainRow chain_row_from(const json& j, const Schema& schema, const std::string& registry) {
     ChainRow c;
-    c.kind = small_enum<WriterKind>(j, "kind", static_cast<int>(WriterKind::Runtime));
-    c.raw = str(j, "raw"), c.element = element_from(at(j, "element")), c.mod = str(j, "mod"), c.who = str(j, "who");
-    c.archive_field = flag(j, "archiveField"), c.stand_in = flag(j, "standIn"), c.stage = small_enum<Stage>(j, "stage", 2);
-    c.source = str(j, "source"), c.n = u32(j, "n"), c.op = op_from(at(j, "op"));
-    c.list = small_enum<ListOp>(j, "list", static_cast<int>(ListOp::Replace));
-    c.list_values = values_from(at(j, "listValues"));
-    c.exclusive = flag(j, "exclusive"), c.front = flag(j, "front"), c.after = value_from(at(j, "after"));
-    const json& es = at(j, "elementSpec");
-    if (es.is_string()) c.element_spec = element_spec_of(schema, registry, c.element, es.get<std::string>());
-    else if (!es.is_null()) bad("an element spec is not a name");
+    if (!opt(j, "k")) bad("a chain row without its kind");
+    c.kind = oenum<WriterKind>(j, "k", WriterKind::Registry, static_cast<int>(WriterKind::Runtime));
+    c.raw = ostr(j, "raw");
+    if (const json* el = opt(j, "el")) c.element = element_from(*el);
+    c.mod = ostr(j, "mod"), c.who = ostr(j, "who"), c.archive_field = oflag(j, "af"), c.stand_in = oflag(j, "si");
+    c.stage = oenum<Stage>(j, "st", Stage::Alter, 2);
+    c.source = ostr(j, "src"), c.n = ou32(j, "n");
+    if (const json* op = opt(j, "op")) c.op = op_from(*op);
+    c.list = oenum<ListOp>(j, "lo", ListOp::None, static_cast<int>(ListOp::Replace));
+    if (const json* lv = opt(j, "lv")) c.list_values = values_from(*lv);
+    c.exclusive = oflag(j, "x"), c.front = oflag(j, "f"), c.after = oval(j, "a");
+    const std::string es = ostr(j, "es");
+    if (!es.empty()) {
+        if (!c.element.on) bad("an element spec on a row of no element");
+        c.element_spec = element_spec_of(schema, registry, c.element, es);
+    }
     return c;
 }
 
+// an outcome: b base, c chain, r result, w winner, s summary (left out when no row is named), fi formula inputs
 json outcome_json(const FieldOutcome& fo) {
     json chain = json::array();
     for (const ChainRow& c : fo.chain) chain.push_back(chain_row_json(c));
-    json fin = json::array();
-    for (const double d : fo.formula_inputs) fin.push_back(d);
-    return {{"base", value_json(fo.base)}, {"chain", chain}, {"result", value_json(fo.result)}, {"winner", fo.winner},
-            {"summary", json::array({fo.summary.last, fo.summary.prev_other, fo.summary.last_excl, fo.summary.prev_excl_other})},
-            {"formulaInputs", fin}};
+    json j = {{"c", std::move(chain)}};
+    put_val(j, "b", fo.base);
+    put_val(j, "r", fo.result);
+    put(j, "w", fo.winner);
+    const auto& m = fo.summary;
+    if (m.last != -1 || m.prev_other != -1 || m.last_excl != -1 || m.prev_excl_other != -1)
+        j["s"] = json::array({m.last, m.prev_other, m.last_excl, m.prev_excl_other});
+    if (!fo.formula_inputs.empty()) j["fi"] = fo.formula_inputs;
+    return j;
 }
 FieldOutcome outcome_from(const json& j, const Schema& schema, const std::string& registry) {
     FieldOutcome fo;
-    fo.base = value_from(at(j, "base"));
-    for (const json& c : arr(j, "chain")) fo.chain.push_back(chain_row_from(c, schema, registry));
-    fo.result = value_from(at(j, "result"));
-    fo.winner = str(j, "winner");
-    const json& s = arr(j, "summary");
-    if (s.size() != 4) bad("a summary is not four numbers");
-    for (const json& x : s)
-        if (!x.is_number_integer()) bad("a summary is not four numbers");
-    fo.summary = {s[0].get<int>(), s[1].get<int>(), s[2].get<int>(), s[3].get<int>()};
+    const json* chain = opt(j, "c");
+    if (!chain || !chain->is_array()) bad("an outcome without its chain");
+    for (const json& c : *chain) fo.chain.push_back(chain_row_from(c, schema, registry));
+    fo.base = oval(j, "b");
+    fo.result = oval(j, "r");
+    fo.winner = ostr(j, "w");
+    if (const json* s = opt(j, "s")) {
+        if (!s->is_array() || s->size() != 4) bad("a summary is not four numbers");
+        for (const json& x : *s)
+            if (!x.is_number_integer()) bad("a summary is not four numbers");
+        fo.summary = {(*s)[0].get<int>(), (*s)[1].get<int>(), (*s)[2].get<int>(), (*s)[3].get<int>()};
+    }
     const int last = static_cast<int>(fo.chain.size());
     for (const int i : {fo.summary.last, fo.summary.prev_other, fo.summary.last_excl, fo.summary.prev_excl_other})
         if (i < -1 || i >= last) bad("a summary names no row of its chain");
-    for (const json& d : arr(j, "formulaInputs")) {
-        if (!d.is_number()) bad("a formula input is not a number");
-        fo.formula_inputs.push_back(d.get<double>());
+    if (const json* fi = opt(j, "fi")) {
+        if (!fi->is_array()) bad("formula inputs are not a list");
+        for (const json& d : *fi) {
+            if (!d.is_number()) bad("a formula input is not a number");
+            fo.formula_inputs.push_back(d.get<double>());
+        }
     }
     return fo;
 }
 
 json result_json(const Result& r) {
     json fields = json::array();
-    for (const auto& [ref, fo] : r.fields) fields.push_back({{"ref", field_ref_json(ref)}, {"outcome", outcome_json(fo)}});
+    for (const auto& [ref, fo] : r.fields) fields.push_back(json::array({field_ref_json(ref), outcome_json(fo)}));
     json lines = json::array();
-    for (const Line& l : r.lines)
-        lines.push_back({{"kind", static_cast<int>(l.kind)}, {"field", field_ref_json(l.field)}, {"winner", l.winner}, {"loser", l.loser},
-                         {"text", l.text}, {"certainty", static_cast<int>(l.certainty)}});
+    for (const Line& l : r.lines) {
+        json line = {{"k", static_cast<int>(l.kind)}, {"field", field_ref_json(l.field)}};
+        put(line, "winner", l.winner), put(line, "loser", l.loser), put(line, "text", l.text);
+        put_num(line, "c", static_cast<uint64_t>(l.certainty));
+        lines.push_back(std::move(line));
+    }
     json added = json::array(), removed = json::array();
     for (const EntryRef& e : r.added) added.push_back(entry_ref_json(e));
     for (const EntryRef& e : r.removed) removed.push_back(entry_ref_json(e));
     json defs = json::array();
-    for (const auto& [ref, d] : r.definitions)
-        defs.push_back({{"ref", entry_ref_json(ref)}, {"like", d.like}, {"base", d.base}, {"mod", d.mod}, {"source", d.source}, {"n", d.n},
-                        {"constructorValues", value_map_json(d.constructor_values)}, {"values", value_map_json(d.values)}, {"traits", d.traits}});
+    for (const auto& [ref, d] : r.definitions) {
+        json def = {{"ref", entry_ref_json(ref)}, {"constructorValues", value_map_json(d.constructor_values)}, {"values", value_map_json(d.values)},
+                    {"traits", d.traits}};
+        put(def, "like", d.like), put(def, "base", d.base), put(def, "mod", d.mod), put(def, "source", d.source), put_num(def, "n", d.n);
+        defs.push_back(std::move(def));
+    }
     json rems = json::array();
-    for (const auto& [ref, x] : r.removals)
-        rems.push_back({{"ref", entry_ref_json(ref)}, {"mod", x.mod}, {"source", x.source}, {"stage", static_cast<int>(x.stage)}, {"n", x.n}, {"reason", x.reason}});
+    for (const auto& [ref, x] : r.removals) {
+        json rem = {{"ref", entry_ref_json(ref)}};
+        put(rem, "mod", x.mod), put(rem, "source", x.source), put_num(rem, "stage", static_cast<uint64_t>(x.stage), 1), put_num(rem, "n", x.n);
+        put(rem, "reason", x.reason);
+        rems.push_back(std::move(rem));
+    }
     return {{"fields", fields}, {"lines", lines}, {"refused", refusals_json(r.refused)}, {"added", added}, {"removed", removed},
             {"definitions", defs}, {"removals", rems}};
 }
 Result result_from(const json& j, const Schema& schema) {
     Result r;
     for (const json& f : arr(j, "fields")) {
-        const FieldRef ref = field_ref_from(at(f, "ref"));
-        if (!r.fields.emplace(ref, outcome_from(at(f, "outcome"), schema, ref.registry)).second) bad("a field twice: " + ref.text());
+        if (!f.is_array() || f.size() != 2) bad("a field is not [field, outcome]");
+        const FieldRef ref = field_ref_from(f[0]);
+        if (!r.fields.emplace(ref, outcome_from(f[1], schema, ref.registry)).second) bad("a field twice: " + ref.text());
     }
     for (const json& l : arr(j, "lines")) {
         Line line;
-        line.kind = small_enum<LineKind>(l, "kind", static_cast<int>(LineKind::Yielded));
+        if (!opt(l, "k")) bad("a line without its kind");
+        line.kind = oenum<LineKind>(l, "k", LineKind::Overridden, static_cast<int>(LineKind::Yielded));
         line.field = field_ref_from(at(l, "field"));
-        line.winner = str(l, "winner"), line.loser = str(l, "loser"), line.text = str(l, "text");
-        line.certainty = small_enum<Certainty>(l, "certainty", static_cast<int>(Certainty::BestEffort));
+        line.winner = ostr(l, "winner"), line.loser = ostr(l, "loser"), line.text = ostr(l, "text");
+        line.certainty = oenum<Certainty>(l, "c", Certainty::Certain, static_cast<int>(Certainty::BestEffort));
         r.lines.push_back(std::move(line));
     }
     r.refused = refusals_from(at(j, "refused"));
@@ -299,7 +377,7 @@ Result result_from(const json& j, const Schema& schema) {
     for (const json& e : arr(j, "removed")) r.removed.push_back(entry_ref_from(e));
     for (const json& d : arr(j, "definitions")) {
         EntryDefinition def;
-        def.like = str(d, "like"), def.base = str(d, "base"), def.mod = str(d, "mod"), def.source = str(d, "source"), def.n = u32(d, "n");
+        def.like = ostr(d, "like"), def.base = ostr(d, "base"), def.mod = ostr(d, "mod"), def.source = ostr(d, "source"), def.n = ou32(d, "n");
         def.constructor_values = value_map_from(at(d, "constructorValues"));
         def.values = value_map_from(at(d, "values"));
         for (const json& t : arr(d, "traits")) {
@@ -310,24 +388,31 @@ Result result_from(const json& j, const Schema& schema) {
     }
     for (const json& x : arr(j, "removals")) {
         EntryRemoval rem;
-        rem.mod = str(x, "mod"), rem.source = str(x, "source"), rem.stage = small_enum<Stage>(x, "stage", 2), rem.n = u32(x, "n");
-        rem.reason = str(x, "reason");
+        rem.mod = ostr(x, "mod"), rem.source = ostr(x, "source"), rem.stage = oenum<Stage>(x, "stage", Stage::Alter, 2), rem.n = ou32(x, "n");
+        rem.reason = ostr(x, "reason");
         if (!r.removals.emplace(entry_ref_from(at(x, "ref")), std::move(rem)).second) bad("an entry removed twice");
     }
     return r;
 }
 
 json old_json(const OldWrite& w) {
-    return {{"kind", static_cast<int>(w.kind)}, {"mod", w.mod}, {"who", w.who}, {"field", field_ref_json(w.field)}, {"op", op_json(w.op)},
-            {"list", static_cast<int>(w.list)}, {"listValues", values_json(w.list_values)}, {"front", w.front}, {"frontWhy", w.front_why}};
+    json j = {{"k", static_cast<int>(w.kind)}, {"field", field_ref_json(w.field)}};
+    put(j, "mod", w.mod), put(j, "who", w.who);
+    if (json op = op_json(w.op); !op.empty()) j["op"] = std::move(op);
+    put_num(j, "lo", static_cast<uint64_t>(w.list));
+    if (!w.list_values.empty()) j["lv"] = values_json(w.list_values);
+    put(j, "f", w.front), put(j, "frontWhy", w.front_why);
+    return j;
 }
 OldWrite old_from(const json& j) {
     OldWrite w;
-    w.kind = small_enum<WriterKind>(j, "kind", static_cast<int>(WriterKind::Runtime));
-    w.mod = str(j, "mod"), w.who = str(j, "who"), w.field = field_ref_from(at(j, "field")), w.op = op_from(at(j, "op"));
-    w.list = small_enum<ListOp>(j, "list", static_cast<int>(ListOp::Replace));
-    w.list_values = values_from(at(j, "listValues"));
-    w.front = flag(j, "front"), w.front_why = str(j, "frontWhy");
+    if (!opt(j, "k")) bad("an old write without its kind");
+    w.kind = oenum<WriterKind>(j, "k", WriterKind::OldPatch, static_cast<int>(WriterKind::Runtime));
+    w.mod = ostr(j, "mod"), w.who = ostr(j, "who"), w.field = field_ref_from(at(j, "field"));
+    if (const json* op = opt(j, "op")) w.op = op_from(*op);
+    w.list = oenum<ListOp>(j, "lo", ListOp::None, static_cast<int>(ListOp::Replace));
+    if (const json* lv = opt(j, "lv")) w.list_values = values_from(*lv);
+    w.front = oflag(j, "f"), w.front_why = ostr(j, "frontWhy");
     return w;
 }
 
@@ -382,20 +467,29 @@ bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
 
 std::string file_of(const std::string& key) { return std::string(kDir) + "/" + key.substr(0, 32) + ".json"; }
 
+// An entry: one header line, {"format", "key", "parts", "check", "bytes"} ("check": the SHA-256 of the plan's text, "bytes" its
+// length), then the plan's text. The digest is taken over the text as read: nothing is written out again to check it.
 std::string entry_text(const std::string& key, const json& parts, const Plan& p) {
-    const json plan = plan_json(p);
-    const std::string body = plan.dump();
-    return json{{"format", kFormat}, {"key", key}, {"parts", parts}, {"check", sha_hex(body)}, {"plan", plan}}.dump();
+    const std::string body = plan_json(p).dump();
+    const json header = {{"format", kFormat}, {"key", key}, {"parts", parts}, {"check", sha_hex(body)}, {"bytes", body.size()}};
+    return header.dump() + "\n" + body;
 }
 
 bool read_entry(const std::string& text, const std::string& key, const Schema& schema, Plan* out, std::string* why) {
-    const json j = json::parse(text, nullptr, false);
-    if (!j.is_object()) return *why = "it is not JSON (cut short or damaged)", false;
-    if (j.value("format", std::string()) != kFormat) return *why = "another format", false;
-    if (j.value("key", std::string()) != key) return *why = "it is another start's plan", false;
-    if (!j.contains("plan") || !j.contains("check") || !j["check"].is_string()) return *why = "it has no plan", false;
-    if (sha_hex(j["plan"].dump()) != j["check"].get<std::string>()) return *why = "its plan does not match its digest (changed after Kiln wrote it)", false;
-    return plan_in(j["plan"], schema, out, why);
+    const size_t nl = text.find('\n');
+    if (nl == std::string::npos) return *why = "it is not a plan entry (cut short or damaged)", false;
+    const json h = json::parse(std::string_view(text).substr(0, nl), nullptr, false);
+    if (!h.is_object()) return *why = "its header is not JSON (damaged)", false;
+    if (h.value("format", std::string()) != kFormat) return *why = "another format", false;
+    if (h.value("key", std::string()) != key) return *why = "it is another start's plan", false;
+    const std::string_view body = std::string_view(text).substr(nl + 1);
+    if (!h.contains("bytes") || !h["bytes"].is_number_unsigned() || h["bytes"].get<size_t>() != body.size())
+        return *why = "its plan is not as long as its header says (cut short)", false;
+    if (!h.contains("check") || !h["check"].is_string() || sha_hex(std::string(body)) != h["check"].get<std::string>())
+        return *why = "its plan does not match its digest (changed after Kiln wrote it)", false;
+    const json plan = json::parse(body, nullptr, false);
+    if (plan.is_discarded()) return *why = "its plan is not JSON", false;
+    return plan_in(plan, schema, out, why);
 }
 
 std::vector<Kept> read_index(const std::string& text) {

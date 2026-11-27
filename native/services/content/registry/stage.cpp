@@ -941,7 +941,7 @@ struct Runner::Impl {
         if (!need.raw.empty()) return "an edit names raw member paths (the Advanced tier), read per entry from the game data";
         if (!need.all) return "the stage read only part of the game data";
         for (const ModInput& m : in)
-            if (m.code) return "mod " + m.id + "'s stage callback (OnRegistry at GameStart) runs, so its edits are made again";
+            if (m.code) return "the stage callback of mod " + m.id + " (OnRegistry at GameStart) runs, so its edits are made again";
         if (has_old && old_key.empty()) return "the older paths' boot documents have no identity";
         return "";
     }
@@ -969,6 +969,7 @@ struct Runner::Impl {
     // The kept plan of this key, or none (a miss; a damaged entry is ignored, said, and kept again after this start composes).
     std::optional<plan_cache::Plan> plan_lookup(const std::string& key, const json& parts) {
         const std::string rel = plan_cache::file_of(key);
+        const double t0 = ms();
         const auto text = env.read_data(rel);
         if (!text) {
             std::vector<plan_cache::Kept> kept;
@@ -991,7 +992,8 @@ struct Runner::Impl {
                 return std::nullopt;
             }
         log(0, "registry: plan cache: this start's inputs have a kept plan (" + short_hash(key) + ", " + std::to_string(p.result.fields.size()) +
-                   " field(s)): the edits are not composed again");
+                   " field(s), " + std::to_string((text->size() + 1023) / 1024) + " KiB read and checked in " + ms_text(ms() - t0) +
+                   "): the edits are not composed again");
         return p;
     }
     // Runs fn on the report writer's thread (a plan of thousands of fields is megabytes of JSON), or here without one.

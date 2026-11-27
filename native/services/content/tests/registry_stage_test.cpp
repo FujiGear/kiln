@@ -2394,21 +2394,34 @@ void plan_cache_never_trusts_a_damaged_entry(const std::string& dir) {
     };
     damaged("cut short", good.substr(0, good.size() / 2));
     damaged("not JSON", "\x01\x02 not a plan");
+    // an entry is its header line (format, key, parts, the digest and length of the plan's text), then the plan's text
+    const size_t nl = good.find('\n');
+    check(nl != std::string::npos, "an entry is a header line and the plan");
+    const json header = json::parse(good.substr(0, nl));
+    const json plan = json::parse(good.substr(nl + 1));
+    auto entry_of = [](json h, const std::string& text, bool recheck) {
+        if (recheck) h["check"] = kiln::boot_gd::hex_of(kiln::boot_gd::sha256(text)), h["bytes"] = text.size();
+        return h.dump() + "\n" + text;
+    };
     {
-        json j = json::parse(good);  // a value changed after Kiln wrote it: the digest no longer matches
-        j["plan"]["result"]["fields"][0]["outcome"]["result"] = {{"i", 999}};
-        damaged("a value changed", j.dump());
+        json pl = plan;  // a value changed after Kiln wrote it: the digest no longer matches
+        pl["result"]["fields"][0][1]["r"] = {{"i", 999}};
+        damaged("a value changed", entry_of(header, pl.dump(), false));
     }
     {
-        json j = json::parse(good);  // a well-formed entry of another key under this key's name
-        j["key"] = std::string(64, 'f');
-        damaged("another start's plan", j.dump());
+        json h = header;  // a well-formed entry of another key under this key's name
+        h["key"] = std::string(64, 'f');
+        damaged("another start's plan", entry_of(h, good.substr(nl + 1), false));
     }
     {
-        json j = json::parse(good);  // the digest made to match, but a member of another type: never half read
-        j["plan"]["result"]["fields"][0]["outcome"]["chain"] = "rows";
-        j["check"] = kiln::boot_gd::hex_of(kiln::boot_gd::sha256(j["plan"].dump()));
-        damaged("a member of another type", j.dump());
+        json pl = plan;  // the digest made to match, but a member of another type: never half read
+        pl["result"]["fields"][0][1]["c"] = "rows";
+        damaged("a member of another type", entry_of(header, pl.dump(), true));
+    }
+    {
+        json pl = plan;  // the digest made to match, a chain row naming a row its chain does not have
+        pl["result"]["fields"][0][1]["s"] = json::array({7, -1, -1, -1});
+        damaged("a summary past its chain", entry_of(header, pl.dump(), true));
     }
     files.data["plan-cache/index.json"] = "{ damaged";
     check(plan_run(files, dir).hit, "a damaged index loses nothing: the plan is found by its key");
@@ -2508,11 +2521,15 @@ void plan_cache_round_trip(const std::string& dir) {
     for (const auto& [k, v] : files.data)
         if (k.rfind("plan-cache/", 0) == 0 && k != "plan-cache/index.json") kept = v;
     check(!kept.empty(), "the plan is kept");
-    const json j = json::parse(kept);
+    const json j = {{"plan", json::parse(kept.substr(kept.find('\n') + 1))}};
     plan_cache::Plan p;
     std::string why;
     check(plan_cache::plan_in(j["plan"], generated_schema(), &p, &why), "the plan reads back: " + why);
     check(plan_cache::plan_json(p) == j["plan"], "and writes the same JSON again (no member lost)");
+    // default members are left out of the text (a plan of thousands of fields is read at every start that takes it)
+    const std::string body = kept.substr(kept.find('\n') + 1);
+    for (const char* member : {"\"af\"", "\"si\"", "\"raw\"", "\"x\"", "\"lv\"", "\"es\":null", "\"mul\":null"})
+        check(body.find(member) == std::string::npos, std::string("a default member is left out: ") + member);
     bool element = false, added = false, line = false;
     for (const auto& [ref, fo] : p.result.fields)
         for (const auto& c : fo.chain) element = element || (c.element.on && c.element_spec && c.element_spec->name == "inputs[0].count");
