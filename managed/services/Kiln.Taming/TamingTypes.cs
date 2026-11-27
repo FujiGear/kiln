@@ -98,6 +98,14 @@ public sealed record TamingDefinition
     /// <summary>With <see cref="Pet"/>: the new pet is summoned at once (a body next to its owner, as
     /// <see cref="Pets.Summon"/>); a summon that is refused leaves the pet Ready (the tame stands). Default true.</summary>
     public bool SummonPet { get; init; } = true;
+    /// <summary>With a policy that gives paid steps back (<see cref="TamingRefundPolicy.RefundOnFail"/>,
+    /// <see cref="TamingRefundPolicy.Escrow"/>): how long, in seconds of simulation, Kiln holds a refund it cannot give
+    /// because the owner is not in game (they left during the attempt), and gives it into the same character's inventories
+    /// once they are in game again in this server world (<see cref="TamingRefundsReturnedEvent"/>). 0, the default: no
+    /// hold (the mod opts in); such a refund is refused (<see cref="CostRefusal.StaleSession"/>) and the items stay spent.
+    /// At most 86400. A held refund never outlives the server world: a restart or another world forfeits it
+    /// (<see cref="TamingRefundsForfeitedEvent"/>), as does the end of the hold. Since 0.2.0-dev.32.</summary>
+    public double HoldRefundsSeconds { get; init; }
 }
 
 /// <summary>An attempt's id: random, never reused. Since 0.2.0-dev.32.</summary>
@@ -132,8 +140,15 @@ public enum TamingState
 
 /// <summary>A refund of a paid step (the definition's <see cref="TamingRefundPolicy"/>). Since 0.2.0-dev.32.</summary>
 /// <param name="Paid">The step's receipt.</param>
-/// <param name="Refund">The refund's receipt (null: not given back: the step was not refundable, or nothing was taken).</param>
-public sealed record TamingRefund(CostReceipt Paid, CostReceipt? Refund);
+/// <param name="Refund">The refund's receipt (null: not given back: the step was not refundable, or nothing was taken; or
+/// it is held for the owner's return, <see cref="Held"/>).</param>
+public sealed record TamingRefund(CostReceipt Paid, CostReceipt? Refund)
+{
+    /// <summary>Kiln holds this refund for the owner's return (<see cref="TamingDefinition.HoldRefundsSeconds"/>): the owner
+    /// was not in game when the attempt ended. Its outcome comes with <see cref="TamingRefundsReturnedEvent"/> or
+    /// <see cref="TamingRefundsForfeitedEvent"/>. Since 0.2.0-dev.32.</summary>
+    public bool Held { get; init; }
+}
 
 /// <summary>An attempt as it is now (immutable copy). Since 0.2.0-dev.32.</summary>
 public sealed record TamingProgress(TameAttemptId Id, PlayerRef Owner, ulong WorldEpoch, ulong CharacterSession, EntityRef Target, string Definition,
@@ -292,4 +307,62 @@ public sealed class TamingExpiredEvent : TamingChangedEvent
 public sealed class TamingFailedEvent : TamingChangedEvent
 {
     internal TamingFailedEvent(TamingProgress before, TamingProgress after, Guid requestId, string cause) : base(before, after, requestId, after.Spent, cause) { }
+}
+
+/// <summary>Refunds Kiln held for an owner who was not in game when their attempt ended
+/// (<see cref="TamingDefinition.HoldRefundsSeconds"/>) went to the same character, in game again in this world. Posted on
+/// the tick thread once no refund of the attempt is held any more. Not cancelable. Since 0.2.0-dev.32.</summary>
+[ServerOnly]
+public sealed class TamingRefundsReturnedEvent : KilnEvent
+{
+    internal TamingRefundsReturnedEvent(TameAttemptId attempt, PlayerRef owner, string definition, IReadOnlyList<TamingRefund> refunds)
+    {
+        Attempt = attempt;
+        Owner = owner;
+        Definition = definition;
+        Refunds = refunds;
+    }
+
+    /// <summary>The attempt the refunds are of.</summary>
+    public TameAttemptId Attempt { get; }
+    /// <summary>The owner, with the entity the refunds went to.</summary>
+    public PlayerRef Owner { get; }
+    /// <summary>The definition.</summary>
+    public string Definition { get; }
+    /// <summary>Each held refund and its receipt (one that the game refused for good, such as a tool that is another item
+    /// in the new session, says why).</summary>
+    public IReadOnlyList<TamingRefund> Refunds { get; }
+
+    /// <summary>For logs.</summary>
+    public override string ToString() => $"{Attempt}: {Refunds.Count(r => r.Refund is { Committed: true })} of {Refunds.Count} held refund(s) given back to {Owner}";
+}
+
+/// <summary>Refunds Kiln held for an owner who was not in game were not given: the hold ran out (<c>Expired</c>) or the
+/// server world ended (<c>WorldEnded</c>). The items stay spent. Posted on the tick thread. Not cancelable. Since
+/// 0.2.0-dev.32.</summary>
+[ServerOnly]
+public sealed class TamingRefundsForfeitedEvent : KilnEvent
+{
+    internal TamingRefundsForfeitedEvent(TameAttemptId attempt, PlayerRef owner, string definition, IReadOnlyList<CostReceipt> paid, string cause)
+    {
+        Attempt = attempt;
+        Owner = owner;
+        Definition = definition;
+        Paid = paid;
+        Cause = cause;
+    }
+
+    /// <summary>The attempt the refunds are of.</summary>
+    public TameAttemptId Attempt { get; }
+    /// <summary>The owner.</summary>
+    public PlayerRef Owner { get; }
+    /// <summary>The definition.</summary>
+    public string Definition { get; }
+    /// <summary>The paid steps that were not given back.</summary>
+    public IReadOnlyList<CostReceipt> Paid { get; }
+    /// <summary><c>Expired</c> or <c>WorldEnded</c>.</summary>
+    public string Cause { get; }
+
+    /// <summary>For logs.</summary>
+    public override string ToString() => $"{Attempt}: {Paid.Count} held refund(s) of {Owner} forfeited ({Cause})";
 }

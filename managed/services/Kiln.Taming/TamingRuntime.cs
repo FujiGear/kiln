@@ -53,6 +53,24 @@ internal sealed class GameTamingWorld : ITamingWorld
         return new TamingOwner(player, entity, ((ulong)p.Handle << 32) ^ p.JoinedStep, p.Position ?? default);
     }
 
+    public TamingOwner? Returned(PlayerRef person)
+    {
+        if (person.SteamId == 0 && !person.HasCharacter) return null;
+        Player? p = null;
+        try { p = Players.FindPerson(person with { Entity = EntityRef.None }); }
+        catch (Exception e) when (e is NotSupportedException or KilnUnavailableException) { /* no kiln.players */ }
+        if (p is not { InGame: true }) return null;
+        PlayerRef now;
+        try { now = PlayerRef.Of(p.Entity); }
+        catch (Exception e) when (e is NotSupportedException or KilnUnavailableException) { return null; }
+        // the same person, and the same character when the attempt knew it (a refund never goes to another character)
+        if (!now.IsSamePerson(person) || person.HasCharacter && now.CharacterId != person.CharacterId) return null;
+        EntityRef entity;
+        try { entity = EntityRef.Of(p.Entity); }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { entity = new EntityRef(p.Entity, 0); }
+        return new TamingOwner(now, entity, ((ulong)p.Handle << 32) ^ p.JoinedStep, p.Position ?? default);
+    }
+
     public TamingTarget? Target(EntityRef target)
     {
         try
@@ -84,6 +102,7 @@ internal sealed class GameTamingCosts : ITamingCosts
     public Task<CostReceipt> Wear(ItemSelection selection, int wear, Guid requestId, bool allowBreak) =>
         ItemCosts.AsService(() => ItemCosts.Wear(selection, wear, requestId, allowBreak));
     public Task<CostReceipt> Refund(CostReceipt paid, Guid requestId) => ItemCosts.AsService(() => ItemCosts.Refund(paid, requestId));
+    public Task<CostReceipt> RefundTo(CostReceipt paid, EntityRef holder, Guid requestId) => ItemCosts.AsService(() => ItemCosts.Refund(paid, requestId, holder));
     public IReadOnlyList<InventorySlot> Slots(EntityRef owner) => Items.Read(owner.Id)?.Slots ?? [];
 }
 

@@ -34,8 +34,13 @@ JSON, the same definition (`Taming.DefineJson`; one object or an array):
   "steps": [ { "kind": "weaken", "maxHealthFraction": 0.4 },
              { "kind": "feed", "item": "game:food_t1_raw_bad_meat_leanmeat", "count": 2 } ],
   "rangeMeters": 3, "requireThresholdUntilCommit": true, "inactivitySeconds": 30, "maxAttemptSeconds": 300,
-  "refund": "refundOnFail", "removeTarget": true, "summonPet": true }
+  "refund": "refundOnFail", "removeTarget": true, "summonPet": true, "holdRefundsSeconds": 0 }
 ```
+
+**A refund for a player who left** is your choice too: with `RefundOnFail` or `Escrow`, `holdRefundsSeconds` (C#
+`HoldRefundsSeconds`, default 0: none) is how long Kiln holds the refund of an owner who is not in game when the attempt
+ends, and gives it to the same character once they are back in the same server world (`TamingRefundsReturnedEvent`;
+`TamingRefundsForfeitedEvent` when the hold or the world ends first).
 
 Step kinds:
 

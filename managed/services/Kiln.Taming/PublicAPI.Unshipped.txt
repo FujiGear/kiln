@@ -451,3 +451,20 @@ virtual Kiln.TamingStep.EqualityContract.get -> System.Type!
 virtual Kiln.TamingStep.Equals(Kiln.TamingStep? other) -> bool
 virtual Kiln.TamingStep.PrintMembers(System.Text.StringBuilder! builder) -> bool
 ~override Kiln.TameAttemptId.Equals(object obj) -> bool
+Kiln.TamingDefinition.HoldRefundsSeconds.get -> double
+Kiln.TamingDefinition.HoldRefundsSeconds.init -> void
+Kiln.TamingRefund.Held.get -> bool
+Kiln.TamingRefund.Held.init -> void
+Kiln.TamingRefundsReturnedEvent
+Kiln.TamingRefundsReturnedEvent.Attempt.get -> Kiln.TameAttemptId
+Kiln.TamingRefundsReturnedEvent.Owner.get -> Kiln.PlayerRef
+Kiln.TamingRefundsReturnedEvent.Definition.get -> string!
+Kiln.TamingRefundsReturnedEvent.Refunds.get -> System.Collections.Generic.IReadOnlyList<Kiln.TamingRefund!>!
+override Kiln.TamingRefundsReturnedEvent.ToString() -> string!
+Kiln.TamingRefundsForfeitedEvent
+Kiln.TamingRefundsForfeitedEvent.Attempt.get -> Kiln.TameAttemptId
+Kiln.TamingRefundsForfeitedEvent.Owner.get -> Kiln.PlayerRef
+Kiln.TamingRefundsForfeitedEvent.Definition.get -> string!
+Kiln.TamingRefundsForfeitedEvent.Paid.get -> System.Collections.Generic.IReadOnlyList<Kiln.CostReceipt!>!
+Kiln.TamingRefundsForfeitedEvent.Cause.get -> string!
+override Kiln.TamingRefundsForfeitedEvent.ToString() -> string!

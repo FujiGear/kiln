@@ -58,6 +58,7 @@ Fields and bounds:
 | `Pet` | null | a Kiln.Pets definition id |
 | `RemoveTarget` | true | with a pet |
 | `SummonPet` | true | with a pet |
+| `HoldRefundsSeconds` | 0 (no hold) | 0 to 86400: with `RefundOnFail` or `Escrow`, how long Kiln holds a refund for an owner who left ([below](#costs-and-the-refund-policy)) |
 
 The same in JSON: `Taming.DefineJson(json)`, one object or an array ([modding/taming.md](../modding/taming.md)).
 
@@ -134,10 +135,20 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   and the rest is never taken again (19e 5.2). A gear wear another hook changed (`ModifiedByOtherMod`) is the use, once.
 - **An uncertain receipt** (a fault inside the game's change) is never refunded or retried. It ends the attempt
   `UncertainCommit` with that receipt, and the policy still applies to the receipts that are certain.
-- **A refund reaches only an owner in game, in the world the step was paid in.** An attempt that fails because its owner
-  left (`OwnerLeft`), or ends with its world (`WorldEnded`), refunds nothing even with `Escrow` or `RefundOnFail`: the
-  refund's receipt in `Progress.Refunds` says why (`StaleSession`, `WrongWorld`), and a mod that owes the player decides
-  what to do (a later `Items.Give` when they are back, say). Kiln keeps no refund for a later session.
+- **A refund reaches only an owner in game, in the world the step was paid in.** By default an attempt that fails because
+  its owner left (`OwnerLeft`), or ends with its world (`WorldEnded`), refunds nothing even with `Escrow` or
+  `RefundOnFail`: the refund's receipt in `Progress.Refunds` says why (`StaleSession`, `WrongWorld`).
+- **Held refunds, the mod's opt-in** (`HoldRefundsSeconds` > 0, owner decision 11-27: no refund for a player who left
+  unless the mod opts in). When the owner is not in game as the attempt ends (they left, or left while the refund was on
+  its way), Kiln submits nothing into the session that is gone and holds the refunds (`TamingRefund.Held`, in
+  `Progress.Refunds` and the end event). Once the same character (the same Steam id and character id, never another
+  character of the account) is in game again in the same server world, Kiln gives them into that session's inventories
+  (`ItemCosts.Refund(receipt, requestId, holder)`, the game picking the slot when the cost's slot is not one of the new
+  session's) and posts `TamingRefundsReturnedEvent` with the receipts. A full inventory keeps the refund held and it is
+  tried again; the end of the hold or of the world forfeits it (`TamingRefundsForfeitedEvent`, `Expired` or
+  `WorldEnded`): held refunds live in the running server process only. A paid receipt is still given back at most once,
+  whichever path asks (kiln.item_costs keeps its own record of every paid receipt). A tool's durability is not given back
+  in a later session: the tool is another item entity then (the receipt says `StaleSelection`).
 - **Not promised:** crash atomicity across the inventory and the pet record. A committed receipt means the inventory
   changed in the running world, nothing more.
 
