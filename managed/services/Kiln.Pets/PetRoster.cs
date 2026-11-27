@@ -253,6 +253,7 @@ internal sealed partial class PetRoster
         }
         Reconcile();
         TidyDecor();
+        RetireLeftovers();
         Move();
         AdvanceRunning();
         StartQueued();
@@ -292,6 +293,7 @@ internal sealed partial class PetRoster
             p.Snapshot = null;
             DropSession(p);
         }
+        _leftovers.Clear();   // gone with their world
         foreach (var op in _queue) Complete(op, false, "WorldEnded: the server world ended", null);
         _queue.Clear();
         _owners.Clear();
@@ -580,7 +582,35 @@ internal sealed partial class PetRoster
             return;
         }
         p.DownCaptured = captured;
+        // a body the world lost is retired all the same: its guard row and broker binding go only with the retirement (the
+        // native guard matches rows by world and entity id: never left for the next creature that gets the id)
+        if (p.Body is { } lost) RetireLeft(lost, cause);
         SettleDown(p);
+    }
+
+    // bodies whose pet moved on (a lost body) and whose retirement in the world is not confirmed yet: tried every step while
+    // their entity id stays free. An id that is some new entity's by then is never retired (that would destroy the new
+    // entity): it is let go, logged
+    private readonly List<(PetBody Body, PetChangeCause Cause)> _leftovers = [];
+
+    private void RetireLeft(PetBody body, PetChangeCause cause)
+    {
+        if (!_world.Retire(body, cause)) _leftovers.Add((body, cause));
+    }
+
+    private void RetireLeftovers()
+    {
+        for (var i = _leftovers.Count - 1; i >= 0; i--)
+        {
+            var (body, cause) = _leftovers[i];
+            if (_world.Read(body).Exists)
+            {
+                _leftovers.RemoveAt(i);
+                PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: the lost body {body} was not retired yet and its entity id is in use again; it is let go as it is");
+                continue;
+            }
+            if (_world.Retire(body, cause)) _leftovers.RemoveAt(i);
+        }
     }
 
     private void ContinueDown(PetState p)
