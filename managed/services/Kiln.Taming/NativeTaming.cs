@@ -634,14 +634,20 @@ internal static class NativeTamingRuntime
 
     // the animal's petter as its own state names them: the guest whose acceptance of its offer is new, a player whose
     // interaction host it is, or the player a mod's PetStep named
-    private static void Observe(EntityId e, Seen was, ref Dictionary<EntityId, PlayerRef>? hosts)
+    // a mod's PetStep for a player names them: no read of the game's state is needed for that (taming.native_observe may
+    // be off on a build whose flow did not resolve, and the step is still theirs)
+    private static void Named(EntityId e, Seen was)
     {
-        var now = World.Now;
-        if (Pending.Remove(e, out var p) && now - p.At <= AttributionSeconds)
+        if (Pending.Remove(e, out var p) && World.Now - p.At <= AttributionSeconds)
         {
             was.Petter = p.By;
             was.PetterAt = p.At;
         }
+    }
+
+    private static void Observe(EntityId e, Seen was, ref Dictionary<EntityId, PlayerRef>? hosts)
+    {
+        var now = World.Now;
         if (World.ReadBytes(e, "InteractionOfferRuntime") is { Length: OfferSize } o)
         {
             var at = BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime));
@@ -687,7 +693,8 @@ internal static class NativeTamingRuntime
                 Watched[e] = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait, CreatureId = s.CreatureId };
                 continue;
             }
-            if (observe && (eating || was.Eating || s.Progress != was.Progress || Pending.ContainsKey(e))) Observe(e, was, ref hosts);
+            Named(e, was);
+            if (observe && (eating || was.Eating || s.Progress != was.Progress)) Observe(e, was, ref hosts);
             if (s.Progress != was.Progress)
             {
                 var rose = s.Progress > was.Progress;

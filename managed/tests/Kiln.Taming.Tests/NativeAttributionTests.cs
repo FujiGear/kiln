@@ -249,4 +249,16 @@ public sealed class NativeAttributionTests : IDisposable
         Assert.True(NativeTaming.PetStep(Dog, BotRef with { Entity = new EntityRef(new EntityId(55), 9) }).Ok);
         Assert.Equal((PlayerRef?)BotRef, Step(1).By);
     }
+
+    // A mod's PetStep for a player needs nothing of the game's state to say who made the step: it names them even where
+    // Kiln reads no petter of its own (taming.native_observe off: taming.native_flow did not resolve on a build).
+    [Fact]
+    public void PetStep_for_a_player_names_them_where_the_game_s_own_state_is_not_read()
+    {
+        _observe = false;
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77);
+        Tick();
+        Assert.True(NativeTaming.PetStep(Dog, OtherRef).Ok);
+        Assert.Equal((PlayerRef?)OtherRef, Step(1).By);
+    }
 }
