@@ -514,8 +514,15 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
     }
     if (c == "impactConfig") {
         if (row.paths.empty()) return *why = "the row has no path", std::nullopt;
-        if (!get(row.paths[0] + "." + config_path(row.config), &a, why)) return std::nullopt;
+        if (!get(row.paths[0] + "." + config_path(row.config), &a, why)) {
+            // dev.32 J1c: an entry whose configurations are there but do not hold this config (an item that is no gem) has no
+            // value of it: null, never a note per entry; configurations that do not read are a mapping this build broke
+            std::string w;
+            if (json configs; get(row.paths[0], &configs, &w) && configs.is_object()) return why->clear(), Value{};
+            return std::nullopt;
+        }
         if (a.is_object() && a.contains("value")) a = a["value"];
+        if (a.is_null()) return Value{};  // the live view gives an absent config as null (dev.32 J1c: every kind, as enums)
         if (f.type == FieldType::Enum) {  // dev.32 round 2 (impacts.pushBack): an enum config, its game name as Kiln's (the row's values)
             if (a.is_null()) return Value{};  // an impact whose configurations do not hold it: no value, never a note per entry
             if (auto k = kiln_enum(row, a)) return Value::text(*k);
@@ -939,6 +946,12 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         json j;
         std::string w;
         if (!get(p0.substr(0, p0.find_first_of(".[")), &j, &w)) return done(Value{}, "");
+        // dev.32 J1c (impacts.radius): a list that holds no element of the variant the path selects (an impact shaped as a box
+        // has no sphere) has none of the value either; a list that is not there stays an error
+        if (const size_t sel = p0.rfind('#'); sel != std::string::npos)
+            if (const size_t open = p0.rfind('[', sel); open != std::string::npos && open > 0 && !get(p0, &j, &w) &&
+                                                          get(p0.substr(0, open), &j, &w) && j.is_array())
+                return done(Value{}, "");
     }
     RefFn refs = [this](const std::string& reg, const std::string& guid, uint32_t num) -> std::optional<std::string> {
         std::string w;
