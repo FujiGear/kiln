@@ -490,7 +490,8 @@ public static class Network
     /// player (<see cref="PeerOf"/>, <see cref="NetChannel.SendTo{T}(EntityId, T)"/>) go to the lab peer, and the lab peer's
     /// messages arrive as that player's (<see cref="NetContext.Player"/>). For a lab bot player (LabBots), whose game speaks
     /// no Kiln: a lab script then checks player-addressed channels on the wire. <see cref="EntityId.None"/> ends it; the
-    /// lab peer leaving ends it too. Since 0.2.0-dev.32.
+    /// lab peer leaving ends it too, and so does the player's own connection ending (the game gives the player's entity id
+    /// to the next player who joins). Since 0.2.0-dev.32.
     /// </summary>
     /// <exception cref="ArgumentNullException">No peer.</exception>
     /// <exception cref="ArgumentException">The peer is not a lab peer, or the entity is not a player.</exception>

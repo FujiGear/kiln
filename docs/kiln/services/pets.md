@@ -141,9 +141,12 @@ lease only (the game's AI off, no SteeringAgent, never replaced or activated) an
 Each step Kiln holds it still in the engine's **Dead** animation state (`ActorInput.defaultAnimationStateId` =
 `0x5E840C07`, Kiln.Blocks' `AnimState` "Dead", with zero move input) while its lease drives it. `PetSnapshot.DownedBody`
 names it. It goes (quarantined, then destroyed) the step its pet stops lying at that anchor: a revive (it is removed just
-before the revived body is placed on its spot), a dismiss, a release, a re-anchor, the owner leaving, the definition's mod
-unloading, the world ending. Where no decorative body can be made (no spawn, no broker lease, no guard row) the pet keeps
-its bodyless anchor (kiln.log says why). It is a server entity, so every player sees it, with or without Kiln. Not
+before the revived body is placed on its spot; a revive that fails after that lays a new one down), a dismiss, a release,
+a re-anchor, the owner leaving, the definition's mod unloading, the world ending. It also goes the step it stops being
+inert, and the pet keeps its bodyless anchor: its guard row withdrawn (decisions.native_guards off), its lease ended by the
+broker, or the body dead. One the world loses (another mod destroys it, a cleanup) is retired all the same, so its guard
+row and broker binding never stay for the next creature that gets its entity id. Where no decorative body can be made (no
+spawn, no broker lease, no guard row) the pet keeps its bodyless anchor (kiln.log says why). It is a server entity, so every player sees it, with or without Kiln. Not
 possible yet: a body with no collision (players bump into it as into the creature), and a decorative body that persists
 over a logout (it comes back only with the next down). A real client must still show that the creature's graph lies
 down in its Dead state (the lab proves the state is written and held, not how it looks).
@@ -154,7 +157,9 @@ Since PETS-2 a pet's creature may be an enemy, wildlife or a farm animal of the 
 kind; no boss, villager or creature of no known kind: `CreatureUnsupported`). A wildlife or farm body is spawned, guarded
 and leased like any other: the broker's PetFollow removes its SteeringAgent (its wildlife program steers through it), so
 Kiln's follower walks it; it has no enemy AI, so the broker needs no AI-off layer for it. It never fights: an attack order
-answers `CannotFight` (no lease, no threat), and `EngineGuard` (the game's enemy guard) is refused at `Define`. The
+answers `CannotFight` (no lease, no threat), and `EngineGuard` (the game's enemy guard) is refused (`CreatureUnsupported`)
+at `Define`, or, for a definition made before the creature catalog could be read (a mod's `OnLoad` on a dedicated server),
+when a body is first made (summon, revive) and by `Pets.Adopt` before anything changes. The
 native hit rule protects it as any pet. The game's peaceful wildlife (a tameable dog, lab r2) has **no Health component**:
 its body is ready once its lease is, shows no health (0/0) and is never downed by a reading of its health (only a lost
 body, the engine's dead flag or a latched down count); the native death guard, which works on Health, has nothing to
