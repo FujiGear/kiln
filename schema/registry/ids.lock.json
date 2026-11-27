@@ -2058,11 +2058,14 @@
     },
     "difficulty": {
       "id": 13,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -2073,8 +2076,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerHealthFactor.max": {
           "id": 2,
@@ -2083,8 +2086,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerManaFactor.min": {
           "id": 3,
@@ -2093,8 +2096,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerManaFactor.max": {
           "id": 4,
@@ -2103,8 +2106,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerStaminaFactor.min": {
           "id": 5,
@@ -2113,8 +2116,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerStaminaFactor.max": {
           "id": 6,
@@ -2123,8 +2126,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerBodyHeatFactor.min": {
           "id": 7,
@@ -2133,8 +2136,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerBodyHeatFactor.max": {
           "id": 8,
@@ -2143,8 +2146,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerDivingTimeFactor.min": {
           "id": 9,
@@ -2153,8 +2156,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "playerDivingTimeFactor.max": {
           "id": 10,
@@ -2163,8 +2166,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "foodBuffDurationFactor.min": {
           "id": 11,
@@ -2173,8 +2176,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "foodBuffDurationFactor.max": {
           "id": 12,
@@ -2183,8 +2186,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "fromHungerToStarving.min": {
           "id": 13,
@@ -2193,8 +2196,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 604800
+          "min": -9223372036,
+          "max": 9223372036
         },
         "fromHungerToStarving.max": {
           "id": 14,
@@ -2203,8 +2206,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 604800
+          "min": -9223372036,
+          "max": 9223372036
         },
         "shroudTimeFactor.min": {
           "id": 15,
@@ -2213,8 +2216,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "shroudTimeFactor.max": {
           "id": 16,
@@ -2223,8 +2226,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "miningDamageFactor.min": {
           "id": 17,
@@ -2233,8 +2236,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "miningDamageFactor.max": {
           "id": 18,
@@ -2243,8 +2246,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "plantGrowthSpeedFactor.min": {
           "id": 19,
@@ -2253,8 +2256,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "plantGrowthSpeedFactor.max": {
           "id": 20,
@@ -2263,8 +2266,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "resourceDropStackAmountFactor.min": {
           "id": 21,
@@ -2273,8 +2276,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "resourceDropStackAmountFactor.max": {
           "id": 22,
@@ -2283,8 +2286,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "factoryProductionSpeedFactor.min": {
           "id": 23,
@@ -2293,8 +2296,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "factoryProductionSpeedFactor.max": {
           "id": 24,
@@ -2303,8 +2306,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "perkUpgradeRecyclingFactor.min": {
           "id": 25,
@@ -2313,8 +2316,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "perkUpgradeRecyclingFactor.max": {
           "id": 26,
@@ -2323,8 +2326,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "perkCostFactor.min": {
           "id": 27,
@@ -2333,8 +2336,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "perkCostFactor.max": {
           "id": 28,
@@ -2343,8 +2346,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "experienceCombatFactor.min": {
           "id": 29,
@@ -2353,8 +2356,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "experienceCombatFactor.max": {
           "id": 30,
@@ -2363,8 +2366,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "experienceMiningFactor.min": {
           "id": 31,
@@ -2373,8 +2376,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "experienceMiningFactor.max": {
           "id": 32,
@@ -2383,8 +2386,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "experienceExplorationQuestsFactor.min": {
           "id": 33,
@@ -2393,8 +2396,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "experienceExplorationQuestsFactor.max": {
           "id": 34,
@@ -2403,8 +2406,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "enemyDamageFactor.min": {
           "id": 35,
@@ -2413,8 +2416,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "enemyDamageFactor.max": {
           "id": 36,
@@ -2423,8 +2426,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "enemyHealthFactor.min": {
           "id": 37,
@@ -2433,8 +2436,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "enemyHealthFactor.max": {
           "id": 38,
@@ -2443,8 +2446,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "enemyStaminaFactor.min": {
           "id": 39,
@@ -2453,8 +2456,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "enemyStaminaFactor.max": {
           "id": 40,
@@ -2463,8 +2466,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "enemyPerceptionRangeFactor.min": {
           "id": 41,
@@ -2473,8 +2476,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "enemyPerceptionRangeFactor.max": {
           "id": 42,
@@ -2483,8 +2486,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "bossDamageFactor.min": {
           "id": 43,
@@ -2493,8 +2496,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "bossDamageFactor.max": {
           "id": 44,
@@ -2503,8 +2506,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "bossHealthFactor.min": {
           "id": 45,
@@ -2513,8 +2516,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "bossHealthFactor.max": {
           "id": 46,
@@ -2523,8 +2526,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "threatBonus.min": {
           "id": 47,
@@ -2533,8 +2536,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "threatBonus.max": {
           "id": 48,
@@ -2543,8 +2546,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 10000
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38
         },
         "dayTimeDuration.min": {
           "id": 49,
@@ -2553,8 +2556,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 604800
+          "min": -9223372036,
+          "max": 9223372036
         },
         "dayTimeDuration.max": {
           "id": 50,
@@ -2563,8 +2566,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 604800
+          "min": -9223372036,
+          "max": 9223372036
         },
         "nightTimeDuration.min": {
           "id": 51,
@@ -2573,8 +2576,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 604800
+          "min": -9223372036,
+          "max": 9223372036
         },
         "nightTimeDuration.max": {
           "id": 52,
@@ -2583,8 +2586,8 @@
           "applies": "restart",
           "ops": "number",
           "readOnly": false,
-          "min": 0,
-          "max": 604800
+          "min": -9223372036,
+          "max": 9223372036
         },
         "flameLevelFogRemoval.min": {
           "id": 53,

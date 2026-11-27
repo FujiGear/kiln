@@ -97,6 +97,28 @@ public sealed class RegistryContextTests
         context.Close();
     }
 
+    // owner 2026-11-27 (review of OWNER-CALLS): any value a mod sets survives a restart (Kiln widens the bound as the mod's layer),
+    // so each difficulty bound field reaches what the game's own type holds: a factor's float32, a duration's 64-bit nanoseconds
+    // (in whole seconds), flameLevelFogRemoval's byte
+    [Fact]
+    public void DifficultyBoundsReachTheirValueTypesOwnLimits()
+    {
+        var fields = RegistrySchema.Fields.Where(f => f.Registry == "difficulty").ToList();
+        Assert.Equal(54, fields.Count);
+        foreach (var f in fields)
+        {
+            var (lo, hi) = f.Type switch
+            {
+                RegistryFieldType.Float => (-(double)float.MaxValue, (double)float.MaxValue),
+                RegistryFieldType.Time => (-9223372036.0, 9223372036.0),
+                RegistryFieldType.Int => (0.0, 255.0),
+                _ => throw new InvalidOperationException($"{f.Field}: {f.Type}"),
+            };
+            Assert.True(f.Min == lo && f.Max == hi, $"{f.Field}: {f.Min}..{f.Max}, the type holds {lo}..{hi}");
+        }
+        Assert.Equal("0.1.1", RegistrySchema.Versions["difficulty"]);
+    }
+
     // 0.2.0-dev.32: the singleton loot rules and the keyed random loot tables record edits in Kiln names and shapes
     [Fact]
     public void LootRulesAndRandomLootRecordKilnShapedEdits()

@@ -76,8 +76,9 @@ A value outside the game's own range is set like any other:
     `settings-bounds.json.unreadable` before it writes a new store.
   - The value itself survives a restart the way any setting does: `Save()` writes it into `enshrouded_server.json`
     (a client-hosted world keeps it in its save). With the widened bound the game keeps it there.
-  - A bound reaches as far as the registry's field does (`float 0..10000`, durations up to 7 days, `flameLevelFogRemoval`
-    0 to 255): a value beyond it is set live, kiln.log says how far the game keeps it after a restart.
+  - Each bound field reaches what its value's type holds (`difficulty` 0.1.1, owner 2026-11-27): a factor's float32
+    (±3.4028234663852886e+38), a duration's 64-bit nanoseconds (±9223372036 s), `flameLevelFogRemoval`'s byte (0 to 255).
+    So any value a mod can set is kept after a restart.
   - The game's settings block at the next start then holds the value, and kiln.settings reads it as one (its layout
     check takes what the game keeps at that start: a 0 or negative duration, a factor above 1000).
   - Only a Kiln mod's value gets a layer (its owner from Kiln.Host). A native plugin's value is set live as well; at the

@@ -107,9 +107,10 @@ int main() {
     for (const auto& [n, r] : s.registries) {
         specs += r.fields.size();
         // the shipped schema versions: items 0.1.1 since 31.x (block and comfort apply now), balance 0.1.1 since dev.32
-        // (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields, the others 0.1.0; dev.32's skills,
-        // stations, buffs and abilities take no raw game paths (raw: refused), and limits are Kiln's hooks (no raw game path)
-        CHECK(r.version == (n == "items" || n == "balance" || n == "creatures" ? "0.1.1" : "0.1.0") &&
+        // (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields, difficulty 0.1.1 since dev.32's
+        // bounds that reach their value type's own limits (owner 2026-11-27), the others 0.1.0; dev.32's skills, stations,
+        // buffs and abilities take no raw game paths (raw: refused), and limits are Kiln's hooks (no raw game path)
+        CHECK(r.version == (n == "items" || n == "balance" || n == "creatures" || n == "difficulty" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept

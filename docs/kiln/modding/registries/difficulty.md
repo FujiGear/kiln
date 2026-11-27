@@ -2,9 +2,9 @@
 
 <!-- Generated from schema/registry/difficulty.json by tools/registrygen/registrygen.py. Do not edit. -->
 
-The bounds of the world's difficulty settings: for each setting a world can choose, the lowest and the highest value the game accepts. The game keeps a world's own (Custom) settings inside them when it reads the settings at start; the presets (Default, Relaxed, Hard, Survival) keep their own values. Setting names are the server's enshrouded_server.json "gameSettings" keys, as Kiln's settings service names them. Kiln's settings service (kiln.settings) reports these bounds as each setting's own range (Min/Max) without limiting a mod's value to them (since 0.2.0-dev.32); for a value a mod sets outside them it widens the bound as that mod's own layer here (stage final, source kiln.settings), from the next start, so the game keeps the value: see docs/kiln/services/settings.md. The game's admin menu and the launcher's server settings keep the game's bounds.
+The bounds of the world's difficulty settings: for each setting a world can choose, the lowest and the highest value the game accepts. The game keeps a world's own (Custom) settings inside them when it reads the settings at start; the presets (Default, Relaxed, Hard, Survival) keep their own values. Setting names are the server's enshrouded_server.json "gameSettings" keys, as Kiln's settings service names them. Kiln's settings service (kiln.settings) reports these bounds as each setting's own range (Min/Max) without limiting a mod's value to them (since 0.2.0-dev.32); for a value a mod sets outside them it widens the bound as that mod's own layer here (stage final, source kiln.settings), from the next start, so the game keeps the value: see docs/kiln/services/settings.md. Each bound reaches what its value's type holds (a factor's float32, a duration's 64-bit nanoseconds in whole seconds, flameLevelFogRemoval's byte; since 0.1.1), so any value a mod sets is kept after a restart. The game's admin menu and the launcher's server settings keep the game's bounds.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.DifficultyEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.DifficultyEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registry.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -49,58 +49,58 @@ Groups of fields:
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
-| `playerHealthFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' health. |
-| `playerHealthFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' health. |
-| `playerManaFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' mana. |
-| `playerManaFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' mana. |
-| `playerStaminaFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' stamina. |
-| `playerStaminaFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' stamina. |
-| `playerBodyHeatFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' body heat. |
-| `playerBodyHeatFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' body heat. |
-| `playerDivingTimeFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' diving time. |
-| `playerDivingTimeFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' diving time. |
-| `foodBuffDurationFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how long food buffs last. |
-| `foodBuffDurationFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how long food buffs last. |
-| `fromHungerToStarving.min` | time s 0..604800 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for the time from hungry to starving. |
-| `fromHungerToStarving.max` | time s 0..604800 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for the time from hungry to starving. |
-| `shroudTimeFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' time in the Shroud. |
-| `shroudTimeFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' time in the Shroud. |
-| `miningDamageFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for mining damage. |
-| `miningDamageFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for mining damage. |
-| `plantGrowthSpeedFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how fast plants grow. |
-| `plantGrowthSpeedFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how fast plants grow. |
-| `resourceDropStackAmountFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how much resources drop. |
-| `resourceDropStackAmountFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how much resources drop. |
-| `factoryProductionSpeedFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how fast workshops make things. |
-| `factoryProductionSpeedFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how fast workshops make things. |
-| `perkUpgradeRecyclingFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for what salvaging an upgraded perk gives back. |
-| `perkUpgradeRecyclingFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for what salvaging an upgraded perk gives back. |
-| `perkCostFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for what upgrading a weapon costs. |
-| `perkCostFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for what upgrading a weapon costs. |
-| `experienceCombatFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for experience from combat. |
-| `experienceCombatFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for experience from combat. |
-| `experienceMiningFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for experience from mining. |
-| `experienceMiningFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for experience from mining. |
-| `experienceExplorationQuestsFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for experience from exploring and quests. |
-| `experienceExplorationQuestsFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for experience from exploring and quests. |
-| `enemyDamageFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for enemies' damage. |
-| `enemyDamageFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for enemies' damage. |
-| `enemyHealthFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for enemies' health. |
-| `enemyHealthFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for enemies' health. |
-| `enemyStaminaFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for enemies' stamina. |
-| `enemyStaminaFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for enemies' stamina. |
-| `enemyPerceptionRangeFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how far enemies see and hear. |
-| `enemyPerceptionRangeFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how far enemies see and hear. |
-| `bossDamageFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for bosses' damage. |
-| `bossDamageFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for bosses' damage. |
-| `bossHealthFactor.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for bosses' health. |
-| `bossHealthFactor.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for bosses' health. |
-| `threatBonus.min` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how often enemies attack. |
-| `threatBonus.max` | float 0..10000 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how often enemies attack. |
-| `dayTimeDuration.min` | time s 0..604800 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how long a day lasts. |
-| `dayTimeDuration.max` | time s 0..604800 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how long a day lasts. |
-| `nightTimeDuration.min` | time s 0..604800 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how long a night lasts. |
-| `nightTimeDuration.max` | time s 0..604800 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how long a night lasts. |
+| `playerHealthFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' health. |
+| `playerHealthFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' health. |
+| `playerManaFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' mana. |
+| `playerManaFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' mana. |
+| `playerStaminaFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' stamina. |
+| `playerStaminaFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' stamina. |
+| `playerBodyHeatFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' body heat. |
+| `playerBodyHeatFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' body heat. |
+| `playerDivingTimeFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' diving time. |
+| `playerDivingTimeFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' diving time. |
+| `foodBuffDurationFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how long food buffs last. |
+| `foodBuffDurationFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how long food buffs last. |
+| `fromHungerToStarving.min` | time s -9223372036..9223372036 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for the time from hungry to starving. |
+| `fromHungerToStarving.max` | time s -9223372036..9223372036 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for the time from hungry to starving. |
+| `shroudTimeFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for players' time in the Shroud. |
+| `shroudTimeFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for players' time in the Shroud. |
+| `miningDamageFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for mining damage. |
+| `miningDamageFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for mining damage. |
+| `plantGrowthSpeedFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how fast plants grow. |
+| `plantGrowthSpeedFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how fast plants grow. |
+| `resourceDropStackAmountFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how much resources drop. |
+| `resourceDropStackAmountFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how much resources drop. |
+| `factoryProductionSpeedFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how fast workshops make things. |
+| `factoryProductionSpeedFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how fast workshops make things. |
+| `perkUpgradeRecyclingFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for what salvaging an upgraded perk gives back. |
+| `perkUpgradeRecyclingFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for what salvaging an upgraded perk gives back. |
+| `perkCostFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for what upgrading a weapon costs. |
+| `perkCostFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for what upgrading a weapon costs. |
+| `experienceCombatFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for experience from combat. |
+| `experienceCombatFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for experience from combat. |
+| `experienceMiningFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for experience from mining. |
+| `experienceMiningFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for experience from mining. |
+| `experienceExplorationQuestsFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for experience from exploring and quests. |
+| `experienceExplorationQuestsFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for experience from exploring and quests. |
+| `enemyDamageFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for enemies' damage. |
+| `enemyDamageFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for enemies' damage. |
+| `enemyHealthFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for enemies' health. |
+| `enemyHealthFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for enemies' health. |
+| `enemyStaminaFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for enemies' stamina. |
+| `enemyStaminaFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for enemies' stamina. |
+| `enemyPerceptionRangeFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how far enemies see and hear. |
+| `enemyPerceptionRangeFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how far enemies see and hear. |
+| `bossDamageFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for bosses' damage. |
+| `bossDamageFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for bosses' damage. |
+| `bossHealthFactor.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for bosses' health. |
+| `bossHealthFactor.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for bosses' health. |
+| `threatBonus.min` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how often enemies attack. |
+| `threatBonus.max` | float -3.4028234663852886e+38..3.4028234663852886e+38 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how often enemies attack. |
+| `dayTimeDuration.min` | time s -9223372036..9223372036 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how long a day lasts. |
+| `dayTimeDuration.max` | time s -9223372036..9223372036 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how long a day lasts. |
+| `nightTimeDuration.min` | time s -9223372036..9223372036 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for how long a night lasts. |
+| `nightTimeDuration.max` | time s -9223372036..9223372036 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for how long a night lasts. |
 | `flameLevelFogRemoval.min` | int 0..255 | restart | number | 0.1.0 | mapped | restart | The lowest value of the setting for the Flame level from which the Shroud lifts where players build. |
 | `flameLevelFogRemoval.max` | int 0..255 | restart | number | 0.1.0 | mapped | restart | The highest value of the setting for the Flame level from which the Shroud lifts where players build. |
 
