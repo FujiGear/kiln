@@ -251,7 +251,13 @@ std::string regmap_digest(const map::RegMap& rm) {
         j["registries"][n] = {{"entries", {static_cast<int>(e.kind), e.resource_type, e.array, e.resource_guid, e.name, e.guid, e.id, e.unnamed, e.name_from, e.key}},
                               {"rows", rows}};
         if (!sources.empty()) j["registries"][n]["sources"] = sources;  // kind arrays only: other registries' digests stay as they were
+        // review-p3x: the other members the model lists entries by (creatures: the template components that make one; stations:
+        // the member naming its item), each only where it is set, as sources
+        if (!e.with_component.empty()) j["registries"][n]["withComponent"] = e.with_component;
+        if (!e.key_member.empty()) j["registries"][n]["keyMember"] = e.key_member;
     }
+    // review-p3x: regmap/common's own digest also without a record of this build (with one it is the record's commonDigest below)
+    if (!rm.has_build && !rm.common_digest.empty()) j["common"] = rm.common_digest;
     if (rm.has_build) {
         json rows = json::object();
         for (const auto& [k, v] : rm.build.rows) rows[k] = static_cast<int>(v);

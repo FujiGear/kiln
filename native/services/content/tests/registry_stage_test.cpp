@@ -2514,6 +2514,47 @@ void plan_cache_keys_the_hook_values(const std::string& dir) {
     model::set_hook_values(nullptr);
 }
 
+// review-p3x: the regmap's part of the key (stage.cpp regmap_digest, also the base cache's family) holds every member the model
+// reads to list a registry's entries: which templates are creatures (withComponent), which member names a station (keyMember).
+// Another value of one lists other entries over the same resources: neither the base cache nor a kept plan may stand in.
+void plan_cache_keys_every_entry_source_member(const std::string& dir) {
+    auto with_map = [](std::function<void(map::RegMap&)> f) {
+        PlanOpt o;
+        o.env = [f](stage::Env& e) {
+            auto inner = e.regmap;
+            e.regmap = [inner, f](map::RegMap* rm, std::vector<std::string>* errs) {
+                const bool ok = inner(rm, errs);
+                f(*rm);
+                return ok;
+            };
+        };
+        return o;
+    };
+    const std::vector<std::pair<std::string, PlanOpt>> cases = {
+        {"creatures' withComponent", with_map([](map::RegMap& rm) { rm.registries["creatures"].entries.with_component.push_back("keen::ecs::DefaultInventoryComponent"); })},
+        {"stations' keyMember", with_map([](map::RegMap& rm) { rm.registries["stations"].entries.key_member = "otherItemId"; })},
+        {"regmap/common's digest without a build record", with_map([](map::RegMap& rm) {
+             rm.has_build = false;
+             rm.common_digest = std::string(64, 'c');
+         })},
+    };
+    for (const auto& [name, opt] : cases) {
+        Files files;
+        PlanOpt before = opt;
+        if (name.find("without a build record") != std::string::npos)
+            before = with_map([](map::RegMap& rm) { rm.has_build = false; });  // the same start before regmap/common changed
+        else
+            before = PlanOpt{};
+        check(plan_run(files, dir, before).miss, name + ": the first start keeps its plan");
+        check(plan_run(files, dir, before).hit, name + ": and takes it again");
+        const PlanRun got = plan_run(files, dir, opt);
+        check(!got.hit, name + " changed: the kept plan is not taken: " + plan_line(got));
+        bool base_cache = false;
+        for (const std::string& l : got.log) base_cache = base_cache || l.find("the cache holds") != std::string::npos;
+        check(!base_cache, name + " changed: the base is not the cached one either");
+    }
+}
+
 void plan_cache_is_bounded(const std::string& dir) {
     Files files;
     files.data["plan-cache/stray.json"] = "{}";  // a file no index names (another Kiln's, a lost index)
@@ -2707,6 +2748,7 @@ int main(int argc, char** argv) {
         {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},
         {"plan_cache_header_of_another_type", [&] { plan_cache_header_of_another_type(dir); }},
         {"plan_cache_keys_the_hook_values", [&] { plan_cache_keys_the_hook_values(dir); }},
+        {"plan_cache_keys_every_entry_source_member", [&] { plan_cache_keys_every_entry_source_member(dir); }},
         {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
