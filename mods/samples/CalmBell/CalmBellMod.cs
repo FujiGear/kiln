@@ -105,14 +105,14 @@ public sealed class CalmBellMod : Mod
             return;
         }
         var now = Convert.ToDouble(info.Value);
-        var calm = Math.Max(info.Min, now / 2);  // never below what the game accepts
+        var calm = Math.Max(info.Min, now / 2);  // never below the game's own range (Settings.Set would take less since mod API 0.2.28: the bell chooses not to)
         if (calm >= now)
         {
             // Say what is true: at the game's lowest factor there is nothing to halve.
             Tell(a.Player, $"The bell rings, but enemies already hit as softly as the game allows (factor {now:0.##}).");
             return;
         }
-        // TrySet says why not instead of throwing: a refusal (out of range, read only on this build) is a normal answer.
+        // TrySet says why not instead of throwing: a refusal (a value the setting cannot store, read only on this build) is a normal answer.
         if (!Settings.TrySet(Setting, calm, out var change, out var error) || change is null)
         {
             Tell(a.Player, $"The bell is silent: {error}");
