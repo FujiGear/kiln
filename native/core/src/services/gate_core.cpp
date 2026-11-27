@@ -642,6 +642,8 @@ struct Gate::Impl {
         uint32_t world = 0;
         KilnOwner owner = 0;
         std::string mod;
+        uint32_t field = 0;  // the hold's cell: a release queued before its hold armed groups with it (per-field FIFO)
+        KilnGateKey key{};
     };
     std::mutex hmu;
     std::unordered_map<KilnHandle, HoldHandle> hold_handles;
@@ -1475,7 +1477,7 @@ struct Gate::Impl {
                 }
                 return KILN_ERR_BUFFER_TOO_SMALL;
             }
-            hold_handles[handle] = HoldHandle{wk, owner, o.mod};
+            hold_handles[handle] = HoldHandle{wk, owner, o.mod, field, key};
             ++holds_world[wk];
             ++holds_per_mod[o.mod];
         }
@@ -1670,10 +1672,17 @@ struct Gate::Impl {
     CellKey cell_of(uint32_t field, const KilnGateKey& key) {
         return CellKey{field, key.kind, key.a, key.b};
     }
+    // a hold's cell: an armed hold's, else (its Hold entry still queued) the one hold() or restore() recorded
     bool cell_of_hold(World& W, KilnHandle h, CellKey* out) {
         auto it = W.holds.find(h);
-        if (it == W.holds.end()) return false;
-        *out = cell_of(it->second->field, it->second->key);
+        if (it != W.holds.end()) {
+            *out = cell_of(it->second->field, it->second->key);
+            return true;
+        }
+        std::lock_guard l(hmu);
+        auto hh = hold_handles.find(h);
+        if (hh == hold_handles.end() || !hh->second.field) return false;
+        *out = cell_of(hh->second.field, hh->second.key);
         return true;
     }
 
@@ -2245,10 +2254,10 @@ struct Gate::Impl {
     };
     std::unordered_map<uint32_t, std::set<CellKey, CkLess>> after_programs;  // kind index -> cells (world thread)
 
-    void remove_hold_rec(World& W, Cell& c, HoldRec* h, bool forget) {
+    void remove_hold_rec(World& W, Cell& c, HoldRec* h, bool forget, const char* why = "gate:no_hold: replaced") {
         if (h->orphan && W.orphans) --W.orphans;
         const KilnHandle handle = h->handle;
-        if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_DROPPED, nullptr, nullptr, "gate:no_hold: replaced");
+        if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_DROPPED, nullptr, nullptr, why);
         {
             std::lock_guard l(W.tmx);
             c.holds.erase(std::remove(c.holds.begin(), c.holds.end(), h), c.holds.end());
@@ -2271,7 +2280,7 @@ struct Gate::Impl {
     // still holds what Kiln left), or, KEEP, the value stays as plain game data
     void end_hold(World& W, Cell& c, const Bind& b, HoldRec* h, uint32_t how, const std::string& ref, const char* why) {
         const std::string mod = h->mod, label = h->label;
-        remove_hold_rec(W, c, h, true);
+        remove_hold_rec(W, c, h, true, "gate:no_hold: released before it applied");
         {
             std::lock_guard l(W.tmx);
             for (OwnerRow& r : c.rows)
@@ -4202,7 +4211,7 @@ KilnResult Gate::restore(const Record& r, std::string* why) {
     if (r.hold) {
         e.handle = impl_->next_handle.fetch_add(1, std::memory_order_relaxed);
         std::lock_guard l(impl_->hmu);
-        impl_->hold_handles[e.handle] = Impl::HoldHandle{wk, 0, r.mod};
+        impl_->hold_handles[e.handle] = Impl::HoldHandle{wk, 0, r.mod, r.field, norm_key(r.key)};
         ++impl_->holds_world[wk];
         ++impl_->holds_per_mod[r.mod];
     }

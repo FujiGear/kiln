@@ -1044,10 +1044,25 @@ void test_review_hold_value_beneath() {
     check(f.cr.get(5).health == 200, "a ONCE's revert under a min hold: the hold still applies (200, not 100)");
 }
 
+// Per-field FIFO: a hold and its release queued in one turn come before a later write of the field.
+void test_review_release_fifo() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    const KilnHandle h = f.hold(a, 0, 1, KILN_GATE_PIN, vi(700));
+    f.g->release(a, h, 0);
+    const uint64_t t = f.put(b, 0, 1, vi(250));
+    f.turn();
+    check(f.cr.get(1).health == 250 && res(*f.g, t).outcome == KILN_GATE_APPLIED,
+          "hold, release, write in one turn: the write applies after the release (250 APPLIED)");
+    check(!has(report(*f.g), R"("mod":"a","ref":"creatureState[e:1.1].health","outcome":"released: drifted")"),
+          "a hold released before it applied is not reported drifted");
+}
+
 }  // namespace
 
 int main() {
     test_review_hold_value_beneath();
+    test_review_release_fifo();
     test_order_generations();
     test_refusals();
     test_resolve();
