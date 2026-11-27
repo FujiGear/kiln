@@ -29,6 +29,19 @@ void writef(int, const char*, const char* fmt, ...) {
 namespace svc {
 Registrar::Registrar(Service*) {}
 }  // namespace svc
+// the Gate core's seams (gate_host.h), absent: no core here (table() null), so the service keeps the null core or a test's
+namespace gate {
+const KilnGateApi* table() { return nullptr; }
+void for_each_record(uint32_t, bool, const std::function<void(const Record&)>&) {}
+KilnResult persist_key(uint32_t, const KilnGateKey&, std::string*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult match_key(uint32_t, std::string_view, KilnGateKey*) { return KILN_ERR_UNAVAILABLE; }
+uint32_t field_by_name(std::string_view, std::string_view) { return 0; }
+uint32_t field_by_lock_id(std::string_view, uint32_t) { return 0; }
+ModState mod_state(std::string_view) { return ModState::Absent; }
+KilnResult restore(const Record&, std::string*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult remove_absent(const Record&) { return KILN_ERR_UNAVAILABLE; }
+void report_unmatched(std::string_view, std::string_view, std::string_view, std::string_view) {}
+}  // namespace gate
 }  // namespace kiln
 
 namespace {

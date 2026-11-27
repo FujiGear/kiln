@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../log.h"
+#include "gate_save_core.h"
 #include "kiln_version.h"
 #include "nlohmann/json.hpp"
 #include "service.h"
@@ -77,7 +78,13 @@ std::unique_ptr<Engine> g_engine;
 std::string g_last_stage;
 bool g_staged = false;
 
+// The Gate core's adapter, once the core runs (its service is up before any load): attached at the first use, while no
+// load has happened, so nothing loaded under the null core is dropped.
 Engine& engine() {
+    if (!g_engine && g_core == &g_null && gate::table()) {
+        static HostCore core;
+        g_core = &core;
+    }
     if (!g_engine) {
         g_engine = std::make_unique<Engine>(*g_core, g_host);
         g_engine->set_kiln(KILN_VERSION);

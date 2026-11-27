@@ -184,8 +184,9 @@ int main() {
               g_unmatched[0].find("owner_failed") != std::string::npos,
           "adapter: a failed mod's record stays with the engine (Q2) and is told to the core's report");
     check(core.owner_state("emf:big_stacks") == OwnerState::Unknown && core.owner_state("kiln.time") == OwnerState::Unknown &&
-              core.owner_state("nobody") == OwnerState::Absent,
-          "adapter: a hosted package or a Kiln service the mod order does not list is not taken for uninstalled");
+              core.owner_state("nobody") == OwnerState::Unknown && core.owner_state("my-mod") == OwnerState::Loaded &&
+              core.owner_state("failed-mod") == OwnerState::Installed,
+          "adapter: the order rows' loaded and failed count; their silence is no evidence (Kiln.Saves' lists say what is gone)");
     Record unknown;
     unknown.field = 99;
     unknown.name = "x";

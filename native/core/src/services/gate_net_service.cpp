@@ -8,6 +8,7 @@
 #include <map>
 #include <mutex>
 
+#include "gate_net_core.h"
 #include "nlohmann/json.hpp"
 #include "service.h"
 
@@ -55,11 +56,21 @@ void copy_why(const std::string& s, char* buf, size_t cap) {
 }
 std::string_view sv(KilnStr s) { return s.ptr ? std::string_view(s.ptr, s.len) : std::string_view(); }
 
+// The Gate core's adapter, once the core runs: every table call goes through here
+NetCore& core() {
+    if (g_core == &g_null && gate::table()) {
+        static HostNetCore host;
+        g_core = &host;
+        if (g_open) g_core->set_sink(true);
+    }
+    return *g_core;
+}
+
 void refresh_holds() {
-    const uint64_t s = g_core->serial();
+    const uint64_t s = core().serial();
     if (s == g_serial && g_serial != ~0ull) return;
     std::vector<Entry> entries;
-    g_core->holds(entries);
+    core().holds(entries);
     g_views.update(std::move(entries));
     g_serial = s;
 }
@@ -67,12 +78,12 @@ void refresh_holds() {
 KilnResult KILN_CALL t_client_channel(uint32_t open) {
     std::lock_guard lock(g_mutex);
     g_open = open != 0;
-    g_core->set_sink(g_open);
+    core().set_sink(g_open);
     if (!g_open) {
         for (Request& r : g_outbox.take())  // never sent: the server never saw them
-            g_core->complete(r.ticket, KILN_GATE_REFUSED, "gate:no_channel: the connection to the server closed before it was sent");
+            core().complete(r.ticket, KILN_GATE_REFUSED, "gate:no_channel: the connection to the server closed before it was sent");
         for (const auto& [ticket, order] : g_in_flight)  // sent: the server may have applied them, or not
-            g_core->complete(ticket, KILN_GATE_UNCERTAIN, "gate:uncertain: the connection to the server closed before it answered");
+            core().complete(ticket, KILN_GATE_UNCERTAIN, "gate:uncertain: the connection to the server closed before it answered");
         g_in_flight.clear();
     }
     return KILN_OK;
@@ -98,7 +109,7 @@ KilnResult KILN_CALL t_request_result(uint64_t ticket, uint32_t outcome, KilnStr
     if (ticket == 0 || outcome > KILN_GATE_UNCERTAIN || outcome == KILN_GATE_QUEUED) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_in_flight.erase(ticket)) return KILN_ERR_NOT_FOUND;  // not a request this game sent (or answered already)
     std::string why(sv(reason).substr(0, 159));
-    g_core->complete(ticket, outcome, why);
+    core().complete(ticket, outcome, why);
     return KILN_OK;
 }
 
@@ -110,7 +121,7 @@ KilnResult KILN_CALL t_view_apply(KilnStr update, char* why, size_t cap) {
         copy_why(w, why, cap);
         return KILN_ERR_INVALID_ARGUMENT;
     }
-    for (const Entry& e : changed) g_core->set_view(e);
+    for (const Entry& e : changed) core().set_view(e);
     copy_why("", why, cap);
     return KILN_OK;
 }
@@ -119,7 +130,7 @@ KilnResult KILN_CALL t_view_clear() {
     std::lock_guard lock(g_mutex);
     std::vector<Entry> changed;
     g_store.clear(changed);
-    for (const Entry& e : changed) g_core->set_view(e);
+    for (const Entry& e : changed) core().set_view(e);
     return KILN_OK;
 }
 
@@ -133,7 +144,7 @@ KilnResult KILN_CALL t_accept(KilnOwner accepting, KilnStr request, KilnStr sour
         return KILN_ERR_INVALID_ARGUMENT;
     }
     std::string src(sv(source).substr(0, kMaxSourceBytes));
-    const KilnResult rc = g_core->apply(accepting, r, src, ticket, w);
+    const KilnResult rc = core().apply(accepting, r, src, ticket, w);
     copy_why(rc == KILN_OK ? std::string() : w, why, cap);
     return rc;
 }
@@ -142,7 +153,7 @@ KilnResult KILN_CALL t_result(uint64_t ticket, uint32_t* outcome, char* reason, 
     std::lock_guard lock(g_mutex);
     if (!outcome) return KILN_ERR_INVALID_ARGUMENT;
     std::string why;
-    if (!g_core->result(ticket, *outcome, why)) return KILN_ERR_NOT_FOUND;
+    if (!core().result(ticket, *outcome, why)) return KILN_ERR_NOT_FOUND;
     copy_why(why, reason, cap);
     return KILN_OK;
 }
