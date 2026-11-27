@@ -424,8 +424,10 @@ void test_failed_owner_parked() {
     check(x && x->parked == "owner_failed" && x->missed == 0 && x->lo == F(4) && x->last == F(4),
           "Q2: the parked record rides into the next save unchanged (no miss counted)");
     host.mods["broken-mod"] = OwnerState::Loaded;  // an operator fixed it and loaded it
+    const size_t asked = host.asked.size();
     e.pump(12 * kMin);
     check(core.count("adopt") == 1 && e.carried() == 0, "Q2: the mod loads later in the session: its hold is re-armed then");
+    check(host.asked.size() == asked + 1, "Q2: ... after its key is matched again (the thing may be gone and its id reused)");
 }
 
 void test_missing_mod_revert_keep() {

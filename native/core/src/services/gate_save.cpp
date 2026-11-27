@@ -529,7 +529,9 @@ void Engine::pump(uint64_t now_ms) {
         Pending& p = pending_[i];
         bool carried = true;
         if (p.state == State::Waiting) carried = decide(p);
-        else if (p.state == State::ParkedOwner && owner_state(p.rec.owner) != OwnerState::Installed) carried = after_match(p);
+        // the mod loaded (or went) later in the session: its key is matched again first, since the thing it named at the
+        // load may be gone and its id reused since (R4)
+        else if (p.state == State::ParkedOwner && owner_state(p.rec.owner) != OwnerState::Installed) carried = decide(p);
         else if (p.state == State::ParkedField && p.rec.parked == "retired_field" && owner_state(p.rec.owner) == OwnerState::Absent) {
             row(p, "dropped", "a retired field of a mod that is not installed");
             carried = false;
