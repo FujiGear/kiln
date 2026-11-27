@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -113,6 +114,21 @@ public sealed class ReplayGateTests : IDisposable
         Assert.Null(ReplayGate.Follow("1:eml:stranger" + R + ",shroudforge:" + new string('x', 80) + R, out error));
         Assert.Null(error);
         Assert.False(File.Exists(ReplayGate.OptInPath()));
+    }
+
+    [Fact]
+    public void Many_differences_stay_a_few_lines_within_the_welcome()
+    {
+        var server = "1:" + string.Join(",", Enumerable.Range(0, 40).Select(i => $"shroudforge:package_{i:00}=r:0123456789abcdef"));  // 1681 bytes
+        Assert.NotNull(ReplayGate.Decode(server));
+        var lines = ReplayGate.Differences(server, "1:", true);
+        // WELCOME is one frame (8000 bytes with the mods, channels and properties; a warning over 2048 bytes does not decode):
+        // three packages named in full, one line for the rest
+        Assert.InRange(lines.Count, 2, 4);
+        Assert.True(lines.Sum(l => Encoding.UTF8.GetByteCount(l)) <= 2048, $"{lines.Sum(l => l.Length)} bytes in {lines.Count} line(s)");
+        Assert.Contains("package_00 (ShroudForge package)", lines[0]);
+        Assert.Contains("37 more package(s)", lines[^1]);
+        Assert.Contains("package_03", lines[^1]);
     }
 
     [Fact]

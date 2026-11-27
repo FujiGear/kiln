@@ -175,6 +175,7 @@ internal static partial class ReplayGate
         var s = Decode(server, out var sCut);
         var c = Decode(client, out var cCut);
         if (s is null || c is null) return lines;
+        var names = new List<string>();
         foreach (var who in s.Keys.Union(c.Keys).OrderBy(k => k, StringComparer.Ordinal))
         {
             var hs = s.TryGetValue(who, out var sp);
@@ -183,6 +184,7 @@ internal static partial class ReplayGate
             var sr = hs && sp.State == State.Replayed;
             var cr = hc && cp.State == State.Replayed;
             var name = Label(who);
+            var count = lines.Count;
             if (sr && cr)
             {
                 if (sp.Record != cp.Record)
@@ -205,8 +207,38 @@ internal static partial class ReplayGate
                            : "the server does not replay it (not opted in there, or no record of it)";
                 lines.Add($"Effect replay differs: your game replays the recorded effect of {name}; {theirs}. Its values on your game may differ from the server's.");
             }
+            if (lines.Count > count) names.Add(name);
         }
-        return lines;
+        return Bounded(lines, names);
+    }
+
+    /// <summary>The most lines <see cref="Differences"/> gives (review-j3c): WELCOME is one frame (with the mods, channels and properties,
+    /// within the transport's 8000 bytes), and a warning over 2048 bytes does not decode on the client, so many differing packages
+    /// once kept a joining player out. The first packages are named in full, one more line names the rest.</summary>
+    internal const int MaxLines = 4;
+    /// <summary>The bytes those lines take at most, together.</summary>
+    internal const int MaxLinesBytes = 2048;
+
+    private static List<string> Bounded(List<string> lines, List<string> names)
+    {
+        if (lines.Count <= MaxLines) return lines;
+        var kept = lines.Take(MaxLines - 1).ToList();
+        var rest = names.Skip(MaxLines - 1).ToList();
+        var budget = MaxLinesBytes - kept.Sum(l => Encoding.UTF8.GetByteCount(l));
+        const string tail = ". The Conflicts page (Effect replay) on each side shows what it replays.";
+        var sb = new StringBuilder($"Effect replay differs for {rest.Count} more package(s) too: ");
+        var named = 0;
+        foreach (var n in rest)
+        {
+            var add = (named == 0 ? "" : ", ") + n;
+            var more = rest.Count - named - 1;
+            if (Encoding.UTF8.GetByteCount(sb.ToString() + add + (more > 0 ? $" and {more} more" : "") + tail) > budget) break;
+            sb.Append(add);
+            named++;
+        }
+        if (named < rest.Count) sb.Append(named == 0 ? $"{rest.Count} of them" : $" and {rest.Count - named} more");
+        kept.Add(sb.Append(tail).ToString());
+        return kept;
     }
 
     // ---- replay sync (the client's side) ----

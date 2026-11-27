@@ -202,6 +202,10 @@ its log line for the join:
 | does not replay it | replays | Effect replay differs: your game replays the recorded effect of big_stacks (ShroudForge package); its Lua runs on the server (or: the server does not replay it, does not have that package). Its values on your game may differ from the server's. |
 | replays | replays another record | Effect replay differs: this server and your game replay different recorded effects of big_stacks (ShroudForge package) ... |
 
+WELCOME is one frame, so at most four such lines go to the player: the first three packages in full, then one line for the
+rest ("Effect replay differs for 12 more package(s) too: a (ShroudForge package), b (EML package) and 10 more. The Conflicts
+page (Effect replay) on each side shows what it replays.").
+
 A difference alone never refuses a join (mechanism, not policy: live values reach a Kiln client through ContentSync, a
 stand-in's included). When the registry boot values differ too ([above](#registry-boot-values-and-order)), the first such line
 is added to that message, so a REJECT under `modSync: refuse` names the package. `modSync: off` shows no warnings, as for the
