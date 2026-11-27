@@ -212,7 +212,7 @@ is added to that message, so a REJECT under `modSync: refuse` names the package.
 other checks; the server's log line still names them.
 
 **Replay sync.** A server's operator (`"replaySync": true` in `network.json`) or a mod on the server
-(`Network.ReplaySync = true`; false takes back only that mod's request) can turn on replay sync. Default: off, each game keeps
+(`Network.ReplaySync = true`; false takes back only that mod's request, and a mod's request goes when it unloads) can turn on replay sync. Default: off, each game keeps
 its player's own opt-ins. With it on, WELCOME also carries `kiln.registry.replay.sync` = `1`, the server's lines end "This server
 syncs effect replay: your game opts it in too; restart the game to replay it.", and the joining Kiln client adds every package
 the server replays that it has a record of (`replay/<stand-in mod id>.json` beside the file; a server's list never opts in a

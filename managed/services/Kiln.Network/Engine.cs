@@ -44,15 +44,29 @@ internal static class NetEngine
             {
                 gone = Open_.Where(c => ReferenceEquals(c.Owner, mod)).ToList();
                 foreach (var k in Properties.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList()) Properties.Remove(k);
+                ReplaySyncRequests.Remove(mod);  // its replay sync request goes with it (review-j3c)
             }
             foreach (var c in gone) Close(c);
         });
     }
 
     public static NetworkConfig Config => _config;
-    /// <summary>Effect replay sync (ReplayGate): network.json's replaySync, or a mod's Network.ReplaySync.</summary>
-    internal static volatile bool ReplaySyncByMod;
+    /// <summary>Effect replay sync (ReplayGate): network.json's replaySync, or a mod's Network.ReplaySync. Each mod's request is its own
+    /// (review-j3c): a mod setting false takes back only its own, and a mod's request goes when it unloads.</summary>
+    private static readonly HashSet<object> ReplaySyncRequests = new(ReferenceEqualityComparer.Instance);
+    private static readonly object KilnItself = new();  // a request from code that is no mod's
+    internal static bool ReplaySyncByMod { get { lock (Lock) return ReplaySyncRequests.Count > 0; } }
     internal static bool ReplaySyncOn => ReplaySyncByMod || _config.ReplaySync;
+    internal static void RequestReplaySync(bool on)
+    {
+        var caller = NetModCalls.Caller;
+        NetModCalls.Watch(caller);
+        lock (Lock)
+        {
+            if (on) ReplaySyncRequests.Add((object?)caller ?? KilnItself);
+            else ReplaySyncRequests.Remove((object?)caller ?? KilnItself);
+        }
+    }
     public static NetPeer? ServerLink => _link;
     public static NetServerAdvert? ServerAdvert => _serverAdvert;
     public static string? ConfigError => _configError;

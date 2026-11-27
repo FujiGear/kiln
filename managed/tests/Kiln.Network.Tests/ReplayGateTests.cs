@@ -10,6 +10,7 @@ namespace Kiln.Network.Tests;
 /// <c>kiln.registry.replay</c> property from the start snapshot's <c>replaySync</c>, its decoder, the sentences for the player, and replay
 /// sync on the client (its own opt-in file: the server's replayed packages added, the others kept, an unreadable file never written over).
 /// The server's decision through a hello: BootGateTests.</summary>
+[Collection(nameof(SteamGuardRelayTests))]  // the engine's statics (its config, the mods' replay sync requests): never at once with the engine tests
 public sealed class ReplayGateTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "kiln-replaygate-" + Guid.NewGuid().ToString("N"));
@@ -145,6 +146,36 @@ public sealed class ReplayGateTests : IDisposable
         Assert.Empty(ReplayGate.Differences(server, "1:shroudforge:package_119=r:0123456789abcdef", false));
         // one the server's list holds is compared as before
         Assert.Contains("its Lua runs on the server", Assert.Single(ReplayGate.Differences(server, "1:shroudforge:package_000=r:0123456789abcdef", false)));
+    }
+
+    // Kiln.Network.ReplaySync (the class Kiln.Network; this namespace is Kiln.Network.Tests, so by reflection)
+    private static readonly System.Reflection.PropertyInfo SyncProperty = typeof(NetEngine).Assembly.GetType("Kiln.Network", true)!.GetProperty("ReplaySync")!;
+    private static bool Sync
+    {
+        get => (bool)SyncProperty.GetValue(null)!;
+        set => SyncProperty.SetValue(null, value);
+    }
+
+    [Fact]
+    public void A_mod_turning_replay_sync_off_takes_back_only_its_own_request()
+    {
+        NetEngine.UseConfigForTests(new NetworkConfig());  // network.json's replaySync off
+        var a = HostAccess.CreateContext(new ModInfo("replay-sync-a", "a", "1", Path.GetTempPath()), 981, Path.GetTempPath());
+        var b = HostAccess.CreateContext(new ModInfo("replay-sync-b", "b", "1", Path.GetTempPath()), 982, Path.GetTempPath());
+        var previous = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = a;
+            Sync = true;
+            ModContext.CurrentMod = b;
+            Sync = true;
+            Sync = false;
+            Assert.True(Sync, "b's false takes back b's request only: a's stands");
+        }
+        finally { ModContext.CurrentMod = previous; }
+        a.Retire();
+        Assert.False(Sync, "a's request goes with a when it unloads");
+        b.Retire();
     }
 
     [Fact]
