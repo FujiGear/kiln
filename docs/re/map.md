@@ -285,16 +285,43 @@ The map screen's `+0x48/+0x50/+0x58` is the world point under the cursor as the 
 `x = cursor.x * 2^32`, `z = (cursor.y - size.z) * -1 * 2^32` (MapCanvas `0xc36497`; zero while the cursor is off the map).
 On close the map menu stores the view's `+0x20/+0x24` back into the play UI block (`+0x31f40`), the centre it reopens at.
 
-### The game's own context menu **[decomp]**
+### The game's own context menu: the "(Waypoint)" menu and a marker's menu **[decomp] [owner's client]**
+Corrected in the dev.32 review (2026-11-27), after the owner's screenshot from a real client: a plain right-click on empty
+map, in the in-game menu's WORLD tab, opens a popup titled "(Waypoint)" with three buttons, **Send Ping**, **Create
+Marker** and **Set Waypoint**. The lane's first reading ("the game opens no menu at all on plain ground") was wrong: the
+ground is the map screen's own **free target** at `+0x38`, and the game opens its ContextActions for it.
+
 - The map screen's `+0xf8` is its open sub-menu: 0 None, 1 MarkerLocator, 2 MarkerTypeFilter, 3 **ContextActions**,
   4 CustomMarker ("[GameUi] Map: Open %k", `0xd51080`).
-- The map's input handler `0xc2fb40` (called by the map menu) opens ContextActions when the screen's context target
-  `+0x542e8` is set (input action 0x4f sets it to the play UI block's `+0x14010` while the cursor's target `+0x38` holds
-  an id at `+0x68` and a position). It builds the entries with `0xd1dc50` as **input-action descriptors** (0x48 bytes
-  each, at most 16 on the stack) and draws them through `0xb7bab0` ("ContextMenuWindow", the same window the inventory's
-  item menu uses, PopupWindowBegin `0xb1c880`). A chosen entry is the game's input action of that id (0x4c, 0x4d, 0x4f,
-  0x4a opens CustomMarker, 0x4b …); the loca keys of the map's actions include `mapSetWaypoint`, `mapRemoveWaypoint`,
-  `mapSendPing`, `CreateCustomMarker`, `RemoveCustomMarker`, `FastTravel`.
+- A **target** is a record: `[0]` an id, `+0x10/+0x18/+0x20` its position (signed 32.32 metres), `+0x30` its type hash,
+  `+0x34`, `+0x9c` flags. The screen's `+0x28` is the hovered target, `+0x38` the free target (type `0xeb250f27`; its
+  position is the world point under the cursor, written by MapCanvas `0xc364c2` while no context target is set), and
+  `+0x542e8` the **context target**: while it is set the map's input handler `0xc2fb40` builds and draws ContextActions
+  for it (sub-menu 3, `0xc2fde5`), and a choice or a click outside clears it again (`0xc30970`).
+- **What sets the context target** (every write to `+0x542e8` in `.text`): a marker's button (`0xc34650`, MapCanvas's per
+  target widget: its `0xa471b0(widget, &state, 1, …)` click, `0xc356c5`), the input handler's controller path
+  (`0xc30780`: `0xa4dc00` is true while a controller drives the UI, input action 0 then targets the hovered target or the
+  free one), and input action 0x4f with nothing hovered (`0xc3011a`). On empty map with the mouse, the canvas's second
+  button (`0xd4f390`: `0xa47170(scope, …, 2, …)` clicked without a drag) answers 5 from `0xd4e6f0`, and the input handler
+  then places the free target at the cursor (`+0x48/+0x50/+0x58`) and hovers it (`+0x28 = +0x38`, `0xc2fef9`); the
+  menu that opens is the free target's. Which mouse button each of the UI's indices 1 and 2 is, and the frame order on
+  the way to the open, were not proven statically; the owner's client shows the open on one plain right-click.
+- **The entries** (`0xd1dc50(list, screen, target)`, at most 16 input-action descriptors of 0x48 bytes): 0x50 for every
+  target but the player's own: **Send Ping** (its handler queues event 0x47 with the target's position, `0xc30297`);
+  0x4a for the free target type only: **Create Marker** (opens CustomMarker, sub-menu 4); 0x4f unless the free target
+  is empty: **Set Waypoint** (its label is the UI text at `+0x2430`, `+0x2450` when the target is the current waypoint,
+  `+0x2440` for a marker; the exe's text keys `mapSetWaypoint`, `mapRemoveWaypoint` and `mapSetAsWaypoint` are in the
+  same table, `0x16c9330`); 0x4b for a custom marker (edit or remove); 0x4c for target types the type table marks; 0x4d
+  for three target types (a travel action: `FastTravel`). So the free target gets exactly the three buttons of the
+  screenshot. The title comes from `0xd1df80(target, …)`; for the free target it is most likely the text key
+  `freeWaypointLabel` (`0x1c8a828`), not traced.
+- A chosen entry is the game's input action of that id; the menu is drawn through `0xb7bab0` ("ContextMenuWindow", the
+  window the inventory's item menu shares, PopupWindowBegin `0xb1c880`).
+- **The mouse input it rides on:** the UI's buttons read the mouse through its input state (`0xa47170`/`0xa471b0` →
+  `0x11b7160`), which is fed from the game window's mouse messages. Kiln's kiln.ui.input sees those messages first and
+  can keep a press, and its release, from the game (an owning listener, kiln_ui_input.h). A right press the game never
+  sees is no click, so no menu opens. The mask `0xd4f390` passes to `0xa47170` (bits 0, 3, 4, 6) was not decoded:
+  whether the game opens its menu with Ctrl, Shift or Alt held is for a client to show.
 - Correction: docs/re/game-ui.md called `0xcc0b20` "the map's context menu". That address is inside the Social menu
   (`0xcbe6d0`, "SocialMenuBase", the players list): its ContextMenuWindow is the player list's menu, not the map's.
 
@@ -304,9 +331,12 @@ On close the map menu stores the view's `+0x20/+0x24` back into the play UI bloc
   publishes "closed". Screen-to-world: `x = (u - map.x) / map.w * size.x`, `z = (1 - (v - map.y) / map.h) * size.z`.
 - **The menu: a Kiln popup at the cursor, not rows in the game's ContextActions.** The game's entries are input
   actions with fixed ids that its own handler checks; a mod's entry has none. Rows in that menu would need a mid inside
-  the shared `0xb7bab0` (also the backpack's and the chest's item menu) scoped by return address, native entry rows as
-  kiln.ui.chest draws them, and forcing the context target open on plain ground, where the game opens no menu at all.
-  Their look, focus and activation could not be checked without a game client. Kiln's own popup needs no game state,
-  takes the right-click only where a mod's entry applies (the game keeps it everywhere else), and is tested on the host.
+  the shared `0xb7bab0` (also the backpack's and the chest's item menu) scoped by return address, and native entry rows
+  as kiln.ui.chest draws them; their look, focus and activation could not be checked without a game client. Kiln's own
+  popup needs no game state and is tested on the host.
+- **The game's menu stays the game's (owner, 11-27):** Kiln takes a right-click from it only where a mod asked: a
+  cancelled `MapGameMenu.Opening`, or `MapGameMenu.Rebind` to another trigger (Shift+right-click in the sample). That is a
+  decision at the press in Kiln's listener; nothing of the game is hooked or written for it. Kiln's popup takes a plain
+  right-click only where the game does not get it.
 - **Not read:** the explored-map (fog) mask, the game's own markers under the cursor (the `+0x38` target), the sub-menu
   byte. A later minimap, fog or canvas reads more of this block; nothing in v1 has to change for that.
