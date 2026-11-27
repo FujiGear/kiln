@@ -100,7 +100,7 @@ SERVICES = {
     "Kiln.Gameplay": ("Gameplay", "Player and world interaction events, protection zones, offers", ["api-world.md", "gameplay.md"],
                       ["services/gameplay.md", "modding/offers.md"]),
     "Kiln.Gate": ("Gate", "The Gate: every game value by registry field and key; one-time writes, holds, actions, frame leases, the raw tier (experimental, KILNX032)",
-                  [], ["modding/manifest.md"]),  # + services/gate.md once G1a's page is merged
+                  [], ["services/gate.md", "modding/manifest.md"]),
     "Kiln.Hooks": ("Hooks", "Hooks (advanced tier): detours, symbols, memory, the game's original code", ["api-hooks.md"], ["services/hooks.md", "hooks.md"]),
     "Kiln.Items": ("Items", "Items in inventories: give, take, move, equip, gear state, rarity and upgrades", ["api-items.md", "api-gear.md"],
                    ["services/items.md", "modding/inventory.md", "services/item-costs.md"]),
