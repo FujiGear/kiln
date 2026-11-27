@@ -64,6 +64,16 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
     /// <summary>The game is hosted by the player who asked: client and server are this process.</summary>
     public bool Hosted { get; init; }
 
+    /// <summary>How long the client still waits for the answer (its limit is 10 seconds from the request, less a second's
+    /// margin for the network here); zero once it has given up, and then an answer only reaches nobody while the action's
+    /// effects still happen. Budget a handler that waits (loads, teleports) with it. Since mod API 0.2.28 (dev.32).</summary>
+    public TimeSpan TimeLeft => DeadlineMs == 0
+        ? TimeSpan.FromMilliseconds(MapActionClient.TimeoutMs)
+        : TimeSpan.FromMilliseconds(Math.Max(0, DeadlineMs - MapRuntime.Transport.NowMs));
+
+    /// <summary>The transport's clock when the client stops waiting (0: not served by Kiln).</summary>
+    internal long DeadlineMs { get; init; }
+
     /// <summary>The ground at <see cref="Position"/> on the server world as far as it is loaded now: the first voxel surface
     /// below <paramref name="fromHeight"/> (rays of <c>Queries.MaxRayLength</c> metres, one below the other, down to 200 m
     /// under the sea; a segment that is not loaded, high air for one, is skipped), or null (no surface found in what is
@@ -89,30 +99,33 @@ public sealed record MapActionRequest(string Action, string Mod, EntityId Player
 
     /// <summary><see cref="FindGround"/>, after asking the server to load the column under <see cref="Position"/>
     /// (<c>Build.Load</c>) when nothing is found there yet: a spot far from every player is not loaded on a server. Null
-    /// when it did not load within <paramref name="timeout"/> (default 10 s) or has no surface. Tick thread, from a mod's
-    /// handler (it waits on that mod's steps).</summary>
+    /// when it did not load within <paramref name="timeout"/> (default <see cref="TimeLeft"/>, the time the client still
+    /// waits) or has no surface. Tick thread, from a mod's handler (it waits on that mod's steps).</summary>
     public async Task<WorldPosition?> FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null)
     {
         if (FindGround(fromHeight) is { } now) return now;
         var mod = ModContext.CurrentMod;
         if (mod is null) return null;
+        var budget = timeout ?? TimeLeft;
+        if (budget <= TimeSpan.Zero) return null;
+        var until = Environment.TickCount64 + (long)budget.TotalMilliseconds;
         try
         {
             var box = Build.BoxBetween(new WorldPosition(Position.X - 1, -200, Position.Z - 1),
                 new WorldPosition(Position.X + 1, fromHeight, Position.Z + 1));
-            if (!await Build.Load(box, timeout ?? TimeSpan.FromSeconds(10))) return null;
+            if (!await Build.Load(box, budget)) return null;
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or BuildException)
         {
             return null;
         }
         // the rays' own cell cache follows some steps after the tiles are there (docs/kiln/services/queries.md)
-        for (var i = 0; i < 50; i++)
+        for (var i = 0; i < 50 && Environment.TickCount64 < until; i++)
         {
             if (FindGround(fromHeight) is { } g) return g;
             await mod.Scheduler.NextTick();
         }
-        return null;
+        return FindGround(fromHeight);
     }
 }
 

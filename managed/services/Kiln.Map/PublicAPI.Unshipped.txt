@@ -308,3 +308,4 @@ static Kiln.MapGameMenu.Opening -> System.Action<Kiln.MapGameMenuOpening!>?
 static Kiln.MapGameMenu.Rebind(Kiln.MapTrigger! trigger) -> Kiln.MapGameMenuBinding!
 static Kiln.MapGameMenu.SetBy.get -> string?
 static Kiln.MapGameMenu.Trigger.get -> Kiln.MapTrigger?
+Kiln.MapActionRequest.TimeLeft.get -> System.TimeSpan

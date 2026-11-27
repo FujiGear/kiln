@@ -111,6 +111,9 @@ internal static class MapActionServer
     private static readonly Dictionary<EntityId, Queue<long>> Recent = new();
     internal const int RatePer10s = 20;
 
+    /// <summary>The margin <see cref="MapActionRequest.TimeLeft"/> keeps for the way here and back.</summary>
+    internal const int DeadlineMarginMs = 1000;
+
     internal static string CallerId(string api)
     {
         if (MapMenuModel.TestCaller is { } t) return t.Id;
@@ -180,7 +183,7 @@ internal static class MapActionServer
         var a = Find(w.Mod, w.Action);
         if (a is null) return MapActionResult.Fail($"this server has no map action {w.Mod}:{w.Action} (is the mod installed on it?)");
         var req = new MapActionRequest(w.Action, w.Mod, from.Player, from.Name, from.AccountId, new WorldPosition(w.X, w.Height ?? 0, w.Z),
-            w.Marker, w.Argument) { Height = w.Height, Hosted = from.Hosted };
+            w.Marker, w.Argument) { Height = w.Height, Hosted = from.Hosted, DeadlineMs = nowMs + MapActionClient.TimeoutMs - DeadlineMarginMs };
         string? refusal = null;
         Task<MapActionResult>? run = null;
         var ok = MapCalls.Invoke(a.Owner, () =>
@@ -288,9 +291,10 @@ internal static class MapActionClient
             Pending[req] = (tcs, t.NowMs);
             var owner = MapActionServer.Find(mod, id)?.Owner;
             var from = new MapSender(t.LocalPlayer, "host", 0, null, true);
+            var sentAt = t.NowMs;  // the client's 10 s run from here, not from the server step that serves it
             t.PostServer(owner, () =>
             {
-                MapActionServer.Serve(w, from, t.NowMs).ContinueWith(task =>
+                MapActionServer.Serve(w, from, sentAt).ContinueWith(task =>
                 {
                     var r = task.IsCompletedSuccessfully ? task.Result : MapActionResult.Fail("the map action failed");
                     t.PostClient(() => OnAnswer(req, r));

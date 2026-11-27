@@ -116,7 +116,10 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
   toast.
 - `MapActionRequest`: the action and mod, the asking player (`Player`, `PlayerName`, `AccountId`: from the connection,
   never from the message), the clicked `Position`, the `Marker`, the `Argument`, `Hosted`, `FindGround()` (the ground
-  there in what the server has loaded, `queries.ground`) and `FindGroundAsync()` (loads the spot first, `Build.Load`).
+  there in what the server has loaded, `queries.ground`) and `FindGroundAsync()` (loads the spot first, `Build.Load`,
+  within `TimeLeft` by default). `TimeLeft` is how long the client still waits for the answer (its 10 seconds less a
+  second's margin): budget a handler that waits with it, as the sample's teleport does; past it the client has said
+  "no answer" while the action's effects would still happen.
 - **Dedicated server:** the request travels over Kiln.Network's channel `kiln:map` v1 (not required: players without it
   are not refused). **Hosted game:** client and server are this process: the request is served on the server world's
   tick thread with the host's own player as the sender, without the network.
