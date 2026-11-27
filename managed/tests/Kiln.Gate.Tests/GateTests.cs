@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: MIT
+// Kiln.Gate over a fake kiln.gate (the core's implementation is G1a's): the records' layouts against kiln_gate.h v1 (frozen at
+// 2d41598d), refs and keys, one-time writes with their tickets and results, holds, actions, transactions, refusals, reads.
+using System.Runtime.CompilerServices;
+using Kiln;
+using Xunit;
+
+namespace Kiln.GateTests;
+
+internal sealed unsafe class FakeGate : IGateBackend
+{
+    public readonly List<GateWriteArgs> Writes = [];
+    public readonly List<GateHoldArgs> Holds = [];
+    public readonly List<(ulong Handle, uint Removal)> Released = [];
+    public readonly List<string> Resolved = [];
+    public readonly Dictionary<ulong, GateResult> Results = [];
+    public readonly Dictionary<(uint, ulong, ulong), GateNative.Value> Values = [];
+    public int WriteRc;
+    public bool Layered;
+    public bool Notices = true;
+    public ulong LastOwner;
+    private ulong _next = 100;
+
+    public int Resolve(string text, out GateFieldInfo? field, out GateNative.Key key, out string reason)
+    {
+        Resolved.Add(text);
+        key = default;
+        reason = "";
+        field = null;
+        if (text.StartsWith("nope", StringComparison.Ordinal))
+        {
+            reason = "gate:unmapped: nope is not a registry here";
+            return 4;
+        }
+        var dot = text.LastIndexOf('.');
+        var bra = text.IndexOf('[');
+        var handle = (uint)(text[(dot + 1)..].GetHashCode() & 0xffff) | 1;
+        field = new GateFieldInfo(handle, Layered ? GateSpace.Definitions : GateSpace.Instance, 2, 0x1e, Layered ? GateNative.FLayered : 0, GateKeyKind.Entity, "");
+        // a definitions id gets the Gate's number for it
+        if (text[(bra + 1)..].StartsWith("game:", StringComparison.Ordinal))
+            key = new GateNative.Key { Size = 24, Kind = (uint)GateKeyKind.Id, A = 77, B = 0 };
+        return 0;
+    }
+
+    public int Read(ulong owner, uint field, in GateNative.Key key, out GateNative.Value value)
+    {
+        LastOwner = owner;
+        if (Values.TryGetValue((field, key.A, key.B), out value)) return 0;
+        value = default;
+        return 3;
+    }
+
+    public int ReadJson(ulong owner, string text, out string json)
+    {
+        json = $"{{\"ref\": \"{text}\"}}";
+        return 0;
+    }
+
+    public int Write(ulong owner, in GateWriteArgs w, out ulong ticket)
+    {
+        LastOwner = owner;
+        ticket = 0;
+        if (WriteRc != 0) return WriteRc;
+        Writes.Add(w);
+        ticket = ++_next;
+        return 0;
+    }
+
+    public int Hold(ulong owner, in GateHoldArgs h, out ulong handle, out ulong ticket)
+    {
+        Holds.Add(h);
+        handle = ++_next;
+        ticket = ++_next;
+        return 0;
+    }
+
+    public int Release(ulong owner, ulong handle, uint removal)
+    {
+        Released.Add((handle, removal));
+        return 0;
+    }
+
+    public int Result(ulong ticket, out GateResult? result) => Results.TryGetValue(ticket, out result) ? 0 : 4;
+    public int TxnBegin(ulong owner, out ulong txn) { txn = 9001; return 0; }
+    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { ticket = txn + 1; return 0; }
+    public int TxnAbort(ulong owner, ulong txn) { Aborted = txn; return 0; }
+    public ulong Aborted;
+    public int ReportJson(out string json) { json = "{\"gate\": 1}"; return 0; }
+    public int JournalJson(string text, out string json) { json = $"{{\"field\": \"{text}\"}}"; return 0; }
+    public int RawRead(ulong owner, string text, nuint address, Span<byte> into) { into.Fill(0xab); return 0; }
+    public int DeclareGeneration(ulong owner, uint generation) => 0;
+    public bool Subscribe(ulong owner) => Notices;
+
+    private static readonly int* Component = Init();  // the fake's "game memory": unmanaged, never moved
+    private static int* Init()
+    {
+        var p = (int*)System.Runtime.InteropServices.NativeMemory.Alloc(4);
+        *p = 0x12345678;
+        return p;
+    }
+    public int FrameOpen(ulong owner, uint worldKind, GateNative.Frame* frame) { frame->Step = 42; frame->ReadsLeft = 10; return worldKind == 0 ? 0 : 7; }
+    public int FrameComponent(GateNative.Frame* frame, uint entity, uint componentHash, out void* data, out uint size)
+    {
+        data = Component;
+        size = 4;
+        frame->ReadsLeft--;
+        return entity == 0 ? 3 : 0;
+    }
+    public bool Closed;
+    public void FrameClose(GateNative.Frame* frame) => Closed = true;
+}
+
+public sealed unsafe class GateTests : IDisposable
+{
+    private readonly FakeGate _fake = new();
+    private static readonly GateField<int> Health = new("creatureState", "health");
+    private static readonly GateField<float> Stamina = new("creatureState", "attributes.stamina");
+
+    public GateTests()
+    {
+        Gate.SetBackend(_fake);
+        Gate.TestOwner = 0x501;
+    }
+
+    public void Dispose()
+    {
+        Gate.SetBackend(null);
+        Gate.TestOwner = null;
+    }
+
+    [Fact]
+    public void TheRecordsAreKilnGateHsV1()
+    {
+        Assert.Equal(16, sizeof(GateNative.Str));
+        Assert.Equal(40, sizeof(GateNative.Value));
+        Assert.Equal(24, sizeof(GateNative.Key));
+        Assert.Equal(208, sizeof(GateNative.Field));
+        Assert.Equal(144, sizeof(GateNative.Write));
+        Assert.Equal(160, sizeof(GateNative.Hold));
+        Assert.Equal(272, sizeof(GateNative.Result));
+        Assert.Equal(40, sizeof(GateNative.Frame));
+        Assert.Equal(88, sizeof(GateNative.Status));
+        Assert.Equal(200, sizeof(GateNative.Api));
+        var w = default(GateNative.Write);
+        byte* b = (byte*)&w;
+        Assert.Equal(16, (int)((byte*)&w.Ref - b));
+        Assert.Equal(32, (int)((byte*)&w.Key - b));
+        Assert.Equal(56, (int)((byte*)&w.Value - b));
+        Assert.Equal(96, (int)((byte*)&w.Json - b));
+        Assert.Equal(112, (int)((byte*)&w.Removal - b));
+        Assert.Equal(120, (int)((byte*)&w.Txn - b));
+        Assert.Equal(128, (int)((byte*)&w.Source - b));
+        var h = default(GateNative.Hold);
+        byte* hb = (byte*)&h;
+        Assert.Equal(56, (int)((byte*)&h.Lo - hb));
+        Assert.Equal(96, (int)((byte*)&h.Hi - hb));
+        Assert.Equal(136, (int)((byte*)&h.Cadence - hb));
+        Assert.Equal(144, (int)((byte*)&h.Source - hb));
+        var r = default(GateNative.Result);
+        byte* rb = (byte*)&r;
+        Assert.Equal(24, (int)((byte*)&r.Field - rb));
+        Assert.Equal(32, (int)((byte*)&r.Before - rb));
+        Assert.Equal(112, (int)((byte*)r.Reason - rb));
+        var f = default(GateNative.Field);
+        byte* fb = (byte*)&f;
+        Assert.Equal(40, (int)((byte*)&f.WorldKind - fb));
+        Assert.Equal(48, (int)((byte*)f.Reason - fb));
+        var a = default(GateNative.Api);
+        byte* ab = (byte*)&a;
+        Assert.Equal(48, (int)((byte*)&a.Hold - ab));
+        Assert.Equal(160, (int)((byte*)&a.Subscribe - ab));
+        Assert.Equal(192, (int)((byte*)&a.BindForeign - ab));
+    }
+
+    [Fact]
+    public void KeysHaveTheirTextForms()
+    {
+        Assert.Equal("creatureState[e:4711.3].health", Health.RefOf(GateKey.Of(new EntityRef(new EntityId(4711), 3))));
+        Assert.Equal("e:12", GateKey.Of(new EntityId(12)).ToString());
+        Assert.Equal("c:0110000100abcdef.2", GateKey.Character(0x0110000100abcdef, 2).ToString());
+        Assert.Equal("world", GateKey.World.ToString());
+        Assert.Equal("i:5f1c09aa31d2e0b4", GateKey.ItemRecord(0x5f1c09aa31d2e0b4).ToString());
+        Assert.Equal("game:material_t1_wood_logs", GateKey.Id("Game:Material_T1_Wood_Logs").ToString());
+        Assert.Equal("pet:9", GateKey.Pet(9).ToString());
+        Assert.Throws<ArgumentException>(() => GateKey.Id(" "));
+        Assert.Throws<ArgumentException>(() => new GateField<int>("a[b]", "c"));
+        Assert.Throws<ArgumentException>(() => new GateField<DateTime>("a", "c"));
+    }
+
+    [Fact]
+    public async Task AWriteIsQueuedWithItsOwnerAndItsResultArrivesAsANotice()
+    {
+        var t = Gate.Write(Health, GateKey.Of(new EntityRef(new EntityId(4711), 3)), 120, source: "my-mod heal");
+        Assert.True(t.Ok, t.Reason);
+        Assert.Equal(0x501ul, _fake.LastOwner);
+        var w = Assert.Single(_fake.Writes);
+        Assert.Equal(GateNative.Once, w.Kind);
+        Assert.Equal((uint)GateKeyKind.Entity, w.Key.Kind);
+        Assert.Equal(4711ul, w.Key.A);
+        Assert.Equal(3ul, w.Key.B);
+        Assert.Equal(120, w.Value.I);
+        Assert.Equal(GateNative.CvInt, w.Value.Type);
+        Assert.Equal("my-mod heal", w.Source);
+        var result = t.Result;
+        Assert.False(result.IsCompleted);  // queued: the notice comes after the turn
+        GateNotices.Deliver(new GateResult(GateOutcome.Clamped, t.Ticket, 77, new GateValue(GateValueType.Int, 40, 40), new GateValue(GateValueType.Int, 100, 100), "a hold of other-mod"));
+        var r = await result.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(GateOutcome.Clamped, r.Outcome);
+        Assert.True(r.Ok);
+        Assert.Equal("100", r.After.ToString());
+    }
+
+    [Fact]
+    public void ResolveOncePerFieldThenHandlesAndBinaryKeys()
+    {
+        Gate.Write(Health, GateKey.Of(new EntityId(1)), 5);
+        Gate.Write(Health, GateKey.Of(new EntityId(2)), 6);
+        Gate.Write(Health, GateKey.Of(new EntityId(3)), 7, GateOp.Add);
+        Assert.Single(_fake.Resolved);  // the field's handle is kept; entity keys are binary
+        Assert.Equal(3, _fake.Writes.Count);
+        Assert.All(_fake.Writes, w => Assert.Equal(_fake.Writes[0].Field, w.Field));
+        Assert.Equal((uint)GateOp.Add, _fake.Writes[2].Op);
+    }
+
+    [Fact]
+    public void ADefinitionsKeyTakesTheGatesNumberForItsId()
+    {
+        _fake.Layered = true;
+        var maxStack = new GateField<int>("items", "maxStack", GateSpace.Definitions);
+        var t = Gate.Write(maxStack, GateKey.Id("game:material_t1_wood_logs"), 4, GateOp.Mul);
+        Assert.True(t.Ok, t.Reason);
+        Assert.Equal((uint)GateKeyKind.Id, _fake.Writes[0].Key.Kind);
+        Assert.Equal(77ul, _fake.Writes[0].Key.A);
+        Gate.Write(maxStack, GateKey.Id("game:material_t1_wood_logs"), 5, GateOp.Mul);
+        Assert.Single(_fake.Resolved);  // cached per ref
+        var h = Gate.Hold(maxStack, GateKey.Id("game:material_t1_wood_logs"), GateHoldKind.Pin, 10);
+        Assert.False(h.Ok);
+        Assert.StartsWith("gate:use_a_layer", h.Reason);
+    }
+
+    [Fact]
+    public void RefusalsComeBackAtOnce()
+    {
+        var unmapped = Gate.Write(new GateField<int>("nope", "x"), GateKey.World, 1);
+        Assert.False(unmapped.Ok);
+        Assert.StartsWith("gate:unmapped", unmapped.Reason);
+        Assert.Equal(GateOutcome.Refused, unmapped.Result.Result.Outcome);
+        _fake.WriteRc = 5;
+        var full = Gate.Write(Health, GateKey.World, 1);
+        Assert.StartsWith("gate:queue_full", full.Reason);
+        Gate.TestOwner = 0;
+        var orphan = Gate.Write(Health, GateKey.World, 1);
+        Assert.StartsWith("gate:revoked", orphan.Reason);
+        Gate.SetBackend(null);
+        Gate.TestOwner = 0x501;
+        Assert.StartsWith("gate:no_binder", Gate.Write(Health, GateKey.World, 1).Reason);
+    }
+
+    [Fact]
+    public void HoldsAndTheirRelease()
+    {
+        var key = GateKey.Of(new EntityId(4711));
+        using (var pin = Gate.Hold(Stamina, key, GateHoldKind.Pin, 50f))
+        {
+            Assert.True(pin.Ok, pin.Reason);
+            var h = Assert.Single(_fake.Holds);
+            Assert.Equal((uint)GateHoldKind.Pin, h.Kind);
+            Assert.Equal(50.0, h.Lo.F);
+            Assert.Equal(GateNative.CvFloat, h.Lo.Type);
+        }
+        Assert.Single(_fake.Released);
+        var max = Gate.Hold(Health, key, GateHoldKind.Max, 300, removal: GateRemoval.Keep);
+        Assert.Equal(300, _fake.Holds[1].Hi.I);
+        Assert.Equal(GateNative.CvNone, _fake.Holds[1].Lo.Type);
+        Assert.Equal((uint)GateRemoval.Keep, _fake.Holds[1].Removal);
+        var range = Gate.Hold(Health, key, GateHoldKind.Range, 10, 90, cadence: GateCadence.Step);
+        Assert.Equal(10, _fake.Holds[2].Lo.I);
+        Assert.Equal(90, _fake.Holds[2].Hi.I);
+        Assert.Equal((uint)GateCadence.Step, _fake.Holds[2].Cadence);
+        Assert.True(max.Release(GateRemoval.Revert));
+        Assert.False(max.Release());  // once
+        Assert.Equal((uint)GateRemoval.Revert, _fake.Released[^1].Removal);
+        range.Dispose();
+    }
+
+    [Fact]
+    public void ReadsConvertAndAStringFieldReadsJson()
+    {
+        var key = GateKey.Of(new EntityId(9));
+        Gate.Write(Health, key, 1);  // resolve the field
+        _fake.Values[(Health.Handle, 9, 0)] = new GateNative.Value { Type = GateNative.CvInt, I = 250, F = 250 };
+        Assert.Equal(250, Gate.Read(Health, key));
+        Assert.Throws<KilnUnavailableException>(() => Gate.Read(Health, GateKey.Of(new EntityId(10))));
+        var weather = new GateField<string>("worldState", "weather");
+        Assert.Equal("{\"ref\": \"worldState[world].weather\"}", Gate.Read(weather, GateKey.World));
+        var t = Gate.Write(weather, GateKey.World, "\"rain\"");
+        Assert.True(t.Ok);
+        Assert.Equal("\"rain\"", _fake.Writes[^1].Json);
+        Assert.Equal(GateNative.CvNone, _fake.Writes[^1].Value.Type);
+    }
+
+    [Fact]
+    public void ActionsTransactionsReportsAndRaw()
+    {
+        var a = Gate.Act(new GateAction("inventoryState[h:c:01.2].give", "{\"item\": \"game:wood\", \"count\": 4}"));
+        Assert.True(a.Ok);
+        Assert.Equal(GateNative.Action, _fake.Writes[^1].Kind);
+        Assert.Equal("inventoryState[h:c:01.2].give", _fake.Writes[^1].Ref);
+        using (var txn = Gate.Begin())
+        {
+            Assert.True(txn.Write(Health, GateKey.World, 3).Ok);
+            Assert.Equal(9001ul, _fake.Writes[^1].Txn);
+            var c = txn.Commit();
+            Assert.Equal(9002ul, c.Ticket);
+            Assert.False(txn.Write(Health, GateKey.World, 4).Ok);  // over
+        }
+        Assert.Equal(0ul, _fake.Aborted);  // committed: nothing to abort
+        using (var aborted = Gate.Begin()) aborted.Write(Health, GateKey.World, 3);
+        Assert.Equal(9001ul, _fake.Aborted);
+        Assert.Equal("{\"gate\": 1}", Gate.Report().Json);
+        Assert.Equal("{\"field\": \"creatureState[e:1].health\"}", Gate.Journal(Health, GateKey.Of(new EntityId(1))));
+        Span<byte> bytes = stackalloc byte[4];
+        Assert.True(GateRaw.Read(new GateRawRef("sym:GameState+0x18:4"), bytes));
+        Assert.Equal(0xab, bytes[0]);
+        var raw = GateRaw.Write(new GateRawRef("addr:0x1000:2"), [1, 2]);
+        Assert.True(raw.Ok);
+        Assert.Equal(GateNative.RawWrite, _fake.Writes[^1].Kind);
+        Assert.Equal(0x0201, _fake.Writes[^1].Value.I);
+        Assert.Equal("raw[addr:0x1000:2]", _fake.Writes[^1].Ref);
+    }
+
+    [Fact]
+    public void AFrameLeaseReadsWithoutCopies()
+    {
+        using (var frame = Gate.Frame())
+        {
+            Assert.Equal(42ul, frame.Step);
+            ref readonly var v = ref frame.Read<int>(new EntityId(5), 0xabc);
+            Assert.Equal(0x12345678, v);
+            Assert.Equal(9u, frame.ReadsLeft);
+            Assert.True(frame.Component(EntityId.None, 0xabc).IsEmpty);
+        }
+        Assert.True(_fake.Closed);
+        Assert.Throws<KilnUnavailableException>(() => { using var f = Gate.Frame(WorldKind.Prediction); });
+    }
+
+    [Fact]
+    public async Task WithoutNoticesTheResultIsPolled()
+    {
+        _fake.Notices = false;
+        var t = Gate.Write(Health, GateKey.World, 2);
+        _fake.Results[t.Ticket] = new GateResult(GateOutcome.Applied, t.Ticket, 3, default, new GateValue(GateValueType.Int, 2, 2), "");
+        Assert.Equal(GateOutcome.Applied, t.Poll().Outcome);
+        var r = await t.Result.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(r.Ok);
+    }
+}
