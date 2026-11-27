@@ -73,7 +73,12 @@ and no one config means the same in every buff, so the registry names two things
   per tick, a shock's damage modifier, a regeneration's points, an attribute buff's change. 56 of the game's 274 buffs carry
   exactly one; a buff with none (its program's literals act) or with several (the food buffs, an explosive debuff's damage and
   radius) reads `null` and refuses an edit for that buff alone. A relative op needs a selection of buffs that have one (by id, or
-  by the value's sign in C#). A food's or a potion's amounts are the food item's: the item that applies the buff overrides it.
+  by the value's sign in C#). An item that applies a buff with an amount of its own replaces the buff's amount every time it
+  applies it (the game starts the buff with the buff's configs, then the used item's). A food buff's amounts are its food's (the
+  buff reads `null`); the buffs of the bandages and of the health and fog potions carry 0 for their item to fill, and a bad food's
+  slow carries its food's: an edit of such a buff's magnitude is applied to the buff, and reported applied, but changes nothing
+  where its item applies it (the mana potions' buff: only for the over-time potions, which carry their own). On this game build 7
+  of the 56 buffs with one amount are applied only by items that carry their own; no registry field maps an item's buff amount yet.
 - `buffs.tick.interval` is the time a ticking buff waits between two ticks (a burn, a shock, a poison that spawns its damage). It is
   the config of the buff's program that the program waits on, which differs per program: Kiln maps the programs it has read
   (regmap "programs"), so a buff of another program, or one whose record leaves the time to its program, reads `null`.
@@ -82,7 +87,8 @@ and no one config means the same in every buff, so the registry names two things
 - `impacts` are the templates that run an impact program: projectiles (`has: ["projectile"]`) and areas (`has: ["area"]`):
   `lifetime` (a projectile's reach with its speed, an area's duration) and `pushBack` reach impacts that spawn after the edit.
   A projectile's speed is the item that launches it: `items.launch.speed` (straight ahead) and `items.launch.lift` (upward, a
-  throw's arc), read at each launch. An area's or a projectile's size is not mapped yet (when the game builds its collision
+  throw's arc), read at each launch; a cast whose spawn sets a speed of its own (the Lightning Ball spells') ignores the item's,
+  so an edit of those items' speed changes nothing. An area's or a projectile's size is not mapped yet (when the game builds its collision
   shape is not traced): a resource patch or kiln.gamedata's `templates` section still edits it.
 
 In multiplayer, `buffs` fields are the server's alone (`serverOnly`: a client shows the time the server gave the buff), except that
