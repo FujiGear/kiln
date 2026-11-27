@@ -209,6 +209,51 @@ public sealed class TamingHeldRefundTests
         Assert.Equal(1, f.Engine.HeldRefunds);
     }
 
+    // dev.32 round 3's Gate save keeps held refunds over a restart (owner 11-27): the engine keeps them behind a store, each
+    // change written through it, and an engine reads back what its store holds when it starts
+    private sealed class RecordingStore : ITamingHeldStore
+    {
+        public readonly MemoryTamingHeldStore Inner = new();
+        public readonly List<string> Calls = new();
+        public IReadOnlyList<TamingHeldRefunds> Load() => Inner.Load();
+        public void Save(TamingHeldRefunds hold)
+        {
+            Calls.Add($"save {hold.Paid.Count}/{hold.Done.Count} try {hold.Tries}");
+            Inner.Save(hold);
+        }
+        public void Remove(TameAttemptId attempt)
+        {
+            Calls.Add("remove");
+            Inner.Remove(attempt);
+        }
+    }
+
+    [Fact]
+    public void Held_refunds_live_in_their_store_and_an_engine_goes_on_with_what_its_store_holds()
+    {
+        var store = new RecordingStore();
+        var f = new TamingFixture(store).With(Escrow());
+        var p = f.Begin().Progress!;
+        Assert.True(f.Advance(p, f.Stack(Bait)).Ok);
+        f.World.Owners.Remove(f.A);
+        f.Tick();
+        var kept = Assert.Single(store.Load());
+        Assert.Equal((p.Id, f.A, "mod-a:wolf", 1, 0), (kept.Attempt, kept.Owner, kept.Definition, kept.Paid.Count, kept.Tries));
+
+        // another engine over the same store (as one a save backs, after a load): it holds that refund and gives it back
+        var events = new List<KilnEvent>();
+        var again = new TamingEngine(f.World, f.Costs, store) { Tell = events.Add, Ask = ev => ev };
+        Assert.Equal(1, again.HeldRefunds);
+        Back(f);
+        f.World.Now += 1;
+        again.Tick();
+        again.Tick();
+        Assert.Equal(TamingEngine.HeldRefundId(kept.Paid[0].RequestId), Assert.Single(f.Costs.RefundsTo).Request);
+        Assert.Single(events.OfType<TamingRefundsReturnedEvent>());
+        Assert.Empty(store.Load());
+        Assert.Equal(["save 1/0 try 0", "save 1/0 try 1", "remove"], store.Calls);
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(86401)]

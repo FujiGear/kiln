@@ -136,9 +136,9 @@ internal sealed class TamingFixture
     public readonly EntityRef Wolf = new(new EntityId(500), 7);
     public readonly EntityRef Dog = new(new EntityId(501), 8);
 
-    public TamingFixture()
+    public TamingFixture(ITamingHeldStore? held = null)
     {
-        Engine = new TamingEngine(World, Costs)
+        Engine = new TamingEngine(World, Costs, held)
         {
             Binder = Binder,
             Ask = ev =>

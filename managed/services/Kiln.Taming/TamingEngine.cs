@@ -27,6 +27,49 @@ internal interface ITamingWorld
     TamingOwner? Returned(PlayerRef person);
 }
 
+/// <summary>An attempt's refunds Kiln holds for its owner's return (<see cref="TamingDefinition.HoldRefundsSeconds"/>), as
+/// its store keeps them. The times are the engine's clock (seconds of simulation of the world session
+/// <see cref="WorldEpoch"/>); the receipts are kiln.item_costs' own, refundable in that world.</summary>
+internal sealed record TamingHeldRefunds
+{
+    public TameAttemptId Attempt { get; init; }
+    public PlayerRef Owner { get; init; }
+    public string Definition { get; init; } = "";
+    public ulong WorldEpoch { get; init; }
+    public double Until { get; init; }
+    /// <summary>Still held.</summary>
+    public IReadOnlyList<CostReceipt> Paid { get; init; } = [];
+    /// <summary>Given back, or refused for good, so far.</summary>
+    public IReadOnlyList<TamingRefund> Done { get; init; } = [];
+    /// <summary>Tries so far (each asks under request ids of its own: TamingEngine.HeldRefundId).</summary>
+    public int Tries { get; init; }
+    public double NextTry { get; init; } = double.NegativeInfinity;
+}
+
+/// <summary>Where the engine keeps held refunds: every change goes through it, and the engine reads it back when it starts.
+/// Kiln.Taming's own (<see cref="MemoryTamingHeldStore"/>) lives in the process, so a restart forfeits them; dev.32 round 3's
+/// Gate save backs one with the world's save (what it must also carry: a restart is another world session and another
+/// kiln.item_costs ledger, so a saved hold's receipts need a refund path of their own there).</summary>
+internal interface ITamingHeldStore
+{
+    /// <summary>Every hold kept.</summary>
+    IReadOnlyList<TamingHeldRefunds> Load();
+    /// <summary>A hold was added or changed.</summary>
+    void Save(TamingHeldRefunds hold);
+    /// <summary>A hold ended: given back, or forfeited.</summary>
+    void Remove(TameAttemptId attempt);
+}
+
+/// <summary>Held refunds in the process (Kiln.Taming's own store): gone with a restart, as TamingRefundsForfeitedEvent's
+/// WorldEnded says.</summary>
+internal sealed class MemoryTamingHeldStore : ITamingHeldStore
+{
+    private readonly Dictionary<TameAttemptId, TamingHeldRefunds> _holds = new();
+    public IReadOnlyList<TamingHeldRefunds> Load() => _holds.Values.ToArray();
+    public void Save(TamingHeldRefunds hold) => _holds[hold.Attempt] = hold;
+    public void Remove(TameAttemptId attempt) => _holds.Remove(attempt);
+}
+
 internal interface ITamingCosts
 {
     Task<CostReceipt> Take(ItemSelection selection, int count, Guid requestId);
@@ -113,16 +156,42 @@ internal sealed class TamingEngine
     internal const double MaxHeldRetrySeconds = 60;
 
     private readonly List<HeldRefund> _held = new();
+    private readonly ITamingHeldStore _heldStore;
     private double _heldChecked = double.NegativeInfinity;
 
     /// <summary>How many attempts have refunds held for their owner's return.</summary>
     internal int HeldRefunds => _held.Count;
 
-    internal TamingEngine(ITamingWorld world, ITamingCosts costs)
+    internal TamingEngine(ITamingWorld world, ITamingCosts costs, ITamingHeldStore? held = null)
     {
         _world = world;
         _costs = costs;
         _epoch = world.WorldEpoch;
+        _heldStore = held ?? new MemoryTamingHeldStore();
+        // the holds the store kept (a save's, once one backs it): the engine goes on with them
+        foreach (var r in _heldStore.Load())
+        {
+            var h = new HeldRefund
+            {
+                Attempt = r.Attempt, Owner = r.Owner, Definition = r.Definition, Epoch = r.WorldEpoch, Until = r.Until, Tries = r.Tries, NextTry = r.NextTry,
+            };
+            h.Paid.AddRange(r.Paid);
+            h.Done.AddRange(r.Done);
+            if (h.Paid.Count > 0) _held.Add(h);
+        }
+    }
+
+    // every change of a hold goes to its store; a hold that ended leaves it
+    private void Keep(HeldRefund h) => _heldStore.Save(new TamingHeldRefunds
+    {
+        Attempt = h.Attempt, Owner = h.Owner, Definition = h.Definition, WorldEpoch = h.Epoch, Until = h.Until, Paid = h.Paid.ToArray(), Done = h.Done.ToArray(),
+        Tries = h.Tries, NextTry = h.NextTry,
+    });
+
+    private void Drop(HeldRefund h)
+    {
+        _held.Remove(h);
+        _heldStore.Remove(h.Attempt);
     }
 
     private sealed class Attempt
@@ -830,6 +899,7 @@ internal sealed class TamingEngine
             a.Refunds.RemoveAll(r => r.Paid == p);
             a.Refunds.Add(new TamingRefund(p, null) { Held = true });
         }
+        Keep(h);
     }
 
     /// <summary>The request id of a held refund's try <paramref name="attempt"/> (0, 1, ...): another than the immediate
@@ -996,15 +1066,16 @@ internal sealed class TamingEngine
                 Record(h);
                 if (h.Paid.Count == 0)
                 {
-                    _held.Remove(h);
+                    Drop(h);
                     Tell(new TamingRefundsReturnedEvent(h.Attempt, h.Owner, h.Definition, h.Done.ToArray()));
                 }
+                else Keep(h);
                 continue;
             }
             string? end = _world.WorldEpoch != h.Epoch ? "WorldEnded" : now >= h.Until ? "Expired" : null;
             if (end is not null)
             {
-                _held.Remove(h);
+                Drop(h);
                 Tell(new TamingRefundsForfeitedEvent(h.Attempt, h.Owner, h.Definition, h.Paid.ToArray(), end));
                 if (h.Done.Count > 0) Tell(new TamingRefundsReturnedEvent(h.Attempt, h.Owner, h.Definition, h.Done.ToArray()));
                 continue;
@@ -1030,6 +1101,7 @@ internal sealed class TamingEngine
             }
             h.Running = list;
             h.Owner = back.Player;
+            Keep(h);
         }
         if (now - _heldChecked >= HeldCheckSeconds) _heldChecked = now;
     }
