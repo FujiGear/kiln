@@ -104,7 +104,13 @@ internal sealed class TamingEngine
         public readonly List<CostReceipt> Paid = new();               // still held
         public readonly List<TamingRefund> Done = new();              // given back (or refused for good) so far
         public List<(CostReceipt Paid, Task<CostReceipt> Refund)>? Running;
+        public int Tries;                                             // rounds submitted so far (each under ids of its own)
+        public double NextTry = double.NegativeInfinity;              // after a refused round: not before this
     }
+
+    /// <summary>The longest a held refund waits between two tries after a refusal (a full inventory): 2, 4, 8, ... seconds
+    /// up to this.</summary>
+    internal const double MaxHeldRetrySeconds = 60;
 
     private readonly List<HeldRefund> _held = new();
     private double _heldChecked = double.NegativeInfinity;
@@ -826,13 +832,19 @@ internal sealed class TamingEngine
         }
     }
 
-    /// <summary>The request id of a held refund: another than the immediate refund's (that one may have been refused when
-    /// the owner left, and a refused answer is kept for its id). A paid receipt is still given back at most once:
-    /// kiln.item_costs keeps its own record of every paid receipt.</summary>
-    internal static Guid HeldRefundId(Guid paid)
+    /// <summary>The request id of a held refund's try <paramref name="attempt"/> (0, 1, ...): another than the immediate
+    /// refund's, and another for every try, as kiln.item_costs answers an id it settled from its record (a refused
+    /// answer too: the same id asked again after a full inventory would only get that refusal back). A paid receipt is
+    /// still given back at most once: kiln.item_costs keeps its own record of every paid receipt and refuses a second
+    /// refund of it under any id (AlreadyRefunded), and a hold never has two tries running.</summary>
+    internal static Guid HeldRefundId(Guid paid, int attempt = 0)
     {
         var b = paid.ToByteArray();
         for (var i = 0; i < b.Length; i++) b[i] ^= 0xa5;
+        b[0] ^= (byte)attempt;
+        b[1] ^= (byte)(attempt >> 8);
+        b[2] ^= (byte)(attempt >> 16);
+        b[3] ^= (byte)(attempt >> 24);
         b[7] = (byte)((b[7] & 0x0f) | 0x40);
         return new Guid(b);
     }
@@ -966,14 +978,21 @@ internal sealed class TamingEngine
             {
                 if (running.Any(r => !r.Refund.IsCompleted)) continue;
                 h.Running = null;
+                var again = false;
                 foreach (var (paid, r) in running)
                 {
                     var receipt = r.IsCompletedSuccessfully ? r.Result : null;
-                    // not in game after all, a full inventory, a busy queue: still held (until the hold runs out)
-                    if (receipt is { Committed: false, Uncertain: false, Refusal: CostRefusal.StaleSession or CostRefusal.NoRoom or CostRefusal.Busy }) continue;
+                    // not in game after all, a full inventory, a busy queue: still held (until the hold runs out), tried
+                    // again under a new id after a wait that doubles up to a minute
+                    if (receipt is { Committed: false, Uncertain: false, Refusal: CostRefusal.StaleSession or CostRefusal.NoRoom or CostRefusal.Busy })
+                    {
+                        again = true;
+                        continue;
+                    }
                     h.Paid.Remove(paid);
                     h.Done.Add(new TamingRefund(paid, receipt));
                 }
+                if (again) h.NextTry = now + Math.Min(MaxHeldRetrySeconds, Math.Pow(2, Math.Min(h.Tries, 16)));
                 Record(h);
                 if (h.Paid.Count == 0)
                 {
@@ -990,12 +1009,13 @@ internal sealed class TamingEngine
                 if (h.Done.Count > 0) Tell(new TamingRefundsReturnedEvent(h.Attempt, h.Owner, h.Definition, h.Done.ToArray()));
                 continue;
             }
-            if (now - _heldChecked < HeldCheckSeconds) continue;
+            if (now - _heldChecked < HeldCheckSeconds || now < h.NextTry) continue;
             if (_world.Returned(h.Owner) is not { } back) continue;
             var list = new List<(CostReceipt, Task<CostReceipt>)>();
+            var round = h.Tries++;
             foreach (var paid in h.Paid)
             {
-                var id = HeldRefundId(paid.RequestId);
+                var id = HeldRefundId(paid.RequestId, round);
                 Task<CostReceipt> t;
                 try { t = _costs.RefundTo(paid, back.Entity, id); }
                 catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)

@@ -151,11 +151,62 @@ public sealed class TamingHeldRefundTests
         f.Tick();
         Assert.Equal(1, f.Engine.HeldRefunds);
         Assert.Empty(f.Events.OfType<TamingRefundsReturnedEvent>());
-        f.Pass(1);
+        f.Pass(2);                                          // the next try waits 2 s after a refusal (review of TAME-2)
         f.Tick();
         Assert.Equal(2, f.Costs.RefundsTo.Count);
         Assert.Single(f.Events.OfType<TamingRefundsReturnedEvent>());
         Assert.Equal(0, f.Engine.HeldRefunds);
+    }
+
+    // review of TAME-2: kiln.item_costs keeps every settled answer under its request id (ItemCosts.Runtime.Pump's Settled),
+    // so the same id asked again is the same answer. A held refund tried again after a full inventory (or a session that
+    // was gone after all) under the id of its first try got that first refusal back, never a new try: the refund stayed
+    // held until the hold ran out although the player had made room. Each try asks under an id of its own, and a refusal
+    // waits a little longer before the next try (never once a second for a whole day).
+    [Fact]
+    public void A_held_refund_tried_again_asks_under_a_new_request_id_and_backs_off()
+    {
+        var (f, _) = PaidThenLeft(Escrow(hold: 600));
+        var answers = new Dictionary<Guid, CostReceipt>();   // as kiln.item_costs: a settled id answers from its record
+        var room = false;
+        f.Costs.RefundToAnswer = (paid, holder, id) => answers.TryGetValue(id, out var was) ? was : answers[id] = room
+            ? new CostReceipt(paid.Item, paid.Taken, paid.Taken, true) { RequestId = id, RefundOf = paid.RequestId, Kind = CostKind.StackRefund }
+            : new CostReceipt(paid.Item, paid.Taken, 0, false) { RequestId = id, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Refusal = CostRefusal.NoRoom };
+        Back(f);
+        f.Pass(1);
+        f.Tick();
+        Assert.Single(f.Costs.RefundsTo);                     // the first try: no room
+        Assert.Equal(1, f.Engine.HeldRefunds);
+        room = true;                                          // the player makes room
+        f.Pass(1);
+        f.Tick();
+        Assert.Single(f.Costs.RefundsTo);                     // a refusal waits before the next try
+        for (var i = 0; i < 4 && f.Costs.RefundsTo.Count < 2; i++)
+        {
+            f.Pass(1);
+            f.Tick();
+        }
+        Assert.Equal(2, f.Costs.RefundsTo.Count);
+        Assert.NotEqual(f.Costs.RefundsTo[0].Request, f.Costs.RefundsTo[1].Request);
+        Assert.True(Assert.Single(Assert.Single(f.Events.OfType<TamingRefundsReturnedEvent>()).Refunds).Refund!.Committed);
+        Assert.Equal(0, f.Engine.HeldRefunds);
+    }
+
+    [Fact]
+    public void A_held_refund_s_tries_back_off_to_a_minute_at_most()
+    {
+        var (f, _) = PaidThenLeft(Escrow(hold: 3600));
+        f.Costs.RefundToAnswer = (paid, holder, id) =>
+            new CostReceipt(paid.Item, paid.Taken, 0, false) { RequestId = id, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Refusal = CostRefusal.NoRoom };
+        Back(f);
+        for (var i = 0; i < 1200; i++)                         // 20 minutes of a full inventory
+        {
+            f.Pass(1);
+            f.Tick();
+        }
+        Assert.InRange(f.Costs.RefundsTo.Count, 20, 40);      // 1, 2, 4, ... then once a minute: not 1200 tries
+        Assert.Equal(f.Costs.RefundsTo.Count, f.Costs.RefundsTo.Select(r => r.Request).Distinct().Count());
+        Assert.Equal(1, f.Engine.HeldRefunds);
     }
 
     [Theory]
