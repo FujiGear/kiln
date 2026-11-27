@@ -15,8 +15,9 @@ public sealed class MapActionsTestMod : Mod
     private const string Sample = "map-actions-sample";
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+    // the lab entry is asked again at each command: a lab server's labbot.join row may come after OnLoad
     public override void OnLoad() =>
-        Log.Info($"map-actions-test: loaded; lab entry {(MapActionsLab.Enabled ? "on" : "OFF (kiln/control/map.lab missing)")}");
+        Log.Info($"map-actions-test: loaded; lab entry {(MapActionsLab.Enabled ? "on" : "off for now (a lab server with kiln/control/map.lab only)")}");
 
     [Command("maplab", Description = "map actions lab test: tp X Z | altar | remove BASE | forged BASE | base BASE | where")]
     private async Task MapLab(CommandContext c, [Greedy] string? line = null)
