@@ -5,8 +5,8 @@
   "gameBuild": "1287369",
   "steamBuild": "26430625",
   "verified": true,
-  "proof": "kilnctl regproof --mirror (2026-11-27 13:24:32Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 277 rows the same as the server build's, 0 differ; rows ok 262/277 (15 unproven)",
-  "regmapDigest": "effd0a09c8ed2063f73f6dd9d7171644774a88a3ab76ae71969e9eb0ee4b4d99",
+  "proof": "kilnctl regproof --mirror (2026-11-27 17:24:50Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 281 rows the same as the server build's, 0 differ; rows ok 266/281 (15 unproven)",
+  "regmapDigest": "8a9d7ef39cd9e90f6114d91753936a78105585e3e4b73f9e2f31e99adcdaad56",
   "provenBy": "mirror",
   "layouts": {
     "keen::BalancingTable": "0xe9f12710",
@@ -38,8 +38,12 @@
   "rows": {
     "abilities.timing.buff": "ok",
     "abilities.timing.cost": "ok",
+    "abilities.timing.effect": "ok",
     "abilities.timing.hit": "ok",
+    "abilities.timing.noise": "ok",
     "abilities.timing.release": "ok",
+    "abilities.timing.shake": "ok",
+    "abilities.timing.sound": "ok",
     "arsenals.attacks": "ok",
     "arsenals.attacks[].chance": "ok",
     "arsenals.attacks[].maxHeight": "ok",
