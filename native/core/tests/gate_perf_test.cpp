@@ -85,7 +85,10 @@ int main() {
         std::printf("perf %-44s median %8.1f ns per write\n", "enqueue (write(), any thread)", enq.pct(0.5));
         check(d.pct(0.5) < 1500, "2,000 ONCE writes/step: within the turn budget plus one group (1.0 ms budget, carry-over)");
         size_t left = s.g->stats(0).queued;
-        check(left < 4000, "carry-over keeps the queue bounded (" + std::to_string(left) + " waiting after 200 steps)");
+        std::printf("perf %-44s %.0f writes per turn (%zu still waiting after 200 steps of 2,000)\n", "throughput at the 1.0 ms turn budget",
+                    (400000.0 - static_cast<double>(left)) / 200.0, left);
+        check(left < s.g->config().per_world_queue && s.g->stats(0).dropped == 0,
+              "carry-over: nothing dropped, the queue never reaches its bound (" + std::to_string(left) + " waiting)");
         check(s.g->stats(0).results <= s.g->config().results_max + 4096, "the result store stays bounded");
         std::printf("perf %-44s %zu results kept (cap %zu)\n", "result store after 400,000 writes", s.g->stats(0).results, s.g->config().results_max);
     }

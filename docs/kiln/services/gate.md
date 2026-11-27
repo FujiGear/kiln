@@ -82,7 +82,8 @@ for the next turn, keeping per-field FIFO order.
 
 ## Holds
 
-`hold(owner, h, &handle, &ticket)` with `KILN_GATE_PIN`, `MIN`, `MAX` or `RANGE`; `release(owner, handle, removal)`. Each mod
+`hold(owner, h, &handle, &ticket)` with `KILN_GATE_PIN`, `MIN`, `MAX` or `RANGE`; `release(owner, handle, removal)`. A hold
+the field cannot take is not queued: `KILN_ERR_UNAVAILABLE` or `KILN_ERR_NOT_FOUND`, and the ticket's reason says why. Each mod
 has one hold per (field, key): a second hold replaces the first. Bounds are 1,024 holds per mod and 16,384 per world
 (`gate:hold_limit`). A definitions field takes no hold (`gate:use_a_layer`). The hold's ticket carries its first
 application.

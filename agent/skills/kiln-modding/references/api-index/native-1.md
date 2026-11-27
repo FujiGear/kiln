@@ -497,7 +497,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gate.h `KilnGateApi.read` @24 `0.2.25` — a scalar field's value as mods see it (resolved: the Gate's writes and holds included)
 - kiln_gate.h `KilnGateApi.read_json` @32 `0.2.25` — any field by text ref, as JSON (lists, ids, enums by name)
 - kiln_gate.h `KilnGateApi.write` @40 `0.2.25` — queue one write; *ticket (never 0) names it in result() and notices
-- kiln_gate.h `KilnGateApi.hold` @48 `0.2.25` — hold a field; *out: the hold's handle (release); *ticket (may be NULL): its first application's result
+- kiln_gate.h `KilnGateApi.hold` @48 `0.2.25` — hold a field; *out: the hold's handle (release); *ticket (may be NULL): its first application's result.
 - kiln_gate.h `KilnGateApi.release` @56 `0.2.25` — end a hold (removal: KILN_GATE_REMOVAL_DEFAULT = the hold's own; REVERT; KEEP).
 - kiln_gate.h `KilnGateApi.set_removal` @64 `0.2.25` — change the removal choice for a field the owner wrote or holds
 - kiln_gate.h `KilnGateApi.result` @72 `0.2.25` — a ticket's result (out->size set).
