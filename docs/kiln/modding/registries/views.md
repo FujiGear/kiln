@@ -72,9 +72,11 @@ the field's schema type first.
 | values | the schema's | numbers, `true`/`false`, an enum's or flags' values in lower camel case, ids, text, lists |
 
 The advanced names start as the game's on the first build Kiln maps and are Kiln's from then on: when a game update renames
-a type or a member, Kiln's alias table (`regmap/views.json`, Kiln's part like the rest of `regmap/`) keeps the Kiln name on the
-renamed member, and a member a build removes keeps its name refused (never given to another member). The table holds deltas
-only (identifiers, never a list of the game's names); with no row, a name is the derived one.
+a type, a member or an enum's value, Kiln's alias table (`regmap/views.json`, Kiln's part like the rest of `regmap/`) keeps the
+Kiln name on the renamed one (`types`, `fields`, and since 0.2.0-dev.32 `values`: `{"<view>": {"<field>": {"<Kiln value>":
+"<the game's value>"}}}`), and a member a build removes keeps its name refused (never given to another member); a value name the
+table pins is never given to another value, also on a build without that value. The table holds deltas only (identifiers,
+never a list of the game's names); with no row, a name is the derived one.
 
 ## Refusals
 

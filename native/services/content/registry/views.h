@@ -59,12 +59,15 @@ struct TypeDesc {
 //  "types":   {"<kiln view>": "<qualified type>"},                    a view whose type the game renamed keeps its name
 //  "fields":  {"<kiln view>": {"<kiln field>": "<member path>"}},     a field whose member the game renamed or moved
 //  "removed": {"<kiln view>": {"<kiln field>": "<game build>"}},      a member a game build removed: refused, never reused
+//  "values":  {"<kiln view>": {"<kiln field>": {"<kiln value>": "<game value>"}}},  an enum's or flags' value the game renamed
+//             keeps its Kiln name (dev.32 J1b); a pinned name whose value this build lacks is never given to another value
 //  "ids":     {"pinned": {"<view>|<guid>": "<kiln id>"}, "removed": {"<view>|<kiln id>": "<game build>"}}}
 // Deltas only (identifiers, never a list of the game's names or values; ruling 2026-11-20): an empty table is a valid one, and
 // every name without a row is the one derive() gives.
 struct Aliases {
     std::map<std::string, std::string> types;
     std::map<std::string, std::map<std::string, std::string>> fields, removed;
+    std::map<std::string, std::map<std::string, std::map<std::string, std::string>>> values;  // view -> field -> Kiln value -> game value
     map::Aliases ids;
 };
 bool load_aliases(const json& doc, Aliases* out, std::vector<std::string>* errs);

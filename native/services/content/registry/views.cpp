@@ -249,6 +249,36 @@ bool load_aliases(const json& doc, Aliases* out, std::vector<std::string>* errs)
     }
     rows("fields", &out->fields);
     rows("removed", &out->removed);
+    if (doc.contains("values")) {
+        const json& vs = doc["values"];
+        if (!vs.is_object()) errs->push_back("regmap/views.json: \"values\" is not an object"), ok = false;
+        else
+            for (const auto& [view, fields] : vs.items()) {
+                if (!fields.is_object()) {
+                    errs->push_back("regmap/views.json: values." + view + " is not an object"), ok = false;
+                    continue;
+                }
+                for (const auto& [field, names] : fields.items()) {
+                    const std::string where = "regmap/views.json: values." + view + "." + field;
+                    if (!valid_path(field) || !names.is_object()) {
+                        errs->push_back(where + " is not a Kiln field with its values"), ok = false;
+                        continue;
+                    }
+                    std::set<std::string> games;
+                    for (const auto& [kiln, game] : names.items()) {
+                        if (kiln.empty() || kiln_name(kiln) != kiln || !game.is_string() || game.get<std::string>().empty()) {
+                            errs->push_back(where + "." + kiln + " is not a Kiln value name with the game's value"), ok = false;
+                            continue;
+                        }
+                        if (!games.insert(game.get<std::string>()).second) {
+                            errs->push_back(where + ": two Kiln names for one value of the game"), ok = false;
+                            continue;
+                        }
+                        out->values[view][field][kiln] = game.get<std::string>();
+                    }
+                }
+            }
+    }
     if (doc.contains("ids") && doc["ids"].is_object()) {
         const json& ids = doc["ids"];
         for (const char* key : {"pinned", "removed"})
@@ -370,6 +400,29 @@ View derive(const TypeDesc& root, const std::string& name, const Aliases& aliase
         f.path = m;
         used.insert(m);
     }
+    // the alias table's values: a pinned Kiln value name follows the game's value it names; every other value keeps its derived
+    // name unless a pinned one holds it (then the next number), and a pinned name this build has no value for is held anyway
+    const auto vpins = aliases.values.find(name);
+    if (vpins != aliases.values.end())
+        for (ViewField& f : v.fields) {
+            const auto pins_of = vpins->second.find(f.path);
+            if (pins_of == vpins->second.end() || f.game_values.empty()) continue;
+            std::vector<bool> pinned(f.values.size(), false);
+            std::set<std::string> used;
+            for (const auto& [kiln, game] : pins_of->second) {
+                used.insert(kiln);
+                for (size_t i = 0; i < f.game_values.size() && i < f.values.size(); ++i)
+                    if (f.game_values[i] == game) f.values[i] = kiln, pinned[i] = true;
+            }
+            for (size_t i = 0; i < f.values.size(); ++i) {
+                if (pinned[i]) continue;
+                const std::string base = f.values[i];
+                std::string m = base;
+                for (int k = 2; used.count(m); ++k) m = base + std::to_string(k);
+                f.values[i] = m;
+                used.insert(m);
+            }
+        }
     cover(&v, rm);
     return v;
 }

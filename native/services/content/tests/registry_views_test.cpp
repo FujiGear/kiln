@@ -245,6 +245,43 @@ int main() {
         CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "fields": {"quest": {"Bad Name": "x"}}})"), &b, &errs) || !errs.empty());
     }
 
+    // ---- dev.32 J1b: the alias table's "values": an enum's or flags' value the game renamed keeps its Kiln name
+    {
+        views::Aliases a;
+        std::vector<std::string> errs;
+        CHECK(views::load_aliases(views::json::parse(R"({"views": 1,
+            "values": {"quest": {"kind": {"sideQuest": "Side_Mission", "main": "Main_Story", "gone": "Old_Kind"},
+                                 "tags": {"combat": "Fighting"}, "kinds": {"sideQuest": "Side_Mission"}}}})"),
+                                  &a, &errs));
+        CHECK(errs.empty());
+        // a later build renamed Side_Quest to Side_Mission, Main to Main_Story and Combat to Fighting, added Weekly and a value
+        // whose derived name is a pinned one's (Gone), and dropped Old_Kind
+        const TypeDesc t = root("keen::QuestResource", {{"debugName", leaf(TypeKind::Text)},
+                                                        {"kind", en({"Main_Story", "Side_Mission", "Daily", "Weekly", "Gone"})},
+                                                        {"tags", en({"Fighting", "Gather"}, TypeKind::Flags)},
+                                                        {"kinds", list(en({"Main_Story", "Side_Mission"}))}});
+        const views::View v = views::derive(t, "quest", a, nullptr);
+        CHECK((at(&v, "kind").values == std::vector<std::string>{"main", "sideQuest", "daily", "weekly", "gone2"}));
+        CHECK((at(&v, "tags").values == std::vector<std::string>{"combat", "gather"}));
+        CHECK((at(&v, "kinds").values == std::vector<std::string>{"mainStory", "sideQuest"}));
+        std::string why;
+        const auto side = views::kiln_value(v, at(&v, "kind"), views::json("Side_Mission"), nullptr, &why);
+        CHECK(side && *side == "sideQuest");
+        const auto gone = views::kiln_value(v, at(&v, "kind"), views::json("Gone"), nullptr, &why);
+        CHECK(gone && *gone == "gone2");  // "gone" stays the pinned value's, though this build does not hold it
+        const auto tags = views::kiln_value(v, at(&v, "tags"), views::json::array({"Fighting", "Gather"}), nullptr, &why);
+        CHECK(tags && *tags == views::json::array({"combat", "gather"}));
+        CHECK(no_game_words(views::fields_json(v).dump()) && views::fields_json(v).dump().find("Side_Mission") == std::string::npos);
+        // a row that is not a Kiln value name, or two Kiln names for one game value, is refused loudly
+        views::Aliases b;
+        errs.clear();
+        CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "values": {"quest": {"kind": {"Bad Name": "X"}}}})"), &b, &errs) && !errs.empty());
+        errs.clear();
+        CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "values": {"quest": {"kind": {"one": "X", "two": "X"}}}})"), &b, &errs) && !errs.empty());
+        errs.clear();
+        CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "values": {"quest": {"kind": "X"}}})"), &b, &errs) && !errs.empty());
+    }
+
     // ---- registry rows that cover a member: one to one, or through a formula; array entries
     {
         const map::RegMap rm = items_regmap();
