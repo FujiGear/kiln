@@ -7,7 +7,7 @@
 //   p2 grant <hound|lying|minded> a record of pets2-lab:<kind> for the caller
 //   p2 tame <dx> <dz>            a wild dog at the caller + (dx, dz), its taming progress written to its required steps (the
 //                                game's farm transformation, lab only), then Pets.Adopt as the caller's pets2-lab:dog
-//   p2 lethal <pet>              a lethal engine hit on the pet's body
+//   p2 lethal <pet> <attacker>   a lethal engine hit on the pet's body from that creature (an unowned enemy)
 //   p2 hit <pet> <amount>        an engine hit on the pet's decorative body (it must take nothing)
 //   p2 state                     the caller's pets as an evidence line
 // Policy of this lab mod (the mods' choice the command path asks): a game's Release command is refused (RefusedByMod).
@@ -173,7 +173,7 @@ public sealed class Pets2LabMod : Mod
                 long A(string path) => t?.GetJson(path)?["address"]?.GetValue<long>() ?? -1;
                 var at = A("ActorInput");
                 var f = A("ActorInput.defaultAnimationStateId");
-                if (at > 0 && f > at) _stateOffset = (int)(f - at);
+                if (at > 0 && f >= at) _stateOffset = (int)(f - at);   // the field is at +0 on this build
             }
             catch (Exception) { }
         }
@@ -214,14 +214,14 @@ public sealed class Pets2LabMod : Mod
         c.Reply(new JsonObject { ["ok"] = r.Ok, ["reason"] = r.Reason, ["pet"] = r.Pet?.Id.ToString() }.ToJsonString());
     }
 
-    [Command("p2 lethal", Description = "a lethal engine hit on the pet's body", Permission = CommandPermission.Admin)]
-    private void Lethal(CommandContext c, string pet)
+    [Command("p2 lethal", Description = "a lethal engine hit on the pet's body from a creature", Permission = CommandPermission.Admin)]
+    private void Lethal(CommandContext c, string pet, string attacker)
     {
         var (_, key) = Caller(c);
         var p = PetOf(key, pet);
         if (p.Body.IsNone) throw new CommandException("the pet has no body");
         var body = p.Body.Id;
-        var task = Combat.Damage(body, 1_000_000);
+        var task = Combat.Damage(body, 1_000_000, new EntityId(uint.Parse(attacker, CultureInfo.InvariantCulture)));
         _ = Finish();
         c.Reply(new JsonObject { ["body"] = body.Value }.ToJsonString());
 
@@ -299,6 +299,9 @@ public sealed class Pets2LabMod : Mod
         async Task Finish()
         {
             var o = new JsonObject { ["dog"] = dog.Value };
+            await Context.Scheduler.NextTick();
+            foreach (var comp in new[] { "Health", "NetworkHealth", "DynamicWildlife", "Actor", "ActorInput", "SteeringAgent", "Animal", "AnimalSaved", "DynamicEnemy01BehaviorState" })
+                o["has" + comp] = World.Has(dog, comp);
             try
             {
                 NativeTamingState? s = null;
@@ -317,7 +320,7 @@ public sealed class Pets2LabMod : Mod
                 o["isTame"] = World.Has(dog, "IsTame");
                 try { o["faction"] = Creatures.Of(dog).Faction.ToString(); } catch (Exception x) { o["faction"] = x.Message; }
                 if (Combat.TryGetHealth(dog, out var hp)) o["health"] = hp.ToString();
-                var adopted = await Pets.Adopt(PlayerRef.Of(who), $"{Me}:dog", EntityRef.Of(dog), PetRequest.New());
+                var adopted = await Pets.Adopt(PlayerRef.Of(who), $"{Me}:dog", EntityRef.Of(dog), PetRequest.New(), new PetAdoptOptions { Summon = false });
                 o["adoptOk"] = adopted.Ok;
                 o["adoptReason"] = adopted.Reason;
                 o["pet"] = adopted.Pet?.Id.ToString();
