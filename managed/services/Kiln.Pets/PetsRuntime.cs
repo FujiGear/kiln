@@ -41,6 +41,8 @@ internal static partial class PetsRuntime
             if (info.Problem is { } problem) return new PetDefinitionResult(false, problem, null);
             if (d.Movement.Mode == PetMovementMode.Brain && (info.Variant is null || Brains?.HasBrain(info.Variant) != true))
                 return new PetDefinitionResult(false, $"CreatureUnsupported: movement mode Brain needs a creature block with a brain (BehaviourBlock.Brain); {d.Creature} has none", null);
+            if (d.Movement.Mode == PetMovementMode.EngineGuard && !info.CanFight)
+                return new PetDefinitionResult(false, $"CreatureUnsupported: movement mode EngineGuard is the game's enemy guard; {d.Creature} is {info.Kind.ToString().ToLowerInvariant()} (use QueryInput)", null);
             levelMax = info.LevelMax;
         }
         else note = "the game's creatures are not readable yet: the creature is checked when a body is first made";

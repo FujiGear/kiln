@@ -131,6 +131,26 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   it is the pet's, comes first with `Before` null), `PetDefinitionChangedEvent`.
   Server tick thread, after the change settled; a handler's own request runs at the next step.
 
+## Wildlife and farm pets, and adopting a creature
+
+Since PETS-2 a pet's creature may be an enemy, wildlife or a farm animal of the creatures registry (kiln.creatures'
+kind; no boss, villager or creature of no known kind: `CreatureUnsupported`). A wildlife or farm body is spawned, guarded
+and leased like any other: the broker's PetFollow removes its SteeringAgent (its wildlife program steers through it), so
+Kiln's follower walks it; it has no enemy AI, so the broker needs no AI-off layer for it. It never fights: an attack order
+answers `CannotFight` (no lease, no threat), and `EngineGuard` (the game's enemy guard) is refused at `Define`. The
+native hit rule protects it as any pet.
+
+`Pets.Adopt(owner, definition, creature, request, options)` makes a pet record over a creature in the world: a wild or
+farm animal its owner tamed, or any creature a mod gives a player. Checks, in order, before anything changes: the
+definition (`DefinitionUnknown`), the owner in game, the definition's creature (`CreatureUnknown`, `CreatureUnsupported`),
+the creature there (`SourceGone`), no player (`NotACreature`), no pet's body (`AlreadyAPet`), alive (`SourceDead`), the
+definition's creature's template (`CreatureMismatch`), the owner's caps (`Capacity`, as Grant). Then the record (Ready,
+`PetGrantedEvent`, the creature's share of health with `KeepHealth`), the creature's own body removed with `RemoveSource`
+(kiln.spawn; a failure is logged and the record stands), and the pet queued for a summon with `Summon` (a refused summon
+leaves it Ready). Kiln.Taming's `TamingDefinition.Pet` still grants and summons on its own (its binder); the game's own
+taming records no tamer, so a mod adopts on `NativeTamedEvent` by its own rule (or on the attribution Kiln.Taming may
+give).
+
 ## Bodies, the broker and following
 
 A body is spawned transient (never saved), on the players' side, at its level and scale, and bound in the same tick to

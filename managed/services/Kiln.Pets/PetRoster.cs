@@ -188,7 +188,7 @@ internal sealed partial class PetRoster
 
     // ---- requests ----
 
-    internal enum Kind { Grant, Summon, Dismiss, Release, Command, Revive, CancelRevive, LoginSummon }
+    internal enum Kind { Grant, Summon, Dismiss, Release, Command, Revive, CancelRevive, LoginSummon, Adopt }
 
     internal sealed class Op
     {
@@ -204,6 +204,7 @@ internal sealed partial class PetRoster
         public string? Definition;
         public Guid CancelTarget;
         public ItemSelection? Selection;
+        public PetAdoptOptions? Adopt;
         public readonly TaskCompletionSource<PetResult> Source = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public double DoneAt = double.NaN;
         public int Phase;
@@ -682,6 +683,11 @@ internal sealed partial class PetRoster
             Grant(op);
             return;
         }
+        if (op.Kind == Kind.Adopt)
+        {
+            AdoptOp(op);
+            return;
+        }
         if (!_pets.TryGetValue(op.Pet, out var p))
         {
             EnsureLoaded(op.OwnerKey);
@@ -765,44 +771,117 @@ internal sealed partial class PetRoster
             Complete(op, false, $"DefinitionUnknown: no pet definition {op.Definition}", null);
             return;
         }
+        if (NewRecord(op, def, _world.OnlineOwner(op.OwnerKey)) is not { } p) return;
+        var before = p.View(_epoch);
+        AddRecord(p);
+        Mutate(p, op.OperationId, PetChangeCause.Request, _ => { }, before, c => new PetGrantedEvent(c));
+        Complete(op, true, null, p);
+    }
+
+    /// <summary>A new Ready record of <paramref name="def"/> for the op's owner, not yet added; null when the owner's
+    /// records cannot take it (the op is completed with why): unreadable records, a cap, no level.</summary>
+    private PetState? NewRecord(Op op, PetDefinition def, PetOwner? online)
+    {
         var o = EnsureLoaded(op.OwnerKey);
         if (o is null)
         {
             Complete(op, false, _store.Available && _epoch != 0 ? "NoCharacter: the owner has no character id" : "RecordsUnavailable: no world records here", null);
-            return;
+            return null;
         }
         if (o.Unread is not null)
         {
             Complete(op, false, "RecordsUnreadable: this character's pet records are of a newer Kiln or do not read; they are kept as they are", null);
-            return;
+            return null;
         }
         var alive = o.Pets.Where(x => x.Life != PetLife.Released).ToList();
         if (alive.Count(x => x.Definition == def.Id) >= def.Caps.RetainedPerCharacter)
         {
             Complete(op, false, $"Capacity: the character keeps {def.Caps.RetainedPerCharacter} pets of {def.Id} already", null);
-            return;
+            return null;
         }
         if (o.Pets.Count >= MaxRecordsPerCharacter)
         {
             Complete(op, false, $"Capacity: a character keeps at most {MaxRecordsPerCharacter} pet records", null);
-            return;
+            return null;
         }
         var level = def.Level.Level;
         if (def.Level.Mode == PetLevelMode.OwnerAtTame)
         {
-            if (_world.OnlineOwner(op.OwnerKey) is not { Level: > 0 } owner)
+            if (online is not { Level: > 0 } owner)
             {
                 Complete(op, false, "LevelUnavailable: the owner's level cannot be read (is the owner in game?)", null);
-                return;
+                return null;
             }
             level = owner.Level;
         }
-        var p = new PetState { Id = new PetId(Guid.NewGuid()), Owner = op.OwnerKey, Definition = def.Id, Life = PetLife.Ready, Level = Math.Clamp(level, 1, PetDefinitionRules.MaxLevel), Presence = PetPresence.Absent };
-        var before = p.View(_epoch);
-        o.Pets.Add(p);
+        return new PetState { Id = new PetId(Guid.NewGuid()), Owner = op.OwnerKey, Definition = def.Id, Life = PetLife.Ready, Level = Math.Clamp(level, 1, PetDefinitionRules.MaxLevel), Presence = PetPresence.Absent };
+    }
+
+    private void AddRecord(PetState p)
+    {
+        EnsureLoaded(p.Owner)!.Pets.Add(p);
         _pets[p.Id] = p;
-        Mutate(p, op.OperationId, PetChangeCause.Request, _ => { }, before, c => new PetGrantedEvent(c));
-        Complete(op, true, null, p);
+    }
+
+    // ---- adopt (PETS-2: a pet record over a tamed wildlife or farm animal, or any creature its mod gives a player) ----
+
+    private void AdoptOp(Op op)
+    {
+        var def = op.Definition is { } id ? PetsRuntime.Definition(id) : null;
+        if (def is null)
+        {
+            Complete(op, false, $"DefinitionUnknown: no pet definition {op.Definition}", null);
+            return;
+        }
+        if (_world.Owner(op.Who, out var offline) is not { } owner)
+        {
+            Complete(op, false, offline ?? "OwnerOffline: the owner is not in game", null);
+            return;
+        }
+        var creature = PetCreatures.Resolve(def.Creature, out var unknown);
+        if (creature is null || creature.Problem is not null)
+        {
+            Complete(op, false, creature?.Problem ?? unknown, null);
+            return;
+        }
+        var options = op.Adopt ?? new PetAdoptOptions();
+        if (_world.ReadSource(op.Target) is not { } src)
+        {
+            Complete(op, false, "SourceGone: the creature is not there", null);
+            return;
+        }
+        if (src.IsPlayer)
+        {
+            Complete(op, false, "NotACreature: a player is never adopted", null);
+            return;
+        }
+        if (src.IsPet)
+        {
+            Complete(op, false, "AlreadyAPet: the creature is a pet's body", null);
+            return;
+        }
+        if (!src.Alive)
+        {
+            Complete(op, false, "SourceDead: the creature is dead", null);
+            return;
+        }
+        if (src.Template != creature.Template)
+            Complete(op, false, $"CreatureMismatch: the creature is not {def.Creature} (the definition's creature)", null);
+        else if (NewRecord(op, def, owner) is { } p)
+        {
+            if (options.KeepHealth && src.HealthMax > 0) p.HealthFraction = Math.Clamp((double)src.Health / src.HealthMax, 0.01, 1);
+            if (options.KeepHealth && src.HealthMax > 0) p.LastHealthMax = src.HealthMax;
+            var before = p.View(_epoch);
+            AddRecord(p);
+            Mutate(p, op.OperationId, PetChangeCause.Request, _ => { }, before, c => new PetGrantedEvent(c));
+            // the ownership commit is the record; then the creature's own body goes (the pet's comes from Summon), so the
+            // world never has both. A body that cannot be removed is logged: the record stands
+            if (options.RemoveSource && !_world.RemoveSource(op.Target))
+                PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: pet {p.Id} of {def.Id} was adopted; the creature {op.Target.Id} could not be removed");
+            if (options.Summon)
+                _queue.Add(new Op { Kind = Kind.LoginSummon, OperationId = Guid.NewGuid(), OwnerKey = p.Owner, Pet = p.Id, Payload = "adopt" });
+            Complete(op, true, null, p);
+        }
     }
 
     // ---- summon ----
@@ -1084,6 +1163,13 @@ internal sealed partial class PetRoster
         if (p.Life != PetLife.Ready || p.Body is null)
         {
             Complete(op, false, "NotSummoned: the pet has no body to order", p);
+            return;
+        }
+        if (op.Order == PetOrder.Attack && (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is { Movement.Mode: not PetMovementMode.Brain } fights &&
+            PetCreatures.Resolve(fights.Creature, out _) is { CanFight: false } walker)
+        {
+            // wildlife and farm animals have no combat AI: an attack order would hand the body to nothing
+            Complete(op, false, $"CannotFight: {walker.Id} is {walker.Kind.ToString().ToLowerInvariant()}, with no combat AI to attack for it", p);
             return;
         }
         if (op.Order == PetOrder.Attack && TargetCheck(p, op.Target) is { } protectedWhy)

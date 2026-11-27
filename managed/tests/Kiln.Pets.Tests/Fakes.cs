@@ -126,6 +126,18 @@ internal sealed class FakeWorld : IPetWorld
         return true;
     }
 
+    public readonly Dictionary<uint, PetSourceReading> Sources = [];
+    public readonly List<uint> Removed = [];
+    public bool RemoveRefuses { get; set; }
+    public PetSourceReading? ReadSource(EntityRef creature) => Sources.TryGetValue(creature.Id.Value, out var s) ? s : null;
+
+    public bool RemoveSource(EntityRef creature)
+    {
+        if (RemoveRefuses || !Sources.Remove(creature.Id.Value)) return false;
+        Removed.Add(creature.Id.Value);
+        return true;
+    }
+
     public bool Retire(PetBody body, PetChangeCause cause)
     {
         if (RetireRefuses) return false;

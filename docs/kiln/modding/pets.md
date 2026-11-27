@@ -46,7 +46,26 @@ Or in `blocks/*.json`, section `pets`, the same fields:
 
 The pet's id is `<mod id>:<name>` (`Was` keeps it through a rename). Without Kiln.Blocks: `Pets.Define(new PetDefinition
 { Id = "my-mod:hound", Creature = "game:enemy_wildbeast_wolf_earlygame" })`. A creature is always a Kiln id: never a
-template name or a GUID. Only enemy creatures that walk can be pets in this Kiln.
+template name or a GUID. Enemies, wildlife and farm animals that walk can be pets (no bosses, villagers or flying
+bodies). A wildlife or farm pet (`game:animal_wildlife_dog_05_white_ag2`) follows and stays like any pet but never fights:
+it has no combat AI, so an attack order answers `CannotFight` and `EngineGuard` is refused.
+
+**A tamed animal as a pet.** `Pets.Adopt(owner, "my-mod:dog", animal, PetRequest.New())` makes a pet record over a
+creature in the world: a wild or farm animal the owner tamed (the game's own taming, `NativeTamedEvent`; Kiln.Taming's
+`TamedEvent`), or any creature your mod gives a player. The creature must be the definition's creature, alive, and no
+player or pet. The pet keeps its share of health, the animal's own body goes and the pet is summoned next to its owner
+(`PetAdoptOptions`: `KeepHealth`, `RemoveSource`, `Summon`). Who adopts which animal, and when, is your mod's rule: the
+game records no tamer.
+
+```csharp
+Events.On<NativeTamedEvent>(e =>
+{
+    // this mod's rule: the nearest player within 8 m tamed it (the game says nothing of who did)
+    var tamer = Players.All.Where(p => p.Position is { } at && World.TryGetPosition(e.Creature, out var a) && at.DistanceTo(a) < 8)
+                           .OrderBy(p => World.Position(e.Creature)!.Value.DistanceTo(p.Position!.Value)).FirstOrDefault();
+    if (tamer is not null) _ = Pets.Adopt(PlayerRef.Of(tamer.Entity), "my-mod:dog", EntityRef.Of(e.Creature), PetRequest.New());
+});
+```
 
 **Your own creature with its own brain** as a pet: `Movement = new PetMovementPolicy { Mode = PetMovementMode.Brain }`
 (JSON `"movement": { "mode": "brain" }`) on a creature block whose behaviour has a `Brain`. Kiln holds the body (the

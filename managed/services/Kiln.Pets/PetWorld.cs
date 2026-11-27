@@ -90,7 +90,20 @@ internal interface IPetWorld
     bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason);
     /// <summary>Removes the body (its producers revoked first) and confirms it is gone; false when it is still there.</summary>
     bool Retire(PetBody body, PetChangeCause cause);
+    /// <summary>A creature a pet record is made over (Pets.Adopt), as the game has it now; null when it is not there.</summary>
+    PetSourceReading? ReadSource(EntityRef creature);
+    /// <summary>Removes an adopted creature's own body once its record is made (kiln.spawn); false when it could not.</summary>
+    bool RemoveSource(EntityRef creature);
 }
+
+/// <summary>A creature to adopt (Pets.Adopt): what it is and how it is now.</summary>
+/// <param name="Alive">It exists and is not dead.</param>
+/// <param name="IsPlayer">It is a player.</param>
+/// <param name="IsPet">It is a pet's body already.</param>
+/// <param name="Template">Its template.</param>
+/// <param name="Health">Its health.</param>
+/// <param name="HealthMax">Its maximum health (0: unknown).</param>
+internal readonly record struct PetSourceReading(bool Alive, bool IsPlayer, bool IsPet, Guid Template, int Health, int HealthMax);
 
 /// <summary>The per-character record documents in the world's save, with the receipts of what each staging serialized.</summary>
 internal interface IPetStore

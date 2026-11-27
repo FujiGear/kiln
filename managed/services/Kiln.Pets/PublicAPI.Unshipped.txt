@@ -595,3 +595,19 @@ static Kiln.PetCommandAnswer.operator !=(Kiln.PetCommandAnswer? left, Kiln.PetCo
 static Kiln.PetCommandAnswer.operator ==(Kiln.PetCommandAnswer? left, Kiln.PetCommandAnswer? right) -> bool
 static Kiln.PetsClient.Send(Kiln.PetCommand! command) -> System.Threading.Tasks.Task<Kiln.PetCommandAnswer!>!
 Kiln.PetMovementMode.Brain = 2 -> Kiln.PetMovementMode
+Kiln.PetAdoptOptions
+Kiln.PetAdoptOptions.<Clone>$() -> Kiln.PetAdoptOptions!
+Kiln.PetAdoptOptions.Equals(Kiln.PetAdoptOptions? other) -> bool
+Kiln.PetAdoptOptions.KeepHealth.get -> bool
+Kiln.PetAdoptOptions.KeepHealth.init -> void
+Kiln.PetAdoptOptions.PetAdoptOptions() -> void
+Kiln.PetAdoptOptions.RemoveSource.get -> bool
+Kiln.PetAdoptOptions.RemoveSource.init -> void
+Kiln.PetAdoptOptions.Summon.get -> bool
+Kiln.PetAdoptOptions.Summon.init -> void
+override Kiln.PetAdoptOptions.Equals(object? obj) -> bool
+override Kiln.PetAdoptOptions.GetHashCode() -> int
+override Kiln.PetAdoptOptions.ToString() -> string!
+static Kiln.PetAdoptOptions.operator !=(Kiln.PetAdoptOptions? left, Kiln.PetAdoptOptions? right) -> bool
+static Kiln.PetAdoptOptions.operator ==(Kiln.PetAdoptOptions? left, Kiln.PetAdoptOptions? right) -> bool
+static Kiln.Pets.Adopt(Kiln.PlayerRef owner, string! definition, Kiln.EntityRef creature, Kiln.PetRequest! request, Kiln.PetAdoptOptions? options = null) -> System.Threading.Tasks.Task<Kiln.PetResult!>!

@@ -296,6 +296,30 @@ internal sealed partial class GamePetWorld : IPetWorld
 
     public bool Activate(PetBody body, out string? reason) => ActivateBody(body, out reason);
 
+    public PetSourceReading? ReadSource(EntityRef creature)
+    {
+        try
+        {
+            if (creature.IsNone || !Spawn.Exists(creature.Id)) return null;
+            if (creature.Id.IsPlayer) return new PetSourceReading(true, true, false, Guid.Empty, 0, 0);
+            if (creature.HasSerial && !creature.IsAlive) return null;   // another entity has the id now
+            var template = Spawn.Inspect(creature.Id)?.Template ?? Guid.Empty;
+            var c = Creatures.Of(creature.Id).Inspect();
+            var alive = c is null || (c.State != EnemyState.Dead && (c.HealthMax <= 0 || c.Health > 0));
+            return new PetSourceReading(alive, false, PetsRuntime.IsPetBody(creature.Id), template, c?.Health ?? 0, c?.HealthMax ?? 0);
+        }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    public bool RemoveSource(EntityRef creature)
+    {
+        try { return !creature.IsNone && !creature.Id.IsPlayer && Spawn.Exists(creature.Id) && Spawn.Destroy(creature.Id); }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException) { return false; }
+    }
+
     public bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason) => SetOrder(body, order, target, out reason);
 
     // ---- the parts packages 3 (broker) and 5 (native guard) fill ----
