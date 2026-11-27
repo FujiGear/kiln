@@ -347,6 +347,16 @@ struct Runner::Impl {
     std::map<std::string, std::string> sides;
     bool registry_users = false;  // set_order named a mod whose code uses the registry API (review4 NS1)
     bool order_set = false;
+    // The Gate (DESIGN 3.3): mod -> 1 for a mod built for the Gate (set_order's "gate": 1, else the folders' manifests); a mod
+    // not here is generation 0. A composition input (P3x's plan cache keys it).
+    std::map<std::string, uint8_t> generations;
+    uint8_t generation_of(const std::string& mod) const {
+        if (const auto it = generations.find(mod); it != generations.end()) return it->second;
+        return env.generation_of ? (env.generation_of(mod) ? 1 : 0) : 0;
+    }
+    void assign_generations(std::vector<ModInput>* inputs) const {
+        for (ModInput& in : *inputs) in.generation = generation_of(in.id);
+    }
     struct Sub {
         uint64_t owner = 0;
         std::string mod;
@@ -964,6 +974,7 @@ KilnResult Runner::set_order(const std::string& order_json) {
     if (!j.is_array()) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<std::pair<std::string, std::string>> order;
     std::map<std::string, std::string> sides;
+    std::map<std::string, uint8_t> generations;
     std::set<std::string> seen;
     bool users = false;
     for (const auto& row : j) {
@@ -973,11 +984,14 @@ KilnResult Runner::set_order(const std::string& order_json) {
         order.emplace_back(mod, row.contains("version") && row["version"].is_string() ? row["version"].get<std::string>() : std::string());
         if (row.contains("side") && row["side"].is_string()) sides[mod] = row["side"].get<std::string>();
         users |= row.contains("registry") && row["registry"].is_boolean() && row["registry"].get<bool>();
+        // the Gate (DESIGN 3.3): Kiln.Host's generation of the mod; 0, absent or anything else: generation 0
+        if (const auto g = row.find("gate"); g != row.end() && g->is_number_integer() && g->get<int64_t>() == 1) generations[mod] = 1;
     }
     std::lock_guard lk(d_->mu);
     if (phase_.load() != Phase::None) return KILN_ERR_UNAVAILABLE;
     d_->order = std::move(order);
     d_->sides = std::move(sides);
+    d_->generations = std::move(generations);
     d_->order_set = true;
     d_->registry_users = users;
     return KILN_OK;
@@ -1198,6 +1212,10 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         d.meta.order_source = d.order_set ? "kiln.host" : "folders";
     }
     if (!d.meta.order_source.compare("folders") && d.env.folders) order = d.env.folders();
+    if (!d.meta.order_source.compare("folders") && d.env.folder_generations) {
+        std::lock_guard lk(d.mu);
+        d.generations = d.env.folder_generations();
+    }
     std::vector<Env::DataFile> files = d.env.data ? d.env.data(d.schema) : std::vector<Env::DataFile>();
     std::map<std::string, ModInput> by_mod;
     std::map<std::string, std::string> versions;
@@ -1395,6 +1413,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     }
     // effect replay (D6): opted-in packages this start replays go in front of every mod; those that ran are recorded below
     d.plan_replay(&inputs, rolled);
+    d.assign_generations(&inputs);    // the Gate: each input composes in its mod's generation (a replayed package: 0)
+    d.assign_generations(&fallback);
     const bool replay_record = !d.replay_record.empty();
     // a front-end candidate needs its fields' values and the composition of its rows (OldWrite::front), registry content or not
     const bool want_base = !inputs.empty() || !fallback.empty() || then_stacks || !d.front_candidates.empty() || replay_record;
@@ -2230,6 +2250,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         live = {&d.schema, &d.rm, &d.result, &d.ids, &d.nums, &d.base, &d.old, &d.inputs, &d.decoded, nullptr, &d.outside, &d.boot_fields, nullptr};
         live.rollback = d.rollback;
         live.left_out = d.left_out;
+        live.generations = &d.generations;
         live.check = [this](Batch* b, std::vector<Refusal>* refused) {
             std::lock_guard l2(d_->mu);
             refuse_unmapped(d_->rm, d_->schema, b, refused, d_->env.entry_support);

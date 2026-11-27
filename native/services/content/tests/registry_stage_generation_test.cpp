@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: MIT
+// Host test (the Gate, DESIGN 3.2-3.3): the registry stage partitioned by the generation of each mod. compose() runs every
+// generation-0 mod's add, alter and final exactly as before the Gate, then every generation-1 mod's add, alter and final over
+// that result, each in load order (owner answer Q1: a new mod's layer lies above every old one, whatever the load order); every
+// Registry row carries its mod's generation, which the live back-end uses to pick the store's band. Then the stage's order rows
+// ("gate": 0 | 1 from Kiln.Host), the folder-order fallback's kiln.mod.json signals and the shared detection cases
+// (gate_generation_cases.json, also read by Kiln.Host.Tests and kiln-manage's tests).
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "../registry/compose.h"
+#include "../registry/stage_generation.h"
+
+using namespace kc::registry;
+
+static int g_fail = 0, g_pass = 0;
+#define CHECK(cond, what)                                                       \
+    do {                                                                        \
+        if (cond) ++g_pass;                                                     \
+        else {                                                                  \
+            ++g_fail;                                                           \
+            std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, what);          \
+        }                                                                       \
+    } while (0)
+
+static Schema schema() {
+    Schema s;
+    RegistrySpec items;
+    items.name = "items";
+    FieldSpec ms;
+    ms.name = "maxStack", ms.type = FieldType::Int, ms.min = 1, ms.max = 65535, ms.applies = Applies::WorldLoad;
+    items.fields[ms.name] = ms;
+    s.registries["items"] = items;
+    return s;
+}
+static const std::string logs = "game:material_t1_wood_logs";
+static BaseModel base() {
+    BaseModel b;
+    BaseModel::Entry e;
+    e.id = logs;
+    e.fields["maxStack"] = Value::integer(250);
+    e.traits = {"material"};
+    b.registries["items"] = {e};
+    return b;
+}
+static Batch batch(const Schema& s, const std::string& mod, const std::string& stage, const std::string& edits) {
+    Batch b;
+    std::vector<Refusal> r;
+    std::string err;
+    if (!parse_batch(R"({"ir": 1, "mod": ")" + mod + R"(", "stage": ")" + stage + R"(", "source": "content/t.json", "edits": )" + edits + "}", s, &b, &r, &err))
+        std::printf("batch: %s\n", err.c_str());
+    for (const Refusal& x : r) std::printf("unexpected refusal %s #%u: %s\n", x.mod.c_str(), x.n, x.reason.c_str());
+    return b;
+}
+static ModInput mod(const std::string& id, uint8_t gen, std::vector<Batch> batches) {
+    ModInput m;
+    m.id = id, m.generation = gen, m.batches = std::move(batches);
+    return m;
+}
+static std::string set(int v) { return R"([{"registry": "items", "select": {"id": ")" + logs + R"("}, "field": "maxStack", "op": )" + std::to_string(v) + "}]"; }
+static const char* kBigStacks = R"([{"registry": "items", "select": {"id": "game:material_*"}, "field": "maxStack", "op": {"mul": 4, "max": 9999, "raiseOnly": true}}])";
+static Value result(const Result& r) {
+    const auto it = r.fields.find({"items", logs, "maxStack"});
+    return it == r.fields.end() ? Value{} : it->second.result;
+}
+static const FieldOutcome* outcome(const Result& r) {
+    const auto it = r.fields.find({"items", logs, "maxStack"});
+    return it == r.fields.end() ? nullptr : &it->second;
+}
+
+static void compose_partition() {
+    const Schema s = schema();
+    const BaseModel b = base();
+    // a set of old mods only: the same result and rows, every row generation 0
+    {
+        std::vector<ModInput> in = {mod("registry-mixed-test", 0, {batch(s, "registry-mixed-test", "alter", set(2000))}),
+                                    mod("bigstacks", 0, {batch(s, "bigstacks", "alter", kBigStacks)})};
+        const Result r = compose(s, b, {}, in);
+        CHECK(result(r).as_double() == 8000, "two old registry mods: relative ops stack in load order, as before the Gate");
+        bool all0 = true;
+        for (const ChainRow& row : outcome(r)->chain) all0 = all0 && row.generation == 0;
+        CHECK(all0, "an old set's rows are generation 0");
+        std::swap(in[0], in[1]);
+        CHECK(compose(s, b, {}, in).fields.at({"items", logs, "maxStack"}).result.as_double() == 2000, "and the later absolute wins, as before");
+    }
+    // DESIGN 3.4: BigStacks built for the Gate earlier in load order than an old registry pack of 2000: 2000, then x4
+    {
+        const std::vector<ModInput> in = {mod("bigstacks", 1, {batch(s, "bigstacks", "alter", kBigStacks)}),
+                                          mod("registry-mixed-test", 0, {batch(s, "registry-mixed-test", "alter", set(2000))})};
+        const Result r = compose(s, b, {}, in);
+        CHECK(result(r).as_double() == 8000, "a generation-1 relative op stacks on the old stack's value, whatever the load order");
+        const FieldOutcome* fo = outcome(r);
+        CHECK(fo && fo->chain.size() == 2 && fo->chain[0].mod == "registry-mixed-test" && fo->chain[0].generation == 0 &&
+                  fo->chain[1].mod == "bigstacks" && fo->chain[1].generation == 1,
+              "the old row first, the new row above it, each with its generation");
+        CHECK(fo && fo->winner == "bigstacks", "the generation-1 mod wrote the result last");
+    }
+    // a new absolute earlier in load order than an old absolute: the new one wins (Q1), and the line says it
+    {
+        const std::vector<ModInput> in = {mod("newmod", 1, {batch(s, "newmod", "alter", set(2000))}),
+                                          mod("oldmod", 0, {batch(s, "oldmod", "alter", set(500))})};
+        const Result r = compose(s, b, {}, in);
+        CHECK(result(r).as_double() == 2000, "generation 1 above generation 0");
+        bool line = false;
+        for (const Line& l : r.lines) line = line || (l.kind == LineKind::Overridden && l.winner == "newmod" && l.loser == "oldmod");
+        CHECK(line, "an overridden line names the new mod over the old");
+    }
+    // two new mods: one order, the registry's rules (a pack of 2000 earlier, BigStacks x4 later: 8000)
+    {
+        const std::vector<ModInput> in = {mod("pack2000", 1, {batch(s, "pack2000", "alter", set(2000))}),
+                                          mod("bigstacks", 1, {batch(s, "bigstacks", "alter", kBigStacks)})};
+        CHECK(compose(s, b, {}, in).fields.at({"items", logs, "maxStack"}).result.as_double() == 8000, "two new mods stack in load order");
+    }
+    // an old mod's final runs before a new mod's alter
+    {
+        const std::vector<ModInput> in = {mod("newmod", 1, {batch(s, "newmod", "alter", R"([{"registry": "items", "select": {"id": ")" + logs + R"("}, "field": "maxStack", "op": {"mul": 2}}])")}),
+                                          mod("oldmod", 0, {batch(s, "oldmod", "final", set(300))})};
+        CHECK(compose(s, b, {}, in).fields.at({"items", logs, "maxStack"}).result.as_double() == 600, "x2 over an old final's 300");
+    }
+    // an old mod's exclusive claim still holds against a new mod's later edit
+    {
+        const std::vector<ModInput> in = {mod("newmod", 1, {batch(s, "newmod", "alter", set(400))}),
+                                          mod("oldmod", 0, {batch(s, "oldmod", "alter", R"([{"registry": "items", "select": {"id": ")" + logs + R"("}, "field": "maxStack", "op": 300, "exclusive": true}])")})};
+        const Result r = compose(s, b, {}, in);
+        CHECK(result(r).as_double() == 300, "the exclusive claim keeps the field");
+        CHECK(!r.refused.empty() && r.refused[0].mod == "newmod", "the later (generation-1) edit is refused, named");
+    }
+    // a new mod's entry: added in its own pass, its constructor values its own
+    {
+        Schema s2 = s;
+        s2.registries["items"].add = true;
+        const std::vector<ModInput> in = {
+            mod("newmod", 1, {batch(s2, "newmod", "add", R"([{"registry": "items", "entry": "add", "id": "newmod:planks", "like": ")" + logs + R"(", "fields": {"maxStack": 40}}])")}),
+            mod("oldmod", 0, {batch(s2, "oldmod", "alter", set(500))})};
+        const Result r = compose(s2, b, {}, in);
+        const auto d = r.definitions.find({"items", "newmod:planks"});
+        CHECK(d != r.definitions.end() && d->second.mod == "newmod", "the new mod's entry is defined");
+        CHECK(d != r.definitions.end() && d->second.constructor_values.count("maxStack") && d->second.constructor_values.at("maxStack").as_double() == 40,
+              "its constructor values are its own add's");
+        const auto pl = r.fields.find({"items", "newmod:planks", "maxStack"});
+        CHECK(pl != r.fields.end() && !pl->second.chain.empty() && pl->second.chain.back().generation == 1, "its rows are generation 1");
+        CHECK(result(r).as_double() == 500, "the old mod's edit stands");
+    }
+}
+
+static std::string read_file(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    std::stringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+// The signals of DESIGN 3.3, the same cases Kiln.Host and kiln-manage read.
+static void detection_cases(const std::string& cases_path) {
+    const json cases = json::parse(read_file(cases_path), nullptr, false);
+    CHECK(cases.is_object() && cases.contains("cases") && cases["cases"].is_array() && !cases["cases"].empty(), "the shared cases file reads");
+    if (!cases.is_object() || !cases.contains("cases")) return;
+    CHECK(cases.value("switchApi", std::string()) == gate::kSwitchApi, "the switch API is the shared constant");
+    int n = 0;
+    for (const json& c : cases["cases"]) {
+        const std::string name = c.value("name", std::string("?"));
+        const int want = c.value("generation", -1);
+        int got = -1;
+        if (c.contains("manifest")) got = gate::manifest_generation(c["manifest"].dump());
+        else if (c.contains("native")) got = gate::native_generation(c["native"].dump());
+        if (got != want) std::printf("  case %s: generation %d, want %d\n", name.c_str(), got, want);
+        CHECK(got == want, ("detection case: " + name).c_str());
+        ++n;
+    }
+    std::printf("detection: %d shared cases\n", n);
+    CHECK(gate::manifest_generation("not json") == 0, "an unreadable manifest is generation 0");
+    // Kiln.Host's order rows as the Gate's owner table takes them (kiln.internal.gate set_mod_order)
+    const std::string rows = gate::gate_mod_order(R"([{"mod":"bigstacks","version":"1.5.0","gate":1},{"mod":"old","version":"1","registry":true},{"mod":"odd","gate":"1"}])");
+    CHECK(rows == R"([{"gate":1,"mod":"bigstacks","state":"loaded"},{"gate":0,"mod":"old","state":"loaded"},{"gate":0,"mod":"odd","state":"loaded"}])", ("the Gate's order rows: " + rows).c_str());
+    CHECK(gate::gate_mod_order("{}").empty() && gate::gate_mod_order(R"([{"version":"1"}])").empty(), "rows that are not the order hand nothing on");
+}
+
+int main(int argc, char** argv) {
+    compose_partition();
+    detection_cases(argc > 1 ? argv[1] : "gate_generation_cases.json");
+    std::printf("registry stage generation: %d checks passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}

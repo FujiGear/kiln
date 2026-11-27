@@ -44,6 +44,9 @@ struct RegistryLive {
     registry::BaseModel base;
     std::vector<registry::OldWrite> old;
     std::vector<registry::ModInput> mods;
+    // The Gate (DESIGN 3.3): mod id -> 1 for a mod built for the Gate (the stage's order rows); a mod not here is generation 0.
+    // A live change composes and binds in its mod's generation.
+    std::map<std::string, uint8_t> generations;
     std::set<std::string> decoded;  // "<registry>.<field>" the base holds values for
     // Kept across a hot reload's recomposition (review finding 6): the refusals the stage made outside compose (its mapping
     // check, skipped mods, unusable sections, faulted callbacks, failed boot writes) and the restart fields' outcomes as the

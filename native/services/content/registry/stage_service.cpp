@@ -23,6 +23,7 @@
 #include "../registry_live.h"
 #include "../include/kiln_registry_host.h"
 #include "../../../core/src/owners_internal.h"
+#include "../../../core/src/gate_internal.h"
 #include "kiln_boot_collector.hpp"
 #include "pristine.h"
 #include "archive_base.h"
@@ -39,6 +40,7 @@
 #include "services/kiln_registry_live.h"
 #include "boot_hooks.h"
 #include "proof.h"
+#include "stage_generation.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -391,6 +393,16 @@ Env make_env() {
         }
         return out;
     };
+    // the Gate (DESIGN 3.3): without Kiln.Host's order, each mod's generation from its own kiln.mod.json (signals 1-3)
+    e.folder_generations = [] {
+        std::map<std::string, uint8_t> out;
+        for (const fs::path& dir : mod_folder_list()) {
+            const std::string id = kiln::boot::mod_id_of(dir);
+            if (id.empty()) continue;
+            if (const auto text = read_whole(dir / L"kiln.mod.json"); text && registry::gate::manifest_generation(*text) == 1) out[id] = 1;
+        }
+        return out;
+    };
     // the data sections as kiln.content's packs read them (packs.cpp registry_sections over the enabled mods' pack files)
     e.data = [](const Schema& schema) {
         std::vector<Env::DataFile> out;
@@ -628,10 +640,26 @@ const KilnRegistryApi kTable = {
     &t_status, &t_schema, &t_field_info, &t_subscribe_stage, &t_submit, &t_read, &t_select, &t_report, &t_subscribe_ready, &t_unsubscribe,
 };
 
+// The Gate (DESIGN 3.3): the same order, with each mod's generation, for the Gate's owner table (kiln.internal.gate
+// set_mod_order), so the stage, the store's bands and the Gate's turn agree. A core without the Gate: nothing to hand on.
+void gate_set_mod_order(const std::string& order) {
+    const auto* t = g_api ? static_cast<const KilnGateInternalApi*>(g_api->service(
+                                KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION))
+                          : nullptr;
+    if (!t || t->header.version != KILN_GATE_INTERNAL_VERSION ||
+        t->header.size < offsetof(KilnGateInternalApi, set_mod_order) + sizeof(t->set_mod_order) || !t->set_mod_order)
+        return;
+    const std::string rows = registry::gate::gate_mod_order(order);
+    if (rows.empty()) return;
+    const KilnResult rc = t->set_mod_order(KilnStr{rows.data(), rows.size()});
+    if (rc != KILN_OK) LOGW("registry: the Gate did not take the load order's generations (rc %d)", static_cast<int>(rc));
+}
+
 KilnResult KILN_CALL h_set_order(KilnStr order) {
     if (!str_ok(order, KILN_REGISTRY_MAX_IR_BYTES)) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = runner().set_order(str(order));
     if (rc == KILN_OK) LOGI("registry: Kiln.Host gave the runtime load order (the stage runs mods in it)");
+    if (rc == KILN_OK) gate_set_mod_order(str(order));
     return rc;
 }
 KilnResult KILN_CALL h_set_mode(uint32_t mode) { return runner().set_mode(mode); }
@@ -874,6 +902,7 @@ void bind_service() {
         in.base = *h.base;
         in.old = *h.old;
         in.mods = *h.inputs;
+        if (h.generations) in.generations = *h.generations;
         in.decoded = *h.decoded;
         in.added_guid = &model::added_guid;
         in.define_entry = &registry_entry_define_native;

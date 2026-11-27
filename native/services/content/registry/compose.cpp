@@ -383,6 +383,7 @@ struct Ctx {
     std::string failed_id;  // the entry an edit failed on, for its refusal's place (refuse() takes and clears it)
     bool preserve_removals = false; // later field-only turns cannot invalidate established drop-group exclusions
     std::set<std::string> protected_items;
+    uint8_t generation = 0;  // the pass's generation (ModInput::generation): every Registry row of the pass carries it
 };
 std::map<EntryRef, std::string> unsafe_item_removals(const Ctx& c, const State& s, const std::string& table_id = {});
 
@@ -458,6 +459,15 @@ bool select(const View& v, const Schema& schema, const State& s, const std::stri
     ids->reserve(hits.size());
     for (const auto& [at, e] : hits) ids->push_back(*e);
     return true;
+}
+
+// The generation of the field's last Registry row (0 without one): a Check row the stage adds after the edits goes with it, so
+// the live back-end evaluates the check in the band of the edit it checks (a generation-1 list edit's dangling reference is
+// taken out above code, where that edit lies).
+uint8_t top_generation(const FieldOutcome& fo) {
+    for (auto it = fo.chain.rbegin(); it != fo.chain.rend(); ++it)
+        if (it->kind == WriterKind::Registry) return it->generation;
+    return 0;
 }
 
 // The chain's summary (FieldOutcome::Summary) after its last row was pushed.
@@ -733,6 +743,7 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         if (t.elem()) r.element = *t.elem(), r.element_spec = t.element_spec;
         r.exclusive = e.exclusive;
         r.stand_in = e.stand_in;
+        r.generation = c.generation;
         r.after = st.next;
         fo.chain.push_back(std::move(r));
         note_row(fo);
@@ -1394,7 +1405,7 @@ void check_references(Ctx& c, State& s, bool fields_only = false) {
                                 const bool seen = std::any_of(c.out.refused.begin(), c.out.refused.end(), [&](const auto& row) { return row.source == earlier.source && row.n == earlier.n && row.reason == reason; });
                                 if (!seen) c.out.refused.push_back({earlier.mod, earlier.source, earlier.stage, earlier.n, reason, "", er.registry, er.id, f->name});
                             }
-                            ChainRow row; row.kind = WriterKind::Check; row.mod = remover; row.who = "removal of " + item->t;
+                            ChainRow row; row.kind = WriterKind::Check; row.mod = remover; row.who = "removal of " + item->t; row.generation = top_generation(fo);
                             row.source = "removal:" + item->t; row.element = {true, "entries", false, static_cast<uint32_t>(i), leaf};
                             row.element_spec = std::make_shared<const FieldSpec>(*leaf_spec); row.op.set = true; row.op.value = Value::number(0);
                             Value next; std::string error;
@@ -1436,6 +1447,7 @@ void check_references(Ctx& c, State& s, bool fields_only = false) {
                 for (size_t i = 0; i < cur.list.size(); ++i) (drop.count(i) ? r.list_values : kept).push_back(cur.list[i]);
                 r.after = Value::of_list(std::move(kept));
                 FieldOutcome& fo = s.touch(fr);
+                r.generation = top_generation(fo);
                 fo.result = r.after;
                 fo.winner = r.who;
                 fo.chain.push_back(std::move(r));
@@ -1615,79 +1627,93 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
         }
     }
     std::map<EntryRef, std::map<std::string, Value>> constructors;
-    const bool any_code = std::any_of(mods.begin(), mods.end(), [](const ModInput& m) { return bool(m.code); });
-    for (const Stage stage : {Stage::Add, Stage::Alter}) {
-        std::optional<State> seen;  // what code reads during this stage: the state as the previous stage left it
-        if (any_code) seen = s;
-        for (const ModInput& m : mods) run_mod(c, s, m, stage, seen ? *seen : s);
-        if (!previous && stage == Stage::Add) for (const auto& ref : out.added) {
-            const auto* entry = s.entry(ref.registry, ref.id);
-            if (!entry) continue;
-            auto& values = constructors[ref]; values = entry->base;
-            for (auto f = s.fields.lower_bound({ref.registry, ref.id, ""}); f != s.fields.end() && f->first.registry == ref.registry && f->first.id == ref.id; ++f)
-                if (!is_raw_field(f->first.field)) values[f->first.field] = f->second.result;
+    // The Gate (DESIGN 3.2): one pass of add, alter and final per generation, generation 0 first, each in load order. With no
+    // generation-1 mod this is one pass over every mod: the composition before the Gate, unchanged.
+    std::vector<const ModInput*> passes[2];
+    for (const ModInput& m : mods) passes[m.generation ? 1 : 0].push_back(&m);
+    if (passes[1].empty()) passes[0].clear(), std::transform(mods.begin(), mods.end(), std::back_inserter(passes[0]), [](const ModInput& m) { return &m; });
+    for (uint8_t generation = 0; generation < 2; ++generation) {
+        const std::vector<const ModInput*>& pass = passes[generation];
+        if (pass.empty()) continue;
+        c.generation = generation;
+        const bool any_code = std::any_of(pass.begin(), pass.end(), [](const ModInput* m) { return bool(m->code); });
+        const size_t added_before = out.added.size();  // a later pass's constructors: its own adds only
+        for (const Stage stage : {Stage::Add, Stage::Alter}) {
+            std::optional<State> seen;  // what code reads during this stage: the state as the previous stage left it
+            if (any_code) seen = s;
+            for (const ModInput* m : pass) run_mod(c, s, *m, stage, seen ? *seen : s);
+            if (!previous && stage == Stage::Add) for (size_t a = added_before; a < out.added.size(); ++a) {
+                const EntryRef& ref = out.added[a];
+                const auto* entry = s.entry(ref.registry, ref.id);
+                if (!entry) continue;
+                auto& values = constructors[ref]; values = entry->base;
+                for (auto f = s.fields.lower_bound({ref.registry, ref.id, ""}); f != s.fields.end() && f->first.registry == ref.registry && f->first.id == ref.id; ++f)
+                    if (!is_raw_field(f->first.field)) values[f->first.field] = f->second.result;
+            }
+            if (!previous && stage == Stage::Alter) refuse_unsafe_item_removals(c, s);
         }
-        if (!previous && stage == Stage::Alter) refuse_unsafe_item_removals(c, s);
-    }
-    // final: each mod on its own overlay over the post-alter state (its data files' selectors see add+alter and its own final
-    // edits, never another mod's; its code reads the post-alter view; the post-alter state is not changed until every final
-    // ran); the entries it named are composed afterwards, in load order, with alter's rules
-    struct Held {
-        Who who;
-        Edit edit;
-        std::vector<std::string> ids;
-        std::string dropped_by;
-    };
-    std::vector<Held> held;
-    for (const ModInput& m : mods) {
-        const bool any = m.code || std::any_of(m.batches.begin(), m.batches.end(), [](const Batch& b) { return b.stage == Stage::Final; });
-        if (!any) continue;
-        std::string bad_id;
-        if (!mod_id_ok(m.id, &bad_id)) {
+        // final: each mod on its own overlay over the post-alter state (its data files' selectors see add+alter and its own final
+        // edits, never another mod's; its code reads the post-alter view; the post-alter state is not changed until every final
+        // ran); the entries it named are composed afterwards, in load order, with alter's rules
+        struct Held {
+            Who who;
+            Edit edit;
+            std::vector<std::string> ids;
+            std::string dropped_by;
+        };
+        std::vector<Held> held;
+        for (const ModInput* mp : pass) {
+            const ModInput& m = *mp;
+            const bool any = m.code || std::any_of(m.batches.begin(), m.batches.end(), [](const Batch& b) { return b.stage == Stage::Final; });
+            if (!any) continue;
+            std::string bad_id;
+            if (!mod_id_ok(m.id, &bad_id)) {
+                State scratch;
+                scratch.parent = &s;
+                run_mod(c, scratch, m, Stage::Final, s);  // refuses each of its edits
+                continue;
+            }
             State scratch;
             scratch.parent = &s;
-            run_mod(c, scratch, m, Stage::Final, s);  // refuses each of its edits
-            continue;
+            Result ignored;
+            ignored.removed = out.removed;
+            Ctx sc{schema, ignored, base, c.converted, {}, {}, c.cover, {}};
+            sc.preserve_removals = c.preserve_removals;
+            sc.protected_items = c.protected_items;
+            auto take = [&](const Who& w, const Edit& e, const std::string& batch_mod) {
+                if (batch_mod != m.id) return refuse(c, w, e, "a batch of mod " + batch_mod + " in " + m.id + "'s place");
+                if (e.entry == EntryOp::Add) return refuse(c, w, e, "an entry is added in stage add");
+                const RegistrySpec* reg = schema.registry(e.registry);
+                if (!reg) return refuse(c, w, e, "no registry \"" + e.registry + "\"");
+                if (e.entry != EntryOp::Remove && e.raw.empty() && !reg->field(e.element.on ? e.element.list : e.field)) return refuse(c, w, e, e.registry + " has no field \"" + e.field + "\"");
+                std::vector<std::string> ids;
+                std::string why, dropped_by;
+                if (!select(StateView(scratch), schema, scratch, e.registry, e.select, &ids, &why, &dropped_by)) return refuse(c, w, e, why);
+                held.push_back({w, e, ids, dropped_by});
+                if (dropped_by.empty()) run_edit(sc, scratch, w, e, false, &ids);  // its own later reads see it
+            };
+            for (const Batch& b : m.batches)
+                if (b.stage == Stage::Final)
+                    for (const Edit& e : b.edits) take({m.id, b.source, Stage::Final}, e, b.mod);
+            if (m.code) {
+                Batch cb;
+                cb.mod = m.id;
+                cb.stage = Stage::Final;
+                cb.source = "code";
+                m.code(Stage::Final, StateView(s), &cb);  // the view as alter left it (never this stage's pending edits)
+                for (const Edit& e : cb.edits) take({m.id, cb.source, Stage::Final}, e, cb.mod);
+            }
         }
-        State scratch;
-        scratch.parent = &s;
-        Result ignored;
-        ignored.removed = out.removed;
-        Ctx sc{schema, ignored, base, c.converted, {}, {}, c.cover, {}};
-        sc.preserve_removals = c.preserve_removals;
-        sc.protected_items = c.protected_items;
-        auto take = [&](const Who& w, const Edit& e, const std::string& batch_mod) {
-            if (batch_mod != m.id) return refuse(c, w, e, "a batch of mod " + batch_mod + " in " + m.id + "'s place");
-            if (e.entry == EntryOp::Add) return refuse(c, w, e, "an entry is added in stage add");
-            const RegistrySpec* reg = schema.registry(e.registry);
-            if (!reg) return refuse(c, w, e, "no registry \"" + e.registry + "\"");
-            if (e.entry != EntryOp::Remove && e.raw.empty() && !reg->field(e.element.on ? e.element.list : e.field)) return refuse(c, w, e, e.registry + " has no field \"" + e.field + "\"");
-            std::vector<std::string> ids;
-            std::string why, dropped_by;
-            if (!select(StateView(scratch), schema, scratch, e.registry, e.select, &ids, &why, &dropped_by)) return refuse(c, w, e, why);
-            held.push_back({w, e, ids, dropped_by});
-            if (dropped_by.empty()) run_edit(sc, scratch, w, e, false, &ids);  // its own later reads see it
-        };
-        for (const Batch& b : m.batches)
-            if (b.stage == Stage::Final)
-                for (const Edit& e : b.edits) take({m.id, b.source, Stage::Final}, e, b.mod);
-        if (m.code) {
-            Batch cb;
-            cb.mod = m.id;
-            cb.stage = Stage::Final;
-            cb.source = "code";
-            m.code(Stage::Final, StateView(s), &cb);  // the view as alter left it (never this stage's pending edits)
-            for (const Edit& e : cb.edits) take({m.id, cb.source, Stage::Final}, e, cb.mod);
+        for (const Held& h : held) {
+            if (!h.dropped_by.empty()) {
+                out.lines.push_back({LineKind::Dropped, {h.edit.registry, h.edit.select.id, edit_field(h.edit)}, h.dropped_by, h.who.mod,
+                                     "dropped: " + h.edit.select.id + " was removed by " + h.dropped_by + "; " + h.who.mod + "'s edit into it is not applied"});
+                continue;
+            }
+            run_edit(c, s, h.who, h.edit, true, &h.ids);
         }
     }
-    for (const Held& h : held) {
-        if (!h.dropped_by.empty()) {
-            out.lines.push_back({LineKind::Dropped, {h.edit.registry, h.edit.select.id, edit_field(h.edit)}, h.dropped_by, h.who.mod,
-                                 "dropped: " + h.edit.select.id + " was removed by " + h.dropped_by + "; " + h.who.mod + "'s edit into it is not applied"});
-            continue;
-        }
-        run_edit(c, s, h.who, h.edit, true, &h.ids);
-    }
+    c.generation = 0;
     if (!previous) refuse_unsafe_item_removals(c, s);
     check_references(c, s, prepared != nullptr);
     if (!previous) {

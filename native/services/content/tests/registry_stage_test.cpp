@@ -486,6 +486,67 @@ void host_order_and_code(const std::string& dir) {
 
 std::vector<stage::Env::DataFile> no_sections(const Schema&) { return {}; }
 
+// The Gate (DESIGN 3.2-3.3): each mod's generation from Kiln.Host's order rows ("gate": 1), else from the folders' manifests;
+// a generation-1 mod's edit lies above every generation-0 one whatever the load order (owner answer Q1); the live back-end gets
+// every mod's generation; a set without "gate" composes as before.
+std::vector<stage::Env::DataFile> gate_sections(const Schema& schema) {
+    auto set = [](int v) {
+        return std::string(R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "maxStack", "op": )") + std::to_string(v) + "}]}}";
+    };
+    auto out = stage::read_sections("newmod", "1.0.0", {{"content/n.json", set(100)}}, schema);
+    auto o = stage::read_sections("oldmod", "1.0.0", {{"content/o.json", set(50)}}, schema);
+    out.insert(out.end(), o.begin(), o.end());
+    return out;
+}
+void generations_from_the_order(const std::string& dir) {
+    auto start = [&](const std::string& order, bool folders_gate) {
+        TreeView view = world();
+        Files files;
+        stage::Env e = env_of(&view, &files, dir, &gate_sections);
+        e.folders = [] { return std::vector<std::pair<std::string, std::string>>{{"newmod", "1.0.0"}, {"oldmod", "1.0.0"}}; };
+        if (folders_gate) e.folder_generations = [] { return std::map<std::string, uint8_t>{{"newmod", 1}}; };
+        stage::Runner r(std::move(e));
+        if (!order.empty()) check(r.set_order(order) == KILN_OK, "set_order with gate rows");
+        std::map<std::string, uint8_t> gens;
+        std::vector<ModInput> inputs;
+        r.set_live([&](const stage::LiveHandoff& h) {
+            if (h.generations) gens = *h.generations;
+            if (h.inputs) inputs = *h.inputs;
+        });
+        r.run({});
+        r.finish({});
+        const json rep = json::parse(files.report);
+        int64_t v = -1;
+        for (const auto& f : rep["fields"])
+            if (f.value("registry", "") == "items" && f.value("id", "") == "game:plank" && f.value("field", "") == "maxStack") v = f.value("result", int64_t{-1});
+        return std::make_tuple(v, gens, inputs);
+    };
+    {
+        const auto [v, gens, inputs] = start(R"([{"mod":"newmod","version":"1.0.0","gate":1},{"mod":"oldmod","version":"1.0.0","gate":0}])", false);
+        check(v == 100, "a generation-1 mod earlier in load order wins over a generation-0 mod after it: " + std::to_string(v));
+        check(gens.size() == 1 && gens.count("newmod") && gens.at("newmod") == 1, "the live back-end gets the generations");
+        bool tagged = false;
+        for (const ModInput& in : inputs) tagged = tagged || (in.id == "newmod" && in.generation == 1);
+        check(tagged, "the inputs carry their mod's generation");
+    }
+    {
+        const auto [v, gens, inputs] = start(R"([{"mod":"newmod","version":"1.0.0"},{"mod":"oldmod","version":"1.0.0"}])", false);
+        check(v == 50 && gens.empty(), "no gate rows: the later absolute wins, as before the Gate: " + std::to_string(v));
+    }
+    {
+        const auto [v, gens, inputs] = start(R"([{"mod":"newmod","version":"1.0.0","gate":"1"},{"mod":"oldmod","version":"1.0.0","gate":2}])", false);
+        check(v == 50 && gens.empty(), "a gate value other than 1 is generation 0");
+    }
+    {
+        const auto [v, gens, inputs] = start("", true);
+        check(v == 100 && gens.count("newmod"), "the folders' order: the generations from the mods' own manifests: " + std::to_string(v));
+    }
+    {
+        const auto [v, gens, inputs] = start(R"([{"mod":"newmod","version":"1.0.0"},{"mod":"oldmod","version":"1.0.0"}])", true);
+        check(v == 50, "with Kiln.Host's order the folders' manifests are not read (its rows decide): " + std::to_string(v));
+    }
+}
+
 void id_table_without_content(const std::string& dir) {
     TreeView view = world();
     Files files;
@@ -2190,7 +2251,8 @@ int main(int argc, char** argv) {
         {"effect_replay_cache", [&] { effect_replay_cache(dir); }},
         {"old_writes_marks", [&] { old_writes_marks(dir); }},
         {"old_writes_element_of_its_resource", [&] { old_writes_element_of_its_resource(dir); }},
-        {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }}};
+        {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }},
+        {"generations_from_the_order", [&] { generations_from_the_order(dir); }}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

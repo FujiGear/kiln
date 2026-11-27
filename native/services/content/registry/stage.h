@@ -53,6 +53,12 @@ struct Env {
     std::function<std::vector<DataFile>(const Schema&)> data;
     // The mod folders' order (without .NET: orderSource "folders"): ids with versions.
     std::function<std::vector<std::pair<std::string, std::string>>()> folders;
+    // The Gate (DESIGN 3.3): each mod's generation when the stage runs in the folders' order (no Kiln.Host): the signals of its
+    // kiln.mod.json (registry/stage_generation.h). With Kiln.Host's order its rows say it ("gate": 0 | 1). Unset: every mod 0.
+    std::function<std::map<std::string, uint8_t>()> folder_generations;
+    // The generation of a mod Kiln.Host's order does not name (a plugin's, a native mod's batches): the Gate's owner table once
+    // it is there (declare_generation, native.json "gate"); unset or 0: generation 0, as before the Gate.
+    std::function<uint8_t(const std::string& mod)> generation_of;
     // Files: registry.json under state; the id table, the plans and the cache under kiln.content's data folder (rel paths).
     std::function<bool(const std::string& text)> write_report;
     // Runs fn later on a thread of its own (kiln.content's report writer): a live report's JSON and state/registry.json, so a
@@ -176,6 +182,9 @@ struct LiveHandoff {
     std::string rollback;
     // review: the mods a rolled-back start leaves out (registry.json rollback.leftOut): their live changes are RestartRequired too.
     std::vector<std::string> left_out;
+    // The Gate: every mod's generation this start (mod id -> 1 for a mod built for the Gate; a mod not here is 0): a live change's
+    // edits compose and bind in its mod's generation.
+    const std::map<std::string, uint8_t>* generations = nullptr;
 };
 
 class Runner {
