@@ -336,4 +336,17 @@ public class ProducerTests
         Assert.Equal(expected, probe is null ? null : probe.GetValue<double>());
         if (probe is not null) Assert.True(probe.GetValue<double>() < read);
     }
+
+    // dev.32 round 2: an impactConfig row of a gamedata registry is sampled per config kind: a Sint32 whole round trip, its
+    // fractional refusal, an enum config (impacts.pushBack) by another of its Kiln names
+    [Fact]
+    public void Config_kind_probes_fit_their_kind()
+    {
+        var row = JsonNode.Parse("""{"conv": "impactConfig", "config": "0xe5254945", "values": {"none": "None", "small": "Small", "big": "Big"}}""")!.AsObject();
+        Assert.Equal(4.0, ((JsonNode?)Call("ConfigKindProbe", "sint32", JsonValue.Create(3), row))!.GetValue<double>());
+        Assert.Equal(3.5, ((JsonNode?)Call("ConfigKindProbe", "sint32-refusal", JsonValue.Create(3), row))!.GetValue<double>());
+        Assert.Equal("none", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonValue.Create("small"), row))!.GetValue<string>());
+        Assert.Equal("small", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonValue.Create("none"), row))!.GetValue<string>());
+        Assert.Null(Call("ConfigKindProbe", "float", JsonValue.Create(0.5), row));
+    }
 }
