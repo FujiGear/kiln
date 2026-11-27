@@ -511,7 +511,8 @@ The older paths keep working below the registry: a boot resource patch that copi
 template ([resource-patches.md](../resource-patches.md), its `copyComponents` example; EMBER's area deposit) is an older writer
 under `craftingStock`, a `templates` section's `InventoryCraftingStock.canReceiveAreaDeposit` one under `areaDeposit`.
 `Bases.Storage(id, deposit: true)` in Kiln.Blocks lists the placed containers that take deposits
-([stations.md](../../services/stations.md)).
+([stations.md](../../services/stations.md)). Examples: [BaseStorage sample](../../../../mods/samples/BaseStorage/content/base-storage.json)
+(a data pack), [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs) (C#: `view.Storage[...]`).
 
 ### What a joined client sees
 
@@ -549,7 +550,7 @@ such an amount (a root, most active skills) reads `null` for both, and an attrib
 an edit of a node without the value is refused for that node alone, so select the nodes that have it (`"has": ["grows"]`
 for the growth, `"where": {"kind": "attribute"}` for attribute nodes). A whole-number amount takes whole numbers only (a
 fraction is refused, never rounded). `skills.links` (read-only) lists the nodes a node is linked with: a node can be
-unlocked once one of them is.
+unlocked once one of them is. Example: [SkillCosts sample](../../../../mods/samples/SkillCosts/content/skill-costs.json).
 
 ```json
 { "format": 1, "registry": { "alter": [
