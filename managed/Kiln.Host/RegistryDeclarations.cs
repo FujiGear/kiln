@@ -48,8 +48,8 @@ internal static class RegistryDeclarations
 
     // dev.32 J1b: a mod whose code reads registry views (Kiln.Registry's RegistryViews) reads the registry's resolved values
     // through them, and the first such read prepared the whole base on the caller's thread (the tick, 4 to 11 s on the lab). The
-    // order's "views": true flag has the stage prepare it on Kiln's worker at the end of the start instead (never at
-    // resources-ready: a views mod does not hold up the game's load).
+    // order's "views": true flag has the stage decode it at resources-ready instead, as for a mod that uses the registry API
+    // (the game's load takes those seconds; lab: the first read 1 ms at content ready).
     internal static bool ReadsViews(string assembly)
     {
         try { if (!File.Exists(assembly)) return false; }

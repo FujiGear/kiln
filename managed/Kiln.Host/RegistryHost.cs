@@ -56,7 +56,7 @@ internal static unsafe class RegistryHost
     /// <summary>The order as set_order takes it: [{"mod", "version"}], every mod once, in order. A mod whose code uses the
     /// registry API carries "registry": true: the stage then decodes the game's base at resources-ready, before kiln.content
     /// writes packs into resident resource pages (review4 NS1). A mod whose code reads registry views carries "views": true: the
-    /// stage then prepares the base on Kiln's worker at the end of the start, so its first read finds it ready (dev.32 J1b). A mod of one side carries "side": "server" | "client": the join's
+    /// stage then decodes the base at resources-ready too, so its first read finds it ready (dev.32 J1b). A mod of one side carries "side": "server" | "client": the join's
     /// registry fingerprint leaves out the fields it writes (docs/kiln/network.md "Registry boot values and order").</summary>
     internal static string OrderJson(IEnumerable<(string Id, string Version)> order, ISet<string>? registryUsers = null,
         IReadOnlyDictionary<string, ManifestSide>? sides = null, ISet<string>? viewReaders = null)
@@ -180,8 +180,8 @@ internal sealed partial class ModManager
         return Resolver.Resolve(input, env).Order.Where(c => c.Manifest is not null).Select(c => (c.Manifest!.Id, c.Manifest!.Version, c.Manifest!.Side)).ToList();
     }
 
-    /// <summary>The mods whose code references Kiln.Registry's RegistryViews, from metadata only: the stage prepares the base for
-    /// their first registry read on Kiln's worker at the end of the start (dev.32 J1b).</summary>
+    /// <summary>The mods whose code references Kiln.Registry's RegistryViews, from metadata only: the stage decodes the base for
+    /// their first registry read at resources-ready, as for a registry user (dev.32 J1b).</summary>
     internal HashSet<string> ViewReaders()
     {
         var readers = new HashSet<string>(StringComparer.Ordinal);
