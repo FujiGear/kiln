@@ -57,9 +57,12 @@ internal sealed record MapAnswerWire(uint Request, byte Status, string Reason, s
 {
     public const ushort Id = 2;
 
+    /// <summary>The most UTF-8 bytes of the reason and of the message (the server cuts to it, the client reads with it).</summary>
+    public const int MaxText = 512;
+
     public void Encode(NetWriter w) => w.UInt32(Request).Byte(Status).String(Reason).String(Message);
 
-    public static MapAnswerWire Decode(ref NetReader r) => new(r.UInt32(), r.Byte(), r.String(512), r.String(512));
+    public static MapAnswerWire Decode(ref NetReader r) => new(r.UInt32(), r.Byte(), r.String(MaxText), r.String(MaxText));
 
     public MapActionResult Result => Status switch
     {
@@ -229,13 +232,26 @@ internal static class MapActionServer
             MapCalls.Log(LogLevel.Error, $"serving a map action failed: {e}");
             r = MapActionResult.Fail("the server could not serve the map action");
         }
-        t.Answer(from, new MapAnswerWire(w.Request, (byte)r.Status, MapMenuModel.Clip(r.Reason ?? ""), Trim(r.Message)));
+        t.Answer(from, new MapAnswerWire(w.Request, (byte)r.Status, Fit(MapMenuModel.Clip(r.Reason), MapAnswerWire.MaxText),
+            Fit(r.Message, MapAnswerWire.MaxText)));
     }
 
-    private static string Trim(string? s)
+    /// <summary><paramref name="s"/> cut to at most <paramref name="maxBytes"/> UTF-8 bytes, at a whole character (the
+    /// client reads each text of an answer with that limit and drops an answer that exceeds it).</summary>
+    internal static string Fit(string? s, int maxBytes)
     {
         if (string.IsNullOrEmpty(s)) return "";
-        return Encoding.UTF8.GetByteCount(s) <= 500 ? s : s[..Math.Min(s.Length, 250)];
+        if (Encoding.UTF8.GetByteCount(s) <= maxBytes) return s;
+        int i = 0, bytes = 0;
+        while (i < s.Length)
+        {
+            var n = char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]) ? 2 : 1;
+            var b = Encoding.UTF8.GetByteCount(s.AsSpan(i, n));
+            if (bytes + b > maxBytes) break;
+            bytes += b;
+            i += n;
+        }
+        return s[..i];
     }
 
     internal static void ResetForTests()

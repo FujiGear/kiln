@@ -30,7 +30,8 @@ public sealed record MapActionResult(MapActionStatus Status, string? Reason) : I
     public bool Ok => Status == MapActionStatus.Ok;
 
     /// <summary>A line the action sends back with an ok (shown by the mod's <see cref="MapMenuEntry.OnResult"/>), or
-    /// null.</summary>
+    /// null. A joined client gets at most 512 UTF-8 bytes of it (cut at a whole character), and at most 128 characters of a
+    /// <see cref="Reason"/>.</summary>
     public string? Message { get; init; }
 
     /// <summary>Done, with an optional message for the player.</summary>
