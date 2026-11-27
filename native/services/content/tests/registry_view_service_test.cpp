@@ -196,6 +196,21 @@ int main() {
         g.ready = true;
         CHECK(s.views(&out) == KILN_OK);  // and it builds once they are
     }
+    // ---- dev.32 J1b: the first call after the stage asks the registry to prepare a deferred base on its worker (once)
+    {
+        Game g;
+        g.ready = false;
+        quests(g);
+        auto e = env(g);
+        int warms = 0;
+        e.warm = [&warms] { ++warms; };
+        views::Service s(std::move(e));
+        std::string out;
+        CHECK(s.views(&out) == KILN_ERR_UNAVAILABLE && warms == 0);  // not before the stage
+        g.ready = true;
+        CHECK(s.fields("quest", &out) == KILN_OK && warms == 1);
+        CHECK(s.views(&out) == KILN_OK && s.read("quest", "game:quest_main", "xpReward", &out) == KILN_OK && warms == 1);
+    }
 
     Game g;
     quests(g);

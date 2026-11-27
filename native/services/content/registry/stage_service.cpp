@@ -127,6 +127,13 @@ ReportWriter& report_writer() {
     return writer;
 }
 
+// The thread that prepares a deferred registry base ahead of its first read (Env.post_work, Runner::warm; dev.32 J1b). Never
+// destroyed, as the report writer: a DLL detach at process exit never waits for a thread.
+ReportWriter& base_worker() {
+    static ReportWriter& worker = *new ReportWriter([](const char* what) { LOGW("registry: the base preparation stopped: %s", what); });
+    return worker;
+}
+
 // Install-wide compatibility, deliberately outside the per-build cache tree and every save directory.
 bool pin_definition(const EntryRef& ref, const json& body, std::string* why) {
     const auto directory = u8(data_dir()) / u8"registry";
@@ -402,6 +409,7 @@ Env make_env() {
     e.write_report = [](const std::string& text) { return write_whole(u8(api_path(KILN_PATH_STATE)) / u8"registry.json", text); };
     // a live report's JSON and file on a thread of its own, never on the world tick (owner 11-26)
     e.post_report = [](std::function<void()> fn) { report_writer().post(std::move(fn)); };
+    e.post_work = [](std::function<void()> fn) { base_worker().post(std::move(fn)); };
     e.write_data = [](const std::string& rel, const std::string& text) { return write_whole(data_root() / u8(rel), text); };
     e.read_data = [](const std::string& rel) { return read_whole(data_root() / u8(rel)); };
     e.data_exists = [](const std::string& rel) {

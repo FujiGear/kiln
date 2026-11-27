@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <future>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -538,6 +539,129 @@ void registry_users_decode_at_the_stage(const std::string& dir) {
     std::string value;
     check(runner.read(0, "items", "game:material_t1_wood_logs", "maxStack", &value) == KILN_OK && value == "10" && opens == 1,
           "reads use the stage's base without opening the archive again");
+}
+// J1b: a mod that reads registry views (Kiln.Host's "views": true) gets its first registry read from a base prepared on Kiln's
+// worker (env.post_work) at the end of the start, never on its own thread (the tick, in the dev.32 lab: 10.9 s); what it reads
+// is what a first-use preparation gives.
+void view_readers_warm_the_base_off_the_callers_thread(const std::string& dir) {
+    TreeView view = world(); Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections);
+    env.prepare_live = true;
+    std::mutex mu;
+    std::vector<std::thread::id> openers;
+    auto source = env.source;
+    env.source = [&](std::string* why) {
+        { std::lock_guard l(mu); openers.push_back(std::this_thread::get_id()); }
+        return source(why);
+    };
+    std::thread worker;
+    int posts = 0;
+    env.post_work = [&](std::function<void()> fn) { ++posts; worker = std::thread(std::move(fn)); };
+    stage::Runner runner(std::move(env)); stage::LiveHandoff live;
+    check(runner.set_order(R"([{"mod":"plain","version":"1.0.0"},{"mod":"reader","version":"1.0.0","views":true}])") == KILN_OK,
+          "the order may flag mods that read registry views");
+    bool lazy_at_handoff = false;  // the handoff's maps are the runner's (copied by the live installer then)
+    runner.set_live([&](const stage::LiveHandoff& handoff) { live = handoff, lazy_at_handoff = handoff.base->registries.empty(); });
+    runner.run({}); runner.finish({});
+    check(posts == 1 && worker.joinable(), "a start with a view reader posts its base preparation to Kiln's worker at the end of the start");
+    worker.join();
+    check(openers.size() == 1 && openers[0] != std::this_thread::get_id(), "the base was read on the worker, not on the stage's thread");
+    check(lazy_at_handoff && bool(live.prepare), "the stage itself stayed lazy (nothing decoded at resources-ready)");
+    const std::string wood = "game:material_t1_wood_logs";
+    std::string value;
+    check(runner.read(2, "items", wood, "maxStack", &value) == KILN_OK && value == "10" && openers.size() == 1,
+          "the first resolved read finds the prepared base: no decode on the caller's thread");
+    stage::LiveData data;
+    std::string why;
+    check(live.prepare(&data, &why) && openers.size() == 1 && data.base.registries.at("items").size() == 2,
+          "the live back-end's first use takes the same prepared base");
+    runner.warm();
+    check(posts == 1, "warm() posts at most once per start");
+    // the same answers as a start whose first reader prepared the base itself
+    TreeView cold_view = world(); Files cold_files = warm_id_table(dir);
+    auto cold_env = env_of(&cold_view, &cold_files, dir, &no_sections); cold_env.prepare_live = true;
+    stage::Runner cold(std::move(cold_env));
+    cold.set_order(R"([{"mod":"plain","version":"1.0.0"},{"mod":"reader","version":"1.0.0"}])");  // the same order, no reader flag
+    cold.run({}); cold.finish({});
+    for (const char* f : {"maxStack", "rarity", "levels.min"}) {
+        std::string a, b;
+        const KilnResult ra = runner.read(2, "items", wood, f, &a), rb = cold.read(2, "items", wood, f, &b);
+        check(ra == rb && a == b, std::string("items.") + f + " reads the same warm and cold (" + a + " / " + b + ")");
+    }
+    std::string sa, sb, ja, jb;
+    check(runner.select(2, "items", "\"*\"", &sa) == KILN_OK && cold.select(2, "items", "\"*\"", &sb) == KILN_OK && sa == sb, "select gives the same ids");
+    runner.report_json(&ja); cold.report_json(&jb);
+    auto strip = [](std::string t) { json j = json::parse(t); j.erase("written"); return j.dump(); };
+    check(strip(ja) == strip(jb), "registry.json is the same");
+}
+// J1b: without a flagged reader the stage posts nothing (a start nobody reads costs nothing); warm() (the view service's first
+// call) posts the preparation then, once; without env.post_work it does nothing and a first use prepares as before.
+void warm_on_request(const std::string& dir) {
+    TreeView view = world(); Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections);
+    env.prepare_live = true;
+    int opens = 0, posts = 0;
+    auto source = env.source;
+    env.source = [&](std::string* why) { ++opens; return source(why); };
+    std::thread worker;
+    env.post_work = [&](std::function<void()> fn) { ++posts; worker = std::thread(std::move(fn)); };
+    stage::Runner runner(std::move(env));
+    runner.warm();
+    check(posts == 0, "warm() before the stage ran posts nothing");
+    runner.run({}); runner.finish({});
+    check(posts == 0 && opens == 0, "a start with no view reader posts nothing at its end");
+    runner.warm();
+    check(posts == 1, "warm() posts the preparation");
+    worker.join();
+    runner.warm();
+    check(posts == 1 && opens == 1, "once prepared, warm() posts nothing more");
+    std::string value;
+    check(runner.read(2, "items", "game:plank", "maxStack", &value) == KILN_OK && value == "20" && opens == 1, "the read takes the prepared base");
+    TreeView plain_view = world(); Files plain_files = warm_id_table(dir);
+    auto plain_env = env_of(&plain_view, &plain_files, dir, &no_sections); plain_env.prepare_live = true;
+    stage::Runner plain(std::move(plain_env)); plain.run({}); plain.finish({});
+    plain.warm();
+    check(plain.read(2, "items", "game:plank", "maxStack", &value) == KILN_OK && value == "20", "without a worker the first use prepares as before");
+}
+// J1b: a base preparation in progress (seconds on the game's data) holds back no other runner call: it decodes outside the
+// runner's lock. A second first user waits for it and reads the same base (one preparation).
+void preparation_holds_back_no_other_call(const std::string& dir) {
+    TreeView view = world(); Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections); env.prepare_live = true;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool inside = false, go = false;
+    int opens = 0;
+    auto source = env.source;
+    env.source = [&](std::string* why) {
+        {
+            std::unique_lock l(mu);
+            ++opens, inside = true;
+            cv.notify_all();
+            cv.wait(l, [&] { return go; });
+        }
+        return source(why);
+    };
+    stage::Runner runner(std::move(env));
+    runner.run({}); runner.finish({});
+    const std::string wood = "game:material_t1_wood_logs";
+    std::string first, second;
+    KilnResult rc1 = KILN_ERR_UNAVAILABLE, rc2 = KILN_ERR_UNAVAILABLE;
+    std::thread a([&] { rc1 = runner.read(2, "items", wood, "maxStack", &first); });
+    { std::unique_lock l(mu); cv.wait(l, [&] { return inside; }); }
+    auto other = std::async(std::launch::async, [&] {
+        std::string report;
+        stage::Runner::FieldInfo fi;
+        return runner.report_json(&report) == KILN_OK && runner.field_info("items.maxStack", &fi) && runner.counts().refused == 0;
+    });
+    const bool answered = other.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    std::thread b([&] { rc2 = runner.read(2, "items", wood, "maxStack", &second); });
+    { std::lock_guard l(mu); go = true; cv.notify_all(); }
+    a.join(); b.join();
+    const bool ok = other.get();
+    check(answered && ok, "registry.json, a field's mapping and the counts answered while the base was being prepared");
+    check(rc1 == KILN_OK && rc2 == KILN_OK && first == "10" && second == "10" && opens == 1,
+          "both first readers read the one preparation (" + std::to_string(opens) + " source opened)");
 }
 void full_live_base_uses_cache(const std::string& dir) {
     TreeView view = world(); Files files;
@@ -1119,6 +1243,9 @@ int main(int argc, char** argv) {
         {"Q1r report_writer_flush", [&] { report_writer_flush(); }},
         {"P2 unused_live_base_is_lazy", [&] { unused_live_base_is_lazy(dir); }},
         {"NS1 registry_users_decode_at_the_stage", [&] { registry_users_decode_at_the_stage(dir); }},
+        {"J1b view_readers_warm_the_base_off_the_callers_thread", [&] { view_readers_warm_the_base_off_the_callers_thread(dir); }},
+        {"J1b warm_on_request", [&] { warm_on_request(dir); }},
+        {"J1b preparation_holds_back_no_other_call", [&] { preparation_holds_back_no_other_call(dir); }},
         {"P2 full_live_base_uses_cache", [&] { full_live_base_uses_cache(dir); }},
         {"P2 cache_without_entry_metadata_is_rejected", [&] { cache_without_entry_metadata_is_rejected(dir); }},
         {"P2 entry_backend_admission_and_inherited_reads", [&] { entry_backend_admission_and_inherited_reads(dir); }},

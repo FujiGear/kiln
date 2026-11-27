@@ -38,6 +38,10 @@ void Service::note(const std::string& line) {
 KilnResult Service::prepare(std::string* why) {
     std::lock_guard lock(mu_);
     if (env_.ready && !env_.ready(why)) return KILN_ERR_UNAVAILABLE;
+    if (!warmed_) {
+        warmed_ = true;
+        if (env_.warm) env_.warm();  // posts only: the preparation runs on the registry's worker
+    }
     if (built_) return KILN_OK;
     const Schema schema = env_.schema ? *env_.schema : generated_schema();
     map::RegMap rm;

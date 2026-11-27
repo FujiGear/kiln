@@ -46,6 +46,9 @@ struct ServiceEnv {
     std::function<KilnResult(const std::string& registry, const std::string& selector, std::string* out)> registry_select;
     std::function<bool(const std::string& qualified, std::string* state, std::string* reason)> registry_mapping;
     std::function<void(int level, const std::string& line)> log;  // 0 info, 1 warn
+    // Called once, at the first call after the stage: the registry prepares a deferred base on its worker now, so a stable view's
+    // first read finds it ready (stage::Runner::warm; dev.32 J1b). Unset: nothing.
+    std::function<void()> warm;
 };
 
 class Service {
@@ -82,6 +85,7 @@ class Service {
     ServiceEnv env_;
     std::recursive_mutex mu_;
     bool built_ = false;
+    bool warmed_ = false;  // env_.warm was called
     std::string unbuilt_;  // why the catalog has no advanced views (no type list on this build), "" when it has
     Catalog catalog_;
     Aliases aliases_;

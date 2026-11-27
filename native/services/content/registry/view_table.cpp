@@ -120,6 +120,7 @@ ServiceEnv make_env() {
         *reason = fi.reason;
         return true;
     };
+    e.warm = [] { stage::runner().warm(); };
     e.log = [](int level, const std::string& line) {
         if (level > 0) LOGW("%s", line.c_str());
         else LOGI("%s", line.c_str());

@@ -43,15 +43,32 @@ internal static class RegistryDeclarations
         catch (Exception) { return false; }
         var dirs = directories as string[] ?? directories.ToArray();
         if (MightOverride(assembly, dirs)) return true;
-        // the entry assembly, then the other DLLs of its own folder (a helper of the mod that makes the calls)
-        if (References(assembly, "Kiln.Registry", "Kiln.Registry", "Registry")) return true;
+        return InModFolder(assembly, "Registry");
+    }
+
+    // dev.32 J1b: a mod whose code reads registry views (Kiln.Registry's RegistryViews) reads the registry's resolved values
+    // through them, and the first such read prepared the whole base on the caller's thread (the tick, 4 to 11 s on the lab). The
+    // order's "views": true flag has the stage prepare it on Kiln's worker at the end of the start instead (never at
+    // resources-ready: a views mod does not hold up the game's load).
+    internal static bool ReadsViews(string assembly)
+    {
+        try { if (!File.Exists(assembly)) return false; }
+        catch (Exception) { return false; }
+        return InModFolder(assembly, "RegistryViews");
+    }
+
+    // The entry assembly, then the other DLLs of its own folder (a helper of the mod that makes the calls), references
+    // Kiln.Registry's type of this name.
+    private static bool InModFolder(string assembly, string type)
+    {
+        if (References(assembly, "Kiln.Registry", "Kiln.Registry", type)) return true;
         try
         {
             var folder = Path.GetDirectoryName(Path.GetFullPath(assembly));
             if (folder is null) return false;
             foreach (var dll in Directory.EnumerateFiles(folder, "*.dll"))
                 if (!string.Equals(Path.GetFullPath(dll), Path.GetFullPath(assembly), StringComparison.OrdinalIgnoreCase) &&
-                    References(dll, "Kiln.Registry", "Kiln.Registry", "Registry")) return true;
+                    References(dll, "Kiln.Registry", "Kiln.Registry", type)) return true;
         }
         catch (Exception) { /* an unreadable folder: the entry assembly decided */ }
         return false;
