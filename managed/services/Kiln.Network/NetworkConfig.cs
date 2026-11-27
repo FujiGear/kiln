@@ -51,7 +51,8 @@ public sealed record NetworkConfig
     public bool RequireKiln { get; init; }
 
     /// <summary>Effect replay sync (0.2.0-dev.32): a joining Kiln client opts in, in its own opt-in file, every ShroudForge or EML
-    /// package this server replays from its recorded effect that the client has a record of, and is told a restart applies it (docs/kiln/network.md, "Effect replay at
+    /// package this server replays from its recorded effect that the client has a record of (also one the player opted out of: the
+    /// server's sync wins), and is told a restart applies it (docs/kiln/network.md, "Effect replay at
     /// the join"). Default: false (each game keeps its player's own opt-ins). A mod can turn it on too (<see cref="Network.ReplaySync"/>).</summary>
     public bool ReplaySync { get; init; }
 

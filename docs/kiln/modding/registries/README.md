@@ -807,7 +807,8 @@ decision D6: mechanism, not policy).
   follow the game's own new values where the package set a field (the recorded value is set as it was). Each side keeps
   its own records, so a joined client replays only what it recorded and opted in itself; boot fields a replay changes take
   part in the join's comparison as any registry edit does. The join names every package one side replays and the other
-  does not, and a server (or a mod on it) can turn on replay sync, so joining Kiln clients opt in what it replays
+  does not, and a server (or a mod on it) can turn on replay sync, so joining Kiln clients opt in what it replays and they
+  have a record of, also a package the player switched off (the server's sync wins)
   ([network.md](../../network.md#effect-replay-at-the-join), next release). A joined Kiln client gets the server's live
   values through ContentSync, a stand-in's included.
 

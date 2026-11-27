@@ -248,7 +248,8 @@ internal static partial class ReplayGate
     internal static string OptInPath() => TestOptInPath ?? Path.Combine(KilnPaths.Root, "data", "content", "registry", "replay", "opt-in.json");
 
     /// <summary>A joined client of a server whose replay sync is on: every package the server replays that this game has a record of is
-    /// opted in in this game's own opt-in file (the others it holds are kept; a file it cannot read is never written over). Returns the line for the player (null: nothing
+    /// opted in in this game's own opt-in file (the others it holds are kept; a file it cannot read is never written over). The server's
+    /// sync wins over the player's own choice: a package this game opted out of (false) is opted in too (owner decision, 0.2.0-dev.32). Returns the line for the player (null: nothing
     /// to change). The start's stage reads the file, so a restart applies it; this game replays from its own record of the package.</summary>
     internal static string? Follow(string? server, out string? error)
     {
