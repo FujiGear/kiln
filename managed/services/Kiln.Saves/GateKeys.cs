@@ -294,4 +294,6 @@ internal sealed class GateIdentity : IGateIdentity
         CharacterStore.KeyOf(player) is { IsNone: false } c ? GateKeys.Words(c) : null;
 
     public string? CharacterTextOf(EntityId player) => CharacterStore.KeyOf(player) is { IsNone: false } c ? c.Text : null;
+
+    public ulong SteamIdOf(EntityId player) => Players.Available && Players.Find(player) is { } p ? p.SteamId : 0;
 }

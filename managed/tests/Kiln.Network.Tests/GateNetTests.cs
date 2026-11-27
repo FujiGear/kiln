@@ -90,6 +90,7 @@ public sealed class GateNetTests
         public WorldPosition? PositionOf(EntityId e) => At.TryGetValue(e.Value, out var p) ? p : null;
         public (ulong A, ulong B)? CharacterWordsOf(EntityId player) => player.Value == 7 ? (11UL, 22UL) : null;
         public string? CharacterTextOf(EntityId player) => player.Value == 7 ? "0110000100abcdef.hero" : null;
+        public ulong SteamIdOf(EntityId player) => player.Value == 7 ? 76561198000000000UL : 0;
     }
 
     private static ModContext Mod(string id, ulong owner)
@@ -102,7 +103,7 @@ public sealed class GateNetTests
         return ctx;
     }
 
-    private static NetPeer Peer(uint id, uint player, ulong account = 76561198000000000)
+    private static NetPeer Peer(uint id, uint player, ulong account = 0x0110000100abcdef)
     {
         var p = new NetPeer(id) { State = NetPeerState.Ready, Player = new EntityId(player), AccountId = account, Name = $"p{id}" };
         return p;

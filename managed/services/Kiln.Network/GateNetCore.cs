@@ -20,6 +20,7 @@ internal interface IGateIdentity
     WorldPosition? PositionOf(EntityId entity);
     (ulong A, ulong B)? CharacterWordsOf(EntityId player);  // the player's character as the Gate's key words
     string? CharacterTextOf(EntityId player);             // ... and as key text ("0110000100abcdef.<id>")
+    ulong SteamIdOf(EntityId player);                      // the player's Steam id (0: unknown), for reports' "client:<id>"
 }
 
 internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Func<IGateIdentity> identity,
@@ -31,7 +32,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
     internal const double InterestRadius = 64;
     internal const int PeerBytesPerSecond = 4096, JoinSnapshotBytes = 64 * 1024;
     internal const uint KeyEntity = 1, KeyCharacter = 2, KeyWorld = 5;  // KILN_GATE_KEY_*
-    private const uint Queued = 0, Refused = 3, Pending = 5, Uncertain = 6;  // KILN_GATE_* outcomes
+    private const uint Queued = 0, Refused = 3, PendingOutcome = 5, Uncertain = 6;  // KILN_GATE_* outcomes
 
     private sealed class PeerState
     {
@@ -84,7 +85,9 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             Refuse(sender, parsed.Ticket, "gate:server_owned: no server mod accepted the request (GateRequestEvent)");
             return;
         }
-        var source = $"client:{(sender.AccountId != 0 ? sender.AccountId.ToString() : sender.Name)} via {mod.Info.Id}";
+        var steam = sender.Player.IsNone ? 0 : ident.SteamIdOf(sender.Player);
+        var who = steam != 0 ? steam.ToString() : sender.AccountId != 0 ? $"account {sender.AccountId}" : sender.Name;
+        var source = $"client:{who} via {mod.Info.Id}";
         if (!native.Accept(mod.Owner, body, source, out var ticket, out var why))
         {
             Refuse(sender, parsed.Ticket, why.Length > 0 ? why : "gate:refused");
@@ -121,8 +124,8 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
     {
         foreach (var (ticket, (peer, clientTicket, since)) in _pending.ToList())
         {
-            if (!native.Result(ticket, out var outcome, out var reason)) outcome = Pending;
-            if (outcome is Queued or Pending)
+            if (!native.Result(ticket, out var outcome, out var reason)) outcome = PendingOutcome;
+            if (outcome is Queued or PendingOutcome)
             {
                 if (now - since < PendingTimeoutMs) continue;
                 (outcome, reason) = (Uncertain, "gate:uncertain: the server's Gate gave no outcome within 10 s");

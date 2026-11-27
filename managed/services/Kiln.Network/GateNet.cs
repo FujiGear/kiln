@@ -43,6 +43,7 @@ internal static class GateNet
 
         public (ulong A, ulong B)? CharacterWordsOf(EntityId player) => null;
         public string? CharacterTextOf(EntityId player) => null;
+        public ulong SteamIdOf(EntityId player) => Players.Available && Players.Find(player) is { } p ? p.SteamId : 0;
     }
 
     private sealed class Transport(Func<NetChannel?> channel) : IGateNetSend
