@@ -393,5 +393,56 @@ class Review(unittest.TestCase):
         self.assertEqual(bodies, [(0.8, 1), (2, 0.5)])
 
 
+class NeverStood(unittest.TestCase):
+    """PETS-3's lab session 5: Enemy_Wildlife_Bunny_SM never stood at a fixture's start (it fell through the floor and never
+    grounded: PlaceFailed at all 16), so the lab measured nothing of it. Judged as "no pair passes", it was a creature of the
+    1 x 2 body "without a profile" and took the body profile from 300 walking templates. A body the lab never stood up is
+    not calibrated: it gets no profile and neither makes nor blocks a body profile (as a body Kiln.Pets did not read)."""
+
+    @staticmethod
+    def sunk(c):
+        return [body(c)] + [{"kind": "query", "creature": c, "scale": 1, "fixture": f["name"], "error": "PlaceFailed"} for f in FIXTURES]
+
+    def test_a_body_that_never_stood_at_a_fixture_start_is_not_calibrated_and_leaves_the_body_profile_alone(self):
+        recs = Review().body_records(["game:a", "game:b", "game:c"]) + self.sunk("game:sunk")
+        result = prof.decide(prof.load_records(recs))
+        d = result[("game:sunk", 1.0, GAME)]
+        self.assertIsNone(d["chosen"])
+        self.assertIn("not calibrated", d["why"])
+        self.assertIn("never stood", d["why"])
+        doc = prof.clearance(result, lab="t")
+        self.assertNotIn("game:sunk", [p.get("creature") for p in doc["profiles"]])
+        bodies = [p for p in doc["profiles"] if p.get("match") == "body"]
+        self.assertEqual(len(bodies), 1)
+        self.assertEqual((bodies[0]["horizontalSpace"], bodies[0]["verticalSpace"]), (1, 2))
+        self.assertEqual(bodies[0]["calibration"]["creatures"], ["game:a", "game:b", "game:c"])
+        self.assertEqual(bodies[0]["calibration"]["notCalibrated"], ["game:sunk"])
+        self.assertIn("never stood", prof.report(result))
+
+    def test_it_does_not_count_toward_the_three_creatures_a_body_profile_needs(self):
+        recs = Review().body_records(["game:a", "game:b"]) + self.sunk("game:sunk")
+        result = prof.decide(prof.load_records(recs))
+        (g,) = prof.body_profiles(result).values()
+        self.assertIsNone(g["chosen"])
+        self.assertIn("needs 3", g["why"])
+
+    def test_one_that_stood_at_some_starts_and_not_at_others_still_blocks_the_body_profile(self):
+        part = [r for r in Review().body_records(["game:part"])[1 + len(FIXTURES):] if r.get("fixture") != FIXTURES[0]["name"]]
+        part.append({"kind": "query", "creature": "game:part", "scale": 1, "fixture": FIXTURES[0]["name"], "error": "PlaceFailed"})
+        recs = Review().body_records(["game:a", "game:b", "game:c"]) + part
+        result = prof.decide(prof.load_records(recs))
+        d = result[("game:part", 1.0, GAME)]
+        self.assertNotIn("not calibrated", d["why"] or "")
+        # the fixture it did not stand at is not measured: every pair stays inconclusive there, so no profile
+        self.assertIsNone(d["chosen"])
+        for pair, r in d["pairs"].items():
+            v, why = r["row"][FIXTURES[0]["name"]]
+            self.assertEqual(v, "inconclusive", pair)
+            self.assertIn("did not stand", why)
+        (g,) = prof.body_profiles(result).values()
+        self.assertIsNone(g["chosen"])
+        self.assertIn("game:part", g["why"])
+
+
 if __name__ == "__main__":
     unittest.main()
