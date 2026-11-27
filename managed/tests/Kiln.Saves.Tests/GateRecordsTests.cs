@@ -113,6 +113,20 @@ public sealed class GateRecordsTests : IDisposable
     }
 
     [Fact]
+    public void A_hosted_world_closes_its_records_with_it()
+    {
+        _core.Next = [("creatureState", Wolf)];
+        _h.Save(5);
+        var closes = _core.Closes;
+        Store.CloseWorld();  // a hosted world's close: the next world must not see this one's records
+        Assert.Equal(closes + 1, _core.Closes);
+        GateRecords.Pump();
+        Assert.Equal(0, _core.Pumps);  // nothing is pumped for a world that is not there
+        Assert.Null(GateRecords.Report());
+        Store.Reopenable();
+    }
+
+    [Fact]
     public void Bundle_pairs_round_trip()
     {
         var pairs = new List<(string, string)> { ("creatureState", Wolf), ("worldState~1", "{\"a\":\"\\\"quoted\\\" é\"}") };
@@ -149,6 +163,7 @@ public sealed class GateKeysTests
         ServiceEntityData.UseStrict(GateKeys.Scope);
     }
 
+    // ids from 1024 on: 1 to 1023 are players' entities (EntityId.IsPlayer), which never carry a saved place
     private static EntityId Place(uint id, double x, double y = 88, double z = -310.2)
     {
         var e = new EntityId(id);
@@ -162,15 +177,15 @@ public sealed class GateKeysTests
         var table = new EntityTable();
         var world = new World { Entities = new ServiceEntities(table) };
         var keys = new GateKeys(world);
-        var wolf = Place(10, 1024.5);
-        var twin = Place(11, 1024.52);  // the same place at 0.1 m
+        var wolf = Place(2010, 1024.5);
+        var twin = Place(2011, 1024.52);  // the same place at 0.1 m
         keys.BeginStage();
         var a = keys.Persist("creatureState", GateKeys.Entity, wolf.Value, 3);
         Assert.Equal($"t:{WolfTemplate:D}@1024.5,88.0,-310.2", a);
         Assert.Equal(a, keys.Persist("creatureState", GateKeys.Entity, wolf.Value, 3));  // a second record of the same creature
         Assert.Equal(a + "#2", keys.Persist("creatureState", GateKeys.Entity, twin.Value, 1));
         keys.EndStage();
-        Assert.Null(keys.Persist("creatureState", GateKeys.Entity, 999, 1));  // no such entity: no saved identity
+        Assert.Null(keys.Persist("creatureState", GateKeys.Entity, 2999, 1));  // no such entity: no saved identity
 
         // the next save has no record of the twin: its attachment goes
         keys.BeginStage();
@@ -199,15 +214,15 @@ public sealed class GateKeysTests
     {
         var table = new EntityTable();
         var keys = new GateKeys(new World { Entities = new ServiceEntities(table) });
-        var wolf = Place(10, 1024.5);
+        var wolf = Place(2010, 1024.5);
         keys.BeginStage();
         var a = keys.Persist("creatureState", GateKeys.Entity, wolf.Value, 0)!;
         keys.EndStage();
         var next = new EntityTable();
         foreach (var (scope, data) in table.Stage(new Dictionary<string, JsonSerializerOptions>())) next.Absorb(scope, JsonNode.Parse(data)!.AsObject());
         TestWorld.World.Clear();
-        Place(20, 1024.5);
-        Place(21, 1026.0);  // two wolves of the template within the radius of the saved place
+        Place(2020, 1024.5);
+        Place(2021, 1026.0);  // two wolves of the template within the radius of the saved place
         next.StartMatching();
         next.Tick();
         var keys2 = new GateKeys(new World { Entities = new ServiceEntities(next) });
