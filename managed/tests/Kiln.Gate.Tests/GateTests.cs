@@ -110,7 +110,7 @@ internal sealed unsafe class FakeGate : IGateBackend
     public void FrameClose(GateNative.Frame* frame) => Closed = true;
 }
 
-public sealed unsafe class GateTests : IDisposable
+public sealed class GateTests : IDisposable
 {
     private readonly FakeGate _fake = new();
     private static readonly GateField<int> Health = new("creatureState", "health");
@@ -129,7 +129,7 @@ public sealed unsafe class GateTests : IDisposable
     }
 
     [Fact]
-    public void TheRecordsAreKilnGateHsV1()
+    public unsafe void TheRecordsAreKilnGateHsV1()
     {
         Assert.Equal(16, sizeof(GateNative.Str));
         Assert.Equal(40, sizeof(GateNative.Value));

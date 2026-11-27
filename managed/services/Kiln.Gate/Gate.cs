@@ -164,6 +164,8 @@ public static unsafe class Gate
         if (!Bind(field, key, out var handle, out var binary, out var why)) return new GateHold(0, 0, why);
         if (field.Info is { } info && (info.Flags & GateNative.FLayered) != 0)
             return new GateHold(0, 0, $"gate:use_a_layer: {field} is a definitions field; a registry edit already is a layer that stays");
+        if (typeof(T) == typeof(string))
+            return new GateHold(0, 0, $"gate:range: {field}: a hold takes a number or true/false (a field read as JSON is written, not held)");
         var lo = GateValues.To(value);
         var hi = kind == GateHoldKind.Range ? GateValues.To(max!) : kind == GateHoldKind.Max ? lo : lo;
         if (kind == GateHoldKind.Max) lo = default;
