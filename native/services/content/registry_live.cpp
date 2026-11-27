@@ -325,7 +325,9 @@ Value to_kiln(const Field& f, const rmap::Row* row, const FieldSpec& spec, const
 // field" instead, and kiln.log keeps the member at debug level for maintainers. `name`: the field as mods name it.
 bool encode_kiln(const Field& f, const KilnContentValue& kv, uint8_t* out, std::string* why, const std::string& name) {
     if (encode(f, kv, out, why)) return true;
-    if (!why || f.path.empty()) return false;
+    // a kiln.gamedata slot's field has no member path (gd_value_slot): the encoder's text then has a hole where the member was
+    // ("-1 does not fit  (32-bit ...)", review of R3c): its Kiln words are put in all the same
+    if (!why) return false;
     LOGD("registry (live): %s: %s", name.c_str(), why->c_str());
     const std::string& m = f.path;
     if (why->rfind(m + " is read-only", 0) == 0) *why = "this field is read-only on this game build";

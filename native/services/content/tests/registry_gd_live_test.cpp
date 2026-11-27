@@ -473,6 +473,20 @@ void skill_amounts() {
           "a root's amount and an attribute node's growth read null: " + read("skills", "game:skill_8efcc472", "amount") + " " +
               read("skills", "game:skill_81d8b64f", "amountPerLevel"));
 }
+// review of R3c (the uint32 kind's lab, server f0d824be): a negative amount on the ScaledUint32 node was refused, but as "-1 does
+// not fit  (32-bit: 0..4294967295)": kiln.gamedata's slot carries no member path, so the live back-end left the encoder's text
+// without its Kiln words (and with a hole where the member was). The refusal says the value does not fit the game's storage of
+// the field, as every other live refusal does (P45); nothing is written.
+void unsigned_amount_refuses_a_negative_in_kiln_words() {
+    gd_world();
+    GdValueSlot& s = g_gd_sections[KILN_GD_SKILLS].slots[{SK_ATTR, kAmount}];
+    s.f.path.clear(), s.f.is_signed = false;  // as gd_value_slot gives it: no member path; the ScaledUint32 value keeps no sign
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_81d8b64f", "field": "amount", "op": -1}])");
+    check(at<int32_t>(SK_ATTR_AT) == 1, "nothing written: " + std::to_string(at<int32_t>(SK_ATTR_AT)));
+    check(reported("-1 does not fit the game's storage of this field (32-bit: 0..4294967295)"),
+          "refused for the game's storage, in Kiln words" + refusals());
+    check(!reported("fit  ("), "no hole where a member name was" + refusals());
+}
 }  // namespace
 
 int main() {
@@ -498,7 +512,7 @@ int main() {
         {"absent_values_read_null", absent_values_read_null},
         {"read_only_fields_read_in_a_world", read_only_fields_read_in_a_world},
         {"storage_area_deposit", storage_area_deposit},
-        {"skill_amounts", skill_amounts},
+        {"skill_amounts", skill_amounts}, {"unsigned_amount_refuses_a_negative_in_kiln_words", unsigned_amount_refuses_a_negative_in_kiln_words},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {
