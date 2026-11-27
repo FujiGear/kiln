@@ -54,6 +54,7 @@ struct Config {
     uint32_t turn_budget_us[KILN_WORLD_KINDS] = {1000, 500, 500};  // server, prediction, client
     uint32_t hold_budget_us = 500;      // all hold checks of a world per step
     uint32_t holds_per_owner = 1024, holds_per_world = 16384;
+    uint32_t txns_per_owner = 64;       // open transactions per owner (a transaction's writes: per_owner_turn at most)
     size_t journal_records = 262144;    // per world
     size_t journal_bytes = 64u << 20;   // per world (approximate)
     uint32_t frame_reads = 20000;       // per owner per step

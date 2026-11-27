@@ -1163,6 +1163,32 @@ void test_review_cells_published_bounded() {
                                            std::to_string(rc) + ")");
 }
 
+// Transactions are bounded: writes per transaction (one turn's per-owner bound) and open transactions per owner.
+void test_review_txn_bounded() {
+    kiln::gate::Config c;
+    c.per_owner_turn = 3;
+    Fixture f(c);
+    const KilnOwner a = f.mod("a");
+    uint64_t txn = 0;
+    f.g->txn_begin(a, &txn);
+    int ok = 0, full = 0;
+    for (int i = 0; i < 5; ++i) {
+        KilnGateWrite w = wr(f.cr.field(0), Creatures::key(1 + static_cast<uint64_t>(i)), vi(i + 1));
+        w.txn = txn;
+        uint64_t t = 0;
+        const KilnResult rc = f.g->write(a, &w, &t);
+        ok += rc == KILN_OK;
+        full += rc == KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    check(ok == 3 && full == 2, "a transaction takes at most one turn's per-owner bound of writes (3 of 5)");
+    uint64_t t2 = 0, t3 = 0;
+    int open = 1;
+    while (open < 1000 && f.g->txn_begin(a, &t2) == KILN_OK) ++open;
+    check(open < 1000, "open transactions per owner are bounded (" + std::to_string(open) + " open)");
+    f.g->txn_abort(a, t2);
+    check(f.g->txn_begin(a, &t3) == KILN_OK, "an aborted transaction frees its place");
+}
+
 }  // namespace
 
 int main() {
@@ -1172,6 +1198,7 @@ int main() {
     test_review_txn_rollback();
     test_review_world_state_per_world();
     test_review_cells_published_bounded();
+    test_review_txn_bounded();
     test_order_generations();
     test_refusals();
     test_resolve();

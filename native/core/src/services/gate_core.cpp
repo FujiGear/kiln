@@ -1242,6 +1242,8 @@ struct Gate::Impl {
             std::lock_guard l(xmu);
             auto it = txns.find(w->txn);
             if (it == txns.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
+            // a transaction lands in one turn: at most one turn's per-owner bound of writes (gate:queue_full)
+            if (it->second.writes.size() >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
             e.ticket = new_ticket(owner, field, wk, 0, &key);
             *ticket = e.ticket;
             it->second.writes.push_back(std::move(e));
@@ -3310,8 +3312,11 @@ KilnResult Gate::result(uint64_t ticket, KilnGateResult* out) {
 KilnResult Gate::txn_begin(KilnOwner owner, uint64_t* txn) {
     if (!txn) return KILN_ERR_INVALID_ARGUMENT;
     if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
-    const uint64_t id = impl_->next_handle.fetch_add(1, std::memory_order_relaxed);
     std::lock_guard l(impl_->xmu);
+    size_t open = 0;  // bounded: an owner's open transactions (their writes wait in memory until commit or abort)
+    for (const auto& [id, t] : impl_->txns) open += t.owner == owner;
+    if (open >= impl_->cfg.txns_per_owner) return KILN_ERR_BUFFER_TOO_SMALL;
+    const uint64_t id = impl_->next_handle.fetch_add(1, std::memory_order_relaxed);
     impl_->txns[id].owner = owner;
     *txn = id;
     return KILN_OK;
