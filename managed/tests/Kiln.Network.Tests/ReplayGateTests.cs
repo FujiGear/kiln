@@ -86,11 +86,41 @@ public sealed class ReplayGateTests : IDisposable
         Assert.Contains("restart the game to replay it", Assert.Single(ReplayGate.Differences("1:eml:x=r:0123456789abcdef", "1:", true)));
     }
 
+    /// <summary>A record of package <paramref name="modId"/>'s effect in this game's data folder (replay.cpp file_of: the record
+    /// beside the opt-in file, named by the package's stand-in mod id).</summary>
+    private static void Record(string modId)
+    {
+        var dir = Path.GetDirectoryName(ReplayGate.OptInPath())!;
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, modId + ".json"), "{}");
+    }
+
+    [Fact]
+    public void Replay_sync_opts_in_only_packages_this_game_has_a_record_of()
+    {
+        Record("replay.sf.big_stacks");
+        Record("replay.sf.mixedcase.23362f46");  // a capital letter: the id is told apart by 8 hex digits of its SHA-256 (replay.cpp mod_id_of)
+        const string R = "=r:0123456789abcdef";
+        var line = ReplayGate.Follow("1:eml:stranger" + R + ",shroudforge:MixedCase" + R + ",shroudforge:big_stacks" + R, out var error);
+        Assert.Null(error);
+        var packages = JsonNode.Parse(File.ReadAllText(ReplayGate.OptInPath()))!["packages"]!;
+        Assert.True(packages["shroudforge:big_stacks"]!.GetValue<bool>());
+        Assert.True(packages["shroudforge:MixedCase"]!.GetValue<bool>());
+        Assert.Null(packages["eml:stranger"]);  // no record here: a server's list never opts in a package this game never recorded
+        Assert.DoesNotContain("stranger", line);
+        // a server whose replayed packages this game has no record of: nothing is written
+        File.Delete(ReplayGate.OptInPath());
+        Assert.Null(ReplayGate.Follow("1:eml:stranger" + R + ",shroudforge:" + new string('x', 80) + R, out error));
+        Assert.Null(error);
+        Assert.False(File.Exists(ReplayGate.OptInPath()));
+    }
+
     [Fact]
     public void Replay_sync_opts_in_what_the_server_replays_and_keeps_the_rest()
     {
         var path = ReplayGate.OptInPath();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Record("replay.sf.big_stacks");
         File.WriteAllText(path, """{"format": 1, "packages": {"eml:mine": true, "shroudforge:big_stacks": false}}""");
         var line = ReplayGate.Follow("1:shroudforge:big_stacks=r:0123456789abcdef,eml:other=a", out var error);
         Assert.Null(error);
@@ -109,6 +139,8 @@ public sealed class ReplayGateTests : IDisposable
     public void Replay_sync_writes_a_new_file_and_never_over_an_unreadable_one()
     {
         var path = ReplayGate.OptInPath();
+        Record("replay.eml.a");
+        Record("replay.eml.b");
         Assert.NotNull(ReplayGate.Follow("1:eml:a=r:0123456789abcdef", out _));
         Assert.True(JsonNode.Parse(File.ReadAllText(path))!["packages"]!["eml:a"]!.GetValue<bool>());
         File.WriteAllText(path, "{ not json");

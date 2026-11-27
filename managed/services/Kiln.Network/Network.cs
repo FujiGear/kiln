@@ -521,8 +521,9 @@ public static class Network
     public static NetworkConfig Config => NetEngine.Config;
 
     /// <summary>Effect replay sync (0.2.0-dev.32), on this server: a joining Kiln client opts in every ShroudForge or EML package this
-    /// server replays from its recorded effect, in its own opt-in file, and its player is told a restart applies it. On when
-    /// <c>network.json</c> sets <c>replaySync</c> or a mod sets this to true; a mod setting false takes back only its own request.
+    /// server replays from its recorded effect and the client has a record of, in its own opt-in file, and its player is told a restart
+    /// applies it. On when <c>network.json</c> sets <c>replaySync</c> or a mod sets this to true; a mod setting false takes back only its
+    /// own request.
     /// Default: off (mechanism, not policy: each game keeps its player's own opt-ins). Read it for the state that is in force.</summary>
     public static bool ReplaySync { get => NetEngine.ReplaySyncOn; set => NetEngine.ReplaySyncByMod = value; }
 

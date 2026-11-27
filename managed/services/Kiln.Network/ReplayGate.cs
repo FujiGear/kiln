@@ -6,7 +6,8 @@
 // and the server names every package that one side replays and the other does not, so the player is told which package and what to do
 // instead of only "registry boot values differ". Mechanism, not policy: a difference alone never refuses a join. The server (network.json
 // replaySync) or a mod (Network.ReplaySync) can turn on replay sync: a joining Kiln client then opts in, in its own opt-in file, each
-// package the server replays, and is told a restart applies it (it replays from its own record; a record is never sent).
+// package the server replays that it has a record of, and is told a restart applies it (it replays from its own record; a record is
+// never sent).
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -187,15 +188,16 @@ internal static partial class ReplayGate
     internal static string? TestOptInPath;
     internal static string OptInPath() => TestOptInPath ?? Path.Combine(KilnPaths.Root, "data", "content", "registry", "replay", "opt-in.json");
 
-    /// <summary>A joined client of a server whose replay sync is on: every package the server replays is opted in in this game's own opt-in
-    /// file (the others it holds are kept; a file it cannot read is never written over). Returns the line for the player (null: nothing
+    /// <summary>A joined client of a server whose replay sync is on: every package the server replays that this game has a record of is
+    /// opted in in this game's own opt-in file (the others it holds are kept; a file it cannot read is never written over). Returns the line for the player (null: nothing
     /// to change). The start's stage reads the file, so a restart applies it; this game replays from its own record of the package.</summary>
     internal static string? Follow(string? server, out string? error)
     {
         error = null;
         var s = Decode(server);
         if (s is null) return null;
-        var want = s.Where(kv => kv.Value.State == State.Replayed).Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        // review-j3c: only a package this game has a record of (a server's list never opts in anything else; nothing is fetched)
+        var want = s.Where(kv => kv.Value.State == State.Replayed && HasRecord(kv.Key)).Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
         if (want.Count == 0) return null;
         var path = OptInPath();
         JsonObject doc;
@@ -237,6 +239,27 @@ internal static partial class ReplayGate
         var names = string.Join(", ", added.Select(Label));
         return $"This server syncs effect replay: your game now opts in {names} as the server does; restart the game to replay {(added.Count == 1 ? "it" : "them")} " +
                "(from your game's own record; without one nothing is replayed)";
+    }
+
+    /// <summary>The stand-in mod id of a package, as the native stage names it and its record (replay.cpp mod_id_of): <c>replay.sf.&lt;id&gt;</c>
+    /// or <c>replay.eml.&lt;id&gt;</c> in lower case; an id with a capital letter, or one too long, cut and told apart by 8 hex digits of the
+    /// SHA-256 of <paramref name="who"/>.</summary>
+    internal static string ModIdOf(string who)
+    {
+        var colon = who.IndexOf(':');
+        var kind = colon < 0 ? "" : who[..colon];
+        var raw = colon < 0 ? who : who[(colon + 1)..];
+        var id = "replay." + (kind == "eml" ? "eml." : "sf.") + raw.ToLowerInvariant();
+        if (raw.Any(char.IsAsciiLetterUpper) || id.Length > 64)
+            id = id[..Math.Min(id.Length, 55)] + "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(who)))[..8].ToLowerInvariant();
+        return id;
+    }
+
+    /// <summary>This game keeps a record of the package's effect (<c>replay/&lt;mod id&gt;.json</c> beside the opt-in file).</summary>
+    internal static bool HasRecord(string who)
+    {
+        try { return File.Exists(Path.Combine(Path.GetDirectoryName(OptInPath())!, ModIdOf(who) + ".json")); }
+        catch (Exception) { return false; }
     }
 
     private static string? Fail(out string? error, string why)

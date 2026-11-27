@@ -210,7 +210,8 @@ other checks; the server's log line still names them.
 (`Network.ReplaySync = true`; false takes back only that mod's request) can turn on replay sync. Default: off, each game keeps
 its player's own opt-ins. With it on, WELCOME also carries `kiln.registry.replay.sync` = `1`, the server's lines end "This server
 syncs effect replay: your game opts it in too; restart the game to replay it.", and the joining Kiln client adds every package
-the server replays to its own opt-in file (`kiln/data/content/registry/replay/opt-in.json`, the others it holds kept; a file it
+the server replays that it has a record of (`replay/<stand-in mod id>.json` beside the file; a server's list never opts in a
+package the client never recorded) to its own opt-in file (`kiln/data/content/registry/replay/opt-in.json`, the others it holds kept; a file it
 cannot read is left as it is, and kiln.log says why), with one more WELCOME warning and a kiln.log line: "This server syncs
 effect replay: your game now opts in big_stacks (ShroudForge package) as the server does; restart the game to replay it (from
 your game's own record; without one nothing is replayed)". No record is sent: a client replays from its own record of the
