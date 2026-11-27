@@ -309,4 +309,20 @@ public sealed class NativeAttributionTests : IDisposable
         Assert.Same(mod, during);
         Assert.Same(was, ModContext.CurrentMod);
     }
+
+    // A hook that answers Remove when kiln.spawn cannot remove the body (spawn.destroy off): the watch threw out of its
+    // look after the tame was posted and before it noted it, so every look after posted the tame again (a mod making a pet
+    // of each NativeTamedEvent made one every 5 steps). The tame is posted once, and the failure is logged.
+    [Fact]
+    public void A_tame_whose_removal_fails_is_posted_once()
+    {
+        _w.DestroyThrows = new KilnUnavailableException("spawn.destroy", "off on this build");
+        using var h = NativeTaming.Hook("game:animal_wildlife_dog_*", new NativeTamingHook { Tamed = _ => NativeTamedOutcome.Remove });
+        _w.Parts[(Dog, "IsTame")] = [1];
+        Tick();
+        Tick();
+        Tick();
+        Assert.Single(_events.OfType<NativeTamedEvent>());
+        Assert.Contains(_logged, l => l.Contains("did not remove") && l.Contains("spawn.destroy"));
+    }
 }

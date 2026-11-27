@@ -601,6 +601,16 @@ internal static class NativeTamingRuntime
         }, $"the native taming hook of {creature} ({what})");
     }
 
+    // a hook's Remove: kiln.spawn may refuse (spawn.destroy off) or throw; the look goes on either way, and the tame it
+    // posted stays posted once (a throw here once left the tame unnoted, so the next look posted it again)
+    private static void Remove(EntityId e, string? creature)
+    {
+        string? why;
+        try { why = World.Destroy(e) ? null : "it was gone"; }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException or ArgumentException) { why = x.Message; }
+        if (why is not null) Log($"Kiln.Taming: the hook of {creature} asked to remove the tamed {e}; kiln.spawn did not remove it: {why}");
+    }
+
     /// <summary>A mod's PetStep for a player: the step the game counts from it is theirs.</summary>
     internal static void Petted(EntityId creature, PlayerRef by) => Pending[creature] = (by, World.Now);
 
@@ -755,8 +765,7 @@ internal static class NativeTamingRuntime
                 Sink(done);
                 var outcome = NativeTamedOutcome.Keep;
                 Call(was.CreatureId, "Tamed", h => outcome = h.Tamed?.Invoke(done) ?? NativeTamedOutcome.Keep);
-                if (outcome == NativeTamedOutcome.Remove && !World.Destroy(e))
-                    Log($"Kiln.Taming: the hook of {was.CreatureId} asked to remove the tamed {e}; kiln.spawn did not remove it");
+                if (outcome == NativeTamedOutcome.Remove) Remove(e, was.CreatureId);
             }
             was.Progress = s.Progress;
             was.Required = s.Required;

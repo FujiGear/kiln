@@ -72,8 +72,10 @@ public sealed class NativeTamingTests : IDisposable
         public readonly Dictionary<EntityId, string> Ids = new();
         public string? CreatureIdOf(EntityId e) => Ids.TryGetValue(e, out var id) ? id : null;
         public readonly List<EntityId> Destroyed = new();
+        public Exception? DestroyThrows;
         public bool Destroy(EntityId e)
         {
+            if (DestroyThrows is { } x) throw x;
             Destroyed.Add(e);
             return Alive.Remove(e);
         }
