@@ -540,10 +540,10 @@ void registry_users_decode_at_the_stage(const std::string& dir) {
     check(runner.read(0, "items", "game:material_t1_wood_logs", "maxStack", &value) == KILN_OK && value == "10" && opens == 1,
           "reads use the stage's base without opening the archive again");
 }
-// J1b: a mod that reads registry views (Kiln.Host's "views": true) gets its first registry read from a base prepared on Kiln's
-// worker (env.post_work) at the end of the start, never on its own thread (the tick, in the dev.32 lab: 10.9 s); what it reads
-// is what a first-use preparation gives.
-void view_readers_warm_the_base_off_the_callers_thread(const std::string& dir) {
+// J1b: a mod that reads registry views (Kiln.Host's "views": true) gets its first registry read from a base the stage decoded at
+// resources-ready, as a registry user's (review4 NS1), never from a decode on its own thread (the tick, in the dev.32 lab: 7.2 s,
+// and 12.2 s waiting for a worker that decoded during the game's load); what it reads is what a first-use preparation gives.
+void view_readers_decode_at_the_stage(const std::string& dir) {
     TreeView view = world(); Files files = warm_id_table(dir);
     auto env = env_of(&view, &files, dir, &no_sections);
     env.prepare_live = true;
@@ -560,23 +560,18 @@ void view_readers_warm_the_base_off_the_callers_thread(const std::string& dir) {
     stage::Runner runner(std::move(env)); stage::LiveHandoff live;
     check(runner.set_order(R"([{"mod":"plain","version":"1.0.0"},{"mod":"reader","version":"1.0.0","views":true}])") == KILN_OK,
           "the order may flag mods that read registry views");
-    bool lazy_at_handoff = false;  // the handoff's maps are the runner's (copied by the live installer then)
-    runner.set_live([&](const stage::LiveHandoff& handoff) { live = handoff, lazy_at_handoff = handoff.base->registries.empty(); });
-    runner.run({}); runner.finish({});
-    check(posts == 1 && worker.joinable(), "a start with a view reader posts its base preparation to Kiln's worker at the end of the start");
-    worker.join();
-    check(openers.size() == 1 && openers[0] != std::this_thread::get_id(), "the base was read on the worker, not on the stage's thread");
-    check(lazy_at_handoff && bool(live.prepare), "the stage itself stayed lazy (nothing decoded at resources-ready)");
+    bool full_at_handoff = false;  // the handoff's maps are the runner's (copied by the live installer then)
+    runner.set_live([&](const stage::LiveHandoff& handoff) { live = handoff, full_at_handoff = !handoff.base->registries.empty() && !handoff.prepare; });
+    runner.run({});
+    check(openers.size() == 1 && openers[0] == std::this_thread::get_id(), "a view reader makes the stage decode the base at resources-ready");
+    runner.finish({});
+    check(full_at_handoff && posts == 0 && !worker.joinable(), "nothing is left to prepare later: no first-use decode, nothing posted");
     const std::string wood = "game:material_t1_wood_logs";
     std::string value;
     check(runner.read(2, "items", wood, "maxStack", &value) == KILN_OK && value == "10" && openers.size() == 1,
           "the first resolved read finds the prepared base: no decode on the caller's thread");
-    stage::LiveData data;
-    std::string why;
-    check(live.prepare(&data, &why) && openers.size() == 1 && data.base.registries.at("items").size() == 2,
-          "the live back-end's first use takes the same prepared base");
     runner.warm();
-    check(posts == 1, "warm() posts at most once per start");
+    check(posts == 0, "warm() has nothing to prepare");
     // the same answers as a start whose first reader prepared the base itself
     TreeView cold_view = world(); Files cold_files = warm_id_table(dir);
     auto cold_env = env_of(&cold_view, &cold_files, dir, &no_sections); cold_env.prepare_live = true;
@@ -591,7 +586,7 @@ void view_readers_warm_the_base_off_the_callers_thread(const std::string& dir) {
     std::string sa, sb, ja, jb;
     check(runner.select(2, "items", "\"*\"", &sa) == KILN_OK && cold.select(2, "items", "\"*\"", &sb) == KILN_OK && sa == sb, "select gives the same ids");
     runner.report_json(&ja); cold.report_json(&jb);
-    auto strip = [](std::string t) { json j = json::parse(t); j.erase("written"); return j.dump(); };
+    auto strip = [](std::string t) { json j = json::parse(t); j.erase("written"), j.erase("base"); return j.dump(); };  // base: where it was read
     check(strip(ja) == strip(jb), "registry.json is the same");
 }
 // J1b: without a flagged reader the stage posts nothing (a start nobody reads costs nothing); warm() (the view service's first
@@ -1243,7 +1238,7 @@ int main(int argc, char** argv) {
         {"Q1r report_writer_flush", [&] { report_writer_flush(); }},
         {"P2 unused_live_base_is_lazy", [&] { unused_live_base_is_lazy(dir); }},
         {"NS1 registry_users_decode_at_the_stage", [&] { registry_users_decode_at_the_stage(dir); }},
-        {"J1b view_readers_warm_the_base_off_the_callers_thread", [&] { view_readers_warm_the_base_off_the_callers_thread(dir); }},
+        {"J1b view_readers_decode_at_the_stage", [&] { view_readers_decode_at_the_stage(dir); }},
         {"J1b warm_on_request", [&] { warm_on_request(dir); }},
         {"J1b preparation_holds_back_no_other_call", [&] { preparation_holds_back_no_other_call(dir); }},
         {"P2 full_live_base_uses_cache", [&] { full_live_base_uses_cache(dir); }},

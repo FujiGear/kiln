@@ -1424,12 +1424,14 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     const bool replay_record = !d.replay_record.empty();
     // a front-end candidate needs its fields' values and the composition of its rows (OldWrite::front), registry content or not
     const bool want_base = !inputs.empty() || !fallback.empty() || then_stacks || !d.front_candidates.empty() || replay_record;
-    // A mod whose code uses the registry API (Kiln.Host's set_order flag): decode the stable base here, at resources-ready,
-    // before kiln.content writes packs into resident resource pages, rather than at first use (review4 NS1).
+    // A mod whose code uses the registry API or reads registry views (Kiln.Host's set_order flags): decode the stable base here,
+    // at resources-ready, before kiln.content writes packs into resident resource pages, rather than at first use (review4 NS1),
+    // so no first read decodes on its caller's thread (dev.32 J1b: 7.2 s on the tick in the lab; a worker started at the end of
+    // the start decoded during the game's load and the read at content ready still waited 12.2 s for it).
     bool users = false;
     {
         std::lock_guard lk(d.mu);
-        users = d.registry_users;
+        users = d.registry_users || d.view_readers;
     }
     const bool eager = want_base || (users && d.env.prepare_live);
     // review-j2: a start whose only registry work is a front-end (no registry content, no stack record, no registry user) reads
@@ -2382,7 +2384,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         }
     } catch (...) { complete_handoff(); throw; }
     complete_handoff();
-    // a mod that reads registry views: its first read finds the deferred base prepared on Kiln's worker (dev.32 J1b)
+    // a mod that reads registry views whose base the stage could not read: prepared on Kiln's worker now (dev.32 J1b)
     bool readers = false;
     {
         std::lock_guard lock(d.mu);

@@ -223,8 +223,9 @@ class Runner {
     // ---- reads (any thread) ----
     // A deferred base (a start whose stage decoded nothing: no registry content, no registry user) is prepared on Env.post_work's
     // thread now, at most once per start, so the first resolved read (kiln.registry, a registry view, the live back-end's first
-    // use) finds it ready; a read meanwhile waits for that preparation, never runs its own. finish() calls it when Kiln.Host's
-    // order names a mod that reads registry views ("views": true); the view service calls it at its first call. Nothing when
+    // use) finds it ready; a read meanwhile waits for that preparation, never runs its own. The view service calls it at its
+    // first call, finish() when Kiln.Host's order names a mod that reads registry views ("views": true) whose base the stage
+    // could not read (such a mod makes the stage decode it at resources-ready, as a registry user does). Nothing when
     // the base is not deferred, already prepared or being prepared, or the start cannot prepare it. Any thread.
     void warm();
     Phase phase() const { return phase_.load(); }
