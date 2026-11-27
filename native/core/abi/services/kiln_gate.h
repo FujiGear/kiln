@@ -60,7 +60,8 @@
  *   gate:server_owned gate:client_owned gate:queue_full gate:hold_limit gate:budget gate:wrong_thread gate:revoked
  *   gate:restart_required gate:save_check:<class> gate:raw_covered:<field> gate:raw_unsafe gate:use_a_layer
  *   gate:no_hold gate:no_binder gate:txn
- * Results are kept 10 minutes, or until read twice. One refusal never takes back another owner's write.
+ * Results are kept 10 minutes, or until read twice, and at most 131,072 finished ones (the oldest go first; an open one
+ * is never dropped). One refusal never takes back another owner's write.
  *
  * Text out (read_json, journal_json, report_json): copied into buf, NUL-terminated, cut at cap (at most cap - 1
  * bytes of text); *out_len (may be NULL) = the whole text's length without the NUL; KILN_ERR_BUFFER_TOO_SMALL when it
