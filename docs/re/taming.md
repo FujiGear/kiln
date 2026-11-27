@@ -110,8 +110,8 @@ that lasts 3.75 s while the animal eats the right bait; a petting while it does 
 
 - **No owner** [static]: neither DynamicWildlife nor the farm transformer nor AnimalSaved (56 bytes: spawn position,
   food and reproduction times, needs) names a player. The step reads only the animal's own sequence events. Who petted
-  can only be read where the player's interaction starts the synced sequence: **[open]**, the attribution site is not
-  derived (a player is needed to observe it; `taming.native_observe` stays off).
+  is read where the player's interaction starts the synced sequence: **derived and lab-proven in section 9** (the
+  accepted offer's guest and the player's interaction host; `taming.native_observe` is on).
 - **Saves**: `DynamicWildlife` is the server program's working state; whether a half-tamed animal keeps its progress over
   a save is **[open]** (a lab with a restart; nothing in the static reading writes it to `AnimalSaved`). A bait is
   `DoNotSave`. A tamed animal keeps `IsTame` and faction 12 by its template's saved components **[open: a restart]**.
@@ -205,7 +205,8 @@ StepChanged 1/2 and Canceled with 1 refund.
 
 Each is a step a bot player can drive on a dedicated lab server; none needs a game client.
 
-0. **Done** (bot 0855): the wildlife program runs with a player near. **Next**: a bait the game places. The bot
+0. **Done in round 2** (section 9.4): the steps below ran with a bot (1 to 3), except 4 and 5. Before: (bot 0855) the
+   wildlife program runs with a player near. **Next** then: a bait the game places. The bot
    cannot use an item yet (LABBOT has no "use item"), so either LABBOT gains the bait item's primary action, or Kiln
    finds which part of the item's placement the bait sensor needs (the bait has no `FoodBait` per entity when spawned).
    Then `mods/tests/native-taming-test`'s steps A to E (its own bait sensed and eaten, eaten to the end without a step,
@@ -240,3 +241,96 @@ before); kiln.content's read-only samples of `tameable` (true over the raw `Roam
 `favoriteBait` (`game:foodbait_t3_turkey`) on a desert bird. The client record is mirrored from it (same layouts). What a
 write of `tamingSteps` does to an animal already partly tamed is the static reading above (a progress that reaches the new
 number tames it at its next update), not a lab result.
+
+## 9. The natural flow, derived (dev.32 round 2, TAME-2)
+
+Ghidra 12.1.2 decompiles of the server exe (`f0d824be…`, a read-only copy of dev30's project; `out/tame-2/decomp/`), the
+game's reflection (`tools/kfc types`), and the lab with a LABBOT bot player (9.4). The functions are located in sigdb
+(`server.d/taming.json`, feature `taming.native_flow`, each pattern unique on this exe: `out/tame-2/re/sigcheck-server-taming.log`).
+
+### 9.1 The wildlife state machine is event-driven [static]
+
+`0x21e540` (`taming/StateTransition`) is `Transition(ctx, event)`: the new state is a table entry
+`table[state * 14 + event]` (`0x14c6530`, 21 states x 14 events, `.bss`, filled once by the initializer `0x21d200`,
+`taming/TransitionTable`, which `fsm_table.py` runs in a small emulator over the exe's bytes: `out/tame-2/re/fsm-table.txt`).
+A 0 entry is no change. On a change the old state's handler runs with phase 2 (exit), `lastState` and the state change
+time (`DynamicWildlife +0x30`) are written, and the new state's handler runs with phase 0 (enter); every update runs the
+current state's handler with phase 1 (`0x223030`, a switch over the state). The transitions taming uses:
+
+| From | Event | To | Who sends it |
+|---|---|---|---|
+| Idle 3, Roaming 6, Alert 4 | 8 | FoodBaitPursue 14 | Roaming's update when a bait is set and sensed; Alert's update with alert level 1, a sensed bait and the bait not behind the danger (`0x220120`: the flee sensor's ignore time then runs 6 s) |
+| Pursue 14 | 0 | FoodBaitEat 15 | the path move (`0x21dd20`): the path walker reached the bait (`PathWalkerState` TargetReached 8) |
+| Pursue 14 | 5 | Roaming 6 | the path move: `TargetNotReachable` 9 or `Stuck` 10 |
+| Pursue 14 | 9 | Idle 3 | the bait is gone (`0x2219e0` enter) |
+| Eat 15 | 0 | Roaming 6 | eaten to the end (below) |
+| Eat 15 | 9 | Roaming 6 | the bait went away while it ate |
+| any but Alert | 1 | Alert 4 | the flee sensor's alert level is not 0 (`0x220640`, every update): a player near |
+
+### 9.2 Sensing, pursuing, eating, the step [static]
+
+- **Sensing** (`0x21e160`, `taming/BaitSensor`, from `0x220640` at the top of every update, any state): only for a
+  Tameable template and 10 s after the last step or finished bait (`0x21d750`: `foodBaitNeedinessTimeStamp` +0x78). With
+  no bait set it queries (every 32 frames) the AABB of `foodBaitSensorRange` for an entity of the favourite food's
+  template and sets `foodBaitEntityId` (+0x88) and `foodBaitReactionTimeStamp` (+0x80); `hasSensedFoodBait` (+0x8c)
+  turns on after a short reaction delay. A bait that is gone clears both.
+- **Pursuing** (`0x2219e0`, `taming/PursueBait`): it waits out the reaction delay plus 0.75 s looking at the bait, then
+  walks to it with the path walker (`DynamicPathWalker`: `maxArriveTargetDistance` and `overrideMinArriveDistance` =
+  `foodBaitEatSnoutPivotDistance`, `maxTargetNodeDistance` 0: the bait must lie on a path node). Arrived: Eat; not
+  reachable or stuck: Roaming, and Roaming's update pursues again while the bait is still sensed. **This is the loop the
+  labbot-2 lab p2 saw** (14 and 6 alternating with the bot next to the bait): the path to the bait failed.
+- **Eating** (`0x221770`, `taming/EatBait`): on enter it clears `hasFullyAtenFoodBait`, plays the eat timer's animation
+  and sets `NetworkWildlife.isEatingFoodBait`; each update adds the step's time to `foodBaitEatTimer` (+0x60) and, unless
+  the actor has state flag 0x39 (a synced sequence plays: a petting holds the eating), ends at `foodBaitEatMaxDuration`:
+  +0x78 = now, the bait destroyed, `hasSensedFoodBait` 0 and `hasFullyAtenFoodBait` 1, Roaming. No progress. On exit,
+  after a bait eaten to the end, the flee sensor ignores calm players for 6 s.
+- **The step** (`0x21c370`, `taming/StepEvents`, every update): for each event of the animal's running sequence of this
+  step, a `TameWildlifeEvent` (`0x537b675c`) while it eats a set bait destroys the bait, clears the bait fields and adds
+  one to `tamingProgress` (capped at `necessaryTamingSteps`), +0x78 = now. Nothing in it names a player.
+
+### 9.3 Who made the step: the attribution site [static]
+
+The animal's `Enemy_Wildlife_Pet_Taming` is started by the player's own pet interaction: `Interaction_Pet_Wildlife_Taming`
+has a `keen::actor::SyncedSequenceEvent` at 0.3 s. The actor event handler `0x79c70` (`taming/SyncedSequenceEmit`) turns
+it into the ECS event `keen::ecs::SyncedSequenceEvent` (`0x6f3175c4`, 32 bytes: `timeStamp`, `entityId` = the actor's
+`currentAction.triggerContext.interactionHostId` (+0x78, a `GameObjectId` whose type +0x80 is Entity 0), and
+`triggeringEntityId` = **the player whose sequence it is**, `sequence`); the animal plays the sequence it names. So while a
+step happens the game's own state names the petting player twice:
+- the player's `Actor.currentAction.triggerContext.interactionHostId` (+0x78) is the animal while the pet interaction
+  plays (and `interactionOfferId` +0x88 its offer);
+- the animal's `InteractionOfferRuntime.lastAcceptData` (+0x18: `guestId`, `usedItem`, `offerId`) is the player whose
+  acceptance of its offer (`interaction_attempt`, `docs/re/gameplay.md` 4) started it, with `lastAcceptTime` (+0).
+
+Kiln.Taming reads both while an animal eats (`taming.native_observe`) and gives a counted step to the petter it saw within
+10 s before it. Layouts: sigdb constants `taming/Actor.*`, `taming/InteractionOfferRuntime.*`, `taming/ActorInput.*`.
+
+### 9.4 The natural flow in the lab, with a bot player [lab]
+
+Labs `dev32-tame-2` (UDP 32250, labPort 32251), server `f0d824be…`, 2026-11-27, one LABBOT bot player ("Tamer Ash",
+never a game client) and the lab driver `mods/tests/taming-flow-test` (`out/tame-2/scripts/flow.py`; every run's
+scenario, kiln.log and capability rows: `out/tame-2/lab/flow*/`). The lab world's start is the Cinder Vault: its voxels
+are loaded only some 20 m around the bot, and 4 m east of the start is a 7 m drop.
+
+| Run | What happened | What it settled |
+|---|---|---|
+| flow2 | a dog spawned 4 m east fell to the lower floor (y 898); the bait lay above, on the bot's floor; the path walker answered `TargetNotReachable` | **labbot-2's p2 loop explained**: its dog was on the lower floor too, so the bait was not reachable (9.2) |
+| flow3 | the dog 4 m from the bot ran away (RunAway 7) when the bait landed, and roamed beyond 8.5 m | a player close to a wild dog alerts it; the bait must be within the sensor range of a calm dog |
+| flow4 | bait first, then a calm dog 2 m beyond it: **sensed, pursued (14), reached (path TargetReached) and eaten (15)**; its offer's `overrideSequence` became the pet interaction (`62700695`) and `NetworkWildlife.isEatingFoodBait` 1; the bot teleported 1.3 m from the eating dog: Alert, RunAway, the bait left | **the natural bait, pursue and eat run with the game's own thrown bait**; a player who appears next to an eating dog startles it |
+| flow5 | the same; from 6 m the bot accepted the dog's offer (`Gameplay.Inject.Interact`: `interaction_attempt` took it, `offerId` 1 to 2, `lastAcceptData.guestId` = the bot) and played the player's pet interaction, whose host stayed 0 (Kiln's `PlaySequence` starts it with no host); 6 s later `NativeTaming.PetStep(dog, bot)`: **3.75 s later progress 0 to 1, the bait destroyed, `hasFullyAtenFoodBait` 1** (`NativeTamingProgressEvent` Step, by the bot); a teleport 5.5 m from the dog then: **progress 1 to 0 (Startle)** | `PetStep` counts a step; the startle costs progress (`tamingStartleRepercussion` LoseSomeProgress, the default) |
+| flow6 | the bot's pet interaction with the dog as its host on the running sequence (`Actor +0x78`, lab-only raw store in `tf pethost`): **the game's own chain made the step** (the player's `SyncedSequenceEvent` 0.3 s in, the dog's `Enemy_Wildlife_Pet_Taming`, its `TameWildlifeEvent`): progress 0 to 1 4.1 s after the petting, the bait consumed, the step **named for the bot** by Kiln from the game's state alone (no `PetStep`); a second bait, `PetStep(dog, bot)`: 2 of 2, **the farm transformation (IsTame) within the step, `NativeTamedEvent` TamedBy the bot** | the natural step and its attribution; the tame; 10 PASS, 1 FAIL (the check read kiln.log before the event line was there) |
+| flow7 | step 1 as flow6: 8 PASS (the step named for the bot); the second bait was thrown with the dog near: it ran away and lost its step (1 to 0) | a startle again |
+| flow8 | step 1 as flow6: 8 PASS (the natural step, named for the bot); the dog then roamed 15 m away, out of the bait's 8.5 m | a roaming dog leaves the bait's range: a second step needs the dog near |
+
+**What the labs settle:** the whole natural flow runs on a dedicated server with a bot player: the game's own bait (the
+item's use: one taken, a `FoodBait_T2_Dog` with `UsedItem` spawned), sensing, pursuing, eating, the pet offer while it
+eats, the step from a player's pet interaction through the game's `SyncedSequenceEvent` (and from `NativeTaming.PetStep`),
+the bait consumed with the step, the startle costing progress, and the farm transformation at the required steps
+(flow6). Kiln names the petting player for every counted step it watched (`NativeTamingProgressEvent.By`,
+`NativeTamedEvent.TamedBy`), from the game's own state for a petting (the accepted offer's guest and the player's
+interaction host both named the bot) and from the named player for `PetStep(creature, by)`. So `taming.native_observe`
+is on where `taming.native_flow` resolves.
+
+**Still open:** the two signals one at a time (both were set in every natural step); how a client starts the pet
+interaction (its input and the interaction host it sets; the bot cannot send it, so the lab set the host on the running
+sequence); what a client draws (the offer, the pet animation, `NetworkWildlife`); a half-tamed animal over a save and a
+restart; two players petting one animal.

@@ -250,6 +250,11 @@ NativeTaming.Hook("my-mod:fox", new NativeTamingHook
   - NativeTaming over a made-up world.
 - Lab (`mods/tests/item-costs-test`, `mods/tests/native-taming-test`, player-free): the adapter against the real game,
   and the game's taming with the server petting.
+- Lab with a LABBOT bot player, the game's own taming (`mods/tests/taming-flow-test`, round 2, 11-27, server build
+  f0d824be; [docs/re/taming.md](../../re/taming.md) 9.4): the bot's thrown bait sensed, pursued and eaten, the pet offer,
+  a step from the player's pet interaction through the game's `SyncedSequenceEvent` and one from `PetStep`, each named
+  for the bot, and the farm transformation with `TamedBy` the bot (flow6: 10 PASS, 1 FAIL that was the check's own
+  timing); a startle costing progress.
 - Lab with a LABBOT bot player as the tamer (`mods/tests/taming-review-test`, 15 PASS, 0 FAIL on 11-27, server build
   f0d824be): a taming defined in `OnLoad` before any world, the `tamings` blocks of a data file, `PlaceBait` refused, Kiln's
   steps end to end with the pet summoned next to its owner and the wild body removed, an escrow refund given back once
