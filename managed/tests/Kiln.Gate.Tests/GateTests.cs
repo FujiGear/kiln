@@ -287,16 +287,20 @@ public sealed class GateTests : IDisposable
     public void ReadsConvertAndAStringFieldReadsJson()
     {
         var key = GateKey.Of(new EntityId(9));
-        Gate.Write(Health, key, 1);  // resolve the field
+        var w = Gate.Write(Health, key, 1);  // resolve the field
+        Assert.True(w.Ok, $"error diag: write {w.Reason}");
         _fake.Values[(Health.Handle, 9, 0)] = new GateNative.Value { Type = GateNative.CvInt, I = 250, F = 250 };
-        Assert.Equal(250, Gate.Read(Health, key));
+        int read = -1;
+        try { read = Gate.Read(Health, key); } catch (Exception e) { Assert.Fail($"error diag: read threw {e.GetType().Name}: {e.Message} (handle {Health.Handle})"); }
+        Assert.True(read == 250, $"error diag: read {read}");
         Assert.Throws<KilnUnavailableException>(() => Gate.Read(Health, GateKey.Of(new EntityId(10))));
         var weather = new GateField<string>("worldState", "weather");
-        Assert.Equal("{\"ref\": \"worldState[world].weather\"}", Gate.Read(weather, GateKey.World));
+        var text = Gate.Read(weather, GateKey.World);
+        Assert.True(text == "{\"ref\": \"worldState[world].weather\"}", $"error diag: json {text}");
         var t = Gate.Write(weather, GateKey.World, "\"rain\"");
-        Assert.True(t.Ok);
-        Assert.Equal("\"rain\"", _fake.Writes[^1].Json);
-        Assert.Equal(GateNative.CvNone, _fake.Writes[^1].Value.Type);
+        Assert.True(t.Ok, $"error diag: json write {t.Reason}");
+        Assert.True(_fake.Writes[^1].Json == "\"rain\"" && _fake.Writes[^1].Value.Type == GateNative.CvNone,
+            $"error diag: json write args {_fake.Writes[^1].Json} {_fake.Writes[^1].Value.Type}");
     }
 
     [Fact]

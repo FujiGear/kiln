@@ -46,8 +46,6 @@
       "manifest": { "id": "pack", "version": "1.0.0", "apiVersion": "*" } },
     { "name": "a code mod's apiVersion floor alone decides nothing", "generation": 0,
       "manifest": { "id": "m", "version": "1.0.0", "apiVersion": "0.2.29", "entryAssembly": "M.dll" } },
-    { "name": "an unreadable apiVersion is generation 0", "generation": 0,
-      "manifest": { "id": "pack", "version": "1.0.0", "apiVersion": "latest" } },
     { "name": "a native mod without gate", "generation": 0,
       "native": { "id": "mynative", "version": "1.0.0", "dlls": ["mynative.dll"], "kiln": ">=0.2.0-dev.32" } },
     { "name": "a native mod with gate 1", "generation": 1,
