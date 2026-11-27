@@ -10,8 +10,10 @@ using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>The game window's client area and cursor (Win32), replaceable in tests.</summary>
-internal static partial class ClientArea
+/// <summary>The game window's client area and cursor (Win32), replaceable in tests. Plain [DllImport] externs as the other
+/// services' (Kiln.Ui's KeyLayout): gen-apis' ApiScan compiles the sources without source generators, and a
+/// [LibraryImport] partial has no body there.</summary>
+internal static class ClientArea
 {
     internal static Func<Vector2?>? SizeOverride;
     internal static Func<Vector2?>? CursorOverride;
@@ -22,20 +24,20 @@ internal static partial class ClientArea
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
 
-    [LibraryImport("user32.dll")]
-    private static partial nint GetForegroundWindow();
+    [DllImport("user32")]
+    private static extern nint GetForegroundWindow();
 
-    [LibraryImport("user32.dll")]
+    [DllImport("user32")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetClientRect(nint hwnd, out Rect rect);
+    private static extern bool GetClientRect(nint hwnd, out Rect rect);
 
-    [LibraryImport("user32.dll")]
+    [DllImport("user32")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool GetCursorPos(out Point p);
+    private static extern bool GetCursorPos(out Point p);
 
-    [LibraryImport("user32.dll")]
+    [DllImport("user32")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool ScreenToClient(nint hwnd, ref Point p);
+    private static extern bool ScreenToClient(nint hwnd, ref Point p);
 
     /// <summary>The client size of the window in front (the game's, while it gets input), or Kiln's overlay size.</summary>
     public static Vector2? Size()
