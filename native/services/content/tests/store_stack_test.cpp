@@ -8,6 +8,7 @@
 // prepared turns, the slot signature. Compiles the real store.cpp over a made-up memory, as registry_store_test.cpp does.
 #include <windows.h>
 #include <algorithm>
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -326,6 +327,21 @@ void prepared_turn_both_bands() {
     check(at(LOGS) == 250, "both gone");
 }
 
+// a landing that keeps one band of a slot drops the other: store_owner_bands says which, store_drop_band_many drops one band only
+void one_band_dropped() {
+    fresh();
+    check(put_registry(LOGS, kPack2000) && put_stack(LOGS, kBigStacks) && put_registry(F2, {7}), "put");
+    flush();
+    const auto bands = store_owner_bands(REG);
+    check(bands.size() == 2 && bands[0] == std::make_pair(LOGS, uint8_t{3}) && bands[1] == std::make_pair(F2, uint8_t{1}), "both bands of LOGS, one of F2");
+    check(store_drop_band_many(REG, {LOGS, F2}, true) == 1, "the stack band of LOGS only (F2 has none)");
+    flush();
+    check(at(LOGS) == 2000 && at(F2) == 7, "the registry band stays: 2000, 7");
+    check(store_drop_band_many(REG, {LOGS}, false) == 1, "then the registry band");
+    flush();
+    check(at(LOGS) == 250 && !store_has(LOGS), "the game's value back");
+}
+
 // the slot signature tells the bands apart (a value moved from the registry band to the stack band is a change)
 void signature_has_the_band() {
     fresh();
@@ -339,7 +355,38 @@ void signature_has_the_band() {
 }
 }  // namespace
 
-int main() {
+// bench: the flush's cost per slot with the registry band only (every old mod set) and with a stack-band layer over it (a
+// generation-1 mod's field), 20,000 slots of 4 bytes each re-evaluated; -O2 (store_stack_test.sh builds it with ASan for the checks)
+int bench() {
+    constexpr int kSlots = 20000;
+    auto run = [&](bool stack) {
+        std::string e;
+        store_reset(false, &e);
+        g_mem.clear();
+        for (int i = 0; i < kSlots; ++i) mem(0x100000 + uintptr_t(i) * 16, 250);
+        for (int i = 0; i < kSlots; ++i) {
+            const uintptr_t a = 0x100000 + uintptr_t(i) * 16;
+            put(PACK, kPackSeq, a, 300);
+            LayerModScope scope("m");
+            store_put_eval(REG, registry_seq(1), 1, 1, 0, -1, a, 4, eval_of(kPack2000), "reg");
+            if (stack) store_put_eval(REG, stack_seq(2), 1, 1, 0, -1, a, 4, eval_of(kBigStacks), "stack");
+        }
+        flush();
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int k = 0; k < 10; ++k) {
+            store_mark_evals();
+            flush();
+        }
+        return std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / 10;
+    };
+    const double without = run(false), with = run(true);
+    std::printf("store stack band bench: %d slots re-evaluated per flush: %.0f us with the registry band only, %.0f us with a stack-band layer too (%.1f ns per slot extra)\n",
+                kSlots, without, with, (with - without) * 1000.0 / kSlots);
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "bench") return bench();
     const std::pair<const char*, void (*)()> tests[] = {
         {"band_constants", band_constants},
         {"case1_bigstacks_gen0_alone", case1_bigstacks_gen0_alone},
@@ -355,6 +402,7 @@ int main() {
         {"conflicts", conflicts},
         {"prepared_turn_both_bands", prepared_turn_both_bands},
         {"signature_has_the_band", signature_has_the_band},
+        {"one_band_dropped", one_band_dropped},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

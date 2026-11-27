@@ -327,6 +327,8 @@ uint8_t store_slot_size(uintptr_t addr);  // the slot's size; 0: no slot there
 // store_below_registry's value, and whether another writer owns the slot for this world (its registry layers are left out).
 bool store_registry_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign);
 std::vector<uintptr_t> store_owner_slots(KilnOwner owner);  // every slot holding a layer of owner, in address order
+// The same with the bands the owner's layers there lie in: bit 0 any band but the stack band, bit 1 the stack band (the Gate).
+std::vector<std::pair<uintptr_t, uint8_t>> store_owner_bands(KilnOwner owner);
 size_t store_skipped_count();                         // compare-before-write skips so far in this world (store_skipped's rows)
 std::vector<uintptr_t> store_skipped_since(size_t from);  // the slots of those from the from-th on
 // The bytes the slot's layers give now (evaluated layers computed, registry layers of a foreign slot left out), before any
@@ -373,6 +375,10 @@ uint32_t store_drop_owner(KilnOwner owner);         // removes every layer of ow
 // store_drop for each of addrs (dev.32: a registry turn's landing), each entry's evaluated slots flushed again once.
 // released (optional): the dropped layers' evaluations, for the caller to free elsewhere (a binding's last holder).
 uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, std::vector<std::shared_ptr<const LayerEval>>* released = nullptr);
+// store_drop_many of the owner's layers in one band only (stack: the stack band; else every other band): a registry turn's landing
+// whose fields left one band of a slot and kept the other.
+uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, bool stack,
+                              std::vector<std::shared_ptr<const LayerEval>>* released = nullptr);
 bool store_original(uintptr_t addr, uint8_t n, uint8_t* out);  // original bytes if the slot exists
 void store_originals(uintptr_t addr, size_t size, uint8_t* out);  // out holds a copy of this memory: what rules changed in it goes back to the original
 // The same without the store's lock (a leaf lock only, safe under another subsystem's lock): bytes holds a copy of

@@ -260,6 +260,24 @@ void a_prepared_turn_lands_as_the_turn_does() {
               at<float>(WORLD_AT + 4) == 0 && at<float>(RULES_AT + 12) == 9.71f,
           "the earlier change is gone, the new one reverts");
 }
+// The Gate (dev.32 round 3): a slot holds one layer of the registry's per band; a prepared turn that keeps its registry-band layer
+// and leaves its stack-band one (a generation-1 mod's pass that no longer edits the field) takes the stack-band layer off.
+void a_turn_drops_the_band_its_rows_left() {
+    random_loot_world(); RegistryLiveReply reply;
+    g.in->generations["leveler"] = 1;  // built for the Gate: its rows lie in the stack band
+    const uint64_t old = draft(72, "old", "[" + level_set + level(20) + "]");
+    check(registry_live_commit(72, old, &reply) == KILN_OK, "an older mod's level 20");
+    const uint64_t h1 = draft(71, "leveler", "[" + level(30) + "]");
+    check(registry_live_commit(71, h1, &reply) == KILN_OK && at<float>(WORLD_AT + 4) == 30.0f, "a generation-1 mod's 30 above it");
+    Slot slot;
+    check(store_slot_copy(A(WORLD_AT + 4), &slot) && slot.layers.size() == 2, "one layer in each band");
+    const Landed l = install(prepare({call(71, "leveler", "[" + uncommon(50) + "]")}, {{71, h1}}));
+    check(l.rc == KILN_OK && l.stale == 0, "the turn lands");
+    check(at<float>(WORLD_AT + 4) == 20.0f, "the stack band's layer went with its rows: the older mod's 20 again");
+    check(store_slot_copy(A(WORLD_AT + 4), &slot) && slot.layers.size() == 1 && is_registry_seq(slot.layers[0].seq), "the registry band's layer stays");
+    registry_live_revert(71, l.handles.empty() ? 0 : l.handles[0], &reply), registry_live_revert(72, old, &reply);
+}
+
 // A pass's calls in order (Alter, then Final), a pass that switches off (nothing to commit), and a pass refused whole at
 // submit (over a cap) land as registry_live_replace's turn does.
 void a_prepared_turn_keeps_the_turn_rules() {
@@ -671,6 +689,7 @@ int main() {
         {"an_over_cap_candidate_is_refused_and_the_turn_goes_on", an_over_cap_candidate_is_refused_and_the_turn_goes_on},
         {"a_turn_checks_its_handles", a_turn_checks_its_handles},
         {"a_prepared_turn_lands_as_the_turn_does", a_prepared_turn_lands_as_the_turn_does},
+        {"a_turn_drops_the_band_its_rows_left", a_turn_drops_the_band_its_rows_left},
         {"a_prepared_turn_keeps_the_turn_rules", a_prepared_turn_keeps_the_turn_rules},
         {"a_stale_preparation_is_never_written", a_stale_preparation_is_never_written},
         {"a_preparation_stale_only_in_its_bindings_lands_on_request", a_preparation_stale_only_in_its_bindings_lands_on_request},

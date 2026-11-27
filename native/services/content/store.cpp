@@ -362,6 +362,18 @@ std::vector<uintptr_t> store_owner_slots(KilnOwner owner) {
     return out;
 }
 
+std::vector<std::pair<uintptr_t, uint8_t>> store_owner_bands(KilnOwner owner) {
+    std::lock_guard lock(g_mu);
+    std::vector<std::pair<uintptr_t, uint8_t>> out;
+    for (const auto& [addr, s] : g_slots) {
+        uint8_t bands = 0;
+        for (const Layer& l : s.layers)
+            if (l.owner == owner) bands |= is_stack_seq(l.seq) ? 2 : 1;
+        if (bands) out.emplace_back(addr, bands);
+    }
+    return out;
+}
+
 size_t store_skipped_count() {
     std::lock_guard lock(g_mu);
     return g_skipped.size();
@@ -630,6 +642,29 @@ uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, s
             const auto sl = g_slots.find(a);
             if (sl != g_slots.end()) mark(a, sl->second);
         }
+    }
+    return n;
+}
+
+uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, bool stack,
+                              std::vector<std::shared_ptr<const LayerEval>>* released) {
+    std::lock_guard lock(g_mu);
+    uint32_t n = 0;
+    for (uintptr_t addr : addrs) {
+        auto it = g_slots.find(addr);
+        if (it == g_slots.end()) continue;
+        Slot& s = it->second;
+        const size_t before = s.layers.size();
+        for (Layer& x : s.layers) {
+            if (x.owner != owner || is_stack_seq(x.seq) != stack) continue;
+            if (!is_registry_layer_seq(x.seq)) s.old_changed = true, ++g_below_gen;
+            if (released && x.eval) released->push_back(std::move(x.eval));
+        }
+        std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner && is_stack_seq(x.seq) == stack; });
+        if (s.layers.size() == before) continue;
+        mark(addr, s);
+        mark_entry_evals(s.kind, s.id, addr);
+        ++n;
     }
     return n;
 }

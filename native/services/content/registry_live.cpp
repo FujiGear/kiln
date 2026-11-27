@@ -4,6 +4,7 @@
 #include "registry/saves.h"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -1940,8 +1941,17 @@ void rebuild_entry_stage() {
     result.refused.insert(result.refused.begin(), g.in->pre_refused.begin(), g.in->pre_refused.end());
     for (const auto& [ref, field] : g.in->boot_fields) result.fields[ref] = field;
     g.stage_result = std::make_shared<const registry::Result>(std::move(result));
-    g.prepared = registry::prepare_base(g.in->base, g.stage_result.get());
+    g.prepared.reset();  // built again at its first need (prepared_base)
     ++g.epoch;
+}
+
+// The base's composition index for live changes (compose_after's PreparedBase), built at its first need, under store_mutex
+// (dev.32 round 3, start speed: the handoff no longer builds a second index of the base at every start, 170-440 ms on a lab
+// server; a start whose mods make no live change never builds it).
+std::atomic<uint64_t> g_prepared_builds{0};
+const registry::PreparedBase& prepared_base() {
+    if (!g.prepared) g.prepared = registry::prepare_base(g.in->base, g.stage_result.get()), ++g_prepared_builds;
+    return *g.prepared;
 }
 
 void compose_changes() {
@@ -1960,7 +1970,7 @@ void compose_changes() {
                 for (auto& edit : batch.edits)
                     if (const auto it = change->world_except.find({batch.source, edit.n}); it != change->world_except.end())
                         edit.select.except.insert(it->second.begin(), it->second.end());
-        result = registry::compose_after(*g.in->schema, g.in->base, *g.prepared, result, {input});
+        result = registry::compose_after(*g.in->schema, g.in->base, prepared_base(), result, {input});
         result.refused.insert(result.refused.end(), change->refused.begin(), change->refused.end());
     }
     g.in->result = std::move(result);
@@ -2392,7 +2402,7 @@ void recompose(const std::vector<RegistrySection>& sections) {
     g.stage_result = std::make_shared<const registry::Result>(next);
     g.in->result = std::move(next);
     if (!g.entry_failures.empty() || !g.removal_failures.empty()) rebuild_entry_stage();
-    else g.prepared = registry::prepare_base(g.in->base, g.stage_result.get());
+    else g.prepared.reset();  // built again at its first need (prepared_base)
 }
 
 
@@ -2410,11 +2420,11 @@ void index_base() {
 }
 // Under store_mutex: install a prepared copied base.
 void install_live_base(registry::stage::LiveData&& data) {
-    auto prepared = registry::prepare_base(data.base, &data.result);
     g.stage_result = std::make_shared<const registry::Result>(data.result); g.in->result = std::move(data.result);
     g.in->base = std::move(data.base); g.in->old = std::move(data.old);
     g.in->ids = std::move(data.ids); g.in->nums = std::move(data.nums); g.in->decoded = std::move(data.decoded);
-    g.prepared = std::move(prepared);
+    g.in->partial_base = false;  // the whole base now
+    g.prepared.reset();  // built at its first need (prepared_base)
     index_base();
     g.in->prepare = {};
     ++g.epoch, ++g.bind_epoch;
@@ -2542,6 +2552,8 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
     return true;
 }
 
+uint64_t registry_live_prepared_builds() { return g_prepared_builds.load(); }
+
 void registry_live_install(RegistryLive in) {
     std::lock_guard lock(store_mutex());
     g.in = std::make_shared<RegistryLive>(std::move(in));
@@ -2549,7 +2561,7 @@ void registry_live_install(RegistryLive in) {
     g.stage_result = std::make_shared<const registry::Result>(g.in->result);
     g.entry_catalog = g.stage_result->definitions;
     g.entry_failures.clear(); g.removal_failures.clear();
-    g.prepared = registry::prepare_base(g.in->base, g.stage_result.get());
+    g.prepared.reset();  // the second index of the base: built at the first live change's need (prepared_base), never at install
     g.fields.clear(); g.pending_tables.clear(); g.table_fields.clear(); g.table_addrs.clear();
     g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS;
     { std::lock_guard retiring(g_retiring_mu); g_retiring.clear(); }
@@ -2578,9 +2590,30 @@ std::shared_ptr<const registry::Schema> registry_live_schema() {
     return g.in ? g.in->schema : nullptr;
 }
 
+// Whether the sections name anything the base does not hold (dev.32 round 3, start speed: a data-only start's base holds what its
+// edits change): a field it has no values of ("<registry>.<field>" not in decoded), a registry none of whose fields it holds
+// (an entry add or remove, a selector's entries), a raw member path. Such a composition needs the whole base first.
+bool outside_base(const std::vector<RegistrySection>& sections) {
+    std::set<std::string> regs;
+    for (const std::string& d : g.in->decoded) regs.insert(d.substr(0, d.find('.')));
+    auto holds = [&](const std::string& reg, const std::string& field) { return g.in->decoded.count(reg + "." + field) != 0; };
+    for (const RegistrySection& s : sections)
+        for (const registry::Batch& b : s.batches)
+            for (const registry::Edit& e : b.edits) {
+                if (!e.raw.empty() || !regs.count(e.registry)) return true;
+                if (e.entry == registry::EntryOp::None && !holds(e.registry, e.element.on ? e.element.list : e.field)) return true;
+                if (e.select.where.is_object())
+                    for (const auto& [f, cond] : e.select.where.items())
+                        if (!holds(e.registry, f)) return true;
+            }
+    return false;
+}
+
 void registry_live_apply(const std::vector<RegistrySection>& sections, const registry::Schema* schema) {
     if (!g.in || g.in->schema.get() != schema) return;
-    const bool late = bool(g.in->prepare) && !sections.empty();
+    // a base that waits for a first use (a start with no registry work, a front-end-only or data-only start): prepared before a
+    // composition over these sections only when they name what it does not hold (a data-only start's own sections never do)
+    const bool late = bool(g.in->prepare) && !sections.empty() && (!g.in->partial_base || outside_base(sections));
     if (late && !prepare_live_base()) return;
     std::map<std::string, uint64_t> hashes;
     for (const RegistrySection& s : sections) hashes[s.rel] = s.hash;
@@ -3295,6 +3328,7 @@ struct Plan {
     registry::Result result;
     LiveState::Planning out;
     std::vector<uintptr_t> drop;         // slots the registry's layer leaves
+    std::vector<uintptr_t> drop_band[2];  // slots the turn keeps one band of: their layer of the other band goes (the Gate)
     std::vector<PreparedLayer> layers;   // the layers it puts (put_all's), their evaluations kept, seq as put_all numbers them
     std::string classic;                 // not empty: why this turn lands the classic way
 };
@@ -3499,6 +3533,15 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
         p->replaced = replaced;
         p->ticket = ++g_next_ticket;
     }
+    // the base's composition index: the live state's, or built here outside the store's lock (the base does not change once its
+    // first-use preparation is done, and this one waits for that) and kept for the live state when it has not moved meanwhile
+    if (!p->prepared) {
+        auto built = registry::prepare_base(p->in->base, p->stage.get());
+        ++g_prepared_builds;
+        std::lock_guard lock(store_mutex());
+        if (g.in == p->in && g.stage_result == p->stage && !g.prepared) g.prepared = built;
+        p->prepared = std::move(built);
+    }
     // the calls, parsed and checked as kiln.registry.live submit takes them (outside the lock)
     for (size_t i = 0; i < calls.size(); ++i) {
         PlanCall& c = p->calls[i];
@@ -3602,10 +3645,12 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
     // each layer's evaluation kept (a fold over the same value below gives the same bytes without evaluating again), and the
     // slots the registry's layer leaves
     std::set<uintptr_t> planned;
+    std::map<uintptr_t, uint8_t> planned_bands;  // bit 0 the registry band, bit 1 the stack band
     uint32_t ordinal = 0;
     p->layers.reserve(p->out.puts.size());
     for (auto& put : p->out.puts) {
         planned.insert(put.addr);
+        planned_bands[put.addr] |= put.band ? 2 : 1;
         if (put.ok)
             put.eval = std::make_shared<const LayerEval>([inner = put.eval, below = put.below, want = put.want, n = put.n](
                                                              const uint8_t* b, uint8_t m, uint8_t* out, std::string* why) {
@@ -3622,8 +3667,12 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
         std::lock_guard lock(store_mutex());
         if (!plan_current(*p)) return *stale = g.in == p->in && g.world == p->world && g.epoch == p->epoch && store_below_generation() == p->below ? 2 : 1,
                                      KILN_ERR_UNAVAILABLE;
-        for (uintptr_t a : store_owner_slots(registry_owner()))
-            if (!planned.count(a)) p->drop.push_back(a);
+        for (const auto& [a, bands] : store_owner_bands(registry_owner())) {
+            const auto pb = planned_bands.find(a);
+            if (pb == planned_bands.end()) { p->drop.push_back(a); continue; }
+            for (int band = 0; band < 2; ++band)  // a band the slot has and the turn does not put again
+                if ((bands & (1u << band)) && !(pb->second & (1u << band))) p->drop_band[band].push_back(a);
+        }
         g_plans[p->ticket] = p;
         // a bounded set: a worker that prepares and never lands leaves at most the newest 16
         while (g_plans.size() > 16) g_plans.erase(g_plans.begin());
@@ -3694,6 +3743,8 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     const KilnOwner owner = registry_owner();
     std::vector<std::shared_ptr<const LayerEval>> released;  // the replaced layers' evaluations: freed off the tick with the rest
     store_drop_many(owner, p->drop, &released);
+    for (int band = 0; band < 2; ++band)
+        if (!p->drop_band[band].empty()) store_drop_band_many(owner, p->drop_band[band], band == 1, &released);
     store_put_prepared_many(owner, p->layers, &released);
     g.ordinal = static_cast<uint32_t>(p->layers.size());
     const size_t skipped_before = store_skipped_count();
