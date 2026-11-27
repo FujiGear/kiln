@@ -71,6 +71,26 @@ internal static class BootFingerprint
         catch (Exception) { return null; } // an older/unavailable native service supplies no additive part
     }
 
+    /// <summary>0.2.0-dev.32: bootSync's per-field digests ("&lt;registry&gt;.&lt;field&gt;" -> 64 hex digits), read by Kiln.Network
+    /// (BootGate) through the same seam so a join whose registry values differ can name the registry and field. Null without a
+    /// published registry part or from an older native stage; malformed rows are left out.</summary>
+    internal static IReadOnlyDictionary<string, string>? RegistryFieldsCurrent()
+    {
+        try
+        {
+            if (RegistryCurrent() is null || RegistrySource?.Invoke() is not { } text) return null;
+            using var doc = JsonDocument.Parse(text);
+            if (!doc.RootElement.TryGetProperty("bootSync", out var sync) || !sync.TryGetProperty("fields", out var fields) ||
+                fields.ValueKind != JsonValueKind.Object) return null;
+            var d = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var f in fields.EnumerateObject())
+                if (f.Value.ValueKind == JsonValueKind.String && f.Value.GetString() is { Length: 64 } h && h.AsSpan().IndexOfAnyExcept("0123456789abcdef") < 0)
+                    d[f.Name] = h;
+            return d;
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>The fingerprint of mod <paramref name="modId"/> (folder <paramref name="directory"/>) over the envelope's
     /// <paramref name="collectors"/> (collector -> [{owner, key, document}]) and its blocks files' resource patches: lower-case SHA-256 hex.</summary>
     internal static string Of(string modId, string directory, JsonObject collectors)

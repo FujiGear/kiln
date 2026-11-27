@@ -2299,6 +2299,9 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         for (const auto& o : outcomes) if (o.ok) written.insert(o.field);
         json values = json::array(), order = json::array();
         std::map<std::string, json> contributions;
+        // P3x: the same rows grouped by Kiln field ("difficulty.enemyDamageFactor.max": its entries' values), one digest each, so
+        // a join whose values differ can name the registry and field (network.md "Registry boot values and order")
+        std::map<std::string, json> by_field;
         auto one_side = [&](const std::string& mod) {
             auto it = d.sides.find(mod);
             return it != d.sides.end() && !it->second.empty() && it->second != "both";
@@ -2361,7 +2364,12 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 if (edits.is_null()) edits = json::array();
                 edits.push_back({ref.registry, ref.id, ref.field, stage_name(c.stage), c.after.to_json()});
             }
-            if (edited) values.push_back({ref.registry, ref.id, ref.field, fo.result.to_json()});
+            if (edited) {
+                values.push_back({ref.registry, ref.id, ref.field, fo.result.to_json()});
+                json& rows = by_field[field_cap_name(ref.registry, generic_path(ref.field).c_str())];
+                if (rows.is_null()) rows = json::array();
+                rows.push_back({ref.id, ref.field, fo.result.to_json()});
+            }
         }
         for (const auto& o : d.meta.order) {
             auto it = contributions.find(o.mod);
@@ -2371,9 +2379,12 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         }
         for (const auto& [mod, edits] : contributions) order.push_back({mod, sha_hex(edits.dump())});
         d.meta.boot_sync = nullptr;
-        if (not_compared.empty())
+        if (not_compared.empty()) {
+            json fields = json::object();
+            for (const auto& [name, rows] : by_field) fields[name] = sha_hex("kiln-registry-boot-field 1\n" + name + "\n" + rows.dump());
             d.meta.boot_sync = {{"values", sha_hex("kiln-registry-boot-values 1\n" + values.dump())},
-                                {"order", sha_hex("kiln-registry-boot-order 1\n" + order.dump())}};
+                                {"order", sha_hex("kiln-registry-boot-order 1\n" + order.dump())}, {"fields", std::move(fields)}};
+        }
         else
             d.log(1, "registry: this start's registry boot values are not compared at joins (" + not_compared +
                          "): players are checked by their mod lists and boot content only (docs/kiln/network.md)");

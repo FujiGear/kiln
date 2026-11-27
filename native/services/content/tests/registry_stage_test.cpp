@@ -342,8 +342,18 @@ void boot_sync(const std::string& dir) {
     check(base.is_object() && base["values"].is_string() && base["values"].get<std::string>().size() == 64, "full resolved values hash in registry.json");
     check(base == run({}), "deterministic across starts");
     check(base["values"] != run(with([](Opt& o) { o.cap = 61; }))["values"], "resolved boot value changes hash");
+    // P3x: one digest per Kiln field beside the values hash, so a join that differs can name the registry and field
+    check(base["fields"].is_object() && base["fields"].size() == 2 && base["fields"]["balance.levelCap"].is_string() &&
+              base["fields"]["balance.levelCap"].get<std::string>().size() == 64 && base["fields"]["balance.skillPointsPerLevel"].is_string(),
+          "bootSync.fields: a digest per compared field: " + base.dump());
+    auto cap61 = run(with([](Opt& o) { o.cap = 61; }));
+    check(cap61["fields"]["balance.levelCap"] != base["fields"]["balance.levelCap"] &&
+              cap61["fields"]["balance.skillPointsPerLevel"] == base["fields"]["balance.skillPointsPerLevel"],
+          "another value changes that field's digest only");
+    check(!run(with([](Opt& o) { o.needs = false; }))["fields"].contains("balance.skillPointsPerLevel"), "a server-only field has no digest");
     auto reverse = run(with([](Opt& o) { o.reverse = true; }));
     check(base["values"] == reverse["values"] && base["order"] != reverse["order"], "same values, other registry order detected");
+    check(base["fields"] == reverse["fields"], "the field digests do not depend on the load order");
     check(run(with([](Opt& o) { o.needs = false; })) == run(with([](Opt& o) { o.needs = false; o.points = 9; })), "server-only values and writers excluded");
     // a side server/client mod runs on one side only (kiln.boot leaves such mods out too): the fields it writes take no part
     check(base["values"] != run(with([](Opt& o) { o.points = 9; }))["values"], "a side-both mod's client-needed value takes part");
@@ -2512,11 +2522,82 @@ void plan_cache_round_trip(const std::string& dir) {
                                                                               j["plan"].dump().substr(0, 600));
 }
 
+// P3x: the join's registry part over dev.32's registries. difficulty and world (boot back-end) and limits (Kiln's hooks) are
+// restart fields every joining client must hold the same of (joinedClient "restart", regmap clientNeeds): each takes part and has
+// its own digest. The live dev.32 registries (creatures, arsenals, perks, skills, buffs, abilities, lootRules, randomLoot) never
+// reach the boot back-end: ContentSync carries what a client needs of them, or only the server reads them; like items and
+// recipes, they take no part.
+void boot_sync_dev32_registries(const std::string& dir) {
+    model::set_hook_values([](const std::string& n, json* out, std::string* why) {
+        if (n == "altarCap") return *out = 16, true;
+        if (n == "giftRange") return *out = 50.0, true;
+        return *why = "no such hook value", false;
+    });
+    struct Opt {
+        double damage = 10;
+        int altars = 24;
+        bool zones = true;  // clear the world's no-build zones
+    };
+    auto run = [&](const Opt& o) -> json {
+        TreeView view = world();
+        auto fx = [](double metres) { return static_cast<int64_t>(metres * 4294967296.0); };
+        view.add("keen::SceneResource", "509feadb-4c60-425f-9c7c-deeefd9b6920",
+                 {{"noBuildZones", json::array({{{"worldBoxMin", {{"x", fx(-364)}, {"y", fx(-500)}, {"z", fx(6748)}}},
+                                                 {"worldBoxMax", {{"x", fx(2636)}, {"y", fx(1500)}, {"z", fx(10252)}}}}})},
+                  {"resetPlayersOutOfBounds", {{"marginHorizontal", 10.0}, {"playableAreas", json::array()}}}});
+        view.add("keen::GameSettingsPresetsResource", "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+                 {{"minValues", {{"enemyDamageFactor", 0.25}}}, {"maxValues", {{"enemyDamageFactor", 2.5}}}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.data = [=](const Schema& schema) {
+            json alter = json::array({
+                {{"registry", "difficulty"}, {"select", "game:difficulty"}, {"field", "enemyDamageFactor.max"}, {"op", o.damage}},
+                {{"registry", "limits"}, {"select", "game:limits"}, {"field", "maxAltars"}, {"op", o.altars}},
+                {{"registry", "items"}, {"select", "game:plank"}, {"field", "maxStack"}, {"op", 99}},
+                {{"registry", "recipes"}, {"select", "game:craft_planks"}, {"field", "duration"}, {"op", {{"mul", 0.5}}}},
+                {{"registry", "lootRules"}, {"select", "*"}, {"field", "rarityWeights.legendary"}, {"op", {{"mul", 2}}}}});
+            if (o.zones) alter.push_back({{"registry", "world"}, {"select", "game:world"}, {"field", "noBuildZones"}, {"list", {{"clear", true}}}});
+            return stage::read_sections("a", "1", {{"content/a.json", json{{"registry", {{"alter", alter}}}}.dump()}}, schema);
+        };
+        stage::Runner r(std::move(e));
+        r.set_order(R"([{"mod":"a"}])");
+        const auto boot = r.run({});
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& resource : boot)
+            for (const auto& f : resource.fields) {
+                Value below = f.field.registry == "difficulty" ? Value::number(2.5) : f.field.registry == "limits" ? Value::integer(16) : Value::of_list({});
+                outcomes.push_back({f.field, true, evaluate(f.rows, below, f.spec), ""});
+            }
+        r.finish(outcomes);
+        const json rep = json::parse(files.report);
+        check(rep["refused"].empty(), "nothing refused: " + rep["refused"].dump().substr(0, 600));
+        return rep.contains("bootSync") ? rep["bootSync"] : json();
+    };
+    json base = run({});
+    check(base.is_object() && base["fields"].is_object(), "the join part is published: " + base.dump());
+    json fields = base["fields"];
+    for (const char* f : {"difficulty.enemyDamageFactor.max", "limits.maxAltars", "world.noBuildZones"})
+        check(fields.contains(f), std::string("a dev.32 restart field every client needs takes part: ") + f + " in " + fields.dump());
+    for (const char* f : {"items.maxStack", "recipes.duration", "lootRules.rarityWeights.legendary"})
+        check(!fields.contains(f), std::string("a live field takes no part: ") + f);
+    check(fields.size() == 3, "exactly the three restart fields: " + fields.dump());
+    json more_damage = run([] { Opt o; o.damage = 12; return o; }());
+    check(more_damage["values"] != base["values"] && more_damage["fields"]["difficulty.enemyDamageFactor.max"] != fields["difficulty.enemyDamageFactor.max"] &&
+              more_damage["fields"]["limits.maxAltars"] == fields["limits.maxAltars"] && more_damage["fields"]["world.noBuildZones"] == fields["world.noBuildZones"],
+          "another difficulty bound: the values and that field's digest differ, the others' stay");
+    json more_altars = run([] { Opt o; o.altars = 30; return o; }());
+    check(more_altars["values"] != base["values"] && more_altars["fields"]["limits.maxAltars"] != fields["limits.maxAltars"],
+          "another hook value (Kiln's own hook, no resource): it differs too");
+    json zones = run([] { Opt o; o.zones = false; return o; }());
+    check(zones["values"] != base["values"] && !zones["fields"].contains("world.noBuildZones"), "the world's list left as the game has it: no part");
+    model::set_hook_values(nullptr);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
-        {"boot_sync", [&] { boot_sync(dir); }}, 
+        {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, 
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
         {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},

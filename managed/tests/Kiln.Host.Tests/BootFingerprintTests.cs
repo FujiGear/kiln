@@ -96,6 +96,30 @@ public sealed class BootFingerprintTests : ModsFixture
         finally { BootFingerprint.RegistrySource = null; }
     }
 
+    // P3x (0.2.0-dev.32): the registry part's per-field digests, for a join that names the registry and field that differ
+    [Fact]
+    public void Registry_fields_come_with_the_registry_part_only()
+    {
+        try
+        {
+            var values = new string('a', 64); var order = new string('b', 64);
+            var good = new string('c', 64);
+            BootFingerprint.RegistrySource = () =>
+                $"{{\"bootSync\":{{\"values\":\"{values}\",\"order\":\"{order}\",\"fields\":{{\"difficulty.enemyDamageFactor.max\":\"{good}\",\"limits.maxAltars\":\"short\"}}}}}}";
+            var fields = BootFingerprint.RegistryFieldsCurrent();
+            Assert.NotNull(fields);
+            Assert.Equal(good, fields!["difficulty.enemyDamageFactor.max"]);
+            Assert.False(fields.ContainsKey("limits.maxAltars"));  // not a digest: left out
+            BootFingerprint.RegistrySource = () => $"{{\"bootSync\":{{\"values\":\"{values}\",\"order\":\"{order}\"}}}}";
+            Assert.Null(BootFingerprint.RegistryFieldsCurrent());  // a native stage of 0.2.0-dev.31
+            BootFingerprint.RegistrySource = () => $"{{\"bootSync\":{{\"values\":\"bad\",\"order\":\"{order}\",\"fields\":{{\"a.b\":\"{good}\"}}}}}}";
+            Assert.Null(BootFingerprint.RegistryFieldsCurrent());  // no registry part: no fields either
+            BootFingerprint.RegistrySource = () => throw new IOException("no native report");
+            Assert.Null(BootFingerprint.RegistryFieldsCurrent());
+        }
+        finally { BootFingerprint.RegistrySource = null; }
+    }
+
     private string Mod(string folder, params (string File, string Text)[] files)
     {
         var dir = Directory.CreateDirectory(Path.Combine(ModsDir, folder)).FullName;

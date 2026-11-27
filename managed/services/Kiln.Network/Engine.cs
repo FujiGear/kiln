@@ -187,7 +187,7 @@ internal static class NetEngine
         lock (Lock) Properties[key] = (provider, owner);
     }
 
-    private static Dictionary<string, string> PropertyValues()
+    private static Dictionary<string, string> PropertyValues(bool hello = false)
     {
         KeyValuePair<string, (Func<string> Provider, ModContext? Owner)>[] list;
         lock (Lock) list = Properties.ToArray();
@@ -200,7 +200,7 @@ internal static class NetEngine
         foreach (var (k, v) in WorldTablesGate.Properties()) d[k] = v;
         foreach (var (k, v) in PlayerGraphGate.Properties()) d[k] = v;
         foreach (var (k, v) in NpcBodyGate.Properties()) d[k] = v;
-        foreach (var (k, v) in BootGate.Properties()) d[k] = v;  // nothing without a boot generation
+        foreach (var (k, v) in BootGate.Properties(hello)) d[k] = v;  // nothing without a boot generation
         return d;
     }
 
@@ -927,7 +927,7 @@ internal static class NetEngine
     {
         var chans = AllChannels().Select(c => new Wire.ChannelEntry(0, c.Name, c.Version, c.Required)).ToList();
         var hello = new Wire.Hello(Wire.Protocol, Game.KilnVersion, (uint)Environment.TickCount, LocalMods(client: true), chans,
-            PropertyValues());
+            PropertyValues(hello: true));
         var rc = SendFrame(NetNative.PeerServer, Wire.EncodeHello(hello), link);
         if (!update) Log(LogLevel.Info, $"handshake: hello #{link.HelloAttempts + 1} to the server ({hello.Mods.Count} mod(s), {chans.Count} channel(s)), rc {rc}");
     }

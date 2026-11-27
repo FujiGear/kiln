@@ -16,7 +16,83 @@ internal static class BootGate
     /// <summary>The handshake property: <c>id=&lt;16 hex&gt;</c> or <c>id=out</c>, comma-separated, ids in ordinal order.</summary>
     public const string Key = "kiln.boot";
     internal const string RegistryKey = "kiln.registry.boot";
+    /// <summary>0.2.0-dev.32: the registry part's fields, <c>1:&lt;count&gt;:&lt;registry&gt;.&lt;field&gt;=&lt;16 hex&gt;,...</c> in
+    /// ordinal order within <see cref="MaxValueBytes"/> (count: every field, also those that did not fit), so a values difference
+    /// names the registry and field. Older peers neither send nor read it; it changes no decision.</summary>
+    internal const string RegistryFieldsKey = "kiln.registry.boot.fields";
     private static Func<string?>? _registryHost;
+    private static Func<IReadOnlyDictionary<string, string>?>? _registryFieldsHost;
+
+    private static IReadOnlyDictionary<string, string>? RegistryFieldsOwn()
+    {
+        try
+        {
+            if (_registryFieldsHost is null)
+            {
+                var host = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Kiln.Host");
+                var method = host?.GetType("Kiln.Host.BootFingerprint")?.GetMethod("RegistryFieldsCurrent", BindingFlags.Static | BindingFlags.NonPublic, Type.EmptyTypes);
+                if (method?.ReturnType == typeof(IReadOnlyDictionary<string, string>))
+                    _registryFieldsHost = method.CreateDelegate<Func<IReadOnlyDictionary<string, string>?>>();
+            }
+            return _registryFieldsHost?.Invoke();
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>The fields property's value: count, then as many <c>name=hash</c> pairs (16 hex) as fit.</summary>
+    internal static string EncodeRegistryFields(IReadOnlyDictionary<string, string> fields)
+    {
+        var sb = new StringBuilder("1:").Append(fields.Count).Append(':');
+        var first = true;
+        foreach (var (name, hash) in fields.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            if (hash.Length < HashChars) continue;
+            var cost = (first ? 0 : 1) + name.Length + 1 + HashChars;
+            if (sb.Length + cost > MaxValueBytes) break;
+            if (!first) sb.Append(',');
+            sb.Append(name).Append('=').Append(hash, 0, HashChars);
+            first = false;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>A fields property back: (every field's count, the pairs sent). Null: absent, malformed or another version.</summary>
+    internal static (int Count, Dictionary<string, string> Fields)? DecodeRegistryFields(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || !value.StartsWith("1:", StringComparison.Ordinal)) return null;
+        var colon = value.IndexOf(':', 2);
+        if (colon < 0 || !int.TryParse(value.AsSpan(2, colon - 2), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var count) || count < 0)
+            return null;
+        var d = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var part in value[(colon + 1)..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = part.LastIndexOf('=');
+            if (eq <= 0) return null;
+            var name = part[..eq]; var hash = part[(eq + 1)..];
+            if (hash.Length != HashChars || hash.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0 || !FieldName(name)) return null;
+            d.TryAdd(name, hash);
+        }
+        return d.Count > count ? null : (count, d);
+    }
+
+    // "<registry>.<field>": Kiln names only (letters and digits, dots between them)
+    private static bool FieldName(string s) => s.Length is > 2 and <= 128 && s.IndexOf('.') > 0 && char.IsAsciiLetter(s[0]) &&
+        s.All(c => char.IsAsciiLetterOrDigit(c) || c == '.') && !s.EndsWith('.') && !s.Contains("..", StringComparison.Ordinal);
+
+    /// <summary>The fields whose values differ, by the two sides' fields properties: both sent a field with another digest, or one
+    /// side changes a field the other does not (only when the other side sent every field it has). Empty: none can be named.</summary>
+    internal static List<string> DifferingFields((int Count, Dictionary<string, string> Fields)? own, (int Count, Dictionary<string, string> Fields)? peer)
+    {
+        var names = new List<string>();
+        if (own is not { } o || peer is not { } p) return names;
+        var ownWhole = o.Fields.Count == o.Count; var peerWhole = p.Fields.Count == p.Count;
+        foreach (var name in o.Fields.Keys.Union(p.Fields.Keys).Order(StringComparer.Ordinal))
+        {
+            var inOwn = o.Fields.TryGetValue(name, out var a); var inPeer = p.Fields.TryGetValue(name, out var b);
+            if (inOwn && inPeer ? a != b : inOwn ? peerWhole : ownWhole) names.Add(name);
+        }
+        return names;
+    }
 
     private static string? RegistryOwn()
     {
@@ -52,10 +128,25 @@ internal static class BootGate
         var peer = RegistryValue(properties.GetValueOrDefault(RegistryKey));
         if (own is null || peer is null) return null; // additive: old peers compare nothing
         if (!own.AsSpan(2, 64).SequenceEqual(peer.AsSpan(2, 64)))
-            return "The registry boot values differ from this server's. Use the server's modpack and settings, then restart the game.";
+        {
+            // 0.2.0-dev.32: the registry and field, when both sides sent their fields
+            var ownFields = RegistryFieldsOwn() is { } f ? DecodeRegistryFields(EncodeRegistryFields(f)) : null;
+            var names = DifferingFields(ownFields, DecodeRegistryFields(properties.GetValueOrDefault(RegistryFieldsKey)));
+            return "The registry boot values differ from this server's" + FieldList(names) + ". Use the server's modpack and settings, then restart the game.";
+        }
         if (!own.AsSpan(67, 64).SequenceEqual(peer.AsSpan(67, 64)))
             note = "registry boot edits or load order differ from this server's, with the same resulting values (nothing differs in the game)";
         return null;
+    }
+
+    /// <summary>" in a, b and c" (at most four names, then "and N more"), or nothing.</summary>
+    internal static string FieldList(IReadOnlyList<string> names)
+    {
+        if (names.Count == 0) return "";
+        var shown = names.Take(4).ToList();
+        var list = shown.Count == 1 ? shown[0] : string.Join(", ", shown.Take(shown.Count - 1)) + " and " + shown[^1];
+        if (names.Count > shown.Count) list = string.Join(", ", shown) + $" and {names.Count - shown.Count} more";
+        return " in " + list;
     }
 
     /// <summary>Both lists hold the same side-both mods (ids and exact versions). Side client and server mods are not compared: each runs
@@ -133,7 +224,11 @@ internal static class BootGate
 
     /// <summary>What goes in HELLO and WELCOME: nothing without a boot generation, so a process without boot mods sends what it sent
     /// before.</summary>
-    public static Dictionary<string, string> Properties()
+    public static Dictionary<string, string> Properties() => Properties(hello: false);
+
+    /// <summary>The same; a HELLO (<paramref name="hello"/>) also carries the registry part's fields (<see cref="RegistryFieldsKey"/>):
+    /// only the server compares, so its WELCOME never spends its frame budget (the required mods' list) on them.</summary>
+    public static Dictionary<string, string> Properties(bool hello)
     {
         var own = Own();
         var value = Encode(own, out var left);
@@ -141,7 +236,11 @@ internal static class BootGate
             NetEngine.Log(LogLevel.Warn, $"boot content: {left} boot mod(s) do not fit the handshake ({MaxValueBytes} bytes): their boot content is not compared at the join");
         var properties = new Dictionary<string, string>(StringComparer.Ordinal);
         if (value.Length != 0) properties[Key] = value;
-        if (RegistryOwn() is { } registry) properties[RegistryKey] = registry;
+        if (RegistryOwn() is { } registry)
+        {
+            properties[RegistryKey] = registry;
+            if (hello && RegistryFieldsOwn() is { } fields) properties[RegistryFieldsKey] = EncodeRegistryFields(fields);
+        }
         return properties;
     }
 
