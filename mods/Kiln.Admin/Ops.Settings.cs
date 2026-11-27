@@ -14,14 +14,16 @@ internal static partial class Ops
             bridge.Register("settings_set", _ => throw new AdminError("kiln.settings is unavailable on this server build"));
             return;
         }
-        // Lua contract: {values = {path = value}, write_supported}.
+        // Lua contract: {values = {path = value}, write_supported}; since 0.2.0-dev.32 also ranges = {path = {min, max}}, the game's
+        // own range of each numeric setting (the launcher's sliders follow it: settings_set keeps an operator inside it).
         bridge.Register("settings_get", req =>
         {
             var values = new JsonObject();
             var wanted = req["paths"] is JsonArray paths ? paths.Select(p => p!.GetValue<string>()).ToHashSet() : null;
             foreach (var (name, value) in Settings.Values)
                 if (wanted is null || wanted.Contains(name)) values[name] = JsonValue(value);
-            return new JsonObject { ["values"] = values, ["write_supported"] = Settings.Ready };
+            var ranges = Settings.Ready ? OperatorRanges(Settings.All.Where(i => wanted is null || wanted.Contains(i.Name))) : new JsonObject();
+            return new JsonObject { ["values"] = values, ["write_supported"] = Settings.Ready, ["ranges"] = ranges };
         });
         // Lua contract: {path, value} -> {path, before, after}.
         bridge.Register("settings_set", req =>
@@ -82,6 +84,19 @@ internal static partial class Ops
             if (t.EndsWith(suffix, StringComparison.Ordinal) && double.TryParse(t[..^suffix.Length], System.Globalization.NumberStyles.Float, inv, out var x))
                 return Math.Round(x * ns);
         return long.TryParse(t, System.Globalization.NumberStyles.Integer, inv, out var raw) ? raw : null;
+    }
+
+    /// <summary>settings_get's <c>ranges</c> (since 0.2.0-dev.32, owner 2026-11-27): the game's own range (Min/Max) of each
+    /// numeric setting, durations in nanoseconds as their values, so an operator's slider never offers a value settings_set
+    /// refuses. Switches, options and settings Kiln does not know have none.</summary>
+    internal static JsonObject OperatorRanges(IEnumerable<SettingInfo> all)
+    {
+        var ranges = new JsonObject();
+        foreach (var info in all)
+            if (info.Kind is (SettingKind.Float or SettingKind.Int or SettingKind.Duration) && (info.Flags & SettingFlags.DocumentedRange) != 0 &&
+                (info.Flags & SettingFlags.Unknown) == 0 && double.IsFinite(info.Min) && double.IsFinite(info.Max))
+                ranges[info.Name] = new JsonObject { ["min"] = info.Min, ["max"] = info.Max };
+        return ranges;
     }
 
     private static JsonNode? JsonValue(object? v) => v switch

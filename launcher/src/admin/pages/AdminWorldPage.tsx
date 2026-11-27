@@ -7,7 +7,7 @@ import { invalidateAdmin, useAdminCall, useAdminQuery, useHasOp } from "../../ap
 import { useT } from "../../i18n";
 import { NeedsOp, useServerId, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
-import { GAME_SETTINGS, NS_PER_MIN, checkSetting, groupLabel, optionLabel, shownSetting, type SettingSpec } from "../gameSettings";
+import { GAME_SETTINGS, NS_PER_MIN, checkSetting, groupLabel, optionLabel, shownSetting, withRange, type SettingSpec } from "../gameSettings";
 import type { SettingsGet, SettingsSet, TimeState } from "../types";
 import { Badge, Banner, Button, Card, Page, PageHeader, Select, Slider, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
 
@@ -120,11 +120,13 @@ function SettingsCard() {
   const set = useAdminCall<SettingsSet>("settings_set");
   const save = useAdminCall("settings_save", { onSuccess: () => toastOk(t("admin.world.savedConfig")), onError: (e) => toastError(e) });
   const hasSave = useHasOp("settings_save");
+  // the server's own ranges (settings_get `ranges`, Kiln.Admin since 0.2.0-dev.32): settings_set keeps an operator inside them
+  const ranges = q.data?.ranges;
   const groups = useMemo(() => {
     const g = new Map<string, SettingSpec[]>();
-    for (const s of GAME_SETTINGS) g.set(s.group, [...(g.get(s.group) ?? []), s]);
+    for (const s of GAME_SETTINGS.map((spec) => withRange(spec, ranges?.[spec.key]))) g.set(s.group, [...(g.get(s.group) ?? []), s]);
     return [...g.entries()];
-  }, []);
+  }, [ranges]);
   const values = q.data?.values ?? {};
   const change = (spec: SettingSpec, raw: unknown) => {
     const v = spec.kind === "minutes" && typeof raw === "number" ? Math.round(raw) * NS_PER_MIN : spec.kind === "int" && typeof raw === "number" ? Math.round(raw) : raw;

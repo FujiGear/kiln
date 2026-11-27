@@ -87,7 +87,8 @@ A value outside the game's own range is set like any other:
   table, as before; the launcher's live world settings (Kiln.Admin's `settings_set`) refuse a value outside the game's
   own range, Min..Max (`enemyDamageFactor: allowed 0.25 to 2.5 (the game's own range; ...)`), so an operator's change never
   gets a widened bound. A value as text is read as kiln.settings reads it (`"90m"` is 90 minutes, outside a 2 to 60
-  minute day), and text it cannot read is refused there.
+  minute day), and text it cannot read is refused there. `settings_get` reports each numeric setting's range (`ranges`,
+  durations in nanoseconds), and the launcher's sliders follow it, so they never offer a value `settings_set` refuses.
 
 kiln.settings reads the bounds once, at the end of its start stage (the registry's report and its resolved values), so
 they are what this start's game got.
@@ -138,7 +139,7 @@ var st = Settings.Status;                             // Ready, Revision, Resend
 ### For Kiln.Admin
 | Admin op | Kiln |
 |---|---|
-| `settings_get` → `{values, write_supported}` | `{ values = Settings.Values, write_supported = Settings.Ready }` |
+| `settings_get` → `{values, write_supported, ranges}` | `{ values = Settings.Values, write_supported = Settings.Ready, ranges = {name: {min, max}} }`: `ranges` (since 0.2.0-dev.32) is `Min`/`Max` of each numeric setting, the game's own range (durations in ns) |
 | `settings_set {path, value}` → `{path, before, after}` | `var c = Settings.Set(path, value)` (value as the JSON element) → `{ path, before = c.Before, after = c.After }`; `ArgumentException.Message` is the user-facing refusal |
 | "Make permanent" | `Settings.Save()` |
 

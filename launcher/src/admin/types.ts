@@ -133,6 +133,9 @@ export interface SpawnResult {
 export interface SettingsGet {
   values: Record<string, number | boolean | string | null>;
   write_supported: boolean;
+  /** The game's own range of each numeric setting (durations in nanoseconds, as the values); Kiln.Admin since 0.2.0-dev.32.
+   * settings_set keeps an operator inside it, so the sliders follow it. */
+  ranges?: Record<string, { min: number; max: number }>;
 }
 export interface SettingsSet {
   path: string;

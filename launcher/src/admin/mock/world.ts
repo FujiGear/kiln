@@ -226,7 +226,12 @@ export class MockWorld {
   }
   op_settings_get(req: Obj) {
     const paths = Array.isArray(req.paths) ? (req.paths as string[]) : null;
-    return { values: Object.fromEntries(Object.entries(this.settings).filter(([k]) => !paths || paths.includes(k))), write_supported: true };
+    const pick = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).filter(([k]) => !paths || paths.includes(k)));
+    // Kiln.Admin since 0.2.0-dev.32: the game's own range of each numeric setting (what settings_set keeps an operator inside)
+    return { values: pick(this.settings), write_supported: true, ...(this.ranges ? { ranges: pick(this.ranges) } : {}) };
+  }
+  get ranges(): Record<string, { min: number; max: number }> | undefined {
+    return this.r.settings_get?.ranges;
   }
   op_settings_set(req: Obj) {
     const path = req.path;
@@ -236,6 +241,12 @@ export class MockWorld {
     const before = this.settings[path], v = req.value;
     if (typeof before === "boolean" && typeof v !== "boolean") throw new OpError(`${path} is a bool`);
     if (typeof before === "number" && typeof v !== "number") throw new OpError(`${path} is a number`);
+    // as Kiln.Admin's settings_set: an operator stays inside the game's own range (a mod's Settings.Set has no limit)
+    const range = this.ranges?.[path];
+    if (range && typeof v === "number" && (v < range.min - 1e-6 || v > range.max + 1e-6)) {
+      const show = (x: number) => (/Duration|Starving/.test(path) ? `${Math.round((x / 60e9) * 100) / 100} min` : String(Math.round(x * 1e6) / 1e6));
+      throw new OpError(`${path}: allowed ${show(range.min)} to ${show(range.max)} (the game's own range; a mod's Settings.Set has no limit)`);
+    }
     this.settings[path] = v;
     return { path, before, after: v };
   }
