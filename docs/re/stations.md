@@ -1410,8 +1410,10 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
   - start C (no section again): the world saved in B loads, both chests keep their items, the stock lists are the game's again;
     the Magic chest has the switch again but at `0000` (the `0100` written in A is gone: the save B wrote had no such component
     for it), so it takes area deposits by its template again; the ordinary chest's `0101` is gone with its component.
-  So taking a container out of crafting stock and putting it back keeps the world loadable and every item, and resets a
-  player's own deposit switch on it to the default.
+  In A2, B and C every Magic chest of the world (16: the save's own 15, holding 377 to 6,240 items each, and the test's) stood
+  where it stood holding what it held
+  (31 PASS, 0 FAIL over the four starts; out/review-registry-r3c/saves). So taking a container out of crafting stock and
+  putting it back keeps the world loadable and every item, and resets a player's own deposit switch on it to the default.
 - **A container only.** Giving a template without an inventory the component would put an entity without one into list A,
   which every reader of list A takes for an inventory: refused per entry (regmap `"needs": ["InventorySetup"]`), never written.
 - **Older paths.** A resource patch's `copyComponents: {"InventoryCraftingStock": <Magic chest>}` (EMBER's area deposit;
