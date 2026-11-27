@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Kiln.Taming's start (ServiceTick.AutoStart): its rows and its tick. taming.native is a sigdb feature (the core reports
-// it); taming.native_observe (who tamed an animal) is Kiln.Taming's own row, off until a lab with a player proves where the
-// game's petting player can be read (docs/re/taming.md 4, 7).
+// Kiln.Taming's start (ServiceTick.AutoStart): its rows and its tick. taming.native and taming.native_flow are sigdb
+// features (the core reports them); taming.native_observe (who made a step) is Kiln.Taming's own row: on where both are on
+// (lab-proven with a bot player on the dev.32 build, docs/re/taming.md 9).
 namespace Kiln;
 
 internal static class TamingCaps
@@ -10,8 +10,8 @@ internal static class TamingCaps
     public const string Service = "kiln.taming";
     /// <summary>The server sends owners their attempts' view (channel kiln:taming).</summary>
     public const string ProgressServer = "taming.progress.server";
-    /// <summary>Who tamed a native animal: not proven on any build.</summary>
-    public const string NativeObserve = "taming.native_observe";
+    /// <summary>Who made a native step (NativeTaming.ObserveCapability).</summary>
+    public const string NativeObserve = NativeTaming.ObserveCapability;
 
     internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 25);
 
@@ -54,8 +54,17 @@ internal static class TamingCaps
             server ? "needs Kiln.Network (kiln.net) for the channel kiln:taming" : "owners' views are sent by the server");
         if (net) ServiceCaps.Report(TamingClient.Capability, CapabilityState.Available);
         else ServiceCaps.Report(TamingClient.Capability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "needs Kiln.Network (kiln.net) for the channel kiln:taming");
-        ServiceCaps.Report(NativeObserve, CapabilityState.Unavailable, CapabilityReason.Policy,
-            "not proven: the game records no player for a taming step; a lab with a signed-in player must show where the petting player is read");
+        // who made a step: the game's own state names the petting player while the step happens (the accepted offer, the
+        // player's interaction host; sigdb taming.native_flow locates the flow and the layouts read; docs/re/taming.md 9)
+        var native = Capabilities.Get(NativeTaming.Capability);
+        var flow = Capabilities.Get("taming.native_flow");
+        if (native.State != CapabilityState.Available)
+            ServiceCaps.Report(NativeObserve, CapabilityState.Unavailable, native.Reason == CapabilityReason.None ? CapabilityReason.ServiceMissing : native.Reason,
+                $"needs taming.native: {native.ReasonText}");
+        else if (flow.State != CapabilityState.Available)
+            ServiceCaps.Report(NativeObserve, CapabilityState.Unavailable, flow.Reason == CapabilityReason.None ? CapabilityReason.SymbolMissing : flow.Reason,
+                $"needs the sigdb feature taming.native_flow (the natural flow and the layouts it reads on this build): {flow.ReasonText}");
+        else ServiceCaps.Report(NativeObserve, CapabilityState.Available);
     }
 }
 

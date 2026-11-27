@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "The game's own taming (docs/re/taming.md; dossier 19e 2.1-2.2, ported to dev.32 TAME): the four programs and the component layouts Kiln.Taming's NativeTaming reads. Nothing here is hooked: the programs are located so a build that moves or splits them turns taming.native off; the layout values are this build's reflection (fixed values: revalidate through reflection on any update).",
+  "comment": "The game's own taming (docs/re/taming.md; dossier 19e 2.1-2.2, ported to dev.32 TAME): the four programs and the component layouts Kiln.Taming's NativeTaming reads. Nothing here is hooked: the programs are located so a build that moves or splits them turns taming.native off; the layout values are this build's reflection (fixed values: revalidate through reflection on any update). TAME-2 (dev.32 round 2): taming.native_flow locates the natural flow the lab with a bot player ran (docs/re/taming.md 9): the bait sensor, the pursue and eat handlers, the step-event handler, the state transition and its table, and the synced-sequence emitter whose SyncedSequenceEvent names the petting player; its constants are the layouts Kiln.Taming reads to say who made a step (taming.native_observe needs this feature). Nothing here is hooked.",
   "symbols": {
     "taming/Wildlife": {
       "find": [
@@ -28,6 +28,55 @@
       "find": [
         {
           "pattern": "40 56 48 81 EC 80 00 00 00 41 B8 50 00 00 00 48 8D 54 24 30 48 8B F1 E8 ?? ?? ?? ?? 41 B8 50 00 00 00 48 8D 54 24 30 48 8B CE E8 ?? ?? ?? ?? 84 C0 0F 84 ?? ?? ?? ?? 48 89 9C 24 90 00 00 00 48 89 BC 24 98 00 00 00 66 0F 1F 84 00 00 00 00 00 48 8B 44 24 48"
+        }
+      ]
+    },
+    "taming/BaitSensor": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 7C 24 20 55 41 56 41 57 48 8D 6C 24 C0 48 81 EC 40 01 00 00 48 8B 7A 10 48 8B D9 48 8B 42 18 4C 8B F2"
+        }
+      ]
+    },
+    "taming/PursueBait": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 41 56 41 57 48 83 EC 70 48 8B 41 18 48 8B F1 48 8B 69 10 0F B6 FA 4C 8B 78 20"
+        }
+      ]
+    },
+    "taming/EatBait": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 6C 24 20 56 57 41 56 48 83 EC 30 48 8B 41 18 48 8B F9 48 8B 59 10 0F B6 F2 48 8B 68 20 48 8B 4B 58"
+        }
+      ]
+    },
+    "taming/StepEvents": {
+      "find": [
+        {
+          "pattern": "40 55 53 56 48 8D AC 24 10 FF FF FF 48 81 EC F0 01 00 00 48 8B 59 10 48 8B F1 48 8B 4B 58 48 85 C9 74 ?? 0F B6 43 52 4C 8B 4B 48"
+        }
+      ]
+    },
+    "taming/StateTransition": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 18 48 89 6C 24 20 57 48 83 EC 30 48 8B 79 10 48 8B D9 0F B6 EA 48 8B 8F 68 02 00 00 48 85 C9 74 ?? 0F B6 87 62 02 00 00"
+        }
+      ]
+    },
+    "taming/SyncedSequenceEmit": {
+      "find": [
+        {
+          "pattern": "40 55 41 54 48 8D AC 24 68 FE FF FF 48 81 EC 98 02 00 00 41 B8 58 00 00 00 48 8D 54 24 50 4C 8B E1 E8 ?? ?? ?? ?? 41 B8 58 00 00 00"
+        }
+      ]
+    },
+    "taming/TransitionTable": {
+      "find": [
+        {
+          "pattern": "48 8B C4 55 48 8D 68 98 48 81 EC 60 01 00 00 80 3D ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 48 89 58 08 33 C9 48 89 70 10 45 33 DB"
         }
       ]
     }
@@ -80,6 +129,45 @@
     },
     "taming/NetworkWildlife.isEatingFoodBait": {
       "value": 17
+    },
+    "taming/DynamicWildlife.hasSensedFoodBait": {
+      "value": 140
+    },
+    "taming/DynamicWildlife.foodBaitNeedinessTimeStamp": {
+      "value": 120
+    },
+    "taming/Actor.size": {
+      "value": 3832
+    },
+    "taming/Actor.interactionHostId": {
+      "value": 120
+    },
+    "taming/Actor.interactionHostType": {
+      "value": 128
+    },
+    "taming/Actor.interactionOfferId": {
+      "value": 136
+    },
+    "taming/InteractionOfferRuntime.size": {
+      "value": 56
+    },
+    "taming/InteractionOfferRuntime.lastAcceptTime": {
+      "value": 0
+    },
+    "taming/InteractionOfferRuntime.overrideSequence": {
+      "value": 12
+    },
+    "taming/InteractionOfferRuntime.lastAcceptGuest": {
+      "value": 24
+    },
+    "taming/InteractionOfferRuntime.offerId": {
+      "value": 40
+    },
+    "taming/ActorInput.size": {
+      "value": 456
+    },
+    "taming/ActorInput.triggerContext": {
+      "value": 8
     }
   },
   "features": {
@@ -107,6 +195,30 @@
         "taming/TamingSetup.size",
         "taming/Wildlife.size",
         "taming/Wildlife.tamingSetup"
+      ]
+    },
+    "taming.native_flow": {
+      "symbols": [
+        "taming/BaitSensor",
+        "taming/EatBait",
+        "taming/PursueBait",
+        "taming/StateTransition",
+        "taming/StepEvents",
+        "taming/SyncedSequenceEmit",
+        "taming/TransitionTable"
+      ],
+      "constants": [
+        "taming/Actor.interactionHostId",
+        "taming/Actor.interactionHostType",
+        "taming/Actor.interactionOfferId",
+        "taming/Actor.size",
+        "taming/DynamicWildlife.foodBaitNeedinessTimeStamp",
+        "taming/DynamicWildlife.hasSensedFoodBait",
+        "taming/InteractionOfferRuntime.lastAcceptGuest",
+        "taming/InteractionOfferRuntime.lastAcceptTime",
+        "taming/InteractionOfferRuntime.offerId",
+        "taming/InteractionOfferRuntime.overrideSequence",
+        "taming/InteractionOfferRuntime.size"
       ]
     }
   }

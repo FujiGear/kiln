@@ -468,6 +468,37 @@ Kiln.TamingRefundsForfeitedEvent.Definition.get -> string!
 Kiln.TamingRefundsForfeitedEvent.Paid.get -> System.Collections.Generic.IReadOnlyList<Kiln.CostReceipt!>!
 Kiln.TamingRefundsForfeitedEvent.Cause.get -> string!
 override Kiln.TamingRefundsForfeitedEvent.ToString() -> string!
+Kiln.NativeTamingState.TamedBy.init -> void
+Kiln.NativeTamingState.LastStepBy.get -> Kiln.PlayerRef?
+Kiln.NativeTamingState.LastStepBy.init -> void
+Kiln.NativeTamingState.CreatureId.get -> string?
+Kiln.NativeTamingState.CreatureId.init -> void
+Kiln.NativeTamingProgressEvent.By.get -> Kiln.PlayerRef?
+Kiln.NativeTamingProgressEvent.CreatureId.get -> string?
+Kiln.NativeTamedEvent.TamedBy.get -> Kiln.PlayerRef?
+Kiln.NativeTamedEvent.StepsBy.get -> System.Collections.Generic.IReadOnlyList<Kiln.PlayerRef>!
+Kiln.NativeTamedEvent.CreatureId.get -> string?
+Kiln.NativeTamedOutcome
+Kiln.NativeTamedOutcome.Keep = 0 -> Kiln.NativeTamedOutcome
+Kiln.NativeTamedOutcome.Remove = 1 -> Kiln.NativeTamedOutcome
+Kiln.NativeTamingHook
+Kiln.NativeTamingHook.<Clone>$() -> Kiln.NativeTamingHook!
+Kiln.NativeTamingHook.Equals(Kiln.NativeTamingHook? other) -> bool
+Kiln.NativeTamingHook.NativeTamingHook() -> void
+Kiln.NativeTamingHook.Progress.get -> System.Action<Kiln.NativeTamingProgressEvent!>?
+Kiln.NativeTamingHook.Progress.init -> void
+Kiln.NativeTamingHook.BaitEaten.get -> System.Action<Kiln.NativeBaitEatenEvent!>?
+Kiln.NativeTamingHook.BaitEaten.init -> void
+Kiln.NativeTamingHook.Tamed.get -> System.Func<Kiln.NativeTamedEvent!, Kiln.NativeTamedOutcome>?
+Kiln.NativeTamingHook.Tamed.init -> void
+override Kiln.NativeTamingHook.Equals(object? obj) -> bool
+override Kiln.NativeTamingHook.GetHashCode() -> int
+override Kiln.NativeTamingHook.ToString() -> string!
+static Kiln.NativeTamingHook.operator !=(Kiln.NativeTamingHook? left, Kiln.NativeTamingHook? right) -> bool
+static Kiln.NativeTamingHook.operator ==(Kiln.NativeTamingHook? left, Kiln.NativeTamingHook? right) -> bool
+const Kiln.NativeTaming.ObserveCapability = "taming.native_observe" -> string!
+[KILNX002]static Kiln.NativeTaming.PetStep(Kiln.EntityId creature, Kiln.PlayerRef by) -> Kiln.NativeStepResult!
+static Kiln.NativeTaming.Hook(string! creature, Kiln.NativeTamingHook! hook) -> System.IDisposable!
 Kiln.TamingCostView.Item.get -> Kiln.ItemId
 Kiln.TamingCostView.Item.init -> void
 Kiln.TamingCostView.Taken.get -> int

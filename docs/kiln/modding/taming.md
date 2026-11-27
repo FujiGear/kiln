@@ -148,8 +148,18 @@ A wild dog, cat, goat, bunny, catdeer, turkey, yak, capybara or sanddigger tames
 3. at its required steps it becomes a farm animal.
 
 Kiln does not change any of it. `NativeTaming.Read` shows where an animal is, the native events report progress and the
-tame, and `NativeTaming.PetStep` (experimental, KILNX002: not yet proven to make the game count a step; opt in with
-`NoWarn` KILNX002) lets a server mod drive it. `NativeTaming.PlaceBait` is refused until a lab proves a bait the game
-senses (`taming.native_bait` off): today the player places the bait with the game's own bait item. A `NativeStep` in a definition
-follows the game's count, so your taming can be the game's, Kiln's, or both. The game does not record who tamed an animal:
-your mod decides that.
+tame, and `NativeTaming.PetStep` lets a server mod make a step (the game counts it: lab-proven; still experimental,
+KILNX002, until a real client shows the pet animation; opt in with `NoWarn` KILNX002). `NativeTaming.PlaceBait` is
+refused until a lab proves a bait the game senses (`taming.native_bait` off): the player throws the bait with the game's
+own bait item, and that one the animal senses and eats (lab-proven with a bot player). A `NativeStep` in a definition
+follows the game's count, so your taming can be the game's, Kiln's, or both.
+
+**Who made a step.** The game keeps no owner, but Kiln reads who petted from the game's own state while the step happens:
+`NativeTamingProgressEvent.By`, and `NativeTamedEvent.TamedBy` with `StepsBy` for the tame (`taming.native_observe`).
+`NativeTaming.PetStep(creature, player)` makes the server's step that player's. What an owner means is still your mod's
+choice: these say who petted.
+
+**Your own creature.** `NativeTaming.Hook("my-mod:fox", new NativeTamingHook { Progress = ..., Tamed = ... })` routes the
+game's taming of your creature (a creature block on a tameable wild animal's body, or any creatures registry id or
+prefix) to your mod, and its `Tamed` answer says whether the game's farm animal stays (`Keep`, the default) or goes
+(`Remove`: you made something of your own of it, such as a pet record).

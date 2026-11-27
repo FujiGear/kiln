@@ -17,7 +17,7 @@ Kiln's sample is only a sample.
 |---|---|
 | Side | server (the authoritative world) |
 | Threads | every `Taming.*` and `NativeTaming.*` call on the tick thread |
-| Capabilities | `kiln.taming` (definitions: a mod defines its tamings when it loads, before any world runs), `taming.steps` (Kiln's steps: the attempts, while a server world runs), `taming.native` (the game's taming read and driven: sigdb), `taming.native_observe` (who tamed a native animal: **off**, not proven); an attempt of a definition also needs the rows of its steps: `items.costs.exact` (feed), `items.costs.wear` (tool), `taming.native` (native), `pets.records` (a definition that names a pet) |
+| Capabilities | `kiln.taming` (definitions: a mod defines its tamings when it loads, before any world runs), `taming.steps` (Kiln's steps: the attempts, while a server world runs), `taming.native` (the game's taming read and driven: sigdb), `taming.native_flow` (sigdb: the natural flow and the layouts who-made-a-step reads), `taming.native_observe` (who made a native step: on where `taming.native` and `taming.native_flow` are), `taming.progress.server` / `taming.progress.client` (each owner's view of their attempts, channel `kiln:taming`); an attempt of a definition also needs the rows of its steps: `items.costs.exact` (feed), `items.costs.wear` (tool), `taming.native` (native), `pets.records` (a definition that names a pet) |
 | Costs | [item-costs.md](item-costs.md): `ItemCosts.Take` for feed steps, `ItemCosts.Wear` for tool steps, `ItemCosts.Refund` for refunds |
 | Binds to | [pets.md](pets.md): a tame of a definition with `Pet` grants a Kiln.Pets record |
 | Game research | [docs/re/taming.md](../../re/taming.md): the game's taming (wildlife, bait, petting, the farm transformation) |
@@ -201,8 +201,9 @@ offer.
 |---|---|
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
 | `NativeTaming.PlaceBait(creature)` | would place its own favourite bait. **Refused until proven** (`taming.native_bait` off, policy; KILNX002): a bait spawned from its template has no bait marker, the lab's simulated dog did not sense it, and a player could pick it up as a free item, so it throws and spawns nothing |
-| `NativeTaming.PetStep(creature)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), so the game may count the step itself (refused unless it eats its bait and needs steps). **Experimental (KILNX002)**: the refusals are lab-proven; that the game counts the step is not, so `Ok` means only that the sequence started (watch `NativeTamingProgressEvent`) |
-| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens: progress (a step or a startle), the farm transformation, a bait eaten with or without a step |
+| `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2); **experimental (KILNX002)** until a real client shows the pet animation. With `by`, the step is that player's |
+| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step |
+| `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
 | `NativeStep` in a definition | Kiln's attempt waits for the game's own count, so a mod chooses native, Kiln steps, or both |
 
 What is tameable is registry data, the creatures registry's `tameable` (read only), `tamingSteps` (live: every animal of
@@ -210,9 +211,33 @@ the entry, at once) and `favoriteBait` (read only) fields ([registries/creatures
 [docs/re/taming.md](../../re/taming.md) 8). A mod changes how many pettings an animal takes there, never through a game
 member.
 
-Who tamed a native animal is not known: the game records no player for a step.
-`NativeTamingState.TamedBy` is always null, and `taming.native_observe` stays off until a lab with a signed-in player
-shows where the petting player can be read.
+**Who made a step** (`taming.native_observe`). The game keeps no owner, but while a step happens its own state names the
+petting player ([docs/re/taming.md](../../re/taming.md) 9): the guest whose acceptance of the animal's offer is new
+(`InteractionOfferRuntime.lastAcceptData`), and the player whose interaction sequence has the animal as its host
+(`Actor.currentAction.triggerContext.interactionHostId`; the game's own `SyncedSequenceEvent` names that player as the one
+who triggered the animal's pet sequence, whose `TameWildlifeEvent` is the step). The watch reads both while an animal
+eats, and gives a counted step to the petter it saw within 10 s before it (each step needs its own petting):
+`NativeTamingProgressEvent.By`, `NativeTamingState.LastStepBy`. The tame names who made its last step
+(`NativeTamedEvent.TamedBy`, `NativeTamingState.TamedBy`) and every player who made one (`NativeTamedEvent.StepsBy`).
+`NativeTaming.PetStep(creature, by)` makes the server's step `by`'s. What counts is what Kiln watched: a step it did not
+see (no listener, another world session) has no name, and a mod that needs an owner decides with these.
+
+**A mod's creature** (`NativeTaming.Hook(creature, hook)`). The events carry the animal's Kiln id
+(`CreatureId`: a mod's creature block, `my-mod:fox`, when the animal is one, else its creatures registry id). A hook on an
+id (an exact id, or a prefix with `*`; one hook per id, the most specific applies) gets the animal's steps
+(`Progress`), its finished baits (`BaitEaten`) and its tame (`Tamed`), and decides what becomes of the farm animal:
+`NativeTamedOutcome.Keep` (the default: the game's farm animal stays) or `Remove` (the mod made its own result, such as a
+pet record, and Kiln removes the farm animal's body). A hook that throws counts as the default. A creature runs the
+game's taming when its body is a tameable wild animal's (the creatures registry's `tameable`); an enemy's body has no such
+program.
+
+```csharp
+NativeTaming.Hook("my-mod:fox", new NativeTamingHook
+{
+    Progress = e => Log.Info($"{e.By} petted {e.Creature}: {e.After}/{e.Required}"),
+    Tamed = e => e.TamedBy is { } who && MakeMyPet(who, e.Creature) ? NativeTamedOutcome.Remove : NativeTamedOutcome.Keep,
+});
+```
 
 ## Tests
 
