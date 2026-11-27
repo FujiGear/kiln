@@ -6838,6 +6838,7 @@
         "KilnSavesApi": {
           "align": 8,
           "fields": {
+            "gate_table": 64,
             "header": 0,
             "next_event": 24,
             "path": 40,
@@ -6847,7 +6848,7 @@
             "stage_progress": 56,
             "status": 8
           },
-          "size": 64
+          "size": 72
         },
         "KilnSavesStatus": {
           "align": 8,
@@ -6876,7 +6877,7 @@
           "size": 128
         }
       },
-      "sha256": "7353f4f8c8c7a372d12197fd9318d205b7595bb7793e487961eff1691d883953"
+      "sha256": "baedb12f4c74a732c2c7943d290ed86b3ee3b78e8a826de0bc9fed98a54b1572"
     },
     "native/core/abi/services/kiln_screen.h": {
       "function_macros": [],
@@ -10860,7 +10861,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "e0f1dcedff9d25054a2bcf9b75d1ff752bfe3b517d5dd7e5450a4beb2a4af97a",
+    "src/layout.rs": "8f9bc72061882e0bb7c90a66c0a920d5cd76c5f7817973b659074b65a99f5922",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10919,7 +10920,7 @@
     "src/services/kiln_repl.rs": "49a43d82f7481a93068e9f63735be39c0420ad3b8945338ed84369debc2689e1",
     "src/services/kiln_routines.rs": "c8465a921ab6157d0e176802cfb3e6fa09c2ea2ecd23220ef2643309561b148b",
     "src/services/kiln_rules.rs": "074b85bf024b8c53bfa21e7744ff4005fe6ebfa78c7aa5ccb3bc077cff3bc37b",
-    "src/services/kiln_saves.rs": "0922e2870dc677c62608ab13147e609e5ea9d5109c34ea271e2e569874a1576b",
+    "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
     "src/services/kiln_screen.rs": "16e368975e8826d818a3647791e26b2d35443263f8044e3e482f3eb97a49299e",
     "src/services/kiln_settings.rs": "c88c9e2771d5f520cfe37a07feab6eaa0a9d6aa8b6abb8a7b0efcaf0eeee68c7",
     "src/services/kiln_skills_client.rs": "77c319c395ef94591f37bfb76a007a25a5b8a3f8f971a9613fb01bf133de21ed",
