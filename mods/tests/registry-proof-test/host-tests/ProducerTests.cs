@@ -50,6 +50,15 @@ public class ProducerTests
     public void A_config_kind_is_its_types(string? type, bool named, string? expected) =>
         Assert.Equal(expected, (string?)Call("KindOfConfigType", type, named));
 
+    // dev.32 J1c (lab f0d824be: every item config counted "unknown"): kiln.gamedata gives a config named by its id as its value,
+    // whose "type" is the value's (keen::sint32); the config's own type is "configType"
+    [Theory]
+    [InlineData("""{"path":"impactValues.0x5e34f09b","type":"keen::sint32","value":8,"config":true,"configType":"keen::impact::ScaledSint32ImpactConfig"}""", "keen::impact::ScaledSint32ImpactConfig")]
+    [InlineData("""{"path":"impactValues.0xaf236ece","type":"keen::sint32","value":53}""", null)]
+    [InlineData("""{"path":"impactValues.0x5e34f09b","absent":true}""", null)]
+    public void A_configs_own_type_is_its_config_type(string json, string? expected) =>
+        Assert.Equal(expected, (string?)Call("ConfigTypeIn", JsonNode.Parse(json)));
+
     // dev.32 J1c: every kind is sampled: a whole-number kind as a whole round trip and its fractional refusal, the others as one
     // round trip; a mode's kind is the mode without "-refusal"
     [Fact]

@@ -360,7 +360,8 @@ Content.OnReady(_ =>
   ```
 - `GameDataEntry`: `Id`, `Name`, `Guid`, `Modified`, `IsClone`, `Address`; `Get(path)` / `Original(path)` →
   `ContentValue`; `GetNumber`; `GetJson(path)` (any node: `{path, type, value, original, writable, address}`, an array
-  for `[*]`, `{"absent": true}` for a config not there yet); `Set(path, double | long | int | bool | TimeSpan | string |
+  for `[*]`, `{"absent": true}` for a config not there yet; a config named by its alias or id reads as its value, with
+  `config: true` and `configType`, the config's own type: since 0.2.0-dev.32); `Set(path, double | long | int | bool | TimeSpan | string |
   Guid)`; `SetJson(path, json)` (any pack value; returns the leaves changed); `Reset(path)`; `Fields(prefix?, limit?)`;
   `Config(alias)` (`GameDataConfig`: `Exists`, `Get`, `Original`, `Set`, `Reset`); `Event(type, k)` (`GameDataEvent`:
   `Time`, `Duration`, `Get`, `SetJson`).

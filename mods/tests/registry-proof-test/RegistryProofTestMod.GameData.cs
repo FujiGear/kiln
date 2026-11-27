@@ -109,7 +109,7 @@ public sealed unsafe partial class RegistryProofTestMod
             // dev.32 J1c: the kind is the config's type's (a scaled config is a kind of its own); an enum config (impacts.pushBack:
             // the game's name) has one type per enum
             string? type = null;
-            try { type = (string?)e.GetJson(configs + "." + id)?["type"]; }
+            try { type = ConfigTypeIn(e.GetJson(configs + "." + id)); }
             catch (Exception) { }
             var kind = type is not null ? KindOfConfigType(type, v.Name is not null) : v.Type switch
             {

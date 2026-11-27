@@ -281,18 +281,23 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     }
 
     /// <summary>The game's type of the config at <paramref name="configPath"/> (<c>impactValues.0x&lt;id&gt;</c>) on one entry, as
-    /// kiln.gamedata gives it (GetJson's "type"); null when it cannot be read.</summary>
+    /// kiln.gamedata gives it (GetJson's "configType": a config named by its id reads as its value, whose "type" is the value's);
+    /// null when it cannot be read.</summary>
     private static string? ConfigTypeOf(Probed e, string configPath)
     {
         try
         {
-            if (e.Data is { } d) return (string?)d.GetJson(configPath)?["type"];
+            if (e.Data is { } d) return ConfigTypeIn(d.GetJson(configPath));
             foreach (var g in new[] { Content.ItemData.Get(e.Guid), Content.ItemData.Get(e.Name) })
-                if (g is not null && g.Guid == e.Guid) return (string?)g.GetJson(configPath)?["type"];
+                if (g is not null && g.Guid == e.Guid) return ConfigTypeIn(g.GetJson(configPath));
         }
         catch (Exception) { }
         return null;
     }
+
+    /// <summary>The config's own type in kiln.gamedata's JSON of a config path (lab f0d824be: "type" is its value's, keen::sint32,
+    /// so every entry counted unknown before this read "configType").</summary>
+    internal static string? ConfigTypeIn(JsonNode? json) => json is JsonObject o ? (string?)o["configType"] : null;
 
     /// <summary>dev.32 J1c: an impact config's kind by its type (namespaces or not), kilnctl's CONFIG_KIND_TABLE
     /// (runner/kilnctl roundtrip.rs): a scaled config (a gem's values, grown with its level) is a kind of its own, as its value
@@ -334,7 +339,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             if (hex.Length == 32) keys.Add(new Guid(Convert.FromHexString(hex)).ToString());
             foreach (var k in keys)
                 if (Content.ItemData.Get(k) is { } g)
-                    return KindOfConfigType((string?)g.GetJson(path[..^".value".Length])?["type"], g.Get(path).Name is not null);
+                    return KindOfConfigType(ConfigTypeIn(g.GetJson(path[..^".value".Length])), g.Get(path).Name is not null);
         }
         catch (Exception) { }
         return null;
