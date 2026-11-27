@@ -9,7 +9,7 @@
 
 namespace kc::registry::gen {
 
-enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct };
+enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct, Map };
 enum class Applies : uint8_t { Now = 1, WorldLoad = 2, Restart = 3 };  // KILN_REGISTRY_APPLIES_*
 enum class Ops : uint8_t { None, Set, Number, List, Indexed };  // Indexed: a list of fixed length, edited per element
 enum class Side : uint8_t { Both, Server, Client };
@@ -37,6 +37,7 @@ struct Field {
     int32_t length_offset;
     Side side = Side::Both;  // which game process reads the field
     const char* joined_client = "unknown";  // additive schema metadata, not local applies
+    bool raw = false;      // a raw map (dev.32 R2d, kind Map): the raw tier, what a key means is not proven
 };
 
 struct Registry {
