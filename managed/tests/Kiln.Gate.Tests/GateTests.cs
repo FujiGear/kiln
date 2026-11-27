@@ -293,6 +293,12 @@ public sealed class GateTests : IDisposable
         int read = -1;
         try { read = Gate.Read(Health, key); } catch (Exception e) { Assert.Fail($"error diag: read threw {e.GetType().Name}: {e.Message} (handle {Health.Handle})"); }
         Assert.True(read == 250, $"error diag: read {read}");
+        // every scalar type reads its own type (a ?: chain once boxed them all as double)
+        Assert.Equal(250L, Gate.Read(new GateField<long>("creatureState", "health"), key));
+        Assert.Equal(250u, Gate.Read(new GateField<uint>("creatureState", "health"), key));
+        Assert.Equal(250.0, Gate.Read(new GateField<double>("creatureState", "health"), key));
+        Assert.Equal(250f, Gate.Read(new GateField<float>("creatureState", "health"), key));
+        Assert.True(Gate.Read(new GateField<bool>("creatureState", "health"), key));
         Assert.Throws<KilnUnavailableException>(() => Gate.Read(Health, GateKey.Of(new EntityId(10))));
         var weather = new GateField<string>("worldState", "weather");
         var text = Gate.Read(weather, GateKey.World);

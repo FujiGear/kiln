@@ -438,15 +438,18 @@ internal static class GateValues
         return v;
     }
 
+    // one branch per type: a chain of ?: would take double as its type and box every number as one (a cast to int then throws)
     public static T From<T>(GateNative.Value v)
     {
-        object r = typeof(T) == typeof(bool) ? v.Type == GateNative.CvFloat ? v.F != 0 : v.I != 0
-            : typeof(T) == typeof(int) ? checked((int)(v.Type is GateNative.CvFloat or GateNative.CvTime ? Math.Round(v.F) : v.I))
-            : typeof(T) == typeof(long) ? v.Type is GateNative.CvFloat or GateNative.CvTime ? (long)Math.Round(v.F) : v.I
-            : typeof(T) == typeof(uint) ? checked((uint)(v.Type is GateNative.CvFloat or GateNative.CvTime ? Math.Round(v.F) : v.I))
-            : typeof(T) == typeof(float) ? (float)(v.Type is GateNative.CvFloat or GateNative.CvTime ? v.F : v.I)
-            : typeof(T) == typeof(double) ? v.Type is GateNative.CvFloat or GateNative.CvTime ? v.F : v.I
-            : throw new ArgumentException($"{typeof(T).Name} is read as JSON (Gate.ReadJson)");
+        var real = v.Type is GateNative.CvFloat or GateNative.CvTime;
+        object r;
+        if (typeof(T) == typeof(bool)) r = real ? v.F != 0 : v.I != 0;
+        else if (typeof(T) == typeof(int)) r = checked((int)(real ? Math.Round(v.F) : v.I));
+        else if (typeof(T) == typeof(long)) r = real ? (long)Math.Round(v.F) : v.I;
+        else if (typeof(T) == typeof(uint)) r = checked((uint)(real ? Math.Round(v.F) : v.I));
+        else if (typeof(T) == typeof(float)) r = (float)(real ? v.F : v.I);
+        else if (typeof(T) == typeof(double)) r = real ? v.F : v.I;
+        else throw new ArgumentException($"{typeof(T).Name} is read as JSON (Gate.ReadJson)");
         return (T)r;
     }
 
