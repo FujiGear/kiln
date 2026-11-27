@@ -1,0 +1,247 @@
+// SPDX-License-Identifier: MIT
+// Effect replay at the join (0.2.0-dev.32, J3c; docs/kiln/network.md "Effect replay at the join"). A ShroudForge or EML package whose Lua
+// a game update broke can be replayed from its recorded effect, opted in per package on each side
+// (docs/kiln/modding/registries/README.md "Effect replay"). Each side's start knows, per package its change journal lists, whether the
+// package ran, was replayed (and from which record) or failed and was not replayed; HELLO and WELCOME carry that as one handshake property,
+// and the server names every package that one side replays and the other does not, so the player is told which package and what to do
+// instead of only "registry boot values differ". Mechanism, not policy: a difference alone never refuses a join. The server (network.json
+// replaySync) or a mod (Network.ReplaySync) can turn on replay sync: a joining Kiln client then opts in, in its own opt-in file, each
+// package the server replays, and is told a restart applies it (it replays from its own record; a record is never sent).
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Kiln;
+
+internal static partial class ReplayGate
+{
+    /// <summary>The handshake property: <c>1:</c> then <c>&lt;who&gt;=r:&lt;16 hex&gt;</c> (replayed, the record's digest), <c>=a</c> (its Lua
+    /// ran) or <c>=f</c> (its Lua failed and it is not replayed), comma-separated in ordinal order of who (<c>shroudforge:&lt;id&gt;</c>,
+    /// <c>eml:&lt;id&gt;</c>). <c>1:</c> alone: the start lists no package. Absent: an older Kiln, or a start whose stage did not run.</summary>
+    internal const string Key = "kiln.registry.replay";
+    /// <summary>WELCOME: <c>1</c> when the server's replay sync is on.</summary>
+    internal const string SyncKey = "kiln.registry.replay.sync";
+    internal const int MaxValueBytes = 2048;
+
+    internal enum State { Ran, Replayed, Failed }
+    internal readonly record struct Package(State State, string Record);
+
+    [GeneratedRegex("^(shroudforge|eml):[A-Za-z0-9._-]{1,80}$")]
+    private static partial Regex WhoPattern();
+
+    /// <summary>Tests: this process's encoded property instead of Kiln.Host's.</summary>
+    internal static Func<string?>? TestSource;
+    private static Func<string?>? _host;
+
+    private static string? HostValue()
+    {
+        try
+        {
+            if (_host is null)
+            {
+                var host = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Kiln.Host");
+                var method = host?.GetType("Kiln.Host.BootFingerprint")?.GetMethod("ReplayCurrent", BindingFlags.Static | BindingFlags.NonPublic, Type.EmptyTypes);
+                if (method?.ReturnType == typeof(string)) _host = method.CreateDelegate<Func<string?>>();
+            }
+            return _host?.Invoke();
+        }
+        catch (Exception) { return null; }
+    }
+
+    private static int _cutLogged;
+
+    /// <summary>This process's property value, or null when its start has none (an older native service, no stage).</summary>
+    internal static string? Own()
+    {
+        try
+        {
+            if (TestSource is { } test) return test() is { } v && Decode(v) is not null ? v : null;
+            if (HostValue() is not { } json) return null;
+            using var doc = JsonDocument.Parse(json);
+            var value = FromSync(doc.RootElement, out var left);
+            if (left > 0 && Interlocked.Exchange(ref _cutLogged, 1) == 0)
+                NetEngine.Log(LogLevel.Warn, $"effect replay: {left} package(s) do not fit the handshake ({MaxValueBytes} bytes): they are not compared at the join");
+            return value;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>The property's value from the registry's start snapshot's <c>replaySync</c> object
+    /// (<c>{"format": 1, "packages": [{"who", "state": "ran"|"replayed"|"failed", "record"}]}</c>): null when it is not one. Whole entries
+    /// within <see cref="MaxValueBytes"/>; <paramref name="left"/>: how many did not fit (they are not compared).</summary>
+    internal static string? FromSync(JsonElement sync, out int left)
+    {
+        left = 0;
+        if (sync.ValueKind != JsonValueKind.Object ||
+            !sync.TryGetProperty("format", out var f) || f.ValueKind != JsonValueKind.Number || f.GetInt32() != 1 ||
+            !sync.TryGetProperty("packages", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        var rows = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var p in list.EnumerateArray())
+        {
+            if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("who", out var w) || w.GetString() is not { } who || !WhoPattern().IsMatch(who) ||
+                !p.TryGetProperty("state", out var s)) continue;
+            var record = p.TryGetProperty("record", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() : null;
+            var code = s.GetString() switch
+            {
+                "ran" => "a",
+                "failed" => "f",
+                "replayed" when record is { Length: 16 } && record.AsSpan().IndexOfAnyExcept("0123456789abcdef") < 0 => "r:" + record,
+                _ => null,
+            };
+            if (code != null) rows.TryAdd(who, code);
+        }
+        var sb = new StringBuilder("1:");
+        var first = true;
+        foreach (var (who, code) in rows)
+        {
+            var cost = (first ? 0 : 1) + who.Length + 1 + code.Length;
+            if (sb.Length + cost > MaxValueBytes) { left++; continue; }
+            if (!first) sb.Append(',');
+            sb.Append(who).Append('=').Append(code);
+            first = false;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>A peer's property back: who -> state. Null: absent, malformed or another version (compares nothing).</summary>
+    internal static Dictionary<string, Package>? Decode(string? value)
+    {
+        if (value is null || !value.StartsWith("1:", StringComparison.Ordinal) || value.Length > MaxValueBytes) return null;
+        var d = new Dictionary<string, Package>(StringComparer.Ordinal);
+        foreach (var part in value[2..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var eq = part.LastIndexOf('=');
+            if (eq <= 0) return null;
+            var who = part[..eq];
+            var code = part[(eq + 1)..];
+            if (!WhoPattern().IsMatch(who) || d.ContainsKey(who)) return null;
+            Package? p = code switch
+            {
+                "a" => new Package(State.Ran, ""),
+                "f" => new Package(State.Failed, ""),
+                _ when code.StartsWith("r:", StringComparison.Ordinal) && code.Length == 18 && code.AsSpan(2).IndexOfAnyExcept("0123456789abcdef") < 0 =>
+                    new Package(State.Replayed, code[2..]),
+                _ => null,
+            };
+            if (p is null) return null;
+            d[who] = p.Value;
+        }
+        return d;
+    }
+
+    /// <summary>"big_stacks (ShroudForge package)", as the Conflicts page names one.</summary>
+    internal static string Label(string who)
+    {
+        var colon = who.IndexOf(':');
+        var kind = who[..colon] == "eml" ? "EML package" : "ShroudForge package";
+        return $"{who[(colon + 1)..]} ({kind})";
+    }
+
+    /// <summary>One sentence per package that one side replays and the other does not (or both replay from different records), for
+    /// the player (WELCOME warnings) and the server's log. Empty when either side sent nothing (an older peer) or they agree.
+    /// <paramref name="sync"/>: the server's replay sync is on (the client follows it: a restart applies it).</summary>
+    internal static List<string> Differences(string? server, string? client, bool sync)
+    {
+        var lines = new List<string>();
+        var s = Decode(server);
+        var c = Decode(client);
+        if (s is null || c is null) return lines;
+        foreach (var who in s.Keys.Union(c.Keys).OrderBy(k => k, StringComparer.Ordinal))
+        {
+            var hs = s.TryGetValue(who, out var sp);
+            var hc = c.TryGetValue(who, out var cp);
+            var sr = hs && sp.State == State.Replayed;
+            var cr = hc && cp.State == State.Replayed;
+            var name = Label(who);
+            if (sr && cr)
+            {
+                if (sp.Record != cp.Record)
+                    lines.Add($"Effect replay differs: this server and your game replay different recorded effects of {name} (recorded from other files or game builds). " +
+                              "Its values on your game may differ from the server's.");
+            }
+            else if (sr)
+            {
+                var yours = !hc ? "your game does not have that package"
+                          : cp.State == State.Ran ? "its Lua ran on your game instead"
+                          : "your game does not replay it (not opted in there, or no record of it)";
+                lines.Add($"Effect replay differs: this server replays the recorded effect of {name}, whose Lua does not run on its game build; {yours}. " +
+                          (sync ? "This server syncs effect replay: your game opts it in too; restart the game to replay it."
+                                : "To match the server, opt it in on your game (Kiln Launcher, Conflicts page, Effect replay) and restart the game."));
+            }
+            else if (cr)
+            {
+                var theirs = !hs ? "this server does not have that package"
+                           : sp.State == State.Ran ? "its Lua runs on the server"
+                           : "the server does not replay it (not opted in there, or no record of it)";
+                lines.Add($"Effect replay differs: your game replays the recorded effect of {name}; {theirs}. Its values on your game may differ from the server's.");
+            }
+        }
+        return lines;
+    }
+
+    // ---- replay sync (the client's side) ----
+
+    /// <summary>Tests: the opt-in file's path instead of <c>kiln/data/content/registry/replay/opt-in.json</c>.</summary>
+    internal static string? TestOptInPath;
+    internal static string OptInPath() => TestOptInPath ?? Path.Combine(KilnPaths.Root, "data", "content", "registry", "replay", "opt-in.json");
+
+    /// <summary>A joined client of a server whose replay sync is on: every package the server replays is opted in in this game's own opt-in
+    /// file (the others it holds are kept; a file it cannot read is never written over). Returns the line for the player (null: nothing
+    /// to change). The start's stage reads the file, so a restart applies it; this game replays from its own record of the package.</summary>
+    internal static string? Follow(string? server, out string? error)
+    {
+        error = null;
+        var s = Decode(server);
+        if (s is null) return null;
+        var want = s.Where(kv => kv.Value.State == State.Replayed).Select(kv => kv.Key).OrderBy(k => k, StringComparer.Ordinal).ToList();
+        if (want.Count == 0) return null;
+        var path = OptInPath();
+        JsonObject doc;
+        try
+        {
+            if (File.Exists(path))
+            {
+                var node = JsonNode.Parse(File.ReadAllText(path));
+                if (node is not JsonObject o || o["format"]?.GetValue<int>() != 1 || o["packages"] is not JsonObject)
+                    return Fail(out error, $"{path} is not an effect replay opt-in file this Kiln reads: it is left as it is");
+                doc = o;
+            }
+            else doc = new JsonObject { ["format"] = 1, ["packages"] = new JsonObject() };
+        }
+        catch (Exception e)
+        {
+            return Fail(out error, $"{path} cannot be read ({e.Message}): it is left as it is");
+        }
+        var packages = (JsonObject)doc["packages"]!;
+        var added = new List<string>();
+        foreach (var who in want)
+        {
+            if (packages[who] is JsonValue v && v.TryGetValue<bool>(out var on) && on) continue;
+            packages[who] = true;
+            added.Add(who);
+        }
+        if (added.Count == 0) return null;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, doc.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception e)
+        {
+            return Fail(out error, $"{path} could not be written ({e.Message})");
+        }
+        var names = string.Join(", ", added.Select(Label));
+        return $"This server syncs effect replay: your game now opts in {names} as the server does; restart the game to replay {(added.Count == 1 ? "it" : "them")} " +
+               "(from your game's own record; without one nothing is replayed)";
+    }
+
+    private static string? Fail(out string? error, string why)
+    {
+        error = why;
+        return null;
+    }
+}

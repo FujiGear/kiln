@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: MIT
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Kiln.Network.Tests;
+
+/// <summary>Effect replay at the join (0.2.0-dev.32, J3c; docs/kiln/network.md "Effect replay at the join"): the
+/// <c>kiln.registry.replay</c> property from the start snapshot's <c>replaySync</c>, its decoder, the sentences for the player, and replay
+/// sync on the client (its own opt-in file: the server's replayed packages added, the others kept, an unreadable file never written over).
+/// The server's decision through a hello: BootGateTests.</summary>
+public sealed class ReplayGateTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "kiln-replaygate-" + Guid.NewGuid().ToString("N"));
+
+    public ReplayGateTests() => ReplayGate.TestOptInPath = Path.Combine(_dir, "replay", "opt-in.json");
+
+    public void Dispose()
+    {
+        ReplayGate.TestOptInPath = null;
+        try { Directory.Delete(_dir, true); } catch (IOException) { }
+    }
+
+    private static string? Encode(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return ReplayGate.FromSync(doc.RootElement, out _);
+    }
+
+    [Fact]
+    public void The_property_lists_each_package_in_order_with_its_state()
+    {
+        var v = Encode("""
+            {"format": 1, "packages": [
+              {"who": "shroudforge:zeta", "state": "ran"},
+              {"who": "eml:alpha", "state": "replayed", "record": "0123456789abcdef"},
+              {"who": "shroudforge:Beta", "state": "failed"},
+              {"who": "shroudforge:bad id", "state": "ran"},
+              {"who": "shroudforge:nodigest", "state": "replayed"}]}
+            """);
+        Assert.Equal("1:eml:alpha=r:0123456789abcdef,shroudforge:Beta=f,shroudforge:zeta=a", v);
+        var d = ReplayGate.Decode(v)!;
+        Assert.Equal(ReplayGate.State.Replayed, d["eml:alpha"].State);
+        Assert.Equal("0123456789abcdef", d["eml:alpha"].Record);
+        Assert.Equal(ReplayGate.State.Failed, d["shroudforge:Beta"].State);
+        Assert.Equal("1:", Encode("""{"format": 1, "packages": []}"""));
+        Assert.Null(Encode("""{"format": 2, "packages": []}"""));
+    }
+
+    [Fact]
+    public void The_property_keeps_to_its_budget_in_whole_entries()
+    {
+        var rows = string.Join(",", Enumerable.Range(0, 200).Select(i => $$"""{"who": "shroudforge:package_{{i:000}}_with_a_long_name", "state": "ran"}"""));
+        using var doc = JsonDocument.Parse("{\"format\": 1, \"packages\": [" + rows + "]}");
+        var v = ReplayGate.FromSync(doc.RootElement, out var left)!;
+        Assert.True(v.Length <= ReplayGate.MaxValueBytes && left > 0);
+        Assert.Equal(200 - left, ReplayGate.Decode(v)!.Count);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("2:shroudforge:a=a")]
+    [InlineData("1:shroudforge:a=x")]
+    [InlineData("1:shroudforge:a=r:12")]
+    [InlineData("1:other:a=a")]
+    [InlineData("1:shroudforge:a=a,shroudforge:a=f")]
+    public void A_malformed_or_unknown_part_compares_nothing(string? value)
+    {
+        Assert.Null(ReplayGate.Decode(value));
+        Assert.Empty(ReplayGate.Differences(value, "1:shroudforge:a=r:0123456789abcdef", false));
+    }
+
+    [Fact]
+    public void Each_difference_names_the_package_and_what_to_do()
+    {
+        const string server = "1:shroudforge:big_stacks=r:0123456789abcdef,eml:quiet=a,eml:both=r:1111111111111111";
+        var lines = ReplayGate.Differences(server, "1:shroudforge:big_stacks=f,eml:quiet=r:2222222222222222,eml:both=r:3333333333333333", false);
+        Assert.Equal(3, lines.Count);
+        Assert.Contains(lines, l => l.Contains("this server and your game replay different recorded effects of both (EML package)", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("this server replays the recorded effect of big_stacks (ShroudForge package)", StringComparison.Ordinal) &&
+                                    l.Contains("not opted in there", StringComparison.Ordinal) && l.Contains("Conflicts page", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("your game replays the recorded effect of quiet (EML package); its Lua runs on the server", StringComparison.Ordinal));
+        Assert.Empty(ReplayGate.Differences(server, server, false));
+        Assert.Empty(ReplayGate.Differences("1:eml:x=f", "1:", false));  // neither replays: nothing differs in replay
+        Assert.Contains("restart the game to replay it", Assert.Single(ReplayGate.Differences("1:eml:x=r:0123456789abcdef", "1:", true)));
+    }
+
+    [Fact]
+    public void Replay_sync_opts_in_what_the_server_replays_and_keeps_the_rest()
+    {
+        var path = ReplayGate.OptInPath();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """{"format": 1, "packages": {"eml:mine": true, "shroudforge:big_stacks": false}}""");
+        var line = ReplayGate.Follow("1:shroudforge:big_stacks=r:0123456789abcdef,eml:other=a", out var error);
+        Assert.Null(error);
+        Assert.Contains("big_stacks (ShroudForge package)", line);
+        Assert.Contains("restart the game", line);
+        var doc = JsonNode.Parse(File.ReadAllText(path))!;
+        Assert.Equal(1, doc["format"]!.GetValue<int>());
+        Assert.True(doc["packages"]!["shroudforge:big_stacks"]!.GetValue<bool>());
+        Assert.True(doc["packages"]!["eml:mine"]!.GetValue<bool>());
+        Assert.Null(doc["packages"]!["eml:other"]);
+        Assert.Null(ReplayGate.Follow("1:shroudforge:big_stacks=r:0123456789abcdef", out error));  // already opted in: nothing to say
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public void Replay_sync_writes_a_new_file_and_never_over_an_unreadable_one()
+    {
+        var path = ReplayGate.OptInPath();
+        Assert.NotNull(ReplayGate.Follow("1:eml:a=r:0123456789abcdef", out _));
+        Assert.True(JsonNode.Parse(File.ReadAllText(path))!["packages"]!["eml:a"]!.GetValue<bool>());
+        File.WriteAllText(path, "{ not json");
+        Assert.Null(ReplayGate.Follow("1:eml:b=r:0123456789abcdef", out var error));
+        Assert.Contains("left as it is", error);
+        Assert.Equal("{ not json", File.ReadAllText(path));
+        Assert.Null(ReplayGate.Follow("1:eml:b=a", out error));  // the server replays nothing: nothing is written
+        Assert.Null(error);
+    }
+}

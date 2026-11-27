@@ -176,6 +176,45 @@ order differ**, with the same resulting values); it is never refused, warned abo
 data-only registry packs too, without requiring an `OnBoot` override. It does not transfer boot values or rebuild them
 after joining.
 
+### Effect replay at the join
+
+Next release (0.2.0-dev.32). A ShroudForge or EML package whose Lua a game update broke can be replayed from its recorded
+effect ([registries README](modding/registries/README.md#effect-replay-of-shroudforge-and-eml-packages-opt-in-next-release)),
+opted in per package on each side. Each side's start knows, for every package its change journal lists, whether its Lua
+ran, it was replayed (and from which record) or its Lua failed and it was not replayed, and sends that in HELLO and WELCOME
+as `kiln.registry.replay`: `1:` then `<who>=a` (ran), `<who>=f` (failed, not replayed) or `<who>=r:<16 hex digits>`
+(replayed; the first 16 hex digits of the SHA-256 of the record it was replayed from), comma-separated in order of `who`
+(`shroudforge:<id>`, `eml:<id>`), at most 2048 bytes in whole entries (kiln.log says once when some do not fit; those are
+not compared). `1:` alone: the start lists no package. A peer that sends nothing (an older Kiln, a start whose stage did not
+run) compares nothing; an older peer ignores the property.
+
+The server compares the two. For every package one side replays and the other does not, or both replay from different
+records, it adds a line for the player to the WELCOME warnings (the Kiln menu's Network page, the client's kiln.log) and to
+its log line for the join:
+
+| Server | Client | Line (start) |
+|---|---|---|
+| replays | its Lua failed, not replayed | Effect replay differs: this server replays the recorded effect of big_stacks (ShroudForge package), whose Lua does not run on its game build; your game does not replay it (not opted in there, or no record of it). To match the server, opt it in on your game (Kiln Launcher, Conflicts page, Effect replay) and restart the game. |
+| replays | its Lua ran | ... ; its Lua ran on your game instead. ... |
+| replays | does not have it | ... ; your game does not have that package. ... |
+| does not replay it | replays | Effect replay differs: your game replays the recorded effect of big_stacks (ShroudForge package); its Lua runs on the server (or: the server does not replay it, does not have that package). Its values on your game may differ from the server's. |
+| replays | replays another record | Effect replay differs: this server and your game replay different recorded effects of big_stacks (ShroudForge package) ... |
+
+A difference alone never refuses a join (mechanism, not policy: live values reach a Kiln client through ContentSync, a
+stand-in's included). When the registry boot values differ too ([above](#registry-boot-values-and-order)), the first such line
+is added to that message, so a REJECT under `modSync: refuse` names the package. `modSync: off` shows no warnings, as for the
+other checks; the server's log line still names them.
+
+**Replay sync.** A server's operator (`"replaySync": true` in `network.json`) or a mod on the server
+(`Network.ReplaySync = true`; false takes back only that mod's request) can turn on replay sync. Default: off, each game keeps
+its player's own opt-ins. With it on, WELCOME also carries `kiln.registry.replay.sync` = `1`, the server's lines end "This server
+syncs effect replay: your game opts it in too; restart the game to replay it.", and the joining Kiln client adds every package
+the server replays to its own opt-in file (`kiln/data/content/registry/replay/opt-in.json`, the others it holds kept; a file it
+cannot read is left as it is, and kiln.log says why), with one more WELCOME warning and a kiln.log line: "This server syncs
+effect replay: your game now opts in big_stacks (ShroudForge package) as the server does; restart the game to replay it (from
+your game's own record; without one nothing is replayed)". No record is sent: a client replays from its own record of the
+package, under every rule a replay keeps (another game build than its record's, the same package files).
+
 ## NPC bodies at the join
 Since 0.2.0-dev.31. An NPC block with a body of its own ([modding/npc-blocks.md](modding/npc-blocks.md)) is built by each
 side's game at its start: model, skeleton, graph and motion sequences. A player whose game built it differently, or not at
@@ -452,6 +491,7 @@ for (var r = lease.Receive(4100, buffer); r.Ok; r = lease.Receive(4100, buffer))
   "modSync": "warn",          // off | warn | refuse; leave it out for the default (see Policy above)
   "versionMatch": "exact",    // exact | major (semver major; 0.x: same minor) | any
   "requireKiln": false,
+  "replaySync": false,        // joining Kiln clients opt in the packages this server replays (Effect replay at the join)
   "optionalMods": [],
   "kickReason": 1,            // the game's login error shown to refused players (1 Version, 5 Generic)
   "handshakeTimeoutSeconds": 20,  // in game without a HELLO, only on a build without the gate

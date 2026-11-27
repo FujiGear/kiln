@@ -793,8 +793,6 @@ decision D6: mechanism, not policy).
   (`replay.sf.<id>`), an old boot document's relative change of one of its fields, or no record at all: nothing of the
   package is replayed, and `replay` says why (`refused`). A start that cannot read the base records nothing (`none`; the
   next start tries again).
-- **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
-  follow the game's own new values where the package set a field (the recorded value is set as it was). A data pack's
 - **Saves checks, whole:** a replayed package's own values are judged against the value under them on every field of it,
   restart and live, at the stage (next release; before, a live field only at the world's load, field by field): a field
   whose edit would change what saves hold in a way Kiln refuses (a narrower level range) refuses the package whole. At
@@ -803,13 +801,13 @@ decision D6: mechanism, not policy).
   longer converts) takes every live layer of the package off for that world. `registry.json` `replay` then says `refused`
   ("refused in this world: ..."), one refusal row names the package and the field, and kiln.log says so once; its restart
   fields keep what the start wrote until the next start, which judges the package again.
-  value on a live field (items, recipes) sits below every registry edit, a stand-in's too, while the package's own archive
-  value sat below the pack: on such a field the replayed value wins over the pack, and the Conflicts page says so (a
-  parity difference not yet closed). The saves check of a live field runs at the world's load, field by field: one that
-  refuses a replayed value there leaves that field alone and the rest of the package replayed (restart fields are
-  checked at the stage, and refuse the package whole). Each side keeps its own records, so a joined client replays only what it recorded
-  and opted in itself; boot fields a replay changes take part in the join's comparison as any registry edit does, so a
-  side that replays and one that does not show as registry boot values that differ (opt the package in on both).
+- **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
+  follow the game's own new values where the package set a field (the recorded value is set as it was). Each side keeps
+  its own records, so a joined client replays only what it recorded and opted in itself; boot fields a replay changes take
+  part in the join's comparison as any registry edit does. The join names every package one side replays and the other
+  does not, and a server (or a mod on it) can turn on replay sync, so joining Kiln clients opt in what it replays
+  ([network.md](../../network.md#effect-replay-at-the-join), next release). A joined Kiln client gets the server's live
+  values through ContentSync, a stand-in's included.
 
 ### Native callback and owner lifetime
 

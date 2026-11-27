@@ -71,6 +71,19 @@ internal static class BootFingerprint
         catch (Exception) { return null; } // an older/unavailable native service supplies no additive part
     }
 
+    /// <summary>Effect replay at the join (0.2.0-dev.32): the start snapshot's <c>replaySync</c> object, as JSON text (Kiln.Network's
+    /// ReplayGate encodes it for the handshake), or null when the native stage gives none (an older kiln-content.dll).</summary>
+    internal static string? ReplayCurrent()
+    {
+        try
+        {
+            if (RegistrySource?.Invoke() is not { } text) return null;
+            using var doc = JsonDocument.Parse(text);
+            return doc.RootElement.TryGetProperty("replaySync", out var sync) && sync.ValueKind == JsonValueKind.Object ? sync.GetRawText() : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>The fingerprint of mod <paramref name="modId"/> (folder <paramref name="directory"/>) over the envelope's
     /// <paramref name="collectors"/> (collector -> [{owner, key, document}]) and its blocks files' resource patches: lower-case SHA-256 hex.</summary>
     internal static string Of(string modId, string directory, JsonObject collectors)

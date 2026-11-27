@@ -142,6 +142,8 @@ internal static class BootGate
         var properties = new Dictionary<string, string>(StringComparer.Ordinal);
         if (value.Length != 0) properties[Key] = value;
         if (RegistryOwn() is { } registry) properties[RegistryKey] = registry;
+        if (ReplayGate.Own() is { } replay) properties[ReplayGate.Key] = replay;  // effect replay at the join (0.2.0-dev.32)
+        if (NetEngine.ReplaySyncOn) properties[ReplayGate.SyncKey] = "1";          // read by a client from WELCOME only
         return properties;
     }
 
