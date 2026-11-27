@@ -124,6 +124,12 @@ Kiln, and nothing Kiln reads is written.
   the node `map-actions-sample.remove-base`).
 - `mods/tests/map-actions-test`: the lab command `maplab` serves the sample's actions for a lab bot through
   `MapActionsLab` (lab only, `KILNX001`, needs `kiln/control/map.lab`).
+- Lab (dev.32, 2026-11-27, dedicated server `dev32-map`, two lab bots and a tools/nettest lab peer; 17 of 17 checks):
+  `teleport-here` refused for a 'least' bot ("only an admin may do this") and done for an admin bot (moved onto the
+  ground at the clicked x, z); `remove-base` refused for the 'least' bot and for another mod's marker, done for the
+  admin (the base's Flame Altar removed, the base gone); a lab peer's request over the `kiln:map` v1 wire answered on the
+  wire (refused: a lab peer has no player, so the identity is the connection's). The client half (clicks, the popup,
+  the view) needs a game client and is not proven.
 - Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe),
   `native/services/markers/tests/run.sh` (`map_hits_test`), `managed/tests/Kiln.Map.Tests`.
 
