@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.SettingFlags.OutsideGameRange = 128 -> Kiln.SettingFlags
+Kiln.SettingInfo.OutsideGameRange.get -> bool

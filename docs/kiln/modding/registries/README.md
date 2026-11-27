@@ -100,9 +100,10 @@ XHL Unlimited Gifting Range (`limits.giftingRange`), More Flame Altars' altars a
 patches still edit them), and what those mods do beyond a number (Enemy Difficulty Limits' wider perception, More Flame Altars'
 merged bases): those stay their own hooks.
 
-Two paths agree on the difficulty bounds: where a mod set `difficulty.<setting>.min` or `.max`, Kiln's settings service
-(`Kiln.Settings`, kiln.settings) takes that bound in place of its own range, so a value the game keeps at start is one
-`Settings.Set` accepts ([services/settings.md](../../services/settings.md#the-registrys-bounds-since-dev32)).
+Kiln's settings service (`Kiln.Settings`, kiln.settings) reports the difficulty bounds as each setting's own range
+(`Min`/`Max`, a bound another mod set here included) and, since 0.2.0-dev.32, limits no mod's value to them: for a value a
+Kiln mod sets outside them it widens the bound as that mod's own layer here (stage final, source `kiln.settings`) from the
+next start, so the game keeps the value ([services/settings.md](../../services/settings.md#no-limits-for-mods-since-020-dev32)).
 
 A mod's own hook of the same game check as a `limits` value (More Flame Altars' altars above 16 with `beyondSixteen`, next to
 `limits.maxAltars`) is never refused: both hooks stay in one chain and the first one answers. Kiln warns in kiln.log and reports

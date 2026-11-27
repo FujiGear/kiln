@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
-// kiln.settings: the difficulty bounds of Kiln's registry (bounds.h).
+// kiln.settings: the game's own ranges, what a setting can store, and the bounds Kiln widens for mods' values (bounds.h).
 #include "bounds.h"
 
+#include <cfloat>
 #include <cmath>
+#include <cstdio>
+#include <iterator>
 
 #include "nlohmann/json.hpp"
-#include "services/kiln_settings.h"
 
 namespace kset {
 
@@ -15,6 +17,24 @@ std::string lower(std::string s) {
     for (char& c : s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     return s;
+}
+
+std::string num(double v) {
+    char b[64];
+    std::snprintf(b, sizeof b, "%.6g", v);
+    return b;
+}
+
+// "<setting>.min" / "<setting>.max": the setting's part and the bound, or false
+bool split_field(const std::string& f, std::string* setting, std::string* bound) {
+    const size_t dot = f.rfind('.');
+    if (dot == std::string::npos || dot == 0 || dot + 1 >= f.size()) return false;
+    *setting = f.substr(0, dot);
+    *bound = f.substr(dot + 1);
+    if (*bound != "min" && *bound != "max") return false;
+    for (char c : *setting)
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return false;
+    return true;
 }
 
 }  // namespace
@@ -30,33 +50,179 @@ std::map<std::string, RegistryBound> registry_bounds(const std::string& report) 
         const nlohmann::json* field = row.contains("field") ? &row["field"] : nullptr;
         if (!reg || !reg->is_string() || *reg != "difficulty" || !id || !id->is_string() || *id != "game:difficulty" || !field || !field->is_string())
             continue;
-        const std::string f = field->get<std::string>();
-        const size_t dot = f.rfind('.');
-        if (dot == std::string::npos || dot == 0) continue;
-        const std::string bound = f.substr(dot + 1), setting = lower(f.substr(0, dot));
-        if (bound != "min" && bound != "max") continue;
+        std::string setting, bound;
+        if (!split_field(field->get<std::string>(), &setting, &bound)) continue;
+        setting = lower(setting);
         if (!row.contains("result") || !row["result"].is_number()) continue;
         const double v = row["result"].get<double>();
         if (!std::isfinite(v)) continue;
         const std::string by = row.contains("winner") && row["winner"].is_string() ? row["winner"].get<std::string>() : std::string();
+        // the game's own: the last writer that is not one of kiln.settings' layers, else the base
+        std::optional<double> game;
+        bool layered = false;
+        if (row.contains("writers") && row["writers"].is_array())
+            for (const nlohmann::json& w : row["writers"]) {
+                if (!w.is_object()) continue;
+                const bool ours = w.contains("source") && w["source"].is_string() && w["source"].get<std::string>() == kLayerSource;
+                layered = layered || ours;
+                if (!ours && w.contains("value") && w["value"].is_number() && std::isfinite(w["value"].get<double>())) game = w["value"].get<double>();
+            }
+        if (!game && row.contains("base") && row["base"].is_object() && row["base"].contains("value") && row["base"]["value"].is_number())
+            game = row["base"]["value"].get<double>();
+        if (!game || !layered) game = v;  // no layer of kiln.settings decided it: the result is the game's own
         RegistryBound& b = out[setting];
         (bound == "min" ? b.min : b.max) = v;
         (bound == "min" ? b.min_by : b.max_by) = by;
+        (bound == "min" ? b.game_min : b.game_max) = *game;
     }
     return out;
 }
 
-void effective_range(uint32_t kind, double cat_min, double cat_max, const RegistryBound* b, double* lo, double* hi) {
+void effective_range(uint32_t kind, double cat_min, double cat_max, const RegistryBound* b, double* lo, double* hi, bool game) {
     *lo = cat_min;
     *hi = cat_max;
     if (!b) return;
     const double unit = kind == KILN_SETTING_DURATION ? 1e9 : 1.0;  // the registry's durations are seconds, kiln.settings' ns
-    if (b->min) *lo = *b->min * unit;
-    if (b->max) *hi = *b->max * unit;
+    const std::optional<double>& bmin = game && b->game_min ? b->game_min : b->min;
+    const std::optional<double>& bmax = game && b->game_max ? b->game_max : b->max;
+    if (bmin) *lo = *bmin * unit;
+    if (bmax) *hi = *bmax * unit;
     if (*lo <= *hi) return;
     // crossed: the registry's bound decides (where both are the registry's, the max: the game keeps a value at most there)
-    if (b->max) *lo = *hi;
+    if (bmax) *lo = *hi;
     else *hi = *lo;
+}
+
+bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_signed, const KilnSettingValue& in, KilnSettingValue* out,
+              std::string* why) {
+    *out = KilnSettingValue{};
+    out->kind = kind;
+    if (in.kind > KILN_SETTING_DURATION) return *why = name + ": unknown value kind", false;
+    const bool given_float = in.kind == KILN_SETTING_FLOAT || (in.kind == 0 && kind == KILN_SETTING_FLOAT);
+    if (kind == KILN_SETTING_FLOAT) {
+        const double x = given_float ? in.number : static_cast<double>(in.integer);
+        if (!std::isfinite(x))
+            return *why = name + ": not a finite number (enshrouded_server.json and the registry's bounds are JSON, which has no NaN or infinity)",
+                   false;
+        if (std::fabs(x) > static_cast<double>(FLT_MAX)) return *why = name + ": " + num(x) + " is beyond what the game's float32 holds", false;
+        out->number = x;
+        out->integer = static_cast<int64_t>(x);
+        return true;
+    }
+    int64_t i = in.integer;
+    if (given_float) {
+        if (!std::isfinite(in.number) || in.number != std::floor(in.number) || std::fabs(in.number) > 9e15)
+            return *why = name + ": needs a whole number", false;
+        i = static_cast<int64_t>(in.number);
+    }
+    out->integer = i;
+    out->number = static_cast<double>(i);
+    switch (kind) {
+        case KILN_SETTING_BOOL:
+            if (i != 0 && i != 1) return *why = name + ": on or off (1 or 0)", false;
+            return true;
+        case KILN_SETTING_INT: {
+            if (width == 0 || width >= 8) return true;  // 64 bits: any whole number
+            const double bits = static_cast<double>(width * 8);
+            const double lo = is_signed ? -std::ldexp(1.0, static_cast<int>(bits) - 1) : 0.0;
+            const double hi = is_signed ? std::ldexp(1.0, static_cast<int>(bits) - 1) - 1 : std::ldexp(1.0, static_cast<int>(bits)) - 1;
+            if (static_cast<double>(i) < lo || static_cast<double>(i) > hi)
+                return *why = name + ": " + std::to_string(i) + " does not fit the game's " + std::to_string(width * 8) + "-bit field (" + num(lo) +
+                              " to " + num(hi) + ")",
+                       false;
+            return true;
+        }
+        default:  // DURATION: any 64-bit nanosecond count; ENUM: the caller checks the option
+            return true;
+    }
+}
+
+bool outside(uint32_t kind, double lo, double hi, const KilnSettingValue& v) {
+    if (kind == KILN_SETTING_FLOAT) return v.number < lo - 1e-6 || v.number > hi + 1e-6;
+    if (kind == KILN_SETTING_INT || kind == KILN_SETTING_DURATION)
+        return static_cast<double>(v.integer) < lo || static_cast<double>(v.integer) > hi;
+    return false;
+}
+
+std::optional<Widening> widening(const std::string& setting, uint32_t kind, double lo, double hi, const KilnSettingValue& v) {
+    if (!outside(kind, lo, hi, v)) return std::nullopt;
+    const double x = kind == KILN_SETTING_FLOAT      ? v.number
+                     : kind == KILN_SETTING_DURATION ? static_cast<double>(v.integer) / 1e9
+                                                     : static_cast<double>(v.integer);
+    const double above = kind == KILN_SETTING_FLOAT ? v.number : static_cast<double>(v.integer);
+    Widening w;
+    w.raise = above > hi;
+    w.field = setting + (w.raise ? ".max" : ".min");
+    w.value = x;
+    return w;
+}
+
+Store parse_store(const std::string& text) {
+    Store out;
+    const nlohmann::json doc = nlohmann::json::parse(text, nullptr, false, true);
+    if (!doc.is_object() || doc.value("format", 0) != 1 || !doc.contains("mods") || !doc["mods"].is_object()) return out;
+    for (const auto& [mod, fields] : doc["mods"].items()) {
+        if (mod.empty() || !fields.is_object()) continue;
+        for (const auto& [field, value] : fields.items()) {
+            std::string setting, bound;
+            if (!split_field(field, &setting, &bound) || !value.is_number() || !std::isfinite(value.get<double>())) continue;
+            out[mod][field] = value.get<double>();
+        }
+    }
+    for (auto it = out.begin(); it != out.end();) it = it->second.empty() ? out.erase(it) : std::next(it);
+    return out;
+}
+
+std::string store_json(const Store& store) {
+    nlohmann::json mods = nlohmann::json::object();
+    for (const auto& [mod, fields] : store) {
+        nlohmann::json f = nlohmann::json::object();
+        for (const auto& [field, value] : fields) f[field] = value;
+        mods[mod] = std::move(f);
+    }
+    nlohmann::json doc = {{"format", 1},
+                          {"about", "kiln.settings: the difficulty bounds Kiln widens, per mod, for the values the mod set outside the game's own "
+                                    "range, so the game keeps them at the next start (the registry's units: durations in seconds). Kiln.Host "
+                                    "submits them at each start as the mod's layer in the difficulty registry, for the mods that are installed. "
+                                    "docs/kiln/services/settings.md"},
+                          {"mods", std::move(mods)}};
+    return doc.dump(2) + "\n";
+}
+
+bool note(Store& store, const std::string& mod, const std::string& setting, const std::optional<Widening>& w) {
+    bool changed = false;
+    auto it = store.find(mod);
+    if (it != store.end()) {
+        for (const char* b : {".min", ".max"}) {
+            const std::string f = setting + b;
+            auto at = it->second.find(f);
+            if (at == it->second.end() || (w && w->field == f && at->second == w->value)) continue;
+            it->second.erase(at);
+            changed = true;
+        }
+    }
+    if (w) {
+        auto& fields = store[mod];
+        auto at = fields.find(w->field);
+        if (at == fields.end() || at->second != w->value) fields[w->field] = w->value, changed = true;
+    } else if (it != store.end() && it->second.empty()) {
+        store.erase(it);
+    }
+    return changed;
+}
+
+bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi) {
+    const nlohmann::json doc = nlohmann::json::parse(schema, nullptr, false);
+    if (!doc.is_object() || !doc.contains("registries") || !doc["registries"].is_object()) return false;
+    const nlohmann::json& regs = doc["registries"];
+    if (!regs.contains(registry) || !regs[registry].is_object() || !regs[registry].contains("fields")) return false;
+    const nlohmann::json& fields = regs[registry]["fields"];
+    if (!fields.is_object() || !fields.contains(field) || !fields[field].is_object()) return false;
+    const nlohmann::json& f = fields[field];
+    if (!f.contains("min") || !f.contains("max") || !f["min"].is_number() || !f["max"].is_number()) return false;
+    *lo = f["min"].get<double>();
+    *hi = f["max"].get<double>();
+    return true;
 }
 
 bool read_all(const std::function<KilnResult(char*, size_t, size_t*)>& fn, std::string* out, KilnResult* rc) {

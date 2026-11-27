@@ -741,10 +741,13 @@ bool api_ws_set(const char* key, double value, uint32_t flags) {
     std::lock_guard lock(g_ws_mutex);
     const WsEntry* e = key ? ws_find_locked(key) : nullptr;
     if (!e) return refuse(m, "world_setting_set", format("unknown setting %s", key ? key : "?").c_str()), false;
+    // dev.32 (owner 2026-11-27, "no limits for mods"): no range, only what the setting can store (kiln.settings refuses the rest
+    // when the queued change is written: a whole number that does not fit the field, an option that is not in the list)
     const bool whole = e->kind != KILN_SETTING_FLOAT && e->kind != KILN_SETTING_DURATION;
-    if (!std::isfinite(value) || value < e->min - 1e-9 || value > e->max + 1e-9 || (whole && value != std::floor(value))) {
+    if (!std::isfinite(value) || (whole && value != std::floor(value))) {
         refuse(m, "world_setting_set",
-               format("%s: allowed %g to %g%s", e->key.c_str(), e->min, e->max, whole ? " (whole)" : "").c_str());
+               format("%s: %s (the game's own range is %g to %g; a value outside it is allowed)", e->key.c_str(),
+                      whole ? "needs a whole number" : "not a finite number", e->min, e->max).c_str());
         return false;
     }
     if ((flags & EMF_WS_PERSIST) && !g_ws_persist_slot)

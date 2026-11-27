@@ -24,27 +24,61 @@ and on request writes them back to `enshrouded_server.json` so they survive one.
    the old file stays as `enshrouded_server.json.kiln-backup`. The server reads the file when it starts (and rewrites
    it in its own format then).
 
-No setting needs a restart on the server. Values are checked against the ranges in the server's
-`enshrouded_server_readme.txt`; out of range is refused (never clamped) with a message that names the range.
-`anyValue: true` skips that check (still sane for the type: factors 0–100, durations 1 s–24 h, valid options; never
-narrower than the setting's own range).
+No setting needs a restart on the server. A mod's value is not limited to a range (since 0.2.0-dev.32, below): it is
+refused only where its kind or its storage needs it, never clamped. `anyValue: true` is needed only for a setting Kiln
+does not know on this game build (`SettingFlags.Unknown`).
 
 Readiness: the settings are found at the end of the server's first world step, which is when Kiln loads mods. So
 `Settings.Ready` is false during a mod's first `OnLoad`; one step later it is true. The game's own programs start a few
 seconds later still (when the scene switches to Run); a change made before that is simply used from then on.
 
-### The registry's bounds (since dev.32)
+### No limits for mods (since 0.2.0-dev.32)
 
-A mod can change a setting's bounds through Kiln's `difficulty` registry
-(`difficulty.<setting>.min` / `.max`, [registries/difficulty.md](../modding/registries/difficulty.md)); the game keeps a
-world's own (Custom) settings inside those bounds when it reads them at start. Where a mod set a bound that way (or an
-older Kiln path under the registry did), kiln.settings takes it in place of the readme's for that setting, so the two
-agree: with `difficulty.enemyDamageFactor.max` raised to 10, `Set("enemyDamageFactor", 8)` is accepted (it was refused
-above the readme's 5), and a bound a mod lowered refuses what the game would no longer keep. `Min`/`Max` and the refusal
-text show the bound in use, and kiln.log names it once (`settings: enemyDamageFactor: allowed 0.25 to 10 from the
-registry's difficulty bounds (<mod>; the table's 0.25 to 5)`). Bounds no mod set keep the readme's ranges, as before
-(the game's own bounds are narrower in places: `enemyDamageFactor` 2.5, docs/re/settings.md section 8). kiln.settings reads
-them once, from the registry's report at the end of its start stage (`report_json`), so they are what this start's game got.
+Owner decision of 2026-11-27: "no limits for mods, allow them to break things". `Settings.Set` / `TrySet` (and the C
+table's `set`) refuse a value only where its kind or its storage needs it:
+- a factor: a number, finite, that the game's float32 holds. NaN and infinity stay refused because the formats a setting
+  goes through are JSON (`enshrouded_server.json`, which `Save()` writes, and the registry's bounds below), which has
+  neither;
+- a whole number (`flameLevelFogRemoval`): a whole number that fits the game's field (a byte: 0 to 255);
+- a duration: a whole number of nanoseconds (any 64-bit count; `"45m"` and `TimeSpan` as before);
+- a switch: on or off; an enum: one of its options.
+
+A value outside the game's own range is set like any other:
+- **Min/Max** report the game's own range: the bounds of Kiln's `difficulty` registry
+  (`difficulty.<setting>.min` / `.max`, [registries/difficulty.md](../modding/registries/difficulty.md)), which the game
+  keeps a world's own (Custom) settings inside when it reads them at start. A bound another mod set through the registry
+  counts (with `difficulty.enemyDamageFactor.max` raised to 10, Max is 10); the bounds Kiln widens below do not. Where
+  the registry cannot say (no kiln.registry, a bound not mapped on this build), the server readme's range stands. They
+  differ in places: `enemyDamageFactor` is 2.5 in the game and 5 in the readme (docs/re/settings.md section 8). kiln.log
+  names the ones that differ once, at the start.
+- **`SettingInfo.OutsideGameRange`** (`SettingFlags.OutsideGameRange`, C `KILN_SETTING_F_OUTSIDE`) is true while the
+  value is outside Min..Max.
+- **kiln.log** says it once per setting: `settings: enemyDamageFactor: <mod> set 8, outside the game's own range 0.25 to
+  2.5 (...); Kiln widens difficulty.enemyDamageFactor.max for <mod> ...`.
+- **It sticks.** The game would take a Custom value back inside its bounds at the next start. So when a Kiln mod sets a
+  value outside them, Kiln widens that bound for the mod, as the mod's own layer in the difficulty registry:
+  - kiln.settings keeps the widened bounds per mod in `kiln/state/settings-bounds.json`
+    (`{"format": 1, "mods": {"<mod>": {"enemyDamageFactor.max": 8}}}`, the registry's units: durations in seconds). The
+    mod's latest value decides: a value back inside the range drops its widening of that setting; `Reset` counts as a
+    set of the world's own value.
+  - At each start Kiln.Host submits them, before the registry's stage, as each installed mod's batch (stage `final`,
+    source `kiln.settings`; a raised max is `{"min": 8, "raiseOnly": true}`, so a bound another mod set higher stays).
+    registry.json shows the widened bound with the mod as its writer. A mod that is not installed at a start gets no
+    layer (kiln.log says whose were left out): removing the mod removes it, as for any registry edit.
+  - The value itself survives a restart the way any setting does: `Save()` writes it into `enshrouded_server.json`
+    (a client-hosted world keeps it in its save). With the widened bound the game keeps it there.
+  - A bound reaches as far as the registry's field does (`float 0..10000`, durations up to 7 days, `flameLevelFogRemoval`
+    0 to 255): a value beyond it is set live, kiln.log says how far the game keeps it after a restart.
+  - Only a Kiln mod's value gets a layer (its owner from Kiln.Host). A native plugin's value is set live as well; at the
+    next start the game takes it back into its range.
+- **For mods only.** An operator's changes keep their ranges: the game's own admin menu keeps the game's bounds; the
+  launcher's server settings (the Servers page and kiln-manage, which edit `enshrouded_server.json`) keep their own
+  table, as before; the launcher's live world settings (Kiln.Admin's `settings_set`) refuse a value outside the game's
+  own range, Min..Max (`enemyDamageFactor: allowed 0.25 to 2.5 (the game's own range; ...)`), so an operator's change never
+  gets a widened bound.
+
+kiln.settings reads the bounds once, at the end of its start stage (the registry's report and its resolved values), so
+they are what this start's game got.
 
 ## C#
 
@@ -57,7 +91,9 @@ var change = Settings.Set("enemyDamageFactor", 2.5);  // -> SettingChange { Befo
 Settings.Set("weatherFrequency", "Rare");             // option by name (any case) or value
 Settings.Set("dayTimeDuration", TimeSpan.FromMinutes(45));   // or 2700000000000 (ns) or "45m"
 Settings.Set("enableDurability", false);
-if (!Settings.TrySet("playerStaminaFactor", 9, out _, out var why)) Log.Warn(why); // "playerStaminaFactor: allowed 0.25 to 4"
+if (!Settings.TrySet("playerStaminaFactor", double.NaN, out _, out var why)) Log.Warn(why); // "playerStaminaFactor: not a finite number ..."
+Settings.Set("enemyDamageFactor", 8);                 // above the game's 2.5: set, kept after a restart (see above)
+if (Settings.Info("enemyDamageFactor").OutsideGameRange) Log.Info("beyond the game's own range");
 
 foreach (var s in Settings.All)                       // SettingInfo: Name, Group, Kind, Value, Initial, Default,
     Log.Info($"{s.Name} = {s.Value} ({s.Effect})");   //   Min, Max, Options, Flags (Live, PlayersRead, NextEvent, ...)
@@ -72,7 +108,7 @@ var st = Settings.Status;                             // Ready, Revision, Resend
 ```
 
 - Everything except `Available`, `Ready`, `Status` and `Revision` runs on the tick thread (mods are called there).
-- Exceptions: `ArgumentException` (value refused; the message says why), `KeyNotFoundException` (no such setting),
+- Exceptions: `ArgumentException` (value refused for its kind or storage; the message says why), `KeyNotFoundException` (no such setting),
   `InvalidOperationException` (not ready yet / wrong thread), `KilnUnavailableException` naming `kiln.settings`
   (service unavailable on this build; a `NotSupportedException`, as before), `IOException` from `Save`.
 - The contract (dev.27, [contract.md](../modding/contract.md)): server side only (`[ServerOnly]`). Capability rows
@@ -94,7 +130,9 @@ var st = Settings.Status;                             // Ready, Revision, Resend
 | `settings_set {path, value}` → `{path, before, after}` | `var c = Settings.Set(path, value)` (value as the JSON element) → `{ path, before = c.Before, after = c.After }`; `ArgumentException.Message` is the user-facing refusal |
 | "Make permanent" | `Settings.Save()` |
 
-`Settings.All` provides names, ranges and option lists from the game (options from reflection, ranges from the readme).
+`Settings.All` provides names, ranges and option lists from the game (options from reflection, ranges from the game's
+difficulty bounds, else the readme). `settings_set` is an operator's change: since 0.2.0-dev.32 Kiln.Admin refuses a
+number outside Min..Max itself before it calls `Settings.TrySet` (which limits no mod's value).
 
 ## C (native services and plugins)
 

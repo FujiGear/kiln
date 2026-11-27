@@ -35,7 +35,8 @@ public enum SettingFlags
     PlayersRead = 0x02,
     /// <summary>Applies to what happens next (a spawn, a death, a loot roll), not to the past.</summary>
     NextEvent = 0x04,
-    /// <summary><see cref="SettingInfo.Min"/>/<see cref="SettingInfo.Max"/> are the server readme's documented range.</summary>
+    /// <summary><see cref="SettingInfo.Min"/>/<see cref="SettingInfo.Max"/> are the setting's range: the game's own (Kiln's
+    /// <c>difficulty</c> registry, since mod API 0.2.28), else the server readme's documented one.</summary>
     DocumentedRange = 0x08,
     /// <summary>A field of this game build that Kiln does not know: writable only with <c>anyValue</c>.</summary>
     Unknown = 0x10,
@@ -43,6 +44,10 @@ public enum SettingFlags
     Changed = 0x20,
     /// <summary>The live effect was observed in a Kiln lab.</summary>
     Verified = 0x40,
+    /// <summary>The value is outside <see cref="SettingInfo.Min"/>..<see cref="SettingInfo.Max"/>, the game's own range: a mod set
+    /// it (Kiln does not limit mods' values), and the game keeps it at the next start through that mod's widened bound in Kiln's
+    /// <c>difficulty</c> registry. Mod API 0.2.28.</summary>
+    OutsideGameRange = 0x80,
 }
 
 /// <summary>One game setting with its current value. Values are JSON-friendly: <see cref="bool"/>, <see cref="double"/>,
@@ -57,10 +62,12 @@ public enum SettingFlags
 /// <param name="Initial">The world's own value: what the settings held when Kiln first read them.
 /// <see cref="Settings.Reset"/> goes back to it.</param>
 /// <param name="Default">The game's "Default" preset value (from the server readme); null when it is not known.</param>
-/// <param name="Min">The lowest value <see cref="Settings.Set"/> accepts without <c>anyValue</c>. For a duration,
-/// nanoseconds; for an enum, the lowest option value.</param>
-/// <param name="Max">The highest value <see cref="Settings.Set"/> accepts without <c>anyValue</c>. For a duration,
-/// nanoseconds; for an enum, the highest option value.</param>
+/// <param name="Min">The lowest value of the game's own range: the bound of Kiln's <c>difficulty</c> registry (with other mods'
+/// edits of it, without the bounds Kiln widens for mods' values), else the server readme's. Not a limit since mod API 0.2.28:
+/// <see cref="Settings.Set"/> takes values outside it (<see cref="OutsideGameRange"/>). For a duration, nanoseconds; for an
+/// enum, the lowest option value.</param>
+/// <param name="Max">The highest value of the game's own range (as <paramref name="Min"/>). For a duration, nanoseconds; for an
+/// enum, the highest option value.</param>
 /// <param name="Options">The option names of an enum setting, in the game's order; empty for the other kinds.</param>
 /// <param name="Offset">The setting's byte offset in the game's settings block (for diagnostics).</param>
 public sealed record SettingInfo(
@@ -84,6 +91,9 @@ public sealed record SettingInfo(
     public bool PlayersRead => (Flags & SettingFlags.PlayersRead) != 0;
     /// <summary>True when the value differs from the world's own value (<see cref="SettingFlags.Changed"/>).</summary>
     public bool Changed => (Flags & SettingFlags.Changed) != 0;
+    /// <summary>True when the value is outside <see cref="Min"/>..<see cref="Max"/>, the game's own range
+    /// (<see cref="SettingFlags.OutsideGameRange"/>): a mod set it. Mod API 0.2.28.</summary>
+    public bool OutsideGameRange => (Flags & SettingFlags.OutsideGameRange) != 0;
 }
 
 /// <summary>The result of <see cref="Settings.Set"/>: the value before and after (after = what the game holds now).</summary>
@@ -311,9 +321,18 @@ public static unsafe partial class Settings
     /// Changes a setting now and sends the settings to every player (unless <paramref name="resend"/> is false).
     /// <paramref name="value"/>: bool, any number, a <see cref="TimeSpan"/> or a nanosecond count for durations, an
     /// option name or value for choices, or text ("1.5", "on", "Rare", "45m"); a <see cref="JsonElement"/> works too.
-    /// Values outside the documented range are refused unless <paramref name="anyValue"/>.
+    /// No range limits a mod's value (mod API 0.2.28, owner decision "no limits for mods, allow them to break things"): it is
+    /// refused only where its kind or its storage needs it (a finite number a float32 holds for a factor: the settings' JSON,
+    /// enshrouded_server.json, and the registry's bounds have no NaN or infinity; a whole number for whole numbers and durations,
+    /// one that fits the game's field; on or off; an option of the list). A value outside the game's own range
+    /// (<see cref="SettingInfo.Min"/>..<see cref="SettingInfo.Max"/>) is set as any other: kiln.log says so once per setting,
+    /// <see cref="SettingInfo.OutsideGameRange"/> is true, and Kiln widens that bound for the calling mod in its
+    /// <c>difficulty</c> registry from the next start, so the game keeps the value after a restart (and <see cref="Save"/>).
+    /// The mod's value back inside the range drops the widening; a mod not installed at a start has none. The game's own
+    /// admin menu and the launcher's server settings keep the game's ranges. <paramref name="anyValue"/>: needed only for a
+    /// setting Kiln does not know on this game build (<see cref="SettingFlags.Unknown"/>).
     /// </summary>
-    /// <exception cref="ArgumentException">the value is refused (the message says why and gives the range)</exception>
+    /// <exception cref="ArgumentException">the value is refused (the message says why: its kind or what the setting can store)</exception>
     /// <exception cref="KeyNotFoundException">no such setting</exception>
     /// <exception cref="InvalidOperationException">not ready yet, or not on the tick thread</exception>
     [TickThreadOnly]

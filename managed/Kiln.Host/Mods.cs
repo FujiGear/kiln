@@ -59,6 +59,10 @@ internal sealed class ModManagerOptions
     /// <summary><c>kiln/state/mods.json</c> for the launcher (schema/state-mods.schema.json), rewritten on every change.</summary>
     public string? ModsJsonFile { get; init; }
 
+    /// <summary><c>kiln/state/settings-bounds.json</c>: the difficulty bounds kiln.settings widened for the values mods set outside
+    /// the game's range, submitted at each start for the installed mods (SettingsBounds, dev.32); null: none.</summary>
+    public string? SettingsBoundsFile { get; init; }
+
     public TimeSpan TestTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>kiln/staged/probation: mod folders updated at this start are watched while they load (server only; null:
