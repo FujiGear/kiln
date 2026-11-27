@@ -291,6 +291,38 @@ size_t gear_balance_type() {
     named()["keen::BalancingTable"] = &bal;
     return bal.size;
 }
+// dev.32 R2d: test::Buffish {impactValues keen::impact::Configurations +0} (16 bytes): Configurations {simple, scaled: each a
+// BlobArray<BlobVariant<keen::impact::ImpactConfig>>} and three config types by their variant hash: Sint32ImpactConfig 0x1001
+// {configId HashKey32 +0, value sint32 +4}, TimeImpactConfig 0x1002 {configId +0, value keen::Time +8}, PushBackForceConfig 0x1003
+// {configId +0, value keen::PushBackForce (a u8 enum: None, Small, Big) +4}
+void config_types() {
+    using namespace kc::gd;
+    static TType u8, u32, s32, s64, key, time, push, base, sint, tm, pb, var, arr, cfgs, buff;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    s32.name = s32.brief = "sint32", s32.kind = K_S32, s32.size = 4;
+    s64.name = s64.brief = "sint64", s64.kind = K_S64, s64.size = 8;
+    key.name = "keen::HashKey32", key.brief = "HashKey32", key.kind = K_STRUCT, key.size = 4, key.fields = {{"value", rec(u32), 0}};
+    time.name = "keen::Time", time.brief = "Time", time.kind = K_STRUCT, time.size = 8, time.fields = {{"value", rec(s64), 0}};
+    push.name = "keen::PushBackForce", push.brief = "PushBackForce", push.kind = K_ENUM, push.size = 1, push.inner_rec = rec(u8);
+    push.en = std::make_shared<EnumInfo>();
+    push.en->values = {{"None", 0}, {"Small", 1}, {"Big", 2}};
+    base.name = "keen::impact::ImpactConfig", base.brief = "ImpactConfig", base.kind = K_STRUCT, base.size = 4, base.fields = {{"configId", rec(key), 0}};
+    sint.name = "keen::impact::Sint32ImpactConfig", sint.brief = "Sint32ImpactConfig", sint.kind = K_STRUCT, sint.size = 8, sint.hash = 0x1001;
+    sint.fields = {{"configId", rec(key), 0}, {"value", rec(s32), 4}};
+    tm.name = "keen::impact::TimeImpactConfig", tm.brief = "TimeImpactConfig", tm.kind = K_STRUCT, tm.size = 16, tm.hash = 0x1002;
+    tm.fields = {{"configId", rec(key), 0}, {"value", rec(time), 8}};
+    pb.name = "keen::impact::PushBackForceConfig", pb.brief = "PushBackForceConfig", pb.kind = K_STRUCT, pb.size = 8, pb.hash = 0x1003;
+    pb.fields = {{"configId", rec(key), 0}, {"value", rec(push), 4}};
+    var.name = var.brief = "keen::BlobVariant<keen::impact::ImpactConfig>", var.kind = K_BLOBVAR, var.size = 12, var.inner_rec = rec(base);
+    arr.name = arr.brief = "keen::BlobArray<keen::BlobVariant<keen::impact::ImpactConfig>>", arr.kind = K_BLOBARRAY, arr.size = 8, arr.inner_rec = rec(var);
+    cfgs.name = "keen::impact::Configurations", cfgs.brief = "Configurations", cfgs.kind = K_STRUCT, cfgs.size = 16;
+    cfgs.fields = {{"simple", rec(arr), 0}, {"scaled", rec(arr), 8}};
+    buff.name = "test::Buffish", buff.brief = "Buffish", buff.kind = K_STRUCT, buff.size = 16, buff.fields = {{"impactValues", rec(cfgs), 0}};
+    named()[buff.name] = &buff;
+    for (TType* t : {&sint, &tm, &pb}) hashed()[t->hash] = t;
+}
 }  // namespace rbtest
 }  // namespace kc
 

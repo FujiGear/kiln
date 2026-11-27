@@ -23,6 +23,7 @@ void byte_blob_type(uintptr_t unreadable);
 void wrapped_id_type();
 void item_type();  // keen::ItemInfo {itemId u32 +0, objectId Guid +4, maxStackSize u16 +0x14, debugName BlobString +0x18}, 40 bytes
 void sequence_types();  // keen::actor::ActorSequenceResource with sub-sequences whose events are variants
+void config_types();    // test::Buffish {impactValues Configurations}: Sint32, Time and an enum config (variants 0x1001..0x1003)
 }
 }  // namespace kc
 
@@ -763,6 +764,51 @@ void raw_map_configs(const std::string& dir) {
           "the decoded base composes a covered key as its named field");
 }
 
+// dev.32 R2d: the model reads a record's configurations from the game's bytes by config id ("0x%08x", never a program's name for
+// them), each with its type and an enum config's value names (model_bytes.cpp over gd::configs_at); the raw map's decode
+// (configMap) gives each key its kind
+void raw_map_live_bytes(const std::string&) {
+    kc::rbtest::config_types();
+    std::string b(0x80, '\0');
+    auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&b[at], &v, 4); };
+    auto put64 = [&](size_t at, int64_t v) { std::memcpy(&b[at], &v, 8); };
+    put32(0x00, 0x10 - 0x00), put32(0x04, 3);  // simple: three variants at 0x10
+    put32(0x08, 0), put32(0x0c, 0);           // scaled: none
+    const uint32_t hashes[3] = {0x1001, 0x1002, 0x1003}, sizes[3] = {8, 16, 8};
+    const size_t data[3] = {0x40, 0x50, 0x60};
+    for (size_t i = 0; i < 3; ++i) {
+        const size_t v = 0x10 + i * 12;
+        put32(v, hashes[i]), put32(v + 4, static_cast<uint32_t>(data[i] - (v + 4))), put32(v + 8, sizes[i]);
+    }
+    put32(0x40, 0xfe2ff8bc), put32(0x44, 3);               // Sint32 3
+    put32(0x50, 0x765574f2), put64(0x58, 900000000);       // Time 0.9 s
+    put32(0x60, 0xe5254945), b[0x64] = 1;                  // PushBackForce Small
+    json out;
+    std::string why;
+    check(model::bytes_member(b.data(), b.size(), "test::Buffish", "impactValues", &out, &why) && out.is_object() && out.size() == 3,
+          "the configurations by id: " + out.dump() + " " + why);
+    check(out.contains("0xfe2ff8bc") && out["0xfe2ff8bc"]["$config"] == "Sint32ImpactConfig" && out["0xfe2ff8bc"]["value"] == 3,
+          "a Sint32 config: its type and value, keyed by its id");
+    check(out.contains("0x765574f2") && out["0x765574f2"]["$config"] == "TimeImpactConfig" && out["0x765574f2"]["value"].is_number() &&
+              out["0x765574f2"]["value"].get<double>() > 0.899 && out["0x765574f2"]["value"].get<double>() < 0.901,
+          "a time config in seconds: " + out.dump());
+    check(out.contains("0xe5254945") && out["0xe5254945"]["value"] == "Small" && out["0xe5254945"]["$values"] == json::array({"None", "Small", "Big"}),
+          "an enum config: the game's name and every value name of its enum");
+    map::RegistryMap rm;
+    map::Row row;
+    row.field = "configs", row.conv = "configMap", row.paths = {"impactValues"};
+    FieldSpec f;
+    f.name = "configs", f.type = FieldType::Map;
+    model::MemberFn get = [&](const std::string& path, json* o, std::string* w) { return model::bytes_member(b.data(), b.size(), "test::Buffish", path, o, w); };
+    const auto v = model::decode(rm, row, f, get, nullptr, {}, &why);
+    std::string kind;
+    Value cell;
+    std::vector<std::string> names;
+    check(v && map_cell(*v, "0xfe2ff8bc", &kind, &cell) && kind == "sint32" && cell == Value::integer(3), "decode: a sint32 key");
+    check(v && map_cell(*v, "0x765574f2", &kind, &cell) && kind == "time", "decode: a time key");
+    check(v && map_cell(*v, "0xe5254945", &kind, &cell, &names) && kind == "enum" && cell == Value::text("Small") && names.size() == 3, "decode: an enum key");
+}
+
 void creatures_taming(const std::string& dir) {
     Fixture f(dir);
     auto tmpl = [&](int n, const std::string& name, json comps) {
@@ -862,7 +908,7 @@ int main(int argc, char** argv) {
         {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
-        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs},
+        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry}};
     for (const auto& [name, fn] : groups) {
         try {
