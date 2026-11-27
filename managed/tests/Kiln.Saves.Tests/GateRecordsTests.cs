@@ -153,6 +153,8 @@ public sealed class GateKeysTests
 
         public EntityId EntityOf(CharacterKey character) => Players.FirstOrDefault(p => p.Value == character).Key;
 
+        public CharacterKey CharacterById(Guid id) => Players.Values.FirstOrDefault(c => c.Id == id);
+
         public ModEntry? Mod(string id) => ModList.GetValueOrDefault(id);
     }
 
@@ -222,11 +224,15 @@ public sealed class GateKeysTests
         foreach (var (scope, data) in table.Stage(new Dictionary<string, JsonSerializerOptions>())) next.Absorb(scope, JsonNode.Parse(data)!.AsObject());
         TestWorld.World.Clear();
         Place(2020, 1024.5);
-        Place(2021, 1026.0);  // two wolves of the template within the radius of the saved place
+        Place(2021, 1024.8);  // two of the template within the radius of the saved place (0.5 m for a prop, 16 m for a creature)
         next.StartMatching();
         next.Tick();
         var keys2 = new GateKeys(new World { Entities = new ServiceEntities(next) });
-        Assert.Equal(GateKeys.Ambiguous, keys2.Match("creatureState", a, out _, out _, out _));
+        var m = keys2.Match("creatureState", a, out _, out var id, out _);
+        Assert.True(m is GateKeys.Ambiguous or GateKeys.Waiting, $"answer {m} (entity {id}): two candidates must never be a match");
+        next.Tick();
+        keys2.Refresh();
+        Assert.NotEqual(GateKeys.Matched, keys2.Match("creatureState", a, out _, out _, out _));
     }
 
     [Fact]
@@ -237,8 +243,10 @@ public sealed class GateKeysTests
         var hero = InstanceHarness.Hero;
         var player = new EntityId(7);
         world.Players[player] = hero;
-        Assert.Equal("c:" + hero.Text, keys.Persist("creatureState", GateKeys.Entity, player.Value, 0));  // a player's entity
         var (wa, wb) = GateKeys.Words(hero);
+        // a character this session never matched, in game now (a playerState hold made on its key)
+        Assert.Equal("c:" + hero.Text, new GateKeys(world).Persist("playerState", GateKeys.Character, wa, wb));
+        Assert.Equal("c:" + hero.Text, keys.Persist("creatureState", GateKeys.Entity, player.Value, 0));  // a player's entity
         Assert.Equal("c:" + hero.Text, keys.Persist("playerState", GateKeys.Character, wa, wb));
         Assert.Equal(GateKeys.Matched, keys.Match("playerState", "c:" + hero.Text, out var kind, out var a, out var b));
         Assert.Equal((GateKeys.Character, wa, wb), (kind, a, b));

@@ -45,6 +45,9 @@ internal sealed class GateKeys
         /// <summary>The character's player entity while it is in game; None otherwise.</summary>
         EntityId EntityOf(CharacterKey character);
 
+        /// <summary>The in-game character with this id (None when no player in game has it).</summary>
+        CharacterKey CharacterById(Guid id);
+
         /// <summary>The mod with this id (Mods.Get), null when the managed host never saw it.</summary>
         ModEntry? Mod(string id);
     }
@@ -65,6 +68,14 @@ internal sealed class GateKeys
             foreach (var p in Players.All)
                 if (p.InGame && CharacterStore.KeyOf(p) == character) return p.Entity;
             return EntityId.None;
+        }
+
+        public CharacterKey CharacterById(Guid id)
+        {
+            if (id == Guid.Empty || !Players.Available) return default;
+            foreach (var p in Players.All)
+                if (p.InGame && CharacterStore.KeyOf(p) is { } c && c.Id == id) return c;
+            return default;
         }
 
         public ModEntry? Mod(string id) => Mods.Get(id);
@@ -109,7 +120,11 @@ internal sealed class GateKeys
         Span<byte> g = stackalloc byte[16];
         BitConverter.TryWriteBytes(g[..8], a);
         BitConverter.TryWriteBytes(g[8..], b);
-        return _characters.GetValueOrDefault(new Guid(g));
+        var id = new Guid(g);
+        if (_characters.TryGetValue(id, out var known)) return known;
+        var now = _world.CharacterById(id);  // a character this session has not matched yet, in game now
+        Remember(now);
+        return now;
     }
 
     private void Remember(CharacterKey c)
