@@ -47,6 +47,8 @@
     <AdditionalFiles Include="$(MSBuildProjectDirectory)/content/*.json" />
     <CompilerVisibleProperty Include="KilnModId" />
     <CompilerVisibleProperty Include="KilnApiVersion" />
+    <!-- the Gate (0.2.0-dev.32 round 3): KILN141 knows a build is generation 1 (KilnGate, default 1) -->
+    <CompilerVisibleProperty Include="KilnGate" />
     <AdditionalFiles Include="$(KilnManifestSource)" Condition="'$(KilnManifestSource)' != '' and Exists('$(KilnManifestSource)')" />
   </ItemGroup>
 </Project>

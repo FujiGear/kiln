@@ -28,6 +28,8 @@ come with code fixes.
 | [KILN123](#kiln123) | warning | zero, Manual or unknown automatic registry flags (API 0.2.17) | registries/README.md |
 | [KILN124](#kiln124) | info | an old data path (data pack, resource patch, `ContentEntry`/`GameDataEntry`) a registry field covers; a fix for one-to-one data pack values (since 0.2.0-dev.32) | the generated hint table (registrygen) |
 | [KILN125](#kiln125) | info | Native-tier code: a hook or a memory write by address, a hooked game function a registry field covers (since 0.2.0-dev.32) | the generated hint table (registrygen) |
+| [KILN140](#kiln140) | info | game data outside the Gate: `Memory.Read`/`TryRead`/`ReadBytes`/`Write`/`Patch`, a write into a game component through a pointer outside a declared ECS program (since 0.2.0-dev.32 round 3) | services/gate.md |
+| [KILN141](#kiln141) | info | in a mod built for the Gate (`"gate": 1`), a relative op of `Content.Apply` or a data pack section, whose base is now the value beneath it (since 0.2.0-dev.32 round 3) | manifest.md, "gate" |
 | [KILN199](#kiln199) | **error** | the value type of `Replication.Extension<T>` outside the rule (since 0.2.0-dev.31) | services/replication.md "Sidecars" |
 | [KILN194](#kiln194) | **error** | a path string the game doesn't have | the local catalog |
 | [KILN195](#kiln195) | warning | a config name no program of the game declares | the local catalog |
@@ -111,6 +113,36 @@ names the field. An address the mod computes (`base + rva`, a pattern of its own
 **Why info.** These keep working until a game update moves the code or the memory; then only the mod can fix them. Kiln's
 registries and services cover much of the game's data and rules and keep working across updates.
 
+## KILN140
+
+Game data outside the Gate ([services/gate.md](../services/gate.md)): `Memory.Read`, `Memory.TryRead`, `Memory.ReadBytes`,
+`Memory.Write` and `Memory.Patch`, and an assignment into a game component through a pointer (`p->Amount = 5`, `(*p).Amount += 1`,
+where `p` points at one of Kiln.Game's structs in `Kiln.GameTypes`) outside a declared ECS program (a method or lambda with an
+`EcsProgramContext` parameter: the program's own write slot). The message names the Gate form that owns the access: `GateRaw.Read`,
+`GateRaw.Write` (journaled, reverted when the mod goes), `GateRaw.Patch` (restored when the mod goes), or a registry or Gate field.
+
+```
+info KILN140: Memory.Write writes game memory outside the Gate's fields: GateRaw.Write owns the write (journaled, reverted when the mod goes), and a registry or Gate field outlives game updates
+```
+
+**Why info.** The old access keeps working (owner decision D6): the Gate's raw tier owns it now. A field has an owner, shows in
+Conflicts, and survives game updates.
+
+## KILN141
+
+In a mod built for the Gate (generation 1: Kiln.Sdk writes `"gate": 1` into kiln.mod.json unless `KilnGate=0`, or the project's own
+kiln.mod.json says `"gate": 0`), each `Content.Apply` call whose constant JSON holds a relative op (`mul`, `add`, `raiseOnly`,
+`lowerOnly`) outside its `"registry"` section, and each section of a data pack (`content/*.json`) that holds one. Such an op stacks on
+the value beneath it, other mods' changes included: x4 over another mod's 2000 is 8000, where the same op of a mod built before the
+Gate gives x4 on the game's 250 = 1000. To keep the game's value as the base, write the change as a registry edit with
+`"base": "game"` on its op (registries README, "base"), or build with `KilnGate=0`.
+
+```
+info KILN141: Content.Apply: a relative op (mul, raiseOnly) of a mod built for the Gate stacks on the value beneath it, other mods' changes included, no longer on the game's value; to keep the game's value as its base, write it as a registry edit with "base": "game" (or build with KilnGate=0)
+```
+
+**Why info.** Rebuilding a mod with the Gate's SDK can change its numbers; nothing is refused. Conflicts shows both values.
+
 ## How it ships
 - **Package mode:** `Kiln.Sdk` carries the analyzers in `analyzers/dotnet/cs/`:
   - `Kiln.Analyzers.dll`: the analyzers, compiler-only references;
@@ -121,7 +153,7 @@ registries and services cover much of the game's data and rules and keep working
   `OutputItemType="Analyzer"` references.
 - The analyzers read these build properties: `KilnServicesList` and `KilnFeaturesList` (the SDK writes `KilnServices`
   and `KilnFeatures` comma-separated there, because `.editorconfig` cuts values at `;`), `KilnAdvanced`, `KilnSide`,
-  `KilnClients`, `KilnModId`, `KilnApiVersion` and `KilnBoot` (KILN034: `true` or `required` writes `"boot"` into the
+  `KilnClients`, `KilnModId`, `KilnApiVersion`, `KilnGate` (KILN141: the build's generation) and `KilnBoot` (KILN034: `true` or `required` writes `"boot"` into the
   generated kiln.mod.json). `Sdk/Kiln.Analyzers.targets` passes each of them to the compiler
   (`CompilerVisibleProperty`); a property it does not pass reads as unset, and a test of Kiln.Analyzers checks that
   every property a rule reads is passed.
