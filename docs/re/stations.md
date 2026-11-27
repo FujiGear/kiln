@@ -1377,8 +1377,12 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
   - *Crafting stock* is whether an entity holds the component. An entity holds its template's components, which the world takes
     from the template resources when it loads them; the template resource is what kiln.assets serves (the boot back-end's copy,
     written at resources-ready before any template is read). So a change is read once, at the next start: `restart`. A placed
-    container of a template given the component is in list A from then on (lab: registry-world-test's effect, when its lab
-    world has a base). **[dis][kiln][lab]**
+    container of a template given the component is in list A from then on, and one of a template that lost it is not. **[lab]**
+    storage-effect-test (dev.32 R3c, server f0d824be, a lab save with one base, port 32202): with its section's
+    `craftingStock` true on the ordinary chest and false on the Tier 2 Magic chest, the served templates hold and lack the
+    component (the list stays sorted by type name), and of the two chests placed in the base the game's base stock list
+    (Kiln.Blocks `Bases.Storage`, RebuildBaseStock's list A) holds the ordinary chest and not the Tier 2 Magic chest; with
+    `areaDeposit` true the ordinary chest's switch is on and `Bases.Storage(deposit: true)` lists it. **[dis][kiln][lab]**
   - *Area deposit* is a byte of template-only data, read through the template at every deposit (and by the inventory screen):
     `now`. The bytes are the ones kiln.gamedata's `templates` section holds, so the live back-end writes it there (the same
     store kind as the creatures registry); a template that does not hold the component has no value. **[dis][kiln]**
