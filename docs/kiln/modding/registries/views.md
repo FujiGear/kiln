@@ -66,7 +66,7 @@ the field's schema type first.
 
 | What | Stable view | Advanced view |
 |---|---|---|
-| view | the registry's name | the type's name without its namespaces and a `Resource` suffix, lower camel case (`npcDialog`); a name a registry or an earlier type holds: with its namespaces (`ecsTemplate`), then `<name>_<8 hex>` |
+| view | the registry's name | the type's name without its namespaces and a `Resource` suffix, lower camel case (`npcDialog`); a name a registry holds, or that two or more types derive, is none of theirs: each gets its namespaced form (`ecsTemplate`) where only it derives that, else `<name>_<8 hex>` (below) |
 | entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>` |
 | fields | the schema's | each member's name in lower camel case, dotted through structs (`setup.radius`); a list is a field of its own and its elements' fields are `<list>[].<field>`; read one with an index (`rewardItems[2].count`) |
 | values | the schema's | numbers, `true`/`false`, an enum's or flags' values in lower camel case, ids, text, lists |
@@ -78,6 +78,21 @@ Kiln name on the renamed one (`types`, `fields`, and since 0.2.0-dev.32 `values`
 table pins is never given to another value, also on a build without that value. The table holds deltas only (identifiers,
 never a list of the game's names); with no row, a name is the derived one.
 
+**Name collisions.** A view name never moves to other data without a refusal:
+- a name two or more of a build's types derive is none of theirs: every call naming it is refused (`KILN_ERR_NOT_FOUND`,
+  `quest names more than one kind of game data on this game build (quest_1a2b3c4d, storyQuest): name one of those`), and
+  kiln.log says so once; until Kiln's alias table pins the name to the type it named before (a Kiln update);
+- a name the alias table pins to a type the running build lacks stays held and is refused (`journal: its game data is not on
+  this game build (a Kiln update is needed)`), never given to another type;
+- a registry's name is never an advanced view's (a later registry of an advanced view's name takes it: the release notes say
+  so, and the maintainer's check below fails until they do).
+
+The catalog (`views_json`) lists every name a type derived but did not get (`collisions`: the name, who holds it, the views the
+types got instead) and every advanced view's type hash (an identifier). kiln.content writes it once per game build to
+`<game>/kiln/data/content/registry/views-<side>-<exe sha256>.json`; `tools/registrygen/views_check.py --old <proven build's>
+--new <new build's>` is the maintainer's check before a release (a name that names other data, a name the new build refuses or a
+registry took), and without arguments it checks the alias table (tools/check.sh).
+
 ## Refusals
 
 Per entry and per field, in Kiln words, each distinct one logged once in kiln.log (`registry view: ...`, at most 256 lines a
@@ -87,6 +102,7 @@ start):
 |---|---|---|
 | before the registry stage ran (the game's resources are not loaded yet) | `KILN_ERR_UNAVAILABLE` | `the game's resources are not loaded yet` |
 | no such view, entry or field on this build | `KILN_ERR_NOT_FOUND` | `there is no view ...`, `quest has no entry ...`, `quest has no field ...` |
+| a view name two kinds of game data derive, or whose pinned type is gone (Name collisions) | `KILN_ERR_NOT_FOUND` | `quest names more than one kind of game data ...`, `journal: its game data is not on this game build ...` |
 | a member of a kind the view does not read in this release (a variant, an optional, a configuration list, a list of lists, deeper than 8 levels) | `KILN_ERR_UNAVAILABLE` | `quest.events: a member that holds one of several kinds of value ...` |
 | this entry has no value of the field | `KILN_ERR_UNAVAILABLE` | `quest[game:quest_side].bonus: this entry has no value of it on this game build` |
 | an enum value or flag Kiln has no name for | `KILN_ERR_UNAVAILABLE` | `quest[...].kind: the game holds a value Kiln has no name for on this build` |

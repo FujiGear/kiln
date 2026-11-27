@@ -121,15 +121,30 @@ constexpr int kMaxDepth = 8;          // nested structs and lists below the root
 // removals, the registries' rows that cover them (rm may be null), in member order.
 View derive(const TypeDesc& root, const std::string& name, const Aliases& aliases, const map::RegMap* rm);
 
-// The catalog: every registry of the schema (stable) and every resource type given (advanced), named; a type whose derived name
-// is a registry's, or another type's taken earlier (types in name order), gets the namespaced form, then the derived name and
-// "_<type hash, 8 hex>" (the one place a view name has a "_"). The alias table's "types" rows name their types first. An id
-// field's ref becomes the view of its target type.
+// The catalog: every registry of the schema (stable) and every resource type given (advanced), named. The alias table's "types"
+// rows name their types first (a pinned name whose type the build lacks stays held, refused; a row naming a registry is not
+// used, noted). A derived name one type alone derives is its; a name a registry holds or two or more types derive is none of
+// theirs (dev.32 J1b: a later build's type of the same short name never takes a name silently): each gets its namespaced form
+// where only it derives that and nothing holds it, else the derived name and "_<type hash, 8 hex>" (the one place a view name
+// has a "_"), and a name two or more types derive is refused naming the views they got (refused, collisions). An id field's
+// ref becomes the view of its target type.
 struct Catalog {
     std::vector<View> views;  // stable first (schema order), then advanced by name
     std::map<std::string, size_t> by_name;
     std::map<std::string, std::string> by_type;  // qualified type -> view name (advanced views and the registries' entry types)
+    // dev.32 J1b, name collisions: a name that names no view on this build and why, in Kiln words (a name two or more types
+    // derive, which none of them takes unless the alias table pins it; a pinned name whose type this build lacks)
+    std::map<std::string, std::string> refused;
+    // every name a type derived but did not get, and who holds it ("registry", "alias table", "" for none): views_json's
+    // "collisions", the maintainer's check (tools/registrygen/views_check.py)
+    struct Collision {
+        std::string name, holder;
+        std::vector<std::string> views;  // the views the types that derived it got instead
+    };
+    std::vector<Collision> collisions;
+    std::vector<std::string> notes;  // alias table rows the catalog could not use, in Kiln words (kiln.log)
     const View* find(const std::string& name) const;
+    std::string why_not(const std::string& name) const;  // "" when the name is a view or names nothing at all
 };
 Catalog catalog(const Schema& schema, const std::vector<TypeDesc>& types, const Aliases& aliases, const map::RegMap* rm);
 

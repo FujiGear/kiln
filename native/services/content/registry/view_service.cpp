@@ -62,6 +62,9 @@ KilnResult Service::prepare(std::string* why) {
     }
     if (types.empty() && !no_types.empty()) unbuilt_ = no_types;
     catalog_ = catalog(schema, types, aliases_, have_rm ? &rm : nullptr);
+    for (const std::string& n : catalog_.notes) note(n);
+    for (const auto& [name, why] : catalog_.refused) note(why + " (a maintainer pins it in the alias table, regmap/views.json)");
+    if (env_.exported) env_.exported(views_json(catalog_, {}));
     built_ = true;  // catalog_, aliases_ and unbuilt_ never change from here on: read without the lock
     return KILN_OK;
 }
@@ -171,6 +174,12 @@ KilnResult Service::read_one(const View& v, const Listing& es, size_t i, const s
     return KILN_OK;
 }
 
+// dev.32 J1b: a name the catalog refuses (two kinds of game data derive it, or its pinned type is gone) says why
+std::string Service::no_view(const std::string& view) const {
+    const std::string why = catalog_.why_not(view);
+    return why.empty() ? "there is no view " + view + " on this game build" : why;
+}
+
 KilnResult Service::views(std::string* out) {
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
@@ -189,7 +198,7 @@ KilnResult Service::fields(const std::string& view, std::string* out) {
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
     const View* v = catalog_.find(view);
-    if (!v) return *out = "there is no view " + view + " on this game build", KILN_ERR_NOT_FOUND;
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     json j = fields_json(*v);
     if (v->stable && env_.registry_mapping)
         for (json& f : j["fields"]) {
@@ -219,7 +228,7 @@ KilnResult Service::read(const std::string& view, const std::string& id, const s
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
     const View* v = catalog_.find(view);
-    if (!v) return *out = "there is no view " + view + " on this game build", KILN_ERR_NOT_FOUND;
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     if (v->stable) return read_stable(*v, id, field, out);
     Listing es;
     size_t i = 0;
@@ -241,7 +250,7 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
     const View* v = catalog_.find(view);
-    if (!v) return *out = "there is no view " + view + " on this game build", KILN_ERR_NOT_FOUND;
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     if (selector.empty()) return *out = "a selector is an id, a glob over ids or a name", KILN_ERR_INVALID_ARGUMENT;
     if (v->stable) {
         if (!env_.registry_select) return *out = "the registry is not available here", KILN_ERR_UNAVAILABLE;
@@ -267,7 +276,7 @@ KilnResult Service::entry(const std::string& view, const std::string& id, std::s
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
     const View* v = catalog_.find(view);
-    if (!v) return *out = "there is no view " + view + " on this game build", KILN_ERR_NOT_FOUND;
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     json fields = json::object(), refused = json::object();
     if (v->stable) {
         for (const ViewField& f : v->fields) {

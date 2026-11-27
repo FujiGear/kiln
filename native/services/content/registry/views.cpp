@@ -432,6 +432,11 @@ const View* Catalog::find(const std::string& name) const {
     return it == by_name.end() ? nullptr : &views[it->second];
 }
 
+std::string Catalog::why_not(const std::string& name) const {
+    const auto it = refused.find(name);
+    return it == refused.end() ? std::string() : it->second;
+}
+
 Catalog catalog(const Schema& schema, const std::vector<TypeDesc>& types, const Aliases& aliases, const map::RegMap* rm) {
     Catalog c;
     std::set<std::string> taken;
@@ -444,20 +449,63 @@ Catalog catalog(const Schema& schema, const std::vector<TypeDesc>& types, const 
     for (const TypeDesc& t : types) order.push_back(&t);
     std::sort(order.begin(), order.end(), [](const TypeDesc* a, const TypeDesc* b) { return a->name < b->name; });
     std::map<std::string, std::string> names;  // type -> view
-    for (const auto& [view, type] : aliases.types)
-        if (!taken.count(view) && std::any_of(order.begin(), order.end(), [&](const TypeDesc* t) { return t->name == type; }))
-            names[type] = view, taken.insert(view);
+    std::map<std::string, std::string> holder;  // a name -> who holds it ("registry", "alias table")
+    for (const std::string& r : taken) holder[r] = "registry";
+    // the alias table's names first: a pinned name is its type's, and stays held when this build lacks that type (dev.32 J1b)
+    for (const auto& [view, type] : aliases.types) {
+        if (taken.count(view)) {
+            c.notes.push_back("the alias table names " + view + ", a registry's name, for an advanced view: the row is not used");
+            continue;
+        }
+        if (std::any_of(order.begin(), order.end(), [&](const TypeDesc* t) { return t->name == type; })) {
+            if (names.count(type)) {
+                c.notes.push_back("the alias table names one kind of game data twice (" + names[type] + ", " + view + "): " + view + " is not used");
+                continue;
+            }
+            names[type] = view;
+        } else {
+            c.refused[view] = view + ": its game data is not on this game build (a Kiln update is needed)";
+        }
+        taken.insert(view), holder[view] = "alias table";
+    }
+    // the derived names: a name one type alone derives is that type's; a name two or more derive is none of theirs (a later build
+    // that adds a type of the same short name never moves a name to another type silently), and is refused naming them
+    std::map<std::string, std::vector<const TypeDesc*>> by_plain;
+    std::map<std::string, size_t> namespaced_count;  // how many unnamed types derive each namespaced form
     for (const TypeDesc* t : order) {
         if (names.count(t->name)) continue;
         std::string n = view_name(t->name);
         if (n.empty()) n = "type";
-        if (taken.count(n)) {
+        by_plain[n].push_back(t);
+        const std::string ns = view_name(t->name, true);
+        if (!ns.empty() && ns != n) ++namespaced_count[ns];
+    }
+    std::set<std::string> contested;
+    for (const auto& [n, ts] : by_plain)
+        if (ts.size() > 1 && !taken.count(n)) contested.insert(n);
+    for (const auto& [n, ts] : by_plain)
+        if (ts.size() == 1 && !taken.count(n)) names[ts[0]->name] = n, taken.insert(n);
+    // the others: the namespaced form where exactly one type derives it and nothing holds it, else "<name>_<type hash>"
+    for (const auto& [n, ts] : by_plain) {
+        if (ts.size() == 1 && names.count(ts[0]->name)) continue;
+        Catalog::Collision col;
+        col.name = n;
+        col.holder = holder.count(n) ? holder[n] : "";
+        for (const TypeDesc* t : ts) {
             const std::string ns = view_name(t->name, true);
-            n = !ns.empty() && ns != n && !taken.count(ns) ? ns : n + "_" + hex8(t->hash);
+            std::string m = !ns.empty() && ns != n && namespaced_count[ns] == 1 && !taken.count(ns) && !by_plain.count(ns) ? ns
+                                                                                                                        : n + "_" + hex8(t->hash);
+            for (int k = 2; taken.count(m); ++k) m = n + "_" + hex8(t->hash) + "_" + std::to_string(k);
+            names[t->name] = m;
+            taken.insert(m);
+            col.views.push_back(m);
         }
-        for (int k = 2; taken.count(n); ++k) n = view_name(t->name) + "_" + hex8(t->hash) + "_" + std::to_string(k);
-        names[t->name] = n;
-        taken.insert(n);
+        if (contested.count(n)) {
+            std::string list;
+            for (const std::string& v : col.views) list += (list.empty() ? "" : ", ") + v;
+            c.refused[n] = n + " names more than one kind of game data on this game build (" + list + "): name one of those";
+        }
+        c.collisions.push_back(std::move(col));
     }
     std::vector<std::pair<std::string, const TypeDesc*>> advanced;
     for (const TypeDesc* t : order) advanced.emplace_back(names[t->name], t);
@@ -656,12 +704,27 @@ json views_json(const Catalog& c, const std::map<std::string, size_t>& entry_cou
     for (const View& v : c.views) {
         json o = {{"name", v.name}, {"tier", v.stable ? "stable" : "advanced"}, {"fields", v.fields.size()}};
         if (v.stable) o["registry"] = v.name;
+        else o["type"] = hex8(v.type_hash);  // an identifier, never the type's name: two builds' catalogs compare by it
         if (v.truncated) o["truncated"] = true;
         const auto it = entry_counts.find(v.name);
         if (it != entry_counts.end()) o["entries"] = it->second;
         a.push_back(std::move(o));
     }
-    return {{"format", 1}, {"views", std::move(a)}};
+    json out = {{"format", 1}, {"views", std::move(a)}};
+    if (!c.collisions.empty()) {
+        json cs = json::array();
+        for (const Catalog::Collision& x : c.collisions) {
+            json o = {{"name", x.name}, {"views", x.views}};
+            if (!x.holder.empty()) o["holder"] = x.holder;
+            if (const std::string why = c.why_not(x.name); !why.empty()) o["refused"] = why;
+            cs.push_back(std::move(o));
+        }
+        out["collisions"] = std::move(cs);
+    }
+    for (const auto& [name, why] : c.refused)
+        if (std::none_of(c.collisions.begin(), c.collisions.end(), [&](const Catalog::Collision& x) { return x.name == name; }))
+            out["refused"][name] = why;
+    return out;
 }
 
 json fields_json(const View& v) {

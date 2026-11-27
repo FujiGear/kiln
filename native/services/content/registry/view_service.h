@@ -49,6 +49,10 @@ struct ServiceEnv {
     // Called once, at the first call after the stage: the registry prepares a deferred base on its worker now, so a stable view's
     // first read finds it ready (stage::Runner::warm; dev.32 J1b). Unset: nothing.
     std::function<void()> warm;
+    // Called once, when the catalog is built: views_json of the catalog (Kiln names, type hashes, collisions; no entry counts).
+    // kiln.content writes it once per game build to its data folder for the maintainer's check (tools/registrygen/views_check.py;
+    // dev.32 J1b). Unset: nothing.
+    std::function<void(const json& catalog)> exported;
 };
 
 class Service {
@@ -81,6 +85,7 @@ class Service {
     KilnResult find_entry(const View& v, const std::string& id, Listing* es, size_t* i, std::string* why);
     KilnResult read_stable(const View& v, const std::string& id, const std::string& field, std::string* out);
     void note(const std::string& line);
+    std::string no_view(const std::string& view) const;  // the refusal of a name no view has
 
     ServiceEnv env_;
     std::recursive_mutex mu_;

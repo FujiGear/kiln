@@ -83,6 +83,7 @@ struct Game {
     std::vector<std::string> selectors;           // what the registry's select was given
     std::map<uint32_t, int> list_calls;           // listings per type
     bool describe_next = false;                   // quests have "next", a reference to another quest
+    bool story = false;                           // the build also has keen::story::QuestResource (dev.32 J1b: "quest" is contested)
     std::function<void(uint32_t type)> on_list;   // runs before a listing (another thread's mod changing the resources)
     std::function<void(uint32_t type, const std::string& path)> on_member;  // runs before a member read
 };
@@ -90,8 +91,13 @@ struct Game {
 views::ServiceEnv env(Game& g, std::optional<Schema> schema = std::nullopt) {
     views::ServiceEnv e;
     e.ready = [&g](std::string* why) { return g.ready || (*why = "the game's resources are not loaded yet", false); };
-    e.resource_types = [](std::string*) { return std::vector<std::pair<std::string, uint32_t>>{{"keen::QuestResource", kQuest}, {"keen::ItemInfo", kItem}}; };
+    e.resource_types = [&g](std::string*) {
+        std::vector<std::pair<std::string, uint32_t>> t{{"keen::QuestResource", kQuest}, {"keen::ItemInfo", kItem}};
+        if (g.story) t.emplace_back("keen::story::QuestResource", 0x3333);
+        return t;
+    };
     e.describe = [&g](const std::string& type) -> std::optional<TypeDesc> {
+        if (type == "keen::story::QuestResource") return root(type, 0x3333, {{"debugName", leaf(TypeKind::Text)}});
         if (type == "keen::QuestResource") {
             TypeDesc q = root(type, kQuest,
                               {{"debugName", leaf(TypeKind::Text)}, {"xpReward", leaf(TypeKind::Int)}, {"kind", en({"Main", "Side_Quest"})},
@@ -195,6 +201,26 @@ int main() {
         CHECK(s.read("quest", "game:quest_main", "xpReward", &out) == KILN_ERR_UNAVAILABLE);
         g.ready = true;
         CHECK(s.views(&out) == KILN_OK);  // and it builds once they are
+    }
+    // ---- dev.32 J1b: a name two kinds of game data derive is refused by every member, naming the views they got, and logged once
+    {
+        Game g;
+        g.story = true;
+        quests(g);
+        auto e = env(g);
+        int exports = 0;
+        json exported;
+        e.exported = [&](const json& c) { ++exports, exported = c; };
+        views::Service s(std::move(e));
+        std::string out;
+        CHECK(s.views(&out) == KILN_OK && out.find("\"collisions\"") != std::string::npos && out.find("QuestResource") == std::string::npos);
+        CHECK(s.fields("itemInfo", &out) == KILN_OK && exports == 1);  // the catalog is handed out once, for the build's file
+        CHECK(exported.contains("collisions") && exported.dump().find("QuestResource") == std::string::npos);
+        CHECK(s.fields("quest", &out) == KILN_ERR_NOT_FOUND && out.find("more than one kind of game data") != std::string::npos);
+        CHECK(s.read("quest", "game:quest_main", "xpReward", &out) == KILN_ERR_NOT_FOUND && out.find("quest_00001111") != std::string::npos);
+        CHECK(s.select("quest", "*", &out) == KILN_ERR_NOT_FOUND && s.entry("quest", "game:quest_main", &out) == KILN_ERR_NOT_FOUND);
+        CHECK(s.read("quest_00001111", "game:quest_main", "xpReward", &out) == KILN_OK && out == "100");
+        CHECK(has(g.log, "more than one kind of game data") && has(g.log, "alias table"));
     }
     // ---- dev.32 J1b: the first call after the stage asks the registry to prepare a deferred base on its worker (once)
     {
