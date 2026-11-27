@@ -153,23 +153,27 @@ public sealed class DecorTests : IDisposable
         Assert.Equal(now.RecoveryAnchor, _t.World.Bodies[now.DownedBody.Id.Value].Position);
         _t.Step(3);
         Assert.False(_t.Roster.Get(p.Id)!.DownedBody.IsNone);   // held there as the first one was
-        // a revive that fails before it reaches the placement never touches the body lying there
+        // no ground at all: NoSafeGround after the wait, and a body lies there again
         _t.World.CreateRefusal = null;
         _t.World.GroundOn = false;
-        var lying = _t.Roster.Get(p.Id)!.DownedBody;
         Assert.StartsWith("NoSafeGround", _t.Do(PetRoster.Kind.Revive, _t.A, p.Id, maxStepsOverride: 600).Reason);
-        Assert.Equal(lying, _t.Roster.Get(p.Id)!.DownedBody);
+        Assert.False(_t.Roster.Get(p.Id)!.DownedBody.IsNone);
+        Assert.Equal(PetLife.Downed, _t.Roster.Get(p.Id)!.Life);
     }
 
-    // lab r2/r3: the revive's placement counted the decorative body at the anchor in the way (NoSafeGround)
+    // lab r2, r3 (PETS-2) and the review's r1: the revive answered NoSafeGround with the decorative body lying at the anchor.
+    // Leaving the decor's own entity out of the placement (8760db62) was not enough: the game makes a creature's parts with
+    // it (the wolf's Hookshot_Pull_Entity_To_Player and Enemy_Weakspots_Wildlife_Wolf), and they stood within the keep-away of
+    // every spot near the anchor; with the decor gone, the same revive placed its body (review lab r2-diag). The decor goes
+    // first, and the placement waits a moment for the world to let its parts go
     [Fact]
-    public void A_revive_does_not_count_the_decorative_body_in_the_way_and_replaces_it()
+    public void A_revive_takes_the_decorative_body_away_first_and_waits_for_its_parts_to_go()
     {
+        _t.World.DecorPartsSeconds = 0.5;
         var p = Downed("mod-a:lying");
         var decor = p.DownedBody.Id;
         var r = _t.Do(PetRoster.Kind.Revive, _t.A, p.Id, maxStepsOverride: 600);
         Assert.True(r.Ok, r.Reason);
-        Assert.Contains(decor, _t.World.Excepted);
         var now = _t.Roster.Get(p.Id)!;
         Assert.Equal((PetLife.Ready, PetPresence.Live), (now.Life, now.Presence));
         Assert.True(now.DownedBody.IsNone);
@@ -177,5 +181,19 @@ public sealed class DecorTests : IDisposable
         var retired = _t.World.Log.FindIndex(l => l.StartsWith($"retire {decor.Value} ", StringComparison.Ordinal));
         var made = _t.World.Log.FindLastIndex(l => l.StartsWith("create ", StringComparison.Ordinal));
         Assert.True(retired >= 0 && retired < made, string.Join("; ", _t.World.Log));
+    }
+
+    // parts that never go (or no ground at all): the revive gives up after its wait, NoSafeGround, and the pet lies as before
+    [Fact]
+    public void A_revive_whose_spot_stays_taken_after_the_decorative_body_went_is_NoSafeGround_and_the_body_lies_again()
+    {
+        _t.World.DecorPartsSeconds = 3600;
+        var p = Downed("mod-a:lying");
+        var r = _t.Do(PetRoster.Kind.Revive, _t.A, p.Id, maxStepsOverride: 600);
+        Assert.False(r.Ok);
+        Assert.StartsWith("NoSafeGround", r.Reason);
+        var now = _t.Roster.Get(p.Id)!;
+        Assert.Equal((PetLife.Downed, PetPresence.RecoveryAnchor), (now.Life, now.Presence));
+        Assert.False(now.DownedBody.IsNone);
     }
 }

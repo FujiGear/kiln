@@ -140,8 +140,9 @@ lease only (the game's AI off, no SteeringAgent, never replaced or activated) an
 (every hit on it or by it denied, never a semantic down), on no side (faction Environment, so no creature targets it).
 Each step Kiln holds it still in the engine's **Dead** animation state (`ActorInput.defaultAnimationStateId` =
 `0x5E840C07`, Kiln.Blocks' `AnimState` "Dead", with zero move input) while its lease drives it. `PetSnapshot.DownedBody`
-names it. It goes (quarantined, then destroyed) the step its pet stops lying at that anchor: a revive (it is removed just
-before the revived body is placed on its spot; a revive that fails after that lays a new one down), a dismiss, a release,
+names it. It goes (quarantined, then destroyed) the step its pet stops lying at that anchor: a revive (it goes first, and the
+revived body's placement waits up to 3 s for the parts the game made with the creature, such as a wolf's hookshot and
+weak-spot entities, to leave the spot; a revive that fails after that lays a new one down), a dismiss, a release,
 a re-anchor, the owner leaving, the definition's mod unloading, the world ending. It also goes the step it stops being
 inert, and the pet keeps its bodyless anchor: its guard row withdrawn (decisions.native_guards off), its lease ended by the
 broker, or the body dead. One the world loses (another mod destroys it, a cleanup) is retired all the same, so its guard
