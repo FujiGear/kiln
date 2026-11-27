@@ -2,7 +2,7 @@
 // What a calibration session measures: kiln/data/pets-clearance-lab/plan.json (tools/pets-clearance/calibrate.sh writes it).
 //   {"creatures": [{"id": "game:enemy_wildbeast_wolf_earlygame", "scale": 1}], "fixtures": null (all), "horizontal": [0.5, 1, 2],
 //    "vertical": [1, 2, 3], "native": true, "census": false, "walkSeconds": 20, "nativeSeconds": 20,
-//    "roster": true, "rosterSeconds": 60}
+//    "roster": true, "rosterSeconds": 60, "readinessDetour": true}
 // A creature is a Kiln id: a game creature (game:<name>) or a creature block of a mod deployed with the lab (<mod>:<name>).
 using System.Text.Json.Nodes;
 
@@ -19,7 +19,8 @@ internal sealed record Plan
     public double[] Vertical { get; init; } = [1, 2, 3];
     /// <summary>Also walk each fixture with the body's own walker (the game's guard walk, AI on), as the comparison.</summary>
     public bool Native { get; init; } = true;
-    /// <summary>Write the census of the game's enemy creatures (their walker and collider numbers).</summary>
+    /// <summary>Write the census of the creatures a pet may be: enemies, wildlife and farm animals (their walker and
+    /// collider numbers).</summary>
     public bool Census { get; init; }
     public double WalkSeconds { get; init; } = 20;
     public double NativeSeconds { get; init; } = 20;
@@ -27,6 +28,10 @@ internal sealed record Plan
     /// roster; skipped when no player is connected.</summary>
     public bool Roster { get; init; } = true;
     public double RosterSeconds { get; init; } = 60;
+    /// <summary>Detour the two terrain checks of actor_is_ready_for_gameplay so bodies ground and walk with no player near
+    /// (the calibration's default). A bot lab, whose player loads the terrain, turns it off: its pets get ready the game's
+    /// own way.</summary>
+    public bool ReadinessDetour { get; init; } = true;
 
     public IReadOnlyList<FixtureSpec> Specs => Fixtures is null ? FixtureSpec.All : FixtureSpec.All.Where(f => Fixtures.Contains(f.Name)).ToList();
 
@@ -52,6 +57,7 @@ internal sealed record Plan
             if (o["nativeSeconds"] is JsonValue ns) p = p with { NativeSeconds = ns.GetValue<double>() };
             if (o["roster"] is JsonValue r) p = p with { Roster = r.GetValue<bool>() };
             if (o["rosterSeconds"] is JsonValue rs) p = p with { RosterSeconds = rs.GetValue<double>() };
+            if (o["readinessDetour"] is JsonValue rd) p = p with { ReadinessDetour = rd.GetValue<bool>() };
             return p;
         }
         catch (Exception e) when (e is FormatException or InvalidOperationException or System.Text.Json.JsonException or NullReferenceException)

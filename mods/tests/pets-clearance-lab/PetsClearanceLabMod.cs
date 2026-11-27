@@ -9,7 +9,8 @@
 //             pair: requirements, status, points (with their move tags);
 //   walks     every accepted route's pair walked by Kiln.Pets' real follower and mover (PetFollower + GamePetMover, the
 //             body's ActorInput under the broker's can_drive), catch-up and teleport off, the body's position every step;
-//   native    (comparison) the same body under an EngineGuard lease, the game's own guard walk to a marker at the exit;
+//   native    (comparison) the same body under an EngineGuard lease, the game's own guard walk to a marker at the exit
+//             (an enemy body only: wildlife and farm animals have no enemy AI, so no guard walk to compare with);
 //   roster    (needs an owner: LABBOT's bot) a pet of the first creature summoned for a connected player through the
 //             Pets roster, its body's trace while the player stands at the control lane; skipped without a player.
 // Evidence: kiln/data/pets-clearance-lab/runs.jsonl (tools/pets-clearance/profiles.py judges it and writes the profiles);
@@ -18,7 +19,8 @@
 // never a count of steps: a dedicated server steps its world 15 to 25 times a second, not 60. Every trace time, wait,
 // timeout and the follower's own timers (repath, stuck) run on it.
 // Needs kiln/data/kiln.creatures/force-ready (forced readiness, lab only) and detours the two terrain checks of
-// actor_is_ready_for_gameplay (as creature-control-test does), so bodies ground and walk without a player.
+// actor_is_ready_for_gameplay (as creature-control-test does), so bodies ground and walk without a player (plan
+// "readinessDetour": false leaves them to the game, for a bot lab whose player loads the terrain).
 using System.Diagnostics;
 using System.Numerics;
 using System.Text.Json.Nodes;
@@ -112,14 +114,20 @@ public sealed partial class PetsClearanceLabMod : Mod
             var sw = Stopwatch.StartNew();
             while (!(Spawn.WorldRunning && Build.Available && Creatures.Available) && sw.Elapsed.TotalSeconds < 240) await Steps(1);
             Info($"world running after {sw.Elapsed.TotalSeconds:F1} s");
-            var ready = Symbols.FindAll("48 89 5C 24 08 57 48 83 EC 30 F3 0F 10 15 ?? ?? ?? ?? 0F 57 C0 F3 49 0F 2A 00 48 8B C2 48 8B F9 48 8D 54 24 20 48 8B C8 49 8B D8");
-            foreach (var r in ready) _hooks.Add(Hooks.Detour(r, _ => 1));
-            Info($"terrain readiness checks detoured: {ready.Length}");
             _plan = Plan.Read(Path.Combine(Context.DataDirectory, "plan.json"), out var problem);
             if (problem is not null) Info(problem);
+            var detours = 0;
+            if (_plan.ReadinessDetour)
+            {
+                var ready = Symbols.FindAll("48 89 5C 24 08 57 48 83 EC 30 F3 0F 10 15 ?? ?? ?? ?? 0F 57 C0 F3 49 0F 2A 00 48 8B C2 48 8B F9 48 8D 54 24 20 48 8B C8 49 8B D8");
+                foreach (var r in ready) _hooks.Add(Hooks.Detour(r, _ => 1));
+                detours = ready.Length;
+                Info($"terrain readiness checks detoured: {detours}");
+            }
+            else Info("terrain readiness checks: the game's own (plan readinessDetour false)");
             Directory.CreateDirectory(Context.DataDirectory);
             _out = new Out(Path.Combine(Context.DataDirectory, "runs.jsonl"));
-            await Session(ready.Length);
+            await Session(detours);
             if (_plan.Census) await Census();
             var site = await BuildSite();
             if (site is null) return;

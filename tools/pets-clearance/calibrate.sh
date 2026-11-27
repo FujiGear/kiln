@@ -14,8 +14,8 @@
 #   --out DIR            evidence and results (default <repo>/.out/pets-clearance)
 #   --creature ID[@S]    a creature by its Kiln id at scale S (default 1); repeat for more. Default game:enemy_wildbeast_wolf_earlygame
 #   --fixtures A,B       only these fixtures (names in mods/tests/pets-clearance-lab/Fixtures.cs); default all
-#   --census             also write the census of the game's enemy creatures
-#   --no-native          skip the body's own walker (the comparison)
+#   --census             also write the census of the creatures a pet may be (enemies, wildlife, farm animals)
+#   --no-native          skip the body's own walker (the comparison; wildlife and farm bodies have none, so never walk it)
 #   --walk S / --native-seconds S   game seconds per walk (default 20) and per native walk (default 20)
 #   --mod DIR            a built mod folder (with kiln.mod.json) deployed into the lab too: a mod's own creature block
 #                        is calibrated by naming it (--creature my-mod:my-creature); repeat for more
