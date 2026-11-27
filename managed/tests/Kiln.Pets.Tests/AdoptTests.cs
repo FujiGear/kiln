@@ -139,6 +139,43 @@ public sealed class AdoptTests : IDisposable
         Assert.True(stay.Result.Ok, stay.Result.Reason);
     }
 
+    // review of PETS-2: EngineGuard (the game's enemy guard) over a wildlife or farm body was refused at Define only when the
+    // creature catalog could be read then. A definition made before that (a mod's OnLoad on a dedicated server, before the
+    // game's data) summoned and adopted such bodies under the guard lease: AI on, its SteeringAgent back, so the animal's own
+    // program walked it away while the game's enemy guard had nothing to drive
+    [Fact]
+    public void EngineGuard_over_a_wildlife_body_is_refused_when_a_body_is_made_if_Define_could_not_check_it()
+    {
+        var creatures = (FakeCreatures)PetCreatures.Source;
+        creatures.Ready = false;
+        var guard = Pets.DefineAs(new PetDefinition
+        {
+            Id = "mod-a:guard-dog", Creature = "game:animal_wildlife_dog", Movement = new PetMovementPolicy { Mode = PetMovementMode.EngineGuard },
+        }, "mod-a");
+        Assert.True(guard.Ok, guard.Reason);   // not readable yet: "checked when a body is first made"
+        creatures.Ready = true;
+        PetsRuntime.DrainEventsForTests(out _);
+        var granted = _roster.Submit(new PetRoster.Op { Kind = PetRoster.Kind.Grant, OperationId = Guid.NewGuid(), OwnerKey = _a, Definition = "mod-a:guard-dog", Payload = "g" });
+        Step(2);
+        Assert.True(granted.Result.Ok, granted.Result.Reason);
+        var summon = _roster.Submit(new PetRoster.Op { Kind = PetRoster.Kind.Summon, OperationId = Guid.NewGuid(), OwnerKey = _a, Who = Who, Pet = granted.Result.Pet!.Id, Payload = "s" });
+        Step(10);
+        Assert.True(summon.IsCompleted);
+        Assert.False(summon.Result.Ok);
+        Assert.StartsWith("CreatureUnsupported", summon.Result.Reason);
+        Assert.Contains("EngineGuard", summon.Result.Reason);
+        Assert.Empty(_world.Bodies);
+        // an adoption into it is refused before anything changes (the tamed animal is never removed for a pet that cannot
+        // have a body)
+        _world.Sources[5009] = new PetSourceReading(true, false, false, Dog, 30, 60);
+        var adopted = Adopt(5009, "mod-a:guard-dog");
+        Assert.False(adopted.Ok);
+        Assert.StartsWith("CreatureUnsupported", adopted.Reason);
+        Assert.True(_world.Sources.ContainsKey(5009));
+        Assert.Empty(_world.Removed);
+        Assert.Single(_roster.Of(_a));
+    }
+
     // lab r2: the game's peaceful wildlife (a tameable dog) has no Health component; such a body is no down by its reading
     [Fact]
     public void A_body_with_no_health_at_all_is_never_downed_by_its_health_but_still_when_it_is_lost()

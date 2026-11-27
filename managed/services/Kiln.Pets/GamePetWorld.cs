@@ -90,8 +90,8 @@ internal sealed partial class GamePetWorld : IPetWorld
 
     // ---- placement (package 4 refines it: footprint samples, clearance, settling) ----
 
-    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner, EntityId except = default) =>
-        PetPlacement.Find(near, minRadius, maxRadius, definition, creature, owner, except);
+    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner) =>
+        PetPlacement.Find(near, minRadius, maxRadius, definition, creature, owner);
 
     // ---- bodies ----
 
@@ -300,8 +300,7 @@ internal sealed partial class GamePetWorld : IPetWorld
         if (body.WorldEpoch != WorldEpoch)
         {
             _live.Remove(body.Generation);
-            PetsRuntime.BodyGone(body.Entity.Id);
-            return true;  // another world: nothing of it is here to remove
+            return true;  // another world: nothing of it is here to remove (its pet-body mark went with that world; the id may be this world's pet now)
         }
         if (!Detach(body, cause)) return false;   // producers revoked; a rider gets its two steps to get off first
         try

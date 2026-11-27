@@ -65,11 +65,15 @@ internal sealed class FakeWorld : IPetWorld
     public PetOwner? OnlineOwner(CharacterKey key) => Online.TryGetValue(key, out var o) ? o : null;
     public IReadOnlyList<PetOwner> OnlineOwners() => Online.Values.ToList();
 
-    public readonly List<EntityId> Excepted = [];
+    /// <summary>A decorative body's parts, as the game makes them with a creature (lab: a wolf's hookshot and weak-spot
+    /// entities, within the placement's keep-away of every spot near it): while one lies, and for this long after it went,
+    /// no spot near it is free, whatever entity the placement leaves out. Negative: no parts.</summary>
+    public double DecorPartsSeconds { get; set; } = -1;
+    private double _partsUntil = double.NegativeInfinity;
 
-    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner, EntityId except = default)
+    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner)
     {
-        if (!except.IsNone) Excepted.Add(except);
+        if (DecorPartsSeconds >= 0 && (Decors.Any(Bodies.ContainsKey) || Now < _partsUntil)) return null;
         return GroundOn ? new WorldPosition(near.X + Math.Max(minRadius, 1), near.Y, near.Z) : null;
     }
 
@@ -168,6 +172,7 @@ internal sealed class FakeWorld : IPetWorld
     public bool Retire(PetBody body, PetChangeCause cause)
     {
         if (RetireRefuses) return false;
+        if (DecorPartsSeconds >= 0 && Decors.Contains(body.Entity.Id.Value) && Bodies.ContainsKey(body.Entity.Id.Value)) _partsUntil = Now + DecorPartsSeconds;
         Bodies.Remove(body.Entity.Id.Value);
         Log.Add($"retire {body.Entity.Id.Value} {cause}");
         return true;

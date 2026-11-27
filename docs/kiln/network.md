@@ -554,7 +554,8 @@ tools/nettest/nettest.py --port 25881 --lab ~/srv/enshrouded/labs/<lab>
 Each UDP source address is one fake client (peer `0x8000000n`, "lab-n"). A lab peer may stand in for a player's Kiln game
 (`Network.LabStandIn(peer, player)`, lab-only `KILNX001`, since 0.2.0-dev.32): `PeerOf(player)` is then that lab peer, the
 server's messages to the player go to it and its messages are the player's (`NetContext.Player`), until it stops or
-leaves; only one at a time per player. Lab scripts use it for a bot player's game (tools/lab/README.md, "Bot players").
+leaves, or the player's own connection ends (the next player who joins gets that entity id); only one at a time per
+player. Lab scripts use it for a bot player's game (tools/lab/README.md, "Bot players").
 The suite covers:
 - handshake and re-handshake;
 - echo (200 messages, in order);

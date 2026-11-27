@@ -10,7 +10,7 @@ namespace Kiln.Network.Tests;
 [Collection(nameof(SteamGuardRelayTests))]  // the engine's statics (TestTransport): never at once with the others
 public sealed class LabStandInTests : IDisposable
 {
-    private const uint Game = 0x21, Lab = NetNative.PeerLab | 0x5, Lab2 = NetNative.PeerLab | 0x6;
+    private const uint Game = 0x21, Game2 = 0x22, Lab = NetNative.PeerLab | 0x5, Lab2 = NetNative.PeerLab | 0x6;
     private static readonly EntityId Bot = new(7);
     private readonly Fake _net = new();
 
@@ -33,7 +33,7 @@ public sealed class LabStandInTests : IDisposable
 
     public void Dispose()
     {
-        foreach (var p in new[] { Game, Lab, Lab2 }) NetEngine.OnPeer(p, false);
+        foreach (var p in new[] { Game, Game2, Lab, Lab2 }) NetEngine.OnPeer(p, false);
         NetNative.TestTransport = null;
         NetEngine.TestServerRole = null;
     }
@@ -79,5 +79,24 @@ public sealed class LabStandInTests : IDisposable
         waiting.State = NetPeerState.Ready;
         Assert.Throws<InvalidOperationException>(() => NetEngine.StandIn(waiting, Bot));   // another stands in
         Assert.Same(lab, NetEngine.PeerOfPlayer(Bot));
+    }
+
+    // review of PETS-2: a stand-in outlived the player's own connection. A player's entity id goes to the next player who
+    // joins, so the lab peer then spoke for that one (its messages were theirs, the server's messages to them came to it)
+    [Fact]
+    public void A_stand_in_ends_when_the_players_own_connection_ends()
+    {
+        _net.Players[Game] = Bot.Value;
+        Up(Game, ready: false);
+        var lab = Up(Lab);
+        NetEngine.StandIn(lab, Bot);
+        Assert.Same(lab, NetEngine.PeerOfPlayer(Bot));
+        NetEngine.OnPeer(Game, false);   // the bot left: its leave, a kick, a crash
+        Assert.True(lab.Player.IsNone);
+        Assert.Null(NetEngine.PeerOfPlayer(Bot));
+        _net.Players[Game2] = Bot.Value;   // the next player gets the same entity id
+        var next = Up(Game2, ready: false);
+        Assert.Same(next, NetEngine.PeerOfPlayer(Bot));
+        Assert.True(lab.Player.IsNone);
     }
 }

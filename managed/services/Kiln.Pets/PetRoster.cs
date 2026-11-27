@@ -253,6 +253,7 @@ internal sealed partial class PetRoster
         }
         Reconcile();
         TidyDecor();
+        RetireLeftovers();
         Move();
         AdvanceRunning();
         StartQueued();
@@ -292,6 +293,7 @@ internal sealed partial class PetRoster
             p.Snapshot = null;
             DropSession(p);
         }
+        _leftovers.Clear();   // gone with their world
         foreach (var op in _queue) Complete(op, false, "WorldEnded: the server world ended", null);
         _queue.Clear();
         _owners.Clear();
@@ -580,7 +582,35 @@ internal sealed partial class PetRoster
             return;
         }
         p.DownCaptured = captured;
+        // a body the world lost is retired all the same: its guard row and broker binding go only with the retirement (the
+        // native guard matches rows by world and entity id: never left for the next creature that gets the id)
+        if (p.Body is { } lost) RetireLeft(lost, cause);
         SettleDown(p);
+    }
+
+    // bodies whose pet moved on (a lost body) and whose retirement in the world is not confirmed yet: tried every step while
+    // their entity id stays free. An id that is some new entity's by then is never retired (that would destroy the new
+    // entity): it is let go, logged
+    private readonly List<(PetBody Body, PetChangeCause Cause)> _leftovers = [];
+
+    private void RetireLeft(PetBody body, PetChangeCause cause)
+    {
+        if (!_world.Retire(body, cause)) _leftovers.Add((body, cause));
+    }
+
+    private void RetireLeftovers()
+    {
+        for (var i = _leftovers.Count - 1; i >= 0; i--)
+        {
+            var (body, cause) = _leftovers[i];
+            if (_world.Read(body).Exists)
+            {
+                _leftovers.RemoveAt(i);
+                PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: the lost body {body} was not retired yet and its entity id is in use again; it is let go as it is");
+                continue;
+            }
+            if (_world.Retire(body, cause)) _leftovers.RemoveAt(i);
+        }
     }
 
     private void ContinueDown(PetState p)
@@ -606,17 +636,7 @@ internal sealed partial class PetRoster
         else if (hadBody) events.Add(c => new PetBodyRetiredEvent(c));
         events.Add(c => new PetDownedEvent(c));
         if (outcome == PetDownedOutcome.Release) events.Add(c => new PetReleasedEvent(c));
-        PetBody? decor = null;
-        if (outcome == PetDownedOutcome.Body && anchor is { } lying && _world.OnlineOwner(p.Owner) is { } owner &&
-            (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is { } decorDef && PetCreatures.Resolve(decorDef.Creature, out _) is { Problem: null } decorCreature)
-        {
-            decor = _world.CreateDecor(new PetBodyRequest
-            {
-                Pet = p.Id, Owner = p.Owner, OwnerSession = owner.Session, Definition = decorDef, Creature = decorCreature, Position = lying,
-                Level = Math.Max(1, p.Level), HealthFraction = 1,
-            }, out var noDecor);
-            if (decor is null) PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {p.Id} lies as a bodyless anchor: no decorative body ({noDecor})");
-        }
+        var decor = outcome == PetDownedOutcome.Body && anchor is { } lying ? MakeDecor(p, lying) : null;
         Mutate(p, Guid.Empty, cause, s =>
         {
             s.Body = null;
@@ -641,9 +661,29 @@ internal sealed partial class PetRoster
 
     // ---- decorative bodies (PetDownedOutcome.Body) ----
 
+    /// <summary>A decorative body of <paramref name="p"/>'s creature lying at <paramref name="at"/>; null (logged) when none
+    /// can be made: the pet then lies as a bodyless anchor.</summary>
+    private PetBody? MakeDecor(PetState p, WorldPosition at)
+    {
+        if (_world.OnlineOwner(p.Owner) is not { } owner || (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is not { } def ||
+            PetCreatures.Resolve(def.Creature, out _) is not { Problem: null } creature)
+            return null;
+        var decor = _world.CreateDecor(new PetBodyRequest
+        {
+            Pet = p.Id, Owner = p.Owner, OwnerSession = owner.Session, Definition = def, Creature = creature, Position = at,
+            Level = Math.Max(1, p.Level), HealthFraction = 1,
+        }, out var noDecor);
+        if (decor is null) PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {p.Id} lies as a bodyless anchor: no decorative body ({noDecor})");
+        return decor;
+    }
+
     /// <summary>Every step: a decorative body lies only while its pet is downed at that anchor with its owner in game and its
-    /// definition loaded; it is held still, and retired the step that stops being so (a revive, a dismiss, a release, a
-    /// re-anchor, a logout, an unload). One that is gone is forgotten.</summary>
+    /// definition loaded, and while it is still inert: alive, its guard row holding (a withdrawn guard would leave a killable
+    /// creature with loot and XP) and its lease the broker's (an ended lease gives its AI and SteeringAgent back). It is held
+    /// still, and retired the step that stops being so (a revive, a dismiss, a release, a re-anchor, a logout, an unload, a
+    /// lost guard or lease: the pet keeps its bodyless anchor). One the world lost is retired all the same (its guard row and broker binding, which
+    /// the native guard matches by world and entity id, go only with the retirement: never left for the next creature that
+    /// gets the id).</summary>
     private void TidyDecor()
     {
         foreach (var p in _pets.Values)
@@ -651,9 +691,9 @@ internal sealed partial class PetRoster
             if (p.Decor is not { } d) continue;
             var keep = p.Life == PetLife.Downed && p.Presence == PetPresence.RecoveryAnchor && p.Anchor is { } a &&
                        _world.OnlineOwner(p.Owner) is not null && PetsRuntime.Definition(p.Definition) is not null &&
-                       _world.Read(d) is { Exists: true } r && r.Position.DistanceTo(a) <= 2;
+                       _world.Read(d) is { Exists: true, Dead: false, ProtectionLost: false, ControlLost: null } r && r.Position.DistanceTo(a) <= 2;
             if (keep && _world.HoldDecor(d)) continue;
-            if (_world.Read(d).Exists && !_world.Retire(d, PetChangeCause.Request)) continue;   // tried again next step
+            if (!_world.Retire(d, PetChangeCause.Request)) continue;   // tried again next step
             Mutate(p, Guid.Empty, PetChangeCause.Request, s => s.Decor = null, bump: false);
         }
     }
@@ -873,9 +913,10 @@ internal sealed partial class PetRoster
             return;
         }
         var creature = PetCreatures.Resolve(def.Creature, out var unknown);
-        if (creature is null || creature.Problem is not null)
+        var unfit = creature is null ? unknown : creature.Problem ?? MovementProblem(def, creature);
+        if (creature is null || unfit is not null)
         {
-            Complete(op, false, creature?.Problem ?? unknown, null);
+            Complete(op, false, unfit, null);   // before anything changes: the creature stays
             return;
         }
         var options = op.Adopt ?? new PetAdoptOptions();
@@ -947,9 +988,10 @@ internal sealed partial class PetRoster
             return;
         }
         var creature = PetCreatures.Resolve(def.Creature, out var why);
-        if (creature is null || creature.Problem is not null)
+        var unfit = creature is null ? why : creature.Problem ?? MovementProblem(def, creature);
+        if (creature is null || unfit is not null)
         {
-            Complete(op, false, creature?.Problem ?? why, p);
+            Complete(op, false, unfit, p);
             return;
         }
         if (LiveOf(p.Owner) >= def.Caps.LivePerCharacter)
@@ -1050,6 +1092,14 @@ internal sealed partial class PetRoster
 
     /// <summary>A pet's body became live (package 3/4 start its lease and follower).</summary>
     internal event Action<PetState>? BodyActivated;
+
+    /// <summary>Why a body of <paramref name="creature"/> cannot move as <paramref name="def"/> says (null: it can). Define
+    /// checks it when the creature catalog is readable then; a definition made before that (a mod's OnLoad on a dedicated
+    /// server) is checked here, when a body is first made.</summary>
+    internal static string? MovementProblem(PetDefinition def, PetCreatureInfo creature) =>
+        def.Movement.Mode == PetMovementMode.EngineGuard && !creature.CanFight
+            ? $"CreatureUnsupported: movement mode EngineGuard is the game's enemy guard; {def.Creature} is {creature.Kind.ToString().ToLowerInvariant()} (use QueryInput)"
+            : null;
 
     private void SummonAnchor(Op op, PetState p)
     {

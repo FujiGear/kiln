@@ -25,15 +25,42 @@ internal static partial class PetsRuntime
     /// <summary>Set by Kiln.Blocks; null: no creature block with a brain is registered (no brain pet can be defined).</summary>
     internal static IPetBrains? Brains { get; set; }
 
-    // the entities of every pet body made and not yet retired in this process (tick thread): a brain host never takes one
-    // of them over on its own (Kiln.Blocks' poll), and a brain reads its pet by its body
+    // the entities of every pet body made and not yet retired in this server world (tick thread): a brain host never takes
+    // one of them over on its own (Kiln.Blocks' poll), and a brain reads its pet by its body. The marks are the world's: an
+    // ended world's bodies went with it unretired (the roster forgets them), and the next world's entities reuse their ids
     private static readonly HashSet<uint> BodyEntities = [];
+    private static ulong _bodiesWorld;
 
-    internal static void BodyMade(EntityId e) => BodyEntities.Add(e.Value);
-    internal static void BodyGone(EntityId e) => BodyEntities.Remove(e.Value);
+    /// <summary>The running server world's session, as GamePetWorld.WorldEpoch (0: none); tests set it.</summary>
+    internal static Func<ulong> WorldEpochNow { get; set; } = () => Lifecycle.IsServerRunning ? (ulong)Lifecycle.ServerSession : 0;
 
-    /// <summary>True when <paramref name="e"/> is a pet's body (tick thread).</summary>
-    internal static bool IsPetBody(EntityId e) => BodyEntities.Contains(e.Value);
+    // the marks of another world are dropped before they are read or added to
+    private static void ThisWorld()
+    {
+        var now = WorldEpochNow();
+        if (now == _bodiesWorld) return;
+        BodyEntities.Clear();
+        _bodiesWorld = now;
+    }
+
+    internal static void BodyMade(EntityId e)
+    {
+        ThisWorld();
+        BodyEntities.Add(e.Value);
+    }
+
+    internal static void BodyGone(EntityId e)
+    {
+        ThisWorld();
+        BodyEntities.Remove(e.Value);
+    }
+
+    /// <summary>True when <paramref name="e"/> is a pet's body in this server world (tick thread).</summary>
+    internal static bool IsPetBody(EntityId e)
+    {
+        ThisWorld();
+        return BodyEntities.Contains(e.Value);
+    }
 
     /// <summary>The pet whose live body <paramref name="e"/> is, with its owner's player entity (none offline); null when it
     /// is no pet's (tick thread).</summary>
