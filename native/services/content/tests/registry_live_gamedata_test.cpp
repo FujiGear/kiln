@@ -541,12 +541,14 @@ void buff_raw_map_key_is_its_named_field() {
         check(reply.outcome == RegistryLiveOutcome::Applied && at<int32_t>(BURN_DAMAGE) == later, "the later edit wins on the one config: " + std::to_string(at<int32_t>(BURN_DAMAGE)));
         check(num(read("buffs", "game:buff_748645cd", "magnitude")) == later && num(read("buffs", "game:buff_748645cd", "configs.0xfe2ff8bc")) == later,
               "both names read the one value");
+        registry_live_publish();  // the landed change's registry.json (built off the world tick otherwise)
         const auto row = json_field({"buffs", "game:buff_748645cd", "magnitude"});
         size_t regs = 0, raws = 0;
         for (const auto& w : row["writers"])
             if (w["kind"] == "registry") ++regs, raws += w.value("rawMap", "") == "configs.0xfe2ff8bc";
         bool key_row = false;
-        for (const auto& r : registry::report_json(registry_schema(), g_last_report, {}).at("fields"))
+        const auto doc = registry::report_json(registry_schema(), g_last_report, {});
+        for (const auto& r : doc.at("fields"))
             key_row = key_row || r.at("field") == "configs.0xfe2ff8bc";
         check(regs == 2 && raws == 1 && !key_row,
               "registry.json: the magnitude's one row holds both writers, the raw one with its key; no row of the key: " + row.dump());
