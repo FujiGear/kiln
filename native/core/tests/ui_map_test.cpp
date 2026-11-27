@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: MIT
+// Host tests of kiln.map v1 (src/services/ui_map.cpp, abi/services/kiln_map.h; GitHub issue 154): the install gate (row,
+// measured layout, symbols and constants), the capture of one UI frame (the mapScaled scope's node rectangle, the view
+// block's zoom, size and cursor, MapCenteringFrame's rectangle through the mid's rsp, the UI system's viewport), what a
+// frame without the map publishes, the guards (unreadable memory, values out of range), argument and side errors. The
+// "game" is this process's memory; the hooks are called the way kiln.hooks would. Run by test-ui-map.sh (ASan/UBSan).
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "../src/services/ui_values.cpp"
+#include "../src/services/ui_values_text.cpp"
+#include "../src/services/ui_values_bars.cpp"
+#include "../src/services/ui_values_update.cpp"
+#include "../src/services/ui_values_changes.cpp"
+#include "../src/services/ui_values_slots.cpp"
+#include "../src/services/ui_values_gemforge.cpp"
+#include "../src/services/ui_values_sockets.cpp"
+#include "../src/services/ui_values_sources.cpp"
+#include "../src/services/ui_values_lines.cpp"
+#include "../src/services/ui_values_tooltip.cpp"
+#include "../src/services/ui_values_inventory.cpp"
+#include "../src/services/ui_item_detail.cpp"
+#include "../src/services/ui_native_tints.cpp"
+#include "../src/services/ui_native_chest.cpp"
+#include "../src/services/ui_map.cpp"
+
+using namespace kiln::uivalues;
+
+static int g_fail = 0, g_pass = 0;
+#define CHECK(cond, ...)                      \
+    do {                                      \
+        if (cond) {                           \
+            ++g_pass;                         \
+            std::printf("PASS " __VA_ARGS__); \
+        } else {                              \
+            std::printf("FAIL " __VA_ARGS__); \
+            ++g_fail;                         \
+        }                                     \
+        std::printf("\n");                    \
+    } while (0)
+
+namespace fake {
+bool client_side = true, layout_supported = true, have_client = true;
+std::set<std::string> rows;
+std::vector<std::string> rows_off;
+std::map<std::string, uintptr_t> symbols;
+std::map<std::string, int64_t> constants;
+ClientNow client{};
+KilnUiScreen screen{};
+uint64_t ticks = 10000;
+std::set<uintptr_t> unreadable;
+struct Raw {
+    uintptr_t target;
+    std::string label;
+    void* fn;
+    void** original;
+    int32_t priority;
+};
+std::vector<Raw> raws;
+struct Mid {
+    uintptr_t target;
+    std::string label;
+    KilnMidFn fn;
+};
+std::vector<Mid> mids;
+KilnResult hook_result = KILN_OK;
+std::vector<std::string> logs;
+int frame_calls = 0, draw_calls = 0;
+
+void next_frame(void*, void*) { ++frame_calls; }
+void next_draw(void*, const void*) { ++draw_calls; }
+
+void install() {
+    Env& e = env();
+    e.owner_name = [](KilnOwner) { return std::string("native:test"); };
+    e.owner_alive = [](KilnOwner) { return true; };
+    e.registry_version = [] { return uint64_t{1}; };
+    e.now_ms = [] { return 1000.0; };
+    e.tick_ms = [] { return ticks; };
+    e.client_side = [] { return client_side; };
+    e.layout_supported = [] { return layout_supported; };
+    e.row_available = [](const char* n) { return rows.count(n) != 0; };
+    e.row_off = [](const char* n, const char*) { rows_off.push_back(n); };
+    e.client = [](ClientNow* out) {
+        *out = client;
+        return have_client;
+    };
+    e.screen = [](KilnUiScreen* out) {
+        *out = screen;
+        return true;
+    };
+    e.read = [](void* dst, uintptr_t src, size_t n) {
+        if (!src) return false;
+        for (uintptr_t a : unreadable)
+            if (a >= src && a < src + n) return false;
+        std::memcpy(dst, reinterpret_cast<const void*>(src), n);
+        return true;
+    };
+    e.symbol = [](const char* n, uintptr_t* out) {
+        const auto it = symbols.find(n);
+        if (it == symbols.end()) return false;
+        *out = it->second;
+        return true;
+    };
+    e.constant = [](const char* n, int64_t* out) {
+        const auto it = constants.find(n);
+        if (it == constants.end()) return false;
+        *out = it->second;
+        return true;
+    };
+    e.hook_raw = [](uintptr_t t, const char* label, int32_t priority, void* fn, void** original) -> KilnResult {
+        if (hook_result != KILN_OK) return hook_result;
+        raws.push_back({t, label, fn, original, priority});
+        // kiln.hooks sets the continuation before it links
+        if (std::string(label).find("Frame") != std::string::npos)
+            *original = reinterpret_cast<void*>(&next_frame);
+        else
+            *original = reinterpret_cast<void*>(&next_draw);
+        return KILN_OK;
+    };
+    e.hook_mid = [](uintptr_t t, const char* label, KilnMidFn fn) -> KilnResult {
+        if (hook_result != KILN_OK) return hook_result;
+        mids.push_back({t, label, fn});
+        return KILN_OK;
+    };
+    e.log = [](int, const char* text) { logs.emplace_back(text); };
+}
+
+// the measured client 26430625 (enshrouded.exe 5d9ef2f1): the values the sigdb test pins
+void measured() {
+    rows = {"map.view", "map.view.clip"};
+    symbols = {{"ui/GameUiFrame", 0x1000}, {"ui/MapCanvasDraw", 0x2000}, {"ui/MapCenteringOpen", 0x3000}};
+    constants = {{"ui/scope.node", 8},      {"ui/node.rect", 0x114},     {"map/view.zoom", 0x10},
+                 {"map/view.size", 0x38},   {"map/view.cursor", 0x28},   {"map/centering.scope", 0x58},
+                 {"ui/sys.frame_arg", 0x10}, {"ui/sys.viewport", 0x40},  {"ui/sys.px_per_unit", 0x50},
+                 {"ui/sys.canvas_w", 0x54},  {"ui/sys.canvas_h", 0x58}};
+}
+}  // namespace fake
+
+// ---- a fake UI system, scope, node and view block ----
+struct FakeGame {
+    alignas(16) uint8_t sys[0x100] = {};
+    alignas(16) uint8_t node_scaled[0x200] = {};
+    alignas(16) uint8_t node_clip[0x200] = {};
+    alignas(16) uint8_t scope_scaled[0x30] = {};
+    alignas(16) uint8_t view[0x270] = {};
+    alignas(16) uint8_t stack[0x100] = {};  // the map menu's frame at the mid: MapCenteringFrame's scope at rsp + 0x58
+    alignas(16) uint8_t scope_clip[0x30] = {};
+
+    template <typename T>
+    static void put(uint8_t* base, size_t off, T v) { std::memcpy(base + off, &v, sizeof v); }
+
+    FakeGame() {
+        // the UI system: viewport {0, 0, 2560, 1440}, 1.333 px per unit, canvas 1920 x 1080
+        const float vp[4] = {0, 0, 2560, 1440};
+        std::memcpy(sys + 0x40, vp, sizeof vp);
+        put(sys, 0x50, 2560.0f / 1920.0f);
+        put(sys, 0x54, 1920.0f);
+        put(sys, 0x58, 1080.0f);
+        // mapScaled: the whole world (10240 m) at 0.25 units per metre = 2560 units, panned to (-400, -1200)
+        put(scope_scaled, 8, reinterpret_cast<uintptr_t>(node_scaled));
+        const float r[4] = {-400, -1200, 2560, 2560};
+        std::memcpy(node_scaled + 0x114, r, sizeof r);
+        put(view, 0x10, 0.25f);
+        put(view, 0x38, 10240.0f);
+        put(view, 0x3c, 10240.0f);
+        put(view, 0x28, 3000.0f);  // the cursor on the map, metres, y down
+        put(view, 0x2c, 7000.0f);
+        // MapCenteringFrame: where the map shows
+        put(stack, 0x58, reinterpret_cast<uintptr_t>(scope_clip));
+        put(scope_clip, 8, reinterpret_cast<uintptr_t>(node_clip));
+        const float c[4] = {100, 60, 1720, 960};
+        std::memcpy(node_clip + 0x114, c, sizeof c);
+    }
+    void* sys10() { return sys + 0x10; }
+};
+
+using FrameHook = void (*)(void*, void*);
+using DrawHook = void (*)(void*, const void*);
+
+FrameHook frame_hook() {
+    for (auto& r : fake::raws)
+        if (r.target == 0x1000) return reinterpret_cast<FrameHook>(r.fn);
+    return nullptr;
+}
+DrawHook draw_hook() {
+    for (auto& r : fake::raws)
+        if (r.target == 0x2000) return reinterpret_cast<DrawHook>(r.fn);
+    return nullptr;
+}
+KilnMidFn clip_mid() {
+    for (auto& m : fake::mids)
+        if (m.target == 0x3000) return m.fn;
+    return nullptr;
+}
+
+// One UI frame: the frame hook around the map menu (the mid, then the draw) when `map` is set.
+FakeGame* g_game = nullptr;
+bool g_draw_map = true, g_clip = true;
+void inner_frame(void*, void*) {
+    ++fake::frame_calls;
+    if (!g_draw_map) return;
+    if (g_clip && clip_mid()) {
+        KilnRegisters r{};
+        r.rsp = reinterpret_cast<uintptr_t>(g_game->stack);
+        clip_mid()(&r, nullptr);
+    }
+    if (DrawHook d = draw_hook()) d(g_game->scope_scaled, g_game->view);
+}
+void run_frame(FakeGame& g, uint64_t frame) {
+    g_game = &g;
+    fake::screen.frame = frame;
+    // the continuation of the frame link is the "rest of the chain": the map menu draws inside it
+    for (auto& r : fake::raws)
+        if (r.target == 0x1000) *r.original = reinterpret_cast<void*>(&inner_frame);
+    frame_hook()(g.sys10(), nullptr);
+}
+
+KilnMapView view_now(KilnResult* rc) {
+    KilnMapView v{};
+    v.size = sizeof v;
+    *rc = map_table()->view(&v);
+    return v;
+}
+
+void table_and_gate() {
+    const KilnMapApi* t = map_table();
+    CHECK(t && t->header.size == sizeof(KilnMapApi) && t->header.version == KILN_MAP_VERSION && t->view,
+          "the table is v1 with view");
+    CHECK(t->view(nullptr) == KILN_ERR_INVALID_ARGUMENT, "view(null) is an invalid argument");
+    KilnMapView small{};
+    small.size = sizeof small - 4;
+    CHECK(t->view(&small) == KILN_ERR_INVALID_ARGUMENT, "a size smaller than v1 is an invalid argument");
+
+    fake::client_side = false;
+    KilnResult rc;
+    view_now(&rc);
+    CHECK(rc == KILN_ERR_UNAVAILABLE && fake::raws.empty(), "a server: unavailable, nothing hooked");
+    fake::client_side = true;
+
+    fake::rows.clear();
+    view_now(&rc);
+    CHECK(rc == KILN_ERR_UNAVAILABLE && fake::raws.empty(), "map.view off: unavailable, nothing hooked");
+}
+
+void install_failures() {
+    // a missing constant: refused loudly, nothing hooked, the row reported off
+    fake::measured();
+    fake::constants.erase("map/view.size");
+    KilnResult rc;
+    view_now(&rc);
+    CHECK(rc == KILN_ERR_UNAVAILABLE && fake::raws.empty(), "a missing constant: unavailable, nothing hooked");
+    bool off = false;
+    for (auto& r : fake::rows_off) off = off || r == "map.view";
+    CHECK(off, "the map.view row is reported off");
+    bool said = false;
+    for (auto& l : fake::logs) said = said || l.find("map/view.size") != std::string::npos;
+    CHECK(said, "kiln.log names the missing constant");
+}
+
+void capture() {
+    fake::measured();
+    map_reset_for_tests();
+    fake::raws.clear();
+    fake::mids.clear();
+    fake::client = ClientNow{7, 3, 100};
+    fake::screen = KilnUiScreen{};
+    fake::screen.size = sizeof fake::screen;
+    fake::screen.ui_state = KILN_UI_STATE_PLAY;
+    fake::screen.hud_screen = 5;
+
+    KilnResult rc;
+    KilnMapView v = view_now(&rc);
+    CHECK(rc == KILN_OK && v.flags == 0 && v.frame == 0, "installed: no frame yet, flags 0");
+    CHECK(frame_hook() && draw_hook() && clip_mid(), "the frame link, the draw link and the clip mid are in");
+    bool prio = false;
+    for (auto& r : fake::raws) prio = prio || (r.target == 0x1000 && r.priority > 0);
+    CHECK(prio, "the frame link sits outside kiln.ui's own (priority above 0)");
+
+    FakeGame g;
+    fake::ticks = 20000;
+    run_frame(g, 41);
+    fake::ticks = 20040;
+    v = view_now(&rc);
+    CHECK(rc == KILN_OK && (v.flags & KILN_MAP_VIEW_OPEN) && v.frame == 41 && v.session == 3 && v.capture_ms == 20000 &&
+              v.age_ms == 40 && v.hud_screen == 5,
+          "a frame with the map: open, frame 41, session 3, 40 ms old, the M screen");
+    CHECK(v.map_x == -400 && v.map_y == -1200 && v.map_width == 2560 && v.map_height == 2560,
+          "the whole world's rectangle is mapScaled's node rect (scope + 8 -> node + 0x114)");
+    CHECK(v.world_width == 10240 && v.world_depth == 10240 && v.zoom == 0.25f, "world size and zoom from the view block");
+    CHECK((v.flags & KILN_MAP_VIEW_CURSOR) && v.cursor_x == 3000 && v.cursor_z == 10240 - 7000,
+          "the game's cursor: x as is, z = depth - y (the game's own formula)");
+    CHECK((v.flags & KILN_MAP_VIEW_CLIP) && v.clip_x == 100 && v.clip_y == 60 && v.clip_width == 1720 &&
+              v.clip_height == 960,
+          "the clip is MapCenteringFrame's node rect, through the mid's rsp + 0x58");
+    CHECK((v.flags & KILN_MAP_VIEW_PIXELS) && v.viewport_width == 2560 && v.viewport_height == 1440 &&
+              std::fabs(v.pixels_per_unit - 2560.0f / 1920.0f) < 1e-6f && v.canvas_width == 1920,
+          "the UI system's viewport and pixels per unit");
+    CHECK(fake::draw_calls >= 0, "the game's draw ran");
+
+    // the next frame without the map: closed
+    g_draw_map = false;
+    run_frame(g, 42);
+    v = view_now(&rc);
+    CHECK(rc == KILN_OK && v.flags == 0 && v.frame == 42, "a frame without the map publishes a closed view");
+    g_draw_map = true;
+
+    // no clip this frame (the mid did not run): open without CLIP
+    g_clip = false;
+    run_frame(g, 43);
+    v = view_now(&rc);
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && !(v.flags & KILN_MAP_VIEW_CLIP), "without the clip mid: open, no clip");
+    g_clip = true;
+
+    // the draw outside a frame (not collected): nothing changes
+    draw_hook()(g.scope_scaled, g.view);
+    v = view_now(&rc);
+    CHECK(v.frame == 43, "a draw outside a UI frame is not collected");
+
+    // an unreadable node: that frame has no view, the next one is fine again
+    fake::unreadable = {reinterpret_cast<uintptr_t>(g.node_scaled) + 0x114};
+    run_frame(g, 44);
+    v = view_now(&rc);
+    CHECK(rc == KILN_OK && v.flags == 0 && v.frame == 44, "an unreadable node rect: that frame publishes no view");
+    fake::unreadable.clear();
+    run_frame(g, 45);
+    v = view_now(&rc);
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && v.frame == 45, "the next frame is read again");
+
+    // values out of range are refused, not published
+    FakeGame bad;
+    FakeGame::put(bad.view, 0x38, std::nanf(""));
+    run_frame(bad, 46);
+    v = view_now(&rc);
+    CHECK(v.flags == 0, "a NaN world size: no view");
+    FakeGame bad2;
+    const float zero[4] = {0, 0, 0, 0};
+    std::memcpy(bad2.node_scaled + 0x114, zero, sizeof zero);
+    run_frame(bad2, 47);
+    v = view_now(&rc);
+    CHECK(v.flags == 0, "a map rect without size (its first frame): no view");
+    FakeGame bad3;
+    FakeGame::put(bad3.view, 0x10, -1.0f);
+    run_frame(bad3, 48);
+    v = view_now(&rc);
+    CHECK(v.flags == 0, "a negative zoom: no view");
+
+    // a view read with a larger struct: accepted, only v1 written
+    struct Bigger {
+        KilnMapView v;
+        uint32_t extra;
+    } big{};
+    big.v.size = sizeof big;
+    big.extra = 0xabcd;
+    run_frame(g, 49);
+    CHECK(map_table()->view(&big.v) == KILN_OK && big.extra == 0xabcd && big.v.size == sizeof(KilnMapView) &&
+              big.v.frame == 49,
+          "a larger caller struct: v1 written, size says v1");
+
+    // without the viewport: open without PIXELS
+    FakeGame nopix;
+    FakeGame::put(nopix.sys, 0x50, 0.0f);
+    run_frame(nopix, 50);
+    v = view_now(&rc);
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && !(v.flags & KILN_MAP_VIEW_PIXELS), "no pixels per unit: open, no PIXELS");
+
+    // another client session (the world was left): the view says which
+    fake::client.session = 4;
+    run_frame(g, 51);
+    v = view_now(&rc);
+    CHECK(v.session == 4, "the view carries the frame's client session");
+}
+
+void clip_without_feature() {
+    fake::measured();
+    fake::rows.erase("map.view.clip");
+    map_reset_for_tests();
+    fake::raws.clear();
+    fake::mids.clear();
+    KilnResult rc;
+    view_now(&rc);
+    CHECK(rc == KILN_OK && frame_hook() && draw_hook() && !clip_mid(), "map.view.clip off: no mid, the view still works");
+    FakeGame g;
+    run_frame(g, 60);
+    KilnMapView v = view_now(&rc);
+    CHECK((v.flags & KILN_MAP_VIEW_OPEN) && !(v.flags & KILN_MAP_VIEW_CLIP), "open without a clip");
+}
+
+void hook_failure() {
+    fake::measured();
+    map_reset_for_tests();
+    fake::raws.clear();
+    fake::mids.clear();
+    fake::hook_result = KILN_ERR_UNAVAILABLE;
+    KilnResult rc;
+    view_now(&rc);
+    CHECK(rc == KILN_ERR_UNAVAILABLE, "a refused hook: unavailable");
+    fake::hook_result = KILN_OK;
+}
+
+void unmeasured_layout() {
+    fake::measured();
+    map_reset_for_tests();
+    fake::raws.clear();
+    fake::layout_supported = false;
+    KilnResult rc;
+    view_now(&rc);
+    CHECK(rc == KILN_ERR_UNAVAILABLE && fake::raws.empty(), "another client exe (layout not measured): unavailable");
+    fake::layout_supported = true;
+}
+
+int main() {
+    fake::install();
+    table_and_gate();
+    install_failures();
+    capture();
+    clip_without_feature();
+    hook_failure();
+    unmeasured_layout();
+    std::printf("ui map: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}

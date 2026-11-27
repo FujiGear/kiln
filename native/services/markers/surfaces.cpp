@@ -26,6 +26,7 @@
 
 #include "compass.h"
 #include "glue.h"
+#include "map_hits.h"
 #include "map_list.h"
 #include "select.h"
 #include "visibility.h"
@@ -227,6 +228,20 @@ void candidates(const std::vector<ClientRow>& rows, std::vector<Candidate>* out)
             }
         }
     }
+}
+
+// kiln.markers.map (issue 154): the rows of this step that go on the map, for Kiln.Map's hit test. Published whether or
+// not the native list takes them this step (a latched list publishes none).
+uint64_t g_hits_step = 0;
+void post_hits(const std::vector<uint32_t>& order) {
+    std::vector<MapHit> hits;
+    if (g.sw->map.load()) {
+        hits.reserve(order.size());
+        for (uint32_t i : order)
+            hits.push_back(MapHit{g_rows[i].source, g_rows[i].rec.icon, g_cand[i].x, g_cand[i].y, g_cand[i].z, g_rows[i].ns,
+                                  g_rows[i].key});
+    }
+    map_hits().publish(std::move(hits), ++g_hits_step);
 }
 
 void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
@@ -451,6 +466,7 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
         g_appended = Appended{};
         g_ui = 0;
         g_ui_epoch = 0;
+        map_hits().clear();
         // the frame callback draws nothing from here; the lease goes
         publish_frame(nullptr);
         g_drawn_at.clear();
@@ -466,6 +482,7 @@ void surfaces_client_post(std::vector<Note>* notes) {
     update_nameplates_row();
     g.store->snapshot_client(&g_rows);
     if (g_rows.empty() && !g_vis.size() && !g_appended.n) {
+        map_hits().publish({}, ++g_hits_step);
         if (g_lease) {
             publish_frame(nullptr);
             g_drawn_at.clear();
@@ -500,6 +517,7 @@ void surfaces_client_post(std::vector<Note>* notes) {
     admit(v, g_cand, &g_adm, order);
     g_vis.step(epoch, g_rows, g_adm, notes);
     post_map(epoch, order[kSurfMap]);
+    post_hits(order[kSurfMap]);
     post_frame(order[kSurfWorld], order[kSurfCompass]);
 }
 

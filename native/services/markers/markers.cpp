@@ -26,6 +26,7 @@
 #include "catalog.h"
 #include "events.h"
 #include "glue.h"
+#include "map_hits.h"
 #include "store.h"
 
 namespace {
@@ -393,6 +394,16 @@ void kmk::catalog_from_link() {
          c->map_rows(), c->digest_hex().c_str());
 }
 
+// kiln.markers.map v1 (abi/services/kiln_markers_map.h): the rows the last client step put on the map (map_hits.h)
+KilnResult KILN_CALL t_map_rows(KilnMarkerMapRow* rows, uint32_t capacity, uint32_t* count, uint64_t* step) {
+    try {
+        return kmk::map_hits().copy(rows, capacity, count, step);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+const KilnMarkersMapApi kMapTable = {{sizeof(KilnMarkersMapApi), KILN_MARKERS_MAP_VERSION}, &t_map_rows};
+
 extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api, KilnOwner owner, KilnPluginInfo* info) {
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g.api = api;
@@ -430,5 +441,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (rc != KILN_OK) return rc;
     rc = api->register_service(owner, KM_STR(KILN_MARKERS_BRIDGE_SERVICE), &kmk::kBridgeTable);
     if (rc != KILN_OK) logf(KILN_LOG_WARN, "markers: kiln.markers.bridge was not registered (%d): the built-in receiver cannot attach", rc);
+    // kiln.markers.map (issue 154): the rows on the map, for Kiln.Map's hit test; a game client's only
+    if (g.side == KILN_SIDE_CLIENT) {
+        rc = api->register_service(owner, KM_STR(KILN_MARKERS_MAP_SERVICE), &kMapTable);
+        if (rc != KILN_OK) logf(KILN_LOG_WARN, "markers: kiln.markers.map was not registered (%d): map clicks see no Kiln marker", rc);
+    }
     return KILN_OK;
 }

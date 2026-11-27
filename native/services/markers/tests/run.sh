@@ -70,3 +70,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
   "$src/wire.cpp" "$src/catalog.cpp" "$src/store.cpp" "$src/events.cpp" "$src/arena.cpp" "$src/text.cpp" "$src/guard.cpp" \
   -o "$out/ready_test"
 "$out/ready_test"
+
+# kiln.markers.map v1 (issue 154): the rows a client step put on the map, for Kiln.Map's hit test.
+printf '#include "services/kiln_markers_map.h"\n_Static_assert(sizeof(KilnMarkerMapRow) == 176, "row");\n' |
+  gcc -std=c11 -Wall -Wextra -pedantic -fsyntax-only -I"$abi" -x c -
+echo "PASS kiln_markers_map.h compiles as C11"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=undefined -I"$src" -I"$abi" \
+  "$here/map_hits_test.cpp" "$src/map_hits.cpp" -o "$out/map_hits_test"
+"$out/map_hits_test"

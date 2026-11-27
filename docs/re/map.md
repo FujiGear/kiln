@@ -245,3 +245,68 @@ path in the bounded traced graph. At this MID, entity/parent are u32 `[RBP+0x3cb
 observation must coexist with the unknown-template guard, including skipped creates. A watcher relying only on
 canonical CreateEntity can miss this reuse. Runtime client watcher coverage was not proved; lifecycle reuse and
 serial/handle designs are in chapter 04, not an engine-owned generation-field claim.
+
+## 8. The map screen: view, cursor and context menu (GitHub issue 154; client 26430625, static only)
+
+C `5d9ef2f1…`. Capstone and Ghidra 12 headless decompiles (no auto-analysis) of a copied exe; nothing of it was run.
+Kiln's use: `native/core/src/services/ui_map.cpp` (kiln.map, `sigdb/symbols/client.d/map-view.json`, anchors in
+`native/core/tests/map_view_sigdb_test.py`) and Kiln.Map. EMF 0.6.9 (MIT, `src/core/marker_capture.cpp`,
+`map_click.cpp`) reads the same two rectangles live through its HUD editor's hook on every `UiScopeOpen`; Kiln reads them
+at two cold sites instead **[dis] [emf]**.
+
+### The chain **[dis] [decomp]**
+- The in-game menu (`0xbe87d0`) calls the map menu `0xc2e190` (once, `0xbe93d5`): "mapRoot", "[GameUi] Map Menu opened".
+  Its state blocks live in the UI's hash-keyed store: the **map screen** (key `0x5fdfdfa7d03d1b65`, 0x58318 bytes) and
+  the **view block** (key `0x5fd5fba7d034f674`, 0x270 bytes; the screen's `+8` points at it).
+- `UiScopeOpen` `0xa3cb10(scope, {name, len, fnv64})`: `scope[0]` = the parent node, `scope+8` = the node `0x11c4c60`
+  finds or makes for the name's hash (it lives from frame to frame); `UiNodeRect` `0x11b67d0` is `node+0x114`, the
+  laid-out `{x, y, w, h}` in UI units of the frame before.
+- The map menu opens **"MapCenteringFrame"** at `rsp+0x58` (`0xc2eca8`), places it at the view's `+0x1f0/+0x1f4`, then
+  calls **MapCanvas** `0xc36070(mapScreen*)` (`0xc2ece9`, its only caller) and closes the frame (`0xc2ecf3`). Its
+  rectangle is where the map shows: Kiln's mid `ui/MapCenteringOpen` (`0xc2ecad`, right after the open) reads it.
+- MapCanvas opens "mouseZoomPivot" (placed at the view's `+0x18c/+0x190`) and inside it **"mapScaled"**: placed at minus
+  the pan (`+0x1f8/+0x1fc`), sized `zoom * size` (`+0x10 * +0x38`, `+0x10 * +0x3c`), then calls **MapCanvasDraw**
+  `0xd7c690(scope*, view*)` with that scope (`0xc36410`, its only caller). So the previous frame's rectangle of mapScaled
+  is the whole world: x from 0 at its left edge to `size.x` metres at its right, z from 0 at its bottom to `size.z` at
+  its top. Kiln's raw link on MapCanvasDraw reads the node rect and the view block.
+
+### The view block (0x270 bytes) **[decomp]**
+| Offset | Field |
+|---|---|
+| `+0x10` | zoom: UI units per metre (interpolated between zoom steps; `+0x238` the target) |
+| `+0x20/+0x24` | the gamepad cursor on the map (metres, y down), used while the pad drives the UI (`0xa4dc00`) |
+| `+0x28/+0x2c` | the mouse cursor on the map (metres, y down) |
+| `+0x38/+0x3c` | the map's size in metres (from G38UiPlayData `+0x36e9d0/+0x36e9d4`; the map menu returns at once while either is 0) |
+| `+0x40…`, count byte `+0x54` | zoom steps; `+0x58` = the fit scale (a constant / min(size)); the step index at `*(+0x258)` |
+| `+0x18c/+0x190` | the zoom pivot (mouseZoomPivot's place) |
+| `+0x1f0/+0x1f4` | MapCenteringFrame's place; `+0x1f8/+0x1fc` the pan |
+
+The map screen's `+0x48/+0x50/+0x58` is the world point under the cursor as the game keeps it, signed 32.32 metres:
+`x = cursor.x * 2^32`, `z = (cursor.y - size.z) * -1 * 2^32` (MapCanvas `0xc36497`; zero while the cursor is off the map).
+On close the map menu stores the view's `+0x20/+0x24` back into the play UI block (`+0x31f40`), the centre it reopens at.
+
+### The game's own context menu **[decomp]**
+- The map screen's `+0xf8` is its open sub-menu: 0 None, 1 MarkerLocator, 2 MarkerTypeFilter, 3 **ContextActions**,
+  4 CustomMarker ("[GameUi] Map: Open %k", `0xd51080`).
+- The map's input handler `0xc2fb40` (called by the map menu) opens ContextActions when the screen's context target
+  `+0x542e8` is set (input action 0x4f sets it to the play UI block's `+0x14010` while the cursor's target `+0x38` holds
+  an id at `+0x68` and a position). It builds the entries with `0xd1dc50` as **input-action descriptors** (0x48 bytes
+  each, at most 16 on the stack) and draws them through `0xb7bab0` ("ContextMenuWindow", the same window the inventory's
+  item menu uses, PopupWindowBegin `0xb1c880`). A chosen entry is the game's input action of that id (0x4c, 0x4d, 0x4f,
+  0x4a opens CustomMarker, 0x4b …); the loca keys of the map's actions include `mapSetWaypoint`, `mapRemoveWaypoint`,
+  `mapSendPing`, `CreateCustomMarker`, `RemoveCustomMarker`, `FastTravel`.
+- Correction: docs/re/game-ui.md called `0xcc0b20` "the map's context menu". That address is inside the Social menu
+  (`0xcbe6d0`, "SocialMenuBase", the players list): its ContextMenuWindow is the player list's menu, not the map's.
+
+### What Kiln builds on it (kiln.map v1, Kiln.Map)
+- **The view:** the two rectangles, the zoom, the size, the mouse cursor, and the UI system's viewport and pixels per unit
+  (the slot mapping, game-ui.md "Inventory slots"), published after each UI frame; a frame that did not draw the map
+  publishes "closed". Screen-to-world: `x = (u - map.x) / map.w * size.x`, `z = (1 - (v - map.y) / map.h) * size.z`.
+- **The menu: a Kiln popup at the cursor, not rows in the game's ContextActions.** The game's entries are input
+  actions with fixed ids that its own handler checks; a mod's entry has none. Rows in that menu would need a mid inside
+  the shared `0xb7bab0` (also the backpack's and the chest's item menu) scoped by return address, native entry rows as
+  kiln.ui.chest draws them, and forcing the context target open on plain ground, where the game opens no menu at all.
+  Their look, focus and activation could not be checked without a game client. Kiln's own popup needs no game state,
+  takes the right-click only where a mod's entry applies (the game keeps it everywhere else), and is tested on the host.
+- **Not read:** the explored-map (fog) mask, the game's own markers under the cursor (the `+0x38` target), the sub-menu
+  byte. A later minimap, fog or canvas reads more of this block; nothing in v1 has to change for that.

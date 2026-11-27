@@ -777,8 +777,10 @@ Kiln's use: `native/services/ui/popups.cpp`, feature `ui.popups` (`sigdb/symbols
   The backpack (`0xb507e0`, "[GameUi] opened Backpack") and the chest window (`ChestWindow 0xb9d0f0`) test
   `+0xb94`/`+0xb98` (`0xb51852`, `0xb9dfe7`), build the menu's params from `+0xb68` (330 units wide, `0xb9e01b`) and call
   `0xb7bab0`, which draws it through PopupWindowBegin with the name "ContextMenuWindow" and zeroes `+0xb94` when it closes.
-  Five more callers of `0xb7bab0` and six more of PopupWindowBegin draw other popups (drop-downs `0xb9b0c0`, the map's
-  context menu `0xcc0b20`, "SettingsContextMenu" `0xc28720`, "NewNodeContextMenu", "mainMenuSubmenu"). **[dis]**
+  Five more callers of `0xb7bab0` and six more of PopupWindowBegin draw other popups (drop-downs `0xb9b0c0`, the social
+  menu's player list `0xcc0b20` (in `0xcbe6d0`; corrected in dev.32: not the map's), the map's context actions (its input
+  handler `0xc2fb40` through `0xb7bab0`, docs/re/map.md section 8), "SettingsContextMenu" `0xc28720`,
+  "NewNodeContextMenu", "mainMenuSubmenu"). **[dis]**
 - **PopupWindowBegin `0xb1c880`** `(frame*, u8* closed, params*, name*) -> frame`: opens the window through `0xa3f530` at
   layer `params+0x174` over the canvas, the panel as a child frame at `frame+0x1a0` (`0xa3cbd0`, whose new layout node
   `0x11c4c60` goes to the child's `+8`, so `frame+0x1a8`), places it from the params' anchor and clamps it by the node's
