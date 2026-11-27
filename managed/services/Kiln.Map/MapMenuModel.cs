@@ -120,7 +120,8 @@ internal static class MapMenuModel
     /// <summary>The menu for <paramref name="click"/>: each matching registration's entries (static, or its provider's),
     /// each entry's own scope and state, grouped (by <see cref="MapMenuEntry.Group"/>, else the mod's name) in a stable
     /// order: groups by their first registration, entries by <see cref="MapMenuEntry.Order"/> then registration order.
-    /// Main thread; every mod call guarded.</summary>
+    /// Main thread. Everything of one registration is read inside one guard as its mod (the provider, its entries, their
+    /// submenu lists, states): what throws there leaves out that registration only and counts as one of its faults.</summary>
     internal static IReadOnlyList<MapMenuItem> Build(MapClick click)
     {
         var rows = new List<(string Group, long GroupSeq, int Order, long Seq, MapMenuItem Item)>();
@@ -128,43 +129,19 @@ internal static class MapMenuModel
         foreach (var r in All)
         {
             if (!r.Live || !r.Scope.Matches(click.Marker, r.ModId)) continue;
-            IEnumerable<MapMenuEntry> entries;
-            if (r.Entry is { } e)
+            perMod.TryGetValue(r.ModId, out var n);
+            var room = Math.Min(MapMenu.MaxEntriesPerMod - n, MapMenu.MaxEntries - rows.Count);
+            if (room <= 0) continue;
+            var pass = new Pass(r, click, room);
+            var ok = MapCalls.Invoke(r.Owner, pass.Collect, r.Entry is null ? "a map menu provider" : "a map menu entry", r.ModId);
+            if (!ok || pass.Faulted)
             {
-                entries = [e];
+                Fault(r, r.Entry is null ? "a map menu provider" : "a map menu entry's State");
+                if (!ok) continue;
             }
-            else
-            {
-                IEnumerable<MapMenuEntry>? got = null;
-                List<MapMenuEntry>? list = null;
-                if (!Guard(r, () =>
-                    {
-                        got = r.Provider!(click);
-                        list = got?.Take(MapMenu.MaxEntriesPerMod + 1).ToList();
-                    }, "a map menu provider")) continue;
-                entries = list ?? [];
-            }
-            var i = 0;
-            foreach (var entry in entries)
-            {
-                if (entry is null || ++i > MapMenu.MaxEntriesPerMod) break;
-                perMod.TryGetValue(r.ModId, out var n);
-                if (n >= MapMenu.MaxEntriesPerMod || rows.Count >= MapMenu.MaxEntries) break;
-                if (r.Entry is null)
-                {
-                    try { Validate(entry, "entry", 1); }
-                    catch (ArgumentException ex)
-                    {
-                        Log(r, LogLevel.Warn, $"a map menu provider returned a bad entry: {ex.Message}");
-                        continue;
-                    }
-                    if (!entry.Scope.Matches(click.Marker, r.ModId)) continue;
-                }
-                if (Item(r, entry, click, 1) is not { } item) continue;
-                perMod[r.ModId] = n + 1;
-                var group = entry.Group ?? r.ModName;
-                rows.Add((group, r.Seq, entry.Order, r.Seq, item));
-            }
+            else r.Faults = 0;
+            perMod[r.ModId] = n + pass.Items.Count;
+            foreach (var (group, order, item) in pass.Items) rows.Add((group, r.Seq, order, r.Seq, item));
         }
         var groupSeq = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var row in rows)
@@ -178,43 +155,71 @@ internal static class MapMenuModel
         return result;
     }
 
-    private static MapMenuItem? Item(Registration r, MapMenuEntry e, MapClick click, int depth)
+    /// <summary>One registration's part of a menu, read as its mod (inside <see cref="MapCalls.Invoke"/>).</summary>
+    private sealed class Pass(Registration r, MapClick click, int room)
     {
-        var state = MapEntryState.Shown;
-        if (e.State is { } f && !Guard(r, () => state = f(click), "a map menu entry's State")) return null;
-        if (!state.Visible) return null;
-        var label = e.Label;
-        if (e.LabelKey is { } key && r.Owner is { } mod)
+        public readonly List<(string Group, int Order, MapMenuItem Item)> Items = new();
+        public bool Faulted;  // a State callback threw (the entry is left out)
+
+        public void Collect()
         {
-            try { label = mod.Locale.Get(key); }
-            catch (Exception ex) { Log(r, LogLevel.Warn, $"the map menu label {key} could not be read: {ex.Message}"); }
+            IEnumerable<MapMenuEntry>? entries = r.Entry is { } e ? [e] : r.Provider!(click);
+            if (entries is null) return;
+            var i = 0;
+            foreach (var entry in entries)
+            {
+                if (++i > MapMenu.MaxEntriesPerMod || Items.Count >= room) break;
+                if (entry is null) continue;
+                if (r.Entry is null)
+                {
+                    try { Validate(entry, "entry", 1); }
+                    catch (ArgumentException ex)
+                    {
+                        Log(r, LogLevel.Warn, $"a map menu provider returned a bad entry: {ex.Message}");
+                        continue;
+                    }
+                    if (!entry.Scope.Matches(click.Marker, r.ModId)) continue;
+                }
+                if (Item(entry, 1) is { } item) Items.Add((entry.Group ?? r.ModName, entry.Order, item));
+            }
         }
-        label = Clip(label);
-        var kids = new List<MapMenuItem>();
-        if (e.Children is { Count: > 0 } children && depth < MaxDepth)
-            foreach (var c in children)
-                if (Item(r, c, click, depth + 1) is { } k) kids.Add(k);
-        if (e.Children is { Count: > 0 } && kids.Count == 0) return null;  // a submenu with nothing left in it
-        return new MapMenuItem(label, state.Enabled, state.Enabled ? null : Clip(state.Reason ?? "not available"), e, r.Owner,
-            r.ModId, kids);
+
+        private MapMenuItem? Item(MapMenuEntry e, int depth)
+        {
+            var state = MapEntryState.Shown;
+            if (e.State is { } f && !MapCalls.Invoke(r.Owner, () => state = f(click), "a map menu entry's State", r.ModId))
+            {
+                Faulted = true;
+                return null;
+            }
+            if (!state.Visible) return null;
+            var label = e.Label;
+            if (e.LabelKey is { } key && r.Owner is { } mod)
+            {
+                try { label = mod.Locale.Get(key); }
+                catch (Exception ex) { Log(r, LogLevel.Warn, $"the map menu label {key} could not be read: {ex.Message}"); }
+            }
+            label = Clip(label);
+            var kids = new List<MapMenuItem>();
+            var children = e.Children;
+            var hasKids = children is { Count: > 0 };
+            if (hasKids && depth < MaxDepth)
+                foreach (var c in children!)
+                    if (c is not null && Item(c, depth + 1) is { } k) kids.Add(k);  // a null the mod's list got later: skipped
+            if (hasKids && kids.Count == 0) return null;  // a submenu with nothing left in it
+            return new MapMenuItem(label, state.Enabled, state.Enabled ? null : Clip(state.Reason ?? "not available"), e, r.Owner,
+                r.ModId, kids);
+        }
     }
 
     internal static string Clip(string? s) => s is null ? "" : s.Length <= MaxLabel ? s : s[..MaxLabel];
 
-    /// <summary>Runs a mod's callback as that mod. A throw is logged; five in a row remove the registration.</summary>
-    internal static bool Guard(Registration r, Action call, string what)
+    /// <summary>One fault of a registration's code; five in a row remove it.</summary>
+    private static void Fault(Registration r, string what)
     {
-        if (MapCalls.Invoke(r.Owner, call, what, r.ModId))
-        {
-            r.Faults = 0;
-            return true;
-        }
-        if (++r.Faults >= FaultLimit)
-        {
-            Log(r, LogLevel.Error, $"{what} failed {FaultLimit} times in a row: its map menu registration was removed");
-            Remove(r);
-        }
-        return false;
+        if (++r.Faults < FaultLimit) return;
+        Log(r, LogLevel.Error, $"{what} failed {FaultLimit} times in a row: its map menu registration was removed");
+        Remove(r);
     }
 
     private static void Log(Registration r, LogLevel level, string text)
