@@ -139,6 +139,9 @@ public sealed class NetPeer
 
     internal long FramesInCount, FramesOutCount;
 
+    /// <summary>Server role, a lab peer: it stands in for <see cref="Player"/>'s game (Network.LabStandIn).</summary>
+    internal bool StandsIn;
+
     /// <summary>Whether the peer has channel <paramref name="name"/> (with a matching version).</summary>
     public bool HasChannel(string name) => Channels.ContainsKey(name);
 
@@ -476,9 +479,33 @@ public static class Network
     [ClientOnly]
     public static bool ServerHasKiln => NetEngine.ServerLink is { State: NetPeerState.Ready };
 
-    /// <summary>Server side: the peer of a player (null when not connected).</summary>
+    /// <summary>Server side: the peer of a player (null when not connected). On a lab server, a lab peer that stands in for
+    /// the player (<see cref="LabStandIn"/>) is that player's peer.</summary>
     [ServerOnly]
     public static NetPeer? PeerOf(EntityId player) => NetEngine.PeerOfPlayer(player);
+
+    /// <summary>
+    /// Lab servers only: a lab peer (tools/nettest or tools/labbot on kiln.net's lab transport, which only a server with
+    /// <c>labPort</c> opens, on its own PC's 127.0.0.1) stands in for a player's Kiln game: the server's messages to that
+    /// player (<see cref="PeerOf"/>, <see cref="NetChannel.SendTo{T}(EntityId, T)"/>) go to the lab peer, and the lab peer's
+    /// messages arrive as that player's (<see cref="NetContext.Player"/>). For a lab bot player (LabBots), whose game speaks
+    /// no Kiln: a lab script then checks player-addressed channels on the wire. <see cref="EntityId.None"/> ends it; the
+    /// lab peer leaving ends it too. Since 0.2.0-dev.32.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">No peer.</exception>
+    /// <exception cref="ArgumentException">The peer is not a lab peer, or the entity is not a player.</exception>
+    /// <exception cref="InvalidOperationException">The lab peer's handshake is not done, another lab peer stands in for the
+    /// player, or not on the tick thread.</exception>
+    [System.Diagnostics.CodeAnalysis.Experimental("KILNX001", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx001")]
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    [ServerOnly]
+    [TickThreadOnly]
+    public static void LabStandIn(NetPeer labPeer, EntityId player)
+    {
+        ArgumentNullException.ThrowIfNull(labPeer);
+        Game.AssertTickThread();
+        NetEngine.StandIn(labPeer, player);
+    }
 
     /// <summary>Server side: refuses a connection, also one whose player the game has not made yet (from
     /// <see cref="NetClientHandshakeEvent"/>, say). A Kiln client gets <paramref name="reason"/> (its overlay shows it) and,

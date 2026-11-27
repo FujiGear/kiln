@@ -343,9 +343,33 @@ internal static class NetEngine
     internal static NetPeer? PeerOfPlayer(EntityId player)
     {
         if (player.IsNone) return null;
+        NetPeer? found = null;
         foreach (var p in ServerPeers())
-            if (p.Player == player) return p;
-        return null;
+            if (p.Player == player)
+            {
+                if (p.StandsIn) return p;   // a lab peer standing in for the player's game (LabStandIn) is its peer
+                found ??= p;
+            }
+        return found;
+    }
+
+    /// <summary>Network.LabStandIn: a lab peer stands in for a player's game (none: it stops). Tick thread.</summary>
+    internal static void StandIn(NetPeer lab, EntityId player)
+    {
+        if (!lab.IsLab) throw new ArgumentException($"only a lab peer (kiln.net's lab transport) can stand in for a player, not 0x{lab.Id:x} ('{lab.Name}')", nameof(lab));
+        if (!player.IsNone && !player.IsPlayer) throw new ArgumentException($"entity {player} is not a player", nameof(player));
+        lock (Lock)
+        {
+            if (!Server.TryGetValue(lab.Id, out var known) || !ReferenceEquals(known, lab) || lab.State != NetPeerState.Ready)
+                throw new InvalidOperationException($"lab peer 0x{lab.Id:x} is not connected with its handshake done");
+            if (!player.IsNone)
+                foreach (var p in Server.Values)
+                    if (!ReferenceEquals(p, lab) && p.StandsIn && p.Player == player)
+                        throw new InvalidOperationException($"lab peer 0x{p.Id:x} stands in for player {player} already");
+            lab.Player = player;
+            lab.StandsIn = !player.IsNone;
+        }
+        Log(LogLevel.Info, player.IsNone ? $"lab peer {lab.Name} (0x{lab.Id:x}) stands in for no player" : $"lab peer {lab.Name} (0x{lab.Id:x}) stands in for player {player}");
     }
 
     internal static void RefreshInfo(NetPeer p)

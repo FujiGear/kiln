@@ -1,1 +1,2 @@
 #nullable enable
+[KILNX001]static Kiln.Network.LabStandIn(Kiln.NetPeer! labPeer, Kiln.EntityId player) -> void
