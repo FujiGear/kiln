@@ -462,7 +462,8 @@ void skill_amounts() {
     check(reported("skills[game:skill_81d8b64f].amountPerLevel: this skill node has no value of this field (only some skills have one)") &&
               reported("skills[game:skill_8efcc472].amountPerLevel: this skill node has no value of this field (only some skills have one)"),
           "a node whose amount does not grow, and a root without one, are refused alone" + refusals());
-    check(no_game_names() && !reported("scaleFactor"), "no game member in a refusal" + refusals());
+    // (no_game_names() looks for "Level", which the Kiln field amountPerLevel itself holds: the skill config's own game words here)
+    check(!reported("scaleFactor") && !reported("configValues") && !reported("0x0a0c87e7"), "no game member in a refusal" + refusals());
     gd_world();
     apply_gd(R"([{"registry": "skills", "select": "game:skill_8efcc472", "field": "amount", "op": 3}])");
     check(reported("skills[game:skill_8efcc472].amount: this skill node has no value of this field"), "a root has no amount" + refusals());
