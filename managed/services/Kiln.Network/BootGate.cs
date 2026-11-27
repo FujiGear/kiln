@@ -56,6 +56,17 @@ internal static class BootGate
         return sb.ToString();
     }
 
+    /// <summary>The fields property's value cut to at most <paramref name="room"/> characters at a pair's end (its count unchanged:
+    /// a cut list), the whole value when it fits; null when not one pair fits.</summary>
+    internal static string? CutRegistryFields(string value, int room)
+    {
+        if (value.Length <= room) return value;
+        var head = value.IndexOf(':', 2) + 1;
+        if (head <= 0 || room <= head) return null;
+        var end = value.LastIndexOf(',', Math.Min(room, value.Length - 1));
+        return end > head ? value[..end] : null;
+    }
+
     /// <summary>A fields property back: (every field's count, the pairs sent). Null: absent, malformed or another version.</summary>
     internal static (int Count, Dictionary<string, string> Fields)? DecodeRegistryFields(string? value)
     {

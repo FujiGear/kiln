@@ -297,6 +297,47 @@ public sealed class BootGateTests : IDisposable
         finally { global::Kiln.Host.BootFingerprint.RegistrySource = null; }
     }
 
+    // review-p3x: a HELLO is one frame of the transport's (kiln.net refuses a frame over its max frame, 8000 bytes or the
+    // channel's capacity, and the client takes a server it never got a HELLO to for a vanilla one). The registry part's fields
+    // only name the fields of a values difference, so they are cut to the room the frame has left, or left out: they never push a
+    // HELLO that fits without them past the frame, and the decision's own part (kiln.registry.boot) always goes.
+    [Theory]
+    [InlineData(8000, 5)]     // fits whole
+    [InlineData(8000, 220)]   // a big modpack: the whole list does not fit, part of it does
+    [InlineData(8000, 255)]   // room for a few fields only
+    [InlineData(8000, 300)]   // too big without the fields too (not this part's to fix): at least it adds nothing
+    [InlineData(1200, 5)]     // the smallest frame kiln.net reports
+    public void The_registry_fields_never_push_a_hello_past_the_frame(int max, int modCount)
+    {
+        var many = Enumerable.Range(0, 200).ToDictionary(i => $"difficulty.field{i:D3}.max", _ => new string('c', 64), StringComparer.Ordinal);
+        var props = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["kiln.registry.boot"] = "1:" + new string('a', 64) + ":" + new string('b', 64),
+            [BootGate.RegistryFieldsKey] = BootGate.EncodeRegistryFields(many),
+        };
+        var mods = Enumerable.Range(0, modCount).Select(i => new Wire.ModEntry($"some-community-mod-{i:D3}", "1.2.3", ModSide.Both)).ToList();
+        var hello = new Wire.Hello(Wire.Protocol, "0.2.0-dev.32", 7, mods, [], props);
+        var whole = Wire.EncodeHello(hello);
+        var plain = Wire.EncodeHello(hello with { Properties = props.Where(kv => kv.Key != BootGate.RegistryFieldsKey).ToDictionary(kv => kv.Key, kv => kv.Value) });
+
+        var frame = NetEngine.HelloFrame(hello, max);
+
+        var back = Wire.DecodeHello(frame);
+        Assert.Equal(props["kiln.registry.boot"], back.Properties["kiln.registry.boot"]);
+        Assert.Equal(mods.Count, back.Mods.Count);
+        if (whole.Length <= max) Assert.Equal(whole, frame);  // it fits: as it was
+        else if (plain.Length <= max) Assert.True(frame.Length <= max, $"{frame.Length} bytes over a {max}-byte frame");
+        else Assert.Equal(plain, frame);
+        if (back.Properties.GetValueOrDefault(BootGate.RegistryFieldsKey) is { } sent)
+        {
+            var fields = BootGate.DecodeRegistryFields(sent);
+            Assert.NotNull(fields);
+            Assert.Equal(200, fields!.Value.Count);  // the count still says how many there are
+            Assert.All(fields.Value.Fields, kv => Assert.Equal(new string('c', 16), kv.Value));
+            if (whole.Length > max) Assert.InRange(fields.Value.Fields.Count, 1, 199);
+        }
+    }
+
     [Fact]
     public void The_field_list_names_four_then_counts()
     {

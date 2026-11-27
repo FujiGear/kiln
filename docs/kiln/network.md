@@ -174,7 +174,9 @@ most four names, then "and N more"). A client's HELLO carries the part's fields 
 that did not fit), each a SHA-256 over that field's entries and values (registry.json `bootSync.fields`, the list index left
 out of the name: `balance.xpPerLevel`). The server compares them with its own: a field whose digests differ is named, and so is
 a field only one side changes when the other side sent every field it has. A client of 0.2.0-dev.31 sends no fields: the
-message keeps its old words. The server's WELCOME never carries them (only the server decides, and its frame budget is the
+message keeps its old words. A HELLO is one frame of the transport's (kiln.net refuses a frame over its max frame, 8,000
+bytes or less): a HELLO the fields would push past it carries as many as fit, or none, and kiln.log says so once; the rest of
+the HELLO is as before. The server's WELCOME never carries them (only the server decides, and its frame budget is the
 required mods' list's); they change no decision. It uses the ordinary handshake missing-details/report line: REJECT under `modSync: refuse`, WELCOME warning
 under `warn` (including the default), and no player warning under `off` (the line stays in
 `NetClientHandshakeEvent.Missing`). The values cover the resolved value of every compared field, so when they match the
