@@ -230,7 +230,8 @@ internal sealed class ThreadClassifier
         {
             if (t.IsAbstract || t.TypeKind != TypeKind.Class) continue;
             var derives = false;
-            for (var b = t; b != null && !derives; b = b.BaseType) derives = SymbolEqualityComparer.Default.Equals(b, declaring);
+            // by original definition: M : Base<int> is a Base<T> (review of OWNER-CALLS: a generic base took its own points)
+            for (var b = t; b != null && !derives; b = b.BaseType) derives = SymbolEqualityComparer.Default.Equals(b.OriginalDefinition, declaring.OriginalDefinition);
             if (!derives || !SymbolEqualityComparer.Default.Equals(EffectiveOnRegistry(t)?.OriginalDefinition, onRegistry.OriginalDefinition)) continue;
             points |= PointsOf(t);
             any = true;

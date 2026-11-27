@@ -261,6 +261,24 @@ public sealed class RegistryPassThreadTests
     }
 
     [Fact]
+    public async Task A_generic_base_s_override_takes_the_points_of_the_concrete_mod()
+    {
+        // review of OWNER-CALLS: M : Base<int> is a Base<T> (its constructed type), so its [RegistryEntryPoints] decide, as at run time
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            public abstract class Base<T> : Mod { public override void OnRegistry(RegistryContext context) => Chat.Broadcast("x"); }
+            [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Base<int> { }
+            """));
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            public abstract class Base<T> : Mod { public override void OnRegistry(RegistryContext context) => Chat.Broadcast("x"); }
+            [RegistryEntryPoints(RegistryEntryPoint.GameStart)]
+            public sealed class M : Base<int> { }
+            """), "KILN101");
+    }
+
+    [Fact]
     public async Task The_Scheduler_Post_fix_is_not_offered_in_a_pass()
     {
         Assert.Empty(await Titles(A, new TickThreadCodeFix(), """
