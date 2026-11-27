@@ -953,7 +953,13 @@ void bind_service() {
         in.runtime_writes = &runtime_writes_now;
         if (!in.result.definitions.empty()) registry_entries_prepare(&in);
         Result reconciled = in.result;
+        const auto schema = in.schema;
         registry_live_install(std::move(in));
+        // the Gate (DESIGN 1.1): the registries are its definitions kinds; a core without the Gate takes none
+        if (const auto* gate = g_api ? static_cast<const KilnGateInternalApi*>(g_api->service(
+                KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION)) : nullptr;
+            gate && schema)
+            registry_live_gate_register(gate, g_owner, *schema);
         if (h.report) h.report(std::move(reconciled), false); // same start generation; failed definitions must never stay reported as added
     });
     const KilnResult a = g_api->register_service(g_owner, KilnStr{KILN_REGISTRY_SERVICE, sizeof(KILN_REGISTRY_SERVICE) - 1}, &kTable);

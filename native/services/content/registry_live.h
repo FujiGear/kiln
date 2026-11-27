@@ -30,6 +30,7 @@
 #include "registry/compose.h"
 #include "registry/regmap.h"
 #include "registry/runtime_writes.h"
+#include "../../core/src/gate_internal.h"
 
 namespace kc {
 namespace registry::stage { struct LiveData; }
@@ -198,6 +199,11 @@ RegistryLiveStatus registry_live_status();
 // How many times the base's composition index for live changes was built in this process (tests: never at install, once at the
 // first live change's need).
 uint64_t registry_live_prepared_builds();
+// The Gate (DESIGN 1.1, 8.1): the live back-end as kiln.gate's definitions binder. One LAYERED kind per registry of schema (built
+// once, kept for the process); a BIND_LAYER write becomes its owner's registry edit (one retained MANUAL change per owner, replaced
+// whole at each write). registry_live_gate_register hands them to kiln.internal.gate once per process; the number taken.
+std::vector<const KilnGateKindDesc*> registry_live_gate_kinds(const registry::Schema& schema);
+size_t registry_live_gate_register(const KilnGateInternalApi* t, KilnOwner service, const registry::Schema& schema);
 void registry_live_world_begin(uint32_t kind = KILN_WORLD_SERVER);
 void registry_live_world_stop();
 void registry_live_owner_gone(KilnOwner owner); // notification thread: mark only, never call the game

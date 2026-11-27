@@ -19,7 +19,9 @@
 #include <type_traits>
 #include <unordered_map>
 
+#include "../../core/src/gate_internal.h"
 #include "registry/drift.h"
+#include "registry/live_table.h"
 #include "registry/formulas.h"
 #include "registry/stage.h"
 #include "registry/unmapped.h"
@@ -4110,6 +4112,213 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     if (!value || (value->numeric() && !std::isfinite(value->as_double()))) return KILN_ERR_UNAVAILABLE;
     *out = value->to_json().dump();
     return KILN_OK;
+}
+
+// ============================================================== the Gate's definitions binder (DESIGN 1.1, 8.1) ==========
+// kiln.content's live back-end is the definitions binder of kiln.gate: one LAYERED kind per registry (kiln.internal.gate
+// register_kind). The Gate forwards a definitions write as BIND_LAYER (its op, value, owner and generation, never composed or
+// journaled by the Gate); here it becomes that owner's registry edit, retained as one MANUAL live change per owner, replaced
+// whole in one turn at each new write (registry_live_replace), so the owner's layer of each field is its last write, composed
+// with every other writer by the registry's rules in the mod's generation. Revoking the owner takes its change out as any live
+// change (registry_live_owner_gone).
+namespace {
+struct GateKind {
+    std::string registry;
+    std::vector<std::string> names;     // kind-local field index -> Kiln field name
+    std::vector<uint32_t> types;         // KILN_REGISTRY_TYPE_*
+    std::vector<KilnGateFieldDesc> fields;
+    KilnGateKindDesc desc{};
+};
+std::mutex g_gate_mu;  // leaf: the kinds and the id numbers (never held across a registry call)
+std::vector<std::unique_ptr<GateKind>> g_gate_kinds;
+std::map<std::string, uint64_t> g_gate_num;  // a Kiln id -> the Gate's number for it (KILN_GATE_KEY_ID's a)
+std::vector<std::string> g_gate_ids;          // and back (number - 1)
+struct GateOwner {
+    std::string mod;
+    uint64_t handle = 0;  // its retained MANUAL change
+    std::map<std::tuple<std::string, std::string, std::string>, registry::json> edits;  // (registry, id, field) -> op
+};
+std::map<KilnOwner, GateOwner> g_gate_owners;  // under store_mutex
+
+uint32_t gate_type(const FieldSpec& f) {
+    switch (f.type) {
+        case registry::FieldType::Int: return KILN_REGISTRY_TYPE_INT;
+        case registry::FieldType::Float: return KILN_REGISTRY_TYPE_FLOAT;
+        case registry::FieldType::Bool: return KILN_REGISTRY_TYPE_BOOL;
+        case registry::FieldType::Enum: return KILN_REGISTRY_TYPE_ENUM;
+        case registry::FieldType::Id: return KILN_REGISTRY_TYPE_ID;
+        default: return KILN_REGISTRY_TYPE_LIST;
+    }
+}
+void gate_refuse(KilnGateResult* out, const std::string& why) {
+    out->outcome = KILN_GATE_REFUSED;
+    std::snprintf(out->reason, sizeof out->reason, "%s", why.c_str());
+}
+const std::string* gate_id_of(uint64_t num) {
+    std::lock_guard lock(g_gate_mu);
+    return num >= 1 && num <= g_gate_ids.size() ? &g_gate_ids[num - 1] : nullptr;
+}
+
+KilnResult KILN_CALL gate_resolve_key(void*, KilnStr text, KilnGateKey* out) {
+    if (!out || (!text.ptr && text.len)) return KILN_ERR_INVALID_ARGUMENT;
+    const std::string id = lower(std::string(text.ptr ? text.ptr : "", text.len));
+    if (id.find(':') == std::string::npos || id.size() > 1024) return KILN_ERR_NOT_FOUND;
+    std::lock_guard lock(g_gate_mu);
+    auto [it, fresh] = g_gate_num.try_emplace(id, g_gate_ids.size() + 1);
+    if (fresh) g_gate_ids.push_back(id);
+    *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ID, it->second, 0};
+    return KILN_OK;
+}
+KilnResult KILN_CALL gate_format_key(void*, const KilnGateKey* key, char* buf, size_t cap, size_t* len) {
+    const std::string* id = key ? gate_id_of(key->a) : nullptr;
+    if (!id) return KILN_ERR_NOT_FOUND;
+    return registry::stage::copy_out(*id, buf, cap, len);
+}
+KilnResult KILN_CALL gate_read_json(void* user, const KilnGateKey* key, uint32_t field, char* buf, size_t cap, size_t* len) {
+    const auto* k = static_cast<const GateKind*>(user);
+    const std::string* id = key ? gate_id_of(key->a) : nullptr;
+    if (!k || !id || field >= k->names.size()) return KILN_ERR_INVALID_ARGUMENT;
+    std::string text;
+    const KilnResult rc = registry_live_read(k->registry, *id, k->names[field], &text);
+    return rc == KILN_OK ? registry::stage::copy_out(text, buf, cap, len) : rc;
+}
+KilnResult KILN_CALL gate_read(void* user, const KilnGateKey* key, uint32_t field, KilnContentValue* out) {
+    const auto* k = static_cast<const GateKind*>(user);
+    const std::string* id = key ? gate_id_of(key->a) : nullptr;
+    if (!k || !id || !out || field >= k->names.size()) return KILN_ERR_INVALID_ARGUMENT;
+    std::string text;
+    if (const KilnResult rc = registry_live_read(k->registry, *id, k->names[field], &text); rc != KILN_OK) return rc;
+    const auto j = registry::json::parse(text, nullptr, false);
+    *out = KilnContentValue{};
+    if (j.is_boolean()) out->type = KILN_CV_BOOL, out->i = j.get<bool>(), out->f = static_cast<double>(out->i);
+    else if (j.is_number_integer()) out->type = KILN_CV_INT, out->i = j.get<int64_t>(), out->f = static_cast<double>(out->i);
+    else if (j.is_number()) out->type = KILN_CV_FLOAT, out->f = j.get<double>();
+    else return KILN_ERR_INVALID_ARGUMENT;  // a list, id or name: read_json
+    return KILN_OK;
+}
+KilnResult KILN_CALL gate_write(void* user, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
+    const auto* k = static_cast<const GateKind*>(user);
+    if (!k || !key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
+    out->outcome = KILN_GATE_APPLIED, out->reason[0] = 0;
+    if (w->bind != KILN_GATE_BIND_LAYER) return gate_refuse(out, "gate:use_a_layer: a definitions field takes layers only"), KILN_OK;
+    const std::string* id = gate_id_of(key->a);
+    if (!id || w->field >= k->names.size()) return gate_refuse(out, "gate:no_key: no such entry or field"), KILN_OK;
+    std::string mod;
+    if (registry::stage::bound_owner(w->owner, &mod) != KILN_OK) return gate_refuse(out, "gate:revoked: the write's owner is bound to no mod"), KILN_OK;
+    // the op as the registry's IR has it: a value (a list, id or name from json), or a relative op of a number
+    registry::json value;
+    if (w->json.len) value = registry::json::parse(std::string(w->json.ptr, w->json.len), nullptr, false);
+    else if (w->value.type == KILN_CV_BOOL) value = w->value.i != 0;
+    else if (w->value.type == KILN_CV_INT) value = w->value.i;
+    else if (w->value.type == KILN_CV_FLOAT || w->value.type == KILN_CV_TIME) value = w->value.f;
+    if (value.is_discarded() || value.is_null()) return gate_refuse(out, "gate:range: no value to write"), KILN_OK;
+    registry::json op = value;
+    if (w->op == KILN_GATE_OP_ADD) op = {{"add", value}};
+    else if (w->op == KILN_GATE_OP_MUL) op = {{"mul", value}};
+    else if (w->op != KILN_GATE_OP_SET) return gate_refuse(out, "gate:range: an op is set, add or mul"), KILN_OK;
+    std::lock_guard lock(store_mutex());
+    if (!g.in) return gate_refuse(out, "gate:unmapped: the registry is not ready"), KILN_OK;
+    // a generation the order rows do not name (a plugin's or native mod's owner): the Gate's word for it
+    if (w->generation == KILN_GATE_GEN_STACK && !g.in->generations.count(mod)) g.in->generations[mod] = 1;
+    GateOwner& o = g_gate_owners[w->owner];
+    o.mod = mod;
+    auto edits = o.edits;
+    edits[{k->registry, *id, k->names[w->field]}] = op;
+    registry::json list = registry::json::array();
+    for (const auto& [where, e] : edits)
+        list.push_back({{"registry", std::get<0>(where)}, {"select", {{"id", std::get<1>(where)}}}, {"field", std::get<2>(where)}, {"op", e}});
+    const std::string source = w->source.len ? std::string(w->source.ptr, w->source.len) : std::string("gate");
+    const std::string ir = registry::json{{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "gate: " + source}, {"edits", list}}.dump();
+    uint64_t h = 0;
+    RegistryLiveReply reply;
+    if (const KilnResult rc = registry_live_begin(w->owner, mod, KILN_REGISTRY_LIVE_MANUAL, &h); rc != KILN_OK)
+        return gate_refuse(out, "gate:refused: the registry took no change now (" + std::to_string(rc) + ")"), KILN_OK;
+    std::string report;  // a submit's reply says how many edits it took ({"accepted", "refused": [{"n", "reason"}]})
+    if (registry_live_submit(w->owner, h, ir, &reply, &report) != KILN_OK || reply.refused || !reply.accepted) {
+        RegistryLiveReply ignored;
+        registry_live_revert(w->owner, h, &ignored);
+        const auto r = registry::json::parse(report, nullptr, false);
+        std::string why = "the registry refused the edit";
+        if (r.is_object() && r.contains("refused") && r["refused"].is_array() && !r["refused"].empty() && r["refused"][0].contains("reason"))
+            why = r["refused"][0]["reason"].get<std::string>();
+        return gate_refuse(out, "gate:refused: " + why), KILN_OK;
+    }
+    KilnResult rc = KILN_OK;
+    if (o.handle) {
+        RegistryLiveTurn turn;
+        turn.commit = {{w->owner, h}}, turn.replaced = {{w->owner, o.handle}};
+        std::vector<RegistryLiveReply> replies;
+        rc = registry_live_replace(turn, &replies);
+        if (rc == KILN_OK && !replies.empty()) reply = replies[0];
+        if (rc != KILN_OK) rc = registry_live_commit(w->owner, h, &reply);  // the earlier change went with a reload: this one alone
+    } else {
+        rc = registry_live_commit(w->owner, h, &reply);
+    }
+    if (rc != KILN_OK || (reply.outcome != RegistryLiveOutcome::Applied && reply.outcome != RegistryLiveOutcome::PendingWorld))
+        return gate_refuse(out, "gate:refused: " + (reply.reason.empty() ? "the registry did not apply the edit (" + std::to_string(rc) + ")" : reply.reason)), KILN_OK;
+    o.handle = h;
+    o.edits = std::move(edits);
+    return KILN_OK;
+}
+}  // namespace
+
+std::vector<const KilnGateKindDesc*> registry_live_gate_kinds(const registry::Schema& schema) {
+    std::lock_guard lock(g_gate_mu);
+    if (g_gate_kinds.empty())
+        for (const auto& [name, rs] : schema.registries) {
+            auto k = std::make_unique<GateKind>();
+            k->registry = name;
+            for (const auto& [fname, f] : rs.fields) {
+                if (fname.find("[]") != std::string::npos || f.type == registry::FieldType::Struct) continue;
+                k->names.push_back(fname);
+                k->types.push_back(gate_type(f));
+            }
+            k->fields.resize(k->names.size());
+            size_t i = 0;
+            for (const auto& [fname, f] : rs.fields) {
+                if (fname.find("[]") != std::string::npos || f.type == registry::FieldType::Struct) continue;
+                KilnGateFieldDesc& d = k->fields[i];
+                d.name = KilnStr{k->names[i].data(), k->names[i].size()};
+                d.type = k->types[i];
+                d.applies = f.applies == registry::Applies::Now ? KILN_REGISTRY_APPLIES_NOW
+                          : f.applies == registry::Applies::WorldLoad ? KILN_REGISTRY_APPLIES_WORLDLOAD : KILN_REGISTRY_APPLIES_RESTART;
+                d.flags = KILN_GATE_F_LAYERED | (f.read_only ? KILN_GATE_F_READ_ONLY : 0u) | (d.type == KILN_REGISTRY_TYPE_LIST ? KILN_GATE_F_LIST : 0u);
+                d.save = KILN_GATE_SAVE_SESSION;  // definitions are not saved: mods author them again (DESIGN 2.5)
+                d.mapping = KILN_REGISTRY_MAPPED;  // the registry's own mapping refuses an unmapped field's edit with its reason
+                d.min = f.min.value_or(1.0), d.max = f.max.value_or(f.min ? 1e308 : 0.0);
+                if (!f.min && f.max) d.min = -1e308;
+                ++i;
+            }
+            KilnGateKindDesc& d = k->desc;
+            d.size = sizeof(KilnGateKindDesc), d.space = KILN_GATE_SPACE_DEF;
+            d.registry = KilnStr{k->registry.data(), k->registry.size()};
+            d.fields = k->fields.data(), d.field_count = static_cast<uint32_t>(k->fields.size());
+            d.key_kind = KILN_GATE_KEY_ID, d.world_kind = KILN_WORLD_SERVER, d.side = KILN_SIDE_SERVER;
+            d.hold_point = KILN_GATE_POINT_PRE, d.flags = KILN_GATE_KIND_LAYERED | KILN_GATE_KIND_NO_SAVE;
+            d.user = k.get();
+            d.resolve_key = &gate_resolve_key, d.format_key = &gate_format_key, d.read = &gate_read, d.read_json = &gate_read_json;
+            d.write = &gate_write;
+            g_gate_kinds.push_back(std::move(k));
+        }
+    std::vector<const KilnGateKindDesc*> out;
+    for (const auto& k : g_gate_kinds) out.push_back(&k->desc);
+    return out;
+}
+
+size_t registry_live_gate_register(const KilnGateInternalApi* t, KilnOwner service, const registry::Schema& schema) {
+    static bool done = false;  // once per process (a kind outlives the starts: its fields are the schema's)
+    if (done || !t || t->header.version != KILN_GATE_INTERNAL_VERSION || t->kind_desc_size != sizeof(KilnGateKindDesc) ||
+        t->bind_write_size != sizeof(KilnGateBindWrite) || t->header.size < offsetof(KilnGateInternalApi, register_kind) + sizeof(t->register_kind))
+        return 0;
+    done = true;
+    size_t n = 0;
+    for (const KilnGateKindDesc* d : registry_live_gate_kinds(schema)) {
+        uint32_t kind = 0, first = 0;
+        if (t->register_kind(service, d, &kind, &first) == KILN_OK) ++n;
+        else LOGW("registry: the Gate did not take the %.*s definitions kind", static_cast<int>(d->registry.len), d->registry.ptr);
+    }
+    LOGI("registry: %zu definitions registries are kinds of the Gate (their writes become registry layers)", n);
+    return n;
 }
 
 }  // namespace kc

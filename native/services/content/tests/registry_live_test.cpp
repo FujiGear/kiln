@@ -1541,6 +1541,77 @@ std::string fake_bound_mod(KilnOwner owner, bool* revoked) {
     *revoked = owner == 99;  // revoked (or never made)
     return owner == 77 ? "change" : std::string();  // 55: an owner bound to no mod id
 }
+// The Gate's definitions binder (DESIGN 1.1, 8.1): the registries as LAYERED kinds of kiln.internal.gate (a fake register_kind
+// here: the core's is G1a's); a BIND_LAYER write becomes its owner's registry edit, replaced whole at its next write, composed in
+// the mod's generation; another bind is refused gate:use_a_layer; reads are the registry's.
+std::vector<KilnGateKindDesc> g_gate_registered;
+KilnResult KILN_CALL fake_register_kind(KilnOwner service, const KilnGateKindDesc* d, uint32_t* kind, uint32_t* first) {
+    if (!service || !d || d->size != sizeof(KilnGateKindDesc)) return KILN_ERR_INVALID_ARGUMENT;
+    g_gate_registered.push_back(*d);
+    *kind = static_cast<uint32_t>(g_gate_registered.size()), *first = 100 * *kind;
+    return KILN_OK;
+}
+void gate_definitions_binder() {
+    world(); g_files.clear(); stage({}); registry_live_world_begin(); apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &fake_bound_mod;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    KilnGateInternalApi t{};
+    t.header = {sizeof(KilnGateInternalApi), KILN_GATE_INTERNAL_VERSION};
+    t.kind_desc_size = sizeof(KilnGateKindDesc), t.bind_write_size = sizeof(KilnGateBindWrite);
+    t.register_kind = &fake_register_kind;
+    const size_t n = registry_live_gate_register(&t, 5, registry_schema());
+    check(n == registry_schema().registries.size() && n == g_gate_registered.size(), "one kind per registry: " + std::to_string(n));
+    check(registry_live_gate_register(&t, 5, registry_schema()) == 0, "once per process");
+    const KilnGateKindDesc* items = nullptr;
+    for (const KilnGateKindDesc& d : g_gate_registered)
+        if (std::string(d.registry.ptr, d.registry.len) == "items") items = &d;
+    check(items && items->space == KILN_GATE_SPACE_DEF && (items->flags & KILN_GATE_KIND_LAYERED) && items->key_kind == KILN_GATE_KEY_ID, "items: a LAYERED definitions kind");
+    uint32_t ms = UINT32_MAX;
+    for (uint32_t i = 0; items && i < items->field_count; ++i)
+        if (std::string(items->fields[i].name.ptr, items->fields[i].name.len) == "maxStack") ms = i;
+    check(ms != UINT32_MAX && items->fields[ms].type == KILN_REGISTRY_TYPE_INT && (items->fields[ms].flags & KILN_GATE_F_LAYERED), "items.maxStack is a layered int field");
+    KilnGateKey key{};
+    const std::string logs = "Game:Material_T1_Wood_Logs";
+    check(items->resolve_key(items->user, KilnStr{logs.data(), logs.size()}, &key) == KILN_OK && key.kind == KILN_GATE_KEY_ID && key.a, "a Kiln id resolves to the Gate's number");
+    char text[128];
+    size_t len = 0;
+    check(items->format_key(items->user, &key, text, sizeof text, &len) == KILN_OK && std::string(text) == "game:material_t1_wood_logs", "and back, lower case");
+    auto write = [&](uint32_t op, int64_t v, uint32_t bind = KILN_GATE_BIND_LAYER, uint32_t gen = 0) {
+        KilnGateBindWrite w{};
+        w.size = sizeof w, w.bind = bind, w.field = ms, w.op = op, w.owner = 77, w.generation = gen;
+        w.value.type = KILN_CV_INT, w.value.i = v, w.value.f = static_cast<double>(v);
+        const char src[] = "change x3";
+        w.source = KilnStr{src, sizeof src - 1};
+        KilnGateResult r{};
+        r.size = sizeof r;
+        const KilnResult rc = items->write(items->user, &key, &w, &r);
+        return std::make_pair(rc, r);
+    };
+    auto [rc1, r1] = write(KILN_GATE_OP_MUL, 3);
+    check(rc1 == KILN_OK && r1.outcome == KILN_GATE_APPLIED && at<uint32_t>(WOOD_AT) == 30, std::string("x3 over the game's 10: ") + r1.reason);
+    auto [rc2, r2] = write(KILN_GATE_OP_SET, 25);
+    check(r2.outcome == KILN_GATE_APPLIED && at<uint32_t>(WOOD_AT) == 25 && registry_live_status().active == 1,
+          "the owner's next write of the field replaces its layer: 25, one retained change");
+    KilnContentValue v{};
+    check(items->read(items->user, &key, ms, &v) == KILN_OK && v.type == KILN_CV_INT && v.i == 25, "a read is the registry's value");
+    check(items->read_json(items->user, &key, ms, text, sizeof text, &len) == KILN_OK && std::string(text) == "25", "as JSON too");
+    auto [rc3, r3] = write(KILN_GATE_OP_SET, 40, KILN_GATE_BIND_HOLD);
+    check(r3.outcome == KILN_GATE_REFUSED && std::string(r3.reason).rfind("gate:use_a_layer", 0) == 0 && at<uint32_t>(WOOD_AT) == 25, "a hold is refused gate:use_a_layer");
+    auto [rc4, r4] = write(KILN_GATE_OP_SET, 70000);
+    check(r4.outcome == KILN_GATE_REFUSED && at<uint32_t>(WOOD_AT) == 25, std::string("a value out of the field's range is refused, the last layer stays: ") + r4.reason);
+    // a code layer of an old mod over it: the owner (generation 0 by the order rows) stays below code, as any old registry edit
+    set_owner_label(45, "mod bigstacks");
+    uint8_t b[4] = {40, 0, 0, 0};
+    store_put(45, next_code_seq(), KILN_CONTENT_ITEMS, WOOD, 0, -1, A(WOOD_AT), 4, b, "bigstacks x4");
+    store_flush(nullptr);
+    check(at<uint32_t>(WOOD_AT) == 40, "generation 0: old code wins over the owner's layer, as today");
+    g.in->generations["change"] = 1;  // the Gate's word: built for the Gate
+    auto [rc5, r5] = write(KILN_GATE_OP_MUL, 2, KILN_GATE_BIND_LAYER, KILN_GATE_GEN_STACK);
+    check(r5.outcome == KILN_GATE_APPLIED && at<uint32_t>(WOOD_AT) == 80, "generation 1: x2 over old code's 40, in the stack band: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    g_gate_registered.clear();
+}
 bool utf8_whole(const char* s) {
     for (size_t i = 0; s[i];) {
         const unsigned char c = static_cast<unsigned char>(s[i]);
@@ -1920,6 +1991,7 @@ int main() {
         {"relative_over_packs_and_reload", relative_over_packs_and_reload},
         {"generation_one_rows_stack_above_code", generation_one_rows_stack_above_code},
         {"lazy_live_index_and_partial_base", lazy_live_index_and_partial_base},
+        {"gate_definitions_binder", gate_definitions_binder},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},
