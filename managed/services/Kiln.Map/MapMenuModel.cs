@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: MIT
+// The map menu's registrations and the menu built for one click (MapMenu's internals). Pure apart from calling the mods'
+// providers and callbacks (as their mod, guarded): Kiln.Map.Tests builds menus here without a game.
+namespace Kiln;
+
+/// <summary>One built menu row: a group heading or an entry (with its submenu).</summary>
+internal sealed record MapMenuItem(string Label, bool Enabled, string? Reason, MapMenuEntry? Entry, ModContext? Owner,
+    string ModId, IReadOnlyList<MapMenuItem> Children, bool IsHeading = false);
+
+internal static class MapMenuModel
+{
+    internal const int FaultLimit = 5, MaxLabel = 128, MaxDepth = 3;
+
+    internal sealed class Registration
+    {
+        public required ModContext? Owner;
+        public required string ModId;
+        public required string ModName;
+        public required MapScope Scope;
+        public MapMenuEntry? Entry;
+        public Func<MapClick, IEnumerable<MapMenuEntry>?>? Provider;
+        public long Seq;
+        public int Faults;
+        public volatile bool Live = true;
+    }
+
+    private static readonly object Lock = new();
+    private static Registration[] _all = [];
+    private static long _seq;
+    private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Tests: the caller's mod when there is no ModContext (null = ModContext.CurrentMod).</summary>
+    internal static (string Id, string Name)? TestCaller;
+
+    internal static IReadOnlyList<Registration> All
+    {
+        get
+        {
+            lock (Lock) return _all;
+        }
+    }
+
+    internal static (ModContext? Mod, string Id, string Name) Caller(string api)
+    {
+        if (TestCaller is { } t) return (null, t.Id, t.Name);
+        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"MapMenu.{api} must be called from a mod's code");
+        if (!mod.Alive) throw new InvalidOperationException($"MapMenu.{api}: the mod {mod.Info.Id} is unloading");
+        return (mod, mod.Info.Id, string.IsNullOrWhiteSpace(mod.Info.Name) ? mod.Info.Id : mod.Info.Name);
+    }
+
+    internal static void Validate(MapMenuEntry e, string param, int depth)
+    {
+        ArgumentNullException.ThrowIfNull(e.Label, param + ".Label");
+        if (e.Label.Length is 0 or > MaxLabel && e.LabelKey is null)
+            throw new ArgumentException($"a map menu label is 1 to {MaxLabel} characters ('{Clip(e.Label)}')", param);
+        if (e.Argument is { } a && System.Text.Encoding.UTF8.GetByteCount(a) > MapActions.MaxArgumentBytes)
+            throw new ArgumentException($"a map action's argument is at most {MapActions.MaxArgumentBytes} UTF-8 bytes", param);
+        if (e.Action is { } id) MapActions.ValidateId(id, param + ".Action");
+        if (e.Children is { Count: > 0 } kids)
+        {
+            if (depth >= MaxDepth) throw new ArgumentException($"map menu submenus are at most {MaxDepth} levels deep", param);
+            foreach (var k in kids)
+            {
+                ArgumentNullException.ThrowIfNull(k, param + ".Children");
+                Validate(k, param, depth + 1);
+            }
+        }
+    }
+
+    internal static MapMenuRegistration Add((ModContext? Mod, string Id, string Name) who, MapMenuEntry? entry,
+        Func<MapClick, IEnumerable<MapMenuEntry>?>? provider, MapScope scope)
+    {
+        var r = new Registration
+        {
+            Owner = who.Mod, ModId = who.Id, ModName = who.Name, Scope = scope, Entry = entry, Provider = provider,
+        };
+        lock (Lock)
+        {
+            if (_all.Count(x => x.ModId == who.Id) >= MapMenu.MaxRegistrationsPerMod)
+                return new MapMenuRegistration(false, $"Full: {who.Id} holds {MapMenu.MaxRegistrationsPerMod} map menu registrations");
+            r.Seq = ++_seq;
+            _all = [.. _all, r];
+        }
+        if (who.Mod is { } mod)
+        {
+            bool watch;
+            lock (Lock) watch = Watched.Add(mod);
+            if (watch) mod.Retiring += () => RemoveOwnedBy(mod);
+            if (!mod.Alive) RemoveOwnedBy(mod);
+        }
+        MapRuntime.EnsureClient();
+        return new MapMenuRegistration(true, null) { Entry = r };
+    }
+
+    internal static void Remove(Registration r)
+    {
+        r.Live = false;
+        lock (Lock) _all = _all.Where(x => !ReferenceEquals(x, r)).ToArray();
+    }
+
+    internal static void RemoveOwnedBy(ModContext mod)
+    {
+        lock (Lock)
+        {
+            foreach (var r in _all.Where(x => ReferenceEquals(x.Owner, mod))) r.Live = false;
+            _all = _all.Where(x => !ReferenceEquals(x.Owner, mod)).ToArray();
+            Watched.Remove(mod);
+        }
+    }
+
+    /// <summary>Whether Kiln's menu would have something for a click there: a live registration whose scope matches. The
+    /// window thread asks this at the press (no mod code runs).</summary>
+    internal static bool Applies(MapMarkerRef? marker)
+    {
+        foreach (var r in All)
+            if (r.Live && r.Scope.Matches(marker, r.ModId)) return true;
+        return false;
+    }
+
+    /// <summary>The menu for <paramref name="click"/>: each matching registration's entries (static, or its provider's),
+    /// each entry's own scope and state, grouped (by <see cref="MapMenuEntry.Group"/>, else the mod's name) in a stable
+    /// order: groups by their first registration, entries by <see cref="MapMenuEntry.Order"/> then registration order.
+    /// Main thread; every mod call guarded.</summary>
+    internal static IReadOnlyList<MapMenuItem> Build(MapClick click)
+    {
+        var rows = new List<(string Group, long GroupSeq, int Order, long Seq, MapMenuItem Item)>();
+        var perMod = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var r in All)
+        {
+            if (!r.Live || !r.Scope.Matches(click.Marker, r.ModId)) continue;
+            IEnumerable<MapMenuEntry> entries;
+            if (r.Entry is { } e)
+            {
+                entries = [e];
+            }
+            else
+            {
+                IEnumerable<MapMenuEntry>? got = null;
+                List<MapMenuEntry>? list = null;
+                if (!Guard(r, () =>
+                    {
+                        got = r.Provider!(click);
+                        list = got?.Take(MapMenu.MaxEntriesPerMod + 1).ToList();
+                    }, "a map menu provider")) continue;
+                entries = list ?? [];
+            }
+            var i = 0;
+            foreach (var entry in entries)
+            {
+                if (entry is null || ++i > MapMenu.MaxEntriesPerMod) break;
+                perMod.TryGetValue(r.ModId, out var n);
+                if (n >= MapMenu.MaxEntriesPerMod || rows.Count >= MapMenu.MaxEntries) break;
+                if (r.Entry is null)
+                {
+                    try { Validate(entry, "entry", 1); }
+                    catch (ArgumentException ex)
+                    {
+                        Log(r, LogLevel.Warn, $"a map menu provider returned a bad entry: {ex.Message}");
+                        continue;
+                    }
+                    if (!entry.Scope.Matches(click.Marker, r.ModId)) continue;
+                }
+                if (Item(r, entry, click, 1) is not { } item) continue;
+                perMod[r.ModId] = n + 1;
+                var group = entry.Group ?? r.ModName;
+                rows.Add((group, r.Seq, entry.Order, r.Seq, item));
+            }
+        }
+        var groupSeq = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var row in rows)
+            if (!groupSeq.TryGetValue(row.Group, out var s) || row.GroupSeq < s) groupSeq[row.Group] = row.GroupSeq;
+        var result = new List<MapMenuItem>();
+        foreach (var g in rows.GroupBy(x => x.Group).OrderBy(g => groupSeq[g.Key]).ThenBy(g => g.Key, StringComparer.Ordinal))
+        {
+            result.Add(new MapMenuItem(g.Key, false, null, null, null, "", [], IsHeading: true));
+            result.AddRange(g.OrderBy(x => x.Order).ThenBy(x => x.Seq).Select(x => x.Item));
+        }
+        return result;
+    }
+
+    private static MapMenuItem? Item(Registration r, MapMenuEntry e, MapClick click, int depth)
+    {
+        var state = MapEntryState.Shown;
+        if (e.State is { } f && !Guard(r, () => state = f(click), "a map menu entry's State")) return null;
+        if (!state.Visible) return null;
+        var label = e.Label;
+        if (e.LabelKey is { } key && r.Owner is { } mod)
+        {
+            try { label = mod.Locale.Get(key); }
+            catch (Exception ex) { Log(r, LogLevel.Warn, $"the map menu label {key} could not be read: {ex.Message}"); }
+        }
+        label = Clip(label);
+        var kids = new List<MapMenuItem>();
+        if (e.Children is { Count: > 0 } children && depth < MaxDepth)
+            foreach (var c in children)
+                if (Item(r, c, click, depth + 1) is { } k) kids.Add(k);
+        if (e.Children is { Count: > 0 } && kids.Count == 0) return null;  // a submenu with nothing left in it
+        return new MapMenuItem(label, state.Enabled, state.Enabled ? null : Clip(state.Reason ?? "not available"), e, r.Owner,
+            r.ModId, kids);
+    }
+
+    internal static string Clip(string? s) => s is null ? "" : s.Length <= MaxLabel ? s : s[..MaxLabel];
+
+    /// <summary>Runs a mod's callback as that mod. A throw is logged; five in a row remove the registration.</summary>
+    internal static bool Guard(Registration r, Action call, string what)
+    {
+        if (MapCalls.Invoke(r.Owner, call, what, r.ModId))
+        {
+            r.Faults = 0;
+            return true;
+        }
+        if (++r.Faults >= FaultLimit)
+        {
+            Log(r, LogLevel.Error, $"{what} failed {FaultLimit} times in a row: its map menu registration was removed");
+            Remove(r);
+        }
+        return false;
+    }
+
+    private static void Log(Registration r, LogLevel level, string text)
+    {
+        if (r.Owner is { } mod) mod.Log.Write(level, text);
+        else MapCalls.Log(level, $"{r.ModId}: {text}");
+    }
+
+    internal static void ResetForTests()
+    {
+        lock (Lock)
+        {
+            _all = [];
+            _seq = 0;
+            Watched.Clear();
+        }
+        TestCaller = null;
+    }
+}
+
+/// <summary>Running a mod's code as that mod (the Kiln.Network pattern): its synchronization context and CurrentMod, a
+/// throw logged under it and reported as false.</summary>
+internal static class MapCalls
+{
+    internal static Action<LogLevel, string>? TestLog;
+
+    public static bool Invoke(ModContext? mod, Action action, string what, string? modId = null)
+    {
+        if (mod is not null && !mod.Alive) return false;
+        var previousContext = SynchronizationContext.Current;
+        var previousMod = ModContext.CurrentMod;
+        if (mod is not null)
+        {
+            SynchronizationContext.SetSynchronizationContext(mod.Scheduler.SynchronizationContext);
+            ModContext.CurrentMod = mod;
+        }
+        try
+        {
+            action();
+            return true;
+        }
+        catch (Exception e)
+        {
+            if (mod is not null) mod.Log.Error(e, $"{what} threw");
+            else Log(LogLevel.Error, $"{(modId is null ? "" : modId + ": ")}{what} threw: {e}");
+            return false;
+        }
+        finally
+        {
+            if (mod is not null)
+            {
+                ModContext.CurrentMod = previousMod;
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+            }
+        }
+    }
+
+    public static void Log(LogLevel level, string text)
+    {
+        if (TestLog is { } t)
+        {
+            t(level, text);
+            return;
+        }
+        try { Backend.Current.Log(0, level, "kiln.map: " + text); }
+        catch { /* no host (tests without a log) */ }
+    }
+}

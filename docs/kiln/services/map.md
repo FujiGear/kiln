@@ -1,0 +1,133 @@
+# kiln.map / Kiln.Map: the world map's view, clicks, menu entries and map actions
+
+Since dev.32 (mod API 0.2.26; GitHub issue 154). A mod reacts to the game's world map on a client: it reads the map's
+view (open or not, centre, zoom, screen-to-world and back), gets every click on the map with the world position and the
+Kiln marker under the cursor, adds entries to Kiln's menu at a right-click, and runs the server half of an entry as a
+**map action** with a permission check it chooses. Kiln carries the request, the sender's identity and the answer; no
+mod writes networking for it. Evidence for the game's side: [docs/re/map.md](../../re/map.md) section 8.
+
+| Part | Where | What |
+|---|---|---|
+| `kiln.map` v1 | the core (`native/core/abi/services/kiln_map.h`, `src/services/ui_map.cpp`) | the view of each UI frame, read only |
+| `kiln.markers.map` v1 | kiln-markers.dll (`kiln_markers_map.h`) | the Kiln markers a client step put on the map (for the hit test) |
+| `Kiln.Map` | `managed/services/Kiln.Map` | `Map`, `MapView`, `MapClick`, `MapMenu`, `MapActions`, `MapPermission` |
+
+## The view (`Map.View`)
+
+`Map.IsOpen` and `Map.View` (any thread): the M screen or the in-game menu's map tab, as the last UI frame drew it. A view
+is a value in the game window's client pixels:
+
+- `WorldRect`: the whole world on the screen (x east from its left edge, z north from its bottom edge); `Visible`: where
+  the map shows (the game's `MapCenteringFrame`; `HasVisibleFrame` false where the build gave none).
+- `Zoom` (the game's UI units per metre), `PixelsPerMetre`, `MetresPerPixel`, `Center`, `WorldWidth`, `WorldDepth`.
+- `ScreenToWorld`, `TryScreenToWorld` (false off the visible map), `WorldToScreen`, `IsOnMap`, `IsVisible`,
+  `MetresToPixels`, and `GameCursor` (the world point the game keeps under its own mouse cursor).
+
+Positions from the map have height 0: the map is a view from above, and a client knows no height for a far spot.
+
+## Clicks (`Map.Clicked`)
+
+Every press of any mouse button (left, right, middle, the two side buttons) on the visible map, with the modifiers held,
+the world position, the Kiln marker under the cursor (`MapMarkerRef`: its `Id`, its owning mod, local or received, its
+icon and position) and the view at the time. The event runs on the game's main thread before the client world's next
+step, never inside the game's input handler. The game gets the click too, except a right-click Kiln's menu took
+(`MapClick.OpenedMenu`).
+
+A marker is under the cursor within 14 of the game's UI units of its point (about half a map icon); the nearest wins.
+Only Kiln markers are hit-tested so far (`MapMarkerKind.Kiln`); a followed marker is hit where the map drew it.
+
+## Kiln's map menu (`MapMenu`)
+
+```csharp
+MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here" });
+MapMenu.Add(new MapMenuEntry("Remove base") { Scope = MapScope.OwnMarkers("base:"), Action = "remove-base" });
+MapMenu.AddProvider(MapScope.AnyMarker, click => [new MapMenuEntry($"Inspect {click.Marker!.Id}", c => Inspect(c))]);
+```
+
+- An entry has a label (or a `LabelKey` of the mod's locale files), a `Group` (default: the mod's name) and an `Order`,
+  a `State` (shown, hidden, or disabled with a reason shown as its tooltip), `Children` (a submenu, three levels deep),
+  `OnSelect`, and an optional `Action` of the same mod with an `Argument` and an `OnResult`.
+- Scopes: `Anywhere`, `Ground` (no marker), `AnyMarker`, `OwnMarkers(idPrefix)`, `MarkersOf(modId, idPrefix)`,
+  `MarkerIcon(icon)`. A provider is called per click in its scope and returns the entries for that spot; its entries are
+  filtered by their own scope too.
+- Entries of several mods coexist: groups in the order of their first registration, entries by `Order` then
+  registration. A provider or state callback that throws is logged under its mod and left out; five in a row remove it.
+  Nothing a mod does breaks the menu or the other mods' entries.
+- **The right-click:** Kiln takes a plain right-click (no Ctrl, Shift or Alt) on the map only where a registration's
+  scope matches what is under the cursor; everywhere else, and with a modifier held, the game gets it as without Kiln
+  (its own map menu: waypoint, ping, custom marker, fast travel). One entry on `MapScope.Anywhere` therefore takes every
+  plain right-click on the map: scope entries narrowly.
+- **Why a Kiln popup:** the game's own map menu is a list of its input actions with fixed ids that its handler checks;
+  a mod's entry has none, and rows there would need a hook inside the window the inventory's item menu shares, native
+  rows whose look and focus nobody could check without a game client, and the game's menu forced open on plain ground,
+  where it opens none. [docs/re/map.md](../../re/map.md) section 8 has the details. Kiln's popup is drawn by its overlay
+  at the cursor; it closes on a choice, "Cancel", a click outside it and when the map closes.
+- Limits (Kiln's policy): 64 registrations per mod, 32 entries per mod in one menu, 128 in all, labels up to 128
+  characters.
+
+## Map actions (`MapActions`)
+
+```csharp
+// both halves in one mod (side "both")
+MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPermission.Node("mymod.remove")), r =>
+{
+    if (r.Marker is not { } m || !m.IsOwnedBy(Context.Info.Id)) return MapActionResult.Refuse("not one of my markers");
+    // ... look the base up again on the server, remove its altars ...
+    return MapActionResult.Done("removed");
+});
+```
+
+- The server (a dedicated server, or the hosting client's own server world) declares an action with a permission
+  (`MapPermission.AnyPlayer`, `Admin`, `Node(node)`, `MarkerOwner(ownerOf)` where the mod says who owns a marker,
+  `Custom(check)`, `AllOf`, `AnyOf`). Kiln provides them and picks none: `Handle` has no default.
+- A client runs it with `MapMenuEntry.Action` or `MapActions.Run(id, click, argument)`; the answer is ok (with an optional
+  message), refused (with the reason the player sees) or failed. Without `OnResult` Kiln shows a refusal or a failure as a
+  toast.
+- `MapActionRequest`: the action and mod, the asking player (`Player`, `PlayerName`, `AccountId`: from the connection,
+  never from the message), the clicked `Position`, the `Marker`, the `Argument`, `Hosted`, and `FindGround()` (the ground
+  there when that part of the world is loaded, `queries.ground`).
+- **Dedicated server:** the request travels over Kiln.Network's channel `kiln:map` v1 (not required: players without it
+  are not refused). **Hosted game:** client and server are this process: the request is served on the server world's
+  tick thread with the host's own player as the sender, without the network.
+- Limits (Kiln's policy): ids of 1 to 48 of `A-Z a-z 0-9 _ . - :`, 64 actions per mod, arguments up to 512 UTF-8 bytes,
+  20 requests a player per 10 seconds, 10 seconds for an answer.
+- The marker, position and argument are what the client sent: check what matters on the server (the sample looks the
+  base up again from the marker's id and only accepts its own markers).
+
+## Threads
+
+| Member | Thread |
+|---|---|
+| `Map.IsOpen`, `Map.View`, `MapView` members | any |
+| `Map.Clicked`, providers, `State`, `OnSelect`, `OnResult` | the game's main thread, before the client world's next step |
+| `MapMenu.Add`, `AddProvider`, `Close`, `MapActions.Handle`, `MapActions.Run` | any (`Run`'s task completes on the main thread) |
+| a map action's permission check and handler | the server world's tick thread |
+| the press decision, the popup | Kiln's own (the window thread, the overlay); no mod code runs there |
+
+## Capabilities
+
+| Row | Owner | What |
+|---|---|---|
+| `kiln.map` | core | kiln.map's table is here |
+| `map.view` | sigdb | the map screen's view on this game build (client 5d9ef2f1; static only) |
+| `map.view.clip` | sigdb | the map's visible frame (`MapView.Visible`) |
+| `map.clicks` | Kiln.Map | the press listener (needs `map.view` and Kiln's overlay); wrong side on a server |
+| `map.menu` | Kiln.Map | Kiln's map menu (needs `map.clicks`) |
+| `map.actions` | Kiln.Map | map actions (needs `kiln.net`) |
+
+A missing symbol turns `map.view` off with the reason, and Kiln.Map's rows follow; the game's own map works as without
+Kiln, and nothing Kiln reads is written.
+
+## Samples and tests
+
+- `mods/samples/MapActionsSample`: "Teleport here" (admins) and "Remove base" on base markers the server sends (admins or
+  the node `map-actions-sample.remove-base`).
+- `mods/tests/map-actions-test`: the lab command `maplab` serves the sample's actions for a lab bot through
+  `MapActionsLab` (lab only, `KILNX001`, needs `kiln/control/map.lab`).
+- Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe),
+  `native/services/markers/tests/run.sh` (`map_hits_test`), `managed/tests/Kiln.Map.Tests`.
+
+## Later, without an API break
+
+The game's own markers under the cursor (a new `MapMarkerKind`), the explored-map mask (fog), a minimap and canvases
+read more of the same view block; `MapView` and `MapClick` gain members, nothing changes.
