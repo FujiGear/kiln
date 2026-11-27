@@ -991,9 +991,63 @@ void test_report_json_and_misc() {
     check(n.cr.get(1).health == 100, "note(): ... and reverted when its owner goes");
 }
 
+// ---- review of G1a (review-gate-g1a): one test per finding ----
+
+// A hold's release or removal puts back the value beneath the holds: never a value no hold produced (another mod's
+// write), and a hold that goes takes its own clamp with it when other holds stay.
+void test_review_hold_value_beneath() {
+    Fixture f;
+    f.g->set_mod_order(ks(R"([{"mod":"a","gate":1},{"mod":"b","gate":1}])"));
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    // 1. a max hold that never clamped; another mod's ONCE inside its bound; the release keeps that mod's value
+    const KilnHandle h1 = f.hold(a, 0, 1, KILN_GATE_MAX, KilnContentValue{}, vi(500));
+    f.turn();
+    f.put(b, 0, 1, vi(300));
+    f.turn();
+    f.g->release(a, h1, 0);
+    f.turn();
+    check(f.cr.get(1).health == 300, "release: another mod's write the hold never changed stays (300, was reverted to 100)");
+    // 2. two holds: min 150 (a) and max 200 (b) over 100; a goes: b alone leaves the game's 100
+    const KilnHandle h2 = f.hold(a, 0, 2, KILN_GATE_MIN, vi(150));
+    f.hold(b, 0, 2, KILN_GATE_MAX, KilnContentValue{}, vi(200));
+    f.turn();
+    check(f.cr.get(2).health == 150, "min 150 then max 200 over 100: 150");
+    f.g->release(a, h2, 0);
+    f.turn();
+    f.turn();
+    check(f.cr.get(2).health == 100, "release of the min with the max staying: the min's clamp goes with it (100, stayed 150)");
+    // 3. a ONCE the hold clamped: the release puts back that write (the value beneath the hold), not the pre-hold value
+    const KilnHandle h3 = f.hold(a, 0, 3, KILN_GATE_MIN, vi(150));
+    f.turn();
+    const uint64_t t3 = f.put(b, 0, 3, vi(120));
+    f.turn();
+    check(f.cr.get(3).health == 150 && res(*f.g, t3).outcome == KILN_GATE_CLAMPED, "a ONCE under a min hold: CLAMPED (150)");
+    f.g->release(a, h3, 0);
+    f.turn();
+    check(f.cr.get(3).health == 120, "release: the clamped ONCE's value comes back (120), not the value before the hold (100)");
+    // 4. kept: a hold released with KEEP leaves its value as plain game data, also under another hold that stays
+    const KilnHandle h4 = f.hold(a, 0, 4, KILN_GATE_MIN, vi(150), KilnContentValue{}, KILN_GATE_REMOVAL_KEEP);
+    f.hold(b, 0, 4, KILN_GATE_MAX, KilnContentValue{}, vi(200));
+    f.turn();
+    f.g->release(a, h4, 0);
+    for (int i = 0; i < 3; ++i) f.turn();
+    check(f.cr.get(4).health == 150, "release with KEEP under another hold: the kept value stays (150)");
+    // 5. a ONCE reverted under a hold that stays: the revert goes beneath the hold, the hold still applies
+    const KilnOwner c = f.mod("c");
+    f.put(c, 0, 5, vi(300));
+    f.turn();
+    f.hold(b, 0, 5, KILN_GATE_MIN, vi(200));
+    f.turn();
+    f.core.revoke(c);
+    f.turn();
+    f.turn();
+    check(f.cr.get(5).health == 200, "a ONCE's revert under a min hold: the hold still applies (200, not 100)");
+}
+
 }  // namespace
 
 int main() {
+    test_review_hold_value_beneath();
     test_order_generations();
     test_refusals();
     test_resolve();

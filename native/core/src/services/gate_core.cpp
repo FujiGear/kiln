@@ -518,7 +518,6 @@ struct Gate::Impl {
         uint64_t game_count = 0, game_step = 0;
         Value game_last{};
         std::string game_who;
-        bool game_since_hold = false;
         bool compacted = false;
         std::vector<HoldRec*> holds;
         bool inline_armed = false;
@@ -527,6 +526,10 @@ struct Gate::Impl {
         bool dirty = false, in_rr = false, recompose = false;
         Value left{};
         bool has_left = false;
+        // the value beneath the holds when Kiln last composed the cell (left = the holds over it); held_made: the holds
+        // changed it (left is theirs). A hold that goes is recomposed away over unheld, never over its own result
+        Value unheld{};
+        bool has_unheld = false, held_made = false;
         Value published{};
         bool has_published = false;
         std::vector<HoldView> view;
@@ -1992,7 +1995,12 @@ struct Gate::Impl {
             if (a.o().rank == SIZE_MAX && a.o().mod != x.o().mod) return a.o().mod < x.o().mod;
             return a.e->seq < x.e->seq;
         });
+        // the holds compose over the value beneath them: the ONCE writes' result, or, when only the holds changed and the
+        // field still holds what Kiln left, the value beneath the holds then (never the holds' own result: a hold that
+        // went must not leave its clamp behind)
+        const bool beneath = cfg.holds && c.has_left && c.has_unheld && same(current, c.left);
         Value v = current;
+        bool any_write = false;
         std::string last_label;
         KilnOwner last_owner = 0;
         uint32_t last_gen = 0;
@@ -2009,9 +2017,11 @@ struct Gate::Impl {
             v = nv;
             x.v = nv;
             x.ok = true;
+            any_write = true;
             last_label = x.o().label, last_owner = x.e->owner, last_gen = x.o().gen;
             if (x.e->wop == KILN_GATE_OP_SET && ws.size() > 1) absolutes.emplace_back(x.o().label, nv);
         }
+        if (!any_write && beneath) v = c.unheld;
         HoldRec* changer = nullptr;
         const Value hv = apply_holds(c, v, &changer);
         bool wrote = false;
@@ -2059,6 +2069,7 @@ struct Gate::Impl {
         }
         publish(W, c, hv);
         c.left = hv, c.has_left = true;
+        c.unheld = v, c.has_unheld = true, c.held_made = !same(hv, v);
         c.checked_step = W.step;
         // same-turn lines: two or more absolute writes of different owners
         if (absolutes.size() >= 2) {
@@ -2174,7 +2185,6 @@ struct Gate::Impl {
         c.game_last = now;
         c.game_step = W.step;
         c.game_who.assign(who);
-        c.game_since_hold = true;
         ++W.stats.game_changes;
     }
 
@@ -2208,7 +2218,6 @@ struct Gate::Impl {
             std::lock_guard l(W.tmx);
             c.holds.push_back(&h);
             W.holds.emplace(h.handle, std::move(rec));
-            c.game_since_hold = false;
         }
         journal_touch(W, c, h.has_before ? h.before : cur);
         {
@@ -2258,11 +2267,10 @@ struct Gate::Impl {
         return true;
     }
 
-    // a hold goes (release or removal): revert as a ONCE against the value the hold left, or keep
+    // a hold goes (release or removal): the value beneath the holds comes back (compare-before-write: only while the field
+    // still holds what Kiln left), or, KEEP, the value stays as plain game data
     void end_hold(World& W, Cell& c, const Bind& b, HoldRec* h, uint32_t how, const std::string& ref, const char* why) {
         const std::string mod = h->mod, label = h->label;
-        const bool had_before = h->has_before;
-        const Value before = h->before;
         remove_hold_rec(W, c, h, true);
         {
             std::lock_guard l(W.tmx);
@@ -2270,39 +2278,46 @@ struct Gate::Impl {
                 if (r.mod == mod && r.kind == kRowHold) r.kind = kRowHoldClosed;  // a closed hold row
         }
         std::string outcome = "kept";
+        Value cur{};
+        const bool live = alive(b, c.gkey) == 1 && bread(b, c.gkey, &cur) == KILN_OK;
         if (how == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
+            // the kept value is plain game data from now on: the holds that stay compose over it
+            if (live && c.has_left && same(cur, c.left)) c.unheld = cur, c.has_unheld = true, c.held_made = false;
+            if (!c.holds.empty() && cfg.holds) check_cell(W, c, b, W.step);
         } else if (!c.holds.empty()) {
-            outcome = "released";  // other holds still decide the value
-            c.recompose = true;
-        } else {
-            Value cur{};
-            if (alive(b, h_key(c)) == 1 && bread(b, c.gkey, &cur) == KILN_OK) {
-                if (c.has_left && same(cur, c.left)) {
-                    // the game's own value without the hold: its last change seen, else the value before the hold
-                    const Value target = c.game_since_hold ? c.game_last : before;
-                    if ((had_before || c.game_since_hold) && !same(target, cur)) {
-                        KilnGateBindWrite bw{};
-                        bw.bind = KILN_GATE_BIND_REVERT;
-                        bw.value = target, bw.hi = target;
-                        KilnGateResult r{};
-                        bwrite(W, b, c.gkey, bw, &r, cur);
-                        outcome = r.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
-                        if (r.outcome != KILN_GATE_REFUSED) c.left = target, c.last = target;
-                    } else {
-                        outcome = "reverted";
-                    }
-                } else {
-                    outcome = "drifted";
+            outcome = "released";  // the holds that stay decide the value, recomposed over the value beneath them now
+            if (cfg.holds) check_cell(W, c, b, W.step);
+            else c.recompose = true;
+        } else if (!live) {
+            outcome = "dropped";
+        } else if (!c.has_left) {
+            outcome = "reverted";  // released before it applied: nothing of it is in the field
+        } else if (same(cur, c.left)) {
+            // the holds made the value: put back the one beneath them (a write they clamped, the game's last change
+            // they undid, the value before the hold); a value no hold changed (another mod's write) stays
+            if (c.held_made && c.has_unheld && !same(c.unheld, cur)) {
+                KilnGateBindWrite bw{};
+                bw.bind = KILN_GATE_BIND_REVERT;
+                bw.value = c.unheld, bw.hi = c.unheld;
+                KilnGateResult r{};
+                bwrite(W, b, c.gkey, bw, &r, cur);
+                outcome = r.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
+                if (r.outcome != KILN_GATE_REFUSED) {
+                    std::lock_guard l(W.tmx);
+                    c.left = c.unheld, c.last = c.unheld, c.held_made = false;
+                    c.published = c.unheld, c.has_published = true;
+                    publish(W, c, c.unheld);
                 }
             } else {
-                outcome = "dropped";
+                outcome = "reverted";
             }
+        } else {
+            outcome = "drifted";
         }
         removed_row(W, mod, ref, std::string(why) + ": " + outcome, outcome == "drifted" ? c.game_who : std::string());
         sync_inline(W, c, b, c.gkey);
     }
-    static KilnGateKey h_key(const Cell& c) { return c.gkey; }
 
     // inline cadence: the binder enforces the composed interval of the cell's inline holds
     void sync_inline(World& W, Cell& c, const Bind& b, const KilnGateKey& key) {
@@ -2352,8 +2367,13 @@ struct Gate::Impl {
         }
         Value cur{};
         if (bread(b, c.gkey, &cur) != KILN_OK) return;
+        const bool beneath = c.has_left && c.has_unheld && same(cur, c.left);
         if (c.has_left && !same(cur, c.left)) game_change(W, c, cur, "game");
-        const Value hv = apply_holds(c, cur, nullptr);
+        // the holds over the value beneath them: the game's new value when it changed the field, else the one they
+        // composed over last time (the same result while the holds are the same: clamps are idempotent)
+        const Value base = beneath ? c.unheld : cur;
+        const Value hv = apply_holds(c, base, nullptr);
+        Value now = hv;
         if (!same(hv, cur)) {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_HOLD;
@@ -2366,11 +2386,14 @@ struct Gate::Impl {
                 ++W.stats.hold_writes;
                 std::lock_guard l(W.tmx);
                 c.last = hv, c.has_last = true;
+            } else {
+                now = cur;
             }
         }
-        c.left = hv, c.has_left = true;
-        c.published = hv, c.has_published = true;
-        publish(W, c, hv);
+        c.left = now, c.has_left = true;
+        c.unheld = base, c.has_unheld = true, c.held_made = !same(now, base);
+        c.published = now, c.has_published = true;
+        publish(W, c, now);
     }
 
     void hold_phase(World& W, uint64_t step, uint32_t point, uint32_t only_kind) {
@@ -2472,6 +2495,7 @@ struct Gate::Impl {
         ++r.writes;
         ring_push(c, W.step, e.kind, o.label, e.value, e.hi);
         c.last = e.hi, c.has_last = true, c.touched = W.step, c.left = e.hi, c.has_left = true;
+        c.unheld = e.hi, c.has_unheld = true, c.held_made = false;  // a plain write: beneath any hold
         c.published = e.hi, c.has_published = true;
         publish(W, c, e.hi);
     }
@@ -2979,20 +3003,26 @@ struct Gate::Impl {
             if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) {
                 outcome = "dropped";
             } else if (same(cur, r.after)) {
-                if (!same(cur, r.before)) {
-                    // compare-before-write: the field still holds this mod's value
+                // compare-before-write: the field still holds this mod's value. The value beneath it comes back,
+                // under the holds that stay (they still apply over it)
+                const Value target = apply_holds(c, r.before, nullptr);
+                if (!same(cur, target)) {
                     KilnGateBindWrite bw{};
                     bw.bind = KILN_GATE_BIND_REVERT;
-                    bw.value = r.before, bw.hi = r.before;
+                    bw.value = target, bw.hi = target;
                     KilnGateResult res{};
                     bwrite(W, b, c.gkey, bw, &res, cur);
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                     if (res.outcome != KILN_GATE_REFUSED) {
                         std::lock_guard l(W.tmx);
-                        c.last = r.before, c.left = r.before;
+                        c.last = target, c.left = target;
+                        c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
+                        c.published = target, c.has_published = true;
+                        publish(W, c, target);
                     }
                 } else {
                     outcome = "reverted";
+                    c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
                 }
             } else {
                 outcome = "drifted";
