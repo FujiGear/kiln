@@ -60,8 +60,10 @@ A value outside the game's own range is set like any other:
   value outside them, Kiln widens that bound for the mod, as the mod's own layer in the difficulty registry:
   - kiln.settings keeps the widened bounds per mod in `kiln/state/settings-bounds.json`
     (`{"format": 1, "mods": {"<mod>": {"enemyDamageFactor.max": 8}}}`, the registry's units: durations in seconds). The
-    mod's latest value decides: a value back inside the range drops its widening of that setting; `Reset` counts as a
-    set of the world's own value.
+    mod's latest value decides: a value back inside the range drops its widening of that setting. `Reset` (back to the
+    world's own value) keeps a widening the mod already has in step with that value, and gives a mod with none no
+    widening: the world's own value can be outside the range only through another mod's widening, and removing that mod
+    still takes it away.
   - At each start Kiln.Host submits them, before the registry's stage, as each installed mod's batch (stage `final`,
     source `kiln.settings`; a raised max is `{"min": 8, "raiseOnly": true}`, so a bound another mod set higher stays).
     registry.json shows the widened bound with the mod as its writer. A mod that is not installed at a start gets no

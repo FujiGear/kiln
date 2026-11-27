@@ -215,6 +215,12 @@ bool note(Store& store, const std::string& mod, const std::string& setting, cons
     return changed;
 }
 
+bool note_reset(Store& store, const std::string& mod, const std::string& setting, const std::optional<Widening>& w) {
+    const auto it = store.find(mod);
+    if (it == store.end() || (!it->second.count(setting + ".min") && !it->second.count(setting + ".max"))) return false;
+    return note(store, mod, setting, w);
+}
+
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi) {
     const nlohmann::json doc = nlohmann::json::parse(schema, nullptr, false);
     if (!doc.is_object() || !doc.contains("registries") || !doc["registries"].is_object()) return false;

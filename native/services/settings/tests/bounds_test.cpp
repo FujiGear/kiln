@@ -197,6 +197,23 @@ int main() {
             CHECK(again && *again == whole, "a store kiln.settings wrote reads back");
         }
 
+        // ---- review of OWNER-CALLS: a Reset to the world's own value gives a mod no widening of its own (that value can be
+        // outside the range only through another mod's: removing that mod must still remove it)
+        {
+            kset::Store rs;
+            const auto eight = kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(8));
+            kset::note(rs, "setter", "enemyDamageFactor", eight);
+            CHECK(!kset::note_reset(rs, "resetter", "enemyDamageFactor", eight) && !rs.count("resetter"),
+                  "another mod's Reset to the world's 8 (kept through setter's widening): no widening for it");
+            CHECK(!kset::note_reset(rs, "setter", "enemyDamageFactor", eight) && rs["setter"]["enemyDamageFactor.max"] == 8,
+                  "the setter's own Reset to its kept 8: its widening stays");
+            kset::note(rs, "other", "enemyDamageFactor", nine);
+            CHECK(kset::note_reset(rs, "other", "enemyDamageFactor", eight) && rs["other"]["enemyDamageFactor.max"] == 8,
+                  "a mod that had widened it follows its Reset");
+            CHECK(kset::note_reset(rs, "setter", "enemyDamageFactor", std::nullopt) && !rs.count("setter"),
+                  "a Reset back inside the range drops the mod's widening");
+        }
+
         // ---- how far a bound field reaches (kiln.registry's schema_json)
         const std::string schema = R"({"registrySchema": 1, "registries": {"difficulty": {"version": "0.1.0", "fields": {
             "enemyDamageFactor.max": {"applies": "restart", "min": 0, "max": 10000}, "dayTimeDuration.max": {"min": 0, "max": 604800}}}}})";

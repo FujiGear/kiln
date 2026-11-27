@@ -460,9 +460,10 @@ bool save_store() {
     return MoveFileExW(tmp.c_str(), g_store_wpath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
 
-// After a mod's value v of s was written (or reset to): its widening of s follows it (bounds.h note): outside the game's own range
-// the bound is widened to keep it, inside it the widening goes. kiln.log names a value outside the range once per setting.
-void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v) {
+// After a mod's value v of s was written: its widening of s follows it (bounds.h note): outside the game's own range the bound is
+// widened to keep it, inside it the widening goes. kiln.log names a value outside the range once per setting. After a Reset (v the
+// world's own value) only a widening the mod already has follows it (bounds.h note_reset).
+void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v, bool reset = false) {
     if (!(s.flags & KILN_SETTING_F_RANGE)) return;
     const std::string mod = mod_of(owner);
     std::optional<Widening> w = widening(s.name, s.kind, s.min, s.max, v);
@@ -476,6 +477,16 @@ void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v) {
                      num(cap * unit / shown) + u;
             w->value = cap;
         }
+    }
+    if (reset) {
+        // back to the world's own value: a widening the mod has follows it; a mod with none gets none (the world's value can be outside
+        // the range only through another mod's widening, and removing that mod must still take it away; review of OWNER-CALLS)
+        if (mod.empty()) return;
+        load_store();
+        if (note_reset(g_store, mod, s.name, w) && !save_store())
+            logf(KILN_LOG_WARN, "settings: kiln/state/settings-bounds.json could not be written: %s's widened bound of %s is not kept", mod.c_str(),
+                 s.name.c_str());
+        return;
     }
     if (w && !g_said_outside.count(s.name)) {
         g_said_outside.insert(s.name);
@@ -863,7 +874,7 @@ KilnResult KILN_CALL api_reset(KilnOwner owner, uint32_t index, uint32_t flags) 
         bool changed = false;
         if (KilnResult rc = write_field(s, decode(s, g_initial.data() + s.offset), &before, changed); rc != KILN_OK)
             return rc;
-        follow(owner, s, decode(s, g_initial.data() + s.offset));
+        follow(owner, s, decode(s, g_initial.data() + s.offset), /*reset=*/true);
         if (changed) {
             ++n;
             logf(KILN_LOG_INFO, "settings: %s %s -> %s (reset to the world's own value, owner %llu)", s.name.c_str(),

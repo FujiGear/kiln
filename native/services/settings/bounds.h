@@ -83,6 +83,9 @@ std::string store_json(const Store& store);
 // The mod's widening for one setting after it set a value: w (nothing: the value is inside the game's range, the mod's widening
 // of that setting goes). true when the store changed.
 bool note(Store& store, const std::string& mod, const std::string& setting, const std::optional<Widening>& w);
+// The same after the mod's Reset of the setting (back to the world's own value): a widening the mod already has follows the
+// value; a mod with none gets none (the world's own value may be outside the range only through another mod's widening).
+bool note_reset(Store& store, const std::string& mod, const std::string& setting, const std::optional<Widening>& w);
 
 // A field's range in kiln.registry's schema_json ({"registries": {"difficulty": {"fields": {"<field>": {"min", "max"}}}}}).
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi);
