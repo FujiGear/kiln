@@ -430,6 +430,18 @@ def check_conv(db, q, conv, types, row, spec):
                         errs.append(f"{q}: programs maps a program's GUID (lower case) to a config id (0x and 8 hex digits): {g!r}: {cid!r}")
         elif progs is not None:
             errs.append(f"{q}: programs is for a row whose config is \"program\"")
+        # review of dev.32 round 2 (impacts.pushBack): an enum field's config maps each schema value to the game's name, as an enum
+        # row does (the live binder writes only through the row's values; the model reads a game name the row lacks as no value)
+        if spec.get("type") == "enum":
+            values = row.get("values") or {}
+            for k in spec.get("values", []):
+                if k not in values:
+                    errs.append(f"{q}: the schema's value {k} has no game name in the row")
+            for k in values:
+                if k not in spec.get("values", []):
+                    errs.append(f"{q}: {k} is not a value of the schema's field")
+        elif "values" in row:
+            errs.append(f"{q}: values are for an impactConfig row of an enum field")
     elif conv == "list":
         if want(0, lambda r: r["kind"] in ARRAYS, "an array"):
             if rs[0]["kind"] == K_STATIC_ARRAY and spec.get("maxItems") and rs[0].get("count") and spec["maxItems"] > rs[0]["count"]:
