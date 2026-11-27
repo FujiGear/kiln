@@ -158,7 +158,9 @@ answers `CannotFight` (no lease, no threat), and `EngineGuard` (the game's enemy
 native hit rule protects it as any pet. The game's peaceful wildlife (a tameable dog, lab r2) has **no Health component**:
 its body is ready once its lease is, shows no health (0/0) and is never downed by a reading of its health (only a lost
 body, the engine's dead flag or a latched down count); the native death guard, which works on Health, has nothing to
-guard there.
+guard there. Lab r3 (out/pets-2): a wild dog tamed by the game's farm transformation, adopted, summoned under PetFollow,
+caught up from 97 m to 2 m, `CannotFight` on an attack order. No clearance profile covers a wildlife body yet, so such a
+pet catches up instead of walking (`ClearanceMappingUnverified`) until one is calibrated (tools/pets-clearance).
 
 `Pets.Adopt(owner, definition, creature, request, options)` makes a pet record over a creature in the world: a wild or
 farm animal its owner tamed, or any creature a mod gives a player. Checks, in order, before anything changes: the
