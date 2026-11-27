@@ -56,7 +56,10 @@ that is is the caller's to know; Kiln.Taming's held refunds check the Steam id a
 whichever holder asks: once per paid receipt, in the world it was paid in. **The slot of a stack refund:** the cost's slot
 while it is one of the holder's slots now (its inventory tree, Virtual links expanded), otherwise the game's own choice,
 as for any give (a later session's inventories, a bag that went away). Before, such a refund was refused
-(`GameRefused`: the game's give refuses a slot that is not the holder's) although the holder had room. A gear restore
+(`GameRefused`: the game's give refuses a slot that is not the holder's) although the holder had room. The cost's slot
+is only the game's first choice (lab, review of TAME-2, [docs/re/taming.md](../../re/taming.md) 9.5): when it holds
+another item now, or is full, the game puts the items into other slots, a stack split included, and the receipt is
+committed for all that fit (a partial fit is `Partial`, and the rest is not given again: once per paid receipt). A gear restore
 names the same stamped item, which a later session does not have: `StaleSelection`.
 
 **Kiln's services** (Kiln.Taming's attempts, Kiln.Pets' revives) submit their costs as their own: the receipt reaches them

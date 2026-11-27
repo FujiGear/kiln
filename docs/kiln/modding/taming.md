@@ -43,9 +43,10 @@ check them (comments and trailing commas allowed, as `DefineJson` reads them); r
 `Taming.DefineJson` in `OnLoad`.
 
 **A refund for a player who left** is your choice too: with `RefundOnFail` or `Escrow`, `holdRefundsSeconds` (C#
-`HoldRefundsSeconds`, default 0: none) is how long Kiln holds the refund of an owner who is not in game when the attempt
-ends, and gives it to the same character once they are back in the same server world (`TamingRefundsReturnedEvent`;
-`TamingRefundsForfeitedEvent` when the hold or the world ends first).
+`HoldRefunds`, a `TimeSpan`; default zero: none) is how long Kiln holds the refund of an owner who is not in game when
+the attempt ends, and gives it to the same character once they are back in the same server world
+(`TamingRefundsReturnedEvent`; `TamingRefundsForfeitedEvent` when the hold or the world ends first, its `Cause`
+`TamingRefundsForfeitedEvent.Expired` or `.WorldEnded`). A full inventory keeps it held and it is tried again.
 
 Step kinds:
 
@@ -148,8 +149,9 @@ A wild dog, cat, goat, bunny, catdeer, turkey, yak, capybara or sanddigger tames
 3. at its required steps it becomes a farm animal.
 
 Kiln does not change any of it. `NativeTaming.Read` shows where an animal is, the native events report progress and the
-tame, and `NativeTaming.PetStep` lets a server mod make a step (the game counts it: lab-proven; still experimental,
-KILNX002, until a real client shows the pet animation; opt in with `NoWarn` KILNX002). `NativeTaming.PlaceBait` is
+tame, and `NativeTaming.PetStep(creature, player)` lets a server mod make a step for a player in game (the game counts
+it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`, with nobody named, is
+still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002. `NativeTaming.PlaceBait` is
 refused until a lab proves a bait the game senses (`taming.native_bait` off): the player throws the bait with the game's
 own bait item, and that one the animal senses and eats (lab-proven with a bot player). A `NativeStep` in a definition
 follows the game's count, so your taming can be the game's, Kiln's, or both.
@@ -162,4 +164,5 @@ choice: these say who petted.
 **Your own creature.** `NativeTaming.Hook("my-mod:fox", new NativeTamingHook { Progress = ..., Tamed = ... })` routes the
 game's taming of your creature (a creature block on a tameable wild animal's body, or any creatures registry id or
 prefix) to your mod, and its `Tamed` answer says whether the game's farm animal stays (`Keep`, the default) or goes
-(`Remove`: you made something of your own of it, such as a pet record).
+(`Remove`: you made something of your own of it, such as a pet record). Your hook runs as your mod, as an event handler
+does.
