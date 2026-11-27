@@ -547,14 +547,15 @@ matching files ([data-pack caveat](../../services/content.md#multiplayer-registr
 unlocks the node and when the character comes into a world. An effect that is already running keeps what it started with
 until then, as a perk's value does. A node with levels has its amount in `amountPerLevel` (its `amount` is 0); a node without
 such an amount (a root, most active skills) reads `null` for both, and an attribute node reads `null` for `amountPerLevel`:
-an edit of a node without the value is refused for that node alone, so select the nodes that have it (`"has": ["grows"]`
-for the growth, `"where": {"kind": "attribute"}` for attribute nodes). A whole-number amount takes whole numbers only (a
+an edit of a node without the value is refused for that node alone, and a relative one (`mul`, `add`) over a selection that
+holds such a node is refused whole (there is no number to change there), so select the nodes that have it: `"has": ["gives"]`
+for the amount (six of the game's 65 attribute nodes give none), `"has": ["grows"]` for the growth. A whole-number amount takes whole numbers only (a
 fraction is refused, never rounded). `skills.links` (read-only) lists the nodes a node is linked with: a node can be
 unlocked once one of them is. Example: [SkillCosts sample](../../../../mods/samples/SkillCosts/content/skill-costs.json).
 
 ```json
 { "format": 1, "registry": { "alter": [
-  { "registry": "skills", "select": { "id": "game:skill_*", "where": { "kind": "attribute" } }, "field": "amount", "op": { "mul": 2 } },
+  { "registry": "skills", "select": { "id": "game:skill_*", "has": ["gives"], "where": { "kind": "attribute" } }, "field": "amount", "op": { "mul": 2 } },
   { "registry": "skills", "select": { "id": "game:skill_*", "has": ["grows"] }, "field": "amountPerLevel", "op": { "mul": 1.5 } } ] } }
 ```
 

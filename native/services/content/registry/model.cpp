@@ -1139,6 +1139,9 @@ void Model::fill(const Need& need, BaseModel* out) {
                     if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text && v->t == "active") e.traits.insert("active");
                     if (auto v = value(reg, i, "maxLevel", &w); v && v->numeric() && v->as_double() > 0) e.traits.insert("leveled");
                     if (auto v = value(reg, i, "amountPerLevel", &w); v && v->numeric()) e.traits.insert("grows");  // dev.32 R3c
+                    // review of R3c: a node with an amount (six of the game's attribute nodes have none, so a selector by kind alone
+                    // would take a relative amount edit to a node without a number, which refuses the whole edit)
+                    if (auto v = value(reg, i, "amount", &w); v && v->numeric()) e.traits.insert("gives");
                 } else if (reg == "stations") {
                     if (auto v = value(reg, i, "npc", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("npc");
                 }

@@ -9,7 +9,9 @@
 // with gd::resolve / gd::node_json) on hand-made types.
 #include <cstdarg>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
+#include <fstream>
 #include <stdexcept>
 
 #include "../registry/model.h"
@@ -807,6 +809,53 @@ void skill_values_and_links(const std::string& dir) {
     check(grows && !others, "the grows trait: a node whose amount grows with its level");
 }
 
+// review of R3c: six of the game's 65 attribute nodes hold no amount config (cost 5, no effect; server f0d824be's skill tree),
+// so "where": {"kind": "attribute"} with a relative amount op was refused whole ("amount has no number to change here": an edit
+// is all or nothing) and the SkillCosts sample doubled no node. The sample's skills value edits, composed over a tree like the
+// game's, change every node that has the value and leave the others alone, refusing nothing.
+void skill_value_sample_selects_nodes_with_the_value(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::SkillTreeResource", g(610),
+               {{"nodes", json::array({{{"id", 0x11111111}, {"costs", 1}, {"maxLevel", 0}, {"type", "Attribute"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                        {"configValues", {{"0x0a0c87e7", {{"$config", "Sint32ImpactConfig"}, {"value", 1}}}}}},
+                                       {{"id", 0x22222222}, {"costs", 5}, {"maxLevel", 0}, {"type", "Attribute"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()}},
+                                       {{"id", 0x33333333}, {"costs", 1}, {"maxLevel", 3}, {"type", "PassiveSkill"}, {"classAlignment", "Mage"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                        {"configValues", {{"0x0a0c87e7", {{"$config", "ScaledFloatImpactConfig"}, {"value", 0.0}, {"scaleFactor", 0.1}}}}}},
+                                       {{"id", 0x44444444}, {"costs", 0}, {"maxLevel", 0}, {"type", "Root"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()}}})}});
+    // the sample's own edits of skills.amount and amountPerLevel (a data pack's alter list, as the stage lowers it)
+    const std::string sample = std::string(__FILE__).substr(0, std::string(__FILE__).rfind("/native/")) + "/mods/samples/SkillCosts/content/skill-costs.json";
+    std::ifstream in(sample);
+    check(in.good(), "the sample reads: " + sample);
+    const json pack = json::parse(in, nullptr, true, true);
+    json edits = json::array();
+    for (const json& e : pack["registry"]["alter"])
+        if (e.value("registry", "") == "skills" && (e.value("field", "") == "amount" || e.value("field", "") == "amountPerLevel")) edits.push_back(e);
+    check(edits.size() == 2, "the sample edits amount and amountPerLevel: " + edits.dump());
+    std::vector<ModInput> mods(1);
+    mods[0].id = "skill-costs";
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    const json doc = {{"ir", 1}, {"mod", "skill-costs"}, {"stage", "alter"}, {"source", "content/skill-costs.json"}, {"edits", edits}};
+    check(parse_batch(doc, f.schema, &b, &refused, &err) && refused.empty(), "the batch parses: " + err);
+    mods[0].batches.push_back(b);
+    BaseModel base;
+    f.m->fill(model::needs_of(f.schema, mods), &base);
+    const Result r = compose(f.schema, base, {}, mods);
+    std::string refusals;
+    for (const auto& x : r.refused) refusals += x.registry + "[" + x.id + "]." + x.field + ": " + x.reason + "; ";
+    check(r.refused.empty(), "nothing is refused: " + refusals);
+    const auto amount = r.fields.find(FieldRef{"skills", "game:skill_11111111", "amount"});
+    check(amount != r.fields.end() && amount->second.result.as_double() == 2, "the attribute node with an amount gives twice as much: 1 -> 2");
+    check(!r.fields.count(FieldRef{"skills", "game:skill_22222222", "amount"}), "the attribute node without one is not selected");
+    const auto growth = r.fields.find(FieldRef{"skills", "game:skill_33333333", "amountPerLevel"});
+    check(growth != r.fields.end() && std::abs(growth->second.result.as_double() - 0.15) < 1e-9, "the growing passive grows half as much again: 0.1 -> 0.15");
+}
+
 void skills_and_stations_selectors(const std::string& dir) {
     Fixture f(dir);
     std::vector<ModInput> mods(1);
@@ -842,7 +891,8 @@ int main(int argc, char** argv) {
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
-        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links}};
+        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links},
+        {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

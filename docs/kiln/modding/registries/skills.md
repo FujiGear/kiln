@@ -37,6 +37,7 @@ Selectors ask for these with `has` / `hasNot`.
 | `active` | unlocks an ability (kind active) |
 | `leveled` | has levels (maxLevel above 0) |
 | `grows` | has an amount that grows with its level (amountPerLevel) |
+| `gives` | has an amount (amount): most attribute nodes and passives; roots, most active skills and six attribute nodes of the game's tree have none |
 
 ## Entries
 

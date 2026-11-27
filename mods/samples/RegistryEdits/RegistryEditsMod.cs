@@ -61,11 +61,12 @@ public sealed class RegistryEditsMod : Mod
         // (a stations id: the id of the item that builds the station). Stations and recipes.station are read-only.
         registry.Alter(view => view.Skills["game:skill_4475e8dd"].Cost = 0);
         // dev.32: how much a node gives, and how much more a node with levels gives at each level (read when its effect starts:
-        // an unlock, a join). Only nodes that have the value: an attribute node's amount, a growing node's growth.
+        // an unlock, a join). Only nodes that have the value: a few attribute nodes give no amount (it reads 0 here, and an edit
+        // of it is refused for that node), so leave those alone.
         registry.Alter(view =>
         {
             foreach (var node in view.Skills.Select())
-                if (node.Kind == SkillNodeKind.Attribute) node.Amount = node.Amount * 2;  // +2 for every attribute point node
+                if (node.Kind == SkillNodeKind.Attribute && node.Amount != 0) node.Amount = node.Amount * 2;  // +2 for every attribute point node
         });
         var forge = new RegistryId("game:prop_production_t1_forge");
         registry.Alter(view =>
