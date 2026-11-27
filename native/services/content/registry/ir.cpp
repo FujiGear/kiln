@@ -146,6 +146,7 @@ bool operator==(const Value& a, const Value& b) {
 }
 
 std::string generic_path(const std::string& path) {
+    if (std::string m, k; map_key_of(path, &m, &k)) return m;  // a raw map's key: its map (dev.32 R2d)
     std::string g;
     for (size_t i = 0; i < path.size(); ++i) {
         g += path[i];
@@ -155,6 +156,41 @@ std::string generic_path(const std::string& path) {
         i = e - 1;  // the loop's ++i lands on ']', which is copied
     }
     return g;
+}
+
+bool map_key_text(const std::string& text, std::string* key) {
+    if (text.size() != 10 || text[0] != '0' || (text[1] != 'x' && text[1] != 'X')) return false;
+    std::string k = "0x";
+    for (size_t i = 2; i < text.size(); ++i) {
+        const char c = text[i];
+        if (!std::isxdigit(static_cast<unsigned char>(c))) return false;
+        k += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (key) *key = std::move(k);
+    return true;
+}
+
+bool map_key_of(const std::string& field, std::string* map, std::string* key) {
+    const size_t dot = field.rfind('.');
+    if (dot == std::string::npos || dot == 0 || field.find('[') != std::string::npos) return false;
+    std::string k;
+    if (!map_key_text(field.substr(dot + 1), &k) || field.substr(dot + 1) != k) return false;  // a place is written lower case
+    if (map) *map = field.substr(0, dot);
+    if (key) *key = std::move(k);
+    return true;
+}
+
+FieldSpec map_key_spec(const std::string& name, const std::string& kind, const std::vector<std::string>& values, Applies applies) {
+    FieldSpec f;
+    f.name = name, f.applies = applies, f.ops = FieldOps::Number;
+    if (kind == "sint32") f.type = FieldType::Float, f.min = -2147483648.0, f.max = 2147483647.0;
+    else if (kind == "uint32") f.type = FieldType::Float, f.min = 0, f.max = 4294967295.0;
+    else if (kind == "float") f.type = FieldType::Float, f.min = -3.4028234663852886e38, f.max = 3.4028234663852886e38;
+    else if (kind == "time") f.type = FieldType::Float, f.min = -9.2e9, f.max = 9.2e9;  // seconds: the game's int64 nanoseconds
+    else if (kind == "bool") f.type = FieldType::Bool, f.ops = FieldOps::Set;
+    else if (kind == "enum") f.type = FieldType::Enum, f.ops = FieldOps::Set, f.enum_values = values;
+    else f.type = FieldType::Float, f.read_only = true, f.ops = FieldOps::None;  // a reference, a scaled config, another kind: read
+    return f;
 }
 
 void link_elements(Schema* schema) {
@@ -350,10 +386,9 @@ constexpr size_t kMaxRawPaths = 32;
 
 bool scalar(const json& j) { return j.is_number() || j.is_boolean() || j.is_string(); }
 
-// A raw path's value: its shape only (the member's type and range are checked per entry at composition).
-bool raw_op_shape(const json& v, const std::string& path, std::string* err) {
+// A plain value or an op, its shape only (a raw path's, a raw map key's: typed per entry at composition). what: the place.
+bool op_shape(const json& v, const std::string& what, std::string* err) {
     if (scalar(v)) return true;
-    const std::string what = "raw path \"" + path + "\"";
     if (!v.is_object()) return *err = what + ": a plain value (a number, true or false, a name) or an op is expected, not " + brief(v), false;
     if (v.contains("set")) {
         if (v.size() != 1) return *err = what + ": \"set\" stands alone", false;
@@ -365,6 +400,7 @@ bool raw_op_shape(const json& v, const std::string& path, std::string* err) {
     Op op;
     return op_of(v, any, &op, err);
 }
+bool raw_op_shape(const json& v, const std::string& path, std::string* err) { return op_shape(v, "raw path \"" + path + "\"", err); }
 
 bool selector_of(const json& j, Selector* s, std::string* err) {
     *s = Selector{};
@@ -474,6 +510,23 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     if (!e.contains("field") || !e["field"].is_string()) return *err = "\"field\" names the field", false;
     out->field = e["field"].get<std::string>();
     if (e.contains("op") == e.contains("list")) return *err = "an edit has \"op\" or \"list\"", false;
+    if (const size_t dot = out->field.rfind('.'); dot != std::string::npos && out->field.find('[') == std::string::npos) {
+        // dev.32 R2d: a raw map's key ("configs.0x765574f2"): one key, its op's shape only (typed per entry by the key's kind)
+        const FieldSpec* mf = reg->field(out->field.substr(0, dot));
+        if (mf && mf->type == FieldType::Map) {
+            std::string key;
+            const std::string what = out->registry + "." + out->field;
+            if (!map_key_text(out->field.substr(dot + 1), &key))
+                return *err = what + ": a key of " + out->registry + "." + mf->name + " is a config id, 0x and 8 hex digits", false;
+            if (mf->read_only) return *err = out->registry + "." + mf->name + " is read-only", false;
+            if (e.contains("list")) return *err = what + " is one config's value: \"op\" sets or changes it, a list op does not", false;
+            if (!op_shape(e["op"], what, err)) return false;
+            out->field = mf->name + "." + key;
+            out->map_key = true;
+            out->map_op = e["op"];
+            return true;
+        }
+    }
     if (out->field.find('[') != std::string::npos) {  // an element of a list: "inputs[2].count", "inputs[*].count", "perks[1]"
         ElementRef& r = out->element;
         if (!element_of(out->field, &r, err)) return false;
@@ -510,6 +563,8 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     const FieldSpec* f = reg->field(out->field);
     if (!f) return *err = out->registry + " has no field \"" + out->field + "\"", false;
     if (f->read_only) return *err = out->registry + "." + out->field + " is read-only", false;
+    if (f->type == FieldType::Map)  // dev.32 R2d: never the whole map
+        return *err = out->registry + "." + out->field + " is a raw map: an edit names one key (" + out->field + ".0x<8 hex digits>)", false;
     const bool listish = f->type == FieldType::List || f->type == FieldType::Flags;
     if (e.contains("op")) {
         if (listish && !e["op"].is_array() && !(e["op"].is_object() && e["op"].contains("set")))
@@ -1018,6 +1073,10 @@ json batch_json(const Batch& b) {
         } else if (e.entry == EntryOp::Remove) {
             o["entry"] = "remove";
             o["select"] = selector_json(e.select);
+        } else if (e.map_key) {  // dev.32 R2d: a raw map's key, its op as written
+            o["select"] = selector_json(e.select);
+            o["field"] = e.field;
+            o["op"] = e.map_op;
         } else {
             o["select"] = selector_json(e.select);
             o["field"] = e.field;
