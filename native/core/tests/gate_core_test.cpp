@@ -1119,6 +1119,28 @@ void test_review_txn_rollback() {
     check(!has(report(*f.g), R"("ref":"creatureState[e:3.1].health","outcome":"drifted")"), "no drifted row for a rolled-back cell");
 }
 
+// World-thread state is per world: a hosting client's client world stopping leaves the server world's after-programs holds.
+void test_review_world_state_per_world() {
+    Fixture p;
+    p.core.side = KILN_SIDE_CLIENT;
+    p.core.worlds[0] = p.core.worlds[2] = true;  // a hosting client: server and client worlds
+    Creatures ecs;
+    ecs.registry = "frameTest";
+    ecs.hold_point = KILN_GATE_POINT_AFTER_PROGRAMS;
+    ecs.add(*p.g, p.svc);
+    ecs.spawn(1);
+    const KilnOwner a = p.mod("a");
+    KilnGateHold eh = hd(ecs.field(0), Creatures::key(1), KILN_GATE_MIN, vi(300));
+    KilnHandle h = 0;
+    p.g->hold(a, &eh, &h, nullptr);
+    p.turn(KILN_WORLD_SERVER);
+    check(ecs.get(1).health == 300, "server AFTER_PROGRAMS hold armed");
+    p.g->world_stopping(KILN_WORLD_CLIENT);
+    ecs.set_health(1, 50);
+    p.g->run_holds(ecs.kind_id, p.step);
+    check(ecs.get(1).health == 300, "the client world stopping leaves the server world's after-programs holds (300, was 50)");
+}
+
 }  // namespace
 
 int main() {
@@ -1126,6 +1148,7 @@ int main() {
     test_review_release_fifo();
     test_review_same_turn_revert();
     test_review_txn_rollback();
+    test_review_world_state_per_world();
     test_order_generations();
     test_refusals();
     test_resolve();

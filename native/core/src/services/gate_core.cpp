@@ -576,6 +576,11 @@ struct Gate::Impl {
         std::vector<Entry> entries;
         bool cell = true;
     };
+    struct CkLess {
+        bool operator()(const CellKey& a, const CellKey& b) const {
+            return std::tie(a.field, a.kind, a.a, a.b) < std::tie(b.field, b.kind, b.a, b.b);
+        }
+    };
 
     struct World {
         uint32_t kind = 0;
@@ -615,6 +620,10 @@ struct Gate::Impl {
         size_t journal_cells = 0, journal_bytes = 0, orphans = 0;
         size_t waiting = 0;  // of the orphans: restored rows waiting for their mod's live owner (kInfTurn)
         Stats stats;
+        // the world thread's own hold work (each world's turn runs on its own thread: a hosting client's server world
+        // and client world at the same time): CHANGE-cadence cells to re-check, AFTER_PROGRAMS cells per binder kind
+        std::vector<CellKey> dirty;
+        std::unordered_map<uint32_t, std::set<CellKey, CkLess>> after_programs;  // kind index -> cells
         std::unordered_map<std::string, uint64_t> action_counts;  // "<registry>.<field>\x1f<mod>"
         std::unordered_map<std::string, uint64_t> refusal_counts; // "<mod>\x1f<token>\x1f<space>"
         std::unordered_set<std::string> logged;
@@ -2253,17 +2262,11 @@ struct Gate::Impl {
             W.rr.push_back(c.key);
         }
         if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) {
-            after_programs[b.kind_index].insert(c.key);
+            W.after_programs[b.kind_index].insert(c.key);
         }
         c.recompose = true;
         return true;
     }
-    struct CkLess {
-        bool operator()(const CellKey& a, const CellKey& b) const {
-            return std::tie(a.field, a.kind, a.a, a.b) < std::tie(b.field, b.kind, b.a, b.b);
-        }
-    };
-    std::unordered_map<uint32_t, std::set<CellKey, CkLess>> after_programs;  // kind index -> cells (world thread)
 
     void remove_hold_rec(World& W, Cell& c, HoldRec* h, bool forget, const char* why = "gate:no_hold: replaced") {
         if (h->orphan && W.orphans) --W.orphans;
@@ -2421,14 +2424,14 @@ struct Gate::Impl {
         const uint64_t t0 = env.now_us(env.user);
         uint64_t lag_max = 0;
         // CHANGE: cells a binder reported written
-        for (auto it = dirty.begin(); it != dirty.end();) {
-            if (it->first != W.kind) { ++it; continue; }
-            auto c = W.cells.find(it->second);
+        std::vector<CellKey> changed;
+        changed.swap(W.dirty);
+        for (const CellKey& ck : changed) {
+            auto c = W.cells.find(ck);
             if (c != W.cells.end() && c->second.dirty) {
                 const Bind b = bind_of(c->second.key.field);
                 if (b.ok && !b.failed) check_cell(W, c->second, b, step);
             }
-            it = dirty.erase(it);
         }
         if (point != KILN_GATE_POINT_PRE) return;
         // STEP at PRE: round-robin within the budget, lag reported for cells not reached
@@ -2464,7 +2467,6 @@ struct Gate::Impl {
         W.stats.hold_lag_max = static_cast<uint32_t>(std::min<uint64_t>(lag_max, UINT32_MAX));
         (void)only_kind;
     }
-    std::vector<std::pair<uint32_t, CellKey>> dirty;  // (world, cell): CHANGE-cadence cells to re-check (turn only)
 
     KilnResult run_holds(uint32_t kind_id, uint64_t step) {
         if (t_in_turn) return KILN_ERR_WRONG_THREAD;
@@ -2478,8 +2480,8 @@ struct Gate::Impl {
         World& W = worlds[wk];
         std::lock_guard tl(W.tmx);
         ++t_in_turn;
-        auto it = after_programs.find(kind_id - 1);
-        if (it != after_programs.end()) {
+        auto it = W.after_programs.find(kind_id - 1);
+        if (it != W.after_programs.end()) {
             std::vector<CellKey> gone;
             for (const CellKey& ck : it->second) {
                 auto c = W.cells.find(ck);
@@ -2526,7 +2528,7 @@ struct Gate::Impl {
         for (HoldRec* h : c.holds) change |= h->armed && h->cadence == KILN_GATE_CADENCE_CHANGE;
         if (change && !c.dirty) {
             c.dirty = true;
-            dirty.emplace_back(W.kind, c.key);
+            W.dirty.push_back(c.key);
         }
     }
 
@@ -3168,7 +3170,7 @@ struct Gate::Impl {
             W.rr.push_back(c.key);
         }
         if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS)
-            after_programs[b.kind_index].insert(c.key);
+            W.after_programs[b.kind_index].insert(c.key);
         c.recompose = true;
         return true;
     }
@@ -4134,11 +4136,10 @@ void Gate::world_stopping(uint32_t world_kind) {
         W.orphans = 0;
         W.waiting = 0;
         W.parked_records.clear();
+        W.after_programs.clear();  // this world's only: another world's (a hosting client's) keep theirs
+        W.dirty.clear();
     }
     for (KilnHandle h : handles) impl_->forget_handle(h);
-    impl_->after_programs.clear();
-    impl_->dirty.erase(std::remove_if(impl_->dirty.begin(), impl_->dirty.end(), [&](const auto& d) { return d.first == world_kind; }),
-                       impl_->dirty.end());
     W.serial.fetch_add(1);
 }
 void Gate::owner_revoked(KilnOwner owner) { impl_->owner_revoked(owner); }
