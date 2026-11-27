@@ -540,8 +540,8 @@ void data_only_start_reads_what_it_changes(const std::string& dir) {
     std::string why;
     check(live.prepare(&data, &why), "a first use prepares the whole base: " + why);
     check(data.base.registries.count("balance") && data.base.registries.count("items"), "the whole base: every registry");
-    const auto g = data.result.fields.find({"items", "game:plank", "maxStack"});
-    check(g != data.result.fields.end() && g->second.result.as_double() == 50 && g->second.chain.size() == f->second.chain.size(),
+    const auto whole = data.result.fields.find({"items", "game:plank", "maxStack"});
+    check(whole != data.result.fields.end() && whole->second.result.as_double() == 50 && whole->second.chain.size() == f->second.chain.size(),
           "the same edits over the whole base give the same value and chain");
     // a start with a mod whose code uses the registry API reads the whole base at the stage, as before
     auto r2 = start(true, &served, &live, &log);
