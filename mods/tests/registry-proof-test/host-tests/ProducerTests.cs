@@ -343,10 +343,11 @@ public class ProducerTests
     public void Config_kind_probes_fit_their_kind()
     {
         var row = JsonNode.Parse("""{"conv": "impactConfig", "config": "0xe5254945", "values": {"none": "None", "small": "Small", "big": "Big"}}""")!.AsObject();
-        Assert.Equal(4.0, ((JsonNode?)Call("ConfigKindProbe", "sint32", JsonValue.Create(3), row))!.GetValue<double>());
-        Assert.Equal(3.5, ((JsonNode?)Call("ConfigKindProbe", "sint32-refusal", JsonValue.Create(3), row))!.GetValue<double>());
-        Assert.Equal("none", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonValue.Create("small"), row))!.GetValue<string>());
-        Assert.Equal("small", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonValue.Create("none"), row))!.GetValue<string>());
-        Assert.Null(Call("ConfigKindProbe", "float", JsonValue.Create(0.5), row));
+        // reads as the producer gets them: parsed from kiln.registry.live's JSON
+        Assert.Equal(4.0, ((JsonNode?)Call("ConfigKindProbe", "sint32", JsonNode.Parse("3"), row))!.GetValue<double>());
+        Assert.Equal(3.5, ((JsonNode?)Call("ConfigKindProbe", "sint32-refusal", JsonNode.Parse("3"), row))!.GetValue<double>());
+        Assert.Equal("none", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonNode.Parse("\"small\""), row))!.GetValue<string>());
+        Assert.Equal("small", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonNode.Parse("\"none\""), row))!.GetValue<string>());
+        Assert.Null(Call("ConfigKindProbe", "float", JsonNode.Parse("0.5"), row));
     }
 }
