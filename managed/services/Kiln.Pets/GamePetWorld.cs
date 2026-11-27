@@ -21,6 +21,9 @@ internal sealed partial class GamePetWorld : IPetWorld
     /// next step. The same for every GamePetWorld; it holds between steps.</summary>
     public double Now => Volatile.Read(ref _seconds);
 
+    /// <summary><see cref="Now"/> without a world (the same clock).</summary>
+    internal static double Clock => Volatile.Read(ref _seconds);
+
     /// <summary>kiln.pets' service tick, before the roster's step (tick thread).</summary>
     internal static void Advance(in TickInfo tick) => Volatile.Write(ref _seconds, _seconds + tick.ClockDelta / 60.0);
 

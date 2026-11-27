@@ -538,3 +538,59 @@ static Kiln.PetsClient.Options.get -> Kiln.PetHudOptions!
 static Kiln.PetsClient.Snapshot.get -> Kiln.PetOwnerView?
 static Kiln.PetsClient.State.get -> Kiln.PetViewState
 ~override Kiln.PetId.Equals(object obj) -> bool
+Kiln.PetCommand
+Kiln.PetCommand.<Clone>$() -> Kiln.PetCommand!
+Kiln.PetCommand.Deconstruct(out Kiln.PetCommandKind Kind, out Kiln.PetId Pet) -> void
+Kiln.PetCommand.Equals(Kiln.PetCommand? other) -> bool
+Kiln.PetCommand.ExpectedStateRevision.get -> ulong
+Kiln.PetCommand.ExpectedStateRevision.init -> void
+Kiln.PetCommand.Kind.get -> Kiln.PetCommandKind
+Kiln.PetCommand.Kind.init -> void
+Kiln.PetCommand.OperationId.get -> System.Guid
+Kiln.PetCommand.OperationId.init -> void
+Kiln.PetCommand.Pet.get -> Kiln.PetId
+Kiln.PetCommand.Pet.init -> void
+Kiln.PetCommand.PetCommand(Kiln.PetCommandKind Kind, Kiln.PetId Pet) -> void
+Kiln.PetCommand.ReviveOperation.get -> System.Guid
+Kiln.PetCommand.ReviveOperation.init -> void
+Kiln.PetCommand.Target.get -> Kiln.EntityId
+Kiln.PetCommand.Target.init -> void
+Kiln.PetCommandAnswer
+Kiln.PetCommandAnswer.<Clone>$() -> Kiln.PetCommandAnswer!
+Kiln.PetCommandAnswer.Deconstruct(out bool Ok, out string? Reason, out System.Guid OperationId, out ulong StateRevision) -> void
+Kiln.PetCommandAnswer.Equals(Kiln.PetCommandAnswer? other) -> bool
+Kiln.PetCommandAnswer.Ok.get -> bool
+Kiln.PetCommandAnswer.Ok.init -> void
+Kiln.PetCommandAnswer.OperationId.get -> System.Guid
+Kiln.PetCommandAnswer.OperationId.init -> void
+Kiln.PetCommandAnswer.PetCommandAnswer(bool Ok, string? Reason, System.Guid OperationId, ulong StateRevision) -> void
+Kiln.PetCommandAnswer.Reason.get -> string?
+Kiln.PetCommandAnswer.Reason.init -> void
+Kiln.PetCommandAnswer.StateRevision.get -> ulong
+Kiln.PetCommandAnswer.StateRevision.init -> void
+Kiln.PetCommandKind
+Kiln.PetCommandKind.Attack = 4 -> Kiln.PetCommandKind
+Kiln.PetCommandKind.CancelRevive = 6 -> Kiln.PetCommandKind
+Kiln.PetCommandKind.Dismiss = 1 -> Kiln.PetCommandKind
+Kiln.PetCommandKind.Follow = 2 -> Kiln.PetCommandKind
+Kiln.PetCommandKind.Release = 7 -> Kiln.PetCommandKind
+Kiln.PetCommandKind.Revive = 5 -> Kiln.PetCommandKind
+Kiln.PetCommandKind.Stay = 3 -> Kiln.PetCommandKind
+Kiln.PetCommandKind.Summon = 0 -> Kiln.PetCommandKind
+Kiln.PetCommandRequestedEvent
+Kiln.PetCommandRequestedEvent.Command.get -> Kiln.PetCommand!
+Kiln.PetCommandRequestedEvent.Pet.get -> Kiln.PetSnapshot?
+Kiln.PetCommandRequestedEvent.Player.get -> Kiln.PlayerRef
+Kiln.PetCommandRequestedEvent.Reason.get -> string!
+Kiln.PetCommandRequestedEvent.Reason.set -> void
+override Kiln.PetCommand.Equals(object? obj) -> bool
+override Kiln.PetCommand.GetHashCode() -> int
+override Kiln.PetCommand.ToString() -> string!
+override Kiln.PetCommandAnswer.Equals(object? obj) -> bool
+override Kiln.PetCommandAnswer.GetHashCode() -> int
+override Kiln.PetCommandAnswer.ToString() -> string!
+static Kiln.PetCommand.operator !=(Kiln.PetCommand? left, Kiln.PetCommand? right) -> bool
+static Kiln.PetCommand.operator ==(Kiln.PetCommand? left, Kiln.PetCommand? right) -> bool
+static Kiln.PetCommandAnswer.operator !=(Kiln.PetCommandAnswer? left, Kiln.PetCommandAnswer? right) -> bool
+static Kiln.PetCommandAnswer.operator ==(Kiln.PetCommandAnswer? left, Kiln.PetCommandAnswer? right) -> bool
+static Kiln.PetsClient.Send(Kiln.PetCommand! command) -> System.Threading.Tasks.Task<Kiln.PetCommandAnswer!>!

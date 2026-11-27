@@ -938,6 +938,10 @@
       ],
       "capabilities": [
         {
+          "name": "pets.commands",
+          "members": 1
+        },
+        {
           "name": "pets.definitions",
           "members": 1
         },

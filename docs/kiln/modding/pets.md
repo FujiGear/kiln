@@ -127,6 +127,12 @@ Kiln draws a pet bar for owners whose game runs Kiln. Per definition: `PetHudPol
 `PetsClient.Configure(new PetHudOptions(Enabled: false))` and draw your own from `PetsClient.Snapshot` in a
 `RenderFrameEvent` handler (read the snapshot once per frame; never act on the game from the render thread).
 
+Your HUD's buttons or keys order a pet through the server: `PetsClient.Send(new PetCommand(PetCommandKind.Stay, pet))`
+(Summon, Dismiss, Follow, Stay, Attack with a `Target`, Revive, CancelRevive with the `ReviveOperation`, Release). The
+server runs it as the owner's own request with every rule of the pet, and answers your game alone
+(`PetCommandAnswer`). To refuse some orders from players' games (say, no release from the HUD, or no attack outside an
+arena), cancel `PetCommandRequestedEvent` on the server and set its `Reason`.
+
 ## What a player's game needs
 
 A pet on a game creature: nothing (vanilla players see the creature; only Kiln clients see the bar). A pet on a creature

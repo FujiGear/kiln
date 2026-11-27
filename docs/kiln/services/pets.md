@@ -335,8 +335,35 @@ The built-in bar: at (0.03, 0.72) of the screen, 220 x UI scale wide, rows 24 x 
 then anchors), name, health, Ready/Downed/Recovering and the channel's progress; recovery anchors as cyan world circles
 (UI markers only). Events: `PetOwnerViewChangedEvent`, `PetViewStateChangedEvent`, `PetHudOptionsChangedEvent` (client
 main thread). Disabling the bar changes nothing in the game. A vanilla client receives nothing (none is built for a game
-without Kiln or without `kiln:pets`) and sees the bodies as the game's creatures; a mod commands pets from its own UI
-through its own channel (Kiln has no client command path).
+without Kiln or without `kiln:pets`) and sees the bodies as the game's creatures.
+
+## Commands from the owner's game
+
+A Kiln client orders its owner's pets through the server on the same channel (since PETS-2): message 2 is one command
+(62 bytes, fixed), message 3 its answer to that game alone (at most 227 bytes). A command is always an explicit action of
+the player (a key, a button of a mod's HUD); rendering never sends.
+
+```csharp
+[ClientOnly] Task<PetCommandAnswer> PetsClient.Send(PetCommand command);   // pets.commands
+public sealed record PetCommand(PetCommandKind Kind, PetId Pet) {          // Summon, Dismiss, Follow, Stay, Attack,
+    Guid OperationId; ulong ExpectedStateRevision; EntityId Target; Guid ReviveOperation;   // Revive, CancelRevive, Release
+}
+public sealed record PetCommandAnswer(bool Ok, string? Reason, Guid OperationId, ulong StateRevision);
+[ServerOnly] public sealed class PetCommandRequestedEvent : CancelableEvent { PlayerRef Player; PetCommand Command; PetSnapshot? Pet; string Reason; }
+```
+
+The server takes a command only as the sending game's own player (a peer without a player in game is answered
+`NotInGame`), at most 8 a second per game with a burst of 16 (`RateLimited`). It posts `PetCommandRequestedEvent`
+first: a mod that cancels it refuses the command (`RefusedByMod: <its Reason>`, nothing changes). Whether players may
+order their pets from their own game, and which orders, is the mods' choice; by default they may. A command no handler
+cancels runs as the very request a mod makes (`Pets.Summon`, `Dismiss`, `Command`, `Revive` with the cost from the
+owner's first slot that holds it whole, `CancelRevive`, `Release`), so every rule of the pet holds: only the owner's
+own pets (`NotOwner`), the revision (`StaleRevision`), the target rule (`TargetProtected`), the broker's leases, the
+revive's cost and channel. The operation id makes a resend the same request (its first answer for 10 minutes). The
+answer goes back to that game alone at the pets tick after the request settles; the client's task ends with it, or
+`NoAnswer` after 10 s (a server without this), `Disconnected` or `NotSent` (no Kiln server). A malformed command is
+dropped unanswered. Lab proof with a bot player: a lab peer stands in for the bot's game (`Network.LabStandIn`,
+labbot-test's `standin`), out/pets-2.
 
 ## Capabilities
 
@@ -352,6 +379,7 @@ through its own channel (Kiln has no client command path).
 | `pets.downed` | the native death guard (decisions.native_guards) and retirement |
 | `pets.hud.server` | owners' views are sent (Kiln.Network) |
 | `pets.hud.client` | this game shows its owner's pets (the channel and the renderer) |
+| `pets.commands` | owners' games order their pets through the server (the channel `kiln:pets`): a server takes them, a client sends them |
 
 ## Tests
 
