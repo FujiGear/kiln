@@ -243,6 +243,26 @@ early returns, `try`/`catch`/`finally`, `using`):
 - A local function called from a task body runs where its call has got to, so it is judged by its calls. An
   ordinary helper method called from the body is not followed: when the rule cannot tell, it stays quiet.
 
+**A registry pass (KILN101 only, since 0.2.0-dev.32):** `Mod.OnRegistry` runs at the mod's entry points
+([registries/README.md](registries/README.md)). Two of them run off the tick:
+- **GameStart** (also the default: a real override without `[RegistryEntryPoints]`): the game's data-stage thread, before
+  the first world tick. A tick-thread API throws there, and Kiln drops the mod's GameStart edits.
+- **a WorldLoad pass re-authored by `Registry.Reauthor`**: a worker thread of Kiln's. Kiln notices the refusal, never lands
+  that pass, and from then on runs the mod's re-authored passes on the world tick, which is slower.
+
+So KILN101 treats the override as off the tick when the mod declares GameStart, or declares WorldLoad and calls
+`Kiln.Registry.Registry.Reauthor` anywhere in its compilation. The points are those of every concrete mod type whose
+`OnRegistry` the override is (an inherited override takes the subclass's `[RegistryEntryPoints]`).
+- Checks of `context.EntryPoint` around a call narrow the points it runs at: the branch of an `if`, `?:`, `&&`, `||` or
+  `switch` section, and an earlier `if (...) return;` (or `throw`, `break`, `continue`) in the same block. A call that only
+  runs at ModLoad, HotReload or a world's own WorldLoad pass stays unreported. A check the rule cannot read (the point
+  copied into a variable, a helper) lets every point in.
+- The registry stage's own callbacks (`RegistryStage.Add/Alter/Final`, an entry list's `Alter/Final`, `AddLike`'s
+  configure, a list's `RemoveWhere`) run at once in the pass, so they take its thread.
+- A mod with neither trigger stays as before: its passes run on the world's thread.
+- The other rules (KILN105, KILN109) keep their view of a pass: its body not known, a stage callback a Kiln callback's game
+  thread.
+
 **Not reported (unknown):**
 - lambdas the mod stores or hands to its own helpers;
 - calls through ordinary helper methods (above), and code whose thread no path settles;
@@ -300,6 +320,27 @@ Context.Tasks.Run("loot-scan", async ctx =>
 **Fix in a task.** Hop first (`await ctx.ToTick()`), or hand the call to the tick (`ctx.PostToTick(() => ...)`,
 `await ctx.OnTick(() => ...)`). Those keep the work tracked by the task; the `Scheduler.Post` code fix above
 also works, as ordinary tick work that the task does not wait for.
+
+**In a registry pass (since 0.2.0-dev.32).** A pass that may run off the tick ([Where code runs](#where-code-runs-kiln101-kiln105)):
+the message says where it runs and what Kiln does at run time.
+```csharp
+[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
+public sealed class Leveler : Mod
+{
+    int _level;                                        // read in a tick handler, before Registry.Reauthor
+    public override void OnLoad() => Context.Tick.Pre += (in TickInfo t) => { if (LevelChanged()) Registry.Reauthor(RegistryEntryPoint.WorldLoad); };
+    public override void OnRegistry(RegistryContext context)
+    {
+        Chat.Broadcast("loot re-levelled");            // KILN101: ... this OnRegistry pass may run off it: a WorldLoad pass
+                                                       // re-authored by Registry.Reauthor runs on a worker thread of Kiln's; ...
+        Registry.For(context).Alter(view => Apply(view, _level));   // fine: the level kept in the mod
+    }
+}
+```
+**Fix.** Read game state outside the pass (in `OnLoad`, a tick or event handler, before asking for `Registry.Reauthor`),
+keep it in a field, and read the field in the pass. At GameStart there is no world yet: make edits that need game state at a
+later point (`[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]` or `ModLoad`) and check `context.EntryPoint`. There is
+no code fix here: work posted with `Scheduler.Post` from a pass runs after it, outside it.
 
 <a id="kiln102"></a>
 ## KILN102: async void

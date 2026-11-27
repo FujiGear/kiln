@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: MIT
+using Xunit;
+using static Kiln.Analyzers.Tests.Harness;
+
+namespace Kiln.Analyzers.Tests;
+
+/// <summary>KILN101 inside <c>Mod.OnRegistry</c> (owner 2026-11-27, review of LOOT-2 finding 8): the pass may run off the
+/// tick when the mod declares the GameStart entry point (also by default: no [RegistryEntryPoints] on a real override) or
+/// calls <c>Registry.Reauthor</c> anywhere in its compilation. A mod with neither stays as before. The tests compile against
+/// the real Kiln.Api and Kiln.Registry, not name look-alikes.</summary>
+public sealed class RegistryPassThreadTests
+{
+    private static readonly TickThreadAnalyzer A = new();
+
+    [Fact]
+    public async Task A_pass_at_GameStart_by_default_reports_a_tick_thread_call()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context) => Chat.Broadcast("x");
+            }
+            """);
+        Ids(d, "KILN101");
+        var m = d[0].GetMessage();
+        Assert.Equal("Broadcast", d[0].At());
+        Assert.Contains("may run off", m);
+        Assert.Contains("GameStart", m);
+        Assert.Contains("data-stage thread", m);
+        Assert.Contains("drops the mod's GameStart edits", m);
+        Assert.DoesNotContain("Scheduler.Post", m);
+    }
+
+    [Fact]
+    public async Task A_declared_GameStart_point_reports_too()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    Chat.Broadcast("x");
+                }
+            }
+            """);
+        Ids(d, "KILN101");
+        Assert.Contains("GameStart", d[0].GetMessage());
+    }
+
+    [Fact]
+    public async Task A_mod_that_calls_Reauthor_reports_a_tick_thread_call_in_its_WorldLoad_pass()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            using Kiln.Registry;
+            [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Mod
+            {
+                public override void OnLoad() => Context.Tick.Pre += (in TickInfo t) => Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+                public override void OnRegistry(RegistryContext context)
+                {
+                    if (context.EntryPoint != RegistryEntryPoint.WorldLoad) return;
+                    Chat.Broadcast("x");
+                }
+            }
+            """);
+        Ids(d, "KILN101");
+        var m = d[0].GetMessage();
+        Assert.Contains("may run off", m);
+        Assert.Contains("Registry.Reauthor", m);
+        Assert.Contains("worker thread of Kiln's", m);
+        Assert.Contains("moves", m);
+        Assert.Contains("world tick", m);
+        Assert.DoesNotContain("GameStart", m);
+    }
+
+    [Fact]
+    public async Task Reauthor_in_another_type_of_the_mod_counts()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context) => Chat.Broadcast("x");
+            }
+            public static class Requests
+            {
+                public static void Again() => Kiln.Registry.Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+            }
+            """);
+        Ids(d, "KILN101");
+        Assert.Contains("Registry.Reauthor", d[0].GetMessage());
+    }
+
+    [Fact]
+    public async Task A_mod_with_neither_stays_quiet()
+    {
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.WorldLoad | RegistryEntryPoint.ModLoad | RegistryEntryPoint.HotReload)]
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    Chat.Broadcast("x");
+                    Kiln.Registry.Registry.For(context).Alter(view => Chat.Broadcast("y"));
+                }
+            }
+            """));
+    }
+
+    [Fact]
+    public async Task Reauthor_without_a_WorldLoad_point_has_no_off_tick_pass()
+    {
+        // Registry.Reauthor authors the WorldLoad point only (it returns false for a mod without one)
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.ModLoad)]
+            public sealed class M : Mod
+            {
+                public override void OnLoad() => Kiln.Registry.Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+                public override void OnRegistry(RegistryContext context) => Chat.Broadcast("x");
+            }
+            """));
+    }
+
+    [Fact]
+    public async Task A_check_of_the_entry_point_that_leaves_GameStart_out_keeps_the_call_quiet()
+    {
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    if (context.EntryPoint == RegistryEntryPoint.WorldLoad) Chat.Broadcast("a");
+                    if (context.EntryPoint is RegistryEntryPoint.WorldLoad or RegistryEntryPoint.ModLoad) { Chat.Broadcast("b"); }
+                    if (context.EntryPoint == RegistryEntryPoint.GameStart) { } else Chat.Broadcast("c");
+                    _ = context.EntryPoint != RegistryEntryPoint.GameStart && Chat.Broadcast("d") > 0;
+                    switch (context.EntryPoint)
+                    {
+                        case RegistryEntryPoint.GameStart: break;
+                        case RegistryEntryPoint.WorldLoad: Chat.Broadcast("e"); break;
+                    }
+                    if (context.EntryPoint == RegistryEntryPoint.GameStart) return;
+                    Chat.Broadcast("f");
+                    Kiln.Registry.Registry.For(context).Alter(view => Chat.Broadcast("g"));
+                }
+            }
+            """));
+    }
+
+    [Fact]
+    public async Task A_check_that_keeps_GameStart_in_still_reports()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Mod
+            {
+                bool _on;
+                public override void OnRegistry(RegistryContext context)
+                {
+                    if (context.EntryPoint == RegistryEntryPoint.GameStart) Chat.Broadcast("a");
+                    if (_on) Chat.Broadcast("b");
+                    switch (context.EntryPoint)
+                    {
+                        case RegistryEntryPoint.WorldLoad: break;
+                        default: Chat.Broadcast("c"); break;
+                    }
+                    if (context.EntryPoint == RegistryEntryPoint.WorldLoad) return;
+                    Chat.Broadcast("d");
+                }
+            }
+            """);
+        Ids(d, "KILN101", "KILN101", "KILN101", "KILN101");
+    }
+
+    [Fact]
+    public async Task With_Reauthor_a_WorldLoad_check_still_reports()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad | RegistryEntryPoint.ModLoad)]
+            public sealed class M : Mod
+            {
+                public override void OnLoad() => Kiln.Registry.Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+                public override void OnRegistry(RegistryContext context)
+                {
+                    if (context.EntryPoint == RegistryEntryPoint.WorldLoad) Chat.Broadcast("a");
+                    if (context.EntryPoint == RegistryEntryPoint.ModLoad) Chat.Broadcast("on the tick");
+                    Chat.Broadcast("both");
+                }
+            }
+            """);
+        Ids(d, "KILN101", "KILN101");
+        Assert.Contains("Registry.Reauthor", d[0].GetMessage());
+        Assert.DoesNotContain("GameStart", d[0].GetMessage());
+        Assert.Contains("GameStart", d[1].GetMessage());
+        Assert.Contains("Registry.Reauthor", d[1].GetMessage());
+    }
+
+    [Fact]
+    public async Task The_stage_callbacks_run_in_the_pass()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            using Kiln.Registry;
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    var registry = Registry.For(context);
+                    registry.Alter(view => Chat.Broadcast("a"));
+                    registry.Final(view => { foreach (var x in new[] { 1 }.Select(i => i)) Chat.Broadcast("b"); });
+                }
+            }
+            """);
+        Ids(d, "KILN101", "KILN101");
+        Assert.Contains("GameStart", d[0].GetMessage());
+    }
+
+    [Fact]
+    public async Task Work_the_pass_starts_elsewhere_keeps_its_own_thread()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    Task.Run(() => Chat.Broadcast("a"));
+                    if (Game.IsTickThread) Chat.Broadcast("guarded");
+                }
+            }
+            """);
+        Ids(d, "KILN101");
+        Assert.Contains("Task.Run", d[0].GetMessage());
+        Assert.Contains("Scheduler.Post", d[0].GetMessage());
+    }
+
+    [Fact]
+    public async Task An_inherited_override_takes_the_points_of_the_concrete_mod()
+    {
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            public abstract class Base : Mod { public override void OnRegistry(RegistryContext context) => Chat.Broadcast("x"); }
+            [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
+            public sealed class M : Base { }
+            """));
+        Ids(await Run(A, """
+            #pragma warning disable KILNX031
+            public abstract class Base : Mod { public override void OnRegistry(RegistryContext context) => Chat.Broadcast("x"); }
+            public sealed class M : Base { }
+            """), "KILN101");
+    }
+
+    [Fact]
+    public async Task The_Scheduler_Post_fix_is_not_offered_in_a_pass()
+    {
+        Assert.Empty(await Titles(A, new TickThreadCodeFix(), """
+            #pragma warning disable KILNX031
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    Chat.Broadcast("x");
+                }
+            }
+            """));
+    }
+
+    [Fact]
+    public async Task Other_rules_keep_their_view_of_a_pass()
+    {
+        // KILN105 still reports a blocking call in a stage callback as a game thread's (the rule is KILN101's only)
+        var d = await Run(new BlockingAnalyzer(), """
+            #pragma warning disable KILNX031
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context) =>
+                    Kiln.Registry.Registry.For(context).Alter(view => Thread.Sleep(1));
+            }
+            """);
+        Ids(d, "KILN105");
+    }
+}
