@@ -131,6 +131,11 @@ until Kiln ships new ones:
   template's own scale) were calibrated and every one passed with the same pair, every walking creature with that body
   gets it. These cover most of the game's walking enemies at scale 1 (the service page lists the bodies).
 
+Since PETS-3 they cover the game's wildlife and farm animals that walk as well: the tameable dogs, cats, goats, bunnies,
+cat-deer, turkeys, desert birds, the capybara and the yak, and the farm babies, at scale 1 ([the
+list](../services/pets.md#wildlife-and-farm-bodies-pets-3)). A tamed dog adopted with `Pets.Adopt` walks beside its
+owner. Fish and flying birds have none: their pets catch up.
+
 A game creature's id matches whatever its case (`game:Enemy_Vukah_Melee` is `game:enemy_vukah_melee`).
 
 Your own creature block, or a game creature at a scale Kiln did not calibrate, needs a profile of your own (unless its

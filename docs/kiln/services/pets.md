@@ -165,8 +165,10 @@ native hit rule protects it as any pet. The game's peaceful wildlife (a tameable
 its body is ready once its lease is, shows no health (0/0) and is never downed by a reading of its health (only a lost
 body, the engine's dead flag or a latched down count); the native death guard, which works on Health, has nothing to
 guard there. Lab r3 (out/pets-2): a wild dog tamed by the game's farm transformation, adopted, summoned under PetFollow,
-caught up from 97 m to 2 m, `CannotFight` on an attack order. No clearance profile covers a wildlife body yet, so such a
-pet catches up instead of walking (`ClearanceMappingUnverified`) until one is calibrated (tools/pets-clearance).
+caught up from 97 m to 2 m, `CannotFight` on an attack order. Since PETS-3 Kiln ships measured clearance profiles for
+the game's wildlife and farm bodies ([below](#wildlife-and-farm-bodies-pets-3)), so such a pet walks beside its owner
+instead of only catching up: PETS-3's bot lab walked a tamed dog beside the bot through a 2 m gap, an S-bend and a door,
+and it caught up only where its profile has no route and when the owner went far.
 
 `Pets.Adopt(owner, definition, creature, request, options)` makes a pet record over a creature in the world: a wild or
 farm animal its owner tamed, or any creature a mod gives a player. Checks, in order, before anything changes: the
@@ -271,10 +273,11 @@ profile wins over a body profile ("Where profiles come from", below).
   1 m collider, 0.375 m for the rat's 0.75 m, 1 m for a 2 m one under a 1 m ceiling, and 0.66 m before a 1.5 m gap for
   a 2 m one (where a 1 m radius meets the opening's edges). The model does not count: the Shroud Stalker's 4 m model on
   a 1 x 2 collider walks exactly as the Vukah. Nor does the pet's scale: at scale 1.5 the collider stays as it was.
-- No calibrated body passes under a 1 m ceiling, whatever its collider's height (the rat's is 0.75 m), though
-  `VerticalSpace` 1 accepts that route. So 0.5/1 fails the gate for all of them, and 0.5/2 is the passing pair that walks
-  the most fixtures. The 2.5 m bodies also stall under 2 m, so their pair is 0.5/3. The 2 m wide bodies stall in the
-  1.5 m gap that 0.5 takes, so they walk open ground only (2/3).
+- No calibrated enemy body passes under a 1 m ceiling, whatever its collider's height (the rat's is 0.75 m), though
+  `VerticalSpace` 1 accepts that route (the shortest wildlife and farm bodies do:
+  [below](#wildlife-and-farm-bodies-pets-3)). So 0.5/1 fails the gate for all of them, and 0.5/2 is the passing pair
+  that walks the most fixtures. The 2.5 m bodies also stall under 2 m, so their pair is 0.5/3. The 2 m wide bodies stall
+  in the 1.5 m gap that 0.5 takes, so they walk open ground only (2/3).
 - The body's own walker (path walker radius 0, height 2) also gets through some 1 m gaps that 0.5 refuses. There a pet
   catches up instead of walking.
 - At scale 1.5 the gate judges the body as a player sees it (a 0.75 m radius), and the bodies keep 0.63 to 0.64 m from
@@ -309,6 +312,75 @@ the two rats and the Fell Boar (bodies with too few creatures for a body profile
 than 2 m (the Fell Critter Queens' 4 x 3, four 3.5 m wide ones), 21 tentacles, wisps and Shroud Flayers with 0.1 m
 colliders, 10 templates with a scale of their own (1.3, 0.8, 1.2, 0.4, 1.4, 3) and two unfinished yak templates (walker
 radius 1). At any other pet scale only the three scale 1.5 creature profiles above apply.
+
+### Wildlife and farm bodies (PETS-3)
+
+The same gate, run over the game's wildlife and farm creatures (the creatures registry's 82 wildlife and 11 farm
+templates, `kind` wildlife and animal; the 40 with both a Wildlife and an Animal component are the tameable animals): 30
+creatures in five lab sessions on game build 1287369, scale 1 (out/pets-3). Two things differ from an enemy: they have
+no enemy AI, so there is no guard walk of their own to compare with (the lab skips it), and the game's peaceful ones
+(the dogs, the cats, the babies) have no Health component, which changes nothing in the walk.
+
+What the lab measured:
+- The routes are the enemies' routes: every wildlife and farm creature's sweep gave the same answer for every fixture
+  and pair as every enemy's before.
+- Every wildlife and farm body walks on Kiln's follower under the PetFollow lease (its SteeringAgent, through which its
+  wildlife program steers, removed): every accepted route through a 1.5 m or 2 m gap, the door and the 2 m S-bend was
+  walked to the exit.
+- Their bodies are small: 0.3 to 1 m wide and 0.7 to 1.6 m tall (the yak's walker has a 1 m radius). None is wider than
+  the 1.5 m gap, so none stalls where `HorizontalSpace` 0.5 takes it.
+- The bodies taller than 1 m stall under the 1 m ceiling that `VerticalSpace` 1 takes, so 0.5/1 fails the gate for them.
+  Those 1 m tall or less (the cats, the bunnies, the farm babies of 1 m and the 0.7 m bunny baby, and the 1 x 1 farm
+  sand digger baby, where the seven 1 x 1 enemy beasts and the enemy rat stalled) walk under it, but no fixture measured
+  a ceiling lower than 1 m, where `VerticalSpace` 1 might take a route they cannot walk, so 0.5/1 does not vouch for
+  them either. Every one gets 0.5/2: it walks 1.5 m and 2 m gaps under 2 m of headroom or more, and catches up
+  through 1 m gaps and under 1 to 1.5 m ceilings.
+- One creature never stood at a fixture's start: `game:enemy_wildlife_bunny_sm` (a 1 x 2 body) fell through the lab's
+  floor and never grounded, so the lab measured nothing of it. `profiles.py` reports such a body as not calibrated: it
+  gets no profile and neither makes nor blocks a body profile (a fixture another body did not stand at is inconclusive
+  for every pair). The 1 x 2 body profile still names its body; whether it walks is not known.
+
+Kiln's shipped profiles for them (game build 1287369, scale 1; every one 0.5 / 2). Body profiles, for every walking
+creature with the body (Kiln's creature profile still wins among Kiln's):
+
+| Movement collider (width x height, m; walker 0/2, template scale 1) | Creatures calibrated | Templates with the body | HorizontalSpace / VerticalSpace |
+|---|---|---|---|
+| 0.4 x 1.2 (the dogs) | `game:animal_wildlife_dog_05_white_ag2`, `_dog_01_bright_ag2`, `_dog_03_dark_ag2` | 10: the five wild dogs and their five placement helpers | 0.5 / 2 |
+| 0.35 x 0.8 (the cats) | `game:animal_wildlife_cat_01_black_ag2`, `_cat_02_striped_ag2`, `_cat_03_bright_ag2` | 6: the three cats and their placement helpers | 0.5 / 2 |
+| 0.3 x 1.4 (the goats, the capybara) | `game:animal_wildlife_t1_goat_ag2`, `_t5_goat_coldheights_variation_mountaingoat`, `_t6_capybara_ag2` | 6: the three and their farm placement helpers | 0.5 / 2 |
+| 0.3 x 1 (the bunnies) | `game:animal_wildlife_t2_bunny_ag2`, `game:base_animal_wildlife_t2_bunny_ag2`, `game:placement_helper_t2_animal_farm_bunny` | 3 | 0.5 / 2 |
+| 0.5 x 1.5 (the turkey, the desert bird) | `game:animal_wildlife_t3_bird_turkey_ag2`, `_t4_bird_desert_ag2`, `game:placement_helper_t3_animal_farm_turkey` | 4: the two and their farm placement helpers | 0.5 / 2 |
+| 0.4 x 1 (farm babies) | `game:animal_baby_t1_goat`, `_t3_turkey`, `_t4_bird_desert`, `_t5_mountaingoat` | 4 | 0.5 / 2 |
+| 1 x 1 (the enemy beasts' body profile) | the seven enemy beasts above and `game:animal_baby_t4_sanddigger` | 3 farm templates (the sand digger baby, `game:base_animal`, `game:base_animal_babies`) | 0.5 / 2 |
+| 1 x 2 (the enemies' common body profile) | the four enemies above (`game:enemy_wildlife_bunny_sm` not calibrated) | 16 wildlife templates: base templates, the deprecated cat-deer, a test plant | 0.5 / 2 |
+
+Creature profiles only (too few creatures of the body for a body profile):
+
+| Creature | Movement collider (m) | HorizontalSpace / VerticalSpace |
+|---|---|---|
+| `game:animal_wildlife_t2_catdeer_ag2` (cat-deer), `game:placement_helper_t2_animal_farm_catdeer` | 0.5 x 1.4 | 0.5 / 2 |
+| `game:animal_wildlife_t5_yak_ag2` (yak), `game:placement_helper_t5_animal_farm_yak` | 1 x 1.3 (walker radius 1) | 0.5 / 2 |
+| `game:animal_wildlife_bunny_coldheights_variation` (its template's own scale 1.4) | 0.3 x 1 | 0.5 / 2 |
+| `game:animal_baby_t2_bunny` | 0.3 x 0.7 | 0.5 / 2 |
+| `game:animal_baby_t2_catdeer`, `game:animal_baby_t6_capybara` | 0.4 x 1.25, 0.3 x 1.25 | 0.5 / 2 |
+| `game:animal_baby_t5_yak` | 0.3 x 1.6 | 0.5 / 2 |
+
+Of the 82 wildlife templates, 50 have a profile at scale 1 (20 calibrated, 30 through a body profile), and all 11 farm
+templates (9 calibrated, 2 through the 1 x 1 body profile): every wildlife and farm creature that walks on land. The
+other 32 catch up:
+- the 28 fish (a 0.4 x 0.4 collider on a 0.5 m walker, `Base_Animal_Wildlife_WaterOnly`): not calibrated, as a pet's
+  routes are walk-only and the lab's fixtures are dry;
+- the 3 flying birds (not walkers: flying pets wait for riding's flight);
+- `game:animal_wildlife_sanddigger_simple_test`, a test template (1 x 1.5, the Fell Boar's body, which has only that
+  creature's profile).
+
+**The bot lab** (out/pets-3 runs r1 and r2, the same both times): a wild dog (`game:animal_wildlife_dog_05_white_ag2`,
+no Health component) tamed by the game's farm transformation, adopted and summoned through the command path, with Kiln's
+shipped profile (no server file). It walked beside the bot, 2 to 3.5 m behind it, 34 m through room, 2 m gap and room
+with no catch-up and no step longer than 0.08 m; then through the 2 m S-bend and the door the same way. It caught up
+where it should only: when the bot went 85 m away, when the bot went into another sealed lane (no route), and when the
+bot went through a 1 m corridor (`HorizontalSpace` 0.5 has no route there; one catch-up after `StuckSeconds`). Its
+health read 0/0, Ready and Live throughout.
 
 **Where profiles come from**: three sources, in this order. **Any profile of an earlier source beats any profile of a
 later one**, and within one source a creature profile beats a body profile (owner decisions 11-27):
@@ -465,9 +537,12 @@ labbot-test's `standin`), out/pets-2.
 - Native, host: `native/services/creature_control/tests/run.sh` (`pets_test.cpp`: rows, death and hit policies, pairs,
   withdrawal, worker reads under ASan and UBSan).
 - Clearance: `ClearanceTests.cs` (format 1, the sources and their order, build, scale and body checks, the template
-  scale, a body read again, game ids in any case, body profiles, the follower's pair, every shipped profile);
+  scale, a body read again, game ids in any case, body profiles, the follower's pair, every shipped profile, the
+  wildlife and farm ones included);
   `python3 -I tools/pets-clearance/test_profiles.py` (the C6 judgement of walks, the pair chosen and whether it vouches
-  for the body, the bodies the fixtures cannot judge, body profiles, the profile file);
+  for the body, the bodies the fixtures cannot judge, body profiles, a body that never stood at a fixture's start, the
+  profile file);
   `python3 -I tools/pets-clearance/test_calibrate.py` (`calibrate.sh run` against a lab that is not running).
 - Lab (dedicated server, no client): `mods/tests/pets-clearance-lab` through `tools/pets-clearance/calibrate.sh`
-  (fixtures, the route sweep, the real follower's walks, the native walker; evidence in `runs.jsonl`).
+  (fixtures, the route sweep, the real follower's walks, an enemy body's native walker; evidence in `runs.jsonl`). Its
+  plan's `"readinessDetour": false` leaves the readiness checks to the game, for a bot lab that uses only its fixtures.
