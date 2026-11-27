@@ -1348,5 +1348,49 @@ regmap/common/stations.json).
   (`workshopId 0` on 28 of them: the player's own menu). A workshop may have many templates (the workbench 17, a
   villager's station up to 9 NPC templates), so a station is not a template, and the crafting stock (the
   `InventoryCraftingStock` component of 10 templates: the five Magic chests and five refilling plants) and the area
-  deposit switch (its `canReceiveAreaDeposit`) are templates' data, not a station's: no station field maps them (see
-  docs/kiln/modding/registries/README.md "Stations, recipes and the base's storage").
+  deposit switch (its `canReceiveAreaDeposit`) are templates' data, not a station's: no station field maps them; the
+  `storage` registry does (section 16).
+
+## 16. The storage registry (dev.32 R3c) [data][refl][dis][kiln]
+
+What `storage` (schema/registry/storage.json, regmap/common/storage.json) rests on: which placed containers count as a base's
+crafting stock, which take area deposits, which are water sources (server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…`;
+both exes' reflection, the server archive decoded with `tools/kfc`, the programs' access lists in `sigdb/programs/`).
+
+- **The two components.** `InventoryCraftingStock` (hash `0xe41a0d1f`, 1 byte: `canReceiveAreaDeposit` bool `+0`) and
+  `FuelCraftingStock` (`0x560461c1`, no member) are template components, the same layout on both exes. The per-entity
+  `DynamicInventoryCraftingStock` (2 bytes, 1.3) is the entity's own, not the template's.
+- **Entries.** A storage entry is a template that holds `InventorySetup` (an inventory) or `FuelCraftingStock`: 608 on this
+  build (595 with an inventory: 350 `Container`, 164 without a family, 33 `Factory`, 21 + 9 villagers and NPCs, 9 animals, 8
+  switches, a tombstone; 13 water sources). The id is the template's (regmap entries `"key": "templates"`, as creatures'), so
+  one id names a template in every registry. One name is held by two templates on this build
+  (`LootContainer_Enemy_Heavy_Key_gold_deprecated`): the second gets the `~<GUID8>` suffix.
+- **The game's data.** 10 templates hold `InventoryCraftingStock`: the five Magic chests (`canReceiveAreaDeposit` true) and the
+  five refilling plants a player plants (false). 13 hold `FuelCraftingStock`: the wells and the two water barrels; none of them
+  has an inventory. No template holds both.
+- **Who reads them (the programs' lists, identical on both exes).** `area_deposit_trigger` (flags 0x200), `inventory_actions`
+  (0x200) and `player_ui` (0x201) list `InventoryCraftingStock` among their *template* reads (`other_tpl`) and the entity's
+  `DynamicInventoryCraftingStock` among their entity reads or writes. RebuildBaseStock (1.2) enumerates every entity holding
+  `InventoryCraftingStock` (list A) and every one holding `FuelCraftingStock` with non-zero `NetworkFuel` (list B), every server
+  frame. **[dis]**
+- **When the game reads each.**
+  - *Crafting stock* is whether an entity holds the component. An entity holds its template's components, which the world takes
+    from the template resources when it loads them; the template resource is what kiln.assets serves (the boot back-end's copy,
+    written at resources-ready before any template is read). So a change is read once, at the next start: `restart`. A placed
+    container of a template given the component is in list A from then on (lab: registry-world-test's effect, when its lab
+    world has a base). **[dis][kiln][lab]**
+  - *Area deposit* is a byte of template-only data, read through the template at every deposit (and by the inventory screen):
+    `now`. The bytes are the ones kiln.gamedata's `templates` section holds, so the live back-end writes it there (the same
+    store kind as the creatures registry); a template that does not hold the component has no value. **[dis][kiln]**
+  - *Water* (`FuelCraftingStock`): read-only. Wells are not containers (no inventory), so this registry gives no write of it.
+- **Reach.** A crafting stock container counts for the base whose zone holds its position (1.2: `AddToBaseStock` by
+  position): the reach of the linked storage is the base's build zone, which `balance.buildzoneSizesPerAltarLevel` already
+  maps. No template value widens it.
+- **Saves.** The save holds no copy of template-only components **[inf]**: a container placed before the change follows the
+  template at the next start, and what it holds stays in it either way. The per-container deposit switch a player sets
+  (`DynamicInventoryCraftingStock`) is the entity's own and stays. Not verified with a real game's save round trip.
+- **A container only.** Giving a template without an inventory the component would put an entity without one into list A,
+  which every reader of list A takes for an inventory: refused per entry (regmap `"needs": ["InventorySetup"]`), never written.
+- **Older paths.** A resource patch's `copyComponents: {"InventoryCraftingStock": <Magic chest>}` (EMBER's area deposit;
+  resource-patches.md) gives the same component with the Magic chest's `canReceiveAreaDeposit` true; `addComponents` gives it
+  zeroed (false), as the registry's `craftingStock` does. Both are older writers below the registry.
