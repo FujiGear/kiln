@@ -199,7 +199,19 @@ constexpr uint64_t kCodeSeq = 1ull << 63;  // code layers sort after every data-
 // over packs and the registry, and the registry over packs (owner decision D1).
 constexpr uint64_t kRegistrySeq = 1ull << 62;
 inline uint64_t registry_seq(uint32_t ordinal) { return kRegistrySeq | ordinal; }
+// The generation-0 registry band only (mods built before the Gate): the stack band below is not this band.
 inline bool is_registry_seq(uint64_t seq) { return (seq & (kCodeSeq | kRegistrySeq)) == kRegistrySeq; }
+// The stack band (dev.32 round 3, the Gate: docs DESIGN 3.2, "the flip"): the registry layers of generation-1 mods (built for
+// the Gate) lie in one band above code, one evaluated layer per slot computed over the fold of every band below it, so a
+// relative op of such a mod stacks on the value beneath (V_old: the original, packs, the generation-0 registry band and code,
+// exactly as they are without it). A slot with no stack-band layer folds to today's value, bit for bit. Only the registry's
+// own owner puts layers here; it may hold one layer in the registry band and one in the stack band of the same slot.
+constexpr uint64_t kStackSeq = kCodeSeq | kRegistrySeq;
+inline uint64_t stack_seq(uint32_t ordinal) { return kStackSeq | ordinal; }
+inline bool is_stack_seq(uint64_t seq) { return (seq & kStackSeq) == kStackSeq; }
+// A registry layer of either generation (the registry band or the stack band): what compare-before-write and another writer's
+// slot (Slot::foreign) treat as the registry's.
+inline bool is_registry_layer_seq(uint64_t seq) { return is_registry_seq(seq) || is_stack_seq(seq); }
 // An evaluated layer's value, computed from the value below it (the layers under it, else the original) whenever the slot
 // is flushed: a relative registry edit over whatever a pack or the game gives. false (+ *why): no value, the layer holds
 // the value below unchanged.
@@ -322,10 +334,16 @@ std::vector<uintptr_t> store_skipped_since(size_t from);  // the slots of those 
 bool store_effective(uintptr_t addr, uint8_t n, uint8_t* out);
 // The same, with only the layers below the registry band (packs, the original): the value registry layers are computed over.
 bool store_below_registry(uintptr_t addr, uint8_t n, uint8_t* out);
+// The same, with every layer below the stack band (the original, packs, the generation-0 registry band, code): the value a
+// stack-band layer is computed over (V_old, DESIGN 3.2). memory when there is no slot.
+bool store_below_stack(uintptr_t addr, uint8_t n, uint8_t* out);
+// store_below_stack's value, and whether another writer owns the slot for this world (store_registry_input for the stack band).
+bool store_stack_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign);
 // The slot's value with its registry-band layers replaced by one evaluated layer (none: nullptr), layers below and above
 // it as they are: what a registry reader sees without some registry rows (review4 NS5). Memory when there is no slot or
-// another writer owns it for this world.
-bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval* registry, uint8_t* out);
+// another writer owns it for this world. stack: the same for the stack band (generation-1 rows): its layer is replaced by stack
+// (none: nullptr), evaluated above code; a slot without a stack-band layer and stack nullptr reads as before the Gate.
+bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval* registry, uint8_t* out, const LayerEval* stack = nullptr);
 // The slot at addr (one that exists: after a put) is a gate, a switch the game reads before the slots it gates (a fixed
 // rarity's useUiRarity before uiRarity): a flush writes it last when it opens (any byte not zero) and first when it closes
 // (all zero), and does not open it when another write of its entry did not land, so no reader sees it on over stale values.

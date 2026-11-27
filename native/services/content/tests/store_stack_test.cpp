@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: MIT
+// kiln.content, host test (the Gate, DESIGN 3.2-3.4): the store's stack band. Generation-1 mods' registry layers lie in one band
+// above code (kStackSeq), one evaluated layer per slot computed over everything below it (V_old: the original, the stand-in
+// band, packs, the generation-0 registry band and code, as they are today), so a new mod's relative op stacks on the value
+// beneath while every old mod keeps its number. The five worked cases of DESIGN 3.4 (wood logs, game 250; BigStacks
+// {"mul": 4, "max": 9999, "raiseOnly": true}; a registry pack setting 2000), then the band's mechanics: the registry's two
+// layers on one slot, store_below_stack, compare-before-write, a reader's evaluation without its own rows, conflicts,
+// prepared turns, the slot signature. Compiles the real store.cpp over a made-up memory, as registry_store_test.cpp does.
+#include <windows.h>
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include "../content.h"
+#include "../store.cpp"
+
+namespace kc {
+const KilnApi* g_api = nullptr;
+Engine E;
+namespace {
+std::map<uintptr_t, uint8_t> g_mem;
+Registry g_items;
+}  // namespace
+void logf(int, const char*, ...) {}
+bool rd(uintptr_t address, void* out, size_t n) {
+    auto* o = static_cast<uint8_t*>(out);
+    for (size_t i = 0; i < n; ++i) {
+        auto it = g_mem.find(address + i);
+        if (it == g_mem.end()) return false;
+        o[i] = it->second;
+    }
+    return true;
+}
+size_t write_batch(std::vector<Write>& writes, uintptr_t*) {
+    for (const Write& w : writes)
+        for (uint8_t i = 0; i < w.n; ++i) g_mem[w.addr + i] = w.bytes[i];
+    return writes.size();
+}
+Registry& reg(uint32_t) { return g_items; }
+const Entry* Registry::get(uint32_t id) const {
+    auto it = by_id.find(id);
+    return it == by_id.end() ? nullptr : &entries[it->second];
+}
+const Field* Schema::find(const std::string&) const { return nullptr; }
+KilnContentValue decode(const Field&, const uint8_t* b) {
+    KilnContentValue v{};
+    uint32_t x = 0;
+    std::memcpy(&x, b, 4);
+    v.type = KILN_CV_INT, v.i = x;
+    return v;
+}
+std::string show(const Field&, const KilnContentValue& v) { return std::to_string(v.i); }
+bool patch_code_byte(uintptr_t, uint8_t, uint8_t) { return false; }
+}  // namespace kc
+
+namespace {
+using namespace kc;
+int checks = 0;
+void check(bool yes, const std::string& name) {
+    if (!yes) throw std::runtime_error(name);
+    ++checks;
+}
+
+constexpr KilnOwner PACK = 11, REG = 33, CODE = 44, STANDIN = 55;
+constexpr uintptr_t LOGS = 0x1000, F2 = 0x1010;
+constexpr uint64_t kPackSeq = (1ull << 44) | (1ull << 32) | 1;
+constexpr uint64_t kStandIn = 1ull << 40;  // J3c's band of replayed packages, below every pack
+
+uint32_t at(uintptr_t a) {
+    uint32_t v = 0;
+    rd(a, &v, 4);
+    return v;
+}
+void mem(uintptr_t a, uint32_t v) {
+    for (int i = 0; i < 4; ++i) g_mem[a + i] = static_cast<uint8_t>(v >> (8 * i));
+}
+uint32_t u32(const uint8_t* b) {
+    uint32_t v = 0;
+    std::memcpy(&v, b, 4);
+    return v;
+}
+bool put(KilnOwner o, uint64_t seq, uintptr_t a, uint32_t v, const char* source = "test") {
+    uint8_t b[4];
+    std::memcpy(b, &v, 4);
+    return store_put(o, seq, 1, 1, 0, -1, a, 4, b, source);
+}
+// An evaluated layer of rows: set (optional), then mul k with raiseOnly and a max (BigStacks), over the value below.
+struct Rows {
+    int64_t set = -1;
+    uint32_t mul = 1, max = 0xFFFFFFFFu;
+    bool raise_only = false;
+};
+LayerEval eval_of(Rows r) {
+    return [r](const uint8_t* below, uint8_t n, uint8_t* out, std::string*) {
+        uint32_t v = u32(below);
+        if (r.set >= 0) v = static_cast<uint32_t>(r.set);
+        uint32_t m = std::min<uint64_t>(uint64_t{v} * r.mul, r.max);
+        if (r.raise_only && m < v) m = v;
+        std::memcpy(out, &m, n);
+        return true;
+    };
+}
+const Rows kBigStacks{-1, 4, 9999, true};
+const Rows kPack2000{2000};
+bool put_registry(uintptr_t a, Rows r, uint32_t ordinal = 1, const char* mod = "registry-mixed-test") {
+    LayerModScope scope(mod);
+    return store_put_eval(REG, registry_seq(ordinal), 1, 1, 0, -1, a, 4, eval_of(r), std::string(mod) + ": registry");
+}
+bool put_stack(uintptr_t a, Rows r, uint32_t ordinal = 1, const char* mod = "bigstacks") {
+    LayerModScope scope(mod);
+    return store_put_eval(REG, stack_seq(ordinal), 1, 1, 0, -1, a, 4, eval_of(r), std::string(mod) + ": registry (generation 1)");
+}
+// BigStacks built before the Gate: Content code, its op computed on the game's value (content.cpp, packs.cpp parse_value).
+bool put_bigstacks_code(uintptr_t a) {
+    uint8_t orig[4];
+    if (!store_original(a, 4, orig)) rd(a, orig, 4);
+    const uint32_t game = u32(orig);
+    uint32_t v = std::min<uint32_t>(game * 4, 9999);
+    if (v < game) v = game;
+    LayerModScope scope("bigstacks");
+    return put(CODE, next_code_seq(), a, v, "bigstacks: code");
+}
+void flush() {
+    std::string e;
+    store_flush(&e);
+}
+void fresh() {
+    std::string e;
+    store_reset(false, &e);
+    g_mem.clear();
+    mem(LOGS, 250);  // wood logs' max stack in the game
+    mem(F2, 10);
+    g_items = Registry{};
+    g_items.label = "items";
+    Entry en;
+    en.id = 1, en.name = "Material_T1_Wood_Logs";
+    g_items.entries.push_back(en);
+    g_items.by_id[1] = 0;
+    g_items.schema.fields.resize(1);
+    g_items.schema.fields[0].path = "maxStackSize";
+    g_items.schema.fields[0].bytes = 4;
+}
+
+void band_constants() {
+    check(is_stack_seq(stack_seq(1)) && !is_registry_seq(stack_seq(1)), "a stack seq is not the generation-0 registry band");
+    check(is_registry_layer_seq(stack_seq(1)) && is_registry_layer_seq(registry_seq(1)), "both bands are the registry's layers");
+    check(!is_registry_layer_seq(next_code_seq()) && !is_stack_seq(next_code_seq()) && !is_stack_seq(kPackSeq), "code and packs are neither");
+    check(stack_seq(0) > next_code_seq() && stack_seq(0) > registry_seq(0xFFFFFFFFu), "the stack band lies above code");
+    check(kStandIn < kPackSeq, "the stand-in band lies below the packs");
+}
+
+// DESIGN 3.4, row 1: BigStacks (gen 0) alone: code 250 x 4 = 1000.
+void case1_bigstacks_gen0_alone() {
+    fresh();
+    check(put_bigstacks_code(LOGS), "put");
+    flush();
+    check(at(LOGS) == 1000, "1000, as today");
+}
+// row 2: BigStacks (gen 0) + registry-mixed-test 2000 (gen 0): registry 2000, code 1000 over it: 1000 (the compat fixture).
+void case2_both_gen0() {
+    fresh();
+    check(put_registry(LOGS, kPack2000) && put_bigstacks_code(LOGS), "put");
+    flush();
+    check(at(LOGS) == 1000, "1000, as today: code over the registry, computed on the game's value");
+    uint8_t b[4];
+    check(store_below_stack(LOGS, 4, b) && u32(b) == 1000, "V_old is the whole fold when there is no stack layer");
+}
+// row 3: BigStacks (gen 1) and a pack 2000 (gen 1) earlier in load order: one stack layer, 2000 then x4 = 8000.
+void case3_both_gen1() {
+    fresh();
+    LayerEval both = [](const uint8_t* below, uint8_t n, uint8_t* out, std::string* why) {
+        uint8_t mid[4];
+        return eval_of(kPack2000)(below, n, mid, why) && eval_of(kBigStacks)(mid, n, out, why);
+    };
+    LayerModScope scope("bigstacks");
+    check(store_put_eval(REG, stack_seq(1), 1, 1, 0, -1, LOGS, 4, std::move(both), "registry (generation 1)"), "put");
+    flush();
+    check(at(LOGS) == 8000, "8000: the new mods stack");
+}
+// row 4: BigStacks (gen 0) + pack 2000 (gen 1): old stack 1000, new band 2000.
+void case4_old_code_new_pack() {
+    fresh();
+    check(put_bigstacks_code(LOGS) && put_stack(LOGS, kPack2000, 1, "pack-mod"), "put");
+    flush();
+    check(at(LOGS) == 2000, "2000: a new mod's value above every old layer");
+    uint8_t b[4];
+    check(store_below_stack(LOGS, 4, b) && u32(b) == 1000, "below the stack band: the old stack's 1000");
+    check(store_below_registry(LOGS, 4, b) && u32(b) == 250, "below the registry band: the game's 250, as today");
+}
+// row 5: BigStacks (gen 1) + registry-mixed-test 2000 (gen 0): old stack 2000, new band x4 = 8000.
+void case5_new_bigstacks_old_registry() {
+    fresh();
+    check(put_registry(LOGS, kPack2000) && put_stack(LOGS, kBigStacks), "put both of the registry's layers on one slot");
+    Slot s;
+    check(store_slot_copy(LOGS, &s) && s.layers.size() == 2, "the registry owner holds one layer in each band");
+    flush();
+    check(at(LOGS) == 8000, "8000: x4 on the value beneath");
+}
+
+// a code layer put or dropped under the stack layer: the stack layer is evaluated again over the new value below
+void stack_follows_the_old_stack() {
+    fresh();
+    check(put_stack(LOGS, kBigStacks), "put");
+    flush();
+    check(at(LOGS) == 1000, "x4 over the game's 250");
+    check(put(PACK, kPackSeq, LOGS, 300), "a pack arrives");
+    flush();
+    check(at(LOGS) == 1200, "x4 over the pack's 300");
+    check(put(CODE, next_code_seq(), LOGS, 500), "old code arrives");
+    flush();
+    check(at(LOGS) == 2000, "x4 over old code's 500: generation-1 sits above code");
+    store_drop_owner(CODE);
+    flush();
+    check(at(LOGS) == 1200, "code gone: x4 over the pack again");
+    // the registry's generation-0 layer put again: the stack layer stays (one layer per band)
+    check(put_registry(LOGS, {450}), "registry band");
+    flush();
+    check(at(LOGS) == 1800, "x4 over the registry band's 450");
+    check(put_stack(LOGS, {-1, 2, 0xFFFFFFFFu, false}, 2), "a second stack put replaces the first");
+    flush();
+    check(at(LOGS) == 900, "x2 over 450");
+    Slot s;
+    check(store_slot_copy(LOGS, &s) && s.layers.size() == 3, "pack, registry band, stack band");
+    store_drop_owner(REG);
+    flush();
+    check(at(LOGS) == 300, "both of the registry's layers dropped with its owner");
+    store_drop_owner(PACK);
+    flush();
+    check(at(LOGS) == 250 && !store_has(LOGS), "the game's value back, the slot gone");
+}
+
+// the stand-in band (J3c: replayed ShroudForge/EML packages, 1 << 40) stays at the bottom of the old stack
+void stand_in_at_the_bottom() {
+    fresh();
+    check(put(STANDIN, kStandIn | 1, LOGS, 400), "stand-in");
+    check(put(PACK, kPackSeq, LOGS, 600) && put_stack(LOGS, kBigStacks), "pack and stack");
+    flush();
+    check(at(LOGS) == 2400, "x4 over the pack over the stand-in");
+    store_drop_owner(PACK);
+    flush();
+    check(at(LOGS) == 1600, "x4 over the stand-in");
+}
+
+// another writer after Kiln's layer: the stack layer is the registry's, left out for this world like the registry band's
+void another_writer_owns_the_slot() {
+    fresh();
+    check(put_stack(LOGS, kBigStacks), "put");
+    flush();
+    check(at(LOGS) == 1000, "x4");
+    mem(LOGS, 777);  // a ShroudForge run-time write
+    check(put_stack(LOGS, {-1, 3, 0xFFFFFFFFu, false}, 2), "a new stack value");
+    flush();
+    check(at(LOGS) == 777, "compare-before-write: the other writer's value stays");
+    const auto sk = store_skipped();
+    check(sk.size() == 1 && u32(sk[0].was) == 1000 && sk[0].mod == "bigstacks" && !sk[0].revert, "skipped and named after the stack layer's mod");
+    uint8_t b[4];
+    check(store_effective(LOGS, 4, b) && u32(b) == 250, "the effective value leaves the registry's layers out (foreign)");
+    check(put(CODE, next_code_seq(), LOGS, 300), "an old path's change");
+    flush();
+    check(at(LOGS) == 300, "an old path's change is still written, without the stack layer (today's rule)");
+}
+
+// a stack layer dropped: its revert is compared too
+void stack_revert_is_compared() {
+    fresh();
+    check(put_stack(LOGS, kBigStacks), "put");
+    flush();
+    mem(LOGS, 31);
+    store_drop_owner(REG);
+    flush();
+    check(at(LOGS) == 31, "the revert over another writer's value is not made");
+    const auto sk = store_skipped();
+    check(sk.size() == 1 && sk[0].revert, "a skipped revert");
+}
+
+// a registry reader's view without its own rows (P18's read_pass): both bands replaced by the reader's evaluations
+void reader_without_its_rows() {
+    fresh();
+    check(put_registry(LOGS, kPack2000) && put_bigstacks_code(LOGS) && put_stack(LOGS, kBigStacks), "put");
+    flush();
+    check(at(LOGS) == 4000, "x4 over the old stack's 1000");
+    uint8_t b[4];
+    const LayerEval none_reg = eval_of({});  // the registry band without the reader's rows: nothing
+    const LayerEval stack = eval_of({-1, 2, 0xFFFFFFFFu, false});
+    check(store_effective_without_registry(LOGS, 4, &none_reg, b) && u32(b) == 1000, "no stack evaluation: the stack band left out");
+    check(store_effective_without_registry(LOGS, 4, &none_reg, b, &stack) && u32(b) == 2000, "the reader's stack rows over code");
+    fresh();
+    check(put_registry(LOGS, kPack2000), "gen-0 only");
+    flush();
+    check(store_effective_without_registry(LOGS, 4, nullptr, b) && u32(b) == 250, "no stack layer, no evaluation: as before the Gate");
+}
+
+// the registry's two layers on one slot are one writer: no conflict between them; another owner's layer still conflicts
+void conflicts() {
+    fresh();
+    check(put_registry(LOGS, kPack2000) && put_stack(LOGS, kBigStacks), "put");
+    flush();
+    check(store_conflicts().empty(), "the registry's own two layers are no conflict");
+    check(put(CODE, next_code_seq(), LOGS, 500), "code");
+    flush();
+    const auto c = store_conflicts();
+    check(!c.empty() && c[0].winner_value == "2000", "the stack layer wins over code, and says so");
+}
+
+// a prepared turn (store_put_prepared_many) puts each layer in its band, the registry's two layers of a slot side by side
+void prepared_turn_both_bands() {
+    fresh();
+    std::vector<PreparedLayer> ls(2);
+    ls[0].addr = LOGS, ls[0].kind = 1, ls[0].id = 1, ls[0].field = 0, ls[0].n = 4, ls[0].seq = registry_seq(1);
+    ls[0].eval = std::make_shared<const LayerEval>(eval_of(kPack2000)), ls[0].source = "reg", ls[0].mod = "registry-mixed-test";
+    ls[1].addr = LOGS, ls[1].kind = 1, ls[1].id = 1, ls[1].field = 0, ls[1].n = 4, ls[1].seq = stack_seq(2);
+    ls[1].eval = std::make_shared<const LayerEval>(eval_of(kBigStacks)), ls[1].source = "stack", ls[1].mod = "bigstacks";
+    check(store_put_prepared_many(REG, ls) == 2, "both put");
+    flush();
+    check(at(LOGS) == 8000, "x4 over 2000");
+    bool foreign = true;
+    uint8_t b[4];
+    check(store_stack_input(LOGS, 4, b, &foreign) && !foreign && u32(b) == 2000, "the stack input: everything below the band");
+    check(store_registry_input(LOGS, 4, b, &foreign) && u32(b) == 250, "the registry input as today");
+    check(store_drop_many(REG, {LOGS}) == 1, "a landing drops the owner's layers there");
+    flush();
+    check(at(LOGS) == 250, "both gone");
+}
+
+// the slot signature tells the bands apart (a value moved from the registry band to the stack band is a change)
+void signature_has_the_band() {
+    fresh();
+    check(put_registry(LOGS, kPack2000), "registry band");
+    flush();
+    const uint64_t s0 = store_slot_signature(LOGS);
+    store_drop_owner(REG);
+    check(put_stack(LOGS, kPack2000, 1, "registry-mixed-test"), "the same rows in the stack band");
+    flush();
+    check(at(LOGS) == 2000 && store_slot_signature(LOGS) != s0, "another band, another signature");
+}
+}  // namespace
+
+int main() {
+    const std::pair<const char*, void (*)()> tests[] = {
+        {"band_constants", band_constants},
+        {"case1_bigstacks_gen0_alone", case1_bigstacks_gen0_alone},
+        {"case2_both_gen0", case2_both_gen0},
+        {"case3_both_gen1", case3_both_gen1},
+        {"case4_old_code_new_pack", case4_old_code_new_pack},
+        {"case5_new_bigstacks_old_registry", case5_new_bigstacks_old_registry},
+        {"stack_follows_the_old_stack", stack_follows_the_old_stack},
+        {"stand_in_at_the_bottom", stand_in_at_the_bottom},
+        {"another_writer_owns_the_slot", another_writer_owns_the_slot},
+        {"stack_revert_is_compared", stack_revert_is_compared},
+        {"reader_without_its_rows", reader_without_its_rows},
+        {"conflicts", conflicts},
+        {"prepared_turn_both_bands", prepared_turn_both_bands},
+        {"signature_has_the_band", signature_has_the_band},
+    };
+    int failed = 0;
+    for (auto& [name, fn] : tests) {
+        try {
+            fn();
+            std::printf("ok   %s\n", name);
+        } catch (const std::exception& e) {
+            ++failed;
+            std::printf("FAIL %s: %s\n", name, e.what());
+        }
+    }
+    std::printf("store stack band: %d checks, %d failed tests\n", checks, failed);
+    return failed ? 1 : 0;
+}
