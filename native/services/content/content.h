@@ -380,7 +380,7 @@ size_t store_flush(std::string* error);
 // The same; unwritten (optional) receives the address of every slot whose write did not land (memory differs from it after the
 // batch), so a caller can charge a failure to the owner of that slot alone.
 size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten);
-std::vector<Conflict> store_conflicts();
+std::vector<Conflict> store_conflicts();  // a stand-in layer (kStandInSeq) is never a conflict's loser: it stands for the game's value
 uint32_t store_changed();  // slots whose current bytes differ from the original
 uint64_t store_generation();  // changes with every change of a slot (what store_changed and store_conflicts count follows it)
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>& fn);

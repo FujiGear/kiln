@@ -75,7 +75,9 @@ in mod load order and file-name order inside a mod. A pack follows its mod: unlo
   Two owners giving one field different values is a conflict:
   logged (`conflict: items Material_T1_Twigs.maxStackSize: pack … sets 600, bigstacks … sets 1000 (the later one wins: …)`)
   and listed in `Content.PackReport()`. A clone's definition and its own mod's later changes to it are not: the definition is
-  the clone's starting value (a block writes `none` until a game VFX's name is known, then a rule writes that VFX). Problems (unknown field, value out of range, selector matching nothing) are
+  the clone's starting value (a block writes `none` until a game VFX's name is known, then a rule writes that VFX). Nor is a
+  replayed package's stand-in and a pack or code over it (next release): the stand-in is the game's original value there, as the
+  package's archive value was, and the registry's report names both. Problems (unknown field, value out of range, selector matching nothing) are
   logged per file and never stop the other entries.
 
 ### Reloads and edits (0.2.0-dev.31.13)

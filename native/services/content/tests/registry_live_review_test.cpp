@@ -750,6 +750,34 @@ void stand_in_below_data_packs() {
     check(at<uint32_t>(WOOD_AT) == 50, "the pack removed: 25 x2 = " + std::to_string(at<uint32_t>(WOOD_AT)));
 }
 
+// review-j3c: a stand-in stands where the package's archive value stood, which was the game's original value: a data pack over it
+// composes on it, or sets its own value over it, as over the game's value. That is no conflict between two writers (the store's
+// "conflict:" warnings, the packs' conflict count and report): while the package's Lua ran, the same pack gave none.
+void stand_in_is_no_store_conflict() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"};
+    KilnApi api{};
+    api.owner_create = [](KilnStr) -> KilnOwner { static KilnOwner next = 400; return ++next; };
+    struct Restore {
+        ~Restore() { g_api = nullptr, g_front.clear(); }
+    } restore;
+    for (const char* pack : {R"({"items":{"Material_T1_Wood_Logs":{"maxStackSize":{"mul":4}}}})", R"({"items":{"Material_T1_Wood_Logs":{"maxStackSize":30}}})"}) {
+        world();
+        g_api = &api;
+        g_front = {stand_in("replay.sf.betterstacks", {{wood, 25}})};
+        g_files = {{"bigstacks/content/a.json", pack}};
+        const auto files = files_of({{"bigstacks", "bigstacks/content/a.json"}});
+        stage(files);
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_all_packs(files);
+        registry_live_publish();
+        std::string named;
+        for (const Conflict& c : store_conflicts())
+            if (c.loser.find("replay.sf.betterstacks") != std::string::npos || c.winner.find("replay.sf.betterstacks") != std::string::npos)
+                named += c.what + ": " + c.winner + " " + c.winner_value + " over " + c.loser + " " + c.loser_value + "; ";
+        check(named.empty(), std::string("a pack over a stand-in is no store conflict (") + pack + "): " + named);
+    }
+}
+
 int main() {
     g_registry_stack_guard = [](std::string*) { return true; };  // the host has no game code to patch: the guard as on a build that has it
     g_pack_root = std::filesystem::path(std::getenv("KILN_OUT")) / "content-tests/registry-live-review-packs";
@@ -768,7 +796,8 @@ int main() {
                                                          {"L4 report_written_outside_the_store_lock", &report_written_outside_the_store_lock},
                                                          {"L4 pack_read_outside_the_store_lock", &pack_read_outside_the_store_lock},
                                                          {"NS1 lazy_decode_reads_pristine_bytes", &lazy_decode_reads_pristine_bytes},
-                                                         {"J3c stand_in_below_data_packs", &stand_in_below_data_packs}};
+                                                         {"J3c stand_in_below_data_packs", &stand_in_below_data_packs},
+                                                         {"review-j3c stand_in_is_no_store_conflict", &stand_in_is_no_store_conflict}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

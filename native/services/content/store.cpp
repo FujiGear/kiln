@@ -1047,6 +1047,9 @@ std::vector<Conflict> store_conflicts() {
         for (size_t i = 0; i + 1 < top; ++i) {
             const Layer& l = s.layers[i];
             if (excluded(s, l)) continue;
+            // a replayed package's stand-in (content.h kStandInSeq) stands for its archive value, the game's original: a layer over
+            // it is no conflict with it, as none over the game's value is (the registry's report names it; review-j3c)
+            if (is_standin_seq(l.seq)) continue;
             if (l.owner == win.owner || std::memcmp(l.bytes, win.bytes, s.n) == 0) continue;
             if ((!l.mod.empty() || !win.mod.empty()) && !win_mod.empty() && layer_mod(l) == win_mod) continue;
             if (what.empty()) what = slot_what(s, &field, &f);
