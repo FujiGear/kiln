@@ -222,3 +222,26 @@ fn a_resource_replaced_by_a_copy_keeps_the_mods_that_wrote_it_before() {
         }
     }
 }
+
+// review-j3c: a package's digest and version are those of the folder that ran. A folder of the same id switched off in the
+// profile before it, or a duplicate after it (which does not run), never gives the id its version or its digest: effect
+// replay's record and the launch plan both name the folder that runs.
+#[test]
+fn the_digest_and_version_are_the_folder_that_ran() {
+    let f = ArchiveFixture::new("eml-journal-same-id");
+    f.package("alpha", &format!("{GET}res(0).data.child.base = 99\n"), &["patch"]);
+    let off = f.package("alphaold", &format!("{GET}res(0).data.child.base = 1\n"), &["patch"]);
+    fs::write(off.join("mod.json"), r#"{"id": "alpha", "name": "alpha", "version": "0.9.0", "capabilities": ["patch"]}"#).unwrap();
+    let copy = f.package("alphacopy", &format!("{GET}res(0).data.child.base = 7\n"), &["patch"]);
+    fs::write(copy.join("mod.json"), r#"{"id": "alpha", "name": "alpha", "version": "1.0.0", "capabilities": ["patch"]}"#).unwrap();
+    let cfg = runner::RunConfig { export: false, export_dir: None, ..f.config() };
+    let candidate = |dir: &str, enabled: bool| Candidate { path: f.root.0.join("packages").join(dir), source: "m6-synthetic".into(), enabled };
+    let (mods, entries) = discover::resolve(&[candidate("alphaold", false), candidate("alpha", true), candidate("alphacopy", true)]);
+    let out = runner::run(&cfg, mods, entries);
+    let states: Vec<(&str, &str)> = out.mods.iter().map(|m| (m.path.rsplit(['/', '\\']).next().unwrap_or(""), m.state.as_str())).collect();
+    assert_eq!(states, [("alphaold", "disabled"), ("alpha", "loaded"), ("alphacopy", "duplicate")], "{:?}", out.mods);
+    let j = journal(&f, "eml_same_id");
+    let alpha = package(&j, "alpha");
+    assert_eq!(alpha["contentSha256"], folder_sha256(&f, "alpha").as_str(), "the folder that ran: {alpha}");
+    assert_eq!(alpha["version"], "1.0.0", "its version, not the switched-off folder's: {alpha}");
+}
