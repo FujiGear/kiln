@@ -180,6 +180,23 @@ int main() {
         const kset::Store odd = kset::parse_store(R"({"format": 1, "mods": {"a": {"x.max": 1, "y.top": 2, "z.min": "3", "w..max": 4}, "b": {}}})");
         CHECK(odd.size() == 1 && odd.at("a").size() == 1 && odd.at("a").at("x.max") == 1, "rows that are not a bound and a value are left out");
 
+        // ---- review of OWNER-CALLS: a file that is not a store is kept aside, never taken for an empty one (kiln.settings wrote
+        // over it at the next set, and every mod's widened bounds were gone without a word)
+        CHECK(!kset::read_store("not json") && !kset::read_store("") && !kset::read_store(R"({"format": 2, "mods": {"a": {"x.max": 1}}})") &&
+                  !kset::read_store(R"({"format": 1, "mods": []})") && !kset::read_store(R"({"format": 1})"),
+              "text that is not a format-1 store: nothing, not an empty store");
+        // a hand-edited format of the wrong type threw nlohmann's type_error out of value() (on the game's tick)
+        CHECK(!kset::read_store(R"({"format": "1", "mods": {}})") && !kset::read_store(R"({"format": 1.5, "mods": {}})") &&
+                  kset::parse_store(R"({"format": "1", "mods": {"a": {"x.max": 1}}})").empty(),
+              "a format that is not the number 1: nothing, and no exception");
+        CHECK(kset::read_store(R"({"format": 1, "mods": {}})") && kset::read_store(R"({"format": 1, "mods": {}})")->empty(), "an empty store is a store");
+        {
+            kset::Store whole;
+            kset::note(whole, "lab-mod", "enemyDamageFactor", nine);
+            const auto again = kset::read_store(kset::store_json(whole));
+            CHECK(again && *again == whole, "a store kiln.settings wrote reads back");
+        }
+
         // ---- how far a bound field reaches (kiln.registry's schema_json)
         const std::string schema = R"({"registrySchema": 1, "registries": {"difficulty": {"version": "0.1.0", "fields": {
             "enemyDamageFactor.max": {"applies": "restart", "min": 0, "max": 10000}, "dayTimeDuration.max": {"min": 0, "max": 604800}}}}})";

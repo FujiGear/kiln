@@ -17,6 +17,21 @@ internal static class SettingsBounds
     /// <summary>registry.json's writer source of these layers (kiln.settings leaves them out of the game's own range).</summary>
     internal const string Source = "kiln.settings";
 
+    /// <summary>Whether <paramref name="text"/> is a format-1 store kiln.settings wrote (bounds.cpp read_store): false for text cut
+    /// short, edited by hand or of a newer Kiln, which then widens no bound at that start (the start says so, SubmitSettingsBounds;
+    /// kiln.settings keeps such a file aside before it writes a new one).</summary>
+    internal static bool Readable(string? text) => Store(text) is not null;
+
+    private static JsonObject? Store(string? text)
+    {
+        if (text is null) return null;
+        JsonNode? doc;
+        try { doc = JsonNode.Parse(text, documentOptions: new() { CommentHandling = System.Text.Json.JsonCommentHandling.Skip }); }
+        catch (System.Text.Json.JsonException) { return null; }
+        return doc is JsonObject root && root["format"]?.GetValueKind() == System.Text.Json.JsonValueKind.Number &&
+               root["format"]!.GetValue<double>() == 1 && root["mods"] is JsonObject mods ? mods : null;
+    }
+
     // "<setting>.min" / "<setting>.max", the setting a plain name (the enshrouded_server.json key)
     private static bool IsBound(string field)
     {
@@ -36,13 +51,7 @@ internal static class SettingsBounds
     {
         var batches = new List<(string, string, string)>();
         var absent = new List<string>();
-        if (string.IsNullOrWhiteSpace(text)) return (batches, absent);
-        JsonNode? doc;
-        try { doc = JsonNode.Parse(text, documentOptions: new() { CommentHandling = System.Text.Json.JsonCommentHandling.Skip }); }
-        catch (System.Text.Json.JsonException) { return (batches, absent); }
-        if (doc is not JsonObject root || root["format"]?.GetValueKind() != System.Text.Json.JsonValueKind.Number ||
-            root["format"]!.GetValue<double>() != 1 || root["mods"] is not JsonObject mods)
-            return (batches, absent);
+        if (Store(text) is not { } mods) return (batches, absent);
         var order = installed.Select(m => m.ToLowerInvariant()).ToList();
         foreach (var (mod, _) in mods)
             if (!order.Contains(mod, StringComparer.Ordinal)) absent.Add(mod);

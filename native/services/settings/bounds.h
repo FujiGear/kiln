@@ -76,6 +76,9 @@ std::optional<Widening> widening(const std::string& setting, uint32_t kind, doub
 // units). Format 1: {"format": 1, "about": "...", "mods": {"<mod>": {"enemyDamageFactor.max": 8}}}.
 using Store = std::map<std::string, std::map<std::string, double>>;
 Store parse_store(const std::string& text);
+// The store in `text`, or nothing when the text is not a format-1 store (cut short, edited by hand, or a newer Kiln's format):
+// kiln.settings keeps such a file aside rather than write over it, Kiln.Host says why no bound is widened at that start.
+std::optional<Store> read_store(const std::string& text);
 std::string store_json(const Store& store);
 // The mod's widening for one setting after it set a value: w (nothing: the value is inside the game's range, the mod's widening
 // of that setting goes). true when the store changed.

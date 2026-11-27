@@ -434,7 +434,19 @@ void load_store() {
     char buf[4096];
     for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
     std::fclose(f);
-    g_store = parse_store(text);
+    if (auto store = read_store(text)) {
+        g_store = std::move(*store);
+        return;
+    }
+    // review of OWNER-CALLS: a file cut short, edited by hand or of a newer Kiln was taken for an empty store, and the next save
+    // wrote over it (every mod's widened bounds gone, without a word): it is kept aside for a person, and the store starts empty
+    const std::wstring aside = g_store_wpath + L".unreadable";
+    const bool kept = MoveFileExW(g_store_wpath.c_str(), aside.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    logf(KILN_LOG_WARN,
+         "settings: kiln/state/settings-bounds.json is not a store Kiln can read (%zu bytes): %s; the bounds Kiln widens for mods' values "
+         "start empty",
+         text.size(), kept ? "kept as settings-bounds.json.unreadable" : "it could not be moved aside, so nothing is written over it");
+    if (!kept) g_store_wpath.clear();  // never write over a file that may still be a person's
 }
 
 bool save_store() {

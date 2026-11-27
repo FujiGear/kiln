@@ -157,10 +157,14 @@ std::optional<Widening> widening(const std::string& setting, uint32_t kind, doub
     return w;
 }
 
-Store parse_store(const std::string& text) {
+Store parse_store(const std::string& text) { return read_store(text).value_or(Store{}); }
+
+std::optional<Store> read_store(const std::string& text) {
     Store out;
     const nlohmann::json doc = nlohmann::json::parse(text, nullptr, false, true);
-    if (!doc.is_object() || doc.value("format", 0) != 1 || !doc.contains("mods") || !doc["mods"].is_object()) return out;
+    if (!doc.is_object() || !doc.contains("format") || !doc["format"].is_number_integer() || doc["format"].get<int64_t>() != 1 ||
+        !doc.contains("mods") || !doc["mods"].is_object())
+        return std::nullopt;
     for (const auto& [mod, fields] : doc["mods"].items()) {
         if (mod.empty() || !fields.is_object()) continue;
         for (const auto& [field, value] : fields.items()) {

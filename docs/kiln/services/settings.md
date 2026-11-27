@@ -66,6 +66,9 @@ A value outside the game's own range is set like any other:
     source `kiln.settings`; a raised max is `{"min": 8, "raiseOnly": true}`, so a bound another mod set higher stays).
     registry.json shows the widened bound with the mod as its writer. A mod that is not installed at a start gets no
     layer (kiln.log says whose were left out): removing the mod removes it, as for any registry edit.
+  - A file Kiln cannot read as a format-1 store (cut short, edited by hand, a newer Kiln's) is never taken for an empty
+    one: Kiln.Host says at the start that no bound is widened then, and kiln.settings keeps it as
+    `settings-bounds.json.unreadable` before it writes a new store.
   - The value itself survives a restart the way any setting does: `Save()` writes it into `enshrouded_server.json`
     (a client-hosted world keeps it in its save). With the widened bound the game keeps it there.
   - A bound reaches as far as the registry's field does (`float 0..10000`, durations up to 7 days, `flameLevelFogRemoval`

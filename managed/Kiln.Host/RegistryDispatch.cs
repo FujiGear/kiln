@@ -125,6 +125,14 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
             mods.Host.Log(LogLevel.Warn, $"registry: {Path.GetFileName(file)} is not readable ({e.Message}): no widened settings bounds at this start");
             return;
         }
+        if (text is not null && !SettingsBounds.Readable(text))
+        {
+            // review of OWNER-CALLS: cut short, edited by hand or a newer Kiln's: no layer, and the start says why (kiln.settings keeps
+            // the file aside as settings-bounds.json.unreadable before it writes a new store)
+            mods.Host.Log(LogLevel.Warn, $"registry: {Path.GetFileName(file)} is not a file Kiln can read ({text.Length} characters): no " +
+                                         "widened settings bounds at this start (the values mods set outside the game's own range are taken back into it)");
+            return;
+        }
         var (batches, absent) = SettingsBounds.Read(text, installed);
         foreach (var (mod, ir, fields) in batches)
         {

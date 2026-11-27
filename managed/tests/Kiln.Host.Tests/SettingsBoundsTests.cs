@@ -78,6 +78,28 @@ public sealed class SettingsBoundsTests : ModsFixture
         Assert.Contains(owner, native.Host.Revoked);
     }
 
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("")]
+    [InlineData("""{"format": 2, "mods": {"hello": {"enemyDamageFactor.max": 8}}}""")]
+    [InlineData("""{"format": 1, "mods": []}""")]
+    public void A_file_that_is_not_a_store_is_said_at_the_start(string text)
+    {
+        // review of OWNER-CALLS: a cut-short, hand-edited or newer file gave no layer and no word (kiln.settings then wrote
+        // over it at the next set, every mod's widened bounds gone); the start says why the bounds are missing
+        InstallHello();
+        var file = Path.Combine(Root, "settings-bounds.json");
+        File.WriteAllText(file, text);
+        using var native = new FakeRegistry { Phase = 0 };
+        using var manager = NewManager(native.Host, new ModManagerOptions
+        {
+            KilnVersion = native.Host.Version, HasFeature = native.Host.HasFeature, SettingsBoundsFile = file,
+        });
+        manager.PrepareRegistry(100);
+        Assert.Empty(native.StageBatches);
+        Assert.True(native.Host.Has("settings-bounds.json is not a file Kiln can read"), native.Host.Dump());
+    }
+
     [Fact]
     public void No_file_submits_nothing()
     {
