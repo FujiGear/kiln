@@ -64,13 +64,13 @@ inline constexpr Registry kRegistries[] = {
     {8, "perks", "0.1.0", true, false, "", true, 146, 25, 4096u},
     {9, "skills", "0.1.0", true, false, "", false, 171, 5, 4096u},
     {10, "stations", "0.1.0", true, false, "", false, 176, 2, 4096u},
-    {11, "abilities", "0.1.0", true, false, "", false, 178, 4, 4096u},
-    {12, "buffs", "0.1.0", true, false, "", false, 182, 4, 4096u},
-    {13, "difficulty", "0.1.0", true, false, "", true, 186, 54, 4096u},
-    {14, "world", "0.1.0", true, false, "", true, 240, 14, 4096u},
-    {15, "limits", "0.1.0", true, false, "", false, 254, 2, 4096u},
-    {16, "lootRules", "0.1.0", true, false, "", true, 256, 5, 4096u},
-    {17, "randomLoot", "0.1.0", true, false, "", true, 261, 16, 16384u},
+    {11, "abilities", "0.1.1", true, false, "", false, 178, 8, 4096u},
+    {12, "buffs", "0.1.0", true, false, "", false, 186, 4, 4096u},
+    {13, "difficulty", "0.1.0", true, false, "", true, 190, 54, 4096u},
+    {14, "world", "0.1.0", true, false, "", true, 244, 14, 4096u},
+    {15, "limits", "0.1.0", true, false, "", false, 258, 2, 4096u},
+    {16, "lootRules", "0.1.0", true, false, "", true, 260, 5, 4096u},
+    {17, "randomLoot", "0.1.0", true, false, "", true, 265, 16, 16384u},
 };
 
 inline constexpr Field kFields[] = {
@@ -256,6 +256,10 @@ inline constexpr Field kFields[] = {
     {0x000b0002u, "abilities", "timing.hit", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
     {0x000b0003u, "abilities", "timing.cost", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
     {0x000b0004u, "abilities", "timing.buff", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0005u, "abilities", "timing.sound", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0006u, "abilities", "timing.effect", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0007u, "abilities", "timing.shake", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x000b0008u, "abilities", "timing.noise", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
     {0x000c0001u, "buffs", "duration", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000c0002u, "buffs", "stacking", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "keep|refresh|replace|replaceAtEnd", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000c0003u, "buffs", "kind", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "food|buff|debuff|rested|terrain", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
@@ -553,6 +557,10 @@ inline constexpr uint32_t abilities_timing_release = 0x000b0001u;
 inline constexpr uint32_t abilities_timing_hit = 0x000b0002u;
 inline constexpr uint32_t abilities_timing_cost = 0x000b0003u;
 inline constexpr uint32_t abilities_timing_buff = 0x000b0004u;
+inline constexpr uint32_t abilities_timing_sound = 0x000b0005u;
+inline constexpr uint32_t abilities_timing_effect = 0x000b0006u;
+inline constexpr uint32_t abilities_timing_shake = 0x000b0007u;
+inline constexpr uint32_t abilities_timing_noise = 0x000b0008u;
 inline constexpr uint32_t buffs_duration = 0x000c0001u;
 inline constexpr uint32_t buffs_stacking = 0x000c0002u;
 inline constexpr uint32_t buffs_kind = 0x000c0003u;

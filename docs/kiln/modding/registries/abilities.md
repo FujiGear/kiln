@@ -4,7 +4,7 @@
 
 Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.AbilityEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.AbilityEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registry.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -19,7 +19,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 
 Groups of fields:
 
-- `timing`: When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the ability's sounds, visual effects and animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.
+- `timing`: When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the other kinds, animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -27,6 +27,10 @@ Groups of fields:
 | `timing.hit` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability's first hit or area effect starts (a weapon swing's hit, a slam's area). |
 | `timing.cost` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability pays its cost (mana, stamina, a charge of the item). |
 | `timing.buff` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability applies its first buff. |
+| `timing.sound` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability's first sound plays (a cast's whoosh, a swing's sound). |
+| `timing.effect` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability's first visual effect plays (a cast's flash at the hand). Only clients show it: a dedicated server has no use of it, Kiln clients take the server's value, a vanilla client keeps the game's. |
+| `timing.shake` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability first shakes the camera. |
+| `timing.noise` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability first makes a noise creatures can hear (a cast's or a swing's noise that draws enemies). |
 
 ## Entries
 

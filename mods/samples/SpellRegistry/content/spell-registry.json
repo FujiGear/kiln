@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "Spell registry example: Kiln registry fields only (docs/kiln/modding/registries/abilities.md). Fireball I's cast (game:attack_player_staff_fixedanim_fireball_fast) releases its projectile at 0.45 s instead of 0.65 s and pays its mana at the same moment: every spawn and every payment at their first moment move with the field (mods/samples/SpellTweaks moves each event by its kiln.gamedata path instead). The buffs are in SpellRegistryMod.cs.",
+  "comment": "Spell registry example: Kiln registry fields only (docs/kiln/modding/registries/abilities.md). Fireball I's cast (game:attack_player_staff_fixedanim_fireball_fast) releases its projectile at 0.45 s instead of 0.65 s, pays its mana, plays its sound, shakes the camera and makes its noise at the same moment, and shows its hand flash at 0.43 s: every event of a kind at its first moment moves with the field. This is mods/samples/SpellTweaks' sequences section (each event moved by its kiln.gamedata path) as registry edits. The buffs are in SpellRegistryMod.cs.",
   "registry": {
     "alter": [
       {
@@ -18,6 +18,38 @@
         },
         "field": "timing.cost",
         "op": 0.45
+      },
+      {
+        "registry": "abilities",
+        "select": {
+          "id": "game:attack_player_staff_fixedanim_fireball_fast"
+        },
+        "field": "timing.sound",
+        "op": 0.45
+      },
+      {
+        "registry": "abilities",
+        "select": {
+          "id": "game:attack_player_staff_fixedanim_fireball_fast"
+        },
+        "field": "timing.shake",
+        "op": 0.45
+      },
+      {
+        "registry": "abilities",
+        "select": {
+          "id": "game:attack_player_staff_fixedanim_fireball_fast"
+        },
+        "field": "timing.noise",
+        "op": 0.45
+      },
+      {
+        "registry": "abilities",
+        "select": {
+          "id": "game:attack_player_staff_fixedanim_fireball_fast"
+        },
+        "field": "timing.effect",
+        "op": 0.43
       }
     ]
   }

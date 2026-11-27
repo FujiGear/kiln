@@ -17,11 +17,11 @@ public sealed partial class AbilityEntry : IRegistryEntry
     /// <summary>The registry's name.</summary>
     public string Registry => "abilities";
 
-    /// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the ability's sounds, visual effects and animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
+    /// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the other kinds, animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
     public AbilityTiming Timing => new(_c, _i);
 }
 
-/// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the ability's sounds, visual effects and animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
+/// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the other kinds, animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class AbilityTiming
 {
@@ -44,6 +44,22 @@ public sealed partial class AbilityTiming
     /// <summary>When the ability applies its first buff.</summary>
     [RegistryField("abilities.timing.buff", RegistryApplies.Now, JoinedClient = "now")]
     public global::System.TimeSpan Buff { get => RegistryCells.Time(_c, AbilityFields.TimingBuff, _i); set => RegistryCells.Set(_c, AbilityFields.TimingBuff, _i, value); }
+
+    /// <summary>When the ability's first sound plays (a cast's whoosh, a swing's sound).</summary>
+    [RegistryField("abilities.timing.sound", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Sound { get => RegistryCells.Time(_c, AbilityFields.TimingSound, _i); set => RegistryCells.Set(_c, AbilityFields.TimingSound, _i, value); }
+
+    /// <summary>When the ability's first visual effect plays (a cast's flash at the hand). Only clients show it: a dedicated server has no use of it, Kiln clients take the server's value, a vanilla client keeps the game's.</summary>
+    [RegistryField("abilities.timing.effect", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Effect { get => RegistryCells.Time(_c, AbilityFields.TimingEffect, _i); set => RegistryCells.Set(_c, AbilityFields.TimingEffect, _i, value); }
+
+    /// <summary>When the ability first shakes the camera.</summary>
+    [RegistryField("abilities.timing.shake", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Shake { get => RegistryCells.Time(_c, AbilityFields.TimingShake, _i); set => RegistryCells.Set(_c, AbilityFields.TimingShake, _i, value); }
+
+    /// <summary>When the ability first makes a noise creatures can hear (a cast's or a swing's noise that draws enemies).</summary>
+    [RegistryField("abilities.timing.noise", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Noise { get => RegistryCells.Time(_c, AbilityFields.TimingNoise, _i); set => RegistryCells.Set(_c, AbilityFields.TimingNoise, _i, value); }
 }
 
 internal static class AbilityFields
@@ -52,4 +68,8 @@ internal static class AbilityFields
     internal const int TimingHit = 0x000b0002;
     internal const int TimingCost = 0x000b0003;
     internal const int TimingBuff = 0x000b0004;
+    internal const int TimingSound = 0x000b0005;
+    internal const int TimingEffect = 0x000b0006;
+    internal const int TimingShake = 0x000b0007;
+    internal const int TimingNoise = 0x000b0008;
 }

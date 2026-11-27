@@ -66,8 +66,10 @@ at the same moment. Example: [SpellRegistry sample](../../../../mods/samples/Spe
 Fireball I's timing, C# for a buff's duration).
 
 In multiplayer, `buffs` fields are the server's alone (`serverOnly`: a client shows the time the server gave the buff). An
-`abilities.timing.*` edit makes the server spawn, hit, pay and apply buffs at the new time; a vanilla client keeps playing the
-ability's animation and effects at the old times, and a Kiln client gets the new time through the content sync. One exception:
+`abilities.timing.*` edit makes the server spawn, hit, pay, apply buffs and make noise at the new time (its sound and camera
+shake moments it takes at the new time too; what a dedicated server does with them is not traced); a vanilla client keeps playing the ability's animation and effects at the old times, and a Kiln client gets the new time
+through the content sync. `abilities.timing.effect` (the first visual effect, since 0.2.0-dev.32's abilities 0.1.1) is the
+clients' alone: a dedicated server never reads it, so on one only Kiln clients show the new time. One exception:
 a time moved past a later event of the same kind in that ability is not sent, so Kiln clients keep the old time there too (the
 server still acts at the new one); a move that keeps the order (earlier, or later but not past such an event) is sent.
 

@@ -779,6 +779,15 @@ the sub-sequence's events at every step and stops at the first event whose time 
 - actor_pay_usage_cost `0x4539e` (PayUsageCost `0x4e5c0937`), call at `0x45408`;
 - actor_apply_buff `0x75c09` (ApplyBuffEvent `0xf02be4c8`), call at `0x75caf`.
 
+- dev.32 J1b (out/j1b/re, the exes read as data with capstone): two more of the walker's 43 callers dispatch the kinds
+  SpellTweaks moves by path: `0x7805e` (call at `0x780ee`) compares each window event's type hash with CameraShakeEvent
+  `0x500a1d72` (`0x7811b`), and `0x79cb1` (call at `0x79d61`) with SfxNotifierEvent `0x306db875` (`0x79da9`) and
+  TriggerNoiseEvent `0xed2e6db7` (`0x7a12e`) among others. No server function uses VfxNotifierEvent `0x8e653f0` as an immediate:
+  the server never reads a visual effect's time. On client 5d9ef2f1, `0x2653f1` and `0x2fe42f` dispatch VfxNotifierEvent with
+  SfxNotifierEvent, `0x2674d1` SfxNotifierEvent with TriggerNoiseEvent, `0x264f1e` CameraShakeEvent and `0x260a7d`
+  TriggerNoiseEvent: the notifiers the client plays from its own sequence copy (below) [hyp that they take their windows from
+  the client's walker; their shape is the server's]. These are `abilities.timing.sound`, `.effect`, `.shake` and `.noise`.
+
 So an event's time is **read now**, at each playback (Kiln keeps the list sorted after a change: gamedata.md "Event order").
 The sub-sequence accessors `0x9328d0` / `0x932930` (registry Find `0x9327c0`) hand the sub-sequence to the walkers; no caller
 reads `length` (`+8`) right after them, and its reader is not traced: the registry has no `length` field yet.

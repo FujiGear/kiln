@@ -8,10 +8,18 @@
 [KILNX031]Kiln.Registry.AbilityTiming.Buff.set -> void
 [KILNX031]Kiln.Registry.AbilityTiming.Cost.get -> System.TimeSpan
 [KILNX031]Kiln.Registry.AbilityTiming.Cost.set -> void
+[KILNX031]Kiln.Registry.AbilityTiming.Effect.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.AbilityTiming.Effect.set -> void
 [KILNX031]Kiln.Registry.AbilityTiming.Hit.get -> System.TimeSpan
 [KILNX031]Kiln.Registry.AbilityTiming.Hit.set -> void
+[KILNX031]Kiln.Registry.AbilityTiming.Noise.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.AbilityTiming.Noise.set -> void
 [KILNX031]Kiln.Registry.AbilityTiming.Release.get -> System.TimeSpan
 [KILNX031]Kiln.Registry.AbilityTiming.Release.set -> void
+[KILNX031]Kiln.Registry.AbilityTiming.Shake.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.AbilityTiming.Shake.set -> void
+[KILNX031]Kiln.Registry.AbilityTiming.Sound.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.AbilityTiming.Sound.set -> void
 [KILNX031]Kiln.Registry.ArsenalAttack
 [KILNX031]Kiln.Registry.ArsenalAttack.Chance.get -> double
 [KILNX031]Kiln.Registry.ArsenalAttack.Chance.set -> void

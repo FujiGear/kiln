@@ -1945,11 +1945,14 @@
     },
     "abilities": {
       "id": 11,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -1986,6 +1989,46 @@
         "timing.buff": {
           "id": 4,
           "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 600
+        },
+        "timing.sound": {
+          "id": 5,
+          "since": "0.1.1",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 600
+        },
+        "timing.effect": {
+          "id": 6,
+          "since": "0.1.1",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 600
+        },
+        "timing.shake": {
+          "id": 7,
+          "since": "0.1.1",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 600
+        },
+        "timing.noise": {
+          "id": 8,
+          "since": "0.1.1",
           "kind": "time",
           "applies": "now",
           "ops": "number",

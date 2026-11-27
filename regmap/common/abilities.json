@@ -47,6 +47,46 @@
       "backend": "live",
       "clientNeeds": true,
       "evidence": "docs/re/abilities.md section 10: actor_apply_buff 0x75c09 (server f0d824be; ApplyBuffEvent 0xf02be4c8) through the window walker 0x34520 (call at 0x75caf), at every step"
+    },
+    "timing.sound": {
+      "paths": [
+        "subSequences[0].events[keen::SfxNotifierEvent#0].time"
+      ],
+      "conv": "eventTime",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 10: server 0x79cb1 takes its window from the window walker 0x34520 (server f0d824be, call at 0x79d61) and dispatches SfxNotifierEvent 0x306db875 (cmp at 0x79da9); client 5d9ef2f1 0x2653f1 and 0x2674d1 dispatch it too"
+    },
+    "timing.effect": {
+      "paths": [
+        "subSequences[0].events[keen::VfxNotifierEvent#0].time"
+      ],
+      "conv": "eventTime",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 10: no server f0d824be function uses VfxNotifierEvent 0x8e653f0 (every function's immediates scanned); client 5d9ef2f1 0x2653f1 and 0x2fe42f dispatch it among the notifiers the client plays from its own sequence copy (actor_client_play 0x2652d0); Kiln clients take the server's value through the content sync"
+    },
+    "timing.shake": {
+      "paths": [
+        "subSequences[0].events[keen::actor::CameraShakeEvent#0].time"
+      ],
+      "conv": "eventTime",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 10: server 0x7805e takes its window from the window walker 0x34520 (server f0d824be, call at 0x780ee) and dispatches CameraShakeEvent 0x500a1d72 (cmp at 0x7811b); client 5d9ef2f1 0x264f1e dispatches it"
+    },
+    "timing.noise": {
+      "paths": [
+        "subSequences[0].events[keen::actor::TriggerNoiseEvent#0].time"
+      ],
+      "conv": "eventTime",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 10: server 0x79cb1 takes its window from the window walker 0x34520 (server f0d824be, call at 0x79d61) and dispatches TriggerNoiseEvent 0xed2e6db7 (cmp at 0x7a12e); client 5d9ef2f1 0x260a7d and 0x2674d1 dispatch it"
     }
   }
 }

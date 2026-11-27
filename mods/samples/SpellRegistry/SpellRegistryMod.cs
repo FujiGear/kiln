@@ -33,7 +33,8 @@ public sealed class SpellRegistryMod : Mod
             var poisoned = view.Buffs["game:buff_5f425faf"];
             poisoned.Duration = TimeSpan.FromSeconds(settings.PoisonedSeconds);
             var cast = view.Abilities["game:attack_player_staff_fixedanim_fireball_fast"];
-            Log.Info($"Poisoned lasts {poisoned.Duration.TotalSeconds:0} s ({poisoned.Kind}, applied again: {poisoned.Stacking}); Fireball I's cast releases at {cast.Timing.Release.TotalSeconds:0.00} s");
+            Log.Info($"Poisoned lasts {poisoned.Duration.TotalSeconds:0} s ({poisoned.Kind}, applied again: {poisoned.Stacking}); Fireball I's cast releases at {cast.Timing.Release.TotalSeconds:0.00} s " +
+                     $"(its sound at {cast.Timing.Sound.TotalSeconds:0.00} s, its hand flash at {cast.Timing.Effect.TotalSeconds:0.00} s)");
         });
     }
 }

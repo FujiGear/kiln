@@ -23,6 +23,8 @@ const uint8_t G5[16] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5}, G6[16] 
 // the cast's events (each a keen::Time at its address): the first spawn at 0.65 s with a payment at the same moment (another kind),
 // a second spawn at 0.65 s (moves with the first), a third at 0.9 s (stays)
 constexpr size_t SPAWN0 = CAST_AT + 0x00, PAY0 = CAST_AT + 0x20, SPAWN1 = CAST_AT + 0x40, SPAWN2 = CAST_AT + 0x60, TURN_SPAWN = TURN_AT;
+// dev.32 J1b: the cast's first sound, visual effect, camera shake and noise (SpellTweaks' sequences edits)
+constexpr size_t SFX0 = CAST_AT + 0x80, VFX0 = CAST_AT + 0xa0, SHAKE0 = CAST_AT + 0xc0, NOISE0 = CAST_AT + 0xe0;
 int& g_written = g_gd_written;  // gd_section_written calls (registry_live_test.cpp's fake)
 bool g_hooks = true;            // kiln.gamedata has the buff and the abilities in this world
 bool g_no_replace_at_end = false;  // a game build whose buffs have no ReplaceAtEnd
@@ -57,6 +59,8 @@ void gd_world() {
     mem<uint8_t>(BUFF_AT + 4, 3), mem<uint8_t>(BUFF_AT + 5, 1), mem<int64_t>(BUFF_AT + 8, 10'000'000'000ll), mem<uint8_t>(BUFF_AT + 0x4a, 1);
     for (size_t at : {SPAWN0, PAY0, SPAWN1}) mem<int64_t>(at, 650'000'000ll);
     mem<int64_t>(SPAWN2, 900'000'000ll);
+    for (size_t at : {SFX0, SHAKE0, NOISE0}) mem<int64_t>(at, 650'000'000ll);
+    mem<int64_t>(VFX0, 630'000'000ll);
     mem<int64_t>(TURN_SPAWN, 200'000'000ll);
 }
 
@@ -85,13 +89,18 @@ void gd_sections() {
                                                          slot(A(SPAWN1), time_field(), GD_SEQUENCES, CAST, 5)};
     S.events[{TURN, "keen::actor::SpawnEntityEvent"}] = {slot(A(TURN_SPAWN), time_field(), GD_SEQUENCES, TURN, 4)};
     S.events[{CAST, "keen::actor::PayUsageCost"}] = {slot(A(PAY0), time_field(), GD_SEQUENCES, CAST, 6)};
+    S.events[{CAST, "keen::SfxNotifierEvent"}] = {slot(A(SFX0), time_field(), GD_SEQUENCES, CAST, 7)};
+    S.events[{CAST, "keen::VfxNotifierEvent"}] = {slot(A(VFX0), time_field(), GD_SEQUENCES, CAST, 8)};
+    S.events[{CAST, "keen::actor::CameraShakeEvent"}] = {slot(A(SHAKE0), time_field(), GD_SEQUENCES, CAST, 9)};
+    S.events[{CAST, "keen::actor::TriggerNoiseEvent"}] = {slot(A(NOISE0), time_field(), GD_SEQUENCES, CAST, 10)};
 }
 
 void install_hooks(RegistryLive& in) {
     g_no_replace_at_end = false;
     in.ids["abilities|game:fire_cast"] = guid_text(G5), in.ids["abilities|game:turn"] = guid_text(G6);
     in.nums["buffs|game:buff_cdbe9c80"] = BUFF;
-    for (const char* f : {"buffs.duration", "buffs.stacking", "buffs.kind", "abilities.timing.release", "abilities.timing.cost", "abilities.timing.hit"})
+    for (const char* f : {"buffs.duration", "buffs.stacking", "buffs.kind", "abilities.timing.release", "abilities.timing.cost", "abilities.timing.hit",
+                          "abilities.timing.sound", "abilities.timing.effect", "abilities.timing.shake", "abilities.timing.noise"})
         in.decoded.insert(f);
 }
 
@@ -104,6 +113,8 @@ registry::BaseModel gd_base() {
     b.registries["buffs"].push_back(buff);
     cast.id = "game:fire_cast";
     cast.fields["timing.release"] = registry::Value::number(0.65), cast.fields["timing.cost"] = registry::Value::number(0.65);
+    for (const char* f : {"timing.sound", "timing.shake", "timing.noise"}) cast.fields[f] = registry::Value::number(0.65);
+    cast.fields["timing.effect"] = registry::Value::number(0.63);
     b.registries["abilities"].push_back(cast);
     turn.id = "game:turn";
     turn.fields["timing.release"] = registry::Value::number(0.2);
@@ -235,6 +246,31 @@ void ability_release_moves_the_moment() {
     check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(PAY0) == 500'000'000ll && at<int64_t>(SPAWN0) == 650'000'000ll,
           "timing.cost moves the payment alone");
     registry_live_revert(73, c, &reply);
+}
+
+// dev.32 J1b (review-j1's write-first list): the notifier and noise moments SpellTweaks edits by kiln.gamedata paths are registry
+// fields: each moves its own event alone, reads back and reverts; the other kinds stay
+void ability_sound_effect_shake_and_noise_moments() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    const std::pair<const char*, size_t> moments[] = {{"timing.sound", SFX0}, {"timing.effect", VFX0}, {"timing.shake", SHAKE0}, {"timing.noise", NOISE0}};
+    int n = 80;
+    for (const auto& [field, addr] : moments) {
+        const std::string was = read("abilities", "game:fire_cast", field);
+        check(was == (addr == VFX0 ? "0.63" : "0.65"), std::string(field) + " reads its first event's time: " + was);
+        const auto h = begin_change(n, "a", "[{" + cast + R"("field":")" + field + R"(","op":0.4}])");
+        registry_live_commit(n, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(addr) == 400'000'000ll, std::string(field) + " moves its event to 0.4 s");
+        for (const auto& [other, oaddr] : moments)
+            if (oaddr != addr) check(at<int64_t>(oaddr) == (oaddr == VFX0 ? 630'000'000ll : 650'000'000ll), std::string(field) + " leaves " + other + " alone");
+        check(at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(PAY0) == 650'000'000ll, std::string(field) + " leaves the spawn and the payment alone");
+        check(read("abilities", "game:fire_cast", field) == "0.4", std::string(field) + " reads back");
+        registry_live_revert(n, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(addr) == (addr == VFX0 ? 630'000'000ll : 650'000'000ll), std::string(field) + " reverts");
+        ++n;
+    }
+    // the turn has none of them: refused for that entry alone at an entry point, read as null
+    check(read("abilities", "game:turn", "timing.sound") == "null", "an ability without a sound reads null: " + read("abilities", "game:turn", "timing.sound"));
 }
 
 void ability_without_the_moment_refuses_that_entry() {
@@ -374,6 +410,7 @@ int main() {
         {"buff_stacking_enum", buff_stacking_enum},
         {"buff_pack_below_and_foreign_writer", buff_pack_below_and_foreign_writer},
         {"ability_release_moves_the_moment", ability_release_moves_the_moment},
+        {"ability_sound_effect_shake_and_noise_moments", ability_sound_effect_shake_and_noise_moments},
         {"ability_without_the_moment_refuses_that_entry", ability_without_the_moment_refuses_that_entry},
         {"ability_without_the_moment_reads_null", ability_without_the_moment_reads_null},
         {"data_section_binds_at_world_load", data_section_binds_at_world_load},

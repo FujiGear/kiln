@@ -606,7 +606,7 @@ class Repository(unittest.TestCase):
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
                          {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.1", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
-                          "stations": "0.1.0", "buffs": "0.1.0", "abilities": "0.1.0", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
+                          "stations": "0.1.0", "buffs": "0.1.0", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_creatures_arsenals_and_perks(self):
@@ -643,11 +643,13 @@ class Repository(unittest.TestCase):
         m = rg.load(REPO)
         for name in ("buffs", "abilities"):
             r = m.registries[name]
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.0", "experimental", "KILNX031", "refused"))
+            # abilities 0.1.1 (dev.32 J1b): the sound, visual effect, camera shake and noise moments
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]),
+                             ("0.1.1" if name == "abilities" else "0.1.0", "experimental", "KILNX031", "refused"))
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (False, False))
             self.assertTrue(all(f.applies == "now" for f in r.rows))
         self.assertEqual(sorted(f.path for f in m.registries["abilities"].rows),
-                         ["timing.buff", "timing.cost", "timing.hit", "timing.release"])
+                         ["timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake", "timing.sound"])
         self.assertEqual({f.path: f.read_only for f in m.registries["buffs"].rows},
                          {"duration": False, "stacking": False, "kind": True, "saved": True})
 
