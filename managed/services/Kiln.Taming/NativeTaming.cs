@@ -517,6 +517,7 @@ internal static class NativeTamingRuntime
         public PlayerRef? Petter;
         public double PetterAt = double.NegativeInfinity;
         public long AcceptTime;
+        public bool AcceptKnown;   // AcceptTime is a baseline Kiln read (an acceptance before it is no petting of now)
         public PlayerRef? LastBy, TamedBy;
         public readonly List<PlayerRef> StepsBy = new();
     }
@@ -645,14 +646,25 @@ internal static class NativeTamingRuntime
         }
     }
 
-    private static void Observe(EntityId e, Seen was, ref Dictionary<EntityId, PlayerRef>? hosts)
+    // the time of the animal's latest accepted offer; null when it has no offer this build can read
+    private static long? AcceptTimeOf(EntityId e) =>
+        World.ReadBytes(e, "InteractionOfferRuntime") is { Length: OfferSize } o ? BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime)) : null;
+
+    private static void Observe(EntityId e, Seen was, bool eating, ref Dictionary<EntityId, PlayerRef>? hosts)
     {
         var now = World.Now;
         if (World.ReadBytes(e, "InteractionOfferRuntime") is { Length: OfferSize } o)
         {
             var at = BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime));
             var guest = new EntityId(BinaryPrimitives.ReadUInt32LittleEndian(o.AsSpan(OfferGuest)));
-            if (at != was.AcceptTime)
+            // the pet offer exists only while the animal eats (docs/re/taming.md 9.2): the acceptance Kiln finds when the
+            // eating starts, or the first time it looks, is an earlier one (a petting minutes ago), never a petting of now
+            if (!was.AcceptKnown || eating && !was.Eating)
+            {
+                was.AcceptTime = at;
+                was.AcceptKnown = true;
+            }
+            else if (at != was.AcceptTime)
             {
                 was.AcceptTime = at;
                 if (!guest.IsNone && World.PlayersInGame().FirstOrDefault(x => x.Entity == guest) is { Player: { IsNone: false } who })
@@ -690,11 +702,17 @@ internal static class NativeTamingRuntime
             var tame = s.Phase == NativeTamingPhase.Tamed;
             if (!Watched.TryGetValue(e, out var was))
             {
-                Watched[e] = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait, CreatureId = s.CreatureId };
+                var first = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait, CreatureId = s.CreatureId };
+                if (observe && AcceptTimeOf(e) is { } at)
+                {
+                    first.AcceptTime = at;      // a baseline: what was accepted before Kiln watched it is no petting of now
+                    first.AcceptKnown = true;
+                }
+                Watched[e] = first;
                 continue;
             }
             Named(e, was);
-            if (observe && (eating || was.Eating || s.Progress != was.Progress)) Observe(e, was, ref hosts);
+            if (observe && (eating || was.Eating || s.Progress != was.Progress)) Observe(e, was, eating, ref hosts);
             if (s.Progress != was.Progress)
             {
                 var rose = s.Progress > was.Progress;

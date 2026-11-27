@@ -74,12 +74,12 @@ public sealed class NativeAttributionTests : IDisposable
         _w.Parts[(player, "Actor")] = a;
     }
 
-    private void Accepted(EntityId guest, long at)
+    private void Accepted(EntityId guest, long at, EntityId? animal = null)
     {
         var o = new byte[NativeTamingRuntime.OfferSize];
         BinaryPrimitives.WriteInt64LittleEndian(o.AsSpan(NativeTamingRuntime.OfferAcceptTime), at);
         BinaryPrimitives.WriteUInt32LittleEndian(o.AsSpan(NativeTamingRuntime.OfferGuest), guest.Value);
-        _w.Parts[(Dog, "InteractionOfferRuntime")] = o;
+        _w.Parts[(animal ?? Dog, "InteractionOfferRuntime")] = o;
     }
 
     private NativeTamingProgressEvent Step(byte progress)
@@ -260,5 +260,35 @@ public sealed class NativeAttributionTests : IDisposable
         Tick();
         Assert.True(NativeTaming.PetStep(Dog, OtherRef).Ok);
         Assert.Equal((PlayerRef?)OtherRef, Step(1).By);
+    }
+
+    // The pet offer exists only while the animal eats (docs/re/taming.md 9.2), so an acceptance of its offer from before
+    // the eating (an earlier petting, minutes ago) is no petting of a step now. The watch's first look at an eating animal
+    // took the old acceptance it had never seen for a new one: a step with no player (a mod's PetStep(creature), a raw
+    // progress write) within 10 s went to that old guest.
+    [Fact]
+    public void An_acceptance_from_before_the_eating_names_no_one()
+    {
+        Accepted(Other, 1_000);            // Other petted it long ago
+        Tick();
+        Tick(30);
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77);   // it eats a new bait
+        Tick();
+        Assert.True(NativeTaming.PetStep(Dog).Ok);               // a step nobody is named for
+        Assert.Null(Step(1).By);
+    }
+
+    [Fact]
+    public void An_animal_first_seen_while_it_eats_does_not_take_its_old_acceptance_for_a_petting()
+    {
+        var fox = new EntityId(3001);
+        _w.AddDog(fox);
+        Accepted(Other, 1_000, fox);
+        _w.Set(fox, NativeTamingRuntime.StateEat, bait: 77);
+        for (var i = 0; i < 10; i++) Tick();   // the watch lists the wild animals again every 50 steps
+        _w.Set(fox, NativeTamingRuntime.StateEat, bait: 0, progress: 1);
+        _events.Clear();
+        Tick();
+        Assert.Null(Assert.Single(_events.OfType<NativeTamingProgressEvent>()).By);
     }
 }
