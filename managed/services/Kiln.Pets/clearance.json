@@ -3,6 +3,1281 @@
   "generator": "tools/pets-clearance/profiles.py (dossier 19d, gate C6)",
   "profiles": [
     {
+      "creature": "game:animal_baby_t1_goat",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_baby_t2_bunny",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 0.699999988079071,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_baby_t2_catdeer",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.25,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_baby_t3_turkey",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_baby_t4_bird_desert",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_baby_t4_sanddigger",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 1.0,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 1.0
+      }
+    },
+    {
+      "creature": "game:animal_baby_t5_mountaingoat",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_baby_t5_yak",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.600000023841858,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1, corridor-w2-h1.5",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_baby_t6_capybara",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.25,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_bunny_coldheights_variation",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.0,
+        "templateScale": 1.399999976158142
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_cat_01_black_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.3499999940395355,
+        "colliderHeight": 0.800000011920929,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_cat_02_striped_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.3499999940395355,
+        "colliderHeight": 0.800000011920929,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_cat_03_bright_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.3499999940395355,
+        "colliderHeight": 0.800000011920929,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_dog_01_bright_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.2000000476837158,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_dog_03_dark_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.2000000476837158,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_dog_05_white_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.2000000476837158,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_t1_goat_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.399999976158142,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_t2_bunny_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_t2_catdeer_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.5,
+        "colliderHeight": 1.399999976158142,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_t3_bird_turkey_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.5,
+        "colliderHeight": 1.5,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_t4_bird_desert_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.5,
+        "colliderHeight": 1.5,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_t5_goat_coldheights_variation_mountaingoat",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.399999976158142,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_t5_yak_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 1.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 1.0,
+        "colliderHeight": 1.2999999523162842,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 1.0
+      }
+    },
+    {
+      "creature": "game:animal_wildlife_t6_capybara_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.399999976158142,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:base_animal_wildlife_t2_bunny_ag2",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
       "creature": "game:base_enemy_vukah_melee_elite_hookpte",
       "scale": 1.0,
       "game": 1287369,
@@ -16,7 +1291,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -67,7 +1342,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -118,7 +1393,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -169,7 +1444,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -218,7 +1493,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -269,7 +1544,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -320,7 +1595,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -369,7 +1644,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -420,7 +1695,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -469,7 +1744,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 2,
         "gate": "19d C6",
@@ -520,7 +1795,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -569,7 +1844,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -620,7 +1895,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -671,7 +1946,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -720,7 +1995,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -771,7 +2046,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -822,7 +2097,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -871,7 +2146,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -920,7 +2195,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 2,
         "gate": "19d C6",
@@ -971,7 +2246,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -1020,7 +2295,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -1069,7 +2344,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -1118,7 +2393,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "sessions": 1,
         "gate": "19d C6",
@@ -1154,6 +2429,361 @@
       }
     },
     {
+      "creature": "game:placement_helper_t2_animal_farm_bunny",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "pass",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:placement_helper_t2_animal_farm_catdeer",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.5,
+        "colliderHeight": 1.399999976158142,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:placement_helper_t3_animal_farm_turkey",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.5,
+        "colliderHeight": 1.5,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 0.5
+      }
+    },
+    {
+      "creature": "game:placement_helper_t5_animal_farm_yak",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 1.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 1.0,
+        "colliderHeight": 1.2999999523162842,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "sessions": 1,
+        "gate": "19d C6",
+        "passed": [
+          "control-w5-open",
+          "corner-w2",
+          "corridor-w1.5-h3",
+          "corridor-w2-h2",
+          "corridor-w2-h3",
+          "doorway-w2-h2.5"
+        ],
+        "refused": [
+          "corner-w1",
+          "corridor-w0.5-h1",
+          "corridor-w0.5-h2",
+          "corridor-w0.5-h3",
+          "corridor-w1-h1",
+          "corridor-w1-h2",
+          "corridor-w1-h3",
+          "corridor-w2-h1",
+          "corridor-w2-h1.5"
+        ],
+        "pairs": {
+          "0.5/1": "accepted a route the body cannot walk: corridor-w2-h1",
+          "0.5/2": "pass",
+          "0.5/3": "pass",
+          "1/1": "pass",
+          "1/2": "pass",
+          "1/3": "pass",
+          "2/1": "pass",
+          "2/2": "pass",
+          "2/3": "pass"
+        },
+        "bodyLength": 1.0
+      }
+    },
+    {
+      "match": "body",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "gate": "19d C6, by body",
+        "creatures": [
+          "game:animal_wildlife_t2_bunny_ag2",
+          "game:base_animal_wildlife_t2_bunny_ag2",
+          "game:placement_helper_t2_animal_farm_bunny"
+        ],
+        "rule": "every one of the 3 walking creatures of this body calibrated at this scale on this build chose this pair"
+      }
+    },
+    {
+      "match": "body",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.30000001192092896,
+        "colliderHeight": 1.399999976158142,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "gate": "19d C6, by body",
+        "creatures": [
+          "game:animal_wildlife_t1_goat_ag2",
+          "game:animal_wildlife_t5_goat_coldheights_variation_mountaingoat",
+          "game:animal_wildlife_t6_capybara_ag2"
+        ],
+        "rule": "every one of the 3 walking creatures of this body calibrated at this scale on this build chose this pair"
+      }
+    },
+    {
+      "match": "body",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.3499999940395355,
+        "colliderHeight": 0.800000011920929,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "gate": "19d C6, by body",
+        "creatures": [
+          "game:animal_wildlife_cat_01_black_ag2",
+          "game:animal_wildlife_cat_02_striped_ag2",
+          "game:animal_wildlife_cat_03_bright_ag2"
+        ],
+        "rule": "every one of the 3 walking creatures of this body calibrated at this scale on this build chose this pair"
+      }
+    },
+    {
+      "match": "body",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.0,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "gate": "19d C6, by body",
+        "creatures": [
+          "game:animal_baby_t1_goat",
+          "game:animal_baby_t3_turkey",
+          "game:animal_baby_t4_bird_desert",
+          "game:animal_baby_t5_mountaingoat"
+        ],
+        "rule": "every one of the 4 walking creatures of this body calibrated at this scale on this build chose this pair"
+      }
+    },
+    {
+      "match": "body",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.4000000059604645,
+        "colliderHeight": 1.2000000476837158,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "gate": "19d C6, by body",
+        "creatures": [
+          "game:animal_wildlife_dog_01_bright_ag2",
+          "game:animal_wildlife_dog_03_dark_ag2",
+          "game:animal_wildlife_dog_05_white_ag2"
+        ],
+        "rule": "every one of the 3 walking creatures of this body calibrated at this scale on this build chose this pair"
+      }
+    },
+    {
+      "match": "body",
+      "scale": 1.0,
+      "game": 1287369,
+      "horizontalSpace": 0.5,
+      "verticalSpace": 2,
+      "body": {
+        "walkerRadius": 0.0,
+        "walkerHeight": 2.0,
+        "colliderWidth": 0.5,
+        "colliderHeight": 1.5,
+        "templateScale": 1.0
+      },
+      "calibration": {
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
+        "date": "2026-11-27",
+        "gate": "19d C6, by body",
+        "creatures": [
+          "game:animal_wildlife_t3_bird_turkey_ag2",
+          "game:animal_wildlife_t4_bird_desert_ag2",
+          "game:placement_helper_t3_animal_farm_turkey"
+        ],
+        "rule": "every one of the 3 walking creatures of this body calibrated at this scale on this build chose this pair"
+      }
+    },
+    {
       "match": "body",
       "scale": 1.0,
       "game": 1287369,
@@ -1167,10 +2797,11 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "gate": "19d C6, by body",
         "creatures": [
+          "game:animal_baby_t4_sanddigger",
           "game:enemy_scavenger_hound",
           "game:enemy_skeleton_hound",
           "game:enemy_wildbeast_boar",
@@ -1179,7 +2810,7 @@
           "game:enemy_wildbeast_wolf_earlygame",
           "game:enemy_wildbeast_wolf_hook_ag2"
         ],
-        "rule": "every one of the 7 walking creatures of this body calibrated at this scale on this build chose this pair"
+        "rule": "every one of the 8 walking creatures of this body calibrated at this scale on this build chose this pair"
       }
     },
     {
@@ -1196,7 +2827,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "gate": "19d C6, by body",
         "creatures": [
@@ -1205,7 +2836,10 @@
           "game:enemy_lizardpeopledrak03_elite_melee",
           "game:enemy_vukah_melee"
         ],
-        "rule": "every one of the 4 walking creatures of this body calibrated at this scale on this build chose this pair"
+        "rule": "every one of the 4 walking creatures of this body calibrated at this scale on this build chose this pair",
+        "notCalibrated": [
+          "game:enemy_wildlife_bunny_sm"
+        ]
       }
     },
     {
@@ -1222,7 +2856,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "gate": "19d C6, by body",
         "creatures": [
@@ -1247,7 +2881,7 @@
         "templateScale": 1.0
       },
       "calibration": {
-        "lab": "dev32-pets-clearance+dev32-review-pets-clearance",
+        "lab": "dev32-pets-clearance+dev32-review-pets-clearance+dev32-pets-3",
         "date": "2026-11-27",
         "gate": "19d C6, by body",
         "creatures": [

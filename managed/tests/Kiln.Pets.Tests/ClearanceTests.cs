@@ -162,8 +162,46 @@ public sealed class ClearanceTests : IDisposable
         { "game:enemy_wildbeast_rat_coldheights_variation_hook", 1, 0, 2, 0.75, 0.75, 0.5, 2 },
     };
 
+    /// <summary>The game's wildlife and farm creatures Kiln calibrated (PETS-3, the same gate on a dedicated lab server; they
+    /// have no enemy AI, so no native walk to compare with): the tameable animals (dogs, cats, goats, the capybara, bunnies,
+    /// the cat-deer, turkeys and desert birds, the yak) and the farm babies. Their bodies are small (0.3 to 1 m wide, at most
+    /// 1.6 m tall); none stalls in the 1.5 m or 2 m gaps HorizontalSpace 0.5 takes. VerticalSpace 1 also walks the shortest
+    /// under a 1 m ceiling, but no fixture measured a 0.5 m one, so it vouches for none of them: VerticalSpace 2.</summary>
+    public static TheoryData<string, double, double, double, double, double, double, double> CalibratedWildlife => new()
+    {
+        { "game:animal_wildlife_dog_05_white_ag2", 1, 0, 2, 0.4, 1.2, 0.5, 2 },
+        { "game:animal_wildlife_dog_01_bright_ag2", 1, 0, 2, 0.4, 1.2, 0.5, 2 },
+        { "game:animal_wildlife_dog_03_dark_ag2", 1, 0, 2, 0.4, 1.2, 0.5, 2 },
+        { "game:animal_wildlife_cat_01_black_ag2", 1, 0, 2, 0.35, 0.8, 0.5, 2 },
+        { "game:animal_wildlife_cat_02_striped_ag2", 1, 0, 2, 0.35, 0.8, 0.5, 2 },
+        { "game:animal_wildlife_cat_03_bright_ag2", 1, 0, 2, 0.35, 0.8, 0.5, 2 },
+        { "game:animal_wildlife_t1_goat_ag2", 1, 0, 2, 0.3, 1.4, 0.5, 2 },
+        { "game:animal_wildlife_t5_goat_coldheights_variation_mountaingoat", 1, 0, 2, 0.3, 1.4, 0.5, 2 },
+        { "game:animal_wildlife_t6_capybara_ag2", 1, 0, 2, 0.3, 1.4, 0.5, 2 },
+        { "game:animal_wildlife_t2_bunny_ag2", 1, 0, 2, 0.3, 1, 0.5, 2 },
+        { "game:base_animal_wildlife_t2_bunny_ag2", 1, 0, 2, 0.3, 1, 0.5, 2 },
+        { "game:placement_helper_t2_animal_farm_bunny", 1, 0, 2, 0.3, 1, 0.5, 2 },
+        { "game:animal_wildlife_t3_bird_turkey_ag2", 1, 0, 2, 0.5, 1.5, 0.5, 2 },
+        { "game:animal_wildlife_t4_bird_desert_ag2", 1, 0, 2, 0.5, 1.5, 0.5, 2 },
+        { "game:placement_helper_t3_animal_farm_turkey", 1, 0, 2, 0.5, 1.5, 0.5, 2 },
+        { "game:animal_wildlife_t2_catdeer_ag2", 1, 0, 2, 0.5, 1.4, 0.5, 2 },
+        { "game:placement_helper_t2_animal_farm_catdeer", 1, 0, 2, 0.5, 1.4, 0.5, 2 },
+        { "game:animal_wildlife_t5_yak_ag2", 1, 1, 2, 1, 1.3, 0.5, 2 },
+        { "game:placement_helper_t5_animal_farm_yak", 1, 1, 2, 1, 1.3, 0.5, 2 },
+        { "game:animal_baby_t1_goat", 1, 0, 2, 0.4, 1, 0.5, 2 },
+        { "game:animal_baby_t3_turkey", 1, 0, 2, 0.4, 1, 0.5, 2 },
+        { "game:animal_baby_t4_bird_desert", 1, 0, 2, 0.4, 1, 0.5, 2 },
+        { "game:animal_baby_t5_mountaingoat", 1, 0, 2, 0.4, 1, 0.5, 2 },
+        { "game:animal_baby_t2_bunny", 1, 0, 2, 0.3, 0.7, 0.5, 2 },
+        { "game:animal_baby_t2_catdeer", 1, 0, 2, 0.4, 1.25, 0.5, 2 },
+        { "game:animal_baby_t5_yak", 1, 0, 2, 0.3, 1.6, 0.5, 2 },
+        { "game:animal_baby_t6_capybara", 1, 0, 2, 0.3, 1.25, 0.5, 2 },
+        { "game:animal_baby_t4_sanddigger", 1, 0, 2, 1, 1, 0.5, 2 },
+    };
+
     [Theory]
     [MemberData(nameof(Calibrated))]
+    [MemberData(nameof(CalibratedWildlife))]
     public void Kiln_ships_the_measured_pair_of_each_calibrated_creature_for_its_game_build_and_body(string creature, double scale,
         double walkerRadius, double walkerHeight, double colliderWidth, double colliderHeight, double h, double v)
     {
@@ -197,8 +235,24 @@ public sealed class ClearanceTests : IDisposable
         { 0, 2, 2, 2, 2, 3 },
     };
 
+    /// <summary>The wildlife and farm bodies Kiln ships a body profile for (PETS-3, scale 1, game build 1287369), three or
+    /// more creatures of each calibrated: the dogs' 0.4 x 1.2 (10 templates: the five wild dogs and their placement
+    /// helpers), the cats' 0.35 x 0.8 (6), the goats' and the capybara's 0.3 x 1.4 (6), the bunnies' 0.3 x 1 (3), the
+    /// turkey's and the desert bird's 0.5 x 1.5 (4), the farm babies' 0.4 x 1 (4). The 1 x 1 and 1 x 2 enemy body profiles
+    /// cover the wildlife and farm templates with those bodies too (the farm sand digger baby, calibrated, agreed).</summary>
+    public static TheoryData<double, double, double, double, double, double> CalibratedWildlifeBodies => new()
+    {
+        { 0, 2, 0.4, 1.2, 0.5, 2 },
+        { 0, 2, 0.35, 0.8, 0.5, 2 },
+        { 0, 2, 0.3, 1.4, 0.5, 2 },
+        { 0, 2, 0.3, 1, 0.5, 2 },
+        { 0, 2, 0.5, 1.5, 0.5, 2 },
+        { 0, 2, 0.4, 1, 0.5, 2 },
+    };
+
     [Theory]
     [MemberData(nameof(CalibratedBodies))]
+    [MemberData(nameof(CalibratedWildlifeBodies))]
     public void Kiln_ships_a_body_profile_for_every_walking_creature_of_each_calibrated_body(double walkerRadius, double walkerHeight,
         double colliderWidth, double colliderHeight, double h, double v)
     {
@@ -223,6 +277,27 @@ public sealed class ClearanceTests : IDisposable
         PetClearance.BodyOf = _ => body;
         PetClearance.GameBuild = () => Build + 1;
         Assert.Null(PetClearance.For(def, out _));
+    }
+
+    [Fact]
+    public void Kiln_ships_the_cold_heights_bunny_profile_for_its_own_template_scale_only()
+    {
+        // the one calibrated wildlife template with a scale of its own (1.4): its creature profile names that scale
+        PetClearance.ResetForTests();   // the real shipped resource
+        PetClearance.SourcesOn = true;
+        PetClearance.GameBuild = () => Build;
+        PetClearance.ServerFile = () => ServerFile;
+        PetClearance.ModFolder = id => Path.Combine(_dir, "mods", id);
+        PetClearance.Clock = () => _clock;
+        var body = new PetClearanceBody(0, 2, 0.3, 1) { TemplateScale = 1.4, Walker = false };
+        PetClearance.BodyOf = _ => body;
+        var def = new PetDefinition { Id = "mod-a:pet", Creature = "game:animal_wildlife_bunny_coldheights_variation" };
+        Assert.Equal(new PetClearanceProfile(0.5, 2), PetClearance.For(def, out var why));
+        Assert.Null(why);
+        // the same template at scale 1 would be another body
+        PetClearance.BodyOf = _ => body with { TemplateScale = 1 };
+        Assert.Null(PetClearance.For(def, out why));
+        Assert.Contains("changed since its path clearance was measured", why);
     }
 
     [Fact]
