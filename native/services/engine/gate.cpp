@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder engine (the engine write gate: the Gate's ECS and named-service back-end)
 // Adapted from ShroudForge (MIT, Copyright (c) 2026 bonsaibauer),
 // modules/game-runtime/native/engine-context/lock_scene_access.cpp:84-195 (EcsWriteGuard: TryAcquire, Validate,
 // ComponentSupported, TrackChange, Release) and :53-63 (tracking_call); gate_write is ecs/read_entity_membership.cpp:52-58

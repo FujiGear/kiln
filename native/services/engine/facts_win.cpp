@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder engine (the loaded image's identity facts for the exact-build profile)
 // The loaded image's identity facts on Windows: the core's exe-file sha256 (KilnBuildInfo), the PE headers of the
 // process image, its file name, and the 4-byte header of <exe>.kfc. Adapted from ShroudForge (MIT, Copyright (c) 2026
 // bonsaibauer), modules/game-runtime/native/profiles/identify_game_image.cpp:44-67.

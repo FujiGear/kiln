@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder engine (the engine write gate and SEH copies: the Gate's ECS and named-service back-end)
 // kiln.engine: exact-build engine profile selection (public kiln.engine v1, data only) and the Kiln-internal
 // primitive table kiln.internal.engine. Portable: the Windows facts of the loaded image come from facts_win.cpp.
 #include <algorithm>

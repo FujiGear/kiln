@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldinfo (the world and singleton lookup binders use; the public singleton() is the raw tier's, G5a)
 // Singleton map layout (open addressing; FNV-1a32 of the registered name -> u16 index into the singleton array),
 // found in RegisterSingleton; see docs/re/players.md.
 #include "worldinfo.h"

@@ -29,6 +29,12 @@
 #           lists the false positives, a reason each), no "since 0.2.0-dev.N" claim is earlier than managed/api-history.tsv's
 #           first release of the name, the skill's pinned build and mod API are the current ones (Kiln.Mods.ApiVersion) and
 #           versions.md has a row for each mod API, and every page docs-map.md names exists. A finding fails the stage
+#   gate    tools/gate/gate_check.py (DESIGN.md 1.13, a second or two): every native source with game-memory access (SEH copies,
+#           raw writes, sigdb names, singleton and symbol lookups, game calls, hook installs, store layer calls) is a Gate
+#           binder ("// gate: binder <kind>"), in a closed exempt class ("// gate: exempt <class>" or tools/gate/inventory.tsv:
+#           process plumbing, kiln record, offline cook, lab tier), or a row of the inventory a round-3 lane still has to move
+#           behind the Gate (pending, counted per lane). A new file that touches game data outside the Gate fails here;
+#           KILN_GATE_STRICT=1 fails the pending rows too (TM3/INT3, once every lane landed)
 #   build   every managed project with a PublicAPI.Shipped.txt (found by that file, so gate 1, the PublicApiAnalyzers
 #           record, runs), Kiln.Host and the unit test projects: one Release build of one generated solution
 #           ($KILN_OUT/check/check.slnx), so each project is built once
@@ -186,6 +192,20 @@ case $rc in
   *) result drift FAILED $((SECONDS - t)) "drift.py could not run (exit $rc):"
      tail -20 "$work/drift.log"
      failed+=(drift) ;;
+esac
+
+# gate
+t=$SECONDS
+python3 -I "$repo/tools/gate/gate_check.py" $([[ ${KILN_GATE_STRICT:-0} == 1 ]] && echo --strict) >"$work/gate.log" 2>&1
+rc=$?
+case $rc in
+  0) result gate OK $((SECONDS - t)) "$(tail -1 "$work/gate.log" | sed -E 's/^gate-check: OK( \(strict\))?: //')" ;;
+  1) result gate FAILED $((SECONDS - t)) "game data outside the Gate (tools/gate/gate_check.py; tag the binder, or the closed exempt classes):"
+     grep -E '^gate-check: FAIL' "$work/gate.log" | head -40
+     failed+=(gate) ;;
+  *) result gate FAILED $((SECONDS - t)) "gate_check.py could not run (exit $rc):"
+     tail -10 "$work/gate.log"
+     failed+=(gate) ;;
 esac
 
 # build
