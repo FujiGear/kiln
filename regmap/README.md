@@ -33,7 +33,8 @@ Adding a registry (schema, mapping, back-ends, proof, tests, and the pitfalls th
                "keyMember": "",               // stations: with "key": "items", the member whose 32-bit item id names the
                                               // entry (the item that builds it); none, or an item no items entry has: the
                                               // name rules ("unnamed")
-               "withComponent": [] },         // creatures: only the templates holding one of these components (by type name)
+               "withComponent": [],           // creatures, storage: only the templates holding one of these components (by type name)
+               "traits": {} },                // storage: a Kiln trait by the components a template holds ({"container": ["InventorySetup"]})
   "rows": {
     "maxStack": { "paths": ["maxStackSize"], "conv": "int", "read": "worldLoad", "backend": "live", "clientNeeds": true,
                   "evidence": "docs/re/content.md (StackClamp)" },
@@ -101,6 +102,8 @@ and kilnctl adds it to the reflection it dumps). An eventTime row is resolved ov
 over the sorted copy Kiln points the list at after a time change.
 | position | a world position's axis (a signed 64-bit 32.32 fixed-point number, `keen::WorldPosition`'s x, y, z) | metres |
 | flag | a bitmask member; `values` maps one Kiln name to one of its bits, read-only (no writer of one bit yet) | true when that bit is set (creatures.tameable) |
+| hasComponent | one template component by type name (dev.32, `storage.craftingStock`, `storage.water`); `needs`: the components a template must hold to be given it | true when the template holds it; the boot back-end adds it (zeroed, as a resource patch's `addComponents`) or removes it on its copy, and refuses an entry without every `needs` component |
+| nodeLinks | [the entry's incoming link ids, its outgoing link ids] (dev.32, `skills.links`), read-only | the Kiln ids of the entries that share a link id with it, one in each direction's list |
 
 **Hooks registries** (`"kind": "hooks"`, since dev.32: `limits`). Some limits are not data but numbers in the game's code (the
 16 of the altar check, the 50 m of the gifting check). A hooks registry has one entry and no resource; each row's single path

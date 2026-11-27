@@ -47,7 +47,7 @@ registry has a breaking step yet: every schema is 0.1.x (balance 0.1.1 widened a
 | `creatures` | every creature (enemies, wildlife, farm animals, villagers): level, faction, size, health and damage scaling, resistances, speeds, random loot, sight, a wild animal's taming steps; its kind, arsenal, tameable and favourite bait read-only (since 0.2.0-dev.32) | [creatures.md](creatures.md) |
 | `arsenals` | the enemies' arsenals: each attack's chance, threat and ranges (since 0.2.0-dev.32) | [arsenals.md](arsenals.md) |
 | `perks` | every perk: the value it grants, the armour and damage bonus of the simple perks (since 0.2.0-dev.32) | [perks.md](perks.md) |
-| `skills` | the skill tree's nodes: their cost in skill points; levels, kind, class and unlocked ability read-only (since 0.2.0-dev.32) | [skills.md](skills.md) |
+| `skills` | the skill tree's nodes: their cost in skill points, how much each gives and how that grows with its level; levels, kind, class, linked nodes and unlocked ability read-only (since 0.2.0-dev.32) | [skills.md](skills.md) |
 | `stations` | the crafting stations (workbench, production stations, villagers' stations), read-only; a recipe names its station (since 0.2.0-dev.32) | [stations.md](stations.md) |
 | `buffs` | every buff and debuff: duration, what applying it again does (since 0.2.0-dev.32) | [buffs.md](buffs.md) |
 | `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays and applies a buff (since 0.2.0-dev.32) | [abilities.md](abilities.md) |
@@ -55,6 +55,7 @@ registry has a breaking step yet: every schema is 0.1.x (balance 0.1.1 widened a
 | `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (since 0.2.0-dev.32) | [difficulty.md](difficulty.md) |
 | `limits` | limits the game's code holds as fixed numbers: the most Flame Altars, the gifting distance; Kiln's own hooks answer the game's checks (since 0.2.0-dev.32) | [limits.md](limits.md) |
 | `lootRules` | the world-wide random-loot rules: the rarity weights of rolls whose table sets none (one entry, `game:loot`; 0.2.0-dev.32) | [lootRules.md](lootRules.md) |
+| `storage` | what a base's containers give its crafting: which are its crafting stock (its linked storage, from the next start), which take area deposits (at once); its water sources read-only (since 0.2.0-dev.32) | [storage.md](storage.md) |
 | `randomLoot` | every random loot table: its level rules (level, offset, random range) and its own rarity weights; `game:labels_*` serve enemies and generic containers, `game:world_*` the chests placed in the world (0.2.0-dev.32) | [randomLoot.md](randomLoot.md) |
 
 `buffs` and `abilities` (dev.32) are kiln.gamedata's data under Kiln names: the same buffs and sequences a data pack's
@@ -207,6 +208,7 @@ results remain snapshots. A resolved `Registry.Read(view => ...)` frame is expir
 | `drops`, `balance`, `world`, `difficulty`, `limits` | Not supported | Not supported; ordinary mapped field/list edits remain separate. |
 | `skills` | Not supported: a mod adds skill nodes through Kiln's skill tree service ([skills.md](../../services/skills.md)), which keeps characters' saves valid with or without it | Not supported: a character whose save holds a removed node, or a node linked to it, would get the game's free reset of the whole tree |
 | `stations` | Not supported: the game reads its stations once at start and every placed station names one; add a station as a placeable block | Not supported: placed stations in a saved world name it. Hide its recipes instead (`recipes` remove with `where: {station: ...}`) |
+| `storage` | Not supported: entries are the game's templates; a new container is a template of its own (a kiln.gamedata clone or a block), made crafting stock here by its id | Not supported: placed containers need their template. `craftingStock: false` takes a container out of the base's stock |
 
 A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
 added to this registry (A mod adds skill nodes through Kiln's skill tree service ...)`); each registry's page lists it under
@@ -485,10 +487,31 @@ A station (`stations`, since 0.2.0-dev.32) is what a recipe names: the workbench
 villager's crafting station. A station's recipes are the recipes that name it (`recipes.station`), so a selector over recipes
 picks them; the stations themselves are read-only on this build. One station can have many placed forms (the game has 17 for
 the workbench), so what a placed chest or station does for its base is not a station's data: which containers count as a
-base's crafting stock (the Magic chests) and which take area deposits are the containers' templates. No registry maps them yet;
-until one does, a boot resource patch copies the Magic chest's crafting stock onto a template
-([resource-patches.md](../resource-patches.md), its `copyComponents` example), and `Bases.Storage(id, deposit: true)` in Kiln.Blocks
-lists the placed containers that take deposits ([stations.md](../../services/stations.md)).
+base's crafting stock (the Magic chests) and which take area deposits are the containers' templates, the `storage` registry
+(since 0.2.0-dev.32, [storage.md](storage.md)):
+
+- `craftingStock` makes a container (any template with an inventory: a chest, a production station, a villager) part of its
+  base's linked storage, or takes the game's own out of it. It is a restart field: the game decides which placed things are
+  stock when it loads the templates, so a change applies from the next start, to every placed container of the template, also
+  in a saved world; what a container holds stays in it either way. An entry without an inventory (a well) is refused.
+- `areaDeposit` is a crafting stock container's switch for the quick stack station's area deposit, read at every deposit
+  (`now`). A container that is not crafting stock has none: it reads null and an edit of it is refused for that entry, so a
+  pack makes a container crafting stock and gives it area deposits in one section (two edits). A player's own switch on one
+  placed container still decides for that container.
+- `water` (read-only): the wells and water barrels a base's seedling beds and recipes draw water from.
+- A crafting stock container counts for the base whose build zone it stands in; the zone sizes are `balance.buildzoneSizesPerAltarLevel`.
+
+```json
+{ "format": 1, "registry": { "alter": [
+  { "registry": "storage", "select": { "id": "game:prop_decoration_t*_storage_*", "has": ["container"] }, "field": "craftingStock", "op": true },
+  { "registry": "storage", "select": { "id": "game:prop_decoration_t*_storage_*", "has": ["container"] }, "field": "areaDeposit", "op": true } ] } }
+```
+
+The older paths keep working below the registry: a boot resource patch that copies the Magic chest's crafting stock onto a
+template ([resource-patches.md](../resource-patches.md), its `copyComponents` example; EMBER's area deposit) is an older writer
+under `craftingStock`, a `templates` section's `InventoryCraftingStock.canReceiveAreaDeposit` one under `areaDeposit`.
+`Bases.Storage(id, deposit: true)` in Kiln.Blocks lists the placed containers that take deposits
+([stations.md](../../services/stations.md)).
 
 ### What a joined client sees
 
@@ -517,6 +540,23 @@ server's unlock check decides). Nodes a mod **adds** through kiln.skills (`skill
 entries: each side builds them from its own files, and a joined client sees a changed definition only after rejoining with
 matching files ([data-pack caveat](../../services/content.md#multiplayer-registry-and-skills-edits)).
 
+`skills.amount` and `skills.amountPerLevel` (0.2.0-dev.32) are a node's amount config (what the node gives: an attribute node's
++1, a passive's 0.2 for 20 %) and, for a node with levels, how much it grows at each level. They go the same way as the cost
+(kiln.gamedata's skills slot, ContentSync), but the game reads them when the node's effect **starts**: when a character
+unlocks the node and when the character comes into a world. An effect that is already running keeps what it started with
+until then, as a perk's value does. A node with levels has its amount in `amountPerLevel` (its `amount` is 0); a node without
+such an amount (a root, most active skills) reads `null` for both, and an attribute node reads `null` for `amountPerLevel`:
+an edit of a node without the value is refused for that node alone, so select the nodes that have it (`"has": ["grows"]`
+for the growth, `"where": {"kind": "attribute"}` for attribute nodes). A whole-number amount takes whole numbers only (a
+fraction is refused, never rounded). `skills.links` (read-only) lists the nodes a node is linked with: a node can be
+unlocked once one of them is.
+
+```json
+{ "format": 1, "registry": { "alter": [
+  { "registry": "skills", "select": { "id": "game:skill_*", "where": { "kind": "attribute" } }, "field": "amount", "op": { "mul": 2 } },
+  { "registry": "skills", "select": { "id": "game:skill_*", "has": ["grows"] }, "field": "amountPerLevel", "op": { "mul": 1.5 } } ] } }
+```
+
 ### Registry-only packs: choosing `clients`
 
 `clients: "kiln"` always bars vanilla clients by the normal join policy, even if every edit is server-only. For a
@@ -535,8 +575,9 @@ For `items`, `rolled`, `socket` and the read-only `hasDamage` / `hasArmor` are `
 mapping (`staminaCost` follows ContentSync like `manaCost`: the server charges it, but a client's tooltip and prediction
 read their own copy); `block`, `comfort` and `fuel.burnTime` are `unknown` until their read timing is proven. Other item
 fields follow ContentSync. `recipes.station` is read-only/server-only; the remaining recipe fields sync except
-`unlock`. `loot`/`drops` never require a client copy. `skills.cost` follows ContentSync; the other `skills` fields and every
-`stations` field are read-only. The generated pages are the per-field reference.
+`unlock`. `loot`/`drops` never require a client copy. `skills.cost`, `amount` and `amountPerLevel` follow ContentSync; the other
+`skills` fields and every `stations` field are read-only. `storage.areaDeposit` follows ContentSync (a client's inventory
+screen shows the switch); `storage.craftingStock` is `restart` (each side's own start: `clients: "mod"`, `side: "both"`). The generated pages are the per-field reference.
 
 `kiln lint` / `kiln-manage lint` reports `KL213` for a registry-only pack whose effective `clients` requirement differs
 from those fields, with a suggested value. It does not silently change admission, lower a mixed/code mod's policy, or
@@ -940,6 +981,7 @@ How a game entry's stable name is made (each registry's page repeats its own rul
 | drops | see "Drop tables" below | 420 tables |
 | balance | `game:balance` (one entry) | 1 |
 | skills | `skill_<node id, 8 hex>` (a node has no debug name; kiln.gamedata's and the catalogs' name) | 243 nodes |
+| storage | the id of its template (the template's debug name in lower case; `template_<first 8 hex digits of its GUID>` when it has none), the same id the creatures registry gives a template | 608 templates (595 with an inventory, 13 water sources); one name held by two templates: the second gets `~<GUID8>` |
 | stations | the id of the item that builds the station (a villager's: the villager's item); `station_<station id, 8 hex>` when it has none | 51 stations, 7 without an item; no two share an item |
 | world | `game:world` (one entry: the world's scene; the game's menu and character scenes are not entries) | 1 |
 | difficulty | `game:difficulty` (one entry) | 1 |
