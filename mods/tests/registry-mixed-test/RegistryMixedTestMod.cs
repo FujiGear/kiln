@@ -16,7 +16,7 @@
 // x3 (x6), the section removed (the old pack's x2 alone: no residue), the section back (x8). The C# edit stays throughout.
 // dev.32: the same for a creature's sight, an arsenal's first attack's range and a perk's armour over the older mod's old
 // gamedata sections (templates x2, arsenals +1, perks x2): x1.5 (x3), 9, x3 (x6) at the world load, gone with the section.
-// dev.32 round 2: a burn's duration, magnitude and tick interval (buffs), the Fireball cast's release and length (abilities), its
+// dev.32 round 2: a burn's duration, magnitude and tick interval (buffs; R2d: a raw map key, buffs.configs), the Fireball cast's release and length (abilities), its
 // projectile's lifetime (impacts) and its spell's launch speed (items.launch), each over the older mod's old path.
 // With <data>/old-only present (the compat runner's baseline session) the mod does nothing of the registry's and checks
 // only the old pack. Lines "registry-mixed-test: PASS/FAIL ..." and "registry-mixed-test: DONE pass=N fail=M" in kiln.log.
@@ -126,6 +126,9 @@ public sealed unsafe class RegistryMixedTestMod : Mod
         Check(Near(Gd(b, "defaultLifeTime"), registry ? 2 * d0 + 1 : 2 * d0), $"{when}: buffs.duration {(registry ? "+1 s over the old pack's x2" : "the old pack's x2 alone")}: {Gd(b, "defaultLifeTime")} (game {d0})");
         Check(Near(Gd(b, "impactValues.0xfe2ff8bc"), registry ? 3 * m0 : 2 * m0), $"{when}: buffs.magnitude {(registry ? "x1.5 composed on the old pack's x2" : "the old pack's x2 alone")}: {Gd(b, "impactValues.0xfe2ff8bc")} (game {m0})");
         Check(Near(Gd(b, "impactValues.0x765574f2"), registry ? 0.3 : 0.6), $"{when}: buffs.tick.interval {(registry ? "x0.5 over the old pack's 0.6 s" : "the old pack's 0.6 s alone")}: {Gd(b, "impactValues.0x765574f2")}");
+        // dev.32 R2d: the raw map (buffs.configs), one key by the game's id: x1.5 composed on the old pack's x2 of the same config
+        double a0 = Gd0(b, "impactValues.0xf76e2e08");
+        Check(Near(Gd(b, "impactValues.0xf76e2e08"), registry ? 3 * a0 : 2 * a0), $"{when}: buffs.configs.0xf76e2e08 {(registry ? "x1.5 composed on the old pack's x2" : "the old pack's x2 alone")}: {Gd(b, "impactValues.0xf76e2e08")} (game {a0})");
         var cast = Content.Sequences.Get(Cast);
         double l0 = Gd0(cast, "length");
         Check(Near(Gd(cast, Release), registry ? 0.4 : 0.5), $"{when}: abilities.timing.release {(registry ? "x0.8 over the old pack's 0.5 s" : "the old pack's 0.5 s alone")}: {Gd(cast, Release)}");

@@ -9,7 +9,7 @@
 #         (section edited, removed, restored), registry-compat-test dumps at the world load and after each reload.
 # dev.32: the older mod's pack also edits a creature template, an arsenal and a perk through the old gamedata sections, and the
 # section edits them through the creatures, arsenals and perks registries (the fields allowed in the old-vs-full diff); since
-# round 2 also a burn's buff record, the Fireball cast, its projectile's template and its spell item (buffs, abilities, impacts,
+# round 2 also a burn's buff record (R2d: a raw map key of it too, buffs.configs), the Fireball cast, its projectile's template and its spell item (buffs, abilities, impacts,
 # items.launch).
 # Then compat.py: every resource of the registries' types is byte-identical to the game's archive (a Kiln-off boot) except
 # keen::BalancingTable (the old patch and the registry's boot writes); old vs full differ only in the fields the registry
@@ -68,6 +68,7 @@ step python3 -I "$C" diff --before "$O1" --after "$F1" --allow "$BAL" \
   --allow-field skills:0x4475e8dd.costs \
   --allow-field buffs:buff_748645cd.defaultLifeTime --allow-field buffs:buff_748645cd.impactValues.0xfe2ff8bc \
   --allow-field buffs:buff_748645cd.impactValues.InitialWaitTime \
+  --allow-field buffs:buff_748645cd.impactValues.0xf76e2e08 --allow-field buffs:buff_748645cd.impactValues.AdditionalTimeValue \
   --allow-field sequences:Attack_Player_Staff_FixedAnim_Fireball_fast.length \
   --allow-field "sequences:Attack_Player_Staff_FixedAnim_Fireball_fast.events[7].time" \
   --allow-field "sequences:Attack_Player_Staff_FixedAnim_Fireball_fast.events[11].time" \

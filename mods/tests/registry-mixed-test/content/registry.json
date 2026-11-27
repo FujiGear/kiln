@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals, perks, skills, buffs, abilities, impacts and items.launch over the old pack's gamedata sections",
+  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals, perks, skills, buffs (a raw map key too, buffs.configs), abilities, impacts and items.launch over the old pack's gamedata sections",
   "registry": {
     "alter": [
       {
@@ -95,6 +95,16 @@
         "field": "tick.interval",
         "op": {
           "mul": 0.5
+        }
+      },
+      {
+        "registry": "buffs",
+        "select": {
+          "id": "game:buff_748645cd"
+        },
+        "field": "configs.0xf76e2e08",
+        "op": {
+          "mul": 1.5
         }
       },
       {
