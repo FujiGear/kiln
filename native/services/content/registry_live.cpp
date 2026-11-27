@@ -145,6 +145,7 @@ struct LiveState {
     std::map<registry::FieldRef, LiveField> read_fields;
     bool read_capture = false;                   // a pass read: put() keeps each slot's evaluation (review4 NS5)
     std::map<uintptr_t, LayerEval> read_evals;
+    std::map<uintptr_t, LayerEval> read_stack_evals;  // the same for the stack band (generation-1 rows, the Gate)
     const Entry* initializing_entry = nullptr; // unpublished, private clone; store_mutex protects this scoped override
     const Schema* initializing_schema = nullptr;
     registry::EntryRef initializing_ref;
@@ -167,7 +168,8 @@ struct LiveState {
             std::shared_ptr<const LayerEval> eval;
             std::string source, mod;
             bool gate = false;   // store_set_gate once put (an optional enum's switch)
-            bool ok = false;     // evaluated: `want` over `below` (the value under the registry's band when it was evaluated)
+            uint8_t band = 0;    // the Gate: 0 the registry band (generation-0 rows), 1 the stack band (generation-1 rows)
+            bool ok = false;     // evaluated: `want` over `below` (the value under the layer's band when it was evaluated)
             SlotBytes below{}, want{};
         };
         std::vector<Put> puts;
@@ -240,6 +242,13 @@ const char* entry_word(const std::string& registry) {
 }
 
 std::string num_key(const std::string& registry, uint32_t num) { return registry + "|" + std::to_string(num); }
+
+// The Gate: a mod's generation this start (the stage's order rows); 0 for a mod they do not name.
+uint8_t generation_of(const std::string& mod) {
+    if (!g.in) return 0;
+    const auto it = g.in->generations.find(mod);
+    return it == g.in->generations.end() ? 0 : it->second;
+}
 
 std::vector<const ChainRow*> registry_rows(const registry::FieldOutcome& fo) {
     std::vector<const ChainRow*> out;
@@ -384,7 +393,10 @@ gear::Constants constants() {
 // One field's binding: what every evaluated layer of it shares.
 struct Binding {
     registry::FieldRef ref;
-    std::vector<ChainRow> rows;  // the registry rows, in chain order
+    std::vector<ChainRow> rows;  // the registry rows, in chain order (of one generation: band)
+    // The Gate (DESIGN 3.2): 0 = generation-0 rows, one evaluated layer in the registry band over the packs (as before the
+    // Gate); 1 = generation-1 rows, one evaluated layer in the store's stack band over everything below it, code included.
+    uint8_t band = 0;
     FieldSpec spec;
     std::optional<rmap::Row> row;  // empty: a raw member
     uint32_t kind = 0;
@@ -402,6 +414,13 @@ std::string source_of(const Binding& b) {
     return (r.mod.empty() ? r.who : r.mod) + ": " + r.source + " (registry " + b.ref.registry + "[" + b.ref.id + "]." + b.ref.field + ")";
 }
 
+// The value a layer of band is computed over, at another slot of the same field (a list's other elements, an optional enum's
+// other half): below the registry band for generation-0 rows (as before the Gate), below the stack band for generation-1 rows.
+bool below_band(uint8_t band, uintptr_t addr, uint8_t n, uint8_t* out) {
+    return band ? store_below_stack(addr, n, out) : store_below_registry(addr, n, out);
+}
+uint64_t band_seq(uint8_t band, uint32_t ordinal) { return band ? stack_seq(ordinal) : registry_seq(ordinal); }
+
 // A prepared turn's put (g.planning): what store_put_eval would refuse (a slot it cannot read, one of another size) is refused
 // the same; the layer is kept for the turn to put when it lands.
 bool plan_put(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int32_t field_index, int32_t sub, uintptr_t addr, uint8_t n, LayerEval ev) {
@@ -411,7 +430,7 @@ bool plan_put(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int
     LiveState::Planning::Put p;
     p.addr = addr, p.kind = kind, p.id = id, p.field = field_index, p.sub = sub, p.n = n;
     p.eval = std::make_shared<const LayerEval>(std::move(ev));
-    p.source = source_of(*b), p.mod = b->rows.back().mod;
+    p.source = source_of(*b), p.mod = b->rows.back().mod, p.band = b->band;
     g.planning->puts.push_back(std::move(p));
     return true;
 }
@@ -419,23 +438,23 @@ bool plan_put(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int
 bool put(const std::shared_ptr<Binding>& b, int32_t field_index, int32_t sub, uintptr_t addr, uint8_t n, LayerEval ev) {
     if (g.reading) {
         if (g.initializing_entry) g.initialize_evals.insert_or_assign(addr, std::make_pair(n, std::move(ev)));
-        else if (g.read_capture) g.read_evals.insert_or_assign(addr, std::move(ev));
+        else if (g.read_capture) (b->band ? g.read_stack_evals : g.read_evals).insert_or_assign(addr, std::move(ev));
         return true;
     }
     if (g.planning) return plan_put(b, b->kind, b->entry.id, field_index, sub, addr, n, std::move(ev));
     LayerModScope scope(b->rows.back().mod);
-    return store_put_eval(registry_owner(), registry_seq(++g.ordinal), b->kind, b->entry.id, field_index, sub, addr, n, std::move(ev), source_of(*b));
+    return store_put_eval(registry_owner(), band_seq(b->band, ++g.ordinal), b->kind, b->entry.id, field_index, sub, addr, n, std::move(ev), source_of(*b));
 }
 
 bool put_at(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int32_t field_index, int32_t sub, uintptr_t addr, uint8_t n, LayerEval ev) {
     if (g.reading) {
         if (g.initializing_entry) g.initialize_evals.insert_or_assign(addr, std::make_pair(n, std::move(ev)));
-        else if (g.read_capture) g.read_evals.insert_or_assign(addr, std::move(ev));
+        else if (g.read_capture) (b->band ? g.read_stack_evals : g.read_evals).insert_or_assign(addr, std::move(ev));
         return true;
     }
     if (g.planning) return plan_put(b, kind, id, field_index, sub, addr, n, std::move(ev));
     LayerModScope scope(b->rows.back().mod);
-    return store_put_eval(registry_owner(), registry_seq(++g.ordinal), kind, id, field_index, sub, addr, n, std::move(ev), source_of(*b));
+    return store_put_eval(registry_owner(), band_seq(b->band, ++g.ordinal), kind, id, field_index, sub, addr, n, std::move(ev), source_of(*b));
 }
 
 const Schema& binding_schema(uint32_t kind) { return g.initializing_schema ? *g.initializing_schema : reg(kind).schema; }
@@ -556,8 +575,8 @@ void bind_optional_enum(const std::shared_ptr<Binding>& b, const Field* swf, con
     // the field's value over the values below the registry, `mine` (0: the switch, 1: the enum) taken from the slot evaluated
     auto value = [b, sw, en, base](int mine, const uint8_t* below, std::string* why) -> std::optional<Value> {
         uint8_t swb[kSlotBytes] = {}, enb[kSlotBytes] = {};
-        if (mine == 0) std::memcpy(swb, below, sw.bytes); else store_below_registry(base + sw.offset, sw.bytes, swb);
-        if (mine == 1) std::memcpy(enb, below, en.bytes); else store_below_registry(base + en.offset, en.bytes, enb);
+        if (mine == 0) std::memcpy(swb, below, sw.bytes); else below_band(b->band, base + sw.offset, sw.bytes, swb);
+        if (mine == 1) std::memcpy(enb, below, en.bytes); else below_band(b->band, base + en.offset, en.bytes, enb);
         const rmap::Row* row = b->row ? &*b->row : nullptr;
         const Value v = registry::evaluate(b->rows, optional_kiln(sw, en, row, swb, enb), b->spec);
         if (v.kind != Value::Text) return *why = "an optional enum's value is one name", std::nullopt;
@@ -804,11 +823,11 @@ void bind_drops(const std::shared_ptr<Binding>& b) {
     std::vector<Field> fs;
     for (const Field* f : fields) fs.push_back(*f);
     // the whole list's value, the slot being evaluated taken from its own value below
-    auto list_at = [refs, fs](size_t mine_stack, size_t mine_leaf, const uint8_t* below) {
+    auto list_at = [refs, fs, band = b->band](size_t mine_stack, size_t mine_leaf, const uint8_t* below) {
         return drop_value(refs, fs, [&](size_t j, size_t k) {
             SlotBytes bytes{};
             if (j == mine_stack && k == mine_leaf) std::memcpy(bytes.data(), below, fs[k].bytes);
-            else store_below_registry(refs[j].addr + fs[k].offset, fs[k].bytes, bytes.data());
+            else below_band(band, refs[j].addr + fs[k].offset, fs[k].bytes, bytes.data());
             return bytes;
         });
     };
@@ -889,7 +908,7 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
         for (int i = 0; i < 5; ++i) {
             uint8_t gb[16] = {};
             if (i == ref_slot) std::memcpy(gb, below, 16);
-            else store_below_registry(base + refs[i].offset, 16, gb);
+            else below_band(b->band, base + refs[i].offset, 16, gb);
             if (!zero_bytes(gb, 16)) l.push_back(perk_value(gb));
         }
         const Value v = registry::evaluate(b->rows, Value::of_list(std::move(l)), b->spec);
@@ -909,7 +928,7 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
         const Field rf = refs[i];
         LayerEval id_ev = [b, result, i, rf, base](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
             uint8_t own[16] = {};
-            store_below_registry(base + rf.offset, 16, own);
+            below_band(b->band, base + rf.offset, 16, own);
             std::vector<Value> l;
             if (!result(i, own, &l, why)) return fail(b, *why);
             uint32_t id = 0;
@@ -966,7 +985,7 @@ void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path) {
     LayerEval tip = [b, vf, at, format](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         uint8_t now[kSlotBytes] = {}, under[kSlotBytes] = {};
         store_effective(at, vf.bytes, now);
-        store_below_registry(at, vf.bytes, under);
+        below_band(b->band, at, vf.bytes, under);
         if (std::memcmp(now, under, vf.bytes) == 0) {  // the registry changes nothing here: the row as it is below
             std::memcpy(out, below, 4);
             return true;
@@ -1067,10 +1086,10 @@ void bind_section_impact(const std::shared_ptr<Binding>& b, const GdValueSlot& s
     if (!s.tip) return;
     const uintptr_t at = s.addr;
     const uint8_t format = s.tip_format;
-    LayerEval tip = [vf, at, format](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+    LayerEval tip = [vf, at, format, band = b->band](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         uint8_t now[kSlotBytes] = {}, under[kSlotBytes] = {};
         store_effective(at, vf.bytes, now);
-        store_below_registry(at, vf.bytes, under);
+        below_band(band, at, vf.bytes, under);
         if (std::memcmp(now, under, vf.bytes) == 0) {  // the registry changes nothing here: the row as it is below
             std::memcpy(out, below, 4);
             return true;
@@ -1112,7 +1131,7 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
     const std::shared_ptr<const std::vector<std::vector<GdValueSlot>>> slots = all;  // shared by every slot's layer, never copied per slot
     const auto leaf_list = std::make_shared<const std::vector<Leaf>>(leaves);
     // the whole list's value, the slot being evaluated taken from its own value below
-    auto list_at = [slots, leaf_list](size_t mine_i, size_t mine_k, const uint8_t* below) {
+    auto list_at = [slots, leaf_list, band = b->band](size_t mine_i, size_t mine_k, const uint8_t* below) {
         std::vector<Value> list;
         for (size_t i = 0; i < slots->size(); ++i) {
             std::vector<std::pair<std::string, Value>> el;
@@ -1120,7 +1139,7 @@ void bind_section_list(const std::shared_ptr<Binding>& b, uint32_t section, cons
                 const GdValueSlot& sk = (*slots)[i][k];
                 SlotBytes bytes{};
                 if (i == mine_i && k == mine_k) std::memcpy(bytes.data(), below, sk.f.bytes);
-                else store_below_registry(sk.addr, sk.f.bytes, bytes.data());
+                else below_band(band, sk.addr, sk.f.bytes, bytes.data());
                 el.emplace_back((*leaf_list)[k].name, to_kiln(sk.f, nullptr, (*leaf_list)[k].spec, bytes.data()));
             }
             list.push_back(make_struct(std::move(el)));
@@ -1173,7 +1192,7 @@ void bind_event_time(const std::shared_ptr<Binding>& b, const std::vector<GdValu
         LayerEval ev = [b, fa, anchor, s, i](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
             uint8_t under_b[kSlotBytes] = {};
             if (i == 0) std::memcpy(under_b, below, fa.bytes);
-            else if (!store_below_registry(anchor, fa.bytes, under_b)) return fail(b, *why = "the ability's first such moment is not readable");
+            else if (!below_band(b->band, anchor, fa.bytes, under_b)) return fail(b, *why = "the ability's first such moment is not readable");
             const Value under = to_kiln(fa, nullptr, b->spec, under_b);
             const Value v = registry::evaluate(b->rows, under, b->spec);
             if (!in_range(b->spec, v, why) || !to_game(s.f, nullptr, b->spec, v, out, why, kiln_field_name(b->ref))) return fail(b, *why);
@@ -1255,9 +1274,9 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
     refuse(fr, rows, "the live back-end does not write " + rw.conv + " fields yet");
 }
 
-void bind(const registry::FieldRef& fr, const registry::FieldOutcome& fo) {
-    const std::vector<const ChainRow*> rows = registry_rows(fo);
-    if (rows.empty()) return;  // only older writers: nothing of the registry's
+// One generation's rows of a field (DESIGN 3.2): band 0 in the registry band, band 1 in the stack band.
+void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, const std::vector<const ChainRow*>& rows, uint8_t band) {
+    if (rows.empty()) return;  // only older writers, or no row of this generation: nothing of the registry's here
     const registry::RegistrySpec* rs = g.in->schema->registry(fr.registry);
     const bool raw = registry::is_raw_field(fr.field);
     const FieldSpec* spec = raw ? (fo.raw_spec ? &*fo.raw_spec : nullptr) : rs ? rs->field(fr.field) : nullptr;
@@ -1265,6 +1284,7 @@ void bind(const registry::FieldRef& fr, const registry::FieldOutcome& fo) {
     if (spec->applies == registry::Applies::Restart) return;  // the boot back-end's (S10)
     auto b = std::make_shared<Binding>();
     b->ref = fr;
+    b->band = band;
     for (const ChainRow* r : rows) b->rows.push_back(*r);
     b->spec = *spec;
     b->kind = kind_of(fr.registry);
@@ -1348,6 +1368,18 @@ void bind(const registry::FieldRef& fr, const registry::FieldOutcome& fo) {
     if (conv == "impactConfig" && b->kind == KILN_CONTENT_ITEMS && !rw.paths.empty()) return bind_impact(b, rw.paths[0] + "." + config_path(rw.config));
     if (conv == "unlock" && b->kind == KILN_CONTENT_RECIPES) return bind_unlock(b);
     refuse(fr, rows, "the live back-end does not write " + conv + " fields yet");
+}
+
+// The Gate (DESIGN 3.2, owner answer Q1): a field's generation-0 rows are one evaluated layer in the registry band (over the
+// packs, below code: exactly as before the Gate), its generation-1 rows another in the stack band (over everything below,
+// code included). A field with no generation-1 row binds as before, row for row.
+void bind(const registry::FieldRef& fr, const registry::FieldOutcome& fo) {
+    const std::vector<const ChainRow*> all = registry_rows(fo);
+    if (all.empty()) return;  // only older writers: nothing of the registry's
+    std::vector<const ChainRow*> rows[2];
+    for (const ChainRow* r : all) rows[r->generation ? 1 : 0].push_back(r);
+    bind_band(fr, fo, rows[0], 0);
+    bind_band(fr, fo, rows[1], 1);
 }
 
 void put_all() {
@@ -1471,7 +1503,7 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
         std::vector<Write> writes;
     };
     std::map<std::tuple<uint64_t, KilnOwner, std::string>, Writer> writers;
-    std::vector<Write> applied;
+    std::vector<Write> applied, stacked;  // the registry band's bytes (generation-0 rows), the stack band's (generation-1 rows)
     bool blocked = false;
     bool late = false;  // the game's bytes of a slot are not what Kiln last wrote there, and no flush has seen it yet
     for (size_t i = 0; i < field.slots.size(); ++i) {
@@ -1491,9 +1523,9 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
         for (const Layer& layer : slot.layers) {
             Write write{i, {}};
             std::memcpy(write.bytes.data(), layer.bytes, size);
-            if (is_registry_seq(layer.seq)) {
+            if (is_registry_layer_seq(layer.seq)) {
                 if (slot.foreign) blocked = true;
-                else applied.push_back(write);
+                else (is_stack_seq(layer.seq) ? stacked : applied).push_back(write);
                 continue;
             }
             auto [it, added] = writers.try_emplace({layer.seq, layer.owner, layer.source});
@@ -1581,7 +1613,7 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
     if (!skipped && below) {
         Value v = *below;
         for (const ChainRow& c : fo.chain)
-            if (c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) {
+            if ((c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) && c.generation == 0) {
                 if (!first_reg) first_reg = &c;
                 v = registry::evaluate({c}, v, field.spec);
                 chain.push_back(c);
@@ -1642,6 +1674,26 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
             code_top = &chain.back();
         }
     }
+    // The Gate (DESIGN 3.2): generation-1 rows lie in the stack band, above code: each over the value beneath it (what the old
+    // stack gave, code included), then the stack band's bytes as the store holds them
+    bool any_new = false;
+    if (!skipped)
+        if (auto beneath = field.decode(bytes, nullptr)) {
+            Value v = *beneath;
+            for (const ChainRow& c : fo.chain)
+                if ((c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) && c.generation != 0) {
+                    v = registry::evaluate({c}, v, field.spec);
+                    chain.push_back(c);
+                    chain.back().after = v;
+                    any_new = true;
+                }
+            for (const Write& write : stacked) bytes[write.slot] = write.bytes;
+            if (any_new) {
+                if (auto after = field.decode(bytes, nullptr)) chain.back().after = std::move(*after);
+                fo.winner = chain.back().mod;
+                if (code_top) code_top = nullptr;  // code no longer has the last word: no "code wins" line below
+            }
+        }
     // registry-followups 3: a Content.* change made by code sits above registry edits and wins (D1; services/registry.md), and
     // kiln.content computes a data-pack op it was given (mul, add, raiseOnly, ...) on the game's original value, never on what
     // the registry made of it (services/content.md). That is how BigStacks' x4 raiseOnly gave wood logs 1000 over a registry
@@ -1902,6 +1954,7 @@ void compose_changes() {
     for (const auto* change : ordered) {
         registry::ModInput input;
         input.id = change->mod; input.batches = change->batches; input.refused = change->refused;
+        input.generation = generation_of(change->mod);
         if (!change->world_except.empty() && change->except_world == g.world)
             for (auto& batch : input.batches)
                 for (auto& edit : batch.edits)
@@ -3265,6 +3318,7 @@ registry::Result plan_compose(const Plan& p) {
     auto one = [&](const PlanChange& c) {
         registry::ModInput input;
         input.id = c.mod; input.batches = c.batches; input.refused = c.refused;
+        input.generation = p.in->generations.count(c.mod) ? p.in->generations.at(c.mod) : 0;
         if (!c.world_except.empty() && c.except_world == p.world)
             for (auto& batch : input.batches)
                 for (auto& edit : batch.edits)
@@ -3308,7 +3362,9 @@ bool plan_bind(Plan& p) {
         for (size_t j = i; j < std::min(p.out.puts.size(), i + kPlanSlice); ++j) {
             auto& put = p.out.puts[j];
             bool foreign = false;
-            if (!store_registry_input(put.addr, put.n, put.below.data(), &foreign) || foreign) continue;  // not evaluated, as a fold leaves it
+            const bool input = put.band ? store_stack_input(put.addr, put.n, put.below.data(), &foreign)
+                                        : store_registry_input(put.addr, put.n, put.below.data(), &foreign);
+            if (!input || foreign) continue;  // not evaluated, as a fold leaves it
             std::string why;
             put.ok = (*put.eval)(put.below.data(), put.n, put.want.data(), &why);
         }
@@ -3558,7 +3614,7 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
             });
         PreparedLayer l;
         l.addr = put.addr, l.kind = put.kind, l.id = put.id, l.field = put.field, l.sub = put.sub, l.n = put.n;
-        l.seq = registry_seq(++ordinal), l.eval = std::move(put.eval), l.source = std::move(put.source), l.mod = put.mod, l.gate = put.gate;
+        l.seq = band_seq(put.band, ++ordinal), l.eval = std::move(put.eval), l.source = std::move(put.source), l.mod = put.mod, l.gate = put.gate;
         p->layers.push_back(std::move(l));
     }
     p->out.puts.clear();
@@ -3969,8 +4025,8 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         return KILN_ERR_NOT_FOUND;
     }
     struct ReadScope {
-        ReadScope() { g.reading = true; g.read_absent = false; g.read_fields.clear(); g.read_reason.clear(); g.read_evals.clear(); }
-        ~ReadScope() { g.reading = false; g.read_capture = false; g.read_fields.clear(); g.read_evals.clear(); }
+        ReadScope() { g.reading = true; g.read_absent = false; g.read_fields.clear(); g.read_reason.clear(); g.read_evals.clear(); g.read_stack_evals.clear(); }
+        ~ReadScope() { g.reading = false; g.read_capture = false; g.read_fields.clear(); g.read_evals.clear(); g.read_stack_evals.clear(); }
     } scope;
     registry::FieldOutcome identity;
     if (own) {
@@ -3991,7 +4047,9 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         const LiveSlot& slot = it->second.slots[i];
         if (own) {  // the slot's layers with the other mods' rows in place of the registry's layer
             const auto ev = g.read_evals.find(slot.addr);
-            if (!store_effective_without_registry(slot.addr, slot.size, ev != g.read_evals.end() ? &ev->second : nullptr, bytes[i].data()))
+            const auto sev = g.read_stack_evals.find(slot.addr);  // the other mods' generation-1 rows, in the stack band
+            if (!store_effective_without_registry(slot.addr, slot.size, ev != g.read_evals.end() ? &ev->second : nullptr, bytes[i].data(),
+                                                  sev != g.read_stack_evals.end() ? &sev->second : nullptr))
                 return KILN_ERR_UNAVAILABLE;
         } else if (!rd(slot.addr, bytes[i].data(), slot.size)) {
             return KILN_ERR_UNAVAILABLE;

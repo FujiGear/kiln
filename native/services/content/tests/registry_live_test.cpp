@@ -292,12 +292,14 @@ std::function<std::string(KilnOwner)> g_owner_name;  // stage(): RegistryLive::o
 std::vector<registry::RuntimeWrite> g_runtime;      // stage(): RegistryLive::runtime_writes (kiln.assets' records, placed)
 int g_runtime_asked = 0;                            // how often the live back-end asked for them
 std::function<void(RegistryLive&)> g_stage_extra;    // stage(): more base entries, ids and numbers (composed again after it)
+std::map<std::string, uint8_t> g_generations;        // stage(): the Gate's generation of each mod (Kiln.Host's order rows)
 
 void world() {
     g_owner_name = {};
     g_runtime.clear();
     g_runtime_asked = 0;
     g_stage_extra = {};
+    g_generations.clear();
     g_write_limits.clear(); g_before_write = {}; g_after_each_write = {}; g_fail_addrs.clear(); g_integer_impacts.clear();
     g_registry_type_size = [](const char* q) -> uint32_t { return std::string(q) == "keen::KnowledgeQueryData" ? 12u : 0u; };
     std::string e;
@@ -475,7 +477,9 @@ void stage(const std::vector<PackFile>& files, const std::vector<registry::Batch
         if (it == mods.end()) mods.push_back({}), it = mods.end() - 1, it->id = batch.mod;
         it->batches.push_back(batch);
     }
+    for (auto& m : mods) m.generation = g_generations.count(m.id) ? g_generations.at(m.id) : 0;
     RegistryLive in;
+    in.generations = g_generations;
     in.schema = std::make_shared<const registry::Schema>(sc);
     in.on_world_thread = [](uint32_t) { return true; };
     in.regmap = g_regmap;
@@ -1782,6 +1786,82 @@ void rolled_back_start_live() {
           "a plan mod's live change is applied over the plan (" + std::to_string(at<uint32_t>(WOOD_AT)) + ")");
 }
 
+
+// The Gate (DESIGN 3.2-3.4, owner answer Q1): a generation-1 mod's registry rows are one evaluated layer in the store's stack band,
+// above code; a generation-0 mod's stay in the registry band below code, exactly as before. Wood logs: the game's 10.
+void generation_one_rows_stack_above_code() {
+    const registry::FieldRef logs{"items", "game:material_t1_wood_logs", "maxStack"};
+    const std::string bigstacks = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 4, "max": 9999, "raiseOnly": true}}]}})";
+    const std::string pack2000 = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": 2000}]}})";
+    auto code40 = [] {  // BigStacks built before the Gate: Content code, its x4 computed on the game's 10
+        set_owner_label(45, "mod bigstacks");
+        uint8_t b[4] = {40, 0, 0, 0};
+        store_put(45, next_code_seq(), KILN_CONTENT_ITEMS, WOOD, 0, -1, A(WOOD_AT), 4, b, "bigstacks x4 max 9999: items *");
+        store_flush(nullptr);
+    };
+    // generation 0 both: registry 2000, code 40 above it: 40 (today's number)
+    world();
+    g_files = {{"registry-mixed-test/content/a.json", pack2000}};
+    auto files = files_of({{"registry-mixed-test", "registry-mixed-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    code40();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 40, "old mods: code over the registry, as today");
+    Slot slot;
+    check(store_slot_copy(A(WOOD_AT), &slot) && std::none_of(slot.layers.begin(), slot.layers.end(), [](const Layer& l) { return is_stack_seq(l.seq); }),
+          "an old set puts nothing in the stack band");
+    // BigStacks built for the Gate (its x4 a registry edit, generation 1) over the old pack 2000 (generation 0): 8000
+    world();
+    g_generations = {{"bigstacks", 1}};
+    g_files = {{"bigstacks/content/a.json", bigstacks}, {"registry-mixed-test/content/a.json", pack2000}};
+    files = files_of({{"bigstacks", "bigstacks/content/a.json"}, {"registry-mixed-test", "registry-mixed-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 8000, "x4 on the old stack's 2000, though bigstacks loads first: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    check(store_slot_copy(A(WOOD_AT), &slot) && slot.layers.size() == 2 && is_registry_seq(slot.layers[0].seq) && is_stack_seq(slot.layers[1].seq),
+          "one layer in the registry band, one in the stack band");
+    auto row = json_field(logs);
+    check(row["result"] == 8000 && row["winner"] == "bigstacks", "the report: 8000, bigstacks last: " + row.dump());
+    // an old code layer arrives (another old mod's Content.* x4 on the game's 10 = 40): the new mod's x4 goes over it
+    code40();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 160, "a generation-1 x4 over old code's 40: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    row = json_field(logs);
+    const auto& w = row["writers"];
+    check(row["result"] == 160 && row["winner"] == "bigstacks" && w.size() >= 3 && w[w.size() - 1]["mod"] == "bigstacks" &&
+              w[w.size() - 2]["who"] == "bigstacks x4 max 9999: items *",
+          "the report: the code row, then the generation-1 row over it: " + row.dump());
+    bool code_wins = false;
+    for (const registry::Line& l : g_last_report.lines) code_wins = code_wins || (l.field == logs && l.winner == "bigstacks x4 max 9999: items *");
+    check(!code_wins, "no \"code wins\" line: code no longer has the last word");
+    // a pass read without bigstacks' own rows: the old stack (code's 40), the other mod's rows in their bands
+    std::string text;
+    check(registry_live_read("items", "game:material_t1_wood_logs", "maxStack", &text, "bigstacks") == KILN_OK && text == "40", "read without its own rows: " + text);
+    check(registry_live_read("items", "game:material_t1_wood_logs", "maxStack", &text, "registry-mixed-test") == KILN_OK && text == "160",
+          "read without the old mod's rows: code still 40 under the stack: " + text);
+    // the new mod removed: the stack band empties, today's 40 again
+    world();
+    g_files = {{"registry-mixed-test/content/a.json", pack2000}};
+    files = files_of({{"registry-mixed-test", "registry-mixed-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 2000, "old mod alone: 2000");
+    // a pack of 2000 built for the Gate over BigStacks built before it (code 40): 2000
+    world();
+    g_generations = {{"pack2000", 1}};
+    g_files = {{"pack2000/content/a.json", pack2000}};
+    files = files_of({{"pack2000", "pack2000/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    code40();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 2000, "a new absolute above old code: " + std::to_string(at<uint32_t>(WOOD_AT)));
+}
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -1792,6 +1872,7 @@ int main() {
     }
     const std::pair<const char*, void (*)()> tests[] = {
         {"relative_over_packs_and_reload", relative_over_packs_and_reload},
+        {"generation_one_rows_stack_above_code", generation_one_rows_stack_above_code},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},
