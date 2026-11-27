@@ -96,4 +96,22 @@ public sealed class DecorTests : IDisposable
         Assert.False(p.DownedBody.IsNone);
         Assert.Single(_t.World.Decors);
     }
+
+    // lab r2/r3: the revive's placement counted the decorative body at the anchor in the way (NoSafeGround)
+    [Fact]
+    public void A_revive_does_not_count_the_decorative_body_in_the_way_and_replaces_it()
+    {
+        var p = Downed("mod-a:lying");
+        var decor = p.DownedBody.Id;
+        var r = _t.Do(PetRoster.Kind.Revive, _t.A, p.Id, maxStepsOverride: 600);
+        Assert.True(r.Ok, r.Reason);
+        Assert.Contains(decor, _t.World.Excepted);
+        var now = _t.Roster.Get(p.Id)!;
+        Assert.Equal((PetLife.Ready, PetPresence.Live), (now.Life, now.Presence));
+        Assert.True(now.DownedBody.IsNone);
+        Assert.False(_t.World.Bodies.ContainsKey(decor.Value));
+        var retired = _t.World.Log.FindIndex(l => l.StartsWith($"retire {decor.Value} ", StringComparison.Ordinal));
+        var made = _t.World.Log.FindLastIndex(l => l.StartsWith("create ", StringComparison.Ordinal));
+        Assert.True(retired >= 0 && retired < made, string.Join("; ", _t.World.Log));
+    }
 }
