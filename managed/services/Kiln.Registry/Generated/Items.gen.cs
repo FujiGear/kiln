@@ -81,7 +81,7 @@ public sealed partial class ItemEntry : IRegistryEntry
     [RegistryField("items.comfort", RegistryApplies.Now, JoinedClient = "now")]
     public int Comfort { get => RegistryCells.Int(_c, ItemFields.Comfort, _i); set => RegistryCells.Set(_c, ItemFields.Comfort, _i, value); }
 
-    /// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it.</summary>
+    /// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.</summary>
     public ItemLaunch Launch => new(_c, _i);
 
     /// <summary>A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.</summary>
@@ -233,7 +233,7 @@ public sealed partial class ItemFuel
     public global::System.TimeSpan BurnTime { get => RegistryCells.Time(_c, ItemFields.FuelBurnTime, _i); set => RegistryCells.Set(_c, ItemFields.FuelBurnTime, _i, value); }
 }
 
-/// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it.</summary>
+/// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public sealed partial class ItemLaunch
 {
