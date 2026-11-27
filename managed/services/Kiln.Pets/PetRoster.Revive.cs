@@ -143,7 +143,7 @@ internal sealed partial class PetRoster
                 }
                 if (p.Decor is { } lying)
                 {
-                    if (_world.Read(lying).Exists && !_world.Retire(lying, PetChangeCause.Channel)) return;   // tried again next step
+                    if (!_world.Retire(lying, PetChangeCause.Channel)) return;   // tried again next step (also one the world lost: its guard row goes)
                     Mutate(p, Guid.Empty, PetChangeCause.Channel, s => s.Decor = null, bump: false);
                 }
                 var level = rv.Def.Level.Mode == PetLevelMode.OwnerAtSummon ? op.Owner.Level : rv.Def.Level.Mode == PetLevelMode.Fixed ? rv.Def.Level.Level : p.Level;

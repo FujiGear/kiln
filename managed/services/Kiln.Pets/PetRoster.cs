@@ -643,7 +643,9 @@ internal sealed partial class PetRoster
 
     /// <summary>Every step: a decorative body lies only while its pet is downed at that anchor with its owner in game and its
     /// definition loaded; it is held still, and retired the step that stops being so (a revive, a dismiss, a release, a
-    /// re-anchor, a logout, an unload). One that is gone is forgotten.</summary>
+    /// re-anchor, a logout, an unload). One the world lost is retired all the same (its guard row and broker binding, which
+    /// the native guard matches by world and entity id, go only with the retirement: never left for the next creature that
+    /// gets the id).</summary>
     private void TidyDecor()
     {
         foreach (var p in _pets.Values)
@@ -653,7 +655,7 @@ internal sealed partial class PetRoster
                        _world.OnlineOwner(p.Owner) is not null && PetsRuntime.Definition(p.Definition) is not null &&
                        _world.Read(d) is { Exists: true } r && r.Position.DistanceTo(a) <= 2;
             if (keep && _world.HoldDecor(d)) continue;
-            if (_world.Read(d).Exists && !_world.Retire(d, PetChangeCause.Request)) continue;   // tried again next step
+            if (!_world.Retire(d, PetChangeCause.Request)) continue;   // tried again next step
             Mutate(p, Guid.Empty, PetChangeCause.Request, s => s.Decor = null, bump: false);
         }
     }

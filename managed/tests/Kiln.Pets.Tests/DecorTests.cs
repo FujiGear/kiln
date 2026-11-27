@@ -97,6 +97,21 @@ public sealed class DecorTests : IDisposable
         Assert.Single(_t.World.Decors);
     }
 
+    // review of PETS-2: a decorative body the world lost (another mod destroyed it, a cleanup) was forgotten without being
+    // retired. Its Staging guard row, which the native guard matches by world and entity id, stayed: the next creature the
+    // game gave that id was invulnerable and harmless; its broker binding and the pet-body mark Kiln.Blocks reads stayed too
+    [Fact]
+    public void A_decorative_body_the_world_lost_is_still_retired()
+    {
+        var p = Downed("mod-a:lying");
+        var decor = p.DownedBody.Id.Value;
+        _t.World.Bodies.Remove(decor);   // gone without Kiln
+        _t.Step(2);
+        Assert.True(_t.Roster.Get(p.Id)!.DownedBody.IsNone);
+        Assert.Contains(_t.World.Log, l => l.StartsWith($"retire {decor} ", StringComparison.Ordinal));
+        Assert.Equal(PetPresence.RecoveryAnchor, _t.Roster.Get(p.Id)!.Presence);   // the bodyless anchor stays
+    }
+
     // lab r2/r3: the revive's placement counted the decorative body at the anchor in the way (NoSafeGround)
     [Fact]
     public void A_revive_does_not_count_the_decorative_body_in_the_way_and_replaces_it()
