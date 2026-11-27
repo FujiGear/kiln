@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+// Cost of G1b's parts on the host (-O2, no sanitizers; DESIGN 9.1, 9.2): staging and loading 16,000 saved records (a save's
+// share on the tick thread), a pump with 16,000 waiting keys, and the server's view pass (every 250 ms) for 64 peers
+// with 10,000 holds and with none. Prints the numbers; fails only when a pass is wildly over budget (a regression, not a
+// tight bound: runners differ). Run by test-gate-net.sh.
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "nlohmann/json.hpp"
+#include "../src/services/gate_save.cpp"
+#include "../src/services/gate_net.cpp"
+
+namespace {
+using clk = std::chrono::steady_clock;
+double ms(clk::time_point a) { return std::chrono::duration<double, std::milli>(clk::now() - a).count(); }
+
+using namespace kiln::gate_save;
+struct BenchCore final : kiln::gate_save::Core {
+    std::vector<LiveRecord> live;
+    std::vector<std::string> registries() override { return {"creatureState"}; }
+    bool fields(const std::string& r, FieldTable& t) override {
+        t.registry = r;
+        t.schema = "0.1.0";
+        t.fields = {{7, "attributes.stamina", 2}};
+        return true;
+    }
+    void records(const std::string&, std::vector<LiveRecord>& out) override { out = live; }
+    OwnerState owner_state(const std::string&) override { return OwnerState::Loaded; }
+    Applied adopt(const std::string&, const Record&, const Key&, std::string&) override { return Applied::Adopted; }
+    Applied remove(const std::string&, const Record&, const Key&, std::string&, std::string&) override { return Applied::Kept; }
+};
+struct BenchHost final : kiln::gate_save::Host {
+    bool match_all = true;
+    bool persist(const std::string&, const Key& k, std::string& text) override {
+        text = "t:6a1f0000-0000-0000-0000-000000000001@" + std::to_string(k.a) + ".0,88.0,-310.2";
+        return true;
+    }
+    Match match(const std::string&, const std::string&, Key& live, std::string&) override {
+        live = Key{1, 1, 0};
+        return match_all ? Match::Matched : Match::Waiting;
+    }
+    OwnerState owner_state(const std::string&) override { return OwnerState::Loaded; }
+};
+}  // namespace
+
+int main() {
+    int bad = 0;
+    BenchCore core;
+    BenchHost host;
+    for (uint64_t i = 0; i < 16000; ++i) {
+        LiveRecord r;
+        r.field = 7;
+        r.name = "attributes.stamina";
+        r.key = Key{1, 100000 + i, 1};
+        r.owner = "perf-mod";
+        r.generation = 1;
+        r.kind = Kind::Hold;
+        r.hold = kHoldMin;
+        r.lo.type = kCvFloat;
+        r.lo.f = 50;
+        r.base = r.lo;
+        r.last = r.lo;
+        core.live.push_back(r);
+    }
+    Engine e(core, host);
+    auto t = clk::now();
+    const auto staged = e.stage(3011, 0);
+    const double stage_ms = ms(t);
+    const size_t bytes = staged.empty() ? 0 : staged[0].second.size();
+    t = clk::now();
+    e.load(staged, 3011, 0);
+    const double load_ms = ms(t);
+    host.match_all = false;
+    e.load(staged, 3011, 0);
+    t = clk::now();
+    e.pump(1000);
+    const double pump_ms = ms(t);
+    std::printf("bench: stage 16000 records %.2f ms (%zu KiB), load and re-arm them %.2f ms, a pump with 16000 waiting keys %.2f ms\n",
+                stage_ms, bytes / 1024, load_ms, pump_ms);
+    if (stage_ms > 500 || load_ms > 500 || pump_ms > 500) {
+        std::printf("FAIL bench: a G1b pass over 500 ms\n");
+        ++bad;
+    }
+
+    using namespace kiln::gate_net;
+    Views v;
+    std::vector<kiln::gate_net::Key> all;
+    t = clk::now();
+    for (int peer = 1; peer <= 64; ++peer) v.next(peer, {}, kPeerBytesPerSecond, false);
+    const double idle_ms = ms(t);
+    std::vector<Entry> entries;
+    for (uint64_t i = 0; i < 10000; ++i) {
+        Entry en{"creatureState", "attributes.stamina", kiln::gate_net::Key{KILN_GATE_KEY_ENTITY, 1000 + i, 1}, {}};
+        Hold h;
+        h.mod = "perf-mod";
+        h.label = h.mod;
+        h.kind = KILN_GATE_MIN;
+        h.lo.type = KILN_CV_FLOAT;
+        h.lo.f = 50;
+        en.holds.push_back(h);
+        entries.push_back(std::move(en));
+        all.push_back(entries.back().key);
+    }
+    t = clk::now();
+    v.update(entries);
+    const double update_ms = ms(t);
+    // each peer sees 200 of the held keys (its 64 m), the way an interest set cuts the world down
+    std::vector<std::vector<kiln::gate_net::Key>> interest(65);
+    for (int peer = 1; peer <= 64; ++peer)
+        for (int j = 0; j < 200; ++j) interest[peer].push_back(all[(peer * 157 + j) % all.size()]);
+    t = clk::now();
+    size_t sent = 0;
+    for (int peer = 1; peer <= 64; ++peer) sent += v.next(peer, interest[peer], kJoinSnapshotBytes, true).size();
+    const double join_ms = ms(t);
+    t = clk::now();
+    for (int peer = 1; peer <= 64; ++peer) sent += v.next(peer, interest[peer], kPeerBytesPerSecond, false).size();
+    const double steady_ms = ms(t);
+    std::printf("bench: view pass, 64 peers, no hold anywhere %.3f ms; 10000 holds: rebuild %.2f ms, 64 join snapshots of 200 "
+                "holds %.2f ms, a pass with nothing changed %.2f ms (%zu KiB sent)\n",
+                idle_ms, update_ms, join_ms, steady_ms, sent / 1024);
+    if (idle_ms > 50 || steady_ms > 500) {
+        std::printf("FAIL bench: a view pass over budget\n");
+        ++bad;
+    }
+    return bad;
+}
