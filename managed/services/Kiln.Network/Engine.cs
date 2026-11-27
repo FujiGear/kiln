@@ -298,6 +298,7 @@ internal static class NetEngine
             if (p is null) return;
             var was = p.State;
             p.State = NetPeerState.Closed;
+            if (!p.StandsIn) EndStandIns(p.Player);   // the player's own connection ended: no lab peer speaks for that id any more
             NetAdmission.PeerLeft(p);
             if (p.Kick is not null) PlayerGate.Kicked(p, NetNative.Ok);  // it left on Kiln's refusal before the login failure
             Log(LogLevel.Info, $"peer {p.Name} (0x{peer:x}) left ({was})");
@@ -370,6 +371,23 @@ internal static class NetEngine
             lab.StandsIn = !player.IsNone;
         }
         Log(LogLevel.Info, player.IsNone ? $"lab peer {lab.Name} (0x{lab.Id:x}) stands in for no player" : $"lab peer {lab.Name} (0x{lab.Id:x}) stands in for player {player}");
+    }
+
+    // Network.LabStandIn ends with the stood-in player's own connection: the game gives that entity id to the next player
+    // who joins, and a lab peer must never speak for them
+    private static void EndStandIns(EntityId player)
+    {
+        if (player.IsNone) return;
+        List<NetPeer> ended = [];
+        lock (Lock)
+            foreach (var q in Server.Values)
+                if (q.StandsIn && q.Player == player)
+                {
+                    q.Player = EntityId.None;
+                    q.StandsIn = false;
+                    ended.Add(q);
+                }
+        foreach (var q in ended) Log(LogLevel.Info, $"lab peer {q.Name} (0x{q.Id:x}) stands in for no player: player {player}'s own connection ended");
     }
 
     internal static void RefreshInfo(NetPeer p)
