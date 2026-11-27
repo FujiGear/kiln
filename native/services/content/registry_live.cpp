@@ -987,6 +987,15 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
         }});
 }
 
+// A tooltip row's evaluation compares the value it follows with the value under its writer: the registry's layer with the value below
+// the registry, a replayed package's stand-in (put_standin, effect replay) with the game's own value, since the stand-in lies below
+// every pack and the registry (content.h kStandInSeq) and so in both of the registry's values (review-j3c: its row kept the game's
+// number there)
+void tip_under(bool standin, uintptr_t at, uint8_t n, uint8_t* under) {
+    if (!standin) return (void)store_below_registry(at, n, under);
+    if (!store_game_original(at, n, under)) rd(at, under, n);
+}
+
 // ---- impactConfig (staminaCost, manaCost): kiln.gamedata's item config value, its tooltip row following ----
 std::string config_path(const std::string& config) {  // Kiln's config names as the game's config ids (as the model reads them)
     static const std::map<std::string, std::string> ids = {{"StaminaCost", "0x727d7f78"}, {"ManaCost", "0xaf236ece"}};
@@ -1013,10 +1022,11 @@ void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path) {
     if (g.planning) g.planning->dependent = true;
     const uintptr_t at = s.addr;
     const uint8_t format = s.tip_format;
-    LayerEval tip = [b, vf, at, format](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+    const bool standin = g.standin_mode;  // review-j3c: a stand-in's row follows it over the game's value (tip_under)
+    LayerEval tip = [b, vf, at, format, standin](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         uint8_t now[kSlotBytes] = {}, under[kSlotBytes] = {};
         store_effective(at, vf.bytes, now);
-        store_below_registry(at, vf.bytes, under);
+        tip_under(standin, at, vf.bytes, under);
         if (std::memcmp(now, under, vf.bytes) == 0) {  // the registry changes nothing here: the row as it is below
             std::memcpy(out, below, 4);
             return true;
@@ -1117,10 +1127,11 @@ void bind_section_impact(const std::shared_ptr<Binding>& b, const GdValueSlot& s
     if (!s.tip) return;
     const uintptr_t at = s.addr;
     const uint8_t format = s.tip_format;
-    LayerEval tip = [vf, at, format](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+    const bool standin = g.standin_mode;  // review-j3c: a stand-in's row follows it over the game's value (tip_under)
+    LayerEval tip = [vf, at, format, standin](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         uint8_t now[kSlotBytes] = {}, under[kSlotBytes] = {};
         store_effective(at, vf.bytes, now);
-        store_below_registry(at, vf.bytes, under);
+        tip_under(standin, at, vf.bytes, under);
         if (std::memcmp(now, under, vf.bytes) == 0) {  // the registry changes nothing here: the row as it is below
             std::memcpy(out, below, 4);
             return true;

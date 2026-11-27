@@ -1682,6 +1682,16 @@ registry::Batch stand_in_batch(const std::string& mod, const std::vector<std::pa
     for (registry::Edit& e : b.edits) e.stand_in = true, e.yield = true;
     return b;
 }
+// A registry mod's batch of one edit (a mod's code: after the stand-ins, as the stage puts them in front)
+registry::Batch code_batch(const std::string& mod, const registry::FieldRef& ref, const registry::json& op) {
+    const registry::json doc = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "code"},
+                                {"edits", {{{"registry", ref.registry}, {"select", {{"id", ref.id}}}, {"field", ref.field}, {"op", op}}}}};
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string err;
+    if (!registry::parse_batch(doc, registry_schema(), &b, &refused, &err) || !refused.empty()) throw std::runtime_error("code batch: " + err);
+    return b;
+}
 void stand_in_saves_whole() {
     const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, levels{"items", "game:sword_t2", "levels.max"};
     const std::string mod = "replay.sf.betterstacks";
@@ -1737,6 +1747,29 @@ void stand_ins_in_the_plan_order() {
     for (const auto& w : row["writers"])
         if (w.value("standIn", false)) values += w.value("mod", "") + "=" + w.value("value", registry::json()).dump() + " ";
     check(values == "replay.sf.zeta=30 replay.sf.alpha=40 ", "each stand-in row with its own value, in the plan's order: " + values);
+}
+
+// review-j3c 2: a replayed package's value that has a tooltip row (an item's mana or stamina cost, a perk's value): the row
+// follows the replayed value, as it followed the package's own archive value, and a registry edit over it as before
+void stand_in_tooltip_follows() {
+    const registry::FieldRef mana{"items", "game:sword_t2", "manaCost"};
+    world();
+    stage({}, {stand_in_batch("replay.sf.cheapmana", {{mana, 15}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    check(at<float>(SWORD_AT + 0x40) == 15.0f, "the replayed manaCost: " + std::to_string(at<float>(SWORD_AT + 0x40)));
+    check(at<int32_t>(SWORD_AT + 0x44) == 15, "its tooltip row follows the replayed value: " + std::to_string(at<int32_t>(SWORD_AT + 0x44)) + " (the game's 10)");
+    // a registry edit that changes nothing over it keeps the replayed tooltip; one that changes it shows its own value (the stand-in
+    // first, as the stage puts it in front of every mod)
+    for (const auto& [mul, want] : std::vector<std::pair<int, int>>{{1, 15}, {2, 30}}) {
+        world();
+        stage({}, {stand_in_batch("replay.sf.cheapmana", {{mana, 15}}), code_batch("m", mana, {{"mul", mul}})});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+        check(at<float>(SWORD_AT + 0x40) == static_cast<float>(want) && at<int32_t>(SWORD_AT + 0x44) == want,
+              "x" + std::to_string(mul) + " over the replayed 15: " + std::to_string(at<float>(SWORD_AT + 0x40)) + ", its tooltip " +
+                  std::to_string(at<int32_t>(SWORD_AT + 0x44)));
+    }
 }
 
 // dev.32 skills: a skill node's cost is kiln.gamedata's slot (the skills section's store kind): a pack's registry edit, a relative
@@ -1897,6 +1930,7 @@ int main() {
         {"save_checks_at_world_load", save_checks_at_world_load},
         {"stand_in_saves_whole", stand_in_saves_whole},
         {"review-j3c stand_ins_in_the_plan_order", stand_ins_in_the_plan_order},
+        {"review-j3c stand_in_tooltip_follows", stand_in_tooltip_follows},
         {"rolled_back_start_live", rolled_back_start_live},
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},
