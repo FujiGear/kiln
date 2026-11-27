@@ -11,6 +11,7 @@
 #include <string>
 
 #include "../bounds.h"
+#include "nlohmann/json.hpp"
 #include "services/kiln_settings.h"
 
 static int checks = 0, failed = 0;
@@ -318,6 +319,90 @@ int main() {
         CHECK(kset::read_all(growing, &text, &rc) && text == grow, "a text that grew meanwhile: read again: rc " + std::to_string(rc));
         auto refusing = [](char*, size_t, size_t*) -> KilnResult { return KILN_ERR_UNAVAILABLE; };
         CHECK(!kset::read_all(refusing, &text, &rc) && rc == KILN_ERR_UNAVAILABLE, "the member's error is kept");
+    }
+
+    // ---- SET-NOLIMITS (owner 2026-11-27: "Yes, no limits" for SET mods too): kiln-set runs each SET Lua mod under an owner of its
+    // own, "kiln-set/<folder>". Its widened bounds are kept in the store's "set" section by folder, and at the next start kiln-set
+    // submits them as that mod's layer (Kiln.Host submits only the Kiln mods' "mods", and reads nothing else)
+    {
+        auto F = [](double x) { KilnSettingValue v{}; v.kind = KILN_SETTING_FLOAT; v.number = x; return v; };
+        auto D = [](double ns) { KilnSettingValue v{}; v.kind = KILN_SETTING_DURATION; v.integer = static_cast<int64_t>(ns); v.number = ns; return v; };
+        CHECK(kset::store_key("mod:Hello") == "hello" && kset::store_key("kiln-set/MyHeal") == "kiln-set/myheal",
+              "a Kiln mod's key is its manifest id, a SET mod's kiln-set's owner id for it, both in lower case");
+        CHECK(kset::store_key("emf:big_stacks").empty() && kset::store_key("plugin:kiln-set").empty() && kset::store_key("native:x").empty() &&
+                  kset::store_key("mod:").empty() && kset::store_key("kiln-set/").empty() && kset::store_key("").empty(),
+              "any other owner has no key: no layer");
+        kset::Store st;
+        const auto eight = kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(8));
+        const auto shortDay = kset::widening("dayTimeDuration", KILN_SETTING_DURATION, 120e9, 3600e9, D(60e9));
+        const auto boss = kset::widening("bossDamageFactor", KILN_SETTING_FLOAT, 0.2, 2.5, F(9));
+        kset::note(st, "hello", "enemyDamageFactor", eight);
+        kset::note(st, kset::store_key("kiln-set/MyHeal"), "enemyDamageFactor", eight);
+        kset::note(st, "kiln-set/myheal", "dayTimeDuration", shortDay);
+        kset::note(st, "kiln-set/gone", "bossDamageFactor", boss);
+        const std::string text = kset::store_json(st);
+        const nlohmann::json doc = nlohmann::json::parse(text, nullptr, false);
+        CHECK(doc.is_object() && doc["mods"].is_object() && doc["mods"].size() == 1 && doc["mods"].contains("hello") && doc["set"].is_object() &&
+                  doc["set"].size() == 2 && doc["set"]["myheal"]["enemyDamageFactor.max"] == 8 && doc["set"]["myheal"]["dayTimeDuration.min"] == 60 &&
+                  doc["set"]["gone"]["bossDamageFactor.max"] == 9,
+              "a SET mod's widenings are in \"set\" by folder, a Kiln mod's in \"mods\": " + text);
+        CHECK(text.find("kiln-set/") == std::string::npos, "no owner id in the file: " + text);
+        const auto back = kset::read_store(text);
+        CHECK(back && *back == st, "the file with both sections round-trips");
+        CHECK(kset::read_store(R"({"format": 1, "mods": {}})") && kset::read_store(R"({"format": 1, "mods": {}})")->empty() &&
+                  kset::store_json(kset::Store{}).find("\"set\"") == std::string::npos,
+              "no SET mod: no \"set\" section, as before");
+        const auto folded = kset::read_store(R"({"format": 1, "mods": {}, "set": {"MyHeal": {"enemyDamageFactor.max": 8, "x.top": 1}}})");
+        CHECK(folded && folded->count("kiln-set/myheal") && folded->at("kiln-set/myheal").size() == 1, "a folder named with capitals reads in lower case");
+        const auto oddSet = kset::read_store(R"({"format": 1, "mods": {"a": {"x.max": 1}}, "set": [1]})");
+        CHECK(oddSet && oddSet->size() == 1 && oddSet->count("a"), "a \"set\" that is not an object is left out, the store stands");
+        const auto lookalike = kset::read_store(R"({"format": 1, "mods": {"kiln-set/x": {"x.max": 1}}})");
+        CHECK(lookalike && lookalike->empty(), "a \"mods\" row named like a SET mod's key is no SET mod's (nor a Kiln mod's)");
+
+        std::vector<std::string> absent;
+        const auto layers = kset::set_layers(st, {"Other", "MyHeal"}, &absent);
+        CHECK(layers.size() == 1 && layers[0].folder == "MyHeal" && layers[0].mod == "kiln-set.myheal",
+              "one layer: the installed SET mod with widened bounds (folders compared without case)");
+        CHECK(absent == std::vector<std::string>{"gone"}, "the SET mod that is not installed is named for the log");
+        if (layers.size() == 1) {
+            const nlohmann::json ir = nlohmann::json::parse(layers[0].ir, nullptr, false);
+            CHECK(ir.is_object() && ir["ir"] == 1 && ir["mod"] == "kiln-set.myheal" && ir["stage"] == "final" && ir["source"] == kset::kLayerSource &&
+                      ir["edits"].is_array() && ir["edits"].size() == 2,
+                  "a final batch of the mod's, source kiln.settings (as Kiln.Host's for a Kiln mod): " + layers[0].ir);
+            if (ir.is_object() && ir["edits"].is_array() && ir["edits"].size() == 2) {
+                const nlohmann::json& e0 = ir["edits"][0];
+                const nlohmann::json& e1 = ir["edits"][1];
+                CHECK(e0["registry"] == "difficulty" && e0["select"]["id"] == "game:difficulty" && e0["field"] == "dayTimeDuration.min" &&
+                          e0["op"]["max"] == 60 && e0["op"]["lowerOnly"] == true,
+                      "a lowered min: {\"max\": 60, \"lowerOnly\": true} (the registry's seconds)");
+                CHECK(e1["field"] == "enemyDamageFactor.max" && e1["op"]["min"] == 8 && e1["op"]["raiseOnly"] == true,
+                      "a raised max: {\"min\": 8, \"raiseOnly\": true} (a bound another mod set higher stays)");
+            }
+            CHECK(layers[0].fields.find("enemyDamageFactor.max >= 8") != std::string::npos &&
+                      layers[0].fields.find("dayTimeDuration.min <= 60") != std::string::npos,
+                  "the fields for kiln.log: " + layers[0].fields);
+        }
+        CHECK(kset::set_layers(st, {}, nullptr).empty(), "no SET mod installed: no layer");
+        CHECK(kset::set_layers(st, {"hello"}, nullptr).empty(), "a Kiln mod's widening is never a SET mod's layer (Kiln.Host submits it)");
+        CHECK(kset::set_layers(st, {"MyHeal", "myheal"}, nullptr).size() == 1, "one layer per SET mod");
+
+        // the layer's mod id is a Kiln mod id (kiln_registry.h "Mods"; content/registry/ir.cpp mod_id_ok), one per folder
+        auto modId = [](const std::string& id) {
+            if (id.empty() || id.size() > 64) return false;
+            for (char c : id)
+                if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) return false;
+            return true;
+        };
+        CHECK(kset::set_layer_mod("MyHeal") == "kiln-set.myheal" && kset::set_layer_mod("better-stamina_2.0") == "kiln-set.better-stamina_2.0",
+              "a folder that makes a mod id: kiln-set.<folder>");
+        const std::string spaced = kset::set_layer_mod("My Heal"), plus = kset::set_layer_mod("My+Heal"), under = kset::set_layer_mod("My_Heal");
+        const std::string unicode = kset::set_layer_mod(reinterpret_cast<const char*>(u8"Мод 日本語"));
+        const std::string longest = kset::set_layer_mod(std::string(200, 'a')), longer = kset::set_layer_mod(std::string(201, 'a'));
+        CHECK(modId(spaced) && modId(plus) && modId(under) && modId(unicode) && modId(longest) && modId(longer),
+              "every folder gets a mod id: " + spaced + " " + plus + " " + unicode + " " + longest);
+        CHECK(spaced != plus && spaced != under && plus != under && longest != longer && unicode.rfind("kiln-set.", 0) == 0,
+              "two folders never share one: " + spaced + " " + plus + " " + under);
+        CHECK(kset::set_layer_mod("My Heal") == kset::set_layer_mod("my heal"), "the same folder in another case is the same mod");
     }
 
     std::printf("settings-bounds-test: %d checks, %d failed\n", checks, failed);
