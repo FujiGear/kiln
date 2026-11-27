@@ -130,6 +130,10 @@ struct ChainRow {
     // in the old stack as before; 1: built for the Gate, its row composed after every generation-0 row of every stage (the
     // live back-end evaluates it in the store's stack band, above code). Old rows (OldWrite) are always 0.
     uint8_t generation = 0;
+    // An op with "base": "game" (Op::base_game): the game's value it computes on, as the stage saw it (the value below every data
+    // pack, Content code and registry edit: the archive's, the older boot patches', the archive writers'). Every back-end that
+    // evaluates the row (the live one, the boot one, a report) takes it from here, so all of them compute the same number.
+    Value game_base;
     Value after;  // the field's value after this row
 };
 

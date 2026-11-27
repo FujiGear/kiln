@@ -152,6 +152,10 @@ struct Op {
     Value value;
     std::optional<double> mul, add, min, max;
     bool raise_only = false, lower_only = false;
+    // "base": "game" (the Gate, DESIGN 3.2): the relative op computes on the game's value (what a generation-0 data pack's op
+    // computes on: the archive's, with the older boot patches and archive writers), not the value beneath; its result still
+    // takes its place in load order. For a whole number field's relative op only.
+    bool base_game = false;
     bool relative() const { return !set; }
     json to_json() const;
 };

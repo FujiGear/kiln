@@ -602,6 +602,20 @@ At each start Kiln runs three stages, each across **all** mods (in the load orde
   registry edits; a relative change made through Content is computed on the game's value, 250, not on the registry's)").
   A mod that wants its change to stack on the registry's value makes it a registry edit (a relative op there composes on
   the value below it).
+- **Mods built for the Gate (generation 1, since 0.2.0-dev.32 round 3).** A mod built with the Gate's SDK says `"gate": 1` in
+  its kiln.mod.json ([manifest.md](../manifest.md#built-for-the-gate-gate-since-020-dev32-round-3)). Its registry edits lie in
+  one band above everything an older mod writes, code included, in load order, and each relative op stacks on the value beneath
+  it: BigStacks built for the Gate gives wood logs 2000 x 4 = 8000 over a registry pack of 2000, whatever the load order. A mod
+  without `"gate": 1` (every mod built before the Gate) is generation 0 and keeps the rules above, number for number (BigStacks
+  built before the Gate still gives 1000 next to registry-mixed-test). At the stage, every generation-0 mod's add, alter and final
+  run first, then every generation-1 mod's add, alter and final over that result. `exclusive` and `yield` claims hold across the
+  two: a generation-1 edit after an exclusive generation-0 edit of the same field is refused. registry.json lists the
+  generation-1 rows after the rows below them (code included).
+- **`"base": "game"`.** A relative op of a generation-1 mod that wants the game's value as its base, as an older mod's data
+  pack op has it, says so: `{"mul": 4, "max": 9999, "raiseOnly": true, "base": "game"}` computes on the game's value (the
+  archive's, with older boot patches and other loaders' archive values; not another mod's data pack or registry edit) and still
+  takes its place in load order. For a whole number field's relative op only: a list element's op, a raw member path or a plain
+  value with `"base"` is refused with the reason.
 
 ### Who else wrote a field
 

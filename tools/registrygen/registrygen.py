@@ -1274,12 +1274,13 @@ def render_section(model, lock):
                            "hasNot": {"type": "array", "items": {"type": "string"}}},
         },
         "op": {
-            "description": "A value (set), or relative operations evaluated as data packs evaluate them: r = clamp(v * mul + add, min, max), then raiseOnly / lowerOnly against v.",
+            "description": "A value (set), or relative operations evaluated as data packs evaluate them: r = clamp(v * mul + add, min, max), then raiseOnly / lowerOnly against v; v is the value beneath, or the game's value with \"base\": \"game\".",
             "anyOf": [
                 {"type": ["number", "boolean", "string", "array"]},
                 {"type": "object", "additionalProperties": False, "minProperties": 1,
                  "properties": {"set": {}, "mul": {"type": "number"}, "add": {"type": "number"}, "min": {"type": "number"},
-                                "max": {"type": "number"}, "raiseOnly": {"type": "boolean"}, "lowerOnly": {"type": "boolean"}}},
+                                "max": {"type": "number"}, "raiseOnly": {"type": "boolean"}, "lowerOnly": {"type": "boolean"},
+                                "base": {"const": "game"}}},
             ],
         },
         "list": {

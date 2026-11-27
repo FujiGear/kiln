@@ -145,6 +145,52 @@ static void compose_partition() {
     }
 }
 
+// "base": "game" (DESIGN 3.2): a relative op on the game's value, its result still in load order
+static void base_game() {
+    const Schema s = schema();
+    const BaseModel b = base();
+    {
+        Batch x;
+        std::vector<Refusal> r;
+        std::string err;
+        parse_batch(std::string(R"({"ir": 1, "mod": "m", "stage": "alter", "source": "t", "edits": [
+            {"registry": "items", "select": {"id": "x"}, "field": "maxStack", "op": {"mul": 4, "base": "game"}},
+            {"registry": "items", "select": {"id": "x"}, "field": "maxStack", "op": {"base": "game"}},
+            {"registry": "items", "select": {"id": "x"}, "field": "maxStack", "op": {"mul": 4, "base": "beneath"}},
+            {"registry": "items", "select": {"id": "x"}, "field": "maxStack", "op": {"set": 5, "base": "game"}}]})"), s, &x, &r, &err);
+        CHECK(x.edits.size() == 1 && x.edits[0].op.base_game, "IR: base game with a relative op");
+        CHECK(x.edits.size() == 1 && x.edits[0].op.to_json().value("base", "") == "game", "IR: it round-trips");
+        CHECK(r.size() == 3, "IR: base alone, another base, and base beside set are refused");
+        bool alone = false, other = false;
+        for (const Refusal& f : r) alone = alone || f.reason.find("goes with a relative op") != std::string::npos,
+                                   other = other || f.reason.find("\"base\" is \"game\"") != std::string::npos;
+        CHECK(alone && other, "IR: each refusal says why");
+    }
+    const std::string op = R"([{"registry": "items", "select": {"id": ")" + logs + R"("}, "field": "maxStack", "op": {"mul": 4, "max": 9999, "raiseOnly": true, "base": "game"}}])";
+    {
+        // a generation-1 BigStacks that keeps the game's value as its base, over an old pack of 2000: 250 x 4 = 1000, as before
+        const std::vector<ModInput> in = {mod("bigstacks", 1, {batch(s, "bigstacks", "alter", op)}),
+                                          mod("registry-mixed-test", 0, {batch(s, "registry-mixed-test", "alter", set(2000))})};
+        const Result r = compose(s, b, {}, in);
+        CHECK(result(r).as_double() == 1000, "base game: x4 on the game's 250, placed above the old 2000");
+        const FieldOutcome* fo = outcome(r);
+        CHECK(fo && fo->chain.back().game_base.as_double() == 250, "the row keeps the game's value it computed on");
+        CHECK(fo && evaluate({fo->chain.back()}, Value::integer(5000), s.registry("items")->fields.at("maxStack")).as_double() == 1000,
+              "every back-end's evaluation takes the row's game value, not the value below it");
+    }
+    {
+        // the game's value is the value below every data pack: an older boot patch's 300 is in it, an old pack's 2000 is not
+        OldWrite patch;
+        patch.kind = WriterKind::OldPatch, patch.mod = "oldboot", patch.who = "oldboot/stacks", patch.field = {"items", logs, "maxStack"};
+        patch.op.set = true, patch.op.value = Value::integer(300);
+        OldWrite pack;
+        pack.kind = WriterKind::OldPack, pack.mod = "oldstacks", pack.who = "oldstacks: content/a.json", pack.field = {"items", logs, "maxStack"};
+        pack.op.set = true, pack.op.value = Value::integer(2000);
+        const Result r = compose(s, b, {patch, pack}, {mod("bigstacks", 1, {batch(s, "bigstacks", "alter", op)})});
+        CHECK(result(r).as_double() == 1200, "base game: x4 on the older boot patch's 300 (below the packs): 1200");
+    }
+}
+
 static std::string read_file(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     std::stringstream ss;
@@ -179,6 +225,7 @@ static void detection_cases(const std::string& cases_path) {
 
 int main(int argc, char** argv) {
     compose_partition();
+    base_game();
     detection_cases(argc > 1 ? argv[1] : "gate_generation_cases.json");
     std::printf("registry stage generation: %d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

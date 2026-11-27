@@ -151,6 +151,11 @@ Value evaluate(const std::vector<ChainRow>& rows, const Value& below, const Fiel
             if (r.element_spec && element_step(r.element, r.op, *r.element_spec, v, &nv, &why)) v = std::move(nv);
             continue;
         }
+        // "base": "game": the op on the game's value the stage saw, its result in this row's place
+        if (r.op.base_game && r.list == ListOp::None) {
+            v = apply_op(r.op, r.game_base.kind == Value::None ? v : r.game_base, f);
+            continue;
+        }
         v = r.list == ListOp::None ? apply_op(r.op, v, f) : list_step(r.list, r.list_values, v, &f);
     }
     return v;
@@ -470,6 +475,22 @@ uint8_t top_generation(const FieldOutcome& fo) {
     return 0;
 }
 
+// The game's value of a field (what "base": "game" computes on): its base with the rows of the archive's writers and the older
+// boot patches over it, below every data pack, Content code and registry edit (a replayed package's stand-in counts as the
+// archive's, D6) - the value a generation-0 data pack's op computes on.
+Value game_value(const FieldOutcome* fo, const Value& base) {
+    if (!fo) return base;
+    Value v = base;
+    for (const ChainRow& r : fo->chain) {
+        if (r.kind == WriterKind::ArchiveWriter || r.kind == WriterKind::OldPatch || (r.kind == WriterKind::Registry && r.stand_in)) {
+            v = r.after;
+            continue;
+        }
+        break;
+    }
+    return v;
+}
+
 // The chain's summary (FieldOutcome::Summary) after its last row was pushed.
 void note_row(FieldOutcome& fo) {
     const int k = static_cast<int>(fo.chain.size()) - 1;
@@ -601,6 +622,7 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         Certainty certainty = Certainty::Certain;
         bool by_field = false;  // the archive-writer package below is named on this field (format 2), not the entry
         std::optional<FieldRef> supersede;  // the other scale's chain this absolute value overrides
+        Value game;                         // "base": "game": the game's value the op computed on
         std::string over_who, over_place;
         Certainty over_cert = Certainty::Certain;
     };
@@ -667,7 +689,8 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
             steps.push_back(std::move(st));
             return true;
         }
-        if (!next_value(t, cur, &st.next, why)) return c.failed_id = t.ref.id, *why = t.ref.id + ": " + *why, false;
+        if (t.op().base_game) st.game = game_value(fo, s.base_of(t.ref));  // "base": "game": the op on the game's value
+        if (!next_value(t, t.op().base_game ? st.game : cur, &st.next, why)) return c.failed_id = t.ref.id, *why = t.ref.id + ": " + *why, false;
         if (last_other && (e.exclusive || excl)) {
             const bool agreed = absolute(t) && absolute(*last_other) && st.next == cur;
             const ChainRow& named = e.exclusive ? *last_other : *excl;  // the conflict is with the exclusive edit
@@ -744,6 +767,7 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         r.exclusive = e.exclusive;
         r.stand_in = e.stand_in;
         r.generation = c.generation;
+        if (r.op.base_game) r.game_base = st.game;
         r.after = st.next;
         fo.chain.push_back(std::move(r));
         note_row(fo);

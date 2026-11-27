@@ -360,6 +360,10 @@
             },
             "lowerOnly": {
               "type": "boolean"
+            },
+            "base": {
+              "const": "game",
+              "description": "The Gate (0.2.0-dev.32 round 3): the op computes on the game's value (what a data pack built before the Gate computes on), not the value beneath it; the result still takes the edit's place in load order. A whole number field's relative op only."
             }
           },
           "additionalProperties": false
