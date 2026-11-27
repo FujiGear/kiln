@@ -2309,10 +2309,14 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 job->meta = d_->meta;
                 // J3c: a replayed package the live back-end took out of this world whole (a field's saves check refused it, or a
                 // field it could not write here): registry.json "replay" says so for this world
-                if (!r.stand_ins_out.empty() && job->meta.replay.is_array())
+                if ((!r.stand_ins_out.empty() || !r.stand_ins_partial.empty()) && job->meta.replay.is_array())
                     for (json& row : job->meta.replay) {
+                        if (row.value("state", std::string()) != "replayed") continue;
+                        // review-j3c: a package that stays though a drop table loaded later refused it: its row says so
+                        if (const auto part = r.stand_ins_partial.find(row.value("mod", std::string())); part != r.stand_ins_partial.end())
+                            row["text"] = row.value("text", std::string()) + "; in this world: " + part->second;
                         const auto out = r.stand_ins_out.find(row.value("mod", std::string()));
-                        if (out == r.stand_ins_out.end() || row.value("state", std::string()) != "replayed") continue;
+                        if (out == r.stand_ins_out.end()) continue;
                         row["state"] = "refused";
                         row["text"] = "refused in this world: " + out->second;  // the live back-end's words: why, and what stays of it (review-j3c)
                     }

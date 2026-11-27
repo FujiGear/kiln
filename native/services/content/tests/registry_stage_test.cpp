@@ -1874,6 +1874,16 @@ void effect_replay(const std::string& dir) {
         const json row = row0(json::parse(f.report));
         check(row.value("state", "") == "refused" && row.value("text", "") == "refused in this world: " + said,
               "registry.json's replay row gives the live back-end's words: " + row.dump());
+        // review-j3c: a package that stays in a world though a drop table loaded later refused it (taking it off would lower what saves
+        // hold without the stack guard): its row stays "replayed" and says what of it is not replayed there
+        Result p = *live_result;
+        p.stand_ins_out.clear();  // live_result is the runner's last result: the withdrawal above is in it
+        const std::string kept = "drops[game:dt_wolf].entries: a drop table keeps its stacks; the package stays replayed in this world as its load put it";
+        p.stand_ins_partial["replay.sf.betterstacks"] = kept;
+        world_report(p, true);
+        const json prow = row0(json::parse(f.report));
+        check(prow.value("state", "") == "replayed" && prow.value("text", "").find("; in this world: " + kept) != std::string::npos,
+              "a package kept in a world says so in its replay row: " + prow.dump());
     }
 }
 

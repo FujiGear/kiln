@@ -802,7 +802,12 @@ decision D6: mechanism, not policy).
   ("refused in this world: ..."), one refusal row names the package and the field, and kiln.log says so once; its restart
   fields keep what the start wrote until the next start, which judges the package again. Those words say so ("its 1
   restart field(s) keep what this start wrote until the next start"), and the Conflicts page still names the package, with
-  the value the game has, on those fields.
+  the value the game has, on those fields. A drop table the world loads later, after the package's other values are in the
+  game, can refuse it too (its recorded stacks no longer fit the table): taking those values off a running world is then
+  judged as any write is. Where it would lower what saves hold (a max stack, without Kiln's stack guard) or narrow a level
+  range, the package stays replayed in that world and only that table keeps its own values (the refusal row and `replay`
+  say "the package stays replayed in this world"); otherwise the guard goes on first where needed and the package comes off
+  whole.
 - **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
   follow the game's own new values where the package set a field (the recorded value is set as it was). Each side keeps
   its own records, so a joined client replays only what it recorded and opted in itself; boot fields a replay changes take

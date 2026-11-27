@@ -115,6 +115,10 @@ bool walk_drop_table(uintptr_t resource, std::vector<DropStackRef>* out) {
     out->push_back({A(0x31040), 0});
     return true;
 }
+// the old packs' drop rules and new content's stacks: none here (drops_table_loaded, a drop table the world loads later)
+bool drops_have_rules() { return false; }
+void drops_apply_rules(const Entry&) {}
+void nc_drops_table(const Entry&) {}
 bool patch_code_byte(uintptr_t, uint8_t, uint8_t) { return false; }
 uintptr_t type_by_hash(uint32_t) { return 0; }
 std::string read_text(uintptr_t, uint64_t) { return {}; }
@@ -1729,6 +1733,51 @@ void stand_in_saves_whole() {
           "with the guard both are written, the guard on first (" + std::to_string(at<uint32_t>(WOOD_AT)) + ", " + std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
 }
 
+// review-j3c 4: a drop table the world loads later, whose recorded value no longer fits it (another number of stacks after the game
+// update), refuses the package there, in a world already running with the package's other values (its raised max stack). Taking
+// those off now changes what players hold, so it is judged as any write is (saves.h): a lowered max stack needs the stack guard.
+// Without it the package keeps its values in this world and only that table keeps its own; with it, the guard goes on first and
+// the package comes off whole, as before.
+void stand_in_later_table_judges_the_withdrawal() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, wolf{"drops", "game:dt_wolf", "entries"};
+    const std::string mod = "replay.sf.moreloot";
+    registry::json three = registry::json::array();  // the table has two stacks on this build
+    for (int i = 0; i < 3; ++i) three.push_back({{"chance", 0.5}, {"count.max", 9}, {"count.min", 1}, {"item", "game:material_t1_wood_logs"}, {"weight", 1}});
+    g_registry_stack_guard = &fake_guard;
+    for (const bool guard : {false, true}) {
+        world();
+        g_guard_ok = true;
+        stage({}, {stand_in_batch(mod, {{wood, 25}, {wolf, three}})});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+        check(at<uint32_t>(WOOD_AT) == 25 && at<uint32_t>(0x31018) == 3, "the replayed stacks in the world, the drop table not loaded yet");
+        g_guard_ok = guard, g_guard_calls = 0;
+        add_drop_table();
+        drops_table_loaded(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        store_flush(nullptr);
+        apply_registry_files({});
+        const std::string tag = guard ? "with the guard: " : "without the guard: ";
+        check(at<uint32_t>(0x31018) == 3 && at<uint32_t>(0x31058) == 3, tag + "the table keeps its own counts (" + std::to_string(at<uint32_t>(0x31018)) + ")");
+        if (!guard) {
+            check(at<uint32_t>(WOOD_AT) == 25, tag + "the max stack players hold stays the replayed 25, never lowered under them: " + std::to_string(at<uint32_t>(WOOD_AT)));
+            bool said = false;
+            for (const registry::Refusal& r : g_last_report.refused)
+                said = said || (r.mod == mod && r.reason.find("drops[game:dt_wolf].entries") != std::string::npos &&
+                                r.reason.find("stays replayed in this world") != std::string::npos);
+            check(said && !g_last_report.stand_ins_out.count(mod), tag + "one refusal names the table and says the package stays");
+            const registry::json w = json_field(wood), t = json_field(wolf);
+            bool wood_named = false, wolf_named = false;
+            for (const auto& x : w["writers"]) wood_named = wood_named || (x.value("standIn", false) && x.value("mod", "") == mod);
+            for (const auto& x : t["writers"]) wolf_named = wolf_named || (x.value("standIn", false) && x.value("mod", "") == mod);
+            check(wood_named && w["result"] == 25 && !wolf_named, tag + "registry.json: the stand-in on the stacks, none on the table: " + t.dump());
+        } else {
+            check(at<uint32_t>(WOOD_AT) == 10 && g_guard_calls > 0 && g_last_report.stand_ins_out.count(mod),
+                  tag + "the guard on first, then the package off whole: " + std::to_string(at<uint32_t>(WOOD_AT)) + ", guard calls " + std::to_string(g_guard_calls));
+        }
+    }
+    g_guard_ok = true;
+}
+
 // review-j3c 1: two replayed packages on one field stand in the plan's order (the journal's, in which their Lua ran), as the
 // registry composed them: the later package's value is the one in the game, and registry.json says the same value and winner.
 // The stand-ins' own ids (their alphabetical order) never decide it.
@@ -1961,6 +2010,7 @@ int main() {
         {"review-j3c stand_ins_in_the_plan_order", stand_ins_in_the_plan_order},
         {"review-j3c stand_in_tooltip_follows", stand_in_tooltip_follows},
         {"review-j3c stand_in_out_keeps_restart_fields", stand_in_out_keeps_restart_fields},
+        {"review-j3c stand_in_later_table_judges_the_withdrawal", stand_in_later_table_judges_the_withdrawal},
         {"rolled_back_start_live", rolled_back_start_live},
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},
