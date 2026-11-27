@@ -45,10 +45,14 @@ reason instead. An id that names no entry reads as `null`: `null` into `Registry
 `InvalidCastException` (`TryGet`: false) into `RegistryId` or another value type. Any thread. Nothing is cached in the C# objects: each read asks Kiln, so it follows the game's data (a
 data pack's or a registry's change shows in the next read).
 
-**First calls are slow; make them off the game's thread** (`Task.Run`, a load screen), never in a tick. Measured on the lab's
-server build:
-- a stable view's first read is the registry's first resolved read, which prepares the registry's values: 4 to 11 s
-  (`Registry.Read` costs the same); later reads take milliseconds;
+**Some first calls are slow; make them off the game's thread** (`Task.Run`, a load screen), never in a tick. Measured on the
+lab's server build:
+- a stable view reads what the registry resolved, and the registry's values are prepared once per start. Since 0.2.0-dev.32 a mod
+  whose code uses `RegistryViews` (Kiln.Host sees it in the mod's DLLs) has them prepared while the game loads, as a mod that
+  uses the registry API does, so its first read takes milliseconds (lab: 1 ms at content ready; it was 7.2 s on the tick
+  before; the game's load took about 5 s longer for it on that busy lab machine). A first read from code Kiln.Host cannot see
+  (another DLL, native code) waits for the values: they are prepared on Kiln's worker from the first view call on, and nothing
+  else of the registry waits meanwhile;
 - an advanced view's first `Select`, read or `Snapshot` lists its entries, reading each one's name: about 0.2 s for
   `itemInfo` (4,268 entries) or `template` (12,269); Kiln keeps the listing until the type's resources change;
 - a `Snapshot` decodes every field, every element of every list: up to about 1.2 s for one resource with long lists
