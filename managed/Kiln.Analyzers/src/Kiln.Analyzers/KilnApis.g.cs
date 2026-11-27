@@ -1038,6 +1038,7 @@ internal static partial class KilnApis
         "Eml",
         "Example",
         "Gameplay",
+        "Gate",
         "Hooks",
         "Items",
         "Markers",

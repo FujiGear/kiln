@@ -8,7 +8,8 @@
     <AssemblyName>Kiln.Gate</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <!-- KILNX032: the assembly's own experimental types (its internals use them) -->
+    <NoWarn>$(NoWarn);CS1591;KILNX032</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Gate.Tests" />
