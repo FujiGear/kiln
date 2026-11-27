@@ -1058,11 +1058,30 @@ void test_review_release_fifo() {
           "a hold released before it applied is not reported drifted");
 }
 
+// Same-turn writes of two mods journal as if one came after the other: the later one's revert puts back the earlier one's.
+void test_review_same_turn_revert() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    f.put(a, 0, 1, vi(150));
+    f.put(b, 0, 1, vi(200));
+    f.turn();
+    check(f.cr.get(1).health == 200, "same turn: the later write wins (200)");
+    f.core.revoke(b);
+    f.turn();
+    f.turn();
+    check(f.cr.get(1).health == 150, "the later mod removed: the earlier mod's applied write comes back (150, was 100)");
+    f.core.revoke(a);
+    f.turn();
+    f.turn();
+    check(f.cr.get(1).health == 100, "then the earlier mod removed: the game's value (100)");
+}
+
 }  // namespace
 
 int main() {
     test_review_hold_value_beneath();
     test_review_release_fifo();
+    test_review_same_turn_revert();
     test_order_generations();
     test_refusals();
     test_resolve();

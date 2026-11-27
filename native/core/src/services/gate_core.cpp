@@ -568,6 +568,7 @@ struct Gate::Impl {
         Entry* e;
         const OwnerSnap* op;
         Value v{};
+        Value below{};  // the value beneath it in the turn's order (the earlier writes' result): its revert target
         bool ok = false;
         const OwnerSnap& o() const { return *op; }
     };
@@ -2023,6 +2024,7 @@ struct Gate::Impl {
                 if (txn_reason) { *txn_reason = why; return false; }
                 continue;
             }
+            x.below = v;
             v = nv;
             x.v = nv;
             x.ok = true;
@@ -2065,13 +2067,14 @@ struct Gate::Impl {
             for (W1& x : ws) {
                 if (!x.ok) continue;
                 OwnerRow& r = row_of_locked(W, c, x.o(), KILN_GATE_ONCE);
-                if (r.writes == 0 || r.orphan) r.before = current;
+                // the value beneath this owner's first write: same-turn writes journal as if one came after the other
+                if (r.writes == 0 || r.orphan) r.before = x.below;
                 r.after = &x == &ws.back() ? hv : x.v;
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
                 if (r.orphan) { r.orphan = false; if (W.orphans) --W.orphans; }
                 ++r.writes;
-                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, current, r.after);
+                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after);
             }
             c.last = hv, c.has_last = true, c.touched = W.step;
             c.published = hv, c.has_published = true;
