@@ -52,7 +52,7 @@ pub struct Suite {
     pub regmap_digest: String,
     #[serde(default)]
     pub constants: BTreeMap<String, f64>,
-    /// impactConfig rows: how many of the build's entries hold the config in each kind (`sint32`, `float`), how many hold
+    /// impactConfig rows: how many of the build's entries hold the config in each kind (`sint32`, `float`, `uint32`), how many hold
     /// it in a kind the lab could not read (`unknown`), and how many of the build's id table the lab's world does not hold
     /// (`notInWorld`: nothing reads them there); only the kinds the build has need evidence (coordinator ruling,
     /// 2026-11-23 ~1:20 PM). kilnctl compares the counts with the values export (review3 S1).
@@ -153,7 +153,7 @@ pub struct FieldResult {
 }
 
 /// The impact-config kinds a proof knows, as the producer names them.
-pub const CONFIG_KINDS: [&str; 2] = ["sint32", "float"];
+pub const CONFIG_KINDS: [&str; 3] = ["sint32", "float", "uint32"];
 /// The producer's count of id-table entries the lab's world does not hold (no live edit reaches them on this build).
 pub const NOT_IN_WORLD: &str = "notInWorld";
 /// A kind with no entry on the build: recorded, never a gap (a later build that has it must prove it).
@@ -161,6 +161,8 @@ pub const NONE_ON_THIS_BUILD: &str = "none on this build";
 /// The `missing` texts of impactConfig rows (mod.rs turns them into the record's reasons).
 pub const MISSING_SINT32: &str = "impact config: the build has Sint32 configs, but no Sint32 whole round trip and named fractional refusal";
 pub const MISSING_FLOAT: &str = "impact config: the build has float configs, but no float fractional round trip";
+pub const MISSING_UINT32: &str = "impact config: the build has unsigned whole-number configs, but no uint32 whole round trip, named fractional \
+                                  refusal and negative refusal";
 pub const MISSING_UNKNOWN: &str = "impact config: the lab could not read the config kind of some entries that hold it";
 pub const MISSING_NONE: &str = "impact config: no entry of the build holds it";
 pub const MISSING_KINDS: &str = "impact config: the lab did not count the config kinds of the build; need a Sint32 whole round trip, a named \
@@ -327,12 +329,18 @@ fn sample_problems(row: &Row, x: &Sample, raw: Raw) -> Vec<String> {
         return p;
     };
     if x.expect_refused {
-        if row.conv != "impactConfig" || x.config_kind.as_deref() != Some("sint32") ||
-            !num(probe).is_some_and(|n| n.is_finite() && n.fract() != 0.0) {
-            p.push(format!("{e}: not a fractional Sint32 refusal probe"));
+        // a whole-number kind refuses a fraction (not_exact); the unsigned kind (review of R3c) also refuses a negative number
+        // for its storage (not_fit), never wrapping it
+        let kind = x.config_kind.as_deref();
+        let fractional = num(probe).is_some_and(|n| n.is_finite() && n.fract() != 0.0);
+        let negative = kind == Some("uint32") && num(probe).is_some_and(|n| n.is_finite() && n < 0.0 && n.fract() == 0.0);
+        if row.conv != "impactConfig" || !((matches!(kind, Some("sint32" | "uint32")) && fractional) || negative) {
+            p.push(format!("{e}: not a fractional Sint32 or uint32 refusal probe, nor a negative uint32 one"));
         }
-        if !x.refused || (x.refusal_code != "not_exact" || x.refusal_reason.is_empty()) {
-            p.push(format!("{e}: a fractional Sint32 value was not refused with a named exactness reason"));
+        let code = if negative { "not_fit" } else { "not_exact" };
+        if !x.refused || (x.refusal_code != code || x.refusal_reason.is_empty()) {
+            p.push(if negative { format!("{e}: a negative uint32 value was not refused with a named storage reason") }
+                   else { format!("{e}: a fractional whole-number value was not refused with a named exactness reason") });
         }
         if x.read_back.as_ref().is_none_or(|b| !same(&row.conv, b, read)) {
             p.push(format!("{e}: the refused probe changed the schema value"));
@@ -403,6 +411,7 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
         let (mut problems, mut samples, mut passed, mut in_generation) = (Vec::new(), 0, 0, false);
         let mut unread = false;
         let (mut sint_whole, mut sint_refusal, mut float_fraction) = (false, false, false);
+        let (mut uint_whole, mut uint_refusal, mut uint_negative) = (false, false, false);
         for s in &good {
             for x in s.samples.iter().filter(|x| x.field == q) {
                 // a member the lab could not read raw: no evidence for the comparison (missing), not a wrong value
@@ -417,9 +426,14 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
                     in_generation |= right_generation;
                     if right_generation && row.conv == "impactConfig" {
                         let fractional = x.probe.as_ref().and_then(num).is_some_and(|n| n.fract() != 0.0);
-                        sint_whole |= x.config_kind.as_deref() == Some("sint32") && !fractional && !x.expect_refused;
-                        sint_refusal |= x.config_kind.as_deref() == Some("sint32") && fractional && x.expect_refused;
-                        float_fraction |= x.config_kind.as_deref() == Some("float") && fractional && !x.expect_refused;
+                        let negative = x.probe.as_ref().and_then(num).is_some_and(|n| n < 0.0 && n.fract() == 0.0);
+                        let kind = x.config_kind.as_deref();
+                        sint_whole |= kind == Some("sint32") && !fractional && !x.expect_refused;
+                        sint_refusal |= kind == Some("sint32") && fractional && x.expect_refused;
+                        float_fraction |= kind == Some("float") && fractional && !x.expect_refused;
+                        uint_whole |= kind == Some("uint32") && !fractional && !negative && !x.expect_refused;
+                        uint_refusal |= kind == Some("uint32") && fractional && x.expect_refused;
+                        uint_negative |= kind == Some("uint32") && negative && x.expect_refused;
                     }
                 }
                 problems.extend(p.into_iter().map(|m| format!("{} generation: {m}", s.generation)));
@@ -458,7 +472,7 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
                                 suite.not_in_world.get(&q).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
                             let off_world = holders.iter().filter(|h| listed.contains(h.as_str())).count() as u64;
                             let in_world = holders.len() as u64 - off_world;
-                            let counted = n("sint32") + n("float") + n("unknown");
+                            let counted = CONFIG_KINDS.iter().map(|k| n(k)).sum::<u64>() + n("unknown");
                             if listed.len() as u64 != n(NOT_IN_WORLD) {
                                 missing.push(format!("{MISSING_UNKNOWN} (the lab counted {} entries outside its world but named {})",
                                                      n(NOT_IN_WORLD), listed.len()));
@@ -477,7 +491,8 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
                             }
                         }
                     }
-                    let proven = [("sint32", sint_whole && sint_refusal, MISSING_SINT32), ("float", float_fraction, MISSING_FLOAT)];
+                    let proven = [("sint32", sint_whole && sint_refusal, MISSING_SINT32), ("float", float_fraction, MISSING_FLOAT),
+                                  ("uint32", uint_whole && uint_refusal && uint_negative, MISSING_UINT32)];
                     for (kind, have, gap) in proven {
                         let state = if n(kind) == 0 {
                             NONE_ON_THIS_BUILD.to_string()
@@ -850,6 +865,73 @@ pub(crate) mod tests {
         assert!(!f.ok && f.missing.contains(&MISSING_KINDS.to_string()), "{f:?}");
     }
 
+    /// review of R3c (owner 11-27): an unsigned whole-number config (the one ScaledUint32 skill amount on f0d824be) is a kind of
+    /// its own, `uint32`: a whole round trip, a fractional probe refused with the exactness token and a negative probe refused
+    /// for its storage (never wrapped), each without changing the value or bytes. Sint32 evidence never proves it; its count is
+    /// one of the classified entries (never "unknown").
+    #[test]
+    fn an_unsigned_config_kind_needs_whole_fractional_and_negative_evidence() {
+        let mut map = map_with_float_cap();
+        map.get_mut("plans").unwrap().rows.get_mut("cap").unwrap().conv = "impactConfig".into();
+        map.get_mut("plans").unwrap().rows.get_mut("cap").unwrap().backend = "live".into();
+        let bytes = "ab".repeat(32);
+        let mk = |extra: Value| {
+            let mut s = json!({"field": "plans.cap", "entry": "game:cost", "read": 0, "rawBefore": [0],
+                               "reverted": true, "bytesBefore": bytes, "bytesAfter": bytes});
+            s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            s
+        };
+        let s_whole = mk(json!({"configKind": "sint32", "probe": 1, "readBack": 1, "rawAfter": [1]}));
+        let s_refused = mk(json!({"configKind": "sint32", "probe": 0.5, "expectRefused": true, "refused": true,
+                                  "refusalReason": "not_exact: plans.cap is a whole number on this build", "refusalCode": "not_exact", "readBack": 0, "rawAfter": [0]}));
+        let u_whole = mk(json!({"configKind": "uint32", "probe": 1, "readBack": 1, "rawAfter": [1]}));
+        let u_refused = mk(json!({"configKind": "uint32", "probe": 0.5, "expectRefused": true, "refused": true,
+                                  "refusalReason": "not_exact: plans.cap is a whole number on this build", "refusalCode": "not_exact", "readBack": 0, "rawAfter": [0]}));
+        let u_negative = mk(json!({"configKind": "uint32", "probe": -1, "expectRefused": true, "refused": true,
+                                   "refusalReason": "plans.cap: -1 does not fit the game's storage of this field", "refusalCode": "not_fit", "readBack": 0, "rawAfter": [0]}));
+        let run = |samples: Vec<Value>, kinds: Value| {
+            let n: u64 = kinds.as_object().unwrap().values().filter_map(Value::as_u64).sum();
+            let names: Vec<String> = (0..n).map(|i| format!("game:e{i}")).collect();
+            let values = cap_holders(&names.iter().map(String::as_str).collect::<Vec<_>>());
+            let suite = parse(&json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "generation": "live",
+                                     "regmapDigest": DIGEST, "kinds": {"plans.cap": kinds}, "samples": samples}).to_string()).unwrap();
+            super::check(&map, "server", SHA, DIGEST, &[suite], Some(&values)).fields.remove("plans.cap").unwrap()
+        };
+        let all = || vec![s_whole.clone(), s_refused.clone(), u_whole.clone(), u_refused.clone(), u_negative.clone()];
+        // f0d824be's skills.amount: Sint32 and ScaledSint32 80, float 70, ScaledUint32 1: all three kinds proven
+        let f = run(all(), json!({"sint32": 80, "float": 0, "uint32": 1, "unknown": 0}));
+        assert!(f.ok, "{f:?}");
+        assert!(f.kinds["uint32"].starts_with("proven (1 entries"), "{f:?}");
+        // the Sint32 evidence alone does not prove an unsigned kind
+        let f = run(vec![s_whole.clone(), s_refused.clone()], json!({"sint32": 80, "uint32": 1}));
+        assert!(!f.ok && f.problems.is_empty() && f.missing.contains(&MISSING_UINT32.to_string()), "{f:?}");
+        assert!(f.kinds["uint32"].starts_with("not proven"), "{f:?}");
+        // each of the three is required: without the negative refusal a wrap would go unseen
+        for skip in 2..5 {
+            let mut s = all();
+            s.remove(skip);
+            let f = run(s, json!({"sint32": 80, "uint32": 1}));
+            assert!(!f.ok && f.missing.contains(&MISSING_UINT32.to_string()), "without sample {skip}: {f:?}");
+        }
+        // a negative probe written (wrapped) is a disproof
+        let mut wrapped = u_negative.clone();
+        wrapped["refused"] = json!(false);
+        wrapped["refusalCode"] = json!("");
+        wrapped["readBack"] = json!(4294967295u64);
+        wrapped["rawAfter"] = json!([4294967295u64]);
+        let mut s = all();
+        s[4] = wrapped;
+        assert!(!run(s, json!({"sint32": 80, "uint32": 1})).problems.is_empty(), "a wrapped negative is a disproof");
+        // a negative probe is no refusal evidence for a signed kind
+        let mut signed_negative = u_negative.clone();
+        signed_negative["configKind"] = json!("sint32");
+        let f = run(vec![s_whole.clone(), s_refused.clone(), signed_negative], json!({"sint32": 80}));
+        assert!(!f.problems.is_empty(), "{f:?}");
+        // a build without unsigned configs: recorded, not required
+        let f = run(vec![s_whole.clone(), s_refused.clone()], json!({"sint32": 80, "uint32": 0}));
+        assert!(f.ok && f.kinds["uint32"] == NONE_ON_THIS_BUILD, "{f:?}");
+    }
+
     /// review3 S1 (coordinator ruling): the counts never decide "none on this build" over a count with gaps. Every entry the
     /// values export holds the config for is classified: counted in a kind, or named by the producer as not in the lab's
     /// world (no live edit reaches it: recorded with its count, never blocking); any other difference is unknown and blocks.
@@ -908,10 +990,10 @@ pub(crate) mod tests {
         let f = run(&boot, "boot", json!({"sint32": 3, "float": 0, "unknown": 0, "notInWorld": 2}), Some(json!(["game:h3", "game:h4"])), Some(&values));
         assert!(unknown(&f), "{f:?}");
         // review3 S2: a kind kilnctl does not know is never proven (the counts alone match the export here)
-        let f = run(&map, "live", json!({"sint32": 3, "float": 0, "unknown": 0, "notInWorld": 2, "uint32": 1}),
+        let f = run(&map, "live", json!({"sint32": 3, "float": 0, "unknown": 0, "notInWorld": 2, "sint64": 1}),
                     Some(json!(["game:h3", "game:h4"])), Some(&values));
-        assert!(unknown(&f) && f.missing.iter().any(|m| m.contains("uint32")), "{f:?}");
-        assert!(f.kinds["uint32"].starts_with("not proven"), "{f:?}");
+        assert!(unknown(&f) && f.missing.iter().any(|m| m.contains("sint64")), "{f:?}");
+        assert!(f.kinds["sint64"].starts_with("not proven"), "{f:?}");
         // a known name with no entry is no problem
         let f = run(&map, "live", json!({"sint32": 3, "float": 0, "unknown": 0, "notInWorld": 2, "uint32": 0}),
                     Some(json!(["game:h3", "game:h4"])), Some(&values));

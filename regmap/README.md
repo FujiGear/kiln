@@ -255,7 +255,7 @@ not this tree's, so such an edit cannot pass the checks unproven.
 { "format": 1, "kind": "registry-roundtrip", "side": "server", "exeSha256": "<sha256>", "generation": "live",  // live | boot
   "regmapDigest": "<sha256>",                                        // the regmap/common the run used (below)
   "constants": { "gear.seed": 10, "gear.creep": 0.15, "gear.armorOffset": 23, "gear.armorGradient": 15 },
-  "kinds": { "items.manaCost": { "sint32": 138, "float": 0, "unknown": 0, "notInWorld": 55 } },   // live: impact config kinds per row
+  "kinds": { "items.manaCost": { "sint32": 138, "float": 0, "uint32": 0, "unknown": 0, "notInWorld": 55 } },   // live: impact config kinds per row
   "notInWorld": { "items.manaCost": ["game:...", ...] },             // live: the entries counted notInWorld
   "unsampled": { "drops.entries": "the game loaded no drop table for the loot containers the lab spawned" },  // live: why
   "effects": [ { "field": "loot.fixedRarity", "setting": "legendary for every entry", "observed": "...", "result": "followed" } ],
@@ -278,9 +278,13 @@ the record says how many, e.g. `"notInWorld": "3 entries not in the lab's world 
 difference between the counts and the export, a kind name kilnctl does not know, or a missing export counts as unknown and
 leaves the row unproven. Evidence is required only for the kinds
 the build has (coordinator ruling, 2026-11-23): Sint32 configs need a Sint32 whole-number round trip and a fractional Sint32
-probe refused without changing the value or bytes; float configs need a float-config fractional round trip. A kind with no
+probe refused without changing the value or bytes; float configs need a float-config fractional round trip; unsigned
+whole-number configs (kind `uint32`, the game's `keen::uint32` value: since the review of dev.32 R3c, the one ScaledUint32
+skill amount on f0d824be, counted as `sint32` before) need a whole round trip, a fractional probe refused with `not_exact`
+and a negative probe (-1) refused for the game's storage (`refusalCode: "not_fit"`, "does not fit the game's storage of this
+field"), never wrapped; the producer tells the kind by the value's game type (kiln.gamedata's `type`). A kind with no
 entry is recorded in the record's `"kinds"` as "none on this build" and does not block the row (a later build that has it
-must prove it); an `unknown` entry, or a suite without counts (all three cases are then required), leaves the row unproven. Refusal samples carry `configKind: "sint32"`, `expectRefused: true`,
+must prove it); an `unknown` entry, or a suite without counts (the Sint32 and float cases are then required), leaves the row unproven. Refusal samples carry `configKind: "sint32"` (or `"uint32"`), `expectRefused: true`,
 `refused: true`, `refusalCode: "not_exact"` and `refusalReason`; the code is emitted only for a native REFUSED outcome
 whose reason starts with the stable `not_exact: ` token. Accepting or rounding the fractional probe makes the row
 `changed`; missing any of these cases leaves it `unproven`. Whole-only evidence cannot prove the row.

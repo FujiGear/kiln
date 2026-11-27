@@ -378,4 +378,41 @@ public class ProducerTests
     [InlineData("none", false, true)]
     public void The_live_suite_samples_the_rows_of_its_generation(string backend, bool registryHasBoot, bool sampled) =>
         Assert.Equal(sampled, (bool)Call("LiveSuiteRow", backend, registryHasBoot)!);
+    // review of R3c (owner 11-27): the game's unsigned 32-bit config value (ScaledUint32: one skill amount on f0d824be) is a kind
+    // of its own, uint32, never counted as sint32; another unsigned width is unknown (kilnctl has no evidence rule for it)
+    [Theory]
+    [InlineData(ContentValueType.Int, "keen::uint32", "uint32")]
+    [InlineData(ContentValueType.Int, "keen::sint32", "sint32")]
+    [InlineData(ContentValueType.Int, null, "sint32")]
+    [InlineData(ContentValueType.Int, "keen::uint16", "unknown")]
+    [InlineData(ContentValueType.Float, "keen::float32", "float")]
+    public void An_unsigned_config_value_is_the_uint32_kind(ContentValueType type, string? valueType, string expected) =>
+        Assert.Equal(expected, (string?)Call("KindOf", type, true, true, valueType));
+
+    // the uint32 kind's evidence: a whole round trip one up, a fraction half a step up and -1 (below its storage), whatever the
+    // value is (the ScaledUint32 amount is 0, and the usual 1.25 x probe of 0 is no fraction); sint32's round trip as before
+    [Theory]
+    [InlineData("uint32", 0.0, 1.0)]
+    [InlineData("uint32-refusal", 0.0, 0.5)]
+    [InlineData("uint32-refusal", 3.0, 3.5)]
+    [InlineData("uint32-negative", 0.0, -1.0)]
+    [InlineData("uint32-negative", 7.0, -1.0)]
+    [InlineData("sint32", 5.0, 6.0)]
+    public void Uint32_modes_probe_a_whole_step_a_fraction_and_a_negative(string mode, double read, double expected) =>
+        Assert.Equal(expected, ((JsonNode)Call("ModeProbe", mode, JsonValue.Create(read))!).GetValue<double>());
+
+    [Theory]
+    [InlineData("sint32-refusal", "sint32")]
+    [InlineData("uint32", "uint32")]
+    [InlineData("uint32-refusal", "uint32")]
+    [InlineData("uint32-negative", "uint32")]
+    [InlineData("float", "float")]
+    public void A_mode_samples_one_kind(string mode, string kind) => Assert.Equal(kind, (string?)Call("ModeKind", mode));
+
+    // a negative uint32 probe is refused for the game's storage (kiln.registry.live's encode: never wrapped), in Kiln words
+    [Theory]
+    [InlineData("commit outcome=2: skills[game:skill_x].amount: -1 does not fit the game's storage of this field (32-bit: 0..4294967295)", true)]
+    [InlineData("commit outcome=2: not_exact: skills.amount of game:skill_x is a whole number on this build; 0.5 was not written", false)]
+    [InlineData("", false)]
+    public void A_storage_refusal_is_told_apart(string why, bool fit) => Assert.Equal(fit, (bool)Call("IsFitRefusal", why)!);
 }
