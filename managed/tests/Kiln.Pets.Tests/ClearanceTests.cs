@@ -601,17 +601,71 @@ public sealed class ClearanceTests : IDisposable
         Assert.Equal(new PetClearanceProfile(2, 3), PetClearance.For(_def, out _));
     }
 
-    [Fact]
-    public void A_creature_profile_wins_over_a_body_profile_from_any_source()
+    /// <summary>The profile <see cref="PetClearance.For"/> answers with, from fresh sources: the server operator's file, the
+    /// defining mod's (mod-a's) file and Kiln's shipped profiles, each a file 1 or none; the body is <see cref="Beast"/>.</summary>
+    private PetClearanceProfile? Answer(string? server, string? mod, string? shipped, PetDefinition? def = null, List<string>? notes = null,
+        PetClearanceBody? body = null)
     {
-        Put(ModFile("mod-a"), File1(BodyProfile(Beast, h: 0.5, v: 1)));
-        PetClearance.ShippedJson = () => File1(Profile(body: Beast, h: 2, v: 3));
-        PetClearance.BodyOf = _ => Beast;
-        Assert.Equal(new PetClearanceProfile(2, 3), PetClearance.For(_def, out _));
-        // another creature of that body takes the defining mod's body profile
-        Assert.Equal(new PetClearanceProfile(0.5, 1), PetClearance.For(_def with { Creature = "game:enemy_wildbeast_boar" }, out _));
-        // and another mod's pet does not
-        Assert.Null(PetClearance.For(_def with { Id = "mod-b:boar", Creature = "game:enemy_wildbeast_boar" }, out _));
+        PetClearance.ResetForTests();
+        PetClearance.SourcesOn = true;
+        PetClearance.GameBuild = () => Build;
+        PetClearance.BodyOf = _ => body ?? Beast;
+        PetClearance.Clock = () => _clock;
+        var dir = Path.Combine(_dir, Guid.NewGuid().ToString("N"));
+        PetClearance.ServerFile = () => Path.Combine(dir, "server", "clearance.json");
+        PetClearance.ModFolder = id => Path.Combine(dir, "mods", id.ToLowerInvariant());
+        PetClearance.ShippedJson = () => shipped;
+        PetClearance.Note = (notes ?? []).Add;
+        if (server is not null) Put(Path.Combine(dir, "server", "clearance.json"), server);
+        if (mod is not null) Put(Path.Combine(dir, "mods", "mod-a", "pets", "clearance.json"), mod);
+        return PetClearance.For(def ?? _def, out _);
+    }
+
+    [Fact]
+    public void Any_operator_profile_beats_any_mod_profile_and_any_mod_profile_beats_Kilns_creature_before_body_within_a_source()
+    {
+        // owner 11-27: operator creature, operator body, mod creature, mod body, Kiln creature, Kiln body
+        string Creature(double h, double v) => Profile(body: Beast, h: h, v: v);
+        string Body(double h, double v) => BodyProfile(Beast, h: h, v: v);
+        var server = File1(Body(2, 2), Creature(1, 1));
+        var mod = File1(Body(4, 4), Creature(3, 3));
+        var kiln = File1(Body(6, 6), Creature(5, 5));
+        Assert.Equal(new PetClearanceProfile(1, 1), Answer(server, mod, kiln));
+        Assert.Equal(new PetClearanceProfile(2, 2), Answer(File1(Body(2, 2)), mod, kiln));      // operator body over mod creature
+        Assert.Equal(new PetClearanceProfile(3, 3), Answer(null, mod, kiln));
+        Assert.Equal(new PetClearanceProfile(4, 4), Answer(null, File1(Body(4, 4)), kiln));      // mod body over Kiln creature
+        Assert.Equal(new PetClearanceProfile(5, 5), Answer(null, null, kiln));
+        Assert.Equal(new PetClearanceProfile(6, 6), Answer(null, null, File1(Body(6, 6))));
+        // a mod's file is for its own pets: another mod's pet goes from the operator's to Kiln's
+        var other = _def with { Id = "mod-b:wolf" };
+        Assert.Equal(new PetClearanceProfile(2, 2), Answer(File1(Body(2, 2)), mod, kiln, other));
+        Assert.Equal(new PetClearanceProfile(5, 5), Answer(null, mod, kiln, other));
+        // a body profile is for walking bodies only, at every level: a creature profile further down answers instead
+        Assert.Equal(new PetClearanceProfile(5, 5), Answer(File1(Body(2, 2)), File1(Body(4, 4)), File1(Creature(5, 5)), body: Beast with { Walker = false }));
+    }
+
+    [Fact]
+    public void An_operator_body_profile_overriding_a_mods_creature_profile_is_noted_once()
+    {
+        var notes = new List<string>();
+        var mod = File1(Profile(body: Beast, h: 3, v: 3));
+        Assert.Equal(new PetClearanceProfile(2, 2), Answer(File1(BodyProfile(Beast, h: 2, v: 2)), mod, null, notes: notes));
+        for (var i = 0; i < 2; i++) PetClearance.For(_def, out _);
+        var note = Assert.Single(notes);
+        Assert.Contains("mod mod-a", note);
+        Assert.Contains("overrides", note);
+        // nothing of the mod's under it: no note
+        notes.Clear();
+        Answer(File1(BodyProfile(Beast, h: 2, v: 2)), null, File1(Profile(body: Beast, h: 5, v: 5)), notes: notes);
+        Assert.Empty(notes);
+    }
+
+    [Fact]
+    public void Another_creature_of_a_mods_body_profile_takes_it_for_that_mods_pets_only()
+    {
+        Assert.Equal(new PetClearanceProfile(0.5, 1),
+            Answer(null, File1(BodyProfile(Beast, h: 0.5, v: 1)), null, _def with { Creature = "game:enemy_wildbeast_boar" }));
+        Assert.Null(Answer(null, File1(BodyProfile(Beast, h: 0.5, v: 1)), null, _def with { Id = "mod-b:boar", Creature = "game:enemy_wildbeast_boar" }));
     }
 
     [Fact]

@@ -10,8 +10,9 @@
 //     calibrated on the build at the scale and every one passed with the same pair (the routes kiln.queries finds do not
 //     depend on the creature, and the walk is the movement collider's: tools/pets-clearance, docs/kiln/services/pets.md).
 //     It applies to every walking creature with that body.
-// A creature profile wins over a body profile; where profiles come from, first match wins (owner 11-27: the server
-// operator's file wins, and kiln.log notes once per creature when it overrides a mod's):
+// The sources, in order; any profile of an earlier source beats any profile of a later one, and within one source a
+// creature profile beats a body profile (owner 11-27: operator creature, operator body, mod creature, mod body, Kiln
+// creature, Kiln body; kiln.log notes once per creature when the operator's overrides a mod's):
 //   1. the server's kiln/data/kiln.pets/clearance.json (an operator's or a calibration run's file);
 //   2. the defining mod's own <mod folder>/pets/clearance.json, for that mod's pets only (its creature, its scale);
 //   3. Kiln's shipped profiles (clearance.json, embedded in Kiln.Pets.dll; tools/pets-clearance makes them).
@@ -142,22 +143,20 @@ internal static class PetClearance
             why = $"{Unverified}: the body of {def.Creature} cannot be read here to check its measured profile; the pet catches up instead of walking";
             return null;
         }
-        // the creature's own profiles first (every source), then the body profiles (walking bodies only)
+        // source by source (the operator's, the defining mod's, Kiln's: the candidates' order), within one its creature
+        // profile, then its body profile (walking bodies only)
+        bool Fits(PetClearanceEntry c) => c.Body.Same(body) && (!c.ByBody || body.Walker);
+        var sources = new List<string>();
         foreach (var c in mine)
-            if (!c.ByBody && c.Body.Same(body))
-            {
-                Overrode(def, where, c, mine.Where(x => !x.ByBody && x.Body.Same(body)));
-                why = null;
-                return c.Profile;
-            }
-        if (body.Walker)
-            foreach (var c in mine)
-                if (c.ByBody && c.Body.Same(body))
-                {
-                    Overrode(def, where, c, mine.Where(x => x.ByBody && x.Body.Same(body)));
-                    why = null;
-                    return c.Profile;
-                }
+            if (!sources.Contains(c.Source)) sources.Add(c.Source);
+        foreach (var source in sources)
+        {
+            var hit = mine.FirstOrDefault(c => c.Source == source && !c.ByBody && Fits(c)) ?? mine.FirstOrDefault(c => c.Source == source && c.ByBody && Fits(c));
+            if (hit is null) continue;
+            Overrode(def, where, hit, mine.Where(Fits));
+            why = null;
+            return hit.Profile;
+        }
         var own = mine.FirstOrDefault(c => !c.ByBody);
         why = own is not null
             ? $"{Unverified}: the body of {def.Creature} changed since its path clearance was measured (measured: {own.Body}; now: {body}); the pet catches up instead of walking"
@@ -170,15 +169,18 @@ internal static class PetClearance
     private const string ServerSource = "the server's kiln/data/kiln.pets";
     private static readonly HashSet<string> Noted = new(StringComparer.Ordinal);
 
-    // the server operator's profile answered where the defining mod's own would have: noted once per creature and scale
-    private static void Overrode(PetDefinition def, string where, PetClearanceEntry chosen, IEnumerable<PetClearanceEntry> same)
+    // the server operator's profile answered where the defining mod's own would have (its creature's or body's, whichever of
+    // the two): noted once per creature and scale
+    private static void Overrode(PetDefinition def, string where, PetClearanceEntry chosen, IEnumerable<PetClearanceEntry> fitting)
     {
-        if (chosen.Source != ServerSource || same.FirstOrDefault(x => x.Source.StartsWith("mod ", StringComparison.Ordinal)) is not { } mods) return;
+        if (chosen.Source != ServerSource ||
+            fitting.Where(x => x.Source.StartsWith("mod ", StringComparison.Ordinal)).OrderBy(x => x.ByBody).FirstOrDefault() is not { } mods) return;
         lock (Gate)
             if (!Noted.Add($"{def.Creature.ToLowerInvariant()}|{where}|{mods.Source}"))
                 return;
-        Note($"Kiln.Pets: the server's clearance profile for {where} ({chosen.Profile.HorizontalSpace}/{chosen.Profile.VerticalSpace}) overrides " +
-             $"{mods.Source}'s ({mods.Profile.HorizontalSpace}/{mods.Profile.VerticalSpace}): the operator's file wins; remove its entry in " +
+        static string Kind(PetClearanceEntry e) => e.ByBody ? "body profile" : "creature profile";
+        Note($"Kiln.Pets: the server's clearance {Kind(chosen)} for {where} ({chosen.Profile.HorizontalSpace}/{chosen.Profile.VerticalSpace}) overrides " +
+             $"{mods.Source}'s {Kind(mods)} ({mods.Profile.HorizontalSpace}/{mods.Profile.VerticalSpace}): the operator's file wins; remove its entry in " +
              "kiln/data/kiln.pets/clearance.json to use the mod's");
     }
 

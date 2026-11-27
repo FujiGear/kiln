@@ -258,8 +258,8 @@ corridor. So creatures with the same body (path walker radius and height, moveme
 template's own scale) walk the same. When three or more walking creatures with one body were calibrated at a scale on a
 build and every one chose the same pair, `profiles.py` also writes a **body profile** (`"match": "body"`), and Kiln.Pets
 applies it to every walking creature with that body (its template finds paths and has no flying component). One
-creature of the body without a profile, or with another pair, and the body gets none. A creature profile always wins
-over a body profile.
+creature of the body without a profile, or with another pair, and the body gets none. Within one source a creature
+profile wins over a body profile ("Where profiles come from", below).
 
 **What the lab measured** (game build 1287369; five sessions, 25 creature-and-scale runs):
 - `VerticalSpace` acts as the headroom a route needs. A route is found only where the ceiling is at least that many
@@ -290,7 +290,7 @@ over a body profile.
 | 1 x 2.5 | Vukah Bonebreaker and the two other Bonebreaker templates | 3 | 0.5 / 3 |
 | 2 x 2 | Spider Mama, Vukah Bonehunter, Drak'Dal Hunter | 8 | 2 / 3 (open ground) |
 
-Creature profiles (each calibrated on its own; a creature profile wins over a body profile):
+Creature profiles (each calibrated on its own; among Kiln's, a creature profile wins over a body profile):
 
 | Creature | Movement collider (m) | HorizontalSpace / VerticalSpace |
 |---|---|---|
@@ -310,8 +310,15 @@ than 2 m (the Fell Critter Queens' 4 x 3, four 3.5 m wide ones), 21 tentacles, w
 colliders, 10 templates with a scale of their own (1.3, 0.8, 1.2, 0.4, 1.4, 3) and two unfinished yak templates (walker
 radius 1). At any other pet scale only the three scale 1.5 creature profiles above apply.
 
-**Where profiles come from**: a creature profile from any source before a body profile; within each kind, first match
-wins, and **the server operator's file comes first** (owner decision 11-27):
+**Where profiles come from**: three sources, in this order. **Any profile of an earlier source beats any profile of a
+later one**, and within one source a creature profile beats a body profile (owner decisions 11-27):
+
+1. the operator's creature profile;
+2. the operator's body profile;
+3. the defining mod's creature profile;
+4. the mod's body profile;
+5. Kiln's creature profile;
+6. Kiln's body profile.
 
 | Source | Applies to |
 |---|---|
@@ -319,11 +326,13 @@ wins, and **the server operator's file comes first** (owner decision 11-27):
 | `<mod folder>/pets/clearance.json` | the pets that mod defines (its own creature block, or a game creature at its scale) |
 | Kiln's shipped profiles (`clearance.json` inside `Kiln.Pets.dll`) | every pet |
 
-So an operator overrides a mod's profile for that mod's pets by writing a profile for the same creature (or body), scale
-and game build into the server's file; kiln.log notes it once per creature and scale ("the server's clearance profile
-for ... overrides mod ...'s"). To undo the override, remove that entry (or the file): the mod's own profile applies again
-within 10 s (the files are read again then). A body profile in the server's file still gives way to a creature profile
-of the mod's (a creature profile always wins over a body profile); write a creature profile to override one.
+So an operator overrides a mod's profiles for that mod's pets by writing a profile for the same creature, or for its
+body, at that scale and game build into the server's file: an operator's body profile beats the mod's creature profile
+too. kiln.log notes it once per creature and scale ("the server's clearance body profile for ... overrides mod ...'s
+creature profile"). To undo the override, remove that entry (or the file): the mod's own profile applies again within
+10 s (the files are read again then). In the same way a mod's body profile beats Kiln's creature profile for the mod's
+pets. Every candidate is still checked against the game build and the body; a body profile is for walking bodies only,
+so for a body that does not walk the next creature profile down answers.
 
 **Format 1:**
 ```json
