@@ -173,6 +173,10 @@ Kiln, and nothing Kiln reads is written.
   admin (the base's Flame Altar removed, the base gone); a lab peer's request over the `kiln:map` v1 wire answered on the
   wire (refused: a lab peer has no player, so the identity is the connection's). The client half (clicks, the popup,
   the view) needs a game client and is not proven.
+- Review lab (dev.32, 2026-11-27, `dev32-rmap`, UDP 32360; 16 of 16 checks), with the lab entry behind the lab-server
+  rule: the same refusals and removals, `teleport-here` to a far spot (9000, 9000) answered Ok in 0.7 s (the ground was
+  found at once there, so `FindGroundAsync`'s load stage still did not run), and the `kiln:map` wire refused for a lab
+  peer.
 - Host tests: `native/core/tests/test-ui-map.sh` (the capture on fakes, and the sigdb anchors on the client exe),
   `native/services/markers/tests/run.sh` (`map_hits_test`), `managed/tests/Kiln.Map.Tests`.
 
