@@ -1,6 +1,6 @@
 # kiln.map / Kiln.Map: the world map's view, clicks, menu entries and map actions
 
-Since dev.32 (mod API 0.2.26; GitHub issue 154). A mod reacts to the game's world map on a client: it reads the map's
+Since dev.32 (mod API 0.2.28; GitHub issue 154). A mod reacts to the game's world map on a client: it reads the map's
 view (open or not, centre, zoom, screen-to-world and back), gets every click on the map with the world position and the
 Kiln marker under the cursor, adds entries to Kiln's menu at a right-click, and runs the server half of an entry as a
 **map action** with a permission check it chooses. Kiln carries the request, the sender's identity and the answer; no
@@ -92,6 +92,11 @@ MapGameMenu.Opening += e => { if (e.Click.Marker?.IsOwnedBy("my-mod") == true) e
 - `MapClick.ReachedGame` says whether the game got a press; `MapClick.OpenedMenu` whether Kiln's menu took it.
 - Mechanism, not policy: Kiln moves or cancels nothing by itself. Whether the game opens its menu with a modifier held
   is the game's: Kiln lets the trigger's press through unchanged (a real client shows it).
+- **What a kept press costs:** Kiln decides at the press, the game decides click or drag at the release. A right press
+  Kiln keeps from the game is no drag for it either: while the game's menu is rebound away from the plain right-click,
+  a plain right-drag no longer pans the map (the game's canvas drags with both of its mouse buttons, docs/re/map.md;
+  the left one still does). A controller opens the game's menu with its own button
+  as before (Kiln sees no map press from a pad).
 - Threads: `Opening` runs on the game's window thread at the press, before the game sees it, like a
   `KeyInput.Listen` listener: keep it short and call no game services from it. A handler that throws is logged under its
   mod and cancels nothing; five throws in a row remove it; one slower than 4 ms is logged once.

@@ -7,7 +7,7 @@ using System.Numerics;
 
 namespace Kiln;
 
-/// <summary>A mouse button on the map. Since mod API 0.2.26 (dev.32).</summary>
+/// <summary>A mouse button on the map. Since mod API 0.2.28 (dev.32).</summary>
 public enum MapButton
 {
     /// <summary>The left button.</summary>
@@ -26,7 +26,7 @@ public enum MapButton
     Forward = 5,
 }
 
-/// <summary>What kind of map marker a <see cref="MapMarkerRef"/> is. Since mod API 0.2.26 (dev.32).</summary>
+/// <summary>What kind of map marker a <see cref="MapMarkerRef"/> is. Since mod API 0.2.28 (dev.32).</summary>
 public enum MapMarkerKind
 {
     /// <summary>A Kiln marker (Kiln.Markers): a mod's own, set on this client or sent by the server.</summary>
@@ -34,7 +34,7 @@ public enum MapMarkerKind
 }
 
 /// <summary>A marker under the cursor: a Kiln.Markers marker on the map (<see cref="MarkerSpec.Id"/> and the mod that set
-/// or sent it). Since mod API 0.2.26 (dev.32).</summary>
+/// or sent it). Since mod API 0.2.28 (dev.32).</summary>
 /// <param name="Id">The marker's id (<see cref="MarkerSpec.Id"/>), unique within <paramref name="Owner"/>.</param>
 /// <param name="Owner">The id of the mod the marker belongs to (its namespace in Kiln.Markers: the mod that set it on
 /// this client, or the server mod that sent it).</param>
@@ -52,7 +52,7 @@ public sealed record MapMarkerRef(string Id, string Owner, MarkerSource Source, 
 }
 
 /// <summary>A click on the world map: which button, where in the world, the marker under the cursor if any, and the map's
-/// view at the time. Also the context of Kiln's map menu and of a map action. Since mod API 0.2.26 (dev.32).</summary>
+/// view at the time. Also the context of Kiln's map menu and of a map action. Since mod API 0.2.28 (dev.32).</summary>
 /// <param name="Button">The mouse button.</param>
 /// <param name="Mods">Ctrl, Shift and Alt held at the press.</param>
 /// <param name="Pixel">The cursor in the game window's client pixels.</param>
@@ -84,7 +84,7 @@ public sealed record MapClick(MapButton Button, KeyMods Mods, Vector2 Pixel, Wor
 /// <summary>The game's world map on this client: whether it is open, its view (centre, zoom, conversions between the
 /// screen and the world) and the clicks on it. Kiln's menu at a right-click is <see cref="MapMenu"/>; the server half of
 /// an entry is <see cref="MapActions"/>. Game client only (on a dedicated server <see cref="IsOpen"/> is false and
-/// <see cref="View"/> null). Since mod API 0.2.26 (dev.32).</summary>
+/// <see cref="View"/> null). Since mod API 0.2.28 (dev.32).</summary>
 /// <remarks>
 /// <para>Threads: <see cref="IsOpen"/> and <see cref="View"/> any thread. <see cref="Clicked"/>, menu providers and entry
 /// callbacks run on the game's main thread, before the client world's next step after the click (Client.Post): never
