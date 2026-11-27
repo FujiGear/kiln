@@ -163,6 +163,19 @@ with zero input. EngineGuard sends the game's own guard event (Kiln.Creatures' k
 the body to the game's AI under PetCombat with the target preferred; a target that is gone or dead puts the pet back on
 follow.
 
+**A creature block's own brain** (`PetMovementMode.Brain`, since PETS-2): a pet on a creature block whose behaviour names
+an `NpcBrain` keeps that brain. The definition is refused (`CreatureUnsupported`; a block's `movement.mode` error) for a
+game creature or a block without a brain. Kiln makes, guards and retires the body as for every pet and holds its base
+lease, `PetFollow` (the game's AI off, the SteeringAgent removed); once the body is live, Kiln.Blocks starts the brain
+under that lease (its `MoveTo`, `Face`, `Pose` write only while the lease drives the body: a rider preempts it like any
+pet). The brain reads `NpcControl.Pet` (owner, order, target, state) and `NpcControl.PetOwner` (the owner's player entity)
+and decides what Follow, Stay and Attack mean for it; an order moves no lease (no PetCombat: the brain fights with its
+own attacks, and the native hit rule decides every hit as for any pet). Kiln writes no input of its own; it only puts a
+far pet (beyond `CatchUpDistance`) next to its owner when `AllowCatchUp`, never while it stays, and ends an attack whose
+target is gone. Retirement stops the brain first (its `Stop` runs, then it writes nothing). Kiln.Blocks never takes a
+pet's body over on its own (its poll for brain creatures leaves pet bodies alone; before PETS-2 it asked the broker for a
+lease of its own and was answered Busy), and a pet's body without the pet's lease is never written.
+
 ## Measured clearance (gate C6)
 
 The space a pet's route asks kiln.queries for (`HorizontalSpace`, `VerticalSpace`) is never derived from the body's radius

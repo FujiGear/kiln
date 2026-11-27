@@ -210,3 +210,5 @@ static Kiln.TamingStepBlock.Tool(Kiln.ItemRef item, int wear = 1, bool allowBrea
 static Kiln.TamingStepBlock.Weaken(double maxHealthFraction) -> Kiln.TamingStepBlock!
 static Kiln.TamingStepBlock.operator !=(Kiln.TamingStepBlock? left, Kiln.TamingStepBlock? right) -> bool
 static Kiln.TamingStepBlock.operator ==(Kiln.TamingStepBlock? left, Kiln.TamingStepBlock? right) -> bool
+Kiln.NpcControl.Pet.get -> Kiln.PetSnapshot?
+Kiln.NpcControl.PetOwner.get -> Kiln.EntityId

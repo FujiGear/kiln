@@ -195,4 +195,36 @@ public sealed class DefinitionTests : IDisposable
         Assert.Equal((1u << 3) | (1u << 6), new PetTargetPolicy { HostileFactions = [Faction.Vukah, Faction.WildBeast] }.HostileMask);
         Assert.Equal(0u, new PetTargetPolicy { HostileFactions = [] }.HostileMask);
     }
+
+    private sealed class FakeBrains(params string[] withBrain) : IPetBrains
+    {
+        public bool HasBrain(string variant) => withBrain.Contains(variant);
+        public void Start(EntityId body, string variant, ControlLeaseId lease) { }
+        public void Stop(EntityId body) { }
+    }
+
+    // PETS-2 item 3: movement mode Brain needs a creature block whose behaviour has a brain
+    [Fact]
+    public void Brain_movement_needs_a_creature_block_with_a_brain()
+    {
+        var was = PetsRuntime.Brains;
+        PetsRuntime.Brains = new FakeBrains("mod-a:minded");
+        try
+        {
+            PetCreatures.RegisterBlock("mod-a:minded", "mod-a:minded", Guid.NewGuid(), "mod-a:minded", 20, "Minded");
+            PetCreatures.RegisterBlock("mod-a:plain", "mod-a:plain", Guid.NewGuid(), "mod-a:plain", 20, "Plain");
+            var brain = new PetMovementPolicy { Mode = PetMovementMode.Brain };
+            var ok = PetsRuntime.Define(new PetDefinition { Id = "mod-a:minded-pet", Creature = "mod-a:minded", Movement = brain }, "mod-a");
+            Assert.True(ok.Ok, ok.Reason);
+            var plain = PetsRuntime.Define(new PetDefinition { Id = "mod-a:plain-pet", Creature = "mod-a:plain", Movement = brain }, "mod-a");
+            Assert.False(plain.Ok);
+            Assert.StartsWith("CreatureUnsupported", plain.Reason);
+            var game = PetsRuntime.Define(new PetDefinition { Id = "mod-a:game-pet", Creature = "game:enemy_wildbeast_wolf", Movement = brain }, "mod-a");
+            Assert.False(game.Ok);
+            Assert.Contains("creature block", game.Reason);
+            PetsRuntime.Brains = null;   // no brain host at all (Kiln.Blocks has no creature with a brain)
+            Assert.False(PetsRuntime.Define(new PetDefinition { Id = "mod-a:minded-pet2", Creature = "mod-a:minded", Movement = brain }, "mod-a").Ok);
+        }
+        finally { PetsRuntime.Brains = was; }
+    }
 }

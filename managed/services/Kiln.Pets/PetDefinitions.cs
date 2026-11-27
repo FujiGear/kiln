@@ -38,6 +38,12 @@ public enum PetMovementMode
     QueryInput = 0,
     /// <summary>The game's own guard behaviour keeps the body near its owner (the broker's EngineGuard lease: AI on).</summary>
     EngineGuard = 1,
+    /// <summary>The creature block's own brain moves the body (a creature block whose behaviour names an <c>NpcBrain</c>;
+    /// Kiln.Blocks' <c>NpcControl.Pet</c> tells it the pet's owner, order and target). Kiln holds the body's base lease
+    /// (PetFollow: the game's AI off) and the brain writes under it; orders change no lease, the brain decides what Follow,
+    /// Stay and Attack mean for it; Kiln only catches a far pet up when <see cref="PetMovementPolicy.AllowCatchUp"/> says
+    /// so (never while it stays). The native hit rule still decides every hit. Since 0.2.0-dev.32 (PETS-2).</summary>
+    Brain = 2,
 }
 
 /// <summary>Follow distances, catch-up and their limits: the mod's choice for its pets. Since 0.2.0-dev.32.</summary>

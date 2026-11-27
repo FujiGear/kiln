@@ -112,6 +112,7 @@ internal sealed partial class GamePetWorld : IPetWorld
         public string Definition => Request.Definition.Id;
         public bool Quarantined;
         public ulong QuarantinedAt;
+        public bool BrainStarted;
     }
 
     public PetBody? CreateBody(PetBodyRequest request, out string? reason)
@@ -194,12 +195,14 @@ internal sealed partial class GamePetWorld : IPetWorld
         var pb = new PetBody(body, WorldEpoch, ++_generations) { Tag = new BodyTag { HealthFraction = request.HealthFraction, Request = request } };
         if (!Attach(pb, request, out reason)) return Abandon(pb, reason);
         _live[pb.Generation] = pb;
+        PetsRuntime.BodyMade(e);
         return pb;
     }
 
     private PetBody? Abandon(PetBody b, string? reason)
     {
         Spawn.Destroy(b.Entity.Id);
+        PetsRuntime.BodyGone(b.Entity.Id);
         PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: a body for pet was refused: {reason}");
         return null;
     }
@@ -268,6 +271,7 @@ internal sealed partial class GamePetWorld : IPetWorld
         if (body.WorldEpoch != WorldEpoch)
         {
             _live.Remove(body.Generation);
+            PetsRuntime.BodyGone(body.Entity.Id);
             return true;  // another world: nothing of it is here to remove
         }
         if (!Detach(body, cause)) return false;   // producers revoked; a rider gets its two steps to get off first
@@ -279,6 +283,7 @@ internal sealed partial class GamePetWorld : IPetWorld
             {
                 Retired(body);
                 _live.Remove(body.Generation);
+                PetsRuntime.BodyGone(body.Entity.Id);
             }
             return gone;
         }

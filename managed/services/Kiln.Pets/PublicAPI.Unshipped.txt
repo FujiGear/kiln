@@ -594,3 +594,4 @@ static Kiln.PetCommand.operator ==(Kiln.PetCommand? left, Kiln.PetCommand? right
 static Kiln.PetCommandAnswer.operator !=(Kiln.PetCommandAnswer? left, Kiln.PetCommandAnswer? right) -> bool
 static Kiln.PetCommandAnswer.operator ==(Kiln.PetCommandAnswer? left, Kiln.PetCommandAnswer? right) -> bool
 static Kiln.PetsClient.Send(Kiln.PetCommand! command) -> System.Threading.Tasks.Task<Kiln.PetCommandAnswer!>!
+Kiln.PetMovementMode.Brain = 2 -> Kiln.PetMovementMode

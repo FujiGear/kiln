@@ -32,11 +32,15 @@ internal static partial class PetsRuntime
     {
         var levelMax = (int?)null;
         string? note = null;
+        if (d.Movement.Mode == PetMovementMode.Brain && !PetCreatures.IsBlock(d.Creature))
+            return new PetDefinitionResult(false, $"CreatureUnsupported: movement mode Brain needs a creature block with a brain (BehaviourBlock.Brain); {d.Creature} is not a creature block", null);
         if (PetCreatures.IsBlock(d.Creature) || PetCreatures.Source.Ready)
         {
             var info = PetCreatures.Resolve(d.Creature, out var why);
             if (info is null) return new PetDefinitionResult(false, why, null);
             if (info.Problem is { } problem) return new PetDefinitionResult(false, problem, null);
+            if (d.Movement.Mode == PetMovementMode.Brain && (info.Variant is null || Brains?.HasBrain(info.Variant) != true))
+                return new PetDefinitionResult(false, $"CreatureUnsupported: movement mode Brain needs a creature block with a brain (BehaviourBlock.Brain); {d.Creature} has none", null);
             levelMax = info.LevelMax;
         }
         else note = "the game's creatures are not readable yet: the creature is checked when a body is first made";

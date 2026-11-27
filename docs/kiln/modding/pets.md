@@ -46,7 +46,26 @@ Or in `blocks/*.json`, section `pets`, the same fields:
 
 The pet's id is `<mod id>:<name>` (`Was` keeps it through a rename). Without Kiln.Blocks: `Pets.Define(new PetDefinition
 { Id = "my-mod:hound", Creature = "game:enemy_wildbeast_wolf_earlygame" })`. A creature is always a Kiln id: never a
-template name or a GUID. Only enemy creatures that walk can be pets in this Kiln. A revive cost's item is checked once
+template name or a GUID. Only enemy creatures that walk can be pets in this Kiln.
+
+**Your own creature with its own brain** as a pet: `Movement = new PetMovementPolicy { Mode = PetMovementMode.Brain }`
+(JSON `"movement": { "mode": "brain" }`) on a creature block whose behaviour has a `Brain`. Kiln holds the body (the
+game's AI off) and your brain moves it: read `npc.Pet` (null when the creature is no pet) for its order and target and
+`npc.PetOwner` for the owner's entity, and decide what following, staying and fighting look like:
+
+```csharp
+public override void Tick(NpcControl npc)
+{
+    if (npc.Pet is not { } pet) { /* a wild one: your usual behaviour */ return; }
+    if (pet.RequestedOrder == PetOrder.Stay || !World.TryGetPosition(npc.PetOwner, out var owner)) { npc.Stop(); return; }
+    if (pet.RequestedOrder == PetOrder.Attack && !pet.RequestedTarget.IsNone) { npc.Target = pet.RequestedTarget.Id; /* your attacks */ return; }
+    if (npc.Position is { } at && at.DistanceTo(owner) > 3) npc.MoveTo(owner, run: at.DistanceTo(owner) > 10); else npc.Stop();
+}
+```
+
+Kiln still protects it (your attacks hit only what the pet's target rule allows), catches it up when it is far
+(`AllowCatchUp`) and retires it when it goes down. Without `Mode = Brain` a creature block with a brain is walked by
+Kiln as any pet, and its brain does not run on the pet's body. A revive cost's item is checked once
 the game's content is ready: an item the game lacks (or gear) is your mod's error in kiln.log and the launcher, and that
 pet's revives are refused (`CostUnavailable`) with nothing taken. A dedicated server reads its item catalog only once its
 world runs, so there the item is found in the game's data (as loot tables find theirs); gear is told only where the
