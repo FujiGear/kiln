@@ -847,3 +847,37 @@ templates; its reader is not traced).
 `equipment.placedEntityLocalSpawnVelocity` (`ItemInfo+0x430`), read by actor_spawn_entity at each spawn (§2, "What an empty
 SpawnEntityEvent spawns"). Of the 4,268 items, 209 launch straight ahead (z only: staffs 20, wands 15 to 45, spells 30 to 42, bows 90
 to 100) and 51 throw with an upward part (y: grenades, baits, thrown food).
+
+## 12. A buff's configs as a raw map (dev.32 round 2, R2d; server f0d824be, build 26430253) **[data] [dis]**
+Evidence for `regmap/common/buffs.json` `configs`: every config a buff record carries, by its config id, for power users. Buff
+records decoded offline with tools/kfc from the lab base install's KFC (read as data).
+
+**What the record holds [data].** A BuffType's `impactValues` (`+0x60`, `impact::Configurations`) is two lists, `simple` and
+`scaled`, of variants, each with its `configId` (`HashKey32`). On this build the 274 records carry 485 configs, all `simple` (no
+`scaled` one), over 75 distinct ids; 118 records carry at least one, 156 none. By variant type: `Sint32ImpactConfig` 184,
+`FloatImpactConfig` 161, `TimeImpactConfig` 43, `BuffImpactConfig` 37, `TemplateImpactConfig` 20, `MaterialIdImpactConfig` 13,
+`Uint32ImpactConfig` 11, `AttributeReferenceConfig` 10, `HitReactionTypeConfig` 3, `PushBackForceConfig` 3 (the last two hold an
+enum). The type is the record's, not the id's: `0xc24ecbbb` and `0x0a0c87e7` are a Sint32 config in some records and a float one
+in others, so a map key's kind is read per entry, never per id.
+
+**When the game reads it [dis].** Every config of the record is copied into the buff entity's impact instance as it starts
+(section 1, `impact_initialize` 0x197250: `BuffComponent` -> getBuffType 0x933710 -> `BuffType+0x60`, through `0x98c7f0`), then the
+used item's configs, which override an id they share. A program variable with that `configId` takes the value; a config no variable
+of the buff's program names is copied and read by nothing. So every key is read at each application (the next application takes an
+edit; a running buff keeps what it started with), the same read time `buffs.magnitude` and `buffs.tick.interval` rest on (section
+11).
+
+**What a key means is the program's [data].** The same id is bound by unlike variables in different programs (section 11: WaitTime
+`0xe21b4b72` is a shock's interval and a burn's extra wait; `0x952ec6b4` a one-time delay in 9130bf18); `0xa92ea7be` and
+`0x854ea8fa` are carried by buffs of 12 programs each. Kiln proves a key's read, write, revert and the record's bytes after a revert,
+never what the value does: that is why the named fields map a meaning per program (`"config": "shown"` / `"program"`), and why the
+raw map's meaning is unproven by design.
+
+**Writable kinds.** A key's value keeps its record's variant type (Kiln never changes a config's type, so the program's
+`Config Variable ... type did not match` check cannot fire): Sint32 and Uint32 (whole numbers; a fraction refused, never rounded),
+float, time (seconds; the game keeps nanoseconds) and bool, and an enum config by the game's value name. References (a buff,
+a template, an attribute, a material) are read, not written: a reference is checked against loaded resources by kiln.gamedata's
+own paths (`docs/kiln/services/gamedata.md` "Paths"), which the raw map does not take over.
+
+**One value, two names.** A key that is a buff's `magnitude` config (its one Sint32 or float config) or its `tick.interval` config
+(the time its program waits on) is one place in the record: the registry composes an edit of either as that named field's edit.
