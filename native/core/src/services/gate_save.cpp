@@ -330,12 +330,334 @@ const char* migration_token(Migration m) {
     }
 }
 
-// ---- the engine (slice 2) ----
-void Engine::load(const std::vector<std::pair<std::string, std::string>>&, uint32_t, uint64_t) {}
-void Engine::pump(uint64_t) {}
-std::vector<std::pair<std::string, std::string>> Engine::stage(uint32_t, uint64_t) { return {}; }
-void Engine::close() {}
-std::string Engine::report_json() const { return "{}"; }
-size_t Engine::waiting() const { return 0; }
+// ---- the engine ----
+namespace {
+std::string live_text(const Key& k) {
+    return std::to_string(k.kind) + ":" + std::to_string(k.a) + "." + std::to_string(k.b);
+}
+const char* kind_text(Kind k) { return k == Kind::Hold ? "hold" : "once"; }
+// the stable token a refusal starts with ("gate:unmapped: not mapped on this build" -> "gate:unmapped")
+std::string token_of(const std::string& reason) {
+    if (reason.empty()) return "gate:refused";
+    return reason.substr(0, reason.find_first_of(" :", reason.rfind("gate:", 0) == 0 ? 5 : 0));
+}
+bool key_refusal(const std::string& reason) {   // the core says the matched key names nothing (or another thing) now
+    return reason.rfind("gate:stale_key", 0) == 0 || reason.rfind("gate:no_key", 0) == 0;
+}
+}  // namespace
+
+std::string Engine::since_key(const std::string& registry, uint32_t field, const std::string& key, const std::string& owner,
+                              Kind kind) const {
+    return registry + '\n' + std::to_string(field) + '\n' + key + '\n' + owner + '\n' + kind_text(kind);
+}
+
+OwnerState Engine::owner_state(const std::string& mod) {
+    const OwnerState c = core_.owner_state(mod), h = host_.owner_state(mod);
+    if (c == OwnerState::Loaded || h == OwnerState::Loaded) return OwnerState::Loaded;
+    if (c == OwnerState::Installed || h == OwnerState::Installed) return OwnerState::Installed;
+    if (c == OwnerState::Absent || h == OwnerState::Absent) return OwnerState::Absent;
+    // Neither list has it. A hosted loader's package ("emf:<mod>") or a Kiln service ("kiln.<service>") is gone only when
+    // its host says so: never revert what nobody can account for. Any other id is in no list: it was uninstalled.
+    if (mod.find(':') != std::string::npos || mod.rfind("kiln.", 0) == 0) return OwnerState::Installed;
+    return OwnerState::Absent;
+}
+
+void Engine::row(const Pending& p, const char* what, std::string detail) {
+    if (std::strcmp(what, "parked") == 0) core_.note_parked(p.registry, p.rec.key, p.rec.owner, p.rec.parked + ": " + detail);
+    ReportRow r;
+    r.registry = p.registry;
+    r.key = p.rec.key;
+    r.name = p.rec.name;
+    r.owner = p.rec.owner;
+    r.what = what;
+    r.detail = std::move(detail);
+    r.field = p.rec.field;
+    r.missed = p.rec.missed;
+    rows_.push_back(std::move(r));
+}
+
+size_t Engine::waiting() const {
+    return static_cast<size_t>(std::count_if(pending_.begin(), pending_.end(), [](const Pending& p) { return p.state == State::Waiting; }));
+}
+
+void Engine::close() {
+    pending_.clear();
+    opaque_.clear();
+    schemas_.clear();
+    since_.clear();
+    since_live_.clear();
+    rows_.clear();
+    loaded_ = window_over_ = false;
+    loaded_at_ = 0;
+    session_only_ = malformed_ = 0;
+    revision_ = 0;
+}
+
+// The key matched: what the owner's state says happens to the record. False: the record left the engine (adopted by
+// the core, or removed); true: it stays carried (parked).
+bool Engine::after_match(Pending& p) {
+    std::string reason, who;
+    const OwnerState o = owner_state(p.rec.owner);
+    if (o == OwnerState::Loaded) {
+        if (core_.adopt(p.registry, p.rec, p.live, reason) == Applied::Adopted) {
+            since_live_[since_key(p.registry, p.rec.field, live_text(p.live), p.rec.owner, p.rec.kind)] = p.rec.since;
+            p.rec.missed = 0;
+            p.rec.parked.clear();
+            row(p, "adopted", p.rec.kind == Kind::Hold ? "hold re-armed" : "journal record restored");
+            return false;
+        }
+        p.state = key_refusal(reason) ? State::ParkedKey : State::ParkedApply;
+        p.rec.parked = token_of(reason);
+        row(p, "parked", reason);
+        return true;
+    }
+    if (o == OwnerState::Installed && kParkFailedOwners) {
+        p.state = State::ParkedOwner;
+        p.rec.parked = "owner_failed";
+        row(p, "parked", "its mod is installed but not loaded: set aside for the session, never reverted (Q2)");
+        return true;
+    }
+    // not in the order: removal per record (D11), compare-before-write against `last`
+    switch (core_.remove(p.registry, p.rec, p.live, who, reason)) {
+        case Applied::Reverted: row(p, "reverted", "its mod is not installed: the value before it came back"); return false;
+        case Applied::Kept: row(p, "kept", "its mod is not installed and asked to keep the value: plain game data now"); return false;
+        case Applied::Queued:
+            row(p, "queued", "its mod is not installed: reverted (if the field still holds its value) or kept at the next turn");
+            return false;
+        case Applied::Drifted:
+            row(p, "drifted", "its mod is not installed; the field no longer held its value" + (who.empty() ? std::string() : " (" + who + ")") +
+                                  ": left as it is");
+            return false;
+        default:
+            p.state = State::ParkedApply;
+            p.rec.parked = token_of(reason);
+            row(p, "parked", "removal refused: " + reason);
+            return true;
+    }
+}
+
+// Asks the host for the record's key. False: the record left the engine.
+bool Engine::decide(Pending& p) {
+    Key live;
+    std::string reason;
+    Match m = host_.match(p.registry, p.rec.key, live, reason);
+    if (m == Match::NoMatcher) m = core_.match_key(p.registry, p.rec.field, p.rec.key, live);  // the binder's own identity
+    p.away = false;
+    switch (m) {
+        case Match::Matched:
+            if (p.counted) {  // found after the window: that load's miss is undone (EntityData's rule)
+                p.counted = false;
+                if (p.rec.missed > 0) --p.rec.missed;
+            }
+            p.live = live;
+            return after_match(p);
+        case Match::Away:
+            p.state = State::Waiting;
+            p.away = true;
+            p.rec.parked = "away";
+            return true;
+        case Match::NoMatcher:
+            p.state = State::NoMatcher;
+            p.rec.parked = "no_matcher";
+            return true;
+        case Match::Ambiguous:
+            p.state = State::Waiting;
+            p.rec.parked = "ambiguous";
+            return true;
+        case Match::Unmatched:
+            p.state = State::Waiting;
+            p.rec.parked = "unmatched";
+            return true;
+        case Match::Waiting:
+        default:
+            p.state = State::Waiting;
+            if (p.rec.parked.empty()) p.rec.parked = "waiting";
+            return true;
+    }
+}
+
+void Engine::load(const std::vector<std::pair<std::string, std::string>>& bundles, uint32_t revision, uint64_t now_ms) {
+    close();
+    loaded_ = true;
+    loaded_at_ = now_ms;
+    revision_ = revision;
+    for (const auto& [scope, text] : bundles) {
+        const std::string registry = scope.substr(0, scope.find('~'));
+        const DecodeResult d = decode(text);
+        if (d.status != DecodeResult::Status::Ok) {
+            opaque_.push_back({scope, text, d.error});
+            ReportRow r;
+            r.registry = registry;
+            r.what = "kept";
+            r.detail = std::string(d.status == DecodeResult::Status::Newer ? "newer bundle" : "unreadable bundle") + " (" + d.error +
+                       "): kept as it is and written back unchanged";
+            rows_.push_back(std::move(r));
+            continue;
+        }
+        malformed_ += d.skipped;
+        if (!d.bundle.schema.empty()) schemas_.emplace(registry, d.bundle.schema);
+        for (const Record& rec : d.bundle.records) {
+            Pending p;
+            p.registry = registry;
+            p.rec = rec;
+            since_[since_key(registry, rec.field, rec.key, rec.owner, rec.kind)] = rec.since;
+            bool known = false;
+            const Migration m = core_.migrate_record(registry, p.rec, known);
+            if (!known) {
+                p.state = State::ParkedField;
+                p.rec.parked = "unknown_registry";
+                row(p, "parked", "this build has no instance registry " + registry);
+                pending_.push_back(std::move(p));
+                continue;
+            }
+            if (m == Migration::Retired || m == Migration::Unknown || m == Migration::TypeChanged) {
+                p.state = State::ParkedField;
+                p.rec.parked = migration_token(m);
+                row(p, "parked", std::string(migration_token(m)) + ": never applied");
+                pending_.push_back(std::move(p));
+                continue;
+            }
+            p.rec.parked.clear();
+            if (decide(p)) pending_.push_back(std::move(p));
+        }
+    }
+}
+
+void Engine::pump(uint64_t now_ms) {
+    if (!loaded_) return;
+    for (size_t i = 0; i < pending_.size();) {
+        Pending& p = pending_[i];
+        bool carried = true;
+        if (p.state == State::Waiting) carried = decide(p);
+        else if (p.state == State::ParkedOwner && owner_state(p.rec.owner) != OwnerState::Installed) carried = after_match(p);
+        else if (p.state == State::ParkedField && p.rec.parked == "retired_field" && owner_state(p.rec.owner) == OwnerState::Absent) {
+            row(p, "dropped", "a retired field of a mod that is not installed");
+            carried = false;
+        }
+        if (carried) ++i;
+        else pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    if (window_over_ || now_ms - loaded_at_ < kMatchWindowMs) return;
+    window_over_ = true;
+    for (size_t i = 0; i < pending_.size();) {
+        Pending& p = pending_[i];
+        if ((p.state == State::Waiting && !p.away) || p.state == State::ParkedKey) {
+            p.counted = true;
+            ++p.rec.missed;
+            if (p.rec.missed >= kDropAfterLoads) {
+                row(p, "dropped", "its key matched nothing in " + std::to_string(p.rec.missed) + " loads");
+                pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
+                continue;
+            }
+            row(p, "parked", "its key matched nothing in this load (" + std::to_string(p.rec.missed) + " of " +
+                                 std::to_string(kDropAfterLoads) + ")");
+        }
+        ++i;
+    }
+}
+
+std::vector<std::pair<std::string, std::string>> Engine::stage(uint32_t revision, uint64_t now_ms) {
+    pump(now_ms);
+    std::map<std::string, Bundle> out;
+    std::map<std::string, bool> live_ids;  // since_key of every live record: a carried record of the same identity is superseded
+    for (const std::string& registry : core_.registries()) {
+        const std::string schema = core_.schema(registry);
+        std::vector<LiveRecord> live;
+        core_.records(registry, live);
+        for (const LiveRecord& lr : live) {
+            std::string text;
+            if (!host_.persist(registry, lr.key, text) && !core_.persist_key(registry, lr.field, lr.key, text)) {
+                ++session_only_;  // no saved identity (a creature the game does not save): this session only
+                continue;
+            }
+            Record r;
+            r.key = text;
+            r.field = lr.field;
+            r.name = lr.name;
+            r.owner = lr.owner;
+            r.generation = lr.generation;
+            r.kind = lr.kind;
+            r.hold = lr.kind == Kind::Hold ? lr.hold : kHoldNone;
+            r.lo = lr.lo;
+            r.hi = lr.hi;
+            r.cadence = lr.cadence;
+            r.removal = lr.removal;
+            r.base = lr.base;
+            r.last = lr.last;
+            r.game = lr.game;
+            const std::string sk = since_key(registry, r.field, text, r.owner, r.kind);
+            const std::string lk = since_key(registry, r.field, live_text(lr.key), r.owner, r.kind);
+            if (auto it = since_live_.find(lk); it != since_live_.end()) r.since = it->second;
+            else if (auto jt = since_.find(sk); jt != since_.end()) r.since = jt->second;
+            else r.since = revision;
+            since_live_[lk] = r.since;
+            since_[sk] = r.since;
+            live_ids[sk] = true;
+            Bundle& b = out[registry];
+            b.registry = registry;
+            b.schema = schema;
+            b.records.push_back(std::move(r));
+        }
+    }
+    for (size_t i = 0; i < pending_.size();) {
+        Pending& p = pending_[i];
+        if (live_ids.count(since_key(p.registry, p.rec.field, p.rec.key, p.rec.owner, p.rec.kind))) {
+            row(p, "dropped", "superseded: its mod wrote this field of this key again in this session");
+            pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        Bundle& b = out[p.registry];
+        b.registry = p.registry;
+        if (b.schema.empty()) {
+            if (auto t = schemas_.find(p.registry); t != schemas_.end()) b.schema = t->second;
+        }
+        b.records.push_back(p.rec);
+        ++i;
+    }
+    std::vector<std::pair<std::string, std::string>> bundles;
+    std::map<std::string, bool> taken;
+    for (const Opaque& o : opaque_) {
+        bundles.emplace_back(o.scope, o.text);
+        taken[o.scope] = true;
+    }
+    for (auto& [registry, b] : out) {
+        if (b.records.empty()) continue;
+        b.kiln = kiln_;
+        // a bundle this build could not read keeps its scope; this build's records of that registry go beside it
+        std::string scope = registry;
+        for (int n = 1; taken.count(scope); ++n) scope = registry + "~" + std::to_string(n);
+        taken[scope] = true;
+        bundles.emplace_back(scope, encode(b));
+    }
+    (void)revision_;
+    return bundles;
+}
+
+std::string Engine::report_json() const {
+    json o;
+    o["format"] = kFormat;
+    o["loaded"] = loaded_;
+    o["revision"] = revision_;
+    o["carried"] = pending_.size();
+    o["waiting"] = waiting();
+    o["sessionOnly"] = session_only_;
+    o["malformed"] = malformed_;
+    o["windowOver"] = window_over_;
+    json removed = json::array(), parked = json::array(), adopted = json::array(), kept = json::array();
+    for (const ReportRow& r : rows_) {
+        json j{{"registry", r.registry}, {"key", r.key}, {"field", r.field}, {"name", r.name}, {"owner", r.owner},
+               {"what", r.what}, {"detail", r.detail}};
+        if (r.missed) j["missed"] = r.missed;
+        if (r.what == "adopted") adopted.push_back(std::move(j));
+        else if (r.what == "parked") parked.push_back(std::move(j));
+        else if (r.what == "kept" && r.key.empty()) kept.push_back(std::move(j));  // a whole bundle kept as it is
+        else removed.push_back(std::move(j));  // reverted, kept, drifted, dropped
+    }
+    o["adopted"] = std::move(adopted);
+    o["parked"] = std::move(parked);
+    o["removed"] = std::move(removed);
+    o["bundlesKept"] = std::move(kept);
+    return o.dump();
+}
 
 }  // namespace kiln::gate_save

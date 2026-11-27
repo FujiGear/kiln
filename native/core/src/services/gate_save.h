@@ -161,6 +161,8 @@ enum class Applied {
     Reverted = 3,  // removal: the field held the value Kiln last wrote and got `base` back (or is queued to)
     Kept = 4,      // removal: the mod asked to keep its value: it stays as plain game data
     Drifted = 5,   // removal: the field no longer held the mod's value: left alone (`who` changed it, if known)
+    Queued = 6,    // removal: handed to the core, which reverts (compare-before-write) or keeps at the next turn and
+                   // reports which (G1a's remove_absent)
 };
 
 struct Core {
@@ -173,6 +175,25 @@ struct Core {
     virtual Applied adopt(const std::string& registry, const Record& r, const Key& live, std::string& reason) = 0;
     virtual Applied remove(const std::string& registry, const Record& r, const Key& live, std::string& who,
                            std::string& reason) = 0;
+    // The field a saved record's ids.lock id names on this build (`known`: the registry exists here). Default: fields()
+    // and migrate(); the Gate core (gate_save_core.h) asks it by id instead, since it lists no fields.
+    virtual Migration migrate_record(const std::string& registry, Record& r, bool& known) {
+        FieldTable t;
+        known = fields(registry, t);
+        return known ? migrate(t, r) : Migration::Unknown;
+    }
+    // The registry schema's version for a bundle's "schema" member.
+    virtual std::string schema(const std::string& registry) {
+        FieldTable t;
+        return fields(registry, t) ? t.schema : std::string();
+    }
+    // The binder's own persistent identity of a key (G1a's persist_key/match_key), for keys Kiln.Saves cannot persist or
+    // match (Host answers false / NoMatcher). Default: none.
+    virtual bool persist_key(const std::string&, uint32_t /*lock_id*/, const Key&, std::string&) { return false; }
+    virtual Match match_key(const std::string&, uint32_t /*lock_id*/, const std::string&, Key&) { return Match::NoMatcher; }
+    // A record was set aside at this load (its key matched nothing, its mod failed to load, ...): for the core's report.
+    virtual void note_parked(const std::string& /*registry*/, const std::string& /*key*/, const std::string& /*mod*/,
+                             const std::string& /*why*/) {}
 };
 
 struct Host {
@@ -205,6 +226,7 @@ public:
     void close();
 
     std::string report_json() const;
+    void set_kiln(std::string version) { kiln_ = std::move(version); }  // the "kiln" member of the bundles it writes
     const std::vector<ReportRow>& rows() const { return rows_; }
     size_t carried() const { return pending_.size(); }
     size_t waiting() const;
@@ -218,13 +240,14 @@ private:
         State state = State::Waiting;
         Key live;
         bool counted = false;  // the missed count of this load was taken
+        bool away = false;     // the host says its thing is known and not here (not a miss)
     };
     struct Opaque {            // a bundle this build cannot read (newer format, malformed): written back unchanged
-        std::string registry, text, why;
+        std::string scope, text, why;
     };
 
-    void decide(Pending& p, uint64_t now_ms);
-    void after_match(Pending& p);
+    bool decide(Pending& p);       // asks the host for the key; false: the record left the engine
+    bool after_match(Pending& p);  // the key matched: adopt, park or remove; false: the record left the engine
     void row(const Pending& p, const char* what, std::string detail);
     std::string since_key(const std::string& registry, uint32_t field, const std::string& key, const std::string& owner,
                           Kind kind) const;
@@ -234,10 +257,13 @@ private:
     Host& host_;
     std::vector<Pending> pending_;   // loaded records not adopted, removed or dropped (carried into the next saves)
     std::vector<Opaque> opaque_;
-    std::map<std::string, FieldTable> tables_;
-    std::map<std::string, uint64_t> since_;   // (registry, field, key, owner, kind) -> the revision that first saved it
+    std::map<std::string, std::string> schemas_;   // registry -> the schema version its loaded bundle named
+    std::map<std::string, uint64_t> since_;       // (registry, field, persistent key, owner, kind) -> first saved revision
+    std::map<std::string, uint64_t> since_live_;  // the same by live key: an adopted record keeps its since when it moves
     std::vector<ReportRow> rows_;
+    std::string kiln_;
     uint64_t loaded_at_ = 0;
+    uint32_t revision_ = 0;
     bool loaded_ = false, window_over_ = false;
     uint32_t session_only_ = 0, malformed_ = 0;
 };
