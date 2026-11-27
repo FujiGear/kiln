@@ -2121,6 +2121,14 @@ struct Gate::Impl {
 
     std::string key_text_bind(const Bind& b, const KilnGateKey& key) { return key_text_desc(b.desc, b.raw, key); }
 
+    // what a journal record counts against the journal's byte bound (journal_touch and row_of_locked add it up)
+    static size_t journal_cost(const Cell& c) {
+        if (!c.journal) return 0;
+        size_t n = sizeof(Cell);
+        for (const OwnerRow& r : c.rows) n += sizeof(OwnerRow) + r.mod.size() + r.label.size();
+        return n;
+    }
+
     OwnerRow& row_of_locked(World& W, Cell& c, const OwnerSnap& o, uint32_t kind) {
         for (OwnerRow& r : c.rows)
             if (r.mod == o.mod && r.kind == kind) return r;
@@ -2786,15 +2794,29 @@ struct Gate::Impl {
                 if (it == ci.end()) { ci.emplace(ck, cells.size()); cells.emplace_back(); cells.back().push_back(std::move(e)); }
                 else cells[it->second].push_back(std::move(e));
             }
+            // a rollback leaves no trace: the cells (journal rows, published and composed values), the turn's results
+            // and notices so far, and the counters are put back as they were before the transaction
+            struct CellSnap {
+                CellKey ck;
+                bool existed = false;
+                Cell cell;
+            };
+            std::vector<CellSnap> snaps;
+            for (auto& ce : cells) {
+                CellSnap sn;
+                sn.ck = cell_of(ce.front().field, ce.front().key);
+                auto it = W.cells.find(sn.ck);
+                if (it != W.cells.end()) sn.existed = true, sn.cell = it->second;
+                snaps.push_back(std::move(sn));
+            }
+            const size_t fins0 = W.fins.size(), finished0 = W.finished.size(), pubs0 = W.pubs.size();
+            const Stats stats0 = W.stats;
             std::vector<uint64_t> tickets;
             for (auto& ce : cells) {
                 Value before{};
                 std::string r;
-                // results of a transaction's writes wait until all are known
-                const size_t fin0 = W.finished.size();
                 if (!compose_cell(W, ce, &before, &r, &tickets)) {
                     why = r.empty() ? "gate:txn: a write was refused" : r;
-                    W.finished.resize(fin0);
                     break;
                 }
                 applied.emplace_back(std::vector<Entry>(), before);
@@ -2808,9 +2830,29 @@ struct Gate::Impl {
                     bw.value = before, bw.hi = before;
                     KilnGateResult r{};
                     bwrite(W, bi, es.front().key, bw, &r, before);
-                    auto it = W.cells.find(cell_of(es.front().field, es.front().key));
-                    if (it != W.cells.end()) it->second.left = before, it->second.last = before;
                 }
+                {
+                    std::lock_guard l(W.tmx);
+                    for (CellSnap& sn : snaps) {
+                        auto it = W.cells.find(sn.ck);
+                        if (it != W.cells.end()) {
+                            W.journal_bytes -= std::min(W.journal_bytes, journal_cost(it->second));
+                            if (it->second.journal && W.journal_cells) --W.journal_cells;
+                        }
+                        if (sn.existed) {
+                            W.journal_bytes += journal_cost(sn.cell);
+                            if (sn.cell.journal) ++W.journal_cells;
+                            W.cells[sn.ck] = std::move(sn.cell);
+                        } else if (it != W.cells.end()) {
+                            W.cells.erase(it);
+                        }
+                    }
+                }
+                W.pubs.resize(std::min(W.pubs.size(), pubs0));
+                W.fins.resize(std::min(W.fins.size(), fins0));
+                W.finished.resize(std::min(W.finished.size(), finished0));
+                W.stats.applied = stats0.applied, W.stats.clamped = stats0.clamped;
+                W.stats.refused = stats0.refused, W.stats.dropped = stats0.dropped;
                 for (auto& ce : cells)
                     for (Entry& e : ce) finish(W.kind, e.ticket, KILN_GATE_REFUSED, nullptr, nullptr, "gate:txn: " + why);
                 finish(W.kind, t.ticket, KILN_GATE_REFUSED, nullptr, nullptr, why, KILN_GATE_RESULT_TXN);

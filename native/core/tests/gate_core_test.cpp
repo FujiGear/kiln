@@ -1076,12 +1076,56 @@ void test_review_same_turn_revert() {
     check(f.cr.get(1).health == 100, "then the earlier mod removed: the game's value (100)");
 }
 
+// A rolled-back transaction leaves no trace: the published value, the journal, the notices and the counters are as before.
+void test_review_txn_rollback() {
+    Fixture f;
+    const KilnOwner a = f.mod("a");
+    struct Heard {
+        std::map<uint64_t, int> n;
+    } heard;
+    KilnHandle sub = 0;
+    f.g->subscribe(a, (1u << KILN_GATE_APPLIED) | (1u << KILN_GATE_REFUSED),
+                   [](const KilnGateResult* r, KilnStr, void* u) { ++static_cast<Heard*>(u)->n[r->ticket]; }, &heard, &sub);
+    const uint64_t applied0 = f.g->stats(0).applied;
+    uint64_t txn = 0;
+    f.g->txn_begin(a, &txn);
+    KilnGateWrite x1 = wr(f.cr.field(0), Creatures::key(3), vi(333));
+    x1.txn = txn;
+    KilnGateWrite x2 = wr(f.cr.field(0), Creatures::key(4), vi(444));
+    x2.txn = txn;
+    uint64_t u1 = 0, u2 = 0, ut = 0;
+    f.g->write(a, &x1, &u1);
+    f.g->write(a, &x2, &u2);
+    f.cr.refuse_key = 4;
+    f.g->txn_commit(a, txn, &ut);
+    f.turn();
+    f.cr.refuse_key = 0;
+    check(f.cr.get(3).health == 100 && res(*f.g, u1).outcome == KILN_GATE_REFUSED, "txn rolled back (100, REFUSED)");
+    f.core.world_thread[0] = std::thread::id();
+    KilnContentValue v{};
+    const KilnGateKey k3 = Creatures::key(3);
+    const KilnResult rc = f.g->read(a, f.cr.field(0), &k3, &v);
+    f.core.world_thread[0] = std::this_thread::get_id();
+    check(rc != KILN_OK || v.i == 100, "a rolled-back cell's published value is not the rolled-back write (read off-thread: " +
+                                           std::to_string(rc == KILN_OK ? v.i : -1) + ")");
+    check(!has(journal(*f.g, "creatureState[e:3.1].health"), "333"), "the journal has no row of the rolled-back write");
+    check(heard.n[u1] == 1 && heard.n[u2] == 1 && heard.n[ut] == 1, "one notice per ticket of a rolled-back transaction (u1: " +
+                                                                        std::to_string(heard.n[u1]) + ")");
+    check(f.g->stats(0).applied == applied0, "a rolled-back transaction counts nothing applied");
+    // the owner's removal later: nothing to revert, nothing reported drifted for the rolled-back cell
+    f.core.revoke(a);
+    f.turn();
+    f.turn();
+    check(!has(report(*f.g), R"("ref":"creatureState[e:3.1].health","outcome":"drifted")"), "no drifted row for a rolled-back cell");
+}
+
 }  // namespace
 
 int main() {
     test_review_hold_value_beneath();
     test_review_release_fifo();
     test_review_same_turn_revert();
+    test_review_txn_rollback();
     test_order_generations();
     test_refusals();
     test_resolve();
