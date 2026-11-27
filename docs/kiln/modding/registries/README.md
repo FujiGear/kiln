@@ -491,13 +491,18 @@ base's crafting stock (the Magic chests) and which take area deposits are the co
 (since 0.2.0-dev.32, [storage.md](storage.md)):
 
 - `craftingStock` makes a container (any template with an inventory: a chest, a production station, a villager) part of its
-  base's linked storage, or takes the game's own out of it. It is a restart field: the game decides which placed things are
-  stock when it loads the templates, so a change applies from the next start, to every placed container of the template, also
-  in a saved world; what a container holds stays in it either way. An entry without an inventory (a well) is refused.
+  base's linked storage, or takes the game's own out of it: the Magic chests too (a mod may; Kiln does not stop it). It is a
+  restart field: the game decides which placed things are stock when it loads the templates, so a change applies from the next
+  start, to every placed container of the template, also in a saved world. What a container holds stays in it either way and
+  the world loads as before (a lab took the five Magic chests out of a saved base and put them back: every chest kept its
+  items); only a player's own deposit switch on a container taken out is not kept (put back, it follows `areaDeposit` again).
+  An entry without an inventory (a well) is refused.
 - `areaDeposit` is a crafting stock container's switch for the quick stack station's area deposit, read at every deposit
-  (`now`). A container that is not crafting stock has none: it reads null and an edit of it is refused for that entry, so a
-  pack makes a container crafting stock and gives it area deposits in one section (two edits). A player's own switch on one
-  placed container still decides for that container.
+  (`now`). A container newly made crafting stock starts with it **off** (as the game's refilling plants are); turn it on with
+  `areaDeposit`. A container that is not crafting stock has none: it reads null and an edit of it is refused for that entry, so a
+  pack makes a container crafting stock and gives it area deposits in one section (two edits, as the example below and the
+  BaseStorage sample do). A player's own switch on one placed container still decides for that container (it works on a
+  container made crafting stock too).
 - `water` (read-only): the wells and water barrels a base's seedling beds and recipes draw water from.
 - A crafting stock container counts for the base whose build zone it stands in; the zone sizes are `balance.buildzoneSizesPerAltarLevel`.
 

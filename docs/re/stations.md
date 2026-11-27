@@ -1390,9 +1390,28 @@ both exes' reflection, the server archive decoded with `tools/kfc`, the programs
 - **Reach.** A crafting stock container counts for the base whose zone holds its position (1.2: `AddToBaseStock` by
   position): the reach of the linked storage is the base's build zone, which `balance.buildzoneSizesPerAltarLevel` already
   maps. No template value widens it.
-- **Saves.** The save holds no copy of template-only components **[inf]**: a container placed before the change follows the
-  template at the next start, and what it holds stays in it either way. The per-container deposit switch a player sets
-  (`DynamicInventoryCraftingStock`) is the entity's own and stays. Not verified with a real game's save round trip.
+- **Saves.** The save holds no copy of template-only components: a container placed before the change follows the template at
+  the next start, and what it holds stays in it either way **[lab]**. The per-container deposit switch a player sets
+  (`DynamicInventoryCraftingStock`, 2 bytes) is a dynamic component the entity has *because* its template holds
+  `InventoryCraftingStock`: no template's component list names it (the Magic and ordinary chests' lists differ by
+  `InventoryCraftingStock` alone, kfc over the server archive), so it comes from the template info's dynamic-component bitset
+  (docs/re/spawn.md, TemplateInfo `+0x28`) **[lab][inf]**. A container taken out of crafting stock loses it; one made crafting
+  stock gets it, zeroed (override not set: the template's `canReceiveAreaDeposit` decides). **[lab]** storage-saves-test
+  (review of R3c, server f0d824be, the issue-150 lab save with a base, port 32530; four starts of one save, each stopped with
+  SIGINT, the world's shutdown save):
+  - start A (no section): a Tier 1 Magic chest and an ordinary chest placed in the base and filled (37 logs + 11 charcoal, 23
+    logs); the Magic chest has the switch (`0000`), set by a tracked write to "override, off" (`0100`); the ordinary chest has none;
+  - start A2 (the control, no section): both chests, their items and the Magic chest's `0100` come back;
+  - start B (`craftingStock` false on the five Magic chests, true on `Prop_Decoration_T1_Storage_24`): the world loads (the
+    server log shows nothing but the vanilla lines), both chests stand where they stood and keep their items, the Magic chest is
+    out of the base's stock and has no switch any more (`none`), the saved ordinary chest is in the stock, takes no area deposits
+    (the component is zeroed) and has the switch (`0000`), and so has one placed then; a write of "override, on" to it (`0101`)
+    puts it in `Bases.Storage(deposit: true)`: a player's own switch works on a container made crafting stock;
+  - start C (no section again): the world saved in B loads, both chests keep their items, the stock lists are the game's again;
+    the Magic chest has the switch again but at `0000` (the `0100` written in A is gone: the save B wrote had no such component
+    for it), so it takes area deposits by its template again; the ordinary chest's `0101` is gone with its component.
+  So taking a container out of crafting stock and putting it back keeps the world loadable and every item, and resets a
+  player's own deposit switch on it to the default.
 - **A container only.** Giving a template without an inventory the component would put an entity without one into list A,
   which every reader of list A takes for an inventory: refused per entry (regmap `"needs": ["InventorySetup"]`), never written.
 - **Older paths.** A resource patch's `copyComponents: {"InventoryCraftingStock": <Magic chest>}` (EMBER's area deposit;
