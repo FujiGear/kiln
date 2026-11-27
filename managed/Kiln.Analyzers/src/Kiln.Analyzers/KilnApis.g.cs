@@ -419,7 +419,8 @@ internal static partial class KilnApis
         "M:Kiln.InstanceData.Parked``1(Kiln.InstanceKey{``0})", // InstanceData.Parked<T>(InstanceKey<T>): via InstanceData.Use<T>(string, InstanceKey<T>)
         "M:Kiln.ItemCosts.Check(Kiln.ItemSelection,System.Int32,System.Boolean)", // ItemCosts.Check(ItemSelection, int, bool): Services.RequireTickThread
         "M:Kiln.ItemCosts.Choose(Kiln.EntityRef,Kiln.ItemId,System.Int32)", // ItemCosts.Choose(EntityRef, ItemId, int): Services.RequireTickThread
-        "M:Kiln.ItemCosts.Refund(Kiln.CostReceipt,System.Guid)", // ItemCosts.Refund(CostReceipt, Guid): Services.RequireTickThread
+        "M:Kiln.ItemCosts.Refund(Kiln.CostReceipt,System.Guid)", // ItemCosts.Refund(CostReceipt, Guid): via ItemCosts.RefundCore(CostReceipt, Guid, EntityRef?, string)
+        "M:Kiln.ItemCosts.Refund(Kiln.CostReceipt,System.Guid,Kiln.EntityRef)", // ItemCosts.Refund(CostReceipt, Guid, EntityRef): via ItemCosts.RefundCore(CostReceipt, Guid, EntityRef?, string)
         "M:Kiln.ItemCosts.Take(Kiln.ItemSelection,System.Int32,System.Guid)", // ItemCosts.Take(ItemSelection, int, Guid): via ItemCosts.Validate(ItemSelection, Guid)
         "M:Kiln.ItemCosts.Wear(Kiln.ItemSelection,System.Int32,System.Guid,System.Boolean)", // ItemCosts.Wear(ItemSelection, int, Guid, bool): via ItemCosts.Validate(ItemSelection, Guid)
         "M:Kiln.ItemInstanceDataExtensions.Get``1(Kiln.ItemInstanceRef,Kiln.InstanceKey{``0})", // ItemInstanceDataExtensions.Get<T>(ItemInstanceRef, InstanceKey<T>): via InstanceData.Use<T>(string, InstanceKey<T>)
@@ -528,7 +529,9 @@ internal static partial class KilnApis
         "M:Kiln.NativeQuests.Resync(Kiln.QuestHolder,System.Boolean)", // NativeQuests.Resync(QuestHolder, bool): Game.AssertTickThread
         "M:Kiln.NativeQuests.Wanted(System.String,Kiln.QuestHolder)", // NativeQuests.Wanted(string, QuestHolder): Game.AssertTickThread
         "M:Kiln.NativeRef.Register(Kiln.NativeSyncHandler)", // NativeRef.Register(NativeSyncHandler): via Abilities.Natives.RegisterSync(string, int, NativeSyncHandler)
+        "M:Kiln.NativeTaming.Hook(System.String,Kiln.NativeTamingHook)", // NativeTaming.Hook(string, NativeTamingHook): Services.RequireTickThread
         "M:Kiln.NativeTaming.PetStep(Kiln.EntityId)", // NativeTaming.PetStep(EntityId): Services.RequireTickThread
+        "M:Kiln.NativeTaming.PetStep(Kiln.EntityId,Kiln.PlayerRef)", // NativeTaming.PetStep(EntityId, PlayerRef): via NativeTaming.PetStep(EntityId)
         "M:Kiln.NativeTaming.PlaceBait(Kiln.EntityId,System.Nullable{Kiln.WorldPosition},System.Double)", // NativeTaming.PlaceBait(EntityId, WorldPosition?, double): Services.RequireTickThread
         "M:Kiln.NativeTaming.Read(Kiln.EntityId)", // NativeTaming.Read(EntityId): Services.RequireTickThread
         "M:Kiln.Nearby.Entities(Kiln.EntityId,System.Double,System.String)", // Nearby.Entities(EntityId, double, string): via Nearby.Validate(WorldPosition, double)

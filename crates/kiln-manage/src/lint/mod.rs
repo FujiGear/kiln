@@ -312,6 +312,7 @@ const EMBEDDED: &[(&str, &str)] = &[
     ("kiln-release.schema.json", include_str!("../../../../schema/kiln-release.schema.json")),
     ("kiln-publish.schema.json", include_str!("../../../../schema/kiln-publish.schema.json")),
     ("kiln-mod-values.schema.json", include_str!("../../../../schema/kiln-mod-values.schema.json")),
+    ("kiln-taming.schema.json", include_str!("../../../../schema/kiln-taming.schema.json")),
 ];
 const INDEX: &str = include_str!("../../../../schema/schemas.json");
 

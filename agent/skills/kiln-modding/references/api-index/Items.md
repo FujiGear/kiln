@@ -483,6 +483,7 @@ enum: Customization, Equipment, Weapons, Tools, Instrument, FishingRod, BuildToo
 - `const MaxCount = 100000 -> int` — The most items one stack cost moves.
 - `const MaxWear = 32767 -> int` — The most durability units one gear cost moves.
 - `static Refund(CostReceipt receipt, Guid requestId) -> Task<CostReceipt>` — Gives back what a committed receipt took: its items to the same owner (its slot preferred; stacks are fungible, so...
+- `static Refund(CostReceipt receipt, Guid requestId, EntityRef holder) -> Task<CostReceipt>` — As `ItemCosts.Refund`, into `holder`'s inventories: the same person in a later session (a player who left after...
 - `static StacksAvailable { get; } -> bool` — True when stack costs can be submitted (capability `items.costs.exact`).
 - `const StacksCapability = "items.costs.exact" -> string` — The capability of stack takes and stack refunds.
 - `static Take(ItemSelection selection, int count, Guid requestId) -> Task<CostReceipt>` — Takes `count` items from the selected plain stack, from that slot only, all or nothing.
