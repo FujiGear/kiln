@@ -183,7 +183,8 @@ effect ([registries README](modding/registries/README.md#effect-replay-of-shroud
 opted in per package on each side. Each side's start knows, for every package its change journal lists, whether its Lua
 ran, it was replayed (and from which record) or its Lua failed and it was not replayed, and sends that in HELLO and WELCOME
 as `kiln.registry.replay`: `1:` then `<who>=a` (ran), `<who>=f` (failed, not replayed) or `<who>=r:<16 hex digits>`
-(replayed; the first 16 hex digits of the SHA-256 of the record it was replayed from), comma-separated in order of `who`
+(replayed; the first 16 hex digits of the SHA-256 of the recorded effect it was replayed from: the record's fields and their
+values, not its game build, side or time, so a server and a client replaying one effect agree), comma-separated in order of `who`
 (`shroudforge:<id>`, `eml:<id>`), at most 2048 bytes in whole entries (kiln.log says once when some do not fit; those are
 not compared). `1:` alone: the start lists no package. A peer that sends nothing (an older Kiln, a start whose stage did not
 run) compares nothing; an older peer ignores the property.

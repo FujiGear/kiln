@@ -17,7 +17,7 @@ namespace Kiln;
 
 internal static partial class ReplayGate
 {
-    /// <summary>The handshake property: <c>1:</c> then <c>&lt;who&gt;=r:&lt;16 hex&gt;</c> (replayed, the record's digest), <c>=a</c> (its Lua
+    /// <summary>The handshake property: <c>1:</c> then <c>&lt;who&gt;=r:&lt;16 hex&gt;</c> (replayed, the digest of the recorded effect: its fields and values), <c>=a</c> (its Lua
     /// ran) or <c>=f</c> (its Lua failed and it is not replayed), comma-separated in ordinal order of who (<c>shroudforge:&lt;id&gt;</c>,
     /// <c>eml:&lt;id&gt;</c>). <c>1:</c> alone: the start lists no package. Absent: an older Kiln, or a start whose stage did not run.</summary>
     internal const string Key = "kiln.registry.replay";
@@ -158,7 +158,7 @@ internal static partial class ReplayGate
             if (sr && cr)
             {
                 if (sp.Record != cp.Record)
-                    lines.Add($"Effect replay differs: this server and your game replay different recorded effects of {name} (recorded from other files or game builds). " +
+                    lines.Add($"Effect replay differs: this server and your game replay different recorded effects of {name} (their recorded values differ). " +
                               "Its values on your game may differ from the server's.");
             }
             else if (sr)

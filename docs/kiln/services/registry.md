@@ -17,7 +17,8 @@ them as asked: [join compatibility](../network.md#registry-boot-values-and-order
 registry report; it is not affected by report caps or later live layers. Since 0.2.0-dev.32 it also includes
 `replaySync`, `{"format": 1, "packages": [{"who", "state": "ran" | "replayed" | "failed", "record"}]}`: each package the
 start's change journal lists, whether its Lua ran, it was replayed by effect replay (`record`: the first 16 hex digits of the
-SHA-256 of the record it was replayed from) or its Lua failed and it was not replayed
+SHA-256 of the recorded effect it was replayed from, the record's `fields` with their values; not its build, side or time) or
+its Lua failed and it was not replayed
 ([effect replay at the join](../network.md#effect-replay-at-the-join)). The Host reads the small schema snapshot for
 join fingerprints rather than loading the entire writer report. These are additive JSON members; the table and
 field-info ABI layouts are unchanged. [Join compatibility](../network.md#registry-boot-values-and-order)

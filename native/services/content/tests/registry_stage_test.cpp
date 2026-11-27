@@ -1672,8 +1672,26 @@ void effect_replay(const std::string& dir) {
     const json* p = plank(two.rep);
     check(p && row0(two.rep).value("state", "") == "replayed" && row0(two.rep).value("fields", 0) == 1, "replayed: " + two.rep.value("replay", json()).dump());
     check(p && (*p)["result"] == 264, "33 x4 x2: the mods' relative edits compose on the replayed value: " + (p ? p->dump() : std::string()));
-    check(join_row(two) == json{{"who", "shroudforge:betterstacks"}, {"state", "replayed"}, {"record", kiln::boot_gd::hex_of(kiln::boot_gd::sha256(later.data[file])).substr(0, 16)}},
+    check(join_row(two) == json{{"who", "shroudforge:betterstacks"}, {"state", "replayed"}, {"record", kiln::boot_gd::hex_of(kiln::boot_gd::sha256(json::parse(later.data[file])["fields"].dump())).substr(0, 16)}},
           "the join's view: replayed, from the record whose digest it names: " + two.snapshot.value("replaySync", json()).dump());
+    // review-j3c: the join compares the recorded effect, never the record's file. Each side keeps its own record (its side, game
+    // build, time and Kiln are in it), so a server and a client replaying the same effect named two digests and every such join
+    // said "different recorded effects". The same fields and values taken at another time, by another Kiln: the same digest;
+    // another value: another
+    {
+        Files again = later;
+        json r2 = json::parse(again.data[file]);
+        r2["recorded"] = "2026-11-28T09:00:00Z", r2["kiln"] = "0.2.0-dev.32.9";
+        again.data[file] = r2.dump();
+        Start b = start(again, other, journal(false, "1.0.0"), &sections);
+        const std::string d2 = join_row(two).value("record", ""), db = join_row(b).value("record", "");
+        check(row0(b.rep).value("state", "") == "replayed" && d2.size() == 16 && db == d2,
+              "the same effect recorded at another time names the same digest: " + d2 + " / " + db);
+        r2["fields"][0]["value"] = 34;
+        again.data[file] = r2.dump();
+        Start c = start(again, other, journal(false, "1.0.0"), &sections);
+        check(row0(c.rep).value("state", "") == "replayed" && join_row(c).value("record", "") != d2, "another recorded value, another digest");
+    }
     bool first = false;
     if (p)
         for (const json& w : (*p)["writers"])

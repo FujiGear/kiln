@@ -609,7 +609,7 @@ struct Runner::Impl {
                         row.text = "this game build's mapping has not proven all of it (" + unmapped.front().reason + "): nothing is replayed";
                     } else {
                         row.state = "replayed";
-                        replay_records[who] = replay::record_digest(*text);
+                        replay_records[who] = replay::record_digest(d);
                         row.fields = d.fields.size();
                         row.text = "its Lua was not applied on this game build (" + n.reason + "); its effect recorded on build " + d.exe.substr(0, 8) +
                                    " is replayed through the registry: " + std::to_string(d.fields.size()) + " field(s)";
