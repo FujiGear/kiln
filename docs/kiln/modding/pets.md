@@ -72,7 +72,8 @@ thread; `await` them from your handlers or commands.
 ## Decide per pet
 
 - `PetDowningEvent`: set `Outcome` to choose what this pet becomes (an anchor, absent, released).
-- `PetRevivingEvent`: `Cancel()` to refuse a revive (a cooldown, a zone); nothing is taken.
+- `PetRevivingEvent`: `Cancel()` to refuse a revive (a cooldown, a zone); nothing is taken. Every mod sees every pet's revive: check
+  `e.Pet.Definition` and rule only your own pets (PetsSample's cooldown counts and refuses only `pets-sample:` pets).
 - `Pets.SetHostile(a, b, true)`: your duel rule. Pets whose targets say `byModRule` may then fight the other character and
   that character's by-mod-rule pets. Declare it when both players agreed; end it with `false`. Pairs last for the world
   session.
