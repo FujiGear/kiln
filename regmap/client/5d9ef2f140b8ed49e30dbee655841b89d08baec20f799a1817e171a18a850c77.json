@@ -5,8 +5,8 @@
   "gameBuild": "1287369",
   "steamBuild": "26430625",
   "verified": true,
-  "proof": "kilnctl regproof --mirror (2026-11-27 17:07:38Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 285 rows the same as the server build's, 0 differ; rows ok 270/285 (15 unproven)",
-  "regmapDigest": "48d6e675dfe6d77ad2a6e6dfff853fcd5e75be70c306157e55dfa5c18bd077f7",
+  "proof": "kilnctl regproof --mirror (2026-11-27 23:27:21Z): mirrors the server proof of f0d824be7fcd (owner ruling: no client is run for a proof); layout 286 rows the same as the server build's, 0 differ; rows ok 271/286 (15 unproven)",
+  "regmapDigest": "bd606dfff25d03aa84521bdbe41a56bc6b953d70bef0905baf654b7fcca6df9a",
   "provenBy": "mirror",
   "layouts": {
     "keen::BalancingTable": "0xe9f12710",
@@ -87,6 +87,7 @@
     "balance.xpCurve.seed": "ok",
     "balance.xpCurve.start": "ok",
     "balance.xpPerLevel": "ok",
+    "buffs.configs": "ok",
     "buffs.duration": "ok",
     "buffs.kind": "ok",
     "buffs.magnitude": "ok",
@@ -750,5 +751,8 @@
     "perks.damage.shroud": "when the game reads a perk's damage bonus is not traced yet",
     "perks.damage.stone": "when the game reads a perk's damage bonus is not traced yet",
     "perks.damage.wood": "when the game reads a perk's damage bonus is not traced yet"
+  },
+  "meaning": {
+    "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
   }
 }
