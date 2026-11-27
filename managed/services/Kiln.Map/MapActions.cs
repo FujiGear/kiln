@@ -163,18 +163,20 @@ public abstract record MapPermission
     }
 
     /// <summary>Allowed when every one of <paramref name="all"/> allows (the first refusal's reason).</summary>
+    /// <exception cref="ArgumentException">No check: an empty AllOf would allow everyone.</exception>
+    /// <exception cref="ArgumentNullException">A check is null.</exception>
     public static MapPermission AllOf(params MapPermission[] all)
     {
-        ArgumentNullException.ThrowIfNull(all);
-        var list = all.ToArray();
+        var list = Checks(all, nameof(all), "AllOf");
         return new Fn(r => list.Select(p => p.Check(r)).FirstOrDefault(x => x is not null), "all of");
     }
 
     /// <summary>Allowed when any one of <paramref name="any"/> allows (else the first refusal's reason).</summary>
+    /// <exception cref="ArgumentException">No check.</exception>
+    /// <exception cref="ArgumentNullException">A check is null.</exception>
     public static MapPermission AnyOf(params MapPermission[] any)
     {
-        ArgumentNullException.ThrowIfNull(any);
-        var list = any.ToArray();
+        var list = Checks(any, nameof(any), "AnyOf");
         return new Fn(r =>
         {
             string? first = null;
@@ -186,6 +188,14 @@ public abstract record MapPermission
             }
             return first ?? "not allowed";
         }, "any of");
+    }
+
+    private static MapPermission[] Checks(MapPermission[] checks, string param, string what)
+    {
+        ArgumentNullException.ThrowIfNull(checks, param);
+        if (checks.Length == 0) throw new ArgumentException($"MapPermission.{what} needs at least one check (Kiln picks none)", param);
+        foreach (var c in checks) ArgumentNullException.ThrowIfNull(c, param);
+        return checks.ToArray();
     }
 
     private sealed record Fn(Func<MapActionRequest, string?> F, string Name) : MapPermission
