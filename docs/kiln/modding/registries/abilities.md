@@ -2,9 +2,9 @@
 
 <!-- Generated from schema/registry/abilities.json by tools/registrygen/registrygen.py. Do not edit. -->
 
-Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.
+Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.AbilityEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.AbilityEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registry.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -27,6 +27,7 @@ Groups of fields:
 | `timing.hit` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability's first hit or area effect starts (a weapon swing's hit, a slam's area). |
 | `timing.cost` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability pays its cost (mana, stamina, a charge of the item). |
 | `timing.buff` | time s 0..600 | now | number | 0.1.0 | mapped | now | When the ability applies its first buff. |
+| `length` | time s 0..600 | now | number | 0.1.1 | mapped | now | How long the ability plays, in seconds from its start: when it ends, the character can act again (as far as the ability's own timing has not let it act earlier). The next time the ability plays takes the new length; one already playing keeps the end it started with. A moment set after the new end never comes. A looping ability or one kept going by its input (a held bow or staff) ends by its own rules, not at its length. |
 
 ## Entries
 

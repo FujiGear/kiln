@@ -4,7 +4,7 @@
   "registries": {
     "items": {
       "id": 1,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -12,6 +12,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -390,6 +393,26 @@
           "ops": "number",
           "readOnly": false,
           "min": 0,
+          "max": 1000
+        },
+        "launch.speed": {
+          "id": 39,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "launch.lift": {
+          "id": 40,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -1000,
           "max": 1000
         }
       },
@@ -1945,11 +1968,14 @@
     },
     "abilities": {
       "id": 11,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -1992,17 +2018,30 @@
           "readOnly": false,
           "min": 0,
           "max": 600
+        },
+        "length": {
+          "id": 5,
+          "since": "0.1.1",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 600
         }
       },
       "retired": {}
     },
     "buffs": {
       "id": 12,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -2052,6 +2091,26 @@
           "applies": "now",
           "ops": "none",
           "readOnly": true
+        },
+        "magnitude": {
+          "id": 5,
+          "since": "0.1.1",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -1000000,
+          "max": 1000000
+        },
+        "tick.interval": {
+          "id": 6,
+          "since": "0.1.1",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 3600
         }
       },
       "retired": {}
@@ -3055,6 +3114,59 @@
           "readOnly": false,
           "min": 0,
           "max": 1000000000000
+        }
+      },
+      "retired": {}
+    },
+    "impacts": {
+      "id": 18,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "kind": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "projectile",
+            "area"
+          ]
+        },
+        "lifetime": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 3600
+        },
+        "pushBack": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "none",
+            "verySmall",
+            "small",
+            "normal",
+            "big",
+            "veryBig",
+            "pullSmall",
+            "pullNormal"
+          ]
         }
       },
       "retired": {}

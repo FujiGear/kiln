@@ -3,10 +3,10 @@
   "registrySchema": 1,
   "registry": "abilities",
   "typeName": "Ability",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX031",
-  "doc": "Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.",
+  "doc": "Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.",
   "ids": {
     "game": "game:<stable name>",
     "mod": "(none: a mod adds an ability as a kiln.gamedata sequence clone or an ability block)",
@@ -57,6 +57,16 @@
         }
       },
       "typeName": "AbilityTiming"
+    },
+    "length": {
+      "type": "time",
+      "unit": "s",
+      "min": 0,
+      "max": 600,
+      "ops": "number",
+      "applies": "now",
+      "doc": "How long the ability plays, in seconds from its start: when it ends, the character can act again (as far as the ability's own timing has not let it act earlier). The next time the ability plays takes the new length; one already playing keeps the end it started with. A moment set after the new end never comes. A looping ability or one kept going by its input (a held bow or staff) ends by its own rules, not at its length.",
+      "joinedClient": "now"
     }
   },
   "entry": {

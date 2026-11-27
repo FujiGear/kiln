@@ -34,10 +34,11 @@ def find(value, kind):
             stack.extend(v)
 
 
-def creature_components(root=HERE.parent.parent):
-    """The behaviour components that make a template a creature: the mapping's own list (regmap/common/creatures.json
-    entries.withComponent, of the tree this script is in: the one kilnctl regproof proves), by short type name."""
-    doc = json.loads((root / "regmap" / "common" / "creatures.json").read_text(encoding="utf-8"))
+def creature_components(root=HERE.parent.parent, registry="creatures"):
+    """The components that make a template an entry of a template registry: the mapping's own list (regmap/common/<registry>.json
+    entries.withComponent, of the tree this script is in: the one kilnctl regproof proves), by short type name. creatures: an
+    enemy's, a wild or farm animal's, a villager's behaviour; impacts (dev.32 round 2): an impact program."""
+    doc = json.loads((root / "regmap" / "common" / f"{registry}.json").read_text(encoding="utf-8"))
     return tuple(str(c).rsplit("::", 1)[-1] for c in doc["entries"]["withComponent"])
 
 
@@ -145,7 +146,8 @@ def main(argv=None):
         # one decode of each template: the drop tables and arsenals it names (they are named after it), and whether it is a
         # creature (regmap/common/creatures.json entries.withComponent: an enemy's, a wild or farm animal's, a villager's behaviour)
         creature_kinds = creature_components()
-        users, arsenal_users, creatures = {}, {}, []
+        impact_kinds = creature_components(registry="impacts")
+        users, arsenal_users, creatures, impacts = {}, {}, [], []
         for r, tid in zip(trows, tids):
             v = r.value()
             for comp in find(v, "DefaultInventory"):
@@ -160,8 +162,11 @@ def main(argv=None):
             types = {c.get("$type") for c in comps if isinstance(c, dict)} if isinstance(comps, list) else set()
             if any(k in types for k in creature_kinds):
                 creatures.append({"guid": r.key.guid, "name": r.name, "id": 0})
+            if any(k in types for k in impact_kinds):
+                impacts.append({"guid": r.key.guid, "name": r.name, "id": 0})
         out["registries"]["templates"] = [{"guid": r.key.guid, "name": r.name, "id": 0} for r in trows]
         out["registries"]["creatures"] = creatures
+        out["registries"]["impacts"] = impacts
         out["registries"]["drops"] = [{"guid": k.guid, "name": "", "id": 0, "namedBy": sorted(users.get(k.guid.lower(), []))}
                                       for k in src.keys("keen::ecs::DefaultInventoryResource")]
         out["registries"]["balance"] = [{"guid": k.guid, "name": "", "id": 0} for k in src.keys("keen::BalancingTable")]

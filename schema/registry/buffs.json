@@ -3,10 +3,10 @@
   "registrySchema": 1,
   "registry": "buffs",
   "typeName": "Buff",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX031",
-  "doc": "Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts and what applying it again does.",
+  "doc": "Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts.",
   "ids": {
     "game": "game:buff_<its 32-bit buff id as 8 hex digits>",
     "mod": "(none: a mod adds a buff as a kiln.gamedata clone or a status block)",
@@ -59,6 +59,32 @@
       "applies": "now",
       "doc": "The buff stays on a character through a save and a load.",
       "joinedClient": "serverOnly"
+    },
+    "magnitude": {
+      "type": "float",
+      "min": -1000000,
+      "max": 1000000,
+      "applies": "now",
+      "ops": "number",
+      "doc": "How strong the buff is: its one amount, whatever it changes (a slow's share of movement speed, below 0; a burn's damage per tick; the damage modifier of a shock's ticks; a regeneration's points; an attribute's change). A buff with no amount of its own, or with more than one (the food buffs, an explosion's damage and radius), has none: an edit of it is refused for that buff, and its value reads null. The next application takes it; a buff already running keeps the amount it started with. An item that applies the buff with an amount of its own (a food, a potion) overrides it. A buff whose game value is a whole number takes whole numbers only (a fraction is refused, never rounded); its tooltip row follows.",
+      "joinedClient": "now"
+    },
+    "tick": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "BuffTick",
+      "doc": "How often a buff that acts again and again (a burn, a shock, a poison that spawns its damage) acts while it runs.",
+      "fields": {
+        "interval": {
+          "type": "time",
+          "unit": "s",
+          "min": 0,
+          "max": 3600,
+          "ops": "number",
+          "doc": "The time from one of the buff's ticks to the next, in seconds (0: every game step). Only the buffs whose way of ticking Kiln knows and that carry the time themselves have one; other buffs read null and refuse an edit. The next application takes it; a buff already running keeps its interval.",
+          "joinedClient": "serverOnly"
+        }
+      }
     }
   },
   "entry": {

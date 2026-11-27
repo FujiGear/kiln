@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "items",
   "typeName": "Item",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.",
@@ -370,6 +370,32 @@
       "ops": "number",
       "doc": "The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once.",
       "joinedClient": "now"
+    },
+    "launch": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "ItemLaunch",
+      "doc": "What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it.",
+      "fields": {
+        "speed": {
+          "type": "float",
+          "unit": "m/s",
+          "min": 0,
+          "max": 1000,
+          "ops": "number",
+          "doc": "The forward speed: how fast a projectile or a throw leaves (0: the item launches nothing at a speed of its own).",
+          "joinedClient": "now"
+        },
+        "lift": {
+          "type": "float",
+          "unit": "m/s",
+          "min": -1000,
+          "max": 1000,
+          "ops": "number",
+          "doc": "The upward part of the launch: the arc of a throw (0 for spells and arrows, which fly straight).",
+          "joinedClient": "now"
+        }
+      }
     }
   },
   "entry": {
