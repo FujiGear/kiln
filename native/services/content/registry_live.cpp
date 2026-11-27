@@ -1239,6 +1239,31 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (!section_slot(b, section, rows, path, &s)) return;
         return bind_section_impact(b, s);
     }
+    if (rw.conv == "impactConfig" && !rw.config.empty()) {
+        // dev.32 R3c, skills.amount / amountPerLevel: a named config of the entry (its value, or ".scaleFactor": a scaled one's
+        // growth). A node without the config, or with a config that has no such member (a simple config has no growth), has no
+        // value of the field: it alone is refused, and a read of it is null, as the base reads it
+        const std::string cfg = config_path(rw.config);
+        const size_t dot = cfg.find('.');
+        auto absent = [&](const std::string& why) {
+            LOGD("registry (live): %s: %s (regmap path %s.%s)", fr.text().c_str(), why.c_str(), member0.c_str(), cfg.c_str());
+            if (g.reading) g.read_absent = true;
+            return refuse(fr, rows, std::string("this ") + entry_word(fr.registry) + " has no value of this field (only some " + entries_word(fr.registry) + " have one)");
+        };
+        if (dot != std::string::npos) {
+            GdValueSlot own, sub;
+            std::string why;
+            if (!gd_value_slot(section, b->entry, rw.paths[0] + "." + cfg.substr(0, dot), &own, &why)) {
+                if (own.absent) return absent(why);
+                return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
+            }
+            if (!gd_value_slot(section, b->entry, rw.paths[0] + "." + cfg, &sub, &why)) return absent(why);  // a config without the member
+        }
+        if (!section_slot(b, section, rows, rw.paths[0] + "." + cfg, &s)) return;
+        if (s.f.ref || s.f.vt == KILN_CV_GUID || s.f.vt == KILN_CV_BOOL)  // a reference, a GUID or a bool is no amount: a mapping this build broke
+            return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build: it is not a number there") + kMappingUpdate, member0);
+        return bind_section_impact(b, s);
+    }
     if (rw.conv == "list") return bind_section_list(b, section, rm->second, rows);
     if (rw.conv == "eventTime") {  // abilities.timing.*: the first event of a kind and every event of that kind at its moment
         std::vector<GdValueSlot> slots;

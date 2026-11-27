@@ -632,17 +632,18 @@ class Repository(unittest.TestCase):
                 self.assertIn(f.applies, ("now", "worldLoad", "restart"), f.qualified)
                 self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
         # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive); balance 0.1.1 since
-        # dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive)
+        # dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive); skills 0.1.1 since dev.32 R3c
+        # (amount, amountPerLevel and links added)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.1", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
+                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.1", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
                           "stations": "0.1.0", "buffs": "0.1.0", "abilities": "0.1.0", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_r3c_storage_and_skill_values(self):
         """dev.32 R3c: storage (crafting stock at the start, area deposits at once, water read-only), experimental 0.1.0, no entry
-        operations and each says why."""
+        operations and each says why; skills 0.1.1 with amount, amountPerLevel (now) and links (read-only)."""
         m = rg.load(REPO)
         st = m.registries["storage"]
         self.assertEqual(st.version, "0.1.0")
@@ -652,6 +653,8 @@ class Repository(unittest.TestCase):
         e = st.doc["entry"]
         self.assertFalse(e["add"] or e["remove"])
         self.assertTrue(e.get("addDoc") and e.get("removeDoc"))
+        sk = {r.path: r for r in m.registries["skills"].rows}
+        self.assertEqual((sk["amount"].applies, sk["amountPerLevel"].applies, sk["links"].spec.get("readOnly")), ("now", "now", True))
         for name in ("skills", "stations", "storage"):
             self.assertTrue(m.registries[name].doc["entry"].get("addDoc"), name)
 

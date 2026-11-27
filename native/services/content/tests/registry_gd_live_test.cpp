@@ -9,6 +9,7 @@
 #include "registry_live_test.cpp"
 #undef main
 #include "services/kiln_gamedata.h"
+#include <cmath>
 
 namespace {
 using namespace kc;
@@ -22,6 +23,11 @@ constexpr size_t VUKAH_AT = 0x50000, WOLF_AT = 0x50100, ARS_AT = 0x51000, PERK_I
 constexpr uint32_t MAGIC = 0xD1, CHEST = 0xD2;
 const uint8_t D1[16] = {0xd1, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7}, D2[16] = {0xd2, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8};
 constexpr size_t MAGIC_AT = 0x53000, CHEST_AT = 0x53100;
+// dev.32 R3c: three skill nodes by their 32-bit id: an attribute node (a whole-number amount), a passive with levels (a scaled
+// amount: value 0, growth 0.1 a level), a root (no amount)
+constexpr uint32_t SK_ATTR = 0x81d8b64f, SK_PASSIVE = 0xa598792e, SK_ROOT = 0x8efcc472;
+constexpr size_t SK_ATTR_AT = 0x54000, SK_PASSIVE_AT = 0x54100;
+const std::string kAmount = "configValues.0x0a0c87e7";
 const char* const kLeaves[] = {"selectionChance", "threat", "minRange", "maxRange", "maxVerticalRange"};
 
 Entry gd_entry(uint32_t id, const char* name, size_t at, const uint8_t g[16]) {
@@ -61,6 +67,15 @@ void gd_world() {
     gd_slot_at(KILN_GD_TEMPLATES, MAGIC, "InventoryCraftingStock.canReceiveAreaDeposit", MAGIC_AT, 1, KILN_CV_BOOL);
     T.absent.insert({CHEST, "InventoryCraftingStock.canReceiveAreaDeposit"});  // an ordinary chest is no crafting stock
     mem<uint8_t>(MAGIC_AT, 1);
+    GdSectionFake& K = g_gd_sections[KILN_GD_SKILLS];
+    K.entries["skill-attr"] = gd_entry(SK_ATTR, "skill_81d8b64f", SK_ATTR_AT, D1);
+    K.entries["skill-passive"] = gd_entry(SK_PASSIVE, "skill_a598792e", SK_PASSIVE_AT, D2);
+    K.entries["skill-root"] = gd_entry(SK_ROOT, "skill_8efcc472", SK_ATTR_AT + 0x80, D1);
+    gd_slot_at(KILN_GD_SKILLS, SK_ATTR, kAmount, SK_ATTR_AT, 4, KILN_CV_INT);
+    gd_slot_at(KILN_GD_SKILLS, SK_PASSIVE, kAmount, SK_PASSIVE_AT, 4, KILN_CV_FLOAT);
+    gd_slot_at(KILN_GD_SKILLS, SK_PASSIVE, kAmount + ".scaleFactor", SK_PASSIVE_AT + 4, 4, KILN_CV_FLOAT);
+    K.absent.insert({SK_ROOT, kAmount});  // a root has no amount config at all
+    mem<int32_t>(SK_ATTR_AT, 1), mem<float>(SK_PASSIVE_AT, 0.0f), mem<float>(SK_PASSIVE_AT + 4, 0.1f);
     mem<uint32_t>(VUKAH_AT, 7), mem<uint8_t>(VUKAH_AT + 4, 3), mem<float>(VUKAH_AT + 8, 18.0f), mem<float>(VUKAH_AT + 0xC, 1.5f);
     mem<uint32_t>(WOLF_AT, 3), mem<float>(WOLF_AT + 4, 1.5f);
     GdSectionFake& R = g_gd_sections[KILN_GD_ARSENALS];
@@ -124,6 +139,12 @@ registry::BaseModel gd_base() {
     c.id = "game:prop_decoration_t1_storage_24", c.fields["craftingStock"] = Value::boolean(false), c.fields["areaDeposit"] = Value{};
     c.traits.insert("container");
     b.registries["storage"] = {m, c};
+    registry::BaseModel::Entry k1, k2, k3;
+    k1.id = "game:skill_81d8b64f", k1.fields["amount"] = Value::number(1), k1.fields["amountPerLevel"] = Value{};
+    k2.id = "game:skill_a598792e", k2.fields["amount"] = Value::number(0), k2.fields["amountPerLevel"] = Value::number(0.1);
+    k2.traits.insert("grows"), k2.traits.insert("leveled");
+    k3.id = "game:skill_8efcc472", k3.fields["amount"] = Value{}, k3.fields["amountPerLevel"] = Value{};
+    b.registries["skills"] = {k1, k2, k3};
     return b;
 }
 
@@ -151,10 +172,12 @@ void stage_gd(const std::vector<PackFile>& files) {
               {"perks|game:perk_max_adder_health_t7", guid_text(B1)}, {"perks|game:perk_mana_cost_mod_10", guid_text(B2)},
               {"perks|game:perk_armor_fog", guid_text(B3)}, {"storage|game:prop_decoration_t1_storage_24_magic", guid_text(D1)},
               {"storage|game:prop_decoration_t1_storage_24", guid_text(D2)}};
-    in.nums = {{"items|game:material_t1_wood_logs", WOOD}};
+    in.nums = {{"items|game:material_t1_wood_logs", WOOD}, {"skills|game:skill_81d8b64f", SK_ATTR}, {"skills|game:skill_a598792e", SK_PASSIVE},
+               {"skills|game:skill_8efcc472", SK_ROOT}};
     if (g_vukah_by_num) in.ids["creatures|game:enemy_vukah_melee"] = "", in.nums["creatures|game:enemy_vukah_melee"] = VUKAH;
     for (const char* f : {"creatures.level", "creatures.faction", "creatures.scale", "creatures.sight.range", "creatures.resist.cut", "arsenals.attacks",
-                          "perks.value", "perks.armor.enabled", "perks.armor.shroud", "storage.areaDeposit", "storage.craftingStock"})
+                          "perks.value", "perks.armor.enabled", "perks.armor.shroud", "storage.areaDeposit", "storage.craftingStock", "skills.amount",
+                          "skills.amountPerLevel"})
         in.decoded.insert(f);
     in.report = [](const registry::Result& r, bool) {
         g_last_report = r;
@@ -415,6 +438,39 @@ void storage_area_deposit() {
     apply_gd(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24", "field": "craftingStock", "op": true}])");
     check(!reported("live back-end") && at<uint8_t>(CHEST_AT) == 0, "craftingStock is a restart field: no live binding" + refusals());
 }
+// dev.32 R3c: skills.amount (the node's amount config: whole numbers on a Sint32 one, a fraction refused not_exact, never rounded)
+// and skills.amountPerLevel (a scaled config's growth); a node without the config, or whose config does not grow, is refused
+// alone in Kiln words and reads null; a relative op over the value below; the section going takes every write back
+void skill_amounts() {
+    gd_world();
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_81d8b64f", "field": "amount", "op": 2},
+                 {"registry": "skills", "select": "game:skill_a598792e", "field": "amountPerLevel", "op": {"mul": 2}}])");
+    check(at<int32_t>(SK_ATTR_AT) == 2 && std::fabs(at<float>(SK_PASSIVE_AT + 4) - 0.2f) < 1e-6f && g_last_report.refused.empty(),
+          "an attribute node gives 2, the passive grows 0.2 a level" + refusals());
+    check(read("skills", "game:skill_81d8b64f", "amount") == "2" && read("skills", "game:skill_a598792e", "amountPerLevel") != "ERR",
+          "read back: " + read("skills", "game:skill_81d8b64f", "amount") + " " + read("skills", "game:skill_a598792e", "amountPerLevel"));
+    apply_registry_files(pack("[]"));
+    check(at<int32_t>(SK_ATTR_AT) == 1 && std::fabs(at<float>(SK_PASSIVE_AT + 4) - 0.1f) < 1e-6f, "the section goes: the game's values again");
+    gd_world();
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_81d8b64f", "field": "amount", "op": 1.5}])");
+    check(at<int32_t>(SK_ATTR_AT) == 1 && reported("not_exact: skills.amount of game:skill_81d8b64f is a whole number on this build; 1.5 was not written"),
+          "a fraction on a whole-number amount is refused, never rounded" + refusals());
+    gd_world();
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_*", "field": "amountPerLevel", "op": 0.5}])");
+    check(std::fabs(at<float>(SK_PASSIVE_AT + 4) - 0.5f) < 1e-6f, "the passive with levels takes it" + refusals());
+    check(reported("skills[game:skill_81d8b64f].amountPerLevel: this skill node has no value of this field (only some skills have one)") &&
+              reported("skills[game:skill_8efcc472].amountPerLevel: this skill node has no value of this field (only some skills have one)"),
+          "a node whose amount does not grow, and a root without one, are refused alone" + refusals());
+    check(no_game_names() && !reported("scaleFactor"), "no game member in a refusal" + refusals());
+    gd_world();
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_8efcc472", "field": "amount", "op": 3}])");
+    check(reported("skills[game:skill_8efcc472].amount: this skill node has no value of this field"), "a root has no amount" + refusals());
+    gd_world();
+    apply_gd("[]");
+    check(read("skills", "game:skill_8efcc472", "amount") == "null" && read("skills", "game:skill_81d8b64f", "amountPerLevel") == "null",
+          "a root's amount and an attribute node's growth read null: " + read("skills", "game:skill_8efcc472", "amount") + " " +
+              read("skills", "game:skill_81d8b64f", "amountPerLevel"));
+}
 }  // namespace
 
 int main() {
@@ -440,6 +496,7 @@ int main() {
         {"absent_values_read_null", absent_values_read_null},
         {"read_only_fields_read_in_a_world", read_only_fields_read_in_a_world},
         {"storage_area_deposit", storage_area_deposit},
+        {"skill_amounts", skill_amounts},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

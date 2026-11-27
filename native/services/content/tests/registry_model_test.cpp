@@ -117,9 +117,16 @@ TreeView world() {
                                       {{"isNpc", true}, {"workshopGuid", g(503)}, {"workshopId", 0xc86873f9}, {"item", 1004}, {"itemRef", g(4)}}})}});
     v.add("keen::SkillTreeResource", g(610),
           {{"nodes", json::array({{{"id", 0x4475e8dd}, {"costs", 3}, {"maxLevel", 0}, {"type", "ActiveSkill"}, {"classAlignment", "Neutral"},
-                                   {"activeSkillUnlock", 1002}, {"activeSkillUnlockRef", g(2)}},
+                                   {"activeSkillUnlock", 1002}, {"activeSkillUnlockRef", g(2)},
+                                   {"configValues", {{"0x0a0c87e7", {{"$config", "Sint32ImpactConfig"}, {"value", 30}}}}},
+                                   {"incomingLinks", json::array({77})}, {"outgoingLinks", json::array({78})}},
                                   {{"id", 0x8efcc472}, {"costs", 0}, {"maxLevel", 3}, {"type", "Root"}, {"classAlignment", "Mage"},
-                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}}})}});
+                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()},
+                                   {"incomingLinks", json::array()}, {"outgoingLinks", json::array({77})}},
+                                  {{"id", 0xa598792e}, {"costs", 2}, {"maxLevel", 3}, {"type", "PassiveSkill"}, {"classAlignment", "Mage"},
+                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                   {"configValues", {{"0x0a0c87e7", {{"$config", "ScaledFloatImpactConfig"}, {"value", 0.0}, {"scaleFactor", 0.1}}}}},
+                                   {"incomingLinks", json::array({{{"value", 78}}})}, {"outgoingLinks", json::array()}}})}});
     v.add("keen::LootableItemsResource", kLootItems,
           {{"globalRarityDropRates", json::array({40.59, 27.35, 17.06, 9.71, 5.29})},
            {"items", json::array({{{"itemId", 1001}, {"stackSizeMin", 1}, {"stackSizeMax", 4}}, {{"itemId", 1002}, {"stackSizeMin", 1}, {"stackSizeMax", 1}}})}});
@@ -775,6 +782,31 @@ void notes_count_the_entries_read(const std::string& dir) {
 
 // dev.32: a selector's traits over skills (active: the node unlocks an ability) and a where on recipes.station (a stations id)
 // pick the entries a data pack means; composed over the decoded base.
+// dev.32 R3c: a node's amount (its amount config's value) and growth (a scaled one's factor), null where it has none; the
+// nodes linked with it, either way (a link id in one's outgoing and the other's incoming list); the grows trait
+void skill_values_and_links(const std::string& dir) {
+    Fixture f(dir);
+    check(f.val("skills", "game:skill_4475e8dd", "amount") == Value::number(30) && f.val("skills", "game:skill_a598792e", "amount") == Value::number(0),
+          "amount: the config's value (a Sint32 one's 30, a scaled one's base 0)");
+    check(f.val("skills", "game:skill_a598792e", "amountPerLevel") == Value::number(0.1) || f.val("skills", "game:skill_a598792e", "amountPerLevel").as_double() == 0.1,
+          "amountPerLevel: a scaled config's factor");
+    check(f.val("skills", "game:skill_4475e8dd", "amountPerLevel").kind == Value::None && f.val("skills", "game:skill_8efcc472", "amount").kind == Value::None,
+          "a simple config does not grow, a root has no amount: null");
+    check(f.val("skills", "game:skill_4475e8dd", "links") == Value::of_list({Value::text("game:skill_8efcc472"), Value::text("game:skill_a598792e")}),
+          "links: the root links into it, it links on to the passive: " + f.val("skills", "game:skill_4475e8dd", "links").text_of());
+    check(f.val("skills", "game:skill_8efcc472", "links") == Value::of_list({Value::text("game:skill_4475e8dd")}) &&
+              f.val("skills", "game:skill_a598792e", "links") == Value::of_list({Value::text("game:skill_4475e8dd")}),
+          "either way, a link id as a one-value struct too");
+    model::Need need;
+    need.registries.insert("skills");
+    need.traits.insert("skills");
+    BaseModel base;
+    f.m->fill(need, &base);
+    bool grows = false, others = false;
+    for (const auto& e : base.registries["skills"]) (e.id == "game:skill_a598792e" ? grows : others) |= e.traits.count("grows") > 0;
+    check(grows && !others, "the grows trait: a node whose amount grows with its level");
+}
+
 void skills_and_stations_selectors(const std::string& dir) {
     Fixture f(dir);
     std::vector<ModInput> mods(1);
@@ -810,7 +842,7 @@ int main(int argc, char** argv) {
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
-        {"storage_registry", storage_registry}};
+        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

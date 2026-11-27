@@ -40,7 +40,7 @@ BITMASKS = (K_BM8, K_BM16, K_BM32, K_BM64)
 ARRAYS = (K_STATIC_ARRAY, K_BLOB_ARRAY)
 READ_RANK = {"now": 0, "worldLoad": 1, "restart": 2}
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
-         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "hasComponent")
+         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "hasComponent", "nodeLinks")
 TEMPLATE = "keen::ecs::TemplateResource"  # a template's paths start at one of its components, by type name (Level.dataStorage[0])
 # One member of a path: a name, then optionally selectors: [<index>] (an array's element) or [<Type>#<k>] (the k-th element of
 # that type in a list of variants; Type qualified, or its last name part when one variant of the list's base has it). The
@@ -304,6 +304,11 @@ def kind_name(t):
     return f"{t['name']} ({names.get(t['kind'], 'kind ' + str(t['kind']))})" if t else "?"
 
 
+def row_registry(q):
+    """The registry of a qualified field ("skills.links" -> "skills")."""
+    return q.split(".", 1)[0]
+
+
 def check_conv(db, q, conv, types, row, spec):
     """Errors of one row's member types against its conversion."""
     errs = []
@@ -412,6 +417,19 @@ def check_conv(db, q, conv, types, row, spec):
             for c in needs:
                 if db.component(str(c)) is None:
                     errs.append(f"{q}: needs {c}: not a component type of the type source")
+    elif conv == "nodeLinks":
+        # dev.32 R3c (skills.links): the entry's incoming and outgoing link ids; the entries linked with it share one, read-only
+        if len(row.get("paths", [])) != 2:
+            errs.append(f"{q}: a nodeLinks row names the entry's two lists of link ids (incoming, outgoing)")
+        for i in range(min(2, len(rs))):
+            if want(i, lambda r: r["kind"] in ARRAYS, "an array of link ids"):
+                el = db.resolve(db.element(types[i]))
+                if not is_id(el):
+                    errs.append(f"{q}: {row['paths'][i]} does not hold ids")
+        if spec.get("type") != "ref" or spec.get("registry") != row_registry(q):  # the list's element (check_rows hands its scalar spec)
+            errs.append(f"{q}: a nodeLinks row is a list of references to its own registry's entries")
+        if row.get("backend") != "none":
+            errs.append(f"{q}: a nodeLinks row is read-only (backend none)")
     elif conv == "refList":
         if want(0, lambda r: r["kind"] in ARRAYS, "an array of references first"):
             el = db.resolve(db.element(types[0]))

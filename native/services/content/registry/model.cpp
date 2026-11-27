@@ -674,6 +674,8 @@ struct Model::Impl {
         std::map<uint32_t, size_t> by_num;
     };
     std::map<std::string, Reg> regs;
+    // dev.32 R3c (a nodeLinks row, skills.links): per "<registry>.<field>", each entry's linked entries (index order), built once
+    std::map<std::string, std::vector<std::vector<size_t>>> links;
     std::map<std::tuple<std::string, size_t, std::string>, std::optional<Value>> values;
     std::map<std::tuple<std::string, size_t, std::string>, std::string> failed;
     std::map<std::tuple<std::string, size_t, std::string>, std::optional<RawMember>> raws;
@@ -912,6 +914,43 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
     const auto row = R.map->rows.find(field);
     if (row == R.map->rows.end()) return done(std::nullopt, registry + "." + field + " has no regmap row");
     const Place place = (*es)[i].place;
+    // dev.32 R3c, skills.links: the entries that share a link id with this one, one in its first list (the links into it) and
+    // the other in its second (the links out of it), either way: every link is in its source's outgoing and its target's
+    // incoming list, so the nodes linked with a node are found from the nodes' own lists (docs/re/abilities.md)
+    if (row->second.conv == "nodeLinks") {
+        if (row->second.paths.size() != 2) return done(std::nullopt, registry + "." + field + ": a nodeLinks row names the two lists");
+        auto& L = d_->links[registry + "." + field];
+        if (L.empty()) {
+            std::vector<std::vector<uint64_t>> in(es->size()), out(es->size());
+            for (size_t k = 0; k < es->size(); ++k)
+                for (int which = 0; which < 2; ++which) {
+                    json a;
+                    std::string w;
+                    if (!src_.member((*es)[k].place, row->second.paths[which], &a, &w) || !a.is_array()) continue;
+                    for (const json& x : a) {  // a link id: a one-value struct, read as its value (P1) or as {"value": n}
+                        double n = 0;
+                        if (number_of(x.is_object() && x.contains("value") ? x["value"] : x, &n)) (which ? out : in)[k].push_back(static_cast<uint64_t>(n));
+                    }
+                }
+            std::map<uint64_t, std::vector<size_t>> sources, targets;  // link id -> the entries listing it out of / into them
+            for (size_t k = 0; k < es->size(); ++k) {
+                for (uint64_t id : out[k]) sources[id].push_back(k);
+                for (uint64_t id : in[k]) targets[id].push_back(k);
+            }
+            L.resize(es->size());
+            for (size_t k = 0; k < es->size(); ++k) {
+                std::set<size_t> nb;
+                for (uint64_t id : in[k])
+                    for (size_t o : sources[id]) if (o != k) nb.insert(o);
+                for (uint64_t id : out[k])
+                    for (size_t o : targets[id]) if (o != k) nb.insert(o);
+                L[k].assign(nb.begin(), nb.end());
+            }
+        }
+        std::vector<Value> ids;
+        for (size_t o : L[i]) ids.push_back(Value::text((*es)[o].id));
+        return done(Value::of_list(std::move(ids)), "");
+    }
     MemberFn get = [&](const std::string& path, json* out, std::string* w) { return src_.member(place, path, out, w); };
     if (R.src && R.src->kind == map::EntryKind::Hooks)
         get = [](const std::string& path, json* out, std::string* w) {
@@ -919,6 +958,15 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
             if (!g_hooks) return *w = "Kiln's hooks of the game's code are not here", false;
             return g_hooks(path, out, w);
         };
+    // dev.32 R3c: a skill node without the named config (a root has no amount) or whose config has no such member (a simple
+    // config does not grow) has no value of it: null, as a creature without the component below (the live back-end refuses an
+    // edit of it for that node alone)
+    if (R.src && R.src->kind == map::EntryKind::Array && row->second.conv == "impactConfig" && !row->second.config.empty() &&
+        row->second.config != kShownConfig && !row->second.paths.empty()) {
+        json j;
+        std::string w;
+        if (!get(row->second.paths[0] + "." + config_path(row->second.config), &j, &w)) return done(Value{}, "");
+    }
     // A creature without the component a field lives in has no value of it: null, never an error or a note (most creatures
     // have no size of their own, only enemies have an arsenal); a live edit of it is refused for that entry.
     if (R.src && R.src->resource_type == "keen::ecs::TemplateResource" && row->second.conv != "component" && row->second.conv != "hasComponent" &&
@@ -1090,6 +1138,7 @@ void Model::fill(const Need& need, BaseModel* out) {
                 } else if (reg == "skills") {
                     if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text && v->t == "active") e.traits.insert("active");
                     if (auto v = value(reg, i, "maxLevel", &w); v && v->numeric() && v->as_double() > 0) e.traits.insert("leveled");
+                    if (auto v = value(reg, i, "amountPerLevel", &w); v && v->numeric()) e.traits.insert("grows");  // dev.32 R3c
                 } else if (reg == "stations") {
                     if (auto v = value(reg, i, "npc", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("npc");
                 }

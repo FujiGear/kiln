@@ -727,7 +727,9 @@
       "$defs": {
         "field": {
           "enum": [
-            "cost"
+            "cost",
+            "amount",
+            "amountPerLevel"
           ]
         },
         "edit": {
