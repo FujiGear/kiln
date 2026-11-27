@@ -531,7 +531,7 @@ internal static partial class KilnApis
         "M:Kiln.NativeRef.Register(Kiln.NativeSyncHandler)", // NativeRef.Register(NativeSyncHandler): via Abilities.Natives.RegisterSync(string, int, NativeSyncHandler)
         "M:Kiln.NativeTaming.Hook(System.String,Kiln.NativeTamingHook)", // NativeTaming.Hook(string, NativeTamingHook): Services.RequireTickThread
         "M:Kiln.NativeTaming.PetStep(Kiln.EntityId)", // NativeTaming.PetStep(EntityId): Services.RequireTickThread
-        "M:Kiln.NativeTaming.PetStep(Kiln.EntityId,Kiln.PlayerRef)", // NativeTaming.PetStep(EntityId, PlayerRef): via NativeTaming.PetStep(EntityId)
+        "M:Kiln.NativeTaming.PetStep(Kiln.EntityId,Kiln.PlayerRef)", // NativeTaming.PetStep(EntityId, PlayerRef): Services.RequireTickThread
         "M:Kiln.NativeTaming.PlaceBait(Kiln.EntityId,System.Nullable{Kiln.WorldPosition},System.Double)", // NativeTaming.PlaceBait(EntityId, WorldPosition?, double): Services.RequireTickThread
         "M:Kiln.NativeTaming.Read(Kiln.EntityId)", // NativeTaming.Read(EntityId): Services.RequireTickThread
         "M:Kiln.Nearby.Entities(Kiln.EntityId,System.Double,System.String)", // Nearby.Entities(EntityId, double, string): via Nearby.Validate(WorldPosition, double)

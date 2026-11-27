@@ -37,6 +37,7 @@ enum: Keep, Remove
 - `const Capability = "taming.native" -> string` — The capability.
 - `static Hook(string creature, NativeTamingHook hook) -> IDisposable` — Hooks the game's own taming of `creature` (a mod's creature block, `my-mod:fox`, or a creatures registry id...
 - `const ObserveCapability = "taming.native_observe" -> string` — The capability of who made a step (`NativeTamingProgressEvent.By`, `NativeTamingState.TamedBy`): the game's own...
+- `static PetStep(EntityId creature, PlayerRef by) -> NativeStepResult` — `NativeTaming.PetStep` made on behalf of `by`: the step the game counts from it is `by`'s...
 - `static Read(EntityId creature) -> NativeTamingState?` — The animal's taming now; null when it is no wild animal (no DynamicWildlife: a farm animal that never was wild, any...
 
 ## NativeTamingCause `0.2.25` — Why the game's taming progress of an animal changed.
@@ -115,14 +116,14 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 - `Attempt { get; init; } -> TameAttemptId` — The attempt.
 - `CompletedSteps { get; init; } -> int` — Steps done.
 - `Definition { get; init; } -> string` — Its definition's id.
-- `HeldRefunds { get; init; } -> int` — Refunds Kiln holds for this owner's return (`TamingDefinition.HoldRefundsSeconds`).
+- `HeldRefunds { get; init; } -> int` — Refunds Kiln holds for this owner's return (`TamingDefinition.HoldRefunds`).
 - `NextStep { get; init; } -> string` — The next step's kind (feed, weaken, tool, native); empty when every step is done.
 - `Revision { get; init; } -> ulong` — The attempt's revision (the token's expected revision).
-- `SecondsLeft { get; init; } -> double` — Seconds of simulation until it expires (0 once it is over).
 - `Spent { get; init; } -> IReadOnlyList<TamingCostView>` — The costs spent (at most 16 shown).
 - `State { get; init; } -> TamingState` — Where it is.
 - `StepChallenge { get; init; } -> Guid` — The server's challenge for the next request (the token's).
 - `Target { get; init; } -> uint` — The target's server entity id: informational, never an entity to resolve on a client.
+- `TimeLeft { get; init; } -> TimeSpan` — Simulation time until it expires (zero once it is over).
 - `TotalSteps { get; init; } -> int` — Steps in all.
 
 ## TamingBeginContext `0.2.25` — The context of a Begin (19e 5.3).
@@ -186,7 +187,7 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 
 ## TamingDefinition `0.2.25` — A taming, as a mod declares it (19e 5.1).
 - `Creatures { get; init; } -> IReadOnlyList<string>` — Which creatures it tames: creatures registry ids (`game:enemy_wildbeast_wolf_earlygame`, a mod's `my-mod:wolf`); a...
-- `HoldRefundsSeconds { get; init; } -> double` — With a policy that gives paid steps back (`TamingRefundPolicy.RefundOnFail`, `TamingRefundPolicy.Escrow`): how long...
+- `HoldRefunds { get; init; } -> TimeSpan` — With a policy that gives paid steps back (`TamingRefundPolicy.RefundOnFail`, `TamingRefundPolicy.Escrow`): how long...
 - `Id { get; init; } -> string` — The definition's id, unique per mod ("`my-mod:wolf`"; lower case, a mod prefix).
 - `InactivitySeconds { get; init; } -> double` — Seconds of simulation without an applied step before the attempt expires (1 to 300).
 - `MaxAttemptSeconds { get; init; } -> double` — The longest an attempt lasts (at least the inactivity, at most 3600 s).
@@ -239,21 +240,23 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 
 ## TamingRefund `0.2.25` — A refund of a paid step (the definition's `TamingRefundPolicy`).
 - `TamingRefund(CostReceipt Paid, CostReceipt? Refund)`
-- `Held { get; init; } -> bool` — Kiln holds this refund for the owner's return (`TamingDefinition.HoldRefundsSeconds`): the owner was not in game...
+- `Held { get; init; } -> bool` — Kiln holds this refund for the owner's return (`TamingDefinition.HoldRefunds`): the owner was not in game when the...
 - `Paid { get; init; } -> CostReceipt` — The step's receipt.
 - `Refund { get; init; } -> CostReceipt?` — The refund's receipt (null: not given back: the step was not refundable, or nothing was taken; or it is held for the...
 
 ## TamingRefundPolicy `0.2.25` — What happens to the costs of an attempt that does not end in a tame: the mod's choice (19e O3).
 enum: NonRefundable, RefundOnFail, Escrow
 
-## TamingRefundsForfeitedEvent `0.2.25` — Refunds Kiln held for an owner who was not in game were not given: the hold ran out (`Expired`) or the server world ended (`WorldEnded`).
+## TamingRefundsForfeitedEvent `0.2.25` — Refunds Kiln held for an owner who was not in game were not given: the hold ran out (`TamingRefundsForfeitedEvent.Expired`) or the server world ended...
 - `Attempt { get; } -> TameAttemptId` — The attempt the refunds are of.
-- `Cause { get; } -> string` — `Expired` or `WorldEnded`.
+- `Cause { get; } -> string` — `TamingRefundsForfeitedEvent.Expired` or `TamingRefundsForfeitedEvent.WorldEnded`: compare with those, never other text.
 - `Definition { get; } -> string` — The definition.
+- `const Expired = "Expired" -> string` — `TamingRefundsForfeitedEvent.Cause`: the hold ran out.
 - `Owner { get; } -> PlayerRef` — The owner.
 - `Paid { get; } -> IReadOnlyList<CostReceipt>` — The paid steps that were not given back.
+- `const WorldEnded = "WorldEnded" -> string` — `TamingRefundsForfeitedEvent.Cause`: the server world ended (a restart, another world).
 
-## TamingRefundsReturnedEvent `0.2.25` — Refunds Kiln held for an owner who was not in game when their attempt ended (`TamingDefinition.HoldRefundsSeconds`) went to the same character, in game again in this...
+## TamingRefundsReturnedEvent `0.2.25` — Refunds Kiln held for an owner who was not in game when their attempt ended (`TamingDefinition.HoldRefunds`) went to the same character, in game again in this world.
 - `Attempt { get; } -> TameAttemptId` — The attempt the refunds are of.
 - `Definition { get; } -> string` — The definition.
 - `Owner { get; } -> PlayerRef` — The owner, with the entity the refunds went to.
