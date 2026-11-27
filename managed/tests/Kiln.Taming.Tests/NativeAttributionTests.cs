@@ -352,4 +352,29 @@ public sealed class NativeAttributionTests : IDisposable
         Assert.False(Experimental(typeof(EntityId), typeof(PlayerRef)));
         Assert.True(Experimental(typeof(EntityId)));
     }
+
+    // Two mods' hooks may overlap (one on game:animal_wildlife_*, another on game:animal_wildlife_dog_*): the most
+    // specific applies, so the first mod no longer gets dogs, which it was never told. Kiln says so in the log when the
+    // second hook is set, naming both mods and both ids; a mod overlapping its own hooks is no news.
+    [Fact]
+    public void A_hook_that_overlaps_another_mod_s_hook_says_so()
+    {
+        var a = HostAccess.CreateContext(new ModInfo("mod-a", "A", "1.0.0", "."), 41, ".");
+        var b = HostAccess.CreateContext(new ModInfo("mod-b", "B", "1.0.0", "."), 42, ".");
+        var was = ModContext.CurrentMod;
+        try
+        {
+            ModContext.CurrentMod = a;
+            using var wide = NativeTaming.Hook("game:animal_wildlife_*", new NativeTamingHook());
+            using var own = NativeTaming.Hook("game:animal_wildlife_cat_*", new NativeTamingHook());
+            Assert.Empty(_logged);
+            ModContext.CurrentMod = b;
+            using var narrow = NativeTaming.Hook("game:animal_wildlife_dog_*", new NativeTamingHook());
+            Assert.Contains(_logged, l => l.Contains("mod-b") && l.Contains("mod-a") && l.Contains("game:animal_wildlife_dog_*") && l.Contains("game:animal_wildlife_*"));
+            _logged.Clear();
+            using var exact = NativeTaming.Hook("game:animal_wildlife_cat_01", new NativeTamingHook());
+            Assert.Contains(_logged, l => l.Contains("game:animal_wildlife_cat_01") && l.Contains("game:animal_wildlife_cat_*"));
+        }
+        finally { ModContext.CurrentMod = was; }
+    }
 }

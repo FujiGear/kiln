@@ -566,11 +566,27 @@ internal static class NativeTamingRuntime
             if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } held)
                 throw new InvalidOperationException($"NativeTaming.Hook: {creature} is hooked already (by {held.Mod?.Info.Id ?? "kiln"}); one hook per creature id");
             entry = new HookEntry(creature, hook, mod);
+            // another mod's hook that matches some of the same creatures: the more specific one gets them, so the other
+            // mod no longer hears of those (one hook per creature); said here, naming both
+            foreach (var other in Hooks.Where(h => h.Mod != mod && Overlap(h.Creature, creature)))
+                Log($"Kiln.Taming: NativeTaming.Hook {creature} ({ModInvoke.Name(mod)}) and {other.Creature} ({ModInvoke.Name(other.Mod)}) " +
+                    "match some of the same creatures: the more specific id gets their taming, the other hook no longer does");
             Hooks.Add(entry);
         }
         var handle = new HookHandle(entry);
         if (mod is not null) mod.Retiring += handle.Dispose;
         return handle;
+    }
+
+    // whether two hook ids (an exact id, or a prefix with a trailing *) match a creature id in common
+    private static bool Overlap(string a, string b)
+    {
+        bool Prefix(string x) => x.EndsWith('*');
+        string Stem(string x) => x[..^1];
+        if (!Prefix(a) && !Prefix(b)) return a == b;
+        if (Prefix(a) && Prefix(b)) return Stem(a).StartsWith(Stem(b), StringComparison.Ordinal) || Stem(b).StartsWith(Stem(a), StringComparison.Ordinal);
+        var (p, id) = Prefix(a) ? (a, b) : (b, a);
+        return id.StartsWith(Stem(p), StringComparison.Ordinal);
     }
 
     /// <summary>The hook of a Kiln creature id: an exact id first, else the longest prefix (a trailing *).</summary>
@@ -656,8 +672,6 @@ internal static class NativeTamingRuntime
         return map;
     }
 
-    // the animal's petter as its own state names them: the guest whose acceptance of its offer is new, a player whose
-    // interaction host it is, or the player a mod's PetStep named
     // a mod's PetStep for a player names them: no read of the game's state is needed for that (taming.native_observe may
     // be off on a build whose flow did not resolve, and the step is still theirs)
     private static void Named(EntityId e, Seen was)
@@ -673,6 +687,8 @@ internal static class NativeTamingRuntime
     private static long? AcceptTimeOf(EntityId e) =>
         World.ReadBytes(e, "InteractionOfferRuntime") is { Length: OfferSize } o ? BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime)) : null;
 
+    // the animal's petter as its own state names them: the guest whose acceptance of its offer is new, or a player whose
+    // interaction host it is
     private static void Observe(EntityId e, Seen was, bool eating, ref Dictionary<EntityId, PlayerRef>? hosts)
     {
         var now = World.Now;
