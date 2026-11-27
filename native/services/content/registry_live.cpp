@@ -3803,6 +3803,9 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     std::vector<uintptr_t> missed;
     std::string ignored;
     store_flush_checked(&ignored, &missed);
+    // review-int: kiln.gamedata is told after this flush as after apply_changes' (its events lists sorted again, the buff
+    // mirror following the game's records): a re-authored pass may move an ability's moment or change a buff
+    gd_section_written();
     const auto foreign = store_skipped_since(skipped_before);
     bool own = false;  // a call's own slot not written, or another writer's (registry_live_replace rolls such a turn back)
     for (const PlanCall& c : p->calls)
@@ -3861,6 +3864,9 @@ bool registry_live_build_report() {
     {
         std::lock_guard lock(store_mutex());
         if (!g.in || !g.report_owed) return true;
+        // as report(): this report asks kiln.assets' run-time write records again when a row needs a name (sfi R3), never the
+        // last report's (emptied after it, or taken before the writes this report shows) (review-int)
+        g.runtime_asked = false, g.runtime = {};
         epoch = g.epoch, bind = g.bind_epoch, gen = store_generation();
         r.lines = g.in->result.lines, r.refused = g.in->result.refused, r.added = g.in->result.added, r.removed = g.in->result.removed;
         r.definitions = g.in->result.definitions, r.removals = g.in->result.removals;
@@ -3955,6 +3961,7 @@ bool registry_live_build_report() {
         g.late_gen = store_generation();
         g.late_at = g_registry_now_ms();
         g.report_owed = false;
+        g.runtime = {};  // the records this report asked for go with it, as report()'s
         // delivered from here, as registry_live_publish would deliver queue_change_report's (a change: the generation moves,
         // never a ready event), so the stage's own copy of the report is made off the tick too
         seq = ++g.report_seq;
