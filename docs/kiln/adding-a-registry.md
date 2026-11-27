@@ -524,7 +524,12 @@ start. Recheck group viability when later field edits touch a group with disable
 
 For the next registry: decide early whether entries can be added or removed at all. If yes, the registry needs a
 definition path in kiln.content (clone from a `like`), a hide path that keeps records, an implicit dependency rule to
-the registries that reference it, and its compat pins.
+the registries that reference it, and its compat pins. If not, say why in the schema (`entry.addDoc`, `entry.removeDoc`,
+dev.32): what the game would not tolerate (saves that name the entry, a table read once at start, references from placed
+things) and where a mod goes instead. registrygen carries both into the native descriptor (`gen::Registry::add_doc`,
+`remove_doc`), the refusal of an add or remove quotes it (`ir.cpp` `parse_batch`, `registry_ir_test`), and the page shows it.
+dev.32's R3 registries decided: skills (add through kiln.skills; a removed node resets saved trees), stations (read once at
+start, named by placed stations; hide their recipes instead).
 
 ## 5. Definition of done
 

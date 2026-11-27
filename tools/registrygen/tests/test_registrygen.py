@@ -106,7 +106,7 @@ class SchemaChecks(unittest.TestCase):
                 self.assertEqual(model.errors, [])
                 rg.update_lock(t.root)
                 lock = t.lock()
-                self.assertIn(f", {value}u}},", rg.render_native(model, lock))
+                self.assertIn(f", {value}u, ", rg.render_native(model, lock))
                 self.assertIn(f'["things"] = {value},', rg.render_cs_catalog(model, lock))
                 self.assertIn(f"Edits per call: {value:,}.", rg.render_doc(model, lock, model.registries["things"]))
             finally:
@@ -115,7 +115,7 @@ class SchemaChecks(unittest.TestCase):
         try:
             model = rg.load(t.root)
             rg.update_lock(t.root)
-            self.assertIn(", 4096u},", rg.render_native(model, t.lock()))
+            self.assertIn(", 4096u, ", rg.render_native(model, t.lock()))
             self.assertIn('["things"] = 4096,', rg.render_cs_catalog(model, t.lock()))
             self.assertIn("Edits per call: 4,096. ", rg.render_doc(model, t.lock(), model.registries["things"]))
         finally:
@@ -124,6 +124,37 @@ class SchemaChecks(unittest.TestCase):
             s = copy.deepcopy(MINI)
             s["editsPerCall"] = bad
             self.assertTrue(any("editsPerCall" in e for e in self.errors_of(s)), bad)
+
+    # dev.32 R3c: a registry that takes no entry add or remove says why (entry.addDoc / removeDoc): the native descriptor carries
+    # both into the refusal, the page shows them; Kiln words only, as every doc
+    def test_entry_reasons_are_generated_for_a_registry_without_entry_operations(self):
+        s = copy.deepcopy(MINI)
+        s["entry"] = {"add": False, "addDoc": "Things are the game's own.", "remove": False, "removeDoc": "A saved world needs every thing."}
+        t = Tree(s)
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            rg.update_lock(t.root)
+            native = rg.render_native(model, t.lock())
+            self.assertIn('"Things are the game\'s own.", "A saved world needs every thing."}', native)
+            doc = rg.render_doc(model, t.lock(), model.registries["things"])
+            self.assertIn("): no. Things are the game's own.", doc)
+            self.assertIn("- Remove: no. A saved world needs every thing.", doc)
+        finally:
+            t.close()
+        t = Tree(MINI)
+        try:
+            model = rg.load(t.root)
+            rg.update_lock(t.root)
+            self.assertIn(', 4096u, "", ""},', rg.render_native(model, t.lock()))
+        finally:
+            t.close()
+        bad = copy.deepcopy(MINI)
+        bad["entry"]["addDoc"] = "The keen::Thing resource."
+        self.assertTrue(any("entry.addDoc" in e for e in self.errors_of(bad)))
+        wrong = copy.deepcopy(MINI)
+        wrong["entry"]["addDoc"] = 3
+        self.assertTrue(any("addDoc" in e for e in self.errors_of(wrong)))
 
     def test_mini_is_valid(self):
         self.assertEqual(self.errors_of(MINI), [])

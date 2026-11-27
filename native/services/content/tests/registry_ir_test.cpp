@@ -411,6 +411,26 @@ int main() {
         CHECK(plain.edits.empty() && rf2.size() == 1 && rf2[0].reason.find("no field \"time\"") != std::string::npos, "no migration: the old name is refused, with why");
     }
 
+    // ---- dev.32 R3c: a registry that takes no entry add or remove says why (the schema's entry.addDoc / removeDoc) ----
+    {
+        Schema m = s;
+        RegistrySpec& bal = m.registries["balance"];
+        bal.add_doc = "the table is the game's one balancing table";
+        bal.remove_doc = "the game needs its one table";
+        std::vector<Refusal> ra, rr;
+        batch(m, "a", "add", R"([{"registry": "balance", "entry": "add", "id": "a:more", "like": "game:balance"}])", &ra);
+        batch(m, "a", "alter", R"([{"registry": "balance", "entry": "remove", "select": {"id": "game:balance"}}])", &rr);
+        CHECK(ra.size() == 1 && ra[0].reason.find("entries are not added to this registry") != std::string::npos &&
+                  ra[0].reason.find("the game's one balancing table") != std::string::npos,
+              ("an add names the registry's reason: " + (ra.empty() ? std::string("none") : ra[0].reason)).c_str());
+        CHECK(rr.size() == 1 && rr[0].reason.find("entries are not removed from this registry") != std::string::npos &&
+                  rr[0].reason.find("the game needs its one table") != std::string::npos,
+              ("a remove names the registry's reason: " + (rr.empty() ? std::string("none") : rr[0].reason)).c_str());
+        std::vector<Refusal> plain;
+        batch(s, "a", "add", R"([{"registry": "balance", "entry": "add", "id": "a:more", "like": "game:balance"}])", &plain);
+        CHECK(plain.size() == 1 && plain[0].reason == "balance: entries are not added to this registry", "without a reason the refusal is as before");
+    }
+
     std::printf("registry-ir-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

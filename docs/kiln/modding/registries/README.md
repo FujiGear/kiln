@@ -205,6 +205,12 @@ results remain snapshots. A resolved `Registry.Read(view => ...)` frame is expir
 | `recipes` | `AddLike(id, like, configure)` on the stage's Recipes collection | Hide from station lists and the all-recipes/crafting view. |
 | `loot` | Not supported | `Remove(pattern)` on the stage's Loot collection excludes random-loot candidates; it does not remove the item, its recipes or direct drops. |
 | `drops`, `balance`, `world`, `difficulty`, `limits` | Not supported | Not supported; ordinary mapped field/list edits remain separate. |
+| `skills` | Not supported: a mod adds skill nodes through Kiln's skill tree service ([skills.md](../../services/skills.md)), which keeps characters' saves valid with or without it | Not supported: a character whose save holds a removed node, or a node linked to it, would get the game's free reset of the whole tree |
+| `stations` | Not supported: the game reads its stations once at start and every placed station names one; add a station as a placeable block | Not supported: placed stations in a saved world name it. Hide its recipes instead (`recipes` remove with `where: {station: ...}`) |
+
+A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
+added to this registry (A mod adds skill nodes through Kiln's skill tree service ...)`); each registry's page lists it under
+"Entries" (since 0.2.0-dev.32, the schema's `entry.addDoc` and `removeDoc`).
 
 ```csharp
 if (context.EntryPoint == RegistryEntryPoint.GameStart)

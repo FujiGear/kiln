@@ -89,6 +89,8 @@ struct RegistrySpec {
     // schema version the edit was written for; a name the schema has is never renamed.
     std::vector<Migration> migrations;
     bool add = true, remove = true;
+    // why entries are not added / not removed (the schema's entry.addDoc / removeDoc, dev.32 R3c): the refusal names it
+    std::string add_doc, remove_doc;
     bool raw = false;  // "raw": "allowed": edits may name the game's member paths (the Advanced tier, D5)
     uint32_t edits_per_call = 4096;  // edits of this registry one call takes (schema editsPerCall): refuse_over_cap
     // A field by its path; an element's index ("[3]", "[*]") reads as "[]": "inputs[2].count" is "inputs[].count".

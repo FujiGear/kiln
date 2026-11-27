@@ -36,6 +36,6 @@ Selectors ask for these with `has` / `hasNot`.
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no.
-- Remove: no.
+- Add (stage add, id `<your mod id>:<name>`): no. A mod adds skill nodes through Kiln's skill tree service (kiln.skills: a node like another, its links, cost and levels), which keeps every character's save valid with or without the mod; such a node's definition holds its cost and values, it is no entry here.
+- Remove: no. A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join.
 - Raw game paths in edits (the Advanced tier): refused.

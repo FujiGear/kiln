@@ -73,6 +73,8 @@ inline Schema generated_schema() {
         reg.remove = r.remove[0] != 0;
         reg.raw = r.raw;
         reg.edits_per_call = r.edits_per_call;
+        reg.add_doc = r.add_doc ? r.add_doc : "";
+        reg.remove_doc = r.remove_doc ? r.remove_doc : "";
         for (size_t i = r.first; i < r.first + r.count; ++i) {
             const gen::Field& f = gen::kFields[i];
             FieldSpec x;

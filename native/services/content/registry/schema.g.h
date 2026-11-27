@@ -49,28 +49,30 @@ struct Registry {
     bool raw;
     size_t first, count;   // its rows in kFields
     uint32_t edits_per_call;  // edits of this registry one call takes (schema editsPerCall; 4096 when not declared)
+    const char* add_doc;     // why entries are not added (entry.addDoc), "" when the schema says nothing
+    const char* remove_doc;  // why entries are not removed, or what a remove means (entry.removeDoc)
 };
 
 inline constexpr uint32_t kRegistrySchema = 1;
 
 inline constexpr Registry kRegistries[] = {
-    {1, "items", "0.1.1", true, true, "hidden", true, 0, 38, 4096u},
-    {2, "recipes", "0.1.0", true, true, "hidden", true, 38, 10, 4096u},
-    {3, "loot", "0.1.0", true, false, "disabled", true, 48, 6, 4096u},
-    {4, "drops", "0.1.0", true, false, "", true, 54, 6, 4096u},
-    {5, "balance", "0.1.1", true, false, "", true, 60, 40, 4096u},
-    {6, "arsenals", "0.1.0", true, false, "", true, 100, 6, 4096u},
-    {7, "creatures", "0.1.1", true, false, "", true, 106, 40, 4096u},
-    {8, "perks", "0.1.0", true, false, "", true, 146, 25, 4096u},
-    {9, "skills", "0.1.0", true, false, "", false, 171, 5, 4096u},
-    {10, "stations", "0.1.0", true, false, "", false, 176, 2, 4096u},
-    {11, "abilities", "0.1.0", true, false, "", false, 178, 4, 4096u},
-    {12, "buffs", "0.1.0", true, false, "", false, 182, 4, 4096u},
-    {13, "difficulty", "0.1.0", true, false, "", true, 186, 54, 4096u},
-    {14, "world", "0.1.0", true, false, "", true, 240, 14, 4096u},
-    {15, "limits", "0.1.0", true, false, "", false, 254, 2, 4096u},
-    {16, "lootRules", "0.1.0", true, false, "", true, 256, 5, 4096u},
-    {17, "randomLoot", "0.1.0", true, false, "", true, 261, 16, 16384u},
+    {1, "items", "0.1.1", true, true, "hidden", true, 0, 38, 4096u, "", "GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts."},
+    {2, "recipes", "0.1.0", true, true, "hidden", true, 38, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
+    {3, "loot", "0.1.0", true, false, "disabled", true, 48, 6, 4096u, "", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
+    {4, "drops", "0.1.0", true, false, "", true, 54, 6, 4096u, "", ""},
+    {5, "balance", "0.1.1", true, false, "", true, 60, 40, 4096u, "", ""},
+    {6, "arsenals", "0.1.0", true, false, "", true, 100, 6, 4096u, "", ""},
+    {7, "creatures", "0.1.1", true, false, "", true, 106, 40, 4096u, "", ""},
+    {8, "perks", "0.1.0", true, false, "", true, 146, 25, 4096u, "", ""},
+    {9, "skills", "0.1.0", true, false, "", false, 171, 5, 4096u, "A mod adds skill nodes through Kiln's skill tree service (kiln.skills: a node like another, its links, cost and levels), which keeps every character's save valid with or without the mod; such a node's definition holds its cost and values, it is no entry here.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
+    {10, "stations", "0.1.0", true, false, "", false, 176, 2, 4096u, "The game reads its stations once at start, and every placed station names one: a mod adds a station as a placeable block with its own recipes.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
+    {11, "abilities", "0.1.0", true, false, "", false, 178, 4, 4096u, "", "Abilities cannot be added or removed through the registry: kiln.gamedata sequence clones and ability blocks add abilities."},
+    {12, "buffs", "0.1.0", true, false, "", false, 182, 4, 4096u, "", "Buffs cannot be added or removed through the registry: kiln.gamedata clones and status blocks add buffs."},
+    {13, "difficulty", "0.1.0", true, false, "", true, 186, 54, 4096u, "", ""},
+    {14, "world", "0.1.0", true, false, "", true, 240, 14, 4096u, "", ""},
+    {15, "limits", "0.1.0", true, false, "", false, 254, 2, 4096u, "", ""},
+    {16, "lootRules", "0.1.0", true, false, "", true, 256, 5, 4096u, "", ""},
+    {17, "randomLoot", "0.1.0", true, false, "", true, 261, 16, 16384u, "", ""},
 };
 
 inline constexpr Field kFields[] = {

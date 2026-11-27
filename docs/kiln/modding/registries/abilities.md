@@ -31,5 +31,5 @@ Groups of fields:
 ## Entries
 
 - Add (stage add, id `<your mod id>:<name>`): no.
-- Remove: no.
+- Remove: no. Abilities cannot be added or removed through the registry: kiln.gamedata sequence clones and ability blocks add abilities.
 - Raw game paths in edits (the Advanced tier): refused.

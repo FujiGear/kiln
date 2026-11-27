@@ -98,6 +98,10 @@
           "type": "boolean",
           "description": "Mods may add entries (stage add)."
         },
+        "addDoc": {
+          "type": "string",
+          "description": "Why mods cannot add entries to this registry (add false), in Kiln words: kiln.content's refusal of an add says it, and the registry's page shows it."
+        },
         "remove": {
           "enum": [
             false,
@@ -107,7 +111,8 @@
           "description": "What removing an entry means; false: entries cannot be removed."
         },
         "removeDoc": {
-          "type": "string"
+          "type": "string",
+          "description": "What removing an entry means (remove hidden or disabled), or why entries cannot be removed (remove false): kiln.content's refusal of a remove says it, and the registry's page shows it."
         }
       }
     },

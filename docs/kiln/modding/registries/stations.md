@@ -32,6 +32,6 @@ Selectors ask for these with `has` / `hasNot`.
 
 ## Entries
 
-- Add (stage add, id `<your mod id>:<name>`): no.
-- Remove: no.
+- Add (stage add, id `<your mod id>:<name>`): no. The game reads its stations once at start, and every placed station names one: a mod adds a station as a placeable block with its own recipes.
+- Remove: no. A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station).
 - Raw game paths in edits (the Advanced tier): refused.
