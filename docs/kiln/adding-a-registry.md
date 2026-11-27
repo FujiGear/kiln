@@ -504,6 +504,12 @@ before `finish`), and fall back to the older path with a reason in Kiln words (r
 | P96 | a landed re-author's registry.json said "another writer" (a best-effort drift row) for a ShroudForge package's run-time write the tick's report named | `report` asks kiln.assets' run-time write records afresh for each report and lets them go after it (sfi R3); `registry_live_build_report`, LOOT-2's off-tick copy of `report`'s steps, read the cache the last tick report had emptied | the builder resets and frees the records as `report` does | `registry_live.cpp` `registry_live_build_report`; `registry_live_reauthor_test` `an_off_tick_report_names_run_time_writers` |
 | P97 | a format-2 package that edited only loot stack sizes, or only the world-wide rarity weights, was effect-replay residue ("lootRules[game:loot]: items[0].stackSizeMax is no Kiln field", "a member of the loot resource that is no Kiln field (globalRarityDropRates[4])"), so its replay was refused whole | lootRules' one entry and loot's elements are one resource, and each registry over it judged every written path alone | a path is residue only when no registry over the resource maps it, said once in the most specific registry's words | `registry/archive_journal.cpp` `name_archive_writers`; `registry_writers_test` (one resource, two registries) |
 
+### Review of J3c (effect replay)
+
+| # | Symptom | Cause | Fix | Where |
+|---|---|---|---|---|
+| P99 | two replayed packages on one live field: the game held the first package's value (30) where the registry composed the later one's (40), and registry.json named the later one as the winner with the other's value | `put_stand_ins` put the packages in the order of their stand-in ids (a `std::map`), and the store's later stand-in layer wins | the packages go in the plan's order (`RegistryLive::mods`: the stand-ins first, in the journal's order), at a world's begin and for a drop table loaded later; each stand-in row keeps its own value in the report. Code that walks the composition per mod must keep the plan's order, not a container's | `registry_live.cpp` `plan_order`; `registry_live_test` `stand_ins_in_the_plan_order` |
+
 Regmap reasons are player-facing (P31's rule for records): `regmap_check.py:324-330`. A reason must say what is not
 known in Kiln words, without nested parentheses (kiln.content wraps it in parentheses).
 

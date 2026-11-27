@@ -1719,6 +1719,26 @@ void stand_in_saves_whole() {
           "with the guard both are written, the guard on first (" + std::to_string(at<uint32_t>(WOOD_AT)) + ", " + std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
 }
 
+// review-j3c 1: two replayed packages on one field stand in the plan's order (the journal's, in which their Lua ran), as the
+// registry composed them: the later package's value is the one in the game, and registry.json says the same value and winner.
+// The stand-ins' own ids (their alphabetical order) never decide it.
+void stand_ins_in_the_plan_order() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"};
+    world();
+    // the journal's order: zeta's Lua ran first, alpha's after it
+    stage({}, {stand_in_batch("replay.sf.zeta", {{wood, 30}}), stand_in_batch("replay.sf.alpha", {{wood, 40}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    const registry::json row = json_field(wood);
+    check(at<uint32_t>(WOOD_AT) == 40, "the later package's value is in the game, as the registry composed it: " + std::to_string(at<uint32_t>(WOOD_AT)) +
+                                           " (registry.json: " + row.dump() + ")");
+    check(row["result"] == 40 && row["winner"] == "replay.sf.alpha", "registry.json says the same value and winner: " + row.dump());
+    std::string values;
+    for (const auto& w : row["writers"])
+        if (w.value("standIn", false)) values += w.value("mod", "") + "=" + w.value("value", registry::json()).dump() + " ";
+    check(values == "replay.sf.zeta=30 replay.sf.alpha=40 ", "each stand-in row with its own value, in the plan's order: " + values);
+}
+
 // dev.32 skills: a skill node's cost is kiln.gamedata's slot (the skills section's store kind): a pack's registry edit, a relative
 // edit over an older skills-section layer, a Manual live change read back and reverted, another writer's value kept and named
 // by its Kiln place, the range, a node missing from this world refused for that entry only, and the saves note of a raise.
@@ -1876,6 +1896,7 @@ int main() {
         {"live_transaction_points_and_revoke", live_transaction_points_and_revoke},
         {"save_checks_at_world_load", save_checks_at_world_load},
         {"stand_in_saves_whole", stand_in_saves_whole},
+        {"review-j3c stand_ins_in_the_plan_order", stand_ins_in_the_plan_order},
         {"rolled_back_start_live", rolled_back_start_live},
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},

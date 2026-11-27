@@ -1437,6 +1437,17 @@ void put_package(const std::string& mod, const std::vector<registry::FieldRef>& 
     g.standin_fail.clear();
 }
 
+// review-j3c: the replayed packages of `by` in the plan's order (RegistryLive::mods: the stand-ins first, in the journal's order,
+// as the registry composed them), so a later package's layer stands above an earlier one's on a field both write
+std::vector<std::string> plan_order(const std::map<std::string, std::vector<registry::FieldRef>>& by) {
+    std::vector<std::string> out;
+    for (const registry::ModInput& m : g.in->mods)
+        if (by.count(m.id) && std::find(out.begin(), out.end(), m.id) == out.end()) out.push_back(m.id);
+    for (const auto& [mod, refs] : by)
+        if (std::find(out.begin(), out.end(), mod) == out.end()) out.push_back(mod);
+    return out;
+}
+
 // J3c: every replayed package's stand-ins, at a world's begin, before its packs apply (so a pack's op is computed on them). The
 // last world's come off first. A drop table the world has not loaded gets its stand-ins when it loads, before its old rules
 // (registry_live_table_stand_ins).
@@ -1452,7 +1463,7 @@ void put_stand_ins() {
                 auto& refs = by[c.mod];
                 if (refs.empty() || refs.back() != ref) refs.push_back(ref);
             }
-    for (const auto& [mod, refs] : by) put_package(mod, refs);
+    for (const std::string& mod : plan_order(by)) put_package(mod, by[mod]);
 }
 
 bool absolute_row(const ChainRow& r) {
@@ -1676,10 +1687,9 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
     if (!standin.empty() && !standin_rows.empty()) {
         for (const Write& write : standin) bytes[write.slot] = write.bytes;
         const auto v = field.decode(bytes, nullptr);
-        for (const ChainRow* c : standin_rows) {
-            chain.push_back(*c);
-            if (v) chain.back().after = *v;
-        }
+        // in the plan's order (put_stand_ins): the last one's value is the one the bytes hold, each earlier one's its own (review-j3c)
+        for (const ChainRow* c : standin_rows) chain.push_back(*c);
+        if (v) chain.back().after = *v;
         standin_at = static_cast<int>(chain.size()) - 1;
     }
     auto next = writers.begin();
@@ -2798,7 +2808,7 @@ void registry_live_table_stand_ins(const Entry& table) {
         by[p.first].push_back(p.second.field);
         return true;
     });
-    for (const auto& [mod, refs] : by) put_package(mod, refs);
+    for (const std::string& mod : plan_order(by)) put_package(mod, by[mod]);
 }
 
 void drops_table_loaded(const Entry& table) {
