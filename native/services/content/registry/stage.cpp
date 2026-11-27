@@ -550,6 +550,7 @@ struct Runner::Impl {
         std::vector<ModInput> front;
         for (const ArchiveJournal::NotApplied& n : j->not_applied) {
             const std::string who = archive_writer_who(n.kind, n.id, writer);
+            replay_failed.insert(who);
             replay::Outcome row{who, "none", "", 0, "", opt.on(who)};
             replay::Description d;
             std::string why;
@@ -608,6 +609,7 @@ struct Runner::Impl {
                         row.text = "this game build's mapping has not proven all of it (" + unmapped.front().reason + "): nothing is replayed";
                     } else {
                         row.state = "replayed";
+                        replay_records[who] = replay::record_digest(*text);
                         row.fields = d.fields.size();
                         row.text = "its Lua was not applied on this game build (" + n.reason + "); its effect recorded on build " + d.exe.substr(0, 8) +
                                    " is replayed through the registry: " + std::to_string(d.fields.size()) + " field(s)";
@@ -658,6 +660,11 @@ struct Runner::Impl {
         return out;
     }
     std::map<std::string, size_t> replay_kept_old;  // stand-in mod -> its fields an older path's value keeps (replay_over_old)
+    // J3c: the join's view (replay::join_json, the start snapshot's "replaySync"): the packages the journal lists as not applied,
+    // and the digest of each replayed package's record
+    std::set<std::string> replay_failed;
+    std::map<std::string, std::string> replay_records;
+    json replay_join = nullptr;
     // After compose: a replayed package any of whose edits the stage refused (a conflict, a saves check, an entry this base
     // lacks) is refused whole: its input goes and the caller composes again. true: one went.
     bool unreplay(std::vector<ModInput>* inputs, const std::vector<Refusal>& refused) {
@@ -1919,6 +1926,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         if (const auto k = d.replay_kept_old.find(replay::mod_id_of(row.who)); row.state == "replayed" && k != d.replay_kept_old.end() && k->second)
             row.text += " (" + std::to_string(k->second) + " of them kept at the value an old boot document of a Kiln mod sets there, as over the package's own)";
     d.meta.replay = d.replay_rows.empty() ? json(nullptr) : replay::outcomes_json(d.replay_rows);
+    d.replay_join = replay::join_json(d.replay_rows, d.replay_failed, d.replay_records);  // J3c: the join's view (schema_json)
     d.meta.rollback = rb;
     if (rolled) {
         d.rollback = rb.value("plan", std::string());
@@ -2447,6 +2455,7 @@ std::string Runner::schema_json() {
     }
     json doc = {{"registrySchema", d_->schema.format}, {"registries", regs}};
     if (!d_->meta.boot_sync.is_null()) doc["bootSync"] = d_->meta.boot_sync;
+    if (!d_->replay_join.is_null()) doc["replaySync"] = d_->replay_join;  // J3c: effect replay at the join (Kiln.Network ReplayGate)
     return doc.dump();
 }
 

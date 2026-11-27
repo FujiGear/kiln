@@ -17,6 +17,7 @@
 #include "../registry/replay.h"
 #include "../registry/schema_ir.h"
 #include "../registry/stage.h"
+#include "../../../core/src/services/boot_gamedata.h"  // J3c: a record's digest (the join's view)
 
 namespace kc {
 std::string guid_text(const uint8_t g[16]);
@@ -1600,6 +1601,7 @@ void effect_replay(const std::string& dir) {
     struct Start {
         json rep;
         Files files;
+        json snapshot;  // J3c: the start snapshot (Runner::schema_json) the join reads
     };
     auto start = [&](Files files, const std::string& exe, const std::string& journal_text, std::vector<stage::Env::DataFile> (*data)(const Schema&),
                      std::vector<OldWrite> old = {}) {
@@ -1617,7 +1619,14 @@ void effect_replay(const std::string& dir) {
             for (const auto& f : res.fields) outcomes.push_back({f.field, true, Value::integer(0), ""});
         r.finish(outcomes);
         s.rep = json::parse(s.files.report);
+        s.snapshot = json::parse(r.schema_json());
         return s;
+    };
+    // J3c: the start snapshot's replaySync (the join's view): the one package of the journal, its state and its record's digest
+    auto join_row = [](const Start& s) -> json {
+        const json& j = s.snapshot.value("replaySync", json());
+        if (!j.is_object() || j.value("format", 0) != 1 || !j.contains("packages") || !j["packages"].is_array() || j["packages"].size() != 1) return json();
+        return j["packages"][0];
     };
     // registry.json "replay"'s first row (an empty object when there is none)
     auto row0 = [](const json& rep) -> json {
@@ -1653,6 +1662,7 @@ void effect_replay(const std::string& dir) {
     check(idx.is_object() && idx["generation"] == live && idx["exe"] == kExe && idx["writer"] == "kiln-eml" && idx["packages"]["shroudforge:betterstacks"]["fields"] == 1 &&
               d["generation"] == live,
           "the index says which journal, build and side the records were taken from: " + idx.dump());
+    check(join_row(one) == json{{"who", "shroudforge:betterstacks"}, {"state", "ran"}}, "the join's view: its Lua ran: " + one.snapshot.value("replaySync", json()).dump());
     // 2: another build, its Lua not applied: replayed below every mod; the mods' x4 and x2 compose on its value
     Files later = one.files;
     json rec = json::parse(later.data[file]);
@@ -1662,6 +1672,8 @@ void effect_replay(const std::string& dir) {
     const json* p = plank(two.rep);
     check(p && row0(two.rep).value("state", "") == "replayed" && row0(two.rep).value("fields", 0) == 1, "replayed: " + two.rep.value("replay", json()).dump());
     check(p && (*p)["result"] == 264, "33 x4 x2: the mods' relative edits compose on the replayed value: " + (p ? p->dump() : std::string()));
+    check(join_row(two) == json{{"who", "shroudforge:betterstacks"}, {"state", "replayed"}, {"record", kiln::boot_gd::hex_of(kiln::boot_gd::sha256(later.data[file])).substr(0, 16)}},
+          "the join's view: replayed, from the record whose digest it names: " + two.snapshot.value("replaySync", json()).dump());
     bool first = false;
     if (p)
         for (const json& w : (*p)["writers"])
@@ -1754,6 +1766,7 @@ void effect_replay(const std::string& dir) {
     Start n2 = start(nofile, other, journal(false, "1.0.0"), &no_sections);
     check(row0(n2.rep).value("state", "") == "none" && row0(n2.rep).value("text", "").find("not opted in") != std::string::npos,
           "not opted in, its Lua not applied after an update: never replayed, and the row says it could be: " + n2.rep.value("replay", json()).dump());
+    check(join_row(n2) == json{{"who", "shroudforge:betterstacks"}, {"state", "failed"}}, "the join's view: its Lua failed and it is not replayed: " + n2.snapshot.dump().substr(0, 300));
     // review-j3: one stand-in id (and one record) per package: ShroudForge ids that differ only in letter case are two packages
     // (A-Z a-z), never one Kiln mod id or one file; and a record that names another package is never replayed for this one
     {
