@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <chrono>
 #include <cstdio>
 #include <functional>
 #include <iterator>
@@ -190,6 +191,11 @@ bool field_ref_of(const std::string& text, FieldRef* out) {
     return !out->registry.empty() && !out->id.empty() && !out->field.empty();
 }
 std::string short_hash(const std::string& h) { return h.substr(0, 12); }
+std::string ms_text(double ms) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.1f ms", ms < 0 ? 0.0 : ms);
+    return b;
+}
 // registry.json's text (the start's report, a live one, report_json's): a byte that is not UTF-8 (a label a plugin gave a code
 // writer) is written as U+FFFD; nlohmann's default throws, which would leave the file stale on the report writer's thread and
 // throw across the kiln.registry C ABI from report_json (review of Q1).
@@ -261,12 +267,19 @@ std::string cache_family(const Env& env, const map::RegMap& rm, const model::Nee
         (rm.has_build ? (rm.build.verified ? "verified" : "unverified") : "none") + "\n" + regmap_digest(rm) + "\n" + request.dump());
 }
 std::string cache_path(const std::string& family) { return "cache/" + family.substr(0, 32) + ".json"; }
+double env_ms(const Env& env) {
+    if (env.clock) return env.clock();
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 bool read_base_cache(const Env& env, const std::string& family, model::Source& source, LiveData* out) {
     if (!env.read_data) return false;
+    const double t0 = env_ms(env);
     const auto text = env.read_data(cache_path(family));
     if (!text) return false;
     try {
+        const double t_read = env_ms(env);
         const json c = json::parse(*text, nullptr, false);
+        const double t_parsed = env_ms(env);
         if (!c.is_object() || c.value("family", std::string()) != family || !c.at("keys").is_array() || !c.at("lists").is_object()) return false;
         for (auto it = c["lists"].begin(); it != c["lists"].end(); ++it) {
             std::vector<KilnAssetKey> now; std::string why;
@@ -277,13 +290,18 @@ bool read_base_cache(const Env& env, const std::string& family, model::Source& s
             if (!k.is_array() || k.size() != 2 || !key_parse(k[0].get<std::string>(), &key) || !source.touch(key, k[1].get<std::string>(), &why)) return false;
         }
         LiveData data;
-        if (source.digest() != c.value("digest", std::string()) || !base_in(c.at("base"), &data.base)) return false;
+        if (source.digest() != c.value("digest", std::string())) return false;
+        const double t_checked = env_ms(env);
+        if (!base_in(c.at("base"), &data.base)) return false;
         data.ids = c.at("ids").get<std::map<std::string, std::string>>();
         data.nums = c.at("nums").get<std::map<std::string, uint32_t>>();
         data.decoded = c.at("decoded").get<std::set<std::string>>();
         *out = std::move(data);
+        // P3x: where a cache hit's time goes (the file, its parse, the check of every resource it was decoded from, the load)
         if (env.log) env.log(0, "registry: the base of this start is the one the cache holds (" + std::to_string(c["keys"].size()) +
-            " resource(s), digest " + c.value("digest", std::string()).substr(0, 16) + "): not decoded again");
+            " resource(s), digest " + c.value("digest", std::string()).substr(0, 16) + "; " + std::to_string(text->size() / 1024) + " KiB read in " +
+            ms_text(t_read - t0) + ", parsed in " + ms_text(t_parsed - t_read) + ", its resources checked in " + ms_text(t_checked - t_parsed) +
+            ", loaded in " + ms_text(env_ms(env) - t_checked) + "): not decoded again");
         return true;
     } catch (const std::exception&) { return false; } // damaged cache is a miss, never a partial model
 }
@@ -434,6 +452,24 @@ struct Runner::Impl {
         report_written = job->seq;
     }
     std::vector<BootResource> boot;
+    // P3x: the stage's steps, timed: kiln.log "registry: stage times: ..." at the end of finish (the lab measures a start with it)
+    struct Times {
+        double start = 0, inputs = 0, base = 0, old = 0, compose = 0, boot = 0;
+        std::string base_how = "not read";  // "decoded", "base cache", "not read"
+    } times;
+    double ms() const {
+        if (env.clock) return env.clock();
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+    // "registry: stage times: inputs 2.0 ms, base 840.3 ms (base cache), ...; 900.1 ms in all" (the resource writes between run
+    // and finish are the resource patches' own and not counted)
+    std::string times_line(double report, double handoff) const {
+        const Times& t = times;
+        const double all = t.inputs + t.base + t.old + t.compose + t.boot + report + handoff;
+        return "registry: stage times: inputs " + ms_text(t.inputs) + ", base " + ms_text(t.base) + " (" + t.base_how + "), old paths " +
+               ms_text(t.old) + ", compose " + ms_text(t.compose) + ", boot list " + ms_text(t.boot) + ", report and plan " + ms_text(report) +
+               ", live handoff " + ms_text(handoff) + "; " + ms_text(all) + " in all";
+    }
     // front-ends (compose.h OldWrite::front): this start's candidates ("<mod>/<key>", the resource's type) and what became of each
     std::vector<std::pair<std::string, std::string>> front_candidates;
     std::vector<FrontEnd> fronts;
@@ -1176,9 +1212,18 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                                       const std::vector<std::pair<std::string, std::string>>& fronts) {
     Impl& d = *d_;
     std::vector<ModInput> inputs;
+    const double t_start = d.ms();
+    double t_mark = t_start;
+    auto lap = [&](double* into) {
+        const double now = d.ms();
+        *into = now - t_mark;
+        t_mark = now;
+    };
     {
         std::lock_guard lk(d.mu);
         if (phase_.load() != Phase::None) return {};
+        d.times = {};
+        d.times.start = t_start;
         d.front_candidates = old_fn ? fronts : std::vector<std::pair<std::string, std::string>>{};
         d.stage_thread = std::this_thread::get_id();
         d.stage_thread_set = true;
@@ -1377,6 +1422,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         }
     }
     // the base
+    lap(&d.times.inputs);
     std::string why;
     // no mod has registry content: nothing is read (an empty registry.json says so), except once per game build, when the
     // running exe has no id table yet (work-bb 2026-11-21: kilnctl update needs one for every build)
@@ -1508,6 +1554,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                 d.nums = std::move(cached.nums); d.decoded = std::move(cached.decoded);
             }
         }
+        d.times.base_how = hit ? "base cache" : "decoded";
         if (!hit) {
             m->fill(need, &base);
             // the id table of this build for kilnctl update: every R1 registry the first time this build starts with Kiln
@@ -1521,9 +1568,12 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         }
         d.name_archive(&base, d.ids, m.get());
         d.record_replay(base);
+        lap(&d.times.base);
         if (old_fn) old = old_fn(*m);
+        lap(&d.times.old);
         d.log_notes(*m);
     }
+    if (!m) lap(&d.times.base);
     // compose, then the saves check of restart fields (saves.h; the live back-end checks every live write over the value under
     // it): an edit the saves refuse is taken out before the boot back-end writes anything. A plan a rollback starts on is
     // checked on every field, so it is refused whole rather than per entry at the world's load.
@@ -1794,6 +1844,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         std::lock_guard lk(d.mu);
         d.outside = pre;
     }
+    lap(&d.times.compose);
     // the boot back-end's resources: restart fields whose chains hold registry rows, or a front-end document's rows
     // (OldWrite::front: the registry writes that old document's value itself, in its place in the chain)
     std::vector<FrontEnd> verdicts;
@@ -1896,6 +1947,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                 break;
             }
     }
+    lap(&d.times.boot);
     std::lock_guard lk(d.mu);
     if (first_use) d.lazy_source = std::move(first_use);
     if (!first_use_error.empty() && d.lazy_error.empty()) d.lazy_error = first_use_error;
@@ -1994,6 +2046,7 @@ std::vector<FrontEnd> Runner::front_ends() const {
 
 void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<FrontEnd>& applied) {
     Impl& d = *d_;
+    const double t_finish = d.ms();
     std::vector<uint64_t> ready;
     LiveHandoff live;
     uint64_t gen = 0;
@@ -2308,6 +2361,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
     }
     // The installer copies borrowed handoff maps outside this lock (store -> runner is the lock order).
     // Fail closed for polling readers until that copy completes; preparation must not mutate those maps concurrently.
+    const double t_handoff = d.ms();
     { std::lock_guard lock(d.mu); d.installing_live = true; }
     auto complete_handoff = [&d] { std::lock_guard lock(d.mu); d.installing_live = false; };
     try {
@@ -2323,6 +2377,11 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         }
     } catch (...) { complete_handoff(); throw; }
     complete_handoff();
+    {
+        const double t_end = d.ms();
+        std::lock_guard lk(d.mu);
+        if (gen) d.log(0, d.times_line(t_handoff - t_finish, t_end - t_handoff));
+    }
     notify_ready(ready, Phase::Start, gen);
     // the end of a successful start: plans no start needs any more go (never on an error path: a start without a base, an
     // index that could not be read, a refused rollback, a plan that was not written; an exception above never gets here)

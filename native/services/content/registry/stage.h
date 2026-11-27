@@ -84,6 +84,9 @@ struct Env {
     std::optional<Schema> schema;
     std::function<void(int level, const std::string& line)> log;  // -1 debug ("log_level": "debug"), 0 info, 1 warn, 2 error
     std::function<std::string()> now;                              // RFC 3339 UTC
+    // A monotonic clock in milliseconds (the stage times its steps with it: kiln.log "registry: stage times: ..."); unset: the
+    // process's steady clock.
+    std::function<double()> clock;
     uint32_t pid = 0;
     std::string kiln_version, side, exe_sha256;
     std::string writer = "none";  // the archive writer of this start (kiln-eml, shroudforge-hosted, shroudforge-installed, external, none)

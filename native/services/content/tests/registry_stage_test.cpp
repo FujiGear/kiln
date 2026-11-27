@@ -423,6 +423,13 @@ void one_start(const std::string& dir) {
     bool plan = false;
     for (const auto& [k, v] : files.data) plan = plan || k.rfind("plans/", 0) == 0;
     check(plan && rep["plan"].is_object(), "the plan is written and named in registry.json");
+    // P3x: one kiln.log line times the stage's steps (the lab measures a start with it)
+    std::string times;
+    for (const std::string& l : files.log)
+        if (l.rfind("0 registry: stage times: ", 0) == 0) times = l;
+    for (const char* step : {"inputs ", "base ", "old paths ", "compose ", "boot list ", "report and plan ", " in all"})
+        check(times.find(step) != std::string::npos, std::string("the stage times line names ") + step + ": " + times);
+    check(times.find("(decoded)") != std::string::npos, "the first start decodes its base: " + times);
     std::string out;
     check(r.read(2, "balance", "game:balance", "levelCap", &out) == KILN_OK && out == "60", "read resolved");
     check(r.read(0, "items", "game:plank", "maxStack", &out) == KILN_OK && out == "20", "read base");
@@ -448,6 +455,9 @@ void one_start(const std::string& dir) {
     for (const std::string& l : files2.log) hit = hit || l.find("the cache holds") != std::string::npos;
     check(hit, "the second start takes its base from the cache");
     check(files2.report == start_report, "and writes the same registry.json");
+    bool cached_times = false;
+    for (const std::string& l : files2.log) cached_times = cached_times || (l.rfind("0 registry: stage times: ", 0) == 0 && l.find("(base cache)") != std::string::npos);
+    check(cached_times, "the second start's times say its base came from the base cache");
 }
 
 void host_order_and_code(const std::string& dir) {
