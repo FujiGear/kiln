@@ -269,16 +269,63 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     private static string? ConfigPathOf(Probed e, JsonObject row, string configsPath) =>
         (string?)row["config"] != "shown" && ConfigId((string?)row["config"]) is { } id ? configsPath + "." + id + ".value" : null;
 
-    /// <summary>The kind (Int: Sint32, Float) and raw value of an impactConfig row on one entry.</summary>
-    private static (ContentValueType Type, JsonNode? Raw)? ConfigOf(Probed e, JsonObject row, string configsPath)
+    /// <summary>The kind (kilnctl's: "sint32", "float", "scaledSint32", ...; null when it cannot be read) and raw value of an
+    /// impactConfig row on one entry. dev.32 J1c: a named config's kind is its type's, as kiln.gamedata gives the config
+    /// (<see cref="KindOfConfigType"/>), so a scaled config is never counted or probed as a plain one of the same storage.</summary>
+    private static (string? Kind, JsonNode? Raw)? ConfigOf(Probed e, JsonObject row, string configsPath)
     {
-        if ((string?)row["config"] == "shown") return ShownOf(e, configsPath);
-        return ConfigPathOf(e, row, configsPath) is { } path && ConfigValue(e, path) is { } v ? (v.Type, RawValue(v)) : null;
+        if ((string?)row["config"] == "shown")
+            return ShownOf(e, configsPath) is { } sh ? (sh.Type == ContentValueType.Int ? "sint32" : "float", sh.Value) : null;
+        if (ConfigPathOf(e, row, configsPath) is not { } path || ConfigValue(e, path) is not { } v) return null;
+        return (KindOfConfigType(ConfigTypeOf(e, path[..^".value".Length]), v.Name is not null), RawValue(v));
     }
 
-    /// <summary>The config of an id table entry Content's enumeration does not list: kiln.gamedata by the table's GUID text in
-    /// either byte order (kiln.content's guid_text and .NET's).</summary>
-    private static ContentValue? ConfigValueOf(string guidText, string path)
+    /// <summary>The game's type of the config at <paramref name="configPath"/> (<c>impactValues.0x&lt;id&gt;</c>) on one entry, as
+    /// kiln.gamedata gives it (GetJson's "type"); null when it cannot be read.</summary>
+    private static string? ConfigTypeOf(Probed e, string configPath)
+    {
+        try
+        {
+            if (e.Data is { } d) return (string?)d.GetJson(configPath)?["type"];
+            foreach (var g in new[] { Content.ItemData.Get(e.Guid), Content.ItemData.Get(e.Name) })
+                if (g is not null && g.Guid == e.Guid) return (string?)g.GetJson(configPath)?["type"];
+        }
+        catch (Exception) { }
+        return null;
+    }
+
+    /// <summary>dev.32 J1c: an impact config's kind by its type (namespaces or not), kilnctl's CONFIG_KIND_TABLE
+    /// (runner/kilnctl roundtrip.rs): a scaled config (a gem's values, grown with its level) is a kind of its own, as its value
+    /// lies elsewhere than a plain one's; an enum config (its value has a name; one type per enum) is "enum"; any other type is
+    /// no kind kilnctl knows (null: counted unknown, never guessed from the value).</summary>
+    internal static string? KindOfConfigType(string? type, bool named) => type?.Split("::")[^1] switch
+    {
+        "Sint32ImpactConfig" => "sint32",
+        "FloatImpactConfig" => "float",
+        "TimeImpactConfig" => "time",
+        "Uint32ImpactConfig" => "uint32",
+        "ScaledSint32ImpactConfig" => "scaledSint32",
+        "ScaledFloatImpactConfig" => "scaledFloat",
+        "ScaledTimeImpactConfig" => "scaledTime",
+        "ScaledUint32ImpactConfig" => "scaledUint32",
+        null => null,
+        _ => named ? "enum" : null,
+    };
+
+    /// <summary>The sampling modes of an impactConfig row: per kind one round trip, and for a whole-number kind its fractional
+    /// refusal too ("&lt;kind&gt;-refusal").</summary>
+    internal static string[] ConfigModes() => new[] { "sint32", "sint32-refusal", "float", "time", "enum", "uint32", "uint32-refusal",
+        "scaledSint32", "scaledSint32-refusal", "scaledFloat", "scaledTime", "scaledUint32", "scaledUint32-refusal" };
+
+    /// <summary>The kind a sampling mode probes.</summary>
+    internal static string KindOfMode(string mode) => mode.EndsWith("-refusal", StringComparison.Ordinal) ? mode[..^"-refusal".Length] : mode;
+
+    /// <summary>A whole-number kind: its binder refuses fractions (not_exact), so it needs a whole round trip and that refusal.</summary>
+    internal static bool IsWholeKind(string kind) => kind is "sint32" or "uint32" or "scaledSint32" or "scaledUint32";
+
+    /// <summary>The config kind of an id table entry Content's enumeration does not list: kiln.gamedata by the table's GUID text
+    /// in either byte order (kiln.content's guid_text and .NET's), its value at <paramref name="path"/> and its config's type.</summary>
+    private static string? ConfigKindOf(string guidText, string path)
     {
         try
         {
@@ -286,7 +333,8 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             var hex = guidText.Replace("-", "", StringComparison.Ordinal);
             if (hex.Length == 32) keys.Add(new Guid(Convert.FromHexString(hex)).ToString());
             foreach (var k in keys)
-                if (Content.ItemData.Get(k) is { } g) return g.Get(path);
+                if (Content.ItemData.Get(k) is { } g)
+                    return KindOfConfigType((string?)g.GetJson(path[..^".value".Length])?["type"], g.Get(path).Name is not null);
         }
         catch (Exception) { }
         return null;
@@ -296,10 +344,9 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     /// has): "sint32", "float", "unknown" (the entry holds the value, but its config kind cannot be read), "notInWorld" (the
     /// entry is in the build's id table but not in the lab's world, so nothing reads it: never counted as "no config";
     /// kilnctl asks the values export whether it holds one, review3 S1), or null (the entry has no such config).</summary>
-    private static string? ConfigKind(ContentValueType? type, bool holdsValue, bool inWorld) => type switch
+    private static string? ConfigKind(string? kind, bool holdsValue, bool inWorld) => kind switch
     {
-        ContentValueType.Int => "sint32",
-        ContentValueType.Float => "float",
+        { } k => k,
         null when !holdsValue => inWorld ? null : "notInWorld",
         _ => "unknown",
     };
@@ -534,10 +581,13 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                 var paths = row["paths"]?.AsArray().Select(p => (string)p!).ToList() ?? new List<string>();
                 if ((string?)row["state"] == "unmapped" || paths.Count == 0) continue;
                 var backend = (string?)row["backend"] ?? "";
+                JsonObject? counted = null;
                 if ((string?)row["conv"] == "impactConfig")
-                    kinds[$"{registry}.{field}"] = CountKinds(registry, field, row, paths, entries, table, notInWorld);
-                // Never infer the config's representation from whether its current value is whole.
-                foreach (var mode in (string?)row["conv"] == "impactConfig" ? new[] { "sint32", "sint32-refusal", "float" } : new[] { "" })
+                    kinds[$"{registry}.{field}"] = counted = CountKinds(registry, field, row, paths, entries, table, notInWorld);
+                // Never infer the config's representation from whether its current value is whole. dev.32 J1c: every kind the
+                // build has for the row (the scaled ones too), each by its own entries
+                foreach (var mode in counted is null ? new[] { "" }
+                             : ConfigModes().Where(m => (int?)counted[KindOfMode(m)] is > 0 || KindOfMode(m) is "sint32" or "float").ToArray())
                 {
                     var sample = SampleOf(registry, field, row, paths, backend, entries, map["rows"]!.AsObject(), ids, mode, unsampled);
                     if (sample != null) samples.Add(sample);
@@ -583,9 +633,11 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             var holds = text != null && JsonNode.Parse(text) is JsonValue jv && jv.TryGetValue<double>(out _);
             var inWorld = byKey.TryGetValue(key, out var e);
             var path = inWorld || shown ? null : ConfigPathOf(new Probed(Guid.Empty, "", 0, null, null), row, paths[0]);
-            var type = inWorld ? ConfigOf(e!, row, paths[0])?.Type : path is null ? null : ConfigValueOf(key, path)?.Type;
-            if (ConfigKind(type, holds, inWorld) is not { } kind) continue;
-            counts[kind]++;
+            var cfg = inWorld ? ConfigOf(e!, row, paths[0]) : null;
+            var ofKind = inWorld ? cfg?.Kind : path is null ? null : ConfigKindOf(key, path);
+            // an entry whose config reads but whose kind does not (a type kilnctl does not know) is unknown, never absent
+            if (ConfigKind(ofKind, holds || cfg is not null, inWorld) is not { } kind) continue;
+            counts[kind] = counts.GetValueOrDefault(kind) + 1;
             if (kind == "notInWorld") outside.Add(id);
         }
         notInWorld[$"{registry}.{field}"] = outside;
@@ -601,6 +653,8 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     {
         "ManaCost" => "0xaf236ece",
         "StaminaCost" => "0x727d7f78",
+        // dev.32 J1c: a row that names its config by id (items.gem.damage's 0x5e34f09b), as regmap_check.py takes it
+        { Length: 10 } id when id.StartsWith("0x", StringComparison.Ordinal) && id[2..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') => id,
         _ => null,
     };
 
@@ -659,10 +713,8 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         {
             if (mode.Length > 0)
             {
-                ContentValueType kind;
-                if (ConfigOf(e, row, paths[0]) is not { } cv) { Skip("config kind unreadable"); continue; }
-                kind = cv.Type;
-                if (kind != (mode == "float" ? ContentValueType.Float : ContentValueType.Int)) continue;
+                if (ConfigOf(e, row, paths[0]) is not { Kind: { } kind }) { Skip("config kind unreadable"); continue; }
+                if (kind != KindOfMode(mode)) continue;
             }
             var readText = Read(registry, id, element ? list : field, out var rc);
             if (readText is null) { Skip($"read rc={rc}"); continue; }
@@ -686,9 +738,10 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             var before = BytesSha(key);
             s["bytesBefore"] = before;
             if (backend != "live") return s; // read-only (and none): read only
-            var probe = mode == "sint32" && read is JsonValue iv && iv.TryGetValue<double>(out var integer)
+            // a whole-number kind's round trip: one more (a fraction is its refusal's probe, ProbeOf's fractional impactConfig one)
+            var probe = mode.Length > 0 && mode == KindOfMode(mode) && IsWholeKind(mode) && read is JsonValue iv && iv.TryGetValue<double>(out var integer)
                 ? JsonValue.Create(integer + (integer < int.MaxValue ? 1 : -1)) : ProbeOf(read, s["rawBefore"] as JsonArray, row, ids);
-            if (mode.Length > 0) s["configKind"] = mode == "float" ? "float" : "sint32";
+            if (mode.Length > 0) s["configKind"] = KindOfMode(mode);
             if (probe is null || JsonNode.DeepEquals(probe, read)) { Skip("no probe"); continue; } // another entry may take one
             JsonNode op = probe;
             if (element)
@@ -731,7 +784,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                 if (!ok && IsSaveCheck(refusal)) { Skip("a save check refused the probe"); continue; }
             }
             s["probe"] = probe.DeepClone();
-            if (mode == "sint32-refusal")
+            if (mode.EndsWith("-refusal", StringComparison.Ordinal))
             {
                 s["expectRefused"] = true;
                 s["refused"] = !ok && exactRefusal;

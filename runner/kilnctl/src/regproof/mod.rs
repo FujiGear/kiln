@@ -362,6 +362,12 @@ fn unproven_reason(missing: &[String]) -> String {
         (roundtrip::MISSING_FLOAT, "fractional values are not proven on this build yet: no lab round trip of a fractional cost"),
         (roundtrip::MISSING_TIME, "times are not proven on this build yet: no lab round trip of one"),
         (roundtrip::MISSING_ENUM, "named values are not proven on this build yet: no lab round trip of one"),
+        // dev.32 J1c: the values that grow with a gem's level (scaled) and the unsigned whole numbers
+        (roundtrip::MISSING_UINT32, "whole-number values and the refusal of fractions are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_SINT32, "values that grow with the item's level and the refusal of fractions are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_UINT32, "values that grow with the item's level and the refusal of fractions are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_FLOAT, "fractional values that grow with the item's level are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_TIME, "times that grow with the item's level are not proven on this build yet"),
         (roundtrip::MISSING_KINDS, "the lab did not count how this build stores these values yet"),
     ];
     if let Some((_, why)) = config.iter().find(|(m, _)| has(m)).filter(|_| !no_sample) {
@@ -685,6 +691,10 @@ pub fn roots(map: &regmap::RegMap) -> Vec<String> {
                     }
                 }
             }
+        }
+        // dev.32 J1c: an impactConfig row's config kinds (the variants its value is in; refl.rs walks each to its value)
+        if f.rows.values().any(|r| r.conv == "impactConfig") {
+            v.extend(roundtrip::CONFIG_KIND_TABLE.iter().filter_map(|k| k.game_type).map(str::to_string));
         }
         let paths = f.rows.values().flat_map(|r| r.paths.iter()).chain([&f.entries.name, &f.entries.guid, &f.entries.id]);
         for p in paths {

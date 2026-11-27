@@ -149,6 +149,18 @@ class HintsTest(unittest.TestCase):
         # an enum config by its id (impacts.pushBack)
         self.assertIn(("keen::ecs::TemplateResource", "impactconfiguration.configvalues.0xe5254945", "impacts.pushBack", False), paths)
 
+    def test_a_config_by_id_is_named_by_its_aliases_too(self):
+        # dev.32 J1c: a pack names a configuration by an alias of the config vocabulary as often as by its id (SpellTweaks'
+        # "ImpactConfiguration.configValues.PushBackStrength", the gem docs' "impactValues.Scaled_Damage_Cut"): an id row's
+        # field is that alias's too (tools/impact/data/configs.json), but never an alias two config ids share (kiln.gamedata
+        # takes neither: "DebuffType" is 0x81456618 and 0x5adb2644)
+        paths = rows(rg.render_hints(rg.load(REPO), REPO), "Paths")
+        self.assertIn(("keen::ecs::TemplateResource", "impactconfiguration.configvalues.pushbackstrength", "impacts.pushBack", False), paths)
+        self.assertIn(("keen::ecs::TemplateResource", "impactconfiguration.configvalues.0xe5254945", "impacts.pushBack", False), paths)
+        aliases = rg.config_aliases(REPO)
+        self.assertIn("pushbackstrength", aliases["0xe5254945"])
+        self.assertFalse([ids for ids, names in aliases.items() if "debufftype" in names])
+
     def test_a_later_registry_is_picked_up_from_its_schema_and_regmap(self):
         root = tree_with((CREATURES, CREATURES_MAP), (LIMITS, LIMITS_MAP))
         try:

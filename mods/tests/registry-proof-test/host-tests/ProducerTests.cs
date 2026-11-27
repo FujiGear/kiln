@@ -13,20 +13,58 @@ public class ProducerTests
     // Coordinator ruling (2026-11-23): evidence only for the config kinds the build has, so the producer counts them; an
     // entry that holds the value but whose kind cannot be read counts as "unknown", never as absent. review3 S1: an entry
     // of the id table the lab's world does not hold (nothing reads it) is "notInWorld", never "no config".
+    // dev.32 J1c: the kind is the config's own (its type's kind, kilnctl's CONFIG_KIND_TABLE), so a scaled config is counted as
+    // its scaled kind; a kind kilnctl does not know is "unknown"
     [Theory]
-    [InlineData(ContentValueType.Int, true, true, "sint32")]
-    [InlineData(ContentValueType.Float, true, true, "float")]
-    [InlineData(ContentValueType.Int, false, true, "sint32")]
-    [InlineData(ContentValueType.Bool, true, true, "unknown")]
+    [InlineData("sint32", true, true, "sint32")]
+    [InlineData("float", true, true, "float")]
+    [InlineData("sint32", false, true, "sint32")]
+    [InlineData("scaledSint32", true, true, "scaledSint32")]
+    [InlineData("scaledTime", false, false, "scaledTime")]
     [InlineData(null, true, true, "unknown")]
     [InlineData(null, false, true, null)]
     [InlineData(null, false, false, "notInWorld")]
-    [InlineData(ContentValueType.Int, false, false, "sint32")]
+    [InlineData("sint32", false, false, "sint32")]
     [InlineData(null, true, false, "unknown")]
-    public void Config_kinds_are_counted_and_unreadable_ones_are_unknown(ContentValueType? type, bool holds, bool inWorld, string? expected)
+    public void Config_kinds_are_counted_and_unreadable_ones_are_unknown(string? kind, bool holds, bool inWorld, string? expected)
     {
         var method = typeof(RegistryProofTestMod).GetMethod("ConfigKind", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Assert.Equal(expected, (string?)method.Invoke(null, new object?[] { type, holds, inWorld }));
+        Assert.Equal(expected, (string?)method.Invoke(null, new object?[] { kind, holds, inWorld }));
+    }
+
+    // dev.32 J1c: a config's kind from its type as kiln.gamedata names it (GetJson's "type", with or without namespaces): the
+    // scaled ones (a gem's damage, its debuff duration) are kinds of their own; an enum config (its value has a name) is "enum";
+    // a type of no kind kilnctl knows gives none (counted unknown, never guessed from the value)
+    [Theory]
+    [InlineData("keen::impact::Sint32ImpactConfig", false, "sint32")]
+    [InlineData("FloatImpactConfig", false, "float")]
+    [InlineData("keen::impact::TimeImpactConfig", false, "time")]
+    [InlineData("keen::impact::Uint32ImpactConfig", false, "uint32")]
+    [InlineData("keen::impact::ScaledSint32ImpactConfig", false, "scaledSint32")]
+    [InlineData("ScaledFloatImpactConfig", false, "scaledFloat")]
+    [InlineData("keen::impact::ScaledTimeImpactConfig", false, "scaledTime")]
+    [InlineData("keen::impact::ScaledUint32ImpactConfig", false, "scaledUint32")]
+    [InlineData("keen::impact::PushBackForceConfig", true, "enum")]
+    [InlineData("keen::impact::Float3ImpactConfig", false, null)]
+    [InlineData(null, false, null)]
+    public void A_config_kind_is_its_types(string? type, bool named, string? expected) =>
+        Assert.Equal(expected, (string?)Call("KindOfConfigType", type, named));
+
+    // dev.32 J1c: every kind is sampled: a whole-number kind as a whole round trip and its fractional refusal, the others as one
+    // round trip; a mode's kind is the mode without "-refusal"
+    [Fact]
+    public void Every_config_kind_has_its_sampling_modes()
+    {
+        var modes = (string[])Call("ConfigModes")!;
+        foreach (var m in new[] { "sint32", "sint32-refusal", "float", "time", "enum", "uint32", "uint32-refusal", "scaledSint32",
+                                  "scaledSint32-refusal", "scaledFloat", "scaledTime", "scaledUint32", "scaledUint32-refusal" })
+            Assert.Contains(m, modes);
+        Assert.DoesNotContain("float-refusal", modes);
+        Assert.DoesNotContain("scaledTime-refusal", modes);
+        Assert.Equal("scaledSint32", (string?)Call("KindOfMode", "scaledSint32-refusal"));
+        Assert.Equal("scaledTime", (string?)Call("KindOfMode", "scaledTime"));
+        Assert.True((bool)Call("IsWholeKind", "scaledUint32")!);
+        Assert.False((bool)Call("IsWholeKind", "scaledFloat")!);
     }
 
     // review2 S6: refusals that show a mapping disagreeing with the build are an error sample (changed); guard, range and
@@ -74,6 +112,11 @@ public class ProducerTests
     [InlineData("StaminaCost", "0x727d7f78")]
     [InlineData("HealthCost", null)]
     [InlineData(null, null)]
+    // dev.32 J1c: a row that names its config by id (a gem's 0x5e34f09b) is sampled by that id; an alias or another spelling never
+    [InlineData("0x5e34f09b", "0x5e34f09b")]
+    [InlineData("0x5E34F09B", null)]
+    [InlineData("Scaled_Damage_Cut", null)]
+    [InlineData("shown", null)]
     public void Config_ids_refuse_unknown_names(string? config, string? expected)
     {
         var method = typeof(RegistryProofTestMod).GetMethod("ConfigId", BindingFlags.Static | BindingFlags.NonPublic)!;
