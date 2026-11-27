@@ -721,6 +721,11 @@ void item_configs_and_impact_shapes(const std::string& dir) {
                           {"0x0f614860", {{"$config", "FloatImpactConfig"}, {"value", 0.06}}}}}});
     f.view.add("keen::ItemInfo", g(32), {{"itemId", 1032}, {"objectId", g(32)}, {"debugName", "Consumable_Potion_Health_T4"}, {"maxStackSize", 10},
         {"impactValues", {{"0xbbe4bf53", {{"$config", "Sint32ImpactConfig"}, {"value", 800}}}}}});
+    // items 0.1.4: the amounts of the buffs items apply (a bandage's heal share, a mana-over-time potion's gain, a spell's whole one)
+    f.view.add("keen::ItemInfo", g(33), {{"itemId", 1033}, {"objectId", g(33)}, {"debugName", "Consumable_Bandage_T1"}, {"maxStackSize", 20},
+        {"impactValues", {{"0x703d61ca", {{"$config", "FloatImpactConfig"}, {"value", 0.04}}}}}});
+    f.view.add("keen::ItemInfo", g(34), {{"itemId", 1034}, {"objectId", g(34)}, {"debugName", "Ammo_T1_Spell_ManaLeechBeam_Channel_lvl5"}, {"maxStackSize", 1},
+        {"impactValues", {{"0xec54a581", {{"$config", "Sint32ImpactConfig"}, {"value", 10}}}}}});
     auto tmpl = [&](int n, const std::string& name, json comps) {
         f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
     };
@@ -741,6 +746,9 @@ void item_configs_and_impact_shapes(const std::string& dir) {
     check(f.val("items", "game:consumable_potion_health_t4", "restore.health") == Value::number(800), "restore.health: a potion's heal");
     check(f.val("items", "game:consumable_potion_health_t4", "gem.damage").kind == Value::None &&
               f.val("items", "game:t1_gem_gemofbleeding", "buff.duration").kind == Value::None, "an item without the config: null");
+    check(f.val("items", "game:consumable_bandage_t1", "restore.healthShare") == Value::number(0.04) &&
+              f.val("items", "game:ammo_t1_spell_manaleechbeam_channel_lvl5", "restore.manaGain") == Value::number(10) &&
+              f.val("items", "game:consumable_bandage_t1", "restore.manaGain").kind == Value::None, "the amounts of the buffs items apply");
     check(f.val("impacts", "game:projectile_player_staff_fireball_1", "radius") == Value::number(0.25), "radius: the first sphere's");
     check(f.val("impacts", "game:projectile_player_staff_fireball_1", "gravity") == Value::number(0.1), "gravity: the factor of its own");
     check(f.val("impacts", "game:explosion_box_area", "radius").kind == Value::None && f.val("impacts", "game:explosion_box_area", "gravity").kind == Value::None,

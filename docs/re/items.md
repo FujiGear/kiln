@@ -989,11 +989,21 @@ the kind. Each config with a `locaTag` has one `uiValues` row (FNV-1a of the tag
 | `bonus.meleeDamage` / `rangedDamage` / `magicDamage` | `0x0f614860` / `0xc0d6755c` / `0x4bf0438d` | float (a share) | 29 / 34 / 19 |
 | `restore.health` | `0xbbe4bf53` (HealthChange) | Sint32 on the health potions, float on the heal-over-time ones (`_..._HoT`, which hold it twice: float first) | 20 |
 | `restore.mana` | `0x6c5a64fb` (ManaChange) | Sint32 | 10 mana potions |
+| `restore.healthShare` | `0x703d61ca` (HealPercentage) | float (a share) | 4 bandages |
+| `restore.manaGain` | `0xec54a581` (ManaGain) | float on the 5 mana-over-time potions, Sint32 on the 8 mana leech beam spells | 13 |
+| `bonus.movement` | `0x65d4559d` (MovementMod) | float (a share) | the bad butter, a gem, two test items |
+| `bonus.attribute` | `0x0a0c87e7` (Value, beside an AttributeReferenceConfig naming the attribute) | Sint32 on the attribute flasks, float on armour | 19 |
+| `gem.debuffDamageMod` | `0x854ea8fa` (AttackMod) | float | the Gems of Bleeding and Burning |
 | `staminaCost` (dev.31) | `0x727d7f78` | Sint32 on 46 items, **ScaledSint32 on 2** (`Ability_Jump_*_Submerged`: value 0, scale 0.1 / 0.25, function Percentage) | 48 |
 
 The last row is why a scaled kind is no change of the shipped rows' mapping: `items.staminaCost` already held two scaled configs on
 this build, counted as Sint32 by the dev.31 producer (it classified by the value's storage); from dev.32 J1c the producer counts
 them as `scaledSint32` and the lab must round-trip one of them.
+
+Items 0.1.4 (after the review of R2c's scan: 7 of the 56 buffs with one amount are applied only by items that carry their own, docs/re/abilities.md
+section 11) maps those items' amounts: the bandages', the mana-over-time potions', the bad butter's slow, the attribute flasks', the
+bleed and burn gems'; the health potions' is `restore.health`. The Fog Elixir's `0xc106d384` (SusceptabilityValue,
+DamageMod_Against_Fogger_Value in the programs' names) is not mapped: whether it is damage dealt or taken is not traced.
 
 **When the game reads them [dis].** impact_initialize (`0x197250`, client `0x3f5ed0`; docs/re/abilities.md section 1) copies
 configs into an impact instance once, as it starts: the template's `ImpactConfiguration`, the BuffType's, the used item's

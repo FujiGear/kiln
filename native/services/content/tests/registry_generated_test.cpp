@@ -111,8 +111,8 @@ int main() {
         // buffs and abilities 0.1.1 since round 2 (magnitude, tick.interval, length; J1b's sound, visual effect, camera shake and
         // noise moments), the others 0.1.0; dev.32's skills, stations, buffs and abilities take no raw game paths (raw: refused),
         // and limits are Kiln's hooks (no raw game path)
-        // dev.32 J1c: items 0.1.3 (gem, buff, bonus, restore), impacts 0.1.1 (radius, gravity)
-        CHECK(r.version == (n == "items" ? "0.1.3" : n == "balance" || n == "creatures" || n == "buffs" || n == "abilities" || n == "impacts" ? "0.1.1" : "0.1.0") &&
+        // dev.32 J1c: items 0.1.3 (gem, buff, bonus, restore) and 0.1.4 (the amounts of the buffs items apply), impacts 0.1.1 (radius, gravity)
+        CHECK(r.version == (n == "items" ? "0.1.4" : n == "balance" || n == "creatures" || n == "buffs" || n == "abilities" || n == "impacts" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
@@ -326,7 +326,7 @@ int main() {
     meta.regmap = {"server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "regmap/server/f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2.json", true};
     meta.order = {{"newstuff", "1.0.0", ""}, {"tuner", "1.0.0", ""}, {"remover", "1.0.0", ""}};
     const json doc = report_json(s, r, meta);
-    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.3" && doc["schema"]["registries"].size() == s.registries.size() &&
+    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.4" && doc["schema"]["registries"].size() == s.registries.size() &&
           doc["schema"]["registries"]["creatures"] == "0.1.1" && doc["schema"]["registries"]["randomLoot"] == "0.1.0" &&  // creatures: TAME's fields
           doc["schema"]["registries"]["lootRules"] == "0.1.0");
     bool saw_ms = false, saw_xp = false;

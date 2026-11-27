@@ -168,6 +168,7 @@
             "launch.lift",
             "gem.damage",
             "gem.debuffDuration",
+            "gem.debuffDamageMod",
             "buff.duration",
             "bonus.health",
             "bonus.stamina",
@@ -178,8 +179,12 @@
             "bonus.meleeDamage",
             "bonus.rangedDamage",
             "bonus.magicDamage",
+            "bonus.movement",
+            "bonus.attribute",
             "restore.health",
-            "restore.mana"
+            "restore.mana",
+            "restore.healthShare",
+            "restore.manaGain"
           ]
         },
         "fieldIndexed": {

@@ -606,7 +606,7 @@ class Repository(unittest.TestCase):
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.3", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
+                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.4", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
                           "stations": "0.1.0", "buffs": "0.1.1", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -680,10 +680,11 @@ class Repository(unittest.TestCase):
         want = {"gem.damage": "float", "gem.debuffDuration": "time", "buff.duration": "time", "bonus.health": "float", "bonus.stamina": "float",
                 "bonus.mana": "float", "bonus.healthRegen": "float", "bonus.staminaRegen": "float", "bonus.manaRegen": "float",
                 "bonus.meleeDamage": "float", "bonus.rangedDamage": "float", "bonus.magicDamage": "float", "restore.health": "float",
-                "restore.mana": "float"}
+                "restore.mana": "float", "gem.debuffDamageMod": "float", "bonus.movement": "float", "bonus.attribute": "float",
+                "restore.healthShare": "float", "restore.manaGain": "float"}
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.3")
+        self.assertEqual(m.registries["items"].version, "0.1.4")
 
 
 if __name__ == "__main__":

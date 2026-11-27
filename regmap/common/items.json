@@ -589,6 +589,61 @@
       "backend": "live",
       "clientNeeds": true,
       "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; 0x6c5a64fb (ManaChange), a Sint32ImpactConfig on the 10 mana potions"
+    },
+    "gem.debuffDamageMod": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x854ea8fa",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0x854ea8fa (AttackMod), a FloatImpactConfig on the Gems of Bleeding and Burning, the one amount of the burn and bleed debuffs they apply (the review of R2c's scan: a buff applied only by items carrying its amount)"
+    },
+    "bonus.movement": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x65d4559d",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0x65d4559d (MovementMod), a FloatImpactConfig on the bad butter (its slow), a gem and two test items"
+    },
+    "bonus.attribute": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x0a0c87e7",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; equipment_impacts (0x147330) for worn gear; 0x0a0c87e7 (Value, with an AttributeReferenceConfig naming the attribute) on 19 items, Sint32 on the attribute flasks, float on the armour"
+    },
+    "restore.healthShare": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x703d61ca",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0x703d61ca (HealPercentage), a FloatImpactConfig on the 4 bandages, the one amount of the heal buff they apply"
+    },
+    "restore.manaGain": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xec54a581",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0xec54a581 (ManaGain): float on the 5 mana-over-time potions (the mana potions' buff's amount), Sint32 on the 8 mana leech beam spells"
     }
   }
 }

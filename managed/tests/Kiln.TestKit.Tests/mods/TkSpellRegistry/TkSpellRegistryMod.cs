@@ -37,6 +37,8 @@ public sealed class TkSpellRegistryMod : Mod
             coffee.Bonus.MeleeDamage = 0.1;
             var potion = view.Items["game:consumable_potion_health_t4"];
             potion.Restore.Health = potion.Restore.Health * 1.25;
+            var bandage = view.Items["game:consumable_bandage_t1"];
+            bandage.Restore.HealthShare = 0.1;
         });
     }
 }

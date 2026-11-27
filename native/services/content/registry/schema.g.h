@@ -54,24 +54,24 @@ struct Registry {
 inline constexpr uint32_t kRegistrySchema = 1;
 
 inline constexpr Registry kRegistries[] = {
-    {1, "items", "0.1.3", true, true, "hidden", true, 0, 54, 4096u},
-    {2, "recipes", "0.1.0", true, true, "hidden", true, 54, 10, 4096u},
-    {3, "loot", "0.1.0", true, false, "disabled", true, 64, 6, 4096u},
-    {4, "drops", "0.1.0", true, false, "", true, 70, 6, 4096u},
-    {5, "balance", "0.1.1", true, false, "", true, 76, 40, 4096u},
-    {6, "arsenals", "0.1.0", true, false, "", true, 116, 6, 4096u},
-    {7, "creatures", "0.1.1", true, false, "", true, 122, 40, 4096u},
-    {8, "perks", "0.1.0", true, false, "", true, 162, 25, 4096u},
-    {9, "skills", "0.1.0", true, false, "", false, 187, 5, 4096u},
-    {10, "stations", "0.1.0", true, false, "", false, 192, 2, 4096u},
-    {11, "abilities", "0.1.1", true, false, "", false, 194, 9, 4096u},
-    {12, "buffs", "0.1.1", true, false, "", false, 203, 6, 4096u},
-    {13, "difficulty", "0.1.0", true, false, "", true, 209, 54, 4096u},
-    {14, "world", "0.1.0", true, false, "", true, 263, 14, 4096u},
-    {15, "limits", "0.1.0", true, false, "", false, 277, 2, 4096u},
-    {16, "lootRules", "0.1.0", true, false, "", true, 279, 5, 4096u},
-    {17, "randomLoot", "0.1.0", true, false, "", true, 284, 16, 16384u},
-    {18, "impacts", "0.1.1", true, false, "", true, 300, 5, 4096u},
+    {1, "items", "0.1.4", true, true, "hidden", true, 0, 59, 4096u},
+    {2, "recipes", "0.1.0", true, true, "hidden", true, 59, 10, 4096u},
+    {3, "loot", "0.1.0", true, false, "disabled", true, 69, 6, 4096u},
+    {4, "drops", "0.1.0", true, false, "", true, 75, 6, 4096u},
+    {5, "balance", "0.1.1", true, false, "", true, 81, 40, 4096u},
+    {6, "arsenals", "0.1.0", true, false, "", true, 121, 6, 4096u},
+    {7, "creatures", "0.1.1", true, false, "", true, 127, 40, 4096u},
+    {8, "perks", "0.1.0", true, false, "", true, 167, 25, 4096u},
+    {9, "skills", "0.1.0", true, false, "", false, 192, 5, 4096u},
+    {10, "stations", "0.1.0", true, false, "", false, 197, 2, 4096u},
+    {11, "abilities", "0.1.1", true, false, "", false, 199, 9, 4096u},
+    {12, "buffs", "0.1.1", true, false, "", false, 208, 6, 4096u},
+    {13, "difficulty", "0.1.0", true, false, "", true, 214, 54, 4096u},
+    {14, "world", "0.1.0", true, false, "", true, 268, 14, 4096u},
+    {15, "limits", "0.1.0", true, false, "", false, 282, 2, 4096u},
+    {16, "lootRules", "0.1.0", true, false, "", true, 284, 5, 4096u},
+    {17, "randomLoot", "0.1.0", true, false, "", true, 289, 16, 16384u},
+    {18, "impacts", "0.1.1", true, false, "", true, 305, 5, 4096u},
 };
 
 inline constexpr Field kFields[] = {
@@ -117,6 +117,7 @@ inline constexpr Field kFields[] = {
     {0x00010028u, "items", "launch.lift", Kind::Float, Kind::Float, true, true, -1000.0, 1000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m/s", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00010029u, "items", "gem.damage", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x0001002au, "items", "gem.debuffDuration", Kind::Time, Kind::Time, true, true, 0.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010037u, "items", "gem.debuffDamageMod", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x0001002bu, "items", "buff.duration", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
     {0x0001002cu, "items", "bonus.health", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x0001002du, "items", "bonus.stamina", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
@@ -127,8 +128,12 @@ inline constexpr Field kFields[] = {
     {0x00010032u, "items", "bonus.meleeDamage", Kind::Float, Kind::Float, true, true, -10.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00010033u, "items", "bonus.rangedDamage", Kind::Float, Kind::Float, true, true, -10.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00010034u, "items", "bonus.magicDamage", Kind::Float, Kind::Float, true, true, -10.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010038u, "items", "bonus.movement", Kind::Float, Kind::Float, true, true, -1.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00010039u, "items", "bonus.attribute", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00010035u, "items", "restore.health", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00010036u, "items", "restore.mana", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x0001003au, "items", "restore.healthShare", Kind::Float, Kind::Float, true, true, 0.0, 1.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x0001003bu, "items", "restore.manaGain", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00020001u, "recipes", "inputs", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 32u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00020002u, "recipes", "inputs[].item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "inputs", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "now"},
     {0x00020003u, "recipes", "inputs[].category", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "inputCategories", "inputs", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "now"},
@@ -442,6 +447,7 @@ inline constexpr uint32_t items_launch_speed = 0x00010027u;
 inline constexpr uint32_t items_launch_lift = 0x00010028u;
 inline constexpr uint32_t items_gem_damage = 0x00010029u;
 inline constexpr uint32_t items_gem_debuffDuration = 0x0001002au;
+inline constexpr uint32_t items_gem_debuffDamageMod = 0x00010037u;
 inline constexpr uint32_t items_buff_duration = 0x0001002bu;
 inline constexpr uint32_t items_bonus_health = 0x0001002cu;
 inline constexpr uint32_t items_bonus_stamina = 0x0001002du;
@@ -452,8 +458,12 @@ inline constexpr uint32_t items_bonus_manaRegen = 0x00010031u;
 inline constexpr uint32_t items_bonus_meleeDamage = 0x00010032u;
 inline constexpr uint32_t items_bonus_rangedDamage = 0x00010033u;
 inline constexpr uint32_t items_bonus_magicDamage = 0x00010034u;
+inline constexpr uint32_t items_bonus_movement = 0x00010038u;
+inline constexpr uint32_t items_bonus_attribute = 0x00010039u;
 inline constexpr uint32_t items_restore_health = 0x00010035u;
 inline constexpr uint32_t items_restore_mana = 0x00010036u;
+inline constexpr uint32_t items_restore_healthShare = 0x0001003au;
+inline constexpr uint32_t items_restore_manaGain = 0x0001003bu;
 inline constexpr uint32_t recipes_inputs = 0x00020001u;
 inline constexpr uint32_t recipes_inputs_item = 0x00020002u;
 inline constexpr uint32_t recipes_inputs_category = 0x00020003u;

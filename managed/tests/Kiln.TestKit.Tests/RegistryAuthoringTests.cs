@@ -65,6 +65,7 @@ public sealed class RegistryAuthoringTests
         kiln.Registry.Seed("items", "game:food_t6_dish_hydration_coffeeblack", "bonus.stamina", "30");
         kiln.Registry.Seed("items", "game:food_t6_dish_hydration_coffeeblack", "bonus.meleeDamage", "0.06");
         kiln.Registry.Seed("items", "game:consumable_potion_health_t4", "restore.health", "800");
+        kiln.Registry.Seed("items", "game:consumable_bandage_t1", "restore.healthShare", "0.04");
         var edits = JsonNode.Parse(kiln.Registry.Author(mod)!)!["edits"]!.AsArray();
         JsonNode? Op(string registry, string field) =>
             edits.FirstOrDefault(e => (string?)e!["registry"] == registry && (string?)e["field"] == field)?["op"];
@@ -84,6 +85,7 @@ public sealed class RegistryAuthoringTests
         Assert.Equal(50.0, Op("items", "bonus.stamina")!.GetValue<double>());
         Assert.Equal(0.1, Op("items", "bonus.meleeDamage")!.GetValue<double>(), 6);
         Assert.Equal(1000.0, Op("items", "restore.health")!.GetValue<double>(), 6);
+        Assert.Equal(0.1, Op("items", "restore.healthShare")!.GetValue<double>(), 6);
         kiln.Unload(mod);
     }
     [Fact]

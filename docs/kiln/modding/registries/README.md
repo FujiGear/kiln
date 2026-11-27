@@ -78,7 +78,10 @@ and no one config means the same in every buff, so the registry names two things
   buff reads `null`); the buffs of the bandages and of the health and fog potions carry 0 for their item to fill, and a bad food's
   slow carries its food's: an edit of such a buff's magnitude is applied to the buff, and reported applied, but changes nothing
   where its item applies it (the mana potions' buff: only for the over-time potions, which carry their own). On this game build 7
-  of the 56 buffs with one amount are applied only by items that carry their own; no registry field maps an item's buff amount yet.
+  of the 56 buffs with one amount are applied only by items that carry their own. Edit the item's own amount there (since
+  0.2.0-dev.32's items 0.1.3 and 0.1.4, below): a health potion's `items.restore.health`, a bandage's `restore.healthShare`, a
+  mana-over-time potion's `restore.manaGain`, the bad butter's slow `bonus.movement`, an attribute flask's `bonus.attribute`, the
+  bleed and burn gems' `gem.debuffDamageMod`; the Fog Elixir's amount is not mapped yet (what its config does is not traced).
 - `buffs.tick.interval` is the time a ticking buff waits between two ticks (a burn, a shock, a poison that spawns its damage). It is
   the config of the buff's program that the program waits on, which differs per program: Kiln maps the programs it has read
   (regmap "programs"), so a buff of another program, or one whose record leaves the time to its program, reads `null`.
@@ -106,7 +109,11 @@ configurations: what its effect starts from. The registry names the ones mods ed
 - `items.bonus.*` (`health`, `stamina`, `mana`, their `*Regen`, `meleeDamage`, `rangedDamage`, `magicDamage`): what an item adds to
   its user: a food's buff while it lasts, a ring or armour while it is worn. A food or potion buff's own amounts read 0 in
   `buffs.magnitude`: the item that applies the buff gives them, so these are the fields to edit.
-- `items.restore.health` and `items.restore.mana`: what a use of a potion gives back.
+- `items.restore.health` and `items.restore.mana`: what a use of a potion gives back; `restore.healthShare` a bandage's share of
+  maximum health, `restore.manaGain` a mana-over-time potion's mana per tick (a mana leech beam spell's per hit).
+- The amounts of the buffs items apply (items 0.1.4): `items.bonus.movement` (a slow below 0: the bad butter's), `bonus.attribute`
+  (an attribute flask's amount, in the unit of the attribute it names), `gem.debuffDamageMod` (the damage modifier a bleed or burn
+  gem's debuff hits with). An item's own amount replaces the buff's (`buffs.magnitude`) whenever that item applies the buff.
 
 Each is read when the item's effect starts (the next use, the next time gear is put on); an item without the value reads null and
 refuses an edit for that item alone (select by id, or by a trait or a value in C#). The whole-number ones (a gem's damage, the
