@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Map actions sample (client + server, GitHub issue 154): two entries in Kiln's right-click menu on the world map.
+  <!-- Map actions sample (client + server, GitHub issue 154): the game's own map menu moved to Shift+right-click (the
+       opt-in, MapGameMenu.Rebind), and two entries in Kiln's right-click menu on the world map.
        "Teleport here" (admins) moves you to the clicked spot; "Remove base" (on a base's marker) removes that base's flame
        altars (admins, or players with the node map-actions-sample.remove-base). The server half of each is a map action.
        Build: dotnet build mods/samples/MapActionsSample -c Release -o $KILN_OUT/mods/map-actions-sample -artifacts-path $KILN_OUT/dotnet -->

@@ -11,8 +11,10 @@ namespace MapActionsSample;
 ///    that part of the world is loaded;
 ///    "remove-base" for admins or holders of the node map-actions-sample.remove-base: the flame altars of the base whose
 ///    marker was clicked are removed (a mod that knows its bases' owners would use MapPermission.MarkerOwner instead);
-///  - on a client, the two entries of Kiln's right-click menu: "Teleport here" on empty ground, "Remove base" on this mod's
-///    base markers only. Each runs its map action; Kiln carries the request and shows a refusal as a toast.
+///  - on a client, the opt-in to Kiln's right-click menu: the game's own map menu (its "(Waypoint)" menu) moves to
+///    Shift+right-click (MapGameMenu.Rebind; Kiln moves nothing by itself), and a plain right-click opens Kiln's menu with
+///    the two entries: "Teleport here" on empty ground, "Remove base" on this mod's base markers only. Each runs its map
+///    action; Kiln carries the request and shows a refusal as a toast.
 /// In a hosted game both halves run in your own game; on a dedicated server the actions run there.
 /// </summary>
 public sealed class MapActionsSampleMod : Mod
@@ -26,6 +28,8 @@ public sealed class MapActionsSampleMod : Mod
         // the client half: entries in Kiln's map menu (a game client, hosting or joined)
         if (Client.Available && Client.IsClient)
         {
+            // the opt-in: the game's waypoint menu on Shift+right-click, Kiln's menu (these entries) on a plain right-click
+            MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
             MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here", Order = 0 });
             MapMenu.Add(new MapMenuEntry("Remove base")
             {

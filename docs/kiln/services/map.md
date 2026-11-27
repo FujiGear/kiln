@@ -156,8 +156,9 @@ Kiln, and nothing Kiln reads is written.
 
 ## Samples and tests
 
-- `mods/samples/MapActionsSample`: "Teleport here" (admins) and "Remove base" on base markers the server sends (admins or
-  the node `map-actions-sample.remove-base`).
+- `mods/samples/MapActionsSample`: the opt-in (`MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift))`: the
+  game's waypoint menu on Shift+right-click), then "Teleport here" (admins) and "Remove base" on base markers the server
+  sends (admins or the node `map-actions-sample.remove-base`) in Kiln's menu on a plain right-click.
 - `mods/tests/map-actions-test`: the lab command `maplab` serves the sample's actions for a lab bot through
   `MapActionsLab` (lab only, `KILNX001`: a lab server, kiln.json policy `"any"` and kiln.net's lab port as the row
   `labbot.join` reports, with `kiln/control/map.lab`; the file alone never turns it on).
