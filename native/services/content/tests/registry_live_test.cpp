@@ -1772,6 +1772,35 @@ void stand_in_tooltip_follows() {
     }
 }
 
+// review-j3c 3: a replayed package taken out of a world at its load (a live field of it refused there) keeps its restart fields as
+// the start's boot back-end wrote them, until the next start (docs: the documented limit). registry.json still names the
+// package on those fields with the value the game has, and the refusal says what stays instead of "nothing is replayed".
+void stand_in_out_keeps_restart_fields() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, cap{"balance", "game:balance", "levelCap"};
+    const std::string mod = "replay.sf.capstacks";
+    g_registry_stack_guard = &fake_guard;
+    g_guard_ok = false;  // the lowered stacks cannot be written in this world: the package's live part comes off whole
+    world();
+    stage({}, {stand_in_batch(mod, {{wood, 5}, {cap, 30}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    g_guard_ok = true;
+    check(at<uint32_t>(WOOD_AT) == 10 && g_last_report.stand_ins_out.count(mod), "the live field is not written: the package is out of this world");
+    const registry::FieldOutcome& fo = g_last_report.fields.at(cap);
+    const bool named = std::any_of(fo.chain.begin(), fo.chain.end(), [&](const registry::ChainRow& c) { return c.stand_in && c.mod == mod; });
+    check(named && fo.result == registry::Value::integer(30),
+          "the restart field keeps the value the start wrote, named as the package's: " + fo.result.text_of() + (named ? "" : " (no stand-in row)"));
+    const registry::json row = json_field(wood);
+    check(row["result"] == 10, "the live field's row has the game's value: " + row.dump());
+    bool said = false, wrong = false;
+    for (const registry::Refusal& r : g_last_report.refused) {
+        if (r.mod != mod) continue;
+        said = said || (r.reason.find("1 restart field") != std::string::npos && r.reason.find("next start") != std::string::npos);
+        wrong = wrong || r.reason.find("nothing of the package is replayed") != std::string::npos;
+    }
+    check(said && !wrong, "the refusal says its restart field stays until the next start, never that nothing of it is replayed");
+}
+
 // dev.32 skills: a skill node's cost is kiln.gamedata's slot (the skills section's store kind): a pack's registry edit, a relative
 // edit over an older skills-section layer, a Manual live change read back and reverted, another writer's value kept and named
 // by its Kiln place, the range, a node missing from this world refused for that entry only, and the saves note of a raise.
@@ -1931,6 +1960,7 @@ int main() {
         {"stand_in_saves_whole", stand_in_saves_whole},
         {"review-j3c stand_ins_in_the_plan_order", stand_ins_in_the_plan_order},
         {"review-j3c stand_in_tooltip_follows", stand_in_tooltip_follows},
+        {"review-j3c stand_in_out_keeps_restart_fields", stand_in_out_keeps_restart_fields},
         {"rolled_back_start_live", rolled_back_start_live},
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},

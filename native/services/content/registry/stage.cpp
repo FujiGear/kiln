@@ -2314,7 +2314,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                         const auto out = r.stand_ins_out.find(row.value("mod", std::string()));
                         if (out == r.stand_ins_out.end() || row.value("state", std::string()) != "replayed") continue;
                         row["state"] = "refused";
-                        row["text"] = "refused in this world: " + out->second + "; nothing of it is replayed (a package is replayed whole or not at all)";
+                        row["text"] = "refused in this world: " + out->second;  // the live back-end's words: why, and what stays of it (review-j3c)
                     }
                 job->result = std::make_shared<const Result>(std::move(r));
                 d_->report_job = std::move(job);

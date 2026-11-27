@@ -800,7 +800,9 @@ decision D6: mechanism, not policy).
   stack where Kiln's stack guard is not available, or a field this world cannot write (an entry it lacks, a value that no
   longer converts) takes every live layer of the package off for that world. `registry.json` `replay` then says `refused`
   ("refused in this world: ..."), one refusal row names the package and the field, and kiln.log says so once; its restart
-  fields keep what the start wrote until the next start, which judges the package again.
+  fields keep what the start wrote until the next start, which judges the package again. Those words say so ("its 1
+  restart field(s) keep what this start wrote until the next start"), and the Conflicts page still names the package, with
+  the value the game has, on those fields.
 - **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
   follow the game's own new values where the package set a field (the recorded value is set as it was). Each side keeps
   its own records, so a joined client replays only what it recorded and opted in itself; boot fields a replay changes take

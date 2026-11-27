@@ -1827,6 +1827,36 @@ void effect_replay(const std::string& dir) {
         Start ok = start(later, other, journal(false, "1.0.0"), &no_sections);
         check(row0(ok.rep).value("state", "") == "replayed", "without it the package replays: " + ok.rep.value("replay", json()).dump());
     }
+    // review-j3c: a package the live back-end took out of a world at its load says there what stays of it (its restart fields keep
+    // what the start wrote until the next start): registry.json's replay row gives the live back-end's words, never "nothing of it
+    // is replayed" after them
+    {
+        TreeView view = world();
+        Files f = later;
+        stage::Env e = env_of(&view, &f, dir, &no_sections);
+        e.exe_sha256 = other;
+        e.writer = "kiln-eml";
+        const std::string jt = journal(false, "1.0.0");
+        e.archive_journal = [&](std::string* generation, std::string*) -> std::optional<std::string> { return *generation = live, jt; };
+        stage::Runner r(std::move(e));
+        std::function<void(const Result&, bool)> world_report;
+        const Result* live_result = nullptr;
+        r.set_live([&](const stage::LiveHandoff& h) { world_report = h.report, live_result = h.result; });
+        const auto boot = r.run({});
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& res : boot)
+            for (const auto& bf : res.fields) outcomes.push_back({bf.field, true, Value::integer(0), ""});
+        r.finish(outcomes);
+        check(world_report && live_result && row0(json::parse(f.report)).value("state", "") == "replayed", "the package is replayed at the start");
+        Result w = *live_result;
+        const std::string said = "items[game:plank].maxStack: the stack guard is not available; none of its live values is replayed in this world; "
+                                 "its 1 restart field(s) keep what this start wrote until the next start";
+        w.stand_ins_out["replay.sf.betterstacks"] = said;
+        world_report(w, true);
+        const json row = row0(json::parse(f.report));
+        check(row.value("state", "") == "refused" && row.value("text", "") == "refused in this world: " + said,
+              "registry.json's replay row gives the live back-end's words: " + row.dump());
+    }
 }
 
 // review-j3 (coordinator decision 2026-11-27): every ShroudForge/EML package's effect is recorded by default, cached. A start

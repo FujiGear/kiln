@@ -1421,6 +1421,22 @@ void put_all() {
     g.ordinal = 0;
     for (const auto& [fr, fo] : g.in->result.fields) bind(fr, fo);
 }
+// review-j3c: a package taken out of a world keeps its restart fields as the start's boot back-end wrote them, until the next start
+// (the documented limit): whether a field is one, and the words kiln.log, the refusal row and registry.json "replay" give for a
+// package taken out (Result::stand_ins_out), which say what of it stays
+bool restart_field(const registry::FieldRef& ref, const registry::FieldOutcome& fo) {
+    const registry::RegistrySpec* rs = g.in->schema->registry(ref.registry);
+    const registry::FieldSpec* f = registry::is_raw_field(ref.field) ? (fo.raw_spec ? &*fo.raw_spec : nullptr) : rs ? rs->field(ref.field) : nullptr;
+    return f && f->applies == registry::Applies::Restart;
+}
+std::string standin_out_text(const std::string& mod, const std::string& why) {
+    size_t restart = 0;
+    for (const auto& [ref, fo] : g.in->result.fields)
+        if (std::any_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& c) { return c.stand_in && c.mod == mod; }) && restart_field(ref, fo)) ++restart;
+    if (!restart) return why + "; nothing of the package is replayed (a package is replayed whole or not at all)";
+    return why + "; none of its live values is replayed in this world (a package is replayed whole or not at all); its " + std::to_string(restart) +
+           " restart field(s) keep what this start wrote until the next start, which judges the package again";
+}
 // J3c: one replayed package's stand-in layers on `refs` (its live fields; restart fields are the boot back-end's and bind skips
 // them), whole or not at all: a field of it refused (its saves check, a field or entry this world lacks, a value that does not
 // convert) takes every layer of the package off, and the package is out of this world (standin_out, a refusal row, kiln.log).
@@ -1442,9 +1458,8 @@ void put_package(const std::string& mod, const std::vector<registry::FieldRef>& 
         it = mine ? g.standin_fields.erase(it) : std::next(it);
     }
     std::erase_if(g.standin_tables, [&](const auto& p) { return p.first == mod; });
-    g.standin_out[mod] = g.standin_fail;
-    LOGW("registry (live): effect replay: %s is not replayed in this world: %s; nothing of the package is replayed (a package is replayed whole or not at all)",
-         mod.c_str(), g.standin_fail.c_str());
+    g.standin_out[mod] = standin_out_text(mod, g.standin_fail);
+    LOGW("registry (live): effect replay: %s is refused in this world: %s", mod.c_str(), g.standin_out[mod].c_str());
     g.standin_fail.clear();
 }
 
@@ -1893,11 +1908,13 @@ void report(bool application = true) {
     g.boot_written.clear();
     for (const registry::OldWrite& w : g.in->old)
         if (w.kind == registry::WriterKind::OldPatch) g.boot_written.insert({w.field.registry, w.field.id});
-    // J3c: a replayed package out of this world has no rows (its stand-in layers came off); the field's value is what lies
-    // below the registry there, unless a registry row the live rows rebuild says otherwise
+    // J3c: a replayed package out of this world has no rows on its live fields (its stand-in layers came off); the field's value is
+    // what lies below the registry there, unless a registry row the live rows rebuild says otherwise. Its restart fields keep their
+    // rows and values: the start's boot back-end wrote them, and they stay until the next start (review-j3c)
     for (const auto& [mod, why] : g.standin_out) {
         r.stand_ins_out[mod] = why;
         for (auto& [ref, fo] : r.fields) {
+            if (restart_field(ref, fo)) continue;
             const size_t before = fo.chain.size();
             std::erase_if(fo.chain, [&](const ChainRow& c) { return c.stand_in && c.mod == mod; });
             if (fo.chain.size() == before) continue;
@@ -1906,7 +1923,7 @@ void report(bool application = true) {
         }
         registry::Refusal x;
         x.mod = mod, x.source = "replay/" + mod + ".json";
-        x.reason = "effect replay: " + mod + " is not replayed in this world: " + why + "; nothing of the package is replayed (a package is replayed whole or not at all)";
+        x.reason = "effect replay: " + mod + " is refused in this world: " + why;
         r.refused.push_back(std::move(x));
     }
     for (const auto& [ref, field] : g.fields) live_row(r, ref, field);
