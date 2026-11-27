@@ -51,8 +51,8 @@
  * Notices (subscribe) are delivered on the world's thread, in Pre, after the turn that produced them.
  *
  * Results and refusals. A write or hold that is malformed is refused by its return code (KILN_ERR_INVALID_ARGUMENT:
- * NULL, a bad size, owner 0; KILN_ERR_REVOKED: a revoked owner; KILN_ERR_BUFFER_TOO_SMALL: a queue or hold bound).
- * Everything else is KILN_OK with a ticket, and the ticket's result (result(), or a notice) says what happened:
+ * NULL, a bad size, owner 0; KILN_ERR_REVOKED: a revoked owner; KILN_ERR_BUFFER_TOO_SMALL: a queue or hold bound; for
+ * hold() also the refusals its member comment lists). Every other write is KILN_OK with a ticket, and the ticket's result (result(), or a notice) says what happened:
  * QUEUED, APPLIED, CLAMPED (a hold changed it; the hold's owner is named), REFUSED, DROPPED (its key went away, its
  * owner was revoked, its transaction aborted), PENDING (the binder answers in a later turn), UNCERTAIN. A refusal's
  * reason starts with a stable token, never to be parsed from the rest of the text:
@@ -60,7 +60,8 @@
  *   gate:server_owned gate:client_owned gate:queue_full gate:hold_limit gate:budget gate:wrong_thread gate:revoked
  *   gate:restart_required gate:save_check:<class> gate:raw_covered:<field> gate:raw_unsafe gate:use_a_layer
  *   gate:no_hold gate:no_binder gate:txn
- * Results are kept 10 minutes, or until read twice. One refusal never takes back another owner's write.
+ * Results are kept 10 minutes, or until read twice, and at most 131,072 finished ones (the oldest go first; an open one
+ * is never dropped). One refusal never takes back another owner's write.
  *
  * Text out (read_json, journal_json, report_json): copied into buf, NUL-terminated, cut at cap (at most cap - 1
  * bytes of text); *out_len (may be NULL) = the whole text's length without the NUL; KILN_ERR_BUFFER_TOO_SMALL when it
@@ -258,7 +259,10 @@ typedef struct KilnGateApi {
     KilnResult(KILN_CALL* read_json)(KilnOwner owner, KilnStr ref, char* buf, size_t cap, size_t* out_len);
     /* queue one write; *ticket (never 0) names it in result() and notices */
     KilnResult(KILN_CALL* write)(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket);
-    /* hold a field; *out: the hold's handle (release); *ticket (may be NULL): its first application's result */
+    /* hold a field; *out: the hold's handle (release); *ticket (may be NULL): its first application's result. A hold the
+     * field cannot take is not queued: KILN_ERR_UNAVAILABLE (gate:use_a_layer, gate:no_hold, gate:read_only, gate:unmapped,
+     * gate:server_owned, ...) or KILN_ERR_NOT_FOUND (no such field), the ticket's reason says why; KILN_ERR_BUFFER_TOO_SMALL:
+     * gate:hold_limit */
     KilnResult(KILN_CALL* hold)(KilnOwner owner, const KilnGateHold* h, KilnHandle* out, uint64_t* ticket);
     /* end a hold (removal: KILN_GATE_REMOVAL_DEFAULT = the hold's own; REVERT; KEEP). KILN_ERR_NOT_FOUND: no such hold
      * of that owner */

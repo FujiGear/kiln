@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder translation (sigdb: Kiln's names for this build's addresses; only binders and the raw tier consume them)
 #include "sigdb.h"
 
 #include <algorithm>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder translation (the type catalog: Kiln's reflection names; system_set_enabled becomes a Gate action, G10)
 // kiln.types: finds the game's static type table and its ECS system descriptors in an image, by data alone.
 // Portable (no Windows headers), so types_test.cpp runs the same code on Linux over the exe file mapped by hand.
 //

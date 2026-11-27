@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder tick (the world clock and step every binder reads; the Gate turn runs here after each world's Pre)
 #include "tick.h"
 #include "tick_stats.h"
 #include "tick_watch.h"
@@ -18,6 +19,7 @@
 #include "image.h"
 #include "log.h"
 #include "registry.h"
+#include "services/gate_host.h"
 #include "services/hooks_internal.h"
 #include "services/window_clock.h"
 #include "sigdb.h"
@@ -426,6 +428,19 @@ void run(std::vector<std::shared_ptr<reg::TickSub>>& subs, std::vector<stats::Sl
     }
 }
 
+// The Gate turn of one world (kiln.gate). A fault inside it is the Gate's: logged once, and the step goes on (the Gate's
+// own binder calls are guarded; this catches what is left), never the tick's disable().
+void gate_turn(uint32_t kind, uint64_t step) {
+    static std::atomic<bool> warned{false};
+    try {
+        gate::turn(kind, step);
+    } catch (const std::exception& e) {
+        if (!warned.exchange(true)) KLOG_E("tick: the Gate turn threw (%s); the step goes on", e.what());
+    } catch (...) {
+        if (!warned.exchange(true)) KLOG_E("tick: the Gate turn threw; the step goes on");
+    }
+}
+
 uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr_t r9) {
     const double t0 = now_ms();
     KilnTickInfo info{};
@@ -466,7 +481,10 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
         window_clock::pre(info.step);
         tasks_svc::tick_hops(KILN_WORLD_SERVER);  // kiln.tasks: the managed host's tick hops (budgeted), before Pre
         run(g_pre, g_slots.pre, info, now_ms());
-        // After the last Pre subscriber: the window services sample the world (kiln_window_clock.h, phase 2), then Sim.
+        // After the last Pre subscriber: the Gate turn (kiln.gate: the writes and holds queued for this world, applied
+        // on its thread before the step; services/gate_service.cpp), then the window services sample the world
+        // (kiln_window_clock.h, phase 2), then Sim.
+        gate_turn(KILN_WORLD_SERVER, info.step);
         window_clock::begin();
     } catch (...) {
         disable("server Pre");
@@ -622,6 +640,7 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
         g_steps[kind].store(K.step, std::memory_order_relaxed);
         g_last_step_ms[kind].store(static_cast<int64_t>(t0), std::memory_order_relaxed);
         if (!K.pre.empty()) run_subs(K.pre, K.slots.pre, info, now_ms());
+        gate_turn(kind, info.step);  // the Gate turn of this world, after its last Pre subscriber
     } catch (...) {
         disable("client/prediction Pre");
         return g_hook.call<uintptr_t>(storage, ticked, r8, r9);

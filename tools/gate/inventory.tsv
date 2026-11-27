@@ -1,0 +1,338 @@
+# SPDX-License-Identifier: MIT
+# The Gate inventory (DESIGN.md 8.1 at 0e2e1cf4, lane G0): every native file with game-memory access, its lane and its
+# class. "route": the lane moves its accesses behind the Gate and tags the file (// gate: binder <kind>); exempt:<class>:
+# the closed allowlist (process plumbing, kiln record, offline cook, lab tier). tools/gate/gate_check.py reads it.
+# path	lane	class	route
+native/core/abi/kiln_call_site.hpp	G5a	route	behaviour: stays a hook; data writes in handlers go through Gate event/raw writes
+native/core/abi/kiln_hook.hpp	G5a	route	behaviour: stays a hook; data writes in handlers go through Gate event/raw writes
+native/core/abi/services/kiln_capacity_util.hpp	-	exempt:kiln record	no game data
+native/core/abi/services/kiln_hooks.h	G5a	route	read/write/patch become Gate raw views/entries (kiln_gate.h raw space); detours stay
+native/core/src/api.cpp	G5a	route	Gate raw views; addresses stay Kiln-internal (binders), the public advanced members answer through the Gate raw tier
+native/core/src/boot.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/clr.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/crash.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/early_plugins.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/foreign_scan.cpp	G5b	route	best-effort loader detection after the fact (decision 13), feeds Conflicts "other loaders"
+native/core/src/guard.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/launch.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/log.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/native_mods.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/progress_file.h	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/services/boot_archive_eml.cpp	G3	route	definition reads through registry views (base) - G3 one reader
+native/core/src/services/boot_archive_eml.h	G3	route	definition reads through registry views (base) - G3 one reader
+native/core/src/services/boot_gamedata.h	G3	route	definition reads through registry views (base) - G3 one reader
+native/core/src/services/boot_service.cpp	G4	route	boot docs of new-SDK mods become registry edits (front-ends); old-SDK stay old patches below
+native/core/src/services/caps.cpp	-	exempt:kiln record	no game data
+native/core/src/services/client.cpp	G15	route	client-owned kind on the client Gate (decision 12); reads as frame views
+native/core/src/services/client_crosshair_service.cpp	G15	route	client-owned kind on the client Gate (decision 12); reads as frame views
+native/core/src/services/client_input.cpp	G15	route	client-owned kind on the client Gate (decision 12); reads as frame views
+native/core/src/services/hooks.cpp	G5a	route	patch/write -> Gate raw entries (owner, Conflicts, rollback); read -> raw views; chain stays behaviour
+native/core/src/services/hooks_chain.cpp	G5a	route	patch/write -> Gate raw entries (owner, Conflicts, rollback); read -> raw views; chain stays behaviour
+native/core/src/services/hooks_protect.cpp	G5a	route	patch/write -> Gate raw entries (owner, Conflicts, rollback); read -> raw views; chain stays behaviour
+native/core/src/services/mod_values.cpp	G13	route	Kiln-declared registry kiln:modValues for definitions; values stay ledger
+native/core/src/services/progress.cpp	-	exempt:kiln record	no game data
+native/core/src/services/ui_item_detail.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_native_chest.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_native_tints.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_snapshot_service.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_bars.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_changes.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_gemforge.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_inventory.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_lines.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_service.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_slots.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_sockets.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_sources.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_text.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_tooltip.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/services/ui_values_update.cpp	G15	route	client-owned kinds (UI) on the client Gate: frame views + client-only writes with owner
+native/core/src/sigdb.cpp	G1a	route	translation layer: Kiln-internal; only binders consume its addresses
+native/core/src/staged.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/tasks.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/tasks_stats.cpp	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/tick.cpp	G1a	route	Gate tick view (step, clock) read through the Gate; the Gate turn hangs off this Pre
+native/core/src/tick_stats.h	G1a	exempt:process plumbing	exempt: gate-check allowlist "process plumbing"
+native/core/src/worldinfo.cpp	G1a	route	binder lookup (internal); public singleton() answers as a Gate raw view
+native/core/src/worldinfo.h	G1a	route	binder lookup (internal); public singleton() answers as a Gate raw view
+native/plugins/compat/module_image.h	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/dllmod/src/plugin.cpp	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/dllmod/src/session.cpp	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/emf/src/api_buffs.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_components.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_core.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_events.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_game.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_hits.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_hooks.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_net.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_net_client.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_orders.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_portraits.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_view.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/api_windows.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/buffs_model.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/commands.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/emf_internal.h	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/mods.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/seh.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/settings.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/emf/src/v26_model.cpp	G5b	route	hosted EMF: Gate writes owned emf:<mod> (instance/frame/raw/definition per call), get_component pointer writes attributed by diff at callback end
+native/plugins/enshwick/src/plugin.cpp	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/enshwick/src/tree.h	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/flame/src/plugin.cpp	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/greeneye/include/greeneye/jumppatch.h	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/greeneye/src/hot.cpp	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/greeneye/src/plugin.cpp	G5b	route	hosted foreign DLL loaders: Kiln-implemented host APIs -> Gate raw entries named by mod; the mods' own code best-effort (code_state, hook map, drift)
+native/plugins/set/src/game.cpp	G5b	route	hosted SET: table/resource writes -> Gate definitions/raw entries owned set:<mod>; code patches -> raw patch entries
+native/plugins/set/src/hooks.cpp	G5b	route	hosted SET: table/resource writes -> Gate definitions/raw entries owned set:<mod>; code patches -> raw patch entries
+native/plugins/set/src/lua_api.cpp	G5b	route	hosted SET: table/resource writes -> Gate definitions/raw entries owned set:<mod>; code patches -> raw patch entries
+native/plugins/set/src/plugin.cpp	G5b	route	hosted SET: table/resource writes -> Gate definitions/raw entries owned set:<mod>; code patches -> raw patch entries
+native/plugins/shroudforge/src/host_hooks.cpp	G5b	route	hosted ShroudForge: archive pass named by package (archive journal), voxel/build writes -> Gate actions owned shroudforge:<pkg>, its hooks stay behaviour
+native/plugins/shroudforge/src/key_feed.cpp	G5b	route	hosted ShroudForge: archive pass named by package (archive journal), voxel/build writes -> Gate actions owned shroudforge:<pkg>, its hooks stay behaviour
+native/plugins/shroudforge/src/plugin.cpp	G5b	route	hosted ShroudForge: archive pass named by package (archive journal), voxel/build writes -> Gate actions owned shroudforge:<pkg>, its hooks stay behaviour
+native/plugins/shroudtopia/src/context.cpp	G5b	route	ModContext memory.* -> Gate raw entries owned shroudtopia:<mod>; foreign DLL code itself best-effort
+native/plugins/shroudtopia/src/original_code.h	G5b	route	ModContext memory.* -> Gate raw entries owned shroudtopia:<mod>; foreign DLL code itself best-effort
+native/plugins/shroudtopia/src/original_memcmp.cpp	G5b	route	ModContext memory.* -> Gate raw entries owned shroudtopia:<mod>; foreign DLL code itself best-effort
+native/plugins/shroudtopia/src/plugin.cpp	G5b	route	ModContext memory.* -> Gate raw entries owned shroudtopia:<mod>; foreign DLL code itself best-effort
+native/proxy/dinput8.cpp	G1a	exempt:process plumbing	exempt: process plumbing (before the game runs)
+native/proxy/image_match.h	G1a	exempt:process plumbing	exempt: process plumbing (before the game runs)
+native/samples/gameplay-late/plugin.cpp	G5a	route	rewritten on kiln.gate (raw views, Gate writes)
+native/samples/native-hello/plugin.cpp	G5a	route	rewritten on kiln.gate (raw views, Gate writes)
+native/samples/native-test/plain.cpp	G5a	route	rewritten on kiln.gate (raw views, Gate writes)
+native/services/abilities/abilities.cpp	G10	route	per-cast: impact/native-wrap/sequence events write through the event Gate; instance vars/attrs -> creatureState (G7 binder)
+native/services/abilities/engine.cpp	G10	route	per-cast: impact/native-wrap/sequence events write through the event Gate; instance vars/attrs -> creatureState (G7 binder)
+native/services/abilities/engine.h	G10	route	per-cast: impact/native-wrap/sequence events write through the event Gate; instance vars/attrs -> creatureState (G7 binder)
+native/services/abilities/impact_watch.cpp	G10	route	per-cast: impact/native-wrap/sequence events write through the event Gate; instance vars/attrs -> creatureState (G7 binder)
+native/services/abilities/verify.cpp	G10	route	per-cast: impact/native-wrap/sequence events write through the event Gate; instance vars/attrs -> creatureState (G7 binder)
+native/services/assets/assets.cpp	G12	route	asset registry binder (references, overrides as layers); loaded scalar CAS -> Gate once-writes owned by the caller
+native/services/assets/hooks.cpp	G12	route	asset registry binder (references, overrides as layers); loaded scalar CAS -> Gate once-writes owned by the caller
+native/services/assets/loaded.cpp	G12	route	asset registry binder (references, overrides as layers); loaded scalar CAS -> Gate once-writes owned by the caller
+native/services/assets/loaded_prod.cpp	G12	route	asset registry binder (references, overrides as layers); loaded scalar CAS -> Gate once-writes owned by the caller
+native/services/audio/game.cpp	G15	route	local playback = client-owned kind; sound replacement -> assets registry layer (G12)
+native/services/build/block_engine_win.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/block_runtime.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/build.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/debug.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/internal.h	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/policy.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/props.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/regions.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/seh.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/transient.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/transient_journal.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/build/voxel.cpp	G9	route	build/terrain/props: Gate actions (owner, journal of placed/removed) + worldState fields; keep/release = holds
+native/services/camera/capture.cpp	G15	route	client-owned kind (camera) on the client Gate
+native/services/camera/local.cpp	G15	route	client-owned kind (camera) on the client Gate
+native/services/camera/render_tx.cpp	G15	route	client-owned kind (camera) on the client Gate
+native/services/camera/sampler.cpp	G15	route	client-owned kind (camera) on the client Gate
+native/services/camera/sampler.h	G15	route	client-owned kind (camera) on the client Gate
+native/services/camera/snapshot.h	G15	route	client-owned kind (camera) on the client Gate
+native/services/characters/characters.cpp	G8	route	playerState binder (character identity reads)
+native/services/chat/chat.cpp	G10	route	per-call actions (send/inject) with owner; chat reads as views
+native/services/combat/attr_table.h	G7	route	creatureState.health/attributes/invulnerable binder (once, hold); hits -> per-call actions + event Gate (G10)
+native/services/combat/combat.cpp	G7	route	creatureState.health/attributes/invulnerable binder (once, hold); hits -> per-call actions + event Gate (G10)
+native/services/combat/engine.cpp	G7	route	creatureState.health/attributes/invulnerable binder (once, hold); hits -> per-call actions + event Gate (G10)
+native/services/content/barber.cpp	G6	route	client UI bundle lists (hair/beard): mod-made entries in a client resource
+native/services/content/baserules.hpp	G4	route	boot resource patches/base rules: front-ends for new gen; old gen unchanged
+native/services/content/content.cpp	G4	route	Content.* set/apply/stacks/set_ref: front-ends (old gen: code band as today; new gen: registry edits in load order)
+native/services/content/content.h	G2	route	definitions back-end of the Gate (slots, layers, compare-before-write); bands gain the new-generation band (G2)
+native/services/content/game.cpp	G2	route	definitions back-end of the Gate (slots, layers, compare-before-write); bands gain the new-generation band (G2)
+native/services/content/gamedata_api.cpp	G4	route	gamedata sections (templates, arsenals, sequences, buffs, perks, skills): front-ends; raw fallback
+native/services/content/gamedata_bootpatch.cpp	G4	route	boot resource patches/base rules: front-ends for new gen; old gen unchanged
+native/services/content/gamedata_bootview_eml.cpp	G5b	route	EML archive view: archive-writer rows (named by package)
+native/services/content/gamedata_clones.cpp	G6	route	mod-made entries -> registry AddLike (one definition path); clones keep their store layers
+native/services/content/gamedata_packs.cpp	G4	route	gamedata sections (templates, arsenals, sequences, buffs, perks, skills): front-ends; raw fallback
+native/services/content/gamedata_res.cpp	G12	route	resources by key through kiln.assets: asset registry reads
+native/services/content/newcontent.cpp	G6	route	mod-made entries -> registry AddLike (one definition path); clones keep their store layers
+native/services/content/packs.cpp	G4	route	data packs: old gen unchanged; new gen -> registry edits (pack sections)
+native/services/content/registries.cpp	G3	route	registry entry tables (reads): Kiln reads through registry views
+native/services/content/registry/boot_bridge.cpp	G4	route	boot back-end: front-ends widened (resourcePatches, baseRules, list elements) for new-SDK mods
+native/services/content/registry/limits.cpp	G2	route	hooks registry back-end: stays; its hook value becomes a Gate definitions binder kind
+native/services/content/registry/report.cpp	G14	route	Conflicts model (registry.json writer rows + gate sections)
+native/services/content/registry/stage_service.cpp	G2	route	stage: generation per mod row, two-stack composition
+native/services/content/registry_live.cpp	G2	route	live registry back-end = Gate definitions binder; new-generation band
+native/services/content/store.cpp	G2	route	definitions back-end of the Gate (slots, layers, compare-before-write); bands gain the new-generation band (G2)
+native/services/creature_control/control.cpp	G7	route	creature body control leases -> creatureState holds (owner)
+native/services/creatures/ai.cpp	G11	route	creature AI values -> creatures registry fields (definitions) + creatureState AI (G7)
+native/services/creatures/arsenal.cpp	G3	route	creature templates/arsenals: definitions reads via registry views; arsenal define -> AddLike (G6)
+native/services/creatures/catalog.cpp	G3	route	creature templates/arsenals: definitions reads via registry views; arsenal define -> AddLike (G6)
+native/services/creatures/creatures.cpp	G7	route	creatureState binder (layers per entity, rules, conditions) once/hold with owner
+native/services/creatures/internal.h	G7	route	creatureState binder (layers per entity, rules, conditions) once/hold with owner
+native/services/creatures/layers.cpp	G7	route	creatureState binder (layers per entity, rules, conditions) once/hold with owner
+native/services/creatures/program.cpp	G7	route	creatureState binder (layers per entity, rules, conditions) once/hold with owner
+native/services/creatures/refl.cpp	G7	route	creatureState binder (layers per entity, rules, conditions) once/hold with owner
+native/services/creatures/rules.cpp	G7	route	creatureState binder (layers per entity, rules, conditions) once/hold with owner
+native/services/creatures/seh.cpp	G7	route	creatureState binder (layers per entity, rules, conditions) once/hold with owner
+native/services/decisions/component_changes.cpp	G10	route	per-call decisions (death, pickup, component changes): event Gate writes with owner
+native/services/decisions/death.cpp	G10	route	per-call decisions (death, pickup, component changes): event Gate writes with owner
+native/services/decisions/decisions.cpp	G10	route	per-call decisions (death, pickup, component changes): event Gate writes with owner
+native/services/decisions/pickup.cpp	G10	route	per-call decisions (death, pickup, component changes): event Gate writes with owner
+native/services/decisions/seh.cpp	G10	route	per-call decisions (death, pickup, component changes): event Gate writes with owner
+native/services/decisions/world_gate.h	G10	route	per-call decisions (death, pickup, component changes): event Gate writes with owner
+native/services/engine/engine.cpp	G1a	route	engine write gate + SEH copy: the Gate's ECS/named-service write back-end (kept Kiln-internal)
+native/services/engine/facts_win.cpp	G1a	route	engine write gate + SEH copy: the Gate's ECS/named-service write back-end (kept Kiln-internal)
+native/services/engine/gate.cpp	G1a	route	engine write gate + SEH copy: the Gate's ECS/named-service write back-end (kept Kiln-internal)
+native/services/engine/gate.h	G1a	route	engine write gate + SEH copy: the Gate's ECS/named-service write back-end (kept Kiln-internal)
+native/services/engine/include/kiln_engine_native.h	G1a	route	engine write gate + SEH copy: the Gate's ECS/named-service write back-end (kept Kiln-internal)
+native/services/engine/invoke_win.cpp	G1a	route	engine write gate + SEH copy: the Gate's ECS/named-service write back-end (kept Kiln-internal)
+native/services/engine/memory_win.cpp	G1a	route	engine write gate + SEH copy: the Gate's ECS/named-service write back-end (kept Kiln-internal)
+native/services/gameplay/craft_phase.h	G3	route	recipe/workshop reads -> recipes/stations registry views
+native/services/gameplay/demand_hooks.cpp	G9	route	zones, spawn replacement, build demand: worldState fields + spawns registry (G11) + actions
+native/services/gameplay/entities.cpp	G9	route	zones, spawn replacement, build demand: worldState fields + spawns registry (G11) + actions
+native/services/gameplay/gameplay.cpp	G9	route	zones, spawn replacement, build demand: worldState fields + spawns registry (G11) + actions
+native/services/gameplay/hooks.cpp	G9	route	zones, spawn replacement, build demand: worldState fields + spawns registry (G11) + actions
+native/services/gameplay/intercept.cpp	G9	route	zones, spawn replacement, build demand: worldState fields + spawns registry (G11) + actions
+native/services/gameplay/program.cpp	G9	route	zones, spawn replacement, build demand: worldState fields + spawns registry (G11) + actions
+native/services/gameplay/recipes.cpp	G3	route	recipe/workshop reads -> recipes/stations registry views
+native/services/gameplay/seh.cpp	G9	route	zones, spawn replacement, build demand: worldState fields + spawns registry (G11) + actions
+native/services/items/client_stations.cpp	G15	route	client station cache: client view
+native/services/items/dyes.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/engine.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/equip.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/gear.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/gems.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/items.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/names.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/pide.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/rename_logic.h	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/scale.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/sets.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/stations.cpp	G9	route	bases/stations/sources: actions with owner + stations registry fields (G11)
+native/services/items/storage.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/storage_client_guard.h	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/storage_logic.h	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/items/toolwear.cpp	G10	route	per-use wear: event Gate (owner per use kind) + items.toolWear field (G11)
+native/services/items/toolwear.h	G10	route	per-use wear: event Gate (owner per use kind) + items.toolWear field (G11)
+native/services/items/toolwear_table.cpp	G10	route	per-use wear: event Gate (owner per use kind) + items.toolWear field (G11)
+native/services/items/wear.cpp	G10	route	per-use wear: event Gate (owner per use kind) + items.toolWear field (G11)
+native/services/items/xfer.cpp	G8	route	itemState / inventory binder: gear values, scales, sockets, dyes, names, equip, give/take actions
+native/services/labbot/labbot.cpp	G1a	exempt:lab tier	lab bot player (input, joins): exempt lab-only tier, gate-check allowlist
+native/services/markers/anchors.cpp	G9	route	marker anchors (server entities): Gate actions
+native/services/markers/catalog.cpp	G15	route	client markers/surfaces: client-owned kind
+native/services/markers/surfaces.cpp	G15	route	client markers/surfaces: client-owned kind
+native/services/markers/wire.cpp	G15	route	client markers/surfaces: client-owned kind
+native/services/markers/world_read.cpp	G15	route	client markers/surfaces: client-owned kind
+native/services/net/game.cpp	G1b	route	multiplayer: peers, kick, gates; server/client ownership of Gate views and requests
+native/services/net/lab.cpp	G1b	route	multiplayer: peers, kick, gates; server/client ownership of Gate views and requests
+native/services/net/net.cpp	G1b	route	multiplayer: peers, kick, gates; server/client ownership of Gate views and requests
+native/services/net/steam_messages.cpp	G1b	route	multiplayer: peers, kick, gates; server/client ownership of Gate views and requests
+native/services/npcai/npcai.cpp	G7	route	NPC/creature behaviour state: creatureState fields + per-call actions
+native/services/npcspeech/npcspeech.cpp	G7	route	NPC/creature behaviour state: creatureState fields + per-call actions
+native/services/pacing/pacing.cpp	G10	route	per-call pacing sites: event Gate
+native/services/playeranim/blob.cpp	G15	route	animation states/graph reads (frame views); define_json -> assets registry (G12)
+native/services/playeranim/playeranim.cpp	G15	route	animation states/graph reads (frame views); define_json -> assets registry (G12)
+native/services/playeranim/states.cpp	G15	route	animation states/graph reads (frame views); define_json -> assets registry (G12)
+native/services/players/players.cpp	G8	route	playerState binder: records, state, progression (once/hold); cancel_action -> per-call action
+native/services/players/playerstate.cpp	G8	route	playerState binder: records, state, progression (once/hold); cancel_action -> per-call action
+native/services/players/progression.cpp	G8	route	playerState binder: records, state, progression (once/hold); cancel_action -> per-call action
+native/services/queries/path.cpp	G10	route	per-frame reads (paths, raycasts, entities): Gate frame views
+native/services/queries/queries.cpp	G10	route	per-frame reads (paths, raycasts, entities): Gate frame views
+native/services/queries/seh.cpp	G10	route	per-frame reads (paths, raycasts, entities): Gate frame views
+native/services/queries/seh.h	G10	route	per-frame reads (paths, raycasts, entities): Gate frame views
+native/services/quests/bodyadmit.cpp	G6	route	quest/NPC body definitions: mod-made entries (AddLike) + Kiln-declared registries
+native/services/quests/bodypack.cpp	G6	route	quest/NPC body definitions: mod-made entries (AddLike) + Kiln-declared registries
+native/services/quests/catalog.cpp	G3	route	quest catalog reads: registry views
+native/services/quests/flame.cpp	G9	route	worldState.flameLevel binder (world progress)
+native/services/quests/knowledge.cpp	G8	route	playerState.knowledge binder
+native/services/quests/knowledge_internal.h	G8	route	playerState.knowledge binder
+native/services/quests/native_pack.cpp	G6	route	quest/NPC body definitions: mod-made entries (AddLike) + Kiln-declared registries
+native/services/quests/questbuild.cpp	G6	route	quest/NPC body definitions: mod-made entries (AddLike) + Kiln-declared registries
+native/services/quests/questpack.cpp	G6	route	quest/NPC body definitions: mod-made entries (AddLike) + Kiln-declared registries
+native/services/quests/roster.cpp	G7	route	NPC roster/survivors: creatureState + actions
+native/services/quests/survivors.cpp	G7	route	NPC roster/survivors: creatureState + actions
+native/services/repl/client.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/filter.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/loopback.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/messages.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/msgcore.h	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/repl.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/schema.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/stats.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/track.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/repl/watch.cpp	G10	route	replication filters/messages: per-frame behaviour; writes into game message buffers -> event Gate
+native/services/routines/plan.cpp	G7	route	NPC/creature behaviour state: creatureState fields + per-call actions
+native/services/routines/routines.cpp	G7	route	NPC/creature behaviour state: creatureState fields + per-call actions
+native/services/rules/creative.cpp	G8	route	PlayerRules/creative/flight/noclip: playerState holds + kiln:playerRules declared registry (G13)
+native/services/rules/cursor.cpp	G8	route	PlayerRules/creative/flight/noclip: playerState holds + kiln:playerRules declared registry (G13)
+native/services/rules/flight.cpp	G8	route	PlayerRules/creative/flight/noclip: playerState holds + kiln:playerRules declared registry (G13)
+native/services/rules/noclip.cpp	G8	route	PlayerRules/creative/flight/noclip: playerState holds + kiln:playerRules declared registry (G13)
+native/services/rules/rules.cpp	G8	route	PlayerRules/creative/flight/noclip: playerState holds + kiln:playerRules declared registry (G13)
+native/services/rules/steer.cpp	G8	route	PlayerRules/creative/flight/noclip: playerState holds + kiln:playerRules declared registry (G13)
+native/services/saves/saves.cpp	G1b	route	save events: instance-layer save/load hangs off them
+native/services/screen/pass.cpp	G15	route	client screen effects: client-owned kind
+native/services/settings/game.cpp	G9	route	worldState.settings binder (world-setting values); difficulty registry bounds (owner-calls)
+native/services/settings/settings.cpp	G9	route	worldState.settings binder (world-setting values); difficulty registry bounds (owner-calls)
+native/services/skills/client_view.cpp	G15	route	client skill tree view
+native/services/skills/shadow.cpp	G8	route	playerState progression (nodes, points) binder; tree reads via skills registry (G3)
+native/services/skills/skills.cpp	G8	route	playerState progression (nodes, points) binder; tree reads via skills registry (G3)
+native/services/skills/tree.cpp	G8	route	playerState progression (nodes, points) binder; tree reads via skills registry (G3)
+native/services/spawn/game.cpp	G9	route	spawn/destroy actions with owner; tracked entities
+native/services/spawn/spawn.cpp	G9	route	spawn/destroy actions with owner; tracked entities
+native/services/steamguard/steamguard.cpp	G1b	route	client Steam guard (net plumbing)
+native/services/surfaces/cook/tables.cpp	G15	exempt:offline cook	client surfaces (cook reads files)
+native/services/surfaces/surfaces.cpp	G15	route	client surfaces (cook reads files)
+native/services/time/time.cpp	G9	route	worldState.timeOfDay/timeScale/weather binder: once + hold (time_scale_hold is a hold today)
+native/services/tools/bootstrap.h	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/brush_frame.h	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/held_observer.h	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/history.cpp	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/hooks/build_area.cpp	G9	route	build area reads: worldState views
+native/services/tools/hooks/presentation.cpp	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/hooks/terrain_carve.cpp	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/hooks/terrain_carve.h	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/hooks/terrain_payment.cpp	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/impact_args.h	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/tools/impact_binding.cpp	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
+native/services/types/scan.h	G1a	route	type catalog/reflection reads (Kiln-internal translation); system_set_enabled -> Gate action (G10)
+native/services/types/types.cpp	G1a	route	type catalog/reflection reads (Kiln-internal translation); system_set_enabled -> Gate action (G10)
+native/services/ui/chat_input_probe.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/code_copy_win.h	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/device_merge.h	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/game.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/graphics.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/input.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/menu_footer.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/menu_page.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/menu_scroll.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/ngx_param.h	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/outline.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/popups.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/render.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/upscale.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/vk.cpp	G15	route	client UI/render/input memory: client-owned kind
+native/services/ui/xess_map.h	G15	route	client UI/render/input memory: client-owned kind
+native/services/vfx/boot.cpp	G12	route	VFX definitions -> asset registry; local play = client-owned kind (G15)
+native/services/vfx/cook/fingerprint.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
+native/services/vfx/cook/material.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
+native/services/vfx/cook/pack.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
+native/services/vfx/cook/shader.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
+native/services/vfx/cook/spvlink.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
+native/services/vfx/cook/starter.cpp	G12	exempt:offline cook	offline VFX cook (files only): asset registry sources
+native/services/vfx/core.cpp	G12	route	VFX definitions -> asset registry; local play = client-owned kind (G15)
+native/services/vfx/game.cpp	G12	route	VFX definitions -> asset registry; local play = client-owned kind (G15)
+native/services/world/boot_programs.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/ecs_check.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/ecs_engine.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/ecs_lookup.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/ecs_prod.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/ecs_write_check.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/ecs_write_hold.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/entities.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/foreign.cpp	G10	route	foreign program views (other_read/other_write inside game programs): Gate frame writes with owner
+native/services/world/game_programs.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/layout.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/layout.h	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/programs.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/region_win.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/seh.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/selftest.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/world.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/world_internal.h	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/wraps.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/world/writes.cpp	G10	route	ECS: programs, tracked writes, CAS, named services, wraps: the Gate's frame read/write back-end
+native/services/worldtables/merge.cpp	G11	route	voxel materials -> materials registry
+native/services/worldtables/reflect.cpp	G11	route	voxel materials -> materials registry
+native/services/worldtables/terrain.cpp	G11	route	voxel materials -> materials registry
+native/services/worldtables/worldtables.cpp	G11	route	voxel materials -> materials registry

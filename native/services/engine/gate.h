@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder engine (the engine write gate: the Gate's ECS and named-service back-end)
 // The engine's original write gates, held by a Kiln service on a non-world caller thread (any-thread primitive).
 #pragma once
 #include <cstddef>
