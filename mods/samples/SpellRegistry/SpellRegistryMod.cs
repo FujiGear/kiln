@@ -3,7 +3,8 @@
 // I's release and payment, shortens the cast, speeds up its projectile and makes its explosion push harder; this code makes the
 // Poisoned debuff (game:buff_5f425faf, 5 s in the game) last as long as a setting says when nothing that applies it gives its own
 // time, makes the weakest burn (game:buff_748645cd) burn harder and faster, at game start and again whenever the world loads or the
-// mod is reloaded, and logs what the registry reads.
+// mod is reloaded, and logs what the registry reads. The burn's raw map (buffs.configs, the raw tier) shows one config by the game's
+// id: Kiln proves the edit's read, write and revert, never what the config does.
 #pragma warning disable KILNX031
 using Kiln;
 using Kiln.Registry;
@@ -39,11 +40,14 @@ public sealed class SpellRegistryMod : Mod
             var burn = view.Buffs["game:buff_748645cd"];
             burn.Magnitude = settings.BurnDamage;
             burn.Tick.Interval = TimeSpan.FromSeconds(burn.Tick.Interval.TotalSeconds * 0.75);
+            // raw (at your own risk): every config the burn carries by the game's id, each with its own kind; a time config no named
+            // field names (0xf76e2e08, 0.05 s in the game) is doubled. Its meaning is the burn's program's, not Kiln's to promise.
+            if (burn.Configs[0xf76e2e08] is { Kind: RegistryRawKind.Time, Value: TimeSpan extra }) burn.Configs.Set(0xf76e2e08, extra * 2);
             var cast = view.Abilities["game:attack_player_staff_fixedanim_fireball_fast"];
             var bolt = view.Impacts["game:projectile_player_staff_fireball_1"];
             Log.Info($"Poisoned lasts {poisoned.Duration.TotalSeconds:0} s ({poisoned.Kind}, applied again: {poisoned.Stacking}); the burn deals {burn.Magnitude} " +
                      $"every {burn.Tick.Interval.TotalSeconds:0.00} s; Fireball I's cast releases at {cast.Timing.Release.TotalSeconds:0.00} s and lasts " +
-                     $"{cast.Length.TotalSeconds:0.00} s; its {bolt.Kind} lives {bolt.Lifetime.TotalSeconds:0.0} s");
+                     $"{cast.Length.TotalSeconds:0.00} s; its {bolt.Kind} lives {bolt.Lifetime.TotalSeconds:0.0} s; the burn carries {burn.Configs.Count} raw configs");
         });
     }
 }

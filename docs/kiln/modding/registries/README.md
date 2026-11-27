@@ -49,7 +49,7 @@ registry has a breaking step yet: every schema is 0.1.x (balance 0.1.1 widened a
 | `perks` | every perk: the value it grants, the armour and damage bonus of the simple perks (since 0.2.0-dev.32) | [perks.md](perks.md) |
 | `skills` | the skill tree's nodes: their cost in skill points; levels, kind, class and unlocked ability read-only (since 0.2.0-dev.32) | [skills.md](skills.md) |
 | `stations` | the crafting stations (workbench, production stations, villagers' stations), read-only; a recipe names its station (since 0.2.0-dev.32) | [stations.md](stations.md) |
-| `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval (since 0.2.0-dev.32) | [buffs.md](buffs.md) |
+| `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id (since 0.2.0-dev.32) | [buffs.md](buffs.md) |
 | `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays and applies a buff, how long it lasts (since 0.2.0-dev.32) | [abilities.md](abilities.md) |
 | `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime and push-back; its kind read-only (since 0.2.0-dev.32) | [impacts.md](impacts.md) |
 | `world` | the world's build rules from its scene: no-build zones, the big dungeons' playable areas (since 0.2.0-dev.32) | [world.md](world.md) |
@@ -60,8 +60,8 @@ registry has a breaking step yet: every schema is 0.1.x (balance 0.1.1 widened a
 
 `buffs` and `abilities` (dev.32) are kiln.gamedata's data under Kiln names: the same buffs and sequences a data pack's
 `buffs` / `sequences` sections change by the game's paths ([gamedata.md](../../services/gamedata.md)), which keep working as
-they are; a registry edit is the later layer and wins (reported). They take no raw paths and no entry add or remove (a mod's
-own buffs and abilities are kiln.gamedata clones or blocks). A spell's costs are its item's (`items.manaCost`,
+they are; a registry edit is the later layer and wins (reported). They take no raw paths (a buff's configs are its raw map instead,
+below) and no entry add or remove (a mod's own buffs and abilities are kiln.gamedata clones or blocks). A spell's costs are its item's (`items.manaCost`,
 `items.staminaCost`); `abilities.timing.*` moves the moment of the first event of a kind together with every event of that kind
 at the same moment. Example: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs) (a data pack for
 Fireball I's timing, length, projectile and speed, C# for a buff's duration and a burn's strength).
@@ -95,6 +95,40 @@ server still acts at the new one); a move that keeps the order (earlier, or late
 client gets the new one). `impacts` fields are the server's: it spawns and ends the impacts and applies their push-back.
 `items.launch.*` launches the server's projectile at the new speed; the content sync carries it to Kiln clients like the other item
 fields, and what a vanilla client shows of its own launch is not verified.
+
+**Raw configs: `buffs.configs` (the raw tier, 0.2.0-dev.32).** For power users, every config a buff's record carries, by the
+game's config id, each valued by its own kind on that buff. It is **raw**: what a config does is the buff's program's, and one id
+means different things in different programs (a tick interval in one, a one-time wait in another). Kiln proves on each game build
+that an edit of a key is read, written and taken back, never what the key means (the field's Mapping says "raw"; its regmap row's
+meaning is unproven by design). Use a named field (`magnitude`, `tick.interval`) where one fits; use the raw map at your own risk.
+
+- A read of `configs` gives every key with its kind and value: `{"0x765574f2": {"kind": "time", "value": 0.9}, "0xfe2ff8bc":
+  {"kind": "sint32", "value": 3}, "0xe5254945": {"kind": "enum", "value": "Small", "values": ["None", "Small", "Big"]}}`. Kinds:
+  `sint32` and `uint32` (whole numbers: a fraction is refused with `not_exact`, never rounded), `float`, `time` (seconds), `bool`,
+  `enum` (one of the config's own value names, as the game names them), and the read-only `reference` (a buff, a template, an
+  attribute, a material), `scaled` and `other`. The kind is the record's: one id can be a whole number on one buff and a float on
+  another.
+- An edit names one key, `"field": "configs.0x<8 hex digits>"`, with a value or (for a number kind) a relative op; never the whole
+  map. A buff that does not carry the key refuses the edit (at the stage the whole edit, at an entry point that buff alone): the raw
+  map edits the configs a buff has, it adds none (kiln.gamedata's `buffs` section adds one).
+- **One value, two names.** A key that is the buff's magnitude (its one Sint32 or float config) or its tick interval (the time its
+  program waits on) is that field on that buff: an edit of `configs.0xfe2ff8bc` and one of `magnitude` are one target, composed in
+  the magnitude's chain, the later one wins and Conflicts shows both (the raw writer names its key: registry.json `rawMap`).
+- registry.json marks the raw map's rows `"rawMap"`: a key's own row (`"rawMap": true`), a writer that named a named field by its
+  key (`"rawMap": "configs.0xfe2ff8bc"`), its conflict lines and refused edits; the launcher's Conflicts view shows them as raw.
+- When it applies: every config is copied into the buff as it starts, so the next application takes an edit; a running buff keeps
+  what it started with, and an item that applies the buff with a config of its own (a food, a potion) overrides it.
+
+```json
+{ "registry": { "alter": [
+  { "registry": "buffs", "select": { "id": "game:buff_748645cd" }, "field": "configs.0xf76e2e08", "op": { "mul": 2 } } ] } }
+```
+
+In C#, `BuffEntry.Configs` is a `RegistryRawMap`: `burn.Configs[0xf76e2e08]` is the config (`Kind`, `Value`, `Values`) or null,
+`burn.Configs.Set(0xf76e2e08, TimeSpan.FromSeconds(0.1))` sets it (`Set` takes a number, a `TimeSpan`, a bool or an enum's value
+name, checked against the key's kind). `RegistryEntry.Get("configs.0x...")` and `Set` reach keys by path. The raw map is the
+registry's form of a config edit; round 3's raw entries (game paths and addresses, the Native tier) will see a buff config's game
+path `impactValues.0x<id>` as this key.
 
 **Loot odds and loot levels (`lootRules`, `randomLoot`, 0.2.0-dev.32).** A data pack doubles the world-wide legendary
 weight and gives every enemy and generic-container table two levels more; the tables of the chests placed in the world
@@ -1011,7 +1045,7 @@ the game runs takes effect at the next start, and is safe either way (the same b
 | Tier | What | Promise |
 |---|---|---|
 | Stable | registry schemas, Kiln ids and fields, `Kiln.Registry` C# and data sections, typed blocks, stable registry views | survives game updates: Kiln updates the mapping; frozen by API 1.0.0 |
-| Advanced | raw reflection paths (`raw` in an edit), resource patches, GameFields/GameTypes, boot.GameData keys, advanced registry views | works while the game's names hold; checked and refused per entry, never silent corruption |
+| Advanced | raw reflection paths (`raw` in an edit), raw maps (`buffs.configs`: every config by the game's id, its meaning per key not proven), resource patches, GameFields/GameTypes, boot.GameData keys, advanced registry views | works while the game's names hold; checked and refused per entry, never silent corruption |
 | Native | hooks by address, raw memory, native plugins | the mod's own risk |
 
 Every public surface with its tier, what API 1.0.0 freezes, and how to move a mod up a tier: [tiers.md](../tiers.md). The

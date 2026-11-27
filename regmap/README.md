@@ -101,6 +101,7 @@ and kilnctl adds it to the reflection it dumps). An eventTime row is resolved ov
 over the sorted copy Kiln points the list at after a time change.
 | position | a world position's axis (a signed 64-bit 32.32 fixed-point number, `keen::WorldPosition`'s x, y, z) | metres |
 | flag | a bitmask member; `values` maps one Kiln name to one of its bits, read-only (no writer of one bit yet) | true when that bit is set (creatures.tameable) |
+| configMap | the impact configurations (one path); a raw map's row only, with `"meaning": "unproven"` and `meaningReason` (below) | every config by its id: `{"0x<id>": {kind, value[, values]}}`, a key's value by its kind on that entry (buffs.configs, dev.32 R2d) |
 
 **Hooks registries** (`"kind": "hooks"`, since dev.32: `limits`). Some limits are not data but numbers in the game's code (the
 16 of the altar check, the 50 m of the gifting check). A hooks registry has one entry and no resource; each row's single path
@@ -116,6 +117,16 @@ them by calling the game's function with Kiln's hook answering a probe (P69).
 ones; a read-only field has back-end `none`; a read time that is not traced makes the row unproven, and its field ships the
 cautious `applies` (worldLoad or restart, never now). regmap_check.py fails on a row that breaks it; the native reader
 (`load_dir`) loads such a row as unproven (refused per entry, its reason the rule it breaks) and names it in its errors.
+
+**Raw maps (dev.32 R2d, `buffs.configs`).** A raw map's row (conv `configMap`, a schema field of `"type": "map", "tier": "raw"`)
+maps the entry's configurations as a whole; an edit names one key (`configs.0x765574f2`) and binds the config of that id below
+them (kiln.gamedata's `<configs>.0x<id>`), by the key's kind on that entry: `sint32`, `uint32` (a fraction refused `not_exact`),
+`float`, `time`, `bool`, `enum` (the config's own value names; the row maps none), and the read-only `reference`, `scaled`, `other`.
+A key that is a named field's place on the entry (a row naming one config: `shown`, `program`, `0x<id>`) composes as that field.
+Its mechanics are a mapping like any row's: `ok` in a record when proven. What a key means is the entry's program's and is never
+proven, so the row says `"meaning": "unproven"` with a `meaningReason` in Kiln words (players read it, as a `reason`), only a raw
+map's row may, and a record carries it as `"meaning": {"buffs.configs": "unproven: <meaningReason>"}` (regmap_check.py `--record`,
+kept by kilnctl). In round 3's Gate a raw entry by game path (`raw[game:buffs/<id>/impactValues.0x<id>]`) inside it is this key.
 
 **Reasons are shown to players and mod authors.** A row's `reason` is in Kiln words (the field, what is not known); the
 game's member and type names go in `evidence` only. regmap_check.py refuses a reason that names one.
@@ -277,7 +288,13 @@ leaves the row unproven. Evidence is required only for the kinds
 the build has (coordinator ruling, 2026-11-23): Sint32 configs need a Sint32 whole-number round trip and a fractional Sint32
 probe refused without changing the value or bytes; float configs need a float-config fractional round trip; since dev.32 round 2
 time configs (`"time"`, the raw value in nanoseconds) and enum configs (`"enum"`, the raw value the game's name) need one round
-trip each, and a row of number configs records no time or enum kind. A kind with no
+trip each, and a row of number configs records no time or enum kind. A raw map's row (conv `configMap`, dev.32 R2d) is counted per
+key, not per entry: the suite's `"kinds": {"buffs.configs": {"sint32": 184, "uint32": 11, "float": 161, "time": 43, "enum": 6,
+"reference": 80, "unknown": 0, "notInWorld": 0}}` counts every key of every entry the lab's world holds by its kind (the
+registry's, agreeing with the raw config's type; `notInWorld` counts entries), and kilnctl counts the values export's keys the same
+way; each writable kind the build has needs a sample of its own (`"key": "0x..."`, `configKind`): sint32 and uint32 a whole round
+trip and a named fractional refusal, float a fractional round trip, time, bool and enum one round trip each (an enum key's raw
+value is the game's name the Kiln value already is); the read-only kinds are recorded with their counts, never written. A kind with no
 entry is recorded in the record's `"kinds"` as "none on this build" and does not block the row (a later build that has it
 must prove it); an `unknown` entry, or a suite without counts (all three cases are then required), leaves the row unproven. Refusal samples carry `configKind: "sint32"`, `expectRefused: true`,
 `refused: true`, `refusalCode: "not_exact"` and `refusalReason`; the code is emitted only for a native REFUSED outcome
