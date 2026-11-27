@@ -75,6 +75,8 @@ A value outside the game's own range is set like any other:
     (a client-hosted world keeps it in its save). With the widened bound the game keeps it there.
   - A bound reaches as far as the registry's field does (`float 0..10000`, durations up to 7 days, `flameLevelFogRemoval`
     0 to 255): a value beyond it is set live, kiln.log says how far the game keeps it after a restart.
+  - The game's settings block at the next start then holds the value, and kiln.settings reads it as one (its layout
+    check takes what the game keeps at that start: a 0 or negative duration, a factor above 1000).
   - Only a Kiln mod's value gets a layer (its owner from Kiln.Host). A native plugin's value is set live as well; at the
     next start the game takes it back into its range.
 - **For mods only.** An operator's changes keep their ranges: the game's own admin menu keeps the game's bounds; the

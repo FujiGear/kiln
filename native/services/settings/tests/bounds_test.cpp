@@ -214,6 +214,27 @@ int main() {
                   "a Reset back inside the range drops the mod's widening");
         }
 
+        // ---- review of OWNER-CALLS: the layout check at start takes every value Kiln let a mod set and the game kept (a 0 or
+        // negative duration a mod set, with its lowered min, turned kiln.settings off at the next start: "does not look like
+        // GameSettings")
+        {
+            auto D = [](double ns) { KilnSettingValue v{}; v.kind = KILN_SETTING_DURATION; v.integer = static_cast<int64_t>(ns); v.number = ns; return v; };
+            CHECK(kset::plausible_number(KILN_SETTING_DURATION, 120e9, 3600e9, 3600e9, D(1800e9)), "a 30 min day");
+            CHECK(!kset::plausible_number(KILN_SETTING_DURATION, 120e9, 3600e9, 3600e9, D(0)),
+                  "a 0 day the game would not keep: not a settings block");
+            CHECK(kset::plausible_number(KILN_SETTING_DURATION, 0, 3600e9, 3600e9, D(0)), "a 0 day the game keeps (a mod lowered its min)");
+            CHECK(kset::plausible_number(KILN_SETTING_DURATION, -5e9, 3600e9, 3600e9, D(-5e9)), "a negative day the game keeps");
+            CHECK(!kset::plausible_number(KILN_SETTING_DURATION, -5e9, 3600e9, 3600e9, D(-6e9)), "below what the game keeps");
+            CHECK(kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 8, 2.5, F(8)) && kset::plausible_number(KILN_SETTING_FLOAT, -3, 2.5, 2.5, F(-3)),
+                  "a factor the game keeps through a widened bound, above or below its range");
+            CHECK(!kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 2.5, 2.5, F(NAN)), "NaN is never a setting");
+            // how far the registry's bound field reaches is not what a world can hold (it reaches a float32's limit once the owner's
+            // wider bounds are in); what the game keeps at this start is (a 5000 the game would take back to 2.5 is no settings block)
+            CHECK(!kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 2.5, 2.5, F(5000)) && kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 6000, 2.5, F(5000)) &&
+                      kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 3e38, 2.5, F(3e38)) && kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 2.5, 2.5, F(900)),
+                  "a factor: up to 1000, or up to what the game keeps at this start");
+        }
+
         // ---- how far a bound field reaches (kiln.registry's schema_json)
         const std::string schema = R"({"registrySchema": 1, "registries": {"difficulty": {"version": "0.1.0", "fields": {
             "enemyDamageFactor.max": {"applies": "restart", "min": 0, "max": 10000}, "dayTimeDuration.max": {"min": 0, "max": 604800}}}}})";

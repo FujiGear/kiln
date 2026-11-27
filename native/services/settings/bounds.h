@@ -87,6 +87,14 @@ bool note(Store& store, const std::string& mod, const std::string& setting, cons
 // value; a mod with none gets none (the world's own value may be outside the range only through another mod's widening).
 bool note_reset(Store& store, const std::string& mod, const std::string& setting, const std::optional<Widening>& w);
 
+// A value of a setting of `kind` the settings block may plausibly hold at a start (try_init's layout check, before kiln.settings
+// writes anything): a number inside generous fixed bounds, or inside what the game keeps at this start (kept_min..kept_max:
+// the game's range with Kiln's layers for mods' values; the game takes a world's value into it when it reads the settings);
+// max: the game's own max. Not how far the registry's bound field reaches (that is no evidence of the layout, and with bounds that
+// reach their type's own limit it would let any float through). Durations in ns. Kinds other than FLOAT and DURATION: true (the caller checks switches and
+// options).
+bool plausible_number(uint32_t kind, double kept_min, double kept_max, double max, const KilnSettingValue& v);
+
 // A field's range in kiln.registry's schema_json ({"registries": {"difficulty": {"fields": {"<field>": {"min", "max"}}}}}).
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi);
 

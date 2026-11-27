@@ -231,15 +231,8 @@ bool accept(const Setting& s, const KilnSettingValue& in, uint32_t flags, KilnSe
 bool plausible(const Setting& s, const KilnSettingValue& v) {
     switch (s.kind) {
         case KILN_SETTING_BOOL: return v.integer == 0 || v.integer == 1;
-        // a factor the registry's bounds allow (difficulty.<setting>.max up to 10000; with Kiln's layers for mods' values, what
-        // the game keeps at this start) is a value a world can hold
-        case KILN_SETTING_FLOAT:
-            return std::isfinite(v.number) && v.number >= std::fmin(0.0, s.kept_min) - 1e-6 &&
-                   v.number <= std::fmax(std::fmax(1000.0, s.field_hi), std::fmax(s.max, s.kept_max)) + 1e-6;
         case KILN_SETTING_ENUM: return option_of(s, v.integer) != nullptr;
-        case KILN_SETTING_DURATION:  // 10 days, or what the game keeps at this start
-            return v.integer > 0 && static_cast<double>(v.integer) <= std::fmax(864000000000000.0, std::fmax(s.max, s.kept_max));
-        default: return true;
+        default: return plausible_number(s.kind, s.kept_min, s.kept_max, s.max, v);  // bounds.cpp
     }
 }
 

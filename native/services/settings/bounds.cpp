@@ -221,6 +221,22 @@ bool note_reset(Store& store, const std::string& mod, const std::string& setting
     return note(store, mod, setting, w);
 }
 
+bool plausible_number(uint32_t kind, double kept_min, double kept_max, double max, const KilnSettingValue& v) {
+    switch (kind) {
+        // 0 to 1000, or what the game keeps at this start (its range with Kiln's layers for mods' values: a world's Custom value is
+        // inside it once the game read the settings)
+        case KILN_SETTING_FLOAT:
+            return std::isfinite(v.number) && v.number >= std::fmin(0.0, kept_min) - 1e-6 &&
+                   v.number <= std::fmax(1000.0, std::fmax(max, kept_max)) + 1e-6 * std::fmax(1.0, std::fabs(kept_max));
+        // 1 ns to 10 days, or what the game keeps at this start (review of OWNER-CALLS: a mod's 0 or negative day, kept through its
+        // lowered min, is a value the world holds)
+        case KILN_SETTING_DURATION:
+            return static_cast<double>(v.integer) >= std::fmin(1.0, kept_min) &&
+                   static_cast<double>(v.integer) <= std::fmax(864000000000000.0, std::fmax(max, kept_max));
+        default: return true;
+    }
+}
+
 bool schema_range(const std::string& schema, const std::string& registry, const std::string& field, double* lo, double* hi) {
     const nlohmann::json doc = nlohmann::json::parse(schema, nullptr, false);
     if (!doc.is_object() || !doc.contains("registries") || !doc["registries"].is_object()) return false;
