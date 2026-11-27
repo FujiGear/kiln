@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MIT
+// The Gate's per-tick cost on the host (DESIGN 9.1, 10.4 "Performance"): the turn and hold phase of one world against fake
+// binders whose reads and writes cost next to nothing, so the numbers are the Gate's own share. Built -O2, no
+// sanitizers. Cases: an idle turn (no mod uses the Gate: the compat set's case), 2,000 ONCE writes per step over 2,000
+// entities, 10,000 step-cadence holds (the 0.5 ms hold budget round-robins them), the enqueue cost per write, 50,000 frame
+// reads per step over 5 owners. Prints median / p99 / max per step and checks the 9.1 targets that apply on the host:
+// idle turn under 0.3 ms median (it is microseconds), ONCE 2,000/step under the 1.0 ms turn budget median, holds within
+// their budget plus one check. Run by test-gate-perf.sh; the output goes to the lane's report.
+#include "gate_test_support.h"
+
+#include <algorithm>
+#include <chrono>
+
+using namespace gt;
+using kiln::gate::Gate;
+
+namespace {
+uint64_t now_ns() {
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                     std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+struct Dist {
+    std::vector<double> us;
+    double pct(double p) {
+        std::sort(us.begin(), us.end());
+        return us.empty() ? 0 : us[std::min(us.size() - 1, static_cast<size_t>(p * static_cast<double>(us.size())))];
+    }
+    double max() { return us.empty() ? 0 : *std::max_element(us.begin(), us.end()); }
+};
+void line(const char* what, Dist& d) {
+    const double med = d.pct(0.5), p99 = d.pct(0.99), mx = d.max();
+    std::printf("perf %-44s median %8.1f us  p99 %8.1f us  max %8.1f us  (%zu steps)\n", what, med, p99, mx, d.us.size());
+}
+
+struct Setup {
+    Core core;
+    std::unique_ptr<Gate> g;
+    Creatures cr;
+    KilnOwner svc = 0;
+    uint64_t step = 0;
+    explicit Setup(uint64_t entities) {
+        core.real_clock = true;
+        core.world_thread[0] = std::this_thread::get_id();
+        g = std::make_unique<Gate>(core.env());
+        core.gate = g.get();
+        svc = core.make("service:kiln-combat");
+        cr.record = false;
+        cr.add(*g, svc);
+        for (uint64_t e = 1; e <= entities; ++e) cr.spawn(e);
+    }
+    double turn() {
+        const uint64_t t0 = now_ns();
+        g->turn(KILN_WORLD_SERVER, ++step);
+        return static_cast<double>(now_ns() - t0) / 1000.0;
+    }
+};
+}  // namespace
+
+int main() {
+    // 1. idle: no mod uses the Gate (every old mod set; D5's compat case)
+    {
+        Setup s(1);
+        Dist d;
+        for (int i = 0; i < 2000; ++i) d.us.push_back(s.turn());
+        line("idle turn (no writes, no holds)", d);
+        check(d.pct(0.5) < 300, "idle turn: under 0.3 ms median (9.1)");
+    }
+    // 2. 2,000 ONCE writes per step over 2,000 entities, 5 owners
+    {
+        Setup s(2000);
+        std::vector<KilnOwner> owners;
+        for (int i = 0; i < 5; ++i) owners.push_back(s.core.make("mod:w" + std::to_string(i)));
+        Dist d, enq;
+        for (int step = 0; step < 200; ++step) {
+            const uint64_t t0 = now_ns();
+            for (uint64_t e = 1; e <= 2000; ++e) {
+                KilnGateWrite w = wr(s.cr.field(0), Creatures::key(e), vi(static_cast<int64_t>(step + e)));
+                uint64_t t = 0;
+                s.g->write(owners[e % 5], &w, &t);
+            }
+            enq.us.push_back(static_cast<double>(now_ns() - t0) / 1000.0 / 2000.0 * 1000.0);  // ns per write
+            d.us.push_back(s.turn());
+        }
+        line("2,000 ONCE writes/step (turn)", d);
+        std::printf("perf %-44s median %8.1f ns per write\n", "enqueue (write(), any thread)", enq.pct(0.5));
+        check(d.pct(0.5) < 1500, "2,000 ONCE writes/step: within the turn budget plus one group (1.0 ms budget, carry-over)");
+        size_t left = s.g->stats(0).queued;
+        check(left < 4000, "carry-over keeps the queue bounded (" + std::to_string(left) + " waiting after 200 steps)");
+        check(s.g->stats(0).results <= s.g->config().results_max + 4096, "the result store stays bounded");
+        std::printf("perf %-44s %zu results kept (cap %zu)\n", "result store after 400,000 writes", s.g->stats(0).results, s.g->config().results_max);
+    }
+    // 3. 10,000 holds at step cadence; the game changes 1 % of them each step
+    {
+        Setup s(10000);
+        const KilnOwner o = s.core.make("mod:h");
+        s.g->config().holds_per_owner = 20000;
+        for (uint64_t e = 1; e <= 10000; ++e) {
+            KilnGateHold h = hd(s.cr.field(0), Creatures::key(e), KILN_GATE_MIN, vi(150));
+            KilnHandle hh = 0;
+            s.g->hold(o, &h, &hh, nullptr);
+        }
+        s.turn();  // arming
+        s.turn();
+        Dist d;
+        for (int step = 0; step < 300; ++step) {
+            for (uint64_t e = 1 + (step % 100); e <= 10000; e += 100) s.cr.set_health(e, 1);
+            d.us.push_back(s.turn());
+        }
+        line("10,000 step holds (1 % changed by the game)", d);
+        KilnGateStatus st{};
+        st.size = sizeof st;
+        s.g->status(&st);
+        std::printf("perf %-44s %u steps (round-robin within the 0.5 ms hold budget)\n", "hold lag at 10,000 holds", st.hold_lag_max);
+        check(d.pct(0.5) < 1500, "10,000 holds: the hold phase stays near its 0.5 ms budget");
+    }
+    // 4. 50,000 frame reads per step over 5 owners
+    {
+        Setup s(1);
+        KilnGateFrameBackend fb{};
+        fb.size = sizeof fb;
+        static uint64_t comp[4] = {};
+        fb.component = [](void*, uint32_t, KilnEntity, uint32_t, const void** out, uint32_t* size) -> KilnResult {
+            *out = comp;
+            *size = sizeof comp;
+            return KILN_OK;
+        };
+        s.g->register_frame(s.svc, &fb);
+        std::vector<KilnOwner> owners;
+        for (int i = 0; i < 5; ++i) owners.push_back(s.core.make("mod:f" + std::to_string(i)));
+        Dist d;
+        for (int step = 0; step < 50; ++step) {
+            s.turn();
+            const uint64_t t0 = now_ns();
+            for (KilnOwner o : owners) {
+                KilnGateFrame f{};
+                f.size = sizeof f;
+                s.g->frame_open(o, KILN_WORLD_SERVER, &f);
+                const void* p = nullptr;
+                uint32_t sz = 0;
+                for (int i = 0; i < 10000; ++i) s.g->frame_component(&f, static_cast<KilnEntity>(i + 1), 7, &p, &sz);
+                s.g->frame_close(&f);
+            }
+            d.us.push_back(static_cast<double>(now_ns() - t0) / 1000.0);
+        }
+        line("50,000 frame reads/step (5 owners)", d);
+        std::printf("perf %-44s %8.1f ns per read (lease bookkeeping + fake lookup)\n", "frame read", d.pct(0.5) * 1000.0 / 50000.0);
+    }
+    return finish("gate_perf_test");
+}

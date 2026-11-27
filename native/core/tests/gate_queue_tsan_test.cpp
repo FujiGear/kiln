@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+// ThreadSanitizer suite of the Gate's queue and turn (src/services/gate_core.cpp): producer threads write, hold, release
+// and commit transactions while the world thread runs turns and reader threads take results, status, journals and the
+// report; owners are revoked meanwhile. Checks: no data race (TSan), every ticket gets a final result, per-owner FIFO
+// within a field (each producer's last write wins on its own entity), and nothing deadlocks. Run by test-gate-tsan.sh.
+#include "gate_test_support.h"
+
+#include <random>
+
+using namespace gt;
+using kiln::gate::Gate;
+
+int main() {
+    Core core;
+    core.real_clock = true;
+    Gate g(core.env());
+    core.gate = &g;
+    Creatures cr;
+    const KilnOwner svc = core.make("service:kiln-combat");
+    cr.add(g, svc);
+    constexpr int kProducers = 6, kWrites = 2000;
+    for (uint64_t e = 1; e <= kProducers + 2; ++e) cr.spawn(e);
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> step{0};
+    std::vector<KilnOwner> owners;
+    for (int p = 0; p < kProducers; ++p) owners.push_back(core.make("mod:p" + std::to_string(p)));
+    std::atomic<bool> go{false};
+    std::thread world([&] {
+        while (!go.load()) std::this_thread::yield();
+        while (!stop.load()) {
+            g.turn(KILN_WORLD_SERVER, step.fetch_add(1) + 1);
+            std::this_thread::yield();
+        }
+        for (int i = 0; i < 50; ++i) g.turn(KILN_WORLD_SERVER, step.fetch_add(1) + 1);  // drain
+    });
+    core.world_thread[0] = world.get_id();  // before any thread asks (the go flag orders it for the world thread)
+    go = true;
+    std::vector<std::vector<uint64_t>> tickets(kProducers);
+    std::vector<std::thread> producers;
+    for (int p = 0; p < kProducers; ++p)
+        producers.emplace_back([&, p] {
+            std::mt19937 rng(p);
+            const KilnOwner o = owners[p];
+            for (int i = 1; i <= kWrites; ++i) {
+                KilnGateWrite w = wr(cr.field(0), Creatures::key(p + 1), vi(i));
+                uint64_t t = 0;
+                if (g.write(o, &w, &t) == KILN_OK) tickets[p].push_back(t);
+                if (i % 97 == 0) {
+                    KilnGateHold h = hd(cr.field(1), Creatures::key(p + 1), KILN_GATE_MIN, vf(static_cast<double>(rng() % 50)));
+                    KilnHandle hh = 0;
+                    if (g.hold(o, &h, &hh, nullptr) == KILN_OK && rng() % 2) g.release(o, hh, KILN_GATE_REMOVAL_DEFAULT);
+                }
+                if (i % 211 == 0) {
+                    uint64_t txn = 0, a = 0, b = 0, tt = 0;
+                    g.txn_begin(o, &txn);
+                    KilnGateWrite x = wr(cr.field(1), Creatures::key(kProducers + 1), vf(1.0 * i));
+                    x.txn = txn;
+                    g.write(o, &x, &a);
+                    KilnGateWrite y = wr(cr.field(3), Creatures::key(kProducers + 1), vi(i));
+                    y.txn = txn;
+                    g.write(o, &y, &b);
+                    g.txn_commit(o, txn, &tt);
+                }
+            }
+        });
+    std::thread readers([&] {
+        while (!stop.load()) {
+            KilnGateStatus st{};
+            st.size = sizeof st;
+            g.status(&st);
+            report(g);
+            journal(g, "creatureState[e:1.1].health");
+            KilnContentValue v{};
+            const KilnGateKey k = Creatures::key(1);
+            g.read(1, cr.field(0), &k, &v);
+            KilnGateResult r{};
+            r.size = sizeof r;
+            g.result(1, &r);
+            std::vector<kiln::gate::Record> recs;
+            g.for_each_record(0, true, [&](const kiln::gate::Record& x) { recs.push_back(x); });
+        }
+    });
+    // a revoke and a sub-owner race the producers
+    std::thread revoker([&] {
+        for (int i = 0; i < 20; ++i) {
+            const KilnOwner o = core.make("mod:short" + std::to_string(i));
+            KilnOwner sub = 0;
+            g.bind_foreign(o, ks("emf"), ks("pkg"), &sub);
+            KilnGateWrite w = wr(cr.field(0), Creatures::key(kProducers + 2), vi(i));
+            uint64_t t = 0;
+            g.write(sub, &w, &t);
+            core.revoke(o);
+        }
+    });
+    for (auto& t : producers) t.join();
+    revoker.join();
+    stop = true;
+    world.join();
+    readers.join();
+    // every ticket final; each producer's own entity ends at its last write (FIFO within a field per owner)
+    size_t open = 0, total = 0;
+    for (int p = 0; p < kProducers; ++p)
+        for (uint64_t t : tickets[p]) {
+            KilnGateResult r{};
+            r.size = sizeof r;
+            if (g.result(t, &r) == KILN_OK) {
+                ++total;
+                open += r.outcome == KILN_GATE_QUEUED || r.outcome == KILN_GATE_PENDING;
+            }
+        }
+    check(total > 0 && open == 0, "every ticket has a final result (" + std::to_string(total) + " checked)");
+    bool fifo = true;
+    for (int p = 0; p < kProducers; ++p) fifo &= cr.get(p + 1).health == kWrites;
+    check(fifo, "per owner, the last write of a field wins (FIFO kept across threads and turns)");
+    check(g.stats(0).queued == 0, "the queue drained");
+    return finish("gate_queue_tsan_test");
+}
