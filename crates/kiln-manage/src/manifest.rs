@@ -242,6 +242,10 @@ pub struct KilnBuild {
     pub version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
+    /// The mod API version of the Kiln.Api the mod compiled against (`"kilnBuild": {"api"}`, Kiln.Sdk since the Gate,
+    /// 0.2.0-dev.32 round 3): a signal of the mod's generation (gate_generation). None when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<String>,
 }
 
 impl KilnBuild {
@@ -252,7 +256,7 @@ impl KilnBuild {
             return None;
         }
         let created = created.map(str::trim).filter(|c| is_utc_time(c)).map(str::to_string);
-        Some(KilnBuild { version: version.to_string(), created })
+        Some(KilnBuild { version: version.to_string(), created, api: None })
     }
 
     /// KilnBuild.IsNewerThan: by the semantic version, then by the commit time when both have one, else by the day in the
@@ -501,10 +505,10 @@ const RESERVED: [&str; 6] = ["kiln", "kiln.api", "game", "enshrouded", "native",
 /// Manifest.NativeNamespacePrefix: kiln.mod-values gives every native owner "native." plus a hash of its name as its
 /// namespace, and a mod's manifest id is its namespace, so ids starting with it are refused.
 const NATIVE_NAMESPACE_PREFIX: &str = "native.";
-const KNOWN: [&str; 29] = [
+const KNOWN: [&str; 30] = [
     "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
     "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
-    "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems",
+    "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates", "steamMessages", "systems", "gate",
 ];
 
 fn id_rule(s: &str) -> bool {
@@ -770,7 +774,17 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         }
         if kiln_build.is_none() {
             warnings.push(r#"kilnBuild must be {"version": "<semver>+<build>", "created": "<UTC time>"} (ignored)"#.to_string());
+        } else if let Some(a) = kb.get("api").filter(|n| !n.is_null()) {
+            // the Gate: the mod API the mod compiled against (Kiln.Sdk since 0.2.0-dev.32 round 3); one that is not a version is left out
+            match a.as_str().map(str::trim).filter(|t| SemVersion::try_parse(t).is_some()) {
+                Some(t) => kiln_build.as_mut().unwrap().api = Some(t.to_string()),
+                None => warnings.push(r#"kilnBuild.api must be the mod API version the mod compiled against, e.g. "0.2.29" (ignored)"#.to_string()),
+            }
         }
+    }
+    // the Gate (0.2.0-dev.32 round 3): "gate": 0 or 1, never a reason to refuse a mod (Manifest.cs, the same text)
+    if root.get("gate").is_some_and(|g| !g.is_null()) && gate_member(&root).is_none() {
+        warnings.push("gate must be 0 (built before the Gate) or 1 (built for it) (ignored)".to_string());
     }
     // "native" (since 0.2.0-dev.32) is the newer name of "advanced": hooks, symbols and raw memory, the Native tier
     // (docs/kiln/modding/tiers.md). Either opts in; both must agree (Manifest.cs, the same texts).
@@ -835,6 +849,164 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
         updates,
         warnings,
     })
+}
+
+// ---- the Gate (0.2.0-dev.32 round 3, DESIGN 3.3): a mod's generation ----
+// Port of managed/Kiln.Host/GateGeneration.cs and native/services/content/registry/stage_generation.h; all three run
+// native/services/content/tests/gate_generation_cases.json. 0 = built before the Gate (relative ops keep a game-value base:
+// today's numbers), 1 = built for it (they stack on the value beneath). The first signal that answers decides: "gate": 0 | 1
+// as written; "kilnBuild": {"api"} >= GATE_SWITCH_API; a mod of data only whose apiVersion's lower bound >= GATE_SWITCH_API;
+// else 0. native.json: "gate" as written, else 0.
+
+/// The mod API version of the release that ships the Gate (work-f4 sets it at release: this, GateGeneration.SwitchApi,
+/// stage_generation.h kSwitchApi and gate_generation_cases.json in one change).
+pub const GATE_SWITCH_API: &str = "0.2.29";
+
+/// A version as the rules compare it: (major, minor, patch, release?) — a pre-release below its release; wildcards read 0.
+type GateVer = (u64, u64, u64, bool);
+
+fn gate_ver(text: &str) -> Option<GateVer> {
+    let mut s = text.split('+').next().unwrap_or("");
+    let mut release = true;
+    if let Some(dash) = s.find('-') {
+        if dash + 1 >= s.len() {
+            return None;
+        }
+        release = false;
+        s = &s[..dash];
+    }
+    let mut parts = [0u64; 3];
+    let mut rest = s;
+    for i in 0..3 {
+        let (p, more) = match rest.find('.') {
+            Some(d) => (&rest[..d], Some(&rest[d + 1..])),
+            None => (rest, None),
+        };
+        if matches!(p, "x" | "X" | "*") {
+            return Some((parts[0], parts[1], parts[2], release));
+        }
+        if p.is_empty() || p.len() > 9 || !p.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        parts[i] = p.parse().ok()?;
+        match more {
+            None => return Some((parts[0], parts[1], parts[2], release)),
+            Some(m) if i < 2 => rest = m,
+            Some(_) => return None,
+        }
+    }
+    Some((parts[0], parts[1], parts[2], release))
+}
+
+/// The lowest version a range admits, by its text: the smallest over the || alternatives of the largest lower bound in each
+/// (bare versions, comparators, ^ ~ =, hyphen ranges, wildcards, Maven intervals; an exclusive lower bound counts as its
+/// version). None: not a range these rules read.
+fn gate_floor(text: &str) -> Option<GateVer> {
+    const OPS: [&str; 7] = [">=", "<=", ">", "<", "=", "^", "~"];
+    let ws: &[char] = &[' ', '\t', '\r', '\n'];
+    let mut floor: Option<GateVer> = None;
+    for raw in text.split("||") {
+        let alt = raw.trim_matches(ws);
+        if alt.is_empty() {
+            return None;
+        }
+        let mut lo: GateVer = (0, 0, 0, true);
+        if alt.starts_with('[') || alt.starts_with('(') {
+            let mut low: Option<GateVer> = None;
+            let b = alt.as_bytes();
+            let mut at = 0;
+            while at < b.len() {
+                if b[at] == b' ' || b[at] == b',' {
+                    at += 1;
+                    continue;
+                }
+                if b[at] != b'[' && b[at] != b'(' {
+                    return None;
+                }
+                let close = at + alt[at..].find([']', ')'])?;
+                let inner = &alt[at + 1..close];
+                let a = inner.split(',').next().unwrap_or("").trim_matches(ws);
+                let v = if a.is_empty() { (0, 0, 0, true) } else { gate_ver(a)? };
+                if low.is_none_or(|l| v < l) {
+                    low = Some(v);
+                }
+                at = close + 1;
+            }
+            lo = low?;
+        } else if alt != "*" {
+            let mut tokens: Vec<String> = alt.split([' ', ',', '\t']).filter(|t| !t.is_empty()).map(str::to_string).collect();
+            let mut i = 0;
+            while i + 1 < tokens.len() {
+                if OPS.contains(&tokens[i].as_str()) {
+                    let next = tokens.remove(i + 1);
+                    tokens[i].push_str(&next);
+                }
+                i += 1;
+            }
+            let mut i = 0;
+            while i < tokens.len() {
+                let t = &tokens[i];
+                if i + 2 < tokens.len() && tokens[i + 1] == "-" {
+                    let h = gate_ver(t)?;
+                    gate_ver(&tokens[i + 2])?;
+                    if lo < h {
+                        lo = h;
+                    }
+                    i += 3;
+                    continue;
+                }
+                let op = OPS.iter().find(|o| t.starts_with(**o)).copied().unwrap_or("");
+                let ver = &t[op.len()..];
+                if !(ver == "*" && op.is_empty()) {
+                    let p = gate_ver(ver)?;
+                    if op != "<" && op != "<=" && lo < p {
+                        lo = p;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if floor.is_none_or(|f| lo < f) {
+            floor = Some(lo);
+        }
+    }
+    floor
+}
+
+fn at_least_switch(v: GateVer) -> bool {
+    gate_ver(GATE_SWITCH_API).is_some_and(|s| v >= s)
+}
+
+/// "gate" as written: 0 or 1 (an integer); anything else is no answer.
+fn gate_member(root: &Node) -> Option<u8> {
+    match root.get("gate").and_then(Node::as_number).and_then(|n| n.parse::<i64>().ok()) {
+        Some(0) => Some(0),
+        Some(1) => Some(1),
+        _ => None,
+    }
+}
+
+/// A kiln.mod.json's generation (GateGeneration.Of): 0 or 1. Err: the manifest is not one Kiln loads.
+pub fn gate_generation(text: &str) -> Result<u8> {
+    let m = parse_kiln(text)?;
+    let root = jsonc::parse_tree(text).map_err(|e| Error::new(ErrorCode::Parse, format!("{KILN_MANIFEST}: not valid JSON ({e})")))?;
+    if let Some(g) = gate_member(&root) {
+        return Ok(g);
+    }
+    if m.kiln_build.as_ref().and_then(|b| b.api.as_deref()).and_then(gate_ver).is_some_and(at_least_switch) {
+        return Ok(1);
+    }
+    if m.entry_assembly.is_empty() && gate_floor(m.api_version.trim()).is_some_and(at_least_switch) {
+        return Ok(1);
+    }
+    Ok(0)
+}
+
+/// A native.json's generation: "gate" as written, else 0. Err: not a native.json Kiln loads.
+pub fn native_gate_generation(text: &str) -> Result<u8> {
+    parse_native(text)?;
+    let root = jsonc::parse_tree(text).map_err(|e| Error::new(ErrorCode::Parse, format!("{NATIVE_MANIFEST}: not valid JSON ({e})")))?;
+    Ok(gate_member(&root).unwrap_or(0))
 }
 
 /// File.ReadAllText: a BOM picks the encoding (UTF-8, UTF-16 LE/BE, UTF-32 LE), else UTF-8 (invalid bytes become
@@ -1173,6 +1345,39 @@ pub fn read_native(dir: &Path) -> Result<NativeManifest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Gate: the cases Kiln.Host.Tests (GateGenerationTests) and kiln.content's registry_stage_generation_test run.
+    #[test]
+    fn gate_generation_agrees_with_the_shared_cases() {
+        let cases: serde_json::Value =
+            serde_json::from_str(include_str!("../../../native/services/content/tests/gate_generation_cases.json")).unwrap();
+        assert_eq!(cases["switchApi"], GATE_SWITCH_API);
+        let mut n = 0;
+        for c in cases["cases"].as_array().unwrap() {
+            let want = c["generation"].as_u64().unwrap() as u8;
+            let got = if let Some(m) = c.get("manifest") {
+                gate_generation(&m.to_string())
+            } else {
+                native_gate_generation(&c["native"].to_string())
+            };
+            assert_eq!(got.as_ref().ok(), Some(&want), "case {}: {got:?}", c["name"]);
+            n += 1;
+        }
+        assert!(n >= 25, "{n} cases");
+    }
+
+    #[test]
+    fn gate_and_kiln_build_api_are_read_with_the_hosts_warnings() {
+        let m = parse_kiln(r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "gate": 1, "kilnBuild": {"version": "0.2.0-dev+20261128.0f0f0f0", "api": "0.2.29"}}"#).unwrap();
+        assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+        assert_eq!(m.kiln_build.as_ref().and_then(|b| b.api.as_deref()), Some("0.2.29"));
+        let bad = parse_kiln(r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "gate": "yes", "kilnBuild": {"version": "0.2.0-dev", "api": "soon"}}"#).unwrap();
+        assert!(bad.warnings.iter().any(|w| w.starts_with("gate must be 0")), "{:?}", bad.warnings);
+        assert!(bad.warnings.iter().any(|w| w.starts_with("kilnBuild.api must be")), "{:?}", bad.warnings);
+        assert_eq!(gate_generation(r#"{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "gate": "yes"}"#).unwrap(), 0);
+        assert_eq!(gate_floor("0.2.20 - 0.2.24 || >=0.2.29"), gate_ver("0.2.20"));
+        assert_eq!(gate_floor("<0.3"), Some((0, 0, 0, true)));
+    }
 
     fn b(v: &str, c: Option<&str>) -> KilnBuild {
         KilnBuild::from_parts(v, c).unwrap()
