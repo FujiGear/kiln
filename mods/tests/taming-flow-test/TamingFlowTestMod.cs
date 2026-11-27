@@ -12,8 +12,20 @@
 //                            interaction host (the trigger context of the bot's ActorInput, the input the game reads in
 //                            the coming step); the sequence's SyncedSequenceEvent makes the dog play its own pet sequence
 //   tf petstep ID            NativeTaming.PetStep(ID, the bot): the server plays the dog's pet sequence itself
-//   tf actor                 the bot's Actor: its sequence and interaction host
+//   tf actor                 the bot's Actor: its action's sequence, interaction host and offer, start time, playback
+//                            state and running sequence (does the host stay after the pet interaction ends?)
 //   tf destroy ID            removes an entity this mod spawned
+// Added by the review of TAME-2 (out/review-tame-2):
+//   tf accept ID             only the accept of the dog's offer (Gameplay.Inject.Interact), nothing played
+//   tf petfor ID STEAMID     NativeTaming.PetStep(ID, a player who is not in game): must be refused, nothing played
+//   tf hook keep|remove|off  NativeTaming.Hook on game:animal_wildlife_dog_*: logs its calls, answers Keep or Remove
+//   tf exists ID             whether the entity is there, and IsTame
+//   tf inv                   the bot's slots of the bait and of Material_T1_Metal_Scraps (slot, item, count)
+//   tf max ITEM              the item's stack size
+//   tf give ITEM N [SLOT]    Items.Give into the bot, the slot preferred when given (a slot id in hex)
+//   tf take SLOT N           ItemCosts.Take of N from the bot's slot (hex): receipt K
+//   tf refund K              ItemCosts.Refund of receipt K
+//   tf receipt K             receipt K (or refund K) once it is settled: committed, taken, disposition, refusal, slot
 // Kiln.Taming's native events are logged as "taming-flow: EVENT ..." (with who the game's own state says made the step).
 using System.Buffers.Binary;
 using Kiln;
@@ -28,7 +40,10 @@ public sealed class TamingFlowTestMod : Mod
     // type u8, 0 = Entity) at +0x78 and interactionOfferId (u32) at +0x88 of it (kfc types; docs/re/taming.md 9)
     private const int InputHost = 0x08 + 0x78, InputHostType = 0x08 + 0x80, InputOffer = 0x08 + 0x88;
 
+    private const string Scraps = "Material_T1_Metal_Scraps", Bait = "Food_T2_Dog_Bait";
     private readonly List<EntityId> _spawned = new();
+    private readonly List<Task<CostReceipt>> _paid = new(), _refunds = new();
+    private IDisposable? _hook;
     private EntityId _dog;
     private WorldPosition _dogAt;
     private string _dogNote = "none";
@@ -43,6 +58,7 @@ public sealed class TamingFlowTestMod : Mod
 
     public override void OnUnload()
     {
+        _hook?.Dispose();
         foreach (var e in _spawned) Spawn.Destroy(e);
     }
 
@@ -67,6 +83,16 @@ public sealed class TamingFlowTestMod : Mod
             "pethost" => PetHost(bot, Id(a)),
             "actor" => Actor(bot),
             "destroy" => Spawn.Destroy(Id(a)) ? "destroyed" : "not destroyed",
+            "accept" => Accept(bot, Id(a)),
+            "petfor" => PetFor(Id(a), ulong.Parse(a.Length > 2 ? a[2] : throw new CommandException("a Steam id is missing"))),
+            "hook" => HookAs(a.Length > 1 ? a[1] : "keep"),
+            "exists" => $"exists {Spawn.Exists(Id(a))} tame {World.Has(Id(a), "IsTame")}",
+            "inv" => Inv(bot),
+            "max" => $"max {Items.All.FirstOrDefault(i => i.Name == (a.Length > 1 ? a[1] : Bait))?.MaxStack ?? -1}",
+            "give" => GiveTo(bot, a),
+            "take" => TakeFrom(bot, a),
+            "refund" => RefundOf(a),
+            "receipt" => Receipt(a),
             _ => throw new CommandException($"unknown op {a[0]}"),
         };
         Log.Info($"taming-flow: {line} -> {reply}");
@@ -120,7 +146,7 @@ public sealed class TamingFlowTestMod : Mod
         var parts = new List<string>();
         if (World.ReadBytes(dog, "DynamicWildlife") is { Length: >= 0x90 } w)
             parts.Add($"wild state {w[0]} last {w[1]} bait {BinaryPrimitives.ReadUInt32LittleEndian(w.AsSpan(0x88))} sensed {w[0x8c]} ate {w[0x8d]} progress {w[0x8e]} " +
-                      $"eatTimer {BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(0x60)) / 1e9:0.00}");
+                      $"eatTimer {BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(0x60)) / 1e9:0.00} changed {BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(0x30)) / 1e9:0.00}");
         else parts.Add("wild none");
         if (World.ReadBytes(dog, "DynamicPathWalker") is { Length: >= 0x28 } pw)
             parts.Add($"path {pw[0]} result {pw[0x24]} target {BinaryPrimitives.ReadSingleLittleEndian(pw.AsSpan(4)):0.00},{BinaryPrimitives.ReadSingleLittleEndian(pw.AsSpan(8)):0.00},{BinaryPrimitives.ReadSingleLittleEndian(pw.AsSpan(12)):0.00}");
@@ -184,10 +210,100 @@ public sealed class TamingFlowTestMod : Mod
         return $"petstep0 {(r.Ok ? "ok" : r.Reason)}";
     }
 
+    // keen::ecs::Actor (kfc types): currentAction.triggerContext at +0 (sequenceRuntimeId.sequenceId +0, startTime +0x70,
+    // interactionHostId +0x78, type +0x80, interactionOfferId +0x88), currentAction.playbackContext at +0x170 (state +0x41),
+    // sequenceRuntimeId +0xc08 (sequenceId +0)
     private static string Actor(EntityId bot)
     {
         if (World.ReadBytes(bot, "Actor") is not { Length: >= 0xc20 } a) return "actor none";
         return $"actor seq {BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(0)):x8} host {BinaryPrimitives.ReadUInt64LittleEndian(a.AsSpan(0x78))} type {a[0x80]} " +
-               $"offer {BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(0x88)):x8} running {BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(0xc08)):x8}";
+               $"offer {BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(0x88)):x8} running {BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(0xc08)):x8} " +
+               $"start {BinaryPrimitives.ReadInt64LittleEndian(a.AsSpan(0x70)) / 1e9:0.00} playback {a[0x170 + 0x41]:x2}";
+    }
+
+    private static string Accept(EntityId bot, EntityId dog)
+    {
+        if (World.ReadBytes(dog, "InteractionOfferRuntime") is not { Length: >= 0x30 } o) return "accept refused: the dog has no offer";
+        var offer = BinaryPrimitives.ReadUInt32LittleEndian(o.AsSpan(0x28));
+        try
+        {
+            Gameplay.Inject.Interact(bot, dog, offer);
+            return $"accept injected (offer {offer:x8})";
+        }
+        catch (Exception x) { return $"accept not injected: {x.Message}"; }
+    }
+
+    // a made-up player (a Steam id nobody in game has): Kiln must refuse the step and play nothing
+    private static string PetFor(EntityId dog, ulong steam)
+    {
+        var r = NativeTaming.PetStep(dog, new PlayerRef(steam, Guid.NewGuid(), EntityRef.None));
+        return $"petfor {(r.Ok ? "ok" : r.Reason)}";
+    }
+
+    private string HookAs(string mode)
+    {
+        _hook?.Dispose();
+        _hook = null;
+        if (mode == "off") return "hook off";
+        var outcome = mode == "remove" ? NativeTamedOutcome.Remove : NativeTamedOutcome.Keep;
+        _hook = NativeTaming.Hook("game:animal_wildlife_dog_*", new NativeTamingHook
+        {
+            Progress = e => Log.Info($"taming-flow: HOOK progress {e} by {Who(e.By)} creature {e.CreatureId}"),
+            BaitEaten = e => Log.Info($"taming-flow: HOOK bait {e}"),
+            Tamed = e =>
+            {
+                Log.Info($"taming-flow: HOOK tamed {e} by {Who(e.TamedBy)} steps by [{string.Join(", ", e.StepsBy.Select(p => p.Entity.Id.Value))}] creature {e.CreatureId} -> {outcome}");
+                return outcome;
+            },
+        });
+        return $"hook {mode}";
+    }
+
+    private static string Inv(EntityId bot)
+    {
+        var inv = Items.Read(bot);
+        if (inv is null) return "inv none";
+        var names = Items.All.Where(i => i.Name is Bait or Scraps).ToDictionary(i => i.Id, i => i.Name);
+        var rows = inv.Slots.Where(s => !s.IsEmpty && names.ContainsKey(s.Item)).Select(s => $"{s.Slot.Value:x}={names[s.Item]}x{s.Count}");
+        return "inv " + string.Join(" ", rows);
+    }
+
+    private static InventorySlot? SlotOf(EntityId bot, string hex) =>
+        Items.Read(bot)?.Slots.FirstOrDefault(s => s.Slot.Value == ulong.Parse(hex, System.Globalization.NumberStyles.HexNumber));
+
+    private string GiveTo(EntityId bot, string[] a)
+    {
+        var item = a.Length > 1 ? a[1] : throw new CommandException("an item is missing");
+        var n = (int)D(a, 2);
+        SlotId? slot = a.Length > 3 ? new SlotId(ulong.Parse(a[3], System.Globalization.NumberStyles.HexNumber)) : null;
+        var info = Items.All.FirstOrDefault(i => i.Name == item) ?? throw new CommandException($"no item {item}");
+        var t = Items.Give(bot, info.Id, n, slot: slot);
+        t.ContinueWith(r => Log.Info($"taming-flow: give {item} x{n} -> {(r.IsCompletedSuccessfully ? $"{r.Result.Status} {r.Result.Done} [{string.Join(", ", r.Result.Changes.Select(c => c.ToString()))}] {r.Result.Message}" : r.Exception?.GetBaseException().Message)}"),
+            TaskContinuationOptions.ExecuteSynchronously);
+        return $"give {item} x{n} submitted";
+    }
+
+    private string TakeFrom(EntityId bot, string[] a)
+    {
+        if (a.Length < 3 || SlotOf(bot, a[1]) is not { IsEmpty: false } slot) return "take: no such slot";
+        _paid.Add(ItemCosts.Take(ItemSelection.Of(EntityRef.Of(bot), slot), (int)D(a, 2), Guid.NewGuid()));
+        return $"take {_paid.Count - 1} submitted ({slot.Count} in {slot.Slot.Value:x})";
+    }
+
+    private string RefundOf(string[] a)
+    {
+        var k = (int)D(a, 1);
+        if (k >= _paid.Count || !_paid[k].IsCompletedSuccessfully) return "refund: no settled receipt";
+        while (_refunds.Count <= k) _refunds.Add(Task.FromResult<CostReceipt>(null!));
+        _refunds[k] = ItemCosts.Refund(_paid[k].Result, Guid.NewGuid());
+        return $"refund {k} submitted";
+    }
+
+    private string Receipt(string[] a)
+    {
+        var k = (int)D(a, 1);
+        string Of(Task<CostReceipt> t) => !t.IsCompleted ? "running" : t.Result is not { } r ? "none"
+            : $"{r.State} {r.Kind} taken {r.Taken}/{r.Requested} {r.Disposition} refusal {r.Refusal} slot {r.Selection?.Slot.Value:x} '{r.Reason}'";
+        return $"receipt {k}: paid {(k < _paid.Count ? Of(_paid[k]) : "none")}; refund {(k < _refunds.Count ? Of(_refunds[k]) : "none")}";
     }
 }

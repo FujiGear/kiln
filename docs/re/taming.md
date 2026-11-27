@@ -330,7 +330,34 @@ the bait consumed with the step, the startle costing progress, and the farm tran
 interaction host both named the bot) and from the named player for `PetStep(creature, by)`. So `taming.native_observe`
 is on where `taming.native_flow` resolves.
 
-**Still open:** the two signals one at a time (both were set in every natural step); how a client starts the pet
-interaction (its input and the interaction host it sets; the bot cannot send it, so the lab set the host on the running
-sequence); what a client draws (the offer, the pet animation, `NetworkWildlife`); a half-tamed animal over a save and a
-restart; two players petting one animal.
+**Still open:** how a client starts the pet interaction (its input and the interaction host it sets; the bot cannot send
+it, so the lab set the host on the running sequence); what a client draws (the offer, the pet animation,
+`NetworkWildlife`); a half-tamed animal over a save and a restart.
+
+### 9.5 Two players, the host's lifetime, the hook, the refund slot (review of TAME-2) [lab]
+
+Labs `dev32-review-tame-2` (UDP 32340, labPort 32341), server `f0d824be…`, 2026-11-27, two LABBOT bot players ("Tamer
+Ash" A and "Tamer Birch" B, never a game client), `mods/tests/taming-flow-test` with the review's operations
+(`out/review-tame-2/scripts/review.py`; runs r1 to r4 in `out/review-tame-2/lab/`, every check line in `scenario.txt`).
+
+- **The interaction host lives only while the action plays.** A's `Actor` while its pet interaction plays:
+  `currentAction` sequence `62700695` (the dog's pet offer), `interactionHostId` the dog, `startTime` 41.67 s. 1, 3, 6, 9
+  and 12 s after the step: the whole trigger context is zero (sequence, host, offer, start, playback state) (r2, r3). So
+  a host the watch reads is a petting that plays now, never an earlier one; no edge is needed there.
+- **One clock.** `InteractionOfferRuntime.lastAcceptTime`, `DynamicWildlife.lastStateChangeTime` (+0x30) and the
+  action's `startTime` are the same world time (r3: eating from 41.43 s, the accept 41.72 s, the action 41.67 s).
+- **Two players** (r2): A's petting made step 1 (named A); for step 2 B accepted the dog's offer from about 11 m (the
+  game's `interaction_attempt` took it: `lastAcceptData.guestId` B) and the server made the step with nobody named
+  (`PetStep(creature)`): Kiln named B, the tame `TamedBy` B, `StepsBy` [A, B]. A dog 6 m from the second bot kept
+  running away (r1), so B stood 10 m or more off.
+- **A second bait for the same dog** is the lab's weak point: the bot's throw lands 1 to 7.5 m out whatever the aim, and
+  a roaming dog is often beyond its 8.5 m sensor or startled by a bait near it (r1, r3, r4: the second step of one dog,
+  and a second dog's whole tame, did not happen; r2's did).
+- **`NativeTaming.Hook`** on `game:animal_wildlife_dog_*` (r2): `Progress` and `BaitEaten` after each step's events, `Tamed`
+  with `StepsBy` [A, B]; its answer `Remove` took the farm animal away (`Spawn.Exists` false), and the tame was posted once.
+- **A made-up player** (r1, r2): `PetStep(dog, a player not in game)` is refused `OwnerOffline` and nothing plays (the
+  dog went on eating, no step).
+- **The refund slot** (r1 to r4; `ItemCosts.Take` then `ItemCosts.Refund` from the bot's own inventory): a stack refund
+  whose cost slot holds another item now (the whole stack taken, scraps put there) is given where the game puts it,
+  committed 8 of 8 in another slot, the scraps untouched; one whose cost slot is full (a stack split) goes on into an
+  empty slot, committed 3 of 3. The game's `addItems` treats the preferred slot as a preference only.
