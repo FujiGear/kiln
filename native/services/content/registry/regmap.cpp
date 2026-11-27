@@ -171,7 +171,7 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     }
     if (out->entries.kind == EntryKind::Single && !is_hex_guid(out->entries.resource_guid)) errs->push_back(r + ": entries.resourceGuid is the one resource's GUID");
     static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize",
-                                        "programs"};
+                                        "programs", "meaning", "meaningReason"};
     const json rows = doc.value("rows", json::object());
     for (const auto& [field, j] : rows.items()) {
         const std::string q = r + "." + field;
@@ -243,6 +243,12 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
             errs->push_back(q + ": a flag row is read-only and maps one Kiln name to one bit of its bitmask (\"values\")"), ok = false;
         if (row.conv == "component" && (row.values.size() != row.paths.size() || row.backend != Backend::None))
             errs->push_back(q + ": a component row is read-only and maps one Kiln name to each of its component types (\"values\")"), ok = false;
+        // dev.32 R2d: a raw map's row, the configurations, says that what a key means is not proven; no other row says it
+        row.meaning = str(j, "meaning"), row.meaning_reason = str(j, "meaningReason");
+        if (row.conv == "configMap" && (row.meaning != "unproven" || row.meaning_reason.empty() || row.paths.size() != 1))
+            errs->push_back(q + ": a raw map row has one path, the configurations, and says its meaning is unproven (\"meaning\", \"meaningReason\")"), ok = false;
+        if (row.conv != "configMap" && (j.contains("meaning") || j.contains("meaningReason")))
+            errs->push_back(q + ": meaning is for a raw map's row (a named field's meaning is proven)"), ok = false;
         if (ok) out->rows[field] = std::move(row);
     }
     return true;
@@ -297,6 +303,10 @@ bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* er
                 out->reasons[k] = std::move(reason);
             } else errs->push_back("record: reasons." + k + " is text");
         }
+    // dev.32 R2d: a raw map's unproven meaning ("<registry>.<field>": "unproven: <why>"), carried from regmap/common by the proof
+    if (const json meaning = doc.value("meaning", json::object()); meaning.is_object())
+        for (const auto& [k, v] : meaning.items())
+            if (v.is_string()) out->meaning[k] = v.get<std::string>();
     const json a = doc.value("aliases", json::object());
     for (const char* list : {"renames", "suffixes"}) {
         const json items = a.value(list, json::array());

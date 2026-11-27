@@ -640,18 +640,20 @@ class Repository(unittest.TestCase):
         self.assertEqual(rows["perks.value"].spec.get("min"), -100000)
 
     def test_dev32_buffs_and_abilities(self):
-        """dev.32's gamedata registries: experimental (KILNX031), 0.1.1 since round 2's added fields, no raw paths, no entry add or
-        remove, every field now."""
+        """dev.32's gamedata registries: experimental (KILNX031), 0.1.1 since round 2's added fields (buffs 0.1.2 since R2d's raw
+        map), no raw paths, no entry add or remove, every field now."""
         m = rg.load(REPO)
-        for name in ("buffs", "abilities"):
+        for name, version in (("buffs", "0.1.2"), ("abilities", "0.1.1")):
             r = m.registries[name]
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.1", "experimental", "KILNX031", "refused"))
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), (version, "experimental", "KILNX031", "refused"))
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (False, False))
             self.assertTrue(all(f.applies == "now" for f in r.rows))
         self.assertEqual(sorted(f.path for f in m.registries["abilities"].rows),
                          ["length", "timing.buff", "timing.cost", "timing.hit", "timing.release"])
         self.assertEqual({f.path: f.read_only for f in m.registries["buffs"].rows},
-                         {"duration": False, "stacking": False, "kind": True, "saved": True, "magnitude": False, "tick.interval": False})
+                         {"duration": False, "stacking": False, "kind": True, "saved": True, "magnitude": False, "tick.interval": False, "configs": False})
+        configs = {f.path: f for f in m.registries["buffs"].rows}["configs"]
+        self.assertEqual((configs.kind, configs.spec["keys"], configs.spec["tier"], configs.ops), ("map", "configId", "raw", "number"))
 
     def test_dev32_impacts_and_launch(self):
         """dev.32 round 2: impacts (projectiles and areas, over templates), experimental 0.1.0, its kind read-only and its trait;

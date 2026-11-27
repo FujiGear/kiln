@@ -188,6 +188,7 @@ FieldKind kind_of(FieldType t) {
         case FieldType::List: return FieldKind::List;
         case FieldType::Flags: return FieldKind::Flags;
         case FieldType::Struct: return FieldKind::Struct;
+        case FieldType::Map: return FieldKind::Struct;  // dev.32 R2d: a raw map reads as an object of its keys' cells
     }
     return FieldKind::Unread;
 }

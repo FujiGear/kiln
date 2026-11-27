@@ -44,7 +44,8 @@ public sealed class RegistryAuthoringTests
         kiln.Unload(mod);
     }
     // 0.2.0-dev.32 round 2: buffs.magnitude, buffs.tick.interval, abilities.length, the impacts registry and items.launch author
-    // offline over seeded values like every registry (a time as seconds, an enum by its Kiln name)
+    // offline over seeded values like every registry (a time as seconds, an enum by its Kiln name); R2d: a raw map key (buffs.configs)
+    // over a seeded map ({"0x...": {"kind", "value"}})
     [Fact]
     public void SpellFieldsAuthorOverSeededValues()
     {
@@ -52,6 +53,7 @@ public sealed class RegistryAuthoringTests
         var mod = kiln.Load<TkSpellRegistryMod>(new ModManifest("tk-spells")); kiln.Boot();
         kiln.Registry.Seed("buffs", "game:buff_748645cd", "magnitude", "3");
         kiln.Registry.Seed("buffs", "game:buff_748645cd", "tick.interval", "0.9");
+        kiln.Registry.Seed("buffs", "game:buff_748645cd", "configs", """{"0x33333333": {"kind": "sint32", "value": 7}, "0x765574f2": {"kind": "time", "value": 0.9}}""");
         kiln.Registry.Seed("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "length", "2.083");
         kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "kind", "\"projectile\"");
         kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "lifetime", "5");
@@ -67,6 +69,8 @@ public sealed class RegistryAuthoringTests
         Assert.Equal("big", Op("impacts", "pushBack")!.GetValue<string>());
         Assert.Equal(40.0, Op("items", "launch.speed")!.GetValue<double>());
         Assert.Null(Op("impacts", "kind"));  // read-only: read, never written
+        Assert.Equal(8.0, Op("buffs", "configs.0x33333333")!.GetValue<double>());  // R2d: a raw map key over its seeded map
+        Assert.Null(Op("buffs", "configs"));
         kiln.Unload(mod);
     }
     [Fact]

@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the buffs registry. Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts.</summary>
+/// <summary>An entry of the buffs registry. Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts, and (raw, for power users) every config it carries by id.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/buffs.md")]
 public sealed partial class BuffEntry : IRegistryEntry
 {
@@ -39,6 +39,10 @@ public sealed partial class BuffEntry : IRegistryEntry
 
     /// <summary>How often a buff that acts again and again (a burn, a shock, a poison that spawns its damage) acts while it runs.</summary>
     public BuffTick Tick => new(_c, _i);
+
+    /// <summary>Raw: every config the buff's record carries, by the game's config id (an edit names one: configs.0x and its 8 hex digits), each valued by its own kind on that buff: a whole number (sint32, uint32: a fraction is refused, never rounded), a number (float), a time in seconds, true or false, or one of an enum config's value names as the game names them. A reference config (a buff, a template, an attribute, a material) is read, never written, and a buff takes no key it does not carry. What a config does is the buff's program's, and one id means different things in different programs: Kiln proves on each game build that an edit is read, written and taken back, never what a key means, so mods use it at their own risk. A key that is the buff's magnitude or tick interval is that field: the two names are one value, the later edit wins and Conflicts shows both. The next application takes an edit; a buff already running keeps what it started with, and an item that applies the buff with a config of its own (a food, a potion) overrides it.</summary>
+    [RegistryField("buffs.configs", RegistryApplies.Now, JoinedClient = "unknown", Raw = true)]
+    public RegistryRawMap Configs => new(_c, BuffFields.Configs, _i);
 }
 
 /// <summary>How often a buff that acts again and again (a burn, a shock, a poison that spawns its damage) acts while it runs.</summary>
@@ -102,4 +106,5 @@ internal static class BuffFields
     internal const int Saved = 0x000c0004;
     internal const int Magnitude = 0x000c0005;
     internal const int TickInterval = 0x000c0006;
+    internal const int Configs = 0x000c0007;
 }

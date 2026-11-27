@@ -192,6 +192,39 @@ public sealed class RegistryStage
         IEnumerable values => new JsonArray(values.Cast<object?>().Select(Json).ToArray()),
         _ => System.Text.Json.JsonSerializer.SerializeToNode(value),
     };
+    // A raw map's view (dev.32 R2d) as its configs: each key with its kind, its value in Kiln's shapes, an enum's names.
+    internal static IReadOnlyList<RegistryRawValue> RawCells(JsonNode? node)
+    {
+        if (node is not JsonObject map) return [];
+        var list = new List<RegistryRawValue>();
+        foreach (var (text, cellNode) in map)
+        {
+            if (!RegistryRawMap.TryParseKey(text, out var key) || cellNode is not JsonObject cell) continue;
+            var kind = (cell["kind"] as JsonValue)?.TryGetValue<string>(out var k) == true ? k : "";
+            var rk = kind switch
+            {
+                "sint32" => RegistryRawKind.Sint32, "uint32" => RegistryRawKind.Uint32, "float" => RegistryRawKind.Float, "time" => RegistryRawKind.Time,
+                "bool" => RegistryRawKind.Bool, "enum" => RegistryRawKind.Enum, "reference" => RegistryRawKind.Reference, "scaled" => RegistryRawKind.Scaled,
+                _ => RegistryRawKind.Other,
+            };
+            var v = cell["value"] as JsonValue;
+            double d = 0;
+            bool number = v is not null && v.TryGetValue(out d);
+            object? value = rk switch
+            {
+                RegistryRawKind.Sint32 or RegistryRawKind.Uint32 when number => (long)Math.Round(d),
+                RegistryRawKind.Float when number => d,
+                RegistryRawKind.Time when number => TimeSpan.FromSeconds(d),
+                RegistryRawKind.Bool when v is not null && v.TryGetValue<bool>(out var b) => b,
+                RegistryRawKind.Enum or RegistryRawKind.Reference when v is not null && v.TryGetValue<string>(out var s) => s,
+                _ => cell["value"] is { } other ? (number ? (object)d : other.ToJsonString()) : null,
+            };
+            var names = cell["values"] is JsonArray a ? a.Select(x => x?.GetValue<string>() ?? "").ToArray() : Array.Empty<string>();
+            list.Add(new RegistryRawValue(key, rk, value, names));
+        }
+        list.Sort((x, y) => x.Key.CompareTo(y.Key));
+        return list;
+    }
     private static JsonNode? Leaf(JsonNode? node, string path)
     {
         if (node is JsonObject o && o.TryGetPropertyValue(path, out var exact)) return exact;
@@ -272,6 +305,25 @@ public sealed class RegistryStage
             }
         }
         public int Count(int listField) => stage.Read(registry, id, Field(listField).Path) is JsonArray array ? array.Count : 0;
+        // dev.32 R2d: a raw map's configs from the view ({"0x...": {"kind", "value", "values"}}), and one key's edit
+        public IReadOnlyList<RegistryRawValue> MapCells(int mapField)
+        {
+            var spec = Field(mapField);
+            if (spec.Type != RegistryFieldType.Map) throw new ArgumentException("the registry field is not a raw map");
+            return RawCells(stage.Read(registry, id, spec.Path));
+        }
+        public void SetKey(int mapField, string key, object? value)
+        {
+            var spec = Field(mapField);
+            if (spec.Type != RegistryFieldType.Map || spec.ReadOnly) throw new ArgumentException("the registry field is not a writable raw map");
+            if (!RegistryRawMap.TryParseKey(key, out var k)) throw new ArgumentException("a raw map key is 0x and 8 hex digits", nameof(key));
+            if (!stage.Writable(phase)) return;
+            if (stage._added.ContainsKey((registry, id))) throw new ArgumentException("an entry this callback adds has no raw map of its own yet");
+            var node = Json(value);
+            key = RegistryRawMap.KeyText(k);
+            stage.Record(new JsonObject { ["registry"] = registry, ["select"] = id, ["field"] = spec.Path + "." + key, ["op"] = node?.DeepClone() });
+            if (stage.Read(registry, id, spec.Path) is JsonObject map && map[key] is JsonObject cell) cell["value"] = node?.DeepClone();  // its own later reads
+        }
         public void ListOp(int listField, RegistryListOp op, IReadOnlyList<object?> values)
         {
             var spec = Field(listField);

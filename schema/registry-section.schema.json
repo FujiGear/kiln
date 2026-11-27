@@ -858,6 +858,11 @@
             "tick.interval"
           ]
         },
+        "fieldKey": {
+          "type": "string",
+          "pattern": "^(configs\\.0x[0-9a-fA-F]{8})$",
+          "description": "A raw map's key (the raw tier): the game's config id. What it means differs per program and is not proven."
+        },
         "edit": {
           "type": "object",
           "additionalProperties": false,
@@ -873,7 +878,14 @@
               "$ref": "#/$defs/select"
             },
             "field": {
-              "$ref": "#/$defs/buffs/$defs/field"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/buffs/$defs/field"
+                },
+                {
+                  "$ref": "#/$defs/buffs/$defs/fieldKey"
+                }
+              ]
             },
             "op": {
               "$ref": "#/$defs/op"

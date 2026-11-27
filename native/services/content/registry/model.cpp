@@ -374,6 +374,58 @@ std::optional<Value> scalar(const FieldSpec& f, FieldType type, const json& j, s
     return *why = "not a plain value", std::nullopt;
 }
 
+// Any decoded value as a Kiln value, by its JSON shape (a raw map's read-only kinds: a scaled config, another kind).
+Value plain_value(const json& j) {
+    if (j.is_boolean()) return Value::boolean(j.get<bool>());
+    if (j.is_number_integer() || j.is_number_unsigned()) return Value::integer(j.is_number_unsigned() ? static_cast<int64_t>(j.get<uint64_t>()) : j.get<int64_t>());
+    if (j.is_number()) return Value::number(j.get<double>());
+    if (j.is_string()) return Value::text(j.get<std::string>());
+    if (j.is_array()) {
+        std::vector<Value> out;
+        for (const json& x : j) out.push_back(plain_value(x));
+        return Value::of_list(std::move(out));
+    }
+    if (j.is_object()) {
+        std::vector<std::pair<std::string, Value>> leaves;
+        for (auto it = j.begin(); it != j.end(); ++it) leaves.emplace_back(it.key(), plain_value(it.value()));
+        std::sort(leaves.begin(), leaves.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        Value v;
+        v.kind = Value::Struct;
+        for (auto& [k, x] : leaves) v.keys.push_back(k), v.list.push_back(std::move(x));
+        return v;
+    }
+    return Value{};
+}
+
+// One config of a raw map (dev.32 R2d) as its cell {kind, value[, values]}: the config's own kind on this entry, from its type
+// (the model's id-keyed form, model_bytes.cpp: {"$config": <type>, "value": ..., "$values": [an enum's names], "$scaled": true}).
+Value config_cell(const json& cfg) {
+    std::string brief = cfg.contains("$config") && cfg["$config"].is_string() ? cfg["$config"].get<std::string>() : "";
+    if (const size_t ns = brief.rfind("::"); ns != std::string::npos) brief = brief.substr(ns + 2);
+    const json v = cfg.contains("value") ? cfg["value"] : json();
+    std::string kind = "other";
+    Value value = plain_value(v);
+    std::vector<Value> values;
+    double d = 0;
+    if (cfg.value("$scaled", false)) kind = "scaled";
+    else if (cfg.contains("$values") && cfg["$values"].is_array() && v.is_string()) {
+        kind = "enum";
+        for (const json& n : cfg["$values"])
+            if (n.is_string()) values.push_back(Value::text(n.get<std::string>()));
+    } else if ((brief == "Sint32ImpactConfig" || brief == "Uint32ImpactConfig") && number_of(v, &d)) {
+        kind = brief[0] == 'S' ? "sint32" : "uint32", value = Value::integer(static_cast<int64_t>(std::llround(d)));
+    } else if (brief == "FloatImpactConfig" && number_of(v, &d)) kind = "float", value = Value::number(d);
+    else if (brief == "TimeImpactConfig" && number_of(v, &d)) kind = "time", value = Value::number(d);  // seconds, as every time
+    else if (brief == "BoolImpactConfig" && number_of(v, &d)) kind = "bool", value = Value::boolean(d != 0);
+    else if (v.is_string()) kind = "reference";
+    Value c;
+    c.kind = Value::Struct;
+    c.keys = {"kind", "value"};
+    c.list = {Value::text(kind), std::move(value)};
+    if (kind == "enum") c.keys.push_back("values"), c.list.push_back(Value::of_list(std::move(values)));
+    return c;
+}
+
 FieldSpec element_spec(const FieldSpec& f) {
     FieldSpec e = f;
     e.type = f.element;
@@ -522,6 +574,21 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
             return *why = "the game's value " + a.dump() + " has no Kiln name", std::nullopt;
         }
         return scalar(f, f.type, a, why);
+    }
+    if (c == "configMap") {  // dev.32 R2d (buffs.configs): every config of the entry by its id, each with its own kind
+        if (row.paths.empty()) return *why = "the row has no path", std::nullopt;
+        if (!get(row.paths[0], &a, why)) return std::nullopt;
+        if (!a.is_object()) return *why = "the configurations are not an object here", std::nullopt;
+        std::vector<std::pair<std::string, Value>> cells;
+        for (auto it = a.begin(); it != a.end(); ++it) {
+            std::string key;
+            if (map_key_text(it.key(), &key) && it.value().is_object()) cells.emplace_back(key, config_cell(it.value()));
+        }
+        std::sort(cells.begin(), cells.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+        Value m;
+        m.kind = Value::Struct;
+        for (auto& [k, v] : cells) m.keys.push_back(k), m.list.push_back(std::move(v));
+        return m;
     }
     if (c == "unlock") {
         if (!at(0, &a)) return std::nullopt;
@@ -1012,6 +1079,34 @@ std::vector<std::string> Model::take_details() {
 
 void Model::release() { src_.release(); }
 
+void Model::map_covers(const map::RegistryMap& rm, const Place& place, const std::string& map_field, const Value& map,
+                       std::map<std::string, std::string>* covers) {
+    // the regmap rows that name one config of the entry (impactConfig): "shown" its one whole or fractional config, "program" the
+    // config of the entry's Impact program ("programs"), "0x<id>" (or an alias) that id; a key the entry carries is that field's
+    for (const auto& [fn, row] : rm.rows) {
+        if (row.conv != "impactConfig" || row.paths.empty() || row.state != map::RowState::Mapped) continue;
+        std::string key;
+        if (row.config == kShownConfig) {
+            size_t n = 0;
+            for (size_t k = 0; k < map.keys.size(); ++k) {
+                std::string kind;
+                if (map_cell(map, map.keys[k], &kind, nullptr) && (kind == "sint32" || kind == "float")) ++n, key = map.keys[k];
+            }
+            if (n != 1) continue;
+        } else if (row.config == kProgramConfig) {
+            json prog;
+            std::string w;
+            if (row.paths.size() != 2 || !src_.member(place, row.paths[1], &prog, &w) || !prog.is_string()) continue;
+            const auto it = row.programs.find(lc(prog.get<std::string>()));
+            if (it == row.programs.end()) continue;
+            key = it->second;
+        } else if (!map_key_text(config_path(row.config), &key)) {
+            continue;
+        }
+        if (map_cell(map, key, nullptr, nullptr)) (*covers)[map_field + "." + key] = fn;
+    }
+}
+
 void Model::fill(const Need& need, BaseModel* out) {
     std::set<std::string> regs = need.registries;
     if (need.all)
@@ -1031,6 +1126,14 @@ void Model::fill(const Need& need, BaseModel* out) {
             for (const auto& [fn, f] : rs->fields)
                 if (fn.find("[]") == std::string::npos) fields.insert(fn);
         if (const auto it = need.fields.find(reg); it != need.fields.end()) fields.insert(it->second.begin(), it->second.end());
+        // dev.32 R2d: a raw map's keys that are a named field's place compose as that field, so its base is decoded with the map
+        const auto rm = d_->rm.registries.find(reg);
+        std::vector<std::string> maps;
+        for (const std::string& fn : fields)
+            if (const FieldSpec* f = rs->field(fn); f && f->type == FieldType::Map) maps.push_back(fn);
+        if (!maps.empty() && rm != d_->rm.registries.end())
+            for (const auto& [fn, row] : rm->second.rows)
+                if (row.conv == "impactConfig" && rs->field(fn)) fields.insert(fn);
         const auto whole = need.whole.find(reg);
         const bool traits = need.all || need.traits.count(reg);
         auto& dst = out->registries[reg];
@@ -1060,6 +1163,9 @@ void Model::fill(const Need& need, BaseModel* out) {
                 else if (w == m.second) continue;  // the field's own reason (no regmap row), the same for every entry: the note's
                 d_->details.push_back(std::move(w));  // the entry's: kiln.log at debug level
             }
+            for (const std::string& mf : maps)  // dev.32 R2d: which of the map's keys are a named field's place on this entry
+                if (const auto it = e.fields.find(mf); it != e.fields.end() && rm != d_->rm.registries.end())
+                    map_covers(rm->second, (*es)[i].place, mf, it->second, &e.covers);
             if (reg == "drops" && e.fields.count("entries")) {
                 // Safety metadata only: preserve grouping while the schema's list remains a flat walk.
                 // An empty/missing span vector makes an item removal fail closed, never assume an old cache had it.
@@ -1197,6 +1303,7 @@ Need needs_of(const Schema& schema, const std::vector<ModInput>& mods) {
                     for (const auto& [k, v] : e.add_fields) f.insert(k);
                 }
                 if (e.element.on) f.insert(e.element.list);
+                else if (e.map_key) f.insert(generic_path(e.field));  // a raw map's key (dev.32 R2d): its map
                 else if (!e.field.empty()) f.insert(e.field);
                 for (const RawWrite& r : e.raw) n.raw[e.registry].insert(r.key);
                 if (e.select.where.is_object())

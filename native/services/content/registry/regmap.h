@@ -42,7 +42,8 @@ enum class Mapping : uint8_t { Mapped = 0, Unmapped = 1, Unproven = 2, Removed =
 // The conversions between a Kiln value and the game's (regmap/README.md).
 inline constexpr const char* kConvs[] = {"int",     "float",   "bool",    "time",         "enum",          "flags",
                                          "ref",     "refList", "formula", "impactConfig", "list",          "stackCount",
-                                         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag"};
+                                         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag",
+                                         "configMap"};
 
 struct Row {
     std::string field;               // the Kiln field ("maxStack", "inputs[].count")
@@ -57,6 +58,9 @@ struct Row {
     Read read = Read::Unknown;
     Backend backend = Backend::None;
     bool client_needs = false;
+    // a raw map's row (dev.32 R2d, conv configMap): its mechanics are a mapping like any row's; what a key means is not proven
+    // ("meaning": "unproven", always, with meaningReason in Kiln words). Only a configMap row has one.
+    std::string meaning, meaning_reason;
     // a list row the boot back-end may give another length ("resize": true): it places the new list behind the copy's bytes,
     // as a resource patch's clear, append and replace do (boot_bridge.cpp); without it a list is written in place only
     bool resize = false;
@@ -118,6 +122,7 @@ struct BuildRecord {
     bool marked_locally = false;
     std::map<std::string, BuildRow> rows;      // "<registry>.<field>"
     std::map<std::string, std::string> reasons; // "<registry>.<field>" -> why an unproven row is not proven (Kiln words)
+    std::map<std::string, std::string> meaning; // dev.32 R2d: "<registry>.<field>" -> a raw map's "unproven: <why>" (its meaning)
     std::map<std::string, uint32_t> layouts;   // root type -> the reflection's layout hash on this build
     Aliases aliases;
 };

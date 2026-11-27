@@ -2034,7 +2034,7 @@
     },
     "buffs": {
       "id": 12,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -2042,6 +2042,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -2111,6 +2114,16 @@
           "readOnly": false,
           "min": 0,
           "max": 3600
+        },
+        "configs": {
+          "id": 7,
+          "since": "0.1.2",
+          "kind": "map",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "keys": "configId",
+          "tier": "raw"
         }
       },
       "retired": {}

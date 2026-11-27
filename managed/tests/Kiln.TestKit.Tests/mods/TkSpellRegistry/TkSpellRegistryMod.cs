@@ -17,6 +17,8 @@ public sealed class TkSpellRegistryMod : Mod
             var burn = view.Buffs["game:buff_748645cd"];
             burn.Magnitude = burn.Magnitude * 2;
             burn.Tick.Interval = TimeSpan.FromSeconds(burn.Tick.Interval.TotalSeconds / 2);
+            // dev.32 R2d: the raw map, one config by its id, typed by its kind on the buff (a Sint32 config no named field names)
+            if (burn.Configs[0x33333333] is { Kind: RegistryRawKind.Sint32 } extra) burn.Configs.Set(0x33333333, extra.Number + 1);
             var cast = view.Abilities["game:attack_player_staff_fixedanim_fireball_fast"];
             cast.Length = cast.Length - TimeSpan.FromSeconds(0.5);
             var bolt = view.Impacts["game:projectile_player_staff_fireball_1"];

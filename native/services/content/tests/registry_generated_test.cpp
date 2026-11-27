@@ -108,9 +108,10 @@ int main() {
         specs += r.fields.size();
         // the shipped schema versions: items 0.1.1 since 31.x (block and comfort apply now) and 0.1.2 since dev.32 round 2
         // (launch.*), balance 0.1.1 since dev.32 (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields,
-        // buffs and abilities 0.1.1 since round 2 (magnitude, tick.interval, length), the others 0.1.0; dev.32's skills, stations,
+        // buffs and abilities 0.1.1 since round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map),
+        // the others 0.1.0; dev.32's skills, stations,
         // buffs and abilities take no raw game paths (raw: refused), and limits are Kiln's hooks (no raw game path)
-        CHECK(r.version == (n == "items" ? "0.1.2" : n == "balance" || n == "creatures" || n == "buffs" || n == "abilities" ? "0.1.1" : "0.1.0") &&
+        CHECK(r.version == (n == "items" || n == "buffs" ? "0.1.2" : n == "balance" || n == "creatures" || n == "abilities" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
@@ -137,6 +138,14 @@ int main() {
         const FieldSpec* st = buffs ? buffs->field("stacking") : nullptr;
         CHECK(st && st->type == FieldType::Enum && st->enum_values == std::vector<std::string>({"keep", "refresh", "replace", "replaceAtEnd"}));
         CHECK(buffs && buffs->field("kind") && buffs->field("kind")->read_only && buffs->field("saved") && buffs->field("saved")->read_only);
+        // R2d: the raw map, its keys the game's config ids, the raw tier (the generated row's raw flag); a key place reads as it
+        const FieldSpec* cfg = buffs ? buffs->field("configs") : nullptr;
+        CHECK(cfg && cfg->type == FieldType::Map && cfg->raw_tier && cfg->keys == "configId" && cfg->applies == Applies::Now && cfg->ops == FieldOps::Number &&
+              buffs->field("configs.0x765574f2") == cfg);
+        size_t raw_tier = 0;
+        for (const auto& [rn, rr] : s.registries)
+            for (const auto& [fn, ff] : rr.fields) raw_tier += ff.raw_tier;
+        CHECK(raw_tier == 1);  // the only raw-tier field
         for (const char* t : {"timing.release", "timing.hit", "timing.cost", "timing.buff"}) {
             const FieldSpec* f = abil ? abil->field(t) : nullptr;
             CHECK(f && f->type == FieldType::Float && f->applies == Applies::Now && f->min == 0 && f->max == 600);

@@ -706,6 +706,63 @@ void impacts_and_absent_configs(const std::string& dir) {
         check(n.find("impacts.pushBack") == std::string::npos && n.find("tick.interval") == std::string::npos, "no note for an absent config: " + n);
 }
 
+// dev.32 R2d: a buff's raw map (buffs.configs): every config of its record by id, each with its own kind (an enum config with its
+// value names, a reference read as such), the keys that are its magnitude or its tick interval (covers, so a raw edit of them
+// composes as that field), the base cache keeping the covers, and a key edit's need decoding the map with the named fields
+void raw_map_configs(const std::string& dir) {
+    Fixture f(dir);
+    f.view.values[g(520)]["buffs"].push_back({{"buffTypeId", 0x2771d636u}, {"slot", "Debuff"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 0.3},
+                                              {"isSaved", false}, {"impact", "11dc1506-843b-4034-8d54-6a17dfc9682a"},
+                                              {"impactValues", {{"0xe21b4b72", {{"$config", "TimeImpactConfig"}, {"value", 0.2}}},
+                                                                {"0xc24ecbbb", {{"$config", "FloatImpactConfig"}, {"value", -0.5}}},
+                                                                {"0xe5254945", {{"$config", "PushBackForceConfig"}, {"value", "Small"}, {"$values", {"None", "Small", "Big"}}}},
+                                                                {"0x5adb2644", {{"$config", "BuffImpactConfig"}, {"value", "11ba3313-8166-481a-933f-000000000001"}}},
+                                                                {"0x0a0c87e7", {{"$config", "Uint32ImpactConfig"}, {"value", 4}}}}}});
+    std::string kind;
+    Value v;
+    std::vector<std::string> names;
+    const Value burn = f.val("buffs", "game:buff_5f425faf", "configs");
+    check(burn.kind == Value::Struct && burn.keys == std::vector<std::string>{"0x765574f2", "0xe21b4b72", "0xfe2ff8bc"}, "configs: the record's keys, in order");
+    check(map_cell(burn, "0xfe2ff8bc", &kind, &v) && kind == "sint32" && v == Value::integer(3), "a Sint32 config: sint32, a whole number");
+    check(map_cell(burn, "0x765574f2", &kind, &v) && kind == "time" && v == Value::number(0.9), "a time config: time, in seconds");
+    const Value shock = f.val("buffs", "game:buff_2771d636", "configs");
+    check(map_cell(shock, "0xc24ecbbb", &kind, &v) && kind == "float" && v == Value::number(-0.5), "a float config");
+    check(map_cell(shock, "0xe5254945", &kind, &v, &names) && kind == "enum" && v == Value::text("Small") && names == std::vector<std::string>{"None", "Small", "Big"},
+          "an enum config: the game's value name and its value names");
+    check(map_cell(shock, "0x5adb2644", &kind, &v) && kind == "reference" && v.kind == Value::Text, "a buff reference config: read as a reference");
+    check(map_cell(shock, "0x0a0c87e7", &kind, &v) && kind == "uint32" && v == Value::integer(4), "a Uint32 config: uint32");
+    const Value rested = f.val("buffs", "game:buff_cdbe9c80", "configs");
+    check(rested.kind == Value::Struct && rested.keys.empty(), "a record without configs: an empty map, never null");
+    // a key edit needs the map, and the fill decodes the named fields with it and says which keys are theirs
+    Batch b;
+    std::vector<Refusal> rf;
+    std::string err;
+    check(parse_batch(std::string(R"({"ir": 1, "mod": "m", "stage": "alter", "edits": [{"registry": "buffs", "select": {"id": "game:buff_5f425faf"}, "field": "configs.0xfe2ff8bc", "op": 4}]})"),
+                      f.schema, &b, &rf, &err) && rf.empty(), "a key edit parses: " + err);
+    ModInput m;
+    m.id = "m", m.batches = {b};
+    const model::Need need = model::needs_of(f.schema, {m});
+    check(need.fields.count("buffs") && need.fields.at("buffs").count("configs") && !need.fields.at("buffs").count("configs.0xfe2ff8bc"), "a key edit needs its map");
+    BaseModel base;
+    f.m->fill(need, &base);
+    const BaseModel::Entry* e = nullptr;
+    const BaseModel::Entry* sh = nullptr;
+    for (const auto& x : base.registries["buffs"]) {
+        if (x.id == "game:buff_5f425faf") e = &x;
+        if (x.id == "game:buff_2771d636") sh = &x;
+    }
+    check(e && e->fields.count("configs") && e->fields.count("magnitude") && e->fields.count("tick.interval"), "the map with the named fields it can be");
+    check(e && e->covers == std::map<std::string, std::string>{{"configs.0x765574f2", "tick.interval"}, {"configs.0xfe2ff8bc", "magnitude"}},
+          "covers: the burn's magnitude (its one Sint32 or float config) and tick interval (its program's config)");
+    check(sh && sh->covers == std::map<std::string, std::string>{{"configs.0xc24ecbbb", "magnitude"}, {"configs.0xe21b4b72", "tick.interval"}},
+          "the shock: its one float config is its magnitude (a Uint32 config is no amount the row names), its program's wait its tick");
+    const Result r = compose(f.schema, base, {}, {m});
+    const auto mag = r.fields.find(FieldRef{"buffs", "game:buff_5f425faf", "magnitude"});
+    check(mag != r.fields.end() && mag->second.result == Value::number(4) && mag->second.chain.back().raw_map == "configs.0xfe2ff8bc" &&
+              !r.fields.count(FieldRef{"buffs", "game:buff_5f425faf", "configs.0xfe2ff8bc"}),
+          "the decoded base composes a covered key as its named field");
+}
+
 void creatures_taming(const std::string& dir) {
     Fixture f(dir);
     auto tmpl = [&](int n, const std::string& name, json comps) {
@@ -805,7 +862,7 @@ int main(int argc, char** argv) {
         {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
-        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs},
+        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry}};
     for (const auto& [name, fn] : groups) {
         try {
