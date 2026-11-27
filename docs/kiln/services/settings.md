@@ -40,7 +40,8 @@ table's `set`) refuse a value only where its kind or its storage needs it:
   goes through are JSON (`enshrouded_server.json`, which `Save()` writes, and the registry's bounds below), which has
   neither;
 - a whole number (`flameLevelFogRemoval`): a whole number that fits the game's field (a byte: 0 to 255);
-- a duration: a whole number of nanoseconds (any 64-bit count; `"45m"` and `TimeSpan` as before);
+- a duration: a whole number of nanoseconds that the game's 64-bit count holds (`"45m"` and `TimeSpan` as before; a
+  `TimeSpan`, text or number past it, such as `TimeSpan.MaxValue` or `"1e12h"`, is refused, never wrapped around);
 - a switch: on or off; an enum: one of its options.
 
 A value outside the game's own range is set like any other:

@@ -547,6 +547,16 @@ public static unsafe partial class Settings
     private static ValueN Int(long v) => new() { Kind = 0, Integer = v, Number = v };
     private static ValueN Num(double v) => new() { Kind = (uint)SettingKind.Float, Number = v, Integer = (long)v };
 
+    /// <summary>Tests (Kiln.Api.Tests): what <see cref="Set"/> hands kiln.settings for <paramref name="value"/>, a value for a
+    /// setting of <paramref name="kind"/> (no options): the whole number (durations: nanoseconds) and the number, or false and why.</summary>
+    internal static bool ConvertValue(SettingKind kind, object? value, out long integer, out double number, out string error)
+    {
+        var ok = Convert(new Meta("setting", kind, [], []), value, out var v, out error);
+        integer = v.Integer;
+        number = v.Number;
+        return ok;
+    }
+
     // Turns whatever a caller (or a JSON request) passes into a native value of the setting's kind.
     private static bool Convert(Meta m, object? value, out ValueN v, out string error)
     {
@@ -580,6 +590,11 @@ public static unsafe partial class Settings
                     error = $"{m.Name}: expects {Expect(m)}, not a duration";
                     return false;
                 }
+                if (t.Ticks > long.MaxValue / 100 || t.Ticks < long.MinValue / 100)
+                {
+                    error = Beyond(m, t);
+                    return false;
+                }
                 v = Int(t.Ticks * 100);
                 return true;
             case string s:
@@ -588,16 +603,31 @@ public static unsafe partial class Settings
             {
                 var d = System.Convert.ToDouble(value, CultureInfo.InvariantCulture);
                 if (m.Kind == SettingKind.Float) v = Num(d);
-                else if (d == Math.Floor(d) && Math.Abs(d) < 9e15) v = Int((long)d);
-                else
+                else if (!double.IsFinite(d) || d != Math.Floor(d))
                 {
                     error = $"{m.Name}: needs a whole number";
+                    return false;
+                }
+                else if (Whole(d) is { } w) v = Int(w);
+                else
+                {
+                    error = Beyond(m, d);
                     return false;
                 }
                 return true;
             }
             case sbyte or byte or short or ushort or int or uint or long or ulong:
             {
+                if (value is ulong u && u > long.MaxValue)
+                {
+                    if (m.Kind == SettingKind.Float) v = Num(u);
+                    else
+                    {
+                        error = Beyond(m, u);
+                        return false;
+                    }
+                    return true;
+                }
                 var l = System.Convert.ToInt64(value, CultureInfo.InvariantCulture);
                 v = m.Kind == SettingKind.Float ? Num(l) : Int(l);
                 return true;
@@ -607,6 +637,15 @@ public static unsafe partial class Settings
                 return false;
         }
     }
+
+    // A whole count the game's 64-bit field holds (since 0.2.0-dev.32 no range limits a mod's value, so this is a duration's and
+    // a whole number's storage check; review of OWNER-CALLS: TimeSpan.MaxValue and doubles past 2^63 were cast unchecked and
+    // wrapped); null for a count past it. d is finite and whole.
+    private static long? Whole(double d) => double.IsFinite(d) && d >= -9223372036854775808.0 && d < 9223372036854775808.0 ? (long)d : null;
+
+    private static string Beyond(Meta m, object value) =>
+        $"{m.Name}: {System.Convert.ToString(value, CultureInfo.InvariantCulture)} is beyond what the game's 64-bit " +
+        (m.Kind == SettingKind.Duration ? "nanosecond count holds" : "whole number holds");
 
     private static bool Parse(Meta m, string s, out ValueN v, out string error)
     {
@@ -642,9 +681,15 @@ public static unsafe partial class Settings
                 (string suffix, double ns)[] units = [("min", 60e9), ("m", 60e9), ("h", 3600e9), ("s", 1e9), ("ns", 1)];
                 foreach (var (suffix, ns) in units)
                     if (t.EndsWith(suffix, StringComparison.Ordinal) &&
-                        double.TryParse(t[..^suffix.Length], NumberStyles.Float, inv, out var x))
+                        double.TryParse(t[..^suffix.Length], NumberStyles.Float, inv, out var x) && double.IsFinite(x))
                     {
-                        v = Int((long)Math.Round(x * ns));
+                        // review of OWNER-CALLS: "1e12h" was cast unchecked (a negative count kiln.settings then wrote)
+                        if (Whole(Math.Round(x * ns)) is not { } count)
+                        {
+                            error = Beyond(m, s);
+                            return false;
+                        }
+                        v = Int(count);
                         return true;
                     }
                 if (long.TryParse(t, NumberStyles.Integer, inv, out var raw))
