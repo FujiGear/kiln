@@ -156,7 +156,8 @@ Kiln, and nothing Kiln reads is written.
 - `mods/samples/MapActionsSample`: "Teleport here" (admins) and "Remove base" on base markers the server sends (admins or
   the node `map-actions-sample.remove-base`).
 - `mods/tests/map-actions-test`: the lab command `maplab` serves the sample's actions for a lab bot through
-  `MapActionsLab` (lab only, `KILNX001`, needs `kiln/control/map.lab`).
+  `MapActionsLab` (lab only, `KILNX001`: a lab server, kiln.json policy `"any"` and kiln.net's lab port as the row
+  `labbot.join` reports, with `kiln/control/map.lab`; the file alone never turns it on).
 - Lab (dev.32, 2026-11-27, dedicated server `dev32-map`, two lab bots and a tools/nettest lab peer; 17 of 17 checks):
   `teleport-here` refused for a 'least' bot ("only an admin may do this") and done for an admin bot (moved onto the
   ground at the clicked x, z); `remove-base` refused for the 'least' bot and for another mod's marker, done for the
