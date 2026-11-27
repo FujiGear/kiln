@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the store's and the definitions binder's declarations)
 // kiln.content: internal declarations shared by the service's files.
 //   game.cpp       guarded memory access, page-protection-aware writes, near allocation (nearmem.h / nearwin.h), the game's hash maps
 //   refl.cpp       the game's reflection (TypeByHash) -> flattened field schemas

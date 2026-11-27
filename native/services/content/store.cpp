@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the layer store under the definitions kinds: slots, originals, bands, compare-before-write)
 // kiln.content: the layer store. Every changed field (or recipe list header) is a slot keyed by its address in game
 // memory; the slot keeps the game's original bytes and one layer per owner. The newest layer (highest seq) wins;
 // with no layer left the original comes back. Writes go out in batches (store_flush).
