@@ -636,17 +636,7 @@ internal sealed partial class PetRoster
         else if (hadBody) events.Add(c => new PetBodyRetiredEvent(c));
         events.Add(c => new PetDownedEvent(c));
         if (outcome == PetDownedOutcome.Release) events.Add(c => new PetReleasedEvent(c));
-        PetBody? decor = null;
-        if (outcome == PetDownedOutcome.Body && anchor is { } lying && _world.OnlineOwner(p.Owner) is { } owner &&
-            (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is { } decorDef && PetCreatures.Resolve(decorDef.Creature, out _) is { Problem: null } decorCreature)
-        {
-            decor = _world.CreateDecor(new PetBodyRequest
-            {
-                Pet = p.Id, Owner = p.Owner, OwnerSession = owner.Session, Definition = decorDef, Creature = decorCreature, Position = lying,
-                Level = Math.Max(1, p.Level), HealthFraction = 1,
-            }, out var noDecor);
-            if (decor is null) PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {p.Id} lies as a bodyless anchor: no decorative body ({noDecor})");
-        }
+        var decor = outcome == PetDownedOutcome.Body && anchor is { } lying ? MakeDecor(p, lying) : null;
         Mutate(p, Guid.Empty, cause, s =>
         {
             s.Body = null;
@@ -670,6 +660,22 @@ internal sealed partial class PetRoster
     }
 
     // ---- decorative bodies (PetDownedOutcome.Body) ----
+
+    /// <summary>A decorative body of <paramref name="p"/>'s creature lying at <paramref name="at"/>; null (logged) when none
+    /// can be made: the pet then lies as a bodyless anchor.</summary>
+    private PetBody? MakeDecor(PetState p, WorldPosition at)
+    {
+        if (_world.OnlineOwner(p.Owner) is not { } owner || (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is not { } def ||
+            PetCreatures.Resolve(def.Creature, out _) is not { Problem: null } creature)
+            return null;
+        var decor = _world.CreateDecor(new PetBodyRequest
+        {
+            Pet = p.Id, Owner = p.Owner, OwnerSession = owner.Session, Definition = def, Creature = creature, Position = at,
+            Level = Math.Max(1, p.Level), HealthFraction = 1,
+        }, out var noDecor);
+        if (decor is null) PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {p.Id} lies as a bodyless anchor: no decorative body ({noDecor})");
+        return decor;
+    }
 
     /// <summary>Every step: a decorative body lies only while its pet is downed at that anchor with its owner in game and its
     /// definition loaded, and while it is still inert: alive, its guard row holding (a withdrawn guard would leave a killable

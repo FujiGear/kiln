@@ -134,6 +134,33 @@ public sealed class DecorTests : IDisposable
         Assert.Equal((PetLife.Downed, PetPresence.RecoveryAnchor), (now.Life, now.Presence));
     }
 
+    // review of PETS-2: a revive removes the decorative body just before the revived body is made; a revive that failed
+    // after that (the spawn refused, the body not ready, the cost) left the pet downed as a bodyless anchor, the mod's choice
+    // of a body left lying gone until its next down
+    [Fact]
+    public void A_revive_that_fails_after_the_decorative_body_went_lays_a_new_one_down()
+    {
+        var p = Downed("mod-a:lying");
+        var first = p.DownedBody.Id.Value;
+        _t.World.CreateRefusal = "SpawnRefused: off in the test";
+        var r = _t.Do(PetRoster.Kind.Revive, _t.A, p.Id, maxStepsOverride: 600);
+        Assert.False(r.Ok);
+        Assert.StartsWith("SpawnRefused", r.Reason);
+        var now = _t.Roster.Get(p.Id)!;
+        Assert.Equal((PetLife.Downed, PetPresence.RecoveryAnchor), (now.Life, now.Presence));
+        Assert.False(_t.World.Bodies.ContainsKey(first));
+        Assert.False(now.DownedBody.IsNone);
+        Assert.Equal(now.RecoveryAnchor, _t.World.Bodies[now.DownedBody.Id.Value].Position);
+        _t.Step(3);
+        Assert.False(_t.Roster.Get(p.Id)!.DownedBody.IsNone);   // held there as the first one was
+        // a revive that fails before it reaches the placement never touches the body lying there
+        _t.World.CreateRefusal = null;
+        _t.World.GroundOn = false;
+        var lying = _t.Roster.Get(p.Id)!.DownedBody;
+        Assert.StartsWith("NoSafeGround", _t.Do(PetRoster.Kind.Revive, _t.A, p.Id, maxStepsOverride: 600).Reason);
+        Assert.Equal(lying, _t.Roster.Get(p.Id)!.DownedBody);
+    }
+
     // lab r2/r3: the revive's placement counted the decorative body at the anchor in the way (NoSafeGround)
     [Fact]
     public void A_revive_does_not_count_the_decorative_body_in_the_way_and_replaces_it()

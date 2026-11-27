@@ -28,6 +28,7 @@ internal sealed partial class PetRoster
         public string? Cut;           // the world cut the channel while its debit settled (logout, unload): why
         public Op? CancelOp;
         public double PreviewSince;
+        public bool LaidAside;        // the pet's decorative body went for the revived one: a revive that fails lays one down again
     }
 
     private void StartRevive(Op op, PetState p)
@@ -145,6 +146,7 @@ internal sealed partial class PetRoster
                 {
                     if (!_world.Retire(lying, PetChangeCause.Channel)) return;   // tried again next step (also one the world lost: its guard row goes)
                     Mutate(p, Guid.Empty, PetChangeCause.Channel, s => s.Decor = null, bump: false);
+                    rv.LaidAside = true;
                 }
                 var level = rv.Def.Level.Mode == PetLevelMode.OwnerAtSummon ? op.Owner.Level : rv.Def.Level.Mode == PetLevelMode.Fixed ? rv.Def.Level.Level : p.Level;
                 if (level <= 0)
@@ -301,6 +303,13 @@ internal sealed partial class PetRoster
                 s.ReviveElapsed = s.ReviveDuration = 0;
             }, c => new PetReviveCanceledEvent(c));
         Complete(op, false, reason, p);
+        // the decorative body went for the revived one, and there is none: the pet lies as its mod chose again
+        if (op.Extra is Revival { LaidAside: true } laid && p.Life == PetLife.Downed && p.Presence == PetPresence.RecoveryAnchor && p.Decor is null &&
+            p.Anchor is { } at)
+        {
+            laid.LaidAside = false;
+            if (MakeDecor(p, at) is { } again) Mutate(p, Guid.Empty, cause, s => s.Decor = again, bump: false);
+        }
         if (((Revival)op.Extra!).CancelOp is { } cancel) cancel.Costs.AddRange(op.Costs);
         if (((Revival)op.Extra!).CancelOp is { } done) Complete(done, true, null, p);
     }
