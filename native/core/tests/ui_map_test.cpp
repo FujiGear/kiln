@@ -149,8 +149,11 @@ struct FakeGame {
     alignas(16) uint8_t node_clip[0x200] = {};
     alignas(16) uint8_t scope_scaled[0x30] = {};
     alignas(16) uint8_t view[0x270] = {};
-    alignas(16) uint8_t stack[0x100] = {};  // the map menu's frame at the mid: MapCenteringFrame's scope at rsp + 0x58
-    alignas(16) uint8_t scope_clip[0x30] = {};
+    // the map menu's frame at the mid: MapCenteringFrame's scope object itself at rsp + 0x58 (`lea rcx, [rsp+0x58]`
+    // before UiScopeOpen): its [0] the parent node (mapRoot's), its +8 the frame's own node
+    alignas(16) uint8_t stack[0x100] = {};
+    alignas(16) uint8_t node_parent[0x200] = {};
+    alignas(16) uint8_t node_decoy[0x200] = {};
 
     template <typename T>
     static void put(uint8_t* base, size_t off, T v) { std::memcpy(base + off, &v, sizeof v); }
@@ -172,10 +175,14 @@ struct FakeGame {
         put(view, 0x28, 3000.0f);  // the cursor on the map, metres, y down
         put(view, 0x2c, 7000.0f);
         // MapCenteringFrame: where the map shows
-        put(stack, 0x58, reinterpret_cast<uintptr_t>(scope_clip));
-        put(scope_clip, 8, reinterpret_cast<uintptr_t>(node_clip));
+        put(stack, 0x58, reinterpret_cast<uintptr_t>(node_parent));
+        put(stack, 0x60, reinterpret_cast<uintptr_t>(node_clip));
         const float c[4] = {100, 60, 1720, 960};
         std::memcpy(node_clip + 0x114, c, sizeof c);
+        // what a read through the parent node would find: another node with a rect that passes every range check
+        put(node_parent, 8, reinterpret_cast<uintptr_t>(node_decoy));
+        const float d[4] = {0, 0, 1920, 1080};
+        std::memcpy(node_decoy + 0x114, d, sizeof d);
     }
     void* sys10() { return sys + 0x10; }
 };
@@ -297,7 +304,7 @@ void capture() {
           "the game's cursor: x as is, z = depth - y (the game's own formula)");
     CHECK((v.flags & KILN_MAP_VIEW_CLIP) && v.clip_x == 100 && v.clip_y == 60 && v.clip_width == 1720 &&
               v.clip_height == 960,
-          "the clip is MapCenteringFrame's node rect, through the mid's rsp + 0x58");
+          "the clip is MapCenteringFrame's node rect: the scope object at the mid's rsp + 0x58, its node at + 8");
     CHECK((v.flags & KILN_MAP_VIEW_PIXELS) && v.viewport_width == 2560 && v.viewport_height == 1440 &&
               std::fabs(v.pixels_per_unit - 2560.0f / 1920.0f) < 1e-6f && v.canvas_width == 1920,
           "the UI system's viewport and pixels per unit");

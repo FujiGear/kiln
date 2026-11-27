@@ -7,8 +7,9 @@
 //                                                (kiln.ui publishes its screen in there; the game builds its UI), then
 //                                                publishes what the frame drew: open with the numbers, or closed;
 //   mid ui/MapCenteringOpen                     right after the map menu opened "MapCenteringFrame" (rsp +
-//                                                map/centering.scope is the scope, its node at + ui/scope.node): that
-//                                                node's rectangle is where the map shows (feature map.view.clip);
+//                                                map/centering.scope is the scope object on the stack, its node at
+//                                                + ui/scope.node): that node's rectangle is where the map shows (feature
+//                                                map.view.clip);
 //   raw link on ui/MapCanvasDraw                void(UiScope* scope, const MapViewBlock* view), called once per frame
 //                                                with the "mapScaled" scope the game just sized to the whole world: its
 //                                                node's rectangle (the frame before's layout, UI units), the view's
@@ -67,13 +68,14 @@ bool node_rect_of(uintptr_t scope, float out[4]) {
            in_range(out[1], -1e6f, 1e6f) && out[2] < 1e7f && out[3] < 1e7f;
 }
 
+// The scope object itself is in the map menu's frame at rsp + map/centering.scope (`lea rcx, [rsp+d8]` before
+// UiScopeOpen, which fills it: [0] the parent node, + ui/scope.node the frame's own node), as MapCanvasDraw's argument is
+// the address of mapScaled's: so its address goes to node_rect_of, nothing is read from that slot first.
 void KILN_CALL on_centering(KilnRegisters* r, void*) {
     MapCollect* c = t_map;
-    if (!c || !r) return;
-    uintptr_t scope = 0;
+    if (!c || !r || !r->rsp) return;
     float rect[4];
-    c->clip = r->rsp && game_read(r->rsp + static_cast<uintptr_t>(g_ml.centering_scope), &scope) &&
-              node_rect_of(scope, rect);
+    c->clip = node_rect_of(r->rsp + static_cast<uintptr_t>(g_ml.centering_scope), rect);
     if (c->clip) std::memcpy(c->clip_rect, rect, sizeof rect);
 }
 
