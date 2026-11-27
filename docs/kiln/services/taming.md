@@ -264,10 +264,11 @@ NativeTaming.Hook("my-mod:fox", new NativeTamingHook
   a step from the player's pet interaction through the game's `SyncedSequenceEvent` and one from `PetStep`, each named
   for the bot, and the farm transformation with `TamedBy` the bot (flow6: 10 PASS, 1 FAIL that was the check's own
   timing); a startle costing progress.
-- Lab with two LABBOT bot players (the review of TAME-2, 11-27, server build f0d824be; [docs/re/taming.md](../../re/taming.md)
-  9.5): a step from one player's petting and the next from the other's accepted offer, each named for its player, the
+- Lab with two LABBOT bot players (the review of TAME-2, 11-27, server build f0d824be, run r5 22 PASS, 0 FAIL;
+  [docs/re/taming.md](../../re/taming.md) 9.5): two dogs tamed in one session; a step from one player's petting and the next from the other's accepted offer, each named for its player, the
   tame `TamedBy` the second with `StepsBy` both; `NativeTaming.Hook` answering `Remove` took the farm animal away; a
-  `PetStep` for a player not in game refused, nothing played; the player's interaction host cleared once the pet
+  `PetStep` for a player not in game refused, nothing played; the second dog tamed by `PetStep(dog, player)` and kept
+  (`Keep`); the player's interaction host cleared once the pet
   interaction ends; stack refunds into a cost slot that holds another item, or is full, given where the game puts them.
 - Lab with a LABBOT bot player as the tamer (`mods/tests/taming-review-test`, 15 PASS, 0 FAIL on 11-27, server build
   f0d824be): a taming defined in `OnLoad` before any world, the `tamings` blocks of a data file, `PlaceBait` refused, Kiln's

@@ -338,7 +338,11 @@ it, so the lab set the host on the running sequence); what a client draws (the o
 
 Labs `dev32-review-tame-2` (UDP 32340, labPort 32341), server `f0d824be…`, 2026-11-27, two LABBOT bot players ("Tamer
 Ash" A and "Tamer Birch" B, never a game client), `mods/tests/taming-flow-test` with the review's operations
-(`out/review-tame-2/scripts/review.py`; runs r1 to r4 in `out/review-tame-2/lab/`, every check line in `scenario.txt`).
+(`out/review-tame-2/scripts/review.py`; runs r1 to r5 in `out/review-tame-2/lab/`, every check line in `scenario.txt`).
+**r5, on the review's final head: 22 PASS, 0 FAIL**: the refund slot (5), dog 1 with two players and the hook's Remove
+(step 1 A's petting, step 2 B's accepted offer and a server step, both named, the tame `TamedBy` B, `StepsBy` [A, B], the
+farm animal removed, the tame posted once), dog 2 with the hook's Keep (a `PetStep` for a made-up player refused, nothing
+played; A's petting, then `PetStep(dog, A)`: the tame named A, the farm animal kept, `IsTame`).
 
 - **The interaction host lives only while the action plays.** A's `Actor` while its pet interaction plays:
   `currentAction` sequence `62700695` (the dog's pet offer), `interactionHostId` the dog, `startTime` 41.67 s. 1, 3, 6, 9
@@ -350,9 +354,11 @@ Ash" A and "Tamer Birch" B, never a game client), `mods/tests/taming-flow-test` 
   game's `interaction_attempt` took it: `lastAcceptData.guestId` B) and the server made the step with nobody named
   (`PetStep(creature)`): Kiln named B, the tame `TamedBy` B, `StepsBy` [A, B]. A dog 6 m from the second bot kept
   running away (r1), so B stood 10 m or more off.
-- **A second bait for the same dog** is the lab's weak point: the bot's throw lands 1 to 7.5 m out whatever the aim, and
+- **A second bait for the same dog** was the lab's weak point: the bot's throw lands 1 to 7.5 m out whatever the aim, and
   a roaming dog is often beyond its 8.5 m sensor or startled by a bait near it (r1, r3, r4: the second step of one dog,
-  and a second dog's whole tame, did not happen; r2's did).
+  and a second dog's whole tame, did not happen; r2's did). r5 puts the roaming dog back 2 m beyond the new bait, as the
+  first dog is spawned (`tf place`: Kiln.World's teleport, lab positioning only); the sensing, pursuit, eating and step
+  stay the game's, and both dogs' second baits were eaten at once.
 - **`NativeTaming.Hook`** on `game:animal_wildlife_dog_*` (r2): `Progress` and `BaitEaten` after each step's events, `Tamed`
   with `StepsBy` [A, B]; its answer `Remove` took the farm animal away (`Spawn.Exists` false), and the tame was posted once.
 - **A made-up player** (r1, r2): `PetStep(dog, a player not in game)` is refused `OwnerOffline` and nothing plays (the

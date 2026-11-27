@@ -26,6 +26,8 @@
 //   tf take SLOT N           ItemCosts.Take of N from the bot's slot (hex): receipt K
 //   tf refund K              ItemCosts.Refund of receipt K
 //   tf receipt K             receipt K (or refund K) once it is settled: committed, taken, disposition, refusal, slot
+//   tf place ID X Z YAW      teleports the dog onto the ground at (X, Z) facing YAW (Kiln.World's Teleport): a roaming
+//                            dog put back within reach of the next bait, as the first one is spawned (lab positioning only)
 // Kiln.Taming's native events are logged as "taming-flow: EVENT ..." (with who the game's own state says made the step).
 using System.Buffers.Binary;
 using Kiln;
@@ -93,6 +95,7 @@ public sealed class TamingFlowTestMod : Mod
             "take" => TakeFrom(bot, a),
             "refund" => RefundOf(a),
             "receipt" => Receipt(a),
+            "place" => Place(Id(a), D(a, 2), D(a, 3), (float)D(a, 4), me),
             _ => throw new CommandException($"unknown op {a[0]}"),
         };
         Log.Info($"taming-flow: {line} -> {reply}");
@@ -219,6 +222,16 @@ public sealed class TamingFlowTestMod : Mod
         return $"actor seq {BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(0)):x8} host {BinaryPrimitives.ReadUInt64LittleEndian(a.AsSpan(0x78))} type {a[0x80]} " +
                $"offer {BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(0x88)):x8} running {BinaryPrimitives.ReadUInt32LittleEndian(a.AsSpan(0xc08)):x8} " +
                $"start {BinaryPrimitives.ReadInt64LittleEndian(a.AsSpan(0x70)) / 1e9:0.00} playback {a[0x170 + 0x41]:x2}";
+    }
+
+    private string Place(EntityId dog, double x, double z, float yaw, WorldPosition me)
+    {
+        var g = Queries.GroundBelow(new WorldPosition(x, me.Y + 1.5, z), 20);
+        var at = g is { Ok: true, Hit: { } h } ? new WorldPosition(h.Position.X, h.Position.Y + 0.3, h.Position.Z) : new WorldPosition(x, me.Y + 0.5, z);
+        Teleport.To(dog, at, new TeleportOptions { YawDegrees = yaw }).ContinueWith(
+            t => Log.Info($"taming-flow: place {dog} -> {(t.IsCompletedSuccessfully ? t.Result.ToString() : t.Exception?.GetBaseException().Message)}"),
+            TaskContinuationOptions.ExecuteSynchronously);
+        return $"place {dog} at {P(at)} submitted";
     }
 
     private static string Accept(EntityId bot, EntityId dog)
