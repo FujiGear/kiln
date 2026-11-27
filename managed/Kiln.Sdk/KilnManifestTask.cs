@@ -13,7 +13,10 @@ namespace Kiln.Sdk;
 /// parsed with the loader's own <c>Manifest.Parse</c>, so a manifest that builds is one Kiln accepts.
 /// Errors: KILN001 invalid manifest, KILN002 entry assembly mismatch. Warnings: KILN003.
 /// Both get <c>"kilnBuild"</c>: the Kiln build of the Kiln.Api the mod compiled against (<see cref="KilnApiPath"/>), so Kiln.Host and
-/// the launcher can say when a game's runtime is older than the mod.
+/// the launcher can say when a game's runtime is older than the mod, and its mod API version (<c>"api"</c>, Kiln.Api's
+/// <c>Mods.ApiVersion</c>). Both get <c>"gate": 1</c> (the Gate, 0.2.0-dev.32 round 3, DESIGN 3.3): a mod built with this SDK is
+/// built for the Gate, so its relative registry and content ops stack on the value beneath them instead of the game's value
+/// (<see cref="Gate"/> 0, or <c>"gate": 0</c> in the project's own kiln.mod.json, keeps the older base).
 /// </summary>
 public sealed class KilnManifest : Microsoft.Build.Utilities.Task
 {
@@ -68,6 +71,10 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
     public string UpdatesNexusFileChainId { get; set; } = "";
     /// <summary>The Kiln.Api assembly the mod compiled against (its reference): its Kiln.Build metadata becomes <c>"kilnBuild"</c>.</summary>
     public string KilnApiPath { get; set; } = "";
+    /// <summary><c>$(KilnGate)</c>: the Gate's generation the manifest says (<c>"gate"</c>): 1 (default, built for the Gate: relative
+    /// ops stack on the value beneath) or 0 (the older base: a relative op on the game's value, as a mod built before the Gate).
+    /// A project's own kiln.mod.json that says <c>"gate"</c> keeps its value.</summary>
+    public string Gate { get; set; } = "";
 
     [Output] public string ModId { get; private set; } = "";
     [Output] public string ModVersion { get; private set; } = "";
@@ -77,9 +84,20 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         var own = Source.Length > 0 && File.Exists(Source);
         string json;
         var stamp = StampOf(KilnApiPath);
+        var gate = Gate.Trim() switch
+        {
+            "" or "1" or "true" => 1,
+            "0" or "false" => 0,
+            _ => -1,
+        };
+        if (gate < 0)
+        {
+            Log.LogError(null, "KILN001", null, own ? Source : null, 0, 0, 0, 0, $"KilnGate must be 1 (built for the Gate) or 0 (the older base), not '{Gate}'");
+            return false;
+        }
         try
         {
-            json = own ? WithStamp(File.ReadAllText(Source), stamp) : Generate(stamp);
+            json = own ? WithGate(WithStamp(File.ReadAllText(Source), stamp), gate) : Generate(stamp, gate);
         }
         catch (IOException e)
         {
@@ -150,7 +168,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
                 if (key == KilnBuild.VersionKey) version = value;
                 else if (key == KilnBuild.CreatedKey) created = value;
             }
-            return KilnBuild.From(version, created);
+            return KilnBuild.From(version, created) is { } b ? b with { Api = ApiOf(md) } : null;
         }
         catch (Exception e) when (e is IOException or BadImageFormatException or InvalidOperationException)
         {
@@ -159,11 +177,52 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         }
     }
 
+    // Kiln.Api's mod API version: the constant Kiln.Mods.ApiVersion in its metadata (a const field: its value is in the assembly).
+    // Null when Kiln.Api has none (older than the field).
+    private static string? ApiOf(System.Reflection.Metadata.MetadataReader md)
+    {
+        foreach (var th in md.TypeDefinitions)
+        {
+            var t = md.GetTypeDefinition(th);
+            if (md.GetString(t.Name) != "Mods" || md.GetString(t.Namespace) != "Kiln") continue;
+            foreach (var fh in t.GetFields())
+            {
+                var f = md.GetFieldDefinition(fh);
+                if (md.GetString(f.Name) != "ApiVersion") continue;
+                var c = f.GetDefaultValue();
+                if (c.IsNil) return null;
+                var constant = md.GetConstant(c);
+                if (constant.TypeCode != System.Reflection.Metadata.ConstantTypeCode.String) return null;
+                var blob = md.GetBlobReader(constant.Value);
+                var text = blob.ReadUTF16(blob.Length);
+                return SemVersion.TryParse(text, out _) ? text : null;
+            }
+        }
+        return null;
+    }
+
     private static readonly JsonSerializerOptions Plain = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private static string StampJson(KilnBuild stamp) =>
         $"{{ \"version\": {JsonSerializer.Serialize(stamp.Version, Plain)}" +
-        (stamp.Created is { } c ? $", \"created\": {JsonSerializer.Serialize(c, Plain)}" : "") + " }";
+        (stamp.Created is { } c ? $", \"created\": {JsonSerializer.Serialize(c, Plain)}" : "") +
+        (stamp.Api is { } a ? $", \"api\": {JsonSerializer.Serialize(a, Plain)}" : "") + " }";
+
+    // The Gate: a project's own kiln.mod.json gets "gate" as its first key unless it says it (its text otherwise as written).
+    private static string WithGate(string text, int gate)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || doc.RootElement.TryGetProperty("gate", out _)) return text;
+        }
+        catch (JsonException)
+        {
+            return text;  // the error comes from the validation that follows
+        }
+        var at = text.IndexOf('{');
+        return at < 0 ? text : text[..(at + 1)] + $"\n  \"gate\": {gate}," + text[(at + 1)..];
+    }
 
     // A project's own kiln.mod.json, with the stamp as its first key (its text otherwise as written).
     private string WithStamp(string text, KilnBuild? stamp)
@@ -173,7 +232,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
         {
             if (Manifest.Parse(text).BuiltWith is { } theirs)
             {
-                if (theirs != stamp)
+                if (theirs with { Api = stamp.Api } != stamp)  // the version and time; "api" is not the author's to keep in step
                     Log.LogWarning(null, "KILN003", null, Source, 0, 0, 0, 0,
                         $"kiln.mod.json says kilnBuild {theirs.Version}, but this build compiles against Kiln {stamp.Version}: leave kilnBuild out, the build writes it");
                 return text;
@@ -228,7 +287,7 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
 
     private static bool Flag(string value) => value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase);
 
-    private string Generate(KilnBuild? stamp)
+    private string Generate(KilnBuild? stamp, int gate)
     {
         using var buffer = new MemoryStream();
         using (var w = new Utf8JsonWriter(buffer, new JsonWriterOptions { Indented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
@@ -298,8 +357,10 @@ public sealed class KilnManifest : Microsoft.Build.Utilities.Task
                 w.WriteStartObject("kilnBuild");
                 w.WriteString("version", stamp.Version);
                 if (stamp.Created != null) w.WriteString("created", stamp.Created);
+                if (stamp.Api != null) w.WriteString("api", stamp.Api);
                 w.WriteEndObject();
             }
+            w.WriteNumber("gate", gate);
             w.WriteEndObject();
         }
         return Encoding.UTF8.GetString(buffer.ToArray()) + "\n";

@@ -176,7 +176,7 @@
                   TestsAutoRun="$(KilnTestsAutoRun)" TestTimeoutSeconds="$(KilnTestTimeoutSeconds)"
                   UpdatesProvider="$(KilnUpdatesProvider)" UpdatesRepository="$(KilnUpdatesRepository)" UpdatesTagPattern="$(KilnUpdatesTagPattern)" UpdatesAsset="$(KilnUpdatesAsset)" UpdatesChannel="$(KilnUpdatesChannel)"
                   UpdatesNexusModId="$(KilnUpdatesNexusModId)" UpdatesNexusFileChainId="$(KilnUpdatesNexusFileChainId)"
-                  KilnApiPath="@(ReferencePath->WithMetadataValue('Filename','Kiln.Api'))">
+                  KilnApiPath="@(ReferencePath->WithMetadataValue('Filename','Kiln.Api'))" Gate="$(KilnGate)">
       <Output TaskParameter="ModId" PropertyName="KilnResolvedModId" />
       <Output TaskParameter="ModVersion" PropertyName="KilnResolvedModVersion" />
     </KilnManifest>
