@@ -261,6 +261,24 @@ std::string cache_family(const Env& env, const map::RegMap& rm, const model::Nee
         (rm.has_build ? (rm.build.verified ? "verified" : "unverified") : "none") + "\n" + regmap_digest(rm) + "\n" + request.dump());
 }
 std::string cache_path(const std::string& family) { return "cache/" + family.substr(0, 32) + ".json"; }
+// start speed (dev.32 round 3): a data-only start's base cache is keyed by what its edits read, so another mod set keeps another
+// one: the newest kPartialCaches of them stay (the one just written among them), the whole base's cache of this build always.
+constexpr size_t kPartialCaches = 8;
+void prune_partial_caches(const Env& env, const map::RegMap& rm, const std::string& written) {
+    if (!env.list_data || !env.remove_data) return;
+    // the whole base's family of this build (what every start with a registry user, and a first use, reads and keeps)
+    model::Need all;
+    all.all = true;
+    const std::string whole = cache_path(cache_family(env, rm, all)).substr(6), mine = cache_path(written).substr(6);
+    std::vector<Env::DataEntry> files = env.list_data("cache");
+    std::sort(files.begin(), files.end(), [](const Env::DataEntry& a, const Env::DataEntry& b) { return a.time > b.time; });
+    size_t kept = 0;
+    for (const Env::DataEntry& f : files) {
+        if (f.name == whole) continue;
+        if (f.name == mine || kept < kPartialCaches - 1) { kept += f.name != mine; continue; }
+        env.remove_data("cache/" + f.name);
+    }
+}
 bool read_base_cache(const Env& env, const std::string& family, model::Source& source, LiveData* out) {
     if (!env.read_data) return false;
     const auto text = env.read_data(cache_path(family));
@@ -391,6 +409,7 @@ struct Runner::Impl {
     BaseModel base;
     Result result, live_result;
     bool full_live = false, installing_live = false;
+    bool data_only = false;  // the base holds what the start's data edits change; its first use composes them over the whole one
     std::unique_ptr<model::Source> lazy_source;
     OldWritesFn lazy_old;
     std::string lazy_error;
@@ -1431,6 +1450,20 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     // first use, as at a start with no registry work, over a source frozen before the boot writers write (first_use below)
     // (merge of J2 and J3: a start that records a package's effect is registry work too, so it is never a front-end-only start)
     const bool fronts_only = !d.front_candidates.empty() && inputs.empty() && fallback.empty() && !then_stacks && !users && !replay_record;
+    // start speed (dev.32 round 3, owner 11-27): a start whose registry work is data only (data sections, batches submitted before
+    // the stage; no mod whose code uses the registry API, no stage callback, no replayed package's record, not a rollback, no raw
+    // member edit, not a build's first start) reads what its edits change: the fields they name and the entries of the
+    // registries they select in (model::needs_of). The whole base waits for a first use (a live read or change, a pack reload
+    // that names more), over a source that holds the resources the boot writers and the registry's own boot back-end write as
+    // they were before any of them wrote (first_use below), as a front-end-only start's does.
+    bool callbacks = false;
+    {
+        std::lock_guard lk(d.mu);
+        callbacks = !d.stage_subs.empty();
+    }
+    // (no old boot document either: its rows resolve over the model, so a partial one would leave some out of registry.json)
+    const bool data_only_candidate = d.env.prepare_live && eager && !fronts_only && !users && !callbacks && !replay_record && !rolled &&
+                                     !ids_missing && freeze.empty() && d.front_candidates.empty() && (!inputs.empty() || !fallback.empty());
     const bool freeze_old = !eager && d.env.prepare_live && !freeze.empty();
     std::unique_ptr<model::Source> src = !eager && !ids_missing && !freeze_old ? nullptr : d.env.source ? d.env.source(&why) : nullptr;
     if ((!eager || (!want_base && !src)) && d.env.prepare_live) d.lazy_old = old_fn; // production supplies owned document copies
@@ -1490,7 +1523,10 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                     need.fields[name].insert(fname), need.registries.insert(name);
         }
     if (replay_record) need.all = true;  // an opted-in package's effect is read from every field it changed
-    if (d.env.prepare_live && eager && !fronts_only) need.all = true;
+    const bool data_only = data_only_candidate && need.raw.empty() && !need.all;
+    if (d.env.prepare_live && eager && !fronts_only && !data_only) need.all = true;
+    if (data_only) d.log(0, "registry: a data-only start: the base read is what its edits change (" + std::to_string(need.registries.size()) +
+                            " registr" + (need.registries.size() == 1 ? "y" : "ies") + "); the whole base waits for a first use");
     bool hit = false;
     if (!src && !want_base) {
         if (eager && d.env.prepare_live && !freeze.empty() && d.lazy_error.empty()) {
@@ -1538,6 +1574,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             // review finding 4 (ruling 2026-11-21 19:11): written once per build, when missing, always with every registry
             if (d.env.write_data && want_all) d.env.write_data(ids_rel, m->id_table_json().dump());
             if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, base, d.ids, d.nums, d.decoded);
+            if (data_only) prune_partial_caches(d.env, d.rm, family);
         }
         d.name_archive(&base, d.ids, m.get());
         d.record_replay(base);
@@ -1902,13 +1939,17 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     // is a new read generation of the view).
     std::unique_ptr<model::Source> first_use;
     std::string first_use_error;
-    if (fronts_only && d.env.prepare_live) {
+    if ((fronts_only || (data_only && src)) && d.env.prepare_live) {
         m.reset();
         inventory.reset();
         src.reset();
         std::string error;
         first_use = d.env.source ? d.env.source(&error) : nullptr;
-        for (const auto& [key, type] : freeze)
+        // the old boot writers' resources, and (a data-only start) the resources the registry's own boot back-end writes next
+        std::vector<std::pair<KilnAssetKey, std::string>> hold = freeze;
+        if (data_only)
+            for (const BootResource& b : boot) hold.emplace_back(b.key, b.type);
+        for (const auto& [key, type] : hold)
             if (!first_use || !first_use->touch(key, type, &error)) {
                 first_use.reset();
                 first_use_error = "the registry's pre-patch base could not be frozen: " + (error.empty() ? why : error);
@@ -1919,6 +1960,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     std::lock_guard lk(d.mu);
     if (first_use) d.lazy_source = std::move(first_use);
     if (!first_use_error.empty() && d.lazy_error.empty()) d.lazy_error = first_use_error;
+    d.data_only = data_only;  // its first use composes its inputs again over the whole base (it has no old boot document)
     d.meta.migrated = std::move(migrated);
     for (replay::Outcome& row : d.replay_rows)  // the fields an old boot document's value keeps, as it kept the package's own
         if (const auto k = d.replay_kept_old.find(replay::mod_id_of(row.who)); row.state == "replayed" && k != d.replay_kept_old.end() && k->second)
@@ -1964,7 +2006,7 @@ bool Runner::prepare_live(LiveData* out, std::string* why) {
     try {
         if (!d.full_live) {
             if (d.installing_live) { *why = "the registry live handoff is still in progress"; return false; }
-            if (!d.inputs.empty()) { *why = "the initial registry base failed; a restart is required"; return false; }
+            if (!d.inputs.empty() && !d.data_only) { *why = "the initial registry base failed; a restart is required"; return false; }
             if (!d.lazy_error.empty()) { *why = d.lazy_error; return false; }
             if (!d.lazy_source && d.env.source) d.lazy_source = d.env.source(why);
             if (!d.lazy_source) return false;
@@ -2251,6 +2293,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         live.rollback = d.rollback;
         live.left_out = d.left_out;
         live.generations = &d.generations;
+        live.partial_base = d.data_only && !d.full_live;
         live.check = [this](Batch* b, std::vector<Refusal>* refused) {
             std::lock_guard l2(d_->mu);
             refuse_unmapped(d_->rm, d_->schema, b, refused, d_->env.entry_support);

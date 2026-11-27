@@ -1478,6 +1478,42 @@ void drift_probe_kiln_boot_patch() {
     check(!stone["writers"].empty() && stone["writers"][0]["kind"] == "drift" && stone["writers"][0]["value"] == 70,
           "an entry no document wrote is still checked: " + stone.dump());
 }
+// start speed (dev.32 round 3): the handoff builds no second index of the base; the first live change builds it, once. A data-only
+// start's partial base composes its own sections without a first-use preparation; a section that names more prepares the whole
+// base first.
+void lazy_live_index_and_partial_base() {
+    world();
+    g_files = {{"m/content/a.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": 20}]}})"}};
+    auto files = files_of({{"m", "m/content/a.json"}});
+    const uint64_t before = registry_live_prepared_builds();
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(registry_live_prepared_builds() == before, "install and the world's first application build no index of the base");
+    uint64_t h = 0;
+    RegistryLiveReply reply;
+    check(registry_live_begin(77, "change", 4, &h) == KILN_OK, "begin");
+    registry_live_submit(77, h, R"({"ir":1,"mod":"change","stage":"alter","edits":[{"registry":"items","select":"game:material_t1_wood_logs","field":"maxStack","op":{"mul":3}}]})", &reply, nullptr);
+    check(registry_live_commit(77, h, &reply) == KILN_OK && at<uint32_t>(WOOD_AT) == 60, "a live change composes over the pack's 20: 60");
+    check(registry_live_prepared_builds() == before + 1, "the first live change built the index, once");
+    // a partial base (a data-only start): its prepare runs only for sections that name what it does not hold
+    world();
+    int prepares = 0;
+    g_stage_extra = [&prepares](RegistryLive& in) {
+        in.partial_base = true;
+        in.decoded = {"items.maxStack"};
+        in.prepare = [&prepares](registry::stage::LiveData*, std::string* why) { ++prepares; *why = "test: no whole base here"; return false; };
+    };
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(prepares == 0 && at<uint32_t>(WOOD_AT) == 20, "its own sections apply over the partial base, no first-use preparation");
+    // (a registry the partial base holds nothing of: this fixture's stage() marks the items, recipes, loot, drops and skills fields decoded)
+    g_files["m/content/b.json"] = R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60}]}})";
+    apply_registry_files(files_of({{"m", "m/content/a.json"}, {"m", "m/content/b.json"}}));
+    check(prepares == 1, "a section naming a field the partial base does not hold asks for the whole base first");
+}
+
 // P2: an explicit retained live change, reverted by handle, must compose over packs and never overtake code.
 void live_transactions() {
     world();
@@ -1861,6 +1897,16 @@ void generation_one_rows_stack_above_code() {
     code40();
     apply_registry_files(files);
     check(at<uint32_t>(WOOD_AT) == 2000, "a new absolute above old code: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    // "base": "game": a generation-1 BigStacks that keeps the game's value as its base: x4 on the game's 10 = 40, above old code
+    world();
+    g_generations = {{"bigstacks", 1}};
+    g_files = {{"bigstacks/content/a.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 4, "max": 9999, "raiseOnly": true, "base": "game"}}]}})"},
+               {"registry-mixed-test/content/a.json", pack2000}};
+    files = files_of({{"bigstacks", "bigstacks/content/a.json"}, {"registry-mixed-test", "registry-mixed-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 40, "base game: x4 on the game's 10, not on the old pack's 2000: " + std::to_string(at<uint32_t>(WOOD_AT)));
 }
 int main() {
     std::vector<std::string> errs;
@@ -1873,6 +1919,7 @@ int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"relative_over_packs_and_reload", relative_over_packs_and_reload},
         {"generation_one_rows_stack_above_code", generation_one_rows_stack_above_code},
+        {"lazy_live_index_and_partial_base", lazy_live_index_and_partial_base},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},

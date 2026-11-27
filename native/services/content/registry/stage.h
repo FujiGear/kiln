@@ -185,6 +185,8 @@ struct LiveHandoff {
     // The Gate: every mod's generation this start (mod id -> 1 for a mod built for the Gate; a mod not here is 0): a live change's
     // edits compose and bind in its mod's generation.
     const std::map<std::string, uint8_t>* generations = nullptr;
+    // start speed: the base holds what this data-only start's edits change; prepare gives the whole one at a first use
+    bool partial_base = false;
 };
 
 class Runner {

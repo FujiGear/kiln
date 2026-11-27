@@ -498,6 +498,88 @@ std::vector<stage::Env::DataFile> gate_sections(const Schema& schema) {
     out.insert(out.end(), o.begin(), o.end());
     return out;
 }
+// start speed (dev.32 round 3, owner 11-27): a data-only start reads what its edits change, not the whole base; the whole base waits
+// for a first use, which composes the same edits over it to the same values. A start with a registry user reads it all, as before.
+void data_only_start_reads_what_it_changes(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    {  // the build's first start writes its id table (it lists every registry for it)
+        stage::Runner first(env_of(&view, &files, dir, &no_sections));
+        first.run({});
+        first.finish({});
+    }
+    auto start = [&](bool users, std::set<std::string>* served, stage::LiveHandoff* live, std::vector<std::string>* log) {
+        view.served.clear();
+        stage::Env e = env_of(&view, &files, dir, &gate_sections);
+        e.prepare_live = true;
+        auto r = std::make_unique<stage::Runner>(std::move(e));
+        r->set_order(users ? R"([{"mod":"newmod","version":"1.0.0","registry":true},{"mod":"oldmod","version":"1.0.0"}])"
+                           : R"([{"mod":"newmod","version":"1.0.0"},{"mod":"oldmod","version":"1.0.0"}])");
+        r->set_live([live](const stage::LiveHandoff& h) { *live = h; });
+        files.log.clear();
+        r->run({});
+        r->finish({});
+        *served = view.served;
+        *log = files.log;
+        return r;
+    };
+    std::set<std::string> served;
+    stage::LiveHandoff live;
+    std::vector<std::string> log;
+    auto r = start(false, &served, &live, &log);
+    bool said = false;
+    for (const std::string& l : log) said = said || l.find("a data-only start") != std::string::npos;
+    check(said, "kiln.log says the start is data-only");
+    // (the balance table is read for its gear constants at any decode: model.cpp balance_constants, one small resource)
+    check(!served.count(g(100)) && !served.count(g(300)) && !served.count(g(600)) && !served.count(kLootItems),
+          "a data-only start reads none of the recipes, drop tables, random loot or loot items its edits never name");
+    check(live.partial_base && bool(live.prepare), "the handoff's base is partial, the whole one waits for a first use");
+    const auto f = live.result->fields.find({"items", "game:plank", "maxStack"});
+    check(f != live.result->fields.end() && f->second.result.as_double() == 50, "the edits composed over what was read: 50");
+    stage::LiveData data;
+    std::string why;
+    check(live.prepare(&data, &why), "a first use prepares the whole base: " + why);
+    check(data.base.registries.count("balance") && data.base.registries.count("items"), "the whole base: every registry");
+    const auto g = data.result.fields.find({"items", "game:plank", "maxStack"});
+    check(g != data.result.fields.end() && g->second.result.as_double() == 50 && g->second.chain.size() == f->second.chain.size(),
+          "the same edits over the whole base give the same value and chain");
+    // a start with a mod whose code uses the registry API reads the whole base at the stage, as before
+    auto r2 = start(true, &served, &live, &log);
+    check(served.count(g(100)) && served.count(g(600)) && !live.partial_base, "a registry user's start reads the whole base at the stage");
+}
+
+}  // namespace
+namespace kc::registry::stage {
+std::string cache_family(const Env& env, const map::RegMap& rm, const model::Need& need);
+std::string cache_path(const std::string& family);
+void prune_partial_caches(const Env& env, const map::RegMap& rm, const std::string& written);
+}  // namespace kc::registry::stage
+namespace {
+// the partial base caches data-only starts keep: the newest 8 (the one just written among them), never the whole base's
+void partial_caches_are_bounded(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    stage::Env e = env_of(&view, &files, dir, &no_sections);
+    map::RegMap rm;
+    model::Need all;
+    all.all = true;
+    const std::string whole = stage::cache_path(stage::cache_family(e, rm, all));
+    files.data[whole] = "{}", files.times[whole] = 1;  // the oldest of all
+    for (int i = 0; i < 12; ++i) {
+        const std::string rel = "cache/partial" + std::to_string(i) + ".json";
+        files.data[rel] = "{}", files.times[rel] = 100 + i;
+    }
+    const std::string written = std::string(64, 'f'), mine = stage::cache_path(written);
+    files.data[mine] = "{}", files.times[mine] = 50;  // just written, though its time reads older (a coarse clock)
+    stage::prune_partial_caches(e, rm, written);
+    size_t partial = 0;
+    for (const auto& [rel, t] : files.data) partial += rel.rfind("cache/partial", 0) == 0;
+    check(files.data.count(whole) == 1, "the whole base's cache stays");
+    check(files.data.count(mine) == 1, "the one just written stays");
+    check(partial == 7 && files.data.count("cache/partial11.json") && !files.data.count("cache/partial4.json"),
+          "and the 7 newest others: " + std::to_string(partial));
+}
+
 void generations_from_the_order(const std::string& dir) {
     auto start = [&](const std::string& order, bool folders_gate) {
         TreeView view = world();
@@ -2252,7 +2334,9 @@ int main(int argc, char** argv) {
         {"old_writes_marks", [&] { old_writes_marks(dir); }},
         {"old_writes_element_of_its_resource", [&] { old_writes_element_of_its_resource(dir); }},
         {"per_entry_detail_at_debug", [&] { per_entry_detail_at_debug(dir); }},
-        {"generations_from_the_order", [&] { generations_from_the_order(dir); }}};
+        {"generations_from_the_order", [&] { generations_from_the_order(dir); }},
+        {"data_only_start_reads_what_it_changes", [&] { data_only_start_reads_what_it_changes(dir); }},
+        {"partial_caches_are_bounded", [&] { partial_caches_are_bounded(dir); }}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

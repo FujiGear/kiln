@@ -903,6 +903,7 @@ void bind_service() {
         in.old = *h.old;
         in.mods = *h.inputs;
         if (h.generations) in.generations = *h.generations;
+        in.partial_base = h.partial_base;
         in.decoded = *h.decoded;
         in.added_guid = &model::added_guid;
         in.define_entry = &registry_entry_define_native;
