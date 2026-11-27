@@ -98,6 +98,9 @@ pub struct Sample {
     pub error: Option<String>,
     #[serde(default)]
     pub config_kind: Option<String>,
+    /// a raw map row's sample (dev.32 R2d, conv configMap): the key it wrote ("0x765574f2"); its read and probe are that key's
+    #[serde(default)]
+    pub key: Option<String>,
     #[serde(default)]
     pub expect_refused: bool,
     #[serde(default)]
@@ -169,6 +172,14 @@ pub const MISSING_UNKNOWN: &str = "impact config: the lab could not read the con
 pub const MISSING_NONE: &str = "impact config: no entry of the build holds it";
 pub const MISSING_KINDS: &str = "impact config: the lab did not count the config kinds of the build; need a Sint32 whole round trip, a named \
                                  fractional refusal, and a float-config fractional round trip";
+/// dev.32 R2d: a raw map's writable key kinds (conv configMap, buffs.configs), as the producer names them; each kind the build has
+/// needs its own round trip (sint32 and uint32 a whole one and a named fractional refusal, float a fractional one, time, bool and
+/// enum one each). The read-only kinds (a reference, a scaled config, another kind) are read through the map, never written:
+/// recorded with their count, no write to prove.
+pub const MAP_KINDS: [&str; 6] = ["sint32", "uint32", "float", "time", "bool", "enum"];
+pub const MAP_READ_ONLY: [&str; 3] = ["reference", "scaled", "other"];
+pub const MISSING_MAP_KINDS: &str = "raw map: the lab did not count the keys of the build by kind";
+pub const MISSING_MAP_UNKNOWN: &str = "raw map: the lab could not agree some keys' kind with the game's config type";
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Report {
@@ -209,7 +220,7 @@ pub fn constants(suites: &[&Suite]) -> BTreeMap<String, f64> {
 
 fn raw_kind(conv: &str) -> Raw {
     match conv {
-        "int" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" => Raw::Compared,
+        "int" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" | "configMap" => Raw::Compared,
         "formula" => Raw::Formula,
         _ => Raw::SchemaOnly,
     }
@@ -261,6 +272,12 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str
     let conv = match (row.conv.as_str(), config_kind) {
         ("impactConfig", Some("time")) => "time",
         ("impactConfig", Some("enum")) => "enum",  // the game's name, as the row's values map it
+        // dev.32 R2d: a raw map key by its kind: a time's nanoseconds, a bool, an enum's game name as the Kiln value itself (a raw
+        // map maps no names), every other kind a number
+        ("configMap", Some("time")) => "time",
+        ("configMap", Some("bool")) => "bool",
+        ("configMap", Some("enum")) => "rawEnum",
+        ("configMap", _) => "float",
         (c, _) => c,
     };
     let agree = match conv {
@@ -272,6 +289,7 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str
         // a world position's axis: the game's 32.32 fixed point, the Kiln value in metres (dev.32, world.noBuildZones)
         "position" => num(first).zip(num(kiln)).is_some_and(|(fx, m)| (fx / 4294967296.0 - m).abs() <= 1e-6 * m.abs().max(1.0)),
         "enum" => first.as_str().is_some() && first.as_str() == kiln.as_str().and_then(|k| row.values.get(k)).map(String::as_str),
+        "rawEnum" => first.as_str().is_some() && first.as_str() == kiln.as_str(),
         "flags" => {
             let want: Option<std::collections::BTreeSet<String>> =
                 kiln.as_array().and_then(|a| a.iter().map(|k| k.as_str().and_then(|k| row.values.get(k)).cloned()).collect());
@@ -293,6 +311,30 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str
     (!agree).then(|| format!("values {} do not give {kiln}", Value::Array(raw.to_vec())))
 }
 
+/// A raw map key as the registry names it: "0x" and 8 lower-case hex digits.
+fn is_map_key(k: &str) -> bool {
+    k.len() == 10 && k.starts_with("0x") && k[2..].chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
+/// dev.32 R2d: the keys of a raw map field by kind in the values export, over the entries the lab's world holds (`outside`: those it
+/// does not): what the producer's counts must agree with.
+fn map_kind_counts(e: &values::Export, q: &str, outside: &std::collections::BTreeSet<&str>) -> Option<BTreeMap<String, u64>> {
+    let (registry, field) = q.split_once('.')?;
+    let entries = e.registries.get(registry)?;
+    let mut c = BTreeMap::new();
+    for (id, v) in entries {
+        if outside.contains(id.as_str()) {
+            continue;
+        }
+        if let Some(Value::Object(m)) = v.get(field) {
+            for cell in m.values() {
+                *c.entry(cell.get("kind").and_then(Value::as_str).unwrap_or("other").to_string()).or_insert(0) += 1;
+            }
+        }
+    }
+    Some(c)
+}
+
 fn show(v: &Option<Value>) -> String {
     v.as_ref().map(Value::to_string).unwrap_or_else(|| "nothing".into())
 }
@@ -302,7 +344,16 @@ fn sample_problems(row: &Row, x: &Sample, raw: Raw) -> Vec<String> {
     if let Some(i) = x.element {
         e.push_str(&format!("[{i}]"));
     }
+    if let Some(k) = &x.key {
+        e.push_str(&format!(" key {k}"));
+    }
     let mut p = Vec::new();
+    // a raw map's sample names the key it wrote, of a kind the map knows (dev.32 R2d)
+    if row.conv == "configMap" && (x.key.as_deref().is_none_or(|k| !is_map_key(k)) ||
+                                   x.config_kind.as_deref().is_none_or(|k| !MAP_KINDS.contains(&k))) {
+        p.push(format!("{e}: a raw map sample names its key (0x and 8 hex digits) and a writable kind"));
+        return p;
+    }
     if let Some(err) = &x.error {
         p.push(format!("{e}: the lab reported an error: {err}"));
         return p;
@@ -335,8 +386,13 @@ fn sample_problems(row: &Row, x: &Sample, raw: Raw) -> Vec<String> {
         return p;
     };
     if x.expect_refused {
-        if row.conv != "impactConfig" || x.config_kind.as_deref() != Some("sint32") ||
-            !num(probe).is_some_and(|n| n.is_finite() && n.fract() != 0.0) {
+        // a fractional probe of a whole-number config: impactConfig's Sint32, a raw map's sint32 or uint32 key (dev.32 R2d)
+        let whole = match row.conv.as_str() {
+            "impactConfig" => x.config_kind.as_deref() == Some("sint32"),
+            "configMap" => matches!(x.config_kind.as_deref(), Some("sint32") | Some("uint32")),
+            _ => false,
+        };
+        if !whole || !num(probe).is_some_and(|n| n.is_finite() && n.fract() != 0.0) {
             p.push(format!("{e}: not a fractional Sint32 refusal probe"));
         }
         if !x.refused || (x.refusal_code != "not_exact" || x.refusal_reason.is_empty()) {
@@ -411,6 +467,7 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
         let (mut problems, mut samples, mut passed, mut in_generation) = (Vec::new(), 0, 0, false);
         let mut unread = false;
         let (mut sint_whole, mut sint_refusal, mut float_fraction, mut time_trip, mut enum_trip) = (false, false, false, false, false);
+        let mut map_trips: BTreeMap<String, (bool, bool)> = BTreeMap::new();  // a raw map: per kind (a round trip, a fractional refusal)
         for s in &good {
             for x in s.samples.iter().filter(|x| x.field == q) {
                 // a member the lab could not read raw: no evidence for the comparison (missing), not a wrong value
@@ -423,6 +480,13 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
                     passed += 1;
                     let right_generation = want.is_none_or(|g| g == s.generation);
                     in_generation |= right_generation;
+                    if right_generation && row.conv == "configMap" {
+                        if let Some(k) = x.config_kind.as_deref() {
+                            let fractional = x.probe.as_ref().and_then(num).is_some_and(|n| n.fract() != 0.0);
+                            let t = map_trips.entry(k.to_string()).or_default();
+                            if x.expect_refused { t.1 |= fractional } else { t.0 |= k != "float" || fractional }
+                        }
+                    }
                     if right_generation && row.conv == "impactConfig" {
                         let fractional = x.probe.as_ref().and_then(num).is_some_and(|n| n.fract() != 0.0);
                         sint_whole |= x.config_kind.as_deref() == Some("sint32") && !fractional && !x.expect_refused;
@@ -447,6 +511,61 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
             missing.push(format!("no round-trip sample{where_} (only in another generation): the field is not proven on this build"));
         }
         let mut kinds = BTreeMap::new();
+        if row.conv == "configMap" {
+            // dev.32 R2d: the producer's count of the build's keys by kind (entries the lab's world does not hold counted apart), agreed
+            // with the values export's keys; each writable kind the build has needs its round trip, a whole-number kind its refusal
+            let counts = good.iter().filter(|s| want.is_none_or(|g| g == s.generation)).find_map(|s| Some((s.kinds.get(&q)?, s)));
+            match counts {
+                None => missing.push(MISSING_MAP_KINDS.into()),
+                Some((c, suite)) => {
+                    let n = |k: &str| c.get(k).copied().unwrap_or(0);
+                    let listed: std::collections::BTreeSet<&str> =
+                        suite.not_in_world.get(&q).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
+                    if listed.len() as u64 != n(NOT_IN_WORLD) {
+                        missing.push(format!("{MISSING_MAP_UNKNOWN} (the lab counted {} entries outside its world but named {})", n(NOT_IN_WORLD), listed.len()));
+                    }
+                    match values.and_then(|v| map_kind_counts(v, &q, &listed)) {
+                        None => missing.push(format!("{MISSING_MAP_UNKNOWN} (no values export of this build to check the lab's counts against)")),
+                        Some(export) => {
+                            for k in MAP_KINDS.iter().chain(MAP_READ_ONLY.iter()) {
+                                let have = export.get(*k).copied().unwrap_or(0);
+                                if have != n(k) {
+                                    missing.push(format!("{MISSING_MAP_UNKNOWN} ({k}: the values export holds {have} keys in the lab's world, the lab counted {})", n(k)));
+                                }
+                            }
+                            for (k, have) in export.iter().filter(|(k, _)| !MAP_KINDS.contains(&k.as_str()) && !MAP_READ_ONLY.contains(&k.as_str())) {
+                                missing.push(format!("{MISSING_MAP_UNKNOWN} ({have} keys of kind {k:?}, which kilnctl does not know)"));
+                            }
+                        }
+                    }
+                    for k in MAP_KINDS {
+                        let (trip, refusal) = map_trips.get(k).copied().unwrap_or_default();
+                        let whole = k == "sint32" || k == "uint32";
+                        let state = if n(k) == 0 {
+                            NONE_ON_THIS_BUILD.to_string()
+                        } else if trip && (refusal || !whole) {
+                            format!("proven ({} keys on this build)", n(k))
+                        } else {
+                            missing.push(format!("raw map: the build has {k} keys, but no {}", if whole && trip { "named fractional refusal of one" } else { "round trip of one" }));
+                            format!("not proven ({} keys on this build)", n(k))
+                        };
+                        kinds.insert(k.to_string(), state);
+                    }
+                    for k in MAP_READ_ONLY {
+                        if n(k) > 0 {
+                            kinds.insert(k.to_string(), format!("read only ({} keys on this build; the raw map never writes them)", n(k)));
+                        }
+                    }
+                    if n("unknown") > 0 {
+                        missing.push(format!("{MISSING_MAP_UNKNOWN} ({} keys)", n("unknown")));
+                        kinds.insert("unknown".into(), format!("{} keys", n("unknown")));
+                    }
+                    if n(NOT_IN_WORLD) > 0 {
+                        kinds.insert(NOT_IN_WORLD.into(), format!("{} entries not in the lab's world (no edit reaches them on this build)", n(NOT_IN_WORLD)));
+                    }
+                }
+            }
+        }
         if row.conv == "impactConfig" {
             // the producer's count of the build's entries per config kind, from a suite of the row's generation
             let counts = good.iter().filter(|s| want.is_none_or(|g| g == s.generation)).find_map(|s| Some((s.kinds.get(&q)?, s)));
@@ -934,6 +1053,80 @@ pub(crate) mod tests {
         assert!(!run(vec![wrong], json!({"enum": 5})).problems.is_empty());
         let f = run(vec![], json!({"enum": 5}));
         assert!(!f.ok && f.missing.contains(&MISSING_ENUM.to_string()), "{f:?}");
+    }
+
+    /// dev.32 R2d (buffs.configs): a raw map row is proven per key kind: each writable kind the build has by its own round trip of
+    /// one key (sint32 and uint32 with a named fractional refusal too; float fractional; time, enum and bool one each), the lab's
+    /// key counts agreeing with the values export's; read-only kinds are recorded, never required; a sample names its key; an
+    /// enum key's raw value is the game's name itself; a missing kind leaves the row unproven
+    #[test]
+    fn a_raw_map_is_proven_per_key_kind() {
+        let mut map = map_with_float_cap();
+        let cap = map.get_mut("plans").unwrap().rows.get_mut("cap").unwrap();
+        cap.conv = "configMap".into();
+        cap.backend = "live".into();
+        let bytes = "ab".repeat(32);
+        let mk = |key: &str, kind: &str, extra: Value| {
+            let mut s = json!({"field": "plans.cap", "entry": "game:burn", "key": key, "configKind": kind, "reverted": true,
+                               "bytesBefore": bytes, "bytesAfter": bytes});
+            s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            s
+        };
+        let whole = |kind: &str| mk("0x33333333", kind, json!({"read": 7, "rawBefore": [7], "probe": 8, "readBack": 8, "rawAfter": [8]}));
+        let refusal = |kind: &str| mk("0x33333333", kind, json!({"read": 7, "rawBefore": [7], "probe": 7.5, "expectRefused": true, "refused": true,
+                                                                  "refusalReason": "not_exact: a whole number on this build", "refusalCode": "not_exact",
+                                                                  "readBack": 7, "rawAfter": [7]}));
+        let float = mk("0xc24ecbbb", "float", json!({"read": 0.5, "rawBefore": [0.5], "probe": 0.75, "readBack": 0.75, "rawAfter": [0.75]}));
+        let time = mk("0x765574f2", "time", json!({"read": 0.9, "rawBefore": [900000000], "probe": 1.15, "readBack": 1.15, "rawAfter": [1150000000]}));
+        let en = mk("0xe5254945", "enum", json!({"read": "Small", "rawBefore": ["Small"], "probe": "Big", "readBack": "Big", "rawAfter": ["Big"]}));
+        // the values export: entry -> configs {key: {kind, value}}, as the model reads it
+        let export = |cells: &[(&str, &str)]| {
+            let configs: serde_json::Map<String, Value> =
+                cells.iter().enumerate().map(|(i, (_, k))| (format!("0x{i:08x}"), json!({"kind": k, "value": 1}))).collect();
+            super::super::values::tests::export(SHA, "1", "none", json!({"plans": {"game:burn": {"cap": configs}, "game:other": {"x": 1}}}))
+        };
+        let run = |samples: Vec<Value>, kinds: Value, cells: &[(&str, &str)]| {
+            let values = export(cells);
+            let suite = parse(&json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "generation": "live",
+                                     "regmapDigest": DIGEST, "kinds": {"plans.cap": kinds}, "samples": samples}).to_string()).unwrap();
+            super::check(&map, "server", SHA, DIGEST, &[suite], Some(&values)).fields.remove("plans.cap").unwrap()
+        };
+        let cells = [("a", "sint32"), ("b", "sint32"), ("c", "uint32"), ("d", "float"), ("e", "time"), ("f", "enum"), ("g", "reference")];
+        let counts = json!({"sint32": 2, "uint32": 1, "float": 1, "time": 1, "enum": 1, "reference": 1, "bool": 0, "unknown": 0, "notInWorld": 0});
+        let all = vec![whole("sint32"), refusal("sint32"), whole("uint32"), refusal("uint32"), float.clone(), time.clone(), en.clone()];
+        let f = run(all.clone(), counts.clone(), &cells);
+        assert!(f.ok, "{f:?}");
+        assert!(f.kinds["sint32"].starts_with("proven (2 keys") && f.kinds["bool"] == NONE_ON_THIS_BUILD && f.kinds["reference"].starts_with("read only (1 keys"),
+                "{f:?}");
+        // a kind the build has without its evidence: unproven, named
+        let f = run(all.iter().filter(|x| x["configKind"] != "uint32").cloned().collect(), counts.clone(), &cells);
+        assert!(!f.ok && f.problems.is_empty() && f.missing.iter().any(|m| m.contains("uint32 keys")), "{f:?}");
+        let f = run(all.iter().filter(|x| !x["expectRefused"].as_bool().unwrap_or(false) || x["configKind"] != "sint32").cloned().collect(), counts.clone(), &cells);
+        assert!(!f.ok && f.missing.iter().any(|m| m.contains("sint32 keys") && m.contains("refusal")), "{f:?}");
+        // the lab's counts must agree with the export's keys
+        let f = run(all.clone(), json!({"sint32": 1, "uint32": 1, "float": 1, "time": 1, "enum": 1, "reference": 1}), &cells);
+        assert!(!f.ok && f.missing.iter().any(|m| m.starts_with(MISSING_MAP_UNKNOWN)), "{f:?}");
+        let f = run(all.clone(), json!({"sint32": 2, "uint32": 1, "float": 1, "time": 1, "enum": 1, "reference": 1, "unknown": 2}), &cells);
+        assert!(!f.ok && f.missing.iter().any(|m| m.starts_with(MISSING_MAP_UNKNOWN) && m.contains("2 keys")), "{f:?}");
+        // an enum key's raw value is the game's name the Kiln value is; another raw name is a disagreement
+        let mut wrong = en.clone();
+        wrong["rawAfter"] = json!(["Small"]);
+        let mut with_wrong = all.clone();
+        with_wrong.retain(|x| x["configKind"] != "enum");
+        with_wrong.push(wrong);
+        assert!(!run(with_wrong, counts.clone(), &cells).problems.is_empty());
+        // a sample without its key, or of a kind the map does not write, is a problem
+        let mut keyless = float.clone();
+        keyless.as_object_mut().unwrap().remove("key");
+        let f = run(vec![keyless], counts.clone(), &cells);
+        assert!(f.problems.iter().any(|p| p.contains("names its key")), "{f:?}");
+        assert!(run(vec![mk("0x5adb2644", "reference", json!({"read": "x", "rawBefore": ["x"], "probe": "y", "readBack": "y", "rawAfter": ["y"]}))],
+                    counts.clone(), &cells).problems.iter().any(|p| p.contains("names its key")));
+        // no counts at all: unproven
+        let suite = parse(&json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "generation": "live",
+                                  "regmapDigest": DIGEST, "samples": all}).to_string()).unwrap();
+        let f = check(&map, "server", SHA, DIGEST, &[suite]).fields.remove("plans.cap").unwrap();
+        assert!(!f.ok && f.missing.contains(&MISSING_MAP_KINDS.to_string()), "{f:?}");
     }
 
     /// review3 S1 (coordinator ruling): the counts never decide "none on this build" over a count with gaps. Every entry the
