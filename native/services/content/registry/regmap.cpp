@@ -170,7 +170,8 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
             }
     }
     if (out->entries.kind == EntryKind::Single && !is_hex_guid(out->entries.resource_guid)) errs->push_back(r + ": entries.resourceGuid is the one resource's GUID");
-    static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize"};
+    static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize",
+                                        "programs"};
     const json rows = doc.value("rows", json::object());
     for (const auto& [field, j] : rows.items()) {
         const std::string q = r + "." + field;
@@ -221,6 +222,22 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         row.formula = str(j, "formula"), row.config = str(j, "config");
         if (row.conv == "formula" && row.formula.empty()) errs->push_back(q + ": a formula row names its formula"), ok = false;
         if (row.conv == "impactConfig" && row.config.empty()) errs->push_back(q + ": an impactConfig row names its config"), ok = false;
+        // dev.32: the config id by the entry's program ("config": "program", buffs.tick.interval): [the configurations, the program]
+        if (j.contains("programs")) {
+            if (!j["programs"].is_object() || row.config != "program") errs->push_back(q + ": programs is for an impactConfig row whose config is \"program\""), ok = false;
+            else
+                for (const auto& [g, id] : j["programs"].items()) {
+                    const std::string v = id.is_string() ? id.get<std::string>() : std::string();
+                    const bool hex_id = v.size() == 10 && v.rfind("0x", 0) == 0 &&
+                                        std::all_of(v.begin() + 2, v.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+                    if (!is_hex_guid(g) || g != lower(g) || !hex_id)
+                        errs->push_back(q + ": programs maps a program's GUID (lower case) to a config id (0x and 8 hex digits)"), ok = false;
+                    else
+                        row.programs[g] = v;
+                }
+        }
+        if (row.conv == "impactConfig" && row.config == "program" && (row.programs.empty() || row.paths.size() != 2))
+            errs->push_back(q + ": a program config row has the configurations and the program as paths and maps each program it knows (\"programs\")"), ok = false;
         // one named bit of a bitmask, a bool (creatures.tameable); read-only until Kiln has a writer of one bit
         if (row.conv == "flag" && (row.values.size() != 1 || row.paths.size() != 1 || row.backend != Backend::None))
             errs->push_back(q + ": a flag row is read-only and maps one Kiln name to one bit of its bitmask (\"values\")"), ok = false;

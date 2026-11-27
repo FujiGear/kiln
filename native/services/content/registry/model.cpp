@@ -499,10 +499,26 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         if (n != 1 || !only->contains("value")) return *why = "the entry holds more than one value", std::nullopt;
         return scalar(f, f.type, (*only)["value"], why);
     }
+    if (c == "impactConfig" && row.config == kProgramConfig) {
+        // buffs.tick.interval: the config the entry's program reads it from; an entry whose program Kiln does not map, or that
+        // does not carry that config (its program's own default applies then), has no value of it: null, never a note
+        if (row.paths.size() != 2) return *why = "the row has no program path", std::nullopt;
+        std::string w;
+        if (!get(row.paths[1], &b, &w) || !b.is_string()) return Value{};
+        const auto it = row.programs.find(lc(b.get<std::string>()));
+        if (it == row.programs.end()) return Value{};
+        if (!get(row.paths[0] + "." + it->second, &a, &w)) return Value{};
+        if (a.is_object() && a.contains("value")) a = a["value"];
+        return scalar(f, f.type, a, why);
+    }
     if (c == "impactConfig") {
         if (row.paths.empty()) return *why = "the row has no path", std::nullopt;
         if (!get(row.paths[0] + "." + config_path(row.config), &a, why)) return std::nullopt;
         if (a.is_object() && a.contains("value")) a = a["value"];
+        if (f.type == FieldType::Enum) {  // dev.32 round 2 (impacts.pushBack): an enum config, its game name as Kiln's (the row's values)
+            if (auto k = kiln_enum(row, a)) return Value::text(*k);
+            return *why = "the game's value " + a.dump() + " has no Kiln name", std::nullopt;
+        }
         return scalar(f, f.type, a, why);
     }
     if (c == "unlock") {
@@ -1079,7 +1095,7 @@ void Model::fill(const Need& need, BaseModel* out) {
                     json j;
                     if (src_.member((*es)[i].place, "isCookingRecipe", &j, &w) && j.is_boolean() && j.get<bool>()) e.traits.insert("cooking");
                     if (src_.member((*es)[i].place, "isUpgrade", &j, &w) && j.is_boolean() && j.get<bool>()) e.traits.insert("upgrade");
-                } else if (reg == "creatures") {  // its kind is its trait: "@has": ["enemy"]
+                } else if (reg == "creatures" || reg == "impacts") {  // its kind is its trait: "@has": ["enemy"], ["projectile"]
                     if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text) e.traits.insert(v->t);
                 } else if (reg == "skills") {
                     if (auto v = value(reg, i, "kind", &w); v && v->kind == Value::Text && v->t == "active") e.traits.insert("active");
