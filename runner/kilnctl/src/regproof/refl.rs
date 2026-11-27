@@ -656,6 +656,14 @@ fn entries_diff(old: &TypeDb, new: &TypeDb, f: &RegFile, oroot: &Base, nroot: &B
                 changes.push(Change::Entries { what: format!("{c}: {}", s.why) });
             }
         }
+        // dev.32 R3c: the components a trait is read from (storage's container, station): the same
+        for (trait_name, comps) in &f.entries.traits {
+            for c in comps {
+                if let (Ok(_), Err(s)) = (walk(old, ob, c), walk(new, nb, c)) {
+                    changes.push(Change::Entries { what: format!("trait {trait_name}, {c}: {}", s.why) });
+                }
+            }
+        }
     }
     // a kind arrays source named by what uses its elements: the users' array, and their index and id members
     if let Some(u) = &f.entries.used_by {
@@ -1032,6 +1040,28 @@ pub(crate) mod tests {
         assert_eq!(status(&d, "beasts.level"), Status::Changed, "{:?}", d.rows["beasts.level"]);
         let r = crate::regproof::roots(&m);
         assert!(r.contains(&"keen::ecs::Brain".to_string()), "{r:?}");
+    }
+
+    // dev.32 R3c: a trait's components (storage's container: an inventory) are entry members as withComponent's are: each must
+    // still be a component type of the new build, and the closure dump takes them
+    #[test]
+    fn trait_components_are_entry_members() {
+        let storage = r#"{"regmap": 1, "registry": "boxes",
+            "entries": {"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name", "key": "templates",
+                        "withComponent": ["Level"], "traits": {"thinks": ["Brain"]}},
+            "rows": {"level": {"paths": ["Level.dataStorage[0]"], "conv": "int", "read": "now", "backend": "live"}}}"#;
+        let mut m = RegMap::new();
+        m.insert("boxes".into(), crate::regproof::regmap::parse(storage, "boxes").unwrap());
+        let with_brain = || {
+            let mut v = creature_types(2);
+            v.push(st("keen::ecs::Brain", 8, 0xbbbb, &[("state", "demo::u32", 0)]));
+            v
+        };
+        let old = db(with_brain(), "a");
+        assert_eq!(status(&diff(&m, &old, &db(with_brain(), "b")), "boxes.(entries)"), Status::Same);
+        let d = diff(&m, &old, &db(creature_types(2), "b"));  // no Brain on the new build: the trait cannot be read
+        assert_eq!(status(&d, "boxes.(entries)"), Status::Changed, "{:?}", d.rows["boxes.(entries)"]);
+        assert!(crate::regproof::roots(&m).contains(&"keen::ecs::Brain".to_string()));
     }
 
     #[test]

@@ -25,6 +25,7 @@ internal static class RegistryHints
         ("recipes", "0.1.0"),
         ("skills", "0.1.0"),
         ("stations", "0.1.0"),
+        ("storage", "0.1.0"),
         ("world", "0.1.0"),
     };
 
@@ -371,6 +372,9 @@ internal static class RegistryHints
         ("keen::ecs::TemplateResource", "enemyscaling.playercountscaling.healthscaling", "creatures.health.perPlayer", true),
         ("keen::ecs::TemplateResource", "experiencesource.xpmod", "creatures.xp", true),
         ("keen::ecs::TemplateResource", "faction.faction", "creatures.faction", false),
+        ("keen::ecs::TemplateResource", "fuelcraftingstock", "storage.water", false),
+        ("keen::ecs::TemplateResource", "inventorycraftingstock", "storage.craftingStock", false),
+        ("keen::ecs::TemplateResource", "inventorycraftingstock.canreceiveareadeposit", "storage.areaDeposit", true),
         ("keen::ecs::TemplateResource", "level.datastorage[0]", "creatures.level", true),
         ("keen::ecs::TemplateResource", "level.datastorage[1]", "creatures.levelMax", true),
         ("keen::ecs::TemplateResource", "movement.datastorage[2]", "creatures.speed.sneak", true),

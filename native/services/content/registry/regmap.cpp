@@ -98,7 +98,7 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     const std::string& r = out->registry;
     const json e = doc.value("entries", json::object());
     static const char* const ekeys[] = {"kind", "resourceType", "array", "resourceGuid", "name", "guid", "id", "unnamed", "nameFrom", "key", "keyMember", "withComponent",
-                                        "sources"};
+                                        "sources", "traits"};
     for (const auto& [k, v] : e.items())
         if (std::none_of(std::begin(ekeys), std::end(ekeys), [&](const char* x) { return k == x; })) errs->push_back(r + ": entries: unknown member \"" + k + "\"");
     const std::string kind = str(e, "kind");
@@ -169,8 +169,21 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                 else errs->push_back(r + ": entries.withComponent names component types");
             }
     }
+    if (e.contains("traits")) {  // template roots only: a Kiln trait by the components a template holds (dev.32 R3c)
+        const json& tr = e["traits"];
+        if (!tr.is_object() || out->entries.kind != EntryKind::Resource || out->entries.resource_type != "keen::ecs::TemplateResource")
+            errs->push_back(r + ": entries.traits maps a Kiln trait to component types (template entries)");
+        else
+            for (const auto& [trait, comps] : tr.items()) {
+                if (!comps.is_array() || comps.empty()) { errs->push_back(r + ": entries.traits." + trait + " is a list of component types"); continue; }
+                for (const json& c : comps)
+                    if (c.is_string() && !c.get<std::string>().empty()) out->entries.trait_components[trait].push_back(c.get<std::string>());
+                    else errs->push_back(r + ": entries.traits." + trait + " names component types");
+            }
+    }
     if (out->entries.kind == EntryKind::Single && !is_hex_guid(out->entries.resource_guid)) errs->push_back(r + ": entries.resourceGuid is the one resource's GUID");
-    static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize"};
+    static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize",
+                                        "needs"};
     const json rows = doc.value("rows", json::object());
     for (const auto& [field, j] : rows.items()) {
         const std::string q = r + "." + field;
@@ -226,6 +239,18 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
             errs->push_back(q + ": a flag row is read-only and maps one Kiln name to one bit of its bitmask (\"values\")"), ok = false;
         if (row.conv == "component" && (row.values.size() != row.paths.size() || row.backend != Backend::None))
             errs->push_back(q + ": a component row is read-only and maps one Kiln name to each of its component types (\"values\")"), ok = false;
+        // whether the template holds one component, a bool (dev.32 R3c); written at the start only (the boot back-end adds or
+        // removes it on its copy), "needs": the components a template must hold to be given it
+        if (row.conv == "hasComponent" && (row.paths.size() != 1 || row.paths[0].find_first_of(".[") != std::string::npos || row.backend == Backend::Live))
+            errs->push_back(q + ": a hasComponent row names one component type and is written at the start only (backend boot or none)"), ok = false;
+        if (j.contains("needs")) {
+            if (!j["needs"].is_array() || row.conv != "hasComponent") errs->push_back(q + ": needs is a hasComponent row's list of component types"), ok = false;
+            else
+                for (const json& c : j["needs"]) {
+                    if (!c.is_string() || c.get<std::string>().empty()) errs->push_back(q + ": needs is a list of component types"), ok = false;
+                    else row.needs.push_back(c.get<std::string>());
+                }
+        }
         if (ok) out->rows[field] = std::move(row);
     }
     return true;

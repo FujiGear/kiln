@@ -287,6 +287,9 @@ public static partial class RegistrySchema
         new(0x0011000e, "randomLoot.rarity.epic.weight", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000000000000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x0011000f, "randomLoot.rarity.legendary.mode", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, new[] { "none", "set", "add", "multiply" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00110010, "randomLoot.rarity.legendary.weight", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000000000000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00120001, "storage.craftingStock", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x00120002, "storage.areaDeposit", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x00120003, "storage.water", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, null, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
@@ -308,6 +311,7 @@ public static partial class RegistrySchema
         ["limits"] = "0.1.0",
         ["lootRules"] = "0.1.0",
         ["randomLoot"] = "0.1.0",
+        ["storage"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -329,5 +333,6 @@ public static partial class RegistrySchema
         ["limits"] = 4096,
         ["lootRules"] = 4096,
         ["randomLoot"] = 16384,
+        ["storage"] = 4096,
     };
 }

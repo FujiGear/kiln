@@ -18,6 +18,10 @@ const uint8_t C1[16] = {0xc1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, C2[1
               A1[16] = {0xa1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3}, B1[16] = {0xb1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
               B2[16] = {0xb2, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5}, B3[16] = {0xb3, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6};
 constexpr size_t VUKAH_AT = 0x50000, WOLF_AT = 0x50100, ARS_AT = 0x51000, PERK_INT_AT = 0x52000, PERK_FLOAT_AT = 0x52100, PERK_ARMOR_AT = 0x52200;
+// dev.32 R3c: two storage entries (templates too): a Magic chest (crafting stock, takes area deposits) and an ordinary chest
+constexpr uint32_t MAGIC = 0xD1, CHEST = 0xD2;
+const uint8_t D1[16] = {0xd1, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7}, D2[16] = {0xd2, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8};
+constexpr size_t MAGIC_AT = 0x53000, CHEST_AT = 0x53100;
 const char* const kLeaves[] = {"selectionChance", "threat", "minRange", "maxRange", "maxVerticalRange"};
 
 Entry gd_entry(uint32_t id, const char* name, size_t at, const uint8_t g[16]) {
@@ -52,6 +56,11 @@ void gd_world() {
     T.absent.insert({VUKAH, "ScaleComponent.uniformScale"});  // the Vukah has no size of its own
     gd_slot_at(KILN_GD_TEMPLATES, WOLF, "Level.dataStorage[0]", WOLF_AT + 0x0, 4, KILN_CV_INT);
     gd_slot_at(KILN_GD_TEMPLATES, WOLF, "ScaleComponent.uniformScale", WOLF_AT + 0x4, 4, KILN_CV_FLOAT);
+    T.entries[guid_text(D1)] = gd_entry(MAGIC, "Prop_Decoration_T1_Storage_24_Magic", MAGIC_AT, D1);
+    T.entries[guid_text(D2)] = gd_entry(CHEST, "Prop_Decoration_T1_Storage_24", CHEST_AT, D2);
+    gd_slot_at(KILN_GD_TEMPLATES, MAGIC, "InventoryCraftingStock.canReceiveAreaDeposit", MAGIC_AT, 1, KILN_CV_BOOL);
+    T.absent.insert({CHEST, "InventoryCraftingStock.canReceiveAreaDeposit"});  // an ordinary chest is no crafting stock
+    mem<uint8_t>(MAGIC_AT, 1);
     mem<uint32_t>(VUKAH_AT, 7), mem<uint8_t>(VUKAH_AT + 4, 3), mem<float>(VUKAH_AT + 8, 18.0f), mem<float>(VUKAH_AT + 0xC, 1.5f);
     mem<uint32_t>(WOLF_AT, 3), mem<float>(WOLF_AT + 4, 1.5f);
     GdSectionFake& R = g_gd_sections[KILN_GD_ARSENALS];
@@ -109,6 +118,12 @@ registry::BaseModel gd_base() {
     p2.id = "game:perk_mana_cost_mod_10", p2.fields["value"] = Value::number(-0.1);
     p3.id = "game:perk_armor_fog", p3.fields["value"] = Value{}, p3.fields["armor.enabled"] = Value::boolean(true), p3.fields["armor.shroud"] = Value::number(0.03);
     b.registries["perks"] = {p1, p2, p3};
+    registry::BaseModel::Entry m, c;
+    m.id = "game:prop_decoration_t1_storage_24_magic", m.fields["craftingStock"] = Value::boolean(true), m.fields["areaDeposit"] = Value::boolean(true);
+    m.traits.insert("container");
+    c.id = "game:prop_decoration_t1_storage_24", c.fields["craftingStock"] = Value::boolean(false), c.fields["areaDeposit"] = Value{};
+    c.traits.insert("container");
+    b.registries["storage"] = {m, c};
     return b;
 }
 
@@ -134,11 +149,12 @@ void stage_gd(const std::vector<PackFile>& files) {
     in.ids = {{"items|game:material_t1_wood_logs", guid_text(G1)}, {"creatures|game:enemy_vukah_melee", guid_text(C1)},
               {"creatures|game:animal_wildlife_wolf", guid_text(C2)}, {"arsenals|game:enemy_vukah_melee", guid_text(A1)},
               {"perks|game:perk_max_adder_health_t7", guid_text(B1)}, {"perks|game:perk_mana_cost_mod_10", guid_text(B2)},
-              {"perks|game:perk_armor_fog", guid_text(B3)}};
+              {"perks|game:perk_armor_fog", guid_text(B3)}, {"storage|game:prop_decoration_t1_storage_24_magic", guid_text(D1)},
+              {"storage|game:prop_decoration_t1_storage_24", guid_text(D2)}};
     in.nums = {{"items|game:material_t1_wood_logs", WOOD}};
     if (g_vukah_by_num) in.ids["creatures|game:enemy_vukah_melee"] = "", in.nums["creatures|game:enemy_vukah_melee"] = VUKAH;
     for (const char* f : {"creatures.level", "creatures.faction", "creatures.scale", "creatures.sight.range", "creatures.resist.cut", "arsenals.attacks",
-                          "perks.value", "perks.armor.enabled", "perks.armor.shroud"})
+                          "perks.value", "perks.armor.enabled", "perks.armor.shroud", "storage.areaDeposit", "storage.craftingStock"})
         in.decoded.insert(f);
     in.report = [](const registry::Result& r, bool) {
         g_last_report = r;
@@ -370,6 +386,35 @@ void read_only_fields_read_in_a_world() {
           "arsenal in a world: " + read("creatures", "game:enemy_vukah_melee", "arsenal"));
     check(read("creatures", "game:no_such_creature", "kind") == "ERR", "an id that names no creature has no kind");
 }
+// dev.32 R3c: storage.areaDeposit, the crafting stock's own switch in the template (kiln.gamedata's templates section):
+// write, read, revert; an ordinary chest (no crafting stock) is refused alone in Kiln words and reads null; another writer;
+// craftingStock is the boot back-end's (a restart field): nothing live binds it
+void storage_area_deposit() {
+    gd_world();
+    apply_gd(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24_magic", "field": "areaDeposit", "op": false}])");
+    check(at<uint8_t>(MAGIC_AT) == 0 && g_last_report.refused.empty(), "the Magic chest takes no area deposits now" + refusals());
+    check(read("storage", "game:prop_decoration_t1_storage_24_magic", "areaDeposit") == "false", "read back: " + read("storage", "game:prop_decoration_t1_storage_24_magic", "areaDeposit"));
+    apply_registry_files(pack("[]"));
+    check(at<uint8_t>(MAGIC_AT) == 1, "the section goes: the game's value again");
+    apply_gd(R"([{"registry": "storage", "select": {"id": "game:*", "has": ["container"]}, "field": "areaDeposit", "op": true}])");
+    check(at<uint8_t>(MAGIC_AT) == 1 && reported("storage[game:prop_decoration_t1_storage_24].areaDeposit: this container has no value of this field (only some containers have one)"),
+          "an ordinary chest has no area deposit switch: refused alone, in Kiln words" + refusals());
+    check(no_game_names() && !reported("InventoryCraftingStock") && !reported("canReceiveAreaDeposit"), "no game member in a refusal" + refusals());
+    check(read("storage", "game:prop_decoration_t1_storage_24", "areaDeposit") == "null", "an ordinary chest reads null: " + read("storage", "game:prop_decoration_t1_storage_24", "areaDeposit"));
+    gd_world();
+    const auto files = pack(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24_magic", "field": "areaDeposit", "op": false}])");
+    stage_gd(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(at<uint8_t>(MAGIC_AT) == 0, "applied");
+    mem<uint8_t>(MAGIC_AT, 1);  // another writer after Kiln's layer (a mod's own template write)
+    apply_registry_files(files);
+    check(at<uint8_t>(MAGIC_AT) == 1 && reported("storage[game:prop_decoration_t1_storage_24_magic].areaDeposit was written by another writer after Kiln's layer"),
+          "the other writer's value stays, the row names the Kiln place" + refusals());
+    gd_world();
+    apply_gd(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24", "field": "craftingStock", "op": true}])");
+    check(!reported("live back-end") && at<uint8_t>(CHEST_AT) == 0, "craftingStock is a restart field: no live binding" + refusals());
+}
 }  // namespace
 
 int main() {
@@ -394,6 +439,7 @@ int main() {
         {"entry_by_its_number", entry_by_its_number},
         {"absent_values_read_null", absent_values_read_null},
         {"read_only_fields_read_in_a_world", read_only_fields_read_in_a_world},
+        {"storage_area_deposit", storage_area_deposit},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

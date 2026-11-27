@@ -231,9 +231,11 @@ std::string regmap_digest(const map::RegMap& rm) {
     for (const auto& [n, r] : rm.registries) {
         const map::EntrySource& e = r.entries;
         json rows = json::object();
-        for (const auto& [f, row] : r.rows)
+        for (const auto& [f, row] : r.rows) {
             rows[f] = {row.paths, row.conv, row.values, row.formula, row.config, static_cast<int>(row.read), static_cast<int>(row.backend),
                        static_cast<int>(row.state), row.client_needs};
+            if (!row.needs.empty()) rows[f].push_back(row.needs);  // dev.32 R3c (a hasComponent row): other rows' digests stay as they were
+        }
         json sources = json::array();
         for (const map::EntrySource& s : e.sources) {
             json one = {s.resource_type, s.array, s.id, s.unnamed};
@@ -243,6 +245,7 @@ std::string regmap_digest(const map::RegMap& rm) {
         j["registries"][n] = {{"entries", {static_cast<int>(e.kind), e.resource_type, e.array, e.resource_guid, e.name, e.guid, e.id, e.unnamed, e.name_from, e.key}},
                               {"rows", rows}};
         if (!sources.empty()) j["registries"][n]["sources"] = sources;  // kind arrays only: other registries' digests stay as they were
+        if (!e.trait_components.empty()) j["registries"][n]["traits"] = e.trait_components;  // dev.32 R3c: storage only
     }
     if (rm.has_build) {
         json rows = json::object();

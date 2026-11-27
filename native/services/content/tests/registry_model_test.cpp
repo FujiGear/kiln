@@ -687,6 +687,49 @@ void creatures_taming(const std::string& dir) {
               f.val("creatures", "game:enemy_vukah_melee", "favoriteBait").kind == Value::None,
           "a creature with no Wildlife has no taming: null");
 }
+
+// dev.32 R3c: storage entries are the templates with an inventory or a water source's component, with their template's ids;
+// craftingStock and water are whether the template holds the component (never null), areaDeposit a value of the crafting
+// stock component (null on a template without it); traits container and station.
+void storage_registry(const std::string& dir) {
+    Fixture f(dir);
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    tmpl(430, "Prop_Decoration_T1_Storage_24_Magic", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", true}},
+                                                                   {{"$type", "InventorySetup"}, {"genericSlotCount", 24}}}));
+    tmpl(431, "Prop_Decoration_T1_Storage_24", json::array({{{"$type", "InventorySetup"}, {"genericSlotCount", 24}}}));
+    tmpl(432, "T1_Charcoal_Kiln_Factory", json::array({{{"$type", "FactoryStation"}}, {{"$type", "InventorySetup"}, {"genericSlotCount", 4}}}));
+    tmpl(433, "Prop_NPC_Water_Well_a", json::array({{{"$type", "Fuel"}}, {{"$type", "FuelCraftingStock"}}}));
+    tmpl(434, "Prop_Crate_Plain", json::array({{{"$type", "Health"}}}));  // no inventory, no water: no entry
+    tmpl(435, "Scatter_Coffeetree_Refill", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", false}},
+                                                         {{"$type", "InventorySetup"}}}));
+    check(ids_of(*f.m, "storage") == "game:prop_decoration_t1_storage_24_magic,game:prop_decoration_t1_storage_24,game:t1_charcoal_kiln_factory,"
+                                     "game:prop_npc_water_well_a,game:scatter_coffeetree_refill",
+          "storage: the templates with an inventory or a water source's component, with their template's ids: " + ids_of(*f.m, "storage"));
+    check(f.val("storage", "game:prop_decoration_t1_storage_24_magic", "craftingStock") == Value::boolean(true) &&
+              f.val("storage", "game:scatter_coffeetree_refill", "craftingStock") == Value::boolean(true),
+          "craftingStock: the template holds the crafting stock component");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24", "craftingStock") == Value::boolean(false) &&
+              f.val("storage", "game:prop_npc_water_well_a", "craftingStock") == Value::boolean(false),
+          "an ordinary chest and a well are no crafting stock: false, never null");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24_magic", "areaDeposit") == Value::boolean(true) &&
+              f.val("storage", "game:scatter_coffeetree_refill", "areaDeposit") == Value::boolean(false),
+          "areaDeposit: the crafting stock's own switch");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24", "areaDeposit").kind == Value::None, "areaDeposit of a container that is no crafting stock: null");
+    check(f.val("storage", "game:prop_npc_water_well_a", "water") == Value::boolean(true) &&
+              f.val("storage", "game:prop_decoration_t1_storage_24_magic", "water") == Value::boolean(false),
+          "water: the well holds the water source's component, the chest does not");
+    model::Need need;
+    need.registries.insert("storage");
+    need.traits.insert("storage");
+    BaseModel base;
+    f.m->fill(need, &base);
+    const auto& es = base.registries["storage"];
+    check(es.size() == 5 && es[0].traits.count("container") && !es[0].traits.count("station") && es[2].traits.count("container") &&
+              es[2].traits.count("station") && !es[3].traits.count("container"),
+          "traits: container (an inventory), station (a production station)");
+}
 }  // namespace
 
 // 31.18's kiln.log held 34,207 "items.manaCost/staminaCost is not read on this build (... of game:<item> ...)" lines at every
@@ -766,7 +809,8 @@ int main(int argc, char** argv) {
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming},
-        {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry}};
+        {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
+        {"storage_registry", storage_registry}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

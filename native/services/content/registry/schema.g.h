@@ -73,6 +73,7 @@ inline constexpr Registry kRegistries[] = {
     {15, "limits", "0.1.0", true, false, "", false, 254, 2, 4096u, "", ""},
     {16, "lootRules", "0.1.0", true, false, "", true, 256, 5, 4096u, "", ""},
     {17, "randomLoot", "0.1.0", true, false, "", true, 261, 16, 16384u, "", ""},
+    {18, "storage", "0.1.0", true, false, "", false, 277, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
 };
 
 inline constexpr Field kFields[] = {
@@ -353,6 +354,9 @@ inline constexpr Field kFields[] = {
     {0x0011000eu, "randomLoot", "rarity.epic.weight", Kind::Float, Kind::Float, true, true, 0.0, 1000000000000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0011000fu, "randomLoot", "rarity.legendary.mode", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|set|add|multiply", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00110010u, "randomLoot", "rarity.legendary.weight", Kind::Float, Kind::Float, true, true, 0.0, 1000000000000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00120001u, "storage", "craftingStock", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00120002u, "storage", "areaDeposit", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00120003u, "storage", "water", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -650,6 +654,9 @@ inline constexpr uint32_t randomLoot_rarity_epic_mode = 0x0011000du;
 inline constexpr uint32_t randomLoot_rarity_epic_weight = 0x0011000eu;
 inline constexpr uint32_t randomLoot_rarity_legendary_mode = 0x0011000fu;
 inline constexpr uint32_t randomLoot_rarity_legendary_weight = 0x00110010u;
+inline constexpr uint32_t storage_craftingStock = 0x00120001u;
+inline constexpr uint32_t storage_areaDeposit = 0x00120002u;
+inline constexpr uint32_t storage_water = 0x00120003u;
 }  // namespace field
 
 }  // namespace kc::registry::gen

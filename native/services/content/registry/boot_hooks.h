@@ -32,6 +32,9 @@ struct OldDoc {
         std::vector<nlohmann::json> values;
     };
     std::vector<List> lists;
+    // dev.32 R3c: a template's component edits ('+' addComponents, 'c' copyComponents, '-' removeComponents) and the
+    // component each names: the older writers below a hasComponent field (storage.craftingStock: EMBER's copy)
+    std::vector<std::pair<char, std::string>> components;
 };
 
 struct Hooks {

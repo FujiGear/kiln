@@ -42,7 +42,8 @@ enum class Mapping : uint8_t { Mapped = 0, Unmapped = 1, Unproven = 2, Removed =
 // The conversions between a Kiln value and the game's (regmap/README.md).
 inline constexpr const char* kConvs[] = {"int",     "float",   "bool",    "time",         "enum",          "flags",
                                          "ref",     "refList", "formula", "impactConfig", "list",          "stackCount",
-                                         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag"};
+                                         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag",
+                                         "hasComponent"};
 
 struct Row {
     std::string field;               // the Kiln field ("maxStack", "inputs[].count")
@@ -56,6 +57,9 @@ struct Row {
     // a list row the boot back-end may give another length ("resize": true): it places the new list behind the copy's bytes,
     // as a resource patch's clear, append and replace do (boot_bridge.cpp); without it a list is written in place only
     bool resize = false;
+    // a hasComponent row (dev.32 R3c, storage.craftingStock): the components a template must hold to be given its component
+    // ("needs": an inventory for the crafting stock); the boot back-end refuses the entry otherwise
+    std::vector<std::string> needs;
     RowState state = RowState::Mapped;
 };
 
@@ -73,6 +77,9 @@ struct EntrySource {
                                 // empty: the entry's own id, as loot's)
     // creatures: the entries are the resources holding a component of one of these types (template roots), in order
     std::vector<std::string> with_component;
+    // storage (dev.32 R3c): a template entry's Kiln traits by the components it holds ("traits": {"container":
+    // ["InventorySetup"]}: the trait holds when the template holds one of them), so a selector's "has" names Kiln words only
+    std::map<std::string, std::vector<std::string>> trait_components;
     // kind Arrays: the game sources of one registry's entries, in order, each the array member `array` of every resource of
     // its resourceType (in the archive's order). An entry is named by its source's "unnamed" pattern over a 32-bit key:
     // the element's own id member ("labels_%08x"), or, for an element without one, the smallest `used_by_id` among the

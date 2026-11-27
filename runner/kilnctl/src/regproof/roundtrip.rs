@@ -205,7 +205,7 @@ pub fn constants(suites: &[&Suite]) -> BTreeMap<String, f64> {
 
 fn raw_kind(conv: &str) -> Raw {
     match conv {
-        "int" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" => Raw::Compared,
+        "int" | "float" | "impactConfig" | "bool" | "time" | "eventTime" | "enum" | "flags" | "optionalEnum" | "position" | "flag" | "hasComponent" => Raw::Compared,
         "formula" => Raw::Formula,
         _ => Raw::SchemaOnly,
     }
@@ -257,6 +257,8 @@ fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value) -> Option<String> {
         "int" => num(first).is_some() && num(first) == num(kiln),
         "float" | "impactConfig" => num(first).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
         "bool" => truthy(first).is_some() && truthy(first) == kiln.as_bool(),
+        // dev.32 R3c: whether the template holds the component (storage.craftingStock, water), the Kiln bool
+        "hasComponent" => first.as_bool().is_some() && first.as_bool() == kiln.as_bool(),
         // eventTime: the first event of a kind (dev.32 abilities.timing.*), a keen::Time like time
         "time" | "eventTime" => num(first).zip(num(kiln)).is_some_and(|(ns, s)| (ns / 1e9 - s).abs() <= 1e-9 * s.abs().max(1.0)),
         // a world position's axis: the game's 32.32 fixed point, the Kiln value in metres (dev.32, world.noBuildZones)
@@ -935,6 +937,30 @@ pub(crate) mod tests {
         let bad = mk(json!([{"field": "kit.tame", "entry": "game:deer", "read": true, "rawBefore": [["Roaming"]]}]));
         let r2 = check(&map, "server", SHA, DIGEST, &[bad]);
         assert!(!r2.fields["kit.tame"].ok, "a read true over a bitmask without the bit must fail: {:?}", r2.fields["kit.tame"]);
+    }
+
+    // dev.32 R3c (storage.craftingStock, water): a hasComponent row's raw value is whether the template holds the component,
+    // compared with the Kiln bool (a read of true over a template without it is a disproof, never a pass)
+    #[test]
+    fn a_has_component_row_compares_whether_the_template_holds_it() {
+        let rows = r#"{"regmap": 1, "registry": "box",
+            "entries": {"kind": "resource", "resourceType": "keen::ecs::TemplateResource"},
+            "rows": {"stock": {"paths": ["Stock"], "conv": "hasComponent", "read": "restart", "backend": "boot"},
+                     "water": {"paths": ["Water"], "conv": "hasComponent", "read": "restart", "backend": "none"}}}"#;
+        let mut map = RegMap::new();
+        map.insert("box".into(), crate::regproof::regmap::parse(rows, "box").unwrap());
+        let b = "ab".repeat(32);
+        let mk = |stock_after: bool, water: bool| parse(&json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "generation": "boot",
+            "regmapDigest": DIGEST, "samples": [
+                {"field": "box.stock", "entry": "game:chest", "read": false, "probe": true, "readBack": true, "rawBefore": [false],
+                 "rawAfter": [stock_after], "reverted": true, "bytesBefore": b, "bytesAfter": b},
+                {"field": "box.water", "entry": "game:well", "read": true, "rawBefore": [water]}]}).to_string()).unwrap();
+        let r = check(&map, "server", SHA, DIGEST, &[mk(true, true)]);
+        assert!(r.fields["box.stock"].ok, "{:?}", r.fields["box.stock"]);
+        assert!(r.fields["box.water"].ok, "{:?}", r.fields["box.water"]);
+        let r2 = check(&map, "server", SHA, DIGEST, &[mk(false, false)]);
+        assert!(!r2.fields["box.stock"].ok, "a write the template does not show must fail: {:?}", r2.fields["box.stock"]);
+        assert!(!r2.fields["box.water"].ok, "a read of true over a template without it must fail: {:?}", r2.fields["box.water"]);
     }
 
     #[test]

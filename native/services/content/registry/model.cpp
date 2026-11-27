@@ -462,6 +462,11 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         }
         return *why = "the entry holds none of the row's components", std::nullopt;
     }
+    if (c == "hasComponent") {  // whether the template holds the component (storage.craftingStock, water): never null
+        if (row.paths.empty()) return *why = "the row has no path", std::nullopt;
+        std::string w;
+        return Value::boolean(get(row.paths[0], &a, &w));
+    }
     if (c == "refList") {
         if (!at(0, &a)) return std::nullopt;
         if (row.paths.size() > 1 && !get(row.paths[1], &b, why)) b = json::array();
@@ -916,7 +921,8 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         };
     // A creature without the component a field lives in has no value of it: null, never an error or a note (most creatures
     // have no size of their own, only enemies have an arsenal); a live edit of it is refused for that entry.
-    if (R.src && R.src->resource_type == "keen::ecs::TemplateResource" && row->second.conv != "component" && !row->second.paths.empty()) {
+    if (R.src && R.src->resource_type == "keen::ecs::TemplateResource" && row->second.conv != "component" && row->second.conv != "hasComponent" &&
+        !row->second.paths.empty()) {
         const std::string& p0 = row->second.paths[0];
         json j;
         std::string w;
@@ -1087,6 +1093,16 @@ void Model::fill(const Need& need, BaseModel* out) {
                 } else if (reg == "stations") {
                     if (auto v = value(reg, i, "npc", &w); v && v->kind == Value::Bool && v->b) e.traits.insert("npc");
                 }
+                // a template entry's traits by the components it holds (regmap entries.traits: storage's container, station)
+                if (const auto rit = d_->rm.registries.find(reg); rit != d_->rm.registries.end())
+                    for (const auto& [trait, comps] : rit->second.entries.trait_components)
+                        for (const std::string& c : comps) {
+                            json j;
+                            if (src_.member((*es)[i].place, c, &j, &w)) {
+                                e.traits.insert(trait);
+                                break;
+                            }
+                        }
             }
             dst.push_back(std::move(e));
         }

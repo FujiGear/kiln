@@ -675,6 +675,8 @@ pub fn roots(map: &regmap::RegMap) -> Vec<String> {
         }
         if f.entries.resource_type == refl::TEMPLATE {
             v.extend(f.entries.with_component.iter().map(|c| refl::component_type(c)));
+            // dev.32 R3c: the components a trait is read from (storage's container, station)
+            v.extend(f.entries.traits.values().flatten().map(|c| refl::component_type(c)));
             for row in f.rows.values() {
                 for p in &row.paths {
                     let first = p.split(['.', '[']).next().unwrap_or_default();

@@ -531,6 +531,57 @@ class TemplateRoots(unittest.TestCase):
         errs = self.run_beasts(rows).errors
         self.assertTrue(any("beasts.home" in e and "the reference" in e for e in errs), errs)
 
+    # dev.32 R3c (storage.craftingStock, storage.water): a bool that is whether the template holds a component; the boot
+    # back-end adds or removes it; "needs" names the components a template must hold to be given it
+    def test_a_has_component_row_is_a_bool_over_one_component(self):
+        beasts = copy.deepcopy(BEASTS)
+        beasts["fields"]["herds"] = {"type": "bool", "applies": "restart", "ops": "set"}
+        beasts["fields"]["prowls"] = {"type": "bool", "readOnly": True, "applies": "restart"}
+        rows = copy.deepcopy(BEAST_ROWS)
+        rows["herds"] = {"paths": ["Herd"], "conv": "hasComponent", "needs": ["Level"], "read": "restart", "backend": "boot"}
+        rows["prowls"] = {"paths": ["Prowl"], "conv": "hasComponent", "read": "restart", "backend": "none"}
+
+        def errs(rows, schema=beasts):
+            global BEASTS
+            keep = BEASTS
+            BEASTS = schema
+            try:
+                return self.run_beasts(rows).errors
+            finally:
+                BEASTS = keep
+        self.assertEqual(errs(rows), [])
+        bad = copy.deepcopy(rows)
+        bad["herds"]["paths"] = ["Herd.home"]                    # a member, not a component
+        self.assertTrue(any("beasts.herds" in e and "one component type" in e for e in errs(bad)), errs(bad))
+        bad = copy.deepcopy(rows)
+        bad["herds"]["paths"] = ["Herd", "Prowl"]                # one component
+        self.assertTrue(any("beasts.herds" in e and "one component type" in e for e in errs(bad)), errs(bad))
+        bad = copy.deepcopy(rows)
+        bad["herds"]["needs"] = ["Nope"]                          # needs: component types
+        self.assertTrue(any("beasts.herds" in e and "needs Nope" in e for e in errs(bad)), errs(bad))
+        bad = copy.deepcopy(rows)
+        bad["herds"]["backend"] = "live"                          # the component list changes at the start only
+        self.assertTrue(any("beasts.herds" in e for e in errs(bad)), errs(bad))
+        s = copy.deepcopy(beasts)
+        s["fields"]["herds"]["type"] = "int"                      # a bool
+        s["fields"]["herds"]["min"], s["fields"]["herds"]["max"], s["fields"]["herds"]["ops"] = 0, 1, "number"
+        self.assertTrue(any("beasts.herds" in e and "bool" in e for e in errs(rows, s)), errs(rows, s))
+
+    def test_template_traits_name_schema_traits_and_component_types(self):
+        global BEASTS
+        keep = BEASTS
+        BEASTS = copy.deepcopy(BEASTS)
+        BEASTS["traits"] = {"home": "has a home"}
+        base = {"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name", "withComponent": ["Prowl", "Herd"]}
+        try:
+            self.assertEqual(self.run_beasts(entries=dict(base, traits={"home": ["Herd"]})).errors, [])
+            errs = self.run_beasts(entries=dict(base, traits={"home": ["Nope"]})).errors
+            self.assertTrue(any("entries.traits.home Nope" in e for e in errs), errs)
+            errs = self.run_beasts(entries=dict(base, traits={"lair": ["Herd"]})).errors
+            self.assertTrue(any("entries.traits.lair: the schema has no such trait" in e for e in errs), errs)
+        finally:
+            BEASTS = keep
+
     def test_with_component_names_component_types_of_templates(self):
         errs = self.run_beasts(entries={"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name",
                                         "withComponent": ["Prowl", "Nope"]}).errors

@@ -227,6 +227,7 @@ uint32_t gd_section_of(const std::string& registry) {
     if (registry == "skills") return KILN_GD_SKILLS;
     if (registry == "buffs") return KILN_GD_BUFFS;
     if (registry == "abilities") return KILN_GD_SEQUENCES;  // a sequence resource (its first part is the section's entry)
+    if (registry == "storage") return KILN_GD_TEMPLATES;    // dev.32 R3c: a container's template (areaDeposit)
     return 0;
 }
 const char* entry_word(const std::string& registry) {
@@ -236,8 +237,11 @@ const char* entry_word(const std::string& registry) {
     if (registry == "skills") return "skill node";
     if (registry == "buffs") return "buff";
     if (registry == "abilities") return "ability";
+    if (registry == "storage") return "container";
     return "entry";
 }
+// the entries of a registry, said in a refusal ("only some <entries> have one"): its name, or the word for one entry in plural
+std::string entries_word(const std::string& registry) { return registry == "storage" ? "containers" : registry; }
 
 std::string num_key(const std::string& registry, uint32_t num) { return registry + "|" + std::to_string(num); }
 
@@ -1031,7 +1035,7 @@ bool section_slot(const std::shared_ptr<Binding>& b, uint32_t section, const std
     LOGD("registry (live): %s: %s (regmap path %s)", b->ref.text().c_str(), why.c_str(), path.c_str());
     if (s->absent) {  // this entry has none (a creature without a size of its own, a perk without a value): only it is refused
         if (g.reading) g.read_absent = true;  // a read of it is null, as the base reads it (registry_live_read)
-        refuse(b->ref, rows, std::string("this ") + entry_word(b->ref.registry) + " has no value of this field (only some " + b->ref.registry + " have one)");
+        refuse(b->ref, rows, std::string("this ") + entry_word(b->ref.registry) + " has no value of this field (only some " + entries_word(b->ref.registry) + " have one)");
     } else
         refuse_mapping(b->ref, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, path);
     return false;

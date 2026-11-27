@@ -110,7 +110,7 @@ int main() {
         // (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields, the others 0.1.0; dev.32's skills,
         // stations, buffs and abilities take no raw game paths (raw: refused), and limits are Kiln's hooks (no raw game path)
         CHECK(r.version == (n == "items" || n == "balance" || n == "creatures" ? "0.1.1" : "0.1.0") &&
-              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits"));
+              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
     const RegistrySpec& rec = *s.registry("recipes");

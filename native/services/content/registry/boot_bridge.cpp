@@ -133,6 +133,40 @@ bool resize_list(const std::string& type_name, gd::Root root_kind, const map::Re
     return true;
 }
 
+// What a field whose template must hold some components first says when it does not (in Kiln words: never the components).
+std::string needs_words(const FieldRef& field) {
+    if (field.registry == "storage" && field.field == "craftingStock") return "only a container (an entry with an inventory) can be crafting stock";
+    return "this entry does not hold what " + field.registry + "." + field.field + " needs on this game build";
+}
+
+// A hasComponent row (storage.craftingStock): true adds the row's component to the template's copy, zeroed (the resource
+// patches' addComponents), false removes it (their removeComponents); the template keeps its component list sorted. A
+// template given it must hold every component the row "needs" (an inventory), else the entry is refused, nothing written.
+// *written: 1 when the list changed.
+bool has_component(const gd::TType* type, gd::Root root_kind, const map::Row& row, const FieldRef& field, const Value& below, const Value& v,
+                   std::vector<uint8_t>* copy, size_t* written, std::string* why) {
+    *written = 0;
+    if (below.kind != Value::Bool || v.kind != Value::Bool) return *why = "not a bool", false;
+    if (v.b == below.b) return true;  // the template is already so: nothing to write
+    if (root_kind != gd::Root::Template || row.paths.size() != 1) return *why = "only a template's components can change", false;
+    const std::string& comp = row.paths[0];
+    std::string err;
+    if (v.b)
+        for (const std::string& need : row.needs) {
+            json j;
+            std::string w;
+            if (!model::bytes_member(copy->data(), copy->size(), "keen::ecs::TemplateResource", need, &j, &w)) return *why = needs_words(field), false;
+        }
+    const bool ok = v.b ? gd::boot_add_components(type->resolved(), {comp}, copy, written, &err)
+                        : gd::boot_remove_components(type->resolved(), {comp}, copy, written, &err);
+    if (!ok) {
+        // the resource patches' own words name game types: kept for kiln.log, the outcome names the field
+        *why = field.registry + "." + field.field + ": the template's components cannot change on this game build (" + err + ")";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 // The old documents' writes on places the registries map, as the stage's old-path rows (they lie below every registry
@@ -237,6 +271,7 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                 };
                 for (const auto& [spath, svalue] : d.sets) mark(spath);
                 for (const OldDoc::List& o : d.lists) mark(o.path);
+                for (const auto& [op, comp] : d.components) mark(comp);
                 for (const size_t k : marked) {
                     OldWrite w;
                     w.kind = WriterKind::OldPatch;
@@ -304,6 +339,21 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                     }
                     if (candidate && scalars != 1) not_front(scalars ? "a value it sets is more than one registry field" : "a value it sets has no registry field on this game build");
                 }
+                // dev.32 R3c: a component the document adds, copies or removes is an old-path set of the hasComponent field that
+                // names it (storage.craftingStock: true for an add or copy, false for a remove), below every registry edit
+                for (const auto& [op, comp] : d.components) {
+                    size_t i = 0;
+                    std::string rest;
+                    if (!locate(comp, &i, &rest)) continue;
+                    for (const auto& [fname, row] : rmap.rows) {
+                        if (row.conv != "hasComponent" || row.paths.empty() || folded(row.paths[0]) != rest || !rs->field(fname)) continue;
+                        if (candidate) not_front("it changes a template's components, which the registry's front-end does not write");
+                        Op set;
+                        set.set = true;
+                        set.value = Value::boolean(op != '-');
+                        push({regname, (*es)[i].id, fname}, std::move(set), ListOp::None, {});
+                    }
+                }
                 for (const OldDoc::List& o : d.lists) {
                     size_t i = 0;
                     std::string rest;
@@ -361,7 +411,14 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
     }
     size_t written = 0;
     const gd::Root root_kind = type_name == "keen::ecs::TemplateResource" ? gd::Root::Template : gd::Root::Plain;
-    for (const stage::BootField& f : rb.fields) {
+    // a template's components change first (storage.craftingStock), so a field on the component it gains is found after it
+    std::vector<const stage::BootField*> order;
+    for (const stage::BootField& f : rb.fields)
+        if (f.row && f.row->conv == "hasComponent") order.push_back(&f);
+    for (const stage::BootField& f : rb.fields)
+        if (!f.row || f.row->conv != "hasComponent") order.push_back(&f);
+    for (const stage::BootField* fp : order) {
+        const stage::BootField& f = *fp;
         stage::BootOutcome o;
         o.field = f.field;
         model::MemberFn get = [&](const std::string& path, json* out, std::string* why) {
@@ -375,6 +432,21 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
             continue;
         }
         const Value v = evaluate(f.rows, *below, f.spec);
+        if (f.row->conv == "hasComponent") {  // dev.32 R3c (storage.craftingStock): the template gains or loses one component
+            size_t n = 0;
+            if (!has_component(type, root_kind, *f.row, f.field, *below, v, copy, &n, &o.why)) {
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            written += n;
+            o.ok = true;
+            o.written = v;
+            if (n)
+                notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() +
+                                 " (the template " + (v.b ? "gained" : "lost") + " a component, after the resource patches)");
+            outcomes->push_back(std::move(o));
+            continue;
+        }
         if (f.row->conv == "list" && f.row->resize && v.kind == Value::List && below->kind == Value::List && v.list.size() != below->list.size()) {
             size_t n = 0;
             if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why)) {

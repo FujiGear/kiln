@@ -54,6 +54,9 @@ public sealed class RegistryStage
     /// <summary>The crafting stations, by Kiln id (the id of the item that builds each one). Read-only; a recipe names its
     /// station (recipes.station).</summary>
     public RegistryEntries<StationEntry> Stations { get { Context.Ensure(); return new(this, "stations", static (id, cells) => new(id, cells)); } }
+    /// <summary>What a base's containers give its crafting, by Kiln id (the template's id): which count as its crafting stock (at
+    /// the next start), which take area deposits (at once); water sources read-only.</summary>
+    public RegistryEntries<StorageEntry> Storage { get { Context.Ensure(); return new(this, "storage", static (id, cells) => new(id, cells)); } }
     /// <summary>Buffs and debuffs, by Kiln id (game:buff_&lt;32-bit id in hex&gt;): duration and what applying one again does.</summary>
     public RegistryEntries<BuffEntry> Buffs { get { Context.Ensure(); return new(this, "buffs", static (id, cells) => new(id, cells)); } }
     /// <summary>Abilities (the game's timed action sequences: casts, attacks, abilities), by Kiln id: their timing.</summary>
