@@ -30,8 +30,9 @@ Positions from the map have height 0: the map is a view from above, and a client
 Every press of any mouse button (left, right, middle, the two side buttons) on the visible map, with the modifiers held,
 the world position, the Kiln marker under the cursor (`MapMarkerRef`: its `Id`, its owning mod, local or received, its
 icon and position) and the view at the time. The event runs on the game's main thread before the client world's next
-step, never inside the game's input handler. The game gets the click too, except a right-click Kiln's menu took
-(`MapClick.OpenedMenu`).
+step, never inside the game's input handler. The game gets the click too, except a right-click Kiln kept from it because
+a mod cancelled or moved the game's map menu (`MapClick.ReachedGame`, below); `MapClick.OpenedMenu` says Kiln's menu
+took it.
 
 A marker is under the cursor within 14 of the game's UI units of its point (about half a map icon); the nearest wins.
 Only Kiln markers are hit-tested so far (`MapMarkerKind.Kiln`); a followed marker is hit where the map drew it.
@@ -53,17 +54,47 @@ MapMenu.AddProvider(MapScope.AnyMarker, click => [new MapMenuEntry($"Inspect {cl
 - Entries of several mods coexist: groups in the order of their first registration, entries by `Order` then
   registration. A provider or state callback that throws is logged under its mod and left out; five in a row remove it.
   Nothing a mod does breaks the menu or the other mods' entries.
-- **The right-click:** Kiln takes a plain right-click (no Ctrl, Shift or Alt) on the map only where a registration's
-  scope matches what is under the cursor; everywhere else, and with a modifier held, the game gets it as without Kiln
-  (its own map menu: waypoint, ping, custom marker, fast travel). One entry on `MapScope.Anywhere` therefore takes every
-  plain right-click on the map: scope entries narrowly.
+- **The right-click is the game's unless a mod opts in:** a plain right-click on the map opens the game's own menu (on
+  empty map the "(Waypoint)" menu with Send Ping, Create Marker and Set Waypoint; on a marker its own menu). Kiln's menu
+  opens only on a plain right-click the game does not get, because a mod cancelled the game's menu for that press or
+  moved it to another trigger (`MapGameMenu`, below), and only where a registration's scope matches. With no mod opting
+  in, every right-click stays the game's, exactly as without Kiln, also when mods have entries.
 - **Why a Kiln popup:** the game's own map menu is a list of its input actions with fixed ids that its handler checks;
-  a mod's entry has none, and rows there would need a hook inside the window the inventory's item menu shares, native
-  rows whose look and focus nobody could check without a game client, and the game's menu forced open on plain ground,
-  where it opens none. [docs/re/map.md](../../re/map.md) section 8 has the details. Kiln's popup is drawn by its overlay
-  at the cursor; it closes on a choice, "Cancel", a click outside it and when the map closes.
+  a mod's entry has none, and rows there would need a hook inside the window the inventory's item menu shares and native
+  rows whose look and focus nobody could check without a game client. [docs/re/map.md](../../re/map.md) section 8 has
+  the details. Kiln's popup is drawn by its overlay at the cursor; it closes on a choice, "Cancel", a click outside it
+  and when the map closes.
 - Limits (Kiln's policy): 64 registrations per mod, 32 entries per mod in one menu, 128 in all, labels up to 128
   characters.
+
+## The game's own map menu (`MapGameMenu`)
+
+```csharp
+// the game's waypoint menu on Shift+right-click; a plain right-click opens Kiln's menu (this mod's entries)
+MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
+// or per press: keep the game's menu off this mod's markers only
+MapGameMenu.Opening += e => { if (e.Click.Marker?.IsOwnedBy("my-mod") == true) e.Cancel(); };
+```
+
+- `MapGameMenu.Opening` fires at each press the game's map menu is about to get on the visible map: the right button
+  with the trigger's modifiers (any modifiers while no mod rebound it). It carries the click (`Button`, `Mods`, the world
+  `Position`, the `Marker` under the cursor, the `View`). `Cancel()` keeps that press, and its release, from the game, so
+  its menu does not open; a cancelled plain right-click opens Kiln's menu where an entry applies. The game may still open
+  nothing for a press it got.
+- `MapGameMenu.Rebind(trigger)` moves the game's menu to `MapTrigger.RightClickWith(mods)` (Ctrl, Shift, Alt) or
+  `MapTrigger.Never`, with no per-click code, for as long as the returned binding is held. A right-click on the map that is
+  not the trigger never reaches the game; the trigger's press does, unchanged. Kiln makes no clicks, so a trigger is
+  always the right button.
+- **Conflicts: later wins.** The newest binding still held applies; disposing it (or its mod unloading) falls back to
+  the one before, then to the game's own behaviour. kiln.log says each change, the winner and whom it overrode
+  ("the game's map menu opens on Shift+right-click now (mod-b; it overrides mod-a's Ctrl+right-click (later wins))");
+  `MapGameMenu.Trigger` and `MapGameMenu.SetBy` read it.
+- `MapClick.ReachedGame` says whether the game got a press; `MapClick.OpenedMenu` whether Kiln's menu took it.
+- Mechanism, not policy: Kiln moves or cancels nothing by itself. Whether the game opens its menu with a modifier held
+  is the game's: Kiln lets the trigger's press through unchanged (a real client shows it).
+- Threads: `Opening` runs on the game's window thread at the press, before the game sees it, like a
+  `KeyInput.Listen` listener: keep it short and call no game services from it. A handler that throws is logged under its
+  mod and cancels nothing; five throws in a row remove it; one slower than 4 ms is logged once.
 
 ## Map actions (`MapActions`)
 
@@ -100,9 +131,11 @@ MapActions.Handle("remove-base", MapPermission.AnyOf(MapPermission.Admin, MapPer
 |---|---|
 | `Map.IsOpen`, `Map.View`, `MapView` members | any |
 | `Map.Clicked`, providers, `State`, `OnSelect`, `OnResult` | the game's main thread, before the client world's next step |
+| `MapGameMenu.Opening` | the game's window thread, at the press (keep it short) |
+| `MapGameMenu.Rebind`, `Trigger`, `SetBy` | any |
 | `MapMenu.Add`, `AddProvider`, `Close`, `MapActions.Handle`, `MapActions.Run` | any (`Run`'s task completes on the main thread) |
 | a map action's permission check and handler | the server world's tick thread |
-| the press decision, the popup | Kiln's own (the window thread, the overlay); no mod code runs there |
+| the press decision, the popup | Kiln's own (the window thread, the overlay); only `Opening` handlers run there |
 
 ## Capabilities
 

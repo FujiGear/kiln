@@ -272,21 +272,28 @@ public sealed class PressTests : MapTestBase
     }
 
     [Fact]
-    public void TheRightClickIsTakenOnlyWhereAnEntryApplies()
+    public void OnceTheGamesMenuMovedKilnsMenuOpensOnlyWhereAnEntryApplies()
     {
         var v = ViewOf(Data());
         Markers = [new MapMarkerRow(MarkerSource.Local, 7, new WorldPosition(5000, 0, 5000), "modA", "base:1")];
         var onMarker = At(v, 5000, 5000);
         var ground = At(v, 3000, 2000);
-        Assert.False(MapRuntime.Press(MapButton.Right, KeyMods.None, onMarker));  // no entries: the game keeps it
+        var clicks = new List<MapClick>();
+        Action<MapClick> h = clicks.Add;
+        Map.Clicked += h;
+        MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));  // the opt-in: the game's menu on Shift+right-click
         MapMenu.Add(new MapMenuEntry("Remove base") { Scope = MapScope.OwnMarkers("base:") });
         Assert.True(MapRuntime.Press(MapButton.Right, KeyMods.None, onMarker));
-        Assert.False(MapRuntime.Press(MapButton.Right, KeyMods.None, ground));      // its scope is its markers
-        Assert.False(MapRuntime.Press(MapButton.Right, KeyMods.Shift, onMarker));   // a modifier: the game's
-        Assert.False(MapRuntime.Press(MapButton.Left, KeyMods.None, onMarker));     // only the right button
+        Assert.True(MapRuntime.Press(MapButton.Right, KeyMods.None, ground));      // kept from the game; no entry there
+        Assert.False(MapRuntime.Press(MapButton.Right, KeyMods.Shift, onMarker));  // the game's trigger
+        Assert.False(MapRuntime.Press(MapButton.Left, KeyMods.None, onMarker));    // only the right button
         MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground });
         Assert.True(MapRuntime.Press(MapButton.Right, KeyMods.None, ground));
         T.RunAll();
+        Assert.Equal(new[] { true, false, false, false, true }, clicks.Select(c => c.OpenedMenu));
+        Assert.Equal(new[] { false, false, true, true, false }, clicks.Select(c => c.ReachedGame));
+        Map.Clicked -= h;
+        MapMenu.Close();
     }
 
     [Fact]
@@ -296,7 +303,9 @@ public sealed class PressTests : MapTestBase
         Markers = [new MapMarkerRow(MarkerSource.Local, 7, new WorldPosition(5000, 0, 5000), "modA", "base:1")];
         MapMenu.Add(new MapMenuEntry("Remove base") { Scope = MapScope.OwnMarkers("base:") });
         MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground });
+        MapGameMenu.Opening += Cancel;  // the opt-in: this mod cancels the game's menu
         Assert.True(MapRuntime.Press(MapButton.Right, KeyMods.None, At(v, 5000, 5000)));
+        MapGameMenu.Opening -= Cancel;
         Assert.False(MapPopup.IsOpen);
         T.RunAll();
         Assert.True(MapPopup.IsOpen);
@@ -309,6 +318,8 @@ public sealed class PressTests : MapTestBase
         Assert.False(MapRuntime.Press(MapButton.Right, KeyMods.None, At(v, 2000, 2000)));
         MapMenu.Close();
         Assert.False(MapPopup.IsOpen);
+
+        static void Cancel(MapGameMenuOpening e) => e.Cancel();
     }
 
     [Fact]

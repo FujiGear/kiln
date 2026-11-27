@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Map (GitHub issue 154): the game's world map on this client: whether it is open, its view, and the clicks on it.
-// The clicks come from Kiln's overlay (kiln.ui's owned input, KeyInput) on the game's window thread, where Kiln only
-// decides whether its map menu takes the press (MapInput); mod code runs later, on the game's main thread before the
-// client world's next step (Client.Post), never inside the game's input handler.
+// The clicks come from Kiln's overlay (kiln.ui's owned input, KeyInput) on the game's window thread, where Kiln decides
+// whether the game gets the press and whether its own map menu takes it (MapGameMenu); Clicked and the menu run later, on
+// the game's main thread before the client world's next step (Client.Post), never inside the game's input handler.
 using System.Numerics;
 
 namespace Kiln;
@@ -68,8 +68,14 @@ public sealed record MapClick(MapButton Button, KeyMods Mods, Vector2 Pixel, Wor
     /// (<see cref="MapActionRequest.FindGround"/>).</summary>
     public double? Height { get; init; }
 
-    /// <summary>Kiln's map menu took this click (a right-click where a mod's entry applies): the game did not get it.</summary>
+    /// <summary>Kiln's map menu took this click: a plain right-click the game did not get (a mod cancelled or moved the
+    /// game's map menu, <see cref="MapGameMenu"/>) where a mod's entry applies.</summary>
     public bool OpenedMenu { get; init; }
+
+    /// <summary>The game got this press as without Kiln. False for a right-click Kiln kept from it: a cancelled
+    /// <see cref="MapGameMenu.Opening"/>, or one that is not the trigger a mod moved the game's map menu to
+    /// (<see cref="MapGameMenu.Rebind"/>). Since mod API 0.2.28 (dev.32).</summary>
+    public bool ReachedGame { get; init; } = true;
 
     /// <summary>The click was on empty map (no marker under the cursor).</summary>
     public bool OnGround => Marker is null;
@@ -104,8 +110,9 @@ public static class Map
     public static MapView? View => MapRuntime.CurrentView();
 
     /// <summary>A click with any mouse button on the open map (on its visible part), on the game's main thread after the
-    /// click. The game got the click too unless <see cref="MapClick.OpenedMenu"/> says Kiln's menu took it. Owned by the
-    /// subscribing mod (removed when it unloads).</summary>
+    /// click. The game got the click too unless <see cref="MapClick.ReachedGame"/> says Kiln kept it (a mod cancelled or
+    /// moved the game's map menu); <see cref="MapClick.OpenedMenu"/> says Kiln's menu took it. Owned by the subscribing mod
+    /// (removed when it unloads).</summary>
     public static event Action<MapClick>? Clicked
     {
         add => MapRuntime.AddClicked(value);

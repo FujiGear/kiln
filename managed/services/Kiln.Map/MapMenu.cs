@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // MapMenu (GitHub issue 154): Kiln's menu at a right-click on the world map. Mods add entries (static, or a provider called
-// per click); Kiln takes the right-click only where at least one registration's scope matches the spot, builds the menu
-// on the main thread (each mod's code guarded), groups it by mod and draws it as a Kiln popup at the cursor (MapPopup).
+// per click); Kiln opens it on a plain right-click the game does not get (a mod cancelled or moved the game's own map
+// menu, MapGameMenu) where at least one registration's scope matches the spot, builds the menu on the main thread (each
+// mod's code guarded), groups it by mod and draws it as a Kiln popup at the cursor (MapPopup).
 // Why a Kiln popup and not rows in the game's own map menu: docs/re/map.md section 8.
 namespace Kiln;
 
@@ -169,11 +170,11 @@ public sealed class MapMenuRegistration : IDisposable, IKilnResult
 /// (<see cref="AddProvider"/>). Kiln shows the entries that apply to the spot, grouped by mod, in a popup at the cursor; a
 /// failing mod never breaks the menu or the others' entries. Game client only. Since mod API 0.2.26 (dev.32).</summary>
 /// <remarks>
-/// <para>The right-click: Kiln takes a plain right-click (no Ctrl, Shift or Alt) on the map only where at least one
-/// registration's scope matches (a marker of its scope under the cursor, or empty ground for <see cref="MapScope.Ground"/>
-/// and <see cref="MapScope.Anywhere"/>); everywhere else, and with a modifier held, the game gets it as without Kiln.
-/// Scope entries narrowly: one on <see cref="MapScope.Anywhere"/> takes every plain right-click on the map from the game's
-/// own map menu. A provider whose scope matches but that returns nothing still took the click.</para>
+/// <para>The right-click: a plain right-click on the map is the game's (its "(Waypoint)" menu on empty map, its menu on a
+/// marker) unless a mod opted in: it cancelled the game's menu for that press (<see cref="MapGameMenu.Opening"/>) or moved
+/// it to another trigger (<see cref="MapGameMenu.Rebind"/>, e.g. Shift+right-click). Only then, and only where a
+/// registration's scope matches what is under the cursor, does Kiln's menu open; with no mod opting in, entries never take
+/// a right-click from the game. A provider whose scope matches but that returns nothing opens no menu.</para>
 /// <para>Limits (Kiln's policy): 64 registrations per mod, 32 entries per mod in one menu, 128 in all, labels up to 128
 /// characters, submenus three deep. A provider or state callback that throws five times in a row is removed.</para>
 /// <para>Threads: registration any thread. Providers, <see cref="MapMenuEntry.State"/> and <see cref="MapMenuEntry.OnSelect"/>

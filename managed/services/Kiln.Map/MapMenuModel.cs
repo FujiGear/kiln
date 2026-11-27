@@ -40,11 +40,11 @@ internal static class MapMenuModel
         }
     }
 
-    internal static (ModContext? Mod, string Id, string Name) Caller(string api)
+    internal static (ModContext? Mod, string Id, string Name) Caller(string api, string type = "MapMenu")
     {
         if (TestCaller is { } t) return (null, t.Id, t.Name);
-        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"MapMenu.{api} must be called from a mod's code");
-        if (!mod.Alive) throw new InvalidOperationException($"MapMenu.{api}: the mod {mod.Info.Id} is unloading");
+        var mod = ModContext.CurrentMod ?? throw new InvalidOperationException($"{type}.{api} must be called from a mod's code");
+        if (!mod.Alive) throw new InvalidOperationException($"{type}.{api}: the mod {mod.Info.Id} is unloading");
         return (mod, mod.Info.Id, string.IsNullOrWhiteSpace(mod.Info.Name) ? mod.Info.Id : mod.Info.Name);
     }
 

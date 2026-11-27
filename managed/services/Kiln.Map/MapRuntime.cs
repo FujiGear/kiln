@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Kiln.Map's runtime: the view now (kiln.map), the presses (one owning KeyInput listener on the window thread: it reads
-// the view and the markers, decides at once whether Kiln's menu takes the press, and queues the click; no mod code runs
-// there), and the dispatch on the game's main thread (Clicked, then the menu). Testable: the view, the markers, the
+// the view and the markers, decides at once whether the game gets the press and whether Kiln's menu takes it
+// (MapGameMenu.Decide: only MapGameMenu.Opening's handlers, guarded, run there), and queues the click), and the dispatch
+// on the game's main thread (Clicked, then the menu). Testable: the view, the markers, the
 // client area and the transport are replaceable (MapNative's overrides, ClientArea, MapRuntime.Transport).
 using System.Collections.Concurrent;
 using System.Numerics;
@@ -181,19 +182,24 @@ internal static class MapRuntime
         return at is { } p && Press(button, k.Mods, p);
     }
 
-    /// <summary>One press at <paramref name="pixel"/>: true = Kiln's menu takes it (the game never sees it). Queues the
-    /// click when it is on the open map. Runs no mod code.</summary>
+    /// <summary>One press at <paramref name="pixel"/>: true = the game never sees it (its map menu was cancelled or moved
+    /// to another trigger, MapGameMenu; Kiln's menu may take it). Queues the click when it is on the open map. The only mod
+    /// code that runs here is MapGameMenu.Opening's (guarded), at the game's menu trigger.</summary>
     internal static bool Press(MapButton button, KeyMods mods, Vector2 pixel)
     {
         try
         {
-            if (MapPopup.IsOpen || CurrentView() is not { } view || !view.TryScreenToWorld(pixel, out var world)) return false;
+            if (CurrentView() is not { } view || !view.TryScreenToWorld(pixel, out var world)) return false;
             var marker = HitTest(view, pixel);
-            var take = button == MapButton.Right && mods == KeyMods.None && MapMenuModel.Applies(marker);
-            var click = new MapClick(button, mods, pixel, world, marker, view) { Height = marker?.Position.Y, OpenedMenu = take };
+            var click = new MapClick(button, mods, pixel, world, marker, view) { Height = marker?.Position.Y };
+            // while Kiln's menu is open a press is no new click (the menu closes on it), but the game's menu keeps its trigger
+            var popup = MapPopup.IsOpen;
+            var (game, kiln) = MapGameMenu.Decide(click, !popup && MapMenuModel.Applies(marker));
+            if (popup) return !game;
+            click = click with { OpenedMenu = kiln, ReachedGame = game };
             if (Queue.Count < 16) Queue.Enqueue(click);
             if (Interlocked.Exchange(ref _dispatchPosted, 1) == 0) Transport.PostClient(Dispatch);
-            return take;
+            return !game;
         }
         catch (Exception e)
         {
@@ -268,6 +274,7 @@ internal static class MapRuntime
             _clicked = [];
             _started = _clientStarted = false;
         }
+        MapGameMenu.ResetForTests();
         _listener = null;
         Queue.Clear();
         _dispatchPosted = 0;
