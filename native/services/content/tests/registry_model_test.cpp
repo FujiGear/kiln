@@ -678,6 +678,34 @@ void creatures_arsenals_perks(const std::string& dir) {
 
 // dev.32 TAME review: a wild animal's taming on the creatures registry, from its template's Wildlife: tameable (one bit of
 // its features, a flag row), its steps, its favourite bait (a template by GUID alone); a creature with no Wildlife has none.
+// dev.32 round 2: impacts are the templates that run an impact program: a projectile (the Projectile component first), an area;
+// a lifetime (a dynamic component's time), a push-back (an enum config by its id; null where the configurations do not hold it, as
+// the base view gives it, never a note per entry); a buff of a mapped program whose record lacks the time: null
+void impacts_and_absent_configs(const std::string& dir) {
+    Fixture f(dir);
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    tmpl(420, "Projectile_Player_Staff_Fireball_1", json::array({{{"$type", "Impact"}}, {{"$type", "Projectile"}}, {{"$type", "LifeTime"}, {"lifeTime", 5.0}},
+        {{"$type", "ImpactConfiguration"}, {"configValues", {{"0xe5254945", {{"$config", "PushBackForceConfig"}, {"value", "Small"}}}}}}}));
+    tmpl(421, "Explosion_Player_Spell_Fireball_1", json::array({{{"$type", "Impact"}}, {{"$type", "LifeTime"}, {"lifeTime", 1.0}},
+        {{"$type", "ImpactConfiguration"}, {"configValues", {{"0xe5254945", nullptr}}}}}));
+    tmpl(422, "Prop_Crate", json::array({{{"$type", "Health"}}}));  // no impact program: no entry
+    f.view.values[g(520)]["buffs"].push_back({{"buffTypeId", 0x2771d636u}, {"slot", "Debuff"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 0.3},
+                                              {"isSaved", false}, {"impact", "11dc1506-843b-4034-8d54-6a17dfc9682a"},
+                                              {"impactValues", {{"0xe21b4b72", nullptr}}}});  // the world's buff collection, one record more
+    check(ids_of(*f.m, "impacts") == "game:projectile_player_staff_fireball_1,game:explosion_player_spell_fireball_1", "impacts: " + ids_of(*f.m, "impacts"));
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "kind") == Value::text("projectile") &&
+              f.val("impacts", "game:explosion_player_spell_fireball_1", "kind") == Value::text("area"),
+          "kind: a projectile when the template holds a Projectile, else an area");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "lifetime") == Value::number(5.0), "lifetime: a time");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "pushBack") == Value::text("small"), "pushBack: the config's game name as Kiln's");
+    check(f.val("impacts", "game:explosion_player_spell_fireball_1", "pushBack").kind == Value::None, "an impact without the config: null");
+    check(f.val("buffs", "game:buff_2771d636", "tick.interval").kind == Value::None, "a buff of a mapped program without the time: null");
+    for (const std::string& n : f.m->take_notes())
+        check(n.find("impacts.pushBack") == std::string::npos && n.find("tick.interval") == std::string::npos, "no note for an absent config: " + n);
+}
+
 void creatures_taming(const std::string& dir) {
     Fixture f(dir);
     auto tmpl = [&](int n, const std::string& name, json comps) {
@@ -777,7 +805,7 @@ int main(int argc, char** argv) {
         {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
-        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming},
+        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry}};
     for (const auto& [name, fn] : groups) {
         try {

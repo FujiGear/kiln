@@ -509,6 +509,7 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         if (it == row.programs.end()) return Value{};
         if (!get(row.paths[0] + "." + it->second, &a, &w)) return Value{};
         if (a.is_object() && a.contains("value")) a = a["value"];
+        if (a.is_null()) return Value{};  // the configurations do not hold it (the view gives null)
         return scalar(f, f.type, a, why);
     }
     if (c == "impactConfig") {
@@ -516,6 +517,7 @@ std::optional<Value> decode(const map::RegistryMap& reg, const map::Row& row, co
         if (!get(row.paths[0] + "." + config_path(row.config), &a, why)) return std::nullopt;
         if (a.is_object() && a.contains("value")) a = a["value"];
         if (f.type == FieldType::Enum) {  // dev.32 round 2 (impacts.pushBack): an enum config, its game name as Kiln's (the row's values)
+            if (a.is_null()) return Value{};  // an impact whose configurations do not hold it: no value, never a note per entry
             if (auto k = kiln_enum(row, a)) return Value::text(*k);
             return *why = "the game's value " + a.dump() + " has no Kiln name", std::nullopt;
         }
