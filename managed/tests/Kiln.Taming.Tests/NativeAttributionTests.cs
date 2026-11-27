@@ -291,4 +291,22 @@ public sealed class NativeAttributionTests : IDisposable
         Tick();
         Assert.Null(Assert.Single(_events.OfType<NativeTamingProgressEvent>()).By);
     }
+
+    // A hook is a mod's code: it runs as that mod (ModContext.CurrentMod, its scheduler), as every handler Kiln calls does
+    // (ModInvoke). It ran as no mod: what it did was nobody's (a spawn, a pet record, a subscription never went with the
+    // mod's unload), and its exceptions went to Kiln's log instead of the mod's.
+    [Fact]
+    public void A_hook_runs_as_the_mod_that_hooked()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("my-mod", "My mod", "1.0.0", "."), 31, ".");
+        ModContext? during = null;
+        var was = ModContext.CurrentMod;
+        IDisposable h;
+        ModContext.CurrentMod = mod;
+        try { h = NativeTaming.Hook("game:animal_wildlife_dog_*", new NativeTamingHook { Progress = _ => during = ModContext.CurrentMod }); }
+        finally { ModContext.CurrentMod = was; }
+        using (h) Step(1);
+        Assert.Same(mod, during);
+        Assert.Same(was, ModContext.CurrentMod);
+    }
 }

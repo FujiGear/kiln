@@ -572,22 +572,33 @@ internal static class NativeTamingRuntime
     }
 
     /// <summary>The hook of a Kiln creature id: an exact id first, else the longest prefix (a trailing *).</summary>
-    internal static NativeTamingHook? HookOf(string? creature)
+    internal static NativeTamingHook? HookOf(string? creature) => EntryOf(creature)?.Hook;
+
+    private static HookEntry? EntryOf(string? creature)
     {
         if (creature is null) return null;
         lock (Hooks)
         {
-            if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } exact) return exact.Hook;
+            if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } exact) return exact;
             return Hooks.Where(h => h.Creature.EndsWith('*') && creature.StartsWith(h.Creature[..^1], StringComparison.Ordinal))
-                .OrderByDescending(h => h.Creature.Length).FirstOrDefault()?.Hook;
+                .OrderByDescending(h => h.Creature.Length).FirstOrDefault();
         }
     }
 
+    // a hook is the mod's code: it runs as that mod (its CurrentMod and scheduler, as every handler Kiln calls: ModInvoke),
+    // never while it unloads; one that throws counts as the default, said in Kiln's log and the mod's
     private static void Call(string? creature, string what, Action<NativeTamingHook> call)
     {
-        if (HookOf(creature) is not { } h) return;
-        try { call(h); }
-        catch (Exception e) { Log($"Kiln.Taming: the native taming hook of {creature} threw in {what} (the default applies): {e.Message}"); }
+        if (EntryOf(creature) is not { } h) return;
+        ModInvoke.Run(h.Mod, () =>
+        {
+            try { call(h.Hook); }
+            catch (Exception e)
+            {
+                Log($"Kiln.Taming: the native taming hook of {creature} ({ModInvoke.Name(h.Mod)}) threw in {what} (the default applies): {e.Message}");
+                h.Mod?.Log.Warn($"the native taming hook of {creature} threw in {what} (the default applies): {e.Message}");
+            }
+        }, $"the native taming hook of {creature} ({what})");
     }
 
     /// <summary>A mod's PetStep for a player: the step the game counts from it is theirs.</summary>
