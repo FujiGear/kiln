@@ -1026,4 +1026,34 @@ internal sealed class TamingEngine
     }
 
     internal int Active => _attempts.Values.Count(a => !Terminal(a.State));
+
+    internal ulong WorldEpoch => _world.WorldEpoch;
+
+    // ------------------------------------------------------------------------------------------- the owner view ---
+
+    /// <summary>How long an attempt that ended stays in its owner's view (the end state reaches their UI).</summary>
+    internal const double ClosedShownSeconds = 5;
+
+    /// <summary>The owner's own attempts for the channel kiln:taming: those that run, and those that ended in the last
+    /// few seconds, newest first.</summary>
+    internal IReadOnlyList<TamingAttemptView> ViewsOf(PlayerRef owner)
+    {
+        var now = _world.Now;
+        var list = new List<(double Started, TamingAttemptView View)>();
+        foreach (var a in _attempts.Values)
+        {
+            if (!(a.Owner.IsSamePerson(owner) || a.Owner == owner)) continue;
+            var over = Terminal(a.State);
+            if (over && now - a.ClosedAt > ClosedShownSeconds) continue;
+            list.Add((a.Started, new TamingAttemptView
+            {
+                Attempt = a.Id, Definition = a.Def.Id, State = a.State, CompletedSteps = a.Completed, TotalSteps = a.Def.Steps.Count,
+                NextStep = !over && a.Completed < a.Def.Steps.Count ? a.Def.Steps[a.Completed].Kind : "", Revision = a.Revision, StepChallenge = over ? Guid.Empty : a.Challenge,
+                SecondsLeft = over ? 0 : Math.Max(0, Deadline(a) - now), Target = a.Target.Id.Value,
+                Spent = a.Spent.Where(r => r.Committed || r.Uncertain).Take(TamingViewCodec.MaxSpent).Select(r => new TamingCostView(r.Item, r.Taken, r.State)).ToArray(),
+                HeldRefunds = _held.Where(h => h.Attempt.Equals(a.Id)).Sum(h => h.Paid.Count),
+            }));
+        }
+        return list.OrderByDescending(x => x.Started).Take(TamingViewCodec.MaxAttempts).Select(x => x.View).ToArray();
+    }
 }

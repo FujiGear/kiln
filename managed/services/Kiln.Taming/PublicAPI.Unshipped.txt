@@ -468,3 +468,82 @@ Kiln.TamingRefundsForfeitedEvent.Definition.get -> string!
 Kiln.TamingRefundsForfeitedEvent.Paid.get -> System.Collections.Generic.IReadOnlyList<Kiln.CostReceipt!>!
 Kiln.TamingRefundsForfeitedEvent.Cause.get -> string!
 override Kiln.TamingRefundsForfeitedEvent.ToString() -> string!
+Kiln.TamingCostView.Item.get -> Kiln.ItemId
+Kiln.TamingCostView.Item.init -> void
+Kiln.TamingCostView.Taken.get -> int
+Kiln.TamingCostView.Taken.init -> void
+Kiln.TamingViewStateChangedEvent
+Kiln.TamingCostView.State.get -> Kiln.CostState
+Kiln.TamingCostView.State.init -> void
+Kiln.TamingCostView
+override Kiln.TamingCostView.ToString() -> string!
+static Kiln.TamingCostView.operator !=(Kiln.TamingCostView? left, Kiln.TamingCostView? right) -> bool
+static Kiln.TamingCostView.operator ==(Kiln.TamingCostView? left, Kiln.TamingCostView? right) -> bool
+override Kiln.TamingCostView.GetHashCode() -> int
+override Kiln.TamingCostView.Equals(object? obj) -> bool
+Kiln.TamingCostView.Equals(Kiln.TamingCostView? other) -> bool
+Kiln.TamingCostView.<Clone>$() -> Kiln.TamingCostView!
+Kiln.TamingCostView.Deconstruct(out Kiln.ItemId Item, out int Taken, out Kiln.CostState State) -> void
+Kiln.TamingOwnerView.WorldEpoch.get -> ulong
+Kiln.TamingOwnerView.WorldEpoch.init -> void
+Kiln.TamingOwnerView.Sequence.get -> ulong
+Kiln.TamingOwnerView.CharacterSession.get -> ulong
+Kiln.TamingOwnerView.Attempts.get -> System.Collections.Generic.IReadOnlyList<Kiln.TamingAttemptView!>!
+Kiln.TamingOwnerView.Sequence.init -> void
+Kiln.TamingOwnerView.CharacterSession.init -> void
+Kiln.TamingOwnerView.Attempts.init -> void
+Kiln.TamingViewState.Disconnected = 0 -> Kiln.TamingViewState
+Kiln.TamingViewState.Stale = 2 -> Kiln.TamingViewState
+Kiln.TamingViewState.Current = 1 -> Kiln.TamingViewState
+Kiln.TamingOwnerViewChangedEvent
+Kiln.TamingAttemptView
+const Kiln.TamingClient.Capability = "taming.progress.client" -> string!
+override Kiln.TamingAttemptView.ToString() -> string!
+static Kiln.TamingAttemptView.operator !=(Kiln.TamingAttemptView? left, Kiln.TamingAttemptView? right) -> bool
+static Kiln.TamingAttemptView.operator ==(Kiln.TamingAttemptView? left, Kiln.TamingAttemptView? right) -> bool
+override Kiln.TamingAttemptView.GetHashCode() -> int
+override Kiln.TamingAttemptView.Equals(object? obj) -> bool
+Kiln.TamingAttemptView.Equals(Kiln.TamingAttemptView? other) -> bool
+Kiln.TamingAttemptView.<Clone>$() -> Kiln.TamingAttemptView!
+Kiln.TamingAttemptView.TamingAttemptView() -> void
+Kiln.TamingViewStateChangedEvent.State.get -> Kiln.TamingViewState
+Kiln.TamingOwnerViewChangedEvent.View.get -> Kiln.TamingOwnerView!
+static Kiln.TamingClient.Snapshot.get -> Kiln.TamingOwnerView?
+static Kiln.TamingClient.State.get -> Kiln.TamingViewState
+Kiln.TamingOwnerView
+override Kiln.TamingOwnerView.ToString() -> string!
+static Kiln.TamingOwnerView.operator !=(Kiln.TamingOwnerView? left, Kiln.TamingOwnerView? right) -> bool
+Kiln.TamingViewState
+static Kiln.TamingOwnerView.operator ==(Kiln.TamingOwnerView? left, Kiln.TamingOwnerView? right) -> bool
+override Kiln.TamingOwnerView.GetHashCode() -> int
+override Kiln.TamingOwnerView.Equals(object? obj) -> bool
+Kiln.TamingOwnerView.Equals(Kiln.TamingOwnerView? other) -> bool
+Kiln.TamingOwnerView.<Clone>$() -> Kiln.TamingOwnerView!
+Kiln.TamingOwnerView.Deconstruct(out ulong WorldEpoch, out ulong CharacterSession, out ulong Sequence, out System.Collections.Generic.IReadOnlyList<Kiln.TamingAttemptView!>! Attempts) -> void
+Kiln.TamingClient
+Kiln.TamingAttemptView.Attempt.get -> Kiln.TameAttemptId
+Kiln.TamingCostView.TamingCostView(Kiln.ItemId Item, int Taken, Kiln.CostState State) -> void
+Kiln.TamingAttemptView.Definition.get -> string!
+Kiln.TamingAttemptView.Attempt.init -> void
+Kiln.TamingAttemptView.Definition.init -> void
+Kiln.TamingAttemptView.State.get -> Kiln.TamingState
+Kiln.TamingAttemptView.State.init -> void
+Kiln.TamingAttemptView.CompletedSteps.init -> void
+Kiln.TamingAttemptView.CompletedSteps.get -> int
+Kiln.TamingAttemptView.TotalSteps.get -> int
+Kiln.TamingAttemptView.NextStep.get -> string!
+Kiln.TamingAttemptView.TotalSteps.init -> void
+Kiln.TamingAttemptView.NextStep.init -> void
+Kiln.TamingAttemptView.Revision.init -> void
+Kiln.TamingAttemptView.Revision.get -> ulong
+Kiln.TamingAttemptView.StepChallenge.get -> System.Guid
+Kiln.TamingAttemptView.SecondsLeft.init -> void
+Kiln.TamingAttemptView.SecondsLeft.get -> double
+Kiln.TamingAttemptView.Target.init -> void
+Kiln.TamingAttemptView.Target.get -> uint
+Kiln.TamingAttemptView.Spent.init -> void
+Kiln.TamingAttemptView.Spent.get -> System.Collections.Generic.IReadOnlyList<Kiln.TamingCostView!>!
+Kiln.TamingAttemptView.HeldRefunds.get -> int
+Kiln.TamingAttemptView.HeldRefunds.init -> void
+Kiln.TamingOwnerView.TamingOwnerView(ulong WorldEpoch, ulong CharacterSession, ulong Sequence, System.Collections.Generic.IReadOnlyList<Kiln.TamingAttemptView!>! Attempts) -> void
+Kiln.TamingAttemptView.StepChallenge.init -> void
