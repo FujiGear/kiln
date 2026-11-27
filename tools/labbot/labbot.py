@@ -71,8 +71,10 @@ class _Peer(nt.Client):
 class Lab:
     """One lab peer on the server's lab transport, with the control channel."""
 
-    def __init__(self, port, name="labbot", timeout=10.0, verbose=False):
+    def __init__(self, port, name="labbot", timeout=10.0, verbose=False, props=None):
+        """props: more handshake properties for every HELLO (a Kiln client's join parts, such as kiln.registry.boot)."""
         self.port, self.name, self.timeout, self.verbose = port, name, timeout, verbose
+        self.props = dict(props or {})
         self.seq = 0
         self.mods = []
         self.peer = self._connect()
@@ -83,7 +85,7 @@ class Lab:
         # the server's default policy refuses a peer without the mods its clients must have: ask again with those
         for _ in range(4):
             p = _Peer(port, self.name, self.verbose)
-            p.hello(self.mods, channels, {"labbot.client": self.name})
+            p.hello(self.mods, channels, dict(self.props, **{"labbot.client": self.name}))
             p.wait(lambda: p.welcome is not None or p.reject is not None, timeout)
             if p.welcome is not None:
                 break

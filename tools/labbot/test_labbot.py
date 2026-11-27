@@ -36,6 +36,7 @@ class FakeLab(threading.Thread):
         # from a peer without a handshake, so no request of it reaches the channel until it says HELLO again
         self.idle, self.heard, self.peers, self.forgotten = idle, {}, set(), 0
         self.hellos, self.requests, self.bots = [], [], {}
+        self.props = []  # each HELLO's handshake properties
         self.stop = False
         self.start()
 
@@ -66,6 +67,9 @@ class FakeLab(threading.Thread):
                 r.u16(); r.string(); r.u32()
                 mods = [(r.string(), r.string(), r.u8()) for _ in range(r.varu())]
                 self.hellos.append(mods)
+                for _ in range(r.varu()):
+                    r.u16(); r.string(); r.string(); r.boolean()
+                self.props.append(dict((r.string(), r.string()) for _ in range(r.varu())))
                 if self.required and not any(m[0] == self.required[0] for m in mods):
                     w = nt.frame(nt.T_REJECT).string("missing mods").varu(1).string(f"{self.required[0]} {self.required[1]} (missing)").varu(0)
                     self.send(addr, w)
@@ -172,6 +176,17 @@ class LabBotTests(unittest.TestCase):
         self.assertEqual(lab.peer.channels.get("labbot:control"), CID)
         self.assertEqual(len(f.hellos), 2)
         self.assertEqual([m[0] for m in f.hellos[1]], ["pets-sample"])
+
+    def test_15_a_lab_peer_carries_more_handshake_properties(self):
+        # P3x: a lab join that carries a Kiln client's join parts (kiln.registry.boot and its fields), on every HELLO
+        f = self.fake(required=("pets-sample", "0.1.0"))
+        extra = {"kiln.registry.boot": "1:" + "a" * 64 + ":" + "b" * 64, "kiln.registry.boot.fields": "1:0:"}
+        labbot.Lab(f.port, timeout=3, props=extra)
+        self.assertEqual(len(f.props), 2)
+        for props in f.props:
+            self.assertEqual(props.get("labbot.client"), "labbot")
+            for k, v in extra.items():
+                self.assertEqual(props.get(k), v)
 
     def test_2_no_control_channel_is_an_error(self):
         f = self.fake(channel=False)
