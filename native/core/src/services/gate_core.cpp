@@ -1743,7 +1743,26 @@ struct Gate::Impl {
             if (layered) return process_layer(W, first);
             if (list) return process_list(W, first);
         }
+        const Entry& e0 = g.entries.front();
+        CellKey ck{};
+        const bool known = e0.op == Op::Release ? cell_of_hold(W, e0.handle, &ck) : (ck = cell_of(e0.field, e0.key), true);
         compose_cell(W, g.entries, nullptr);
+        if (known) drop_if_untouched(W, ck);
+    }
+
+    // a cell that keeps nothing (no journal record, no hold, no client view: its writes were refused or dropped, its key
+    // names nothing) is not kept: cells and published values grow only with what the journal and the holds bound
+    void drop_if_untouched(World& W, const CellKey& ck) {
+        auto it = W.cells.find(ck);
+        if (it == W.cells.end()) return;
+        const Cell& c = it->second;
+        if (c.journal || !c.holds.empty() || !c.view.empty() || c.in_rr || c.inline_armed || c.dirty) return;
+        {
+            std::lock_guard l(W.tmx);
+            W.cells.erase(it);
+        }
+        std::lock_guard l(W.pmu);
+        W.published.erase(ck);
     }
 
     // a binder call under the fault guard; false: it faulted (the kind is marked failed)
@@ -1947,6 +1966,8 @@ struct Gate::Impl {
             ++W.stats.journal_dropped;
             const CellKey ck = c->key;
             W.cells.erase(ck);
+            std::lock_guard pl(W.pmu);
+            W.published.erase(ck);
         }
     }
 
@@ -2095,7 +2116,7 @@ struct Gate::Impl {
             c.last = hv, c.has_last = true, c.touched = W.step;
             c.published = hv, c.has_published = true;
         }
-        publish(W, c, hv);
+        if (any || c.journal) publish(W, c, hv);  // only what the journal or a hold keeps (nothing for untouched values)
         c.left = hv, c.has_left = true;
         c.unheld = v, c.has_unheld = true, c.held_made = !same(hv, v);
         c.checked_step = W.step;
@@ -4145,6 +4166,11 @@ void Gate::world_stopping(uint32_t world_kind) {
         W.parked_records.clear();
         W.after_programs.clear();  // this world's only: another world's (a hosting client's) keep theirs
         W.dirty.clear();
+    }
+    {
+        std::lock_guard l(W.pmu);  // the next world's readers never see this one's values (entity ids are reused)
+        W.published.clear();
+        W.pubs.clear();
     }
     for (KilnHandle h : handles) impl_->forget_handle(h);
     W.serial.fetch_add(1);

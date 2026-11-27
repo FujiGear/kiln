@@ -1141,6 +1141,28 @@ void test_review_world_state_per_world() {
     check(ecs.get(1).health == 300, "the client world stopping leaves the server world's after-programs holds (300, was 50)");
 }
 
+// Nothing grows without bound: cells of writes that left no record, published values of a stopped world.
+void test_review_cells_published_bounded() {
+    Fixture f;
+    const KilnOwner a = f.mod("a");
+    for (uint64_t e = 100; e < 200; ++e) f.put(a, 0, e, vi(5));  // no such entities: DROPPED (stale key)
+    for (uint64_t e = 1; e <= 8; ++e) f.put(a, 0, e, vi(20000 - 1), KILN_GATE_OP_ADD);  // refused at the turn (range)
+    f.turn();
+    check(f.g->stats(0).cells == 0, "writes that left no journal record keep no cell (" + std::to_string(f.g->stats(0).cells) + " cells)");
+    // a stopped world's published values are not the next world's
+    f.put(a, 0, 1, vi(300));
+    f.turn();
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    f.g->world_started(KILN_WORLD_SERVER, 2);
+    f.core.world_thread[0] = std::thread::id();
+    KilnContentValue v{};
+    const KilnGateKey k1 = Creatures::key(1);
+    const KilnResult rc = f.g->read(a, f.cr.field(0), &k1, &v);
+    f.core.world_thread[0] = std::this_thread::get_id();
+    check(rc == KILN_ERR_WRONG_THREAD, "after a world stop an off-thread read has no published value of the old world (rc " +
+                                           std::to_string(rc) + ")");
+}
+
 }  // namespace
 
 int main() {
@@ -1149,6 +1171,7 @@ int main() {
     test_review_same_turn_revert();
     test_review_txn_rollback();
     test_review_world_state_per_world();
+    test_review_cells_published_bounded();
     test_order_generations();
     test_refusals();
     test_resolve();
