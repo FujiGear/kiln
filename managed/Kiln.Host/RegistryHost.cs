@@ -60,7 +60,7 @@ internal static unsafe class RegistryHost
     /// the Gate carries "gate": 1 (GateGeneration.cs): its registry edits compose above every older mod's, in the store's stack band
     /// (DESIGN 3.2); a mod without it is generation 0, as before the Gate (its row's text is the same as before).</summary>
     internal static string OrderJson(IEnumerable<(string Id, string Version)> order, ISet<string>? registryUsers = null,
-        IReadOnlyDictionary<string, ManifestSide>? sides = null, ISet<string>? gate = null)
+        IReadOnlyDictionary<string, ManifestSide>? sides = null, ISet<string>? gate = null, IReadOnlyDictionary<string, string>? inputs = null)
     {
         var a = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -72,6 +72,9 @@ internal static unsafe class RegistryHost
             if (sides is not null && sides.TryGetValue(id, out var side) && side != ManifestSide.Both)
                 row["side"] = side == ManifestSide.Client ? "client" : "server";
             if (gate?.Contains(id) == true) row["gate"] = 1;
+            // start speed (dev.32 round 3): a registry user's code and inputs fingerprint (InputsFingerprint): the stage serves its
+            // GameStart OnRegistry from a kept plan when this and every other input are those of the plan's start
+            if (inputs is not null && inputs.TryGetValue(id, out var fp)) row["inputs"] = fp;
             a.Add(row);
         }
         return a.ToJsonString();
@@ -117,7 +120,7 @@ internal static unsafe class RegistryHost
             var sides = new Dictionary<string, ManifestSide>(StringComparer.Ordinal);
             foreach (var mod in order) sides.TryAdd(mod.Id, mod.Side);
             var gate = mods.GateMods();
-            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, gate);
+            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, gate, mods.RegistryInputs(users));
             var rc = NativeCalls.WithUtf8(json, s => t->SetOrder(s));
             log(rc == KilnAbi.Ok ? LogLevel.Info : LogLevel.Warn,
                 rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API" +
@@ -180,6 +183,53 @@ internal sealed partial class ModManager
         var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, ResolveEnvironment.NoneLoaded)
             { Hosting = _options.Side == ManifestSide.Client && _options.HostedServerMods, Capability = _options.Capability };
         return Resolver.Resolve(input, env).Order.Where(c => c.Manifest is not null).Select(c => (c.Manifest!.Id, c.Manifest!.Version, c.Manifest!.Side)).ToList();
+    }
+
+    /// <summary>Start speed (dev.32 round 3): what a mod's GameStart OnRegistry can depend on, as one SHA-256: every input file of its
+    /// folder (its code included, by content; BootInputs' rules) and its configuration files (<c>&lt;configDir&gt;/&lt;id&gt;.json</c> and
+    /// <c>&lt;configDir&gt;/&lt;id&gt;/</c>, by their bytes). Equal fingerprints and equal other inputs (the stage's plan cache key) let the
+    /// stage take the edits the callback made at the earlier start instead of calling it again. Null: an input could not be read (the
+    /// callback runs).</summary>
+    internal static string? InputsFingerprint(string id, string directory, string? dataDirectory, string? configDirectory)
+    {
+        try
+        {
+            var folder = BootInputs.Read(directory, new[] { dataDirectory, configDirectory }.Where(d => d is not null).Select(d => d!).ToArray());
+            if (folder.Error is not null) return null;
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes("kiln-gamestart-inputs 1\n" + folder.Hash + "\n"));
+            if (configDirectory is not null && Directory.Exists(configDirectory))
+            {
+                var files = new List<string>();
+                if (File.Exists(Path.Combine(configDirectory, id + ".json"))) files.Add(Path.Combine(configDirectory, id + ".json"));
+                if (Directory.Exists(Path.Combine(configDirectory, id)))
+                    files.AddRange(Directory.EnumerateFiles(Path.Combine(configDirectory, id), "*", SearchOption.AllDirectories));
+                foreach (var f in files.Select(f => (Rel: Path.GetRelativePath(configDirectory, f).Replace('\\', '/'), Path: f)).OrderBy(f => f.Rel, StringComparer.Ordinal))
+                {
+                    hash.AppendData(System.Text.Encoding.UTF8.GetBytes("config " + f.Rel + "\n"));
+                    hash.AppendData(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f.Path)));
+                }
+            }
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Each registry user's InputsFingerprint (one that cannot be read is left out: its callback runs).</summary>
+    internal Dictionary<string, string> RegistryInputs(ISet<string> users)
+    {
+        var fps = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            var config = KilnPaths.Config is { Length: > 0 } c ? c : null;
+            foreach (var (manifest, directory) in BootCandidates())
+                if (users.Contains(manifest.Id) && InputsFingerprint(manifest.Id, directory, _dataDirectory, config) is { } fp) fps[manifest.Id] = fp;
+        }
+        catch (Exception) { /* fingerprints are an optimisation: a start without them composes as before */ }
+        return fps;
     }
 
     /// <summary>The mods of this start built for the Gate (GateGeneration.Of is 1): the stage's order rows say "gate": 1 for them.</summary>

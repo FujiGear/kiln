@@ -69,6 +69,46 @@ public sealed class GateGenerationTests
         Assert.Equal("""[{"mod":"a","version":"1"}]""", RegistryHost.OrderJson([("a", "1")], null, null, new HashSet<string>(StringComparer.Ordinal)));
     }
 
+    // start speed (dev.32 round 3): a registry user's code and inputs fingerprint, which lets the stage serve its GameStart OnRegistry
+    // from a kept plan: the same folder and configuration give the same one; any input file or its configuration changes it
+    [Fact]
+    public void TheInputsFingerprintFollowsTheModsFilesAndConfiguration()
+    {
+        var root = Directory.CreateTempSubdirectory("kiln-gamestart-inputs-").FullName;
+        try
+        {
+            var mod = Path.Combine(root, "mods", "leveler");
+            var config = Path.Combine(root, "config");
+            var data = Path.Combine(root, "data");
+            Directory.CreateDirectory(Path.Combine(mod, "content"));
+            Directory.CreateDirectory(config);
+            File.WriteAllText(Path.Combine(mod, "kiln.mod.json"), """{"id": "leveler", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "L.dll"}""");
+            File.WriteAllBytes(Path.Combine(mod, "L.dll"), [1, 2, 3]);
+            File.WriteAllText(Path.Combine(config, "leveler.json"), """{"rate": 2}""");
+            string Fp() => ModManager.InputsFingerprint("leveler", mod, data, config)!;
+            var a = Fp();
+            Assert.Matches("^[0-9a-f]{64}$", a);
+            Assert.Equal(a, Fp());
+            File.WriteAllText(Path.Combine(config, "leveler.json"), """{"rate": 3}""");
+            var b = Fp();
+            Assert.NotEqual(a, b);
+            File.WriteAllText(Path.Combine(config, "other.json"), """{"x": 1}""");  // another mod's configuration
+            Assert.Equal(b, Fp());
+            File.WriteAllBytes(Path.Combine(mod, "L.dll"), [1, 2, 4]);  // the code
+            var c = Fp();
+            Assert.NotEqual(b, c);
+            File.WriteAllText(Path.Combine(mod, "content", "table.json"), "{}");  // a file the callback may read
+            Assert.NotEqual(c, Fp());
+            var json = RegistryHost.OrderJson([("leveler", "1.0.0")], new HashSet<string>(StringComparer.Ordinal) { "leveler" }, null, null,
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["leveler"] = a });
+            Assert.Equal($$"""[{"mod":"leveler","version":"1.0.0","registry":true,"inputs":"{{a}}"}]""", json);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     [Theory]
     [InlineData("0.2", "0.2.0")]
     [InlineData(">=0.2.29 <0.3", "0.2.29")]
