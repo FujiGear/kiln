@@ -42,6 +42,7 @@ internal sealed class PetState
     public int RetireTries;
     public Guid? ReviveOperation;
     public double ReviveElapsed, ReviveDuration;
+    public PetBody? Decor;                   // a downed pet's decorative body (PetDownedOutcome.Body), session only
     public object? Session;                  // the follower's / the broker's own state (packages 3, 4)
 
     public string Label => Snapshot?.DisplayName ?? PetsRuntime.Definition(Definition)?.DisplayName ?? Definition;
@@ -51,7 +52,7 @@ internal sealed class PetState
         Id = Id, Owner = Owner, Definition = Definition, Label = Label,
         WorldEpoch = Body?.WorldEpoch ?? 0, BodyGeneration = Body?.Generation ?? 0, Body = Body?.Entity ?? EntityRef.None,
         Life = Life, Presence = Presence, Transition = Transition, WantsSummoned = WantsSummoned, RequestedOrder = Order,
-        RequestedTarget = Target, RecoveryAnchor = Presence == PetPresence.RecoveryAnchor || (Life == PetLife.Downed && Anchor is not null) ? Anchor : null,
+        RequestedTarget = Target, DownedBody = Decor?.Entity ?? EntityRef.None, RecoveryAnchor = Presence == PetPresence.RecoveryAnchor || (Life == PetLife.Downed && Anchor is not null) ? Anchor : null,
         Level = Level,
         Health = Life == PetLife.Downed ? 0 : Body is not null ? Health : HealthOf(HealthFraction, LastHealthMax),
         HealthMax = Body is not null ? HealthMax : LastHealthMax,
@@ -251,6 +252,7 @@ internal sealed partial class PetRoster
             _hostileDirty = _presenceChanged = false;
         }
         Reconcile();
+        TidyDecor();
         Move();
         AdvanceRunning();
         StartQueued();
@@ -282,6 +284,7 @@ internal sealed partial class PetRoster
         {
             if (p.Running is { } op) Complete(op, false, "WorldEnded: the server world ended", p);
             p.Body = null;
+            p.Decor = null;   // gone with its world
             p.Presence = PetPresence.Absent;
             p.Transition = PetTransition.None;
             p.Target = EntityRef.None;
@@ -603,9 +606,21 @@ internal sealed partial class PetRoster
         else if (hadBody) events.Add(c => new PetBodyRetiredEvent(c));
         events.Add(c => new PetDownedEvent(c));
         if (outcome == PetDownedOutcome.Release) events.Add(c => new PetReleasedEvent(c));
+        PetBody? decor = null;
+        if (outcome == PetDownedOutcome.Body && anchor is { } lying && _world.OnlineOwner(p.Owner) is { } owner &&
+            (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is { } decorDef && PetCreatures.Resolve(decorDef.Creature, out _) is { Problem: null } decorCreature)
+        {
+            decor = _world.CreateDecor(new PetBodyRequest
+            {
+                Pet = p.Id, Owner = p.Owner, OwnerSession = owner.Session, Definition = decorDef, Creature = decorCreature, Position = lying,
+                Level = Math.Max(1, p.Level), HealthFraction = 1,
+            }, out var noDecor);
+            if (decor is null) PetsRuntime.Log(LogLevel.Info, $"Kiln.Pets: pet {p.Id} lies as a bodyless anchor: no decorative body ({noDecor})");
+        }
         Mutate(p, Guid.Empty, cause, s =>
         {
             s.Body = null;
+            s.Decor = decor;
             s.Life = outcome == PetDownedOutcome.Release ? PetLife.Released : PetLife.Downed;
             s.Health = 0;
             s.HealthFraction = 0;
@@ -616,12 +631,31 @@ internal sealed partial class PetRoster
             DropSession(s);
             s.Anchor = anchor;
             s.AnchorWorld = PetsRuntime.WorldId;
-            s.Presence = outcome == PetDownedOutcome.RecoveryAnchor && anchor is not null ? PetPresence.RecoveryAnchor : PetPresence.Absent;
+            s.Presence = outcome is PetDownedOutcome.RecoveryAnchor or PetDownedOutcome.Body && anchor is not null ? PetPresence.RecoveryAnchor : PetPresence.Absent;
             if (outcome == PetDownedOutcome.Release) s.WantsSummoned = false;
         }, bump: !p.DownCaptured || outcome == PetDownedOutcome.Release, events.ToArray());
         p.DownOutcome = null;
         p.DownCause = null;
         p.DownCaptured = false;
+    }
+
+    // ---- decorative bodies (PetDownedOutcome.Body) ----
+
+    /// <summary>Every step: a decorative body lies only while its pet is downed at that anchor with its owner in game and its
+    /// definition loaded; it is held still, and retired the step that stops being so (a revive, a dismiss, a release, a
+    /// re-anchor, a logout, an unload). One that is gone is forgotten.</summary>
+    private void TidyDecor()
+    {
+        foreach (var p in _pets.Values)
+        {
+            if (p.Decor is not { } d) continue;
+            var keep = p.Life == PetLife.Downed && p.Presence == PetPresence.RecoveryAnchor && p.Anchor is { } a &&
+                       _world.OnlineOwner(p.Owner) is not null && PetsRuntime.Definition(p.Definition) is not null &&
+                       _world.Read(d) is { Exists: true } r && r.Position.DistanceTo(a) <= 2;
+            if (keep && _world.HoldDecor(d)) continue;
+            if (_world.Read(d).Exists && !_world.Retire(d, PetChangeCause.Request)) continue;   // tried again next step
+            Mutate(p, Guid.Empty, PetChangeCause.Request, s => s.Decor = null, bump: false);
+        }
     }
 
     // ---- movement (package 4) ----

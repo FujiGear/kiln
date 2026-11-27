@@ -90,6 +90,13 @@ internal interface IPetWorld
     bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason);
     /// <summary>Removes the body (its producers revoked first) and confirms it is gone; false when it is still there.</summary>
     bool Retire(PetBody body, PetChangeCause cause);
+    /// <summary>A downed pet's decorative body (PetDownedOutcome.Body): an inert body of the pet's creature at
+    /// <c>request.Position</c>, on no side, invulnerable and harmless, held still; null with the reason when none could be
+    /// made. Retired with <see cref="Retire"/>.</summary>
+    PetBody? CreateDecor(PetBodyRequest request, out string? reason);
+    /// <summary>Each step while it lies: it is held still in the Dead animation state (while the broker lets it); false when
+    /// it is gone.</summary>
+    bool HoldDecor(PetBody decor);
     /// <summary>A creature a pet record is made over (Pets.Adopt), as the game has it now; null when it is not there.</summary>
     PetSourceReading? ReadSource(EntityRef creature);
     /// <summary>Removes an adopted creature's own body once its record is made (kiln.spawn); false when it could not.</summary>

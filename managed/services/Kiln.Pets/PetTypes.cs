@@ -111,6 +111,9 @@ public sealed record PetSnapshot
     public PetOrder RequestedOrder { get; init; }
     /// <summary>The target of an attack order; none otherwise (never saved).</summary>
     public EntityRef RequestedTarget { get; init; }
+    /// <summary>A downed pet's decorative body while it lies at its anchor (<see cref="PetDownedOutcome.Body"/>): an inert
+    /// entity, never a combat body; none otherwise (never saved).</summary>
+    public EntityRef DownedBody { get; init; }
     /// <summary>The recovery anchor's spot while it is shown (and the spot kept for it while Downed and Absent).</summary>
     public WorldPosition? RecoveryAnchor { get; init; }
     /// <summary>Its level.</summary>

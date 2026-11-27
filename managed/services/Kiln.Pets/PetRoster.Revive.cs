@@ -133,6 +133,13 @@ internal sealed partial class PetRoster
                     EndChannel(op, p, costGone, PetChangeCause.Channel);
                     return;
                 }
+                // a decorative body lying at the anchor gets up as the revived one: it goes before the new body is placed
+                // (the spot it holds is the revived body's)
+                if (p.Decor is { } lying)
+                {
+                    if (_world.Read(lying).Exists && !_world.Retire(lying, PetChangeCause.Channel)) return;   // tried again next step
+                    Mutate(p, Guid.Empty, PetChangeCause.Channel, s => s.Decor = null, bump: false);
+                }
                 var spot = _world.SafeGround(p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id);
                 if (spot is null)
                 {

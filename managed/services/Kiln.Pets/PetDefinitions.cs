@@ -144,11 +144,18 @@ public enum PetDownedOutcome
     Absent = 1,
     /// <summary>The pet is released when it goes down: its record ends (a tombstone until the next save).</summary>
     Release = 2,
+    /// <summary>A body is left lying where it fell (PETS-2): the combat body is removed as for every down, and a decorative
+    /// body of the same creature is put at the recovery anchor, held in the engine's Dead animation state. It is inert (the
+    /// broker holds its AI off and writes no move, the native guard keeps it invulnerable and harmless, on no side so nothing
+    /// targets it), never a combat body and never saved; it goes when the pet is revived, dismissed, released or re-anchored,
+    /// or its owner leaves. Where no decorative body can be made the pet keeps its bodyless anchor (logged). Every player sees
+    /// it (it is a server entity). Since 0.2.0-dev.32.</summary>
+    Body = 3,
 }
 
-/// <summary>What a downed pet is. The mod's choice; <c>PetDowningEvent</c> may choose per pet. A body left lying
-/// (a decorative corpse) is not possible yet: Kiln has no client-side decorative body (see docs/kiln/services/pets.md).
-/// Since 0.2.0-dev.32.</summary>
+/// <summary>What a downed pet is. The mod's choice; <c>PetDowningEvent</c> may choose per pet: a bodyless recovery anchor
+/// (the default), absent, released, or a decorative body left lying (<see cref="PetDownedOutcome.Body"/>). Since
+/// 0.2.0-dev.32.</summary>
 public sealed record PetDownedPolicy
 {
     /// <summary>Default <see cref="PetDownedOutcome.RecoveryAnchor"/>.</summary>

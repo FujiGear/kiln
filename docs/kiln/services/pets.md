@@ -33,12 +33,11 @@ steps 15 to 25 times a second). A paused world's clock stands still. The stuck a
 
 Not possible yet, with what it would take:
 
-- **A body left lying when a pet goes down** (a decorative corpse): needs a client-side decorative body that can neither
-  act nor be hit, drawn over the recovery anchor, and its appearance checked in a real game: 2 to 4 days. Today a downed
-  pet is a bodyless anchor, absent, or released.
+- **A decorative body without collision, or one that outlives a logout** (the body left lying is a server entity that
+  collides, [below](#a-body-left-lying-petdownedoutcomebody)).
 - **Flying pets**: wait for riding's flight (walk-only routes now; fly, jump, swim and door segments are refused).
-- **Wildlife and farm-animal bodies**: only enemy creatures are admitted (their AI is the one the broker and the guard
-  know); a creature of another kind is refused `CreatureUnsupported`.
+- **Wildlife and farm pets that fight**: they walk and stay ([below](#wildlife-and-farm-pets-and-adopting-a-creature)),
+  but have no combat AI.
 - **Pets that cross worlds** (the portable `Carried` scope): records are world-local.
 
 ## Records
@@ -130,6 +129,24 @@ for this pet; the down itself cannot be refused. `PetDownedEvent` comes only aft
   `PetRecordCommittedEvent`, `PetControlChangedEvent` (the broker's lease states of a pet: a body's final base lease, once
   it is the pet's, comes first with `Before` null), `PetDefinitionChangedEvent`.
   Server tick thread, after the change settled; a handler's own request runs at the next step.
+
+## A body left lying (PetDownedOutcome.Body)
+
+19d chapter 8 O2, since PETS-2: a mod may leave a body lying where its pet fell (`Downed.Outcome = Body`, or per pet in
+`PetDowningEvent`); the bodyless recovery anchor stays the default. The down itself is unchanged: the combat body is
+retired (guarded, never killed: no loot, no XP, no death event). Then a **decorative body** of the same creature is made
+at the anchor through the same spawn as a pet's body (transient, never saved), bound to the broker with its PetStay
+lease only (the game's AI off, no SteeringAgent, never replaced or activated) and to the native guard as a Staging row
+(every hit on it or by it denied, never a semantic down), on no side (faction Environment, so no creature targets it).
+Each step Kiln holds it still in the engine's **Dead** animation state (`ActorInput.defaultAnimationStateId` =
+`0x5E840C07`, Kiln.Blocks' `AnimState` "Dead", with zero move input) while its lease drives it. `PetSnapshot.DownedBody`
+names it. It goes (quarantined, then destroyed) the step its pet stops lying at that anchor: a revive (it is removed just
+before the revived body is placed on its spot), a dismiss, a release, a re-anchor, the owner leaving, the definition's mod
+unloading, the world ending. Where no decorative body can be made (no spawn, no broker lease, no guard row) the pet keeps
+its bodyless anchor (kiln.log says why). It is a server entity, so every player sees it, with or without Kiln. Not
+possible yet: a body with no collision (players bump into it as into the creature), and a decorative body that persists
+over a logout (it comes back only with the next down). A real client must still show that the creature's graph lies
+down in its Dead state (the lab proves the state is written and held, not how it looks).
 
 ## Wildlife and farm pets, and adopting a creature
 

@@ -126,6 +126,28 @@ internal sealed class FakeWorld : IPetWorld
         return true;
     }
 
+    public string? DecorRefusal { get; set; }
+    public readonly List<uint> Decors = [];
+    public int Holds;
+
+    public PetBody? CreateDecor(PetBodyRequest request, out string? reason)
+    {
+        reason = DecorRefusal;
+        if (reason is not null) return null;
+        var b = new FakeBody { Entity = _next++, Position = request.Position, Request = request };
+        Bodies[b.Entity] = b;
+        Decors.Add(b.Entity);
+        Log.Add($"decor {b.Entity} for {request.Pet}");
+        return new PetBody(new EntityRef(new EntityId(b.Entity), 7), WorldEpoch, ++_gen) { Tag = b };
+    }
+
+    public bool HoldDecor(PetBody decor)
+    {
+        if (!Bodies.ContainsKey(decor.Entity.Id.Value)) return false;
+        Holds++;
+        return true;
+    }
+
     public readonly Dictionary<uint, PetSourceReading> Sources = [];
     public readonly List<uint> Removed = [];
     public bool RemoveRefuses { get; set; }

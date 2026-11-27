@@ -611,3 +611,6 @@ override Kiln.PetAdoptOptions.ToString() -> string!
 static Kiln.PetAdoptOptions.operator !=(Kiln.PetAdoptOptions? left, Kiln.PetAdoptOptions? right) -> bool
 static Kiln.PetAdoptOptions.operator ==(Kiln.PetAdoptOptions? left, Kiln.PetAdoptOptions? right) -> bool
 static Kiln.Pets.Adopt(Kiln.PlayerRef owner, string! definition, Kiln.EntityRef creature, Kiln.PetRequest! request, Kiln.PetAdoptOptions? options = null) -> System.Threading.Tasks.Task<Kiln.PetResult!>!
+Kiln.PetDownedOutcome.Body = 3 -> Kiln.PetDownedOutcome
+Kiln.PetSnapshot.DownedBody.get -> Kiln.EntityRef
+Kiln.PetSnapshot.DownedBody.init -> void

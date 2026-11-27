@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MIT
+// PETS-2 item 1 (19d chapter 8 O2): a decorative downed body, as a mod's choice (PetDownedOutcome.Body). The combat body
+// goes as for every down; an inert decorative body of the same creature lies at the anchor and is held there each step;
+// it goes when the pet is revived, dismissed, re-anchored or its owner leaves; where none can be made the pet keeps its
+// bodyless anchor; the bodyless anchor stays the default, and PetDowningEvent may choose the body per pet.
+using Kiln;
+using Xunit;
+
+namespace Kiln.PetsTests;
+
+public sealed class DecorTests : IDisposable
+{
+    private readonly RosterTests _t = new();
+
+    public DecorTests() =>
+        Assert.True(Pets.DefineAs(new PetDefinition { Id = "mod-a:lying", Creature = "game:enemy_wildbeast_wolf", Downed = new PetDownedPolicy { Outcome = PetDownedOutcome.Body } }, "mod-a").Ok);
+
+    public void Dispose() => _t.Dispose();
+
+    private PetSnapshot Downed(string def)
+    {
+        if (!_t.World.Online.ContainsKey(_t.A)) _t.World.Join(_t.A, new WorldPosition(10, 0, 10));
+        var pet = _t.Grant(_t.A, def);
+        Assert.True(_t.Do(PetRoster.Kind.Summon, _t.A, pet.Id).Ok);
+        var body = _t.BodyOf(pet.Id);
+        _t.Step(2);
+        body.Health = 0;   // a lethal hit
+        _t.Step(4);
+        var p = _t.Roster.Get(pet.Id)!;
+        Assert.Equal(PetLife.Downed, p.Life);
+        Assert.False(_t.World.Bodies.ContainsKey(body.Entity));   // the combat body is gone
+        return p;
+    }
+
+    [Fact]
+    public void A_body_left_lying_is_a_decorative_body_at_the_anchor_held_each_step_never_the_combat_body()
+    {
+        var p = Downed("mod-a:lying");
+        Assert.Equal(PetPresence.RecoveryAnchor, p.Presence);
+        var decor = Assert.Single(_t.World.Decors);
+        Assert.Equal(decor, p.DownedBody.Id.Value);
+        Assert.True(p.Body.IsNone);
+        Assert.Equal(p.RecoveryAnchor, _t.World.Bodies[decor].Position);
+        var holds = _t.World.Holds;
+        _t.Step(5);
+        Assert.Equal(holds + 5, _t.World.Holds);
+        Assert.Contains(_t.Names(), n => n == "Downed");
+    }
+
+    [Fact]
+    public void The_decorative_body_goes_when_the_pet_is_dismissed_or_its_owner_leaves()
+    {
+        var p = Downed("mod-a:lying");
+        var decor = p.DownedBody.Id.Value;
+        Assert.True(_t.Do(PetRoster.Kind.Dismiss, _t.A, p.Id).Ok);
+        _t.Step(2);
+        Assert.False(_t.World.Bodies.ContainsKey(decor));
+        Assert.True(_t.Roster.Get(p.Id)!.DownedBody.IsNone);
+        // summoned again (its anchor next to its owner): no decorative body comes back by itself
+        Assert.True(_t.Do(PetRoster.Kind.Summon, _t.A, p.Id).Ok);
+        _t.Step(2);
+        Assert.Single(_t.World.Decors);
+        Assert.True(_t.Roster.Get(p.Id)!.DownedBody.IsNone);
+    }
+
+    [Fact]
+    public void An_owner_who_leaves_takes_the_decorative_body_with_them()
+    {
+        var p = Downed("mod-a:lying");
+        Assert.False(p.DownedBody.IsNone);
+        var decor = p.DownedBody.Id.Value;
+        _t.World.Leave(_t.A);
+        _t.Step(3);
+        Assert.False(_t.World.Bodies.ContainsKey(decor));
+        Assert.Equal(PetLife.Downed, _t.Roster.Get(p.Id)!.Life);
+    }
+
+    [Fact]
+    public void No_decorative_body_leaves_the_bodyless_anchor_and_the_anchor_stays_the_default()
+    {
+        _t.World.DecorRefusal = "SpawnRefused: off in the test";
+        var refused = Downed("mod-a:lying");
+        Assert.Equal(PetPresence.RecoveryAnchor, refused.Presence);
+        Assert.True(refused.DownedBody.IsNone);
+        _t.World.DecorRefusal = null;
+        var plain = Downed("mod-a:wolf");   // the definition says nothing: Kiln's default, a bodyless anchor
+        Assert.True(plain.DownedBody.IsNone);
+        Assert.Empty(_t.World.Decors);
+    }
+
+    [Fact]
+    public void PetDowningEvent_may_leave_a_body_lying_for_one_pet()
+    {
+        _t.DowningAnswer = PetDownedOutcome.Body;
+        var p = Downed("mod-a:wolf");
+        Assert.False(p.DownedBody.IsNone);
+        Assert.Single(_t.World.Decors);
+    }
+}

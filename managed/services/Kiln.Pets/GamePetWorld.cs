@@ -113,9 +113,33 @@ internal sealed partial class GamePetWorld : IPetWorld
         public bool Quarantined;
         public ulong QuarantinedAt;
         public bool BrainStarted;
+        public bool PoseWarned;
     }
 
-    public PetBody? CreateBody(PetBodyRequest request, out string? reason)
+    public PetBody? CreateBody(PetBodyRequest request, out string? reason) => Make(request, decor: false, out reason);
+
+    // a downed pet's decorative body (PetDownedOutcome.Body): the same spawn, bound to the broker (its PetStay lease: AI off,
+    // no SteeringAgent, never replaced) and to the native guard as Staging (invulnerable and harmless, never activated),
+    // but on no side (Environment: nothing targets it)
+    public PetBody? CreateDecor(PetBodyRequest request, out string? reason) => Make(request, decor: true, out reason);
+
+    public bool HoldDecor(PetBody decor)
+    {
+        if (decor.WorldEpoch != WorldEpoch || !Spawn.Exists(decor.Entity.Id)) return false;
+        if (Tag(decor).Control is not { } c) return false;
+        try
+        {
+            if (!GamePetMover.Hold(decor.Entity.Id, c.Base, GamePetMover.DeadState) && !Tag(decor).PoseWarned)
+            {
+                Tag(decor).PoseWarned = true;
+                PetsRuntime.Log(LogLevel.Warn, $"Kiln.Pets: decorative body {decor}: this build's ActorInput.defaultAnimationStateId is not known; it lies still in its idle pose");
+            }
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { }
+        return true;
+    }
+
+    private PetBody? Make(PetBodyRequest request, bool decor, out string? reason)
     {
         reason = null;
         if (!CanMakeBodies(out var off))
@@ -177,7 +201,7 @@ internal sealed partial class GamePetWorld : IPetWorld
             PetsRuntime.As(definer, () =>
             {
                 var c = Creatures.Of(e);
-                c.Faction = Faction.PlayerAlly;
+                c.Faction = decor ? Faction.Environment : Faction.PlayerAlly;
                 if (request.Creature.Variant is not null) c.Level = request.Level;
                 if (Math.Abs(request.Definition.Level.Scale - 1) > 1e-6) c.Scale = (float)request.Definition.Level.Scale;
             });
