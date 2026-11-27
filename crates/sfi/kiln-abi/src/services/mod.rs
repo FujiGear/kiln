@@ -27,6 +27,7 @@ pub mod kiln_engine;
 pub mod kiln_example;
 pub mod kiln_gamedata;
 pub mod kiln_gameplay;
+pub mod kiln_gate;
 pub mod kiln_gemcraft;
 pub mod kiln_hooks;
 pub mod kiln_item_costs;

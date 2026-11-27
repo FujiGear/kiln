@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: MIT
+// Kiln-internal, in-core only: the Gate's C++ seams for the core itself (tick.cpp's turn, boot) and for the in-core Gate
+// files of other lanes (G1b: gate_save*.cpp, gate_net*.cpp). Not a table, not an ABI: one build, one tree.
+//
+// v1 (frozen with kiln_gate.h v1 and kiln.internal.gate v1, 0.2.0-dev.32 round 3). Additions are appended; a change of a
+// signature here is told to the lanes that call it.
+//
+// Threads: turn/world_* on the named world's thread; the persistence calls (restore, park, remove_absent) on the world's
+// thread at its load, before its first turn; for_each_* and the queries on any thread (they read published state under
+// the Gate's journal lock, never calling a binder); persist_key / match_key call the kind's binder (the world's thread).
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "../gate_internal.h"
+
+namespace kiln::gate {
+
+// ---- the core's own hooks ----
+// The Gate turn of one world: after that world's last Pre subscriber, before its sim step (tick.cpp).
+void turn(uint32_t world_kind, uint64_t step);
+// A world of that kind started (its first step) / is stopping (still intact): the Gate's per-world state follows it.
+void world_started(uint32_t world_kind, uint64_t session);
+void world_stopping(uint32_t world_kind);
+// The tables (gate_service.cpp): kiln.gate v1 for everyone, kiln.internal.gate v1 for Kiln's own services.
+const KilnGateApi* table();
+const KilnGateInternalApi* table_internal();
+
+// ---- persistence (G1b: the kiln.saves scope gate/, bundle format 1) ----
+// One journal row of a mod on one (field, key): a hold, or a ONCE whose revert is still possible.
+struct Record {
+    uint32_t world_kind = 0;
+    uint32_t field = 0;                 // the field handle (this process)
+    KilnGateKey key{};                  // the live key (this session)
+    std::string registry, field_name;   // "creatureState", "attributes.stamina"
+    uint32_t lock_id = 0;               // the field's ids.lock id (0: none)
+    std::string mod;                    // the owner's mod id
+    std::string label;                  // the owner's report label
+    uint32_t generation = 0;            // KILN_GATE_GEN_*
+    bool hold = false;                  // a hold, else a ONCE row
+    uint32_t hold_kind = 0;             // KILN_GATE_PIN .. RANGE (holds)
+    KilnContentValue lo{}, hi{};        // the hold's bounds
+    uint32_t cadence = 0;               // KILN_GATE_CADENCE_* as asked
+    uint32_t removal = KILN_GATE_REMOVAL_REVERT;
+    uint32_t flags = 0;                 // KILN_GATE_SESSION
+    KilnContentValue base{};            // the field before this mod's first touch
+    KilnContentValue last{};            // the value Kiln last wrote for this mod
+    uint64_t since = 0;                 // the step of the first touch
+    uint64_t game_count = 0, game_step = 0;  // the game's coalesced changes since
+    KilnContentValue game_last{};
+};
+// Every record of a world. saved_only: without SESSION rows and without fields saved per session.
+void for_each_record(uint32_t world_kind, bool saved_only, const std::function<void(const Record&)>& fn);
+// The binder's persistent identity of a live key, and back (KILN_ERR_UNAVAILABLE: the kind has no matcher).
+KilnResult persist_key(uint32_t field, const KilnGateKey& key, std::string* out);
+KilnResult match_key(uint32_t field, std::string_view persisted, KilnGateKey* out);
+// A field handle by registry and field name (0: none); lock_id: by the field's ids.lock id (renamed fields).
+uint32_t field_by_name(std::string_view registry, std::string_view field);
+uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id);
+// A mod as the order (set_mod_order) knows it.
+enum class ModState { Loaded, Failed, Absent };
+ModState mod_state(std::string_view mod);
+// At world load, per saved record whose key matched (G1b decides by mod_state):
+//  - restore: the mod loaded: a hold is re-armed under the mod's live owner (or kept armed until it appears), a ONCE row
+//    is kept as a journal row (revertible later);
+//  - park: the mod is in the order but failed to load: kept aside for the session (holds inactive), reported "parked",
+//    listed by parked() for the next save;
+//  - remove_absent: the mod is not in the order: revert (compare-before-write against `last`) or keep, at the next
+//    turn, reported in removed[].
+KilnResult restore(const Record& r, std::string* why);
+KilnResult park(const Record& r);
+KilnResult remove_absent(const Record& r);
+std::vector<Record> parked(uint32_t world_kind);
+// Rows G1b could not match (the thing is gone, the match is uncertain), for the report (parked with a reason).
+void report_unmatched(std::string_view registry, std::string_view persisted_key, std::string_view mod, std::string_view why);
+
+// ---- multiplayer (G1b: the kiln:gate channel) ----
+// On a client: write() / request() of a server-owned field hands the write to the sink (sent as kiln:gate message 1);
+// the ticket's result is QUEUED until complete_request. Without a sink: refused gate:server_owned.
+using RequestSink = KilnResult (*)(KilnOwner owner, const KilnGateWrite& w, std::string_view ref, uint64_t ticket,
+                                   void* user);
+void set_request_sink(RequestSink fn, void* user);
+void complete_request(uint64_t ticket, const KilnGateResult& r);
+// On the server: a request a server-side mod accepted, queued under the accepting mod's owner with source
+// "client:<steam id> via <mod>" (the caller builds the source).
+KilnResult apply_request(KilnOwner accepting, const KilnGateWrite& w, std::string_view source, uint64_t* ticket);
+// The holds of a world, for client views (interest sets are G1b's).
+struct HoldView {
+    uint32_t field = 0;
+    KilnGateKey key{};
+    std::string mod, label;
+    uint32_t hold_kind = 0;
+    KilnContentValue lo{}, hi{};
+    uint32_t generation = 0;
+};
+void for_each_hold(uint32_t world_kind, const std::function<void(const HoldView&)>& fn);
+// A counter that moves whenever a world's holds or journal owners change (delta sends compare it).
+uint64_t change_serial(uint32_t world_kind);
+// On a client: the Kiln-only values the server sent for one (field, key) (its holds and owners); journal_json and the
+// report show them as the server's.
+void set_view(uint32_t field, const KilnGateKey& key, const std::vector<HoldView>& holds);
+
+}  // namespace kiln::gate

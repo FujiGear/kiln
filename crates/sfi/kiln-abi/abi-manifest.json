@@ -3015,6 +3015,157 @@
       },
       "sha256": "f2224ffeb10fcda0b52fd5b6fc372b63e56165e2a36073d2f9197901e5328c3f"
     },
+    "native/core/abi/services/kiln_gate.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnGateApi": {
+          "align": 8,
+          "fields": {
+            "bind_foreign": 192,
+            "declare_generation": 184,
+            "event_write": 136,
+            "frame_close": 120,
+            "frame_component": 112,
+            "frame_open": 104,
+            "header": 0,
+            "hold": 48,
+            "journal_json": 144,
+            "raw_read": 128,
+            "read": 24,
+            "read_json": 32,
+            "release": 56,
+            "report_json": 152,
+            "request": 176,
+            "resolve": 16,
+            "result": 72,
+            "set_removal": 64,
+            "status": 8,
+            "subscribe": 160,
+            "txn_abort": 96,
+            "txn_begin": 80,
+            "txn_commit": 88,
+            "unsubscribe": 168,
+            "write": 40
+          },
+          "size": 200
+        },
+        "KilnGateField": {
+          "align": 4,
+          "fields": {
+            "applies": 16,
+            "cadence": 24,
+            "flags": 28,
+            "holds": 20,
+            "id": 4,
+            "key_kind": 44,
+            "mapping": 36,
+            "reason": 48,
+            "side": 32,
+            "size": 0,
+            "space": 8,
+            "type": 12,
+            "world_kind": 40
+          },
+          "size": 208
+        },
+        "KilnGateFrame": {
+          "align": 8,
+          "fields": {
+            "flags": 20,
+            "reads_left": 16,
+            "reserved": 24,
+            "size": 0,
+            "step": 8,
+            "world_kind": 4
+          },
+          "size": 40
+        },
+        "KilnGateHold": {
+          "align": 8,
+          "fields": {
+            "cadence": 136,
+            "field": 8,
+            "flags": 140,
+            "hi": 96,
+            "key": 32,
+            "kind": 4,
+            "lo": 56,
+            "ref": 16,
+            "removal": 12,
+            "size": 0,
+            "source": 144
+          },
+          "size": 160
+        },
+        "KilnGateKey": {
+          "align": 8,
+          "fields": {
+            "a": 8,
+            "b": 16,
+            "kind": 4,
+            "size": 0
+          },
+          "size": 24
+        },
+        "KilnGateResult": {
+          "align": 8,
+          "fields": {
+            "after": 72,
+            "before": 32,
+            "field": 24,
+            "flags": 28,
+            "outcome": 4,
+            "reason": 112,
+            "size": 0,
+            "step": 16,
+            "ticket": 8
+          },
+          "size": 272
+        },
+        "KilnGateStatus": {
+          "align": 8,
+          "fields": {
+            "applied_last_turn": 32,
+            "flags": 68,
+            "hold_lag_max": 60,
+            "holds": 40,
+            "holds_us_last": 56,
+            "journal_dropped": 72,
+            "journal_fields": 44,
+            "queued": 24,
+            "refused": 80,
+            "side": 64,
+            "size": 0,
+            "step": 16,
+            "turn_us_last": 48,
+            "turn_us_max": 52,
+            "world": 8,
+            "world_kind": 4
+          },
+          "size": 88
+        },
+        "KilnGateWrite": {
+          "align": 8,
+          "fields": {
+            "field": 8,
+            "flags": 116,
+            "json": 96,
+            "key": 32,
+            "kind": 4,
+            "op": 12,
+            "ref": 16,
+            "removal": 112,
+            "size": 0,
+            "source": 128,
+            "txn": 120,
+            "value": 56
+          },
+          "size": 144
+        }
+      },
+      "sha256": "765c87f2deaa8530b50d75b9ef175eb57b58e5fd3fcb4a8f314619349dd6ced0"
+    },
     "native/core/abi/services/kiln_gemcraft.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -10709,7 +10860,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "8df434f38fc75ad719ca482d14f3604e2941bf4d923534869b87646e4a0b7b2b",
+    "src/layout.rs": "e0f1dcedff9d25054a2bcf9b75d1ff752bfe3b517d5dd7e5450a4beb2a4af97a",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10737,6 +10888,7 @@
     "src/services/kiln_example.rs": "952bfa78b3790d7dd2f5bd0c8f5eca58cb98e3678bdfc97c8e28b15bfdca0a05",
     "src/services/kiln_gamedata.rs": "360ad2a9d3415920e8811049fda81af8e695648887067c22ea4752b9f57df95c",
     "src/services/kiln_gameplay.rs": "697b6e9a231122dd29e33b1b96bc050afd822950077bc1ca2d5d1caabf70fe43",
+    "src/services/kiln_gate.rs": "b997a2ccb959e047f14473e2d221d40b942584e1a26831167e4b4ca0b175795a",
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_hooks.rs": "d3ff34a15e0da4580df5ffcdd09dafd5d31d949e3cafcfc3924bf9d2c729c1b6",
     "src/services/kiln_item_costs.rs": "03ee279dcc3e9f4d9ac01b84bc12943d37cfa7bdbf2c0a8b03b20e780582e43e",
@@ -10799,7 +10951,7 @@
     "src/services/kiln_world.rs": "3cb0272179db9c198f154ce6c008837e4bb95245a2ec62993be78879c4b330b8",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "691af2a11a3a1796d3fdfb3988b237c1aa83ee74bdbe0319851fdfd055b506fc"
+    "src/services/mod.rs": "e7b03f001f43e16819dd7e3750f632d898778f48adc7e0d782dd11c06a18b315"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
