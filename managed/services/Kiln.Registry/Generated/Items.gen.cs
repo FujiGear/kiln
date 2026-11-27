@@ -83,6 +83,18 @@ public sealed partial class ItemEntry : IRegistryEntry
 
     /// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it.</summary>
     public ItemLaunch Launch => new(_c, _i);
+
+    /// <summary>A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.</summary>
+    public ItemGem Gem => new(_c, _i);
+
+    /// <summary>The buff an item gives when it is used, such as the status a food gives when it is eaten.</summary>
+    public ItemBuff Buff => new(_c, _i);
+
+    /// <summary>What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).</summary>
+    public ItemBonus Bonus => new(_c, _i);
+
+    /// <summary>What a use of the item gives back: a potion's health or mana.</summary>
+    public ItemRestore Restore => new(_c, _i);
 }
 
 /// <summary>The item's level range. New copies are made inside it; a save load clamps existing copies into it.</summary>
@@ -238,6 +250,98 @@ public sealed partial class ItemLaunch
     public double Lift { get => RegistryCells.Double(_c, ItemFields.LaunchLift, _i); set => RegistryCells.Set(_c, ItemFields.LaunchLift, _i, value); }
 }
 
+/// <summary>A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemGem
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemGem(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The damage the gem's effect deals (its cut, fire, shock or other damage, per hit or per tick), at the gem's first level. A whole number on this game build: a fraction is refused. Gems without one read null and refuse an edit.</summary>
+    [RegistryField("items.gem.damage", RegistryApplies.Now, JoinedClient = "now")]
+    public double Damage { get => RegistryCells.Double(_c, ItemFields.GemDamage, _i); set => RegistryCells.Set(_c, ItemFields.GemDamage, _i, value); }
+
+    /// <summary>How long the debuff the gem applies lasts (a bleed, a burn, a slow), in seconds, at the gem's first level. Gems whose debuff has no time of their own read null and refuse an edit.</summary>
+    [RegistryField("items.gem.debuffDuration", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan DebuffDuration { get => RegistryCells.Time(_c, ItemFields.GemDebuffDuration, _i); set => RegistryCells.Set(_c, ItemFields.GemDebuffDuration, _i, value); }
+}
+
+/// <summary>The buff an item gives when it is used, such as the status a food gives when it is eaten.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemBuff
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemBuff(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>How long the buff the item gives lasts, in seconds (a food's status after it is eaten; the world's food duration setting still applies on top). Read at each use: the next one takes it; a buff already running keeps its end. Items without a time of their own read null and refuse an edit.</summary>
+    [RegistryField("items.buff.duration", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Duration { get => RegistryCells.Time(_c, ItemFields.BuffDuration, _i); set => RegistryCells.Set(_c, ItemFields.BuffDuration, _i, value); }
+}
+
+/// <summary>What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemBonus
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemBonus(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>What the item adds to its user's maximum health, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.health", RegistryApplies.Now, JoinedClient = "now")]
+    public double Health { get => RegistryCells.Double(_c, ItemFields.BonusHealth, _i); set => RegistryCells.Set(_c, ItemFields.BonusHealth, _i, value); }
+
+    /// <summary>What the item adds to its user's maximum stamina, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.stamina", RegistryApplies.Now, JoinedClient = "now")]
+    public double Stamina { get => RegistryCells.Double(_c, ItemFields.BonusStamina, _i); set => RegistryCells.Set(_c, ItemFields.BonusStamina, _i, value); }
+
+    /// <summary>What the item adds to its user's maximum mana, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.mana", RegistryApplies.Now, JoinedClient = "now")]
+    public double Mana { get => RegistryCells.Double(_c, ItemFields.BonusMana, _i); set => RegistryCells.Set(_c, ItemFields.BonusMana, _i, value); }
+
+    /// <summary>What the item adds to its user's health regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.healthRegen", RegistryApplies.Now, JoinedClient = "now")]
+    public double HealthRegen { get => RegistryCells.Double(_c, ItemFields.BonusHealthRegen, _i); set => RegistryCells.Set(_c, ItemFields.BonusHealthRegen, _i, value); }
+
+    /// <summary>What the item adds to its user's stamina regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.staminaRegen", RegistryApplies.Now, JoinedClient = "now")]
+    public double StaminaRegen { get => RegistryCells.Double(_c, ItemFields.BonusStaminaRegen, _i); set => RegistryCells.Set(_c, ItemFields.BonusStaminaRegen, _i, value); }
+
+    /// <summary>What the item adds to its user's mana regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.manaRegen", RegistryApplies.Now, JoinedClient = "now")]
+    public double ManaRegen { get => RegistryCells.Double(_c, ItemFields.BonusManaRegen, _i); set => RegistryCells.Set(_c, ItemFields.BonusManaRegen, _i, value); }
+
+    /// <summary>What the item adds to its user's melee damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.meleeDamage", RegistryApplies.Now, JoinedClient = "now")]
+    public double MeleeDamage { get => RegistryCells.Double(_c, ItemFields.BonusMeleeDamage, _i); set => RegistryCells.Set(_c, ItemFields.BonusMeleeDamage, _i, value); }
+
+    /// <summary>What the item adds to its user's ranged damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.rangedDamage", RegistryApplies.Now, JoinedClient = "now")]
+    public double RangedDamage { get => RegistryCells.Double(_c, ItemFields.BonusRangedDamage, _i); set => RegistryCells.Set(_c, ItemFields.BonusRangedDamage, _i, value); }
+
+    /// <summary>What the item adds to its user's magic damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.magicDamage", RegistryApplies.Now, JoinedClient = "now")]
+    public double MagicDamage { get => RegistryCells.Double(_c, ItemFields.BonusMagicDamage, _i); set => RegistryCells.Set(_c, ItemFields.BonusMagicDamage, _i, value); }
+}
+
+/// <summary>What a use of the item gives back: a potion's health or mana.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemRestore
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemRestore(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The health a use of the item gives (a health potion's heal). Most potions keep it as whole points (a fraction is refused there); the game's heal-over-time potions keep it as a fraction. Read at each use. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.restore.health", RegistryApplies.Now, JoinedClient = "now")]
+    public double Health { get => RegistryCells.Double(_c, ItemFields.RestoreHealth, _i); set => RegistryCells.Set(_c, ItemFields.RestoreHealth, _i, value); }
+
+    /// <summary>The mana a use of the item gives (a mana potion's). A whole number on this game build: a fraction is refused. Read at each use. Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.restore.mana", RegistryApplies.Now, JoinedClient = "now")]
+    public double Mana { get => RegistryCells.Double(_c, ItemFields.RestoreMana, _i); set => RegistryCells.Set(_c, ItemFields.RestoreMana, _i, value); }
+}
+
 /// <summary>The rarity a new copy gets when it does not roll one. Copies that exist keep theirs.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public enum RegistryRarity
@@ -301,4 +405,18 @@ internal static class ItemFields
     internal const int Comfort = 0x00010026;
     internal const int LaunchSpeed = 0x00010027;
     internal const int LaunchLift = 0x00010028;
+    internal const int GemDamage = 0x00010029;
+    internal const int GemDebuffDuration = 0x0001002a;
+    internal const int BuffDuration = 0x0001002b;
+    internal const int BonusHealth = 0x0001002c;
+    internal const int BonusStamina = 0x0001002d;
+    internal const int BonusMana = 0x0001002e;
+    internal const int BonusHealthRegen = 0x0001002f;
+    internal const int BonusStaminaRegen = 0x00010030;
+    internal const int BonusManaRegen = 0x00010031;
+    internal const int BonusMeleeDamage = 0x00010032;
+    internal const int BonusRangedDamage = 0x00010033;
+    internal const int BonusMagicDamage = 0x00010034;
+    internal const int RestoreHealth = 0x00010035;
+    internal const int RestoreMana = 0x00010036;
 }

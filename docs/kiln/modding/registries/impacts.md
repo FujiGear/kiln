@@ -4,7 +4,7 @@
 
 Every effect an ability or a creature spawns that hits or acts by itself: projectiles (a spell's bolt, an arrow, a thrown bomb, an enemy's shot) and areas (an explosion, a zone, a slam's hit volume). How long one lasts, and how hard it pushes what it hits. An edit is global: every impact of the entry that spawns after it.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ImpactEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ImpactEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registry.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -22,6 +22,8 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 | `kind` | enum (projectile, area) | now | read-only | 0.1.0 | mapped | serverOnly | What the impact is: a projectile, which flies from where it is launched (its speed is the launching item's, items.launch.speed), or an area, which acts where it is spawned. |
 | `lifetime` | time s 0..3600 | now | number | 0.1.0 | mapped | serverOnly | How long the impact exists, in seconds, unless it ends itself first (a projectile that hits something, an explosion's program): a projectile's reach with its speed, an area's duration. Only impacts that have a lifetime of their own can take one (an impact without one reads null and refuses an edit). Impacts that spawn after the edit get it; one already in the world keeps the end it spawned with. |
 | `pushBack` | enum (none, verySmall, small, normal, big, veryBig, pullSmall, pullNormal) | now | set | 0.1.0 | mapped | serverOnly | How hard the impact pushes back what it hits (pullSmall and pullNormal pull it in), for the impacts whose own data carries it (others read null and refuse an edit; their program's default applies). Read when the impact's program starts: impacts that spawn after the edit get it. |
+| `radius` | float m 0..100 | now | number | 0.1.1 | mapped | serverOnly | How big the impact is: the radius, in metres, of its sphere (the first sphere of its normal shape), the volume an explosion or a zone hits or a projectile collides with. Only impacts shaped as a sphere have one (others, a box or a capsule, read null and refuse an edit). Impacts that spawn after the edit get it; one already in the world takes it at its next move. |
+| `gravity` | float -100..100 | now | number | 0.1.1 | mapped | serverOnly | How strongly gravity pulls a projectile, as a factor of the world's gravity (0: it flies straight, 1: it falls like a thrown stone). Only impacts with a gravity factor of their own have one (59 on this game build, most of them projectiles; others read null and refuse an edit). Impacts that spawn after the edit get it; one already in the world keeps its own. |
 
 ## Traits
 

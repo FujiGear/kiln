@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "Spell registry example: Kiln registry fields only (docs/kiln/modding/registries/abilities.md, impacts.md, items.md). Fireball I's cast (game:attack_player_staff_fixedanim_fireball_fast) releases its projectile at 0.45 s instead of 0.65 s, pays its mana, plays its sound, shakes the camera and makes its noise at the same moment, and shows its hand flash at 0.43 s: every event of a kind at its first moment moves with the field. This is mods/samples/SpellTweaks' sequences section (each event moved by its kiln.gamedata path) as registry edits. The cast ends 0.3 s sooner; its projectile (game:projectile_player_staff_fireball_1) flies 1.5 times as fast for 2/3 of its time, so it reaches as far; the explosion it spawns pushes harder. The buffs are in SpellRegistryMod.cs.",
+  "comment": "Spell registry example: Kiln registry fields only (docs/kiln/modding/registries/abilities.md, impacts.md, items.md). Fireball I's cast (game:attack_player_staff_fixedanim_fireball_fast) releases its projectile at 0.45 s instead of 0.65 s, pays its mana, plays its sound, shakes the camera and makes its noise at the same moment, and shows its hand flash at 0.43 s: every event of a kind at its first moment moves with the field. This is mods/samples/SpellTweaks' sequences section (each event moved by its kiln.gamedata path) as registry edits. The cast ends 0.3 s sooner; its projectile (game:projectile_player_staff_fireball_1) flies 1.5 times as fast for 2/3 of its time, so it reaches as far; the explosion it spawns pushes harder and is half again as wide (mods/samples/SpellTweaks' templates section as registry edits: impacts.pushBack and impacts.radius). The buffs are in SpellRegistryMod.cs.",
   "registry": {
     "alter": [
       {
@@ -88,6 +88,16 @@
         },
         "field": "pushBack",
         "op": "big"
+      },
+      {
+        "registry": "impacts",
+        "select": {
+          "id": "game:explosion_player_spell_fireball_1"
+        },
+        "field": "radius",
+        "op": {
+          "mul": 1.5
+        }
       }
     ]
   }

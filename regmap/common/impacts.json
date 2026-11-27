@@ -54,6 +54,24 @@
       "read": "now",
       "backend": "live",
       "evidence": "docs/re/abilities.md sections 1 and 11: impact_initialize 0x197250 (server f0d824be) copies the entity's ImpactConfiguration (a template-only component) into its impact instance as the program starts; PushBackStrength (PushBackForceConfig 0xe5254945) is the variable the impact's applyDamage passes; 267 of the 863 carry it"
+    },
+    "radius": {
+      "paths": [
+        "ColliderResourceComponent.colliders[0].dataArray[keen::ecs::SphereColliderData#0].shape.radius"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/abilities.md section 11 (Impact size and gravity): the collider program (server 0x6b9170) makes an entity's collider when it has none from the template's ColliderResourceComponent element of its collider mode (stride 0x38) and the ColliderSystem's create (0x61b6a0) keeps that element's address (+0x68) and takes its bounds from it (0x619d20), as move_colliders (0x6b9bb0) does every step: the shapes are read from the template's own memory, so an impact that spawns after an edit gets it and one in the world at its next bounds update; a SphereColliderData's shape is SphereColliderShape {radius}"
+    },
+    "gravity": {
+      "paths": [
+        "StaticGravityModifier.modifier"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/abilities.md section 11 (Impact size and gravity): StaticGravityModifier is a dynamic component (a read list of gravity_calculate_static_modifier, 0xa1d50, every step, and written by airwolf_skill: never a template-only one, docs/re/world.md resolveAccess), copied from the template into each entity as it spawns as LifeTime is (docs/re/creatures.md 1.3); the program scales the entity's Gravity by it every step; 59 templates hold one (the Fireball projectile 0.1)"
     }
   }
 }

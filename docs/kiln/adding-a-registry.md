@@ -517,6 +517,20 @@ path's place in the composition (an `OldWrite` of its kind with `front` set: bel
 (`BootResource::front`), compare both ways where the bytes are made, tell the stage what was decided (`boothook::Hooks::fronts`,
 before `finish`), and fall back to the older path with a reason in Kiln words (registry.json `frontEnds`). Never change who wins in a mixed set: a front-end that would need that is not one.
 
+### dev.32 (item configs and impact shapes, J1c)
+
+| # | Symptom | Cause | Fix | Where |
+|---|---|---|---|---|
+| P100 | (found in design) `items.staminaCost` was proven on f0d824be as "sint32 (48 entries)", while 2 of the 48 hold a ScaledSint32 config (`Ability_Jump_*_Submerged`), and a gem's scaled damage or debuff time had no kind the proof knew | the producer classified a config by its value's storage (an Int is "sint32"), so a scaled config, whose value lies at another place in the variant (+0x68 against +0x4c), counted as a plain one and no lab ever wrote one; kilnctl knew sint32, float, time and enum only | a config's kind is its type's (kiln.gamedata's `type`): `scaledSint32`, `scaledFloat`, `scaledTime`, `scaledUint32` and `uint32` are kinds of their own, each with its own evidence (a whole kind's round trip and named fractional refusal, a fraction's or a time's round trip); new kinds are recorded only where a build has them; kilnctl's walk follows every kind's type to its value (moved: carried, retyped or gone: changed) and the dump holds them; regmap_check.py checks each kind's storage on each exe and a row's `config` form | producer `KindOfConfigType`, `ConfigModes`; kilnctl `CONFIG_KIND_TABLE`, `scaled_configs_are_kinds_of_their_own`, `config_kinds_are_walked_to_their_values`; `test_config_rows_name_their_config_and_the_kinds_hold_their_storage`; host tests `A_config_kind_is_its_types`, `Every_config_kind_has_its_sampling_modes` |
+| P101 | `impacts.radius` mapped at `...SphereColliderData#0].shape` was refused by regmap_check.py ("a float row needs a number") | a sphere's shape is a struct of one member (`SphereColliderShape {radius}`): kiln.content's flattening reads it at the parent path (P1), regmap_check.py and kilnctl walk the reflection's members | name the member (`.shape.radius`): kiln.gamedata's resolver, the model and the live back-end take the member path too, so one path serves all four | `regmap/common/impacts.json`; `registry_model_test` `item_configs_and_impact_shapes` |
+| P102 | (constraint, kept) the game's heal-over-time potions (`_Consumable_Potion_Health_*_HoT`) hold `0xbbe4bf53` twice, a float and a Sint32 | the item data lists the config in two entries; kiln.gamedata finds a config by id in the first that has it (`simple` first, in list order) | `items.restore.health` is the first one (the float there): the producer counts and probes it as that kind, and the docs say so; an author edits the regular potions, which hold it once | `gamedata_walk.cpp` resolve; docs/re/items.md section 23 |
+
+A field over an item's impact config is a regmap row `"conv": "impactConfig", "config": "0x<id>"` on `impactValues` (simple or
+scaled alike): no binder, no model change (kiln.gamedata finds the config by id, its value member whatever the kind), the
+tooltip row follows. Check the config's kinds across the build's items first (a census like docs/re/items.md section 23's): each
+kind the build has needs its own lab evidence, and a schema `float` with `not_exact` is right wherever a kind is whole. KILN124
+names a pack's config by its id and by every alias of the config vocabulary that only that id has (registrygen `config_aliases`).
+
 ### dev.32 (registry views, J1b)
 
 | # | Symptom | Cause | Fix | Where |

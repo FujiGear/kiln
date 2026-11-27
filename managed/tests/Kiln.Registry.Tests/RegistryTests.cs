@@ -138,13 +138,38 @@ public class RegistryTests
         Assert.False(RegistrySchema.Find("impacts.lifetime")!.ReadOnly);
         Assert.False(RegistrySchema.Find("items.launch.speed")!.ReadOnly);
         Assert.Equal("0.1.1", RegistrySchema.Versions["buffs"]);
-        Assert.Equal("0.1.0", RegistrySchema.Versions["impacts"]);
+        Assert.Equal("0.1.1", RegistrySchema.Versions["impacts"]);  // dev.32 J1c: radius and gravity
         Assert.Equal(typeof(RegistryEntries<ImpactEntry>), typeof(RegistryStage).GetProperty("Impacts")!.PropertyType);
         Assert.Equal(typeof(TimeSpan), typeof(BuffTick).GetProperty("Interval")!.PropertyType);
         Assert.Equal(typeof(double), typeof(BuffEntry).GetProperty("Magnitude")!.PropertyType);
         Assert.Equal(typeof(TimeSpan), typeof(AbilityEntry).GetProperty("Length")!.PropertyType);
         Assert.Equal(typeof(ImpactPushBack), typeof(ImpactEntry).GetProperty("PushBack")!.PropertyType);
         Assert.Equal(typeof(double), typeof(ItemLaunch).GetProperty("Speed")!.PropertyType);
+    }
+
+    [Fact]
+    public void Dev32ItemConfigsAndImpactShapesAreTyped()
+    {
+        // dev.32 J1c: an item's impact configs as items fields (a gem's damage and debuff duration, the buff a food gives, the bonus
+        // of food and gear, a potion's restore), items 0.1.3; an impact's sphere radius and gravity factor, impacts 0.1.1
+        Assert.Equal("0.1.3", RegistrySchema.Versions["items"]);
+        foreach (var f in new[] { "items.gem.damage", "items.gem.debuffDuration", "items.buff.duration", "items.bonus.health", "items.bonus.stamina",
+                                  "items.bonus.mana", "items.bonus.healthRegen", "items.bonus.staminaRegen", "items.bonus.manaRegen",
+                                  "items.bonus.meleeDamage", "items.bonus.rangedDamage", "items.bonus.magicDamage", "items.restore.health",
+                                  "items.restore.mana", "impacts.radius", "impacts.gravity" })
+        {
+            var field = RegistrySchema.Find(f)!;
+            Assert.Equal(RegistryApplies.Now, field.Applies);
+            Assert.False(field.ReadOnly);
+        }
+        Assert.Equal(typeof(double), typeof(ItemGem).GetProperty("Damage")!.PropertyType);
+        Assert.Equal(typeof(TimeSpan), typeof(ItemGem).GetProperty("DebuffDuration")!.PropertyType);
+        Assert.Equal(typeof(TimeSpan), typeof(ItemBuff).GetProperty("Duration")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ItemBonus).GetProperty("MeleeDamage")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ItemRestore).GetProperty("Health")!.PropertyType);
+        Assert.Equal(typeof(ItemGem), typeof(ItemEntry).GetProperty("Gem")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ImpactEntry).GetProperty("Radius")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ImpactEntry).GetProperty("Gravity")!.PropertyType);
     }
 
     [Fact]

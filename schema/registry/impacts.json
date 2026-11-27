@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "impacts",
   "typeName": "Impact",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "Every effect an ability or a creature spawns that hits or acts by itself: projectiles (a spell's bolt, an arrow, a thrown bomb, an enemy's shot) and areas (an explosion, a zone, a slam's hit volume). How long one lasts, and how hard it pushes what it hits. An edit is global: every impact of the entry that spawns after it.",
@@ -55,6 +55,25 @@
       "ops": "set",
       "doc": "How hard the impact pushes back what it hits (pullSmall and pullNormal pull it in), for the impacts whose own data carries it (others read null and refuse an edit; their program's default applies). Read when the impact's program starts: impacts that spawn after the edit get it.",
       "typeName": "ImpactPushBack",
+      "joinedClient": "serverOnly"
+    },
+    "radius": {
+      "type": "float",
+      "unit": "m",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "applies": "now",
+      "doc": "How big the impact is: the radius, in metres, of its sphere (the first sphere of its normal shape), the volume an explosion or a zone hits or a projectile collides with. Only impacts shaped as a sphere have one (others, a box or a capsule, read null and refuse an edit). Impacts that spawn after the edit get it; one already in the world takes it at its next move.",
+      "joinedClient": "serverOnly"
+    },
+    "gravity": {
+      "type": "float",
+      "min": -100,
+      "max": 100,
+      "ops": "number",
+      "applies": "now",
+      "doc": "How strongly gravity pulls a projectile, as a factor of the world's gravity (0: it flies straight, 1: it falls like a thrown stone). Only impacts with a gravity factor of their own have one (59 on this game build, most of them projectiles; others read null and refuse an edit). Impacts that spawn after the edit get it; one already in the world keeps its own.",
       "joinedClient": "serverOnly"
     }
   },

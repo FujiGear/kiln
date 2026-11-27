@@ -28,6 +28,14 @@ public sealed partial class ImpactEntry : IRegistryEntry
     /// <summary>How hard the impact pushes back what it hits (pullSmall and pullNormal pull it in), for the impacts whose own data carries it (others read null and refuse an edit; their program's default applies). Read when the impact's program starts: impacts that spawn after the edit get it.</summary>
     [RegistryField("impacts.pushBack", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public ImpactPushBack PushBack { get => (ImpactPushBack)RegistryCells.Enum(_c, ImpactFields.PushBack, _i, ImpactPushBackNames.All); set => RegistryCells.SetEnum(_c, ImpactFields.PushBack, _i, ImpactPushBackNames.All, (int)value); }
+
+    /// <summary>How big the impact is: the radius, in metres, of its sphere (the first sphere of its normal shape), the volume an explosion or a zone hits or a projectile collides with. Only impacts shaped as a sphere have one (others, a box or a capsule, read null and refuse an edit). Impacts that spawn after the edit get it; one already in the world takes it at its next move.</summary>
+    [RegistryField("impacts.radius", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double Radius { get => RegistryCells.Double(_c, ImpactFields.Radius, _i); set => RegistryCells.Set(_c, ImpactFields.Radius, _i, value); }
+
+    /// <summary>How strongly gravity pulls a projectile, as a factor of the world's gravity (0: it flies straight, 1: it falls like a thrown stone). Only impacts with a gravity factor of their own have one (59 on this game build, most of them projectiles; others read null and refuse an edit). Impacts that spawn after the edit get it; one already in the world keeps its own.</summary>
+    [RegistryField("impacts.gravity", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public double Gravity { get => RegistryCells.Double(_c, ImpactFields.Gravity, _i); set => RegistryCells.Set(_c, ImpactFields.Gravity, _i, value); }
 }
 
 /// <summary>What the impact is: a projectile, which flies from where it is launched (its speed is the launching item's, items.launch.speed), or an area, which acts where it is spawned.</summary>
@@ -77,4 +85,6 @@ internal static class ImpactFields
     internal const int Kind = 0x00120001;
     internal const int Lifetime = 0x00120002;
     internal const int PushBack = 0x00120003;
+    internal const int Radius = 0x00120004;
+    internal const int Gravity = 0x00120005;
 }

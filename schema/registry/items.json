@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "items",
   "typeName": "Item",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.",
@@ -393,6 +393,152 @@
           "max": 1000,
           "ops": "number",
           "doc": "The upward part of the launch: the arc of a throw (0 for spells and arrows, which fly straight).",
+          "joinedClient": "now"
+        }
+      }
+    },
+    "gem": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "ItemGem",
+      "doc": "A gem's own numbers (an item of the gem kind, in a weapon's socket): the values its effect starts from at the gem's first level; the game grows each with the gem's level. Read when the gem's effect starts: when the weapon is equipped or taken into the hand, or the socket's gem changes. A gem already at work keeps its numbers until then.",
+      "fields": {
+        "damage": {
+          "type": "float",
+          "min": 0,
+          "max": 100000,
+          "ops": "number",
+          "doc": "The damage the gem's effect deals (its cut, fire, shock or other damage, per hit or per tick), at the gem's first level. A whole number on this game build: a fraction is refused. Gems without one read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "debuffDuration": {
+          "type": "time",
+          "unit": "s",
+          "min": 0,
+          "max": 3600,
+          "ops": "number",
+          "doc": "How long the debuff the gem applies lasts (a bleed, a burn, a slow), in seconds, at the gem's first level. Gems whose debuff has no time of their own read null and refuse an edit.",
+          "joinedClient": "now"
+        }
+      }
+    },
+    "buff": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "ItemBuff",
+      "doc": "The buff an item gives when it is used, such as the status a food gives when it is eaten.",
+      "fields": {
+        "duration": {
+          "type": "time",
+          "unit": "s",
+          "min": 0,
+          "max": 86400,
+          "ops": "number",
+          "doc": "How long the buff the item gives lasts, in seconds (a food's status after it is eaten; the world's food duration setting still applies on top). Read at each use: the next one takes it; a buff already running keeps its end. Items without a time of their own read null and refuse an edit.",
+          "joinedClient": "now"
+        }
+      }
+    },
+    "bonus": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "ItemBonus",
+      "doc": "What an item adds to its user's numbers: a food or a potion with the buff it gives, a ring or a piece of armour while it is worn. These are the item's own amounts: a food's buff takes them from the item that applied it. Read when the item's effect starts: the next use of a food, the next time gear is put on (gear worn keeps its numbers until it is taken off and put on again).",
+      "fields": {
+        "health": {
+          "type": "float",
+          "min": -100000,
+          "max": 100000,
+          "ops": "number",
+          "doc": "What the item adds to its user's maximum health, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "stamina": {
+          "type": "float",
+          "min": -100000,
+          "max": 100000,
+          "ops": "number",
+          "doc": "What the item adds to its user's maximum stamina, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "mana": {
+          "type": "float",
+          "min": -100000,
+          "max": 100000,
+          "ops": "number",
+          "doc": "What the item adds to its user's maximum mana, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "healthRegen": {
+          "type": "float",
+          "min": -100000,
+          "max": 100000,
+          "ops": "number",
+          "doc": "What the item adds to its user's health regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "staminaRegen": {
+          "type": "float",
+          "min": -100000,
+          "max": 100000,
+          "ops": "number",
+          "doc": "What the item adds to its user's stamina regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "manaRegen": {
+          "type": "float",
+          "min": -100000,
+          "max": 100000,
+          "ops": "number",
+          "doc": "What the item adds to its user's mana regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "meleeDamage": {
+          "type": "float",
+          "min": -10,
+          "max": 10,
+          "ops": "number",
+          "doc": "What the item adds to its user's melee damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "rangedDamage": {
+          "type": "float",
+          "min": -10,
+          "max": 10,
+          "ops": "number",
+          "doc": "What the item adds to its user's ranged damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "magicDamage": {
+          "type": "float",
+          "min": -10,
+          "max": 10,
+          "ops": "number",
+          "doc": "What the item adds to its user's magic damage, as a share (0.05 is 5%): a food's buff while it lasts, a ring or a piece of armour while it is worn. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        }
+      }
+    },
+    "restore": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "ItemRestore",
+      "doc": "What a use of the item gives back: a potion's health or mana.",
+      "fields": {
+        "health": {
+          "type": "float",
+          "min": 0,
+          "max": 100000,
+          "ops": "number",
+          "doc": "The health a use of the item gives (a health potion's heal). Most potions keep it as whole points (a fraction is refused there); the game's heal-over-time potions keep it as a fraction. Read at each use. Items without it read null and refuse an edit.",
+          "joinedClient": "now"
+        },
+        "mana": {
+          "type": "float",
+          "min": 0,
+          "max": 100000,
+          "ops": "number",
+          "doc": "The mana a use of the item gives (a mana potion's). A whole number on this game build: a fraction is refused. Read at each use. Items without it read null and refuse an edit.",
           "joinedClient": "now"
         }
       }

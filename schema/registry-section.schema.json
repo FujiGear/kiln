@@ -165,7 +165,21 @@
             "fuel.burnTime",
             "comfort",
             "launch.speed",
-            "launch.lift"
+            "launch.lift",
+            "gem.damage",
+            "gem.debuffDuration",
+            "buff.duration",
+            "bonus.health",
+            "bonus.stamina",
+            "bonus.mana",
+            "bonus.healthRegen",
+            "bonus.staminaRegen",
+            "bonus.manaRegen",
+            "bonus.meleeDamage",
+            "bonus.rangedDamage",
+            "bonus.magicDamage",
+            "restore.health",
+            "restore.mana"
           ]
         },
         "fieldIndexed": {
@@ -1213,7 +1227,9 @@
         "field": {
           "enum": [
             "lifetime",
-            "pushBack"
+            "pushBack",
+            "radius",
+            "gravity"
           ]
         },
         "edit": {

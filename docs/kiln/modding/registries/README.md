@@ -82,8 +82,33 @@ and no one config means the same in every buff, so the registry names two things
 - `impacts` are the templates that run an impact program: projectiles (`has: ["projectile"]`) and areas (`has: ["area"]`):
   `lifetime` (a projectile's reach with its speed, an area's duration) and `pushBack` reach impacts that spawn after the edit.
   A projectile's speed is the item that launches it: `items.launch.speed` (straight ahead) and `items.launch.lift` (upward, a
-  throw's arc), read at each launch. An area's or a projectile's size is not mapped yet (when the game builds its collision
-  shape is not traced): a resource patch or kiln.gamedata's `templates` section still edits it.
+  throw's arc), read at each launch. Since 0.2.0-dev.32's impacts 0.1.1, `impacts.radius` is an impact's size (the radius of
+  its sphere, the first sphere of its normal collider: explosions, zones, most projectiles; an impact shaped as a box or a
+  capsule reads null) and `impacts.gravity` how strongly gravity pulls it (a factor of the world's: Fireball I's bolt 0.1; only
+  the 59 impacts with a factor of their own have one). Both reach impacts that spawn after the edit; a radius also reaches one
+  in the world at its next move.
+
+**An item's own numbers: gems, food, potions, gear bonuses (0.2.0-dev.32, items 0.1.3).** Many of an item's numbers are its impact
+configurations: what its effect starts from. The registry names the ones mods edit:
+
+- `items.gem.damage` and `items.gem.debuffDuration`: a gem's damage (per hit or per tick) and the time its debuff (a bleed, a burn)
+  lasts, at the gem's first level; the game grows both with the gem's level, by the gem's own factor, so a level 20 gem still does
+  more than a level 1 one. A gem takes its numbers when its effect starts: when the weapon is equipped or taken into the hand, or
+  its gem changes (players: switch the hotbar away from the weapon and back).
+- `items.buff.duration`: how long the buff an item gives lasts (a food's status after it is eaten, times the world's food
+  duration setting).
+- `items.bonus.*` (`health`, `stamina`, `mana`, their `*Regen`, `meleeDamage`, `rangedDamage`, `magicDamage`): what an item adds to
+  its user: a food's buff while it lasts, a ring or armour while it is worn. A food or potion buff's own amounts read 0 in
+  `buffs.magnitude`: the item that applies the buff gives them, so these are the fields to edit.
+- `items.restore.health` and `items.restore.mana`: what a use of a potion gives back.
+
+Each is read when the item's effect starts (the next use, the next time gear is put on); an item without the value reads null and
+refuses an edit for that item alone (select by id, or by a trait or a value in C#). The whole-number ones (a gem's damage, the
+point bonuses, a mana potion) refuse a fraction with `not_exact` and are never rounded. Their tooltip rows follow on Kiln clients;
+the effects run on the server, so they are right for every player; a vanilla client shows the game's tooltip numbers. The
+older paths (`items` sections' `impactValues.0x5e34f09b`, `impactValues.Scaled_Damage_Cut`, ...) keep working; KILN124 names the
+registry field for them. Example: [GemSample](../../../../mods/samples/GemSample/content/gems.json) (the Gem of Bleeding's bleed)
+and [RegistryEdits](../../../../mods/samples/RegistryEdits/content/food-and-potions.json) (a food, a potion, a gem).
 
 In multiplayer, `buffs` fields are the server's alone (`serverOnly`: a client shows the time the server gave the buff), except that
 a buff's tooltip row that shows its magnitude follows on Kiln clients through the content sync (`buffs.magnitude` is `now`). An

@@ -57,6 +57,14 @@ public sealed class RegistryAuthoringTests
         kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "lifetime", "5");
         kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "pushBack", "\"small\"");
         kiln.Registry.Seed("items", "game:ammo_t1_spell_fire_ball_lvl10", "launch.speed", "30");
+        kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "radius", "0.25");
+        kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "gravity", "0.1");
+        kiln.Registry.Seed("items", "game:t1_gem_gemofbleeding", "gem.damage", "8");
+        kiln.Registry.Seed("items", "game:t1_gem_gemofbleeding", "gem.debuffDuration", "6");
+        kiln.Registry.Seed("items", "game:food_t6_dish_hydration_coffeeblack", "buff.duration", "3300");
+        kiln.Registry.Seed("items", "game:food_t6_dish_hydration_coffeeblack", "bonus.stamina", "30");
+        kiln.Registry.Seed("items", "game:food_t6_dish_hydration_coffeeblack", "bonus.meleeDamage", "0.06");
+        kiln.Registry.Seed("items", "game:consumable_potion_health_t4", "restore.health", "800");
         var edits = JsonNode.Parse(kiln.Registry.Author(mod)!)!["edits"]!.AsArray();
         JsonNode? Op(string registry, string field) =>
             edits.FirstOrDefault(e => (string?)e!["registry"] == registry && (string?)e["field"] == field)?["op"];
@@ -67,6 +75,15 @@ public sealed class RegistryAuthoringTests
         Assert.Equal("big", Op("impacts", "pushBack")!.GetValue<string>());
         Assert.Equal(40.0, Op("items", "launch.speed")!.GetValue<double>());
         Assert.Null(Op("impacts", "kind"));  // read-only: read, never written
+        // dev.32 J1c
+        Assert.Equal(0.5, Op("impacts", "radius")!.GetValue<double>(), 6);
+        Assert.Equal(0.0, Op("impacts", "gravity")!.GetValue<double>());
+        Assert.Equal(14.0, Op("items", "gem.damage")!.GetValue<double>());
+        Assert.Equal(9.0, Op("items", "gem.debuffDuration")!.GetValue<double>(), 6);
+        Assert.Equal(5400.0, Op("items", "buff.duration")!.GetValue<double>(), 6);
+        Assert.Equal(50.0, Op("items", "bonus.stamina")!.GetValue<double>());
+        Assert.Equal(0.1, Op("items", "bonus.meleeDamage")!.GetValue<double>(), 6);
+        Assert.Equal(1000.0, Op("items", "restore.health")!.GetValue<double>(), 6);
         kiln.Unload(mod);
     }
     [Fact]

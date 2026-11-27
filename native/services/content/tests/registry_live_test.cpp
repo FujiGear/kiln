@@ -132,7 +132,21 @@ uint32_t fnv1a(const void* data, size_t n) {
     return h;
 }
 // The made-up sword has mana/stamina configs and tooltip rows; each can use actual integer or float storage.
+// dev.32 J1c: it is a gem and a food too: a scaled whole-number damage (0x5e34f09b, its value a Sint32 at +0xa0, tooltip
+// +0xa4), a scaled time (0x3ff81f2b, the debuff's duration: nanoseconds at +0xa8, tooltip +0xb0) and a time (0xbee6d4a9, the
+// buff's duration: +0xb8, tooltip +0xc0), the forms kiln.gamedata gives a scaled config's value and a time config's
 bool gd_item_config_slot(const Entry& e, const std::string& path, GdValueSlot* out, std::string* why) {
+    struct Cfg { const char* path; size_t at; uint32_t bytes; decltype(Field::vt) vt; int32_t field; };
+    static const Cfg kJ1c[] = {{"impactValues.0x5e34f09b", 0xa0, 4, KILN_CV_INT, 9}, {"impactValues.0x3ff81f2b", 0xa8, 8, KILN_CV_TIME, 10},
+                               {"impactValues.0xbee6d4a9", 0xb8, 8, KILN_CV_TIME, 11}};
+    for (const Cfg& c : kJ1c) {
+        if (path != c.path) continue;
+        if (e.id != 0x222) return *why = "the item has no such configuration (Kiln's live back-end does not add one)", false;
+        out->addr = e.addr + c.at, out->kind = 1000, out->id = e.id, out->field = c.field;
+        out->f.path = path + ".value", out->f.offset = 0, out->f.bytes = c.bytes, out->f.vt = c.vt, out->f.is_signed = true, out->f.writable = true;
+        out->tip = e.addr + c.at + c.bytes, out->tip_format = 0;
+        return true;
+    }
     const bool mana = path == "impactValues.0xaf236ece", stamina = path == "impactValues.0x727d7f78";
     if (e.id != 0x222 || (!mana && !stamina)) return *why = "the item has no such configuration (Kiln's live back-end does not add one)", false;
     const size_t offset = mana ? 0x40 : 0x48;
@@ -401,6 +415,9 @@ registry::BaseModel base() {
     s.fields["maxStack"] = registry::Value::integer(1);
     s.fields["manaCost"] = registry::Value::number(10);
     s.fields["staminaCost"] = registry::Value::number(10);
+    // dev.32 J1c: the sword's gem and food configs (gd_item_config_slot above)
+    s.fields["gem.damage"] = registry::Value::number(8), s.fields["gem.debuffDuration"] = registry::Value::number(6);
+    s.fields["buff.duration"] = registry::Value::number(600);
     items.push_back(s);
     registry::BaseModel::Entry st;
     st.id = "game:material_stone";
@@ -494,7 +511,7 @@ void stage(const std::vector<PackFile>& files, const std::vector<registry::Batch
         g_stage_extra(in);
         in.result = registry::compose(sc, in.base, old, mods);
     }
-    in.decoded.insert({"skills.cost", "items.socket", "items.perks", "items.manaCost", "items.staminaCost", "recipes.unlock", "loot.stack.max", "loot.rarities", "loot.fixedRarity", "items.maxStack", "items.rarity", "items.power", "recipes.duration", "recipes.inputs", "recipes.outputs", "drops.entries"});
+    in.decoded.insert({"skills.cost", "items.socket", "items.perks", "items.manaCost", "items.staminaCost", "items.gem.damage", "items.gem.debuffDuration", "items.buff.duration", "recipes.unlock", "loot.stack.max", "loot.rarities", "loot.fixedRarity", "items.maxStack", "items.rarity", "items.power", "recipes.duration", "recipes.inputs", "recipes.outputs", "drops.entries"});
     in.report = [](const registry::Result& r, bool) {
         g_last_report = r;
         ++g_reports;
@@ -817,6 +834,42 @@ void perks_costs_unlock_loot() {
     check(std::memcmp(g_arena + WOOD_AT + 0x40, "\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 16) == 0 && at<uint32_t>(WOOD_AT + 0x84) == 0, "perk slot 1 back to none");
     check(at<float>(SWORD_AT + 0x40) == 10.0f && at<int32_t>(SWORD_AT + 0x44) == 10, "manaCost and its tooltip back");
     check(at<uint32_t>(0x40004) == 5, "loot back");
+}
+
+// dev.32 J1c: an item's impact configs as items fields: a gem's scaled damage (whole-number storage: a fraction refused with
+// not_exact, never rounded) and its scaled debuff duration (a time: nanoseconds), a food's buff duration (a time); each one's
+// tooltip row follows; an item without the config is refused alone, loud; a revert gives the game's values back
+void item_impact_configs() {
+    world();
+    mem<int32_t>(SWORD_AT + 0xa0, 8), mem<int32_t>(SWORD_AT + 0xa4, 8);                    // damage 8, its tooltip 8
+    mem<int64_t>(SWORD_AT + 0xa8, 6'000'000'000ll), mem<int32_t>(SWORD_AT + 0xb0, 6);      // debuff 6 s
+    mem<int64_t>(SWORD_AT + 0xb8, 600'000'000'000ll), mem<int32_t>(SWORD_AT + 0xc0, 600);  // buff 600 s
+    g_files = {{"m/content/a.json", R"({"registry": {"alter": [
+        {"registry": "items", "select": {"id": "game:sword_t2"}, "field": "gem.damage", "op": 14},
+        {"registry": "items", "select": {"id": "game:sword_t2"}, "field": "gem.debuffDuration", "op": {"mul": 1.5}},
+        {"registry": "items", "select": {"id": "game:sword_t2"}, "field": "buff.duration", "op": 1800},
+        {"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "gem.damage", "op": 3}
+    ]}})"}};
+    const auto files = files_of({{"m", "m/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+    check(at<int32_t>(SWORD_AT + 0xa0) == 14 && at<int32_t>(SWORD_AT + 0xa4) == 14, "gem.damage 14 on its whole-number storage, the tooltip 14");
+    check(at<int64_t>(SWORD_AT + 0xa8) == 9'000'000'000ll && at<int32_t>(SWORD_AT + 0xb0) == 9, "gem.debuffDuration x1.5: 9 s in nanoseconds, the tooltip 9");
+    check(at<int64_t>(SWORD_AT + 0xb8) == 1'800'000'000'000ll && at<int32_t>(SWORD_AT + 0xc0) == 1800, "buff.duration 1800 s");
+    check(reported("items[game:material_t1_wood_logs].gem.damage: the item has no such configuration"), "gem.damage of an item without it: refused alone, loud");
+    const auto row = json_field({"items", "game:sword_t2", "gem.damage"});
+    check(row["result"] == 14, "registry.json reports the gem's damage as the field");
+    // a fraction on the whole-number storage: refused with the stable token, the value kept
+    g_files["m/content/a.json"] = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:sword_t2"}, "field": "gem.damage", "op": 14.5}]}})";
+    apply_registry_files(files);
+    check(at<int32_t>(SWORD_AT + 0xa0) == 8, "14.5 is not written over the whole-number storage (the game's 8 back with the edit's removal)");
+    check(reported("not_exact: items.gem.damage of game:sword_t2 is a whole number on this build"), "the fraction is refused with not_exact");
+    // the section removed: the game's values back, the tooltips too
+    g_files["m/content/a.json"] = R"({"registry": {"alter": []}})";
+    apply_registry_files(files);
+    check(at<int32_t>(SWORD_AT + 0xa0) == 8 && at<int32_t>(SWORD_AT + 0xa4) == 8 && at<int64_t>(SWORD_AT + 0xa8) == 6'000'000'000ll &&
+              at<int32_t>(SWORD_AT + 0xb0) == 6 && at<int64_t>(SWORD_AT + 0xb8) == 600'000'000'000ll && at<int32_t>(SWORD_AT + 0xc0) == 600,
+          "every config and tooltip back to the game's");
 }
 
 // fields the live back-end does not take are refused loudly; restart fields are not touched and not refused
@@ -1799,6 +1852,7 @@ int main() {
         {"every_live_kind", every_live_kind},
         {"enum_refusal_names_the_kiln_field", enum_refusal_names_the_kiln_field},
         {"perks_costs_unlock_loot", perks_costs_unlock_loot},
+        {"item_impact_configs", item_impact_configs},
         {"refusals_and_restart_fields", refusals_and_restart_fields},
         {"hot_reload", hot_reload},
         {"restart_required_on_reload", restart_required_on_reload},

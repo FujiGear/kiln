@@ -126,8 +126,9 @@ class HintsTest(unittest.TestCase):
         self.assertEqual([("items.speed", True)], fields("keen::ItemInfo", "damagesetup.speedmod"))
         self.assertEqual([("items.power", False)], fields("keen::ItemInfo", "damagesetup.dmgmod"))
         self.assertEqual([("items.armor.blunt", False)], fields("keen::ItemInfo", "armorsetup.distribution.blunt"))
-        # two fields whose own member it is (two configurations of one list): both stay
-        self.assertEqual([("items.manaCost", False), ("items.staminaCost", False)], fields("keen::ItemInfo", "impactvalues"))
+        # fields whose own member it is (configurations of one list, dev.32 J1c's too): all stay
+        self.assertLessEqual({("items.manaCost", False), ("items.staminaCost", False), ("items.gem.damage", False), ("items.bonus.health", False)},
+                             set(fields("keen::ItemInfo", "impactvalues")))
 
     def test_a_configuration_is_named_by_its_config(self):
         # a data pack names one configuration of a list by its name ("impactValues.ManaCost": 30, SpellTweaks): that is the
@@ -157,6 +158,9 @@ class HintsTest(unittest.TestCase):
         paths = rows(rg.render_hints(rg.load(REPO), REPO), "Paths")
         self.assertIn(("keen::ecs::TemplateResource", "impactconfiguration.configvalues.pushbackstrength", "impacts.pushBack", False), paths)
         self.assertIn(("keen::ecs::TemplateResource", "impactconfiguration.configvalues.0xe5254945", "impacts.pushBack", False), paths)
+        # the item fields of J1c by a gem's config alias (the gem docs' pack) and by id
+        self.assertIn(("keen::ItemInfo", "impactvalues.scaled_damage_cut", "items.gem.damage", False), paths)
+        self.assertIn(("keen::ItemInfo", "impactvalues.0x3ff81f2b", "items.gem.debuffDuration", False), paths)
         aliases = rg.config_aliases(REPO)
         self.assertIn("pushbackstrength", aliases["0xe5254945"])
         self.assertFalse([ids for ids, names in aliases.items() if "debufftype" in names])

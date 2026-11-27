@@ -606,7 +606,7 @@ class Repository(unittest.TestCase):
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.2", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
+                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.3", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
                           "stations": "0.1.0", "buffs": "0.1.1", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -661,15 +661,29 @@ class Repository(unittest.TestCase):
         items.launch.* (the launching item's speed) added to items within the 0.1 line."""
         m = rg.load(REPO)
         r = m.registries["impacts"]
-        self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.0", "experimental", "KILNX031", "allowed"))
+        # impacts 0.1.1 (dev.32 J1c): radius and gravity
+        self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.1", "experimental", "KILNX031", "allowed"))
         self.assertEqual(r.doc["entry"], {"add": False, "remove": False, "removeDoc": r.doc["entry"]["removeDoc"]})
         self.assertEqual(set(r.doc["traits"]), {"projectile", "area"})
         rows = {f.path: f for f in r.rows}
-        self.assertEqual(sorted(rows), ["kind", "lifetime", "pushBack"])
+        self.assertEqual(sorted(rows), ["gravity", "kind", "lifetime", "pushBack", "radius"])
         self.assertTrue(rows["kind"].read_only and not rows["lifetime"].read_only and not rows["pushBack"].read_only)
         self.assertTrue(all(f.applies == "now" for f in r.rows))
         items = {f.path: f for f in m.registries["items"].rows}
         self.assertEqual((items["launch.speed"].kind, items["launch.lift"].kind, items["launch.speed"].applies), ("float", "float", "now"))
+
+    def test_dev32_item_configs(self):
+        """dev.32 J1c: an item's impact configs as items fields (items 0.1.3): a gem's damage (a number: whole on this build, so a
+        float with not_exact) and debuff time, a buff's time, the bonuses and restores; all read when the item's effect starts."""
+        m = rg.load(REPO)
+        items = {f.path: f for f in m.registries["items"].rows}
+        want = {"gem.damage": "float", "gem.debuffDuration": "time", "buff.duration": "time", "bonus.health": "float", "bonus.stamina": "float",
+                "bonus.mana": "float", "bonus.healthRegen": "float", "bonus.staminaRegen": "float", "bonus.manaRegen": "float",
+                "bonus.meleeDamage": "float", "bonus.rangedDamage": "float", "bonus.magicDamage": "float", "restore.health": "float",
+                "restore.mana": "float"}
+        self.assertEqual({k: items[k].kind for k in want}, want)
+        self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
+        self.assertEqual(m.registries["items"].version, "0.1.3")
 
 
 if __name__ == "__main__":

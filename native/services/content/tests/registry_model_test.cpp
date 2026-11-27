@@ -706,6 +706,50 @@ void impacts_and_absent_configs(const std::string& dir) {
         check(n.find("impacts.pushBack") == std::string::npos && n.find("tick.interval") == std::string::npos, "no note for an absent config: " + n);
 }
 
+// dev.32 J1c: an item's impact configs as items fields (a gem's scaled damage and debuff duration, a food's buff duration, its
+// bonus, a potion's heal), read from the config the item holds whatever its kind (the live source gives a config as its struct's
+// members, "value" one of them); an item without one reads null, never a note; an impact's sphere radius (its shape's one member,
+// the first sphere of its normal collider) and gravity factor, null where the template has none
+void item_configs_and_impact_shapes(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::ItemInfo", g(30), {{"itemId", 1030}, {"objectId", g(30)}, {"debugName", "T1_Gem_GemOfBleeding"}, {"maxStackSize", 1},
+        {"impactValues", {{"0x5e34f09b", {{"$config", "ScaledSint32ImpactConfig"}, {"scaleFactor", 2.6}, {"function", "WeaponPowerCreep"}, {"value", 8}}},
+                          {"0x3ff81f2b", {{"$config", "ScaledTimeImpactConfig"}, {"scaleFactor", 0.5}, {"value", 6.0}}}}}});
+    f.view.add("keen::ItemInfo", g(31), {{"itemId", 1031}, {"objectId", g(31)}, {"debugName", "Food_T6_dish_hydration_CoffeeBlack"}, {"maxStackSize", 10},
+        {"impactValues", {{"0xbee6d4a9", {{"$config", "TimeImpactConfig"}, {"value", 3300.0}}},
+                          {"0x6fcbc14e", {{"$config", "Sint32ImpactConfig"}, {"value", 30}}},
+                          {"0x0f614860", {{"$config", "FloatImpactConfig"}, {"value", 0.06}}}}}});
+    f.view.add("keen::ItemInfo", g(32), {{"itemId", 1032}, {"objectId", g(32)}, {"debugName", "Consumable_Potion_Health_T4"}, {"maxStackSize", 10},
+        {"impactValues", {{"0xbbe4bf53", {{"$config", "Sint32ImpactConfig"}, {"value", 800}}}}}});
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    auto sphere = [](double r) {
+        return json{{"$type", "ColliderResourceComponent"}, {"colliders", json::array({{{"dataArray", json::array({
+            {{"$type", "keen::ecs::BoxColliderData"}, {"shape", {{"halfSize", {1, 1, 1}}}}},
+            {{"$type", "keen::ecs::SphereColliderData"}, {"shape", {{"radius", r}}}}})}}})}};
+    };
+    tmpl(430, "Projectile_Player_Staff_Fireball_1", json::array({{{"$type", "Impact"}}, {{"$type", "Projectile"}}, sphere(0.25),
+        {{"$type", "StaticGravityModifier"}, {"modifier", 0.1}}}));
+    tmpl(431, "Explosion_Box_Area", json::array({{{"$type", "Impact"}}, {{"$type", "ColliderResourceComponent"}, {"colliders", json::array({{{"dataArray", json::array({
+        {{"$type", "keen::ecs::BoxColliderData"}, {"shape", {{"halfSize", {2, 2, 2}}}}}})}}})}}}));
+    check(f.val("items", "game:t1_gem_gemofbleeding", "gem.damage") == Value::number(8), "gem.damage: a scaled whole-number config's value");
+    check(f.val("items", "game:t1_gem_gemofbleeding", "gem.debuffDuration") == Value::number(6.0), "gem.debuffDuration: a scaled time config's seconds");
+    check(f.val("items", "game:food_t6_dish_hydration_coffeeblack", "buff.duration") == Value::number(3300.0), "buff.duration: a time config");
+    check(f.val("items", "game:food_t6_dish_hydration_coffeeblack", "bonus.stamina") == Value::number(30) &&
+              f.val("items", "game:food_t6_dish_hydration_coffeeblack", "bonus.meleeDamage") == Value::number(0.06), "a food's bonus amounts");
+    check(f.val("items", "game:consumable_potion_health_t4", "restore.health") == Value::number(800), "restore.health: a potion's heal");
+    check(f.val("items", "game:consumable_potion_health_t4", "gem.damage").kind == Value::None &&
+              f.val("items", "game:t1_gem_gemofbleeding", "buff.duration").kind == Value::None, "an item without the config: null");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "radius") == Value::number(0.25), "radius: the first sphere's");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "gravity") == Value::number(0.1), "gravity: the factor of its own");
+    check(f.val("impacts", "game:explosion_box_area", "radius").kind == Value::None && f.val("impacts", "game:explosion_box_area", "gravity").kind == Value::None,
+          "an impact of another shape, without a gravity factor: null");
+    for (const std::string& n : f.m->take_notes())
+        check(n.find("gem.") == std::string::npos && n.find("buff.duration") == std::string::npos && n.find("impacts.radius") == std::string::npos &&
+                  n.find("impacts.gravity") == std::string::npos, "no note for an absent value: " + n);
+}
+
 void creatures_taming(const std::string& dir) {
     Fixture f(dir);
     auto tmpl = [&](int n, const std::string& name, json comps) {
@@ -806,6 +850,7 @@ int main(int argc, char** argv) {
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs},
+        {"item_configs_and_impact_shapes", item_configs_and_impact_shapes},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry}};
     for (const auto& [name, fn] : groups) {
         try {
