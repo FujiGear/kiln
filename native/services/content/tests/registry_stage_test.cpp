@@ -2477,6 +2477,43 @@ void plan_cache_header_of_another_type(const std::string& dir) {
     }
 }
 
+// review-p3x: a hooks registry's base (limits: the game's own value Kiln reads from its code, limits.h) is no resource the base's
+// digest covers. A start whose code value differs (another sigdb, the exe's code read another way) never takes a plan composed
+// over the old one: its chain's base and a relative edit's result are the start's own.
+void plan_cache_keys_the_hook_values(const std::string& dir) {
+    int altars = 16;
+    model::set_hook_values([&altars](const std::string& n, json* out, std::string* why) {
+        if (n == "altarCap") return *out = altars, true;
+        if (n == "giftRange") return *out = 50.0, true;
+        return *why = "no such hook value", false;
+    });
+    PlanOpt o;
+    o.data = [](const Schema& schema) {
+        return stage::read_sections("bigmod", "2.0.0", {{"content/b.json", R"({"registry": {"alter": [
+            {"registry": "limits", "select": {"id": "game:limits"}, "field": "maxAltars", "op": {"mul": 2}}]}})"}}, schema);
+    };
+    auto altars_of = [](const PlanRun& r) {
+        for (const json& f : r.report.value("fields", json::array()))
+            if (f.value("registry", "") == "limits" && f.value("field", "") == "maxAltars") return f["base"].value("value", json());
+        return json();
+    };
+    Files files;
+    const PlanRun first = plan_run(files, dir, o);
+    check(first.miss && altars_of(first) == 16 && first.boot.find("-> 32") != std::string::npos,
+          "the game's 16 altars, doubled: " + altars_of(first).dump() + " " + first.boot + plan_line(first));
+    check(plan_run(files, dir, o).hit, "the same start takes its kept plan");
+    altars = 20;
+    for (auto it = files.data.begin(); it != files.data.end();)  // the base decoded again (its cache gone: a support step, a damaged file)
+        it = it->first.rfind("cache/", 0) == 0 ? files.data.erase(it) : std::next(it);
+    Files fresh;
+    const PlanRun want = plan_run(fresh, dir, o);
+    check(altars_of(want) == 20 && want.boot.find("-> 40") != std::string::npos, "composed over the game's 20: " + altars_of(want).dump() + " " + want.boot);
+    const PlanRun got = plan_run(files, dir, o);
+    check(!got.hit, "another value of the game's code: the kept plan is not taken: " + plan_line(got));
+    check(same_part(got.report) == same_part(want.report) && got.boot == want.boot, "the start gives what composing gives: " + altars_of(got).dump());
+    model::set_hook_values(nullptr);
+}
+
 void plan_cache_is_bounded(const std::string& dir) {
     Files files;
     files.data["plan-cache/stray.json"] = "{}";  // a file no index names (another Kiln's, a lost index)
@@ -2669,6 +2706,7 @@ int main(int argc, char** argv) {
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
         {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},
         {"plan_cache_header_of_another_type", [&] { plan_cache_header_of_another_type(dir); }},
+        {"plan_cache_keys_the_hook_values", [&] { plan_cache_keys_the_hook_values(dir); }},
         {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},

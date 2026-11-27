@@ -952,6 +952,19 @@ struct Runner::Impl {
         for (const auto& [reg, es] : base.registries)
             for (const BaseModel::Entry& e : es)
                 if (!e.archive.empty() || !e.archive_fields.empty()) named += json({reg, e.id, e.archive, e.archive_fields}).dump() + "\n";
+        // review-p3x: a hooks registry's base (limits.h: the game's own values Kiln reads from its code) is no resource the base's
+        // digest covers (another sigdb, the exe's code read another way): its values themselves
+        std::string hooks;
+        for (const auto& [name, rmap] : rm.registries) {
+            if (rmap.entries.kind != map::EntryKind::Hooks) continue;
+            const auto reg = base.registries.find(name);
+            if (reg == base.registries.end()) continue;
+            for (const BaseModel::Entry& e : reg->second) {
+                json fields = json::object();
+                for (const auto& [f, v] : e.fields) fields[f] = v.to_json();
+                hooks += json({name, e.id, fields}).dump() + "\n";
+            }
+        }
         json mods = json::array();
         for (const ModInput& m : in) {
             json batches = json::array(), refused = json::array();
@@ -963,7 +976,7 @@ struct Runner::Impl {
         }
         return {{"format", plan_cache::kFormat}, {"compose", plan_cache::kComposeVersion}, {"decoder", model::kDecoderVersion},
                 {"kiln", env.kiln_version}, {"build", env.build}, {"side", env.side}, {"exe", env.exe_sha256}, {"regmap", regmap_digest(rm)},
-                {"verified", rm.verified()}, {"schema", plan_cache::schema_digest(schema)}, {"base", base_id}, {"archive", sha_hex(named)},
+                {"verified", rm.verified()}, {"schema", plan_cache::schema_digest(schema)}, {"base", base_id}, {"hooks", sha_hex(hooks)}, {"archive", sha_hex(named)},
                 {"inputs", sha_hex(mods.dump())}, {"old", old_key}, {"fronts", front_candidates}};
     }
     size_t plan_bytes = 0;  // a hit: its entry's length (plan_touch lists it again in an index that lost it)

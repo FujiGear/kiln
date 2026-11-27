@@ -541,6 +541,7 @@ std::string what_differs(const json& now, const std::vector<Kept>& kept) {
         {"inputs", "the mods' registry edits (data sections, batches before the stage) or their order"},
         {"old", "the older paths' boot documents"},
         {"base", "the game data the stage read"},
+        {"hooks", "the values Kiln's hooks read from the game's code (limits)"},
         {"archive", "the archive writer's packages named on the game data"},
         {"regmap", "the regmap"},
         {"exe", "the game build"},

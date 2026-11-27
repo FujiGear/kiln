@@ -7,7 +7,8 @@
 //   - the composer: this cache's format, kComposeVersion, Kiln's version and build stamp, the model's decoder, the schema;
 //   - the game build and the mapping: side, exe SHA-256, the regmap (common rows and the build's record);
 //   - the game data: the base the stage read (the base cache's family, the digest of every resource it was decoded from and
-//     the keys of every type it listed), with the archive-writer packages named on its entries;
+//     the keys of every type it listed), with the archive-writer packages named on its entries, and the values of the hooks
+//     registries (limits: read from the game's code, no resource; review-p3x);
 //   - the mods' inputs: each mod in compose order with its version, every batch as IR (data sections, batches submitted
 //     before the stage), the edits refused before the stage;
 //   - the older paths: the boot documents below the registry (their content and the front-end candidates).
