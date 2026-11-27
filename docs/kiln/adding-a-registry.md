@@ -40,6 +40,7 @@ The path of one edit, and who owns each step:
 | Capabilities | `stage.cpp` `report_caps` (:368): `registry.<r>` and `registry.<r>.<field>` rows from the schema and the record | list-field capability names in the registries README table |
 | Proof | `registry/proof.cpp` (boot round trips, read-only reads, values export), `mods/tests/registry-proof-test` (live round trips), `kilnctl regproof` (runner/kilnctl/src/regproof/) | producer probes for the registry; record rows |
 | Typed C# | generated entry types; hand-written registry property on `RegistryStage` (`Kiln.Registry/RegistryStage.cs:35-44`) | that property + its PublicAPI line |
+| Plan cache (0.2.0-dev.32) | `registry/plan_cache.h`: a start's composition kept under a key of everything it read (schema, regmap, base, inputs, old paths, build) | nothing; bump `plan_cache::kComposeVersion` when composition (compose.cpp, a restart field's saves judge, the old paths' rows) could give another result for the same inputs (P94) |
 
 So a registry whose fields are plain scalars (int, float, bool), enums and times, with one resource per entry, needs a schema, a
 regmap file, one `kind_of` line and its store kind, one `RegistryStage` property, producer probes and tests. A limit that is a
@@ -474,6 +475,13 @@ Each row: the symptom we saw, why, the fix that is in now, and the code or test 
 |---|---|---|---|---|
 | P82 | after the five dev.32 lanes were merged, kiln.content no longer built: `static_assert(registries + fields < KILN_CAP_OWNER_MAX)` failed | the stage reports one capability row per registry and per field (`registry.<r>`, `registry.<r>.<field>`) under kiln.content's one kiln.caps owner, which held at most 256 reports; each lane alone stayed under it, together they made 296 (17 registries, 274 fields, 5 entry rows) | the core's per-owner limit is 1,024; a new registry counts its rows against it (the static_assert names the sum) | `kiln_caps.h` `KILN_CAP_OWNER_MAX`; `stage.cpp` static_assert; `registry_stage_test` "fits kiln.caps owner limit" |
 | P83 | after the merge the stations, skills and buffs cases of `registry_model` read nothing ("workshops is not a list here", a skill cost 0) | the lanes' test fixtures gave their resources the same made-up GUIDs (`g(500)`, `g(600)`), and the fixture's later resource replaced the earlier | every fixture resource has a GUID of its own; a lane adding fixture resources picks numbers no other lane uses (the ids that name a resource by its GUID, randomLoot's `world_<guid8>`, pin theirs) | `registry_model_test.cpp` `world()` |
+
+### Plan cache (0.2.0-dev.32, P3x)
+
+| # | Symptom | Cause | Fix | Where |
+|---|---|---|---|---|
+| P94 | (found in design) every build of a wave says the same Kiln version (`0.2.0-dev.32`): a cache keyed by the version would give a build with another composition another build's plan | the version names a release, not the code | the plan cache's key holds Kiln's build stamp (`kiln_build_stamp()`, `+<date>.<git>`; `+nogit.<nonce>` without git) and `kComposeVersion`; the base cache still keys by the version and `kDecoderVersion` only (a decoder change in a dev build needs its bump) | `plan_cache.h`, `stage_service.cpp` `make_env` |
+| P95 | (found in design) the old paths' rows (`boot_bridge.cpp` `old_writes`) are resolved over the model, so a key of the inputs alone would keep a plan whose old rows another base would resolve otherwise | old documents name resources and member paths; which registry fields they reach depends on the base | the key holds the documents' content (`boothook::docs_key`) and the base's identity; a start whose old documents have no identity composes (`run(..., old_key)` empty) | `stage.cpp` `plan_bypass`, `plan_cache_misses_on_every_input` |
 
 ### Front-ends over older paths (0.2.0-dev.32)
 

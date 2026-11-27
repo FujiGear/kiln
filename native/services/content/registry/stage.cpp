@@ -5,11 +5,13 @@
 #include "archive_journal.h"
 #include "replay.h"
 #include "unmapped.h"
+#include "plan_cache.h"
 
 #include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <cstring>
 #include <cstdio>
 #include <functional>
 #include <iterator>
@@ -271,7 +273,12 @@ double env_ms(const Env& env) {
     if (env.clock) return env.clock();
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-bool read_base_cache(const Env& env, const std::string& family, model::Source& source, LiveData* out) {
+// P3x: what the plan cache keys a base by (plan_cache.h): the base cache's family, the digest of every resource the base was
+// decoded from and the keys of every type the model listed (a resource another writer adds or removes changes it).
+std::string base_identity(const std::string& family, const std::string& digest, const json& lists) {
+    return sha_hex("kiln-base-identity 1\n" + family + "\n" + digest + "\n" + lists.dump());
+}
+bool read_base_cache(const Env& env, const std::string& family, model::Source& source, LiveData* out, std::string* identity = nullptr) {
     if (!env.read_data) return false;
     const double t0 = env_ms(env);
     const auto text = env.read_data(cache_path(family));
@@ -297,6 +304,7 @@ bool read_base_cache(const Env& env, const std::string& family, model::Source& s
         data.nums = c.at("nums").get<std::map<std::string, uint32_t>>();
         data.decoded = c.at("decoded").get<std::set<std::string>>();
         *out = std::move(data);
+        if (identity) *identity = base_identity(family, c.value("digest", std::string()), c["lists"]);
         // P3x: where a cache hit's time goes (the file, its parse, the check of every resource it was decoded from, the load)
         if (env.log) env.log(0, "registry: the base of this start is the one the cache holds (" + std::to_string(c["keys"].size()) +
             " resource(s), digest " + c.value("digest", std::string()).substr(0, 16) + "; " + std::to_string(text->size() / 1024) + " KiB read in " +
@@ -456,6 +464,7 @@ struct Runner::Impl {
     struct Times {
         double start = 0, inputs = 0, base = 0, old = 0, compose = 0, boot = 0;
         std::string base_how = "not read";  // "decoded", "base cache", "not read"
+        std::string plan_how = "composed";  // "composed", "plan cache"
     } times;
     double ms() const {
         if (env.clock) return env.clock();
@@ -467,7 +476,7 @@ struct Runner::Impl {
         const Times& t = times;
         const double all = t.inputs + t.base + t.old + t.compose + t.boot + report + handoff;
         return "registry: stage times: inputs " + ms_text(t.inputs) + ", base " + ms_text(t.base) + " (" + t.base_how + "), old paths " +
-               ms_text(t.old) + ", compose " + ms_text(t.compose) + ", boot list " + ms_text(t.boot) + ", report and plan " + ms_text(report) +
+               ms_text(t.old) + ", compose " + ms_text(t.compose) + " (" + t.plan_how + "), boot list " + ms_text(t.boot) + ", report and plan " + ms_text(report) +
                ", live handoff " + ms_text(handoff) + "; " + ms_text(all) + " in all";
     }
     // front-ends (compose.h OldWrite::front): this start's candidates ("<mod>/<key>", the resource's type) and what became of each
@@ -920,6 +929,126 @@ struct Runner::Impl {
         return true;
     }
 
+    // ---- the plan cache (P3x; plan_cache.h) ----
+    // Why this start cannot be keyed soundly (it composes as before); empty: it can.
+    std::string plan_bypass(const std::vector<ModInput>& in, const model::Need& need, bool rollback, bool replay, bool has_old,
+                            const std::string& old_key) const {
+        if (!env.read_data || !env.write_data) return "no data folder to keep plans in";
+        if (env.data_exists ? env.data_exists(plan_cache::kOff) : bool(env.read_data(plan_cache::kOff)))
+            return "kiln/data/content/registry/" + std::string(plan_cache::kOff) + " is there";
+        if (rollback) return "a rollback request is there (kiln/data/content/registry/rollback.json)";
+        if (replay || !replay_ids.empty()) return "effect replay records or replays an archive-writer package this start";
+        if (!need.raw.empty()) return "an edit names raw member paths (the Advanced tier), read per entry from the game data";
+        if (!need.all) return "the stage read only part of the game data";
+        for (const ModInput& m : in)
+            if (m.code) return "mod " + m.id + "'s stage callback (OnRegistry at GameStart) runs, so its edits are made again";
+        if (has_old && old_key.empty()) return "the older paths' boot documents have no identity";
+        return "";
+    }
+    // The key's parts (plan_cache.h): everything the composition reads. The key is the SHA-256 of their JSON.
+    json plan_parts(const std::string& base_id, const BaseModel& base, const std::vector<ModInput>& in,
+                    const std::map<std::string, std::string>& versions, const std::string& old_key) const {
+        std::string named;  // the archive-writer packages name_archive put on the base's entries (compose gives them rows)
+        for (const auto& [reg, es] : base.registries)
+            for (const BaseModel::Entry& e : es)
+                if (!e.archive.empty() || !e.archive_fields.empty()) named += json({reg, e.id, e.archive, e.archive_fields}).dump() + "\n";
+        json mods = json::array();
+        for (const ModInput& m : in) {
+            json batches = json::array(), refused = json::array();
+            for (const Batch& b : m.batches) batches.push_back(batch_json(b));
+            for (const Refusal& x : m.refused)
+                refused.push_back({x.mod, x.source, static_cast<int>(x.stage), x.n, x.reason, x.entry, x.registry, x.id, x.field, x.raw});
+            const auto v = versions.find(m.id);
+            mods.push_back({m.id, v == versions.end() ? std::string() : v->second, batches, refused});
+        }
+        return {{"format", plan_cache::kFormat}, {"compose", plan_cache::kComposeVersion}, {"decoder", model::kDecoderVersion},
+                {"kiln", env.kiln_version}, {"build", env.build}, {"side", env.side}, {"exe", env.exe_sha256}, {"regmap", regmap_digest(rm)},
+                {"verified", rm.verified()}, {"schema", plan_cache::schema_digest(schema)}, {"base", base_id}, {"archive", sha_hex(named)},
+                {"inputs", sha_hex(mods.dump())}, {"old", old_key}, {"fronts", front_candidates}};
+    }
+    // The kept plan of this key, or none (a miss; a damaged entry is ignored, said, and kept again after this start composes).
+    std::optional<plan_cache::Plan> plan_lookup(const std::string& key, const json& parts) {
+        const std::string rel = plan_cache::file_of(key);
+        const auto text = env.read_data(rel);
+        if (!text) {
+            std::vector<plan_cache::Kept> kept;
+            if (const auto idx = env.read_data(plan_cache::kIndex)) kept = plan_cache::read_index(*idx);
+            const std::string what = plan_cache::what_differs(parts, kept);
+            log(0, "registry: plan cache: no kept plan for this start's inputs" +
+                       (what.empty() ? std::string() : " (they differ from the newest kept plan's in " + what + ")") +
+                       ": the edits are composed, and the plan is kept for the next start");
+            return std::nullopt;
+        }
+        plan_cache::Plan p;
+        std::string why;
+        if (!plan_cache::read_entry(*text, key, schema, &p, &why)) {
+            log(1, "registry: plan cache: kiln/data/content/registry/" + rel + " is ignored (" + why + "): the edits are composed and the plan kept again");
+            return std::nullopt;
+        }
+        for (const auto& [ref, fo] : p.result.fields)
+            if (is_raw_field(ref.field)) {  // never kept (plan_keep): not this Kiln's
+                log(1, "registry: plan cache: kiln/data/content/registry/" + rel + " is ignored (it holds a raw member's chain): the edits are composed");
+                return std::nullopt;
+            }
+        log(0, "registry: plan cache: this start's inputs have a kept plan (" + short_hash(key) + ", " + std::to_string(p.result.fields.size()) +
+                   " field(s)): the edits are not composed again");
+        return p;
+    }
+    // Runs fn on the report writer's thread (a plan of thousands of fields is megabytes of JSON), or here without one.
+    void off_stage(std::function<void()> fn) {
+        if (env.post_report) env.post_report(std::move(fn));
+        else fn();
+    }
+    // After a miss: keep this start's plan, then the folder's newest kKeep plans within kMaxBytes (index.json; other files go).
+    void plan_keep(const std::string& key, const json& parts, plan_cache::Plan plan) {
+        for (const auto& [ref, fo] : plan.result.fields)
+            if (is_raw_field(ref.field)) return log(0, "registry: plan cache: this start's plan is not kept (a raw member's chain: " + ref.text() + ")");
+        auto p = std::make_shared<plan_cache::Plan>(std::move(plan));
+        off_stage([key, parts, p, read = env.read_data, write = env.write_data, list = env.list_data, remove = env.remove_data, lg = env.log] {
+            auto say = [&](int level, const std::string& line) {
+                if (lg) lg(level, line);
+            };
+            std::string text;
+            try {
+                text = plan_cache::entry_text(key, parts, *p);
+            } catch (const std::exception& e) {
+                return say(0, std::string("registry: plan cache: this start's plan is not kept (") + e.what() + ")");
+            }
+            if (text.size() > plan_cache::kMaxBytes / 2)
+                return say(0, "registry: plan cache: this start's plan is not kept (" + std::to_string(text.size() >> 20) + " MiB, over the cache's limit for one plan)");
+            if (!write(plan_cache::file_of(key), text)) return say(1, "registry: plan cache: this start's plan could not be written");
+            std::vector<plan_cache::Kept> kept, now;
+            std::vector<std::string> gone;
+            if (const auto idx = read(plan_cache::kIndex)) kept = plan_cache::read_index(*idx);
+            plan_cache::keep(kept, {key, parts, text.size()}, &now, &gone);
+            if (!write(plan_cache::kIndex, plan_cache::index_text(now))) say(1, "registry: plan cache: kiln/data/content/registry/plan-cache/index.json could not be written");
+            std::set<std::string> names{"index.json"};
+            for (const plan_cache::Kept& k : now) names.insert(plan_cache::file_of(k.key).substr(std::strlen(plan_cache::kDir) + 1));
+            size_t removed = 0;
+            if (remove) {
+                for (const std::string& g : gone) removed += remove(plan_cache::file_of(g));
+                if (list)  // what no index names (a damaged index, another Kiln's plans)
+                    for (const Env::DataEntry& f : list(plan_cache::kDir))
+                        if (!names.count(f.name)) removed += remove(std::string(plan_cache::kDir) + "/" + f.name);
+            }
+            say(0, "registry: plan cache: kept this start's plan " + short_hash(key) + " (" + std::to_string((text.size() + 1023) / 1024) + " KiB; " +
+                       std::to_string(now.size()) + " plan(s) kept" + (removed ? ", " + std::to_string(removed) + " removed" : std::string()) + ")");
+        });
+    }
+    // After a hit: the plan is the newest again (it is kept longest).
+    void plan_touch(const std::string& key) {
+        off_stage([key, read = env.read_data, write = env.write_data] {
+            const auto idx = read(plan_cache::kIndex);
+            if (!idx) return;
+            std::vector<plan_cache::Kept> kept = plan_cache::read_index(*idx), now;
+            std::vector<std::string> gone;
+            const auto it = std::find_if(kept.begin(), kept.end(), [&](const plan_cache::Kept& k) { return k.key == key; });
+            if (it == kept.end() || it == kept.begin()) return;
+            plan_cache::keep(kept, *it, &now, &gone);
+            write(plan_cache::kIndex, plan_cache::index_text(now));
+        });
+    }
+
     void report_caps() {
         if (!env.report_cap) return;
         const bool verified_build = rm.verified();  // a record of another regmap/common enables nothing (review3 S4)
@@ -1209,7 +1338,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
 }
 
 std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vector<std::pair<KilnAssetKey, std::string>>& freeze,
-                                      const std::vector<std::pair<std::string, std::string>>& fronts) {
+                                      const std::vector<std::pair<std::string, std::string>>& fronts, const std::string& old_key) {
     Impl& d = *d_;
     std::vector<ModInput> inputs;
     const double t_start = d.ms();
@@ -1498,6 +1627,11 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     d.meta.base.archive = d.env.archive;
     BaseModel base;
     std::vector<OldWrite> old;
+    // P3x: the plan cache (plan_cache.h). plan_key empty: this start is not keyed (plan_off says why, when it has registry work)
+    std::optional<plan_cache::Plan> cached;
+    std::string plan_key, plan_off;
+    json plan_parts;
+    std::vector<OldWrite> plan_old;  // a miss: the old paths' rows as resolved, kept with the plan
     std::unique_ptr<Inventory> inventory;  // before m: the model reads through it
     std::unique_ptr<model::Model> m;
     std::vector<ModInput> named_inputs = inputs;  // the plan's and the mods' current inputs: either may be composed below
@@ -1546,12 +1680,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         const std::string family = cache_family(d.env, d.rm, need);
         // review-j2: a front-end-only start's read is a few balance fields: no base cache (a first start of a build lists every
         // registry for the id table, and a cache of that read would have every later start touch all of it to check it)
+        std::string identity;  // the plan cache's key part for this base
         if (need.raw.empty() && !ids_missing && !fronts_only) {
-            LiveData cached;
-            hit = read_base_cache(d.env, family, *src, &cached);
+            LiveData cached_base;
+            hit = read_base_cache(d.env, family, *src, &cached_base, &identity);
             if (hit) {
-                base = std::move(cached.base); d.ids = std::move(cached.ids);
-                d.nums = std::move(cached.nums); d.decoded = std::move(cached.decoded);
+                base = std::move(cached_base.base); d.ids = std::move(cached_base.ids);
+                d.nums = std::move(cached_base.nums); d.decoded = std::move(cached_base.decoded);
             }
         }
         d.times.base_how = hit ? "base cache" : "decoded";
@@ -1565,11 +1700,23 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             // review finding 4 (ruling 2026-11-21 19:11): written once per build, when missing, always with every registry
             if (d.env.write_data && want_all) d.env.write_data(ids_rel, m->id_table_json().dump());
             if (need.raw.empty() && !fronts_only) write_base_cache(d.env, family, *src, *inventory, base, d.ids, d.nums, d.decoded);
+            identity = base_identity(family, src->digest(), inventory->lists());
         }
         d.name_archive(&base, d.ids, m.get());
         d.record_replay(base);
         lap(&d.times.base);
-        if (old_fn) old = old_fn(*m);
+        // the plan cache: a start whose every input matches a kept plan takes its old-path rows and its composition from it
+        plan_off = d.plan_bypass(inputs, need, rb.is_object(), replay_record, bool(old_fn), old_key);
+        if (plan_off.empty()) {
+            plan_parts = d.plan_parts(identity, base, inputs, versions, old_key);
+            plan_key = sha_hex(plan_parts.dump());
+            cached = d.plan_lookup(plan_key, plan_parts);
+        } else if (!inputs.empty()) {
+            d.log(0, "registry: plan cache: this start composes its edits (" + plan_off + ")");
+        }
+        if (cached) old = cached->old;
+        else if (old_fn) old = old_fn(*m);
+        if (!plan_key.empty() && !cached) plan_old = old;
         lap(&d.times.old);
         d.log_notes(*m);
     }
@@ -1664,12 +1811,19 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     };
     const std::string world_plan = d.index.contains("world") && d.index["world"].is_object() && d.index["world"].contains("plan") &&
                                            d.index["world"]["plan"].is_string() ? d.index["world"]["plan"].get<std::string>() : "";
-    if (src) r = compose_checked(inputs, rolled);
-    // a replayed package is all or nothing: one of its edits refused takes it out, and the stage composes again; so does one
-    // below an old boot document's relative change of its field (review-j3)
-    if (src && d.unreplay(&inputs, d.replay_over_old(r))) r = compose_checked(inputs, rolled);
-    if (src && d.unreplay(&inputs, r.refused)) r = compose_checked(inputs, rolled);
-    if (src && d.unreplay(&inputs, save_refused)) r = compose_checked(inputs, rolled);
+    if (src && cached) {
+        // the kept plan's composition (no replay or rollback reaches here: plan_bypass)
+        r = std::move(cached->result);
+        save_refused = std::move(cached->save_refused);
+        d.times.plan_how = "plan cache";
+    } else {
+        if (src) r = compose_checked(inputs, rolled);
+        // a replayed package is all or nothing: one of its edits refused takes it out, and the stage composes again; so does one
+        // below an old boot document's relative change of its field (review-j3)
+        if (src && d.unreplay(&inputs, d.replay_over_old(r))) r = compose_checked(inputs, rolled);
+        if (src && d.unreplay(&inputs, r.refused)) r = compose_checked(inputs, rolled);
+        if (src && d.unreplay(&inputs, save_refused)) r = compose_checked(inputs, rolled);
+    }
     std::string guard_why, plan_why;  // plan_why: the whole plan is refused by a check of all of it (not one edit)
     std::vector<saves::SaveNote> rollback_notes;  // registry.json "saves": what the rollback does to saves against that plan
     if (rolled && src && r.refused.empty() && save_refused.empty()) {
@@ -1839,6 +1993,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         std::lock_guard lk(d.mu);
         pre.insert(pre.end(), d.pre_refused.begin(), d.pre_refused.end());
     }
+    std::optional<plan_cache::Plan> to_keep;  // a miss: the plan this start keeps for the next
+    if (!plan_key.empty() && !cached) to_keep = plan_cache::Plan{std::move(plan_old), r, save_refused, {}};
     r.refused.insert(r.refused.begin(), pre.begin(), pre.end());
     {
         std::lock_guard lk(d.mu);
@@ -1870,6 +2026,22 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     }
     std::vector<BootResource> boot;
     std::set<FieldRef> boot_refs;
+    // where a boot field's entry lives: the model's entry, or the kept plan's place (a hit lists no entries)
+    std::map<std::string, std::pair<KilnAssetKey, std::string>> places;
+    auto place_of = [&](const FieldRef& ref) -> const std::pair<KilnAssetKey, std::string>* {
+        const std::string k = ref.registry + "|" + ref.id;
+        if (const auto it = places.find(k); it != places.end()) return &it->second;
+        if (cached) {
+            const auto p = cached->places.find(k);
+            KilnAssetKey key{};
+            if (p == cached->places.end() || !key_parse(p->second.first, &key)) return nullptr;
+            return &(places[k] = {key, p->second.second});
+        }
+        const model::Entry* e = m ? m->find(ref.registry, ref.id) : nullptr;
+        if (!e) return nullptr;
+        if (to_keep) to_keep->places[k] = {key_text(e->place.key), e->place.type};
+        return &(places[k] = {e->place.key, e->place.type});
+    };
     for (const auto& [ref, fo] : r.fields) {
         const auto reg = d.rm.registries.find(ref.registry);
         if (reg == d.rm.registries.end() || is_raw_field(ref.field)) continue;
@@ -1877,7 +2049,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         // a hooks registry's restart fields go the same way: one "resource" of type kHooksType, which kiln.content hands to its
         // hooks (limits.h) instead of a resource copy
         if (row == reg->second.rows.end() || (row->second.backend != map::Backend::Boot && row->second.backend != map::Backend::Hook)) continue;
-        const model::Entry* e = m ? m->find(ref.registry, ref.id) : nullptr;
+        const auto* e = place_of(ref);
         const RegistrySpec* rs = d.schema.registry(ref.registry);
         const FieldSpec* f = rs ? rs->field(ref.field) : nullptr;
         if (f && e) boot_refs.insert(ref);
@@ -1906,10 +2078,10 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         if (rows.empty()) continue;
         const RegistrySpec* rs = d.schema.registry(ref.registry);
         const FieldSpec* f = rs->field(ref.field);
-        const model::Entry* e = m->find(ref.registry, ref.id);
-        auto it = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &e->place.key, sizeof b.key) == 0; });
+        const auto& [ekey, etype] = *place_of(ref);
+        auto it = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &ekey, sizeof b.key) == 0; });
         if (it == boot.end()) {
-            boot.push_back({e->place.key, e->place.type, {}, {}});
+            boot.push_back({ekey, etype, {}, {}});
             it = boot.end() - 1;
         }
         it->fields.push_back({ref, &reg->second, &row->second, *f, std::move(rows)});
@@ -1947,6 +2119,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
                 break;
             }
     }
+    if (to_keep) d.plan_keep(plan_key, plan_parts, std::move(*to_keep));
+    else if (cached) d.plan_touch(plan_key);
     lap(&d.times.boot);
     std::lock_guard lk(d.mu);
     if (first_use) d.lazy_source = std::move(first_use);
