@@ -51,6 +51,11 @@ fn run(f: &ArchiveFixture, ids: &[&str]) -> Outcome {
 fn receipt_sha256(f: &ArchiveFixture) -> String {
     format!("{:x}", Sha256::digest(fs::read(f.receipt()).unwrap()))
 }
+/// A mod folder's content digest, as kiln-eml's journal names it (J3c).
+fn folder_sha256(f: &ArchiveFixture, id: &str) -> String {
+    let d = sfi_policy::digest::package_content_sha256(f.root.0.join("packages").join(id).as_std_path()).unwrap();
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
 fn type_hash() -> String {
     format!("{:08x}", kfc::hash::fnv("m6.Root"))
 }
@@ -98,7 +103,11 @@ fn an_eml_start_names_each_mod_and_the_members_it_wrote() {
     let alpha = package(&j, "alpha");
     assert_eq!(alpha["kind"], "eml");
     assert_eq!(alpha["version"], "1.0.0");
-    assert!(alpha["contentSha256"].is_null() && alpha["settingsSha256"].is_null(), "no launch plan froze them");
+    // 0.2.0-dev.32 (J3c): each mod's content digest is its folder's (sfi-policy's package_content_sha256, what kiln mode's
+    // launch plan freezes), so effect replay and the join tell two contents of one id and version apart; no settings digest
+    assert_eq!(alpha["contentSha256"], folder_sha256(&f, "alpha").as_str(), "{alpha}");
+    assert_eq!(package(&j, "bravo")["contentSha256"], folder_sha256(&f, "bravo").as_str());
+    assert!(alpha["settingsSha256"].is_null(), "no launch plan froze settings");
     assert_eq!(paths(alpha, 0), ["child.base", "children[1].extra"], "a field and a list element's field (0-based)");
     assert_eq!(alpha["changed"].as_array().unwrap().len(), 1, "a resource only read is not listed");
     let bravo = package(&j, "bravo");
@@ -115,6 +124,17 @@ fn an_eml_start_names_each_mod_and_the_members_it_wrote() {
     assert!(again.cached, "an unchanged start runs nothing");
     assert_eq!(again.generation.as_deref(), Some(generation.as_str()));
     assert_eq!(fs::read(journal_path(&f)).unwrap(), before, "kept byte for byte");
+
+    // the same id and version with other files: another digest (the run publishes again)
+    f.package("alpha", &format!("{GET}local r = res(0)\nr.data.child.base = 98\nr.data.children[2].extra = 5\n"), &["patch"]);
+    let changed = run(&f, &["alpha", "bravo", "quiet"]);
+    assert!(!changed.cached, "a changed mod runs again");
+    let j2 = journal(&f, "eml_two_mods_changed");
+    let alpha2 = package(&j2, "alpha");
+    assert_eq!(alpha2["version"], "1.0.0");
+    assert_eq!(alpha2["contentSha256"], folder_sha256(&f, "alpha").as_str());
+    assert_ne!(alpha2["contentSha256"], alpha["contentSha256"], "its files changed: its digest did");
+    assert_eq!(package(&j2, "bravo")["contentSha256"], package(&j, "bravo")["contentSha256"], "bravo's did not");
 
     // no mods: the game data goes back to vanilla and the journal with it
     let idle = run(&f, &[]);
@@ -140,7 +160,9 @@ fn a_failed_mods_writes_are_not_in_the_journal() {
     // 0.2.0-dev.32: the mod the run went on without is listed as not applied, with its error (effect replay reads it)
     let not = j["notApplied"].as_array().unwrap_or_else(|| panic!("no notApplied: {j}"));
     assert_eq!(not.len(), 1, "{j}");
-    assert_eq!((&not[0]["id"], &not[0]["kind"], &not[0]["contentSha256"]), (&serde_json::json!("broken"), &serde_json::json!("eml"), &Value::Null));
+    assert_eq!((&not[0]["id"], &not[0]["kind"]), (&serde_json::json!("broken"), &serde_json::json!("eml")));
+    assert_eq!(not[0]["contentSha256"], folder_sha256(&f, "broken").as_str(), "its folder's digest, as a record of it holds (J3c)");
+    assert_eq!(package(&j, "whole")["contentSha256"], folder_sha256(&f, "whole").as_str());
     assert!(not[0]["reason"].as_str().unwrap().contains("broken on purpose"), "{j}");
     assert_eq!(out.generation.as_deref(), Some(receipt_sha256(&f).as_str()));
 }

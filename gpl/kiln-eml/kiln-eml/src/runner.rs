@@ -702,11 +702,20 @@ fn write_journal(cfg: &RunConfig, file: &str, record: &lua::WriteRecord, generat
     use crate::sf_startup::journal::{Header, Identity, Journal, NotApplied, Tail};
     let digest = crate::startup::unhex(generation).ok_or("the receipt's SHA-256 is not 64 hex digits")?;
     let header = Header { stem: file, generation: digest, receipt_sha256: digest, dialect: "eml", attempt: if retried { "retry" } else { "first" } };
+    // 0.2.0-dev.32 (J3c): each mod's content digest, sfi-policy's package_content_sha256 of its folder (what kiln mode's launch
+    // plan freezes for a package), so effect replay's records and the join tell two contents of one id and version apart.
+    // Computed here only, once per run that published (a cached start keeps the journal byte for byte); a folder it cannot
+    // digest (a link, a file) stays null, matched by id and version as before.
+    let digests: std::collections::HashMap<&str, [u8; 32]> = mods
+        .iter()
+        .filter_map(|m| Some((m.id.as_deref()?, sfi_policy::digest::package_content_sha256(std::path::Path::new(&m.path)).ok()?)))
+        .collect();
+    let content = |id: &str| digests.get(id).copied().unwrap_or([0; 32]);
     let identity = |id: &str| {
         Some(Identity {
             version: mods.iter().find(|m| m.id.as_deref() == Some(id)).and_then(|m| m.version.clone()).filter(|v| !v.is_empty() && v.len() <= 64),
             kind: "eml",
-            content_sha256: [0; 32],
+            content_sha256: content(id),
             settings_sha256: [0; 32],
         })
     };
@@ -720,7 +729,7 @@ fn write_journal(cfg: &RunConfig, file: &str, record: &lua::WriteRecord, generat
                 id: m.id.clone()?,
                 version: m.version.clone().filter(|v| !v.is_empty() && v.len() <= 64),
                 kind: "eml",
-                content_sha256: [0; 32],
+                content_sha256: content(m.id.as_deref()?),
                 reason: m.reason.clone().unwrap_or_else(|| "failed".into()),
             })
         })

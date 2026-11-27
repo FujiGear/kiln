@@ -679,7 +679,8 @@ apply (`notApplied`: the one that failed and those that need it), which effect r
   they wrote is still in the base, and registry edits still win over it, but no row names them; the report says so
   (`base.journal.state` `none`). `base.journal.writer` says whose journal was looked for (`kiln-eml`, or `shroudforge`
   for hosted and installed ShroudForge). Hosted ShroudForge's journal names every package of its pass a ShroudForge
-  package (it runs EML packages as its own), and its packages' content digests are null (no launch plan froze them). (The first start after a Kiln update runs the EML mods again,
+  package (it runs EML packages as its own), with a digest of each package's files (`contentSha256`; next release). EML's own
+  pass gives each mod folder's digest too (next release; before, null). (The first start after a Kiln update runs the EML mods again,
   as kiln-eml's change cache belongs to one kiln-eml build, so an EML start gets its journal then.)
 - **Who published the base** (0.2.0-dev.31.18; before, `base.writer` said `none` on every start but a kiln-mode one, also where
   kiln-eml or hosted ShroudForge had patched the archive): `base.writer` is this start's archive writer: `kiln-eml` (its EML
@@ -765,7 +766,8 @@ decision D6: mechanism, not policy).
 - **Replaying:** in a start whose journal lists an opted-in package as not applied (`notApplied`: its Lua failed, or it
   needs a package that did), on another game build than the one its record was made on, from the same archive writer's
   journal, with the same id, version and content digest (hosted ShroudForge's journal carries a digest of each package's
-  files since this release; EML's own pass carries none: id and version), Kiln adds the record's values as absolute
+  files since this release, EML's own pass each mod folder's, the digest kiln mode's launch plan freezes; a folder it cannot
+  digest has none: id and version), Kiln adds the record's values as absolute
   registry edits of a stand-in writer, `replay.sf.<id>`, before every mod, in the journal's (the plan's) order. Registry
   mods' edits win over them and relative edits compose on them, as on the package's own archive values (D1); a stand-in
   edit never makes another mod's `exclusive` edit a conflict or its `yield` edit stand back. The package's value lay below
