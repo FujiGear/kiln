@@ -1429,8 +1429,13 @@ def render_hints(model, root):
             # rank: 0 one to one, 1 the field's own member (its first path), 2 an input its formula only reads
             ranked = [(p, 0 if exact else 1 if k == 0 else 2) for k, p in enumerate(ps)]
             if row.get("conv") == "impactConfig" and isinstance(row.get("config"), str):
-                # one configuration of the list, as a data pack names it ("impactValues.ManaCost"): that field's own member
-                ranked += [(f"{p}.{row['config']}", 1) for p in ps]
+                # one configuration of the list, as a data pack names it ("impactValues.ManaCost"): that field's own member. Only
+                # the configurations are (dev.32 round 2: a "program" row's second path, the entry's program, is no member of the
+                # field); "program" names its configs by id per program (a pack's "impactValues.0x765574f2"), "shown" none
+                ranked = ranked[:1]
+                config = row["config"]
+                names = sorted(set(row.get("programs", {}).values())) if config == "program" else [] if config == "shown" else [config]
+                ranked += [(f"{ps[0]}.{n}", 1) for n in names] if ps else []
             for p, rank in ranked:
                 q = hint_path(p)
                 for root_ in bases:
