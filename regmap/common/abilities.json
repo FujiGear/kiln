@@ -87,6 +87,16 @@
       "backend": "live",
       "clientNeeds": true,
       "evidence": "docs/re/abilities.md section 10: server 0x79cb1 takes its window from the window walker 0x34520 (server f0d824be, call at 0x79d61) and dispatches TriggerNoiseEvent 0xed2e6db7 (cmp at 0x7a12e); client 5d9ef2f1 0x260a7d and 0x2674d1 dispatch it"
+    },
+    "length": {
+      "paths": [
+        "subSequences[0].length"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 11: the sequence start (server f0d824be) finds the sub-sequence (0x9328d0, call at 0x37431) and copies its length (+8, 0x3756f) into the actor's playback end (+0x188, 0x3759e); the step's end check 0x348a0 compares the playback time (+0x180) with that copy (0x348d5) at every step and ends a sequence that no loop or keep-alive holds; a Kiln client plays its own copy"
     }
   }
 }

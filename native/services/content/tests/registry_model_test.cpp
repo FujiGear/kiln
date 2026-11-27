@@ -152,8 +152,15 @@ TreeView world() {
     // dev.32: the buff collection (records named by their 32-bit id) and action sequences (named by their first part; events
     // are variants, {"$type": <brief>, ...} in a tree)
     v.add("keen::BuffTypeCollectionResource", g(520),
-          {{"buffs", json::array({{{"buffTypeId", 0xcdbe9c80u}, {"slot", "Rested"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 5.0}, {"isSaved", true}},
-                                  {{"buffTypeId", 0x5f425fafu}, {"slot", "Debuff"}, {"applyType", "Invalid"}, {"defaultLifeTime", 10.0}, {"isSaved", false}}})}});
+          {{"buffs", json::array({{{"buffTypeId", 0xcdbe9c80u}, {"slot", "Rested"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 5.0}, {"isSaved", true},
+                                   {"impact", "91715e7c-46b6-4dae-9058-09780481a9bb"}, {"impactValues", json::object()}},
+                                  // dev.32 round 2: a burn (its program one regmap/common/buffs.json maps for tick.interval): one Sint32
+                                  // amount (its magnitude) and its wait between ticks
+                                  {{"buffTypeId", 0x5f425fafu}, {"slot", "Debuff"}, {"applyType", "Invalid"}, {"defaultLifeTime", 10.0}, {"isSaved", false},
+                                   {"impact", "51a10f44-8a11-46e4-90a1-ff5abd0b8b9b"},
+                                   {"impactValues", {{"0xfe2ff8bc", {{"$config", "Sint32ImpactConfig"}, {"value", 3}}},
+                                                     {"0x765574f2", {{"$config", "TimeImpactConfig"}, {"value", 0.9}}},
+                                                     {"0xe21b4b72", {{"$config", "TimeImpactConfig"}, {"value", 0.0}}}}}}})}});
     auto seq = [&](int n, const std::string& name, json events) {
         v.add("keen::actor::ActorSequenceResource", g(n), {{"resourceId", g(n)}, {"subSequences", json::array({{{"name", name}, {"length", 2.0}, {"events", events}}})}});
     };
@@ -291,6 +298,11 @@ void values(const std::string& dir) {
     check(f.val("buffs", "game:buff_cdbe9c80", "duration") == Value::number(5.0) && f.val("buffs", "game:buff_5f425faf", "duration") == Value::number(10.0), "buffs.duration (time)");
     check(f.val("buffs", "game:buff_cdbe9c80", "stacking") == Value::text("refresh") && f.val("buffs", "game:buff_5f425faf", "stacking") == Value::text("keep"), "buffs.stacking");
     check(f.val("buffs", "game:buff_cdbe9c80", "kind") == Value::text("rested") && f.val("buffs", "game:buff_5f425faf", "saved") == Value::boolean(false), "buffs read-only");
+    check(f.val("buffs", "game:buff_5f425faf", "magnitude") == Value::number(3) && f.val("buffs", "game:buff_cdbe9c80", "magnitude").kind == Value::None,
+          "buffs.magnitude: the buff's one whole or fractional config, null without one");
+    check(f.val("buffs", "game:buff_5f425faf", "tick.interval") == Value::number(0.9), "buffs.tick.interval: the config its program maps (not the other time)");
+    check(f.val("buffs", "game:buff_cdbe9c80", "tick.interval").kind == Value::None, "a program the row does not map: null, never a guess");
+    check(f.val("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "length") == Value::number(2.0), "abilities.length: the first part's length");
     check(f.val("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "timing.release") == Value::number(0.65), "eventTime: the first spawn's time");
     check(f.val("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "timing.cost") == Value::number(0.65), "eventTime: the first payment's time");
     check(f.val("abilities", "game:npc_turn~0000025a", "timing.hit") == Value::number(0.25), "eventTime of the other entry");
@@ -666,6 +678,34 @@ void creatures_arsenals_perks(const std::string& dir) {
 
 // dev.32 TAME review: a wild animal's taming on the creatures registry, from its template's Wildlife: tameable (one bit of
 // its features, a flag row), its steps, its favourite bait (a template by GUID alone); a creature with no Wildlife has none.
+// dev.32 round 2: impacts are the templates that run an impact program: a projectile (the Projectile component first), an area;
+// a lifetime (a dynamic component's time), a push-back (an enum config by its id; null where the configurations do not hold it, as
+// the base view gives it, never a note per entry); a buff of a mapped program whose record lacks the time: null
+void impacts_and_absent_configs(const std::string& dir) {
+    Fixture f(dir);
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    tmpl(420, "Projectile_Player_Staff_Fireball_1", json::array({{{"$type", "Impact"}}, {{"$type", "Projectile"}}, {{"$type", "LifeTime"}, {"lifeTime", 5.0}},
+        {{"$type", "ImpactConfiguration"}, {"configValues", {{"0xe5254945", {{"$config", "PushBackForceConfig"}, {"value", "Small"}}}}}}}));
+    tmpl(421, "Explosion_Player_Spell_Fireball_1", json::array({{{"$type", "Impact"}}, {{"$type", "LifeTime"}, {"lifeTime", 1.0}},
+        {{"$type", "ImpactConfiguration"}, {"configValues", {{"0xe5254945", nullptr}}}}}));
+    tmpl(422, "Prop_Crate", json::array({{{"$type", "Health"}}}));  // no impact program: no entry
+    f.view.values[g(520)]["buffs"].push_back({{"buffTypeId", 0x2771d636u}, {"slot", "Debuff"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 0.3},
+                                              {"isSaved", false}, {"impact", "11dc1506-843b-4034-8d54-6a17dfc9682a"},
+                                              {"impactValues", {{"0xe21b4b72", nullptr}}}});  // the world's buff collection, one record more
+    check(ids_of(*f.m, "impacts") == "game:projectile_player_staff_fireball_1,game:explosion_player_spell_fireball_1", "impacts: " + ids_of(*f.m, "impacts"));
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "kind") == Value::text("projectile") &&
+              f.val("impacts", "game:explosion_player_spell_fireball_1", "kind") == Value::text("area"),
+          "kind: a projectile when the template holds a Projectile, else an area");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "lifetime") == Value::number(5.0), "lifetime: a time");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "pushBack") == Value::text("small"), "pushBack: the config's game name as Kiln's");
+    check(f.val("impacts", "game:explosion_player_spell_fireball_1", "pushBack").kind == Value::None, "an impact without the config: null");
+    check(f.val("buffs", "game:buff_2771d636", "tick.interval").kind == Value::None, "a buff of a mapped program without the time: null");
+    for (const std::string& n : f.m->take_notes())
+        check(n.find("impacts.pushBack") == std::string::npos && n.find("tick.interval") == std::string::npos, "no note for an absent config: " + n);
+}
+
 void creatures_taming(const std::string& dir) {
     Fixture f(dir);
     auto tmpl = [&](int n, const std::string& name, json comps) {
@@ -765,7 +805,7 @@ int main(int argc, char** argv) {
         {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
-        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming},
+        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs},
         {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry}};
     for (const auto& [name, fn] : groups) {
         try {

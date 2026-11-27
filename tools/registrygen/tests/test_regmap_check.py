@@ -240,6 +240,34 @@ class Checks(unittest.TestCase):
         bad["rare"]["backend"] = "live"                       # no writer of one bit yet
         self.assertTrue(any("things.rare" in e for e in self.run_check(bad, s).errors))
 
+    # dev.32 round 2 (buffs.tick.interval): an impactConfig value whose config id depends on the entry's Impact program
+    def test_a_program_config_row_maps_each_program_to_its_config_id(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["tick"] = {"type": "time", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["tick"] = {"paths": ["configs", "ref"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live",
+                        "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2"}}
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+        for bad_progs, word in (({}, "maps each program"), (None, "maps each program"),
+                                ({"51A10F44-8A11-46E4-90A1-FF5ABD0B8B9B": "0x765574f2"}, "lower case"),
+                                ({"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "WaitTime"}, "config id")):
+            bad = copy.deepcopy(rows)
+            if bad_progs is None:
+                del bad["tick"]["programs"]
+            else:
+                bad["tick"]["programs"] = bad_progs
+            errs = self.run_check(bad, s, types).errors
+            self.assertTrue(any("things.tick" in e and word in e for e in errs), (bad_progs, errs))
+        bad = copy.deepcopy(rows)
+        bad["tick"]["paths"] = ["configs", "size"]  # the program is a reference, never a number
+        self.assertTrue(any("things.tick" in e and "program" in e for e in self.run_check(bad, s, types).errors))
+        bad = copy.deepcopy(rows)
+        bad["tick"]["config"] = "0x765574f2"  # programs only with the program form
+        self.assertTrue(any("things.tick" in e and "programs is for" in e for e in self.run_check(bad, s, types).errors))
+
     def test_static_array_holds_max_items(self):
         s = copy.deepcopy(SCHEMA)
         s["fields"]["three"]["maxItems"] = 4

@@ -68,6 +68,27 @@ int main(int argc, char** argv) {
         CHECK(has(errs, "items.maxStack") && has(errs, "items.rarity") && has(errs, "items.rolled"));
         CHECK(has(errs, "items.nonsense") && has(errs, "items.socket"));
     }
+    // ---- dev.32 round 2: an impactConfig row whose config id comes from the entry's Impact program (buffs.tick.interval)
+    {
+        std::vector<std::string> errs;
+        auto m = common(R"({"regmap": 1, "registry": "buffs", "entries": {"kind": "array", "resourceType": "keen::BuffTypeCollectionResource", "array": "buffs", "id": "buffTypeId"},
+            "rows": {"tick.interval": {"paths": ["impactValues", "impact"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live",
+                                       "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2", "11dc1506-843b-4034-8d54-6a17dfc9682a": "0xe21b4b72"}}}})", &errs);
+        CHECK(errs.empty() && m.rows.count("tick.interval"));
+        CHECK(m.rows.count("tick.interval") && m.rows.at("tick.interval").programs.size() == 2 &&
+              m.rows.at("tick.interval").programs.at("51a10f44-8a11-46e4-90a1-ff5abd0b8b9b") == "0x765574f2");
+        for (const char* bad : {
+                 R"("paths": ["impactValues", "impact"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live")",                       // no programs
+                 R"("paths": ["impactValues"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live", "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2"})",  // no program path
+                 R"("paths": ["impactValues", "impact"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live", "programs": {"51A10F44-8A11-46E4-90A1-FF5ABD0B8B9B": "0x765574f2"})",
+                 R"("paths": ["impactValues", "impact"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live", "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "WaitTime"})",
+                 R"("paths": ["impactValues"], "conv": "impactConfig", "config": "0x765574f2", "read": "now", "backend": "live", "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2"})"}) {
+            std::vector<std::string> e2;
+            auto m2 = common((std::string(R"({"regmap": 1, "registry": "buffs", "entries": {"kind": "array", "resourceType": "keen::BuffTypeCollectionResource", "array": "buffs", "id": "buffTypeId"},
+                "rows": {"tick.interval": {)") + bad + "}}}").c_str(), &e2);
+            CHECK(has(e2, "buffs.tick.interval") && !m2.rows.count("tick.interval"));
+        }
+    }
     // ---- routing: what the schema promises (applies) and what the game does (read, back-end) must agree
     {
         std::vector<std::string> errs;

@@ -50,6 +50,8 @@ fn fields() -> &'static Fields {
             include_str!("../../../../schema/registry/limits.json"),
             include_str!("../../../../schema/registry/lootRules.json"),
             include_str!("../../../../schema/registry/randomLoot.json"),
+            // dev.32 round 2 (experimental)
+            include_str!("../../../../schema/registry/impacts.json"),
         ] {
             let doc: serde_json::Value = serde_json::from_str(text).expect("shipped registry schema");
             visit(&mut fields, doc["registry"].as_str().expect("registry name"), "", &doc["fields"], false);

@@ -48,6 +48,8 @@ public static partial class RegistrySchema
         new(0x00010024, "items.manaCost", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00010025, "items.fuel.burnTime", RegistryFieldType.Time, null, RegistryApplies.WorldLoad, RegistryOps.Number, 0.0, 86400.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "unknown" },
         new(0x00010026, "items.comfort", RegistryFieldType.Int, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x00010027, "items.launch.speed", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000.0, 0, null, null, "m/s", null, false, false, 0, null, 0, "0.1.2") { JoinedClient = "now" },
+        new(0x00010028, "items.launch.lift", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -1000.0, 1000.0, 0, null, null, "m/s", null, false, false, 0, null, 0, "0.1.2") { JoinedClient = "now" },
         new(0x00020001, "recipes.inputs", RegistryFieldType.List, RegistryFieldType.Struct, RegistryApplies.Now, RegistryOps.List, null, null, 32, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00020002, "recipes.inputs[].item", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "items", null, null, false, true, 0, null, 0, "0.1.0") { JoinedClient = "now" },
         new(0x00020003, "recipes.inputs[].category", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, "inputCategories", null, null, false, true, 0, null, 0, "0.1.0") { JoinedClient = "now" },
@@ -196,10 +198,13 @@ public static partial class RegistrySchema
         new(0x000b0006, "abilities.timing.effect", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 600.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "now" },
         new(0x000b0007, "abilities.timing.shake", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 600.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "now" },
         new(0x000b0008, "abilities.timing.noise", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 600.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "now" },
+        new(0x000b0009, "abilities.length", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 600.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "now" },
         new(0x000c0001, "buffs.duration", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 86400.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x000c0002, "buffs.stacking", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, new[] { "keep", "refresh", "replace", "replaceAtEnd" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x000c0003, "buffs.kind", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "food", "buff", "debuff", "rested", "terrain" }, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x000c0004, "buffs.saved", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x000c0005, "buffs.magnitude", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -1000000.0, 1000000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "now" },
+        new(0x000c0006, "buffs.tick.interval", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 3600.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "serverOnly" },
         new(0x000d0001, "difficulty.playerHealthFactor.min", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 10000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
         new(0x000d0002, "difficulty.playerHealthFactor.max", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 10000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
         new(0x000d0003, "difficulty.playerManaFactor.min", RegistryFieldType.Float, null, RegistryApplies.Restart, RegistryOps.Number, 0.0, 10000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
@@ -291,11 +296,14 @@ public static partial class RegistrySchema
         new(0x0011000e, "randomLoot.rarity.epic.weight", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000000000000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x0011000f, "randomLoot.rarity.legendary.mode", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, new[] { "none", "set", "add", "multiply" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00110010, "randomLoot.rarity.legendary.weight", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1000000000000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00120001, "impacts.kind", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "projectile", "area" }, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00120002, "impacts.lifetime", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 3600.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00120003, "impacts.pushBack", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, new[] { "none", "verySmall", "small", "normal", "big", "veryBig", "pullSmall", "pullNormal" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
     {
-        ["items"] = "0.1.1",
+        ["items"] = "0.1.2",
         ["recipes"] = "0.1.0",
         ["loot"] = "0.1.0",
         ["drops"] = "0.1.0",
@@ -306,12 +314,13 @@ public static partial class RegistrySchema
         ["skills"] = "0.1.0",
         ["stations"] = "0.1.0",
         ["abilities"] = "0.1.1",
-        ["buffs"] = "0.1.0",
+        ["buffs"] = "0.1.1",
         ["difficulty"] = "0.1.0",
         ["world"] = "0.1.0",
         ["limits"] = "0.1.0",
         ["lootRules"] = "0.1.0",
         ["randomLoot"] = "0.1.0",
+        ["impacts"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -333,5 +342,6 @@ public static partial class RegistrySchema
         ["limits"] = 4096,
         ["lootRules"] = 4096,
         ["randomLoot"] = 16384,
+        ["impacts"] = 4096,
     };
 }

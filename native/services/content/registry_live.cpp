@@ -222,6 +222,7 @@ uint32_t kind_of(const std::string& registry) {
 // so a data pack's section layers lie below the registry's and the content sync sends the registry's. 0: not one of them.
 uint32_t gd_section_of(const std::string& registry) {
     if (registry == "creatures") return KILN_GD_TEMPLATES;
+    if (registry == "impacts") return KILN_GD_TEMPLATES;  // dev.32 round 2: the templates that run an impact program
     if (registry == "arsenals") return KILN_GD_ARSENALS;
     if (registry == "perks") return KILN_GD_PERKS;
     if (registry == "skills") return KILN_GD_SKILLS;
@@ -231,6 +232,7 @@ uint32_t gd_section_of(const std::string& registry) {
 }
 const char* entry_word(const std::string& registry) {
     if (registry == "creatures") return "creature";
+    if (registry == "impacts") return "impact";
     if (registry == "arsenals") return "arsenal";
     if (registry == "perks") return "perk";
     if (registry == "skills") return "skill node";
@@ -1222,6 +1224,37 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (rw.conv == "enum" && (s.f.enum_kind != KILN_CONTENT_ENUM || !s.f.en))
             return refuse_mapping(fr, rows, std::string("the game's value of this field is not an enum on this game build") + kMappingUpdate, member0);
         return bind_section_scalar(b, s);
+    }
+    if (rw.conv == "impactConfig" && rw.config == registry::model::kProgramConfig) {
+        // dev.32 round 2 (buffs.tick.interval): the config the entry's Impact program reads the value from (regmap "programs", by the
+        // program's GUID as the record holds it now); a program Kiln does not map, or a record without that config (its program's
+        // own default applies), has no value of the field: that entry alone is refused, and a read of it is null as its base reads it
+        GdValueSlot ps;
+        std::string why;
+        uint8_t prog[16] = {};
+        if (rw.paths.size() != 2 || !gd_value_slot(section, b->entry, rw.paths[1], &ps, &why) || ps.f.bytes != 16 || !rd(ps.addr, prog, 16)) {
+            LOGD("registry (live): %s: %s (regmap path %s)", fr.text().c_str(), why.c_str(), rw.paths.size() > 1 ? rw.paths[1].c_str() : "?");
+            return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
+        }
+        const auto it = rw.programs.find(guid_text(prog));
+        if (it == rw.programs.end()) {
+            LOGD("registry (live): %s: its program %s is not one Kiln's mapping names", fr.text().c_str(), guid_text(prog).c_str());
+            if (g.reading) g.read_absent = true;
+            return refuse(fr, rows, std::string("this ") + entry_word(fr.registry) + " has no value of this field (only some " + fr.registry + " have one)");
+        }
+        if (!section_slot(b, section, rows, rw.paths[0] + "." + it->second, &s)) return;
+        return bind_section_impact(b, s);
+    }
+    if (rw.conv == "impactConfig" && rw.config.rfind("0x", 0) == 0) {
+        // dev.32 round 2 (impacts.pushBack): a config by its id below the row's configurations; an entry that does not carry it
+        // (its program's default applies) has no value of the field. An enum config's value binds as an enum (the row's values).
+        if (!section_slot(b, section, rows, rw.paths[0] + "." + rw.config, &s)) return;
+        if (b->spec.type == registry::FieldType::Enum) {
+            if (s.f.enum_kind != KILN_CONTENT_ENUM || !s.f.en)
+                return refuse_mapping(fr, rows, std::string("the game's value of this field is not an enum on this game build") + kMappingUpdate, member0);
+            return bind_section_scalar(b, s);
+        }
+        return bind_section_impact(b, s);
     }
     if (rw.conv == "impactConfig" && rw.config == registry::model::kShownConfig) {
         std::string path, why;

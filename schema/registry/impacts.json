@@ -1,0 +1,67 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "impacts",
+  "typeName": "Impact",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "doc": "Every effect an ability or a creature spawns that hits or acts by itself: projectiles (a spell's bolt, an arrow, a thrown bomb, an enemy's shot) and areas (an explosion, a zone, a slam's hit volume). How long one lasts, and how hard it pushes what it hits. An edit is global: every impact of the entry that spawns after it.",
+  "ids": {
+    "game": "game:<the impact's stable name>",
+    "mod": "<mod id>:<name>",
+    "rule": "An impact has the id of its template: the template's debug name in lower case (Projectile_Player_Staff_Fireball_1 is game:projectile_player_staff_fireball_1). A template without a name is game:template_<first 8 hex digits of its GUID>. When two templates would get the same name, the one that held it first keeps it and the other is game:<name>~<first 8 hex digits of its GUID>. The entries are the templates that run an impact program; the same id names the template in every registry (a spell item's launch, creatures)."
+  },
+  "traits": {
+    "projectile": "a projectile: it flies (kind projectile)",
+    "area": "an area: an explosion, a zone or a hit volume (kind area)"
+  },
+  "fields": {
+    "kind": {
+      "type": "enum",
+      "values": [
+        "projectile",
+        "area"
+      ],
+      "readOnly": true,
+      "applies": "now",
+      "doc": "What the impact is: a projectile, which flies from where it is launched (its speed is the launching item's, items.launch.speed), or an area, which acts where it is spawned.",
+      "typeName": "ImpactKind",
+      "joinedClient": "serverOnly"
+    },
+    "lifetime": {
+      "type": "time",
+      "unit": "s",
+      "min": 0,
+      "max": 3600,
+      "ops": "number",
+      "applies": "now",
+      "doc": "How long the impact exists, in seconds, unless it ends itself first (a projectile that hits something, an explosion's program): a projectile's reach with its speed, an area's duration. Only impacts that have a lifetime of their own can take one (an impact without one reads null and refuses an edit). Impacts that spawn after the edit get it; one already in the world keeps the end it spawned with.",
+      "joinedClient": "serverOnly"
+    },
+    "pushBack": {
+      "type": "enum",
+      "values": [
+        "none",
+        "verySmall",
+        "small",
+        "normal",
+        "big",
+        "veryBig",
+        "pullSmall",
+        "pullNormal"
+      ],
+      "applies": "now",
+      "ops": "set",
+      "doc": "How hard the impact pushes back what it hits (pullSmall and pullNormal pull it in), for the impacts whose own data carries it (others read null and refuse an edit; their program's default applies). Read when the impact's program starts: impacts that spawn after the edit get it.",
+      "typeName": "ImpactPushBack",
+      "joinedClient": "serverOnly"
+    }
+  },
+  "entry": {
+    "add": false,
+    "remove": false,
+    "removeDoc": "Impacts cannot be added or removed through the registry: kiln.gamedata template clones and Kiln.Blocks add impacts."
+  },
+  "raw": "allowed"
+}

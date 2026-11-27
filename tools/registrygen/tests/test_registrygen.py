@@ -595,18 +595,19 @@ class Repository(unittest.TestCase):
         self.assertEqual(m.errors, [])
         # R1's five and dev.32's; later waves add registries of their own (each pinned by its own test below)
         self.assertLessEqual({"balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
-                              "limits", "lootRules", "randomLoot"}, set(m.registries))
+                              "limits", "lootRules", "randomLoot", "impacts"}, set(m.registries))
         for r in m.registries.values():
             for f in r.rows:
                 self.assertIn(f.applies, ("now", "worldLoad", "restart"), f.qualified)
                 self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
-        # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive); balance 0.1.1 since
-        # dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive)
+        # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive), 0.1.2 since dev.32
+        # round 2 (launch.speed, launch.lift: added fields); balance 0.1.1 since dev.32 (altarsPerFlameLevel up to 255 with
+        # limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1 since dev.32 round 2 (magnitude, tick.interval, length)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.1", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
-                          "stations": "0.1.0", "buffs": "0.1.0", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
+                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.2", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
+                          "stations": "0.1.0", "buffs": "0.1.1", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_creatures_arsenals_and_perks(self):
@@ -639,19 +640,36 @@ class Repository(unittest.TestCase):
         self.assertEqual(rows["perks.value"].spec.get("min"), -100000)
 
     def test_dev32_buffs_and_abilities(self):
-        """dev.32's gamedata registries: experimental (KILNX031) 0.1.0, no raw paths, no entry add or remove, every field now."""
+        """dev.32's gamedata registries: experimental (KILNX031), 0.1.1 since round 2's added fields, no raw paths, no entry add or
+        remove, every field now."""
         m = rg.load(REPO)
         for name in ("buffs", "abilities"):
             r = m.registries[name]
-            # abilities 0.1.1 (dev.32 J1b): the sound, visual effect, camera shake and noise moments
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]),
-                             ("0.1.1" if name == "abilities" else "0.1.0", "experimental", "KILNX031", "refused"))
+            # buffs and abilities 0.1.1 (dev.32 round 2: magnitude, tick.interval, length; J1b: the sound, visual effect, camera
+            # shake and noise moments)
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.1", "experimental", "KILNX031", "refused"))
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (False, False))
             self.assertTrue(all(f.applies == "now" for f in r.rows))
         self.assertEqual(sorted(f.path for f in m.registries["abilities"].rows),
-                         ["timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake", "timing.sound"])
+                         ["length", "timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake",
+                          "timing.sound"])
         self.assertEqual({f.path: f.read_only for f in m.registries["buffs"].rows},
-                         {"duration": False, "stacking": False, "kind": True, "saved": True})
+                         {"duration": False, "stacking": False, "kind": True, "saved": True, "magnitude": False, "tick.interval": False})
+
+    def test_dev32_impacts_and_launch(self):
+        """dev.32 round 2: impacts (projectiles and areas, over templates), experimental 0.1.0, its kind read-only and its trait;
+        items.launch.* (the launching item's speed) added to items within the 0.1 line."""
+        m = rg.load(REPO)
+        r = m.registries["impacts"]
+        self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.0", "experimental", "KILNX031", "allowed"))
+        self.assertEqual(r.doc["entry"], {"add": False, "remove": False, "removeDoc": r.doc["entry"]["removeDoc"]})
+        self.assertEqual(set(r.doc["traits"]), {"projectile", "area"})
+        rows = {f.path: f for f in r.rows}
+        self.assertEqual(sorted(rows), ["kind", "lifetime", "pushBack"])
+        self.assertTrue(rows["kind"].read_only and not rows["lifetime"].read_only and not rows["pushBack"].read_only)
+        self.assertTrue(all(f.applies == "now" for f in r.rows))
+        items = {f.path: f for f in m.registries["items"].rows}
+        self.assertEqual((items["launch.speed"].kind, items["launch.lift"].kind, items["launch.speed"].applies), ("float", "float", "now"))
 
 
 if __name__ == "__main__":

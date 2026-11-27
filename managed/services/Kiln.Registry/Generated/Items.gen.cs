@@ -80,6 +80,9 @@ public sealed partial class ItemEntry : IRegistryEntry
     /// <summary>The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once.</summary>
     [RegistryField("items.comfort", RegistryApplies.Now, JoinedClient = "now")]
     public int Comfort { get => RegistryCells.Int(_c, ItemFields.Comfort, _i); set => RegistryCells.Set(_c, ItemFields.Comfort, _i, value); }
+
+    /// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it.</summary>
+    public ItemLaunch Launch => new(_c, _i);
 }
 
 /// <summary>The item's level range. New copies are made inside it; a save load clamps existing copies into it.</summary>
@@ -218,6 +221,23 @@ public sealed partial class ItemFuel
     public global::System.TimeSpan BurnTime { get => RegistryCells.Time(_c, ItemFields.FuelBurnTime, _i); set => RegistryCells.Set(_c, ItemFields.FuelBurnTime, _i, value); }
 }
 
+/// <summary>What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
+public sealed partial class ItemLaunch
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal ItemLaunch(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The forward speed: how fast a projectile or a throw leaves (0: the item launches nothing at a speed of its own).</summary>
+    [RegistryField("items.launch.speed", RegistryApplies.Now, JoinedClient = "now")]
+    public double Speed { get => RegistryCells.Double(_c, ItemFields.LaunchSpeed, _i); set => RegistryCells.Set(_c, ItemFields.LaunchSpeed, _i, value); }
+
+    /// <summary>The upward part of the launch: the arc of a throw (0 for spells and arrows, which fly straight).</summary>
+    [RegistryField("items.launch.lift", RegistryApplies.Now, JoinedClient = "now")]
+    public double Lift { get => RegistryCells.Double(_c, ItemFields.LaunchLift, _i); set => RegistryCells.Set(_c, ItemFields.LaunchLift, _i, value); }
+}
+
 /// <summary>The rarity a new copy gets when it does not roll one. Copies that exist keep theirs.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/items.md")]
 public enum RegistryRarity
@@ -279,4 +299,6 @@ internal static class ItemFields
     internal const int ManaCost = 0x00010024;
     internal const int FuelBurnTime = 0x00010025;
     internal const int Comfort = 0x00010026;
+    internal const int LaunchSpeed = 0x00010027;
+    internal const int LaunchLift = 0x00010028;
 }

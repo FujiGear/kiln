@@ -415,6 +415,26 @@
       "formula": "gear.armor",
       "clientNeeds": true,
       "evidence": "docs/re/items.md: apply_armor per equipment slot per pass"
+    },
+    "launch.speed": {
+      "paths": [
+        "equipment.placedEntityLocalSpawnVelocity.z"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md sections 2 and 11: actor_spawn_entity 0x454f0 (server f0d824be, svn 1287369) hands its command builder 0x3f6a0 the used item's and the ammunition's equipment.placedEntityLocalSpawnVelocity (+0x430) at every spawn event that takes the item's projectile (the ammunition's when it is not zero); 209 items launch straight ahead (z only), 51 throws add an upward part (y)"
+    },
+    "launch.lift": {
+      "paths": [
+        "equipment.placedEntityLocalSpawnVelocity.y"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md sections 2 and 11: actor_spawn_entity 0x454f0 (server f0d824be, svn 1287369) hands its command builder 0x3f6a0 the used item's and the ammunition's equipment.placedEntityLocalSpawnVelocity (+0x430) at every spawn event that takes the item's projectile (the ammunition's when it is not zero); 209 items launch straight ahead (z only), 51 throws add an upward part (y)"
     }
   }
 }

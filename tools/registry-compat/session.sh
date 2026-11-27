@@ -8,7 +8,9 @@
 #   full  the same with the registry section and the C# edit; registry-mixed-test hot-reloads its packs three times
 #         (section edited, removed, restored), registry-compat-test dumps at the world load and after each reload.
 # dev.32: the older mod's pack also edits a creature template, an arsenal and a perk through the old gamedata sections, and the
-# section edits them through the creatures, arsenals and perks registries (the fields allowed in the old-vs-full diff).
+# section edits them through the creatures, arsenals and perks registries (the fields allowed in the old-vs-full diff); since
+# round 2 also a burn's buff record, the Fireball cast, its projectile's template and its spell item (buffs, abilities, impacts,
+# items.launch).
 # Then compat.py: every resource of the registries' types is byte-identical to the game's archive (a Kiln-off boot) except
 # keen::BalancingTable (the old patch and the registry's boot writes); old vs full differ only in the fields the registry
 # edits; the dump after the section's removal equals the old-only one but for the C# edit (no residue); the restored one
@@ -63,7 +65,14 @@ step python3 -I "$C" diff --before "$O1" --after "$F1" --allow "$BAL" \
   --allow-field templates:Enemy_Vukah_Melee.Enemy01BehaviorState.combatCommitmentSetup.view.range \
   --allow-field arsenals:e30312e7-9749-4329-8bfd-469a295747b5.attacks[0].description.maxRange \
   --allow-field perks:Perk_Armor_Fog.perkArmorSetup.distribution.fog \
-  --allow-field skills:0x4475e8dd.costs
+  --allow-field skills:0x4475e8dd.costs \
+  --allow-field buffs:buff_748645cd.defaultLifeTime --allow-field buffs:buff_748645cd.impactValues.0xfe2ff8bc \
+  --allow-field buffs:buff_748645cd.impactValues.InitialWaitTime \
+  --allow-field sequences:Attack_Player_Staff_FixedAnim_Fireball_fast.length \
+  --allow-field "sequences:Attack_Player_Staff_FixedAnim_Fireball_fast.events[7].time" \
+  --allow-field "sequences:Attack_Player_Staff_FixedAnim_Fireball_fast.events[11].time" \
+  --allow-field templates:Projectile_Player_Staff_Fireball_1.LifeTime.lifeTime \
+  --allow-field items:Ammo_T1_Spell_Fire_Ball_lvl10.equipment.placedEntityLocalSpawnVelocity.z
 step python3 -I "$C" diff --before "$O1" --after "$OUTD/full/dump-3.json" --allow "$BAL" --allow-field items:Material_T1_Plant_Fibre.maxStackSize
 step python3 -I "$C" diff --before "$F1" --after "$OUTD/full/dump-4.json"
 say "session over: $([[ $rc == 0 ]] && echo PASS || echo FAIL)"

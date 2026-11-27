@@ -136,6 +136,19 @@ class HintsTest(unittest.TestCase):
         self.assertIn(("keen::ItemInfo", "impactvalues.manacost", "items.manaCost", False), paths)
         self.assertIn(("keen::ItemInfo", "impactvalues.staminacost", "items.staminaCost", False), paths)
 
+    def test_a_config_by_program_or_the_one_shown_is_named_by_its_config_ids(self):
+        # dev.32 round 2: buffs.tick.interval's config comes from the buff's program: a pack's "impactValues.0x765574f2" (the
+        # burn's wait) is that field's; the program reference (its second path) is no member of the field, and the forms "shown"
+        # and "program" are no config name a pack writes
+        paths = rows(rg.render_hints(rg.load(REPO), REPO), "Paths")
+        buff = [r for r in paths if r[0] == "keen::BuffType"]
+        self.assertIn(("keen::BuffType", "impactvalues.0x765574f2", "buffs.tick.interval", False), buff)
+        self.assertIn(("keen::BuffType", "impactvalues.0xe21b4b72", "buffs.tick.interval", False), buff)
+        self.assertFalse([r for r in paths if r[1].split(".")[0] == "impact" and r[2] == "buffs.tick.interval"], buff)
+        self.assertFalse([r for r in paths if r[1].endswith((".shown", ".program"))])
+        # an enum config by its id (impacts.pushBack)
+        self.assertIn(("keen::ecs::TemplateResource", "impactconfiguration.configvalues.0xe5254945", "impacts.pushBack", False), paths)
+
     def test_a_later_registry_is_picked_up_from_its_schema_and_regmap(self):
         root = tree_with((CREATURES, CREATURES_MAP), (LIMITS, LIMITS_MAP))
         try:

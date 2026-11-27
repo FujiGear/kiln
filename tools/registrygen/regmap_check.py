@@ -48,6 +48,9 @@ TEMPLATE = "keen::ecs::TemplateResource"  # a template's paths start at one of i
 PART = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)((?:\[[^\[\]]+\])*)$")
 SELECTOR = re.compile(r"\[([^\[\]]+)\]")
 FIRST_EVENT_TIME = re.compile(r"\[[^\[\]#]+#0\]\.time$")
+# an impactConfig "program" row's programs: a program's GUID (kiln.content's guid_text, lower case) -> a config id
+GUID_TEXT = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+CONFIG_ID = re.compile(r"^0x[0-9a-f]{8}$")
 
 
 def split_path(dotted):
@@ -414,6 +417,19 @@ def check_conv(db, q, conv, types, row, spec):
             want(i, is_num, "a number")
     elif conv == "impactConfig":
         want(0, lambda r: r["name"] == "keen::impact::Configurations", "the impact configurations")
+        # dev.32 (buffs.tick.interval): "config": "program" takes the config id from "programs", by the entry's Impact program
+        # (the reference the second path names), as the native loader does (regmap.cpp load_common)
+        progs = row.get("programs")
+        if row.get("config") == "program":
+            want(1, lambda r: r["kind"] == K_OBJECT_REF, "the entry's program (an object reference) second")
+            if not isinstance(progs, dict) or not progs:
+                errs.append(f"{q}: a program config row maps each program it knows to its config id (\"programs\")")
+            else:
+                for g, cid in progs.items():
+                    if not GUID_TEXT.match(g) or not isinstance(cid, str) or not CONFIG_ID.match(cid):
+                        errs.append(f"{q}: programs maps a program's GUID (lower case) to a config id (0x and 8 hex digits): {g!r}: {cid!r}")
+        elif progs is not None:
+            errs.append(f"{q}: programs is for a row whose config is \"program\"")
     elif conv == "list":
         if want(0, lambda r: r["kind"] in ARRAYS, "an array"):
             if rs[0]["kind"] == K_STATIC_ARRAY and spec.get("maxItems") and rs[0].get("count") and spec["maxItems"] > rs[0]["count"]:
