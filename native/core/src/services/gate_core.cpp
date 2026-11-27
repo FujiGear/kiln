@@ -1911,7 +1911,9 @@ struct Gate::Impl {
     }
 
     // the journal is over its bounds: compact closed records (no hold, the field no longer the mods'), then drop the
-    // oldest of those (counted); records with holds are never dropped (the hold limit bounds them)
+    // oldest of those (counted); records with holds are never dropped (the hold limit bounds them). One pass makes room
+    // for an eighth of the bounds: a pass per new record once the journal is full would cost O(n log n) per record
+    // (seconds per step on a busy server)
     void compact(World& W, Cell* keep) {
         std::vector<Cell*> closed;
         for (auto& [k, c] : W.cells)
@@ -1924,6 +1926,8 @@ struct Gate::Impl {
             ++W.stats.journal_compacted;
         }
         if (W.journal_cells <= cfg.journal_records && W.journal_bytes <= cfg.journal_bytes) return;
+        const size_t lo_records = cfg.journal_records - cfg.journal_records / 8;
+        const size_t lo_bytes = cfg.journal_bytes - cfg.journal_bytes / 8;
         std::vector<Cell*> cand;
         for (auto& [k, c] : W.cells)
             if (&c != keep && c.journal && c.holds.empty()) cand.push_back(&c);
@@ -1933,9 +1937,12 @@ struct Gate::Impl {
             return a->touched < b->touched;
         });
         for (Cell* c : cand) {
-            if (W.journal_cells <= cfg.journal_records && W.journal_bytes <= cfg.journal_bytes) break;
-            for (const OwnerRow& r : c->rows) if (r.orphan && W.orphans) --W.orphans;
-            W.journal_bytes -= std::min(W.journal_bytes, sizeof(Cell) + c->rows.size() * sizeof(OwnerRow));
+            if (W.journal_cells <= lo_records && W.journal_bytes <= lo_bytes) break;
+            for (const OwnerRow& r : c->rows) {
+                if (r.orphan && W.orphans) --W.orphans;
+                if (r.orphan && r.deadline == kInfTurn && W.waiting) --W.waiting;
+            }
+            W.journal_bytes -= std::min(W.journal_bytes, journal_cost(*c));  // what journal_touch and row_of_locked added
             --W.journal_cells;
             ++W.stats.journal_dropped;
             const CellKey ck = c->key;

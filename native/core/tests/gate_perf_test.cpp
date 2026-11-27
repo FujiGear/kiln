@@ -3,9 +3,10 @@
 // binders whose reads and writes cost next to nothing, so the numbers are the Gate's own share. Built -O2, no
 // sanitizers. Cases: an idle turn (no mod uses the Gate: the compat set's case), 2,000 ONCE writes per step over 2,000
 // entities, 10,000 step-cadence holds (the 0.5 ms hold budget round-robins them), the enqueue cost per write, 50,000 frame
-// reads per step over 5 owners. Prints median / p99 / max per step and checks the 9.1 targets that apply on the host:
-// idle turn under 0.3 ms median (it is microseconds), ONCE 2,000/step under the 1.0 ms turn budget median, holds within
-// their budget plus one check. Run by test-gate-perf.sh; the output goes to the lane's report.
+// reads per step over 5 owners, the journal at its bound (1,000 new records per step). Prints median / p99 / max per step
+// and checks the 9.1 targets that apply on the host: idle turn under 0.3 ms median (it is microseconds), ONCE 2,000/step
+// under the 1.0 ms turn budget median, holds within their budget plus one check, the journal at its bound within the turn
+// budget. Run by test-gate-perf.sh; the output goes to the lane's report.
 #include "gate_test_support.h"
 
 #include <algorithm>
@@ -147,6 +148,38 @@ int main() {
         }
         line("50,000 frame reads/step (5 owners)", d);
         std::printf("perf %-44s %8.1f ns per read (lease bookkeeping + fake lookup)\n", "frame read", d.pct(0.5) * 1000.0 / 50000.0);
+    }
+    // 5. the journal at its bound (review of G1a): 1,000 new records per step once 50,000 are kept; each new record past
+    // the bound drops the oldest closed ones, which must not cost a pass over the whole journal per record
+    {
+        Setup s(62000);
+        s.g->config().journal_records = 50000;
+        std::vector<KilnOwner> owners;
+        for (int i = 0; i < 4; ++i) owners.push_back(s.core.make("mod:j" + std::to_string(i)));
+        uint64_t next = 1;
+        auto put = [&](int n) {
+            for (int i = 0; i < n; ++i, ++next) {
+                KilnGateWrite w = wr(s.cr.field(0), Creatures::key(next), vi(7));
+                uint64_t t = 0;
+                s.g->write(owners[next % 4], &w, &t);
+            }
+        };
+        while (next <= 50000) {
+            put(10000);
+            for (int i = 0; i < 400 && s.g->stats(0).queued; ++i) s.turn();
+        }
+        Dist d;
+        for (int step = 0; step < 10; ++step) {
+            put(1000);
+            d.us.push_back(s.turn());
+        }
+        for (int i = 0; i < 30 && s.g->stats(0).queued; ++i) d.us.push_back(s.turn());
+        line("journal at its bound: 1,000 new records/step", d);
+        const auto st = s.g->stats(0);
+        std::printf("perf %-44s %zu waiting, %llu dropped, %zu cells\n", "journal at its bound", st.queued,
+                    static_cast<unsigned long long>(st.journal_dropped), st.cells);
+        check(st.queued == 0 && d.pct(0.5) < 1500, "journal at its bound: 1,000 new records/step drain within the turn budget (" +
+                                                       std::to_string(st.queued) + " waiting)");
     }
     return finish("gate_perf_test");
 }
