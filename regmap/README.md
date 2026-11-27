@@ -86,7 +86,7 @@ zeros with its mapped leaves; elements that hold data of their own are refused; 
 | ref | [the 32-bit id, the reference (GUID)], kept in step; or [the reference] alone | an entry's Kiln id |
 | refList | [the array of references, the array of ids], kept in step | a list of Kiln ids |
 | formula | the members the formula reads and writes; `formula` names it (formulas.h) | the Kiln number (tooltip power, armour) |
-| impactConfig | the impact configurations; `config` names the configuration, or `shown`: the entry's one whole-number or fractional configuration (its tooltip's value; the id differs per entry: perks.value) | the number |
+| impactConfig | the impact configurations; `config` names the configuration (an alias or `0x<id>`), or `shown`: the entry's one whole-number or fractional configuration (its tooltip's value; the id differs per entry: perks.value, buffs.magnitude), or `program` (dev.32): [the configurations, the entry's Impact program reference], `programs` mapping each program Kiln has read (its GUID, lower case) to the config id its value is in (buffs.tick.interval; an entry of another program, or without that config, has none) | the number, a time (a TimeImpactConfig) or, with `values`, an enum's Kiln name (impacts.pushBack) |
 | list | the array (blob or static) | a list; its elements' fields have rows of their own (`inputs[].count`) |
 | stackCount | the count members of the element's alternatives (item stack, input category) | the count |
 | inventoryWalk | the root group: stacks first, then each child group, depth first | the table's entries in walk order |
@@ -275,7 +275,9 @@ the record says how many, e.g. `"notInWorld": "3 entries not in the lab's world 
 difference between the counts and the export, a kind name kilnctl does not know, or a missing export counts as unknown and
 leaves the row unproven. Evidence is required only for the kinds
 the build has (coordinator ruling, 2026-11-23): Sint32 configs need a Sint32 whole-number round trip and a fractional Sint32
-probe refused without changing the value or bytes; float configs need a float-config fractional round trip. A kind with no
+probe refused without changing the value or bytes; float configs need a float-config fractional round trip; since dev.32 round 2
+time configs (`"time"`, the raw value in nanoseconds) and enum configs (`"enum"`, the raw value the game's name) need one round
+trip each, and a row of number configs records no time or enum kind. A kind with no
 entry is recorded in the record's `"kinds"` as "none on this build" and does not block the row (a later build that has it
 must prove it); an `unknown` entry, or a suite without counts (all three cases are then required), leaves the row unproven. Refusal samples carry `configKind: "sint32"`, `expectRefused: true`,
 `refused: true`, `refusalCode: "not_exact"` and `refusalReason`; the code is emitted only for a native REFUSED outcome
