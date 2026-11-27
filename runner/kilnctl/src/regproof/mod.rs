@@ -360,6 +360,8 @@ fn unproven_reason(missing: &[String]) -> String {
         (roundtrip::MISSING_UNKNOWN, "the lab could not tell how this build stores some of these values"),
         (roundtrip::MISSING_SINT32, "whole-number values and the refusal of fractions are not proven on this build yet"),
         (roundtrip::MISSING_FLOAT, "fractional values are not proven on this build yet: no lab round trip of a fractional cost"),
+        (roundtrip::MISSING_TIME, "times are not proven on this build yet: no lab round trip of one"),
+        (roundtrip::MISSING_ENUM, "named values are not proven on this build yet: no lab round trip of one"),
         (roundtrip::MISSING_KINDS, "the lab did not count how this build stores these values yet"),
     ];
     if let Some((_, why)) = config.iter().find(|(m, _)| has(m)).filter(|_| !no_sample) {
