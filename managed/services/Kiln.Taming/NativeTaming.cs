@@ -293,7 +293,10 @@ public static class NativeTaming
 
     /// <summary><see cref="PetStep(EntityId)"/> made on behalf of <paramref name="by"/>: the step the game counts from it is
     /// <paramref name="by"/>'s (<see cref="NativeTamingProgressEvent.By"/>, and <see cref="NativeTamingState.TamedBy"/> when
-    /// it tames), as a player's own petting is theirs. Since 0.2.0-dev.32.</summary>
+    /// it tames), as a player's own petting is theirs. <paramref name="by"/> is a player in game now (the same person, by
+    /// Steam id or character, the step names as they are now); one who is not (who left, or never joined) is refused
+    /// (<c>OwnerOffline</c>) and nothing is played: a step is never credited to a player who is not there. Since
+    /// 0.2.0-dev.32.</summary>
     /// <exception cref="ArgumentException"><paramref name="by"/> is none.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
@@ -303,10 +306,14 @@ public static class NativeTaming
     public static NativeStepResult PetStep(EntityId creature, PlayerRef by)
     {
         if (by.IsNone) throw new ArgumentException("no player to make the step for", nameof(by));
+        Services.RequireTickThread("NativeTaming.PetStep");
+        NativeTamingRuntime.Require("NativeTaming.PetStep");
+        if (NativeTamingRuntime.InGame(by) is not { } who)
+            return new NativeStepResult(false, $"OwnerOffline: {by} is not in game; a step is made only for a player who is there");
 #pragma warning disable KILNX002
         var r = PetStep(creature);
 #pragma warning restore KILNX002
-        if (r.Ok) NativeTamingRuntime.Petted(creature, by);
+        if (r.Ok) NativeTamingRuntime.Petted(creature, who);
         return r;
     }
 
@@ -584,6 +591,15 @@ internal static class NativeTamingRuntime
 
     /// <summary>A mod's PetStep for a player: the step the game counts from it is theirs.</summary>
     internal static void Petted(EntityId creature, PlayerRef by) => Pending[creature] = (by, World.Now);
+
+    /// <summary>The player in game now who is <paramref name="who"/> (the same ref, or the same person by Steam id or
+    /// character, with the entity of now); null when they are not in game.</summary>
+    internal static PlayerRef? InGame(PlayerRef who)
+    {
+        foreach (var (_, p) in World.PlayersInGame())
+            if (!p.IsNone && (p == who || p.IsSamePerson(who))) return p;
+        return null;
+    }
 
     internal static void Reset()
     {

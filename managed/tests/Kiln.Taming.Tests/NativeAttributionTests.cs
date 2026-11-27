@@ -227,4 +227,26 @@ public sealed class NativeAttributionTests : IDisposable
     [InlineData("game:a*b")]
     public void A_hook_names_a_creature_id(string id) =>
         Assert.Throws<ArgumentException>(() => NativeTaming.Hook(id, new NativeTamingHook()));
+
+    // ---- review of TAME-2 ----
+
+    // PetStep for a player names who made the step, and the step is credited to them (TamedBy, a mod's reward). A mod
+    // could name anyone: a player who left, one who never joined (a made-up PlayerRef). A step is made only for a player
+    // who is in game now; another is refused (OwnerOffline, as Taming says of a player not in game) and nothing is played.
+    [Fact]
+    public void PetStep_for_a_player_who_is_not_in_game_is_refused_and_nothing_is_played()
+    {
+        _w.Set(Dog, NativeTamingRuntime.StateEat, bait: 77);
+        Tick();
+        var made = new PlayerRef(76561198000000099, Guid.Parse("00000000-0000-0000-0000-000000000099"), new EntityRef(new EntityId(99), 1));
+        var r = NativeTaming.PetStep(Dog, made);
+        Assert.False(r.Ok);
+        Assert.StartsWith("OwnerOffline", r.Reason);
+        _w.InGame.RemoveAll(x => x.Player == OtherRef);          // Other left
+        Assert.StartsWith("OwnerOffline", NativeTaming.PetStep(Dog, OtherRef).Reason);
+        Assert.Empty(_w.Played);
+        // the bot, named by an older session entity of theirs: the step is theirs as they are in game now
+        Assert.True(NativeTaming.PetStep(Dog, BotRef with { Entity = new EntityRef(new EntityId(55), 9) }).Ok);
+        Assert.Equal((PlayerRef?)BotRef, Step(1).By);
+    }
 }
