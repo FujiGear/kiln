@@ -300,7 +300,9 @@ public static class NativeTaming
     /// <exception cref="ArgumentException"><paramref name="by"/> is none.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
-    [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
+    /// <remarks>A normal API (owner 11-27): the server side is lab-proven (docs/re/taming.md 9.4). What a player's game draws
+    /// of the step (the animal's pet animation) is still unseen in a real client, which is why
+    /// <see cref="PetStep(EntityId)"/>, with nobody named, stays experimental (KILNX002).</remarks>
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
     public static NativeStepResult PetStep(EntityId creature, PlayerRef by)

@@ -341,4 +341,15 @@ public sealed class NativeAttributionTests : IDisposable
         Tick();
         Assert.Equal("my-mod:fox", Assert.Single(seen).CreatureId);
     }
+
+    // owner 11-27: PetStep for a player is a normal API (no KILNX002): its server side is lab-proven, and a mod uses it to
+    // name who made a step. PetStep(creature), the one with nobody named, stays experimental until a real client shows it.
+    [Fact]
+    public void PetStep_for_a_player_is_not_experimental_and_PetStep_alone_still_is()
+    {
+        static bool Experimental(params Type[] args) => typeof(NativeTaming).GetMethod(nameof(NativeTaming.PetStep), args)!
+            .GetCustomAttributes(typeof(System.Diagnostics.CodeAnalysis.ExperimentalAttribute), false).Length > 0;
+        Assert.False(Experimental(typeof(EntityId), typeof(PlayerRef)));
+        Assert.True(Experimental(typeof(EntityId)));
+    }
 }

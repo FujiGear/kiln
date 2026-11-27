@@ -497,7 +497,7 @@ override Kiln.NativeTamingHook.ToString() -> string!
 static Kiln.NativeTamingHook.operator !=(Kiln.NativeTamingHook? left, Kiln.NativeTamingHook? right) -> bool
 static Kiln.NativeTamingHook.operator ==(Kiln.NativeTamingHook? left, Kiln.NativeTamingHook? right) -> bool
 const Kiln.NativeTaming.ObserveCapability = "taming.native_observe" -> string!
-[KILNX002]static Kiln.NativeTaming.PetStep(Kiln.EntityId creature, Kiln.PlayerRef by) -> Kiln.NativeStepResult!
+static Kiln.NativeTaming.PetStep(Kiln.EntityId creature, Kiln.PlayerRef by) -> Kiln.NativeStepResult!
 static Kiln.NativeTaming.Hook(string! creature, Kiln.NativeTamingHook! hook) -> System.IDisposable!
 Kiln.TamingCostView.Item.get -> Kiln.ItemId
 Kiln.TamingCostView.Item.init -> void
