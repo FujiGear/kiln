@@ -314,11 +314,30 @@ void write_pack(const std::string& rel, const std::string& text) {
     if (!file) throw std::runtime_error("cannot write pack fixture " + path.string());
 }
 
+// Effect replay (J3c): a replayed package's stand-in input, as the stage's plan_replay makes it (replay.cpp replay_batch: one
+// absolute edit per recorded field, stand_in and yield), put in front of every mod by stage().
+std::vector<registry::ModInput> g_front;
+registry::ModInput stand_in(const std::string& mod, const std::vector<std::pair<registry::FieldRef, registry::json>>& fields) {
+    registry::json edits = registry::json::array();
+    for (const auto& [ref, value] : fields)
+        edits.push_back({{"registry", ref.registry}, {"select", {{"id", ref.id}}}, {"field", ref.field}, {"op", value}});
+    const registry::json doc = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "replay/" + mod + ".json"}, {"edits", edits}};
+    registry::ModInput in;
+    in.id = mod;
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string err;
+    if (!registry::parse_batch(doc, registry_schema(), &b, &refused, &err) || !refused.empty()) throw std::runtime_error("stand-in batch: " + err);
+    for (registry::Edit& e : b.edits) e.stand_in = true, e.yield = true;
+    in.batches.push_back(std::move(b));
+    return in;
+}
+
 // What S11 does at resources-ready: lower the sections, compose, install.
 void stage(const std::vector<PackFile>& files) {
     for (const auto& [rel, text] : g_files) write_pack(rel, text);
     const registry::Schema& sc = registry_schema();
-    std::vector<registry::ModInput> mods;
+    std::vector<registry::ModInput> mods = g_front;
     for (const RegistrySection& s : registry_sections(files, sc)) {
         auto it = std::find_if(mods.begin(), mods.end(), [&](const registry::ModInput& m) { return m.id == s.mod; });
         if (it == mods.end()) mods.push_back({}), it = mods.end() - 1, it->id = s.mod;
@@ -327,6 +346,7 @@ void stage(const std::vector<PackFile>& files) {
     }
     RegistryLive in;
     in.schema = std::make_shared<const registry::Schema>(sc);
+    in.on_world_thread = [](uint32_t) { return true; };  // a world begun (J3c's case): every call is on its thread here
     in.regmap = g_regmap;
     in.base = base();
     in.mods = mods;
@@ -656,6 +676,80 @@ void lazy_decode_reads_pristine_bytes() {
     check(reset.bytes(key, 1 << 20, &again, &why) == KILN_OK && again == before, "no stale original outlives the store's slots");
 }
 
+// J3c 1: effect replay vs data packs on a live field. A replayed package's value stands where its archive value stood (D1,
+// adding-a-registry.md section 1: registry edits sit above the older writers, and those above other loaders' archive values):
+// below every data pack. A pack's relative op is computed on it, as on the package's own archive value (kiln.content computes
+// a pack's op on the value below every pack); a pack's absolute value wins over it; registry edits compose over the packs as
+// before; a pack reload keeps it; the report lists the stand-in below the packs and says the pack's value lies over it.
+void stand_in_below_data_packs() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"};
+    KilnApi api{};
+    api.owner_create = [](KilnStr) -> KilnOwner { static KilnOwner next = 300; return ++next; };
+    struct Restore {
+        ~Restore() { g_api = nullptr, g_front.clear(); }
+    } restore;
+    auto writers = [&](const registry::json& row) {
+        std::string s;
+        for (const auto& w : row.at("writers")) s += w.value("kind", "") + ":" + w.value("mod", w.value("who", "")) + (w.value("standIn", false) ? "(standIn)" : "") + " ";
+        return s;
+    };
+    auto field_row = [&](const registry::FieldRef& ref) {
+        const auto doc = registry::report_json(registry_schema(), g_last_report, {});
+        for (const auto& row : doc.at("fields"))
+            if (row.at("registry") == ref.registry && row.at("id") == ref.id && row.at("field") == ref.field) return row;
+        throw std::runtime_error("missing report row for " + ref.text());
+    };
+    // the stand-in alone: its recorded 25 over the game's 10
+    world();
+    g_api = &api;
+    g_front = {stand_in("replay.sf.betterstacks", {{wood, 25}})};
+    g_files.clear();
+    stage({});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_all_packs({});
+    registry_live_publish();
+    check(at<uint32_t>(WOOD_AT) == 25, "the replayed value is written (" + std::to_string(at<uint32_t>(WOOD_AT)) + ")");
+    // a relative pack: computed on the replayed value (25 x4 = 100), as it was on the package's archive value
+    world();
+    g_files = {{"bigstacks/content/a.json", R"({"items":{"Material_T1_Wood_Logs":{"maxStackSize":{"mul":4}}}})"}};
+    auto files = files_of({{"bigstacks", "bigstacks/content/a.json"}});
+    stage(files);
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_all_packs(files);
+    registry_live_publish();
+    check(at<uint32_t>(WOOD_AT) == 100, "a pack's x4 composes on the replayed 25 below it: " + std::to_string(at<uint32_t>(WOOD_AT)) + " (the stand-in sat above the pack)");
+    // a pack's absolute value wins over the replayed one; a registry mod's x2 composes on the pack's
+    world();
+    g_files = {{"oldstacks/content/a.json", R"({"items":{"Material_T1_Wood_Logs":{"maxStackSize":30}}})"},
+               {"m/content/a.json", R"({"registry":{"alter":[{"registry":"items","select":{"id":"game:material_t1_wood_logs"},"field":"maxStack","op":{"mul":2}}]}})"}};
+    files = files_of({{"oldstacks", "oldstacks/content/a.json"}, {"m", "m/content/a.json"}});
+    stage(files);
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_all_packs(files);
+    registry_live_publish();
+    check(at<uint32_t>(WOOD_AT) == 60, "the pack's 30 over the replayed 25, the registry's x2 over that: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    const registry::json row = field_row(wood);
+    const std::string w = writers(row);
+    const size_t si = w.find("replay.sf.betterstacks(standIn)"), pi = w.find("oldPack"), ri = w.find("registry:m ");
+    check(si != std::string::npos && pi != std::string::npos && ri != std::string::npos && si < pi && pi < ri,
+          "registry.json lists the stand-in below the pack, the registry mod above: " + w);
+    check(row.value("result", registry::json()) == 60, "with the result: " + row.dump());
+    bool said = false;
+    for (const registry::Line& l : g_last_report.lines)
+        said = said || (l.field == wood && l.loser == "replay.sf.betterstacks" && l.text.find("lies over the replayed value") != std::string::npos);
+    check(said, "a line says the pack's value lies over the replayed one");
+    // a pack reload keeps the stand-in under the packs
+    g_files["oldstacks/content/a.json"] = R"({"items":{"Material_T1_Wood_Logs":{"maxStackSize":{"mul":3}}}})";
+    write_pack("oldstacks/content/a.json", g_files["oldstacks/content/a.json"]);
+    apply_all_packs(files);
+    registry_live_publish();
+    check(at<uint32_t>(WOOD_AT) == 150, "after a reload: 25 x3 x2 = " + std::to_string(at<uint32_t>(WOOD_AT)));
+    files = files_of({{"m", "m/content/a.json"}});
+    apply_all_packs(files);
+    registry_live_publish();
+    check(at<uint32_t>(WOOD_AT) == 50, "the pack removed: 25 x2 = " + std::to_string(at<uint32_t>(WOOD_AT)));
+}
+
 int main() {
     g_registry_stack_guard = [](std::string*) { return true; };  // the host has no game code to patch: the guard as on a build that has it
     g_pack_root = std::filesystem::path(std::getenv("KILN_OUT")) / "content-tests/registry-live-review-packs";
@@ -673,7 +767,8 @@ int main() {
                                                          {"L3 pack_write_lost_on_detection", &pack_write_lost_on_detection},
                                                          {"L4 report_written_outside_the_store_lock", &report_written_outside_the_store_lock},
                                                          {"L4 pack_read_outside_the_store_lock", &pack_read_outside_the_store_lock},
-                                                         {"NS1 lazy_decode_reads_pristine_bytes", &lazy_decode_reads_pristine_bytes}};
+                                                         {"NS1 lazy_decode_reads_pristine_bytes", &lazy_decode_reads_pristine_bytes},
+                                                         {"J3c stand_in_below_data_packs", &stand_in_below_data_packs}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

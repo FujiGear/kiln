@@ -203,6 +203,9 @@ struct Result {
     std::vector<EntryRef> added, removed;
     std::map<EntryRef, EntryDefinition> definitions;
     std::map<EntryRef, EntryRemoval> removals;
+    // The live back-end's (J3c): a replayed package (its stand-in mod id) taken out of this world whole, and why (a field of it
+    // its saves check refuses, or one it cannot write here); registry.json "replay" says it is refused in this world.
+    std::map<std::string, std::string> stand_ins_out;
 };
 
 Result compose(const Schema& schema, const BaseModel& base, const std::vector<OldWrite>& old, const std::vector<ModInput>& mods);

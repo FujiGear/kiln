@@ -771,7 +771,16 @@ decision D6: mechanism, not policy).
   edit never makes another mod's `exclusive` edit a conflict or its `yield` edit stand back. The package's value lay below
   Kiln's older paths, and so does the stand-in: a field an old boot document of a Kiln mod sets keeps that document's value
   (the row says how many), and a package whose field an old boot document changes relatively (it composed on the package's
-  own value) is refused whole. kiln.log says so as a warning, and `registry.json` `replay` lists it (`replayed`, its fields,
+  own value) is refused whole. On a live field the stand-in stands below every data pack too (next release): it is a layer
+  of kiln.content's own, in a band below every pack's, put at each world's load before the packs apply, so a data pack's
+  absolute value wins over it and a pack's or code's relative change (`mul`, `add`, `raiseOnly`, a condition) is computed
+  on it, as kiln.content computed it on the package's own archive value; registry edits compose over the packs as before.
+  The order is the one the registry guide gives every writer (later wins): the game's value, the package's (or its
+  stand-in), Kiln's older paths (boot documents, base rules, data packs), registry edits, `Content.*` code. Wood logs a
+  replayed BigStacks-style package set to 25 under a pack's `{"mul": 4}` are 100, as they were while its Lua ran; under a
+  pack's `30` and a registry mod's `{"mul": 2}`, 60. The Conflicts page lists the stand-in below the packs, with a line
+  (`oldstacks: content/a.json's value 30 lies over the replayed value of replay.sf.betterstacks (25)`). kiln.log says so as
+  a warning, and `registry.json` `replay` lists it (`replayed`, its fields,
   the build its effect was recorded on); its writer rows say `"standIn": true`. The start's plan keeps its edits (the
   input says `"standIn": true`), so a rollback to that plan brings them back as stand-ins with the plan, with no installed
   mod needed for them; a rolled-back start replays nothing else.

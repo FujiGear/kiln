@@ -680,6 +680,19 @@ bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = g_slots.find(addr);
     if (it == g_slots.end() || it->second.n != n) return false;
     std::memcpy(out, it->second.original, n);
+    // J3c: a replayed package's stand-in stands where its archive value stood, below every pack (content.h kStandInSeq)
+    for (const Layer& l : it->second.layers) {
+        if (l.seq >= kPackSeqFloor) break;
+        if (is_standin_seq(l.seq) && !l.eval) std::memcpy(out, l.bytes, n);
+    }
+    return true;
+}
+
+bool store_game_original(uintptr_t addr, uint8_t n, uint8_t* out) {
+    std::lock_guard lock(g_mu);
+    auto it = g_slots.find(addr);
+    if (it == g_slots.end() || it->second.n != n) return false;
+    std::memcpy(out, it->second.original, n);
     return true;
 }
 

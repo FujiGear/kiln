@@ -1665,6 +1665,60 @@ void save_checks_at_world_load() {
     g_registry_stack_guard = &fake_guard, g_guard_ok = true;
 }
 
+// J3c 2: a replayed package's live saves check at the world's load refuses the package whole, never one field of it: its
+// stand-in (effect replay) is all or nothing in every world, as at the stage. A narrower level range (refuse) or a lowered max
+// stack without the stack guard on one of its fields leaves every field of it the game's (the other one too), says so once
+// for the package, and the report knows the package is out of this world (registry.json replay says refused). With the guard,
+// both are written. A rest of the package that the saves never refuse is never written alone.
+registry::Batch stand_in_batch(const std::string& mod, const std::vector<std::pair<registry::FieldRef, registry::json>>& fields) {
+    registry::json edits = registry::json::array();
+    for (const auto& [ref, value] : fields)
+        edits.push_back({{"registry", ref.registry}, {"select", {{"id", ref.id}}}, {"field", ref.field}, {"op", value}});
+    const registry::json doc = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "replay/" + mod + ".json"}, {"edits", edits}};
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string err;
+    if (!registry::parse_batch(doc, registry_schema(), &b, &refused, &err) || !refused.empty()) throw std::runtime_error("stand-in batch: " + err);
+    for (registry::Edit& e : b.edits) e.stand_in = true, e.yield = true;
+    return b;
+}
+void stand_in_saves_whole() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, levels{"items", "game:sword_t2", "levels.max"};
+    const std::string mod = "replay.sf.betterstacks";
+    g_registry_stack_guard = &fake_guard;
+    auto run = [&](const std::vector<std::pair<registry::FieldRef, registry::json>>& fields) {
+        world();
+        stage({}, {stand_in_batch(mod, fields)});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+    };
+    // a raise of the stacks (no verdict) and a narrower level range (refuse): neither is written
+    g_guard_ok = true;
+    run({{wood, 25}, {levels, 12}});
+    check(at<uint32_t>(WOOD_AT) == 10 && at<uint32_t>(SWORD_AT + 0x14) == 15,
+          "one field's saves check refuses the package whole: the stacks stay the game's 10 (" + std::to_string(at<uint32_t>(WOOD_AT)) + "), the range 15 (" +
+              std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
+    size_t rows = 0;
+    for (const registry::Refusal& r : g_last_report.refused)
+        rows += r.mod == mod && r.reason.find("narrows the level range") != std::string::npos && r.reason.find("nothing of the package is replayed") != std::string::npos;
+    check(rows == 1, "one refusal row names the package, the field and why");
+    check(g_last_report.stand_ins_out.count(mod) && g_last_report.stand_ins_out.at(mod).find("narrows the level range") != std::string::npos,
+          "the report knows the package is out of this world (registry.json replay)");
+    bool kept = false;
+    for (const auto& [ref, fo] : g_last_report.fields)
+        for (const registry::ChainRow& c : fo.chain) kept = kept || (c.stand_in && c.mod == mod);
+    check(!kept, "and lists none of its rows");
+    // a lowered max stack without the stack guard: refused whole too
+    g_guard_ok = false;
+    run({{wood, 5}, {levels, 20}});
+    check(at<uint32_t>(WOOD_AT) == 10 && at<uint32_t>(SWORD_AT + 0x14) == 15, "without the guard the lowered stacks refuse the package whole, its wider range too");
+    // with the guard: both written
+    g_guard_ok = true, g_guard_calls = 0;
+    run({{wood, 5}, {levels, 20}});
+    check(at<uint32_t>(WOOD_AT) == 5 && at<uint32_t>(SWORD_AT + 0x14) == 20 && g_guard_calls > 0 && g_last_report.stand_ins_out.empty(),
+          "with the guard both are written, the guard on first (" + std::to_string(at<uint32_t>(WOOD_AT)) + ", " + std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
+}
+
 // dev.32 skills: a skill node's cost is kiln.gamedata's slot (the skills section's store kind): a pack's registry edit, a relative
 // edit over an older skills-section layer, a Manual live change read back and reverted, another writer's value kept and named
 // by its Kiln place, the range, a node missing from this world refused for that entry only, and the saves note of a raise.
@@ -1821,6 +1875,7 @@ int main() {
         {"live_transaction_foreign_revert", live_transaction_foreign_revert},
         {"live_transaction_points_and_revoke", live_transaction_points_and_revoke},
         {"save_checks_at_world_load", save_checks_at_world_load},
+        {"stand_in_saves_whole", stand_in_saves_whole},
         {"rolled_back_start_live", rolled_back_start_live},
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},
