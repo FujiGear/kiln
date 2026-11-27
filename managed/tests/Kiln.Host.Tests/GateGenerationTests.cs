@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: MIT
+using System.Text.Json.Nodes;
+using Kiln.Host;
+using Xunit;
+
+namespace Kiln.Host.Tests;
+
+// The Gate (DESIGN 3.3): a mod's generation from its kiln.mod.json (GateGeneration.cs), over the cases kiln.content's stage and
+// kiln-manage run too (native/services/content/tests/gate_generation_cases.json): the three readers must agree on every signal.
+public sealed class GateGenerationTests
+{
+    private static JsonNode Cases()
+    {
+        var dir = AppContext.BaseDirectory;
+        string? repo = null;
+        for (var i = 0; i < 12 && dir is not null; i++, dir = Path.GetDirectoryName(dir))
+            if (Directory.Exists(Path.Combine(dir, "native", "services", "content"))) { repo = dir; break; }
+        Assert.NotNull(repo);
+        return JsonNode.Parse(File.ReadAllText(Path.Combine(repo!, "native", "services", "content", "tests", "gate_generation_cases.json")))!;
+    }
+
+    [Fact]
+    public void EveryManifestCaseGivesTheSharedGeneration()
+    {
+        var cases = Cases();
+        Assert.Equal(GateGeneration.SwitchApi, cases["switchApi"]!.GetValue<string>());
+        var n = 0;
+        foreach (var c in cases["cases"]!.AsArray())
+        {
+            if (c!["manifest"] is not { } manifest) continue;  // native.json cases: kiln-manage and the core read those
+            var m = Manifest.Parse(manifest.ToJsonString());
+            Assert.True(GateGeneration.Of(m) == c["generation"]!.GetValue<int>(), $"case \"{c["name"]}\": generation {GateGeneration.Of(m)}");
+            n++;
+        }
+        Assert.True(n >= 20, $"{n} manifest cases");
+    }
+
+    [Fact]
+    public void GateAndKilnBuildApiAreRead()
+    {
+        var m = Manifest.Parse("""{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "gate": 1, "kilnBuild": {"version": "0.2.0-dev+20261128.0f0f0f0", "api": "0.2.29"}}""");
+        Assert.Equal(1, m.Gate);
+        Assert.Equal("0.2.29", m.BuiltWith?.Api);
+        Assert.Empty(m.Warnings);
+        var old = Manifest.Parse("""{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "kilnBuild": {"version": "0.2.0-dev+20261120.1a2b3c4"}}""");
+        Assert.Null(old.Gate);
+        Assert.Null(old.BuiltWith?.Api);
+        Assert.Equal(0, GateGeneration.Of(old));
+    }
+
+    [Fact]
+    public void ABadGateOrApiIsAWarningNeverARefusal()
+    {
+        var m = Manifest.Parse("""{"id": "m", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "gate": "yes", "kilnBuild": {"version": "0.2.0-dev", "api": "soon"}}""");
+        Assert.Null(m.Gate);
+        Assert.Null(m.BuiltWith?.Api);
+        Assert.Contains(m.Warnings, w => w.StartsWith("gate must be 0", StringComparison.Ordinal));
+        Assert.Contains(m.Warnings, w => w.StartsWith("kilnBuild.api must be", StringComparison.Ordinal));
+        Assert.Equal(0, GateGeneration.Of(m));
+    }
+
+    [Fact]
+    public void AModBuiltForTheGateCarriesGateInTheOrder()
+    {
+        var json = RegistryHost.OrderJson([("bigstacks", "1.5.0"), ("registry-mixed-test", "1.0.0")], null, null,
+            new HashSet<string>(StringComparer.Ordinal) { "bigstacks" });
+        Assert.Equal("""[{"mod":"bigstacks","version":"1.5.0","gate":1},{"mod":"registry-mixed-test","version":"1.0.0"}]""", json);
+        // an old set: the same text as before the Gate
+        Assert.Equal("""[{"mod":"a","version":"1"}]""", RegistryHost.OrderJson([("a", "1")], null, null, new HashSet<string>(StringComparer.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("0.2", "0.2.0")]
+    [InlineData(">=0.2.29 <0.3", "0.2.29")]
+    [InlineData("0.2.20 - 0.2.24 || >=0.2.29", "0.2.20")]
+    [InlineData("[0.2.29,0.3)", "0.2.29")]
+    [InlineData("<0.3", "0.0.0")]
+    [InlineData("0.2.x", "0.2.0")]
+    public void TheFloorOfARange(string range, string floor)
+    {
+        Assert.Equal(GateGeneration.Parse(floor), GateGeneration.Floor(range));
+    }
+}

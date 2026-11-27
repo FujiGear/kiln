@@ -76,6 +76,7 @@ internal sealed class Manifest
         "$schema", "id", "name", "version", "authors", "author", "description", "license", "url", "apiVersion", "side",
         "clients", "dependencies", "loadBefore", "loadAfter", "incompatible", "features", "entryAssembly", "entryType", "exports",
         "advanced", "native", "tests", "kilnBuild", "writes", "boot", "updates",
+        "gate",  // 0.2.0-dev.32 round 3: 0 or 1, the Gate's generation of the mod (Kiln.Sdk writes 1; GateGeneration.cs)
         "steamMessages",  // 0.2.0-dev.30.3: the mod opens its own Steam peer message leases (Kiln.Network's SteamMessages)
         "systems",  // dev.29 06a: {"replaces": [program names]}, a declaration for tools (Kiln.Systems); the host only accepts it
     ];
@@ -129,6 +130,11 @@ internal sealed class Manifest
 
     /// <summary>The Kiln build the mod was compiled against (<c>"kilnBuild"</c>, written by Kiln.Sdk); null when unknown.</summary>
     public KilnBuild? BuiltWith { get; init; }
+
+    /// <summary><c>"gate"</c> as written: 0 or 1, the Gate's generation of the mod (Kiln.Sdk writes 1 for every build with the
+    /// Gate's SDK; an author may write it). Null when absent or not 0 or 1 (a warning says so). The mod's generation is
+    /// GateGeneration.Of, which also reads <c>kilnBuild.api</c> and a data-only mod's apiVersion.</summary>
+    public int? Gate { get; init; }
 
     /// <summary>The component types the mod writes through kiln.world's tracked path (<c>"writes"</c>: short names such as
     /// <c>Fuel</c>; Kiln.Sdk adds the types the mod's code passes to <c>World.Write</c> and <c>World.Update</c>). The
@@ -236,6 +242,19 @@ internal sealed class Manifest
                 if (kb.ValueKind == JsonValueKind.Object && kb.TryGetProperty("version", out var kv) && kv.ValueKind == JsonValueKind.String)
                     builtWith = KilnBuild.From(kv.GetString(), kb.TryGetProperty("created", out var kc) && kc.ValueKind == JsonValueKind.String ? kc.GetString() : null);
                 if (builtWith == null) warnings.Add("kilnBuild must be {\"version\": \"<semver>+<build>\", \"created\": \"<UTC time>\"} (ignored)");
+                // the Gate: the mod API the mod compiled against (Kiln.Sdk since 0.2.0-dev.32 round 3); one that is not a version is left out
+                else if (kb.TryGetProperty("api", out var ka) && ka.ValueKind != JsonValueKind.Null)
+                {
+                    if (ka.ValueKind == JsonValueKind.String && SemVersion.TryParse(ka.GetString()!.Trim(), out _)) builtWith = builtWith with { Api = ka.GetString()!.Trim() };
+                    else warnings.Add("kilnBuild.api must be the mod API version the mod compiled against, e.g. \"0.2.29\" (ignored)");
+                }
+            }
+            // the Gate (0.2.0-dev.32 round 3): "gate": 0 or 1, never a reason to refuse a mod
+            int? gate = null;
+            if (root.TryGetProperty("gate", out var gt) && gt.ValueKind != JsonValueKind.Null)
+            {
+                if (gt.ValueKind == JsonValueKind.Number && gt.TryGetInt32(out var g) && g is 0 or 1) gate = g;
+                else warnings.Add("gate must be 0 (built before the Gate) or 1 (built for it) (ignored)");
             }
 
             // "native" (since 0.2.0-dev.32) is the newer name of "advanced": hooks, symbols and raw memory, the Native tier of
@@ -301,6 +320,7 @@ internal sealed class Manifest
                 SteamMessages = steamMessages,
                 Tests = ParseTests(root),
                 BuiltWith = builtWith,
+                Gate = gate,
                 Writes = writes,
                 WritesError = writesError,
                 Updates = updates,

@@ -57,6 +57,23 @@ newer than the player's Kiln; the stamp can:
 Order: the semantic version, then `created` when both sides have it, else the day. A runtime or mod built from a tree
 without git has no stamp, and nothing is compared before the load.
 
+## Built for the Gate (`gate`, since 0.2.0-dev.32 round 3)
+`"gate": 1` says the mod is built for the Gate (generation 1); `"gate": 0`, or no such signal, says it was built before it
+(generation 0). It decides one thing: the base of the mod's relative ops (`mul`, `add`, `raiseOnly`, `lowerOnly`) in registry
+edits, data pack sections and `Content.*` calls.
+- **Generation 0** (every mod built before the Gate): an op computes on the game's value, exactly as before, so the mod's numbers
+  stay what they were. BigStacks' x4 on wood logs gives 250 x 4 = 1000, even where another mod's registry edit made them 2000.
+- **Generation 1**: an op stacks on the value beneath it in load order, other mods' changes included: x4 over that 2000 is 8000.
+  A generation-1 layer lies above every generation-0 layer, whatever the load order. Conflicts shows both values.
+
+Kiln.Sdk writes `"gate": 1` into every mod it builds, generated or a project's own kiln.mod.json (unless that file says `"gate"`),
+and beside it `kilnBuild.api`, the mod API the mod compiled against. `<KilnGate>0</KilnGate>` in the project keeps generation 0;
+KILN141 names each relative op whose base moves when a mod is rebuilt. Without `gate`, a mod is generation 1 when its
+`kilnBuild.api`, or a data-only mod's `apiVersion` lower bound, is at least the Gate's mod API (0.2.29), else 0. A value other
+than 0 or 1 is ignored with a warning, never a refusal. A registry edit of a generation-1 mod that wants the game's value as its
+base says so on its op: `{"mul": 4, "base": "game"}`. native.json takes `"gate"` too (a native mod without it is generation 0);
+packages of other loaders hosted by Kiln (EMF, ShroudForge, EML, ...) are always generation 0.
+
 ## Steam peer messages (`steamMessages`, since 0.2.0-dev.30.3)
 `"steamMessages": true` says the mod talks to Steam users directly: it opens its own Steam peer message leases with
 `SteamMessages.Open` (Kiln.Network, [../network.md](../network.md#steam-peer-messages-steammessages)). It is a boolean,

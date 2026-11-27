@@ -12,6 +12,10 @@ namespace Kiln.Host;
 /// (<c>"kilnBuild": {"version", "created"}</c>).</summary>
 internal sealed record KilnBuild(string Version, string? Created)
 {
+    /// <summary>The mod API version of the Kiln.Api the mod compiled against (<c>"kilnBuild": {"api"}</c>, written by Kiln.Sdk since
+    /// the Gate, 0.2.0-dev.32 round 3): one of the signals of the mod's generation (GateGeneration.cs). Null when unknown.</summary>
+    public string? Api { get; init; }
+
     /// <summary>Kiln.Api's assembly metadata keys.</summary>
     public const string VersionKey = "Kiln.Build", CreatedKey = "Kiln.BuildCreated";
 

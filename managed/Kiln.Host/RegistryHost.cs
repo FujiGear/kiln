@@ -56,9 +56,11 @@ internal static unsafe class RegistryHost
     /// <summary>The order as set_order takes it: [{"mod", "version"}], every mod once, in order. A mod whose code uses the
     /// registry API carries "registry": true: the stage then decodes the game's base at resources-ready, before kiln.content
     /// writes packs into resident resource pages (review4 NS1). A mod of one side carries "side": "server" | "client": the join's
-    /// registry fingerprint leaves out the fields it writes (docs/kiln/network.md "Registry boot values and order").</summary>
+    /// registry fingerprint leaves out the fields it writes (docs/kiln/network.md "Registry boot values and order"). A mod built for
+    /// the Gate carries "gate": 1 (GateGeneration.cs): its registry edits compose above every older mod's, in the store's stack band
+    /// (DESIGN 3.2); a mod without it is generation 0, as before the Gate (its row's text is the same as before).</summary>
     internal static string OrderJson(IEnumerable<(string Id, string Version)> order, ISet<string>? registryUsers = null,
-        IReadOnlyDictionary<string, ManifestSide>? sides = null)
+        IReadOnlyDictionary<string, ManifestSide>? sides = null, ISet<string>? gate = null)
     {
         var a = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -69,6 +71,7 @@ internal static unsafe class RegistryHost
             if (registryUsers?.Contains(id) == true) row["registry"] = true;
             if (sides is not null && sides.TryGetValue(id, out var side) && side != ManifestSide.Both)
                 row["side"] = side == ManifestSide.Client ? "client" : "server";
+            if (gate?.Contains(id) == true) row["gate"] = 1;
             a.Add(row);
         }
         return a.ToJsonString();
@@ -113,10 +116,12 @@ internal static unsafe class RegistryHost
             var users = mods.RegistryUsers();
             var sides = new Dictionary<string, ManifestSide>(StringComparer.Ordinal);
             foreach (var mod in order) sides.TryAdd(mod.Id, mod.Side);
-            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides);
+            var gate = mods.GateMods();
+            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, gate);
             var rc = NativeCalls.WithUtf8(json, s => t->SetOrder(s));
             log(rc == KilnAbi.Ok ? LogLevel.Info : LogLevel.Warn,
-                rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API"
+                rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API" +
+                                   (gate.Count == 0 ? "" : $", {gate.Count} built for the Gate ({string.Join(", ", gate.Order(StringComparer.Ordinal))}: their edits stack above older mods')")
                                  : $"registry: set_order refused the load order (rc {rc})");
             if (mode is null) return;
             var m = mode.Equals("onBoot", StringComparison.OrdinalIgnoreCase) ? KilnRegistryHostApi.ModeOnBoot
@@ -175,6 +180,19 @@ internal sealed partial class ModManager
         var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, ResolveEnvironment.NoneLoaded)
             { Hosting = _options.Side == ManifestSide.Client && _options.HostedServerMods, Capability = _options.Capability };
         return Resolver.Resolve(input, env).Order.Where(c => c.Manifest is not null).Select(c => (c.Manifest!.Id, c.Manifest!.Version, c.Manifest!.Side)).ToList();
+    }
+
+    /// <summary>The mods of this start built for the Gate (GateGeneration.Of is 1): the stage's order rows say "gate": 1 for them.</summary>
+    internal HashSet<string> GateMods()
+    {
+        var gate = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var (manifest, _) in BootCandidates())
+                if (GateGeneration.Of(manifest) == 1) gate.Add(manifest.Id);
+        }
+        catch (Exception) { /* manifests only: an unreadable one is generation 0, as before the Gate */ }
+        return gate;
     }
 
     /// <summary>The mods whose code references the registry API (OnRegistry, Registry.Change/Read), from metadata only: the
