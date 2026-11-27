@@ -17,6 +17,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "kiln_api.h"
 #include "services/kiln_settings.h"
@@ -43,6 +44,12 @@ struct RegistryBound {
 // not a report give nothing. registry.json lists the fields some writer touched only: an untouched field is read from the
 // registry (kiln.settings: read, VIEW_RESOLVED).
 std::map<std::string, RegistryBound> registry_bounds(const std::string& report);
+
+// The widened bounds of this start that a later writer overrode (registry.json's rows: a layer of kiln.settings for a mod's value,
+// then another writer whose result no longer keeps it: a max below the layer's, a min above it; later wins, as for any registry
+// edit): one line each, "<field>: <mod>'s <value>, then <winner>'s <result>" (registry units). kiln.settings names them at the
+// start: the game takes those mods' values back to the result.
+std::vector<std::string> overridden_widenings(const std::string& report);
 
 // The range for a setting of `kind` (KILN_SETTING_FLOAT, _INT or _DURATION) whose fallback range is cat_min..cat_max (the
 // readme's table; durations in nanoseconds): each bound the registry gives in place of the fallback's (durations converted

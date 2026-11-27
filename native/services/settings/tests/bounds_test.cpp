@@ -80,6 +80,29 @@ int main() {
     CHECK(kset::registry_bounds("not json").empty() && kset::registry_bounds("{\"fields\": 3}").empty() && kset::registry_bounds("").empty(),
           "text that is not a report gives nothing");
 
+    // ---- review of OWNER-CALLS: a widened bound a later writer overrode is named at the start (later wins), not silent
+    {
+        const char* later = R"({"format": 1, "fields": [
+          {"registry": "difficulty", "id": "game:difficulty", "field": "enemyDamageFactor.max", "base": {"origin": "archive", "value": 2.5},
+           "writers": [{"kind": "registry", "mod": "lab-mod", "stage": "final", "source": "kiln.settings", "value": 8, "certainty": "certain"},
+                       {"kind": "registry", "mod": "hard-cap", "stage": "final", "value": 3, "certainty": "certain"}], "result": 3, "winner": "hard-cap"},
+          {"registry": "difficulty", "id": "game:difficulty", "field": "bossHealthFactor.max", "base": {"origin": "archive", "value": 2},
+           "writers": [{"kind": "registry", "mod": "lab-mod", "source": "kiln.settings", "value": 9, "certainty": "certain"},
+                       {"kind": "registry", "mod": "raiser", "value": 12, "certainty": "certain"}], "result": 12, "winner": "raiser"},
+          {"registry": "difficulty", "id": "game:difficulty", "field": "threatBonus.max", "base": {"origin": "archive", "value": 4},
+           "writers": [{"kind": "registry", "mod": "lab-mod", "source": "kiln.settings", "value": 6, "certainty": "certain"},
+                       {"kind": "registry", "mod": "same", "value": 6, "certainty": "certain"}], "result": 6, "winner": "same"},
+          {"registry": "difficulty", "id": "game:difficulty", "field": "perkCostFactor.min", "base": {"origin": "archive", "value": 0.25},
+           "writers": [{"kind": "registry", "mod": "lab-mod", "source": "kiln.settings", "value": 0.1, "certainty": "certain"},
+                       {"kind": "registry", "mod": "floor", "value": 0.2, "certainty": "certain"}], "result": 0.2, "winner": "floor"}]})";
+        const auto lines = kset::overridden_widenings(later);
+        CHECK(lines.size() == 2 && lines[0] == "enemyDamageFactor.max: lab-mod's 8, then hard-cap's 3" && lines[1] == "perkCostFactor.min: lab-mod's 0.1, then floor's 0.2",
+              "a later writer that no longer keeps the mod's value is named (one that raised it further or kept it is not): " +
+                  (lines.empty() ? std::string("(none)") : lines[0]));
+        CHECK(kset::overridden_widenings(kReport).empty(), "a layer that decided (bossDamageFactor, bossHealthFactor, perkCostFactor) is none");
+        CHECK(kset::overridden_widenings("not json").empty(), "no report, nothing");
+    }
+
     // ---- the ranges kiln.settings accepts
     double lo = 0, hi = 0;
     const kset::RegistryBound* dmg = b.count("enemydamagefactor") ? &b.at("enemydamagefactor") : nullptr;

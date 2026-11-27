@@ -78,6 +78,33 @@ std::map<std::string, RegistryBound> registry_bounds(const std::string& report) 
     return out;
 }
 
+std::vector<std::string> overridden_widenings(const std::string& report) {
+    std::vector<std::string> out;
+    const nlohmann::json doc = nlohmann::json::parse(report, nullptr, false);
+    if (!doc.is_object() || !doc.contains("fields") || !doc["fields"].is_array()) return out;
+    for (const nlohmann::json& row : doc["fields"]) {
+        if (!row.is_object() || !row.contains("registry") || row["registry"] != "difficulty" || !row.contains("field") || !row["field"].is_string() ||
+            !row.contains("writers") || !row["writers"].is_array() || !row.contains("result") || !row["result"].is_number())
+            continue;
+        const nlohmann::json& writers = row["writers"];
+        size_t last_ours = writers.size();
+        for (size_t i = 0; i < writers.size(); ++i)
+            if (writers[i].is_object() && writers[i].contains("source") && writers[i]["source"] == kLayerSource) last_ours = i;
+        if (last_ours == writers.size() || last_ours + 1 == writers.size()) continue;  // no layer of ours, or it decided
+        const nlohmann::json& ours = writers[last_ours];
+        if (!ours.contains("value") || !ours["value"].is_number()) continue;
+        const double mine = ours["value"].get<double>(), result = row["result"].get<double>();
+        const std::string field = row["field"].get<std::string>();
+        const bool max = field.size() > 4 && field.compare(field.size() - 4, 4, ".max") == 0;
+        const double slack = 1e-6 * std::fmax(1.0, std::fabs(mine));
+        if (max ? result >= mine - slack : result <= mine + slack) continue;  // a later writer that still keeps the mod's value
+        const std::string mod = ours.contains("mod") && ours["mod"].is_string() ? ours["mod"].get<std::string>() : std::string("a mod");
+        const std::string by = row.contains("winner") && row["winner"].is_string() ? row["winner"].get<std::string>() : std::string("a later writer");
+        out.push_back(field + ": " + mod + "'s " + num(mine) + ", then " + by + "'s " + num(result));
+    }
+    return out;
+}
+
 void effective_range(uint32_t kind, double cat_min, double cat_max, const RegistryBound* b, double* lo, double* hi, bool game) {
     *lo = cat_min;
     *hi = cat_max;

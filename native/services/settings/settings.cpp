@@ -334,9 +334,13 @@ void apply_registry_bounds() {
     std::string text, schema;
     KilnResult rc = KILN_OK;
     std::map<std::string, RegistryBound> bounds;
-    if (read_all([R](char* buf, size_t cap, size_t* len) { return R->report_json(buf, cap, len); }, &text, &rc))
+    if (read_all([R](char* buf, size_t cap, size_t* len) { return R->report_json(buf, cap, len); }, &text, &rc)) {
         bounds = registry_bounds(text);
-    else
+        // review of OWNER-CALLS: a widened bound a later writer overrode (later wins, as for any registry edit) is said, not silent
+        for (const std::string& line : overridden_widenings(text))
+            logf(KILN_LOG_WARN, "settings: difficulty.%s (later wins): at this start the game keeps that mod's value only up to the later edit",
+                 line.c_str());
+    } else
         logf(KILN_LOG_INFO, "settings: the registry's report is not readable (%d): the game's ranges are read field by field", static_cast<int>(rc));
     if (!read_all([R](char* buf, size_t cap, size_t* len) { return R->schema_json(buf, cap, len); }, &schema, &rc)) schema.clear();
     const KilnStr reg{"difficulty", 10}, id{"game:difficulty", 15};
