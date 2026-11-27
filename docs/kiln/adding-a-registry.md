@@ -565,7 +565,8 @@ A new registry is done when all of this holds, with the counts in the report.
   registry only once its test mods do: an old-path edit of one of its live fields in `registry-compat-test`'s pack, the
   resource type in its dump (and, for a kiln.gamedata section, the section's changed leaves), a section edit in
   `registry-mixed-test` with a check at every step, and the field in `session.sh`'s old-vs-full `--allow-field` list
-  (dev.32: creatures, arsenals and perks over the `templates`, `arsenals` and `perks` sections).
+  (dev.32: creatures, arsenals and perks over the `templates`, `arsenals` and `perks` sections; R3c: `storage.areaDeposit` and
+  `skills.amount` over the `templates` and `skills` sections).
 
 **The proof shows:**
 - A committed server record for the current build from a fresh lab: `verified`, `provenBy: lab`, `regmapDigest` equal to
