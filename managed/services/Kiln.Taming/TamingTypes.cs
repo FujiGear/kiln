@@ -99,13 +99,14 @@ public sealed record TamingDefinition
     /// <see cref="Pets.Summon"/>); a summon that is refused leaves the pet Ready (the tame stands). Default true.</summary>
     public bool SummonPet { get; init; } = true;
     /// <summary>With a policy that gives paid steps back (<see cref="TamingRefundPolicy.RefundOnFail"/>,
-    /// <see cref="TamingRefundPolicy.Escrow"/>): how long, in seconds of simulation, Kiln holds a refund it cannot give
-    /// because the owner is not in game (they left during the attempt), and gives it into the same character's inventories
-    /// once they are in game again in this server world (<see cref="TamingRefundsReturnedEvent"/>). 0, the default: no
-    /// hold (the mod opts in); such a refund is refused (<see cref="CostRefusal.StaleSession"/>) and the items stay spent.
-    /// At most 86400. A held refund never outlives the server world: a restart or another world forfeits it
-    /// (<see cref="TamingRefundsForfeitedEvent"/>), as does the end of the hold. Since 0.2.0-dev.32.</summary>
-    public double HoldRefundsSeconds { get; init; }
+    /// <see cref="TamingRefundPolicy.Escrow"/>): how long (simulation time) Kiln holds a refund it cannot give because the
+    /// owner is not in game (they left during the attempt), and gives it into the same character's inventories once they
+    /// are in game again in this server world (<see cref="TamingRefundsReturnedEvent"/>). <see cref="TimeSpan.Zero"/>, the
+    /// default: no hold (the mod opts in); such a refund is refused (<see cref="CostRefusal.StaleSession"/>) and the items
+    /// stay spent. At most 24 hours (JSON: <c>holdRefundsSeconds</c>, 0 to 86400). A held refund never outlives the server
+    /// world: a restart or another world forfeits it (<see cref="TamingRefundsForfeitedEvent"/>), as does the end of the
+    /// hold. Since 0.2.0-dev.32.</summary>
+    public TimeSpan HoldRefunds { get; init; }
 }
 
 /// <summary>An attempt's id: random, never reused. Since 0.2.0-dev.32.</summary>
@@ -144,7 +145,7 @@ public enum TamingState
 /// it is held for the owner's return, <see cref="Held"/>).</param>
 public sealed record TamingRefund(CostReceipt Paid, CostReceipt? Refund)
 {
-    /// <summary>Kiln holds this refund for the owner's return (<see cref="TamingDefinition.HoldRefundsSeconds"/>): the owner
+    /// <summary>Kiln holds this refund for the owner's return (<see cref="TamingDefinition.HoldRefunds"/>): the owner
     /// was not in game when the attempt ended. Its outcome comes with <see cref="TamingRefundsReturnedEvent"/> or
     /// <see cref="TamingRefundsForfeitedEvent"/>. Since 0.2.0-dev.32.</summary>
     public bool Held { get; init; }
@@ -310,7 +311,7 @@ public sealed class TamingFailedEvent : TamingChangedEvent
 }
 
 /// <summary>Refunds Kiln held for an owner who was not in game when their attempt ended
-/// (<see cref="TamingDefinition.HoldRefundsSeconds"/>) went to the same character, in game again in this world. Posted on
+/// (<see cref="TamingDefinition.HoldRefunds"/>) went to the same character, in game again in this world. Posted on
 /// the tick thread once no refund of the attempt is held any more. Not cancelable. Since 0.2.0-dev.32.</summary>
 [ServerOnly]
 public sealed class TamingRefundsReturnedEvent : KilnEvent
@@ -337,12 +338,17 @@ public sealed class TamingRefundsReturnedEvent : KilnEvent
     public override string ToString() => $"{Attempt}: {Refunds.Count(r => r.Refund is { Committed: true })} of {Refunds.Count} held refund(s) given back to {Owner}";
 }
 
-/// <summary>Refunds Kiln held for an owner who was not in game were not given: the hold ran out (<c>Expired</c>) or the
-/// server world ended (<c>WorldEnded</c>). The items stay spent. Posted on the tick thread. Not cancelable. Since
-/// 0.2.0-dev.32.</summary>
+/// <summary>Refunds Kiln held for an owner who was not in game were not given: the hold ran out (<see cref="Expired"/>) or
+/// the server world ended (<see cref="WorldEnded"/>). The items stay spent. Posted on the tick thread. Not cancelable.
+/// Since 0.2.0-dev.32.</summary>
 [ServerOnly]
 public sealed class TamingRefundsForfeitedEvent : KilnEvent
 {
+    /// <summary><see cref="Cause"/>: the hold ran out.</summary>
+    public const string Expired = "Expired";
+    /// <summary><see cref="Cause"/>: the server world ended (a restart, another world).</summary>
+    public const string WorldEnded = "WorldEnded";
+
     internal TamingRefundsForfeitedEvent(TameAttemptId attempt, PlayerRef owner, string definition, IReadOnlyList<CostReceipt> paid, string cause)
     {
         Attempt = attempt;
@@ -360,7 +366,7 @@ public sealed class TamingRefundsForfeitedEvent : KilnEvent
     public string Definition { get; }
     /// <summary>The paid steps that were not given back.</summary>
     public IReadOnlyList<CostReceipt> Paid { get; }
-    /// <summary><c>Expired</c> or <c>WorldEnded</c>.</summary>
+    /// <summary><see cref="Expired"/> or <see cref="WorldEnded"/>: compare with those, never other text.</summary>
     public string Cause { get; }
 
     /// <summary>For logs.</summary>

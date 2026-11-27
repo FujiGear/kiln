@@ -48,7 +48,7 @@ public sealed class TamingJsonTests
             Id = "my-mod:wolf", Creatures = ["game:enemy_wildbeast_wolf", "game:animal_wildlife_dog_*"], Pet = "my-mod:wolf-pet",
             Steps = [new WeakenStep(0.3), new FeedStep(Bait.Id, 2), new UseToolStep(Whistle.Id, 3, true), new NativeStep(2)],
             RangeMeters = 4, RequireThresholdUntilCommit = false, InactivitySeconds = 20, MaxAttemptSeconds = 100,
-            Refund = TamingRefundPolicy.Escrow, RemoveTarget = false, SummonPet = false, HoldRefundsSeconds = 600,
+            Refund = TamingRefundPolicy.Escrow, RemoveTarget = false, SummonPet = false, HoldRefunds = TimeSpan.FromSeconds(600),
         };
         Assert.True(TamingEngine.Same(want, d), $"{d}");
     }

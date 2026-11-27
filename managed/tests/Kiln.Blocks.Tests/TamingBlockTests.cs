@@ -97,7 +97,7 @@ public sealed class TamingBlockTests : IDisposable
             """);
         var (_, json, low) = Lower(Mod("tame-h"), "wolf", block);
         low.CommitAfter();
-        Assert.Equal(900.0, Assert.Single(_defined).Def.HoldRefundsSeconds);
+        Assert.Equal(900.0, Assert.Single(_defined).Def.HoldRefunds.TotalSeconds);
         Assert.Equal(900.0, json["holdRefundsSeconds"]!.GetValue<double>());
     }
 

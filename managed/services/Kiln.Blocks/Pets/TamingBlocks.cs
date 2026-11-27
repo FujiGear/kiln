@@ -86,7 +86,7 @@ public sealed record TamingBlock : IBlock
     public bool SummonPet { get; init; } = true;
     /// <summary>With refundOnFail or escrow: seconds Kiln holds a refund for an owner who left, and gives it when the same
     /// character is in game again in this world, 0..86400 (default 0: no hold). See
-    /// <see cref="TamingDefinition.HoldRefundsSeconds"/>.</summary>
+    /// <see cref="TamingDefinition.HoldRefunds"/>.</summary>
     public double HoldRefundsSeconds { get; init; }
     /// <summary>The name before a rename: the id comes from the oldest name, so a running server keeps naming it the same.</summary>
     public string? Was { get; init; }
@@ -270,7 +270,7 @@ internal static class TamingCompiler
         {
             Id = id, Steps = steps, Creatures = creatures, Pet = pet, RangeMeters = t.RangeMeters, RequireThresholdUntilCommit = t.RequireThresholdUntilCommit,
             InactivitySeconds = t.InactivitySeconds, MaxAttemptSeconds = t.MaxAttemptSeconds, Refund = t.Refund, RemoveTarget = t.RemoveTarget, SummonPet = t.SummonPet,
-            HoldRefundsSeconds = t.HoldRefundsSeconds,
+            HoldRefunds = TimeSpan.FromSeconds(t.HoldRefundsSeconds),
         };
         try { TamingEngine.Validate(def); }   // the engine's own rules, the same as Taming.Define's
         catch (ArgumentException e) { throw new BlockError(ctx.Block, null, e.Message.Replace(" (Parameter 'd')", "")); }

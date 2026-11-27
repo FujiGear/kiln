@@ -451,8 +451,8 @@ virtual Kiln.TamingStep.EqualityContract.get -> System.Type!
 virtual Kiln.TamingStep.Equals(Kiln.TamingStep? other) -> bool
 virtual Kiln.TamingStep.PrintMembers(System.Text.StringBuilder! builder) -> bool
 ~override Kiln.TameAttemptId.Equals(object obj) -> bool
-Kiln.TamingDefinition.HoldRefundsSeconds.get -> double
-Kiln.TamingDefinition.HoldRefundsSeconds.init -> void
+Kiln.TamingDefinition.HoldRefunds.get -> System.TimeSpan
+Kiln.TamingDefinition.HoldRefunds.init -> void
 Kiln.TamingRefund.Held.get -> bool
 Kiln.TamingRefund.Held.init -> void
 Kiln.TamingRefundsReturnedEvent
@@ -467,6 +467,8 @@ Kiln.TamingRefundsForfeitedEvent.Owner.get -> Kiln.PlayerRef
 Kiln.TamingRefundsForfeitedEvent.Definition.get -> string!
 Kiln.TamingRefundsForfeitedEvent.Paid.get -> System.Collections.Generic.IReadOnlyList<Kiln.CostReceipt!>!
 Kiln.TamingRefundsForfeitedEvent.Cause.get -> string!
+const Kiln.TamingRefundsForfeitedEvent.Expired = "Expired" -> string!
+const Kiln.TamingRefundsForfeitedEvent.WorldEnded = "WorldEnded" -> string!
 override Kiln.TamingRefundsForfeitedEvent.ToString() -> string!
 Kiln.NativeTamingState.TamedBy.init -> void
 Kiln.NativeTamingState.LastStepBy.get -> Kiln.PlayerRef?
@@ -568,8 +570,8 @@ Kiln.TamingAttemptView.NextStep.init -> void
 Kiln.TamingAttemptView.Revision.init -> void
 Kiln.TamingAttemptView.Revision.get -> ulong
 Kiln.TamingAttemptView.StepChallenge.get -> System.Guid
-Kiln.TamingAttemptView.SecondsLeft.init -> void
-Kiln.TamingAttemptView.SecondsLeft.get -> double
+Kiln.TamingAttemptView.TimeLeft.init -> void
+Kiln.TamingAttemptView.TimeLeft.get -> System.TimeSpan
 Kiln.TamingAttemptView.Target.init -> void
 Kiln.TamingAttemptView.Target.get -> uint
 Kiln.TamingAttemptView.Spent.init -> void

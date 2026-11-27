@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// TAME-2: refunds held for an owner who left (TamingDefinition.HoldRefundsSeconds, the mod's opt-in). An escrow or a
+// TAME-2: refunds held for an owner who left (TamingDefinition.HoldRefunds, the mod's opt-in). An escrow or a
 // refund-on-fail attempt whose owner is not in game when it ends holds its refunds instead of submitting them into a
 // session that is gone; once the same character is in game again in the same world they are given back into that
 // session's inventories (ItemCosts.Refund to the holder of now), at most once each. The hold runs out, and a world change
@@ -13,7 +13,10 @@ namespace Kiln.TamingTests;
 public sealed class TamingHeldRefundTests
 {
     private static TamingDefinition Escrow(double hold = 120) =>
-        Def(new FeedStep(Bait, 1), new FeedStep(Bait, 1)) with { Refund = TamingRefundPolicy.Escrow, HoldRefundsSeconds = hold };
+        Def(new FeedStep(Bait, 1), new FeedStep(Bait, 1)) with { Refund = TamingRefundPolicy.Escrow, HoldRefunds = HoldOf(hold) };
+
+    // seconds as the JSON gives them (NaN: a value TimeSpan cannot hold, refused as out of range)
+    private static TimeSpan HoldOf(double seconds) => double.IsNaN(seconds) ? TimeSpan.MinValue : TimeSpan.FromSeconds(seconds);
 
     // A fed one bait, then left the server: the attempt fails OwnerLeft at the next tick
     private static (TamingFixture F, TamingProgress P) PaidThenLeft(TamingDefinition d)
@@ -114,7 +117,7 @@ public sealed class TamingHeldRefundTests
         var (f, p) = PaidThenLeft(Escrow(hold: 10));
         f.Pass(11);
         var lost = Assert.Single(f.Events.OfType<TamingRefundsForfeitedEvent>());
-        Assert.Equal(("Expired", p.Id), (lost.Cause, lost.Attempt));
+        Assert.Equal((TamingRefundsForfeitedEvent.Expired, p.Id), (lost.Cause, lost.Attempt));
         Assert.Single(lost.Paid);
         Back(f);
         f.Pass(1);
@@ -124,7 +127,7 @@ public sealed class TamingHeldRefundTests
         g.World.WorldEpoch = 2;
         Back(g);
         g.Tick();
-        Assert.Equal("WorldEnded", Assert.Single(g.Events.OfType<TamingRefundsForfeitedEvent>()).Cause);
+        Assert.Equal(TamingRefundsForfeitedEvent.WorldEnded, Assert.Single(g.Events.OfType<TamingRefundsForfeitedEvent>()).Cause);
         Assert.Empty(g.Costs.RefundsTo);
     }
 

@@ -84,7 +84,7 @@ public sealed class TamingSchemaTests
             _ => null,
         }));
         Assert.Equal(["my-mod:wolf", "my-mod:dog"], defs.Select(d => d.Id));
-        Assert.Equal((TamingRefundPolicy.Escrow, 900.0), (defs[0].Refund, defs[0].HoldRefundsSeconds));
+        Assert.Equal((TamingRefundPolicy.Escrow, 900.0), (defs[0].Refund, defs[0].HoldRefunds.TotalSeconds));
     }
 
     [Fact]

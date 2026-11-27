@@ -36,13 +36,13 @@ public sealed record TamingAttemptView
     public ulong Revision { get; init; }
     /// <summary>The server's challenge for the next request (the token's).</summary>
     public Guid StepChallenge { get; init; }
-    /// <summary>Seconds of simulation until it expires (0 once it is over).</summary>
-    public double SecondsLeft { get; init; }
+    /// <summary>Simulation time until it expires (zero once it is over).</summary>
+    public TimeSpan TimeLeft { get; init; }
     /// <summary>The target's server entity id: informational, never an entity to resolve on a client.</summary>
     public uint Target { get; init; }
     /// <summary>The costs spent (at most 16 shown).</summary>
     public IReadOnlyList<TamingCostView> Spent { get; init; } = [];
-    /// <summary>Refunds Kiln holds for this owner's return (<see cref="TamingDefinition.HoldRefundsSeconds"/>).</summary>
+    /// <summary>Refunds Kiln holds for this owner's return (<see cref="TamingDefinition.HoldRefunds"/>).</summary>
     public int HeldRefunds { get; init; }
 }
 
@@ -70,6 +70,9 @@ internal static class TamingViewCodec
     public const byte Protocol = 1;
     public const ushort ViewMessage = 1;
     public const int MaxBytes = 16 * 1024, MaxAttempts = 16, MaxSpent = 16, MaxEntryBytes = 640, MaxDefinitionBytes = 128, MaxKindBytes = 16;
+    /// <summary>The most time an attempt can have left (its maxAttemptSeconds is at most 3600): a view saying more is
+    /// malformed, refused before a TimeSpan is made of it.</summary>
+    public const double MaxSecondsLeft = 3600;
 
     public static byte[] Write(TamingOwnerView v)
     {
@@ -88,7 +91,7 @@ internal static class TamingViewCodec
             e.Byte((byte)a.State).UInt16((ushort)Math.Clamp(a.CompletedSteps, 0, ushort.MaxValue)).UInt16((ushort)Math.Clamp(a.TotalSteps, 0, ushort.MaxValue));
             Str(e, a.NextStep, MaxKindBytes);
             a.StepChallenge.TryWriteBytes(id);
-            e.UInt64(a.Revision).Raw(id).Double(double.IsFinite(a.SecondsLeft) ? Math.Max(0, a.SecondsLeft) : 0).UInt32(a.Target);
+            e.UInt64(a.Revision).Raw(id).Double(Math.Clamp(a.TimeLeft.TotalSeconds, 0, MaxSecondsLeft)).UInt32(a.Target);
             e.UInt16((ushort)Math.Clamp(a.HeldRefunds, 0, ushort.MaxValue)).Byte((byte)a.Spent.Count);
             foreach (var c in a.Spent) e.UInt32(c.Item.Value).Int32(c.Taken).Byte((byte)c.State);
             if (e.Length > MaxEntryBytes) throw new ArgumentException($"an attempt entry is at most {MaxEntryBytes} bytes");
@@ -142,6 +145,7 @@ internal static class TamingViewCodec
                 var challenge = new Guid(er.Take(16));
                 var left = er.F64();
                 if (!double.IsFinite(left) || left < 0) { error = "time not finite"; return null; }
+                if (left > MaxSecondsLeft) { error = "time out of range"; return null; }
                 var target = er.U32();
                 var held = er.U16();
                 var n = er.U8();
@@ -159,7 +163,7 @@ internal static class TamingViewCodec
                 list.Add(new TamingAttemptView
                 {
                     Attempt = new TameAttemptId(attempt), Definition = def, State = (TamingState)state, CompletedSteps = done, TotalSteps = total, NextStep = next,
-                    Revision = revision, StepChallenge = challenge, SecondsLeft = left, Target = target, HeldRefunds = held, Spent = spent,
+                    Revision = revision, StepChallenge = challenge, TimeLeft = TimeSpan.FromSeconds(left), Target = target, HeldRefunds = held, Spent = spent,
                 });
             }
             if (!r.End) { error = "trailing bytes"; return null; }

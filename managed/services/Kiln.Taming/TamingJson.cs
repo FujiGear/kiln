@@ -65,7 +65,7 @@ internal static class TamingJson
             Pet = Str(o, "pet", path),
             RemoveTarget = Bool(o, "removeTarget", path) ?? true,
             SummonPet = Bool(o, "summonPet", path) ?? true,
-            HoldRefundsSeconds = Num(o, "holdRefundsSeconds", path) ?? 0,
+            HoldRefunds = HoldOf(Num(o, "holdRefundsSeconds", path) ?? 0, path),
         };
         try { TamingEngine.Validate(d); }
         catch (ArgumentException e) { throw Bad(path, e.Message.Replace(" (Parameter 'd')", "")); }
@@ -134,6 +134,10 @@ internal static class TamingJson
         }
         return list;
     }
+
+    // holdRefundsSeconds as the TimeSpan a definition holds; out of range is refused here, before a TimeSpan of it is made
+    private static TimeSpan HoldOf(double seconds, string path) => seconds is >= 0 and <= TamingEngine.MaxHoldRefundsSeconds
+        ? TimeSpan.FromSeconds(seconds) : throw Bad($"{path}.holdRefundsSeconds", "is 0 to 86400");
 
     private static double? Num(JsonElement o, string name, string path)
     {

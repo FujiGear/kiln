@@ -14,7 +14,7 @@ public sealed class TamingViewTests
     private static TamingAttemptView Sample(int spent = 1) => new()
     {
         Attempt = new TameAttemptId(Guid.NewGuid()), Definition = "mod-a:wolf", State = TamingState.Active, CompletedSteps = 1, TotalSteps = 3, NextStep = "feed",
-        Revision = 4, StepChallenge = Guid.NewGuid(), SecondsLeft = 12.5, Target = 500, HeldRefunds = 2,
+        Revision = 4, StepChallenge = Guid.NewGuid(), TimeLeft = TimeSpan.FromSeconds(12.5), Target = 500, HeldRefunds = 2,
         Spent = Enumerable.Range(0, spent).Select(i => new TamingCostView(new ItemId(0xb59dfc2c), 2, i % 2 == 0 ? CostState.Committed : CostState.Uncertain)).ToArray(),
     };
 
@@ -123,12 +123,12 @@ public sealed class TamingViewTests
     [Fact]
     public void A_held_refund_shows_in_its_owner_s_view()
     {
-        var f = new TamingFixture().With(Def(new FeedStep(Bait, 1), new FeedStep(Bait, 1)) with { Refund = TamingRefundPolicy.Escrow, HoldRefundsSeconds = 60 });
+        var f = new TamingFixture().With(Def(new FeedStep(Bait, 1), new FeedStep(Bait, 1)) with { Refund = TamingRefundPolicy.Escrow, HoldRefunds = TimeSpan.FromSeconds(60) });
         var p = f.Begin().Progress!;
         Assert.True(f.Advance(p, f.Stack(Bait)).Ok);
         f.World.Owners.Remove(f.A);
         f.Tick();
         var v = Assert.Single(f.Engine.ViewsOf(f.A));
-        Assert.Equal((TamingState.Failed, 1, 0.0, Guid.Empty), (v.State, v.HeldRefunds, v.SecondsLeft, v.StepChallenge));
+        Assert.Equal((TamingState.Failed, 1, 0.0, Guid.Empty), (v.State, v.HeldRefunds, v.TimeLeft.TotalSeconds, v.StepChallenge));
     }
 }

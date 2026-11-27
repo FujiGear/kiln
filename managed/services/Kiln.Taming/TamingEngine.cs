@@ -27,7 +27,7 @@ internal interface ITamingWorld
     TamingOwner? Returned(PlayerRef person);
 }
 
-/// <summary>An attempt's refunds Kiln holds for its owner's return (<see cref="TamingDefinition.HoldRefundsSeconds"/>), as
+/// <summary>An attempt's refunds Kiln holds for its owner's return (<see cref="TamingDefinition.HoldRefunds"/>), as
 /// its store keeps them. The times are the engine's clock (seconds of simulation of the world session
 /// <see cref="WorldEpoch"/>); the receipts are kiln.item_costs' own, refundable in that world.</summary>
 internal sealed record TamingHeldRefunds
@@ -136,7 +136,7 @@ internal sealed class TamingEngine
     private readonly Dictionary<PlayerRef, Queue<double>> _rate = new();
     private ulong _epoch;
 
-    /// <summary>Refunds held for an owner who was not in game when the attempt ended (TamingDefinition.HoldRefundsSeconds).</summary>
+    /// <summary>Refunds held for an owner who was not in game when the attempt ended (TamingDefinition.HoldRefunds).</summary>
     private sealed class HeldRefund
     {
         public TameAttemptId Attempt;
@@ -275,8 +275,8 @@ internal sealed class TamingEngine
         if (!(d.MaxAttemptSeconds >= d.InactivitySeconds && d.MaxAttemptSeconds <= 3600))
             throw new ArgumentException("maxAttemptSeconds is at least inactivitySeconds and at most 3600", nameof(d));
         if (!Enum.IsDefined(d.Refund)) throw new ArgumentException("not a refund policy", nameof(d));
-        if (!(d.HoldRefundsSeconds >= 0 && d.HoldRefundsSeconds <= MaxHoldRefundsSeconds))
-            throw new ArgumentException("holdRefundsSeconds is 0 to 86400", nameof(d));
+        if (!(d.HoldRefunds >= TimeSpan.Zero && d.HoldRefunds.TotalSeconds <= MaxHoldRefundsSeconds))
+            throw new ArgumentException("holdRefunds is 0 to 24 hours (holdRefundsSeconds 0 to 86400)", nameof(d));
         if (d.Pet is not null && (d.Pet.Length is 0 or > 128 || !d.Pet.Contains(':') || d.Pet != d.Pet.ToLowerInvariant()))
             throw new ArgumentException($"pet \"{d.Pet}\" is not a pet definition id (my-mod:wolf)", nameof(d));
         if (d.Creatures is null || d.Creatures.Count == 0) throw new ArgumentException("a definition names the creatures it tames", nameof(d));
@@ -870,7 +870,7 @@ internal sealed class TamingEngine
             done();
             return;
         }
-        if (a.Def.HoldRefundsSeconds > 0 && !OwnerHere(a))
+        if (a.Def.HoldRefunds > TimeSpan.Zero && !OwnerHere(a))
         {
             // the owner is not in game (they left): nothing is submitted now; Kiln holds the refunds for their return
             Hold(a, paid);
@@ -889,7 +889,7 @@ internal sealed class TamingEngine
         var h = _held.FirstOrDefault(x => x.Attempt.Equals(a.Id));
         if (h is null)
         {
-            h = new HeldRefund { Attempt = a.Id, Owner = a.Owner, Definition = a.Def.Id, Epoch = a.Epoch, Until = _world.Now + a.Def.HoldRefundsSeconds };
+            h = new HeldRefund { Attempt = a.Id, Owner = a.Owner, Definition = a.Def.Id, Epoch = a.Epoch, Until = _world.Now + a.Def.HoldRefunds.TotalSeconds };
             _held.Add(h);
         }
         foreach (var p in paid)
@@ -951,7 +951,7 @@ internal sealed class TamingEngine
         {
             var receipt = r.IsCompletedSuccessfully ? r.Result : null;
             // the owner left while the refund was on its way (refused for their session): held for their return
-            if (a.Def.HoldRefundsSeconds > 0 && receipt is { Committed: false, Uncertain: false, Refusal: CostRefusal.StaleSession }) left.Add(paid);
+            if (a.Def.HoldRefunds > TimeSpan.Zero && receipt is { Committed: false, Uncertain: false, Refusal: CostRefusal.StaleSession }) left.Add(paid);
             else a.Refunds.Add(new TamingRefund(paid, receipt));
         }
         if (left.Count > 0) Hold(a, left);
@@ -1072,7 +1072,7 @@ internal sealed class TamingEngine
                 else Keep(h);
                 continue;
             }
-            string? end = _world.WorldEpoch != h.Epoch ? "WorldEnded" : now >= h.Until ? "Expired" : null;
+            string? end = _world.WorldEpoch != h.Epoch ? TamingRefundsForfeitedEvent.WorldEnded : now >= h.Until ? TamingRefundsForfeitedEvent.Expired : null;
             if (end is not null)
             {
                 Drop(h);
@@ -1141,7 +1141,7 @@ internal sealed class TamingEngine
             {
                 Attempt = a.Id, Definition = a.Def.Id, State = a.State, CompletedSteps = a.Completed, TotalSteps = a.Def.Steps.Count,
                 NextStep = !over && a.Completed < a.Def.Steps.Count ? a.Def.Steps[a.Completed].Kind : "", Revision = a.Revision, StepChallenge = over ? Guid.Empty : a.Challenge,
-                SecondsLeft = over ? 0 : Math.Max(0, Deadline(a) - now), Target = a.Target.Id.Value,
+                TimeLeft = over ? TimeSpan.Zero : TimeSpan.FromSeconds(Math.Max(0, Deadline(a) - now)), Target = a.Target.Id.Value,
                 Spent = a.Spent.Where(r => r.Committed || r.Uncertain).Take(TamingViewCodec.MaxSpent).Select(r => new TamingCostView(r.Item, r.Taken, r.State)).ToArray(),
                 HeldRefunds = _held.Where(h => h.Attempt.Equals(a.Id)).Sum(h => h.Paid.Count),
             }));
