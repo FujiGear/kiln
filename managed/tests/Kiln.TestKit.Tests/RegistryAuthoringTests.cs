@@ -59,7 +59,7 @@ public sealed class RegistryAuthoringTests
         Assert.True(Edit("storage", "craftingStock")!["op"]!.GetValue<bool>());
         Assert.True(Edit("storage", "areaDeposit")!["op"]!.GetValue<bool>());
         Assert.Equal(2.0, double.Parse(Edit("skills", "amount")!["op"]!.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal("game:prop_decoration_t1_storage_24", Edit("storage", "craftingStock")!["select"]!["id"]!.GetValue<string>());
+        Assert.Equal("game:prop_decoration_t1_storage_24", Edit("storage", "craftingStock")!["select"]!.GetValue<string>());  // a typed set selects its id
         kiln.Unload(mod);
     }
     [Fact]
