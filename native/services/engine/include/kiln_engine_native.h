@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder engine (kiln.internal.engine: the Gate's ECS back-end primitives)
 // kiln.internal.engine: Kiln-internal engine primitives for Kiln's own native services. NOT a public ABI: not in
 // native/core/abi, not in kiln-abi, not in the SDK, and it may change between Kiln builds. The core resolves the name
 // only through the KilnApi it hands to DLLs of kiln/services and accepts its publication only through that KilnApi, for

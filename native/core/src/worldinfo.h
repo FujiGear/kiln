@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder worldinfo (the world and singleton lookup binders use; the public singleton() is the raw tier's, G5a)
 // The live worlds (server world, and on a client the client/prediction worlds) and their singletons, for services
 // (KilnApi.server_world / world / singleton). Set by the tick hook (a world's first step) and the lifecycle hook (a
 // world's destruction).
