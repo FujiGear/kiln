@@ -856,9 +856,10 @@ replays an archive-writer package that start, an edit names raw member paths (th
 a plan whose text does not match the digest it carries (cut short, edited), is ignored with a warning and written again:
 never trusted. Deleting the folder loses nothing but the next start's time.
 
-**Cost** (a dedicated server, 0.2.0-dev.32 lab): the stage of a start with registry edits spends about 1 s reading the game's
-base from the base cache, then 170 to 400 ms composing (a fixed 170 ms to index the base, more for `GameStart` callbacks);
-a kept plan saves the composing. See [limits.md](../limits.md).
+**Cost** (a dedicated server, 0.2.0-dev.32 lab, the PC under load): a start with registry edits spends 1.2 to 1.8 s reading the
+game's base from the base cache, then composing: 242 ms for 9 fields (most of it a fixed cost of indexing the whole base), 364
+ms for 6,812. A kept plan is read and checked in 0.6 ms (8 KiB) and 108 ms (1.6 MiB) and the stage's other steps take 45 to 60
+ms, so the plan cache saves about 180 and 210 ms of those starts. See [limits.md](../limits.md).
 
 ## Plans and rollback
 
