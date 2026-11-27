@@ -10,8 +10,9 @@ the views they got instead; this check catches the rest before a release, from t
     views_check.py [--root <repo>]                               regmap/views.json alone (tools/check.sh)
     views_check.py [--root <repo>] --old <catalog> --new <catalog>   and the names of a proven build against a new one
 
-A catalog is kiln.registry.view's views_json, which kiln.content writes once per game build to
-<game>/kiln/data/content/registry/views-<side>-<exe sha256>.json (Kiln names and type hashes only, never the game's names).
+A catalog is kiln.registry.view's views_json, which kiln.content writes for each game build to
+<game>/kiln/data/content/registry/views-<side>-<exe sha256>.json, again when a Kiln update changes it (Kiln names and type
+hashes only, never the game's names).
 Errors: a name that names another kind of game data on the new build (pin it to its type in regmap/views.json "types"), a name
 the new build refuses or a registry now holds; a malformed alias table. A name whose data is gone is a warning.
 """

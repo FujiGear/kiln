@@ -8,10 +8,13 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <future>
 #include <string>
 #include <thread>
+#include <unistd.h>
 
 #include "../registry/schema_ir.h"
 #include "../registry/view_service.h"
@@ -390,6 +393,34 @@ int main() {
         release.set_value();
         lister.join();
         CHECK(other.get());
+    }
+
+    // ---- review of J1b: the build's catalog file (views_check.py's input) follows the catalog: a Kiln update on the same game build
+    // (a new registry, the alias table) writes it again, and a file a start left cut is replaced, never kept for good; the same
+    // text is not written again; a temporary file is renamed over it (nothing else left in the folder)
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / ("kiln-views-file-" + std::to_string(::getpid()));
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        const fs::path file = dir / "content" / "registry" / "views-server-abc.json";
+        const auto text_of = [&] {
+            std::ifstream f(file, std::ios::binary);
+            return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        };
+        const std::string older = R"({"format":1,"views":[{"name":"quest","tier":"advanced","type":"00001111"}]})";
+        const std::string newer = R"({"format":1,"views":[{"name":"quest","tier":"advanced","type":"00001111"},{"name":"stations","tier":"stable"}]})";
+        CHECK(views::write_catalog_file(file, older) && text_of() == older);  // a first start of the build
+        CHECK(views::write_catalog_file(file, newer) && text_of() == newer);  // a Kiln update: the catalog differs
+        { std::ofstream cut(file, std::ios::binary | std::ios::trunc); cut << newer.substr(0, 20); }
+        CHECK(views::write_catalog_file(file, newer) && text_of() == newer);  // a cut file is replaced
+        const auto past = fs::last_write_time(file) - std::chrono::hours(24);
+        fs::last_write_time(file, past);
+        CHECK(views::write_catalog_file(file, newer) && fs::last_write_time(file) == past);  // the same text: not written again
+        size_t files = 0;
+        for (const auto& e : fs::directory_iterator(file.parent_path())) files += e.is_regular_file();
+        CHECK(files == 1);
+        fs::remove_all(dir, ec);
     }
 
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);

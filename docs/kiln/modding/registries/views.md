@@ -92,8 +92,9 @@ never a list of the game's names); with no row, a name is the derived one.
   so, and the maintainer's check below fails until they do).
 
 The catalog (`views_json`) lists every name a type derived but did not get (`collisions`: the name, who holds it, the views the
-types got instead) and every advanced view's type hash (an identifier). kiln.content writes it once per game build to
-`<game>/kiln/data/content/registry/views-<side>-<exe sha256>.json`; `tools/registrygen/views_check.py --old <proven build's>
+types got instead) and every advanced view's type hash (an identifier). kiln.content writes it for each game build to
+`<game>/kiln/data/content/registry/views-<side>-<exe sha256>.json`, and again when a Kiln update changes it (the registries and
+the alias table are Kiln's part of it); `tools/registrygen/views_check.py --old <proven build's>
 --new <new build's>` is the maintainer's check before a release (a name that names other data, a name the new build refuses or a
 registry took), and without arguments it checks the alias table (tools/check.sh).
 

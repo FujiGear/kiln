@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Tests of tools/registrygen/views_check.py (dev.32 J1b): the maintainer's check of registry view names between two game builds'
-catalogs (kiln.registry.view's views_json, which kiln.content writes once per build to its data folder) and of regmap/views.json.
+catalogs (kiln.registry.view's views_json, which kiln.content writes per build to its data folder) and of regmap/views.json.
 
     python3 -I tools/registrygen/tests/test_views_check.py
 """

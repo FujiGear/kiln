@@ -5,6 +5,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
 #include "live_table.h"
 #include "schema_ir.h"
@@ -360,6 +362,39 @@ const KilnRegistryViewApi kTable = {{sizeof(KilnRegistryViewApi), KILN_REGISTRY_
 const KilnRegistryViewApi* view_table(Service* service) {
     g_service = service;
     return &kTable;
+}
+
+// review of J1b: the file follows the catalog, not just the build. The catalog also holds what this Kiln makes of the build (the
+// registries, the alias table's pins, the collisions), so a Kiln update on the same game build changes it; and a file a start
+// left cut (written in place, then the process ended) was kept for good, the maintainer's check failing to read it. The same text
+// is not written again (every start of the build gives the same catalog); a new one goes to a temporary file renamed over it.
+bool write_catalog_file(const std::filesystem::path& file, const std::string& text) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (in) {
+            const std::string was((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (was == text) return true;
+        }
+    }
+    fs::create_directories(file.parent_path(), ec);
+    fs::path tmp = file;
+    tmp += ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return false;
+        f << text;
+        f.flush();
+        if (!f) {
+            f.close();
+            fs::remove(tmp, ec);
+            return false;
+        }
+    }
+    fs::rename(tmp, file, ec);  // replaces the older file
+    if (ec) fs::remove(tmp, ec);
+    return !ec;
 }
 
 }  // namespace kc::registry::views

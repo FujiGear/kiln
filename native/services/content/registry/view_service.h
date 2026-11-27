@@ -10,6 +10,7 @@
 // Every refusal names the view, the entry and the field in Kiln words; kiln.log gets each distinct one once (at most 256).
 // The game is reached only through the Env: the service and its host test have no game memory and no service table.
 #pragma once
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
@@ -50,8 +51,8 @@ struct ServiceEnv {
     // first read finds it ready (stage::Runner::warm; dev.32 J1b). Unset: nothing.
     std::function<void()> warm;
     // Called once, when the catalog is built: views_json of the catalog (Kiln names, type hashes, collisions; no entry counts).
-    // kiln.content writes it once per game build to its data folder for the maintainer's check (tools/registrygen/views_check.py;
-    // dev.32 J1b). Unset: nothing.
+    // kiln.content writes it per game build to its data folder for the maintainer's check (tools/registrygen/views_check.py;
+    // dev.32 J1b), again when a Kiln update changes it (write_catalog_file). Unset: nothing.
     std::function<void(const json& catalog)> exported;
 };
 
@@ -98,6 +99,11 @@ class Service {
     std::map<std::string, std::shared_ptr<std::mutex>> listing_;  // one listing of a view at a time
     std::set<std::string> noted_;
 };
+
+// The catalog file of a game build (<data>/content/registry/views-<side>-<exe sha256>.json, views_check.py's input; the
+// exported env member's production half, view_table.cpp): written when it does not hold text yet (a first start of the build, a
+// Kiln update that changes the catalog, a file left cut), through a temporary file renamed over it. true: the file holds text.
+bool write_catalog_file(const std::filesystem::path& file, const std::string& text);
 
 // The C table (kiln_registry_view.h) over a service: argument checks, the copies out (a refusal's reason too). Binds the one
 // service the table serves (once, before it is registered; a later call replaces it).

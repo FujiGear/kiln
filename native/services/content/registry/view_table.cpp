@@ -121,20 +121,16 @@ ServiceEnv make_env() {
         return true;
     };
     e.warm = [] { stage::runner().warm(); };
-    e.exported = [](const json& catalog) {  // once per game build: <data>/content/registry/views-<side>-<exe sha256>.json
+    e.exported = [](const json& catalog) {  // per game build: <data>/content/registry/views-<side>-<exe sha256>.json
         KilnBuildInfo bi{};
         bi.size = sizeof bi;
         if (!g_api || !g_api->build_info || g_api->build_info(&bi) != KILN_OK || !bi.exe_sha256[0]) return;
         const std::string path = data_dir() + "\\content\\registry\\views-" + (bi.side == KILN_SIDE_CLIENT ? "client" : "server") + "-" +
                                  std::string(bi.exe_sha256) + ".json";
         const std::filesystem::path p(std::u8string(path.begin(), path.end()));
-        std::error_code ec;
-        if (std::filesystem::exists(p, ec)) return;
-        std::filesystem::create_directories(p.parent_path(), ec);
         json doc = catalog;
         doc["side"] = bi.side == KILN_SIDE_CLIENT ? "client" : "server", doc["exe"] = std::string(bi.exe_sha256);
-        std::ofstream f(p, std::ios::binary);
-        if (f) f << doc.dump(1);
+        if (!write_catalog_file(p, doc.dump(1))) LOGW("registry view: %s could not be written", path.c_str());
     };
     e.log = [](int level, const std::string& line) {
         if (level > 0) LOGW("%s", line.c_str());
