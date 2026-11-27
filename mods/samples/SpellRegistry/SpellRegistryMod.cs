@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Spell registry example (dev.32): the buffs, abilities and impacts registries from C#. content/spell-registry.json moves Fireball
-// I's release and payment, shortens the cast, speeds up its projectile and makes its explosion push harder; this code makes the
+// I's release and payment, shortens the cast and speeds up its projectile, and makes Light Burst's first blast push harder (the
+// Fireball's explosion has no push-back of its own: impacts.pushBack reads null there and refuses an edit); this code makes the
 // Poisoned debuff (game:buff_5f425faf, 5 s in the game) last as long as a setting says when nothing that applies it gives its own
 // time, makes the weakest burn (game:buff_748645cd) burn harder and faster, at game start and again whenever the world loads or the
 // mod is reloaded, and logs what the registry reads. The burn's raw map (buffs.configs, the raw tier) shows one config by the game's

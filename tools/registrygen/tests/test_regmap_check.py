@@ -268,6 +268,30 @@ class Checks(unittest.TestCase):
         bad["tick"]["config"] = "0x765574f2"  # programs only with the program form
         self.assertTrue(any("things.tick" in e and "programs is for" in e for e in self.run_check(bad, s, types).errors))
 
+    # review of dev.32 round 2 (impacts.pushBack): an impactConfig row of an enum field maps each of the schema's values to the
+    # game's name, as an enum row does (the binder writes a Kiln value only through the row's values; one the row lacks would be
+    # refused at every edit, a row without values would read no entry and refuse every edit); a number config has no values
+    def test_an_enum_impact_config_row_maps_every_schema_value(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["push"] = {"type": "enum", "values": ["none", "big"], "applies": "now", "ops": "set"}
+        s["fields"]["amount"] = {"type": "float", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["push"] = {"paths": ["configs"], "conv": "impactConfig", "config": "0xe5254945", "values": {"none": "None", "big": "Big"},
+                        "read": "now", "backend": "live"}
+        rows["amount"] = {"paths": ["configs"], "conv": "impactConfig", "config": "0x765574f2", "read": "now", "backend": "live"}
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+        for change, word in ((lambda r: r["push"]["values"].pop("big"), "the schema's value big has no game name"),
+                             (lambda r: r["push"].pop("values"), "the schema's value none has no game name"),
+                             (lambda r: r["push"]["values"].update(huge="Huge"), "huge is not a value of the schema's field"),
+                             (lambda r: r["amount"].update(values={"big": "Big"}), "values are for an impactConfig row of an enum field")):
+            bad = copy.deepcopy(rows)
+            change(bad)
+            errs = self.run_check(bad, s, types).errors
+            self.assertTrue(any(word in e for e in errs), (word, errs))
+
     # dev.32 R2d: a raw map row (conv configMap, a raw-tier map field): every config of the entry by its id. Kiln proves its
     # mechanics per build; what a key means differs per program and is not proven, so the row says so ("meaning": "unproven",
     # with a reason in Kiln words), and only a raw-tier field's row may say it (a named field's meaning is always proven)

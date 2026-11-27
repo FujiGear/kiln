@@ -806,7 +806,7 @@ AttackMod passed to their applyDamage (11dc1506, 659c5f91, e96e628e, c89da6d4), 
 60), an attribute buff's Value with its AttributeReference (937e39f4, 00d95bee, 9781b46d), the shroud time loss (07d4ce76: -60,
 -240). So `buffs.magnitude` is the regmap's `"config": "shown"` (the one whole or fractional config, as `perks.value`), and a buff
 with none or several reads null. The food buffs carry their 20 to 22 attribute configs at 0 and the potions their percentage at 0:
-the food or potion item applies them with its own configs (the used item's override), so their amounts are the item's.
+the food or potion item applies them with its own configs (the used item's override), so their amounts are the item's. Review [data]: the buffs referenced only by items (an item's `equipment.appliedBuff`, or an `ApplyBuffEvent.buffTypeOverride` of a use sequence and the items naming that sequence) whose own `impactValues` hold the buff's one config id: 6 of the 56 (the bandages' heal 0x703d61ca, the Fog Elixir's 0xc106d384, the bad Butter's slow 0x65d4559d, a gem's burn 0x854ea8fa, two attribute buffs 0x0a0c87e7), 7 with the health potions' heal over time (0xbbe4bf53: all 12 items naming its use sequence carry it; its other sequence is named by no item). An edit of such a buff's amount changes nothing where its item applies it. The mana potions' buff (0xec54a581) is applied by 10 items, 5 of which carry their own (the over-time ones).
 
 **Tick interval.** A ticking buff's program waits on a Time config between two ticks with the VM's wait loop (`gload $X; ltime;
 iadd; L: dup; ltime; ileq; brt; rvm; br L`) and loops. Per program (tools/impact dis):
@@ -846,7 +846,7 @@ templates; its reader is not traced).
 **The launch [dis] [data].** A spawn event with an empty template spawns the used item's (or the ammunition's) `placedEntity` at its
 `equipment.placedEntityLocalSpawnVelocity` (`ItemInfo+0x430`), read by actor_spawn_entity at each spawn (§2, "What an empty
 SpawnEntityEvent spawns"). Of the 4,268 items, 209 launch straight ahead (z only: staffs 20, wands 15 to 45, spells 30 to 42, bows 90
-to 100) and 51 throw with an upward part (y: grenades, baits, thrown food).
+to 100) and 51 throw with an upward part (y: grenades, baits, thrown food). Review [data]: of the 52 SpawnEntityEvents with an empty template in sequences that items with a velocity name, one sets `ignoreSpawnVelocity` (Attack_Player_Staff_FixedAnim_LightningBall, the Lightning Ball spells' cast): it launches at the event's own `spawnVelocity`, so those items' `items.launch.*` change nothing there. Whether a spawn with a template of its own takes the item's velocity is not traced.
 
 ## 12. A buff's configs as a raw map (dev.32 round 2, R2d; server f0d824be, build 26430253) **[data] [dis]**
 Evidence for `regmap/common/buffs.json` `configs`: every config a buff record carries, by its config id, for power users. Buff
