@@ -40,6 +40,9 @@ and vouches for the merged pair. A creature that was not calibrated (its body no
 neither counts toward nor against a body profile; the profile names it ("notCalibrated"). Nor does it replace a profile
 of an existing file merged in (--merge): a run that measured nothing of a creature is no new evidence.
 
+A game creature's id names one creature whatever its case, as Kiln.Pets matches it (written lowercase); a mod's creature
+block's id only exactly.
+
 --against old.json (the shipped file): existing profiles never get worse. Every profile of the old file the new one drops
 (gone) or gives a larger HorizontalSpace or VerticalSpace (worse: it refuses a route the old one walked) is named, and
 the exit status is 1, after both files are written.
@@ -261,6 +264,13 @@ def pair_of(r):
     return (num(r["horizontalSpace"]), num(r["verticalSpace"]))
 
 
+def creature_id(c):
+    """A creature's id as Kiln.Pets matches it (PetClearance.SameCreature): a game creature's whatever its case (lowercased
+    here: the lab writes the id as the plan typed it, and a template name copied from the game is mixed case), a mod's
+    creature block exactly."""
+    return c.lower() if isinstance(c, str) and c.startswith("game:") else c
+
+
 def num(v):
     v = float(v)
     return int(v) if v == int(v) else v
@@ -277,7 +287,7 @@ def load_records(records):
             sessions.append(cur)
             if k == "session":
                 continue
-        key = (r.get("creature"), float(r.get("scale") or 1))
+        key = (creature_id(r.get("creature")), float(r.get("scale") or 1))
         if k == "fixture":
             cur.fixtures[r["name"]] = r
         elif k == "body":
@@ -330,7 +340,7 @@ def decide(sessions):
                 if f.get("fixtureKind") == "control":
                     d["control"].add(name)
             for q in s.queries:
-                if (q.get("creature"), float(q.get("scale") or 1)) != (creature, scale) or q["fixture"] not in s.fixtures:
+                if (creature_id(q.get("creature")), float(q.get("scale") or 1)) != (creature, scale) or q["fixture"] not in s.fixtures:
                     continue
                 f = s.fixtures[q["fixture"]]
                 d["placed"].add((id(s), q["fixture"]))
@@ -529,7 +539,7 @@ def _merge_key(p):
         sig = tuple(round(float(b.get(n, 1 if n == "templateScale" else 0)), 3)
                     for n in ("walkerRadius", "walkerHeight", "colliderWidth", "colliderHeight", "templateScale"))
         return ("body", sig, float(p.get("scale") or 1), p.get("game"))
-    return (p.get("creature"), float(p.get("scale") or 1), p.get("game"))
+    return (creature_id(p.get("creature")), float(p.get("scale") or 1), p.get("game"))
 
 
 def clearance(result, lab="lab", merge=None, date=None):

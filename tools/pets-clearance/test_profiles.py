@@ -643,6 +643,42 @@ class BestCommonPair(unittest.TestCase):
         self.assertEqual([p for p in doc["profiles"] if p.get("match") == "body"], [shipped])
 
 
+class GameIdCase(unittest.TestCase):
+    """Review of PETS-4: Kiln.Pets matches a game creature's id whatever its case (PetClearance.SameCreature), the lab writes
+    the id as the plan typed it, and a template name copied from the game is mixed case (Animal_Wildlife_Cat_01_black_AG2).
+    profiles.py keyed creatures case-sensitively, so one creature under two spellings was two creatures."""
+
+    SHIPPED = {"creature": "game:cat", "scale": 1, "game": GAME, "horizontalSpace": 0, "verticalSpace": 1,
+               "body": {**CAT, "templateScale": 1}}
+
+    def test_a_worse_profile_under_another_spelling_replaces_the_merged_one_and_against_names_it(self):
+        """--merge kept the shipped game:cat beside the run's game:Cat, and Kiln applied the first of the two in the file
+        (game:Cat sorts first): a worse pair --against compared with the kept copy and called the same."""
+        run = low_sweep("game:Cat", CAT, pairs=[(0.5, 1), (0.5, 1.5), (0.5, 2)])
+        result = prof.decide(prof.load_records(low_records(run)))
+        shipped = {"format": 1, "profiles": [self.SHIPPED]}
+        doc = prof.clearance(result, lab="t", merge=shipped)
+        cats = [p for p in doc["profiles"] if (p.get("creature") or "").lower() == "game:cat"]
+        self.assertEqual(len(cats), 1, cats)
+        self.assertEqual((cats[0]["horizontalSpace"], cats[0]["verticalSpace"]), (0.5, 1))
+        c = prof.against(shipped, doc)
+        self.assertEqual([k for k, _, _ in c["worse"]], [("game:cat", 1.0, GAME)])
+        # the same pair under another spelling is the same profile, not one gone and one new
+        same = {"format": 1, "profiles": [{**self.SHIPPED, "creature": "game:CAT"}]}
+        self.assertEqual(prof.against(shipped, same), {"better": [], "worse": [], "gone": [], "same": 1})
+
+    def test_one_creature_under_three_spellings_is_one_creature_toward_a_body_profile(self):
+        """Three sweeps of game:cat, game:Cat and game:CAT made a body profile for every template of the body from one
+        creature's evidence (a body profile needs three creatures)."""
+        result = prof.decide(prof.load_records(low_records(*(low_sweep(c, CAT) for c in ("game:cat", "game:Cat", "game:CAT")))))
+        self.assertEqual(list(result), [("game:cat", 1.0, GAME)])
+        self.assertEqual(result[("game:cat", 1.0, GAME)]["chosen"], (0, 1))
+        self.assertEqual([p for p in prof.clearance(result, lab="t")["profiles"] if p.get("match") == "body"], [])
+        # a mod's creature block id matches exactly in Kiln.Pets: two spellings stay two creatures
+        mods = prof.decide(prof.load_records(low_records(low_sweep("mod-a:cat", CAT), low_sweep("mod-a:Cat", CAT))))
+        self.assertEqual(sorted(k[0] for k in mods), ["mod-a:Cat", "mod-a:cat"])
+
+
 class Against(unittest.TestCase):
     """PETS-4 (owner): existing profiles never get worse. --against <the shipped file> names every profile of it the new file
     drops (gone) or gives a larger HorizontalSpace or VerticalSpace (worse: it refuses a route the old one walked), and
