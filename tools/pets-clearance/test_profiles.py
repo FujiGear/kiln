@@ -606,6 +606,24 @@ class BestCommonPair(unittest.TestCase):
         self.assertEqual((b["horizontalSpace"], b["verticalSpace"]), (0, 1.5))
         self.assertEqual(b["calibration"]["creatures"], ["game:c1", "game:c2", "game:c3"])
 
+    def test_the_evidence_says_how_a_body_pair_was_chosen_when_its_creatures_disagreed(self):
+        """Review of PETS-4: the body profile's calibration rule said every creature "chose this pair" when they had chosen
+        three (the shipped 1 x 1 body at scale 1.5: 0.5/2, 0.5/3 and 2/3 for 2/3). It names the rule and each one's own
+        pair then; creatures that agreed keep the old sentence. Report and file say the same."""
+        flaky = low_sweep("game:c3", CAT, flake=lambda name, pair: name == "corridor-w1-h1" and pair == (0, 1))
+        result = prof.decide(prof.load_records(low_records(low_sweep("game:c1", CAT), low_sweep("game:c2", CAT), flaky)))
+        (b,) = [p for p in prof.clearance(result, lab="t")["profiles"] if p.get("match") == "body"]
+        rule = b["calibration"]["rule"]
+        self.assertNotIn("chose this pair", rule)
+        self.assertIn("best pair", rule)
+        for own in ("game:c1 0/1", "game:c2 0/1", "game:c3 0/1.5"):
+            self.assertIn(own, rule)
+        self.assertNotIn("every one with the same pair", prof.report(result))
+        agree = prof.decide(prof.load_records(low_records(*(low_sweep(c, CAT) for c in ("game:c1", "game:c2", "game:c3")))))
+        (a,) = [p for p in prof.clearance(agree, lab="t")["profiles"] if p.get("match") == "body"]
+        self.assertEqual(a["calibration"]["rule"],
+                         "every one of the 3 walking creatures of this body calibrated at this scale on this build chose this pair")
+
     def test_agreeing_creatures_keep_the_pair_they_chose(self):
         result = prof.decide(prof.load_records(low_records(*(low_sweep(c, CAT) for c in ("game:c1", "game:c2", "game:c3")))))
         (g,) = prof.body_profiles(result).values()

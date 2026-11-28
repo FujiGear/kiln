@@ -3177,7 +3177,7 @@
           "game:enemy_wildbeast_boar",
           "game:enemy_wildbeast_wolf_earlygame"
         ],
-        "rule": "every one of the 3 walking creatures of this body calibrated at this scale on this build chose this pair"
+        "rule": "the best pair every one of the 3 walking creatures of this body calibrated at this scale on this build passes and vouches for (they chose: game:enemy_scavenger_hound 0.5/2, game:enemy_wildbeast_boar 0.5/3, game:enemy_wildbeast_wolf_earlygame 2/3)"
       }
     },
     {

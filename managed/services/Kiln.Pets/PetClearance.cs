@@ -7,8 +7,9 @@
 // Two kinds of profile:
 //   - a creature profile names one creature (its Kiln id): that creature was calibrated;
 //   - a body profile ("match": "body") names a body: at least three walking creatures with exactly that body were
-//     calibrated on the build at the scale and every one passed with the same pair (the routes kiln.queries finds do not
-//     depend on the creature, and the walk is the movement collider's: tools/pets-clearance, docs/kiln/services/pets.md).
+//     calibrated on the build at the scale, and its pair is the best one every one of them passed and vouches for (the
+//     routes kiln.queries finds do not depend on the creature, and the walk is the movement collider's:
+//     tools/pets-clearance, docs/kiln/services/pets.md).
 //     It applies to every walking creature with that body.
 // The sources, in order; any profile of an earlier source beats any profile of a later one, and within one source a
 // creature profile beats a body profile (owner 11-27: operator creature, operator body, mod creature, mod body, Kiln

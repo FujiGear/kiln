@@ -512,7 +512,8 @@ def body_profiles(result):
                 if len(members) < 1 + SPOT:
                     why = f"{len(members)} creature(s) of this body calibrated; a body profile needs {1 + SPOT}"
         out[key] = {"body": members[0][1]["body"], "chosen": None if why else best, "creatures": creatures,
-                    "why": why, "notCalibrated": sorted(left.get(key, [])), "common": common}
+                    "why": why, "notCalibrated": sorted(left.get(key, [])), "common": common,
+                    "own": {c: d["chosen"] for c, d in sorted(members)}}
     return out
 
 
@@ -554,11 +555,17 @@ def clearance(result, lab="lab", merge=None, date=None):
         if g["chosen"] is None:
             continue
         h, v = g["chosen"]
+        n = len(g["creatures"])
+        own = g.get("own") or {}
+        rule = (f"every one of the {n} walking creatures of this body calibrated at this scale on this build chose this pair"
+                if all(p == g["chosen"] for p in own.values()) else
+                f"the best pair every one of the {n} walking creatures of this body calibrated at this scale on this build passes "
+                f"and vouches for (they chose: " + ", ".join(f"{c} {fmt(p)}" for c, p in own.items()) + ")")
         profiles.append({
             "match": "body", "scale": scale, "game": game, "horizontalSpace": h, "verticalSpace": v, "body": g["body"].kiln,
             "calibration": {
                 "lab": lab, "date": date, "gate": "19d C6, by body", "creatures": g["creatures"],
-                "rule": f"every one of the {len(g['creatures'])} walking creatures of this body calibrated at this scale on this build chose this pair",
+                "rule": rule,
                 **({"notCalibrated": g["notCalibrated"]} if g.get("notCalibrated") else {}),
             },
         })
@@ -660,7 +667,8 @@ def report(result):
     if bodies:
         out += ["## Body profiles", "",
                 f"A body profile needs {1 + SPOT} or more walking creatures of one body (walker radius/height, collider "
-                "width/height, template scale) calibrated at the scale on the build, every one with the same pair.", "",
+                "width/height, template scale) calibrated at the scale on the build, each with a profile of its own; its pair is "
+                "the best one that every one of them passes and vouches for (when they all chose one pair, that pair).", "",
                 "| body (walker r/h, collider w/h, template scale) | scale | build | creatures | profile |", "|---|---|---|---|---|"]
         for (sig, scale, game), g in bodies.items():
             left = (f" (not calibrated, left out: {', '.join(g['notCalibrated'])}: no route was asked for it, as it never stood "
