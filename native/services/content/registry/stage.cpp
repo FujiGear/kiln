@@ -633,6 +633,7 @@ struct Runner::Impl {
         std::vector<ModInput> front;
         for (const ArchiveJournal::NotApplied& n : j->not_applied) {
             const std::string who = archive_writer_who(n.kind, n.id, writer);
+            replay_failed.insert(who);
             replay::Outcome row{who, "none", "", 0, "", opt.on(who)};
             replay::Description d;
             std::string why;
@@ -691,6 +692,7 @@ struct Runner::Impl {
                         row.text = "this game build's mapping has not proven all of it (" + unmapped.front().reason + "): nothing is replayed";
                     } else {
                         row.state = "replayed";
+                        replay_records[who] = replay::record_digest(d);
                         row.fields = d.fields.size();
                         row.text = "its Lua was not applied on this game build (" + n.reason + "); its effect recorded on build " + d.exe.substr(0, 8) +
                                    " is replayed through the registry: " + std::to_string(d.fields.size()) + " field(s)";
@@ -741,6 +743,11 @@ struct Runner::Impl {
         return out;
     }
     std::map<std::string, size_t> replay_kept_old;  // stand-in mod -> its fields an older path's value keeps (replay_over_old)
+    // J3c: the join's view (replay::join_json, the start snapshot's "replaySync"): the packages the journal lists as not applied,
+    // and the digest of each replayed package's record
+    std::set<std::string> replay_failed;
+    std::map<std::string, std::string> replay_records;
+    json replay_join = nullptr;
     // After compose: a replayed package any of whose edits the stage refused (a conflict, a saves check, an entry this base
     // lacks) is refused whole: its input goes and the caller composes again. true: one went.
     bool unreplay(std::vector<ModInput>* inputs, const std::vector<Refusal>& refused) {
@@ -1838,7 +1845,22 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             if (is_raw_field(ref.field) || !has_registry_row(fo)) continue;
             const RegistrySpec* rs = d.schema.registry(ref.registry);
             const FieldSpec* f = rs ? rs->field(ref.field) : nullptr;
-            if (!plan && !(f && f->applies == Applies::Restart)) continue;
+            if (!plan && !(f && f->applies == Applies::Restart)) {
+                // J3c: a replayed package's own value on a live field is judged here too, against the value under it (the base
+                // and Kiln's older paths at the stage): a refusal takes the package out whole (unreplay), as on a restart field,
+                // never that field alone at the world's load (which checks the package again, whole: registry_live.cpp). The
+                // other mods' edits of the field are judged at the world's load as before.
+                std::vector<ChainRow> st;
+                for (const ChainRow& c : fo.chain)
+                    if (c.kind == WriterKind::Registry && c.stand_in) st.push_back(c);
+                if (st.empty() || !f) continue;
+                const Value under = saves::before_registry(fo);
+                const auto v = saves::judge(ref.registry, ref.field, under, evaluate(st, under, *f));
+                if (v && v->decision == saves::Decision::Refuse)
+                    for (const ChainRow& c : st)
+                        save_refused.push_back({c.mod, c.source, c.stage, c.n, "saves: " + ref.text() + " " + v->text, "", ref.registry, ref.id, ref.field});
+                continue;
+            }
             const auto v = saves::judge(ref.registry, ref.field, saves::before_registry(fo), fo.result);
             // review: the live back-end asks the guard per entry at the world's load; a plan asks it here, so a missing guard
             // refuses the plan whole rather than some of its entries
@@ -2262,6 +2284,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         if (const auto k = d.replay_kept_old.find(replay::mod_id_of(row.who)); row.state == "replayed" && k != d.replay_kept_old.end() && k->second)
             row.text += " (" + std::to_string(k->second) + " of them kept at the value an old boot document of a Kiln mod sets there, as over the package's own)";
     d.meta.replay = d.replay_rows.empty() ? json(nullptr) : replay::outcomes_json(d.replay_rows);
+    d.replay_join = replay::join_json(d.replay_rows, d.replay_failed, d.replay_records);  // J3c: the join's view (schema_json)
     d.meta.rollback = rb;
     if (rolled) {
         d.rollback = rb.value("plan", std::string());
@@ -2656,6 +2679,19 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 auto job = std::make_shared<Impl::ReportJob>();
                 job->seq = ++d_->report_seq;
                 job->meta = d_->meta;
+                // J3c: a replayed package the live back-end took out of this world whole (a field's saves check refused it, or a
+                // field it could not write here): registry.json "replay" says so for this world
+                if ((!r.stand_ins_out.empty() || !r.stand_ins_partial.empty()) && job->meta.replay.is_array())
+                    for (json& row : job->meta.replay) {
+                        if (row.value("state", std::string()) != "replayed") continue;
+                        // review-j3c: a package that stays though a drop table loaded later refused it: its row says so
+                        if (const auto part = r.stand_ins_partial.find(row.value("mod", std::string())); part != r.stand_ins_partial.end())
+                            row["text"] = row.value("text", std::string()) + "; in this world: " + part->second;
+                        const auto out = r.stand_ins_out.find(row.value("mod", std::string()));
+                        if (out == r.stand_ins_out.end()) continue;
+                        row["state"] = "refused";
+                        row["text"] = "refused in this world: " + out->second;  // the live back-end's words: why, and what stays of it (review-j3c)
+                    }
                 job->result = std::make_shared<const Result>(std::move(r));
                 d_->report_job = std::move(job);
             }
@@ -2801,6 +2837,7 @@ std::string Runner::schema_json() {
     }
     json doc = {{"registrySchema", d_->schema.format}, {"registries", regs}};
     if (!d_->meta.boot_sync.is_null()) doc["bootSync"] = d_->meta.boot_sync;
+    if (!d_->replay_join.is_null()) doc["replaySync"] = d_->replay_join;  // J3c: effect replay at the join (Kiln.Network ReplayGate)
     return doc.dump();
 }
 

@@ -19,6 +19,7 @@
 #include "../registry/replay.h"
 #include "../registry/schema_ir.h"
 #include "../registry/stage.h"
+#include "../../../core/src/services/boot_gamedata.h"  // J3c: a record's digest (the join's view)
 
 namespace kc {
 std::string guid_text(const uint8_t g[16]);
@@ -1765,6 +1766,7 @@ void effect_replay(const std::string& dir) {
     struct Start {
         json rep;
         Files files;
+        json snapshot;  // J3c: the start snapshot (Runner::schema_json) the join reads
     };
     auto start = [&](Files files, const std::string& exe, const std::string& journal_text, std::vector<stage::Env::DataFile> (*data)(const Schema&),
                      std::vector<OldWrite> old = {}) {
@@ -1782,7 +1784,14 @@ void effect_replay(const std::string& dir) {
             for (const auto& f : res.fields) outcomes.push_back({f.field, true, Value::integer(0), ""});
         r.finish(outcomes);
         s.rep = json::parse(s.files.report);
+        s.snapshot = json::parse(r.schema_json());
         return s;
+    };
+    // J3c: the start snapshot's replaySync (the join's view): the one package of the journal, its state and its record's digest
+    auto join_row = [](const Start& s) -> json {
+        const json& j = s.snapshot.value("replaySync", json());
+        if (!j.is_object() || j.value("format", 0) != 1 || !j.contains("packages") || !j["packages"].is_array() || j["packages"].size() != 1) return json();
+        return j["packages"][0];
     };
     // registry.json "replay"'s first row (an empty object when there is none)
     auto row0 = [](const json& rep) -> json {
@@ -1818,6 +1827,7 @@ void effect_replay(const std::string& dir) {
     check(idx.is_object() && idx["generation"] == live && idx["exe"] == kExe && idx["writer"] == "kiln-eml" && idx["packages"]["shroudforge:betterstacks"]["fields"] == 1 &&
               d["generation"] == live,
           "the index says which journal, build and side the records were taken from: " + idx.dump());
+    check(join_row(one) == json{{"who", "shroudforge:betterstacks"}, {"state", "ran"}}, "the join's view: its Lua ran: " + one.snapshot.value("replaySync", json()).dump());
     // 2: another build, its Lua not applied: replayed below every mod; the mods' x4 and x2 compose on its value
     Files later = one.files;
     json rec = json::parse(later.data[file]);
@@ -1827,6 +1837,26 @@ void effect_replay(const std::string& dir) {
     const json* p = plank(two.rep);
     check(p && row0(two.rep).value("state", "") == "replayed" && row0(two.rep).value("fields", 0) == 1, "replayed: " + two.rep.value("replay", json()).dump());
     check(p && (*p)["result"] == 264, "33 x4 x2: the mods' relative edits compose on the replayed value: " + (p ? p->dump() : std::string()));
+    check(join_row(two) == json{{"who", "shroudforge:betterstacks"}, {"state", "replayed"}, {"record", kiln::boot_gd::hex_of(kiln::boot_gd::sha256(json::parse(later.data[file])["fields"].dump())).substr(0, 16)}},
+          "the join's view: replayed, from the record whose digest it names: " + two.snapshot.value("replaySync", json()).dump());
+    // review-j3c: the join compares the recorded effect, never the record's file. Each side keeps its own record (its side, game
+    // build, time and Kiln are in it), so a server and a client replaying the same effect named two digests and every such join
+    // said "different recorded effects". The same fields and values taken at another time, by another Kiln: the same digest;
+    // another value: another
+    {
+        Files again = later;
+        json r2 = json::parse(again.data[file]);
+        r2["recorded"] = "2026-11-28T09:00:00Z", r2["kiln"] = "0.2.0-dev.32.9";
+        again.data[file] = r2.dump();
+        Start b = start(again, other, journal(false, "1.0.0"), &sections);
+        const std::string d2 = join_row(two).value("record", ""), db = join_row(b).value("record", "");
+        check(row0(b.rep).value("state", "") == "replayed" && d2.size() == 16 && db == d2,
+              "the same effect recorded at another time names the same digest: " + d2 + " / " + db);
+        r2["fields"][0]["value"] = 34;
+        again.data[file] = r2.dump();
+        Start c = start(again, other, journal(false, "1.0.0"), &sections);
+        check(row0(c.rep).value("state", "") == "replayed" && join_row(c).value("record", "") != d2, "another recorded value, another digest");
+    }
     bool first = false;
     if (p)
         for (const json& w : (*p)["writers"])
@@ -1919,6 +1949,7 @@ void effect_replay(const std::string& dir) {
     Start n2 = start(nofile, other, journal(false, "1.0.0"), &no_sections);
     check(row0(n2.rep).value("state", "") == "none" && row0(n2.rep).value("text", "").find("not opted in") != std::string::npos,
           "not opted in, its Lua not applied after an update: never replayed, and the row says it could be: " + n2.rep.value("replay", json()).dump());
+    check(join_row(n2) == json{{"who", "shroudforge:betterstacks"}, {"state", "failed"}}, "the join's view: its Lua failed and it is not replayed: " + n2.snapshot.dump().substr(0, 300));
     // review-j3: one stand-in id (and one record) per package: ShroudForge ids that differ only in letter case are two packages
     // (A-Z a-z), never one Kiln mod id or one file; and a record that names another package is never replayed for this one
     {
@@ -1962,6 +1993,62 @@ void effect_replay(const std::string& dir) {
             for (const json& w : (*pb)["writers"]) stood = stood || w.value("mod", "") == "replay.sf.betterstacks";
         check(row0(b2.rep).value("state", "") == "refused" && row0(b2.rep).value("text", "").find("oldmod/stacks") != std::string::npos && !stood,
               "an old document's relative change of a replayed field: refused whole, named: " + b2.rep.value("replay", json()).dump());
+    }    // J3c: a live field's saves check refuses the replayed package whole at the stage (as a restart field's does), never that
+    // field alone at the world's load: a narrower level range on one field of it takes its stacks out too
+    {
+        Files narrow = later;
+        json nr = json::parse(narrow.data[file]);
+        nr["fields"].push_back({{"registry", "items"}, {"id", "game:plank"}, {"field", "levels.min"}, {"value", 2}});
+        narrow.data[file] = nr.dump();
+        Start s = start(narrow, other, journal(false, "1.0.0"), &no_sections);
+        bool any = false;
+        for (const json& f : s.rep["fields"])
+            for (const json& w : f["writers"]) any = any || w.value("mod", "") == "replay.sf.betterstacks";
+        check(row0(s.rep).value("state", "") == "refused" && row0(s.rep).value("text", "").find("narrows the level range") != std::string::npos && !any,
+              "a live field's saves check (a narrower level range) refuses the replayed package whole, its stacks too: " + s.rep.value("replay", json()).dump());
+        // the same package without that field replays
+        Start ok = start(later, other, journal(false, "1.0.0"), &no_sections);
+        check(row0(ok.rep).value("state", "") == "replayed", "without it the package replays: " + ok.rep.value("replay", json()).dump());
+    }
+    // review-j3c: a package the live back-end took out of a world at its load says there what stays of it (its restart fields keep
+    // what the start wrote until the next start): registry.json's replay row gives the live back-end's words, never "nothing of it
+    // is replayed" after them
+    {
+        TreeView view = world();
+        Files f = later;
+        stage::Env e = env_of(&view, &f, dir, &no_sections);
+        e.exe_sha256 = other;
+        e.writer = "kiln-eml";
+        const std::string jt = journal(false, "1.0.0");
+        e.archive_journal = [&](std::string* generation, std::string*) -> std::optional<std::string> { return *generation = live, jt; };
+        stage::Runner r(std::move(e));
+        std::function<void(const Result&, bool)> world_report;
+        const Result* live_result = nullptr;
+        r.set_live([&](const stage::LiveHandoff& h) { world_report = h.report, live_result = h.result; });
+        const auto boot = r.run({});
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& res : boot)
+            for (const auto& bf : res.fields) outcomes.push_back({bf.field, true, Value::integer(0), ""});
+        r.finish(outcomes);
+        check(world_report && live_result && row0(json::parse(f.report)).value("state", "") == "replayed", "the package is replayed at the start");
+        Result w = *live_result;
+        const std::string said = "items[game:plank].maxStack: the stack guard is not available; none of its live values is replayed in this world; "
+                                 "its 1 restart field(s) keep what this start wrote until the next start";
+        w.stand_ins_out["replay.sf.betterstacks"] = said;
+        world_report(w, true);
+        const json row = row0(json::parse(f.report));
+        check(row.value("state", "") == "refused" && row.value("text", "") == "refused in this world: " + said,
+              "registry.json's replay row gives the live back-end's words: " + row.dump());
+        // review-j3c: a package that stays in a world though a drop table loaded later refused it (taking it off would lower what saves
+        // hold without the stack guard): its row stays "replayed" and says what of it is not replayed there
+        Result p = *live_result;
+        p.stand_ins_out.clear();  // live_result is the runner's last result: the withdrawal above is in it
+        const std::string kept = "drops[game:dt_wolf].entries: a drop table keeps its stacks; the package stays replayed in this world as its load put it";
+        p.stand_ins_partial["replay.sf.betterstacks"] = kept;
+        world_report(p, true);
+        const json prow = row0(json::parse(f.report));
+        check(prow.value("state", "") == "replayed" && prow.value("text", "").find("; in this world: " + kept) != std::string::npos,
+              "a package kept in a world says so in its replay row: " + prow.dump());
     }
 }
 

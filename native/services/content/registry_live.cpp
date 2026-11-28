@@ -189,6 +189,25 @@ struct LiveState {
     bool report_owed = false;
     uint64_t report_owed_at = 0;
     uint64_t report_seq = 0, pending_seq = 0;  // reports in the order they were built: an older one never replaces a newer one
+    // Effect replay's stand-ins (J3c; content.h kStandInSeq, registry/replay.h): a replayed package's recorded values are put at
+    // each world's begin, before the packs, as plain store layers below every pack (one owner per package), evaluated once over
+    // the game's originals; the registry's own layers leave their rows out (they lie in the value below). A package is put whole
+    // or not at all: while standin_mode is on (one package at a time) a refusal of any of its fields (its saves check, a field
+    // this world lacks, a value that does not convert) is standin_fail, and the package's layers come off (standin_out says why).
+    bool standin_mode = false;
+    std::string standin_mod, standin_fail;
+    uint32_t standin_ordinal = 0;
+    std::map<std::string, KilnOwner> standin_owners;           // stand-in mod id -> its owner (kept for the process)
+    std::map<registry::FieldRef, LiveField> standin_fields;     // their fields' report readers (a field no registry row binds too)
+    std::map<std::string, std::string> standin_out;            // this world: a package taken out whole, and why
+    std::vector<std::pair<std::string, Pending>> standin_tables;  // (stand-in mod, field) of a drop table not loaded yet
+    // review-j3c: a drop table loaded later that refuses a package whose other values this world already holds: taking those off is
+    // judged as a write (withdrawal_safe); where it would lower what saves hold without the stack guard, the package stays and only
+    // that table is not replayed (standin_partial: why, per package; standin_kept_out: those fields). standin_put: the slots the
+    // put_package call now running put (that table's, taken back off)
+    std::vector<uintptr_t> standin_put;
+    std::map<std::string, std::string> standin_partial;
+    std::set<std::pair<std::string, registry::FieldRef>> standin_kept_out;
 };
 LiveState g;  // under store_mutex
 bool inactive_now(const LiveState::Change& c) { return c.aside || (c.inactive && c.inactive_world == g.world); }
@@ -211,7 +230,7 @@ bool retired(KilnOwner owner) {
     std::lock_guard lock(g_retiring_mu);
     return g.dead.count(owner) || g_retiring.count(owner);
 }
-auto& fields_target() { return g.reading ? g.read_fields : g.planning ? g.planning->fields : g.fields; }
+auto& fields_target() { return g.standin_mode ? g.standin_fields : g.reading ? g.read_fields : g.planning ? g.planning->fields : g.fields; }
 
 uint32_t kind_of(const std::string& registry) {
     if (registry == "items") return KILN_CONTENT_ITEMS;
@@ -254,16 +273,25 @@ uint8_t generation_of(const std::string& mod) {
     return it == g.in->generations.end() ? 0 : it->second;
 }
 
+// The registry's rows of a field, in chain order. A replayed package's stand-in rows are left out (J3c: their values lie below
+// every pack, as store layers of their own, so the registry's layer reads them in the value below); while the stand-ins are
+// put (standin_mode), only the rows of the package being put.
 std::vector<const ChainRow*> registry_rows(const registry::FieldOutcome& fo) {
     std::vector<const ChainRow*> out;
-    for (const ChainRow& r : fo.chain)
-        if (r.kind == registry::WriterKind::Registry || r.kind == registry::WriterKind::Check) out.push_back(&r);
+    for (const ChainRow& r : fo.chain) {
+        if (r.kind != registry::WriterKind::Registry && r.kind != registry::WriterKind::Check) continue;
+        if (g.standin_mode ? (r.stand_in && r.mod == g.standin_mod) : !r.stand_in) out.push_back(&r);
+    }
     return out;
 }
 
 // One refusal per (field, reason): the edit that could not be written live.
 void refuse_rows(const registry::FieldRef& fr, const std::string& mod, const std::string& source, registry::Stage stage, uint32_t n, const std::string& why) {
     if (g.reading) { g.read_reason = why; return; }
+    if (g.standin_mode) {  // J3c: one field of a replayed package refused takes the whole package out of this world
+        if (g.standin_fail.empty()) g.standin_fail = not_exact_reason(why) ? why : fr.text() + ": " + why;
+        return;
+    }
     const std::string key = fr.text() + "|" + why;
     if (!(g.planning ? g.planning->refused_keys : g.refused_keys).insert(key).second) return;
     registry::Refusal r;
@@ -439,7 +467,37 @@ bool plan_put(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int
     return true;
 }
 
+// J3c: a stand-in's layer (standin_mode): evaluated once over the game's original bytes (nothing lies below a stand-in) and put as
+// plain bytes in the band below every pack, under the package's own owner; an evaluation that refuses (fail(), refuse_rows) has
+// set standin_fail, and the package comes off whole (put_stand_ins).
+KilnOwner standin_owner(const std::string& mod) {
+    auto it = g.standin_owners.find(mod);
+    if (it == g.standin_owners.end()) {
+        const std::string label = "kiln:registry-replay:" + mod;
+        const KilnOwner o = g_api ? g_api->owner_create(KilnStr{label.data(), label.size()}) : static_cast<KilnOwner>(0x7E620001 + g.standin_owners.size());
+        set_owner_label(o, "replay " + mod);
+        it = g.standin_owners.emplace(mod, o).first;
+    }
+    return it->second;
+}
+bool put_standin(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int32_t field_index, int32_t sub, uintptr_t addr, uint8_t n, const LayerEval& ev) {
+    uint8_t below[kSlotBytes] = {}, out[kSlotBytes] = {};
+    if (n == 0 || n > kSlotBytes) return false;
+    if (const uint8_t size = store_slot_size(addr); size && size != n) return false;
+    if (!store_game_original(addr, n, below) && !rd(addr, below, n)) return false;
+    std::string why;
+    if (!ev(below, n, out, &why)) {
+        if (g.standin_fail.empty()) g.standin_fail = b->ref.text() + ": " + (why.empty() ? std::string("its value could not be evaluated") : why);
+        return true;  // the package comes off whole: no field of it is refused alone
+    }
+    LayerModScope scope(b->rows.back().mod);
+    const bool put = store_put(standin_owner(b->rows.back().mod), standin_seq(++g.standin_ordinal), kind, id, field_index, sub, addr, n, out, source_of(*b));
+    if (put) g.standin_put.push_back(addr);
+    return put;
+}
+
 bool put(const std::shared_ptr<Binding>& b, int32_t field_index, int32_t sub, uintptr_t addr, uint8_t n, LayerEval ev) {
+    if (g.standin_mode) return put_standin(b, b->kind, b->entry.id, field_index, sub, addr, n, ev);
     if (g.reading) {
         if (g.initializing_entry) g.initialize_evals.insert_or_assign(addr, std::make_pair(n, std::move(ev)));
         else if (g.read_capture) (b->band ? g.read_stack_evals : g.read_evals).insert_or_assign(addr, std::move(ev));
@@ -451,6 +509,7 @@ bool put(const std::shared_ptr<Binding>& b, int32_t field_index, int32_t sub, ui
 }
 
 bool put_at(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int32_t field_index, int32_t sub, uintptr_t addr, uint8_t n, LayerEval ev) {
+    if (g.standin_mode) return put_standin(b, kind, id, field_index, sub, addr, n, ev);
     if (g.reading) {
         if (g.initializing_entry) g.initialize_evals.insert_or_assign(addr, std::make_pair(n, std::move(ev)));
         else if (g.read_capture) (b->band ? g.read_stack_evals : g.read_evals).insert_or_assign(addr, std::move(ev));
@@ -960,6 +1019,16 @@ void bind_perks(const std::shared_ptr<Binding>& b) {
         }});
 }
 
+// A tooltip row's evaluation compares the value it follows with the value under its writer: the registry's layer with the value below
+// the registry, a replayed package's stand-in (put_standin, effect replay) with the game's own value, since the stand-in lies below
+// every pack and the registry (content.h kStandInSeq) and so in both of the registry's values (review-j3c: its row kept the game's
+// number there)
+// (the Gate: a generation-1 row's, in the stack band, with the value below the stack band: below_band)
+void tip_under(bool standin, uint8_t band, uintptr_t at, uint8_t n, uint8_t* under) {
+    if (!standin) return (void)below_band(band, at, n, under);
+    if (!store_game_original(at, n, under)) rd(at, under, n);
+}
+
 // ---- impactConfig (staminaCost, manaCost): kiln.gamedata's item config value, its tooltip row following ----
 std::string config_path(const std::string& config) {  // Kiln's config names as the game's config ids (as the model reads them)
     static const std::map<std::string, std::string> ids = {{"StaminaCost", "0x727d7f78"}, {"ManaCost", "0xaf236ece"}};
@@ -986,10 +1055,11 @@ void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path) {
     if (g.planning) g.planning->dependent = true;
     const uintptr_t at = s.addr;
     const uint8_t format = s.tip_format;
-    LayerEval tip = [b, vf, at, format](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+    const bool standin = g.standin_mode;  // review-j3c: a stand-in's row follows it over the game's value (tip_under)
+    LayerEval tip = [b, vf, at, format, standin](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         uint8_t now[kSlotBytes] = {}, under[kSlotBytes] = {};
         store_effective(at, vf.bytes, now);
-        below_band(b->band, at, vf.bytes, under);
+        tip_under(standin, b->band, at, vf.bytes, under);
         if (std::memcmp(now, under, vf.bytes) == 0) {  // the registry changes nothing here: the row as it is below
             std::memcpy(out, below, 4);
             return true;
@@ -1090,10 +1160,11 @@ void bind_section_impact(const std::shared_ptr<Binding>& b, const GdValueSlot& s
     if (!s.tip) return;
     const uintptr_t at = s.addr;
     const uint8_t format = s.tip_format;
-    LayerEval tip = [vf, at, format, band = b->band](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+    const bool standin = g.standin_mode;  // review-j3c: a stand-in's row follows it over the game's value (tip_under)
+    LayerEval tip = [vf, at, format, band = b->band, standin](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         uint8_t now[kSlotBytes] = {}, under[kSlotBytes] = {};
         store_effective(at, vf.bytes, now);
-        below_band(band, at, vf.bytes, under);
+        tip_under(standin, band, at, vf.bytes, under);
         if (std::memcmp(now, under, vf.bytes) == 0) {  // the registry changes nothing here: the row as it is below
             std::memcpy(out, below, 4);
             return true;
@@ -1299,6 +1370,7 @@ void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, c
     if (!e) {
         if (b->kind == KILN_CONTENT_DROPS && !guid.empty()) {  // the game loads drop tables as it needs them
             if (g.reading) g.read_reason = "the drop table has not loaded in this world";
+            else if (g.standin_mode) g.standin_tables.push_back({g.standin_mod, {fr, guid}});  // put when it loads, before its old rules
             else (g.planning ? g.planning->pending_tables : g.pending_tables).push_back({fr, guid});
             return;
         }
@@ -1394,6 +1466,117 @@ void put_all() {
     g.fields.clear();
     g.ordinal = 0;
     for (const auto& [fr, fo] : g.in->result.fields) bind(fr, fo);
+}
+// review-j3c: a package taken out of a world keeps its restart fields as the start's boot back-end wrote them, until the next start
+// (the documented limit): whether a field is one, and the words kiln.log, the refusal row and registry.json "replay" give for a
+// package taken out (Result::stand_ins_out), which say what of it stays
+bool restart_field(const registry::FieldRef& ref, const registry::FieldOutcome& fo) {
+    const registry::RegistrySpec* rs = g.in->schema->registry(ref.registry);
+    const registry::FieldSpec* f = registry::is_raw_field(ref.field) ? (fo.raw_spec ? &*fo.raw_spec : nullptr) : rs ? rs->field(ref.field) : nullptr;
+    return f && f->applies == registry::Applies::Restart;
+}
+std::string standin_out_text(const std::string& mod, const std::string& why) {
+    size_t restart = 0;
+    for (const auto& [ref, fo] : g.in->result.fields)
+        if (std::any_of(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& c) { return c.stand_in && c.mod == mod; }) && restart_field(ref, fo)) ++restart;
+    if (!restart) return why + "; nothing of the package is replayed (a package is replayed whole or not at all)";
+    return why + "; none of its live values is replayed in this world (a package is replayed whole or not at all); its " + std::to_string(restart) +
+           " restart field(s) keep what this start wrote until the next start, which judges the package again";
+}
+// review-j3c: taking a package's layers off a world already running with them (a drop table loaded later refused it) changes what
+// players hold, so it is judged as any write is (saves.h), from the package's values back to the ones under them: a refusal, or a
+// lowered max stack where Kiln's stack guard cannot go on, keeps them (false, *why). `refs`: the fields of the call that failed,
+// not in the game yet. true: safe, the guard on where a lowered max stack needed it.
+bool withdrawal_safe(const std::string& mod, const std::vector<registry::FieldRef>& refs, std::string* why) {
+    for (const auto& [ref, field] : g.standin_fields) {
+        if (std::find(refs.begin(), refs.end(), ref) != refs.end()) continue;
+        const auto fo = g.in->result.fields.find(ref);
+        if (fo == g.in->result.fields.end()) continue;
+        std::vector<ChainRow> st;
+        for (const ChainRow& c : fo->second.chain)
+            if (c.kind == registry::WriterKind::Registry && c.stand_in && c.mod == mod) st.push_back(c);
+        if (st.empty()) continue;
+        const Value under = registry::saves::before_registry(fo->second);
+        const auto v = registry::saves::judge(ref.registry, ref.field, registry::evaluate(st, under, field.spec), under);
+        if (!v) continue;
+        if (v->decision == registry::saves::Decision::Refuse) return *why = ref.text() + " " + v->text, false;
+        if (v->decision != registry::saves::Decision::Guard) continue;
+        std::string w;
+        if (g_registry_stack_guard && g_registry_stack_guard(&w)) continue;
+        std::string text = v->unguarded;
+        if (const size_t at = text.rfind("; this edit was not applied"); at != std::string::npos) text.erase(at);
+        return *why = ref.text() + " " + text + (w.empty() ? "" : " (" + w + ")"), false;
+    }
+    return true;
+}
+
+// J3c: one replayed package's stand-in layers on `refs` (its live fields; restart fields are the boot back-end's and bind skips
+// them), whole or not at all: a field of it refused (its saves check, a field or entry this world lacks, a value that does not
+// convert) takes every layer of the package off, and the package is out of this world (standin_out, a refusal row, kiln.log).
+// `later`: a drop table the world loads after its begin, with the package's other values in the game already: their withdrawal
+// is judged first (withdrawal_safe), and where it is not safe the package stays and only that table is not replayed (review-j3c).
+void put_package(const std::string& mod, const std::vector<registry::FieldRef>& refs, bool later = false) {
+    if (g.standin_out.count(mod)) return;
+    g.standin_put.clear();
+    g.standin_mode = true, g.standin_mod = mod, g.standin_fail.clear();
+    for (const registry::FieldRef& ref : refs) {
+        const auto it = g.in->result.fields.find(ref);
+        if (it != g.in->result.fields.end()) bind(ref, it->second);
+        if (!g.standin_fail.empty()) break;
+    }
+    g.standin_mode = false, g.standin_mod.clear();
+    if (g.standin_fail.empty()) return;
+    if (std::string held; later && !withdrawal_safe(mod, refs, &held)) {
+        store_drop_many(standin_owner(mod), g.standin_put);
+        for (const registry::FieldRef& ref : refs) g.standin_fields.erase(ref), g.standin_kept_out.insert({mod, ref});
+        std::string& text = g.standin_partial[mod];
+        text += (text.empty() ? "" : "; ") + g.standin_fail + "; the package stays replayed in this world as its load put it (taking it off now: " + held +
+                "), and this drop table keeps its own values in this world";
+        LOGW("registry (live): effect replay: %s: %s", mod.c_str(), text.c_str());
+        g.standin_fail.clear();
+        return;
+    }
+    store_drop_owner(standin_owner(mod));
+    for (auto it = g.standin_fields.begin(); it != g.standin_fields.end();) {
+        const auto fo = g.in->result.fields.find(it->first);
+        const bool mine = fo != g.in->result.fields.end() && std::any_of(fo->second.chain.begin(), fo->second.chain.end(),
+                                                                         [&](const ChainRow& c) { return c.stand_in && c.mod == mod; });
+        it = mine ? g.standin_fields.erase(it) : std::next(it);
+    }
+    std::erase_if(g.standin_tables, [&](const auto& p) { return p.first == mod; });
+    g.standin_out[mod] = standin_out_text(mod, g.standin_fail);
+    LOGW("registry (live): effect replay: %s is refused in this world: %s", mod.c_str(), g.standin_out[mod].c_str());
+    g.standin_fail.clear();
+}
+
+// review-j3c: the replayed packages of `by` in the plan's order (RegistryLive::mods: the stand-ins first, in the journal's order,
+// as the registry composed them), so a later package's layer stands above an earlier one's on a field both write
+std::vector<std::string> plan_order(const std::map<std::string, std::vector<registry::FieldRef>>& by) {
+    std::vector<std::string> out;
+    for (const registry::ModInput& m : g.in->mods)
+        if (by.count(m.id) && std::find(out.begin(), out.end(), m.id) == out.end()) out.push_back(m.id);
+    for (const auto& [mod, refs] : by)
+        if (std::find(out.begin(), out.end(), mod) == out.end()) out.push_back(mod);
+    return out;
+}
+
+// J3c: every replayed package's stand-ins, at a world's begin, before its packs apply (so a pack's op is computed on them). The
+// last world's come off first. A drop table the world has not loaded gets its stand-ins when it loads, before its old rules
+// (registry_live_table_stand_ins).
+void put_stand_ins() {
+    for (const auto& [mod, o] : g.standin_owners) store_drop_owner(o);
+    g.standin_fields.clear(), g.standin_out.clear(), g.standin_tables.clear();
+    g.standin_partial.clear(), g.standin_kept_out.clear();
+    g.standin_ordinal = 0;
+    if (!g.in || g.in->prepare) return;
+    std::map<std::string, std::vector<registry::FieldRef>> by;
+    for (const auto& [ref, fo] : g.in->result.fields)
+        for (const ChainRow& c : fo.chain)
+            if (c.kind == registry::WriterKind::Registry && c.stand_in) {
+                auto& refs = by[c.mod];
+                if (refs.empty() || refs.back() != ref) refs.push_back(ref);
+            }
+    for (const std::string& mod : plan_order(by)) put_package(mod, by[mod]);
 }
 
 bool absolute_row(const ChainRow& r) {
@@ -1508,6 +1691,7 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
     };
     std::map<std::tuple<uint64_t, KilnOwner, std::string>, Writer> writers;
     std::vector<Write> applied, stacked;  // the registry band's bytes (generation-0 rows), the stack band's (generation-1 rows)
+    std::vector<Write> standin;  // J3c: a replayed package's stand-in layers, below every pack
     bool blocked = false;
     bool late = false;  // the game's bytes of a slot are not what Kiln last wrote there, and no flush has seen it yet
     for (size_t i = 0; i < field.slots.size(); ++i) {
@@ -1530,6 +1714,10 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
             if (is_registry_layer_seq(layer.seq)) {
                 if (slot.foreign) blocked = true;
                 else (is_stack_seq(layer.seq) ? stacked : applied).push_back(write);
+                continue;
+            }
+            if (is_standin_seq(layer.seq)) {
+                standin.push_back(write);
                 continue;
             }
             auto [it, added] = writers.try_emplace({layer.seq, layer.owner, layer.source});
@@ -1603,6 +1791,20 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
             }
         }
     }
+    // J3c: a replayed package's stand-in rows stand where its archive value stood, below every pack (content.h kStandInSeq): its
+    // layers' bytes, then the packs over them. A package taken out of this world (standin_out) has no layers and no rows.
+    std::vector<const ChainRow*> standin_rows;
+    for (const ChainRow& c : fo.chain)
+        if (c.kind == registry::WriterKind::Registry && c.stand_in && !g.standin_out.count(c.mod)) standin_rows.push_back(&c);
+    int standin_at = -1;
+    if (!standin.empty() && !standin_rows.empty()) {
+        for (const Write& write : standin) bytes[write.slot] = write.bytes;
+        const auto v = field.decode(bytes, nullptr);
+        // in the plan's order (put_stand_ins): the last one's value is the one the bytes hold, each earlier one's its own (review-j3c)
+        for (const ChainRow* c : standin_rows) chain.push_back(*c);
+        if (v) chain.back().after = *v;
+        standin_at = static_cast<int>(chain.size()) - 1;
+    }
     auto next = writers.begin();
     const ChainRow* pack = nullptr;
     for (; next != writers.end() && next->second.row.kind == registry::WriterKind::OldPack; ++next) {
@@ -1611,13 +1813,22 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
             chain.push_back(*pack);
         }
     }
+    if (standin_at >= 0 && pack) {
+        const ChainRow& st = chain[static_cast<size_t>(standin_at)];
+        registry::Line line;
+        line.field = ref, line.winner = pack->who, line.loser = st.mod, line.kind = registry::LineKind::Overridden;
+        line.text = ref.text() + ": " + pack->who + "'s value " + registry::report_value_text(pack->after) + " lies over the replayed value of " + st.mod +
+                    " (" + registry::report_value_text(st.after) + "): a data pack's value lies above a ShroudForge or EML package's, as it lay over the "
+                    "package's own archive value (its relative changes are computed on it)";
+        r.lines.push_back(std::move(line));
+    }
     auto below = field.decode(bytes, nullptr);
     const bool skipped = blocked && applied.empty();
     const ChainRow* first_reg = nullptr;
     if (!skipped && below) {
         Value v = *below;
         for (const ChainRow& c : fo.chain)
-            if ((c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) && c.generation == 0) {
+            if ((c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) && c.generation == 0 && !c.stand_in) {
                 if (!first_reg) first_reg = &c;
                 v = registry::evaluate({c}, v, field.spec);
                 chain.push_back(c);
@@ -1662,6 +1873,7 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
         }
     }
     if (skipped) fo.winner = pack && below && *result == *below ? pack->who : "";
+    else if (!first_reg && standin_at >= 0) fo.winner = pack ? pack->who : chain[static_cast<size_t>(standin_at)].mod;  // J3c: no registry row above
     // the registry's value, before any code layer above it (registry-followups 3)
     std::optional<Value> reg_value;
     std::string reg_mod;
@@ -1685,7 +1897,7 @@ void live_row(registry::Result& r, const registry::FieldRef& ref, const LiveFiel
         if (auto beneath = field.decode(bytes, nullptr)) {
             Value v = *beneath;
             for (const ChainRow& c : fo.chain)
-                if ((c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) && c.generation != 0) {
+                if ((c.kind == registry::WriterKind::Registry || c.kind == registry::WriterKind::Check) && c.generation != 0 && !c.stand_in) {
                     v = registry::evaluate({c}, v, field.spec);
                     chain.push_back(c);
                     chain.back().after = v;
@@ -1803,7 +2015,43 @@ void report(bool application = true) {
     g.boot_written.clear();
     for (const registry::OldWrite& w : g.in->old)
         if (w.kind == registry::WriterKind::OldPatch) g.boot_written.insert({w.field.registry, w.field.id});
+    // J3c: a replayed package out of this world has no rows on its live fields (its stand-in layers came off); the field's value is
+    // what lies below the registry there, unless a registry row the live rows rebuild says otherwise. Its restart fields keep their
+    // rows and values: the start's boot back-end wrote them, and they stay until the next start (review-j3c)
+    for (const auto& [mod, why] : g.standin_out) {
+        r.stand_ins_out[mod] = why;
+        for (auto& [ref, fo] : r.fields) {
+            if (restart_field(ref, fo)) continue;
+            const size_t before = fo.chain.size();
+            std::erase_if(fo.chain, [&](const ChainRow& c) { return c.stand_in && c.mod == mod; });
+            if (fo.chain.size() == before) continue;
+            if (std::none_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
+                fo.result = registry::saves::before_registry(fo), fo.winner.clear();
+        }
+        registry::Refusal x;
+        x.mod = mod, x.source = "replay/" + mod + ".json";
+        x.reason = "effect replay: " + mod + " is refused in this world: " + why;
+        r.refused.push_back(std::move(x));
+    }
+    // review-j3c: a package that stays in this world though a drop table loaded later refused it: that table's fields have no rows of
+    // it (its layers there came off), one refusal row says why, registry.json "replay" says so
+    for (const auto& [mod, ref] : g.standin_kept_out) {
+        const auto fo = r.fields.find(ref);
+        if (fo == r.fields.end()) continue;
+        std::erase_if(fo->second.chain, [&](const ChainRow& c) { return c.stand_in && c.mod == mod; });
+        if (std::none_of(fo->second.chain.begin(), fo->second.chain.end(), [](const ChainRow& c) { return c.kind == registry::WriterKind::Registry; }))
+            fo->second.result = registry::saves::before_registry(fo->second), fo->second.winner.clear();
+    }
+    for (const auto& [mod, why] : g.standin_partial) {
+        r.stand_ins_partial[mod] = why;
+        registry::Refusal x;
+        x.mod = mod, x.source = "replay/" + mod + ".json";
+        x.reason = "effect replay: " + mod + ": " + why;
+        r.refused.push_back(std::move(x));
+    }
     for (const auto& [ref, field] : g.fields) live_row(r, ref, field);
+    for (const auto& [ref, field] : g.standin_fields)
+        if (!g.fields.count(ref)) live_row(r, ref, field);  // J3c: a field only a replayed package's stand-in writes
     if (g.world && g.in->record_entry) for (const auto& [entry, body] : g.in->entry_bodies) {
         auto fields = body.value("registryFields", registry::json::object());
         for (auto it = r.fields.lower_bound({entry.registry, entry.id, ""}); it != r.fields.end() && it->first.registry == entry.registry && it->first.id == entry.id; ++it)
@@ -1814,8 +2062,9 @@ void report(bool application = true) {
     for (const registry::Refusal& x : g.refused) r.refused.push_back(x);
     const size_t live_end = r.refused.size();
     const std::vector<StoreSkipped> skipped = store_skipped();
-    for (const auto& [ref, field] : g.fields)
-        for (const LiveSlot& slot : field.slots) g.slot_places.insert_or_assign(slot.addr, ref.text());
+    for (const auto* fields : {&g.fields, &g.standin_fields})
+        for (const auto& [ref, field] : *fields)
+            for (const LiveSlot& slot : field.slots) g.slot_places.insert_or_assign(slot.addr, ref.text());
     for (const StoreSkipped& s : skipped) {
         registry::Refusal x;
         x.mod = s.mod, x.source = s.source, x.reason = skipped_text(s);
@@ -2566,6 +2815,8 @@ void registry_live_install(RegistryLive in) {
     g.entry_failures.clear(); g.removal_failures.clear();
     g.prepared.reset();  // the second index of the base: built at the first live change's need (prepared_base), never at install
     g.fields.clear(); g.pending_tables.clear(); g.table_fields.clear(); g.table_addrs.clear();
+    g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();
+    g.standin_partial.clear(); g.standin_kept_out.clear();
     g.changes.clear(); g.dead.clear(); g.world = 0; g.world_kind = KILN_WORLD_KINDS;
     { std::lock_guard retiring(g_retiring_mu); g_retiring.clear(); }
 
@@ -2732,8 +2983,22 @@ void registry_live_table(const Entry& table) {
     g.tables_changed |= !fields.empty();
 }
 
+// J3c: the stand-ins of a drop table the world loads now, before its old rules apply (a rule's op is computed on them)
+void registry_live_table_stand_ins(const Entry& table) {
+    if (!g.in || g.standin_tables.empty()) return;
+    const std::string guid = lower(guid_text(table.guid));
+    std::map<std::string, std::vector<registry::FieldRef>> by;
+    std::erase_if(g.standin_tables, [&](const auto& p) {
+        if (lower(p.second.guid) != guid) return false;
+        by[p.first].push_back(p.second.field);
+        return true;
+    });
+    for (const std::string& mod : plan_order(by)) put_package(mod, by[mod], true);
+}
+
 void drops_table_loaded(const Entry& table) {
     std::lock_guard lock(store_mutex());
+    registry_live_table_stand_ins(table);
     if (drops_have_rules()) drops_apply_rules(table);  // the old packs' drop rules (they rebind the registry's too)
     nc_drops_table(table);                             // new items' stacks; a repointed table gets the rules (and the registry) again
     registry_live_table(table);                        // the registry's layers over the stacks the game reads now, rules or not
@@ -3754,6 +4019,9 @@ KilnResult registry_live_install_turn(uint64_t ticket, uint32_t flags, std::vect
     std::vector<uintptr_t> missed;
     std::string ignored;
     store_flush_checked(&ignored, &missed);
+    // review-int: kiln.gamedata is told after this flush as after apply_changes' (its events lists sorted again, the buff
+    // mirror following the game's records): a re-authored pass may move an ability's moment or change a buff
+    gd_section_written();
     const auto foreign = store_skipped_since(skipped_before);
     bool own = false;  // a call's own slot not written, or another writer's (registry_live_replace rolls such a turn back)
     for (const PlanCall& c : p->calls)
@@ -3812,6 +4080,9 @@ bool registry_live_build_report() {
     {
         std::lock_guard lock(store_mutex());
         if (!g.in || !g.report_owed) return true;
+        // as report(): this report asks kiln.assets' run-time write records again when a row needs a name (sfi R3), never the
+        // last report's (emptied after it, or taken before the writes this report shows) (review-int)
+        g.runtime_asked = false, g.runtime = {};
         epoch = g.epoch, bind = g.bind_epoch, gen = store_generation();
         r.lines = g.in->result.lines, r.refused = g.in->result.refused, r.added = g.in->result.added, r.removed = g.in->result.removed;
         r.definitions = g.in->result.definitions, r.removals = g.in->result.removals;
@@ -3906,6 +4177,7 @@ bool registry_live_build_report() {
         g.late_gen = store_generation();
         g.late_at = g_registry_now_ms();
         g.report_owed = false;
+        g.runtime = {};  // the records this report asked for go with it, as report()'s
         // delivered from here, as registry_live_publish would deliver queue_change_report's (a change: the generation moves,
         // never a ready event), so the stage's own copy of the report is made off the tick too
         seq = ++g.report_seq;
@@ -3958,6 +4230,7 @@ void registry_live_world_begin(uint32_t kind) {
     std::vector<std::string> named = ask ? suspects() : std::vector<std::string>{};
     std::lock_guard lock(store_mutex()); g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     if (ask) g.suspects = std::move(named);
+    put_stand_ins();  // J3c: a replayed package's values below every pack, before this world's packs apply
     if (g.in && (!g.entry_failures.empty() || !g.removal_failures.empty())) {
         g.entry_failures.clear(); g.removal_failures.clear(); rebuild_entry_stage();
     }
@@ -3967,6 +4240,8 @@ void registry_live_world_stop() {
     g.world = 0; g.world_kind = KILN_WORLD_KINDS; ++g.epoch, ++g.bind_epoch;
     std::erase_if(g.changes, [](const auto& item) { return item.second.world != 0; });
     g.fields.clear(); g.pending_tables.clear(); g.table_addrs.clear(); g.table_fields.clear();
+    g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();  // J3c: the next world's begin puts them again
+    g.standin_partial.clear(); g.standin_kept_out.clear();
     if (g.in) {
         compose_changes();
         queue_change_report();  // review2 N4: registry.json drops the ended world's live rows at the next pump

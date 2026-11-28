@@ -702,11 +702,36 @@ fn write_journal(cfg: &RunConfig, file: &str, record: &lua::WriteRecord, generat
     use crate::sf_startup::journal::{Header, Identity, Journal, NotApplied, Tail};
     let digest = crate::startup::unhex(generation).ok_or("the receipt's SHA-256 is not 64 hex digits")?;
     let header = Header { stem: file, generation: digest, receipt_sha256: digest, dialect: "eml", attempt: if retried { "retry" } else { "first" } };
+    // 0.2.0-dev.32 (J3c): each mod's content digest, sfi-policy's package_content_sha256 of its folder (what kiln mode's launch
+    // plan freezes for a package), so effect replay's records and the join tell two contents of one id and version apart.
+    // Computed here only, once per run that published (a cached start keeps the journal byte for byte); a folder it cannot
+    // digest (a link, a file) stays null, matched by id and version as before.
+    // Review of J3c: each id's entry is the folder of the run (pending here, the run that published it; or failed: its Lua did not
+    // apply), never a folder of the same id switched off in the profile or a duplicate (which do not run): its version and its
+    // folder's digest; only those folders are hashed.
+    let in_run = |m: &&Entry| matches!(m.state.as_str(), "pending" | "loaded" | "failed");
+    let ran = |id: &str| {
+        mods.iter()
+            .filter(in_run)
+            .find(|m| m.id.as_deref() == Some(id))
+            .or_else(|| mods.iter().find(|m| m.id.as_deref() == Some(id)))
+    };
+    let mut digests: std::collections::HashMap<&str, [u8; 32]> = std::collections::HashMap::new();
+    for m in mods.iter().filter(in_run) {
+        let Some(id) = m.id.as_deref() else { continue };
+        if digests.contains_key(id) {
+            continue;
+        }
+        if let Ok(d) = sfi_policy::digest::package_content_sha256(std::path::Path::new(&m.path)) {
+            digests.insert(id, d);
+        }
+    }
+    let content = |id: &str| digests.get(id).copied().unwrap_or([0; 32]);
     let identity = |id: &str| {
         Some(Identity {
-            version: mods.iter().find(|m| m.id.as_deref() == Some(id)).and_then(|m| m.version.clone()).filter(|v| !v.is_empty() && v.len() <= 64),
+            version: ran(id).and_then(|m| m.version.clone()).filter(|v| !v.is_empty() && v.len() <= 64),
             kind: "eml",
-            content_sha256: [0; 32],
+            content_sha256: content(id),
             settings_sha256: [0; 32],
         })
     };
@@ -720,7 +745,7 @@ fn write_journal(cfg: &RunConfig, file: &str, record: &lua::WriteRecord, generat
                 id: m.id.clone()?,
                 version: m.version.clone().filter(|v| !v.is_empty() && v.len() <= 64),
                 kind: "eml",
-                content_sha256: [0; 32],
+                content_sha256: content(m.id.as_deref()?),
                 reason: m.reason.clone().unwrap_or_else(|| "failed".into()),
             })
         })

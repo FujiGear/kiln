@@ -15,7 +15,12 @@ The existing `schema_json` member also exposes each field's additive `joinedClie
 full SHA-256 `values` and `order` hashes of client-needed boot registry edits, and since 0.2.0-dev.32 `fields`, one SHA-256
 per Kiln field (`"difficulty.enemyDamageFactor.max"`) so a join that differs names the registry and field (left out when this
 start could not apply them as asked: [join compatibility](../network.md#registry-boot-values-and-order)). The same immutable snapshot is in the
-registry report; it is not affected by report caps or later live layers. The Host reads the small schema snapshot for
+registry report; it is not affected by report caps or later live layers. Since 0.2.0-dev.32 it also includes
+`replaySync`, `{"format": 1, "packages": [{"who", "state": "ran" | "replayed" | "failed", "record"}]}`: each package the
+start's change journal lists, whether its Lua ran, it was replayed by effect replay (`record`: the first 16 hex digits of the
+SHA-256 of the recorded effect it was replayed from, the record's `fields` with their values; not its build, side or time) or
+its Lua failed and it was not replayed
+([effect replay at the join](../network.md#effect-replay-at-the-join)). The Host reads the small schema snapshot for
 join fingerprints rather than loading the entire writer report. These are additive JSON members; the table and
 field-info ABI layouts are unchanged. [Join compatibility](../network.md#registry-boot-values-and-order)
 

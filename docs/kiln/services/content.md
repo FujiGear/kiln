@@ -68,10 +68,16 @@ in mod load order and file-name order inside a mod. A pack follows its mod: unlo
 - **Order and conflicts**: within a pack, later entries win; across packs, the later mod in load order wins; changes
   made from code win over every pack (in call order) and over registry edits. An op of a pack or of code is always computed
   on the game's original value (`raiseOnly`: never below the game's value), never on what another pack, a registry edit or
-  other code made of it ([registries README](../modding/registries/README.md#stages-and-conflicts)). Two owners giving one field different values is a conflict:
+  other code made of it ([registries README](../modding/registries/README.md#stages-and-conflicts)). The game's original value
+  is what lies below every pack: the game's own, or, where effect replay replays a ShroudForge or EML package, the package's
+  recorded value in its place (next release: a layer of kiln.content's in a band below every pack, as the package's archive
+  value was the game's original; [registries README](../modding/registries/README.md#effect-replay-of-shroudforge-and-eml-packages-opt-in-next-release)).
+  Two owners giving one field different values is a conflict:
   logged (`conflict: items Material_T1_Twigs.maxStackSize: pack … sets 600, bigstacks … sets 1000 (the later one wins: …)`)
   and listed in `Content.PackReport()`. A clone's definition and its own mod's later changes to it are not: the definition is
-  the clone's starting value (a block writes `none` until a game VFX's name is known, then a rule writes that VFX). Problems (unknown field, value out of range, selector matching nothing) are
+  the clone's starting value (a block writes `none` until a game VFX's name is known, then a rule writes that VFX). Nor is a
+  replayed package's stand-in and a pack or code over it (next release): the stand-in is the game's original value there, as the
+  package's archive value was, and the registry's report names both. Problems (unknown field, value out of range, selector matching nothing) are
   logged per file and never stop the other entries.
 
 ### Reloads and edits (0.2.0-dev.31.13)

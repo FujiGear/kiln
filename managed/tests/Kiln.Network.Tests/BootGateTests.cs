@@ -699,6 +699,68 @@ public sealed class BootGateTests : IDisposable
         Assert.Contains("their settings", BootGate.Reason(["A", "B"]));
         Assert.Contains("of A, B, C and D (and 2 more)", BootGate.Reason(["A", "B", "C", "D", "E", "F"]));
     }
+
+    // ------------------------------------------------------------------------------------------------ effect replay (J3c)
+
+    private const string Stacks = "shroudforge:big_stacks";
+    private static readonly string SameValues = "1:" + new string('a', 64) + ":" + new string('b', 64);
+
+    // The server's start snapshot replays big_stacks (its record's digest 0123456789abcdef); the client sends its own replay part.
+    private void ReplayHello(ModSyncPolicy? policy, string registry, string? clientReplay, bool sync = false)
+    {
+        global::Kiln.Host.BootFingerprint.RegistrySource = () =>
+            "{\"bootSync\":{\"values\":\"" + new string('a', 64) + "\",\"order\":\"" + new string('b', 64) + "\"}," +
+            "\"replaySync\":{\"format\":1,\"packages\":[{\"who\":\"" + Stacks + "\",\"state\":\"replayed\",\"record\":\"0123456789abcdef\"}]}}";
+        NetEngine.UseConfigForTests(Policy(policy) with { ReplaySync = sync });
+        NetEngine.OnPeer(P, false);
+        Up();
+        var props = new Dictionary<string, string> { ["kiln.registry.boot"] = registry };
+        if (clientReplay != null) props[ReplayGate.Key] = clientReplay;
+        NetEngine.OnFrame(P, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, "test", 7, [new(Altars, "1.0.0", ModSide.Both)], [], props)));
+        global::Kiln.Host.BootFingerprint.RegistrySource = null;
+    }
+
+    [Fact]
+    public void A_registry_difference_names_the_package_one_side_replays()
+    {
+        ReplayHello(ModSyncPolicy.Refuse, OtherValues, "1:" + Stacks + "=f");
+        var reason = LastReject()!.Reason;
+        Assert.Contains("registry boot values differ", reason);
+        Assert.Contains("this server replays the recorded effect of big_stacks (ShroudForge package)", reason);
+        Assert.Contains("opt it in on your game", reason);
+        Assert.Contains("Effect replay differs", Log());
+    }
+
+    [Fact]
+    public void A_replay_difference_alone_is_a_warning_never_a_refusal()
+    {
+        ReplayHello(ModSyncPolicy.Refuse, SameValues, "1:" + Stacks + "=a");
+        Assert.Null(LastReject());
+        var w = Assert.Single(LastWelcome()!.Warnings, x => x.StartsWith("Effect replay differs", StringComparison.Ordinal));
+        Assert.Contains("its Lua ran on your game instead", w);
+        Assert.False(LastWelcome()!.Properties.ContainsKey(ReplayGate.SyncKey), "sync is off by default");
+    }
+
+    [Fact]
+    public void An_older_client_without_the_replay_part_compares_nothing()
+    {
+        ReplayHello(ModSyncPolicy.Warn, SameValues, null);
+        Assert.DoesNotContain(LastWelcome()!.Warnings, x => x.Contains("Effect replay", StringComparison.Ordinal));
+        ReplayHello(ModSyncPolicy.Warn, SameValues, "1:" + Stacks + "=r:0123456789abcdef");
+        Assert.DoesNotContain(LastWelcome()!.Warnings, x => x.Contains("Effect replay", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void With_replay_sync_the_welcome_asks_the_client_to_follow()
+    {
+        ReplayHello(ModSyncPolicy.Warn, SameValues, "1:");
+        Assert.Contains(LastWelcome()!.Warnings, x => x.Contains("your game does not have that package", StringComparison.Ordinal));
+        ReplayHello(ModSyncPolicy.Warn, SameValues, "1:", sync: true);
+        var welcome = LastWelcome()!;
+        Assert.Equal("1", welcome.Properties[ReplayGate.SyncKey]);
+        Assert.Equal("1:" + Stacks + "=r:0123456789abcdef", welcome.Properties[ReplayGate.Key]);
+        Assert.Contains(welcome.Warnings, x => x.Contains("This server syncs effect replay", StringComparison.Ordinal));
+    }
 }
 
 /// <summary>The HELLO and WELCOME decoders of Kiln 0.2.0-dev.28 (Wire.cs at the dev.28 cut 8e0303af), frozen here, so a change of

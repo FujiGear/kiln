@@ -41,8 +41,10 @@
 //! (mod-loader-lua `env/writes.rs`: per mod, the resources its entrypoint wrote with the member paths it wrote, at their
 //! published places, the ones it created and the contents it created); [`Journal::from_eml`] bounds that record as this
 //! module bounds its own, and [`Journal::json`] writes it as format 2 (eml-journal-2.schema.json): the same record with a
-//! `paths` list on each changed resource (`[""]`: the whole resource) and no plan digests (`null`: no launch plan froze
-//! them). The runner writes it beside the receipt the publication wrote, bound to that receipt (`generation` is its
+//! `paths` list on each changed resource (`[""]`: the whole resource) and, since 0.2.0-dev.32, each mod's content digest
+//! (`contentSha256`: sfi-policy's `package_content_sha256` of its folder, what kiln mode's launch plan freezes; the runner
+//! computes it when a run publishes, `null` for a folder it cannot digest) and no settings digest (`null`: no launch plan froze
+//! one). The runner writes it beside the receipt the publication wrote, bound to that receipt (`generation` is its
 //! SHA-256, as kiln-eml's eml.json reports the live generation).
 //!
 //! **Member paths of the ShroudForge dialect (format 2, dialect `shroudforge`; 0.2.0-dev.32).** The asset session compares,
@@ -572,7 +574,8 @@ impl Journal {
 
     /// The record, compact, every field in the schema's order (a typed serializer): format 1
     /// (startup-journal.schema.json) for the ShroudForge dialect, format 2 (eml-journal-2.schema.json) for the EML
-    /// dialect (`paths` on each changed resource; a plan digest that no launch plan froze, all zero, is null).
+    /// dialect (`paths` on each changed resource; a digest nobody gave, all zero, is null: the EML pass gives content digests since
+    /// 0.2.0-dev.32, never a settings digest).
     /// `identity`: each package's plan identity (a package the plan does not name has none, which the startup controller never
     /// passes: every package of the pass is a plan member).
     pub fn json(&self, header: &Header<'_>, identity: &dyn Fn(&str) -> Option<Identity>) -> String {

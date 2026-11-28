@@ -44,12 +44,29 @@ internal static class NetEngine
             {
                 gone = Open_.Where(c => ReferenceEquals(c.Owner, mod)).ToList();
                 foreach (var k in Properties.Where(kv => ReferenceEquals(kv.Value.Owner, mod)).Select(kv => kv.Key).ToList()) Properties.Remove(k);
+                ReplaySyncRequests.Remove(mod);  // its replay sync request goes with it (review-j3c)
             }
             foreach (var c in gone) Close(c);
         });
     }
 
     public static NetworkConfig Config => _config;
+    /// <summary>Effect replay sync (ReplayGate): network.json's replaySync, or a mod's Network.ReplaySync. Each mod's request is its own
+    /// (review-j3c): a mod setting false takes back only its own, and a mod's request goes when it unloads.</summary>
+    private static readonly HashSet<object> ReplaySyncRequests = new(ReferenceEqualityComparer.Instance);
+    private static readonly object KilnItself = new();  // a request from code that is no mod's
+    internal static bool ReplaySyncByMod { get { lock (Lock) return ReplaySyncRequests.Count > 0; } }
+    internal static bool ReplaySyncOn => ReplaySyncByMod || _config.ReplaySync;
+    internal static void RequestReplaySync(bool on)
+    {
+        var caller = NetModCalls.Caller;
+        NetModCalls.Watch(caller);
+        lock (Lock)
+        {
+            if (on) ReplaySyncRequests.Add((object?)caller ?? KilnItself);
+            else ReplaySyncRequests.Remove((object?)caller ?? KilnItself);
+        }
+    }
     public static NetPeer? ServerLink => _link;
     public static NetServerAdvert? ServerAdvert => _serverAdvert;
     public static string? ConfigError => _configError;
@@ -478,9 +495,14 @@ internal static class NetEngine
             }
         }
         var registryDifference = BootGate.RegistryDifference(hello.Properties, LocalMods(client: false), hello.Mods, out var registryNote);
+        // Effect replay (ReplayGate): a package one side replays from its recorded effect and the other does not is named for the
+        // player; a registry boot values difference it explains names it too (never a refusal of its own)
+        var replayLines = ReplayGate.Differences(ReplayGate.Own(), hello.Properties.GetValueOrDefault(ReplayGate.Key), ReplaySyncOn);
+        if (registryDifference is not null && replayLines.Count > 0) registryDifference += " " + replayLines[0];
         if (registryDifference is not null) missing.Add(registryDifference);
         var bootNotes = BootGate.LeftOut(serverBoot, clientBoot);
         if (registryNote is not null) bootNotes.Add(registryNote);  // the log only: same values, nothing to refuse or warn about
+        bootNotes.AddRange(replayLines);
         var bootNote = bootNotes.Count > 0 ? " (boot: " + string.Join("; ", bootNotes.Take(4)) + ")" : "";
         var serverIds = LocalMods(client: false).Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var cm in hello.Mods)
@@ -565,6 +587,7 @@ internal static class NetEngine
         {
             warnings.AddRange(missing.Select(m => m == registryDifference ? m : bootDiffers.TryGetValue(m, out var b) ? BootGate.Warning(b.Name, b.Id, b.Version) : "server mod not on this client: " + m));
             warnings.AddRange(extra.Select(m => "client mod not on the server: " + m));
+            warnings.AddRange(replayLines.Where(l => registryDifference is null || !registryDifference.Contains(l, StringComparison.Ordinal)));
         }
         p.Warnings = warnings;
         if (refuse)
@@ -975,6 +998,16 @@ internal static class NetEngine
                 link.Mods = w.Mods.Select(m => new NetRemoteMod(m.Id, m.Version, m.Side)).ToList();
                 link.Properties = w.Properties;
                 link.Warnings = w.Warnings;
+                // effect replay sync (ReplayGate): the server asks this game to opt in what it replays; a restart applies it
+                if (w.Properties.GetValueOrDefault(ReplayGate.SyncKey) == "1")
+                {
+                    if (ReplayGate.Follow(w.Properties.GetValueOrDefault(ReplayGate.Key), out var replayError) is { } followed)
+                    {
+                        link.Warnings = [.. w.Warnings, followed];
+                        Log(LogLevel.Warn, "effect replay sync: " + followed);
+                    }
+                    else if (replayError is not null) Log(LogLevel.Warn, "effect replay sync: " + replayError);
+                }
                 _serverTable = w.Channels.ToList();
                 RemapClientChannels(link);
                 link.State = NetPeerState.Ready;

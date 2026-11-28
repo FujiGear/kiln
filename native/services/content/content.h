@@ -213,6 +213,16 @@ inline bool is_stack_seq(uint64_t seq) { return (seq & kStackSeq) == kStackSeq; 
 // A registry layer of either generation (the registry band or the stack band): what compare-before-write and another writer's
 // slot (Slot::foreign) treat as the registry's.
 inline bool is_registry_layer_seq(uint64_t seq) { return is_registry_seq(seq) || is_stack_seq(seq); }
+// Stand-in layers (effect replay, 0.2.0-dev.32 J3c; registry/replay.h): a band below every data-pack layer (a pack's seq starts at
+// 1 << 44, packs.cpp pack_base), where a replayed ShroudForge/EML package's recorded value stands in for the archive value its
+// Lua no longer writes after a game update. The package's value lay in the game's own data, below every Kiln path (D1); its
+// stand-in lies where that was: a pack's absolute value wins over it, and a pack's or code's relative op, which kiln.content
+// computes on the value below every pack (store_original), is computed on it. Plain bytes only (registry_live.cpp puts them,
+// evaluated once over the game's original at the world's begin), one owner per replayed package.
+constexpr uint64_t kStandInSeq = 1ull << 40;
+constexpr uint64_t kPackSeqFloor = 1ull << 44;
+inline uint64_t standin_seq(uint32_t ordinal) { return kStandInSeq | ordinal; }
+inline bool is_standin_seq(uint64_t seq) { return seq >= kStandInSeq && seq < kPackSeqFloor; }
 // An evaluated layer's value, computed from the value below it (the layers under it, else the original) whenever the slot
 // is flushed: a relative registry edit over whatever a pack or the game gives. false (+ *why): no value, the layer holds
 // the value below unchanged.
@@ -380,7 +390,11 @@ uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, s
 // whose fields left one band of a slot and kept the other.
 uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, bool stack,
                               std::vector<std::shared_ptr<const LayerEval>>* released = nullptr);
-bool store_original(uintptr_t addr, uint8_t n, uint8_t* out);  // original bytes if the slot exists
+// The value below every pack if the slot exists: its original bytes (the game's), with a replayed package's stand-in layer in
+// their place when it has one (kStandInSeq: what a data pack's or code's op is computed on, as on the package's archive value).
+bool store_original(uintptr_t addr, uint8_t n, uint8_t* out);
+// The game's own original bytes if the slot exists, under any stand-in (registry_live.cpp: what a stand-in is evaluated over).
+bool store_game_original(uintptr_t addr, uint8_t n, uint8_t* out);
 void store_originals(uintptr_t addr, size_t size, uint8_t* out);  // out holds a copy of this memory: what rules changed in it goes back to the original
 // The same without the store's lock (a leaf lock only, safe under another subsystem's lock): bytes holds a copy of
 // [addr, addr + size); every slot fully inside it gets its original bytes back (review4 NS1, the registry's lazy base).
@@ -391,7 +405,7 @@ size_t store_flush(std::string* error);
 // The same; unwritten (optional) receives the address of every slot whose write did not land (memory differs from it after the
 // batch), so a caller can charge a failure to the owner of that slot alone.
 size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten);
-std::vector<Conflict> store_conflicts();
+std::vector<Conflict> store_conflicts();  // a stand-in layer (kStandInSeq) is never a conflict's loser: it stands for the game's value
 uint32_t store_changed();  // slots whose current bytes differ from the original
 uint64_t store_generation();  // changes with every change of a slot (what store_changed and store_conflicts count follows it)
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>& fn);
