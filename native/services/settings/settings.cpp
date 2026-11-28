@@ -15,6 +15,10 @@
 //    which is the lab-observable proof that a live change took effect.
 // Writes happen on the tick thread in Pre/Post, when no world job runs, exactly as the game's admin_player program
 // writes the same block when an in-game admin changes the settings.
+//  - save(): on a dedicated server into enshrouded_server.json (config.cpp); on a client-hosted world into the world's
+//    own settings, its save slot record (world_save.cpp, docs/re/world-settings.md): the live values are taken on the
+//    tick thread and handed to the game's main thread, where the game's own store (the one its world settings menu
+//    reaches) puts them into the record with the Custom preset and the game's save system writes the slot.
 #include <windows.h>
 
 #include <atomic>
@@ -32,6 +36,7 @@
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_settings.h"
+#include "world_save.h"
 
 namespace {
 
@@ -69,6 +74,14 @@ DaytimeCache g_daytime;
 std::string g_config_path;   // UTF-8; empty on a game client (no server config)
 std::wstring g_config_wpath;
 bool g_client = false;       // a game client hosting its own world: no enshrouded_server.json
+
+// save() on a client-hosted world: the world's save slot record (sigdb feature settings.world_save, client only)
+kset::world::Layout WL;
+bool g_world_save = false;        // the feature is on and its layout complete
+uintptr_t g_world_store = 0;      // the game's own store (settings/WorldSettingsStore); 0: Kiln writes the record itself
+std::atomic<bool> g_world_direct_warned{false};
+std::atomic<uint64_t> g_world_epoch{0};  // +1 when the server world closes: a store posted before it is dropped
+const kset::world::Memory kWorldMem{&kset::read, &kset::write};
 
 // ---- tick-thread state ----
 struct Setting {
@@ -480,6 +493,7 @@ void KILN_CALL on_pre(const KilnTickInfo*, void*) {
 // The game closes the server world (a client leaving its hosted game; the next one may reuse the addresses): the
 // instance, the block and the world's original values belong to that world.
 void drop_world(const char* why) {
+    g_world_epoch.fetch_add(1, std::memory_order_acq_rel);
     g_instance.store(0, std::memory_order_release);
     unready(why, true);  // the line below says it
     g_live_instance = 0;
@@ -716,14 +730,87 @@ KilnResult KILN_CALL api_resend() {
     return KILN_OK;
 }
 
+// ---- save() on a client-hosted world (world_save.h) ----
+struct WorldJob {
+    kset::world::Target target;
+    std::vector<uint8_t> image;
+    size_t count = 0;
+    uint64_t epoch = 0;
+};
+
+// On the game's main thread (posted to the client world, which steps there): the game's own store puts the values into
+// the world's save slot record, where its world settings menu and the next start read them, and marks the record for
+// its save system, which writes the slot at its next update.
+void KILN_CALL world_store_task(void* user) {
+    WorldJob* job = static_cast<WorldJob*>(user);
+    bool direct = false;
+    std::string msg;
+    const bool ok =
+        job->epoch == g_world_epoch.load(std::memory_order_acquire)
+            ? kset::world::store(WL, kWorldMem, g_world_store, &kset::call_world_store, job->target, job->image, direct,
+                                 msg)
+            : (msg = "the world closed before the game's main thread took the values; nothing written", false);
+    if (ok && direct && !g_world_direct_warned.exchange(true))
+        logf(KILN_LOG_WARN, "settings: save: the game's own world settings store (settings/WorldSettingsStore) is not "
+                            "known on this game build; Kiln wrote the world's save slot record itself (the same three "
+                            "fields: settings, preset, the changed mark)");
+    logf(ok ? KILN_LOG_INFO : KILN_LOG_ERROR, "settings: save: the world '%s' (slot 0x%04x): %zu settings: %s",
+         job->target.name.c_str(), static_cast<unsigned>(job->target.slot), job->count, msg.c_str());
+    delete job;
+}
+
+KilnResult save_world(char* out_msg, size_t capacity, size_t* out_len) {
+    using namespace kset::world;
+    Gate g;
+    g.hosting = g_api->world(KILN_WORLD_SERVER) != 0;
+    g.in_world = g_api->world(KILN_WORLD_CLIENT) != 0;
+    g.ready = g_ready.load(std::memory_order_acquire);
+    g.feature = g_world_save;
+    std::string why;
+    if (KilnResult rc = gate(g, "kiln.settings: the live settings are not found yet", why); rc != KILN_OK)
+        return fail(rc, why);
+    if (!on_tick()) return fail(KILN_ERR_WRONG_THREAD, "kiln.settings: call on the tick thread");
+    if (KilnResult rc = guard_ready(); rc != KILN_OK) return rc;  // the tick thread's own view (block, instance)
+    if (!g_live_instance) return fail(KILN_ERR_UNAVAILABLE, "kiln.settings: the live settings are not found yet");
+    Target t;
+    if (!find(WL, kWorldMem, g_live_instance, t, why)) return fail(KILN_ERR_UNAVAILABLE, "client-hosted world: " + why);
+    std::vector<uint8_t> live, now;
+    if (!read_block(live)) return fail(KILN_ERR_INTERNAL, "settings block unreadable");
+    if (!read_settings(WL, kWorldMem, t.record, now)) return fail(KILN_ERR_INTERNAL, "the world's save slot record is unreadable");
+    std::vector<Span> all, held;
+    std::vector<std::string> refused, outside;
+    for (const Setting& s : g_settings) all.push_back({s.name, s.offset, s.width});
+    split(WL, all, held, refused);
+    if (held.empty()) return fail(KILN_ERR_UNAVAILABLE, "client-hosted world: the world's own settings hold none of the settings");
+    std::vector<uint8_t> image = merge(WL, now, live, held);
+    if (image.empty())
+        return fail(KILN_ERR_UNAVAILABLE, "client-hosted world: the live block (" + std::to_string(live.size()) +
+                                              " bytes) does not fit the world's record (" +
+                                              std::to_string(WL.settings_size) + " bytes)");
+    const size_t changes = changed(now, image, held).size();
+    for (const Setting& s : g_settings) {
+        if (!(s.flags & KILN_SETTING_F_RANGE)) continue;
+        const KilnSettingValue v = decode(s, live.data() + s.offset);
+        const double x = s.kind == KILN_SETTING_FLOAT ? v.number : static_cast<double>(v.integer);
+        if (x < s.min - 1e-6 || x > s.max + 1e-6) outside.push_back(s.name + " " + show(s, v));
+    }
+    WorldJob* job = new WorldJob{t, std::move(image), held.size(), g_world_epoch.load(std::memory_order_acquire)};
+    if (KilnResult rc = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &world_store_task, job); rc != KILN_OK) {
+        delete job;
+        return fail(KILN_ERR_UNAVAILABLE, "client-hosted world: the game's main thread cannot be reached (error " +
+                                              std::to_string(rc) + "); nothing written");
+    }
+    const std::string msg = kset::world::message(t, held.size(), changes, refused, outside);
+    logf(KILN_LOG_INFO, "settings: save: %s", msg.c_str());
+    copy_out(msg, out_msg, capacity, out_len);  // a truncated message does not undo the save
+    return KILN_OK;
+}
+
 KilnResult KILN_CALL api_save(uint32_t flags, char* message, size_t capacity, size_t* out_len) {
     t_error.clear();
     if (flags) return fail(KILN_ERR_INVALID_ARGUMENT, "unknown flags");
+    if (g_client) return save_world(message, capacity, out_len);
     if (KilnResult rc = guard_ready(); rc != KILN_OK) return rc;
-    if (g_client)
-        return fail(KILN_ERR_UNAVAILABLE,
-                    "client-hosted world: there is no enshrouded_server.json; the world's settings are part of its save "
-                    "(the game's world settings); live changes still apply to the running world");
     if (g_config_wpath.empty()) return fail(KILN_ERR_UNAVAILABLE, "the server folder is unknown");
     std::vector<std::pair<std::string, Json>> values;
     for (const Setting& s : g_settings) {
@@ -793,6 +880,33 @@ bool load_layout() {
     return true;
 }
 
+// save() on a client-hosted world: the world's save slot record (sigdb/symbols/client.d/settings.json).
+void load_world_layout() {
+    if (!g_client || !feature("settings.world_save")) return;
+    struct {
+        const char* name;
+        int64_t* slot;
+    } const names[] = {
+        {"settings/instance.save2", &WL.inst_save2},          {"settings/instance.slot", &WL.inst_slot},
+        {"settings/save2.world_slot", &WL.s2_world_slot},     {"settings/save2.world_slot_set", &WL.s2_world_slot_set},
+        {"settings/save2.slots", &WL.s2_slots},               {"settings/save2.storage_stride", &WL.s2_storage_stride},
+        {"settings/save2.slot_count", &WL.slot_count},        {"settings/save2.storage_count", &WL.storage_count},
+        {"settings/slot.stride", &WL.slot_stride},            {"settings/slot.name", &WL.slot_name},
+        {"settings/slot.preset", &WL.slot_preset},            {"settings/slot.settings", &WL.slot_settings},
+        {"settings/slot.settings_size", &WL.settings_size},   {"settings/slot.dirty", &WL.slot_dirty},
+        {"settings/slot.loaded_min", &WL.slot_loaded_min},    {"settings/slot.loaded_max", &WL.slot_loaded_max},
+        {"settings/preset.custom", &WL.preset_custom},
+    };
+    bool ok = true;
+    for (const auto& n : names) ok = constant(n.name, *n.slot) && ok;
+    g_world_save = ok && WL.complete();
+    if (!g_world_save) {
+        WL = kset::world::Layout{};
+        return;
+    }
+    if (!symbol("settings/WorldSettingsStore", g_world_store)) g_world_store = 0;
+}
+
 void init_paths() {
     if (g_client) return;  // a client-hosted world has no server config file
     char buf[1024];
@@ -824,6 +938,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_type_by_hash = reinterpret_cast<TypeByHashFn>(type_by_hash_fn);
     g_client = api->side() == KILN_SIDE_CLIENT;
     init_paths();
+    load_world_layout();
     g_hook.install(api, owner, send, reinterpret_cast<void*>(&hk_send_server_info), "settings/SendServerInfo");
     if (!g_hook) {
         logf(KILN_LOG_ERROR, "settings: hooking SendServerInfo at %p failed; unavailable", reinterpret_cast<void*>(send));
@@ -839,7 +954,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
          "day/night probe %s; config %s",
          static_cast<unsigned long long>(send - g_image), static_cast<unsigned long long>(L.inst_settings), flag,
          L.inst_world >= 0 && feature("singletons") ? "on" : "off", L.daytime ? "on" : "off",
-         g_client ? "none (client-hosted world: the settings live in the world save)"
+         g_client ? (!g_world_save ? "none (client-hosted world; save() off: sigdb feature settings.world_save is off)"
+                     : g_world_store ? "the hosted world's own settings (its save slot record, through the game's store)"
+                                     : "the hosted world's own settings (its save slot record; the game's store not found: "
+                                       "Kiln writes the record itself)")
                   : (g_config_path.empty() ? "?" : g_config_path.c_str()));
     return api->register_service(owner, KilnStr{KILN_SETTINGS_SERVICE, sizeof(KILN_SETTINGS_SERVICE) - 1}, &kTable);
 }

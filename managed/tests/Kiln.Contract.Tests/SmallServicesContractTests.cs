@@ -90,7 +90,7 @@ public sealed class SettingsContractTests : ContractTest
         Assert.False(Settings.Ready);
         Assert.Equal(0, Settings.Revision);
         AssertOffline("kiln.settings");
-        foreach (var name in (string[])["settings.ready", "settings.live", "settings.world", "settings.resend", "settings.daytime"])
+        foreach (var name in (string[])["settings.ready", "settings.live", "settings.world", "settings.resend", "settings.daytime", "settings.world_save"])
             AssertOffOffline(name, "needs kiln.settings");
         Assert.False(Capabilities.Get("settings.ready").SessionDependent);
     }

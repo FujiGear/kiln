@@ -38,6 +38,16 @@ static uintptr_t call_guarded(TypeByHashFn fn, uint32_t hash) {
 
 uintptr_t type_by_hash(TypeByHashFn fn, uint32_t hash) { return fn ? call_guarded(fn, hash) : 0; }
 
+bool call_world_store(uintptr_t fn, uintptr_t save2, const void* settings, uint32_t preset) {
+    if (!fn) return false;
+    __try {
+        reinterpret_cast<WorldStoreFn>(fn)(save2, settings, static_cast<uint8_t>(preset));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 std::string text(uintptr_t ptr, uint64_t len) {
     char buf[257];
     if (!ptr || len == 0 || len > 256 || !read(ptr, buf, static_cast<size_t>(len))) return {};
