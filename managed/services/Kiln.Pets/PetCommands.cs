@@ -341,18 +341,18 @@ internal sealed class PetCommandClient
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException) { sent = false; }
         if (!sent)
         {
-            End(c.RequestId, new PetCommandAnswer(false, "NotSent: no Kiln server to send it to (kiln:pets)", c.RequestId, 0));
+            End(new PetCommandAnswer(false, "NotSent: no Kiln server to send it to (kiln:pets)", c.RequestId, 0), tcs);
             return tcs.Task;
         }
         var op = c.RequestId;
         (delay ?? (s => Task.Delay(TimeSpan.FromSeconds(s))))(TimeoutSeconds).ContinueWith(
-            _ => End(op, new PetCommandAnswer(false, $"NoAnswer: the server did not answer in {TimeoutSeconds:0} s (no Kiln.Pets commands there?)", op, 0)),
+            _ => End(new PetCommandAnswer(false, $"NoAnswer: the server did not answer in {TimeoutSeconds:0} s (no Kiln.Pets commands there?)", op, 0), tcs),
             CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         return tcs.Task;
     }
 
     /// <summary>An answer from the server: true when it completed a pending command.</summary>
-    public bool Answer(PetCommandAnswer a) => End(a.RequestId, a);
+    public bool Answer(PetCommandAnswer a) => End(a);
 
     /// <summary>The connection ended: every pending command ends Disconnected.</summary>
     public void Disconnected()
@@ -366,12 +366,15 @@ internal sealed class PetCommandClient
         foreach (var (op, source) in all) source.TrySetResult(new PetCommandAnswer(false, "Disconnected: the connection to the server ended", op, 0));
     }
 
-    private bool End(Guid op, PetCommandAnswer answer)
+    private bool End(PetCommandAnswer answer, TaskCompletionSource<PetCommandAnswer>? sending = null)
     {
         TaskCompletionSource<PetCommandAnswer>? tcs;
         lock (_gate)
-            if (!_pending.Remove(op, out tcs))
+        {
+            if (!_pending.TryGetValue(answer.RequestId, out tcs) || (sending is not null && sending != tcs))
                 return false;
+            _pending.Remove(answer.RequestId);
+        }
         return tcs.TrySetResult(answer);
     }
 }

@@ -322,6 +322,26 @@ public sealed class CommandTests : IDisposable
     }
 
     [Fact]
+    public void Resending_a_completed_command_gets_its_own_timeout()
+    {
+        var client = new PetCommandClient();
+        var command = new PetCommand(PetCommandKind.Stay, PetA);
+        var answer = new PetCommandAnswer(true, null, command.RequestId, 3);
+        var firstTimer = new TaskCompletionSource();
+        var retryTimer = new TaskCompletionSource();
+
+        var first = client.Send(command, _ => true, _ => firstTimer.Task);
+        Assert.True(client.Answer(answer));
+        Assert.Equal(answer, first.GetAwaiter().GetResult());
+        var retry = client.Send(command, _ => true, _ => retryTimer.Task);
+        firstTimer.SetResult();
+        Assert.False(retry.IsCompleted);
+        Assert.True(client.Answer(answer));
+        Assert.Equal(answer, retry.GetAwaiter().GetResult());
+        retryTimer.SetResult();
+    }
+
+    [Fact]
     public void No_answer_in_time_is_NoAnswer_a_disconnect_ends_every_command_and_an_unsent_one_is_NotSent()
     {
         var c = new PetCommandClient();
