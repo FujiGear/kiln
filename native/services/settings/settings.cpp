@@ -22,9 +22,11 @@
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -34,6 +36,7 @@
 #include "game.h"
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
+#include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): a caller's mod id
 #include "services/kiln_registry.h"
 #include "services/kiln_settings.h"
 
@@ -79,7 +82,11 @@ struct Setting {
     std::string name, group, effect;
     uint32_t kind = 0, flags = 0, offset = 0, width = 0;
     bool is_signed = false;
-    double min = 0, max = 0;
+    double min = 0, max = 0;            // the game's own range (info min/max; the readme's until the registry says)
+    double kept_min = 0, kept_max = 0;  // what the game keeps at this start: the range with Kiln's layers for mods' values
+    // the range the registry's difficulty bound fields hold (schema_json): how far Kiln can widen a bound; 0/0: not known
+    double field_lo = 0, field_hi = 0;
+    bool from_registry = false;         // min/max are the registry's (else the readme's table)
     KilnSettingValue def{};
     std::vector<Option> options;
 };
@@ -90,6 +97,12 @@ std::vector<uint8_t> g_initial, g_last;
 uint64_t g_step = 0, g_next_try = 0;
 bool g_bounds_pending = true;  // the registry's difficulty bounds not read yet (apply_registry_bounds)
 std::string g_last_init_error;
+std::set<std::string> g_said_outside;  // settings kiln.log already named a mod's value outside the game's range for
+
+// kiln/state/settings-bounds.json (bounds.h Store): the bounds Kiln widens per mod for the values it set outside the game's range
+std::wstring g_store_wpath;
+bool g_store_read = false;
+Store g_store;
 
 thread_local std::string t_error;
 
@@ -198,75 +211,28 @@ std::string show(const Setting& s, const KilnSettingValue& v) {
     }
 }
 
-// Normalises an incoming value to the setting's kind and checks it. false + t_error when refused.
+// Normalises an incoming value to the setting's kind and checks it. false + t_error when refused. No range (owner 2026-11-27:
+// "no limits for mods, allow them to break things"): only what the value's kind or its storage needs (bounds.h storable), an
+// option of the list for an enum, and SET_ANY_VALUE for a field Kiln does not know.
 bool accept(const Setting& s, const KilnSettingValue& in, uint32_t flags, KilnSettingValue& out) {
-    out = KilnSettingValue{};
-    out.kind = s.kind;
-    const bool given_float = in.kind == KILN_SETTING_FLOAT || (in.kind == 0 && s.kind == KILN_SETTING_FLOAT);
-    if (in.kind > KILN_SETTING_DURATION) return t_error = s.name + ": unknown value kind", false;
-    if (given_float && !std::isfinite(in.number)) return t_error = s.name + ": not a finite number", false;
     const bool any = (flags & KILN_SETTINGS_SET_ANY_VALUE) != 0;
     if ((s.flags & KILN_SETTING_F_UNKNOWN) && !any)
         return t_error = s.name + ": not a setting Kiln knows on this game build (needs SET_ANY_VALUE)", false;
-    if (s.kind == KILN_SETTING_FLOAT) {
-        const double x = given_float ? in.number : static_cast<double>(in.integer);
-        // anyValue: sane for the type, and never narrower than the setting's own range (the registry may raise it past 100)
-        const double lo = any ? std::fmin(0.0, s.min) : s.min, hi = any ? std::fmax(100.0, s.max) : s.max;
-        if (x < lo - 1e-6 || x > hi + 1e-6) return t_error = s.name + ": allowed " + num(lo) + " to " + num(hi), false;
-        out.number = x;
-        out.integer = static_cast<int64_t>(x);
-        return true;
+    if (!storable(s.name, s.kind, s.width, s.is_signed, in, &out, &t_error)) return false;
+    if (s.kind == KILN_SETTING_ENUM && !option_of(s, out.integer)) {
+        std::string all;
+        for (const Option& o : s.options) all += (all.empty() ? "" : ", ") + o.name + " (" + std::to_string(o.value) + ")";
+        return t_error = s.name + ": one of " + all, false;
     }
-    int64_t i = in.integer;
-    if (given_float) {
-        if (in.number != std::floor(in.number) || std::fabs(in.number) > 9e15)
-            return t_error = s.name + ": needs a whole number", false;
-        i = static_cast<int64_t>(in.number);
-    }
-    out.integer = i;
-    out.number = static_cast<double>(i);
-    switch (s.kind) {
-        case KILN_SETTING_BOOL:
-            if (i != 0 && i != 1) return t_error = s.name + ": on or off (1 or 0)", false;
-            return true;
-        case KILN_SETTING_ENUM: {
-            if (option_of(s, i)) return true;
-            std::string all;
-            for (const Option& o : s.options) all += (all.empty() ? "" : ", ") + o.name + " (" + std::to_string(o.value) + ")";
-            return t_error = s.name + ": one of " + all, false;
-        }
-        case KILN_SETTING_DURATION: {
-            const double lo = any ? std::fmin(1e9, s.min) : s.min, hi = any ? std::fmax(86400e9, s.max) : s.max;
-            if (static_cast<double>(i) < lo || static_cast<double>(i) > hi)
-                return t_error = s.name + ": allowed " + num(lo / 60e9) + " to " + num(hi / 60e9) + " minutes (" +
-                                 std::to_string(static_cast<int64_t>(lo)) + " to " +
-                                 std::to_string(static_cast<int64_t>(hi)) + " ns)",
-                       false;
-            return true;
-        }
-        default: {  // INT
-            double lo = s.min, hi = s.max;
-            if (any) {
-                lo = s.is_signed ? -std::ldexp(1.0, static_cast<int>(s.width * 8 - 1)) : 0.0;
-                hi = s.is_signed ? std::ldexp(1.0, static_cast<int>(s.width * 8 - 1)) - 1
-                                 : std::ldexp(1.0, static_cast<int>(s.width * 8)) - 1;
-            }
-            if (static_cast<double>(i) < lo || static_cast<double>(i) > hi)
-                return t_error = s.name + ": allowed " + num(lo) + " to " + num(hi), false;
-            return true;
-        }
-    }
+    return true;
 }
 
 // A value the block may plausibly hold (layout sanity check before kiln.settings writes anything).
 bool plausible(const Setting& s, const KilnSettingValue& v) {
     switch (s.kind) {
         case KILN_SETTING_BOOL: return v.integer == 0 || v.integer == 1;
-        // a factor the registry's bounds allow (difficulty.<setting>.max up to 10000) is a value a world can hold
-        case KILN_SETTING_FLOAT: return std::isfinite(v.number) && v.number >= 0 && v.number <= std::fmax(1000.0, s.max);
         case KILN_SETTING_ENUM: return option_of(s, v.integer) != nullptr;
-        case KILN_SETTING_DURATION: return v.integer > 0 && static_cast<double>(v.integer) <= std::fmax(864000000000000.0, s.max);  // 10 days
-        default: return true;
+        default: return plausible_number(s.kind, s.kept_min, s.kept_max, s.max, v);  // bounds.cpp
     }
 }
 
@@ -307,7 +273,7 @@ void build_catalog(const Reflected& R) {
             s.flags = k->flags;
             if (f.kind == KILN_SETTING_FLOAT || f.kind == KILN_SETTING_INT || f.kind == KILN_SETTING_DURATION) {
                 s.flags |= KILN_SETTING_F_RANGE;
-                s.min = k->min, s.max = k->max;
+                s.min = s.kept_min = k->min, s.max = s.kept_max = k->max;
             }
             s.def.kind = f.kind;
             if (f.kind == KILN_SETTING_ENUM) {
@@ -344,15 +310,19 @@ void build_catalog(const Reflected& R) {
     }
 }
 
-// dev.32: the registry's difficulty bounds (bounds.h). A mod that raises difficulty.<setting>.max makes the game keep a world's
-// Custom value up to it at start; kiln.settings' own write path takes the same bounds, so the two agree. Restart fields: final
-// once the registry's stage ended (START), so this runs once per process; before START it is tried again at a later step.
-// Without kiln.registry (or its report) the table's ranges stand. Tick thread (info and set read the ranges there).
+// dev.32: the game's own range of each setting from Kiln's difficulty registry (bounds.h). The game keeps a world's Custom value
+// inside those bounds at start; since 0.2.0-dev.32 kiln.settings reports them (info min/max) without refusing a mod's value
+// outside them (owner 2026-11-27). Per setting: registry.json's row when some writer touched the bound (the game's own: without
+// kiln.settings' layers for mods' values; what the game keeps: with them), else the registry's resolved value (the game's data).
+// Restart fields: final once the registry's stage ended (START), so this runs once per process; before START it is tried again
+// at a later step. Without kiln.registry, or for a bound it cannot read (not mapped on this build), the readme's table stands.
+// Tick thread (info and set read the ranges there).
 void apply_registry_bounds() {
     if (!g_bounds_pending) return;
     const auto* R = static_cast<const KilnRegistryApi*>(
         g_api->service(KilnStr{KILN_REGISTRY_SERVICE, sizeof(KILN_REGISTRY_SERVICE) - 1}, KILN_REGISTRY_VERSION));
-    if (!R || R->header.size < offsetof(KilnRegistryApi, report_json) + sizeof(R->report_json) || !R->status || !R->report_json) {
+    if (!R || R->header.size < offsetof(KilnRegistryApi, report_json) + sizeof(R->report_json) || !R->status || !R->report_json ||
+        !R->read || !R->schema_json) {
         g_bounds_pending = false;
         return;
     }
@@ -361,31 +331,178 @@ void apply_registry_bounds() {
     if (R->status(&st) != KILN_OK) return void(g_bounds_pending = false);
     if (st.phase < KILN_REGISTRY_PHASE_START) return;  // the stage has not ended yet
     g_bounds_pending = false;
-    std::string text;
+    std::string text, schema;
     KilnResult rc = KILN_OK;
-    if (!read_all([R](char* buf, size_t cap, size_t* len) { return R->report_json(buf, cap, len); }, &text, &rc)) {
-        logf(KILN_LOG_INFO, "settings: the registry's report is not readable (%d): the table's ranges stand", static_cast<int>(rc));
-        return;
-    }
-    const std::map<std::string, RegistryBound> bounds = registry_bounds(text);
+    std::map<std::string, RegistryBound> bounds;
+    if (read_all([R](char* buf, size_t cap, size_t* len) { return R->report_json(buf, cap, len); }, &text, &rc)) {
+        bounds = registry_bounds(text);
+        // review of OWNER-CALLS: a widened bound a later writer overrode (later wins, as for any registry edit) is said, not silent
+        for (const std::string& line : overridden_widenings(text))
+            logf(KILN_LOG_WARN, "settings: difficulty.%s (later wins): at this start the game keeps that mod's value only up to the later edit",
+                 line.c_str());
+    } else
+        logf(KILN_LOG_INFO, "settings: the registry's report is not readable (%d): the game's ranges are read field by field", static_cast<int>(rc));
+    if (!read_all([R](char* buf, size_t cap, size_t* len) { return R->schema_json(buf, cap, len); }, &schema, &rc)) schema.clear();
+    const KilnStr reg{"difficulty", 10}, id{"game:difficulty", 15};
+    auto resolved = [&](const std::string& field, double* out) {
+        std::string json;
+        KilnResult r = KILN_OK;
+        const KilnStr f{field.data(), field.size()};
+        if (!read_all([&](char* buf, size_t cap, size_t* len) { return R->read(KILN_REGISTRY_VIEW_RESOLVED, reg, id, f, buf, cap, len); },
+                      &json, &r))
+            return false;
+        char* end = nullptr;
+        const double v = std::strtod(json.c_str(), &end);
+        if (end == json.c_str() || !std::isfinite(v)) return false;
+        *out = v;
+        return true;
+    };
+    std::string differ, widened;
+    int ranged = 0;
     for (Setting& s : g_settings) {
         if (!(s.flags & KILN_SETTING_F_RANGE)) continue;
         std::string key = s.name;
         for (char& c : key)
             if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        const auto it = bounds.find(key);
-        if (it == bounds.end()) continue;
-        double lo = 0, hi = 0;
-        effective_range(s.kind, s.min, s.max, &it->second, &lo, &hi);
-        if (lo == s.min && hi == s.max) continue;
+        RegistryBound b;
+        if (const auto it = bounds.find(key); it != bounds.end()) b = it->second;
+        for (const char* side : {"min", "max"}) {
+            std::optional<double>& kept = side[1] == 'i' ? b.min : b.max;
+            std::optional<double>& game = side[1] == 'i' ? b.game_min : b.game_max;
+            double v = 0;
+            if (!kept && resolved(s.name + "." + side, &v)) kept = game = v;
+            double lo = 0, hi = 0;
+            if (!schema.empty() && schema_range(schema, "difficulty", s.name + "." + side, &lo, &hi)) {
+                const double unit = s.kind == KILN_SETTING_DURATION ? 1e9 : 1.0;
+                if (side[1] == 'i') s.field_lo = lo * unit;
+                else s.field_hi = hi * unit;
+            }
+        }
+        if (!b.min && !b.max) continue;  // the registry cannot say on this build: the readme's range
+        const double table_min = s.min, table_max = s.max;
+        effective_range(s.kind, table_min, table_max, &b, &s.min, &s.max, true);
+        effective_range(s.kind, table_min, table_max, &b, &s.kept_min, &s.kept_max, false);
+        s.from_registry = true;
+        ++ranged;
         const double unit = s.kind == KILN_SETTING_DURATION ? 60e9 : 1.0;
         const char* u = s.kind == KILN_SETTING_DURATION ? " min" : "";
-        const std::string by = it->second.max_by.empty() ? it->second.min_by : it->second.max_by;
-        logf(KILN_LOG_INFO, "settings: %s: allowed %s%s to %s%s from the registry's difficulty bounds (%s; the table's %s%s to %s%s)",
-             s.name.c_str(), num(lo / unit).c_str(), u, num(hi / unit).c_str(), u, by.empty() ? "a mod" : by.c_str(),
-             num(s.min / unit).c_str(), u, num(s.max / unit).c_str(), u);
-        s.min = lo, s.max = hi;
+        // the registry's bounds are the game's float32s (0.2f is not 0.2): equal within their precision is the same range
+        auto same = [](double a, double b) { return std::fabs(a - b) <= 1e-6 * std::fmax(1.0, std::fabs(b)); };
+        if (!same(s.min, table_min) || !same(s.max, table_max))
+            differ += (differ.empty() ? "" : ", ") + s.name + " " + num(s.min / unit) + u + " to " + num(s.max / unit) + u + " (readme " +
+                      num(table_min / unit) + " to " + num(table_max / unit) + ")";
+        if (!same(s.kept_min, s.min) || !same(s.kept_max, s.max))
+            widened += (widened.empty() ? "" : ", ") + s.name + " " + num(s.kept_min / unit) + u + " to " + num(s.kept_max / unit) + u +
+                       " (" + (b.max_by.empty() ? b.min_by : b.max_by) + ")";
     }
+    logf(KILN_LOG_INFO, "settings: the game's own ranges of %d settings from the registry's difficulty bounds%s%s", ranged,
+         differ.empty() ? "" : "; where they differ from the server readme's: ", differ.c_str());
+    if (!widened.empty())
+        logf(KILN_LOG_INFO, "settings: at this start the game keeps values outside its own range through Kiln's layers for mods' values "
+             "(kiln/state/settings-bounds.json): %s", widened.c_str());
+}
+
+// ---- kiln/state/settings-bounds.json: the bounds Kiln widens for the values mods set outside the game's range ----
+
+// The Kiln mod behind an owner (Kiln.Host's "mod:<manifest id>"), in lower case; empty for any other owner (a plugin, a native
+// mod, the core): only Kiln mods get a layer (Kiln.Host submits it, for the mods installed at a start).
+std::string mod_of(KilnOwner owner) {
+    static const auto* T = static_cast<const KilnOwnersInternalApi*>(
+        g_api->service(KilnStr{KILN_OWNERS_INTERNAL_SERVICE, sizeof(KILN_OWNERS_INTERNAL_SERVICE) - 1}, 2));
+    if (!owner || !T || T->header.size < offsetof(KilnOwnersInternalApi, owner_id) + sizeof(void*) || !T->owner_id) return {};
+    char buf[160];
+    size_t len = 0;
+    if (T->owner_id(owner, buf, sizeof buf, &len) != KILN_OK || len < 5 || len >= sizeof buf) return {};
+    std::string id(buf, len);
+    if (id.compare(0, 4, "mod:") != 0) return {};
+    id = id.substr(4);
+    for (char& c : id)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return id;
+}
+
+void load_store() {
+    if (g_store_read) return;
+    g_store_read = true;
+    if (g_store_wpath.empty()) return;
+    FILE* f = _wfopen(g_store_wpath.c_str(), L"rb");
+    if (!f) return;
+    std::string text;
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) text.append(buf, n);
+    std::fclose(f);
+    if (auto store = read_store(text)) {
+        g_store = std::move(*store);
+        return;
+    }
+    // review of OWNER-CALLS: a file cut short, edited by hand or of a newer Kiln was taken for an empty store, and the next save
+    // wrote over it (every mod's widened bounds gone, without a word): it is kept aside for a person, and the store starts empty
+    const std::wstring aside = g_store_wpath + L".unreadable";
+    const bool kept = MoveFileExW(g_store_wpath.c_str(), aside.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    logf(KILN_LOG_WARN,
+         "settings: kiln/state/settings-bounds.json is not a store Kiln can read (%zu bytes): %s; the bounds Kiln widens for mods' values "
+         "start empty",
+         text.size(), kept ? "kept as settings-bounds.json.unreadable" : "it could not be moved aside, so nothing is written over it");
+    if (!kept) g_store_wpath.clear();  // never write over a file that may still be a person's
+}
+
+bool save_store() {
+    if (g_store_wpath.empty()) return false;
+    const std::wstring tmp = g_store_wpath + L".tmp";
+    FILE* f = _wfopen(tmp.c_str(), L"wb");
+    if (!f) return false;
+    const std::string text = store_json(g_store);
+    const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (std::fclose(f) != 0 || !ok) return false;
+    return MoveFileExW(tmp.c_str(), g_store_wpath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+
+// After a mod's value v of s was written: its widening of s follows it (bounds.h note): outside the game's own range the bound is
+// widened to keep it, inside it the widening goes. kiln.log names a value outside the range once per setting. After a Reset (v the
+// world's own value) only a widening the mod already has follows it (bounds.h note_reset).
+void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v, bool reset = false) {
+    if (!(s.flags & KILN_SETTING_F_RANGE)) return;
+    const std::string mod = mod_of(owner);
+    std::optional<Widening> w = widening(s.name, s.kind, s.min, s.max, v);
+    const double unit = s.kind == KILN_SETTING_DURATION ? 1e9 : 1.0, shown = s.kind == KILN_SETTING_DURATION ? 60e9 : 1.0;
+    const char* u = s.kind == KILN_SETTING_DURATION ? " min" : "";
+    std::string capped;
+    if (w && s.field_hi > s.field_lo) {  // as far as the registry's bound field reaches
+        const double cap = (w->raise ? s.field_hi : s.field_lo) / unit;
+        if (w->raise ? w->value > cap : w->value < cap) {
+            capped = "; the registry's difficulty bound reaches only " + num(cap * unit / shown) + u + ", so after a restart the game keeps it at " +
+                     num(cap * unit / shown) + u;
+            w->value = cap;
+        }
+    }
+    if (reset) {
+        // back to the world's own value: a widening the mod has follows it; a mod with none gets none (the world's value can be outside
+        // the range only through another mod's widening, and removing that mod must still take it away; review of OWNER-CALLS)
+        if (mod.empty()) return;
+        load_store();
+        if (note_reset(g_store, mod, s.name, w) && !save_store())
+            logf(KILN_LOG_WARN, "settings: kiln/state/settings-bounds.json could not be written: %s's widened bound of %s is not kept", mod.c_str(),
+                 s.name.c_str());
+        return;
+    }
+    if (w && !g_said_outside.count(s.name)) {
+        g_said_outside.insert(s.name);
+        logf(KILN_LOG_INFO,
+             "settings: %s: %s set %s, outside the game's own range %s%s to %s%s (Kiln does not limit mods' values: Min/Max still say the "
+             "game's range, the setting is flagged OutsideGameRange)%s%s",
+             s.name.c_str(), mod.empty() ? "a caller that is not a Kiln mod" : mod.c_str(), show(s, v).c_str(), num(s.min / shown).c_str(), u,
+             num(s.max / shown).c_str(), u,
+             mod.empty() ? "; only a Kiln mod's value gets a layer in the difficulty registry: the game takes it back into its range at the next start"
+                         : ("; Kiln widens difficulty." + w->field + " for " + mod +
+                            " (its layer in the difficulty registry from the next start, registry.json) so the game keeps the value after a restart")
+                               .c_str(),
+             capped.c_str());
+    }
+    if (mod.empty()) return;
+    load_store();
+    if (!note(g_store, mod, s.name, w)) return;
+    if (!save_store()) logf(KILN_LOG_WARN, "settings: kiln/state/settings-bounds.json could not be written: %s's widened bound of %s is not kept",
+                            mod.c_str(), s.name.c_str());
 }
 
 // ------------------------------------------------------------------------------------------------ live block
@@ -662,6 +779,8 @@ KilnResult KILN_CALL api_info(uint32_t index, KilnSettingInfo* out) {
     uint8_t now[8] = {};
     encode(s, out->value, now);
     if (std::memcmp(now, g_initial.data() + s.offset, s.width) != 0) out->flags |= KILN_SETTING_F_CHANGED;
+    // outside the game's own range (min..max): a mod set it, or the world holds it through a mod's widened bound (dev.32)
+    if ((s.flags & KILN_SETTING_F_RANGE) && outside(s.kind, s.min, s.max, out->value)) out->flags |= KILN_SETTING_F_OUTSIDE;
     return KILN_OK;
 }
 
@@ -731,6 +850,7 @@ KilnResult KILN_CALL api_set(KilnOwner owner, uint32_t index, const KilnSettingV
         return rc;
     }
     if (out_before) *out_before = before;
+    follow(owner, s, v);  // the mod's widened bound follows its value (no limit, only a report and a layer: dev.32)
     if (!changed) return KILN_OK;
     const bool resend = !(flags & KILN_SETTINGS_SET_NO_RESEND) && request_resend();
     logf(KILN_LOG_INFO, "settings: %s %s -> %s (owner %llu)%s", s.name.c_str(), show(s, before).c_str(),
@@ -751,6 +871,7 @@ KilnResult KILN_CALL api_reset(KilnOwner owner, uint32_t index, uint32_t flags) 
         bool changed = false;
         if (KilnResult rc = write_field(s, decode(s, g_initial.data() + s.offset), &before, changed); rc != KILN_OK)
             return rc;
+        follow(owner, s, decode(s, g_initial.data() + s.offset), /*reset=*/true);
         if (changed) {
             ++n;
             logf(KILN_LOG_INFO, "settings: %s %s -> %s (reset to the world's own value, owner %llu)", s.name.c_str(),
@@ -847,9 +968,19 @@ bool load_layout() {
 }
 
 void init_paths() {
-    if (g_client) return;  // a client-hosted world has no server config file
     char buf[1024];
     size_t n = 0;
+    // kiln/state/settings-bounds.json (client and server: a client-hosted world keeps its settings in its save, read at start too)
+    if (g_api->path(KILN_PATH_STATE, buf, sizeof buf, &n) == KILN_OK && n > 0 && n < sizeof buf) {
+        std::string state(buf, n);
+        if (state.back() != '\\' && state.back() != '/') state += '\\';
+        state += "settings-bounds.json";
+        const int w = MultiByteToWideChar(CP_UTF8, 0, state.data(), static_cast<int>(state.size()), nullptr, 0);
+        g_store_wpath.assign(static_cast<size_t>(w), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, state.data(), static_cast<int>(state.size()), g_store_wpath.data(), w);
+    }
+    n = 0;
+    if (g_client) return;  // a client-hosted world has no server config file
     if (g_api->path(KILN_PATH_GAME, buf, sizeof buf, &n) != KILN_OK || n == 0 || n >= sizeof buf) return;
     g_config_path.assign(buf, n);
     if (g_config_path.back() != '\\' && g_config_path.back() != '/') g_config_path += '\\';

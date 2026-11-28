@@ -15,7 +15,8 @@ public sealed class TickThreadAnalyzer : DiagnosticAnalyzer
     /// <summary>Diagnostic property: the expression that reaches a Scheduler from the code's type ("Context.Scheduler").</summary>
     public const string SchedulerKey = "scheduler";
 
-    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Descriptors.TickThreadOffThread);
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
+        ImmutableArray.Create(Descriptors.TickThreadOffThread, Descriptors.TickThreadInRegistryPass);
 
     public override void Initialize(AnalysisContext context)
     {
@@ -25,7 +26,8 @@ public sealed class TickThreadAnalyzer : DiagnosticAnalyzer
         {
             if (start.Compilation.GetTypeByMetadataName("Kiln.Scheduler") is null) return;  // not a Kiln mod
             var cache = new KilnApis.Cache();
-            var classifier = new ThreadClassifier(start.Compilation);
+            // registryPasses: Mod.OnRegistry at GameStart, or of a mod that calls Registry.Reauthor, runs off the tick (owner 2026-11-27)
+            var classifier = new ThreadClassifier(start.Compilation, registryPasses: true);
             start.RegisterOperationAction(ctx =>
             {
                 var member = Member(ctx.Operation);
@@ -34,6 +36,17 @@ public sealed class TickThreadAnalyzer : DiagnosticAnalyzer
                 if (ClientWorldAnalyzer.IsClientWorldBind(ctx.Operation)) return;
                 var where = classifier.Classify(ctx.Operation.Syntax, ctx.Operation.SemanticModel!, ctx.CancellationToken);
                 if (where.Kind != ThreadKind.Off) return;
+                if (where.Pass is { } pass)
+                {
+                    // Config.Register / RegisterWorld / WorldConfig read the pass's input snapshot there, on its thread (review of
+                    // OWNER-CALLS: the samples' `Config.Register<Settings>().Value` in a GameStart pass)
+                    if (cache.WorksInPass(member)) return;
+                    // a registry pass: no Scheduler.Post fix (work posted from the pass runs after it, outside it); the message says
+                    // where the pass runs, what Kiln does at run time and what to do instead
+                    ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.TickThreadInRegistryPass, ReportAt(ctx.Operation.Syntax),
+                        Syntax.Display(member), pass.Where, pass.Hint));
+                    return;
+                }
                 var props = ImmutableDictionary<string, string?>.Empty;
                 if (SchedulerExpression(ctx.ContainingSymbol) is { } s) props = props.Add(SchedulerKey, s);
                 ctx.ReportDiagnostic(Diagnostic.Create(Descriptors.TickThreadOffThread, ReportAt(ctx.Operation.Syntax), props,

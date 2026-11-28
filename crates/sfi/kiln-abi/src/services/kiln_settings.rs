@@ -14,6 +14,7 @@ pub const KILN_SETTING_F_CHANGED: i32 = 32;
 pub const KILN_SETTING_F_CLIENT: i32 = 2;
 pub const KILN_SETTING_F_LIVE: i32 = 1;
 pub const KILN_SETTING_F_NEXT: i32 = 4;
+pub const KILN_SETTING_F_OUTSIDE: i32 = 128;
 pub const KILN_SETTING_F_RANGE: i32 = 8;
 pub const KILN_SETTING_F_UNKNOWN: i32 = 16;
 pub const KILN_SETTING_F_VERIFIED: i32 = 64;

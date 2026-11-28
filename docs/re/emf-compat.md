@@ -232,6 +232,10 @@ point.
     ns).
   - Values are cached in Pre whenever `status.revision` moves, so `get` and `info` work from any thread.
   - `set` / `reset` are queued for the next Pre. Changes from anyone fire `on_world_setting_changed`.
+  - Since Kiln 0.2.0-dev.32 `set` has no range ("no limits for mods", [settings.md](../kiln/services/settings.md); the
+    owner confirmed it for EMF mods on 2026-11-27: they are mods and get no limits): `info`'s min/max are the game's own
+    range, a value outside it is kept as it is. A value that is not a finite number, not whole where the setting is, or
+    past the game's 64-bit count (a day of 1e12 minutes) is still refused (`src/ws_value.h`).
   - `persist` is stored in `<configDir>/emf/world_settings/<slot>.txt` and applied again after each load.
 - **Programs:**
   - `register_program(_def)` = a `kiln.world` SYSTEM|HOST_ONLY program in `each` mode. The mod's

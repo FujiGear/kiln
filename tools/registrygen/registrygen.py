@@ -844,6 +844,9 @@ def ordered(model, lock):
 # ---------------------------------------------------------------- shared helpers
 
 def num_text(v):
+    # a type's own limit (difficulty's float32 bounds, 3.4028234663852886e+38) as a float's text, not its 39 digits
+    if isinstance(v, float) and abs(v) >= 1e15:
+        return repr(v)
     return str(int(v)) if isinstance(v, (int, float)) and float(v).is_integer() else str(v)
 
 

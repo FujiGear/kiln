@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 // kiln.settings: the difficulty bounds of Kiln's registry (bounds.h) on the host. A registry edit that raises
-// difficulty.enemyDamageFactor.max to 10 makes the game keep a world's Custom 8 at start (lab dev32-regr3b); kiln.settings'
-// own write path must accept 8 too, and refuse what a lowered bound leaves out (coordinator decision, dev.32 review).
+// difficulty.enemyDamageFactor.max to 10 makes the game keep a world's Custom 8 at start (lab dev32-regr3b): the game's range
+// kiln.settings reports follows it. Since the owner's decision of 2026-11-27 ("no limits for mods, allow them to break things")
+// no range refuses a mod's value: only what a setting can store, and a value outside the game's range widens the bound for the mod
+// (kiln/state/settings-bounds.json, its layer in the difficulty registry at the next start).
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -42,7 +45,18 @@ const char* kReport = R"({
     {"registry": "difficulty", "id": "game:difficulty", "field": "raw:maxValues.threatBonus", "raw": true, "applies": "restart",
      "base": {"origin": "archive", "value": 4}, "writers": [], "result": 99, "winner": "raw-mod"},
     {"registry": "difficulty", "id": "game:difficulty", "field": "enemyHealthFactor.max", "applies": "restart",
-     "base": {"origin": "archive", "value": 4}, "writers": [], "result": null, "winner": null}
+     "base": {"origin": "archive", "value": 4}, "writers": [], "result": null, "winner": null},
+    {"registry": "difficulty", "id": "game:difficulty", "field": "bossDamageFactor.max", "applies": "restart",
+     "base": {"origin": "archive", "value": 2.5}, "writers": [{"kind": "registry", "mod": "lab-mod", "stage": "final",
+     "source": "kiln.settings", "op": {"min": 8, "raiseOnly": true}, "value": 8, "certainty": "certain"}],
+     "result": 8, "winner": "lab-mod"},
+    {"registry": "difficulty", "id": "game:difficulty", "field": "bossHealthFactor.max", "applies": "restart",
+     "base": {"origin": "archive", "value": 2}, "writers": [{"kind": "registry", "mod": "hard-mode", "value": 5, "certainty": "certain"},
+     {"kind": "registry", "mod": "lab-mod", "stage": "final", "source": "kiln.settings", "value": 9, "certainty": "certain"}],
+     "result": 9, "winner": "lab-mod"},
+    {"registry": "difficulty", "id": "game:difficulty", "field": "perkCostFactor.min", "applies": "restart",
+     "base": {"origin": "archive", "value": 0.25}, "writers": [{"kind": "registry", "mod": "lab-mod", "source": "kiln.settings", "value": 0.1,
+     "certainty": "certain"}], "result": 0.1, "winner": "lab-mod"}
   ],
   "conflicts": [], "refused": []
 })";
@@ -66,6 +80,29 @@ int main() {
     CHECK(kset::registry_bounds("not json").empty() && kset::registry_bounds("{\"fields\": 3}").empty() && kset::registry_bounds("").empty(),
           "text that is not a report gives nothing");
 
+    // ---- review of OWNER-CALLS: a widened bound a later writer overrode is named at the start (later wins), not silent
+    {
+        const char* later = R"({"format": 1, "fields": [
+          {"registry": "difficulty", "id": "game:difficulty", "field": "enemyDamageFactor.max", "base": {"origin": "archive", "value": 2.5},
+           "writers": [{"kind": "registry", "mod": "lab-mod", "stage": "final", "source": "kiln.settings", "value": 8, "certainty": "certain"},
+                       {"kind": "registry", "mod": "hard-cap", "stage": "final", "value": 3, "certainty": "certain"}], "result": 3, "winner": "hard-cap"},
+          {"registry": "difficulty", "id": "game:difficulty", "field": "bossHealthFactor.max", "base": {"origin": "archive", "value": 2},
+           "writers": [{"kind": "registry", "mod": "lab-mod", "source": "kiln.settings", "value": 9, "certainty": "certain"},
+                       {"kind": "registry", "mod": "raiser", "value": 12, "certainty": "certain"}], "result": 12, "winner": "raiser"},
+          {"registry": "difficulty", "id": "game:difficulty", "field": "threatBonus.max", "base": {"origin": "archive", "value": 4},
+           "writers": [{"kind": "registry", "mod": "lab-mod", "source": "kiln.settings", "value": 6, "certainty": "certain"},
+                       {"kind": "registry", "mod": "same", "value": 6, "certainty": "certain"}], "result": 6, "winner": "same"},
+          {"registry": "difficulty", "id": "game:difficulty", "field": "perkCostFactor.min", "base": {"origin": "archive", "value": 0.25},
+           "writers": [{"kind": "registry", "mod": "lab-mod", "source": "kiln.settings", "value": 0.1, "certainty": "certain"},
+                       {"kind": "registry", "mod": "floor", "value": 0.2, "certainty": "certain"}], "result": 0.2, "winner": "floor"}]})";
+        const auto lines = kset::overridden_widenings(later);
+        CHECK(lines.size() == 2 && lines[0] == "enemyDamageFactor.max: lab-mod's 8, then hard-cap's 3" && lines[1] == "perkCostFactor.min: lab-mod's 0.1, then floor's 0.2",
+              "a later writer that no longer keeps the mod's value is named (one that raised it further or kept it is not): " +
+                  (lines.empty() ? std::string("(none)") : lines[0]));
+        CHECK(kset::overridden_widenings(kReport).empty(), "a layer that decided (bossDamageFactor, bossHealthFactor, perkCostFactor) is none");
+        CHECK(kset::overridden_widenings("not json").empty(), "no report, nothing");
+    }
+
     // ---- the ranges kiln.settings accepts
     double lo = 0, hi = 0;
     const kset::RegistryBound* dmg = b.count("enemydamagefactor") ? &b.at("enemydamagefactor") : nullptr;
@@ -73,7 +110,7 @@ int main() {
     CHECK(lo == 0.25 && hi == 10.0 && in(lo, hi, 8), "enemyDamageFactor: the table's 0.25 with the registry's 10: 8 is accepted");
     const kset::RegistryBound* ph = b.count("playerhealthfactor") ? &b.at("playerhealthfactor") : nullptr;
     kset::effective_range(KILN_SETTING_FLOAT, 0.25, 4, ph, &lo, &hi);
-    CHECK(lo == 0.5 && hi == 2.0 && !in(lo, hi, 3) && !in(lo, hi, 0.25), "playerHealthFactor narrowed by the registry: 3 and 0.25 are refused");
+    CHECK(lo == 0.5 && hi == 2.0 && !in(lo, hi, 3) && !in(lo, hi, 0.25), "playerHealthFactor narrowed by the registry: 3 and 0.25 are outside it");
     const kset::RegistryBound* day = b.count("daytimeduration") ? &b.at("daytimeduration") : nullptr;
     kset::effective_range(KILN_SETTING_DURATION, 120e9, 3600e9, day, &lo, &hi);
     CHECK(lo == 120e9 && hi == 7200e9, "dayTimeDuration: the registry's 7200 s is 7200e9 ns");
@@ -90,6 +127,145 @@ int main() {
     up.min = 6;
     kset::effective_range(KILN_SETTING_FLOAT, 0.25, 4, &up, &lo, &hi);
     CHECK(lo == 6 && hi == 6, "a registry min above the table's max: the registry's bound decides");
+
+    // ---- the game's own range (owner 2026-11-27): without kiln.settings' layers for mods' values
+    CHECK(b.at("enemydamagefactor").game_max == 10.0, "another mod's raised bound is part of the game's range");
+    CHECK(b.count("bossdamagefactor") && b.at("bossdamagefactor").max == 8.0 && b.at("bossdamagefactor").game_max == 2.5,
+          "Kiln's layer for a mod's value: the game keeps 8, its own range ends at the base 2.5");
+    CHECK(b.count("bosshealthfactor") && b.at("bosshealthfactor").max == 9.0 && b.at("bosshealthfactor").game_max == 5.0,
+          "Kiln's layer over another mod's 5: the game's range is that mod's 5");
+    CHECK(b.count("perkcostfactor") && b.at("perkcostfactor").min == 0.1 && b.at("perkcostfactor").game_min == 0.25, "a lowered min the same way");
+    {
+        const kset::RegistryBound& boss = b.at("bossdamagefactor");
+        kset::effective_range(KILN_SETTING_FLOAT, 0.2, 5, &boss, &lo, &hi, true);
+        CHECK(lo == 0.2 && hi == 2.5, "effective_range(game): the game's range 0.2 to 2.5 (readme 5)");
+        kset::effective_range(KILN_SETTING_FLOAT, 0.2, 5, &boss, &lo, &hi, false);
+        CHECK(lo == 0.2 && hi == 8, "effective_range: what the game keeps at this start, 8");
+    }
+
+    // ---- what a setting can store: no range (a mod may break things), only its kind and storage
+    {
+        auto F = [](double x) { KilnSettingValue v{}; v.kind = KILN_SETTING_FLOAT; v.number = x; return v; };
+        auto I = [](int64_t x) { KilnSettingValue v{}; v.kind = 0; v.integer = x; v.number = static_cast<double>(x); return v; };
+        KilnSettingValue out{};
+        std::string why;
+        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(8), &out, &why) && out.number == 8,
+              "enemyDamageFactor 8 (above the game's 2.5 and the readme's 5) is stored: " + why);
+        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(-3), &out, &why) && out.number == -3, "a negative factor too");
+        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(1e30), &out, &why), "1e30: a float32 holds it");
+        CHECK(kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, I(7), &out, &why) && out.number == 7, "a whole number for a factor");
+        CHECK(!kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(NAN), &out, &why) && why.find("JSON") != std::string::npos,
+              "NaN is refused, saying which format cannot hold it: " + why);
+        CHECK(!kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(INFINITY), &out, &why), "infinity is refused");
+        CHECK(!kset::storable("enemyDamageFactor", KILN_SETTING_FLOAT, 4, false, F(1e39), &out, &why) && why.find("float32") != std::string::npos,
+              "beyond a float32: " + why);
+        CHECK(kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, I(1), &out, &why) && out.integer == 1, "a 1 ns day (any duration)");
+        CHECK(kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, I(int64_t{30} * 86400 * 1000000000), &out, &why), "a 30-day day");
+        CHECK(!kset::storable("dayTimeDuration", KILN_SETTING_DURATION, 8, true, F(1.5), &out, &why), "a duration needs whole nanoseconds");
+        CHECK(kset::storable("flameLevelFogRemoval", KILN_SETTING_INT, 1, false, I(200), &out, &why), "200 fits the byte (readme's 20)");
+        CHECK(!kset::storable("flameLevelFogRemoval", KILN_SETTING_INT, 1, false, I(300), &out, &why) && why.find("8-bit") != std::string::npos,
+              "300 does not fit the game's byte: " + why);
+        CHECK(!kset::storable("flameLevelFogRemoval", KILN_SETTING_INT, 1, false, I(-1), &out, &why), "-1 does not fit an unsigned byte");
+        CHECK(!kset::storable("enableDurability", KILN_SETTING_BOOL, 1, false, I(2), &out, &why), "a switch is on or off");
+        CHECK(kset::storable("weatherFrequency", KILN_SETTING_ENUM, 4, true, I(99), &out, &why) && out.integer == 99, "an enum's option: the caller's check");
+        KilnSettingValue bad{};
+        bad.kind = 9;
+        CHECK(!kset::storable("x", KILN_SETTING_FLOAT, 4, false, bad, &out, &why), "an unknown value kind");
+
+        // ---- outside the game's range, and the bound Kiln widens for it
+        CHECK(kset::outside(KILN_SETTING_FLOAT, 0.25, 2.5, F(8)) && !kset::outside(KILN_SETTING_FLOAT, 0.25, 2.5, F(2.5000001f)),
+              "8 is outside 0.25..2.5; the float32 of 2.5 is not");
+        const auto up = kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(8));
+        CHECK(up && up->field == "enemyDamageFactor.max" && up->raise && up->value == 8, "8: enemyDamageFactor.max raised to at least 8");
+        const auto down = kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(0.1));
+        CHECK(down && down->field == "enemyDamageFactor.min" && !down->raise && std::fabs(down->value - 0.1) < 1e-12, "0.1: .min lowered to 0.1");
+        CHECK(!kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(1)), "a value inside the range widens nothing");
+        const auto day = kset::widening("dayTimeDuration", KILN_SETTING_DURATION, 120e9, 3600e9, I(int64_t{7200} * 1000000000));
+        CHECK(day && day->field == "dayTimeDuration.max" && day->value == 7200, "a 2 h day: dayTimeDuration.max 7200 s (the registry's seconds)");
+
+        // ---- kiln/state/settings-bounds.json
+        kset::Store st;
+        CHECK(kset::note(st, "lab-mod", "enemyDamageFactor", up) && st["lab-mod"]["enemyDamageFactor.max"] == 8, "the widening is noted");
+        CHECK(!kset::note(st, "lab-mod", "enemyDamageFactor", up), "the same value again changes nothing (no write)");
+        const auto nine = kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(9));
+        CHECK(kset::note(st, "lab-mod", "enemyDamageFactor", nine) && st["lab-mod"]["enemyDamageFactor.max"] == 9, "the mod's latest value decides");
+        CHECK(kset::note(st, "lab-mod", "enemyDamageFactor", down) && !st["lab-mod"].count("enemyDamageFactor.max") &&
+                  st["lab-mod"].count("enemyDamageFactor.min"),
+              "a value below the range: the raised max goes, the min is lowered");
+        CHECK(kset::note(st, "other", "dayTimeDuration", day), "another mod's own widening");
+        const kset::Store back = kset::parse_store(kset::store_json(st));
+        CHECK(back == st, "the file round-trips: " + kset::store_json(st));
+        CHECK(kset::note(st, "lab-mod", "enemyDamageFactor", std::nullopt) && !st.count("lab-mod") && st.count("other"),
+              "back inside the range: the mod's widening goes, and the mod with it when it has none left");
+        CHECK(!kset::note(st, "nobody", "enemyDamageFactor", std::nullopt), "nothing to drop: no change");
+        CHECK(kset::parse_store("not json").empty() && kset::parse_store("{\"format\": 2, \"mods\": {\"a\": {\"x.max\": 1}}}").empty(),
+              "text that is not a format-1 store gives nothing");
+        const kset::Store odd = kset::parse_store(R"({"format": 1, "mods": {"a": {"x.max": 1, "y.top": 2, "z.min": "3", "w..max": 4}, "b": {}}})");
+        CHECK(odd.size() == 1 && odd.at("a").size() == 1 && odd.at("a").at("x.max") == 1, "rows that are not a bound and a value are left out");
+
+        // ---- review of OWNER-CALLS: a file that is not a store is kept aside, never taken for an empty one (kiln.settings wrote
+        // over it at the next set, and every mod's widened bounds were gone without a word)
+        CHECK(!kset::read_store("not json") && !kset::read_store("") && !kset::read_store(R"({"format": 2, "mods": {"a": {"x.max": 1}}})") &&
+                  !kset::read_store(R"({"format": 1, "mods": []})") && !kset::read_store(R"({"format": 1})"),
+              "text that is not a format-1 store: nothing, not an empty store");
+        // a hand-edited format of the wrong type threw nlohmann's type_error out of value() (on the game's tick)
+        CHECK(!kset::read_store(R"({"format": "1", "mods": {}})") && !kset::read_store(R"({"format": 1.5, "mods": {}})") &&
+                  kset::parse_store(R"({"format": "1", "mods": {"a": {"x.max": 1}}})").empty(),
+              "a format that is not the number 1: nothing, and no exception");
+        CHECK(kset::read_store(R"({"format": 1, "mods": {}})") && kset::read_store(R"({"format": 1, "mods": {}})")->empty(), "an empty store is a store");
+        {
+            kset::Store whole;
+            kset::note(whole, "lab-mod", "enemyDamageFactor", nine);
+            const auto again = kset::read_store(kset::store_json(whole));
+            CHECK(again && *again == whole, "a store kiln.settings wrote reads back");
+        }
+
+        // ---- review of OWNER-CALLS: a Reset to the world's own value gives a mod no widening of its own (that value can be
+        // outside the range only through another mod's: removing that mod must still remove it)
+        {
+            kset::Store rs;
+            const auto eight = kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(8));
+            kset::note(rs, "setter", "enemyDamageFactor", eight);
+            CHECK(!kset::note_reset(rs, "resetter", "enemyDamageFactor", eight) && !rs.count("resetter"),
+                  "another mod's Reset to the world's 8 (kept through setter's widening): no widening for it");
+            CHECK(!kset::note_reset(rs, "setter", "enemyDamageFactor", eight) && rs["setter"]["enemyDamageFactor.max"] == 8,
+                  "the setter's own Reset to its kept 8: its widening stays");
+            kset::note(rs, "other", "enemyDamageFactor", nine);
+            CHECK(kset::note_reset(rs, "other", "enemyDamageFactor", eight) && rs["other"]["enemyDamageFactor.max"] == 8,
+                  "a mod that had widened it follows its Reset");
+            CHECK(kset::note_reset(rs, "setter", "enemyDamageFactor", std::nullopt) && !rs.count("setter"),
+                  "a Reset back inside the range drops the mod's widening");
+        }
+
+        // ---- review of OWNER-CALLS: the layout check at start takes every value Kiln let a mod set and the game kept (a 0 or
+        // negative duration a mod set, with its lowered min, turned kiln.settings off at the next start: "does not look like
+        // GameSettings")
+        {
+            auto D = [](double ns) { KilnSettingValue v{}; v.kind = KILN_SETTING_DURATION; v.integer = static_cast<int64_t>(ns); v.number = ns; return v; };
+            CHECK(kset::plausible_number(KILN_SETTING_DURATION, 120e9, 3600e9, 3600e9, D(1800e9)), "a 30 min day");
+            CHECK(!kset::plausible_number(KILN_SETTING_DURATION, 120e9, 3600e9, 3600e9, D(0)),
+                  "a 0 day the game would not keep: not a settings block");
+            CHECK(kset::plausible_number(KILN_SETTING_DURATION, 0, 3600e9, 3600e9, D(0)), "a 0 day the game keeps (a mod lowered its min)");
+            CHECK(kset::plausible_number(KILN_SETTING_DURATION, -5e9, 3600e9, 3600e9, D(-5e9)), "a negative day the game keeps");
+            CHECK(!kset::plausible_number(KILN_SETTING_DURATION, -5e9, 3600e9, 3600e9, D(-6e9)), "below what the game keeps");
+            CHECK(kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 8, 2.5, F(8)) && kset::plausible_number(KILN_SETTING_FLOAT, -3, 2.5, 2.5, F(-3)),
+                  "a factor the game keeps through a widened bound, above or below its range");
+            CHECK(!kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 2.5, 2.5, F(NAN)), "NaN is never a setting");
+            // how far the registry's bound field reaches is not what a world can hold (it reaches a float32's limit once the owner's
+            // wider bounds are in); what the game keeps at this start is (a 5000 the game would take back to 2.5 is no settings block)
+            CHECK(!kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 2.5, 2.5, F(5000)) && kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 6000, 2.5, F(5000)) &&
+                      kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 3e38, 2.5, F(3e38)) && kset::plausible_number(KILN_SETTING_FLOAT, 0.25, 2.5, 2.5, F(900)),
+                  "a factor: up to 1000, or up to what the game keeps at this start");
+        }
+
+        // ---- how far a bound field reaches (kiln.registry's schema_json)
+        const std::string schema = R"({"registrySchema": 1, "registries": {"difficulty": {"version": "0.1.0", "fields": {
+            "enemyDamageFactor.max": {"applies": "restart", "min": 0, "max": 10000}, "dayTimeDuration.max": {"min": 0, "max": 604800}}}}})";
+        double flo = 0, fhi = 0;
+        CHECK(kset::schema_range(schema, "difficulty", "enemyDamageFactor.max", &flo, &fhi) && flo == 0 && fhi == 10000, "enemyDamageFactor.max 0..10000");
+        CHECK(!kset::schema_range(schema, "difficulty", "nope.max", &flo, &fhi) && !kset::schema_range("x", "difficulty", "a", &flo, &fhi),
+              "no such field, no schema");
+    }
 
     // ---- the report's whole text (lab dev32-revr3b: kiln.registry's size query answers BUFFER_TOO_SMALL with the length, and
     // kiln.settings took that for an error: "the registry's report is not readable (5)", the table's ranges stood)

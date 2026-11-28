@@ -798,12 +798,13 @@ class Repository(unittest.TestCase):
         # round 2 (launch.speed, launch.lift: added fields) and 0.1.3/0.1.4 since J1c (an item's impact configs); balance 0.1.1
         # since dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1
         # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
-        # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added)
+        # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added); difficulty 0.1.1 since OWNER-CALLS (bounds reach
+        # their value type's own limits: a wider range)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
                          {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.4", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
-                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
+                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_r3c_storage_and_skill_values(self):

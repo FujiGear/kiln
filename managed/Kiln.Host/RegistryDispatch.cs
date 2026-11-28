@@ -111,6 +111,50 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
                 Log(manifest.Id + " game-start author", e);
             }
         }
+        SubmitSettingsBounds(candidates.Select(c => c.Manifest.Id));
+    }
+    // dev.32 (owner 2026-11-27, "no limits for mods"): the difficulty bounds kiln.settings widened for the values mods set outside
+    // the game's own range (kiln/state/settings-bounds.json), each installed mod's own layer in this start's stage, so the game
+    // keeps those values when it reads a world's Custom settings. The owners stay until the Host closes (revoking one drops its
+    // queued batch); a mod not installed at this start gets no layer.
+    private readonly List<ulong> _settingsOwners = [];
+    private void SubmitSettingsBounds(IEnumerable<string> installed)
+    {
+        if (mods.SettingsBoundsFile is not { } file) return;
+        string? text;
+        try { text = File.Exists(file) ? File.ReadAllText(file) : null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            mods.Host.Log(LogLevel.Warn, $"registry: {Path.GetFileName(file)} is not readable ({e.Message}): no widened settings bounds at this start");
+            return;
+        }
+        if (text is not null && !SettingsBounds.Readable(text))
+        {
+            // review of OWNER-CALLS: cut short, edited by hand or a newer Kiln's: no layer, and the start says why (kiln.settings keeps
+            // the file aside as settings-bounds.json.unreadable before it writes a new store)
+            mods.Host.Log(LogLevel.Warn, $"registry: {Path.GetFileName(file)} is not a file Kiln can read ({text.Length} characters): no " +
+                                         "widened settings bounds at this start (the values mods set outside the game's own range are taken back into it)");
+            return;
+        }
+        var (batches, absent) = SettingsBounds.Read(text, installed);
+        foreach (var (mod, ir, fields) in batches)
+        {
+            var owner = mods.Host.OwnerCreate("settings:" + mod);
+            try
+            {
+                _native.SubmitStage(owner, ir);
+                _settingsOwners.Add(owner);
+                mods.Host.Log(LogLevel.Info, $"registry: {mod}: the settings it set outside the game's own range keep their bounds at this start " +
+                                             $"(its layer in the difficulty registry, source kiln.settings): {fields}");
+            }
+            catch (Exception e)
+            {
+                mods.Host.OwnerRevoke(owner);
+                Log(mod + " widened settings bounds", e);
+            }
+        }
+        if (absent.Count > 0)
+            mods.Host.Log(LogLevel.Info, $"registry: widened settings bounds of {string.Join(", ", absent)} left out: not installed at this start");
     }
     internal void Loaded(Mod instance, ModContext context, string directory, bool reload)
     {
@@ -881,6 +925,8 @@ internal sealed class RegistryDispatch(ModManager mods) : IDisposable
         try { _reauthor?.Work?.Wait(TimeSpan.FromSeconds(2)); }
         catch (Exception) { /* Guarded keeps the worker's own failures; nothing to add at teardown */ }
         foreach (var author in _authors.ToArray().Reverse()) Retire(author);
+        foreach (var owner in _settingsOwners) mods.Host.OwnerRevoke(owner);
+        _settingsOwners.Clear();
         foreach (var (owner, retirement) in _retirements)
         {
             owner.Retiring -= retirement;
@@ -909,6 +955,8 @@ internal sealed partial class ModManager
     private RegistryDispatch? _registry;
     private bool _registryReload;
     private string? _registryFault;
+    /// <summary><c>kiln/state/settings-bounds.json</c> (kiln.settings' widened bounds, SettingsBounds); null: none.</summary>
+    internal string? SettingsBoundsFile => _options.SettingsBoundsFile;
     internal void PrepareRegistry(ulong hostOwner)
     {
         _registry = new(this);

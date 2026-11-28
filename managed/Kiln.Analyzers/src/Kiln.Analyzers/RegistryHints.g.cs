@@ -14,7 +14,7 @@ internal static class RegistryHints
         ("balance", "0.1.1"),
         ("buffs", "0.1.2"),
         ("creatures", "0.1.1"),
-        ("difficulty", "0.1.0"),
+        ("difficulty", "0.1.1"),
         ("drops", "0.1.0"),
         ("impacts", "0.1.1"),
         ("items", "0.1.4"),

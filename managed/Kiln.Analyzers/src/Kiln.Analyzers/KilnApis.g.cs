@@ -1096,4 +1096,14 @@ internal static partial class KilnApis
         "M:Kiln.ConfigFile.add_Changed(System.Action{Kiln.ConfigChangedEvent})", // ConfigFile.Changed.add: if (Game.InBoot) throw
         "M:Kiln.SteamMessages.Open(System.UInt16,System.UInt16,System.Boolean)", // SteamMessages.Open(ushort, ushort, bool): if (Game.InBoot) throw
     };
+
+    /// <summary>Documentation ids of public members with a registry-pass path of their own (`if (RegistryContext.Current is
+    /// ...) return ...`): inside Mod.OnRegistry they read the pass's inputs on the pass's thread, so KILN101 leaves them alone
+    /// in a pass that may run off the tick (they need the tick thread elsewhere).</summary>
+    internal static readonly string[] PassWorks =
+    {
+        "M:Kiln.Config.RegisterWorld``1(System.String)", // Config.RegisterWorld<T>(string?): if (RegistryContext.Current is ...) return
+        "M:Kiln.Config.Register``1(Kiln.ConfigKind,System.String)", // Config.Register<T>(ConfigKind, string?): if (RegistryContext.Current is ...) return
+        "M:Kiln.Mod.WorldConfig``1(System.String)", // Mod.WorldConfig<T>(string?): if (RegistryContext.Current is ...) return
+    };
 }

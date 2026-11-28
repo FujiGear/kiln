@@ -312,7 +312,8 @@ typedef struct EmfWorldSettingInfo {
     const char* key;   /* as enshrouded_server.json names it; these strings stay valid */
     const char* alias; /* the short name, or "" */
     const char* group; /* "Player", "Survival", "Enemies", "Rates", "Time", "World" or "Other" */
-    double min, max;   /* what world_setting_set accepts */
+    double min, max;   /* the game's own range (Kiln's difficulty registry); since Kiln 0.2.0-dev.32 not a limit: world_setting_set
+                          takes values outside it ("no limits for mods") */
     double value;      /* now */
     double world;      /* the world's own (as it loaded, before this session's changes and kept values) */
     uint32_t flags;    /* EMF_WS_CHANGED | EMF_WS_NEEDS_CLIENT */
@@ -1406,8 +1407,9 @@ typedef struct EmfApi {
      * EMF_WS_PERSIST keeps them for this world. EMF never edits enshrouded_server.json. */
     bool (*world_setting_get)(const char* key, double* value); /* now; false: unknown key or no server world */
     bool (*world_setting_set)(const char* key, double value, uint32_t flags); /* true: queued for the next server
-        step, flags EMF_WS_PERSIST or 0; false (logged, with the allowed range): unknown key, out of range (never
-        clamped), other flag bits, no server world */
+        step, flags EMF_WS_PERSIST or 0; false (logged): unknown key, a value that is not a finite number (or not a
+        whole one where the setting is, or past the game's 64-bit count), other flag bits, no server world. No range
+        since Kiln 0.2.0-dev.32 (a value outside min..max is kept as it is, never clamped) */
     bool (*world_setting_reset)(const char* key, uint32_t flags); /* back to the world's own value; key NULL or
         "all": every setting. With EMF_WS_PERSIST the kept value is forgotten too */
     bool (*on_world_setting_changed)(EmfWorldSettingCallback cb, void* user); /* cb runs once per changed setting
