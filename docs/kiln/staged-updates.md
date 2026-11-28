@@ -25,6 +25,7 @@ apply Kiln updates. kiln-core then logs a warning that a Kiln update is still wa
 |---|---|---|
 | `incoming/<anything>/` | sources a caller prepares (the files of a mod, or an unpacked Kiln runtime bundle) | the caller (Kilnwarden) |
 | `mods/<folder>/staged.json` + `files/` | a staged mod update: the next contents of `kiln/mods/<folder>` | `update_stage` |
+| `mods/<folder>/staged.json` alone | a staged removal of `kiln/mods/<folder>` (0.2.0-dev.31.31) | `update_remove` |
 | `kiln/staged.json` + `files/<path>` | a staged Kiln update: the files that change, at their paths from the server folder | `update_stage` |
 | `previous/mods/<folder>/`, `previous/kiln/` | the version the last change replaced (`kept.json` + `files/`): what a rollback puts back | the start that applied it |
 | `rollback/<unit>.json` | a requested rollback, applied at the next start | `update_rollback` |
@@ -32,7 +33,7 @@ apply Kiln updates. kiln-core then logs a warning that a Kiln update is still wa
 | `tx/<unit>/journal.json` + `prev/` | a change in progress | the start that applies it |
 | `attempts/<unit>` | how many starts tried a change that was interrupted or failed | the start |
 | `results/<id>.json` | one record per change, or refusal (the newest 50 are kept) | the start |
-| `.stage-<random>/` | `update_stage` building a unit before it renames it into place; kiln-core removes any left at the next start | `update_stage` |
+| `.stage-<random>/` | `update_stage` or `update_remove` building a unit before it renames it into place; kiln-core removes any left at the next start | `update_stage`, `update_remove` |
 
 `kiln/`, `kiln/staged` and the folders in it must be plain folders in the server folder. When one of them is a link
 or a junction (staging moved to another disk, say), an open change is still finished or put back, but nothing new is
@@ -57,6 +58,11 @@ rollback touches it, and no plan, kept version or journal that names a path unde
  "remove": [{"path": "kiln/services/old.dll", "sha256": "<what Kiln installed>"}]}
 ```
 - A mod's `files` are the whole new folder. A Kiln update lists only the files that change and the new receipt.
+- A mod folder's removal (`update_remove`, 0.2.0-dev.31.31) is a mod's `staged.json` with `"remove": true`, `"files": []`,
+  `"version": ""` (not installed after the change), `from` the version it removes and `id` the mod's (its folder name
+  when it has no readable `kiln.mod.json`). No `files/` folder sits next to it. `remove` is never anything but `true` in
+  a mod's `staged.json`; a Kiln update's `remove` is its list of files to remove. A Kiln older than 31.31 refuses such a
+  `staged.json` at the start ("no version"), logs why and drops it, so nothing is removed by mistake.
 - Paths: relative, separated by `/`, valid UTF-8, at most 240 bytes. Refused: an empty, `.` or `..` segment, a
   leading `/`, a backslash, `: * ? " < > |`, control characters, a segment that ends in `.` or a space, and Windows
   device names (`CON`, `NUL`, `COM1`, ...). A Kiln update may write `dinput8.dll` and `kiln/...` only. It may never
@@ -78,7 +84,7 @@ When a start applies a unit, it checks first and changes nothing until every che
 - `staged.json` is read and every path in it is checked.
 - Every file must be in the manifest. Each file's size and SHA-256 must match it.
 - No link may sit in the staged files. No link or file may sit on the way to the target.
-- A mod's `kiln.mod.json` id must match.
+- A mod's `kiln.mod.json` id must match. A removal lists no files and stages none, and its folder must be there.
 - For a Kiln update, the receipt must still be the one the plan was made from (kilnctl or the launcher may have
   changed Kiln since).
 
@@ -88,7 +94,9 @@ Then one transaction runs:
 1. Write `tx/<unit>/prev/kept.json`, then the journal (phase `applying`).
 2. For each step: rename the current target into `tx/<unit>/prev/files`, then rename the staged file or folder into
    place. A mod is one step (the folder). A Kiln update is one step per file, with `dinput8.dll` second to last and
-   `kiln/.install.json` last. Removals go into the kept version too.
+   `kiln/.install.json` last. Removals go into the kept version too. A mod folder's removal is one step with nothing to
+   put in place: the folder goes into the kept version (its `kept.json` says it was present), so one rollback puts it
+   back, `.disabled` and all. Nothing loads it at this start, so it gets no probation.
 3. Set the journal's phase to `committed`. Then tidy up: `tx/<unit>/prev` becomes `previous/<unit>`, what was staged
    (or the rollback request) is removed, and the probation and the result record are written.
 
@@ -116,7 +124,8 @@ A full disk would cost the world its next save. The world's savegame folder is t
   apply itself takes no room (it only renames), so this needs no room for the files. With less free, the update waits:
   it stays staged and kiln.log says so (`staged: <unit>: the staged update to <v> waits for free space: ...`). It
   doesn't count as a failed attempt, and the next start tries again.
-- Rollbacks never wait for free space: they bring back the version that worked.
+- Rollbacks never wait for free space: they bring back the version that worked. Neither does a mod folder's removal,
+  which only frees room.
 - When the volume can't be asked, nothing is held back.
 
 Probation records are written like the journal: a temp file, flushed to the disk, then renamed over the record. That
@@ -161,7 +170,7 @@ record that was there before or the whole new one, never an empty file.
   `update_stage` and `update_rollback` are refused. Kiln.Admin finds `kiln/` next to the server's exe, as the start
   does, wherever a profile keeps the mods' data.
 
-Tests: `native/core/tests/test-staged.sh` (host, ASan+UBSan: every crash point of five scenarios in forked children,
+Tests: `native/core/tests/test-staged.sh` (host, ASan+UBSan: every crash point of six scenarios in forked children,
 a second crash while putting back, refusals, rollbacks, `kiln/data` byte for byte), `test-staged-wine.sh` (the same
 on the Win32 code path under Wine; the same binary runs natively on Windows, where 8.3 short names are checked
 against a real NTFS volume), `native/proxy/tests/test-staged-gate.sh` (the real `dinput8.dll` under Wine, or
