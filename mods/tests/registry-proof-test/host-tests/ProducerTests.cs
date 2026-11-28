@@ -89,6 +89,73 @@ public class ProducerTests
         Assert.False((bool)Call("IsWholeKind", "scaledFloat")!);
     }
 
+    // TM2's config-kind design (J1c's table plus R3c's rule, owner 11-27): the unsigned kinds (uint32, scaledUint32) also sample a
+    // negative probe, -1 whatever the value, which the binder must refuse for the game's storage (never wrap); a whole kind's
+    // refusal probe is half a step up from the value (a value of 0, as the ScaledUint32 skill amount, has no fractional 1.25 x)
+    [Fact]
+    public void The_unsigned_kinds_sample_a_negative_probe_too()
+    {
+        var modes = (string[])Call("ConfigModes")!;
+        Assert.Contains("uint32-negative", modes);
+        Assert.Contains("scaledUint32-negative", modes);
+        Assert.DoesNotContain("sint32-negative", modes);
+        Assert.DoesNotContain("scaledSint32-negative", modes);
+        Assert.Equal("scaledUint32", (string?)Call("KindOfMode", "scaledUint32-negative"));
+        Assert.Equal("uint32", (string?)Call("KindOfMode", "uint32-negative"));
+        Assert.True((bool)Call("IsRefusalMode", "scaledUint32-negative")!);
+        Assert.True((bool)Call("IsRefusalMode", "sint32-refusal")!);
+        Assert.False((bool)Call("IsRefusalMode", "uint32")!);
+    }
+
+    [Theory]
+    [InlineData("uint32", 0.0, 1.0)]
+    [InlineData("scaledUint32", 0.0, 1.0)]
+    [InlineData("uint32-refusal", 0.0, 0.5)]
+    [InlineData("scaledUint32-refusal", 3.0, 3.5)]
+    [InlineData("sint32-refusal", 3.0, 3.5)]
+    [InlineData("uint32-negative", 0.0, -1.0)]
+    [InlineData("scaledUint32-negative", 7.0, -1.0)]
+    [InlineData("sint32", 5.0, 6.0)]
+    public void Config_modes_probe_a_whole_step_a_fraction_and_a_negative(string mode, double read, double expected) =>
+        Assert.Equal(expected, ((JsonNode)Call("ConfigModeProbe", mode, JsonValue.Create(read))!).GetValue<double>());
+
+    // a negative probe is refused for the game's storage (kiln.registry.live's encode: never wrapped), or by the field's schema
+    // range before it (nothing negative reaches the binder); each told apart in Kiln words
+    [Theory]
+    [InlineData("commit outcome=2: skills[game:skill_x].amount: -1 does not fit the game's storage of this field (32-bit: 0..4294967295)", "not_fit")]
+    [InlineData("commit outcome=2: items.gem.damage: -1 is outside the field's range", "not_in_range")]
+    [InlineData("commit outcome=2: not_exact: skills.amount of game:skill_x is a whole number on this build; 0.5 was not written", "")]
+    [InlineData("", "")]
+    public void A_negative_refusal_is_told_apart(string why, string code) => Assert.Equal(code, (string?)Call("NegativeRefusalCode", why));
+
+    // TM2 (R3c's skills.amountPerLevel on J1c's ids): a config named by its id, or a member of it ("0x0a0c87e7.scaleFactor");
+    // the raw read is the config's value, or that member; the member's kind is its own storage
+    [Theory]
+    [InlineData("0x0a0c87e7", "0x0a0c87e7")]
+    [InlineData("0x0a0c87e7.scaleFactor", "0x0a0c87e7.scaleFactor")]
+    [InlineData("0xzz", null)]
+    [InlineData("0x0a0c87e7.", null)]
+    [InlineData("0x0A0C87E7", null)]
+    public void Config_ids_are_hex_ids_with_an_optional_member(string config, string? expected) =>
+        Assert.Equal(expected, (string?)Call("ConfigId", config));
+
+    [Theory]
+    [InlineData("0x0a0c87e7", "configValues.0x0a0c87e7.value")]
+    [InlineData("0x0a0c87e7.scaleFactor", "configValues.0x0a0c87e7.scaleFactor")]
+    [InlineData("ManaCost", "configValues.0xaf236ece.value")]
+    public void A_named_configs_raw_path_is_its_value_or_its_member(string config, string expected) =>
+        Assert.Equal(expected, (string?)Call("ConfigMemberPath", "configValues", config));
+
+    [Theory]
+    [InlineData("keen::float32", "float")]
+    [InlineData("float32", "float")]
+    [InlineData("keen::sint32", "sint32")]
+    [InlineData("keen::uint32", "uint32")]
+    [InlineData("keen::uint16", null)]
+    [InlineData(null, null)]
+    public void A_config_member_is_the_kind_of_its_own_storage(string? valueType, string? kind) =>
+        Assert.Equal(kind, (string?)Call("MemberKindOf", valueType));
+
     // review2 S6: refusals that show a mapping disagreeing with the build are an error sample (changed); guard, range and
     // entry-specific refusals are missing evidence.
     [Theory]
