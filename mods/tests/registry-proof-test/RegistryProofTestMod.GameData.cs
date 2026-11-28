@@ -106,20 +106,20 @@ public sealed unsafe partial class RegistryProofTestMod
             }
             if (id is null || !id.StartsWith("0x", StringComparison.Ordinal)) return null;
             var v = e.Get(configs + "." + id);
-            // dev.32 J1c: the kind is the config's type's (a scaled config is a kind of its own); an enum config (impacts.pushBack:
-            // the game's name) has one type per enum
-            string? type = null;
-            try { type = ConfigTypeIn(e.GetJson(configs + "." + id)); }
+            JsonNode? json = null;
+            try { json = e.GetJson(configs + "." + id); }
             catch (Exception) { }
-            var kind = type is not null ? KindOfConfigType(type, v.Name is not null) : v.Type switch
-            {
-                ContentValueType.Int when v.Name is not null => "enum",
-                ContentValueType.Int => "sint32", ContentValueType.Float => "float", ContentValueType.Time => "time", _ => null,
-            };
+            var kind = GameDataKindOf(json, v);
             return kind is null ? null : (kind, RawValue(v));
         }
         catch (Exception) { return null; }
     }
+
+    /// <summary>dev.32 J1c: the kind of a gamedata entry's config by its own type (kiln.gamedata's JSON of the config: configType)
+    /// and its value (an enum config's value has a name: impacts.pushBack). Review of J1c: a core without configType (before
+    /// 0.2.0-dev.32) gives none, so the entry counts unknown and the row stays unproven, as kiln.content's items do
+    /// (<see cref="ConfigOf"/>); never a guess from the value's storage, which counts a scaled config as a plain one (P100).</summary>
+    internal static string? GameDataKindOf(JsonNode? configJson, ContentValue v) => KindOfConfigType(ConfigTypeIn(configJson), v.Name is not null);
 
     /// <summary>The probe of an impactConfig row's sample of one config kind: a Sint32 whole round trip (one more), its fractional
     /// refusal (a half more: the binder must refuse it, never round it), an enum config another of the row's Kiln names. Null when

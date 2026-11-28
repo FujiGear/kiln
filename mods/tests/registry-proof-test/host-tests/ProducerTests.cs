@@ -59,6 +59,19 @@ public class ProducerTests
     public void A_configs_own_type_is_its_config_type(string json, string? expected) =>
         Assert.Equal(expected, (string?)Call("ConfigTypeIn", JsonNode.Parse(json)));
 
+    // review of J1c: a gamedata entry's config kind is its configType's, as kiln.content's items take it (ConfigOf); a core
+    // without configType (before 0.2.0-dev.32) gives none, so the entry counts unknown and its row stays unproven: never a guess
+    // from the value's storage, which counts a scaled config as a plain one (P100: kilnctl would prove it by the plain kind)
+    [Theory]
+    [InlineData("""{"type":"keen::sint32","value":8,"config":true,"configType":"keen::impact::ScaledSint32ImpactConfig"}""", ContentValueType.Int, null, "scaledSint32")]
+    [InlineData("""{"type":"keen::impact::PushBackForce","value":"Big","config":true,"configType":"keen::impact::PushBackForceConfig"}""", ContentValueType.Int, "Big", "enum")]
+    [InlineData("""{"type":"keen::Time","value":0.9,"config":true,"configType":"keen::impact::TimeImpactConfig"}""", ContentValueType.Time, null, "time")]
+    [InlineData("""{"type":"keen::sint32","value":8,"config":true}""", ContentValueType.Int, null, null)]
+    [InlineData("""{"type":"keen::Time","value":6,"config":true}""", ContentValueType.Time, null, null)]
+    [InlineData("""{"type":"keen::impact::PushBackForce","value":"Big","config":true}""", ContentValueType.Int, "Big", null)]
+    public void A_gamedata_configs_kind_is_its_config_type_never_its_values_storage(string json, ContentValueType type, string? name, string? expected) =>
+        Assert.Equal(expected, (string?)Call("GameDataKindOf", JsonNode.Parse(json), new ContentValue(type, 8, 0.9, Guid.Empty, name)));
+
     // dev.32 J1c: every kind is sampled: a whole-number kind as a whole round trip and its fractional refusal, the others as one
     // round trip; a mode's kind is the mode without "-refusal"
     [Fact]
