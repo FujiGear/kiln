@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include "../../../services/players/kiln_progression.h"
 #include "services/kiln_items.h"
+#include "services/kiln_registry.h"
 #include "services/kiln_settings.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_time.h"
@@ -483,6 +484,72 @@ int adminChangeSettings(lua_State* L) {
         }
     });
     return 0;
+}
+
+// rt::keepSettingsBounds (SET-NOLIMITS): at a start, before the registry's stage (kiln-set's on_ready, once it runs SET mods),
+// each installed SET mod's widened settings bounds as that mod's layer in the difficulty registry, as Kiln.Host does for a Kiln
+// mod's. kiln.settings keeps them in kiln/state/settings-bounds.json ("set", by folder) for the values a SET mod set outside the
+// game's range (Admin.changeSettings under the mod's own owner); the layers are bounds.h set_layers' batches, each submitted
+// under an owner "settings:<layer mod>" that kiln.registry binds to the mod id kiln-set.<folder>. The owners stay for the process
+// (revoking one drops its queued batch). A SET mod that is not installed (no folder with an init.lua) gets none, and kiln.log names
+// it. Nothing to keep (no file, no SET mod in it): no word.
+void keepSetLayers(const KilnApi* api, const std::string& storeFile) {
+    if (!api) return;
+    std::string text;
+    {
+        std::ifstream f(pathOf(storeFile), std::ios::binary);
+        if (!f) return;
+        text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    }
+    const auto store = kset::read_store(text);
+    if (!store) {
+        adminLog(LV_WARN "settings-bounds.json is not a file Kiln can read: the values SET mods set outside the game's own range are "
+                         "taken back into it at this start (kiln.settings keeps the file aside before it writes a new one)");
+        return;
+    }
+    std::vector<std::string> installed;
+    for (const std::string& folder : modFolders()) {
+        std::error_code ec;
+        if (std::filesystem::exists(pathOf(gModsDir) / pathOf(folder) / "init.lua", ec)) installed.push_back(folder);
+    }
+    std::vector<std::string> absent;
+    const std::vector<kset::SetLayer> layers = kset::set_layers(*store, installed, &absent);
+    if (!absent.empty()) {
+        std::string names;
+        for (const std::string& a : absent) names += (names.empty() ? "" : ", ") + a;
+        adminLog(LV_LOG "widened settings bounds of " + names + " left out: not installed at this start");
+    }
+    if (layers.empty()) return;
+    const auto* R = static_cast<const KilnRegistryApi*>(api->service(KilnStr{KILN_REGISTRY_SERVICE, sizeof(KILN_REGISTRY_SERVICE) - 1}, KILN_REGISTRY_VERSION));
+    if (!R || R->header.size < offsetof(KilnRegistryApi, submit) + sizeof(R->submit) || !R->status || !R->submit || !api->owner_create) {
+        adminLog(LV_WARN "kiln.registry is not running: the values SET mods set outside the game's own range are taken back into it at this start");
+        return;
+    }
+    KilnRegistryStatus st{};
+    st.size = sizeof st;
+    if (R->status(&st) != KILN_OK || st.phase != KILN_REGISTRY_PHASE_NONE) {
+        adminLog(LV_WARN "the registry's stage already ran: the values SET mods set outside the game's own range are taken back into it "
+                         "at this start");
+        return;
+    }
+    for (const kset::SetLayer& layer : layers) {
+        const std::string id = "settings:" + layer.mod;
+        const KilnOwner owner = api->owner_create(KilnStr{id.data(), id.size()});
+        KilnRegistrySubmitResult res{};
+        res.size = sizeof res;
+        char report[1024] = {};
+        size_t len = 0;
+        const KilnResult rc = owner ? R->submit(owner, KilnStr{layer.ir.data(), layer.ir.size()}, &res, report, sizeof report, &len) : KILN_ERR_INVALID_ARGUMENT;
+        if (rc != KILN_OK) {
+            if (owner && api->owner_revoke) api->owner_revoke(owner);
+            adminLog(std::string(LV_WARN) + layer.folder + ": its widened settings bounds were not taken by kiln.registry (" + std::to_string(rc) +
+                     (report[0] ? std::string(", ") + report : std::string()) + "): the values it set outside the game's own range are taken back "
+                     "into it at this start");
+            continue;
+        }
+        adminLog(std::string(LV_LOG) + layer.folder + ": the settings it set outside the game's own range keep their bounds at this start (its "
+                 "layer " + layer.mod + " in the difficulty registry, source kiln.settings): " + layer.fields);
+    }
 }
 
 void resetAdmin() {

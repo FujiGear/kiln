@@ -474,6 +474,7 @@ auto root=std::filesystem::path(argv[1])/"mods";std::filesystem::remove_all(root
  #include "set020_cases.inl"
  #include "inspector_cases.inl"
  #include "admin_settings_cases.inl"
+ #include "settings_layers_cases.inl"
  for(auto& [name,owner]:gSystemOwners){(void)name;sys::releaseOwner(owner);}
  lua_close(L);gSystemOwners.clear();gInWorld=false;gWorld=0;
  // Failed initialization removes callbacks and releases this mod's system owner; reload runs shutdown and creates a fresh state.

@@ -2223,17 +2223,10 @@ std::string modLine(const std::string& name, bool ok, const ModInfo& info) {
 
 // Runs mods/<name>/init.lua for every mod folder, each in its own environment. A failing mod is reported and unloaded.
 // What init.lua returns is kept for GetMod (true if it returns nothing).
-void loadMods(lua_State* L) {
-    int loaded = 0, failed = 0;
-    gModOrder.clear();
-    std::vector<rt::ModReport> reports;
-    auto report = [&](const std::string& name, const char* status, std::string reason, const ModInfo& info) {
-        reports.push_back({name, status, std::move(reason), info.title, info.version, gModsDir + "\\" + name});
-    };
-    lua_getfield(L, LUA_REGISTRYINDEX, kMods);
-    int mods = lua_gettop(L);
-    // The mod folders by name, case-insensitive as NTFS lists them. std::filesystem reads the folder with the wide Win32
-    // calls: FindFirstFileA would read gModsDir in the ANSI code page and find no mod under a Cyrillic or CJK game folder.
+// The mod folders of gModsDir by name, case-insensitive as NTFS lists them (SET's load order), UTF-8. std::filesystem reads the
+// folder with the wide Win32 calls: FindFirstFileA would read gModsDir in the ANSI code page and find no mod under a Cyrillic or
+// CJK game folder. Folders starting with '.' are left out; whether one holds a mod (an init.lua) is the caller's check.
+std::vector<std::string> modFolders() {
     std::vector<std::string> folders;
     {
         std::error_code ec;
@@ -2253,6 +2246,19 @@ void loadMods(lua_State* L) {
         const std::string fx = folded(x), fy = folded(y);
         return fx != fy ? fx < fy : x < y;
     });
+    return folders;
+}
+
+void loadMods(lua_State* L) {
+    int loaded = 0, failed = 0;
+    gModOrder.clear();
+    std::vector<rt::ModReport> reports;
+    auto report = [&](const std::string& name, const char* status, std::string reason, const ModInfo& info) {
+        reports.push_back({name, status, std::move(reason), info.title, info.version, gModsDir + "\\" + name});
+    };
+    lua_getfield(L, LUA_REGISTRYINDEX, kMods);
+    int mods = lua_gettop(L);
+    const std::vector<std::string> folders = modFolders();
     for (const std::string& name : folders) {
         std::error_code init_ec;
         if (!std::filesystem::exists(pathOf(gModsDir) / pathOf(name) / "init.lua", init_ec)) {
@@ -3133,6 +3139,7 @@ void rt::bindKiln(const KilnApi* api, KilnOwner owner) {
     resetNames();
     settexts::reset();
 }
+void rt::keepSettingsBounds(const KilnApi* api, const std::string& storeFile) { keepSetLayers(api, storeFile); }
 bool rt::systemsAvailable() { return gSysOk; }
 
 void rt::setFeature(const char* id, bool compatible, std::string reason, bool ready) {
