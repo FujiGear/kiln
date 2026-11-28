@@ -17,8 +17,9 @@ using System.Text.Json.Nodes;
 
 namespace Kiln;
 
-/// <summary>One choice of a setting with options: the value ShroudForge stores and the label it shows.</summary>
-internal sealed record SfOption(JsonNode? Value, string Label);
+/// <summary>One choice of a setting with options: the value ShroudForge stores, the label it shows and (ShroudForge 1.8,
+/// a label written as <c>{ "label": text, "group": text }</c>) the group it sorts the choice into.</summary>
+internal sealed record SfOption(JsonNode? Value, string Label, string? Group = null);
 
 /// <summary>A condition: the setting can be changed only while <see cref="Setting"/> holds <see cref="EqualsValue"/>.</summary>
 internal sealed record SfCondition(string Setting, JsonNode? EqualsValue);
@@ -98,6 +99,10 @@ internal sealed record SfPackage
     /// until the next change (of the switch or any setting) puts the fraction back. Read as the fractional settings they
     /// were (kiln-manage <c>SfMod::repair</c>).</summary>
     public IReadOnlyList<string> Repair { get; init; } = [];
+    /// <summary>What the package declares that Kiln's page does not use (ShroudForge's own Modloader does): presets,
+    /// inputReservations, tab groups, assetPreparation. Read past, never refused; the page notes them once in
+    /// kiln.log.</summary>
+    public IReadOnlyList<string> Unused { get; init; } = [];
 
     /// <summary>The settings' values by key.</summary>
     public IReadOnlyDictionary<string, JsonNode?> Values => Settings.ToDictionary(s => s.Key, s => s.Value, StringComparer.Ordinal);
@@ -180,6 +185,40 @@ internal static class ShroudForgePackages
         }
     }
 
+    /// <summary>The first <paramref name="max"/> characters of <paramref name="text"/> (never half of one), or null when it
+    /// has no more than that.</summary>
+    private static string? Cut(string text, int max)
+    {
+        var at = 0;
+        var n = 0;
+        foreach (var r in text.EnumerateRunes())
+        {
+            if (n++ == max) return text[..at];
+            at += r.Utf16SequenceLength;
+        }
+        return null;
+    }
+
+    /// <summary>A key or field name of a package in a message: quoted, and at most 80 characters of it (kiln-manage
+    /// <c>quoted</c>).</summary>
+    private static string Quoted(string text) => Cut(text, 80) is { } cut ? "\"" + cut + "\"..." : "\"" + text + "\"";
+
+    /// <summary>A value of a package in a message: its JSON text, at most 60 characters of it (kiln-manage <c>shown</c>).</summary>
+    private static string Shown(JsonNode? value)
+    {
+        var text = value?.ToJsonString() ?? "null";
+        return Cut(text, 60) is { } cut ? cut + "..." : text;
+    }
+
+    /// <summary>The length of a text as ShroudForge's schema counts it (jsonschema's minLength and maxLength: characters, not
+    /// UTF-16 units).</summary>
+    private static int Characters(string text)
+    {
+        var n = 0;
+        foreach (var _ in text.EnumerateRunes()) n++;
+        return n;
+    }
+
     private static string? Str(JsonNode? o, string key) =>
         o is JsonObject obj && obj.TryGetPropertyValue(key, out var v) && v is JsonValue jv && jv.TryGetValue<string>(out var s) ? s : null;
 
@@ -250,7 +289,7 @@ internal static class ShroudForgePackages
     /// <summary>An option key typed as ShroudForge types it (read_mod_settings.rs; kiln-manage <c>option_value</c>): a yes/no
     /// key is true only as "true"; numbers are read as Rust's <c>str::parse</c> reads them, and a fractional key that is not
     /// a finite double is an option without a value (null).</summary>
-    private static JsonNode? OptionValue(string type, JsonNode? value, string option)
+    private static JsonNode? OptionValue(string key, string type, JsonNode? value, string option)
     {
         var elementType = ElementType(type, value);
         return elementType switch
@@ -258,7 +297,8 @@ internal static class ShroudForgePackages
             "boolean" => JsonValue.Create(option == "true"),
             "integer" when RustInteger(option) is { } l => JsonValue.Create(l),
             "number" when RustFloat(option) is { } d => double.IsFinite(d) ? JsonValue.Create(d) : null,
-            "integer" or "number" => throw new SfEditException($"invalid {elementType} option {option}"),
+            "integer" or "number" => throw new SfEditException(
+                $"ShroudForge would refuse setting {key}: option {Quoted(option)} must be written as {(elementType == "integer" ? "an" : "a")} {elementType} like the value"),
             _ => JsonValue.Create(option),
         };
     }
@@ -323,25 +363,56 @@ internal static class ShroudForgePackages
                 repair.Add(key);
             }
         }
+        // ShroudForge checks extended.mod.json against its schema when it reads a package, and $defs.setting is closed
+        // (additionalProperties: false; only unknown top-level fields are tolerated): any other field refuses the mod
+        if (meta is not null && meta.Select(kv => kv.Key).FirstOrDefault(f => !SettingFields.Contains(f)) is { } unknown)
+            throw new SfEditException($"ShroudForge would refuse setting {key}: field {Quoted(unknown)} is not one a setting may have ({string.Join(", ", SettingFieldNames)})");
+        // ShroudForge's reader (read_mod_settings.rs) and schema: control is one of its controls, applyAt "live" or "restart"
+        // (absent: restart, or live when restartRequired is false), restartRequired and assetPreparation true or false
+        if (meta is not null && meta.ContainsKey("control") && !ControlNames.Contains(Str(meta, "control")))
+            throw new SfEditException($"ShroudForge would refuse setting {key}: control must be one of {string.Join(", ", ControlNames)}, not {Shown(meta["control"])}");
+        if (meta is not null && meta.ContainsKey("applyAt") && Str(meta, "applyAt") is not ("live" or "restart"))
+            throw new SfEditException($"ShroudForge would refuse setting {key}: applyAt must be \"live\" or \"restart\", not {Shown(meta["applyAt"])}");
+        foreach (var field in (string[])["restartRequired", "assetPreparation"])
+            if (meta is not null && meta.ContainsKey(field) && Flag(meta, field) is null)
+                throw new SfEditException($"ShroudForge would refuse setting {key}: {field} must be true or false, not {Shown(meta[field])}");
         var options = new List<SfOption>();
         // ShroudForge's schema: options name at least one choice ("options": {} refuses the mod)
         if (meta is not null && meta.TryGetPropertyValue("options", out var declared) && declared is not JsonObject { Count: > 0 })
-            throw new SfEditException($"setting {key}: options must name at least one choice");
+            throw new SfEditException($"ShroudForge would refuse setting {key}: options must name at least one choice");
         if (meta?["options"] is JsonObject opts)
             foreach (var (k, label) in opts)
-                options.Add(new SfOption(OptionValue(type, value, k), label is JsonValue lv && lv.GetValueKind() == JsonValueKind.String
-                    ? lv.GetValue<string>() : throw new SfEditException($"setting {key}: an option label is not text")));
+            {
+                var optionValue = OptionValue(key, type, value, k);
+                // a label is text, or (ShroudForge 1.8) { "label": text, "group": text } with nothing else; its text 1 to 120
+                // characters, its group 1 to 60 (read_mod_settings.rs, and $defs.setting.options, which ShroudForge checks a
+                // package against when it reads it; jsonschema counts characters: kiln-manage label_problem)
+                SfEditException Refused(string why) => new($"ShroudForge would refuse setting {key}: option {Quoted(k)}'s {why}");
+                (string Text, string? Group) parsed = label switch
+                {
+                    JsonValue lv when lv.GetValueKind() == JsonValueKind.String => (lv.GetValue<string>(), null),
+                    JsonObject lo when lo.Select(kv => kv.Key).FirstOrDefault(f => f is not ("label" or "group")) is { } stray =>
+                        throw Refused($"label may hold only \"label\" and \"group\", not {Quoted(stray)}"),
+                    JsonObject lo when lo.ContainsKey("group") && (Str(lo, "group") is not { } g || Characters(g) is < 1 or > 60) =>
+                        throw Refused("group must be text of 1 to 60 characters"),
+                    JsonObject lo when Str(lo, "label") is { } l => (l, Str(lo, "group")),
+                    _ => throw Refused("label must be text, or { \"label\": text, \"group\": text }"),
+                };
+                if (Characters(parsed.Text) is < 1 or > 120) throw Refused("label must be text of 1 to 120 characters");
+                options.Add(new SfOption(optionValue, parsed.Text, parsed.Group));
+            }
         var control = Str(meta, "control");
         if (control is null && options.Count > 0) control = type == "array" ? "multiselect" : "select";
         var applyAt = Str(meta, "applyAt") ?? (Flag(meta, "restartRequired") == false ? "live" : "restart");
-        if (applyAt is not ("live" or "restart") || Flag(meta, "restartRequired") is { } restart && restart != (applyAt == "restart"))
-            throw new SfEditException($"setting {key}: applyAt and restartRequired must agree");
-        if (type == "array" && options.Count == 0) throw new SfEditException($"list setting {key} must declare options");
+        if (Flag(meta, "restartRequired") is { } restart && restart != (applyAt == "restart"))
+            throw new SfEditException($"ShroudForge would refuse setting {key}: applyAt and restartRequired must agree (restartRequired: true goes with applyAt \"restart\")");
+        if (type == "array" && options.Count == 0) throw new SfEditException($"ShroudForge would refuse setting {key}: a list value needs options naming its choices");
         SfCondition? when = null;
         if (meta is not null && meta.TryGetPropertyValue("enabledWhen", out var condition))
         {
-            if (condition is not JsonObject w || Str(w, "setting") is not { } target || !w.ContainsKey("equals"))
-                throw new SfEditException($"setting {key}: invalid enabledWhen");
+            // ShroudForge's SettingCondition (deny_unknown_fields) and schema: the two fields and nothing else
+            if (condition is not JsonObject w || Str(w, "setting") is not { } target || !w.ContainsKey("equals") || w.Count > 2)
+                throw new SfEditException($"ShroudForge would refuse setting {key}: enabledWhen must name a setting and the value it equals, and nothing else ({{ \"setting\": key, \"equals\": value }})");
             when = new SfCondition(target, w["equals"]?.DeepClone());
         }
         // ShroudForge reads the limits with as_u64: a whole number token (4, not 4.0)
@@ -467,8 +538,31 @@ internal static class ShroudForgePackages
         {
             Folder = folder, Id = id, Name = Str(mod, "name") ?? id, Version = version, Description = Str(mod, "description") ?? "",
             Enabled = Flag(ext, "enabled") ?? false, Extended = extended, SwitchLive = runtime && !patch,
-            Capabilities = caps, Targets = targets, Settings = indexed, Groups = groups, Repair = repair,
+            Capabilities = caps, Targets = targets, Settings = indexed, Groups = groups, Repair = repair, Unused = Unused(ext),
         };
+    }
+
+    // a setting's fields in ShroudForge's $defs.setting (1.7.9 and every 1.8 snapshot; kiln-manage SETTING_FIELDS)
+    private static readonly string[] SettingFieldNames =
+    [
+        "value", "label", "description", "control", "applyAt", "restartRequired", "assetPreparation", "enabledWhen",
+        "min", "max", "step", "minLength", "maxLength", "options",
+    ];
+    private static readonly HashSet<string> SettingFields = new(SettingFieldNames, StringComparer.Ordinal);
+    // control's values in ShroudForge's $defs.setting (its SettingControl; kiln-manage CONTROLS)
+    private static readonly string[] ControlNames =
+        ["toggle", "checkbox", "text", "textarea", "number", "slider", "select", "radio", "segmented", "multiselect", "keybind", "color"];
+
+    /// <summary><see cref="SfPackage.Unused"/>: what ShroudForge accepts and uses that the page does not (a setting field
+    /// outside ShroudForge's schema is refused instead: ShroudForge refuses the mod over it).</summary>
+    private static List<string> Unused(JsonObject ext)
+    {
+        var unused = new List<string>();
+        if (ext.ContainsKey("presets")) unused.Add("presets");
+        if (ext.ContainsKey("inputReservations")) unused.Add("inputReservations");
+        if (ext["groups"] is JsonArray ga && ga.OfType<JsonObject>().Any(g => Flag(g, "tab") == true)) unused.Add("tab groups (drawn as plain groups)");
+        if (ext["settings"] is JsonObject so && so.Any(kv => kv.Value is JsonObject m && Flag(m, "assetPreparation") == true)) unused.Add("assetPreparation");
+        return unused;
     }
 
     // ---------------------------------------------------------------------------------------- the rules ----

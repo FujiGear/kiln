@@ -2468,6 +2468,7 @@
         "other": "{names} brauchen ein neueres Kiln."
       },
       "graphicsTool": "{name} ist installiert ({file})",
+      "streamlineNote": "Von sich aus tritt Kilns Overlay im Spiel daneben zurück: Beide hängen sich in die Bildausgabe des Spiels, und zusammen brachten sie das Spiel beim Start zum Absturz. Kilns Tastenbelegungen und der Mods-Eintrag funktionieren dann weiter; Kilns Fenster, HUDs und die Mods-Seite werden nicht angezeigt.",
       "settingAsi": "Eine Steam-Einstellung für Ultimate ASI Loader",
       "notLoading": "Kiln lädt nicht",
       "didNotStart": "Kiln ist nicht gestartet",
@@ -2771,6 +2772,7 @@
       "desktopHint": "Mit seinem Symbol, damit auch Taskleiste und Dock Kilns Symbol zeigen. Kiln hält den Eintrag auf dieses AppImage gerichtet.",
       "desktopHintFile": "Mit seinem Symbol, damit auch Taskleiste und Dock Kilns Symbol zeigen. Kiln hält den Eintrag auf dieses AppImage gerichtet. {file}",
       "desktopHintForeign": "Mit seinem Symbol, damit auch Taskleiste und Dock Kilns Symbol zeigen. Kiln hält den Eintrag auf dieses AppImage gerichtet. {file} gehört nicht zu Kiln: Einschalten ersetzt die Datei.",
+      "desktopHintIntegrated": "Gear Lever (oder ein anderes AppImage-Integrationswerkzeug) hat Kiln schon ins Anwendungsmenü eingetragen: {file}. Kiln legt keinen zweiten Eintrag an.",
       "desktopOn": "Kiln Launcher ist im App-Menü",
       "desktopOff": "Kiln Launcher ist nicht mehr im App-Menü"
     },
@@ -2846,9 +2848,15 @@
         "unknown": "Ein anderes Grafikwerkzeug liegt im Spielordner ({file})",
         "frameCap": "Kilns Bildratenbegrenzung und DLSS-Einstellungen treten zurück; die Anzeige funktioniert weiter.",
         "frameCapUpscaler": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler-Wahl treten zurück; die Anzeige funktioniert weiter.",
+        "overlay": "Kilns Bildratenbegrenzung, DLSS-Einstellungen und Upscaler-Wahl treten zurück, ebenso Kilns Overlay: die Anzeige erscheint nur, solange „Kilns Overlay trotzdem zeichnen“ an ist.",
         "dlss": "Kilns DLSS-Einstellungen treten zurück; Bildratenbegrenzung und Anzeige funktionieren weiter.",
         "upscaler": "Dateien eines anderen Upscaler-Werkzeugs liegen neben dem Spiel ({file})",
         "upscalerOnly": "Kilns Upscaler-Wahl tritt zurück; Bildratenbegrenzung, DLSS-Einstellungen und Anzeige funktionieren weiter."
+      },
+      "overlayAnyway": {
+        "label": "Kilns Overlay trotzdem zeichnen (kann mit Frame-Generierung beim Start abstürzen)",
+        "hint": "Ab dem nächsten Spielstart erscheinen Kilns Fenster, HUDs und die Mods-Seite neben {tools}. Wenn sich das Spiel dann beim Start schließt, schalte dies aus: Solange es an ist, versucht Kiln es bei jedem Start erneut.",
+        "hintNoTool": "Kilns Overlay wird bei jedem Spielstart gezeichnet, auch nach einem Start, der sich beim Starten des Overlays geschlossen hat. Schalte dies aus, damit Kiln wieder selbst entscheidet."
       },
       "labels": {
         "fpsCap": "Bildratenlimit",
@@ -3069,6 +3077,9 @@
     "activateProfile": "Aktiviere dieses Profil im ausgewählten Spiel, um ShroudForge-Einstellungen zu bearbeiten.",
     "ownFolder": "Das ist dein eigener Ordner, keine Kopie, die Kiln abgelegt hat: Kiln ändert nur die Einstellung, die du hier änderst.",
     "none": "Keine Einstellungen.",
+    "openFile": "{file} öffnen",
+    "noFileYet": "{file} gibt es noch nicht: Shroudtopia legt die Datei beim ersten Spielstart mit diesem Profil an, oder wenn du hier eine Einstellung änderst.",
+    "notInGame": "Die {file}, mit der ShroudForge läuft, liegt noch nicht im Mods-Ordner des Spiels: Sie ist dort, sobald dieses Profil im Spiel aktiv ist.",
     "titleOf": "Einstellungen von {name}",
     "title": "Einstellungen",
     "modalHint": "{kind}-Mod. Änderungen werden sofort geschrieben; das Spiel liest sie beim nächsten Start."

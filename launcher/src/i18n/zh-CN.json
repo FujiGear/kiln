@@ -2706,6 +2706,7 @@
         "other": "{names} 需要更高版本的 Kiln。"
       },
       "graphicsTool": "已安装 {name}（{file}）",
+      "streamlineNote": "Kiln 的游戏内叠加层会在它旁边自动让开：两者都挂钩游戏的画面呈现，同时使用时曾导致游戏在启动时崩溃。此时 Kiln 的按键绑定和“模组”入口仍可使用；Kiln 的窗口、HUD 和模组页面不会显示。",
       "settingAsi": "为 Ultimate ASI Loader 配置 Steam",
       "notLoading": "Kiln 未加载",
       "didNotStart": "Kiln 未启动",
@@ -2996,6 +2997,7 @@
       "desktopHint": "同时在任务栏和程序坞使用 Kiln 图标。菜单入口始终指向这个 AppImage。",
       "desktopHintFile": "同时在任务栏和程序坞使用 Kiln 图标。菜单入口始终指向这个 AppImage。{file}",
       "desktopHintForeign": "任务栏和程序坞也会显示 Kiln 图标。菜单项始终指向这个 AppImage。现有的 {file} 不是由 Kiln 创建的，开启此项会替换该文件。",
+      "desktopHintIntegrated": "Gear Lever（或其他 AppImage 集成工具）已将 Kiln 添加到应用菜单：{file}。Kiln 不会再添加第二个菜单项。",
       "desktopOn": "已将 Kiln Launcher 加入应用菜单",
       "desktopOff": "已从应用菜单移除 Kiln Launcher"
     },
@@ -3071,8 +3073,14 @@
         "frameCap": "Kiln 暂不应用帧率上限和 DLSS 设置，性能监控照常显示。",
         "dlss": "Kiln 暂不应用 DLSS 设置，帧率上限和性能监控仍可用。",
         "frameCapUpscaler": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，性能监控照常显示。",
+        "overlay": "Kiln 暂停应用帧率上限、DLSS 设置和超分辨率选项，Kiln 叠加层也会让开：只有开启“仍然绘制 Kiln 叠加层”时才显示性能监控。",
         "upscaler": "游戏目录中有其他超分辨率工具的文件（{file}）",
         "upscalerOnly": "Kiln 暂停应用超分辨率选项，帧率上限、DLSS 设置和性能监控仍可用。"
+      },
+      "overlayAnyway": {
+        "label": "仍然绘制 Kiln 叠加层（与帧生成同时使用时可能在启动时崩溃）",
+        "hint": "从下次启动游戏起，Kiln 的窗口、HUD 和模组页面会与 {tools} 一同显示。如果游戏随后在启动时关闭，请关闭此项：开启期间，Kiln 每次启动都会重试。",
+        "hintNoTool": "Kiln 叠加层会在每次启动游戏时绘制，包括在叠加层启动过程中关闭的那次之后。关闭此项可让 Kiln 重新自行决定。"
       },
       "labels": {
         "fpsCap": "帧率上限",
@@ -3463,6 +3471,9 @@
     "activateProfile": "请先在所选游戏中加载此配置方案，再编辑 ShroudForge 设置。",
     "ownFolder": "这是你手动放入的文件夹。Kiln 只会写入你在此处更改的设置。",
     "none": "暂无设置。",
+    "openFile": "打开 {file}",
+    "noFileYet": "{file} 还不存在：Shroudtopia 会在使用此配置首次启动游戏时，或在这里更改设置时创建它。",
+    "notInGame": "ShroudForge 运行的 {file} 还不在游戏的 mods 文件夹中：此配置在游戏中启用后它就会在那里。",
     "titleOf": "{name} 的设置",
     "title": "设置",
     "modalHint": "{kind} 模组。更改会立即保存，游戏下次启动时读取。"

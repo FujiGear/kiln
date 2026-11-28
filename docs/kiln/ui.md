@@ -685,6 +685,18 @@ Ui.AmmoList.Provide(AmmoListKind.Arrow | AmmoListKind.Spell, ctx => MyRows(ctx.K
   publication, and `kiln.log` says so once (`ui.ammo: the spell list shows the game's own rows: ...`). Nothing stays
   over another weapon, player, client session or world, or once the list is cleared. An `Append` list shows the game's
   own rows in that frame, as before (its rows go in around the game's).
+- **The cursor after a pick of your row.** Whenever its selection sync runs (`client_cycle_inventory_stock`, most
+  frames), the game puts the cursor on the item it expects in the slot: its own pick while the server has not answered
+  it, else the equipped arrow or spell. A pick Kiln takes for your row is not the game's own pick, so until your server
+  half's swap reached the game the cursor went back to the equipped spell (the one before the pick) and then forward to
+  the new one when the swap arrived: the picker moved, showed the previous spell for a moment, and came back. That took
+  as long as the swap: about 60 to 140 ms in a hosted world in the reporter's measurements (longest in the first
+  switches after a start), a network round trip more on a dedicated server. Since 0.2.0-dev.31.23 Kiln holds the
+  cursor on your row from the pick until the game itself names that item (the swap arrived), the player picks a row
+  that goes to the game, the list is cleared, the client session, world or player changes, or a second passes (a swap
+  that never comes: then the equipped item shows, as before). This applies only while your rows are up, in either mode, and there is nothing
+  to call (GitHub issue 151, thanks Fuzen777). When your new rows no longer list the item under the cursor, the list
+  takes the game's own selection instead of none (with none, the HUD draws the index it drew last).
 - **Picks.** A row whose item the game lists itself with stock (in `Replace` too) or the player carries is the game's
   own: it equips it as always. The row the game keeps at count 0 for a stack the player used up is not stock: since
   0.2.0-dev.30.7 a mod row of that item raises `Picked` unless the player carries it, in either mode (GitHub issue 131,
@@ -724,6 +736,61 @@ Ui.AmmoList.Provide(AmmoListKind.Arrow | AmmoListKind.Spell, ctx => MyRows(ctx.K
 - **Unit tests.** The test kit's `KilnHarness.AmmoList` plays the game's side (`Hold` a bow or staff with the game's
   rows, `SetGameRows`, `NewSession`, `KnownItems`), shows what the HUD would (`Shown`, `Provided`, `ModeOf`, `Selected`)
   and picks a row (`Pick`, raised at the next `Step`).
+
+### Tracing a pick of the list (testers)
+
+Since 0.2.0-dev.31.23 `kiln.log` can follow each pick of an arrow or spell row through every step that touches the
+cursor, frame by frame (GitHub issue 151). It is off by default. To turn it on, quit the game, open `kiln.json` in the
+`kiln` folder next to the game's `enshrouded.exe`, add `"ammoTrace": true` to its `"ui"` section, save, and start the
+game:
+
+- **Windows:** `<Steam library>\steamapps\common\Enshrouded\kiln\kiln.json`, for example
+  `C:\Program Files (x86)\Steam\steamapps\common\Enshrouded\kiln\kiln.json` (Steam: Enshrouded, Manage, Browse local
+  files, then the `kiln` folder). Steam's launch options cannot set an environment variable on Windows, so use the file.
+- **Linux (Steam with Proton):** the same file in the Linux Steam library, for example
+  `~/.local/share/Steam/steamapps/common/Enshrouded/kiln/kiln.json`. Instead of the file you can put
+  `KILN_AMMO_TRACE=1 %command%` in the game's launch options in Steam (Properties, General).
+
+The section is at the top level of the file, not inside a `client` section. If the file has no `"ui"` section yet, add
+one; a file with nothing else in it reads:
+
+```json
+{ "ui": { "ammoTrace": true } }
+```
+
+If it has one already (the launcher's Settings and Kiln's in-game Look write it), put the key inside it, for example
+`"ui": { "look": "game", "ammoTrace": true }`, and keep everything else: a second `"ui"` section would replace the first.
+The environment variable wins over kiln.json, and `KILN_AMMO_TRACE=0` turns the trace off. Kiln reads the switch once, at
+the game's start, and `kiln/logs/kiln.log` confirms it near the top with `ui.ammo: the pick trace is on (...)`; without
+that line the trace is off. The lines are info lines, so a `"log_level"` in kiln.json must stay `"info"` (the default),
+`"debug"` or `"trace"`. Remove the key afterwards.
+
+For 2 s after each pick, each step writes a line when what it saw changed. Every line has the list, the pick's number
+(`#7`), the time since that pick, and the frame (how many times the HUD list has been drawn since the start):
+
+```text
+ui.ammo trace: spell #7 +0.0 ms frame 4031: pick 0x1a2b3c4d from a scroll (the game's cycle): the mod's (Picked; the game's equip kept back); cursor 0x1a2b3c4d index 3 of 9
+ui.ammo trace: spell #7 +0.4 ms frame 4032: draw: index 3 of 9, 0x1a2b3c4d (the selection)
+ui.ammo trace: spell #7 +16.6 ms frame 4032: sync: before 0x1a2b3c4d index 3 of 9; the game's 0x11111111 index 5 of 9; after 0x1a2b3c4d index 3 of 9 (Kiln held its pick of 16 ms ago)
+ui.ammo trace: spell #7 +16.9 ms frame 4032: build: entry 0x1a2b3c4d index 3 of 9; the game's 0x11111111 index 0 of 6; exit 0x1a2b3c4d index 3 of 9; rows: the mods' of revision 40 kept over revision 41 (since 16 ms)
+ui.ammo trace: spell #7 +17.0 ms frame 4032: final: before 0x1a2b3c4d index 3 of 9; the game's 0x11111111 index 5 of 9; after 0x1a2b3c4d index 3 of 9
+ui.ammo trace: spell #7 +94.1 ms frame 4037: sync: before 0x1a2b3c4d index 3 of 9; the game's 0x1a2b3c4d index 3 of 9; after 0x1a2b3c4d index 3 of 9 (the game's choice is Kiln's pick: the hold ends)
+```
+
+A cursor is the item, its index (from 0) and the number of rows; `no selection (index n of m)` means the list's
+selection-valid flag is off.
+
+| Step | What it says |
+|---|---|
+| `pick` | The requested item; where the pick came from (`a scroll (the game's cycle)`, `a direct selection`, or `elsewhere in the game (not its scroll or direct selection)`: another input, or the game's own pick of the cursor's row); who took it: `the mod's (Picked ...)`, `the game's (its own equip)`, `the game's (no mod lists it)`, or `nobody's` (stale or unreadable rows); then the cursor after it. |
+| `sync` | The game's selection sync: the cursor before it, the item the game chose, and the cursor after Kiln. `Kiln held its pick` means the game chose another item and Kiln put its pick back; `the hold ends` means the game chose Kiln's pick itself (the swap arrived). |
+| `build` | One build of the list: the cursor at its `entry`; `the game's` own selection on its own rows after its build; the cursor at its `exit`; and which rows show: `the mods' (revision n)` (the current publication), `the mods' of revision p kept over revision n` (since 0.2.0-dev.31.21, at most 1 s), or `the game's own` with the reason. |
+| `final` | The game's finalizer after the build: the cursor before it, the game's choice, then the cursor after Kiln. |
+| `draw` | The HUD list's draw: the index it drew and that row's item; `(the selection)` or `(the remembered index: no selection)`. Without a valid selection the game draws the index it drew last, and Kiln reckons that index the same way. |
+
+The first line where `draw` shows another item than the pick (and than the `sync` or `build` just before it) is where
+the picture leaves the pick. At most 100 lines a second are written; when more wait, a line says how many were dropped.
+On a game build where the HUD draw cannot be traced, `kiln.log` says so at the start and every frame number is 0.
 
 ## Outlines on entities in the world (0.2.0-dev.30.3)
 
@@ -1391,7 +1458,8 @@ of key hints. Tab / Shift+Tab or LB / RB switch sections; arrows or the d-pad mo
     (`StatusLines`) and its settings inline: the page generated from its config schema (`ConfigScreens.cs`; server
     configs are read-only while connected) and the pages it registered with `Ui.AddConfigPage(modId, ui => …)`.
     On the generated page a number with a `[Range]` is a slider with a number field beside it, where a value is typed
-    (`[Range(min, max, step)]`: the slider snaps to min + n * step, the typed value is kept as typed);
+    (`[Range(min, max, step)]`: the slider snaps to min + n * step, the typed value is kept as typed; with
+    `SoftMin` / `SoftMax = true` the field takes a value past that end of the slider, which then sits at its end);
     edits are marked and saved with Apply, and the table shows the applied values at once, also while the game is
     paused and the save waits for the next tick.
     ShroudForge mods have an enabled switch and settings from `extended.mod.json`, grouped and conditionally enabled,
@@ -1680,7 +1748,10 @@ The start after a guarded start tries the overlay again, however long the guarde
 the drawing off Kiln installs none of its Vulkan hooks, so the guarded start arms no attempt of its own, and its end
 (a quick quit from the main menu, or a crash) says nothing about the overlay. The warning above says "the next start
 tries it again" unless something else keeps the drawing off then too (automatic Streamline or OptiScaler protection,
-`KILN_UI_OVERLAY=0`, kiln.json `ui.overlay`); those still take precedence. Until 0.2.0-dev.29.18 a guarded start had to
+`KILN_UI_OVERLAY=0`, kiln.json `ui.overlay` "off"); those still take precedence. `KILN_UI_OVERLAY=1` and (since
+0.2.0-dev.31.25) kiln.json `ui.overlay` "on" draw despite a guarded or locked record, at the player's own risk: the
+warning names both, and [Drawing it anyway](#drawing-it-anyway-kilnjson-on-and-kiln_ui_overlay1) says what the guard
+does then. Until 0.2.0-dev.29.18 a guarded start had to
 run a minute for that: one that ended sooner left the next start guarded too, and so on at every start, until the
 record was deleted. Such a record gets its new attempt at the first start of 0.2.0-dev.29.18. The record keeps the
 first interrupted attempt: a second one at the same stage (any stage but "swapchain created") keeps the drawing off at every start (a normal exit does not
@@ -1690,7 +1761,8 @@ a version (every Kiln before 0.2.0-dev.29.19) starts fresh at the next start: it
 wrapper-change recovery are cleared, and `kiln.log` says "Kiln was updated since the record was written". A Kiln
 before 0.2.0-dev.29.19 cannot read the new record; it starts without it (it tries the overlay) and logs that it could
 not understand the file. To re-enable it, close the
-game and delete `kiln/state/overlay-start.guard`. The record is one line, `4 <phase> <stage> <failed stage> <failures>
+game and delete `kiln/state/overlay-start.guard` (or draw anyway with kiln.json `ui.overlay` "on" or `KILN_UI_OVERLAY=1`,
+which leave the record as it is). The record is one line, `4 <phase> <stage> <failed stage> <failures>
 <wrapper retry> <Kiln version> <wrappers>` (`-` for no version; format 3, from 0.2.0-dev.29.19, has no first-draw
 stage, its stage 5 is the frames presented; format 2, before 0.2.0-dev.29.19, has no version; a Kiln before
 0.2.0-dev.30.2 cannot read format 4 and starts without the record);
@@ -1766,19 +1838,26 @@ When `sl.interposer.dll` is loaded, or installed directly next to the game or un
 any Vulkan hooks. No first crash is needed. The log explains the choice and the override.
 
 - `KILN_UI_OVERLAY=0`: drawing off; keep keys, native menu rows, game UI state and UI ticks.
-- kiln.json `"ui": {"overlay": "off"}` (since 0.2.0-dev.29.18; the launcher's Settings, the kiln.json card, "Overlay"):
-  the same as `KILN_UI_OVERLAY=0`, for Windows, where Steam's launch options cannot set an environment variable for
-  the game. `"auto"`, the default, lets Kiln decide as above. Read at the game's start (top level only, not in a side
-  section). `KILN_UI_OVERLAY`, where it is set, wins over it. The Mods entry then reads "Mods: the overlay's drawing is
-  off: turned off in Kiln's settings (kiln.json ui.overlay)".
+- kiln.json `"ui": {"overlay": "off"}` (since 0.2.0-dev.29.18; the launcher's Settings, Advanced, Kiln's file, "Kiln's
+  overlay"): the same as `KILN_UI_OVERLAY=0`, for Windows, where Steam's launch options cannot set an environment
+  variable for the game. `"auto"`, the default, lets Kiln decide as above. Read at the game's start (top level only, not
+  in a side section). `KILN_UI_OVERLAY`, where it is set, wins over it. The Mods entry then reads "Mods: the overlay's
+  drawing is off: turned off in Kiln's settings (kiln.json ui.overlay)".
 - `KILN_UI_OVERLAY=1`: try drawing even with Streamline or a guarded/locked record. This
   can crash; the crash guard still records this attempt.
+- kiln.json `"ui": {"overlay": "on"}` (since 0.2.0-dev.31.25): the same as `KILN_UI_OVERLAY=1`, for Windows players
+  ([Drawing it anyway](#drawing-it-anyway-kilnjson-on-and-kiln_ui_overlay1)).
 - Unset (or another value): automatic choice, including crash-guard protection.
 - `KILN_UI_DISABLE=1`: turn the whole UI service off; wins over both overlay switches.
 
 The `KILN_UI_*` switches are environment variables; `ui.overlay` is the one kiln.json setting among them.
 For Steam on Linux, set the variable in the game's launch options (`KILN_UI_OVERLAY=0 %command%`); on Windows use
 `ui.overlay`. Remove the old `KILN_UI_DISABLE=1` workaround to keep keys and menus.
+
+With the drawing stepping aside for Streamline or OptiScaler, the Mods entry's reason names the setting that draws it
+anyway: "Mods: the overlay's drawing is off: NVIDIA Streamline is installed (kiln.json ui.overlay "on" draws it
+anyway)" (OptiScaler's two reasons end the same way). `Ui.Status.Error` and the drawing capability rows carry the same
+text.
 
 With the drawing off for any of these reasons, or stepping aside for Streamline or OptiScaler, kiln.log names it in one
 line at the start ("ui: Kiln's overlay drawing steps aside for NVIDIA Streamline (sl.interposer.dll, a frame generation
@@ -1806,6 +1885,75 @@ capability rows explain the degraded state. The length and layout of the fallbac
 This mode avoids Kiln's Vulkan interception. It does not make Streamline and Kiln's drawing
 compatible. Prefer automatic drawing off for frame generation; use the force-on switch only
 when intentionally testing coexistence.
+
+### Drawing it anyway: kiln.json "on" and KILN_UI_OVERLAY=1
+
+Since 0.2.0-dev.31.25 (asked for by Soligna, Nexus 301: HUD mods such as Grimoire did nothing next to a Streamline
+frame generation mod) the player can have Kiln's overlay drawn where Kiln would step aside. Trading stability for
+function is the player's choice, made visibly; Kiln never makes it for them.
+
+**How to switch it on.**
+- **In the launcher** (Windows and Linux): next to the NVIDIA Streamline banner on the Play page, or under the lines at
+  the top of Settings, Graphics, switch on **Draw Kiln's overlay anyway (may crash at start with frame generation)**. It
+  is offered when NVIDIA Streamline is in the game folder (`sl.interposer.dll` there or in `Streamline/`) or OptiScaler's
+  own ini makes Kiln step aside, and in Settings, Graphics also while the setting is on with neither there, so it can be
+  switched off again. On writes `"ui": {"overlay": "on"}` into the game's `kiln/kiln.json`; off removes the key (Kiln
+  decides again). Settings, Advanced, Kiln's file, "Kiln's overlay" offers the same three values (auto, off, on).
+- **By hand:** in `<game folder>/kiln/kiln.json` (Windows: for example
+  `C:\Program Files (x86)\Steam\steamapps\common\Enshrouded\kiln\kiln.json`; Linux and the Steam Deck: the same file
+  in the game folder under `~/.local/share/Steam/steamapps/common/Enshrouded/`), add `"overlay": "on"` to the `"ui"`
+  section, top level, for example `{ "ui": { "overlay": "on" } }`. The value is exact (`"on"`, not `"ON"` or `true`;
+  anything else is Kiln deciding). It applies from the next game start.
+- **On Linux** `KILN_UI_OVERLAY=1 %command%` in Steam's launch options does the same for that game.
+
+**What wins.** `KILN_UI_DISABLE=1` (the whole UI service off), then `KILN_UI_OVERLAY` where it is set to `0` or `1` (one
+character), then kiln.json `ui.overlay` ("off" or "on"), then Kiln's own decision (the crash guard, Streamline,
+OptiScaler). So `KILN_UI_OVERLAY=0` keeps the drawing off whatever kiln.json says, and `KILN_UI_OVERLAY=1` draws with
+`"off"` in it.
+
+**What "on" does: exactly what `KILN_UI_OVERLAY=1` does.**
+- The overlay draws next to NVIDIA Streamline, next to OptiScaler with its own menu or frame generation, and after a
+  start the crash guard counted (guarded or locked).
+- The crash guard keeps recording: the attempt is written before Kiln's first Vulkan hook, as any other, and a death in
+  it is counted at the next start (the first one guards, a second one at the same stage locks). But while the switch is
+  on, that next start draws again anyway; kiln.log warns "ui: kiln.json ui.overlay "on": trying overlay drawing despite
+  an interrupted start; the crash guard records this attempt" (or "despite Streamline", "despite OptiScaler's own
+  overlay"). **So "on" does not stop a crash loop by itself:** if the game closes at start with it, switch it off in the
+  launcher (or remove the key). Without the switch, the record's state holds again: a guarded record leaves one start
+  off, a locked one keeps the overlay off until the record is deleted or Kiln is updated, and Streamline and OptiScaler
+  make it step aside as before. Sixty frames presented with the overlay drawn complete the record and clear its history.
+- During a session nothing changes: the overlay's first failure (its submit, its resources, a fault, a present from a
+  queue Kiln cannot draw on) turns its drawing off for that session
+  ([When the overlay fails during a session](#when-the-overlay-fails-during-a-session)).
+- Kiln's graphics tools do not follow it: the frame cap, the DLSS settings and the upscaler swap still step aside for
+  Streamline and OptiScaler ([graphics.md](graphics.md#living-next-to-other-tools)); the readout draws with the overlay.
+- kiln.log names the switch that decided ("kiln.json ui.overlay "on"" or "KILN_UI_OVERLAY=1"); next to OptiScaler:
+  "ui: OptiScaler is installed (dxgi.dll) with OverlayMenu=auto (on), no frame generation in OptiScaler.ini; kiln.json
+  ui.overlay "on" decides for Kiln's overlay".
+
+**What to expect next to NVIDIA Streamline** (read from Streamline's SDK, Kiln's code and the 29.x reports, not yet seen
+on a PC with frame generation). Streamline's `sl.interposer.dll` stands in for the Vulkan loader: it exports the Vulkan
+functions and loads the real `vulkan-1.dll` itself. With DLSS frame generation the game draws into Streamline's own
+images, and Streamline's thread presents the game's frame and the generated ones on a graphics queue it added to the
+device. Where Kiln draws depends on how the mod puts Streamline in front of the game:
+- When the game uses Streamline as its Vulkan loader, Kiln's hooks on the real `vulkan-1.dll` sit under Streamline:
+  Kiln's present hook runs in Streamline's present thread and draws on every frame shown, the generated ones too. The
+  overlay is then sharp on every frame, and it costs one overlay frame per shown frame (two with 2x frame generation),
+  inside Streamline's frame pacing. The readout's frames a second then count shown frames.
+- When Kiln's hooks end up in front of Streamline, Kiln draws on the game's own frames only, before frame generation:
+  the generated frames are made from frames with Kiln's windows in them, and moving text or HUDs may wobble or ghost
+  between them, as the game's own HUD can.
+- When Streamline presents from a queue Kiln saw handed out while the device was being made, Kiln does not draw on it:
+  the drawing turns off for the session with "frame generation presents the game's frames from its own queue" in
+  kiln.log, as with OptiScaler's frame generation.
+- The crash at start that made Kiln step aside in 0.2.0-dev.29 happened while Kiln brought up its Vulkan hooks; its
+  cause was never confirmed. 0.2.0-dev.29.18 removed one possible cause (Kiln drew, and uploaded its textures, on a
+  queue of a family it had not made them for). If it still happens, the crash guard records it and the next start says
+  so in kiln.log.
+
+Code: `native/services/ui/overlay_setting.h` (the setting), `overlay_guard.cpp` (`overlay_guard_start`: the choice, the
+guard, the lines); host tests `tests/overlay_mode_test.cpp`, `tests/overlay_guard_host_test.cpp` (one sequence with each
+switch next to Streamline must leave the same records); the launcher's switch `launcher/src/components/OverlayAnyway.tsx`.
 
 ## When Kiln's menu does not show
 
@@ -1838,18 +1986,19 @@ Frame generation needs both keys: OptiScaler drops an input without an output, a
 input. `[FrameGen] Enabled` does not matter: it only switches frame generation while it runs, and its own present queue
 and stand-in swapchain are there with `Enabled=false` too.
 
-`KILN_UI_OVERLAY=1` and `KILN_UI_OVERLAY=0` win over both, as everywhere. Drawing off keeps what
+`KILN_UI_OVERLAY=1` and `KILN_UI_OVERLAY=0`, and kiln.json `ui.overlay` "on" and "off" where the variable is not set,
+win over both, as everywhere ([Drawing it anyway](#drawing-it-anyway-kilnjson-on-and-kiln_ui_overlay1)). Drawing off keeps what
 [drawing off](#frame-generation-mods-and-drawing-off) keeps: keys, the Mods entry (its caption then reads
-"Mods: the overlay's drawing is off: OptiScaler's own overlay menu is on", or "... OptiScaler's frame generation is
-on"), mods' native menu rows and `kiln.ui.tick`. The
+"Mods: the overlay's drawing is off: OptiScaler's own overlay menu is on (kiln.json ui.overlay "on" draws it anyway)",
+or "... OptiScaler's frame generation is on (...)"), mods' native menu rows and `kiln.ui.tick`. The
 capability rows and `Ui.Status.Error` carry the same reason. kiln.log says which file is OptiScaler, what its ini sets,
 and how to get Kiln's overlay:
 
-> ui: OptiScaler is installed (winmm.dll) with OverlayMenu=auto (on), no frame generation in OptiScaler.ini: it draws its own overlay in the game's presents and opens its menu with Insert, so Kiln's overlay drawing steps aside (keys and the Mods menu still work). For Kiln's overlay, set OverlayMenu=false under [Menu] in OptiScaler.ini and leave FGInput and FGOutput under [FrameGen] at auto (OptiScaler's menu and frame generation off, its upscaling on), or KILN_UI_OVERLAY=1 to try both at your own risk
+> ui: OptiScaler is installed (winmm.dll) with OverlayMenu=auto (on), no frame generation in OptiScaler.ini: it draws its own overlay in the game's presents and opens its menu with Insert, so Kiln's overlay drawing steps aside (keys and the Mods menu still work). For Kiln's overlay, set OverlayMenu=false under [Menu] in OptiScaler.ini and leave FGInput and FGOutput under [FrameGen] at auto (OptiScaler's menu and frame generation off, its upscaling on), or kiln.json ui.overlay "on" (or KILN_UI_OVERLAY=1) to try both at your own risk
 
 With its menu off and frame generation set:
 
-> ui: OptiScaler is installed (winmm.dll) with OverlayMenu=false, frame generation set (FGInput=upscaler, FGOutput=fsrfg) in OptiScaler.ini: with frame generation the game's frames are presented from OptiScaler's own queue and swapchain, where Kiln cannot draw, so Kiln's overlay drawing steps aside (keys and the Mods menu still work). For Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto (frame generation off, its upscaling stays), or KILN_UI_OVERLAY=1 to try at your own risk
+> ui: OptiScaler is installed (winmm.dll) with OverlayMenu=false, frame generation set (FGInput=upscaler, FGOutput=fsrfg) in OptiScaler.ini: with frame generation the game's frames are presented from OptiScaler's own queue and swapchain, where Kiln cannot draw, so Kiln's overlay drawing steps aside (keys and the Mods menu still work). For Kiln's overlay, set FGInput and FGOutput under [FrameGen] in OptiScaler.ini to auto (frame generation off, its upscaling stays), or kiln.json ui.overlay "on" (or KILN_UI_OVERLAY=1) to try at your own risk
 
 Why (from OptiScaler's source: release v0.9.5, commit 90d9568d, and master 2df7ad9f of 2026-11-17, which its nightly
 builds come from; not yet seen on a PC with OptiScaler):
@@ -1883,7 +2032,8 @@ one of those names anywhere, is read when `OptiScaler.ini` is next to it (or it 
 OptiScaler when it names its `OptiScaler.ini` (ASCII or UTF-16). A game folder without OptiScaler.ini reads no extra
 file. An OptiScaler.ini with no OptiScaler DLL next to it (an uninstall's leftover) changes nothing; kiln.log says so.
 OptiScaler running without any OptiScaler.ini and under a proxy name is not recognised (OptiScaler ships its ini). The
-launcher recognises it the same way: the Play page names it and what Kiln's overlay does next to it, the support
+launcher recognises it the same way: the Play page names it and what Kiln's overlay does next to it (since
+0.2.0-dev.31.25 also that it is drawn anyway while the game's kiln.json has `ui.overlay` "on"), the support
 report has a `optiscaler` finding with OptiScaler.ini (and OptiScaler.log when it writes one), and the Library leaves an
 imported OptiScaler package out whole, as a tool that runs on its own.
 
