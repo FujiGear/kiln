@@ -61,8 +61,9 @@ void effective_range(uint32_t kind, double cat_min, double cat_max, const Regist
 // What a setting of `kind` can store, without a range: a number for a number (a finite one that a float32 holds, for a factor:
 // enshrouded_server.json and the registry's bounds are JSON, which has no NaN or infinity), a whole number for a whole number
 // or a duration (one that fits the field's `width` bytes, signed or not, for KILN_SETTING_INT; any 64-bit nanosecond count
-// for a duration), on or off for a switch. KILN_SETTING_ENUM is checked by the caller against the option list (*out set to
-// the value). false + *why (the setting's name first) when it cannot be stored.
+// for a duration; given as a double, a whole one inside the 64-bit count), on or off for a switch. KILN_SETTING_ENUM is checked
+// by the caller against the option list (*out set to the value). false + *why (the setting's name first) when it cannot be
+// stored. kiln-set's Admin.changeSettings checks a SET mod's value with it too (SET-NOLIMITS), before it queues the change.
 bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_signed, const KilnSettingValue& in, KilnSettingValue* out,
               std::string* why);
 
@@ -80,7 +81,9 @@ struct Widening {
 std::optional<Widening> widening(const std::string& setting, uint32_t kind, double lo, double hi, const KilnSettingValue& v);
 
 // kiln/state/settings-bounds.json: per mod id, the widened bounds ("<setting>.max" / "<setting>.min" -> value, the registry's
-// units). Format 1: {"format": 1, "about": "...", "mods": {"<mod>": {"enemyDamageFactor.max": 8}}}.
+// units). Format 1: {"format": 1, "about": "...", "mods": {"<mod>": {"enemyDamageFactor.max": 8}}}; since SET-NOLIMITS also
+// "set": {"<SET mod's folder>": {...}} when a SET mod has one (below). A Store's key is store_key's: a Kiln mod's id, or
+// "kiln-set/<folder>" for a SET mod (the file has it in "set" under the folder).
 using Store = std::map<std::string, std::map<std::string, double>>;
 Store parse_store(const std::string& text);
 // The store in `text`, or nothing when the text is not a format-1 store (cut short, edited by hand, or a newer Kiln's format):
@@ -93,6 +96,38 @@ bool note(Store& store, const std::string& mod, const std::string& setting, cons
 // The same after the mod's Reset of the setting (back to the world's own value): a widening the mod already has follows the
 // value; a mod with none gets none (the world's own value may be outside the range only through another mod's widening).
 bool note_reset(Store& store, const std::string& mod, const std::string& setting, const std::optional<Widening>& w);
+
+// ---- SET mods (SET-NOLIMITS, owner 2026-11-27: "Yes, no limits", as for Kiln and EMF mods; docs/kiln/set.md)
+// kiln-set runs each SET Lua mod (a folder of shrouded_engine_tweaks/mods) under an owner of its own, "kiln-set/<folder>". A value
+// such a mod sets outside the game's range is kept for that mod as a Kiln mod's is: in the store under "kiln-set/<folder in lower
+// case>" (the file's "set" section, by folder), and kiln-set submits it at the next start, before the registry's stage, as that
+// mod's layer (set_layers). Kiln.Host submits only the Kiln mods' ("mods") and reads nothing else.
+inline constexpr const char* kSetOwnerPrefix = "kiln-set/";
+
+// The store's key for an owner, by the id the core keeps for it (kiln.internal.owners owner_id), in lower case: a Kiln mod's
+// ("mod:<manifest id>", Kiln.Host's) its manifest id; a SET mod's ("kiln-set/<folder>", kiln-set's) "kiln-set/<folder>"; "" for any
+// other owner (a plugin, a native mod, an EMF mod, the core): its value is set as well, and the game takes it back into its range
+// at the next start.
+std::string store_key(const std::string& owner_id);
+
+// The registry's mod id of a SET mod's layer (kiln_registry.h "Mods": a-z, 0-9, '.', '_', '-', at most 64): "kiln-set." + the
+// folder in lower case where that is one; else the folder with every other byte as '_', cut to fit, and "-" + the FNV-1a hash of
+// the folder in lower case (8 hex digits), so two folders never share a layer.
+std::string set_layer_mod(const std::string& folder);
+
+// A SET mod's layer at a start: one IR batch (schema/registry-ir.schema.json) of its widened bounds, as Kiln.Host makes a Kiln
+// mod's (managed/Kiln.Host/SettingsBounds.cs): stage final, source kLayerSource, a raised max {"min": v, "raiseOnly": true} (never
+// below what the layers under it give), a lowered min {"max": v, "lowerOnly": true}.
+struct SetLayer {
+    std::string folder;  // as `installed` names it
+    std::string mod;     // set_layer_mod(folder): the batch's "mod" (kiln-set submits it under an owner "settings:<mod>")
+    std::string ir;
+    std::string fields;  // "enemyDamageFactor.max >= 8, ..." for kiln.log
+};
+// The layers of the SET mods in `installed` (kiln-set's mod folders at this start) that have widened bounds in the store, in that
+// order, one per mod (folders compared without case); *absent (may be NULL): the store's SET mods that are not installed (their
+// folders in lower case), for kiln.log. A SET mod that is not installed at a start gets no layer: removing it removes its bounds.
+std::vector<SetLayer> set_layers(const Store& store, const std::vector<std::string>& installed, std::vector<std::string>* absent);
 
 // A value of a setting of `kind` the settings block may plausibly hold at a start (try_init's layout check, before kiln.settings
 // writes anything): a number inside generous fixed bounds, or inside what the game keeps at this start (kept_min..kept_max:

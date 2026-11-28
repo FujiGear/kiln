@@ -237,6 +237,10 @@ point.
     range, a value outside it is kept as it is. A value that is not a finite number, not whole where the setting is, or
     past the game's 64-bit count (a day of 1e12 minutes) is still refused (`src/ws_value.h`).
   - `persist` is stored in `<configDir>/emf/world_settings/<slot>.txt` and applied again after each load.
+  - A value outside the game's range survives a restart through `persist` only. An EMF mod gets no widened difficulty
+    bound (no layer in the difficulty registry, unlike a Kiln or SET mod's): its owner is `emf:<id>`, which kiln.settings
+    does not attribute. Without `persist`, a value saved into `enshrouded_server.json` (or a hosted world's save) is taken
+    back into the game's range at the next start. With `persist`, EMF sets it again after the load, with no range.
 - **Programs:**
   - `register_program(_def)` = a `kiln.world` SYSTEM|HOST_ONLY program in `each` mode. The mod's
     `fn(program_context)` runs inside it on a worker thread.

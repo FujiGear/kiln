@@ -2,6 +2,7 @@
 // kiln.settings: the game's own ranges, what a setting can store, and the bounds Kiln widens for mods' values (bounds.h).
 #include "bounds.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
@@ -138,9 +139,16 @@ bool storable(const std::string& name, uint32_t kind, uint32_t width, bool is_si
     }
     int64_t i = in.integer;
     if (given_float) {
-        if (!std::isfinite(in.number) || in.number != std::floor(in.number) || std::fabs(in.number) > 9e15)
-            return *why = name + ": needs a whole number", false;
-        i = static_cast<int64_t>(in.number);
+        // a whole number given as a double (SET's Admin.changeSettings, a native caller): any one the game's 64-bit count holds
+        // (SET-NOLIMITS; it was refused above 9e15 as "needs a whole number", as Kiln.Settings did before its review)
+        const double x = in.number;
+        if (!std::isfinite(x)) return *why = name + ": not a finite number", false;
+        if (x != std::floor(x)) return *why = name + ": needs a whole number", false;
+        if (!(x >= -9223372036854775808.0 && x < 9223372036854775808.0))
+            return *why = name + ": " + num(x) + " is beyond what the game's 64-bit " +
+                          (kind == KILN_SETTING_DURATION ? "nanosecond count holds" : "whole number holds"),
+                   false;
+        i = static_cast<int64_t>(x);
     }
     out->integer = i;
     out->number = static_cast<double>(i);
@@ -192,31 +200,43 @@ std::optional<Store> read_store(const std::string& text) {
     if (!doc.is_object() || !doc.contains("format") || !doc["format"].is_number_integer() || doc["format"].get<int64_t>() != 1 ||
         !doc.contains("mods") || !doc["mods"].is_object())
         return std::nullopt;
-    for (const auto& [mod, fields] : doc["mods"].items()) {
-        if (mod.empty() || !fields.is_object()) continue;
-        for (const auto& [field, value] : fields.items()) {
-            std::string setting, bound;
-            if (!split_field(field, &setting, &bound) || !value.is_number() || !std::isfinite(value.get<double>())) continue;
-            out[mod][field] = value.get<double>();
+    const std::string set = kSetOwnerPrefix;
+    auto take = [&](const nlohmann::json& section, bool set_mods) {
+        for (const auto& [name, fields] : section.items()) {
+            if (name.empty() || !fields.is_object()) continue;
+            // a "mods" row named like a SET mod's key is neither a SET mod's (those are in "set") nor a Kiln mod's
+            if (!set_mods && name.compare(0, set.size(), set) == 0) continue;
+            const std::string mod = set_mods ? set + lower(name) : name;
+            for (const auto& [field, value] : fields.items()) {
+                std::string setting, bound;
+                if (!split_field(field, &setting, &bound) || !value.is_number() || !std::isfinite(value.get<double>())) continue;
+                out[mod][field] = value.get<double>();
+            }
         }
-    }
+    };
+    take(doc["mods"], false);
+    // SET-NOLIMITS: the SET mods' widenings, by folder (kiln-set submits them); a "set" that is not an object is left out
+    if (doc.contains("set") && doc["set"].is_object()) take(doc["set"], true);
     for (auto it = out.begin(); it != out.end();) it = it->second.empty() ? out.erase(it) : std::next(it);
     return out;
 }
 
 std::string store_json(const Store& store) {
-    nlohmann::json mods = nlohmann::json::object();
+    const std::string prefix = kSetOwnerPrefix;
+    nlohmann::json mods = nlohmann::json::object(), set = nlohmann::json::object();
     for (const auto& [mod, fields] : store) {
         nlohmann::json f = nlohmann::json::object();
         for (const auto& [field, value] : fields) f[field] = value;
-        mods[mod] = std::move(f);
+        if (mod.compare(0, prefix.size(), prefix) == 0) set[mod.substr(prefix.size())] = std::move(f);  // a SET mod's, by folder
+        else mods[mod] = std::move(f);
     }
     nlohmann::json doc = {{"format", 1},
                           {"about", "kiln.settings: the difficulty bounds Kiln widens, per mod, for the values the mod set outside the game's own "
                                     "range, so the game keeps them at the next start (the registry's units: durations in seconds). Kiln.Host "
-                                    "submits them at each start as the mod's layer in the difficulty registry, for the mods that are installed. "
-                                    "docs/kiln/services/settings.md"},
+                                    "submits the Kiln mods' (\"mods\") at each start as the mod's layer in the difficulty registry, kiln-set the SET "
+                                    "mods' (\"set\", by folder), for the mods that are installed. docs/kiln/services/settings.md"},
                           {"mods", std::move(mods)}};
+    if (!set.empty()) doc["set"] = std::move(set);
     return doc.dump(2) + "\n";
 }
 
@@ -246,6 +266,82 @@ bool note_reset(Store& store, const std::string& mod, const std::string& setting
     const auto it = store.find(mod);
     if (it == store.end() || (!it->second.count(setting + ".min") && !it->second.count(setting + ".max"))) return false;
     return note(store, mod, setting, w);
+}
+
+std::string store_key(const std::string& owner_id) {
+    const std::string set = kSetOwnerPrefix;
+    if (owner_id.size() > 4 && owner_id.compare(0, 4, "mod:") == 0) return lower(owner_id.substr(4));
+    if (owner_id.size() > set.size() && owner_id.compare(0, set.size(), set) == 0) return lower(owner_id);
+    return {};
+}
+
+namespace {
+bool mod_id_char(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'; }
+}  // namespace
+
+std::string set_layer_mod(const std::string& folder) {
+    const std::string head = "kiln-set.", name = lower(folder);
+    bool plain = !name.empty() && head.size() + name.size() <= 64;
+    for (char c : name) plain = plain && mod_id_char(c);
+    if (plain) return head + name;
+    uint32_t h = 2166136261u;  // FNV-1a
+    for (unsigned char c : name) h = (h ^ c) * 16777619u;
+    char hash[16];
+    std::snprintf(hash, sizeof hash, "-%08x", h);
+    std::string part;
+    for (char c : name) part += mod_id_char(c) ? c : '_';
+    part.resize(std::min(part.size(), 64 - head.size() - 9));
+    return head + part + hash;
+}
+
+std::vector<SetLayer> set_layers(const Store& store, const std::vector<std::string>& installed, std::vector<std::string>* absent) {
+    const std::string prefix = kSetOwnerPrefix;
+    std::vector<SetLayer> out;
+    std::vector<std::string> seen;
+    for (const std::string& folder : installed) {
+        const std::string key = prefix + lower(folder);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+        seen.push_back(key);
+        const auto it = store.find(key);
+        if (it == store.end()) continue;
+        nlohmann::json edits = nlohmann::json::array();
+        std::string named;
+        for (const auto& [field, value] : it->second) {
+            std::string setting, bound;
+            if (!split_field(field, &setting, &bound) || !std::isfinite(value)) continue;
+            const bool raise = bound == "max";
+            nlohmann::json op = nlohmann::json::object();
+            op[raise ? "min" : "max"] = value;
+            op[raise ? "raiseOnly" : "lowerOnly"] = true;
+            nlohmann::json select = nlohmann::json::object();
+            select["id"] = "game:difficulty";
+            nlohmann::json edit = nlohmann::json::object();
+            edit["registry"] = "difficulty";
+            edit["select"] = std::move(select);
+            edit["field"] = field;
+            edit["op"] = std::move(op);
+            edits.push_back(std::move(edit));
+            named += (named.empty() ? "" : ", ") + field + (raise ? " >= " : " <= ") + num(value);
+        }
+        if (edits.empty()) continue;
+        SetLayer layer;
+        layer.folder = folder;
+        layer.mod = set_layer_mod(folder);
+        nlohmann::json ir = nlohmann::json::object();
+        ir["ir"] = 1;
+        ir["mod"] = layer.mod;
+        ir["stage"] = "final";
+        ir["source"] = kLayerSource;
+        ir["edits"] = std::move(edits);
+        layer.ir = ir.dump();
+        layer.fields = std::move(named);
+        out.push_back(std::move(layer));
+    }
+    if (absent)
+        for (const auto& [key, fields] : store)
+            if (key.compare(0, prefix.size(), prefix) == 0 && std::find(seen.begin(), seen.end(), key) == seen.end())
+                absent->push_back(key.substr(prefix.size()));
+    return out;
 }
 
 bool plausible_number(uint32_t kind, double kept_min, double kept_max, double max, const KilnSettingValue& v) {

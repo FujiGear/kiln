@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include "../../../services/players/kiln_progression.h"
 #include "services/kiln_items.h"
+#include "services/kiln_registry.h"
 #include "services/kiln_settings.h"
 #include "services/kiln_spawn.h"
 #include "services/kiln_time.h"
@@ -392,56 +393,179 @@ int adminSettings(lua_State* L) {
     return 1;
 }
 
-// Admin.changeSettings{...}: only the named settings change; checked against kiln.settings' ranges. Enums take the
-// option's name or its value, as SET.
+// Admin.changeSettings{...}: only the named settings change. Enums take the option's name or its value, as SET.
+// Since 0.2.0-dev.32 (SET-NOLIMITS, owner 2026-11-27: "Yes, no limits", as for Kiln and EMF mods) a SET mod's value has no range:
+// it is refused at once only where kiln.settings could not store it (bounds.h storable, the check kiln.settings' own set makes: a
+// finite number a float32 holds for a factor, a whole number inside the game's 64-bit count for a whole number or a duration,
+// given as an integer or a whole float; true or false for a switch), for an option not in the list, and for a setting Kiln does
+// not know on this game build. The change runs under the mod's own owner (kiln-set/<mod>, pushModEnv), so kiln.settings keeps a
+// value outside the game's range past a restart as that mod's layer (keepSettingsBounds submits it at the next start). Code outside
+// a mod (the console) is an operator's, as the game's admin menu and the launcher: it keeps the game's own range (info min..max).
+// What only kiln.settings can see (a whole number that does not fit its field: flameLevelFogRemoval is a byte) is refused when
+// the queued change runs, and kiln.log says why.
 int adminChangeSettings(lua_State* L) {
     luaL_checktype(L, 1, LUA_TTABLE);
     if (!gKSettings) return luaL_error(L, "Admin.changeSettings is unavailable: kiln.settings is not running");
+    const bool byMod = gCurrentIsMod;
+    KilnOwner owner = gKOwner;  // the console's, and a mod's that has no owner of its own
+    if (byMod)
+        if (const auto it = gSystemOwners.find(gCurrentMod); it != gSystemOwners.end() && it->second) owner = it->second;
     std::vector<std::pair<uint32_t, KilnSettingValue>> changes;
     lua_pushnil(L);
     while (lua_next(L, 1)) {
         if (lua_type(L, -2) != LUA_TSTRING) return luaL_error(L, "setting names are strings");
         size_t n = 0;
-        const char* name = lua_tolstring(L, -2, &n);
+        const char* typed = lua_tolstring(L, -2, &n);
         uint32_t idx = 0;
         KilnSettingInfo s{};
         s.size = sizeof s;
-        if (gKSettings->find(KilnStr{name, n}, &idx) != KILN_OK || gKSettings->info(idx, &s) != KILN_OK)
-            return luaL_error(L, "unknown setting '%s'", name);
-        KilnSettingValue v{};
-        v.kind = s.kind;
+        if (gKSettings->find(KilnStr{typed, n}, &idx) != KILN_OK || gKSettings->info(idx, &s) != KILN_OK)
+            return luaL_error(L, "unknown setting '%s'", typed);
+        const std::string name = s.name.ptr && s.name.len ? std::string(s.name.ptr, s.name.len) : std::string(typed, n);
+        if (s.flags & KILN_SETTING_F_UNKNOWN)
+            return luaL_error(L, "%s is not a setting Kiln knows on this game build", name.c_str());
+        KilnSettingValue in{};  // kind 0: the setting's own (integer, or number for a factor); FLOAT: a number to check
+        int whole = 0;
         if (s.kind == KILN_SETTING_BOOL) {
-            luaL_checktype(L, -1, LUA_TBOOLEAN);
-            v.integer = lua_toboolean(L, -1);
+            if (!lua_isboolean(L, -1)) return luaL_error(L, "%s is a switch: true or false", name.c_str());
+            in.integer = lua_toboolean(L, -1);
         } else if (s.kind == KILN_SETTING_ENUM && lua_type(L, -1) == LUA_TSTRING) {
             const std::string want = lower(lua_tostring(L, -1));
             bool found = false;
             for (uint32_t o = 0; o < s.option_count && !found; ++o) {
                 KilnStr on{};
                 int64_t ov = 0;
-                if (gKSettings->option(idx, o, &on, &ov) == KILN_OK && lower(std::string(on.ptr, on.len)) == want) v.integer = ov, found = true;
+                if (gKSettings->option(idx, o, &on, &ov) == KILN_OK && lower(std::string(on.ptr, on.len)) == want) in.integer = ov, found = true;
             }
-            if (!found) return luaL_error(L, "%s has no option '%s'", name, want.c_str());
-        } else if (s.kind == KILN_SETTING_FLOAT) {
-            v.number = luaL_checknumber(L, -1);
-            if (!(v.number >= s.min && v.number <= s.max)) return luaL_error(L, "%s is %f to %f", name, s.min, s.max);
+            if (!found) return luaL_error(L, "%s has no option '%s'", name.c_str(), want.c_str());
+        } else if (const lua_Integer i = lua_tointegerx(L, -1, &whole); whole) {
+            in.integer = i;  // an integer, or a float (or text) with an integer's value
+        } else if (const lua_Number x = lua_tonumberx(L, -1, &whole); whole) {
+            in.kind = KILN_SETTING_FLOAT;  // a fraction, or a whole number past what a Lua integer holds: storable decides
+            in.number = x;
         } else {
-            if (!lua_isinteger(L, -1)) return luaL_error(L, "%s takes a whole number", name);
-            v.integer = lua_tointeger(L, -1);
-            if (!(double(v.integer) >= s.min && double(v.integer) <= s.max)) return luaL_error(L, "%s is %f to %f", name, s.min, s.max);
+            return luaL_error(L, "%s takes a number", name.c_str());
         }
-        v.number = s.kind == KILN_SETTING_FLOAT ? v.number : double(v.integer);
+        if (in.kind == 0) in.number = double(in.integer);
+        KilnSettingValue v{};
+        std::string why;
+        // the field's width is kiln.settings' to know (0: any 64-bit whole number here; its own set checks the field)
+        if (!kset::storable(name, s.kind, 0, true, in, &v, &why)) return luaL_error(L, "%s", why.c_str());
+        if (s.kind == KILN_SETTING_ENUM) {
+            bool listed = false;
+            std::string all;
+            for (uint32_t o = 0; o < s.option_count && !listed; ++o) {
+                KilnStr on{};
+                int64_t ov = 0;
+                if (gKSettings->option(idx, o, &on, &ov) != KILN_OK) continue;
+                listed = ov == v.integer;
+                all += (all.empty() ? "" : ", ") + std::string(on.ptr, on.len) + " (" + std::to_string(ov) + ")";
+            }
+            if (!listed) {
+                // the value given, all of it (lua_pushfstring's %d is an int: 2^40 read 0)
+                const std::string why = name + " has no option " + std::to_string(v.integer) + " (one of " + all + ")";
+                return luaL_error(L, "%s", why.c_str());
+            }
+        }
+        if (!byMod && (s.flags & KILN_SETTING_F_RANGE) && kset::outside(s.kind, s.min, s.max, v)) {
+            // lua_pushfstring has no %g: the text is made here (durations in minutes, as kiln.log shows them)
+            const bool minutes = s.kind == KILN_SETTING_DURATION;
+            char range[96];
+            std::snprintf(range, sizeof range, minutes ? "%g min to %g min" : "%g to %g", minutes ? s.min / 60e9 : s.min, minutes ? s.max / 60e9 : s.max);
+            const std::string why = name + " is " + range + " from the console (the game's own range; a SET mod's value has no limit)";
+            return luaL_error(L, "%s", why.c_str());
+        }
         changes.emplace_back(idx, v);
         lua_pop(L, 1);
     }
-    queueAdmin(L, [changes] {
+    queueAdmin(L, [changes, owner] {
         for (const auto& [idx, v] : changes) {
             KilnSettingValue before{};
-            if (gKSettings->set(gKOwner, idx, &v, 0, &before) != KILN_OK)
-                adminLog(LV_WARN "admin command adminChangeGameSettingsAction was not run by the game");
+            if (gKSettings->set(owner, idx, &v, 0, &before) == KILN_OK) continue;
+            char why[512] = {};
+            if (gKSettings->last_error) gKSettings->last_error(why, sizeof why, nullptr);
+            adminLog(std::string(LV_WARN "admin command adminChangeGameSettingsAction was not run by the game") + (why[0] ? ": " : "") + why);
         }
     });
     return 0;
+}
+
+// rt::keepSettingsBounds (SET-NOLIMITS): at a start, before the registry's stage (kiln-set's on_ready, once it runs SET mods),
+// each installed SET mod's widened settings bounds as that mod's layer in the difficulty registry, as Kiln.Host does for a Kiln
+// mod's. kiln.settings keeps them in kiln/state/settings-bounds.json ("set", by folder) for the values a SET mod set outside the
+// game's range (Admin.changeSettings under the mod's own owner); the layers are bounds.h set_layers' batches, each submitted
+// under an owner "settings:<layer mod>" that kiln.registry binds to the mod id kiln-set.<folder>. The owners stay for the process
+// (revoking one drops its queued batch). A SET mod that is not installed (no folder with an init.lua) gets none, and kiln.log names
+// it. Nothing to keep (no file, no SET mod in it): no word.
+void keepSetLayers(const KilnApi* api, const std::string& storeFile) {
+    if (!api) return;
+    std::string text;
+    {
+        // no file: nothing to keep, no word. A file that is there but cannot be opened (no permission; on Windows another process
+        // holding it, an antivirus scan) is said, as Kiln.Host says it for the Kiln mods' rows, never taken for no file (review of
+        // SET-NOLIMITS: it was silent, and the values went back into the game's range without a word)
+        const std::filesystem::path path = pathOf(storeFile);
+        std::error_code ec;
+        const bool there = std::filesystem::exists(path, ec);
+        if (!there && !ec) return;
+        std::ifstream f;
+        if (there) f.open(path, std::ios::binary);
+        if (!f) {
+            adminLog(LV_WARN "settings-bounds.json could not be read (" + (ec ? ec.message() : std::string("it cannot be opened")) +
+                     "): the values SET mods set outside the game's own range are taken back into it at this start");
+            return;
+        }
+        text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    }
+    const auto store = kset::read_store(text);
+    if (!store) {
+        adminLog(LV_WARN "settings-bounds.json is not a file Kiln can read: the values SET mods set outside the game's own range are "
+                         "taken back into it at this start (kiln.settings keeps the file aside before it writes a new one)");
+        return;
+    }
+    std::vector<std::string> installed;
+    for (const std::string& folder : modFolders()) {
+        std::error_code ec;
+        if (std::filesystem::exists(pathOf(gModsDir) / pathOf(folder) / "init.lua", ec)) installed.push_back(folder);
+    }
+    std::vector<std::string> absent;
+    const std::vector<kset::SetLayer> layers = kset::set_layers(*store, installed, &absent);
+    if (!absent.empty()) {
+        std::string names;
+        for (const std::string& a : absent) names += (names.empty() ? "" : ", ") + a;
+        adminLog(LV_LOG "widened settings bounds of " + names + " left out: not installed at this start");
+    }
+    if (layers.empty()) return;
+    const auto* R = static_cast<const KilnRegistryApi*>(api->service(KilnStr{KILN_REGISTRY_SERVICE, sizeof(KILN_REGISTRY_SERVICE) - 1}, KILN_REGISTRY_VERSION));
+    if (!R || R->header.size < offsetof(KilnRegistryApi, submit) + sizeof(R->submit) || !R->status || !R->submit || !api->owner_create) {
+        adminLog(LV_WARN "kiln.registry is not running: the values SET mods set outside the game's own range are taken back into it at this start");
+        return;
+    }
+    KilnRegistryStatus st{};
+    st.size = sizeof st;
+    if (R->status(&st) != KILN_OK || st.phase != KILN_REGISTRY_PHASE_NONE) {
+        adminLog(LV_WARN "the registry's stage already ran: the values SET mods set outside the game's own range are taken back into it "
+                         "at this start");
+        return;
+    }
+    for (const kset::SetLayer& layer : layers) {
+        const std::string id = "settings:" + layer.mod;
+        const KilnOwner owner = api->owner_create(KilnStr{id.data(), id.size()});
+        KilnRegistrySubmitResult res{};
+        res.size = sizeof res;
+        char report[1024] = {};
+        size_t len = 0;
+        const KilnResult rc = owner ? R->submit(owner, KilnStr{layer.ir.data(), layer.ir.size()}, &res, report, sizeof report, &len) : KILN_ERR_INVALID_ARGUMENT;
+        if (rc != KILN_OK) {
+            if (owner && api->owner_revoke) api->owner_revoke(owner);
+            adminLog(std::string(LV_WARN) + layer.folder + ": its widened settings bounds were not taken by kiln.registry (" + std::to_string(rc) +
+                     (report[0] ? std::string(", ") + report : std::string()) + "): the values it set outside the game's own range are taken back "
+                     "into it at this start");
+            continue;
+        }
+        adminLog(std::string(LV_LOG) + layer.folder + ": the settings it set outside the game's own range keep their bounds at this start (its "
+                 "layer " + layer.mod + " in the difficulty registry, source kiln.settings): " + layer.fields);
+    }
 }
 
 void resetAdmin() {

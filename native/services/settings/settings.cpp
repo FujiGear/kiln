@@ -404,21 +404,18 @@ void apply_registry_bounds() {
 
 // ---- kiln/state/settings-bounds.json: the bounds Kiln widens for the values mods set outside the game's range ----
 
-// The Kiln mod behind an owner (Kiln.Host's "mod:<manifest id>"), in lower case; empty for any other owner (a plugin, a native
-// mod, the core): only Kiln mods get a layer (Kiln.Host submits it, for the mods installed at a start).
+// The mod behind an owner, as the store names it (bounds.h store_key): a Kiln mod's (Kiln.Host's "mod:<manifest id>") manifest id,
+// a SET mod's (kiln-set's "kiln-set/<folder>", SET-NOLIMITS) "kiln-set/<folder>", in lower case; empty for any other owner (a
+// plugin, a native mod, an EMF mod, the core): only Kiln and SET mods get a layer (Kiln.Host submits a Kiln mod's, kiln-set a SET
+// mod's, for the mods installed at a start).
 std::string mod_of(KilnOwner owner) {
     static const auto* T = static_cast<const KilnOwnersInternalApi*>(
         g_api->service(KilnStr{KILN_OWNERS_INTERNAL_SERVICE, sizeof(KILN_OWNERS_INTERNAL_SERVICE) - 1}, 2));
     if (!owner || !T || T->header.size < offsetof(KilnOwnersInternalApi, owner_id) + sizeof(void*) || !T->owner_id) return {};
-    char buf[160];
+    char buf[512];  // a SET mod's folder name may be long
     size_t len = 0;
-    if (T->owner_id(owner, buf, sizeof buf, &len) != KILN_OK || len < 5 || len >= sizeof buf) return {};
-    std::string id(buf, len);
-    if (id.compare(0, 4, "mod:") != 0) return {};
-    id = id.substr(4);
-    for (char& c : id)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return id;
+    if (T->owner_id(owner, buf, sizeof buf, &len) != KILN_OK || len >= sizeof buf) return {};
+    return store_key(std::string(buf, len));
 }
 
 void load_store() {
@@ -490,9 +487,9 @@ void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v, bool r
         logf(KILN_LOG_INFO,
              "settings: %s: %s set %s, outside the game's own range %s%s to %s%s (Kiln does not limit mods' values: Min/Max still say the "
              "game's range, the setting is flagged OutsideGameRange)%s%s",
-             s.name.c_str(), mod.empty() ? "a caller that is not a Kiln mod" : mod.c_str(), show(s, v).c_str(), num(s.min / shown).c_str(), u,
+             s.name.c_str(), mod.empty() ? "a caller that is not a Kiln or SET mod" : mod.c_str(), show(s, v).c_str(), num(s.min / shown).c_str(), u,
              num(s.max / shown).c_str(), u,
-             mod.empty() ? "; only a Kiln mod's value gets a layer in the difficulty registry: the game takes it back into its range at the next start"
+             mod.empty() ? "; only a Kiln or SET mod's value gets a layer in the difficulty registry: the game takes it back into its range at the next start"
                          : ("; Kiln widens difficulty." + w->field + " for " + mod +
                             " (its layer in the difficulty registry from the next start, registry.json) so the game keeps the value after a restart")
                                .c_str(),

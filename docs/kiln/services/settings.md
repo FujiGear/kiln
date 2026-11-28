@@ -34,14 +34,18 @@ seconds later still (when the scene switches to Run); a change made before that 
 
 ### No limits for mods (since 0.2.0-dev.32)
 
-Owner decision of 2026-11-27: "no limits for mods, allow them to break things". `Settings.Set` / `TrySet` (and the C
-table's `set`) refuse a value only where its kind or its storage needs it:
+Owner decision of 2026-11-27: "no limits for mods, allow them to break things". It covers Kiln mods, EMF mods
+(`world_setting_set`, [emf-compat.md](../../re/emf-compat.md)) and SET mods (`Admin.changeSettings`,
+[set.md](../set.md#adminchangesettings-no-limits-for-a-set-mod)). `Settings.Set` / `TrySet` (and the C table's `set`)
+refuse a value only where its kind or its storage needs it:
 - a factor: a number, finite, that the game's float32 holds. NaN and infinity stay refused because the formats a setting
   goes through are JSON (`enshrouded_server.json`, which `Save()` writes, and the registry's bounds below), which has
   neither;
 - a whole number (`flameLevelFogRemoval`): a whole number that fits the game's field (a byte: 0 to 255);
 - a duration: a whole number of nanoseconds that the game's 64-bit count holds (`"45m"` and `TimeSpan` as before; a
-  `TimeSpan`, text or number past it, such as `TimeSpan.MaxValue` or `"1e12h"`, is refused, never wrapped around);
+  `TimeSpan`, text or number past it, such as `TimeSpan.MaxValue` or `"1e12h"`, is refused, never wrapped around). The C
+  table takes a whole number given as a double (`kind` `KILN_SETTING_FLOAT`) for a whole number or a duration too, up to
+  that count; past it the refusal says so;
 - a switch: on or off; an enum: one of its options.
 
 A value outside the game's own range is set like any other:
@@ -56,16 +60,20 @@ A value outside the game's own range is set like any other:
   value is outside Min..Max.
 - **kiln.log** says it once per setting: `settings: enemyDamageFactor: <mod> set 8, outside the game's own range 0.25 to
   2.5 (...); Kiln widens difficulty.enemyDamageFactor.max for <mod> ...`.
-- **It sticks.** The game would take a Custom value back inside its bounds at the next start. So when a Kiln mod sets a
-  value outside them, Kiln widens that bound for the mod, as the mod's own layer in the difficulty registry:
+- **It sticks.** The game would take a Custom value back inside its bounds at the next start. So when a Kiln mod or a
+  SET mod sets a value outside them, Kiln widens that bound for the mod, as the mod's own layer in the difficulty
+  registry:
   - kiln.settings keeps the widened bounds per mod in `kiln/state/settings-bounds.json`
-    (`{"format": 1, "mods": {"<mod>": {"enemyDamageFactor.max": 8}}}`, the registry's units: durations in seconds). The
+    (`{"format": 1, "mods": {"<mod>": {"enemyDamageFactor.max": 8}}}`, the registry's units: durations in seconds; a SET
+    mod's are in a `"set"` section by its folder, `"set": {"myheal": {...}}`, written only when there is one). The
     mod's latest value decides: a value back inside the range drops its widening of that setting. `Reset` (back to the
     world's own value) keeps a widening the mod already has in step with that value, and gives a mod with none no
     widening: the world's own value can be outside the range only through another mod's widening, and removing that mod
     still takes it away.
   - At each start Kiln.Host submits them, before the registry's stage, as each installed mod's batch (stage `final`,
     source `kiln.settings`; a raised max is `{"min": 8, "raiseOnly": true}`, so a bound another mod set higher stays).
+    kiln-set does the same for each installed SET mod's (its `"set"` rows) as the mod `kiln-set.<folder>` (below);
+    Kiln.Host never reads them.
     registry.json shows the widened bound with the mod as its writer. A mod that is not installed at a start gets no
     layer (kiln.log says whose were left out): removing the mod removes it, as for any registry edit. Later wins, as for
     any registry edit: a later mod's edit of the same bound that no longer keeps the value (a lower max, a higher min)
@@ -81,9 +89,23 @@ A value outside the game's own range is set like any other:
     So any value a mod can set is kept after a restart.
   - The game's settings block at the next start then holds the value, and kiln.settings reads it as one (its layout
     check takes what the game keeps at that start: a 0 or negative duration, a factor above 1000).
-  - Only a Kiln mod's value gets a layer (its owner from Kiln.Host). A native plugin's value is set live as well; at the
-    next start the game takes it back into its range.
-- **For mods only.** An operator's changes keep their ranges: the game's own admin menu keeps the game's bounds; the
+  - **SET mods** (since 0.2.0-dev.32): kiln-set runs each SET Lua mod under an owner of its own, `kiln-set/<folder>`
+    (the one `Systems.enable` already used), and `Admin.changeSettings` sets the value under it. So kiln.settings
+    attributes the widening to that SET mod, not to kiln-set as a whole. At each start kiln-set (its `on_ready`, before
+    the registry's stage) submits each installed SET mod's widened bounds (a folder of `shrouded_engine_tweaks/mods`
+    with an `init.lua`) as the registry mod `kiln-set.<folder in lower case>`. A folder name that is no Kiln mod id
+    (a space, other letters, over 55 characters) gets `_` for those characters and `-` plus an 8-digit hex hash of the
+    folder name, so two folders never share a layer. registry.json names that mod as the writer. A SET mod that is not installed gets no layer (kiln.log names it), and with kiln-set off
+    (SET's own runtime loaded, play-once without mods) none is submitted.
+  - **EMF mods** have no range either, but get no layer: their owners are `emf:<id>`, which kiln.settings does not
+    attribute. What keeps an EMF mod's value past a restart is EMF's own `persist` (`world_setting_set` with
+    `EMF_WS_PERSIST`, stored per world slot and applied again after each load, with no range).
+  - Only a Kiln or SET mod's value gets a layer (its owner from Kiln.Host or kiln-set). Any other caller's value (a
+    native plugin, an EMF mod) is set live as well; at the next start the game takes it back into its
+    range.
+- **For mods only.** An operator's changes keep their ranges: the game's own admin menu keeps the game's bounds; the SET
+  console (code typed into SET tools' Console or a `kiln/control/set/*.lua` file) keeps Min..Max for
+  `Admin.changeSettings`; the
   launcher's server settings (the Servers page and kiln-manage, which edit `enshrouded_server.json`) keep their own
   table, as before; the launcher's live world settings (Kiln.Admin's `settings_set`) refuse a value outside the game's
   own range, Min..Max (`enemyDamageFactor: allowed 0.25 to 2.5 (the game's own range; ...)`), so an operator's change never
