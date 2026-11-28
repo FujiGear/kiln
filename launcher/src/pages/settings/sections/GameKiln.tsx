@@ -1,14 +1,14 @@
 // Settings > Game & Kiln, for the selected game: the installs the launcher knows (default game, save backups), Kiln in the
 // game (kiln.json's look, size, chat and outlines) and which ShroudForge runs this game's ShroudForge mods.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, FolderPlus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, FolderOpen, FolderPlus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import * as api from "../../../api/commands";
 import { qk, useGame, useGameStatus, useSettings } from "../../../api/hooks";
 import { StartModal, UnknownBuild, useStartWord } from "../../../components/GameStart";
 import { ShroudForgeCard } from "../../../components/ShroudForgeSettings";
 import { useT } from "../../../i18n";
-import { Badge, Button, ConfirmDanger, EmptyState, IconButton, NumberInput, PathPicker, SchemaForm, Select, Skeleton, errorText, toast } from "../../../ui";
+import { Badge, Button, ConfirmDanger, EmptyState, IconButton, NumberInput, PathPicker, SchemaForm, Select, Skeleton, TextInput, errorText, pickPaths, toast } from "../../../ui";
 import { useKilnJson } from "../kilnJson";
 import { CardGroup, Group, SettingRow, useSettingsView, useShown } from "../parts";
 import { kilnGroupOf, kilnLabels, kilnSchema } from "../searchIndex";
@@ -101,9 +101,15 @@ function SteamCmdRow({ path }: { path: string | null }) {
     <SettingRow id="steamcmd" htmlFor="st-steamcmd" wide hint={steamcmdNow(path)} testId="steamcmd-row"
       control={(
         <div className="k-input-group k-st-path">
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <PathPicker id="st-steamcmd" value={text} onChange={setText} kind="file"
+          <div className="k-input-group" style={{ flex: 1, minWidth: 0 }}>
+            {/* typed as it is (a PathPicker reports only on blur, so Save would wait for it) */}
+            <TextInput id="st-steamcmd" mono spellCheck={false} value={text} onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && dirty) void save(steamcmdValue(text)); }}
               placeholder={WIN ? "C:\\steamcmd\\steamcmd.exe" : "/opt/steamcmd/steamcmd.sh"} />
+            <Button icon={<FolderOpen />} disabled={!api.isTauri() || busy} title={api.isTauri() ? t("ui.dropZone.browse") : t("ui.dropZone.needsDesktop")}
+              onClick={async () => { const r = await pickPaths({ defaultPath: text || undefined, kind: "file" }); if (r?.[0]) setText(r[0]); }}>
+              {t("ui.dropZone.browse")}
+            </Button>
           </div>
           <IconButton label={t("common.save")} variant="secondary" icon={<Check />} disabled={!dirty || busy} loading={busy} onClick={() => void save(steamcmdValue(text))} />
           <Button size="s" variant="ghost" disabled={!path || busy} onClick={() => void save(null)}>{t("settings.games.steamcmdClear")}</Button>
