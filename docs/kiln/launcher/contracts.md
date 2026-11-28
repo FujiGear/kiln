@@ -1502,6 +1502,8 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | server | `server_settings_set` | serverId, values: unknown | `ServerSettings` |
 | server | `server_mods` | serverId | `ServerMod[]` |
 | server | `server_mods_sync` | serverId, mods: LibraryRef[] | `TaskId` -> `ServerMod[]` |
+| server | `server_mods_plan` | serverId, paths: string[] | `TaskId` -> `ServerAddPlan` {items: `ServerAddItem` {entry: LibraryRef, name, action: 'new'\|'update'\|'same'\|'refused', to: string \| null (relative to the server folder), replaces?, reason?, clientOnly?, side, clients, staysOff?, live?: 'hot'\|'restart'\|'stop', profileEntry?: LibraryRef}[], skipped: {path, reason}[], notes: string[], running} (imports the drop into the Library; the server folder does not change; remote: unsupported; [servers.md](servers.md) "mods") |
+| server | `server_mods_add` | serverId, entries: LibraryRef[] | `TaskId` -> `ServerAddResult` {items: ServerAddItem[], mods: ServerMod[], live: boolean} (refused as a whole: `refused` when an entry can't go on the server, `game_running` when one must not change while it runs, `invalid_argument` for an empty list or a mod twice) |
 | server | `server_mod_enable` | serverId, folder: string, enabled: boolean | null |
 | server | `server_backups` | serverId | `ServerBackup[]` |
 | server | `server_backup_create` | serverId | `TaskId` -> `ServerBackup` |
