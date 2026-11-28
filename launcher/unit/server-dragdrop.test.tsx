@@ -1,4 +1,4 @@
-// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.next): the page's drop zone (useServerDrop: file
+// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.31): the page's drop zone (useServerDrop: file
 // drags only, the dropped names, nothing while a drop is held back), where a desktop drop lands (dropInside), the veil
 // with the server's name, each plan row's words, and the dialog's choices from the backend's plan (what goes in, what a
 // running server needs, what the player's profile is offered). The page itself: tests/server-dragdrop.spec.ts.

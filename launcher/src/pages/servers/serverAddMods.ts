@@ -1,4 +1,4 @@
-// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.next): the words and choices of the Add mods dialog
+// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.31): the words and choices of the Add mods dialog
 // from the backend's plan (kiln_manage::server::add, `server_mods_plan`), and where a drop lands. Pure, for the unit
 // tests (unit/server-dragdrop.test.tsx); the page and the dialog are ServerModsDrop.tsx.
 import type { LibraryRef, ServerAddItem, ServerAddPlan, ServerInstance, ServerLiveApply } from "../../api/commands";

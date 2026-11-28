@@ -1,4 +1,4 @@
-// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.next). The page takes drops itself (the window's drop,
+// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.31). The page takes drops itself (the window's drop,
 // shell/drop.tsx, adds to the game's profile and leaves areas marked data-drop alone): files dragged over it show the
 // veil with this server's name; a drop, or "Add mods", opens the Add mods dialog. The dialog runs server_mods_plan (the
 // Library's import and kind detection, as a window drop), shows each mod with where it goes in the server folder (or

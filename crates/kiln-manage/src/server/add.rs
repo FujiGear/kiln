@@ -1,4 +1,4 @@
-//! Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.next): the files a player drops (archives, folders,
+//! Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.31): the files a player drops (archives, folders,
 //! DLLs) go through the Library's import and kind detection as a drop on the window does, then into this server's
 //! folder where its loaders read them: `kiln/mods`, `kiln/native`, and each engine's server folder
 //! (engine_mods::server_root). Two steps, so the player sees what goes where before anything in the server changes:

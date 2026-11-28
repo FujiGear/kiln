@@ -3,7 +3,7 @@
 // what loads at the next start (a .disabled file); the aside acts on the selected mod (reload, unload, load, run its
 // tests: mod_reload, mod_unload, mod_load, mod_test) and shows its facts. "Sync from the library" copies exact library
 // versions in; folders put there by hand are listed but never replaced or deleted. Kiln.Admin can't unload itself.
-// (0.2.0-dev.31.next, Genshi) Files dropped on the page, or picked with "Add mods", go into this server's folder after
+// (0.2.0-dev.31.31, Genshi) Files dropped on the page, or picked with "Add mods", go into this server's folder after
 // a plan of what goes where (ServerModsDrop.tsx); a remote server's page says why it can't take them.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";

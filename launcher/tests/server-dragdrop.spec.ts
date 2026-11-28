@@ -1,4 +1,4 @@
-// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.next). Files dropped on the page are the server's (the
+// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.31). Files dropped on the page are the server's (the
 // window's own drop, which adds to the game's profile, leaves the page alone): the veil names the server, the Add mods
 // dialog shows each mod with where it goes in the server folder or why it can't go there, what the running server does
 // with them, and offers the player's profile the mods players need (and a client-only mod instead of the server);

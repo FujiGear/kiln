@@ -2095,7 +2095,7 @@ const handlers: Record<string, Handler> = {
     ], () => ({ name, created: now(), bytes: 412_000, source: "kilnctl" }));
   },
   admin_sessions: () => [],
-  // (0.2.0-dev.31.next) a drop on the server's Mods page (kiln_manage::server::add): the Library's import, then where
+  // (0.2.0-dev.31.31) a drop on the server's Mods page (kiln_manage::server::add): the Library's import, then where
   // each mod goes in the server folder; the install puts the confirmed ones in
   server_mods_plan: (a) => {
     const rec = srvOf(a);

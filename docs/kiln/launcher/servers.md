@@ -227,7 +227,7 @@ local servers). It holds the shared admin session while the server runs.
   as a conflict and left alone. The copy is checked against the library entry's kdh1 first, staged next to the
   target, then swapped in (a `.disabled` flag is kept). A running server gets `mod_unload` before a removal,
   `mod_reload` after a change, `mod_load` for a new folder.
-  - **Add mods: drag and drop** (0.2.0-dev.31.next, Genshi; `pages/servers/ServerModsDrop.tsx`, `serverAddMods.ts`,
+  - **Add mods: drag and drop** (0.2.0-dev.31.31, Genshi; `pages/servers/ServerModsDrop.tsx`, `serverAddMods.ts`,
     `kiln_manage::server::add`). Archives, folders and DLLs dropped anywhere on the page (or picked with "Add mods",
     desktop app only) go to this server, not to the game: the page is marked `data-drop`, so the window's own drop
     (which adds to the game's profile) leaves it alone, and the veil says "Drop to add, into <server>'s folder". The
