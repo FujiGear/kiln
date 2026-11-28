@@ -56,7 +56,7 @@ internal sealed unsafe class FakeRegistry : IDisposable
         set
         {
             Internal->Version = value ? KilnRegistryHostApi.Version3 : KilnRegistryHostApi.Version2;
-            Internal->Size = value ? (uint)sizeof(KilnRegistryHostApi) : KilnRegistryHostApi.SizeV2;
+            Internal->Size = value ? KilnRegistryHostApi.SizeV3 : KilnRegistryHostApi.SizeV2;
             Internal->Epoch = value ? &EpochNow : null; Internal->ReadPassIn = value ? &ReadPassIn : null;
             Internal->Prepare = value ? &Prepare : null; Internal->Install = value ? &Install : null;
             Internal->Discard = value ? &Discard : null; Internal->BuildReport = value ? &BuildReport : null;

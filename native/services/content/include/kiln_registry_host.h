@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT
- * kiln.internal.registry v3: what Kiln.Host tells kiln.registry (kiln_registry.h) before the stage, a runtime pass's reads, and
- * (v3) Registry.Reauthor's turn prepared off the world tick. Kiln-internal
+ * kiln.internal.registry v4: what Kiln.Host tells kiln.registry (kiln_registry.h) before the stage, a runtime pass's reads,
+ * (v3) Registry.Reauthor's turn prepared off the world tick, and (v4) a hot reload's begin and end for the Gate. Kiln-internal
  * (docs/kiln/services/README.md "Kiln-internal tables"): NOT a public ABI, never in native/core/abi, kiln-abi or the SDK;
  * it may change between Kiln builds. Published by kiln-content.dll (a kiln/services DLL of this very build) and meant for
  * one consumer, the managed host: Kiln.Host checks header.version == KILN_REGISTRY_HOST_VERSION and header.size ==
@@ -27,7 +27,7 @@ extern "C" {
 #endif
 
 #define KILN_REGISTRY_HOST_SERVICE "kiln.internal.registry"
-#define KILN_REGISTRY_HOST_VERSION 3u
+#define KILN_REGISTRY_HOST_VERSION 4u
 
 /* set_mode: where the stage runs (P1-PLAN.md section 1). */
 enum {
@@ -48,6 +48,9 @@ typedef struct KilnRegistryTurnItem {
     uint64_t handle;
 } KilnRegistryTurnItem;
 #define KILN_REGISTRY_INSTALL_ANYWAY 1u /* install: a preparation stale only in its bindings lands the classic way */
+/* v4 gate_reload phase (kiln.internal.gate's KILN_GATE_RELOAD_BEGIN / _END) */
+#define KILN_REGISTRY_GATE_RELOAD_BEGIN 1u
+#define KILN_REGISTRY_GATE_RELOAD_END 2u
 
 typedef struct KilnRegistryHostApi {
     KilnServiceHeader header; /* { sizeof(KilnRegistryHostApi), KILN_REGISTRY_HOST_VERSION } */
@@ -92,6 +95,14 @@ typedef struct KilnRegistryHostApi {
     /* Builds the registry.json report a landed turn owes, off the world thread. KILN_ERR_UNAVAILABLE: the registry moved
      * meanwhile (the world tick builds it a few seconds later if no later call does). Any thread. */
     KilnResult(KILN_CALL* build_report)(void);
+    /* v4 (dev.32 round 3, the Gate; review of G2): a hot reload of Kiln mod `mod` begins (KILN_REGISTRY_GATE_RELOAD_BEGIN, before
+     * its old owner retires) or ends (_END, after its new copy loaded, or the reload was given up). kiln-content.dll passes it on
+     * to the Gate (kiln.internal.gate mod_reload): between the two, the old owner's Gate holds stay armed and its one-time writes
+     * stay; at the end the holds the new copy did not take again go one turn later. Without it the Gate takes a reload slower than
+     * one turn for an unload (values reverted, holds released). The managed host gets no Gate binder table of its own: this one
+     * call is all it needs (api.cpp's managed-host view is unchanged). KILN_ERR_UNAVAILABLE: no Gate in this core; INVALID_ARGUMENT:
+     * an empty mod id or another phase. Any thread. */
+    KilnResult(KILN_CALL* gate_reload)(KilnStr mod, uint32_t phase);
 } KilnRegistryHostApi;
 
 #ifdef __cplusplus
@@ -99,21 +110,23 @@ typedef struct KilnRegistryHostApi {
 #endif
 
 #ifdef __cplusplus
-static_assert(sizeof(KilnRegistryHostApi) == 80 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
+static_assert(sizeof(KilnRegistryHostApi) == 88 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
                   offsetof(KilnRegistryHostApi, set_mode) == 16 && offsetof(KilnRegistryHostApi, read_pass) == 24 &&
                   offsetof(KilnRegistryHostApi, epoch) == 32 && offsetof(KilnRegistryHostApi, read_pass_in) == 40 &&
                   offsetof(KilnRegistryHostApi, prepare) == 48 && offsetof(KilnRegistryHostApi, install) == 56 &&
                   offsetof(KilnRegistryHostApi, discard) == 64 && offsetof(KilnRegistryHostApi, build_report) == 72 &&
+                  offsetof(KilnRegistryHostApi, gate_reload) == 80 &&
                   sizeof(KilnRegistryPassCall) == 32 && sizeof(KilnRegistryTurnItem) == 16,
-              "kiln.internal.registry v3 (Kiln-internal; checked with the build stamp, not an ABI promise)");
+              "kiln.internal.registry v4 (Kiln-internal; checked with the build stamp, not an ABI promise)");
 #else
-_Static_assert(sizeof(KilnRegistryHostApi) == 80 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
+_Static_assert(sizeof(KilnRegistryHostApi) == 88 && offsetof(KilnRegistryHostApi, set_order) == 8 &&
                    offsetof(KilnRegistryHostApi, set_mode) == 16 && offsetof(KilnRegistryHostApi, read_pass) == 24 &&
                    offsetof(KilnRegistryHostApi, epoch) == 32 && offsetof(KilnRegistryHostApi, read_pass_in) == 40 &&
                    offsetof(KilnRegistryHostApi, prepare) == 48 && offsetof(KilnRegistryHostApi, install) == 56 &&
                    offsetof(KilnRegistryHostApi, discard) == 64 && offsetof(KilnRegistryHostApi, build_report) == 72 &&
+                   offsetof(KilnRegistryHostApi, gate_reload) == 80 &&
                    sizeof(KilnRegistryPassCall) == 32 && sizeof(KilnRegistryTurnItem) == 16,
-               "kiln.internal.registry v3 (Kiln-internal; checked with the build stamp, not an ABI promise)");
+               "kiln.internal.registry v4 (Kiln-internal; checked with the build stamp, not an ABI promise)");
 #endif
 
 #endif /* KILN_REGISTRY_HOST_H */

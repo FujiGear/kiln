@@ -147,7 +147,7 @@ internal sealed unsafe class RegistryNative(IHostServices host)
         get
         {
             var t = Internal;
-            return LiveAvailable && t != null && t->Version >= KilnRegistryHostApi.Version3 && t->Size >= (uint)sizeof(KilnRegistryHostApi) &&
+            return LiveAvailable && t != null && t->Version >= KilnRegistryHostApi.Version3 && t->Size >= KilnRegistryHostApi.SizeV3 &&
                    t->Epoch != null && t->ReadPassIn != null && t->Prepare != null && t->Install != null && t->Discard != null && t->BuildReport != null;
         }
     }

@@ -13,9 +13,10 @@ using System.Text.Json.Nodes;
 
 namespace Kiln.Host;
 
-/// <summary>kiln.internal.registry v3 (kiln_registry_host.h), 80 bytes: field order is the table's. v1 (24 bytes) ends
+/// <summary>kiln.internal.registry v4 (kiln_registry_host.h), 88 bytes: field order is the table's. v1 (24 bytes) ends
 /// after SetMode; ReadPass (v2, 32 bytes) is a runtime pass's read without the reading mod's own layers (review4 NS5); v3
-/// (dev.32 LOOT-2) prepares a Registry.Reauthor turn off the world thread and lands it on the tick.</summary>
+/// (dev.32 LOOT-2, 80 bytes) prepares a Registry.Reauthor turn off the world thread and lands it on the tick; v4 (dev.32 round 3,
+/// the Gate) tells the Gate where a hot reload begins and ends (GateReload, which kiln-content passes on to kiln.internal.gate).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct KilnRegistryHostApi
 {
@@ -29,11 +30,13 @@ internal unsafe struct KilnRegistryHostApi
     public delegate* unmanaged[Cdecl]<ulong, uint, RegistryLiveReply*, nuint, ulong*, nuint, uint*, int> Install;
     public delegate* unmanaged[Cdecl]<ulong, int> Discard;
     public delegate* unmanaged[Cdecl]<int> BuildReport;
+    public delegate* unmanaged[Cdecl]<KilnStr, uint, int> GateReload;
 
     public const string Name = "kiln.internal.registry";
-    public const uint Version1 = 1, Version2 = 2, Version3 = 3;
+    public const uint Version1 = 1, Version2 = 2, Version3 = 3, Version4 = 4;
     public const uint ModeResourcesReady = 0, ModeOnBoot = 1;
-    public const uint SizeV2 = 32;
+    public const uint SizeV2 = 32, SizeV3 = 80;
+    public const uint GateReloadBegin = 1, GateReloadEnd = 2;
     public const uint InstallAnyway = 1;
 }
 /// <summary>kiln.internal.registry v3's KilnRegistryPassCall: one callback's IR of a re-authored pass.</summary>
@@ -107,12 +110,13 @@ internal static unsafe class RegistryHost
                 log(LogLevel.Info, "registry: no kiln.internal.registry table (kiln-content.dll does not run the registry stage): nothing to hand over");
                 return;
             }
-            if (t->Version < KilnRegistryHostApi.Version1 || t->Version > KilnRegistryHostApi.Version3 || t->Size < 24 ||
+            if (t->Version < KilnRegistryHostApi.Version1 || t->Version > KilnRegistryHostApi.Version4 || t->Size < 24 ||
                 (t->Version == KilnRegistryHostApi.Version2 && t->Size != KilnRegistryHostApi.SizeV2) ||
-                (t->Version == KilnRegistryHostApi.Version3 && t->Size != (uint)sizeof(KilnRegistryHostApi)))
+                (t->Version == KilnRegistryHostApi.Version3 && t->Size != KilnRegistryHostApi.SizeV3) ||
+                (t->Version == KilnRegistryHostApi.Version4 && t->Size != (uint)sizeof(KilnRegistryHostApi)))
             {
-                log(LogLevel.Warn, $"registry: kiln.internal.registry is v{t->Version}, {t->Size} bytes, not v1, v2 of {KilnRegistryHostApi.SizeV2} or v3 of " +
-                                   $"{sizeof(KilnRegistryHostApi)}: the stage runs in the mod folders' order");
+                log(LogLevel.Warn, $"registry: kiln.internal.registry is v{t->Version}, {t->Size} bytes, not v1, v2 of {KilnRegistryHostApi.SizeV2}, v3 of " +
+                                   $"{KilnRegistryHostApi.SizeV3} or v4 of {sizeof(KilnRegistryHostApi)}: the stage runs in the mod folders' order");
                 return;
             }
             var order = mods.RegistryOrder();
@@ -140,6 +144,31 @@ internal static unsafe class RegistryHost
         catch (Exception e)
         {
             log(LogLevel.Warn, $"registry: the load order was not handed over: {e.Message}");
+        }
+    }
+
+    /// <summary>The Gate (review of G2): a hot reload of <paramref name="mods"/> begins (<see cref="KilnRegistryHostApi.GateReloadBegin"/>,
+    /// before their old owners retire) or ends (<see cref="KilnRegistryHostApi.GateReloadEnd"/>, after their new copies loaded, or the
+    /// reload was given up), through kiln.internal.registry v4's gate_reload, which kiln-content passes on to the Gate's mod_reload.
+    /// Between the two the Gate keeps the old owners' holds armed and their one-time writes; without it a reload slower than one Gate
+    /// turn looks like an unload. An older kiln-content.dll (v3 or less) or a core without the Gate: nothing to tell. Never throws.</summary>
+    internal static void GateReload(Func<string, uint, nint> service, IEnumerable<string> mods, uint phase, Action<LogLevel, string> log)
+    {
+        try
+        {
+            var t = (KilnRegistryHostApi*)service(KilnRegistryHostApi.Name, KilnRegistryHostApi.Version4);
+            if (t == null || t->Version < KilnRegistryHostApi.Version4 || t->Size < (uint)sizeof(KilnRegistryHostApi) || t->GateReload == null) return;
+            foreach (var id in mods.Distinct(StringComparer.Ordinal))
+            {
+                var rc = NativeCalls.WithUtf8(id, s => t->GateReload(s, phase));
+                if (rc != KilnAbi.Ok && rc != KilnAbi.ErrUnavailable)
+                    log(LogLevel.Warn, $"reload {id}: the Gate was not told the reload {(phase == KilnRegistryHostApi.GateReloadBegin ? "begins" : "ended")} (rc {rc}): " +
+                                       "a reload slower than one Gate turn may revert its live values");
+            }
+        }
+        catch (Exception e)
+        {
+            log(LogLevel.Warn, $"reload: the Gate was not told of the reload: {e.Message}");
         }
     }
 

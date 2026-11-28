@@ -659,6 +659,29 @@ void gate_set_mod_order(const std::string& order) {
     if (rc != KILN_OK) LOGW("registry: the Gate did not take the load order's generations (rc %d)", static_cast<int>(rc));
 }
 
+// v4 (review of G2, the review of G1a's "What G2 must change"): Kiln.Host's hot reload of a mod, its begin and end, handed on to
+// the Gate (kiln.internal.gate mod_reload), so a reload slower than one Gate turn is not taken for an unload. The relay keeps the
+// managed host's view of the core as it is (no binder table for it, api.cpp unchanged): this is the one Gate call it needs.
+KilnResult KILN_CALL h_gate_reload(KilnStr mod, uint32_t phase) {
+    if (!str_ok(mod, 256) || mod.len == 0 || (phase != KILN_REGISTRY_GATE_RELOAD_BEGIN && phase != KILN_REGISTRY_GATE_RELOAD_END))
+        return KILN_ERR_INVALID_ARGUMENT;
+    static_assert(KILN_REGISTRY_GATE_RELOAD_BEGIN == KILN_GATE_RELOAD_BEGIN && KILN_REGISTRY_GATE_RELOAD_END == KILN_GATE_RELOAD_END,
+                  "kiln.internal.registry's reload phases are kiln.internal.gate's");
+    const auto* t = g_api ? static_cast<const KilnGateInternalApi*>(g_api->service(
+                                KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION))
+                          : nullptr;
+    if (!t || t->header.version != KILN_GATE_INTERNAL_VERSION ||
+        t->header.size < offsetof(KilnGateInternalApi, mod_reload) + sizeof(t->mod_reload) || !t->mod_reload)
+        return KILN_ERR_UNAVAILABLE;
+    const KilnResult rc = t->mod_reload(mod, phase);
+    if (rc == KILN_OK)
+        LOGI("registry: the Gate holds mod %.*s's live values through its reload (%s)", static_cast<int>(mod.len), mod.ptr,
+             phase == KILN_REGISTRY_GATE_RELOAD_BEGIN ? "the reload begins" : "the reload ended: what its new copy did not take again goes one turn later");
+    else LOGW("registry: the Gate did not take the %s of mod %.*s's reload (rc %d)", phase == KILN_REGISTRY_GATE_RELOAD_BEGIN ? "begin" : "end",
+                           static_cast<int>(mod.len), mod.ptr, static_cast<int>(rc));
+    return rc;
+}
+
 KilnResult KILN_CALL h_set_order(KilnStr order) {
     if (!str_ok(order, KILN_REGISTRY_MAX_IR_BYTES)) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = runner().set_order(str(order));
@@ -733,7 +756,7 @@ KilnResult KILN_CALL h_install(uint64_t ticket, uint32_t flags, KilnRegistryLive
 KilnResult KILN_CALL h_discard(uint64_t ticket) { registry_live_discard(ticket); return KILN_OK; }
 KilnResult KILN_CALL h_build_report() { return registry_live_build_report() ? KILN_OK : KILN_ERR_UNAVAILABLE; }
 const KilnRegistryHostApi kHostTable = {{sizeof(KilnRegistryHostApi), KILN_REGISTRY_HOST_VERSION}, &h_set_order, &h_set_mode, &h_read_pass,
-                                        &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report};
+                                        &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report, &h_gate_reload};
 
 // ---- the limits registry's hooks (limits.h): installed only when a registry value is not the game's ----
 kiln::RawHook g_altar_hook, g_gift_hook;

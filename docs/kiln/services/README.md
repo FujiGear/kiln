@@ -180,7 +180,10 @@ folders' order and registry.json says `"orderSource": "folders"`. v2 (32 bytes) 
 without the reading mod's own layers; v3 (80 bytes, 0.2.0-dev.32) adds what runs `Registry.Reauthor` off the world tick:
 `epoch`, `read_pass_in` (a pass's read on a worker thread, in one world), `prepare` (the pass's turn parsed, composed, bound
 and evaluated off the world thread), `install` (the world thread lands it in one turn), `discard` and `build_report`
-(registry.json off the tick). Kiln.Host checks the version (1 to 3) and the size it has (24, 32, 80) and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
+(registry.json off the tick); v4 (88 bytes, 0.2.0-dev.32 round 3) adds `gate_reload(mod, phase)`: Kiln.Host says where a mod's
+hot reload begins and ends, and kiln-content.dll passes it on to the Gate (`kiln.internal.gate` `mod_reload`), so the managed host
+needs no Gate table of its own ([gate.md](gate.md)). Kiln.Host checks the version (1 to 4) and the size it has (24, 32, 80, 88)
+and logs a mismatch. Besides the core's own two, it is the one internal name the managed host's
 `KilnApi` resolves, and only the published table of a Kiln service owner.
 
 This is a reach rule, not a sandbox: it keeps tables that hand out game addresses or Kiln's own lock primitives away from
