@@ -216,7 +216,7 @@ dev.31+ (pages in the repository's `docs/kiln/`):
 | Survivors, villager routines, NPC bodies | `services/survivors.md`, `services/routines.md`, `modding/npc-blocks.md` |
 | NPC speech bubbles: Say, Suppress, Replace (`Kiln.Npcs`, dev.31.16+) | `services/npc-speech.md` |
 
-dev.32+ (pages in the repository's `docs/kiln/`; new surface on the dev.32 beta, mod API 0.2.27):
+dev.32+ (pages in the repository's `docs/kiln/`; new surface on the dev.32 betas: mod API 0.2.27 in beta 1, 0.2.29 in beta 2):
 
 | Question | Page |
 |---|---|
