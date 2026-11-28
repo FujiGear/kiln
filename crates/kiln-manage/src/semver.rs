@@ -318,7 +318,7 @@ impl VersionRange {
 
     /// Only for the Kiln core dependency: a plain alternative also accepts a dev build as its release.
     /// An alternative mentioning a prerelease must match the actual version; generated -0 upper bounds do not count.
-    pub(crate) fn satisfies_kiln(&self, v: &SemVersion) -> bool {
+    pub fn satisfies_kiln(&self, v: &SemVersion) -> bool {
         let release = v.release();
         self.sets.iter().any(|set| set.iter().all(|c| c.test(v)) ||
             (!set.iter().any(|c| c.explicit_prerelease) && set.iter().all(|c| c.test(&release))))
