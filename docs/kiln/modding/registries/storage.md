@@ -67,6 +67,7 @@ public sealed class ChestStock : Mod
 {
     public override void OnRegistry(RegistryContext context)
     {
+        if (!Kiln.Registry.Registries.Available) return;    // kiln.registry: the host's registry transport
         Kiln.Registry.Registries.For(context).Alter(stage =>
         {
             var chest = stage.Storage["game:prop_decoration_t1_storage_24"];

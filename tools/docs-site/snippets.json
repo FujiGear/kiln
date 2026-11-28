@@ -90,6 +90,11 @@
              "method": "public override void OnRegistry(RegistryContext context)",
              "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"] }
     } },
+    "docs/kiln/modding/registries/impacts.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]",
+             "method": "public override void OnRegistry(RegistryContext context)",
+             "before": ["if (!Kiln.Registry.Registries.Available) return;"] }
+    } },
     "docs/kiln/modding/registries/items.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/limits.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/loot.md": { "cover": "all", "fences": {
@@ -120,6 +125,7 @@
              "method": "public override void OnRegistry(RegistryContext context)",
              "before": ["if (!Kiln.Registry.Registries.Available) return;", "var registry = Kiln.Registry.Registries.For(context);"] }
     } },
+    "docs/kiln/modding/registries/storage.md": { "cover": "all", "fences": { "1": { "wrap": "file" } } },
     "docs/kiln/modding/registries/stations.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "attrs": "[RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]",
              "method": "public override void OnRegistry(RegistryContext context)",
