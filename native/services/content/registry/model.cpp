@@ -1052,9 +1052,10 @@ std::optional<Value> Model::value(const std::string& registry, size_t i, const s
         };
     // dev.32 R3c: a skill node without the named config (a root has no amount) or whose config has no such member (a simple
     // config does not grow) has no value of it: null, as a creature without the component below (the live back-end refuses an
-    // edit of it for that node alone)
+    // edit of it for that node alone). TM2: only a row that names its config; "program" (buffs.tick.interval) finds the config
+    // by the entry's program in its own read below (as this check, it read "<configs>.program": every buff null)
     if (R.src && R.src->kind == map::EntryKind::Array && row->second.conv == "impactConfig" && !row->second.config.empty() &&
-        row->second.config != kShownConfig && !row->second.paths.empty()) {
+        row->second.config != kShownConfig && row->second.config != kProgramConfig && !row->second.paths.empty()) {
         json j;
         std::string w;
         if (!get(row->second.paths[0] + "." + config_path(row->second.config), &j, &w)) return done(Value{}, "");
