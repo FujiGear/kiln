@@ -51,6 +51,20 @@ FIRST_EVENT_TIME = re.compile(r"\[[^\[\]#]+#0\]\.time$")
 # an impactConfig "program" row's programs: a program's GUID (kiln.content's guid_text, lower case) -> a config id
 GUID_TEXT = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 CONFIG_ID = re.compile(r"^0x[0-9a-f]{8}$")
+# TM2 (R3c's skills.amountPerLevel on J1c's check): "0x<id>.<member>" names one member of the config (a scaled config's growth,
+# scaleFactor); its kind is that member's own storage
+CONFIG_MEMBER = re.compile(r"^(0x[0-9a-f]{8})\.([A-Za-z_][A-Za-z0-9_]*)$")
+
+
+def config_member(config):
+    """(the config id, the member a row names after it, or None) of an impactConfig row's "config"; None for another form."""
+    if isinstance(config, str):
+        m = CONFIG_MEMBER.match(config)
+        if m:
+            return m.group(1), m.group(2)
+        if CONFIG_ID.match(config):
+            return config, None
+    return None
 # an impactConfig row's "config": Kiln's names of item costs (regmap.cpp, model.cpp config_path), "shown" (the entry's one whole or
 # fractional config), "program" (by the entry's Impact program, "programs"), or the config's id
 CONFIG_NAMES = ("ManaCost", "StaminaCost", "shown", "program")
@@ -168,7 +182,6 @@ class TypeDb:
     # Impact type hash)] of its data layout, or None when the build's data has no such program; NO_PROGRAM_DATA when the data
     # beside the exe cannot be read; None (no exe) checks nothing
     programs = None
-
 
     def hook_names(self, root):
         """The sigdb names of the hooks registries this exe resolves (its side's limits fragment), or None without an exe."""
@@ -542,9 +555,25 @@ def check_conv(db, q, conv, types, row, spec):
                     errs.append(f"{q}: the program {g} holds no time value bound to {cid} on this build (its tick interval moved): "
                                 "its row needs a Kiln update")
         config = row.get("config")
-        if not isinstance(config, str) or not (config in CONFIG_NAMES or CONFIG_ID.match(config)):
-            errs.append(f"{q}: an impactConfig row names its config: {', '.join(CONFIG_NAMES)} or its id (0x and 8 lower-case hex "
-                        f"digits), not {config!r}")
+        named = config_member(config)
+        if not isinstance(config, str) or not (config in CONFIG_NAMES or named):
+            errs.append(f"{q}: an impactConfig row names its config: {', '.join(CONFIG_NAMES)}, its id (0x and 8 lower-case hex "
+                        f"digits) or a member of it (0x<id>.<member>), not {config!r}")
+        elif named and named[1] is not None:
+            # a member of the config (TM2): its own storage is the kind; every scaled kind's type the build has holds it as a number
+            member, found = named[1], False
+            for kind, type_name, _ in CONFIG_KINDS:
+                if not kind.startswith("scaled") or db.get(type_name) is None:
+                    continue
+                mt = db.member_type(type_name, member)
+                m = db.resolve(mt) if mt is not None else None
+                if m is None:
+                    continue
+                found = True
+                if m["kind"] not in INT_RANGE and m["kind"] not in FLOATS:
+                    errs.append(f"{q}: {type_name}.{member} is {kind_name(m)} on this build, not a number")
+            if not found:
+                errs.append(f"{q}: no scaled config type of this build has the member {member!r}")
         # dev.32 J1c: the build's config kinds hold their values in their kinds' storage (a kind the build lacks is fine)
         stores = {"whole": lambda r: r["kind"] in INT_RANGE, "float": lambda r: r["kind"] in FLOATS,
                   "time": lambda r: r["name"] == "keen::Time"}

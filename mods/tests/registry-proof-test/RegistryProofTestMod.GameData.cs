@@ -257,7 +257,8 @@ public sealed unsafe partial class RegistryProofTestMod
             JsonNode? json = null;
             try { json = e.GetJson(configs + "." + id); }
             catch (Exception) { }
-            var kind = GameDataKindOf(json, v);
+            // TM2: a member of the config ("0x<id>.<member>") is the kind of its own storage, not its config's type
+            var kind = id.Contains('.', StringComparison.Ordinal) ? MemberKindOf(json is JsonObject o ? (string?)o["type"] : null) : GameDataKindOf(json, v);
             return kind is null ? null : (kind, RawValue(v));
         }
         catch (Exception) { return null; }
@@ -274,10 +275,8 @@ public sealed unsafe partial class RegistryProofTestMod
     /// there is none (no guess).</summary>
     internal static JsonNode? ConfigKindProbe(string mode, JsonNode? read, JsonObject row) => mode switch
     {
-        // a whole-number kind (Sint32, Uint32, their scaled kinds: dev.32 J1c) and its refusal
-        _ when IsWholeKind(mode) && read is JsonValue v && v.TryGetValue<double>(out var whole) => JsonValue.Create(whole + (whole < int.MaxValue ? 1 : -1)),
-        _ when mode.EndsWith("-refusal", StringComparison.Ordinal) && IsWholeKind(KindOfMode(mode)) && read is JsonValue v && v.TryGetValue<double>(out var part)
-            => JsonValue.Create(Math.Floor(part) + 0.5),
+        // a whole-number kind (Sint32, Uint32, their scaled kinds: dev.32 J1c), its refusal and an unsigned kind's negative (TM2)
+        _ when IsWholeKind(KindOfMode(mode)) => ConfigModeProbe(mode, read),
         "enum" => (row["values"] as JsonObject)?.Select(p => p.Key).FirstOrDefault(k => k != (string?)read) is { } other ? JsonValue.Create(other) : null,
         _ => null,
     };
@@ -350,11 +349,13 @@ public sealed unsafe partial class RegistryProofTestMod
             if (mode.Length > 0) s["configKind"] = kindOf;
             var (ok, refusal, exact) = Change(registry, id, field, probe, out var handle);
             s["probe"] = probe.DeepClone();
-            if (mode.EndsWith("-refusal", StringComparison.Ordinal))
+            if (IsRefusalMode(mode))
             {
+                var negative = mode.EndsWith("-negative", StringComparison.Ordinal);
+                var negativeCode = negative && !ok ? NegativeRefusalCode(refusal) : "";
                 s["expectRefused"] = true;
-                s["refused"] = !ok && exact;
-                s["refusalCode"] = exact ? "not_exact" : "";
+                s["refused"] = !ok && (negative ? negativeCode.Length > 0 : exact);
+                s["refusalCode"] = negative ? negativeCode : exact ? "not_exact" : "";
                 s["refusalReason"] = refusal;
                 s["readBack"] = JsonNode.Parse(Read(registry, id, field) ?? "null");
                 s["rawAfter"] = RawOf(e);

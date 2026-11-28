@@ -619,11 +619,19 @@ fn row_diff(old: &TypeDb, new: &TypeDb, f: &RegFile, field: &str, row: &Row, oro
     // dev.32 J1c: an impactConfig row's value is in the config an entry holds, a variant of the configurations' lists that no
     // member path reaches: each config kind's type is walked to its value on both builds (a moved value carries, a retyped one
     // or a kind's type gone changes the row; a kind the old build lacks is the round trip's to prove, by the producer's counts)
+    // TM2: a row naming a member of the config ("0x<id>.scaleFactor", R3c's skills.amountPerLevel) reads that member of each scaled
+    // kind's type instead of its value
     if row.conv == "impactConfig" {
+        let member = row.config.split_once('.').map(|(_, m)| m.to_string());
         for k in &super::roundtrip::CONFIG_KIND_TABLE {
             let Some(ty) = k.game_type else { continue };
-            let path = format!("{ty}.value");
-            match (walk(old, ty, "value"), walk(new, ty, "value")) {
+            let m = match &member {
+                Some(m) if ty.contains("::Scaled") => m.as_str(),
+                Some(_) => continue,
+                None => "value",
+            };
+            let path = format!("{ty}.{m}");
+            match (walk(old, ty, m), walk(new, ty, m)) {
                 (Ok(os), Ok(ns)) => {
                     moved(&os, &ns, &mut notes);
                     let (a, b) = (leaf(&os), leaf(&ns));
@@ -631,7 +639,7 @@ fn row_diff(old: &TypeDb, new: &TypeDb, f: &RegFile, field: &str, row: &Row, oro
                         changes.push(Change::Retyped { path, was: a, now: b });
                     }
                 }
-                (Ok(_), Err(s)) => changes.push(Change::Unresolved { path, owner: s.owner, member: if s.member.is_empty() { "value".into() } else { s.member } }),
+                (Ok(_), Err(s)) => changes.push(Change::Unresolved { path, owner: s.owner, member: if s.member.is_empty() { m.into() } else { s.member } }),
                 (Err(_), _) => {}
             }
         }
@@ -1234,6 +1242,49 @@ pub(crate) mod tests {
                    "keen::impact::ScaledFloatImpactConfig", "keen::impact::TimeImpactConfig"] {
             assert!(r.contains(&ty.to_string()), "{ty} not in {r:?}");
         }
+    }
+
+    /// TM2 (review of J1c on R3c's skills.amountPerLevel): a row naming a member of the config ("0x<id>.scaleFactor") reads that
+    /// member of each scaled kind's type, never its value: a moved member carries, a retyped one (a number no more) or one gone from
+    /// every scaled type changes the row
+    #[test]
+    fn a_config_member_row_walks_its_member() {
+        let member_map = || {
+            let rows = r#"{"regmap": 1, "registry": "kits", "entries": {"kind": "resource", "resourceType": "demo::Kit", "name": "", "unnamed": "kit_%08x"},
+                "rows": {"growth": {"paths": ["impactValues"], "conv": "impactConfig", "config": "0x5e34f09b.scaleFactor", "read": "now", "backend": "live"}}}"#;
+            let mut map = RegMap::new();
+            map.insert("kits".into(), crate::regproof::regmap::parse(rows, "kits").unwrap());
+            map
+        };
+        let with_member = |at: u64, ty: &str| {
+            let mut v = kit_types(0x58, "keen::sint32");
+            for x in v.iter_mut() {
+                if x["name"] == "keen::impact::ScaledSint32ImpactConfig" || x["name"] == "keen::impact::ScaledTimeImpactConfig" {
+                    x["fields"][0] = json!({"name": "scaleFactor", "type": ty, "offset": at});
+                }
+            }
+            v
+        };
+        let old = db(with_member(0x40, "keen::float"), "a");
+        assert_eq!(status(&diff(&member_map(), &old, &db(with_member(0x40, "keen::float"), "b")), "kits.growth"), Status::Same);
+        let d = diff(&member_map(), &old, &db(with_member(0x44, "keen::float"), "b"));
+        assert_eq!(status(&d, "kits.growth"), Status::Carried, "{:?}", d.rows["kits.growth"]);
+        assert!(d.rows["kits.growth"].notes.contains(&Note::Moved { owner: "keen::impact::ScaledSint32ImpactConfig".into(), member: "scaleFactor".into(), was: 0x40, now: 0x44 }));
+        // the value moving is none of the member row's business
+        let mut value_moved = with_member(0x40, "keen::float");
+        for x in value_moved.iter_mut() {
+            if x["name"] == "keen::impact::ScaledSint32ImpactConfig" { x["fields"][1]["offset"] = json!(0x5c); }
+        }
+        assert_eq!(status(&diff(&member_map(), &old, &db(value_moved, "b")), "kits.growth"), Status::Same);
+        // retyped, or gone from the scaled types
+        assert_eq!(status(&diff(&member_map(), &old, &db(with_member(0x40, "keen::sint64"), "b")), "kits.growth"), Status::Changed);
+        let mut gone = with_member(0x40, "keen::float");
+        for x in gone.iter_mut() {
+            if x["name"] == "keen::impact::ScaledSint32ImpactConfig" || x["name"] == "keen::impact::ScaledTimeImpactConfig" {
+                x["fields"][0]["name"] = json!("factor");
+            }
+        }
+        assert_eq!(status(&diff(&member_map(), &old, &db(gone, "b")), "kits.growth"), Status::Changed);
     }
 
     #[test]

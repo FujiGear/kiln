@@ -286,6 +286,8 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         if ((string?)row["config"] == "shown")
             return ShownOf(e, configsPath) is { } sh ? (sh.Type == ContentValueType.Int ? "sint32" : "float", sh.Value) : null;
         if (ConfigPathOf(e, row, configsPath) is not { } path || ConfigValue(e, path) is not { } v) return null;
+        // TM2: a member of the config ("0x<id>.<member>") is the kind of its own storage, not its config's type
+        if (!path.EndsWith(".value", StringComparison.Ordinal)) return (MemberKindOf(MemberTypeOf(e, path)), RawValue(v));
         return (KindOfConfigType(ConfigTypeOf(e, path[..^".value".Length]), v.Name is not null), RawValue(v));
     }
 
@@ -329,10 +331,59 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     /// <summary>The sampling modes of an impactConfig row: per kind one round trip, and for a whole-number kind its fractional
     /// refusal too ("&lt;kind&gt;-refusal").</summary>
     internal static string[] ConfigModes() => new[] { "sint32", "sint32-refusal", "float", "time", "enum", "uint32", "uint32-refusal",
-        "scaledSint32", "scaledSint32-refusal", "scaledFloat", "scaledTime", "scaledUint32", "scaledUint32-refusal" };
+        "uint32-negative", "scaledSint32", "scaledSint32-refusal", "scaledFloat", "scaledTime", "scaledUint32", "scaledUint32-refusal",
+        "scaledUint32-negative" };
 
-    /// <summary>The kind a sampling mode probes.</summary>
-    internal static string KindOfMode(string mode) => mode.EndsWith("-refusal", StringComparison.Ordinal) ? mode[..^"-refusal".Length] : mode;
+    /// <summary>The kind a sampling mode probes ("uint32" for "uint32-refusal" and "uint32-negative").</summary>
+    internal static string KindOfMode(string mode) =>
+        mode.EndsWith("-refusal", StringComparison.Ordinal) ? mode[..^"-refusal".Length]
+        : mode.EndsWith("-negative", StringComparison.Ordinal) ? mode[..^"-negative".Length] : mode;
+
+    /// <summary>A mode whose probe the binder must refuse: a whole kind's fraction ("-refusal"), an unsigned kind's -1 ("-negative",
+    /// TM2's config-kind design: J1c's table plus R3c's rule, owner 11-27).</summary>
+    internal static bool IsRefusalMode(string mode) =>
+        mode.EndsWith("-refusal", StringComparison.Ordinal) || mode.EndsWith("-negative", StringComparison.Ordinal);
+
+    /// <summary>The probe a config-kind mode writes, or null for the row's usual probe (a fraction's, a time's, an enum's): a whole
+    /// kind's round trip one up; its refusal half a step up from the value (review of R3c: a value of 0, as the ScaledUint32 skill
+    /// amount, has no fractional 1.25 x); an unsigned kind's negative -1, whatever the value.</summary>
+    internal static JsonNode? ConfigModeProbe(string mode, JsonNode? read)
+    {
+        if (read is not JsonValue v || !v.TryGetValue<double>(out var x)) return null;
+        var kind = KindOfMode(mode);
+        if (!IsWholeKind(kind)) return null;
+        if (mode == kind) return JsonValue.Create(x + (x < int.MaxValue ? 1 : -1));
+        if (mode.EndsWith("-refusal", StringComparison.Ordinal)) return JsonValue.Create(Math.Floor(x) + 0.5);
+        return kind is "uint32" or "scaledUint32" ? JsonValue.Create(-1.0) : null;
+    }
+
+    /// <summary>Why a negative probe was refused: "not_fit" for the game's storage (kiln.registry.live's encode: a negative number
+    /// for an unsigned value is refused, never wrapped), "not_in_range" for the field's schema range (nothing negative reaches the
+    /// binder), "" for anything else.</summary>
+    internal static string NegativeRefusalCode(string why) =>
+        why.Contains("does not fit the game's storage of this field", StringComparison.Ordinal) ? "not_fit"
+        : why.Contains("is outside the field's range", StringComparison.Ordinal) ? "not_in_range" : "";
+
+    /// <summary>The kind of a config member a row names after the id (TM2, R3c's <c>0x0a0c87e7.scaleFactor</c>): its own storage,
+    /// as kiln.gamedata's GetJson "type" gives it (<c>keen::float32</c>: float); another storage is no kind (counted unknown).</summary>
+    internal static string? MemberKindOf(string? valueType) => valueType?.Split("::")[^1] switch
+    {
+        "float32" => "float",
+        "sint32" => "sint32",
+        "uint32" => "uint32",
+        _ => null,
+    };
+
+    /// <summary>The game's type of a config member (kiln.gamedata's GetJson "type"), or null.</summary>
+    private static string? MemberTypeOf(Probed e, string path)
+    {
+        try
+        {
+            var entry = e.Data ?? new[] { Content.ItemData.Get(e.Guid), Content.ItemData.Get(e.Name) }.FirstOrDefault(g => g is not null && g.Guid == e.Guid);
+            return entry?.GetJson(path) is JsonObject o ? (string?)o["type"] : null;
+        }
+        catch (Exception) { return null; }
+    }
 
     /// <summary>A whole-number kind: its binder refuses fractions (not_exact), so it needs a whole round trip and that refusal.</summary>
     internal static bool IsWholeKind(string kind) => kind is "sint32" or "uint32" or "scaledSint32" or "scaledUint32";
@@ -348,7 +399,9 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             if (hex.Length == 32) keys.Add(new Guid(Convert.FromHexString(hex)).ToString());
             foreach (var k in keys)
                 if (Content.ItemData.Get(k) is { } g)
-                    return KindOfConfigType(ConfigTypeIn(g.GetJson(path[..^".value".Length])), g.Get(path).Name is not null);
+                    return path.EndsWith(".value", StringComparison.Ordinal)
+                        ? KindOfConfigType(ConfigTypeIn(g.GetJson(path[..^".value".Length])), g.Get(path).Name is not null)
+                        : MemberKindOf(g.GetJson(path) is JsonObject o ? (string?)o["type"] : null);  // a member of the config (TM2)
         }
         catch (Exception) { }
         return null;
@@ -674,8 +727,9 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
     {
         "ManaCost" => "0xaf236ece",
         "StaminaCost" => "0x727d7f78",
-        // dev.32 J1c: a row that names its config by id (items.gem.damage's 0x5e34f09b), as regmap_check.py takes it
-        { Length: 10 } id when id.StartsWith("0x", StringComparison.Ordinal) && id[2..].All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f') => id,
+        // dev.32 J1c: a row that names its config by id (items.gem.damage's 0x5e34f09b), as regmap_check.py takes it; TM2 (R3c): or a
+        // member of it (skills.amountPerLevel's 0x0a0c87e7.scaleFactor)
+        { } c when System.Text.RegularExpressions.Regex.IsMatch(c, @"^0x[0-9a-f]{8}(\.[A-Za-z_][A-Za-z0-9_]*)?$") => c,
         _ => null,
     };
 
@@ -768,9 +822,9 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             var before = BytesSha(key);
             s["bytesBefore"] = before;
             if (backend != "live") return s; // read-only (and none): read only
-            // a whole-number kind's round trip: one more (a fraction is its refusal's probe, ProbeOf's fractional impactConfig one)
-            var probe = mode.Length > 0 && mode == KindOfMode(mode) && IsWholeKind(mode) && read is JsonValue iv && iv.TryGetValue<double>(out var integer)
-                ? JsonValue.Create(integer + (integer < int.MaxValue ? 1 : -1)) : ProbeOf(read, s["rawBefore"] as JsonArray, row, ids);
+            // a whole-number kind's round trip one more, its refusal half a step up, an unsigned kind's -1 (ConfigModeProbe); else
+            // the row's usual probe (a fraction's, a time's)
+            var probe = (mode.Length > 0 ? ConfigModeProbe(mode, read) : null) ?? ProbeOf(read, s["rawBefore"] as JsonArray, row, ids);
             if (mode.Length > 0) s["configKind"] = KindOfMode(mode);
             if (probe is null || JsonNode.DeepEquals(probe, read)) { Skip("no probe"); continue; } // another entry may take one
             // a fractional kind's round trip and a whole kind's refusal need a fraction (review of R3c: a whole probe is no evidence)
@@ -816,11 +870,14 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                 if (!ok && IsSaveCheck(refusal)) { Skip("a save check refused the probe"); continue; }
             }
             s["probe"] = probe.DeepClone();
-            if (mode.EndsWith("-refusal", StringComparison.Ordinal))
+            if (IsRefusalMode(mode))
             {
+                // a fraction refused with the exactness token; an unsigned kind's negative refused for its storage (never wrapped),
+                // or by the field's schema range before it
+                var negativeCode = mode.EndsWith("-negative", StringComparison.Ordinal) && !ok ? NegativeRefusalCode(refusal) : "";
                 s["expectRefused"] = true;
-                s["refused"] = !ok && exactRefusal;
-                s["refusalCode"] = exactRefusal ? "not_exact" : "";
+                s["refused"] = !ok && (mode.EndsWith("-negative", StringComparison.Ordinal) ? negativeCode.Length > 0 : exactRefusal);
+                s["refusalCode"] = mode.EndsWith("-negative", StringComparison.Ordinal) ? negativeCode : exactRefusal ? "not_exact" : "";
                 s["refusalReason"] = refusal;
                 s["readBack"] = JsonNode.Parse(Read(registry, id, field) ?? "null");
                 s["rawAfter"] = RawOf(e, key);

@@ -121,6 +121,10 @@ pub struct Row {
     /// a hasComponent row's components a template must hold to be given its own (storage.craftingStock: an inventory)
     #[serde(default)]
     pub needs: Vec<String>,
+    /// an impactConfig row's config: a Kiln name, "shown", "program", "0x<id>", or a member of it "0x<id>.<member>" (TM2: R3c's
+    /// skills.amountPerLevel, whose reflection walk follows that member of the scaled kinds' types)
+    #[serde(default)]
+    pub config: String,
 }
 
 impl Row {

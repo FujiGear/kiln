@@ -365,7 +365,7 @@ fn unproven_reason(missing: &[String]) -> String {
         // dev.32 J1c: the values that grow with a gem's level (scaled) and the unsigned whole numbers
         (roundtrip::MISSING_UINT32, "whole numbers without a sign, and the refusal of fractions and negative numbers, are not proven on this build yet"),
         (roundtrip::MISSING_SCALED_SINT32, "values that grow with the item's level and the refusal of fractions are not proven on this build yet"),
-        (roundtrip::MISSING_SCALED_UINT32, "values that grow with the item's level and the refusal of fractions are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_UINT32, "values without a sign that grow with the item's level, and the refusal of fractions and negative numbers, are not proven on this build yet"),
         (roundtrip::MISSING_SCALED_FLOAT, "fractional values that grow with the item's level are not proven on this build yet"),
         (roundtrip::MISSING_SCALED_TIME, "times that grow with the item's level are not proven on this build yet"),
         (roundtrip::MISSING_KINDS, "the lab did not count how this build stores these values yet"),

@@ -342,6 +342,19 @@ class Checks(unittest.TestCase):
         self.assertTrue(any("things.damage" in e and "ScaledSint32ImpactConfig" in e and "scaledSint32" in e for e in errs), errs)
         # a kind's type the build lacks (ScaledFloat, Uint32 here) is none of the row's business; the table covers every kind
         self.assertEqual({k for k, _, _ in rc.CONFIG_KINDS} >= {"sint32", "float", "time", "scaledSint32", "scaledFloat", "scaledTime"}, True)
+        # TM2 (R3c's skills.amountPerLevel on J1c's check): "0x<id>.<member>" names a member of the config (a scaled config's
+        # growth, scaleFactor): its kind is the member's own storage, which every scaled kind's type the build has must hold as a
+        # number; a member no scaled type has, or one stored otherwise, is refused
+        member = copy.deepcopy(rows)
+        member["damage"]["config"] = "0x5e34f09b.scaleFactor"
+        self.assertEqual(self.run_check(member, s, kinds()).errors, [])
+        for bad_member in ("0x5e34f09b.nope", "0x5e34f09b.value.x", "0x5e34f09b.", "0x5E34F09B.scaleFactor"):
+            bad = copy.deepcopy(rows)
+            bad["damage"]["config"] = bad_member
+            errs = self.run_check(bad, s, kinds()).errors
+            self.assertTrue(any("things.damage" in e for e in errs), (bad_member, errs))
+        self.assertEqual(rc.config_member("0x5e34f09b.scaleFactor"), ("0x5e34f09b", "scaleFactor"))
+        self.assertEqual(rc.config_member("0x5e34f09b"), ("0x5e34f09b", None))
     # review of dev.32 round 2 (impacts.pushBack): an impactConfig row of an enum field maps each of the schema's values to the
     # game's name, as an enum row does (the binder writes a Kiln value only through the row's values; one the row lacks would be
     # refused at every edit, a row without values would read no entry and refuse every edit); a number config has no values
