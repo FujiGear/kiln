@@ -588,7 +588,9 @@ A new registry is done when all of this holds, with the counts in the report.
   resource type in its dump (and, for a kiln.gamedata section, the section's changed leaves), a section edit in
   `registry-mixed-test` with a check at every step, and the field in `session.sh`'s old-vs-full `--allow-field` list
   (dev.32: creatures, arsenals and perks over the `templates`, `arsenals` and `perks` sections; skills over `skills`; since round 2
-  buffs, abilities and impacts over the `buffs`, `sequences` and `templates` sections, and items.launch over an item path).
+  buffs, abilities and impacts over the `buffs`, `sequences` and `templates` sections, and items.launch over an item path; since J1c
+  the items' impact configs over kiln.gamedata's item section, dumped as `itemdata` with their tooltip rows, and `impacts.radius` and
+  `gravity` over template paths).
 
 **The proof shows:**
 - A committed server record for the current build from a fresh lab: `verified`, `provenBy: lab`, `regmapDigest` equal to

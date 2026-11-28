@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals, perks, skills, buffs, abilities, impacts and items.launch over the old pack's gamedata sections",
+  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals, perks, skills, buffs, abilities, impacts and items.launch over the old pack's gamedata sections; since dev.32 J1c an item's impact configs (items.gem, buff, bonus, restore) and an impact's radius and gravity over the old pack's item and template paths",
   "registry": {
     "alter": [
       {
@@ -135,6 +135,76 @@
         "field": "launch.speed",
         "op": {
           "add": 5
+        }
+      },
+      {
+        "registry": "items",
+        "select": {
+          "id": "game:t1_gem_gemofbleeding"
+        },
+        "field": "gem.damage",
+        "op": {
+          "add": 2
+        }
+      },
+      {
+        "registry": "items",
+        "select": {
+          "id": "game:t1_gem_gemofbleeding"
+        },
+        "field": "gem.debuffDuration",
+        "op": {
+          "mul": 1.5
+        }
+      },
+      {
+        "registry": "items",
+        "select": {
+          "id": "game:food_t6_dish_hydration_coffeeblack"
+        },
+        "field": "buff.duration",
+        "op": {
+          "add": 600
+        }
+      },
+      {
+        "registry": "items",
+        "select": {
+          "id": "game:food_t6_dish_hydration_coffeeblack"
+        },
+        "field": "bonus.stamina",
+        "op": {
+          "mul": 2
+        }
+      },
+      {
+        "registry": "items",
+        "select": {
+          "id": "game:consumable_bandage_t1"
+        },
+        "field": "restore.healthShare",
+        "op": {
+          "add": 0.02
+        }
+      },
+      {
+        "registry": "impacts",
+        "select": {
+          "id": "game:explosion_player_spell_fireball_1"
+        },
+        "field": "radius",
+        "op": {
+          "mul": 1.5
+        }
+      },
+      {
+        "registry": "impacts",
+        "select": {
+          "id": "game:projectile_player_staff_fireball_1"
+        },
+        "field": "gravity",
+        "op": {
+          "add": 0.3
         }
       }
     ]
