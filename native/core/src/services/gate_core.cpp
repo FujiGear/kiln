@@ -2001,7 +2001,7 @@ struct Gate::Impl {
         if (!b.ok || b.failed) {
             const std::string why = !b.ok ? "gate:unmapped: no such field" : "gate:no_binder: the binder of " + b.reg() + " faulted";
             for (Entry& e : es) {
-                if (e.op == Op::Hold) forget_handle(e.handle);
+                if ((e.op == Op::Hold || e.op == Op::Restore) && e.handle) forget_handle(e.handle);  // a restored hold's too
                 finish(W.kind, e.ticket, KILN_GATE_REFUSED, nullptr, nullptr, why);
             }
             if (txn_reason) *txn_reason = why;
@@ -4148,7 +4148,7 @@ void Gate::world_stopping(uint32_t world_kind) {
         in.swap(W.incoming);
     }
     auto drop = [&](Impl::Entry& e) {
-        if (e.op == Impl::Op::Hold) impl_->forget_handle(e.handle);
+        if ((e.op == Impl::Op::Hold || e.op == Impl::Op::Restore) && e.handle) impl_->forget_handle(e.handle);
         if (e.op == Impl::Op::Txn)
             for (Impl::Entry& b : *e.batch) impl_->finish(world_kind, b.ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: the world stopped");
         impl_->finish(world_kind, e.ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: the world stopped");

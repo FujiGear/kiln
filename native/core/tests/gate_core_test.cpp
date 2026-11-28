@@ -1207,6 +1207,22 @@ void test_review_pending_timeout() {
                                                                           std::to_string(r.outcome) + ")");
 }
 
+// The hold handles of Restore entries that never ran are forgotten (the hold counts per mod stay right).
+void test_review_restore_handles() {
+    kiln::gate::Config c;
+    c.holds_per_owner = 1;
+    Fixture f(c);
+    kiln::gate::Record rh;
+    rh.world_kind = 0, rh.field = f.cr.field(1), rh.key = Creatures::key(1), rh.registry = "creatureState", rh.field_name = "stamina";
+    rh.mod = "keep", rh.generation = 1, rh.hold = true, rh.hold_kind = KILN_GATE_MIN, rh.lo = vf(80), rh.base = vf(50);
+    std::string why;
+    f.g->restore(rh, &why);
+    f.g->world_stopping(KILN_WORLD_SERVER);  // the world stops before its first turn
+    f.g->world_started(KILN_WORLD_SERVER, 2);
+    const KilnOwner k = f.mod("keep");
+    check(f.hold(k, 1, 2, KILN_GATE_MIN, vf(1)) != 0, "a dropped Restore entry does not count against the mod's hold limit");
+}
+
 }  // namespace
 
 int main() {
@@ -1218,6 +1234,7 @@ int main() {
     test_review_cells_published_bounded();
     test_review_txn_bounded();
     test_review_pending_timeout();
+    test_review_restore_handles();
     test_order_generations();
     test_refusals();
     test_resolve();
