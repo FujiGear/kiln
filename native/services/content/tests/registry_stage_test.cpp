@@ -2645,6 +2645,15 @@ void plan_cache_keys_every_entry_source_member(const std::string& dir) {
              rm.has_build = false;
              rm.common_digest = std::string(64, 'c');
          })},
+        // TM2 (P3x x R2c): a row's programs (buffs.tick.interval: the config id per buff program) decide what the base reads,
+        // and a list row's resize what the boot back-end writes; neither was in the digest
+        {"buffs.tick.interval's programs", with_map([](map::RegMap& rm) {
+             rm.registries["buffs"].rows["tick.interval"].programs["00000000-0000-0000-0000-000000000001"] = "0x12345678";
+         })},
+        {"a list row's resize", with_map([](map::RegMap& rm) {
+             map::Row& r = rm.registries["world"].rows["noBuildZones"];
+             r.resize = !r.resize;
+         })},
     };
     for (const auto& [name, opt] : cases) {
         Files files;

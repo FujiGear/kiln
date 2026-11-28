@@ -252,6 +252,10 @@ std::string regmap_digest(const map::RegMap& rm) {
             rows[f] = {row.paths, row.conv, row.values, row.formula, row.config, static_cast<int>(row.read), static_cast<int>(row.backend),
                        static_cast<int>(row.state), row.client_needs};
             if (!row.needs.empty()) rows[f].push_back(row.needs);  // dev.32 R3c (a hasComponent row): other rows' digests stay as they were
+            // TM2 (P3x x R2c): a row's programs decide which config the base reads per buff program, a list row's resize what the
+            // boot back-end writes; each only where set, so other rows' digests stay as they were
+            if (!row.programs.empty()) rows[f].push_back({{"programs", row.programs}});
+            if (row.resize) rows[f].push_back({{"resize", true}});
         }
         json sources = json::array();
         for (const map::EntrySource& s : e.sources) {
