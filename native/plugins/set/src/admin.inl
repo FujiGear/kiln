@@ -461,7 +461,11 @@ int adminChangeSettings(lua_State* L) {
                 listed = ov == v.integer;
                 all += (all.empty() ? "" : ", ") + std::string(on.ptr, on.len) + " (" + std::to_string(ov) + ")";
             }
-            if (!listed) return luaL_error(L, "%s has no option %d (one of %s)", name.c_str(), int(v.integer), all.c_str());
+            if (!listed) {
+                // the value given, all of it (lua_pushfstring's %d is an int: 2^40 read 0)
+                const std::string why = name + " has no option " + std::to_string(v.integer) + " (one of " + all + ")";
+                return luaL_error(L, "%s", why.c_str());
+            }
         }
         if (!byMod && (s.flags & KILN_SETTING_F_RANGE) && kset::outside(s.kind, s.min, s.max, v)) {
             // lua_pushfstring has no %g: the text is made here (durations in minutes, as kiln.log shows them)

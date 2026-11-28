@@ -90,6 +90,9 @@
  refused("Admin.changeSettings{flameLevelFogRemoval=2.5}", "whole");
  refused("Admin.changeSettings{weatherFrequency='Sometimes'}", "no option");
  refused("Admin.changeSettings{weatherFrequency=7}", "no option");
+ // review of SET-NOLIMITS: the refusal names the value given, all of it (it was cut to an int: 2^40 read "has no option 0")
+ refused("Admin.changeSettings{weatherFrequency=2^40}", "has no option 1099511627776 (");
+ refused("Admin.changeSettings{weatherFrequency=-5}", "has no option -5 (");
  refused("Admin.changeSettings{enableDurability=1}", "true or false");
  refused("Admin.changeSettings{mysteryField=1}", "not a setting Kiln knows");
  refused("Admin.changeSettings{nope=1}", "unknown setting");
