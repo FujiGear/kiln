@@ -168,6 +168,7 @@ public:
         uint64_t frame_reads = 0, frame_over = 0;
         uint32_t turn_us_last = 0, turn_us_max = 0, holds_us_last = 0, hold_lag_max = 0;
         size_t queued = 0, holds = 0, cells = 0, journal_bytes = 0, results = 0;
+        size_t notices = 0;  // finished tickets waiting for the world's next delivery
     };
     Stats stats(uint32_t world_kind);
 

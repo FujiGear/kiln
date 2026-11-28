@@ -836,6 +836,15 @@ struct Gate::Impl {
         }
     }
 
+    // a finished ticket for the world's next delivery (outside its turn; W.tmx held). A world that does not run in this
+    // process never delivers (a joined client's server world, a dedicated server's client world): its list keeps the
+    // newest per_world_queue only (the results stay readable through result())
+    void notice_later(World& W, uint64_t ticket) {
+        W.finished.push_back(ticket);
+        if (W.finished.size() > cfg.per_world_queue && !env.has_world(env.user, W.kind))
+            W.finished.erase(W.finished.begin(), W.finished.begin() + static_cast<std::ptrdiff_t>(W.finished.size() - cfg.per_world_queue));
+    }
+
     void deliver(World& W) {
         if (W.finished.empty()) return;
         std::vector<uint64_t> done;
@@ -1320,7 +1329,7 @@ struct Gate::Impl {
         World& W = worlds[wk];
         std::lock_guard tl(W.tmx);  // the turn's counters and its notice list are the turn's
         ++W.stats.refused;
-        W.finished.push_back(t);
+        notice_later(W, t);
         note_refusal(W, o.mod, reason, space);
     }
 
@@ -4042,7 +4051,7 @@ KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) {
     }
     Impl::World& W = impl_->worlds[world];
     std::lock_guard tl(W.tmx);
-    W.finished.push_back(ticket);
+    impl_->notice_later(W, ticket);
     return KILN_OK;
 }
 KilnResult Gate::run_holds(uint32_t kind, uint64_t step) { return impl_->run_holds(kind, step); }
@@ -4357,7 +4366,7 @@ void Gate::complete_request(uint64_t ticket, const KilnGateResult& r) {
     }
     Impl::World& W = impl_->worlds[world];
     std::lock_guard tl(W.tmx);
-    W.finished.push_back(ticket);
+    impl_->notice_later(W, ticket);
 }
 KilnResult Gate::apply_request(KilnOwner accepting, const KilnGateWrite& w, std::string_view source, uint64_t* ticket) {
     if (!ticket) return KILN_ERR_INVALID_ARGUMENT;
@@ -4404,6 +4413,7 @@ Gate::Stats Gate::stats(uint32_t world_kind) {
     s.holds = W.holds.size();
     s.cells = W.cells.size();
     s.journal_bytes = W.journal_bytes;
+    s.notices = W.finished.size();
     std::lock_guard r(impl_->rmu);
     s.results = impl_->results.size();
     return s;

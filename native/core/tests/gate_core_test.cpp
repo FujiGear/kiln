@@ -1223,6 +1223,26 @@ void test_review_restore_handles() {
     check(f.hold(k, 1, 2, KILN_GATE_MIN, vf(1)) != 0, "a dropped Restore entry does not count against the mod's hold limit");
 }
 
+// The notice list of a world that never turns in this process is bounded (a joined client's refused server holds).
+void test_review_notices_bounded() {
+    kiln::gate::Config c;
+    c.per_world_queue = 64;
+    Fixture f(c);
+    f.core.side = KILN_SIDE_CLIENT;
+    f.core.worlds[0] = false;
+    f.core.worlds[2] = true;
+    const KilnOwner a = f.mod("a");
+    for (int i = 0; i < 200; ++i) {
+        KilnGateHold h = hd(f.cr.field(1), Creatures::key(1), KILN_GATE_PIN, vf(1));
+        KilnHandle out = 0;
+        uint64_t t = 0;
+        f.g->hold(a, &h, &out, &t);
+    }
+    f.turn(KILN_WORLD_CLIENT);
+    check(f.g->stats(0).notices <= 64 && f.g->stats(2).notices <= 64, "notices waiting for a world that never turns stay bounded (" +
+                                                                            std::to_string(f.g->stats(0).notices) + ")");
+}
+
 }  // namespace
 
 int main() {
@@ -1235,6 +1255,7 @@ int main() {
     test_review_txn_bounded();
     test_review_pending_timeout();
     test_review_restore_handles();
+    test_review_notices_bounded();
     test_order_generations();
     test_refusals();
     test_resolve();
