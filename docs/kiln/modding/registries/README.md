@@ -94,7 +94,7 @@ and no one config means the same in every buff, so the registry names two things
   so an edit of those items' speed changes nothing. Since 0.2.0-dev.32's impacts 0.1.1, `impacts.radius` is an impact's size (the radius of
   its sphere, the first sphere of its normal collider: explosions, zones, most projectiles; an impact shaped as a box or a
   capsule reads null) and `impacts.gravity` how strongly gravity pulls it (a factor of the world's: Fireball I's bolt 0.1; only
-  the 59 impacts with a factor of their own have one). Both reach impacts that spawn after the edit; a radius also reaches one
+  the 60 impacts with a factor of their own have one, all but one of them projectiles). Both reach impacts that spawn after the edit; a radius also reaches one
   in the world at its next move.
 
 **An item's own numbers: gems, food, potions, gear bonuses (0.2.0-dev.32, items 0.1.3).** Many of an item's numbers are its impact

@@ -867,7 +867,7 @@ both (below).
   `gravity_calculate_static_modifier` (`0xa1d50`, every step, which scales the entity's `Gravity` by it) and written by
   `airwolf_skill` (template components are never written). A dynamic component is copied from the template into each entity as
   it spawns (docs/re/creatures.md 1.3, the lab of nine such components; LifeTime above), so an impact spawned after an edit gets
-  the new factor, and one in the world keeps its own. 59 templates hold one (the Fireball projectile 0.1).
+  the new factor, and one in the world keeps its own. 60 of the impacts hold one on f0d824be (59 projectiles and one area, `game:vfx_player_icendiary_grenade_fuse`; the J1c lab's values export; the Fireball projectile 0.1).
 
 **The launch [dis] [data].** A spawn event with an empty template spawns the used item's (or the ammunition's) `placedEntity` at its
 `equipment.placedEntityLocalSpawnVelocity` (`ItemInfo+0x430`), read by actor_spawn_entity at each spawn (§2, "What an empty

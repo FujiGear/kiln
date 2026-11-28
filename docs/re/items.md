@@ -987,12 +987,12 @@ the kind. Each config with a `locaTag` has one `uiValues` row (FNV-1a of the tag
 | `bonus.health` / `stamina` / `mana` | `0x9d74c0c0` / `0x6fcbc14e` / `0xcdfaf8a5` (Health_Max_Adder, Stamina_Max_Adder, Mana_Max_Adder) | Sint32 | 176 / 154 / 107: food, rings, armour |
 | `bonus.healthRegen` / `staminaRegen` / `manaRegen` | `0xc24ecbbb` / `0xa22ca171` / `0x4e133b42` | Sint32 (staminaRegen: one float, a boot armour) | 102 / 141 / 174 |
 | `bonus.meleeDamage` / `rangedDamage` / `magicDamage` | `0x0f614860` / `0xc0d6755c` / `0x4bf0438d` | float (a share) | 29 / 34 / 19 |
-| `restore.health` | `0xbbe4bf53` (HealthChange) | Sint32 on the health potions; the six heal-over-time ones (`_..._HoT`) hold it twice, a Sint32 and a float, and Kiln's field is the first: the float on T2_T3, T5, T6 and T7, the Sint32 on T1 and T4 (the record's 8 Sint32 entries are the 6 potions and those 2). Which of the two their heal reads is not traced (impact_initialize logs a type mismatch for a config whose type is not the program variable's) | 20 |
+| `restore.health` | `0xbbe4bf53` (HealthChange) | Sint32 on the health potions; the six heal-over-time ones (`_..._HoT`) hold it twice, a Sint32 and a float, and Kiln's field is the first: the float on T2_T3, T5, T6 and T7, the Sint32 on T1 and T4 (the record's 8 Sint32 entries are the 6 potions and those 2). Which of the two their heal reads is not traced (impact_initialize logs a type mismatch for a config whose type is not the program variable's) | 14 items (20 configs) |
 | `restore.mana` | `0x6c5a64fb` (ManaChange) | Sint32 | 10 mana potions |
 | `restore.healthShare` | `0x703d61ca` (HealPercentage) | float (a share) | 4 bandages |
 | `restore.manaGain` | `0xec54a581` (ManaGain) | float on the 5 mana-over-time potions, Sint32 on the 8 mana leech beam spells | 13 |
 | `bonus.movement` | `0x65d4559d` (MovementMod) | float (a share) | the bad butter, a gem, two test items |
-| `bonus.attribute` | `0x0a0c87e7` (Value, beside an AttributeReferenceConfig naming the attribute) | Sint32 on the attribute flasks, float on armour | 19 |
+| `bonus.attribute` | `0x0a0c87e7` (Value, beside an AttributeReferenceConfig naming the attribute) | Sint32 on the attribute flasks, float on armour | 20 (the record: 17 float, 3 Sint32) |
 | `gem.debuffDamageMod` | `0x854ea8fa` (AttackMod) | float | the Gems of Bleeding and Burning |
 | `staminaCost` (dev.31) | `0x727d7f78` | Sint32 on 46 items, **ScaledSint32 on 2** (`Ability_Jump_*_Submerged`: value 0, scale 0.1 / 0.25, function Percentage) | 48 |
 

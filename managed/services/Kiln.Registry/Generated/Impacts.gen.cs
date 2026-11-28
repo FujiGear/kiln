@@ -33,7 +33,7 @@ public sealed partial class ImpactEntry : IRegistryEntry
     [RegistryField("impacts.radius", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public double Radius { get => RegistryCells.Double(_c, ImpactFields.Radius, _i); set => RegistryCells.Set(_c, ImpactFields.Radius, _i, value); }
 
-    /// <summary>How strongly gravity pulls a projectile, as a factor of the world's gravity (0: it flies straight, 1: it falls like a thrown stone). Only impacts with a gravity factor of their own have one (59 on this game build, most of them projectiles; others read null and refuse an edit). Impacts that spawn after the edit get it; one already in the world keeps its own.</summary>
+    /// <summary>How strongly gravity pulls a projectile, as a factor of the world's gravity (0: it flies straight, 1: it falls like a thrown stone). Only impacts with a gravity factor of their own have one (60 on this game build, all but one of them projectiles; others read null and refuse an edit). Impacts that spawn after the edit get it; one already in the world keeps its own.</summary>
     [RegistryField("impacts.gravity", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public double Gravity { get => RegistryCells.Double(_c, ImpactFields.Gravity, _i); set => RegistryCells.Set(_c, ImpactFields.Gravity, _i, value); }
 }
