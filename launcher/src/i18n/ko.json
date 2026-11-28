@@ -2739,6 +2739,7 @@
       "defaultGame": "기본 게임",
       "firstFound": "처음 찾은 게임",
       "savesKeep": "보관할 세이브 백업 수",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "게임별.",
       "keepVersions": "보관할 이전 버전 수",
       "keepVersionsHint": "모드별로, 업데이트할 때 이전 버전과 그때의 설정을 보관해 모드 메뉴의 되돌리기에 씁니다. 0이면 보관하지 않습니다.",
@@ -2823,7 +2824,12 @@
       "addFolder": "폴더 추가",
       "forgetAsk": "이 게임을 잊을까요?",
       "forgetMessage": "런처의 기록만 지웁니다. 게임 폴더와 Kiln은 그대로 둡니다.",
-      "startTip": "Kiln이 이 게임을 시작하는 방법: Steam으로, 또는 직접"
+      "startTip": "Kiln이 이 게임을 시작하는 방법: Steam으로, 또는 직접",
+      "steamcmdPath": "현재: PATH의 steamcmd",
+      "steamcmdUses": "현재: {path}",
+      "steamcmdSaved": "SteamCMD 위치를 저장했습니다.",
+      "steamcmdCleared": "런처가 다시 PATH의 steamcmd를 씁니다.",
+      "steamcmdClear": "PATH 사용"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3036,7 +3042,11 @@
       "noMarkers": "마커 데이터 없음"
     },
     "typeToConfirm": "모드 이름을 입력해서 제거",
-    "typeToConfirmHint": "꺼짐: 제거를 한 번 누르면 모드가 제거됩니다. 제거(Kiln), 프로필, 서버, 백업은 항상 확인을 묻습니다."
+    "typeToConfirmHint": "꺼짐: 제거를 한 번 누르면 모드가 제거됩니다. 제거(Kiln), 프로필, 서버, 백업은 항상 확인을 묻습니다.",
+    "rows": {
+      "steamcmd": "전용 서버를 설치하고 업데이트합니다.",
+      "steamcmdMore": "프로그램 또는 그 프로그램이 있는 폴더입니다. Windows에서는 steamcmd.exe, Linux에서는 steamcmd.sh 또는 steamcmd입니다. 저장할 때 런처가 확인하며 다른 것은 실행하지 않습니다. 런처에서만 설정할 수 있습니다. 서버의 웹 패널에는 표시되지만 바꿀 수는 없습니다. 비워 두면 PATH의 steamcmd를 씁니다."
+    }
   },
   "configEditor": {
     "unavailable": "구성을 쓸 수 없음",

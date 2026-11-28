@@ -2739,6 +2739,7 @@
       "defaultGame": "既定のゲーム",
       "firstFound": "最初に見つかったもの",
       "savesKeep": "保持するセーブのバックアップ数",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "ゲームごと。",
       "keepVersions": "保持する以前のバージョン数",
       "keepVersionsHint": "モッドごと、更新時に: 以前のバージョンとその設定を、メニューの「ロールバック」用に保持します。0 で保持しません。",
@@ -2823,7 +2824,12 @@
       "addFolder": "フォルダーを追加",
       "forgetAsk": "このゲームの登録を解除しますか？",
       "forgetMessage": "ランチャーの記録だけが消えます。ゲームフォルダーと Kiln は残ります。",
-      "startTip": "Kiln がこのゲームを起動する方法: Steam 経由、または直接"
+      "startTip": "Kiln がこのゲームを起動する方法: Steam 経由、または直接",
+      "steamcmdPath": "現在: PATH 上の steamcmd",
+      "steamcmdUses": "現在: {path}",
+      "steamcmdSaved": "SteamCMD の場所を保存しました。",
+      "steamcmdCleared": "ランチャーは再び PATH 上の steamcmd を使います。",
+      "steamcmdClear": "PATH を使う"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3036,7 +3042,11 @@
       "noMarkers": "マーカーデータなし"
     },
     "typeToConfirm": "モッドを削除するときに名前を入力",
-    "typeToConfirmHint": "オフ: モッドの削除は「削除」を 1 回クリックするだけです。アンインストール、プロファイル、サーバー、バックアップは常に確認します。"
+    "typeToConfirmHint": "オフ: モッドの削除は「削除」を 1 回クリックするだけです。アンインストール、プロファイル、サーバー、バックアップは常に確認します。",
+    "rows": {
+      "steamcmd": "専用サーバーのインストールと更新に使います。",
+      "steamcmdMore": "プログラム本体、またはそれがあるフォルダー（Windows では steamcmd.exe、Linux では steamcmd.sh または steamcmd）。保存時にランチャーが確認し、それ以外は実行しません。設定できるのはランチャーだけです。サーバーの Web パネルには表示されますが、変更はできません。空欄: PATH 上の steamcmd。"
+    }
   },
   "configEditor": {
     "unavailable": "設定を利用できません",

@@ -1,7 +1,8 @@
 //! Tauri commands: server. Names and arguments: docs/kiln/launcher/contracts.md section 9.
 //! Dedicated servers: kiln_manage::server (instances, run, settings, mods, backups, query) and the server side of
 //! modpacks (kiln_manage::modpack build/publish). Long operations are tasks (`kiln://task`); a start/stop also emits
-//! `kiln://server` with the new status.
+//! `kiln://server` with the new status. Starts, stops and restarts go through crate::supervise (0.2.0-dev.31.31: the
+//! launcher brings its servers back after a requested restart or a crash, never after a Stop).
 //!
 //! Console: `server_console_open(serverId, maxLines)` returns the last
 //! lines of the server's output (kiln_manage::server::console: the capture file of a windowless start, else the game
@@ -52,7 +53,12 @@ pub async fn server_import(dir: String, name: String) -> Result<ServerInstance, 
 
 #[tauri::command]
 pub async fn server_remove(server_id: String, delete_files: bool) -> Result<(), Error> {
-    blocking(move || instance::remove(&server_id, delete_files)).await
+    blocking(move || {
+        instance::remove(&server_id, delete_files)?;
+        crate::supervise::forget(&server_id);
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -74,17 +80,17 @@ fn run_task(app: &AppHandle, kind: &str, verb: &str, server_id: String, f: fn(&S
 
 #[tauri::command]
 pub async fn server_start(app: AppHandle, server_id: String) -> Result<TaskId, Error> {
-    Ok(run_task(&app, "server_start", "Starting", server_id, kiln_manage::server::run::start))
+    Ok(run_task(&app, "server_start", "Starting", server_id, crate::supervise::start))
 }
 
 #[tauri::command]
 pub async fn server_stop(app: AppHandle, server_id: String) -> Result<TaskId, Error> {
-    Ok(run_task(&app, "server_stop", "Stopping", server_id, kiln_manage::server::run::stop))
+    Ok(run_task(&app, "server_stop", "Stopping", server_id, crate::supervise::stop))
 }
 
 #[tauri::command]
 pub async fn server_restart(app: AppHandle, server_id: String) -> Result<TaskId, Error> {
-    Ok(run_task(&app, "server_restart", "Restarting", server_id, kiln_manage::server::run::restart))
+    Ok(run_task(&app, "server_restart", "Restarting", server_id, crate::supervise::restart))
 }
 
 #[tauri::command]

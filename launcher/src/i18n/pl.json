@@ -2907,6 +2907,7 @@
       "defaultGame": "Domyślna gra",
       "firstFound": "Pierwsza znaleziona",
       "savesKeep": "Ile kopii zapisów trzymać",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Dla każdej gry.",
       "keepVersions": "Ile wcześniejszych wersji trzymać",
       "keepVersionsHint": "Dla każdego moda, przy aktualizacji: jego wcześniejsza wersja i jej ustawienia, do przywrócenia w jego menu. 0 nie trzyma żadnej.",
@@ -2991,7 +2992,12 @@
       "addFolder": "Dodaj folder",
       "forgetAsk": "Zapomnieć tę grę?",
       "forgetMessage": "Znika tylko wpis w launcherze. Folder gry i Kiln zostają.",
-      "startTip": "Jak Kiln uruchamia tę grę: przez Steam albo bezpośrednio"
+      "startTip": "Jak Kiln uruchamia tę grę: przez Steam albo bezpośrednio",
+      "steamcmdPath": "Teraz: steamcmd z PATH.",
+      "steamcmdUses": "Teraz: {path}",
+      "steamcmdSaved": "Zapisano lokalizację SteamCMD.",
+      "steamcmdCleared": "Launcher znowu używa steamcmd z PATH.",
+      "steamcmdClear": "Użyj PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3207,7 +3213,11 @@
       "noMarkers": "brak danych znaczników"
     },
     "typeToConfirm": "Wpisz nazwę moda, aby go usunąć",
-    "typeToConfirmHint": "Wyłączone: usunięcie moda to jedno kliknięcie Usuń. Odinstalowanie, profile, serwery i kopie zawsze pytają."
+    "typeToConfirmHint": "Wyłączone: usunięcie moda to jedno kliknięcie Usuń. Odinstalowanie, profile, serwery i kopie zawsze pytają.",
+    "rows": {
+      "steamcmd": "Instaluje i aktualizuje twoje serwery dedykowane.",
+      "steamcmdMore": "Program albo folder, w którym się znajduje: steamcmd.exe w Windows, steamcmd.sh lub steamcmd w Linuksie. Launcher sprawdza go przy zapisie i nie uruchamia niczego innego. Ustawia go tylko launcher: panel webowy serwera go pokazuje, ale nie może go zmienić. Puste: steamcmd z PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Konfiguracje niedostępne",

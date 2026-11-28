@@ -1348,7 +1348,21 @@ const handlers: Record<string, Handler> = {
   app_desktop_set: (a) => (desktop = { ...desktop, on: !!a.on, installed: !!a.on, foreign: false }),
   app_locales: () => ({ dir: `${mockDataDir()}/locales`, files: [], errors: [] }),
   app_settings_get: () => settings,
-  app_settings_set: (a) => (settings = { ...(a.settings as LauncherSettings) }),
+  // the SteamCMD location as kiln_manage::server::steamcmd::check_program answers (an absolute path to steamcmd.exe,
+  // steamcmd.sh or steamcmd, or the folder that holds steamcmd.sh: kept as that program); empty: steamcmd on PATH
+  app_settings_set: (a) => {
+    const next = { ...(a.settings as LauncherSettings) };
+    const p = next.steamcmdPath?.trim();
+    if (!p) next.steamcmdPath = undefined;
+    else {
+      if (!/^(\/|[A-Za-z]:[\\/])/.test(p)) reject("invalid_argument", `${p} is not an absolute path`);
+      const name = p.split(/[\\/]/).pop() ?? "";
+      if (!/\./.test(name)) next.steamcmdPath = /^steamcmd$/i.test(name) ? p : `${p.replace(/[\\/]+$/, "")}/steamcmd.sh`;
+      else if (/^steamcmd\.(sh|exe)$/i.test(name)) next.steamcmdPath = p;
+      else reject("invalid_argument", `${name} is not SteamCMD: pick steamcmd.sh or steamcmd`);
+    }
+    return (settings = next);
+  },
   app_open_path: (a) => { openedPaths.push(S(a.path)); return null; },
   app_open_url: (a) => { if (!S(a.url).startsWith("https://")) reject("refused", "Only https links open."); openedUrls.push(S(a.url)); return null; },
   // the Discord app is "installed" with ?discordapp=1 (kiln_manage::community::open: the app link, else the web link)

@@ -1655,7 +1655,11 @@ launcher before dev.29 drops the field when it saves its settings, and dev.29 th
 "Rolling back an update"), language?: string (dev.29: the launcher's language, "system" or absent = the system's,
 else a tag such as "zh-CN"; [translating.md](../translating.md)), preview?: string[] (dev.29: previews of unfinished
 features by name, set by hand with the launcher closed and kept by every save; none is used in 0.2.0-dev.29.18 (the
-upscaler files are out of preview); left out while empty)}` (`checkUpdates`, never used, is gone;
+upscaler files are out of preview); left out while empty), steamcmdPath?: string (0.2.0-dev.31.31: Settings > Game & Kiln >
+SteamCMD, the SteamCMD that installs and updates the dedicated servers; `app_settings_set` checks it without running it
+(`kiln_manage::server::steamcmd::check_program`: an absolute path to steamcmd.exe on Windows, steamcmd.sh or steamcmd
+elsewhere, or the folder that holds it, kept as the program's path) and refuses anything else; absent: `steamcmd` on
+PATH; [servers.md](servers.md) "Supervision")}` (`checkUpdates`, never used, is gone;
 readers ignore it), `UpdateStatus` (`launcher/src-tauri/src/selfupdate/mod.rs`; [releasing.md](releasing.md); `distribution`
 "direct", or in the Nexus build "nexus" with `phase: "disabled"`, `commands/update.rs`),
 `Task {id, kind (the command), title, state: 'queued'|'running'|'done'|'failed'|'canceled', progress: number|null,
