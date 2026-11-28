@@ -48,6 +48,10 @@ test("the line sits inside the window at a small size and wraps instead of overf
   expect(box && button).toBeTruthy();
   expect(button!.x + button!.width).toBeLessThanOrEqual(900);
   expect(box!.x + box!.width).toBeLessThanOrEqual(900);
+  // above the credits card, not over it
+  const credits = await page.locator(".k-card", { has: page.getByRole("heading", { name: "Credits" }) }).boundingBox();
+  expect(credits).toBeTruthy();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(credits!.y);
   await shot(page, "about-support-small");
 });
 
