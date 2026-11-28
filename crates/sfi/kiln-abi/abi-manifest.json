@@ -6544,7 +6544,7 @@
           "size": 104
         }
       },
-      "sha256": "976a03e1a87cb493072cee94a4ece880ff876adccd24a64a78acecf7560b3dc1"
+      "sha256": "768247d6c22bb7641bb85a787e116fe7e5a2ca9600ae5b0e7ade698d4512a424"
     },
     "native/core/abi/services/kiln_skills_client.h": {
       "function_macros": [],
