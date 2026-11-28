@@ -7,9 +7,9 @@ namespace Kiln;
 internal static class TamingCaps
 {
     /// <summary>Kiln.Taming is loaded.</summary>
-    public const string Service = "kiln.taming";
+    public const string Service = Taming.ServiceCapability;
     /// <summary>The server sends owners their attempts' view (channel kiln:taming).</summary>
-    public const string ProgressServer = "taming.progress.server";
+    public const string ProgressServer = TamingClient.ServerCapability;
     /// <summary>Who made a native step (NativeTaming.ObserveCapability).</summary>
     public const string NativeObserve = NativeTaming.ObserveCapability;
 

@@ -100,6 +100,7 @@ public sealed class TamingBlockTests : IDisposable
         low.CommitAfter();
         Assert.Equal(900.0, Assert.Single(_defined).Def.HoldRefunds.TotalSeconds);
         Assert.Equal(900.0, json["holdRefundsSeconds"]!.GetValue<double>());
+        Assert.Equal(TimeSpan.FromSeconds(900), block.HoldRefunds);   // a TimeSpan in C#, seconds in JSON (API-SHAPE-2 C2; INT2)
     }
 
     [Fact]

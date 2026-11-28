@@ -384,7 +384,7 @@ internal sealed class TamingEngine
         if (_begins.TryGetValue((player, requestId), out var seen))
             return seen.Fingerprint == fp ? seen.Result : Refuse(requestId, "RequestConflict: the request id was used for another begin");
         var r = BeginCore(player, target, definition, requestId);
-        if (r.Reason?.StartsWith("TooManyRequests", StringComparison.Ordinal) == true) return r;  // the limit is not this request's answer
+        if (r.Reason?.StartsWith("RateLimited", StringComparison.Ordinal) == true) return r;  // the limit is not this request's answer
         _begins[(player, requestId)] = (fp, r);
         _beginOrder.Enqueue((player, requestId));
         while (_beginOrder.Count > MaxTombstones) _begins.Remove(_beginOrder.Dequeue());
@@ -393,7 +393,7 @@ internal sealed class TamingEngine
 
     private TamingResult BeginCore(PlayerRef player, EntityRef target, string definition, Guid requestId)
     {
-        if (RateLimited(player)) return Refuse(requestId, "TooManyRequests: 10 a second");
+        if (RateLimited(player)) return Refuse(requestId, "RateLimited: 10 a second");
         if (!_defs.TryGetValue(definition, out var entry)) return Refuse(requestId, $"DefinitionUnknown: {definition}");
         var def = entry.Def;
         if (_world.Owner(player, out var why) is not { } owner) return Refuse(requestId, why ?? "OwnerOffline: the player is not in game");
@@ -461,8 +461,8 @@ internal sealed class TamingEngine
             return seen.Fingerprint == fp ? seen.Task : Task.FromResult(Refuse(rid, "RequestConflict: the request id was used for another action"));
         if (_tombstones.Contains(id) && a is null) return Task.FromResult(Refuse(rid, "AttemptClosed: the attempt is over"));
         if (Check(a, player, rid, out var owner) is { } bad) return Task.FromResult(bad);
-        if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(rid, "TooManyRequests: 256 requests for this attempt"));
-        if (RateLimited(player)) return Task.FromResult(Refuse(rid, "TooManyRequests: 10 a second"));
+        if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(rid, "RateLimited: 256 requests for this attempt"));
+        if (RateLimited(player)) return Task.FromResult(Refuse(rid, "RateLimited: 10 a second"));
         var task = AdvanceCore(a, owner, rid, token, selection);
         a.Replay[rid] = (fp, task);
         return task;
@@ -758,8 +758,8 @@ internal sealed class TamingEngine
             return seen.Fingerprint == fp ? seen.Task : Task.FromResult(Refuse(request.RequestId, "RequestConflict: the request id was used for another action"));
         if (_tombstones.Contains(id) && a is null) return Task.FromResult(Refuse(request.RequestId, "AttemptClosed: the attempt is over"));
         if (Check(a, player, request.RequestId, out var owner) is { } bad) return Task.FromResult(bad);
-        if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(request.RequestId, "TooManyRequests: 256 requests for this attempt"));
-        if (RateLimited(player)) return Task.FromResult(Refuse(request.RequestId, "TooManyRequests: 10 a second"));
+        if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(request.RequestId, "RateLimited: 256 requests for this attempt"));
+        if (RateLimited(player)) return Task.FromResult(Refuse(request.RequestId, "RateLimited: 10 a second"));
         Task<TamingResult> task;
         if (a.State != TamingState.AwaitingCommit) task = Task.FromResult(Refuse(request.RequestId, $"WrongState: the attempt is {a.State}", View(a)));
         else if (token.StepChallenge != a.Challenge || token.ExpectedRevision != a.Revision || token.StepIndex != a.Completed)
@@ -806,7 +806,7 @@ internal sealed class TamingEngine
             return seen.Fingerprint == fp ? seen.Task : Task.FromResult(Refuse(request.RequestId, "RequestConflict: the request id was used for another action"));
         if (_tombstones.Contains(id) && a is null) return Task.FromResult(Refuse(request.RequestId, "AttemptClosed: the attempt is over"));
         if (Check(a, player, request.RequestId, out _) is { } bad) return Task.FromResult(bad);
-        if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(request.RequestId, "TooManyRequests: 256 requests for this attempt"));
+        if (a!.Replay.Count >= MaxReceiptsPerAttempt) return Task.FromResult(Refuse(request.RequestId, "RateLimited: 256 requests for this attempt"));
         Task<TamingResult> task;
         if (Terminal(a.State)) task = Task.FromResult(Refuse(request.RequestId, $"AttemptClosed: the attempt is {a.State}", View(a)));
         else if (token is not null && token.StepChallenge != a.Challenge) task = Task.FromResult(Refuse(request.RequestId, "StaleStep: the token is not the attempt's current one", View(a)));

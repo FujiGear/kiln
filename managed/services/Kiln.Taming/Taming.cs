@@ -28,7 +28,7 @@ namespace Kiln;
 /// gave (<see cref="TamingProgress.Token"/>: the server's challenge, the revision, the step). The same request again is
 /// the same answer and never a second cost; another action under a used id is <c>RequestConflict</c>; an old token under
 /// a new id is <c>StaleStep</c>. A player may make 10 requests a second and an attempt keeps 256 request ids
-/// (<c>TooManyRequests</c>).</para>
+/// (<c>RateLimited</c>).</para>
 /// <para>Errors: a bad argument throws <see cref="ArgumentException"/>; an off capability throws
 /// <see cref="KilnUnavailableException"/> naming it; a refusal is <c>Ok = false</c> with its reason and receipts, and a refusal
 /// changes nothing the reason does not say. The reason's first word is a value, <see cref="TamingResult.Refusal"/>
@@ -67,6 +67,10 @@ public static class Taming
     /// names a pet, feed or tool steps with wear, or native steps needs the capabilities of those services too (see
     /// <see cref="Begin"/>). Ask with <c>Capabilities.Is(Taming.Capability)</c> before offering taming to a player.</summary>
     public const string Capability = "taming.steps";
+
+    /// <summary>The capability of Kiln.Taming itself: <c>"kiln.taming"</c>, on wherever the service is loaded. Definitions need it
+    /// (<see cref="Define"/>, <see cref="DefineJson"/>). Since 0.2.0-dev.32.</summary>
+    public const string ServiceCapability = "kiln.taming";
 
     /// <summary>True when attempts can run here: the capability <see cref="Capability"/> is on, which is while a server world
     /// runs. False on a joined client, and on a server before its world starts. Any thread.</summary>
@@ -174,7 +178,7 @@ public static class Taming
     /// definition's creatures, or a native step has no tameable wild animal), <c>OutOfRange</c>, <c>Busy</c> (another
     /// attempt claims the target), <c>Capacity</c> (512 attempts run in this world, or the character has no room for the pet:
     /// <see cref="PetLimits.RetainedPerCharacter"/>), <c>RefusedByMod</c> (a mod's <see cref="TamingBeginningEvent"/>),
-    /// <c>RequestConflict</c>, <c>TooManyRequests</c>, and, for a definition that names a pet, <c>NoCharacter</c> (the player's
+    /// <c>RequestConflict</c>, <c>RateLimited</c>, and, for a definition that names a pet, <c>NoCharacter</c> (the player's
     /// character is not known: account-only players cannot own pets) or <c>DefinitionUnknown</c> (no such pet
     /// definition).</returns>
     /// <exception cref="ArgumentException">No player, no target, an empty definition id, an empty request id, or a request
@@ -226,7 +230,7 @@ public static class Taming
     /// <see cref="Retry"/>), <c>Refused</c> (the cost was refused, e.g. the slot changed before the cost ran: the receipt's
     /// <see cref="CostRefusal"/> says why, nothing was taken; or the tame was refused for good), <c>UncertainCommit</c> (a cost
     /// may or may not have been paid: the attempt fails and never refunds it), <c>PartialCostCommitted</c> (less than the
-    /// step's cost moved: the attempt fails) and <c>TooManyRequests</c>; a refusal before the cost runs takes nothing and
+    /// step's cost moved: the attempt fails) and <c>RateLimited</c>; a refusal before the cost runs takes nothing and
     /// leaves the token valid.</returns>
     /// <exception cref="ArgumentException">An empty request id, a request without the token of the last answer, or a selection
     /// of the wrong shape for the step.</exception>

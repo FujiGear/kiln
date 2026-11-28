@@ -303,7 +303,7 @@ Kiln.TamingRefusal.StaleStep = 8 -> Kiln.TamingRefusal
 Kiln.TamingRefusal.Tamed = 33 -> Kiln.TamingRefusal
 Kiln.TamingRefusal.TemplateMismatch = 15 -> Kiln.TamingRefusal
 Kiln.TamingRefusal.Threshold = 13 -> Kiln.TamingRefusal
-Kiln.TamingRefusal.TooManyRequests = 10 -> Kiln.TamingRefusal
+Kiln.TamingRefusal.RateLimited = 10 -> Kiln.TamingRefusal
 Kiln.TamingRefusal.UncertainCommit = 28 -> Kiln.TamingRefusal
 Kiln.TamingRefusal.WorldEnded = 30 -> Kiln.TamingRefusal
 Kiln.TamingRefusal.WrongState = 20 -> Kiln.TamingRefusal
@@ -655,3 +655,6 @@ Kiln.TamingAttemptView.HeldRefunds.get -> int
 Kiln.TamingAttemptView.HeldRefunds.init -> void
 Kiln.TamingOwnerView.TamingOwnerView(ulong WorldEpoch, ulong CharacterSession, ulong Sequence, System.Collections.Generic.IReadOnlyList<Kiln.TamingAttemptView!>! Attempts) -> void
 Kiln.TamingAttemptView.StepChallenge.init -> void
+Kiln.TamingAttemptView.Token.get -> Kiln.TamingToken!
+const Kiln.Taming.ServiceCapability = "kiln.taming" -> string!
+const Kiln.TamingClient.ServerCapability = "taming.progress.server" -> string!

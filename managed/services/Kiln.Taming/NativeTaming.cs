@@ -49,8 +49,9 @@ public sealed record NativeTamingState(EntityId Creature, bool Tameable, int Pro
     /// <summary>Who made the step that tamed it (the last counted step before the farm transformation): the player the
     /// game's own state named for that step while Kiln watched it (<see cref="NativeTaming.ObserveCapability"/>, docs/re/taming.md
     /// 9); null while it is not tamed, when Kiln did not watch it, or when the step had no player (a raw write, a startle
-    /// back and forth). The game itself keeps no owner: a mod that needs one decides with this. Since 0.2.0-dev.32.</summary>
-    [RequiresCapability(NativeTaming.ObserveCapability)]
+    /// back and forth), or the player a mod named for that step (<see cref="NativeTaming.PetStep(EntityId, PlayerRef)"/>, which
+    /// names its player also where <c>taming.native_observe</c> is off). The game itself keeps no owner: a mod that needs one
+    /// decides with this. Since 0.2.0-dev.32.</summary>
     public PlayerRef? TamedBy { get; init; }
 
     /// <summary>Who made its latest counted step, as <see cref="TamedBy"/> reads it; null when unknown. Since 0.2.0-dev.32.</summary>
@@ -113,7 +114,8 @@ public sealed class NativeTamingProgressEvent : KilnEvent
 }
 
 /// <summary>The game tamed an animal (it became a farm animal with IsTame). Posted on the server tick when Kiln's watch
-/// sees it. Not cancelable. Who tamed it is not known (<see cref="NativeTamingState.TamedBy"/>). Since 0.2.0-dev.32.</summary>
+/// sees it. Not cancelable. Who made its steps: <see cref="TamedBy"/> and <see cref="StepsBy"/> (null and empty when Kiln did
+/// not see them). Since 0.2.0-dev.32.</summary>
 [ServerOnly]
 public sealed class NativeTamedEvent : KilnEvent
 {

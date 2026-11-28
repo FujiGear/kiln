@@ -44,6 +44,11 @@ public sealed record TamingAttemptView
     public IReadOnlyList<TamingCostView> Spent { get; init; } = [];
     /// <summary>Refunds Kiln holds for this owner's return (<see cref="TamingDefinition.HoldRefunds"/>).</summary>
     public int HeldRefunds { get; init; }
+
+    /// <summary>The token a request made on this view names (<c>TamingRequest.New(view.Token)</c>), as
+    /// <see cref="TamingProgress.Token"/> gives it: a request made on a view the attempt moved on from is <c>StaleStep</c>.
+    /// Since 0.2.0-dev.32.</summary>
+    public TamingToken Token => new(StepChallenge, Revision, CompletedSteps);
 }
 
 /// <summary>An owner's whole view of their taming attempts, as one snapshot. Since 0.2.0-dev.32.</summary>
@@ -347,6 +352,10 @@ public static class TamingClient
 {
     /// <summary>The capability: this game reads its own taming view.</summary>
     public const string Capability = "taming.progress.client";
+
+    /// <summary>The server's capability: <c>"taming.progress.server"</c>, on where a server world runs with Kiln.Network and
+    /// sends each owner the view of their attempts (channel <c>kiln:taming</c>). Since 0.2.0-dev.32.</summary>
+    public const string ServerCapability = "taming.progress.server";
 
     private static readonly TamingViewCache Cache = new();
     private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();

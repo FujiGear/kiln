@@ -345,7 +345,7 @@ public sealed record TamingChoicesResult(bool Ok, string? Reason, TamingToken? T
 /// <c>BodyGone</c>, <c>TemplateMismatch</c>, <c>DefinitionUnknown</c>, <c>Capacity</c>, <c>DefinitionInUse</c>,
 /// <c>CommitDeferred</c>, <c>AttemptClosed</c>, <c>Expired</c>, <c>UncertainCommit</c>, <c>PartialCostCommitted</c>,
 /// <c>Canceled</c> (the attempt was canceled meanwhile), <c>RefusedByMod</c> (a mod's handler refused), <c>NativePending</c>
-/// (the game has not counted the native steps yet), <c>TooManyRequests</c>, <c>Refused</c> (the cost or the bind was refused;
+/// (the game has not counted the native steps yet), <c>RateLimited</c>, <c>Refused</c> (the cost or the bind was refused;
 /// its reason follows). Null when <paramref name="Ok"/>.</param>
 /// <param name="Progress">The attempt after the call; null only when no such attempt exists.</param>
 /// <param name="Pet">The pet the tame made (a definition with <see cref="TamingDefinition.Pet"/>), as it was made; null

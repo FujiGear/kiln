@@ -175,8 +175,8 @@ Kiln.TamingBlock.Steps.get -> System.Collections.Generic.IReadOnlyList<Kiln.Tami
 Kiln.TamingBlock.Steps.init -> void
 Kiln.TamingBlock.SummonPet.get -> bool
 Kiln.TamingBlock.SummonPet.init -> void
-Kiln.TamingBlock.HoldRefundsSeconds.get -> double
-Kiln.TamingBlock.HoldRefundsSeconds.init -> void
+Kiln.TamingBlock.HoldRefunds.get -> System.TimeSpan
+Kiln.TamingBlock.HoldRefunds.init -> void
 Kiln.TamingBlock.TamingBlock() -> void
 Kiln.TamingBlock.Was.get -> string?
 Kiln.TamingBlock.Was.init -> void

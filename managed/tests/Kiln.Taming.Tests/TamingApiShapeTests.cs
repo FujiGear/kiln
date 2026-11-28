@@ -155,15 +155,14 @@ public sealed class TamingApiShapeTests
         Assert.Equal(TamingRefusal.AttemptClosed, Done(f.Engine.Cancel(f.A, p.Id, TamingRequest.New())).Refusal);
     }
 
-    // ---- A9: NativeTamingState.TamedBy is filled only once native attribution is on (taming.native_observe) ----
+    // ---- A9: NativeTamingState.TamedBy is an init Kiln fills (TAME-2 proved attribution: see the INT2 theory below) ----
 
     [Fact]
-    public void TamedBy_names_its_capability_and_is_set_by_Kiln_only()
+    public void TamedBy_is_an_init_Kiln_fills_and_null_when_unknown()
     {
         Assert.Equal("taming.native_observe", NativeTaming.ObserveCapability);
         var prop = typeof(NativeTamingState).GetProperty(nameof(NativeTamingState.TamedBy))!;
-        Assert.Contains(prop.GetCustomAttributes<RequiresCapabilityAttribute>(), a => a.Name == NativeTaming.ObserveCapability);
-        Assert.NotNull(prop.SetMethod);   // an init the watch fills once attribution is proven (TAME-2), never a constant null
+        Assert.NotNull(prop.SetMethod);   // an init the watch fills (TAME-2), never a constant null
         var s = new NativeTamingState(new EntityId(5), true, 3, 3, NativeTamingPhase.Tamed, EntityId.None, Guid.Empty, 10, TimeSpan.FromSeconds(8));
         Assert.Null(s.TamedBy);
     }
@@ -240,4 +239,63 @@ public sealed class TamingApiShapeTests
         Assert.Equal(typeof(TamingDefinitionResult), typeof(Taming).GetMethod(nameof(Taming.Define))!.ReturnType);
         Assert.Equal(TamingRefusal.DefinitionInUse, new TamingDefinitionResult(false, "DefinitionInUse: x", null).Refusal);
     }
+
+    // ---- INT2: round 2 (TAME-2) in API-SHAPE-2's shape ----
+
+    [Fact]
+    public void Rate_limiting_is_RateLimited_as_in_Kiln_Pets()
+    {
+        Assert.True(Enum.TryParse<TamingRefusal>("RateLimited", out var limited) && Enum.IsDefined(limited));
+        Assert.False(Enum.TryParse<TamingRefusal>("TooManyRequests", out _));
+        Assert.Equal(TamingRefusal.RateLimited, new TamingResult(false, "RateLimited: 10 a second", null, null, Guid.NewGuid(), false, []).Refusal);
+        Assert.Equal(PetRefusal.RateLimited.ToString(), TamingRefusal.RateLimited.ToString());
+    }
+
+    [Fact]
+    public void Every_row_Kiln_Taming_reports_has_a_public_capability_name()
+    {
+        static HashSet<string> Literals(IEnumerable<Type> types, BindingFlags flags) =>
+            types.SelectMany(t => t.GetFields(flags | BindingFlags.Static)).Where(f => f.IsLiteral && f.FieldType == typeof(string))
+                .Select(f => (string)f.GetRawConstantValue()!).ToHashSet();
+        var rows = Literals([typeof(TamingCaps)], BindingFlags.Public | BindingFlags.NonPublic);
+        var names = Literals(typeof(Taming).Assembly.GetExportedTypes(), BindingFlags.Public);
+        Assert.Contains("taming.progress.server", rows);
+        Assert.Empty(rows.Except(names).Order());
+        Assert.Equal("kiln.taming", Taming.ServiceCapability);
+        Assert.Equal("taming.progress.server", TamingClient.ServerCapability);
+        Assert.Equal("taming.progress.client", TamingClient.Capability);
+    }
+
+    // TamedBy's shape (A9: { get; init; }, null when unknown), one for every read of who made a step: since TAME-2 these carry
+    // data (lab-proven), and a mod's PetStep(creature, by) names its player also where taming.native_observe is off, so none
+    // of them asks for that row (a guard would hide what a mod named); null or empty says "not seen"
+    [Theory]
+    [InlineData(typeof(NativeTamingState), "TamedBy")]
+    [InlineData(typeof(NativeTamingState), "LastStepBy")]
+    [InlineData(typeof(NativeTamingProgressEvent), "By")]
+    [InlineData(typeof(NativeTamedEvent), "TamedBy")]
+    [InlineData(typeof(NativeTamedEvent), "StepsBy")]
+    public void Who_made_a_step_is_a_plain_read_null_when_unknown(Type type, string member)
+    {
+        var p = type.GetProperty(member)!;
+        Assert.Null(p.GetCustomAttribute<RequiresCapabilityAttribute>());
+        Assert.True(p.PropertyType == typeof(PlayerRef?) || p.PropertyType == typeof(IReadOnlyList<PlayerRef>));
+        Assert.NotNull(p.SetMethod);   // init (internal on the events)
+    }
+
+    [Fact]
+    public void An_owners_view_gives_the_token_a_request_names_as_the_progress_does()
+    {
+        var f = new TamingFixture().With(Def(new FeedStep(Bait, 1), new FeedStep(Bait, 1)));
+        var p = f.Begin().Progress!;
+        var view = Assert.Single(f.Engine.ViewsOf(f.A));
+        Assert.Equal(p.Token, view.Token);
+        Assert.True(f.Advance(p, f.Stack(Bait)).Ok);
+        var moved = Assert.Single(f.Engine.ViewsOf(f.A));
+        Assert.Equal(f.Engine.Inspect(p.Id)!.Token, moved.Token);
+        Assert.Equal(TamingRefusal.StaleStep, CancelOn(f, view));   // a request made on the old view is stale
+    }
+
+    private static TamingRefusal CancelOn(TamingFixture f, TamingAttemptView old) =>
+        Done(f.Engine.Cancel(f.A, old.Attempt, TamingRequest.New(old.Token))).Refusal;
 }

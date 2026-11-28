@@ -358,7 +358,9 @@ public sealed class TamingEngineTests
         var f = new TamingFixture().With(FeedTwice());
         for (var i = 0; i < 10; i++) f.Begin(target: new EntityRef(new EntityId(7000 + (uint)i), 1));   // unknown targets: refused, counted
         var id = Guid.NewGuid();
-        Assert.StartsWith("TooManyRequests", f.Begin(id: id).Reason);
+        var limited = f.Begin(id: id);
+        Assert.StartsWith("RateLimited", limited.Reason);   // one word with Kiln.Pets (INT2)
+        Assert.Equal(TamingRefusal.RateLimited, limited.Refusal);
         f.Pass(1.5);
         Assert.True(f.Begin(id: id).Ok);   // the same id, a second later
     }

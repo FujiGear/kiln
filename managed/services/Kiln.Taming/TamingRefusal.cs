@@ -30,8 +30,9 @@ public enum TamingRefusal
     StaleStep = 8,
     /// <summary>The request id was used for another action.</summary>
     RequestConflict = 9,
-    /// <summary>Too many requests: 10 a second per player, 256 per attempt.</summary>
-    TooManyRequests = 10,
+    /// <summary>Rate-limited: 10 requests a second per player, or 256 requests in one attempt (one word with
+    /// <see cref="PetRefusal.RateLimited"/>).</summary>
+    RateLimited = 10,
     /// <summary>The selection is not the owner's slot of the step's item (or holds too few).</summary>
     StaleSelection = 11,
     /// <summary>The player is too far from the target.</summary>
