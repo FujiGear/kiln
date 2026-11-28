@@ -25,6 +25,8 @@ bool guid_parse(const std::string& s, uint8_t out[16]);
 namespace rbtest {
 void balance_type();  // keen::BalancingTable {playerLevelCap u32 +0, skillPointsPerLevel u32 +4}, 8 bytes
 void scene_type();    // keen::SceneResource {flag +0, noBuildZones BlobArray<Zone {min, max WorldPosition, marker u8}> +8, tail +16}
+void template_types();  // keen::ecs::TemplateResource with InventorySetup, InventoryCraftingStock, FuelCraftingStock, Health
+std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps);  // (hash, size, first byte)
 }
 }  // namespace kc
 
@@ -577,6 +579,108 @@ void bridge_write() {
     out.clear();
     check(boothook::write(rb.key, rb.type, &bytes, rb, &out, &notes) == 0 && out.size() == 1 && !out[0].ok && !out[0].why.empty(), "a member that is not there: not written, with why: " + (out.empty() ? "" : out[0].why));
 }
+// ---- dev.32 R3c: storage.craftingStock through the boot back-end: the template gains (zeroed) or loses the crafting stock
+// component on the copy; only a template with an inventory can be given it (regmap "needs"); the value it has: nothing written ----
+void bridge_has_component(const std::string& dir) {
+    kc::rbtest::template_types();
+    std::vector<std::string> errs;
+    map::RegMap rm;
+    check(map::load_dir(dir, "server", "", &rm, &errs), "the regmap loads");
+    const map::RegistryMap& reg = rm.registries.at("storage");
+    const Schema schema = generated_schema();
+    constexpr uint32_t SETUP = 0xc24df82au, STOCK = 0xe41a0d1fu, FUEL = 0x560461c1u, HEALTH = 0x48ea1d2fu;
+    auto holds = [](const std::vector<uint8_t>& b, const char* comp) {
+        json j;
+        std::string w;
+        return model::bytes_member(b.data(), b.size(), "keen::ecs::TemplateResource", comp, &j, &w);
+    };
+    struct Wrote {
+        size_t n = 0;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+    };
+    auto set = [&](std::vector<uint8_t>* b, bool to) {
+        stage::BootResource rb;
+        rb.key = key_of(g(600), "keen::ecs::TemplateResource");
+        rb.type = "keen::ecs::TemplateResource";
+        ChainRow c;
+        c.kind = WriterKind::Registry, c.mod = "stockmod";
+        c.op.set = true, c.op.value = Value::boolean(to);
+        rb.fields.push_back({{"storage", "game:chest", "craftingStock"}, &reg, &reg.rows.at("craftingStock"), *schema.registry("storage")->field("craftingStock"), {c}});
+        Wrote w;
+        w.n = boothook::write(rb.key, rb.type, b, rb, &w.out, &w.notes);
+        return w;
+    };
+    // an ordinary chest made crafting stock: the component is there, zeroed (no area deposits), the list sorted by type name
+    {
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{SETUP, 4, 24}, {HEALTH, 4, 9}});
+        const Wrote w = set(&b, true);
+        json flag;
+        std::string why;
+        check(w.n == 1 && w.out.size() == 1 && w.out[0].ok && w.out[0].written == Value::boolean(true) && holds(b, "InventoryCraftingStock"),
+              "the chest holds the crafting stock component now: " + (w.out.empty() ? std::string("no outcome") : w.out[0].why));
+        check(model::bytes_member(b.data(), b.size(), "keen::ecs::TemplateResource", "InventoryCraftingStock.canReceiveAreaDeposit", &flag, &why) && flag == false,
+              "zeroed: it takes no area deposits until areaDeposit says so: " + flag.dump());
+        check(holds(b, "InventorySetup") && holds(b, "Health"), "its other components stay");
+        check(!w.notes.empty() && w.notes[0].find("gained a component") != std::string::npos, "kiln.log's line says so");
+    }
+    // a Magic chest taken out of the base's stock: the component goes, the rest stays
+    {
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{STOCK, 1, 1}, {SETUP, 4, 24}});
+        const Wrote w = set(&b, false);
+        check(w.n == 1 && w.out.size() == 1 && w.out[0].ok && !holds(b, "InventoryCraftingStock") && holds(b, "InventorySetup"),
+              "the Magic chest no longer holds it: " + (w.out.empty() ? std::string() : w.out[0].why));
+    }
+    // a well (no inventory) cannot be crafting stock: refused in Kiln words, nothing written
+    {
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{FUEL, 1, 0}});
+        const std::vector<uint8_t> was = b;
+        const Wrote w = set(&b, true);
+        check(w.n == 0 && w.out.size() == 1 && !w.out[0].ok && w.out[0].why == "only a container (an entry with an inventory) can be crafting stock" && b == was,
+              "a well is refused, nothing written: " + (w.out.empty() ? std::string() : w.out[0].why));
+        check(w.out[0].why.find("InventorySetup") == std::string::npos, "the refusal names no game type");
+    }
+    // the value the template has: nothing written
+    {
+        std::vector<uint8_t> b = kc::rbtest::template_bytes({{STOCK, 1, 1}, {SETUP, 4, 24}});
+        const std::vector<uint8_t> was = b;
+        const Wrote w = set(&b, true);
+        check(w.n == 0 && w.out.size() == 1 && w.out[0].ok && b == was, "already crafting stock: ok, nothing written");
+    }
+}
+
+// ---- dev.32 R3c: a boot patch's component edits are old-path writes of storage.craftingStock (EMBER's copy of the Magic
+// chest's crafting stock onto a chest: true; a remove: false), below the registry, named in registry.json ----
+void old_component_writes(const std::string& dir) {
+    TreeView view = world();
+    view.add("keen::ecs::TemplateResource", g(410), {{"name", "Prop_Decoration_T1_Storage_24"}, {"components", json::array({{{"$type", "InventorySetup"}}})}});
+    view.add("keen::ecs::TemplateResource", g(411), {{"name", "Prop_Decoration_T1_Storage_24_Magic"},
+                                                     {"components", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", true}},
+                                                                                 {{"$type", "InventorySetup"}}})}});
+    Files files;
+    stage::Runner r(env_of(&view, &files, dir, &sections));
+    boothook::OldDoc copy, remove;
+    copy.mod = "ember", copy.key = "area-deposit-chest", copy.res = key_of(g(410), "keen::ecs::TemplateResource"), copy.type = "keen::ecs::TemplateResource";
+    copy.components = {{'c', "InventoryCraftingStock"}};
+    remove.mod = "hardcore", remove.key = "no-linked-storage", remove.res = key_of(g(411), "keen::ecs::TemplateResource"), remove.type = copy.type;
+    remove.components = {{'-', "InventoryCraftingStock"}, {'-', "Health"}};
+    std::vector<OldWrite> got;
+    r.run([&](model::Model& m) { return got = boothook::old_writes({copy, remove}, m); });
+    auto find = [&](const std::string& id) -> const OldWrite* {
+        for (const OldWrite& w : got)
+            if (w.field.registry == "storage" && w.field.id == id && w.field.field == "craftingStock") return &w;
+        return nullptr;
+    };
+    const OldWrite* c = find("game:prop_decoration_t1_storage_24");
+    const OldWrite* x = find("game:prop_decoration_t1_storage_24_magic");
+    check(c && c->kind == WriterKind::OldPatch && c->who == "ember/area-deposit-chest" && c->op.set && c->op.value == Value::boolean(true),
+          "a copy of the crafting stock component is an older write of craftingStock: true");
+    check(x && x->who == "hardcore/no-linked-storage" && x->op.set && x->op.value == Value::boolean(false), "a remove of it: false");
+    size_t writes = 0;
+    for (const OldWrite& w : got) writes += w.field.registry == "storage" && !w.field.field.empty();
+    check(writes == 2, "a component no field maps (Health) is no field's write: " + std::to_string(writes));
+}
+
 // ---- R3b: the boot back-end gives a "resize" list another length behind the copy (world.noBuildZones), positions in metres ----
 namespace r3b {
 constexpr double kM = 4294967296.0;  // one metre in the game's 32.32 fixed point
@@ -2755,7 +2859,7 @@ int main(int argc, char** argv) {
         {"plan_cache_keys_every_entry_source_member", [&] { plan_cache_keys_every_entry_source_member(dir); }},
         {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
-        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"bridge_has_component", [&] { bridge_has_component(dir); }}, {"old_component_writes", [&] { old_component_writes(dir); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},

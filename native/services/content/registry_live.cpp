@@ -228,6 +228,7 @@ uint32_t gd_section_of(const std::string& registry) {
     if (registry == "skills") return KILN_GD_SKILLS;
     if (registry == "buffs") return KILN_GD_BUFFS;
     if (registry == "abilities") return KILN_GD_SEQUENCES;  // a sequence resource (its first part is the section's entry)
+    if (registry == "storage") return KILN_GD_TEMPLATES;    // dev.32 R3c: a container's template (areaDeposit)
     return 0;
 }
 const char* entry_word(const std::string& registry) {
@@ -238,8 +239,11 @@ const char* entry_word(const std::string& registry) {
     if (registry == "skills") return "skill node";
     if (registry == "buffs") return "buff";
     if (registry == "abilities") return "ability";
+    if (registry == "storage") return "container";
     return "entry";
 }
+// the entries of a registry, said in a refusal ("only some <entries> have one"): its name, or the word for one entry in plural
+std::string entries_word(const std::string& registry) { return registry == "storage" ? "containers" : registry; }
 
 std::string num_key(const std::string& registry, uint32_t num) { return registry + "|" + std::to_string(num); }
 
@@ -345,7 +349,9 @@ Value to_kiln(const Field& f, const rmap::Row* row, const FieldSpec& spec, const
 // field" instead, and kiln.log keeps the member at debug level for maintainers. `name`: the field as mods name it.
 bool encode_kiln(const Field& f, const KilnContentValue& kv, uint8_t* out, std::string* why, const std::string& name) {
     if (encode(f, kv, out, why)) return true;
-    if (!why || f.path.empty()) return false;
+    // a kiln.gamedata slot's field has no member path (gd_value_slot): the encoder's text then has a hole where the member was
+    // ("-1 does not fit  (32-bit ...)", review of R3c): its Kiln words are put in all the same
+    if (!why) return false;
     LOGD("registry (live): %s: %s", name.c_str(), why->c_str());
     const std::string& m = f.path;
     if (why->rfind(m + " is read-only", 0) == 0) *why = "this field is read-only on this game build";
@@ -1060,7 +1066,7 @@ bool section_slot(const std::shared_ptr<Binding>& b, uint32_t section, const std
     LOGD("registry (live): %s: %s (regmap path %s)", b->ref.text().c_str(), why.c_str(), path.c_str());
     if (s->absent) {  // this entry has none (a creature without a size of its own, a perk without a value): only it is refused
         if (g.reading) g.read_absent = true;  // a read of it is null, as the base reads it (registry_live_read)
-        refuse(b->ref, rows, std::string("this ") + entry_word(b->ref.registry) + " has no value of this field (only some " + b->ref.registry + " have one)");
+        refuse(b->ref, rows, std::string("this ") + entry_word(b->ref.registry) + " has no value of this field (only some " + entries_word(b->ref.registry) + " have one)");
     } else
         refuse_mapping(b->ref, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, path);
     return false;
@@ -1385,6 +1391,31 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
             return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
         }
         if (!section_slot(b, section, rows, path, &s)) return;
+        return bind_section_impact(b, s);
+    }
+    if (rw.conv == "impactConfig" && !rw.config.empty()) {
+        // dev.32 R3c, skills.amount / amountPerLevel: a named config of the entry (its value, or ".scaleFactor": a scaled one's
+        // growth). A node without the config, or with a config that has no such member (a simple config has no growth), has no
+        // value of the field: it alone is refused, and a read of it is null, as the base reads it
+        const std::string cfg = config_path(rw.config);
+        const size_t dot = cfg.find('.');
+        auto absent = [&](const std::string& why) {
+            LOGD("registry (live): %s: %s (regmap path %s.%s)", fr.text().c_str(), why.c_str(), member0.c_str(), cfg.c_str());
+            if (g.reading) g.read_absent = true;
+            return refuse(fr, rows, std::string("this ") + entry_word(fr.registry) + " has no value of this field (only some " + entries_word(fr.registry) + " have one)");
+        };
+        if (dot != std::string::npos) {
+            GdValueSlot own, sub;
+            std::string why;
+            if (!gd_value_slot(section, b->entry, rw.paths[0] + "." + cfg.substr(0, dot), &own, &why)) {
+                if (own.absent) return absent(why);
+                return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
+            }
+            if (!gd_value_slot(section, b->entry, rw.paths[0] + "." + cfg, &sub, &why)) return absent(why);  // a config without the member
+        }
+        if (!section_slot(b, section, rows, rw.paths[0] + "." + cfg, &s)) return;
+        if (s.f.ref || s.f.vt == KILN_CV_GUID || s.f.vt == KILN_CV_BOOL)  // a reference, a GUID or a bool is no amount: a mapping this build broke
+            return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build: it is not a number there") + kMappingUpdate, member0);
         return bind_section_impact(b, s);
     }
     if (rw.conv == "list") return bind_section_list(b, section, rm->second, rows);

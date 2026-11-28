@@ -77,7 +77,14 @@ public sealed class RegistryCompatTestMod : Mod
         File.Delete(store);
         // dev.32: the skill nodes kiln.gamedata's store changed (an old skills section, the registry's skills.cost): their cost
         foreach (var node in Content.Skills.Where(e => e.Modified))
+        {
             changed.Add(new JsonObject { ["registry"] = "skills", ["entry"] = node.Name.Replace("skill_", "0x"), ["field"] = "costs", ["value"] = node.GetNumber("costs") });
+            // dev.32 R3c: a node's amount (an old skills section's configValues, the registry's skills.amount) when it changed
+            double? now = null, was = null;
+            try { now = node.GetNumber("configValues.0x0a0c87e7"); was = node.Original("configValues.0x0a0c87e7").AsDouble; } catch (Exception) { }
+            if (now is { } a && was is { } b && a != b)
+                changed.Add(new JsonObject { ["registry"] = "skills", ["entry"] = node.Name.Replace("skill_", "0x"), ["field"] = "amount", ["value"] = a });
+        }
         var touched = new SortedSet<string>(StringComparer.Ordinal);
         string? Single(string type) => Assets.ListResources(Assets.TypeHash(type)).Select(k => k.Guid.ToString()).FirstOrDefault();
         foreach (var c in changed)

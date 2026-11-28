@@ -106,7 +106,7 @@ class SchemaChecks(unittest.TestCase):
                 self.assertEqual(model.errors, [])
                 rg.update_lock(t.root)
                 lock = t.lock()
-                self.assertIn(f", {value}u}},", rg.render_native(model, lock))
+                self.assertIn(f", {value}u, ", rg.render_native(model, lock))
                 self.assertIn(f'["things"] = {value},', rg.render_cs_catalog(model, lock))
                 self.assertIn(f"Edits per call: {value:,}.", rg.render_doc(model, lock, model.registries["things"]))
             finally:
@@ -115,7 +115,7 @@ class SchemaChecks(unittest.TestCase):
         try:
             model = rg.load(t.root)
             rg.update_lock(t.root)
-            self.assertIn(", 4096u},", rg.render_native(model, t.lock()))
+            self.assertIn(", 4096u, ", rg.render_native(model, t.lock()))
             self.assertIn('["things"] = 4096,', rg.render_cs_catalog(model, t.lock()))
             self.assertIn("Edits per call: 4,096. ", rg.render_doc(model, t.lock(), model.registries["things"]))
         finally:
@@ -124,6 +124,37 @@ class SchemaChecks(unittest.TestCase):
             s = copy.deepcopy(MINI)
             s["editsPerCall"] = bad
             self.assertTrue(any("editsPerCall" in e for e in self.errors_of(s)), bad)
+
+    # dev.32 R3c: a registry that takes no entry add or remove says why (entry.addDoc / removeDoc): the native descriptor carries
+    # both into the refusal, the page shows them; Kiln words only, as every doc
+    def test_entry_reasons_are_generated_for_a_registry_without_entry_operations(self):
+        s = copy.deepcopy(MINI)
+        s["entry"] = {"add": False, "addDoc": "Things are the game's own.", "remove": False, "removeDoc": "A saved world needs every thing."}
+        t = Tree(s)
+        try:
+            model = rg.load(t.root)
+            self.assertEqual(model.errors, [])
+            rg.update_lock(t.root)
+            native = rg.render_native(model, t.lock())
+            self.assertIn('"Things are the game\'s own.", "A saved world needs every thing."}', native)
+            doc = rg.render_doc(model, t.lock(), model.registries["things"])
+            self.assertIn("): no. Things are the game's own.", doc)
+            self.assertIn("- Remove: no. A saved world needs every thing.", doc)
+        finally:
+            t.close()
+        t = Tree(MINI)
+        try:
+            model = rg.load(t.root)
+            rg.update_lock(t.root)
+            self.assertIn(', 4096u, "", ""},', rg.render_native(model, t.lock()))
+        finally:
+            t.close()
+        bad = copy.deepcopy(MINI)
+        bad["entry"]["addDoc"] = "The keen::Thing resource."
+        self.assertTrue(any("entry.addDoc" in e for e in self.errors_of(bad)))
+        wrong = copy.deepcopy(MINI)
+        wrong["entry"]["addDoc"] = 3
+        self.assertTrue(any("addDoc" in e for e in self.errors_of(wrong)))
 
     def test_mini_is_valid(self):
         self.assertEqual(self.errors_of(MINI), [])
@@ -764,15 +795,33 @@ class Repository(unittest.TestCase):
                 self.assertIn(f.applies, ("now", "worldLoad", "restart"), f.qualified)
                 self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
         # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive), 0.1.2 since dev.32
-        # round 2 (launch.speed, launch.lift: added fields); balance 0.1.1 since dev.32 (altarsPerFlameLevel up to 255 with
-        # limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1 since dev.32 round 2 (magnitude, tick.interval, length),
-        # buffs 0.1.2 since R2d (configs, the raw map: an added field)
+        # round 2 (launch.speed, launch.lift: added fields) and 0.1.3/0.1.4 since J1c (an item's impact configs); balance 0.1.1
+        # since dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1
+        # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
+        # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.4", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
+                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.4", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
+
+    def test_dev32_r3c_storage_and_skill_values(self):
+        """dev.32 R3c: storage (crafting stock at the start, area deposits at once, water read-only), experimental 0.1.0, no entry
+        operations and each says why; skills 0.1.1 with amount, amountPerLevel (now) and links (read-only)."""
+        m = rg.load(REPO)
+        st = m.registries["storage"]
+        self.assertEqual(st.version, "0.1.0")
+        rows = {r.path: r for r in st.rows}
+        self.assertEqual({p: (r.applies, r.spec.get("readOnly", False), r.spec.get("joinedClient")) for p, r in rows.items()},
+                         {"craftingStock": ("restart", False, "restart"), "areaDeposit": ("now", False, "now"), "water": ("restart", True, "serverOnly")})
+        e = st.doc["entry"]
+        self.assertFalse(e["add"] or e["remove"])
+        self.assertTrue(e.get("addDoc") and e.get("removeDoc"))
+        sk = {r.path: r for r in m.registries["skills"].rows}
+        self.assertEqual((sk["amount"].applies, sk["amountPerLevel"].applies, sk["links"].spec.get("readOnly")), ("now", "now", True))
+        for name in ("skills", "stations", "storage"):
+            self.assertTrue(m.registries[name].doc["entry"].get("addDoc"), name)
 
     def test_dev32_creatures_arsenals_and_perks(self):
         """dev.32 R2a: creatures (with their arsenals) and perks, experimental 0.1.0; pets and taming read a creature's kind,

@@ -441,4 +441,28 @@ public class ProducerTests
         Assert.Equal("whole", Call("RawKindOf", new ContentValue(ContentValueType.Int, 3, 3, Guid.Empty, null)));
         Assert.Equal("time", Call("RawKindOf", new ContentValue(ContentValueType.Time, 0, 0.9, Guid.Empty, null)));
     }
+    [Theory]
+    [InlineData("skills", "keen::SkillTreeResource", true)]
+    [InlineData("storage", "keen::ecs::TemplateResource", false)]
+    public void The_r3c_registries_name_their_resource(string registry, string type, bool shared) =>
+        Assert.Equal((type, shared), ((string, bool))Call("ResourceTypeOf", registry)!);
+
+    // kilnctl takes a fractional probe as the float evidence and as the Sint32 refusal: a whole probe (a scaled config's base 0
+    // probed 1) is passed over for another entry, never written as evidence that proves nothing
+    [Theory]
+    [InlineData(1.0, true)]
+    [InlineData(1.25, false)]
+    [InlineData(-3.0, true)]
+    public void A_whole_probe_is_no_fractional_evidence(double probe, bool whole) =>
+        Assert.Equal(whole, (bool)Call("IsWhole", JsonValue.Create(probe))!);
+
+    // a registry with boot rows (storage) has its boot and read-only rows sampled in the boot generation (registry/proof.cpp);
+    // the live suite takes its live rows only
+    [Theory]
+    [InlineData("live", true, true)]
+    [InlineData("boot", true, false)]
+    [InlineData("none", true, false)]
+    [InlineData("none", false, true)]
+    public void The_live_suite_samples_the_rows_of_its_generation(string backend, bool registryHasBoot, bool sampled) =>
+        Assert.Equal(sampled, (bool)Call("LiveSuiteRow", backend, registryHasBoot)!);
 }

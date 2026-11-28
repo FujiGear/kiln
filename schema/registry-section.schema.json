@@ -1592,7 +1592,9 @@
       "$defs": {
         "field": {
           "enum": [
-            "cost"
+            "cost",
+            "amount",
+            "amountPerLevel"
           ]
         },
         "edit": {
@@ -2738,6 +2740,47 @@
         }
       }
     },
+    "storage": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "craftingStock",
+            "areaDeposit"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the storage registry (docs/kiln/modding/registries/storage.md).",
+          "properties": {
+            "registry": {
+              "const": "storage"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/storage/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
     "edit": {
       "oneOf": [
         {
@@ -2793,6 +2836,9 @@
         },
         {
           "$ref": "#/$defs/impacts/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/storage/$defs/edit"
         }
       ]
     }

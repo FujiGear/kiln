@@ -1,0 +1,80 @@
+## Edit it from a data pack
+
+A container's id is its template's: `game:prop_decoration_t1_storage_24` (an ordinary chest), `game:prop_decoration_t1_storage_24_magic`
+(a Magic chest). Select by id, glob or trait (`"has": ["container"]`; `station` for the production stations).
+
+- `"field": "craftingStock", "op": true` makes a container (any template with an inventory: a chest, a production station, a
+  villager) part of its base's linked storage, so a station's fill and crafting from base storage take from it; `false` takes one
+  out, the game's Magic chests too. It is a restart field: the game decides which placed things are stock when it loads the
+  templates, so the change applies from the next start, to every placed container of the template, also in a saved world. What a
+  container holds stays in it either way. An entry without an inventory (a well) is refused.
+- `"field": "areaDeposit", "op": true`: a crafting stock container takes the quick stack station's area deposits (read at every
+  deposit). A container newly made crafting stock starts with it **off**; a container that is not crafting stock has none (it reads
+  `null` and an edit of it is refused for that entry), so make a container crafting stock and give it area deposits in one section
+  (two edits). A player's own switch on one placed container still decides for that container.
+- `water` is read-only: the wells and water barrels a base's seedling beds and recipes draw water from.
+- A crafting stock container counts for the base whose build zone it stands in; the zone sizes are
+  [balance](balance.md) `buildzoneSizesPerAltarLevel`.
+- No entry add or remove: a new container is a template of its own (a kiln.gamedata clone or a block), made crafting stock here
+  by its id. An older boot resource patch that copies the Magic chest's crafting stock onto a template (EMBER) is an older writer
+  under `craftingStock`; kiln.gamedata's `templates` section's area deposit switch one under `areaDeposit`.
+
+## Edit it from C#
+
+```csharp
+[RegistryEntryPoints(RegistryEntryPoint.GameStart)]
+public sealed class ChestStock : Mod
+{
+    public override void OnRegistry(RegistryContext context)
+    {
+        Kiln.Registry.Registries.For(context).Alter(stage =>
+        {
+            var chest = stage.Storage["game:prop_decoration_t1_storage_24"];
+            chest.CraftingStock = true;                         // restart field: GameStart only
+            if (chest.CraftingStock) chest.AreaDeposit = true;  // a container without crafting stock has no switch
+        });
+    }
+}
+```
+
+`stage.Storage` is a `RegistryEntries<StorageEntry>` (`CraftingStock` and `AreaDeposit` bools, `Water` read-only). The complete
+mods: [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs) (C#) and
+[BaseStorage sample](../../../../mods/samples/BaseStorage/content/base-storage.json) (a data pack).
+
+## Views
+
+`RegistryViews.Find("storage")` is the stable view (608 templates on the current server build: 595 with an inventory, 13 water
+sources). The advanced view `template` lists every template and reports `CoveredBy` where this registry maps the member
+([views.md](views.md)).
+
+## Worked example
+
+Every storage chest becomes part of its base's linked storage and takes area deposits:
+
+```json
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t*_storage_*", "has": ["container"] }, "field": "craftingStock", "op": true },
+      { "registry": "storage", "select": { "id": "game:prop_decoration_t*_storage_*", "has": ["container"] }, "field": "areaDeposit", "op": true }
+    ]
+  }
+}
+```
+
+This is [`mods/samples/BaseStorage`](../../../../mods/samples/BaseStorage/content/base-storage.json)'s pack.
+
+## In multiplayer
+
+`craftingStock` is `restart`: each side applies it at its own start, so **every player needs the mod** (`side: both`,
+`clients: mod`), and the join compares it (`kiln.registry.boot`). `areaDeposit` is `now`: the content sync carries it to Kiln
+clients, whose inventory screen shows the switch. `water` is read-only
+([choosing clients](README.md#registry-only-packs-choosing-clients)).
+
+## Known limits
+
+- A player's own deposit switch on a container taken out of crafting stock is not kept: put back, it follows `areaDeposit` again.
+- Taking the Magic chests out is allowed (every chest keeps its items, a saved world loads as before).
+- Not yet seen in a real game: a Kiln client's crafting menu and fill button counting a chest made crafting stock, a quick stack
+  station depositing into it, a vanilla client joining a server whose crafting stock differs.

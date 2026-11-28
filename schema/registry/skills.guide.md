@@ -1,10 +1,18 @@
 ## Edit it from a data pack
 
-A node's id is `game:skill_<its node id>` (`game:skill_4475e8dd` is Airborne Architect, the glider build node). Only `cost` is
-editable: the other fields tell the node's kind and class and what it unlocks, and select nodes by trait (`active`: it unlocks
-an ability; `leveled`: it has levels).
+A node's id is `game:skill_<its node id>` (`game:skill_4475e8dd` is Airborne Architect, the glider build node). `cost`, `amount`
+and `amountPerLevel` are editable (skills 0.1.1): the other fields tell the node's kind and class, what it unlocks and which nodes
+it is linked with, and select nodes by trait (`active`: it unlocks an ability; `leveled`: it has levels; `gives`: it has an
+amount; `grows`: its amount grows with its level).
 
 - `"field": "cost", "op": 0` or `{"add": -1, "min": 0}`. A node with levels charges its cost again for each level.
+- `"field": "amount", "op": {"mul": 2}`: what the node gives (an attribute node's +1, a passive's 0.2 for 20 %); `amountPerLevel`
+  how much more a node with levels gives at each level (its `amount` is 0). The game reads them when the node's effect starts:
+  when a character unlocks the node and when the character comes into a world. A node without the value (a root, most active
+  skills; six of the 65 attribute nodes) reads `null`: select `"has": ["gives"]` for `amount` and `"has": ["grows"]` for
+  `amountPerLevel`, since a relative op over a selection with such a node is refused whole. A whole-number amount refuses a
+  fraction (`not_exact`).
+- `links` (read-only) lists the nodes a node is linked with: it can be unlocked once one of them is.
 - Raw game paths are refused here.
 - Nodes a mod **adds** through kiln.skills (`skills/*.json`, `GameTree.Define`) are not entries of this registry: their
   definition holds their cost ([skills service](../../services/skills.md)).
@@ -20,8 +28,8 @@ registry.Alter(stage =>
 });
 ```
 
-`stage.Skills` is a `RegistryEntries<SkillNodeEntry>`; `Cost` is the only writable property (`MaxLevel`, `Kind`, `Class` and
-`Unlocks` read the node). [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs).
+`stage.Skills` is a `RegistryEntries<SkillNodeEntry>`; `Cost`, `Amount` and `AmountPerLevel` are writable (`MaxLevel`, `Kind`,
+`Class`, `Unlocks` and `Links` read the node; a node without an amount reads 0 there: tell such nodes by `Kind` or id). [RegistryEdits sample](../../../../mods/samples/RegistryEdits/RegistryEditsMod.cs).
 
 ## Views
 
@@ -51,7 +59,8 @@ This is [`mods/samples/SkillCosts`](../../../../mods/samples/SkillCosts/content/
 `cost` is `now`: the server's edit is kiln.gamedata's skills slot of that node, which the content sync carries. A Kiln client
 writes it into its own skill tree resource, so its skill screen and its point count follow at the next draw; a vanilla client keeps
 the game's costs on its screen while the server's unlock check decides. A pack of skill-cost edits is `clients: kiln`
-([choosing clients](README.md#registry-only-packs-choosing-clients)). The other fields are `serverOnly` and read-only.
+([choosing clients](README.md#registry-only-packs-choosing-clients)). `amount` and `amountPerLevel` go the same way. The other
+fields are `serverOnly` and read-only.
 
 ## Known limits
 
@@ -59,4 +68,7 @@ the game's costs on its screen while the server's unlock check decides. A pack o
   tree at their next join (the points come back; the nodes have to be unlocked again). Raising a cost warns
   ([edits that change existing saves](README.md#edits-that-change-existing-saves)); lowering is safe.
 - `maxLevel` is read-only: a saved level above it would reset the tree at the next join.
-- Not yet seen in a real game: a joined client's skill screen after a server edit.
+- An effect that is already running keeps the amount it started with until the next unlock or join; the skill screen's text does
+  not follow the amount (these configs have no tooltip row).
+- Writable links are not offered: removing a link could go live, adding one needs a boot-time tree rebuild with kiln.skills.
+- Not yet seen in a real game: a joined client's skill screen after a server edit, a changed amount or growth on a character.

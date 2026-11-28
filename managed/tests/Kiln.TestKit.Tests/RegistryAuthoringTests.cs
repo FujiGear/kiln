@@ -124,6 +124,25 @@ public sealed class RegistryAuthoringTests
         Assert.Equal(0.1, Op("items", "restore.healthShare")!.GetValue<double>(), 6);
         kiln.Unload(mod);
     }
+    // dev.32 R3c: the storage registry and a skill node's amount author offline like any registry (generic by name)
+    [Fact]
+    public void StorageAndSkillAmountsAuthorOffline()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkStorageMod>(new ModManifest("tk-storage")); kiln.Boot();
+        kiln.Registry.Seed("storage", "game:prop_decoration_t1_storage_24", "craftingStock", "false");
+        kiln.Registry.Seed("storage", "game:prop_decoration_t1_storage_24", "areaDeposit", "null");
+        kiln.Registry.Seed("skills", "game:skill_81d8b64f", "amount", "1");
+        var ir = JsonNode.Parse(kiln.Registry.Author(mod)!)!;
+        var edits = ir["edits"]!.AsArray();
+        JsonNode? Edit(string registry, string field) =>
+            edits.FirstOrDefault(e => e!["registry"]!.GetValue<string>() == registry && e["field"]!.GetValue<string>() == field);
+        Assert.True(Edit("storage", "craftingStock")!["op"]!.GetValue<bool>());
+        Assert.True(Edit("storage", "areaDeposit")!["op"]!.GetValue<bool>());
+        Assert.Equal(2.0, double.Parse(Edit("skills", "amount")!["op"]!.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal("game:prop_decoration_t1_storage_24", Edit("storage", "craftingStock")!["select"]!.GetValue<string>());  // a typed set selects its id
+        kiln.Unload(mod);
+    }
     [Fact]
     public void MissingSeedsThrowInsteadOfInventingGameValues()
     {

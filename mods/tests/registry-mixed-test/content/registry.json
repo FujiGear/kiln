@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals, perks, skills, buffs (a raw map key too, buffs.configs), abilities, impacts and items.launch over the old pack's gamedata sections; since dev.32 J1c an item's impact configs (items.gem, buff, bonus, restore) and an impact's radius and gravity over the old pack's item and template paths",
+  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals, perks, skills, buffs (a raw map key too, buffs.configs), abilities, impacts and items.launch over the old pack's gamedata sections; since dev.32 J1c an item's impact configs (items.gem, buff, bonus, restore) and an impact's radius and gravity over the old pack's item and template paths; R3c: storage.areaDeposit over the old templates section, skills.amount over the old skills section",
   "registry": {
     "alter": [
       {
@@ -215,6 +215,24 @@
         "field": "gravity",
         "op": {
           "add": 0.3
+        }
+      },
+      {
+        "registry": "storage",
+        "select": {
+          "id": "game:prop_decoration_t1_storage_24_magic"
+        },
+        "field": "areaDeposit",
+        "op": true
+      },
+      {
+        "registry": "skills",
+        "select": {
+          "id": "game:skill_81d8b64f"
+        },
+        "field": "amount",
+        "op": {
+          "mul": 3
         }
       }
     ]

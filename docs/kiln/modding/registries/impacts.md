@@ -37,7 +37,7 @@ Selectors ask for these with `has` / `hasNot`.
 ## Entries
 
 - Add (stage add, id `<your mod id>:<name>`): no.
-- Remove: no.
+- Remove: no. Impacts cannot be added or removed through the registry: kiln.gamedata template clones and Kiln.Blocks add impacts.
 - Raw game paths in edits (the Advanced tier): allowed.
 
 ## Edit it from a data pack

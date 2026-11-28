@@ -248,9 +248,11 @@ std::string regmap_digest(const map::RegMap& rm) {
     for (const auto& [n, r] : rm.registries) {
         const map::EntrySource& e = r.entries;
         json rows = json::object();
-        for (const auto& [f, row] : r.rows)
+        for (const auto& [f, row] : r.rows) {
             rows[f] = {row.paths, row.conv, row.values, row.formula, row.config, static_cast<int>(row.read), static_cast<int>(row.backend),
                        static_cast<int>(row.state), row.client_needs};
+            if (!row.needs.empty()) rows[f].push_back(row.needs);  // dev.32 R3c (a hasComponent row): other rows' digests stay as they were
+        }
         json sources = json::array();
         for (const map::EntrySource& s : e.sources) {
             json one = {s.resource_type, s.array, s.id, s.unnamed};
@@ -264,6 +266,7 @@ std::string regmap_digest(const map::RegMap& rm) {
         // the member naming its item), each only where it is set, as sources
         if (!e.with_component.empty()) j["registries"][n]["withComponent"] = e.with_component;
         if (!e.key_member.empty()) j["registries"][n]["keyMember"] = e.key_member;
+        if (!e.trait_components.empty()) j["registries"][n]["traits"] = e.trait_components;  // dev.32 R3c: storage only
     }
     // review-p3x: regmap/common's own digest also without a record of this build (with one it is the record's commonDigest below)
     if (!rm.has_build && !rm.common_digest.empty()) j["common"] = rm.common_digest;

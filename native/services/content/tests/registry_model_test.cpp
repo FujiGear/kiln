@@ -9,7 +9,9 @@
 // with gd::resolve / gd::node_json) on hand-made types.
 #include <cstdarg>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
+#include <fstream>
 #include <stdexcept>
 
 #include "../registry/model.h"
@@ -118,9 +120,16 @@ TreeView world() {
                                       {{"isNpc", true}, {"workshopGuid", g(503)}, {"workshopId", 0xc86873f9}, {"item", 1004}, {"itemRef", g(4)}}})}});
     v.add("keen::SkillTreeResource", g(610),
           {{"nodes", json::array({{{"id", 0x4475e8dd}, {"costs", 3}, {"maxLevel", 0}, {"type", "ActiveSkill"}, {"classAlignment", "Neutral"},
-                                   {"activeSkillUnlock", 1002}, {"activeSkillUnlockRef", g(2)}},
+                                   {"activeSkillUnlock", 1002}, {"activeSkillUnlockRef", g(2)},
+                                   {"configValues", {{"0x0a0c87e7", {{"$config", "Sint32ImpactConfig"}, {"value", 30}}}}},
+                                   {"incomingLinks", json::array({77})}, {"outgoingLinks", json::array({78})}},
                                   {{"id", 0x8efcc472}, {"costs", 0}, {"maxLevel", 3}, {"type", "Root"}, {"classAlignment", "Mage"},
-                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}}})}});
+                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()},
+                                   {"incomingLinks", json::array()}, {"outgoingLinks", json::array({77})}},
+                                  {{"id", 0xa598792e}, {"costs", 2}, {"maxLevel", 3}, {"type", "PassiveSkill"}, {"classAlignment", "Mage"},
+                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                   {"configValues", {{"0x0a0c87e7", {{"$config", "ScaledFloatImpactConfig"}, {"value", 0.0}, {"scaleFactor", 0.1}}}}},
+                                   {"incomingLinks", json::array({{{"value", 78}}})}, {"outgoingLinks", json::array()}}})}});
     v.add("keen::LootableItemsResource", kLootItems,
           {{"globalRarityDropRates", json::array({40.59, 27.35, 17.06, 9.71, 5.29})},
            {"items", json::array({{{"itemId", 1001}, {"stackSizeMin", 1}, {"stackSizeMax", 4}}, {{"itemId", 1002}, {"stackSizeMin", 1}, {"stackSizeMax", 1}}})}});
@@ -237,7 +246,7 @@ void entries_and_ids(const std::string& dir) {
     check(ids_of(*f.m, "balance") == "game:balance", "the one balance table: " + ids_of(*f.m, "balance"));
     check(ids_of(*f.m, "stations") == "game:sword_t1,game:station_b326e042,game:item_000003ec",
           "stations take the id of the item that builds them, else station_<id>: " + ids_of(*f.m, "stations"));
-    check(ids_of(*f.m, "skills") == "game:skill_4475e8dd,game:skill_8efcc472", "skill nodes by their node id: " + ids_of(*f.m, "skills"));
+    check(ids_of(*f.m, "skills") == "game:skill_4475e8dd,game:skill_8efcc472,game:skill_a598792e", "skill nodes by their node id: " + ids_of(*f.m, "skills"));
     const auto* station = f.m->find("stations", "game:sword_t1");
     check(station && station->num == 0x4da88f73 && station->guid == g(501), "a station's number is its own 32-bit id (what recipes name), not its item's");
     check(ids_of(*f.m, "buffs") == "game:buff_cdbe9c80,game:buff_5f425faf", "buffs: buff_<32-bit id> (no debug name): " + ids_of(*f.m, "buffs"));
@@ -882,6 +891,49 @@ void creatures_taming(const std::string& dir) {
               f.val("creatures", "game:enemy_vukah_melee", "favoriteBait").kind == Value::None,
           "a creature with no Wildlife has no taming: null");
 }
+
+// dev.32 R3c: storage entries are the templates with an inventory or a water source's component, with their template's ids;
+// craftingStock and water are whether the template holds the component (never null), areaDeposit a value of the crafting
+// stock component (null on a template without it); traits container and station.
+void storage_registry(const std::string& dir) {
+    Fixture f(dir);
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    tmpl(430, "Prop_Decoration_T1_Storage_24_Magic", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", true}},
+                                                                   {{"$type", "InventorySetup"}, {"genericSlotCount", 24}}}));
+    tmpl(431, "Prop_Decoration_T1_Storage_24", json::array({{{"$type", "InventorySetup"}, {"genericSlotCount", 24}}}));
+    tmpl(432, "T1_Charcoal_Kiln_Factory", json::array({{{"$type", "FactoryStation"}}, {{"$type", "InventorySetup"}, {"genericSlotCount", 4}}}));
+    tmpl(433, "Prop_NPC_Water_Well_a", json::array({{{"$type", "Fuel"}}, {{"$type", "FuelCraftingStock"}}}));
+    tmpl(434, "Prop_Crate_Plain", json::array({{{"$type", "Health"}}}));  // no inventory, no water: no entry
+    tmpl(435, "Scatter_Coffeetree_Refill", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", false}},
+                                                         {{"$type", "InventorySetup"}}}));
+    check(ids_of(*f.m, "storage") == "game:prop_decoration_t1_storage_24_magic,game:prop_decoration_t1_storage_24,game:t1_charcoal_kiln_factory,"
+                                     "game:prop_npc_water_well_a,game:scatter_coffeetree_refill",
+          "storage: the templates with an inventory or a water source's component, with their template's ids: " + ids_of(*f.m, "storage"));
+    check(f.val("storage", "game:prop_decoration_t1_storage_24_magic", "craftingStock") == Value::boolean(true) &&
+              f.val("storage", "game:scatter_coffeetree_refill", "craftingStock") == Value::boolean(true),
+          "craftingStock: the template holds the crafting stock component");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24", "craftingStock") == Value::boolean(false) &&
+              f.val("storage", "game:prop_npc_water_well_a", "craftingStock") == Value::boolean(false),
+          "an ordinary chest and a well are no crafting stock: false, never null");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24_magic", "areaDeposit") == Value::boolean(true) &&
+              f.val("storage", "game:scatter_coffeetree_refill", "areaDeposit") == Value::boolean(false),
+          "areaDeposit: the crafting stock's own switch");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24", "areaDeposit").kind == Value::None, "areaDeposit of a container that is no crafting stock: null");
+    check(f.val("storage", "game:prop_npc_water_well_a", "water") == Value::boolean(true) &&
+              f.val("storage", "game:prop_decoration_t1_storage_24_magic", "water") == Value::boolean(false),
+          "water: the well holds the water source's component, the chest does not");
+    model::Need need;
+    need.registries.insert("storage");
+    need.traits.insert("storage");
+    BaseModel base;
+    f.m->fill(need, &base);
+    const auto& es = base.registries["storage"];
+    check(es.size() == 5 && es[0].traits.count("container") && !es[0].traits.count("station") && es[2].traits.count("container") &&
+              es[2].traits.count("station") && !es[3].traits.count("container"),
+          "traits: container (an inventory), station (a production station)");
+}
 }  // namespace
 
 // 31.18's kiln.log held 34,207 "items.manaCost/staminaCost is not read on this build (... of game:<item> ...)" lines at every
@@ -927,6 +979,78 @@ void notes_count_the_entries_read(const std::string& dir) {
 
 // dev.32: a selector's traits over skills (active: the node unlocks an ability) and a where on recipes.station (a stations id)
 // pick the entries a data pack means; composed over the decoded base.
+// dev.32 R3c: a node's amount (its amount config's value) and growth (a scaled one's factor), null where it has none; the
+// nodes linked with it, either way (a link id in one's outgoing and the other's incoming list); the grows trait
+void skill_values_and_links(const std::string& dir) {
+    Fixture f(dir);
+    check(f.val("skills", "game:skill_4475e8dd", "amount") == Value::number(30) && f.val("skills", "game:skill_a598792e", "amount") == Value::number(0),
+          "amount: the config's value (a Sint32 one's 30, a scaled one's base 0)");
+    check(f.val("skills", "game:skill_a598792e", "amountPerLevel") == Value::number(0.1) || f.val("skills", "game:skill_a598792e", "amountPerLevel").as_double() == 0.1,
+          "amountPerLevel: a scaled config's factor");
+    check(f.val("skills", "game:skill_4475e8dd", "amountPerLevel").kind == Value::None && f.val("skills", "game:skill_8efcc472", "amount").kind == Value::None,
+          "a simple config does not grow, a root has no amount: null");
+    check(f.val("skills", "game:skill_4475e8dd", "links") == Value::of_list({Value::text("game:skill_8efcc472"), Value::text("game:skill_a598792e")}),
+          "links: the root links into it, it links on to the passive: " + f.val("skills", "game:skill_4475e8dd", "links").text_of());
+    check(f.val("skills", "game:skill_8efcc472", "links") == Value::of_list({Value::text("game:skill_4475e8dd")}) &&
+              f.val("skills", "game:skill_a598792e", "links") == Value::of_list({Value::text("game:skill_4475e8dd")}),
+          "either way, a link id as a one-value struct too");
+    model::Need need;
+    need.registries.insert("skills");
+    need.traits.insert("skills");
+    BaseModel base;
+    f.m->fill(need, &base);
+    bool grows = false, others = false;
+    for (const auto& e : base.registries["skills"]) (e.id == "game:skill_a598792e" ? grows : others) |= e.traits.count("grows") > 0;
+    check(grows && !others, "the grows trait: a node whose amount grows with its level");
+}
+
+// review of R3c: six of the game's 65 attribute nodes hold no amount config (cost 5, no effect; server f0d824be's skill tree),
+// so "where": {"kind": "attribute"} with a relative amount op was refused whole ("amount has no number to change here": an edit
+// is all or nothing) and the SkillCosts sample doubled no node. The sample's skills value edits, composed over a tree like the
+// game's, change every node that has the value and leave the others alone, refusing nothing.
+void skill_value_sample_selects_nodes_with_the_value(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::SkillTreeResource", g(610),
+               {{"nodes", json::array({{{"id", 0x11111111}, {"costs", 1}, {"maxLevel", 0}, {"type", "Attribute"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                        {"configValues", {{"0x0a0c87e7", {{"$config", "Sint32ImpactConfig"}, {"value", 1}}}}}},
+                                       {{"id", 0x22222222}, {"costs", 5}, {"maxLevel", 0}, {"type", "Attribute"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()}},
+                                       {{"id", 0x33333333}, {"costs", 1}, {"maxLevel", 3}, {"type", "PassiveSkill"}, {"classAlignment", "Mage"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                        {"configValues", {{"0x0a0c87e7", {{"$config", "ScaledFloatImpactConfig"}, {"value", 0.0}, {"scaleFactor", 0.1}}}}}},
+                                       {{"id", 0x44444444}, {"costs", 0}, {"maxLevel", 0}, {"type", "Root"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()}}})}});
+    // the sample's own edits of skills.amount and amountPerLevel (a data pack's alter list, as the stage lowers it)
+    const std::string sample = std::string(__FILE__).substr(0, std::string(__FILE__).rfind("/native/")) + "/mods/samples/SkillCosts/content/skill-costs.json";
+    std::ifstream in(sample);
+    check(in.good(), "the sample reads: " + sample);
+    const json pack = json::parse(in, nullptr, true, true);
+    json edits = json::array();
+    for (const json& e : pack["registry"]["alter"])
+        if (e.value("registry", "") == "skills" && (e.value("field", "") == "amount" || e.value("field", "") == "amountPerLevel")) edits.push_back(e);
+    check(edits.size() == 2, "the sample edits amount and amountPerLevel: " + edits.dump());
+    std::vector<ModInput> mods(1);
+    mods[0].id = "skill-costs";
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    const json doc = {{"ir", 1}, {"mod", "skill-costs"}, {"stage", "alter"}, {"source", "content/skill-costs.json"}, {"edits", edits}};
+    check(parse_batch(doc, f.schema, &b, &refused, &err) && refused.empty(), "the batch parses: " + err);
+    mods[0].batches.push_back(b);
+    BaseModel base;
+    f.m->fill(model::needs_of(f.schema, mods), &base);
+    const Result r = compose(f.schema, base, {}, mods);
+    std::string refusals;
+    for (const auto& x : r.refused) refusals += x.registry + "[" + x.id + "]." + x.field + ": " + x.reason + "; ";
+    check(r.refused.empty(), "nothing is refused: " + refusals);
+    const auto amount = r.fields.find(FieldRef{"skills", "game:skill_11111111", "amount"});
+    check(amount != r.fields.end() && amount->second.result.as_double() == 2, "the attribute node with an amount gives twice as much: 1 -> 2");
+    check(!r.fields.count(FieldRef{"skills", "game:skill_22222222", "amount"}), "the attribute node without one is not selected");
+    const auto growth = r.fields.find(FieldRef{"skills", "game:skill_33333333", "amountPerLevel"});
+    check(growth != r.fields.end() && std::abs(growth->second.result.as_double() - 0.15) < 1e-9, "the growing passive grows half as much again: 0.1 -> 0.15");
+}
+
 void skills_and_stations_selectors(const std::string& dir) {
     Fixture f(dir);
     std::vector<ModInput> mods(1);
@@ -962,7 +1086,9 @@ int main(int argc, char** argv) {
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
         {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},
         {"item_configs_and_impact_shapes", item_configs_and_impact_shapes},
-        {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry}};
+        {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
+        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links},
+        {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

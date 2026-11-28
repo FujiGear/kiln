@@ -33,7 +33,8 @@ Adding a registry (schema, mapping, back-ends, proof, tests, and the pitfalls th
                "keyMember": "",               // stations: with "key": "items", the member whose 32-bit item id names the
                                               // entry (the item that builds it); none, or an item no items entry has: the
                                               // name rules ("unnamed")
-               "withComponent": [] },         // creatures: only the templates holding one of these components (by type name)
+               "withComponent": [],           // creatures, storage: only the templates holding one of these components (by type name)
+               "traits": {} },                // storage: a Kiln trait by the components a template holds ({"container": ["InventorySetup"]})
   "rows": {
     "maxStack": { "paths": ["maxStackSize"], "conv": "int", "read": "worldLoad", "backend": "live", "clientNeeds": true,
                   "evidence": "docs/re/content.md (StackClamp)" },
@@ -102,6 +103,8 @@ over the sorted copy Kiln points the list at after a time change.
 | position | a world position's axis (a signed 64-bit 32.32 fixed-point number, `keen::WorldPosition`'s x, y, z) | metres |
 | flag | a bitmask member; `values` maps one Kiln name to one of its bits, read-only (no writer of one bit yet) | true when that bit is set (creatures.tameable) |
 | configMap | the impact configurations (one path); a raw map's row only, with `"meaning": "unproven"` and `meaningReason` (below) | every config by its id: `{"0x<id>": {kind, value[, values]}}`, a key's value by its kind on that entry (buffs.configs, dev.32 R2d) |
+| hasComponent | one template component by type name (dev.32, `storage.craftingStock`, `storage.water`); `needs`: the components a template must hold to be given it | true when the template holds it; the boot back-end adds it (zeroed, as a resource patch's `addComponents`) or removes it on its copy, and refuses an entry without every `needs` component |
+| nodeLinks | [the entry's incoming link ids, its outgoing link ids] (dev.32, `skills.links`), read-only | the Kiln ids of the entries that share a link id with it, one in each direction's list |
 
 **Hooks registries** (`"kind": "hooks"`, since dev.32: `limits`). Some limits are not data but numbers in the game's code (the
 16 of the altar check, the 50 m of the gifting check). A hooks registry has one entry and no resource; each row's single path
@@ -263,7 +266,7 @@ not this tree's, so such an edit cannot pass the checks unproven.
 { "format": 1, "kind": "registry-roundtrip", "side": "server", "exeSha256": "<sha256>", "generation": "live",  // live | boot
   "regmapDigest": "<sha256>",                                        // the regmap/common the run used (below)
   "constants": { "gear.seed": 10, "gear.creep": 0.15, "gear.armorOffset": 23, "gear.armorGradient": 15 },
-  "kinds": { "items.manaCost": { "sint32": 138, "float": 0, "unknown": 0, "notInWorld": 55 } },   // live: impact config kinds per row
+  "kinds": { "items.manaCost": { "sint32": 138, "float": 0, "uint32": 0, "unknown": 0, "notInWorld": 55 } },   // live: impact config kinds per row
   "notInWorld": { "items.manaCost": ["game:...", ...] },             // live: the entries counted notInWorld
   "unsampled": { "drops.entries": "the game loaded no drop table for the loot containers the lab spawned" },  // live: why
   "effects": [ { "field": "loot.fixedRarity", "setting": "legendary for every entry", "observed": "...", "result": "followed" } ],
@@ -308,7 +311,7 @@ way; each writable kind the build has needs a sample of its own (`"key": "0x..."
 trip and a named fractional refusal, float a fractional round trip, time, bool and enum one round trip each (an enum key's raw
 value is the game's name the Kiln value already is); the read-only kinds are recorded with their counts, never written. A kind with no
 entry is recorded in the record's `"kinds"` as "none on this build" and does not block the row (a later build that has it
-must prove it); an `unknown` entry, or a suite without counts (all three cases are then required), leaves the row unproven. Refusal samples carry `configKind: "sint32"`, `expectRefused: true`,
+must prove it); an `unknown` entry, or a suite without counts (the Sint32 and float cases are then required), leaves the row unproven. Refusal samples carry `configKind: "sint32"` (or `"uint32"`), `expectRefused: true`,
 `refused: true`, `refusalCode: "not_exact"` and `refusalReason`; the code is emitted only for a native REFUSED outcome
 whose reason starts with the stable `not_exact: ` token. Accepting or rounding the fractional probe makes the row
 `changed`; missing any of these cases leaves it `unproven`. Whole-only evidence cannot prove the row.

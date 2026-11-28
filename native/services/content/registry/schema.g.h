@@ -50,29 +50,32 @@ struct Registry {
     bool raw;
     size_t first, count;   // its rows in kFields
     uint32_t edits_per_call;  // edits of this registry one call takes (schema editsPerCall; 4096 when not declared)
+    const char* add_doc;     // why entries are not added (entry.addDoc), "" when the schema says nothing
+    const char* remove_doc;  // why entries are not removed, or what a remove means (entry.removeDoc)
 };
 
 inline constexpr uint32_t kRegistrySchema = 1;
 
 inline constexpr Registry kRegistries[] = {
-    {1, "items", "0.1.4", true, true, "hidden", true, 0, 59, 4096u},
-    {2, "recipes", "0.1.0", true, true, "hidden", true, 59, 10, 4096u},
-    {3, "loot", "0.1.0", true, false, "disabled", true, 69, 6, 4096u},
-    {4, "drops", "0.1.0", true, false, "", true, 75, 6, 4096u},
-    {5, "balance", "0.1.1", true, false, "", true, 81, 40, 4096u},
-    {6, "arsenals", "0.1.0", true, false, "", true, 121, 6, 4096u},
-    {7, "creatures", "0.1.1", true, false, "", true, 127, 40, 4096u},
-    {8, "perks", "0.1.0", true, false, "", true, 167, 25, 4096u},
-    {9, "skills", "0.1.0", true, false, "", false, 192, 5, 4096u},
-    {10, "stations", "0.1.0", true, false, "", false, 197, 2, 4096u},
-    {11, "abilities", "0.1.1", true, false, "", false, 199, 9, 4096u},
-    {12, "buffs", "0.1.2", true, false, "", false, 208, 7, 4096u},
-    {13, "difficulty", "0.1.0", true, false, "", true, 215, 54, 4096u},
-    {14, "world", "0.1.0", true, false, "", true, 269, 14, 4096u},
-    {15, "limits", "0.1.0", true, false, "", false, 283, 2, 4096u},
-    {16, "lootRules", "0.1.0", true, false, "", true, 285, 5, 4096u},
-    {17, "randomLoot", "0.1.0", true, false, "", true, 290, 16, 16384u},
-    {18, "impacts", "0.1.1", true, false, "", true, 306, 5, 4096u},
+    {1, "items", "0.1.4", true, true, "hidden", true, 0, 59, 4096u, "", "GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts."},
+    {2, "recipes", "0.1.0", true, true, "hidden", true, 59, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
+    {3, "loot", "0.1.0", true, false, "disabled", true, 69, 6, 4096u, "", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
+    {4, "drops", "0.1.0", true, false, "", true, 75, 6, 4096u, "", ""},
+    {5, "balance", "0.1.1", true, false, "", true, 81, 40, 4096u, "", ""},
+    {6, "arsenals", "0.1.0", true, false, "", true, 121, 6, 4096u, "", ""},
+    {7, "creatures", "0.1.1", true, false, "", true, 127, 40, 4096u, "", ""},
+    {8, "perks", "0.1.0", true, false, "", true, 167, 25, 4096u, "", ""},
+    {9, "skills", "0.1.1", true, false, "", false, 192, 8, 4096u, "A mod adds skill nodes through Kiln's skill tree service (kiln.skills: a node like another, its links, cost and levels), which keeps every character's save valid with or without the mod; such a node's definition holds its cost and values, it is no entry here.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
+    {10, "stations", "0.1.0", true, false, "", false, 200, 2, 4096u, "The game reads its stations once at start, and every placed station names one: a mod adds a station as a placeable block with its own recipes.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
+    {11, "abilities", "0.1.1", true, false, "", false, 202, 9, 4096u, "", "Abilities cannot be added or removed through the registry: kiln.gamedata sequence clones and ability blocks add abilities."},
+    {12, "buffs", "0.1.2", true, false, "", false, 211, 7, 4096u, "", "Buffs cannot be added or removed through the registry: kiln.gamedata clones and status blocks add buffs."},
+    {13, "difficulty", "0.1.0", true, false, "", true, 218, 54, 4096u, "", ""},
+    {14, "world", "0.1.0", true, false, "", true, 272, 14, 4096u, "", ""},
+    {15, "limits", "0.1.0", true, false, "", false, 286, 2, 4096u, "", ""},
+    {16, "lootRules", "0.1.0", true, false, "", true, 288, 5, 4096u, "", ""},
+    {17, "randomLoot", "0.1.0", true, false, "", true, 293, 16, 16384u, "", ""},
+    {18, "impacts", "0.1.1", true, false, "", true, 309, 5, 4096u, "", "Impacts cannot be added or removed through the registry: kiln.gamedata template clones and Kiln.Blocks add impacts."},
+    {19, "storage", "0.1.0", true, false, "", false, 314, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
 };
 
 inline constexpr Field kFields[] = {
@@ -273,6 +276,9 @@ inline constexpr Field kFields[] = {
     {0x00090003u, "skills", "kind", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "root|attribute|active|passive", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00090004u, "skills", "class", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "warrior|mage|ranger|neutral", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00090005u, "skills", "unlocks", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00090006u, "skills", "amount", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00090007u, "skills", "amountPerLevel", Kind::Float, Kind::Float, true, true, -100000.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00090008u, "skills", "links", Kind::List, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "skills", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000a0001u, "stations", "item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "", true, Applies::Restart, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000a0002u, "stations", "npc", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000b0001u, "abilities", "timing.release", Kind::Time, Kind::Time, true, true, 0.0, 600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "now"},
@@ -387,6 +393,9 @@ inline constexpr Field kFields[] = {
     {0x00120003u, "impacts", "pushBack", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|verySmall|small|normal|big|veryBig|pullSmall|pullNormal", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00120004u, "impacts", "radius", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00120005u, "impacts", "gravity", Kind::Float, Kind::Float, true, true, -100.0, 100.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00130001u, "storage", "craftingStock", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00130002u, "storage", "areaDeposit", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00130003u, "storage", "water", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -604,6 +613,9 @@ inline constexpr uint32_t skills_maxLevel = 0x00090002u;
 inline constexpr uint32_t skills_kind = 0x00090003u;
 inline constexpr uint32_t skills_class = 0x00090004u;
 inline constexpr uint32_t skills_unlocks = 0x00090005u;
+inline constexpr uint32_t skills_amount = 0x00090006u;
+inline constexpr uint32_t skills_amountPerLevel = 0x00090007u;
+inline constexpr uint32_t skills_links = 0x00090008u;
 inline constexpr uint32_t stations_item = 0x000a0001u;
 inline constexpr uint32_t stations_npc = 0x000a0002u;
 inline constexpr uint32_t abilities_timing_release = 0x000b0001u;
@@ -718,6 +730,9 @@ inline constexpr uint32_t impacts_lifetime = 0x00120002u;
 inline constexpr uint32_t impacts_pushBack = 0x00120003u;
 inline constexpr uint32_t impacts_radius = 0x00120004u;
 inline constexpr uint32_t impacts_gravity = 0x00120005u;
+inline constexpr uint32_t storage_craftingStock = 0x00130001u;
+inline constexpr uint32_t storage_areaDeposit = 0x00130002u;
+inline constexpr uint32_t storage_water = 0x00130003u;
 }  // namespace field
 
 }  // namespace kc::registry::gen

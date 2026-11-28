@@ -40,7 +40,7 @@ BITMASKS = (K_BM8, K_BM16, K_BM32, K_BM64)
 ARRAYS = (K_STATIC_ARRAY, K_BLOB_ARRAY)
 READ_RANK = {"now": 0, "worldLoad": 1, "restart": 2}
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
-         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap")
+         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap", "hasComponent", "nodeLinks")
 TEMPLATE = "keen::ecs::TemplateResource"  # a template's paths start at one of its components, by type name (Level.dataStorage[0])
 # One member of a path: a name, then optionally selectors: [<index>] (an array's element) or [<Type>#<k>] (the k-th element of
 # that type in a list of variants; Type qualified, or its last name part when one variant of the list's base has it). The
@@ -324,6 +324,11 @@ def kind_name(t):
     return f"{t['name']} ({names.get(t['kind'], 'kind ' + str(t['kind']))})" if t else "?"
 
 
+def row_registry(q):
+    """The registry of a qualified field ("skills.links" -> "skills")."""
+    return q.split(".", 1)[0]
+
+
 def check_conv(db, q, conv, types, row, spec):
     """Errors of one row's member types against its conversion."""
     errs = []
@@ -417,6 +422,34 @@ def check_conv(db, q, conv, types, row, spec):
                 errs.append(f"{q}: the schema's value {k} has no component in the row")
         if row.get("backend") != "none":
             errs.append(f"{q}: a component row is read-only (backend none)")
+    elif conv == "hasComponent":
+        # dev.32 R3c (storage.craftingStock, water): whether the template holds one component, a bool; the boot back-end adds
+        # it (zeroed) or removes it on its copy; "needs": the components a template must hold to be given it
+        paths = row.get("paths", [])
+        if len(paths) != 1 or not PART.match(str(paths[0])) or "[" in str(paths[0]) or db.component(str(paths[0])) is None:
+            errs.append(f"{q}: a hasComponent row names one component type (its one path)")
+        if spec.get("type") != "bool":
+            errs.append(f"{q}: a hasComponent row is a bool (the schema says {spec.get('type')})")
+        needs = row.get("needs", [])
+        if not isinstance(needs, list):
+            errs.append(f"{q}: needs is a list of component types")
+        else:
+            for c in needs:
+                if db.component(str(c)) is None:
+                    errs.append(f"{q}: needs {c}: not a component type of the type source")
+    elif conv == "nodeLinks":
+        # dev.32 R3c (skills.links): the entry's incoming and outgoing link ids; the entries linked with it share one, read-only
+        if len(row.get("paths", [])) != 2:
+            errs.append(f"{q}: a nodeLinks row names the entry's two lists of link ids (incoming, outgoing)")
+        for i in range(min(2, len(rs))):
+            if want(i, lambda r: r["kind"] in ARRAYS, "an array of link ids"):
+                el = db.resolve(db.element(types[i]))
+                if not is_id(el):
+                    errs.append(f"{q}: {row['paths'][i]} does not hold ids")
+        if spec.get("type") != "ref" or spec.get("registry") != row_registry(q):  # the list's element (check_rows hands its scalar spec)
+            errs.append(f"{q}: a nodeLinks row is a list of references to its own registry's entries")
+        if row.get("backend") != "none":
+            errs.append(f"{q}: a nodeLinks row is read-only (backend none)")
     elif conv == "refList":
         if want(0, lambda r: r["kind"] in ARRAYS, "an array of references first"):
             el = db.resolve(db.element(types[0]))
@@ -594,6 +627,21 @@ def check(root, db):
                     for c in wc:
                         if db.component(str(c)) is None:
                             res.errors.append(f"{name}: entries.withComponent {c}: not a component type of the type source")
+        if "traits" in e:  # dev.32 R3c: a template entry's Kiln traits by the components it holds
+            tr = e["traits"]
+            schema_traits = set((model.registries[name].doc.get("traits") or {}).keys()) if name in model.registries else set()
+            if rtype != TEMPLATE or e.get("kind") != "resource" or not isinstance(tr, dict):
+                res.errors.append(f"{name}: entries.traits maps a Kiln trait to component types (template entries)")
+            else:
+                for trait, comps in tr.items():
+                    if trait not in schema_traits:
+                        res.errors.append(f"{name}: entries.traits.{trait}: the schema has no such trait")
+                    if not isinstance(comps, list) or not comps:
+                        res.errors.append(f"{name}: entries.traits.{trait} is a list of component types")
+                        continue
+                    for c in comps:
+                        if db.component(str(c)) is None:
+                            res.errors.append(f"{name}: entries.traits.{trait} {c}: not a component type of the type source")
         if e.get("keyMember") and e.get("key") != "items":
             res.errors.append(f"{name}: entries.keyMember goes with \"key\": \"items\"")
         check_rows(db, name, specs, rows, res, entry_root, root_t is not None)

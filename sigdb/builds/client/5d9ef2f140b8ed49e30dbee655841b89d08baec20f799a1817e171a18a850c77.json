@@ -5293,6 +5293,38 @@
         "steam.achievement_guard": "static"
       }
     },
+    "taming": {
+      "level": "static",
+      "date": "2026-11-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "taming/EnemyTransformer": "static",
+        "taming/FarmTransformer": "static",
+        "taming/InteractionTaming": "static",
+        "taming/Wildlife": "static"
+      },
+      "constants": {
+        "taming/DynamicWildlife.foodBaitEntityId": "static",
+        "taming/DynamicWildlife.hasFullyAtenFoodBait": "static",
+        "taming/DynamicWildlife.size": "static",
+        "taming/DynamicWildlife.state": "static",
+        "taming/DynamicWildlife.tamingProgress": "static",
+        "taming/FoodBait.size": "static",
+        "taming/IsTame.size": "static",
+        "taming/NetworkWildlife.isEatingFoodBait": "static",
+        "taming/NetworkWildlife.size": "static",
+        "taming/NetworkWildlife.tamingProgress": "static",
+        "taming/TamingSetup.favoriteFood": "static",
+        "taming/TamingSetup.foodBaitSensorRange": "static",
+        "taming/TamingSetup.necessaryTamingSteps": "static",
+        "taming/TamingSetup.size": "static",
+        "taming/Wildlife.size": "static",
+        "taming/Wildlife.tamingSetup": "static"
+      },
+      "features": {
+        "taming.native": "static"
+      }
+    },
     "time": {
       "level": "lab",
       "date": "2026-11-05",
@@ -5851,38 +5883,6 @@
         "world.read_other": "lab",
         "world.teleport": "lab",
         "world.write": "lab"
-      }
-    },
-    "taming": {
-      "level": "static",
-      "date": "2026-11-26",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "taming/EnemyTransformer": "static",
-        "taming/FarmTransformer": "static",
-        "taming/InteractionTaming": "static",
-        "taming/Wildlife": "static"
-      },
-      "constants": {
-        "taming/DynamicWildlife.foodBaitEntityId": "static",
-        "taming/DynamicWildlife.hasFullyAtenFoodBait": "static",
-        "taming/DynamicWildlife.size": "static",
-        "taming/DynamicWildlife.state": "static",
-        "taming/DynamicWildlife.tamingProgress": "static",
-        "taming/FoodBait.size": "static",
-        "taming/IsTame.size": "static",
-        "taming/NetworkWildlife.isEatingFoodBait": "static",
-        "taming/NetworkWildlife.size": "static",
-        "taming/NetworkWildlife.tamingProgress": "static",
-        "taming/TamingSetup.favoriteFood": "static",
-        "taming/TamingSetup.foodBaitSensorRange": "static",
-        "taming/TamingSetup.necessaryTamingSteps": "static",
-        "taming/TamingSetup.size": "static",
-        "taming/Wildlife.size": "static",
-        "taming/Wildlife.tamingSetup": "static"
-      },
-      "features": {
-        "taming.native": "static"
       }
     }
   }

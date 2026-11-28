@@ -612,6 +612,7 @@
 [KILNX031]Kiln.Registry.RegistryStage.RandomLoot.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.RandomLootEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Skills.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.SkillNodeEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Stations.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.StationEntry!>!
+[KILNX031]Kiln.Registry.RegistryStage.Storage.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.StorageEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.World.get -> Kiln.Registry.WorldEntry!
 [KILNX031]Kiln.Registry.RegistryView
 [KILNX031]Kiln.Registry.RegistryView.Field(string! path) -> Kiln.Registry.RegistryViewField?
@@ -696,11 +697,16 @@
 [KILNX031]Kiln.Registry.SkillNodeClass.Ranger = 2 -> Kiln.Registry.SkillNodeClass
 [KILNX031]Kiln.Registry.SkillNodeClass.Warrior = 0 -> Kiln.Registry.SkillNodeClass
 [KILNX031]Kiln.Registry.SkillNodeEntry
+[KILNX031]Kiln.Registry.SkillNodeEntry.Amount.get -> double
+[KILNX031]Kiln.Registry.SkillNodeEntry.Amount.set -> void
+[KILNX031]Kiln.Registry.SkillNodeEntry.AmountPerLevel.get -> double
+[KILNX031]Kiln.Registry.SkillNodeEntry.AmountPerLevel.set -> void
 [KILNX031]Kiln.Registry.SkillNodeEntry.Class.get -> Kiln.Registry.SkillNodeClass
 [KILNX031]Kiln.Registry.SkillNodeEntry.Cost.get -> int
 [KILNX031]Kiln.Registry.SkillNodeEntry.Cost.set -> void
 [KILNX031]Kiln.Registry.SkillNodeEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.SkillNodeEntry.Kind.get -> Kiln.Registry.SkillNodeKind
+[KILNX031]Kiln.Registry.SkillNodeEntry.Links.get -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryId>!
 [KILNX031]Kiln.Registry.SkillNodeEntry.MaxLevel.get -> int
 [KILNX031]Kiln.Registry.SkillNodeEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.SkillNodeEntry.Unlocks.get -> Kiln.Registry.RegistryId?
@@ -714,6 +720,14 @@
 [KILNX031]Kiln.Registry.StationEntry.Item.get -> Kiln.Registry.RegistryId?
 [KILNX031]Kiln.Registry.StationEntry.Npc.get -> bool
 [KILNX031]Kiln.Registry.StationEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.StorageEntry
+[KILNX031]Kiln.Registry.StorageEntry.AreaDeposit.get -> bool
+[KILNX031]Kiln.Registry.StorageEntry.AreaDeposit.set -> void
+[KILNX031]Kiln.Registry.StorageEntry.CraftingStock.get -> bool
+[KILNX031]Kiln.Registry.StorageEntry.CraftingStock.set -> void
+[KILNX031]Kiln.Registry.StorageEntry.Id.get -> Kiln.Registry.RegistryId
+[KILNX031]Kiln.Registry.StorageEntry.Registry.get -> string!
+[KILNX031]Kiln.Registry.StorageEntry.Water.get -> bool
 [KILNX031]Kiln.Registry.WorldEntry
 [KILNX031]Kiln.Registry.WorldEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.WorldEntry.NoBuildZones.get -> Kiln.Registry.RegistryEntryList<Kiln.Registry.WorldNoBuildZone!>!

@@ -553,9 +553,46 @@ What schema/registry/skills.json and regmap/common/skills.json rest on.
   unlocked nodes' costs against the character's points: a raised cost can put a saved character over them, and the game
   resets the whole tree for free at that join (registry/saves.cpp `skillTree`, warn). `maxLevel` and the links stay
   read-only (a saved level above a lowered maxLevel, or a node cut off from a root, resets the whole tree too).
-- **Not mapped.** The nodes' config values (`configValues`: 151 nodes hold the amount config `0x0a0c87e7` in five storage
-  kinds, Sint32, Float, ScaledFloat, ScaledSint32, ScaledUint32) and links have no Kiln field yet: kiln.gamedata's `skills`
-  section edits them by path.
+- **Values (dev.32 R3c: `skills.amount`, `skills.amountPerLevel`).** 151 nodes hold the amount config `0x0a0c87e7` (the
+  program variable every attribute and most passive nodes read: how much the node gives), never twice, in five storage kinds:
+
+  | Kind (array) | Nodes | Of them | `value` | `scaleFactor` |
+  |---|---|---|---|---|
+  | `Sint32ImpactConfig` (simple) | 76 | 59 attribute nodes, 16 active, 1 passive; none with levels | 1 (59), 5..100 | – |
+  | `FloatImpactConfig` (simple) | 10 | 7 passives without levels, 3 with | 0.08..0.5 | – |
+  | `ScaledFloatImpactConfig` (scaled) | 60 | 56 passive + 4 active, all with levels (maxLevel 3) | 0.0 | -1.0..5.0 (0.05 and 0.1 on 15 each) |
+  | `ScaledSint32ImpactConfig` (scaled) | 4 | passives with levels | 0 | 1.0 (3), 60.0 |
+  | `ScaledUint32ImpactConfig` (scaled) | 1 | a passive with levels | 0 | 1.0 |
+
+  Every scaled one has `function` Linear over the node impact's own attribute `bbf879a8-…` (its level: a skill impact of a
+  node with levels carries `Level {level, 99}`, section 4 above; **[inf]**), so a node with levels gives about `scaleFactor`
+  more at each level, over a `value` of 0. No amount config has a loca tag and no node holding one has a `uiValues` row: no
+  tooltip value follows (the skill screen's texts are loca strings).
+  - *Fields.* `amount` is the config's `value` (whole numbers on the Sint32 kinds: a fraction is refused, never rounded, as
+    items' costs; ScaledUint32 takes no negative number); `amountPerLevel` is a scaled config's `scaleFactor` (a float on all
+    three scaled kinds). A node without the config reads both null; a node with a simple one reads `amountPerLevel` null.
+  - *When the game reads them.* A config's value is copied into each impact instance as it starts (section 1, "Binding at
+    instance start") **[dis]**; a node's impact is started by `handle_skill_impacts` (section 4 above) when the node is
+    unlocked, and for a character's unlocked nodes when the character comes into a world **[inf]**. So an edit reaches a
+    character's node effect the next time its impact starts (an unlock, a join); an impact already running keeps the values it
+    started with. The same as `perks.value`: `now`, with that said in the field's doc.
+  - *Which bytes, who follows.* The configs are blob arrays inside the skill tree resource the world's tree points into
+    (above), the same bytes kiln.gamedata's `skills` section edits (`configValues.0x0a0c87e7`,
+    `configValues.0x0a0c87e7.scaleFactor`): the registry's layer goes there, and the content sync carries it to Kiln clients
+    as the section's own. The effect runs on the server (attribute and buff results replicate) **[inf]**.
+  - *Saves.* None: a save keeps unlocked ids and levels, never config values.
+- **Links (dev.32 R3c: `skills.links`, read-only).** The 312 links (`SkillTreeNodeLink {id, sourceNode, targetNode,
+  isBidirectional}`, 16 bytes; all `isBidirectional` false) are each in their source's `outgoingLinks` and their target's
+  `incomingLinks` (blob arrays of link ids). Reachable (`0x91f990`) walks both lists through the tree's link map (built once
+  per world from the resource, its records pointing into it): a node can be unlocked when one node it is linked with,
+  either way, is unlocked or is a root. So `links` is the nodes linked with a node (sources of its incoming links, targets
+  of its outgoing ones): 1 to 7 per node on this build, read at every unlock check and by the join check's connectivity
+  walk (`0x96f8b0`).
+  - *Why not writable.* A link edit changes three lists (both nodes' lists and the links array), so it is structural; the
+    world's link map is built once per world, so a new link id is never in it before the next world; and a removed link can
+    cut a character's unlocked nodes off every root, which the game's join check answers with the free reset of the whole
+    tree (above: "Joins, saves, unknown ids"). Links into or out of new nodes are kiln.skills' (`from` / `to`); a link
+    between two game nodes is not offered. Edits of `links` are refused (read-only).
 
 ### Perks **[data]**
 365 `Perk` resources, listed by `PerkCollectionResource`. Two kinds:

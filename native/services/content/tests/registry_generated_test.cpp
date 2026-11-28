@@ -110,11 +110,11 @@ int main() {
         // (launch.*), balance 0.1.1 since dev.32 (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields,
         // abilities 0.1.1 since round 2 (J1b's sound, visual effect, camera shake and noise moments, R2c's length), buffs 0.1.1
         // since round 2 (magnitude, tick.interval) and 0.1.2 since R2d (configs, the raw map), items 0.1.3 (gem, buff, bonus,
-        // restore) and 0.1.4 (the amounts of the buffs items apply) since J1c, impacts 0.1.1 since J1c (radius, gravity), the others
-        // 0.1.0; dev.32's skills, stations, buffs and abilities take no raw game paths (raw: refused), and limits are Kiln's hooks (no
-        // raw game path)
-        CHECK(r.version == (n == "items" ? "0.1.4" : n == "buffs" ? "0.1.2" : n == "balance" || n == "creatures" || n == "abilities" || n == "impacts" ? "0.1.1" : "0.1.0") &&
-              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits"));
+        // restore) and 0.1.4 (the amounts of the buffs items apply) since J1c, impacts 0.1.1 since J1c (radius, gravity), skills
+        // 0.1.1 since R3c (amount, amountPerLevel, links), the others 0.1.0; dev.32's skills, stations, buffs, abilities and
+        // storage take no raw game paths (raw: refused), and limits are Kiln's hooks (no raw game path)
+        CHECK(r.version == (n == "items" ? "0.1.4" : n == "buffs" ? "0.1.2" : n == "balance" || n == "creatures" || n == "abilities" || n == "impacts" || n == "skills" ? "0.1.1" : "0.1.0") &&
+              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
     const RegistrySpec& rec = *s.registry("recipes");

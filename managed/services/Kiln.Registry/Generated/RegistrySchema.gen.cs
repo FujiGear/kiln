@@ -207,6 +207,9 @@ public static partial class RegistrySchema
         new(0x00090003, "skills.kind", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "root", "attribute", "active", "passive" }, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00090004, "skills.class", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, new[] { "warrior", "mage", "ranger", "neutral" }, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00090005, "skills.unlocks", RegistryFieldType.Ref, null, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "items", null, null, true, true, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
+        new(0x00090006, "skills.amount", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -100000.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "now" },
+        new(0x00090007, "skills.amountPerLevel", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -100000.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "now" },
+        new(0x00090008, "skills.links", RegistryFieldType.List, RegistryFieldType.Ref, RegistryApplies.Now, RegistryOps.None, null, null, 0, null, "skills", null, null, true, false, 0, null, 0, "0.1.1") { JoinedClient = "serverOnly" },
         new(0x000a0001, "stations.item", RegistryFieldType.Ref, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, null, "items", null, null, true, true, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x000a0002, "stations.npc", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, null, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x000b0001, "abilities.timing.release", RegistryFieldType.Time, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 600.0, 0, null, null, "s", null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
@@ -321,6 +324,9 @@ public static partial class RegistrySchema
         new(0x00120003, "impacts.pushBack", RegistryFieldType.Enum, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, new[] { "none", "verySmall", "small", "normal", "big", "veryBig", "pullSmall", "pullNormal" }, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
         new(0x00120004, "impacts.radius", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 100.0, 0, null, null, "m", null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "serverOnly" },
         new(0x00120005, "impacts.gravity", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -100.0, 100.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.1") { JoinedClient = "serverOnly" },
+        new(0x00130001, "storage.craftingStock", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "restart" },
+        new(0x00130002, "storage.areaDeposit", RegistryFieldType.Bool, null, RegistryApplies.Now, RegistryOps.Set, null, null, 0, null, null, null, null, false, false, 0, null, 0, "0.1.0") { JoinedClient = "now" },
+        new(0x00130003, "storage.water", RegistryFieldType.Bool, null, RegistryApplies.Restart, RegistryOps.None, null, null, 0, null, null, null, null, true, false, 0, null, 0, "0.1.0") { JoinedClient = "serverOnly" },
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
@@ -333,7 +339,7 @@ public static partial class RegistrySchema
         ["arsenals"] = "0.1.0",
         ["creatures"] = "0.1.1",
         ["perks"] = "0.1.0",
-        ["skills"] = "0.1.0",
+        ["skills"] = "0.1.1",
         ["stations"] = "0.1.0",
         ["abilities"] = "0.1.1",
         ["buffs"] = "0.1.2",
@@ -343,6 +349,7 @@ public static partial class RegistrySchema
         ["lootRules"] = "0.1.0",
         ["randomLoot"] = "0.1.0",
         ["impacts"] = "0.1.1",
+        ["storage"] = "0.1.0",
     };
 
     private static readonly global::System.Collections.Generic.Dictionary<string, int> s_editsPerCall = new()
@@ -365,5 +372,6 @@ public static partial class RegistrySchema
         ["lootRules"] = 4096,
         ["randomLoot"] = 16384,
         ["impacts"] = 4096,
+        ["storage"] = 4096,
     };
 }

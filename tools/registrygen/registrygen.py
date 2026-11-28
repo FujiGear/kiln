@@ -347,6 +347,7 @@ def check_game_words(regs, words):
     for reg in regs.values():
         d = reg.doc
         texts = [("doc", d.get("doc")), ("ids.rule", (d.get("ids") or {}).get("rule")),
+                 ("entry.addDoc", (d.get("entry") or {}).get("addDoc")),
                  ("entry.removeDoc", (d.get("entry") or {}).get("removeDoc"))]
         texts += [(f"traits.{k}", v) for k, v in (d.get("traits") or {}).items()]
 
@@ -405,6 +406,9 @@ def check_registry(d, name):
     e = d.get("entry") or {}
     if not isinstance(e.get("add"), bool) or e.get("remove") not in (False, "hidden", "disabled"):
         errs.append(f"{name}: entry needs add (true/false) and remove (false, hidden, disabled)")
+    for k in ("addDoc", "removeDoc"):  # why a registry takes no add / remove (dev.32 R3c), or what its remove means
+        if k in e and (not isinstance(e[k], str) or not e[k].strip()):
+            errs.append(f"{name}: entry.{k} is a text")
     if d.get("raw") not in ("allowed", "refused"):
         errs.append(f"{name}: raw is allowed or refused")
     return errs
@@ -990,6 +994,8 @@ def render_native(model, lock):
            "    bool raw;",
            "    size_t first, count;   // its rows in kFields",
            "    uint32_t edits_per_call;  // edits of this registry one call takes (schema editsPerCall; 4096 when not declared)",
+           "    const char* add_doc;     // why entries are not added (entry.addDoc), \"\" when the schema says nothing",
+           "    const char* remove_doc;  // why entries are not removed, or what a remove means (entry.removeDoc)",
            "};",
            "",
            "inline constexpr uint32_t kRegistrySchema = 1;",
@@ -1002,7 +1008,8 @@ def render_native(model, lock):
         regs.append(f"    {{{lock['registries'][reg.name]['id']}, {cstr(reg.name)}, {cstr(reg.version)}, "
                     f"{'true' if d.get('stability') == 'experimental' else 'false'}, "
                     f"{'true' if d['entry'].get('add') else 'false'}, {cstr(d['entry'].get('remove') or '')}, "
-                    f"{'true' if d.get('raw') == 'allowed' else 'false'}, {first}, {len(reg.rows)}, {reg.edits_per_call}u}},")
+                    f"{'true' if d.get('raw') == 'allowed' else 'false'}, {first}, {len(reg.rows)}, {reg.edits_per_call}u, "
+                    f"{cstr(d['entry'].get('addDoc') or '')}, {cstr(d['entry'].get('removeDoc') or '')}}},")
     out.append("inline constexpr Registry kRegistries[] = {")
     out += regs
     out += ["};", "", "inline constexpr Field kFields[] = {"]
@@ -1562,11 +1569,13 @@ def render_doc(model, lock, reg):
         out.append("")
     e = d["entry"]
     out += ["## Entries", ""]
-    out.append(f"- Add (stage add, id {code('<your mod id>:<name>')}): {'yes' if e.get('add') else 'no'}.")
+    out.append(f"- Add (stage add, id {code('<your mod id>:<name>')}): {'yes' if e.get('add') else 'no'}." +
+               (f" {e['addDoc']}" if not e.get("add") and e.get("addDoc") else ""))
     if e.get("add"):
         out.append("- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. "
                    "Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.")
-    out.append(f"- Remove ({e['remove']}): {e.get('removeDoc') or 'yes'}" if e.get("remove") else "- Remove: no.")
+    out.append(f"- Remove ({e['remove']}): {e.get('removeDoc') or 'yes'}" if e.get("remove") else
+               "- Remove: no." + (f" {e['removeDoc']}" if e.get("removeDoc") else ""))
     out.append(f"- Raw game paths in edits (the Advanced tier): {d.get('raw')}.")
     retired = lr.get("retired") or {}
     if retired:

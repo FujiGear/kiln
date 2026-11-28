@@ -3,11 +3,14 @@
 // content.h's helpers faked, in a unit of its own (content.h cannot share one with the registry's headers).
 #include "../gamedata_walk.cpp"
 #include "../registry/model_bytes.cpp"
+// dev.32 R3c: the boot back-end's hasComponent writes (storage.craftingStock) use the resource patches' add/remove of components
+#include "../gamedata_bootstruct.cpp"
 
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <stdexcept>
+#include <tuple>
 
 
 namespace kc {
@@ -322,6 +325,56 @@ void config_types() {
     buff.name = "test::Buffish", buff.brief = "Buffish", buff.kind = K_STRUCT, buff.size = 16, buff.fields = {{"impactValues", rec(cfgs), 0}};
     named()[buff.name] = &buff;
     for (TType* t : {&sint, &tm, &pb}) hashed()[t->hash] = t;
+}
+// dev.32 R3c: keen::ecs::TemplateResource {name BlobString +0, components BlobArray<BlobVariant<keen::ecs::Component>> +8}, 16
+// bytes, and four component types: InventorySetup {genericSlotCount u8} (hash 0xc24df82a), InventoryCraftingStock
+// {canReceiveAreaDeposit bool} (0xe41a0d1f), FuelCraftingStock {} (0x560461c1), Health {value u32} (0x48ea1d2f)
+void template_types() {
+    using namespace kc::gd;
+    static TType u8, b8, u32, str, comp, setup, stock, fuel, health, var, list, tmpl;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+    b8.name = b8.brief = "bool", b8.kind = K_BOOL, b8.size = 1;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    str.name = str.brief = "keen::BlobString", str.kind = K_BLOBSTRING, str.size = 8;
+    comp.name = "keen::ecs::Component", comp.brief = "Component", comp.kind = K_STRUCT, comp.size = 0;
+    auto component = [&](TType& t, const char* brief, uint32_t hash, uint32_t size, std::vector<TField> fields) {
+        t.name = std::string("keen::ecs::") + brief, t.brief = brief, t.kind = K_STRUCT, t.size = size, t.hash = hash, t.inner_rec = rec(comp);
+        t.fields = std::move(fields);
+        named()[t.name] = &t;
+        hashed()[hash] = &t;
+    };
+    component(setup, "InventorySetup", 0xc24df82au, 4, {{"genericSlotCount", rec(u8), 0}});
+    component(stock, "InventoryCraftingStock", 0xe41a0d1fu, 1, {{"canReceiveAreaDeposit", rec(b8), 0}});
+    component(fuel, "FuelCraftingStock", 0x560461c1u, 1, {});
+    component(health, "Health", 0x48ea1d2fu, 4, {{"value", rec(u32), 0}});
+    named()[comp.name] = &comp;
+    var.name = var.brief = "keen::BlobVariant<keen::ecs::Component>", var.kind = K_BLOBVAR, var.size = 12, var.inner_rec = rec(comp);
+    list.name = list.brief = "keen::BlobArray<keen::BlobVariant<keen::ecs::Component>>", list.kind = K_BLOBARRAY, list.size = 8, list.inner_rec = rec(var);
+    tmpl.name = "keen::ecs::TemplateResource", tmpl.brief = "TemplateResource", tmpl.kind = K_STRUCT, tmpl.size = 16;
+    tmpl.fields = {{"name", rec(str), 0}, {"components", rec(list), 8}};
+    named()[tmpl.name] = &tmpl;
+}
+// A template's bytes as the archive lays them out: the 16-byte header, the component list at 16, each component's data after
+// it (16-aligned): (hash, size, first byte) per component
+std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps) {
+    auto align16 = [](size_t n) { return (n + 15) & ~size_t(15); };
+    size_t data_at = align16(16 + comps.size() * 12), end = data_at;
+    for (const auto& c : comps) end = align16(end) + std::get<1>(c);
+    std::vector<uint8_t> b(align16(end), 0);
+    const int32_t rel = comps.empty() ? 0 : 16 - 8;
+    const uint32_t count = static_cast<uint32_t>(comps.size());
+    std::memcpy(b.data() + 8, &rel, 4), std::memcpy(b.data() + 12, &count, 4);
+    for (size_t i = 0; i < comps.size(); ++i) {
+        data_at = align16(data_at);
+        const size_t at = 16 + i * 12;
+        const auto [hash, size, first] = comps[i];
+        const int32_t r = static_cast<int32_t>(static_cast<int64_t>(data_at) - static_cast<int64_t>(at + 4));
+        std::memcpy(b.data() + at, &hash, 4), std::memcpy(b.data() + at + 4, &r, 4), std::memcpy(b.data() + at + 8, &size, 4);
+        if (size) b[data_at] = first;
+        data_at += size;
+    }
+    return b;
 }
 }  // namespace rbtest
 }  // namespace kc

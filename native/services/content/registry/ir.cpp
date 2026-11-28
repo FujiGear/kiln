@@ -493,7 +493,8 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
         const std::string what = e["entry"].is_string() ? e["entry"].get<std::string>() : "";
         if (what == "add") {
             out->entry = EntryOp::Add;
-            if (!reg->add) return *err = out->registry + ": entries are not added to this registry", false;
+            if (!reg->add)
+                return *err = out->registry + ": entries are not added to this registry" + (reg->add_doc.empty() ? "" : " (" + reg->add_doc + ")"), false;
             if (b.stage != Stage::Add) return *err = "an entry is added in stage add", false;
             if (!e.contains("id") || !e["id"].is_string()) return *err = "an added entry has an \"id\" (\"" + b.mod + ":<name>\")", false;
             out->add_id = e["id"].get<std::string>();
@@ -526,7 +527,8 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
         }
         if (what != "remove") return *err = "\"entry\" is \"add\" or \"remove\"", false;
         out->entry = EntryOp::Remove;
-        if (!reg->remove) return *err = out->registry + ": entries are not removed from this registry", false;
+        if (!reg->remove)
+            return *err = out->registry + ": entries are not removed from this registry" + (reg->remove_doc.empty() ? "" : " (" + reg->remove_doc + ")"), false;
         if (b.stage == Stage::Add) return *err = "an entry is removed in stage alter or final", false;
         return e.contains("select") ? selector_of(e["select"], &out->select, err) : (*err = "\"select\" names what is removed", false);
     }

@@ -34,7 +34,7 @@ Groups of fields:
 ## Entries
 
 - Add (stage add, id `<your mod id>:<name>`): no.
-- Remove: no.
+- Remove: no. Buffs cannot be added or removed through the registry: kiln.gamedata clones and status blocks add buffs.
 - Raw game paths in edits (the Advanced tier): refused.
 
 ## Edit it from a data pack

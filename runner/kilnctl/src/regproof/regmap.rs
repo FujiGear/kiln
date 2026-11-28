@@ -31,6 +31,9 @@ pub struct Entries {
     /// creatures: the entries are the templates holding a component of one of these types (by type name without namespaces)
     #[serde(default)]
     pub with_component: Vec<String>,
+    /// storage (dev.32 R3c): a Kiln trait by the components a template holds ({"container": ["InventorySetup"]})
+    #[serde(default)]
+    pub traits: std::collections::BTreeMap<String, Vec<String>>,
     /// stations: with key "items", the member whose 32-bit item id names the entry (the item that builds it)
     #[serde(default)]
     pub key_member: String,
@@ -115,6 +118,9 @@ pub struct Row {
     /// why an unproven or unmapped row is not mapped, in Kiln words (players read it)
     #[serde(default)]
     pub reason: Option<String>,
+    /// a hasComponent row's components a template must hold to be given its own (storage.craftingStock: an inventory)
+    #[serde(default)]
+    pub needs: Vec<String>,
 }
 
 impl Row {

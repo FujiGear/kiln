@@ -46,7 +46,7 @@ void read_only(model::Model& m, model::Source& src, const Env& e, const map::Reg
         const std::string field = list.empty() ? f : list;
         const auto wit = reg.rows.find(field);
         if (wit == reg.rows.end() || wit->second.paths.empty()) continue;
-        static const char* const kCompared[] = {"int", "float", "bool", "time", "enum", "flags", "optionalEnum", "flag"};
+        static const char* const kCompared[] = {"int", "float", "bool", "time", "enum", "flags", "optionalEnum", "flag", "hasComponent"};
         const bool compared = std::find(std::begin(kCompared), std::end(kCompared), row.conv) != std::end(kCompared);
         const bool prefer_true = rs.field(f)->type == FieldType::Bool;
         bool sampled = false;
@@ -73,6 +73,7 @@ void read_only(model::Model& m, model::Source& src, const Env& e, const map::Reg
                         all = all && !sha.empty();
                         raw.push_back("resource:" + sha);
                     }
+                    else if (row.conv == "hasComponent") raw.push_back(src.member(en.place, p, &mv, &w));  // whether it holds the component
                     else if (src.member(en.place, list.empty() ? p : wit->second.paths[0] + "[0]." + p, &mv, &w) && !mv.is_null()) raw.push_back(raw_of(row, mv));
                     else all = false;
                 }
@@ -186,7 +187,9 @@ json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std:
             const std::string path = list.empty() ? p : wrow.paths.at(0) + "[0]." + p;
             json m;
             std::string w;
-            a.push_back(model::bytes_member(b.data(), b.size(), type, path, &m, &w) ? raw_of(row, std::move(m)) : json(nullptr));
+            const bool there = model::bytes_member(b.data(), b.size(), type, path, &m, &w);
+            if (row.conv == "hasComponent") a.push_back(there);  // dev.32 R3c: whether the template holds the component
+            else a.push_back(there ? raw_of(row, std::move(m)) : json(nullptr));
         }
         return a;
     };
@@ -339,10 +342,24 @@ std::vector<std::string> run(const Env& e) {
             log(1, name + ": unproven (" + err + ")");
             continue;
         }
-        const model::Entry& en = (*es)[0];
+        // each field on the first entry that gives a sample (dev.32 R3c, storage: a probe the entry refuses, as a well refuses
+        // crafting stock, goes on to the next entry); a read-only bool prefers an entry that reads true (P13: not zero padding)
         each([&](const std::string& f) {
-            json sample = boot_sample(reg, *rs, f, en.id, en.place.key, en.place.type, base);
-            if (sample.is_null()) log(1, name + "." + f + ": unproven (no readable value or representable probe for this entry)");
+            const FieldSpec* spec = rs->field(f);
+            const bool prefer_true = spec && spec->read_only && spec->type == FieldType::Bool;
+            json sample;
+            std::vector<uint8_t> bytes;
+            for (int pass = 0; pass < (prefer_true ? 2 : 1) && sample.is_null(); ++pass)
+                for (size_t i = 0; i < es->size() && sample.is_null(); ++i) {
+                    const model::Entry& en = (*es)[i];
+                    std::string w;
+                    if (i == 0) bytes = base;
+                    else if (!e.bytes(en.place.key, &bytes, &w)) continue;
+                    json s = boot_sample(reg, *rs, f, en.id, en.place.key, en.place.type, bytes);
+                    if (s.is_null() || (prefer_true && pass == 0 && s.value("read", json()) != true)) continue;
+                    sample = std::move(s);
+                }
+            if (sample.is_null()) log(1, name + "." + f + ": unproven (no readable value or representable probe for any entry)");
             else samples.push_back(std::move(sample));
         });
     }

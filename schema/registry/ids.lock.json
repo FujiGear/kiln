@@ -2064,11 +2064,14 @@
     },
     "skills": {
       "id": 9,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -2128,6 +2131,35 @@
           "ops": "none",
           "readOnly": true,
           "optional": true
+        },
+        "amount": {
+          "id": 6,
+          "since": "0.1.1",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "amountPerLevel": {
+          "id": 7,
+          "since": "0.1.1",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "links": {
+          "id": 8,
+          "since": "0.1.1",
+          "kind": "list",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "element": "ref"
         }
       },
       "retired": {}
@@ -3439,6 +3471,43 @@
           "readOnly": false,
           "min": -100,
           "max": 100
+        }
+      },
+      "retired": {}
+    },
+    "storage": {
+      "id": 19,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "craftingStock": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false
+        },
+        "areaDeposit": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "water": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true
         }
       },
       "retired": {}

@@ -2,7 +2,7 @@
 
 For Kiln maintainers who add the next registry (NPCs, pets, ...) to the ones that ship today (items,
 recipes, loot, drops, balance; since dev.32 creatures, arsenals, perks, skills, stations, buffs, abilities, world, difficulty, limits,
-lootRules, randomLoot and impacts). It says what a new registry gets for free, the steps in order, every pitfall the first
+lootRules, randomLoot, impacts and storage). It says what a new registry gets for free, the steps in order, every pitfall the first
 five hit and the fix that is in the code now, and when a new registry is done. Mod-facing docs are
 [modding/registries/README.md](modding/registries/README.md); the native tables are [services/registry.md](services/registry.md);
 the mapping and its proof are [regmap/README.md](../../regmap/README.md) and [sigport.md](sigport.md#the-registry-proof-kilnctl-regproof).
@@ -191,7 +191,8 @@ binder refuses an inexact value per entry with `not_exact: ` (P3). Never round s
 ### 2.7 Boot back-end (restart fields)
 
 Restart fields are written into a copy of the resource at resources-ready, after the old boot documents, before the game
-reads it (`boot_hooks.h`, `boot_bridge.cpp:156`). It is generic for scalar leaves: each write is resolved and bounds-checked
+reads it (`boot_hooks.h`, `boot_bridge.cpp:156`). A `hasComponent` row (dev.32, `storage.craftingStock`) changes the template's
+component list on the copy first (P119). It is generic for scalar leaves: each write is resolved and bounds-checked
 before any is made, so a field is written whole or not at all; references and GUIDs are refused ("not a scalar member of the
 resource"). A list is written in place unless its regmap row says `"resize": true` (dev.32, world rules): then a list of another
 length is placed behind the copy's bytes (P66). Nothing to add for a scalar restart field. A restart field edited from a later
@@ -254,6 +255,12 @@ registry over one needs no kiln.content kind:
   `Content.Templates` / `Arsenals` / `Perks` (`Probed`), with the resource digest of the entry's own resource (a template, a
   perk) or the shared one (the arsenal registry).
 
+- **Storage and skill values** (dev.32 R3c): `storage` is a second registry over the templates section (beside creatures;
+  `gd_section_of`, `entry_word` "container", `entries_word` "containers" for "only some containers have one"); its live field
+  (`areaDeposit`) lives on a component only crafting stock holds, so an ordinary chest reads null and is refused alone. A skill
+  node's named config (`impactConfig` with `"config": "0x0a0c87e7"`, and `"0x0a0c87e7.scaleFactor"` for a member of it) binds
+  through `bind_section_impact` (not_exact on a whole-number kind); a missing config, or a config without the member, is
+  absent (P123).
 - **Buffs and abilities** (dev.32 R2b, on the same writer since the registry trial merge): a buff is found by its 32-bit id,
   an ability by its sequence resource's GUID through its first part (`gd_section_entry`: the entry's address is the resource's,
   so an ability's paths start `subSequences[0].`; a clone never: the registry names the game's entries). An `eventTime` row
@@ -549,6 +556,20 @@ Each row: the symptom we saw, why, the fix that is in now, and the code or test 
 | P104 | (review of P3x) a start whose `limits` base differs (the game's own altar cap or gifting range Kiln reads from its code: another sigdb, the exe's code read another way) took a plan composed over the old value: a relative edit kept the old result | a hooks registry's values come from `limits::base_value`, not a resource: the base's digest and resource lists do not cover them | the key holds the hooks registries' base values themselves (`hooks`, cheap: a few values) | `stage.cpp` `plan_parts`; `plan_cache_keys_the_hook_values` |
 | P105 | (review of P3x) a regmap whose creatures `withComponent` or stations `keyMember` changed (or, on a build with no record, any byte of regmap/common) kept both the base cache's base and a kept plan, though the model lists other entries | `regmap_digest` (the base cache's family and the plan key's regmap) left those members out, and regmap/common's digest is in it only through a build record | `regmap_digest` holds both members where they are set and regmap/common's digest without a record; a new registry's entry-source member goes in it too | `stage.cpp` `regmap_digest`; `plan_cache_keys_every_entry_source_member` |
 
+### dev.32 R3c (storage, skill values and links)
+
+| # | Symptom | Cause | Fix | Where |
+|---|---|---|---|---|
+| P119 | (design) `storage.craftingStock` could not be a registry field: the boot back-end wrote scalar leaves only, and a container is made crafting stock by the component its template holds, not by a value | no conversion said "the template holds this component", and the boot write had no structural step | conv `hasComponent` (regmap/README.md): the model reads whether the template holds the component (never null), the boot back-end adds it zeroed or removes it on its copy through the resource patches' own `boot_add_components` / `boot_remove_components`, before the resource's other boot fields; `needs` refuses an entry without the components the change needs (a well has no inventory: "only a container ... can be crafting stock"), never written blind | `boot_bridge.cpp` `has_component`; `registry_stage_test` `bridge_has_component`; `regmap_check.py` `check_conv` |
+| P120 | (found in design) the proof's boot sampler took the registry's first entry for every boot and read-only field: storage's first could be a well, which refuses the crafting stock probe (the row unproven) and reads `false` for water (zero proves nothing, P13) | written for one-entry registries (balance, world, difficulty) | each field on the first entry that gives a sample; a read-only bool prefers an entry that reads true | `proof.cpp` `run`; `registry_proof_test` `storage_boot_samples` |
+| P121 | (design) a template registry's traits (`container`, `station`) would have named game components in the model's code, unchecked by regmap_check and kilnctl | traits were per-registry code (items, creatures) | regmap `entries.traits` maps a Kiln trait to component types; regmap_check checks them against the schema's traits and the type source; the stage's cache key includes them and `needs` | `model.cpp` traits; `regmap_check.py`; `stage.cpp` `regmap_digest` |
+| P122 | an older boot patch that copies the Magic chest's crafting stock onto a chest (EMBER) wrote under `storage.craftingStock` without a row in registry.json | the boot bridge's old documents carried only sets and list edits | `OldDoc::components` (add, copy, remove of a component) are old-path sets of the hasComponent field that names it, below the registry, so the report names the older writer | `gamedata_bootpatch.cpp` `old_docs`; `boot_bridge.cpp` `old_writes`; `registry_stage_test` `old_component_writes` |
+| P123 | (found in design) `skills.amountPerLevel` on a node whose amount config does not grow would have been refused as a broken mapping ("missing on this game build ... needs an update") | a simple config has no `scaleFactor`: the member path fails, and only a template's missing component was taken for an absent value | a named config's member is bound in two steps: the config (missing: absent), then the member (missing on a present config: absent, this node only); the model reads a skill node's missing config or member as null | `registry_live.cpp` `bind_section` (impactConfig); `model.cpp` `value`; `registry_gd_live_test` `skill_amounts`, `registry_model_test` `skill_values_and_links` |
+| P124 | `skills.links` had to name the nodes linked with a node, while the link records are a list beside the nodes | a field's paths start at its entry (a node), the links list is the resource's | every link is in its source's outgoing and its target's incoming list, so conv `nodeLinks` finds the linked nodes from the nodes' own two lists (a link id shared), built once per model; read-only | `model.cpp` `value` (nodeLinks); `regmap_check.py`; `registry_model_test` `skill_values_and_links` |
+| P125 | (review of R3c) the SkillCosts sample and the README's example (`"where": {"kind": "attribute"}`, `amount` `{"mul": 2}`) doubled no node: the edit was refused whole, "amount has no number to change here" | six of the game's 65 attribute nodes hold no amount config (cost 5, no effect), and a relative op over a selection with a null value refuses the whole edit (an edit is all or nothing, 2.8b); the docs took "attribute node" for "has an amount" | trait `gives` (a node with an amount, beside `grows` for the growth); the sample and the README select `"has": ["gives"]`; the C# sample skips a node whose amount reads 0. A selector a doc offers for a field some entries lack must be checked against the game's data, not the kinds' usual shape | `model.cpp` traits; `registry_model_test` `skill_value_sample_selects_nodes_with_the_value` (composes the sample's own file) |
+| P126 | (review of R3c) a game build without the component a hasComponent row `needs` (an inventory) would have kept `storage.craftingStock` ok while every edit was refused "only a container ... can be crafting stock" (today masked: the inventory is also in `withComponent`) | kilnctl's row model left `needs` out, so neither its reflection diff nor its closure dump knew the row reads it (P54's gap for a row member) | kilnctl reads `needs`: a needed component the new build lacks changes the row; the closure dump takes them | kilnctl `refl.rs` `row_diff`, `mod.rs` `roots`; test `a_rows_needed_components_are_its_members` |
+| P127 | (review of R3c, the uint32 kind's first lab) a negative `skills.amount` on the ScaledUint32 node was refused (never wrapped) as "-1 does not fit  (32-bit: 0..4294967295)": no Kiln words and a hole where a member was, so the proof could not tell it for a storage refusal | a kiln.gamedata slot's field carries no member path (`gd_value_slot`), and `encode_kiln` put its Kiln words in only for a field with one | `encode_kiln` rewrites the encoder's text whatever the path ("does not fit the game's storage of this field", "is read-only on this game build"); every gamedata-section binder (creatures, perks, skills, storage, buffs, abilities) gets it | `registry_live.cpp` `encode_kiln`; `registry_gd_live_test` `unsigned_amount_refuses_a_negative_in_kiln_words` |
+
 ### Front-ends over older paths (0.2.0-dev.32)
 
 | # | Symptom | Cause | Fix | Where |
@@ -628,7 +649,12 @@ start. Recheck group viability when later field edits touch a group with disable
 
 For the next registry: decide early whether entries can be added or removed at all. If yes, the registry needs a
 definition path in kiln.content (clone from a `like`), a hide path that keeps records, an implicit dependency rule to
-the registries that reference it, and its compat pins.
+the registries that reference it, and its compat pins. If not, say why in the schema (`entry.addDoc`, `entry.removeDoc`,
+dev.32): what the game would not tolerate (saves that name the entry, a table read once at start, references from placed
+things) and where a mod goes instead. registrygen carries both into the native descriptor (`gen::Registry::add_doc`,
+`remove_doc`), the refusal of an add or remove quotes it (`ir.cpp` `parse_batch`, `registry_ir_test`), and the page shows it.
+dev.32's R3 registries decided: skills (add through kiln.skills; a removed node resets saved trees), stations (read once at
+start, named by placed stations; hide their recipes instead), storage (entries are templates; `craftingStock: false` instead).
 
 ## 5. Definition of done
 
@@ -649,7 +675,7 @@ A new registry is done when all of this holds, with the counts in the report.
   (dev.32: creatures, arsenals and perks over the `templates`, `arsenals` and `perks` sections; skills over `skills`; since round 2
   buffs, abilities and impacts over the `buffs`, `sequences` and `templates` sections, and items.launch over an item path; since J1c
   the items' impact configs over kiln.gamedata's item section, dumped as `itemdata` with their tooltip rows, and `impacts.radius` and
-  `gravity` over template paths).
+  `gravity` over template paths; R3c: `storage.areaDeposit` and `skills.amount` over the `templates` and `skills` sections).
 
 **The proof shows:**
 - A committed server record for the current build from a fresh lab: `verified`, `provenBy: lab`, `regmapDigest` equal to

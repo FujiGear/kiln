@@ -68,7 +68,8 @@ step python3 -I "$C" diff --before "$O1" --after "$F1" --allow "$BAL" \
   --allow-field templates:Enemy_Vukah_Melee.Enemy01BehaviorState.combatCommitmentSetup.view.range \
   --allow-field arsenals:e30312e7-9749-4329-8bfd-469a295747b5.attacks[0].description.maxRange \
   --allow-field perks:Perk_Armor_Fog.perkArmorSetup.distribution.fog \
-  --allow-field skills:0x4475e8dd.costs \
+  --allow-field skills:0x4475e8dd.costs --allow-field skills:0x81d8b64f.costs --allow-field skills:0x81d8b64f.amount \
+  --allow-field templates:Prop_Decoration_T1_Storage_24_Magic.InventoryCraftingStock.canReceiveAreaDeposit \
   --allow-field buffs:buff_748645cd.defaultLifeTime --allow-field buffs:buff_748645cd.impactValues.0xfe2ff8bc \
   --allow-field buffs:buff_748645cd.impactValues.InitialWaitTime \
   --allow-field buffs:buff_748645cd.impactValues.0xf76e2e08 --allow-field buffs:buff_748645cd.impactValues.AdditionalTimeValue \
