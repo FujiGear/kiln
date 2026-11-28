@@ -988,6 +988,7 @@ internal static partial class KilnApis
         "P:Kiln.Items.Transfers.Available=items.transfer", // Can("items.transfer")
         "P:Kiln.Items.UpgradeAvailable=items.gear.upgrade", // Can("items.gear.upgrade")
         "P:Kiln.Knowledge.Available=kiln.knowledge", // KnowledgeNative.T != null: Services.Get("kiln.knowledge")
+        "P:Kiln.Map.Available=kiln.map,map.view", // via Kiln.MapCaps.ViewOn
         "P:Kiln.MarkersLab.Available=kiln.markers.lab", // T != null: Services.Get("kiln.markers.lab")
         "P:Kiln.NativeTaming.Available=taming.native", // Available(): Is("taming.native")
         "P:Kiln.NoClip.Available=rules.noclip", // Is("rules.noclip")
@@ -1056,6 +1057,7 @@ internal static partial class KilnApis
         "Gameplay",
         "Hooks",
         "Items",
+        "Map",
         "Markers",
         "ModValues",
         "Network",

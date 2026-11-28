@@ -479,7 +479,8 @@ bool init() {
                                             "ui.values.hud",    "ui.values.tooltip_lines", "ui.slots.inspect",
                                             "ui.gemforge.inspect", "gems.sockets", "ui.gemforge.sources",
                                             "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
-                                            "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons"};
+                                            "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons", "map.view",
+                                            "map.view.clip"};
     if (!env().layout_supported())
         for (uint32_t k = 0; k < kLists; ++k)
             if (row_of(k)) disable_kind(k, "private UI layout is not measured for this client image");
@@ -519,3 +520,6 @@ KILN_SERVICE(ui_slots, KILN_UI_SLOTS_SERVICE, KILN_UI_SLOTS_VERSION, kiln::uival
 KILN_SERVICE(ui_tints, KILN_UI_TINTS_SERVICE, KILN_UI_TINTS_VERSION, kiln::uivalues::tints_table(), &inventory_init);
 
 KILN_SERVICE(ui_chest, KILN_UI_CHEST_SERVICE, KILN_UI_CHEST_VERSION, kiln::uivalues::chest_table(), &inventory_init);
+
+// kiln.map v1 (GitHub issue 154): the world map's view; shares kiln.ui.values' environment and installers.
+KILN_SERVICE(map, KILN_MAP_SERVICE, KILN_MAP_VERSION, kiln::uivalues::map_table(), &inventory_init);

@@ -143,6 +143,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnLogApi — 16 bytes
 - kiln_log.h `KilnLogApi.line_time` @8 `0.2.4` — In a KilnLogLineFn callback, on Kiln's log thread: when the game logged the line being delivered (see above).
 
+## services/kiln_map.h — service `kiln.map`
+### KilnMapApi — 16 bytes
+- kiln_map.h `KilnMapApi.view` @8 `0.2.25` — The view of the last completed UI frame (out->size set first).
+
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 144 bytes
 - kiln_markers.h `KilnMarkersApi.bind_owner` @8 `0.2.17` — bind_owner: KILN_OK (also again with the same namespace); KILN_ERR_INVALID_ARGUMENT: owner 0, a namespace...
@@ -174,6 +178,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_markers_lab.h `KilnMarkersLabApi.follow_now` @8 `0.2.17` — The follow read of the owner's lease now, as a world's Post does it for a stored record (the lease's world...
 - kiln_markers_lab.h `KilnMarkersLabApi.stats` @16 `0.2.17` — Counters (any thread).
 - kiln_markers_lab.h `KilnMarkersLabApi.create_raw` @24 `0.2.17` — The game's immediate create on the server world with requested_id (0: the engine picks one), the template...
+
+## services/kiln_markers_map.h — service `kiln.markers.map`
+### KilnMarkersMapApi — 16 bytes
+- kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.25`
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes

@@ -22,6 +22,7 @@
     "Kiln.Gameplay": "stable",
     "Kiln.Hooks": "native",
     "Kiln.Items": "stable",
+    "Kiln.Map": "stable",
     "Kiln.Markers": "stable",
     "Kiln.ModValues": "stable",
     "Kiln.Network": "stable",

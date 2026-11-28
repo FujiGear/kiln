@@ -4672,6 +4672,55 @@
       },
       "sha256": "babe4e75fc47d921587318c72e0e7fe351551d14cb7e6400441e7df24247ca7e"
     },
+    "native/core/abi/services/kiln_map.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnMapApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "view": 8
+          },
+          "size": 16
+        },
+        "KilnMapView": {
+          "align": 8,
+          "fields": {
+            "age_ms": 32,
+            "canvas_height": 116,
+            "canvas_width": 112,
+            "capture_ms": 24,
+            "clip_height": 68,
+            "clip_width": 64,
+            "clip_x": 56,
+            "clip_y": 60,
+            "cursor_x": 84,
+            "cursor_z": 88,
+            "flags": 4,
+            "frame": 8,
+            "hud_screen": 120,
+            "map_height": 52,
+            "map_width": 48,
+            "map_x": 40,
+            "map_y": 44,
+            "pixels_per_unit": 108,
+            "reserved": 124,
+            "session": 16,
+            "size": 0,
+            "viewport_height": 104,
+            "viewport_width": 100,
+            "viewport_x": 92,
+            "viewport_y": 96,
+            "world_depth": 76,
+            "world_width": 72,
+            "zoom": 80
+          },
+          "size": 128
+        }
+      },
+      "sha256": "42552360f5659c8287c9f124a5f8c7efbbafac2214b6b35b71d84d79adbf995b"
+    },
     "native/core/abi/services/kiln_markers.h": {
       "function_macros": [],
       "inline_helpers": [],
@@ -4900,6 +4949,35 @@
         }
       },
       "sha256": "03de3c9619807619b9d735e1379b1880b7e1abb92947aa2dfc687bef85786918"
+    },
+    "native/core/abi/services/kiln_markers_map.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnMarkerMapRow": {
+          "align": 8,
+          "fields": {
+            "icon_type": 8,
+            "key": 105,
+            "owner": 40,
+            "pad": 170,
+            "position": 16,
+            "reserved": 12,
+            "size": 0,
+            "source": 4
+          },
+          "size": 176
+        },
+        "KilnMarkersMapApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "rows": 8
+          },
+          "size": 16
+        }
+      },
+      "sha256": "fa8db5a8c5d133a844a1a473101431b5589920cf99ad4221e78460f2d4113057"
     },
     "native/core/abi/services/kiln_mod_values.h": {
       "function_macros": [],
@@ -10728,7 +10806,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "0d19d20257da34ec1637528ca5b0b01296d3c0482b60e410ede09a47e848ef62",
+    "src/layout.rs": "9eed595c376f555cb4054f1959a6410fa33ad15e249f4d3036ff331ca9995c21",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10765,8 +10843,10 @@
     "src/services/kiln_labbot.rs": "0c8e5c497330252ee83e0b866da9ca6f01814b0e61145a677774d256554a82ce",
     "src/services/kiln_launch.rs": "6ffbec313079a115faf49075248fc663d858f91a38d4a804f09c1deeae4dc61b",
     "src/services/kiln_log.rs": "86b18decab13965acd7a5e9d0c3166a80ac5441359f928717b8f4a02cd395df1",
+    "src/services/kiln_map.rs": "a985306726e788c2080cf8e63de1e4406afa82aba72d76e6a158582784fc501b",
     "src/services/kiln_markers.rs": "396fba83b17be93970b564b4f5bcd5052795c038d78b54ea80fb6c3e3514c9b9",
     "src/services/kiln_markers_lab.rs": "e03f1722b7550af2260b4c0092d25a8df38d98222faa6d1b5b2980dbb35e0c3e",
+    "src/services/kiln_markers_map.rs": "69001b768977e5aebb6e3aa0aafc98e51ba9484624c1f4b6aaec012f79ab73ef",
     "src/services/kiln_mod_values.rs": "b8ffa4c778b215cf6b6a9137e8b1ec0925ccdc0a9b23a916c352d9aeee00af90",
     "src/services/kiln_net.rs": "a80d9ff754549a78c03fdc6423f97a582bacbcc11a114ce68a75ecefd873b9ca",
     "src/services/kiln_npcai.rs": "479ad37b5babfc928b3cbb617ca391a623f64a11f3e4f8cf24e42e8a9241cdfa",
@@ -10818,7 +10898,7 @@
     "src/services/kiln_world.rs": "3cb0272179db9c198f154ce6c008837e4bb95245a2ec62993be78879c4b330b8",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "691af2a11a3a1796d3fdfb3988b237c1aa83ee74bdbe0319851fdfd055b506fc"
+    "src/services/mod.rs": "4e247cc4c33ad4cf329b5a7050c171e64cc6985b20e3cd0b2921cbdaaaeb1d00"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified through Steam (GE-Proton11-11), policy any, core + every service + kiln-emf + probe + ui-test + menubuttons: side client, sigdb 306/306 symbols, 434/434 constants (client.d composed), SimStep + WorldDestroy hooked, boot complete, 0 errors; main menu entries Kiln / ui-test / Mods (the Kiln sample screen opened); hosted a LOCAL world offline (saves: world loaded: slot 0x0002 (world1.ksd)): server world 60 steps/s on the GameServer thread, client and prediction worlds on the main thread, local player 1; ui-test all checks PASS (screens MainMenu/Loading/InGame/PauseMenu/Map/Crafting, menu entries chosen, crafting state), Kiln crafting tabs and subcategories shown, Insert overlay; tick cost as on ce6fdba6 (server step p50 2.5 ms, Kiln Pre 0.037 ms; client 1.2 ms); back to the menu (worlds stopping, shutdown save), clean quit (Shutdown 'Steam'). Not covered: joining a remote server, service write paths on the client. Added in dev.22 from static analysis only (resolved offline with sigdb_check.py, not yet seen running): ui.menu_page, ui.menu_page_sound, ui.error_popup (ui/PreGameCredits, ui/PreGameCreditsRet, ui/UiPlaySound and their constants). Levels (record 2, refreshed offline on 2026-11-11, no client run): lab = the names the boot above resolved, as its record listed them (199 named symbols, 434 constants, 106 features), each resolving to the same value today; every service loaded in that boot, but only ui-test ran, so lab here means loaded with Kiln's checks passing, not that the service test mods ran on the client. static = everything else, resolved offline only: the 186 @ probes (the boot's record did not list probes), the dev.22 ui names above, and every name declared since (the services audio, characters, emf-net, npcai, pacing, progression, quests, render, rules, skills, types and vfx, and new names of combat, creatures, gamedata, items, net, players, time and ui): 158 symbols, 210 constants and 70 features. sigdb now declares 543 symbols (441 defined, 102 captured), 644 constants (595 defined, 49 captured) and 176 features; all of them resolve offline on this exe.",
   "declared": {
-    "symbols": 1133,
-    "constants": 1200,
-    "features": 305
+    "symbols": 1139,
+    "constants": 1206,
+    "features": 307
   },
   "features": {
     "abilities.attributes": true,
@@ -143,6 +143,8 @@
     "items.volume": true,
     "log.mirror": true,
     "log.write": true,
+    "map.view": true,
+    "map.view.clip": true,
     "markers.anchors.client": true,
     "markers.anchors.server": true,
     "markers.client_map": true,
@@ -989,6 +991,8 @@
     "ui/MainMenuFooterBuildLine": "0xc18c14",
     "ui/MainMenuSettingsA": "0xc2b454",
     "ui/MainMenuSettingsB": "0xc2bab2",
+    "ui/MapCanvasDraw": "0xd7c690",
+    "ui/MapCenteringOpen": "0xc2ecad",
     "ui/NativeTextDraw": "0xb25160",
     "ui/NativeTextLine": "0xb1da10",
     "ui/NativeTextLineBody": "0xb1da2c",
@@ -1020,6 +1024,7 @@
     "ui/UiNodeRect": "0x11b67d0",
     "ui/UiNodeSize": "0x11cf360",
     "ui/UiPlaySound": "0xa4f310",
+    "ui/UiScopeOpen": "0xa3cb10",
     "ui/UiStateIsNew": "0x11bad80",
     "ui/UiStateNop": "0xa3b900",
     "ui/UiVStack": "0xa3c790",
@@ -1513,6 +1518,11 @@
     "locks/lock.amount": "0x16",
     "locks/lock.item": "0x10",
     "locks/lock.mask": "0x18",
+    "map/centering.scope": "0x58",
+    "map/view.cursor": "0x28",
+    "map/view.pan": "0x1f8",
+    "map/view.size": "0x38",
+    "map/view.zoom": "0x10",
     "markers/custom.capacity_offset": "0x396a38",
     "markers/entry.label": "0x50",
     "markers/entry.label_hash": "0x60",
@@ -2097,6 +2107,7 @@
     "ui/pregame.page": "0x24c",
     "ui/pregame.page_credits": "0x6",
     "ui/pregame.page_main_menu": "0x3",
+    "ui/scope.node": "0x8",
     "ui/slot.hoverCandidate": "0x10",
     "ui/slot.resultBytes": "0x20",
     "ui/state.play": "0x38",
@@ -4232,6 +4243,31 @@
       },
       "features": {
         "items.lock_sources": "static"
+      }
+    },
+    "map-view": {
+      "level": "static",
+      "date": "2026-11-28",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@ui/MapCanvas.cursor": "static",
+        "@ui/MapCanvas.scaled": "static",
+        "@ui/MapCanvas.zoom": "static",
+        "ui/MapCanvasDraw": "static",
+        "ui/MapCenteringOpen": "static",
+        "ui/UiScopeOpen": "static"
+      },
+      "constants": {
+        "map/centering.scope": "static",
+        "map/view.cursor": "static",
+        "map/view.pan": "static",
+        "map/view.size": "static",
+        "map/view.zoom": "static",
+        "ui/scope.node": "static"
+      },
+      "features": {
+        "map.view": "static",
+        "map.view.clip": "static"
       }
     },
     "net": {

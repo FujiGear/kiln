@@ -102,6 +102,8 @@ SERVICES = {
     "Kiln.Hooks": ("Hooks", "Hooks (advanced tier): detours, symbols, memory, the game's original code", ["api-hooks.md"], ["services/hooks.md", "hooks.md"]),
     "Kiln.Items": ("Items", "Items in inventories: give, take, move, equip, gear state, rarity and upgrades, exact costs with receipts (ItemCosts)", ["api-items.md", "api-gear.md"],
                    ["services/items.md", "modding/inventory.md", "services/item-costs.md"]),
+    "Kiln.Map": ("Map", "The world map on a client: its view, clicks, Kiln's right-click menu, the game's own map menu (cancel, "
+                        "rebind); map actions, an entry's server half with the mod's permission check", [], ["services/map.md"]),
     "Kiln.Markers": ("Markers", "Map markers, the compass strip and world labels by key; markers a server mod sends to Kiln clients",
                      [], ["services/markers.md"]),
     "Kiln.ModValues": ("ModValues", "Mods' own per-character values: counters, currencies, experience with levels", [],

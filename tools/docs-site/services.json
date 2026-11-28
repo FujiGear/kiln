@@ -338,6 +338,7 @@
         "HungryCrafter",
         "ItemBlocks",
         "LootBlocks",
+        "MapActionsSample",
         "MaterialSample",
         "MaterialTweaks",
         "MenuBlocks",
@@ -501,6 +502,7 @@
         "AffixSword",
         "CameraSample",
         "CreatureTweaks",
+        "MapActionsSample",
         "MarkersSample",
         "MaterialSample",
         "ModValues",
@@ -860,6 +862,18 @@
       ]
     },
     {
+      "assembly": "Kiln.Map",
+      "name": "Map",
+      "summary": "The game's world map on a client (its view, clicks on it, Kiln's menu at the click) and map actions, the server half of a menu entry (GitHub issue 154)",
+      "guides": [
+        "docs/kiln/services/map.md"
+      ],
+      "capabilities": [],
+      "samples": [
+        "MapActionsSample"
+      ]
+    },
+    {
       "assembly": "Kiln.Markers",
       "name": "Markers",
       "summary": "Session-only markers by key on the game's map, Kiln's drawn compass strip and world labels, set by a client mod or sent by a server mod to Kiln clients; the icon catalog; change events",
@@ -893,6 +907,7 @@
         }
       ],
       "samples": [
+        "MapActionsSample",
         "MarkersSample"
       ]
     },
@@ -934,6 +949,7 @@
         }
       ],
       "samples": [
+        "MapActionsSample",
         "ModValues",
         "NetSample",
         "PlayerStates",
@@ -949,6 +965,7 @@
       "capabilities": [],
       "samples": [
         "AdminTools",
+        "MapActionsSample",
         "SavedData"
       ]
     },
@@ -1453,6 +1470,7 @@
         "EliteVukah",
         "ImpactSample",
         "LightsOut",
+        "MapActionsSample",
         "NpcSample",
         "Schematics",
         "SurvivorBeds"
@@ -1507,10 +1525,6 @@
         },
         {
           "name": "taming.native_bait",
-          "members": 1
-        },
-        {
-          "name": "taming.native_observe",
           "members": 1
         },
         {
@@ -1649,6 +1663,7 @@
         "DockNotes",
         "HungryCrafter",
         "ItemData",
+        "MapActionsSample",
         "MarkersSample",
         "MaterialSample",
         "MenuButtons",
@@ -1713,6 +1728,7 @@
         "FrostMark",
         "HungryCrafter",
         "LightsOut",
+        "MapActionsSample",
         "MaterialSample",
         "NpcSample",
         "PetsSample",

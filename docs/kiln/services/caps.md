@@ -319,6 +319,12 @@ The seven `ui.values.*` / `ui.slots.inspect` / `ui.gemforge.inspect` rows below 
 | `queries.path` | sigdb | sigdb; kiln.queries lowers it (faulted, program refused) | — | The game's path search: `Queries.RequestPath`, `FindPath`, `CancelPath` |
 | `queries.reachability` | managed | Kiln.Queries | — | `Queries.CanReach`; needs `queries.path` |
 | `queries.overlap_origins` | managed | Kiln.Queries | — | `Queries.EntitiesInSphere`, `EntitiesInBox`: entity origins from `kiln.world`; needs `world.entities` and `world.find` |
+| `kiln.map` | service | core | — | kiln.map's table is here (the core; `native/core/abi/services/kiln_map.h`): the world map's view of each UI frame. Client only |
+| `map.view` | sigdb | core | — | The map screen's view on this game build (`sigdb/symbols/client.d/map-view.json`: MapCanvasDraw, the view block's zoom, size and cursor; client 5d9ef2f1, static only) |
+| `map.view.clip` | sigdb | core | — | The map's visible frame (`MapCenteringFrame`, a mid after it opens); without it `MapView.Visible` is the whole world rect |
+| `map.clicks` | service | Kiln.Map | — | Clicks on the open map (`Map.Clicked`): Kiln.Map's press listener (kiln.ui's owned input); needs `map.view` and Kiln's overlay; wrong side on a dedicated server |
+| `map.menu` | service | Kiln.Map | — | Kiln's menu at a right-click on the map (`MapMenu`); needs `map.clicks` |
+| `map.actions` | service | Kiln.Map | — | Map actions (`MapActions`): the channel `kiln:map` v1 (needs `kiln.net`); a hosted game serves them in-process |
 | `kiln.markers` | service | core | — | kiln.markers' table is here (kiln-markers.dll; `native/core/abi/services/kiln_markers.h`). `kiln.markers.bridge` is the internal table of the built-in receiver |
 | `markers.local` | service | kiln.markers | — | The local marker store on a client (`Markers.Set`, `Remove`, `Clear`); needs `world.lifecycle`; wrong side on a dedicated server. A `Set` also needs the row of every surface it asks for |
 | `markers.catalog` | service | kiln.markers | — | The icon catalog (`Markers.Icons`): on a client, the game's marker types with an icon image read through kiln.assets (needs kiln.assets' `resource_read` and `when_resources_ready`; faulted when the game's marker registry cannot be read). Whether it has warmed up is `Markers.Icons.IsReady`, not this row. A dedicated server has no marker resources: the row is on while the marker link can run, and the catalog warms up (`IsReady` false) until the first Kiln client whose catalog is the verified one of the build pair sends it |
