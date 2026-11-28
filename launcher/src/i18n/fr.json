@@ -2391,8 +2391,8 @@
       "profileFailed": "Non ajoutés à ton profil",
       "remoteTitle": "Ce serveur est sur un autre ordinateur",
       "remote": "Le dépôt et Ajouter des mods placent les fichiers dans un dossier de serveur sur cet ordinateur ; celui-ci est sur {host}, joint par SSH.",
-      "remoteKilnwarden": "Kilnwarden y tourne : gère ses mods dans le panneau web.",
-      "remoteNoKilnwarden": "Installe Kilnwarden là-bas pour gérer ses mods depuis son panneau web, ou copie-les toi-même dans son dossier kiln/mods.",
+      "remoteKilnwarden": "Kilnwarden y tourne : dépose les mods sur la page Mods de son panneau web (Kilnwarden 0.1.5 ou plus récent).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 ou plus récent sur ce serveur accepte les mods déposés sur la page Mods de son panneau web ; sans lui, copie-les toi-même dans son dossier kiln/mods.",
       "flowTitle": "Ajout de mods à {name}",
       "stepMods": "Installer les mods",
       "flowDone": "Mods ajoutés, serveur en marche."

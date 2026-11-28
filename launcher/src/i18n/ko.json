@@ -2350,8 +2350,8 @@
       "profileFailed": "프로필에 추가하지 못함",
       "remoteTitle": "이 서버는 다른 컴퓨터에 있습니다",
       "remote": "끌어다 놓기와 모드 추가는 이 컴퓨터의 서버 폴더에 파일을 넣습니다. 이 서버는 {host}에 있으며 SSH로 연결합니다.",
-      "remoteKilnwarden": "Kilnwarden이 실행 중입니다. 웹 패널에서 모드를 관리하세요.",
-      "remoteNoKilnwarden": "그곳에 Kilnwarden을 설치해 웹 패널에서 모드를 관리하거나, 직접 kiln/mods 폴더에 복사하세요.",
+      "remoteKilnwarden": "Kilnwarden이 실행 중입니다. 웹 패널의 모드 페이지에 모드를 끌어다 놓으세요 (Kilnwarden 0.1.5 이상).",
+      "remoteNoKilnwarden": "그 서버의 Kilnwarden 0.1.5 이상은 웹 패널의 모드 페이지에 끌어다 놓은 모드를 받습니다. 없다면 직접 kiln/mods 폴더에 복사하세요.",
       "flowTitle": "{name}에 모드 추가 중",
       "stepMods": "모드 설치",
       "flowDone": "모드를 추가했고 서버가 실행 중입니다."

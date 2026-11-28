@@ -2635,8 +2635,8 @@
       "profileFailed": "未添加到你的配置",
       "remoteTitle": "此服务器在另一台电脑上",
       "remote": "拖放和“添加模组”会把文件放入本电脑上的服务器文件夹；此服务器位于 {host}，通过 SSH 连接。",
-      "remoteKilnwarden": "它上面运行着 Kilnwarden：请在网页面板中管理其模组。",
-      "remoteNoKilnwarden": "在那里安装 Kilnwarden 以便在网页面板中管理模组，或自行复制到它的 kiln/mods 文件夹。",
+      "remoteKilnwarden": "它上面运行着 Kilnwarden：请把模组拖到其网页面板的模组页面（Kilnwarden 0.1.5 或更新版本）。",
+      "remoteNoKilnwarden": "该服务器上的 Kilnwarden 0.1.5 或更新版本可接收拖到其网页面板模组页面的模组；没有它时，请自行复制到它的 kiln/mods 文件夹。",
       "flowTitle": "正在向 {name} 添加模组",
       "stepMods": "安装模组",
       "flowDone": "模组已添加，服务器正在运行。"

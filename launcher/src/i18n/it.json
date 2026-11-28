@@ -2391,8 +2391,8 @@
       "profileFailed": "Non aggiunte al tuo profilo",
       "remoteTitle": "Questo server è su un altro computer",
       "remote": "Rilasciare e Aggiungi mod mettono i file in una cartella del server su questo computer; questo è su {host}, raggiunto via SSH.",
-      "remoteKilnwarden": "Kilnwarden è in esecuzione: gestisci le sue mod nel pannello web.",
-      "remoteNoKilnwarden": "Installa lì Kilnwarden per gestire le sue mod dal pannello web, o copiale tu nella sua cartella kiln/mods.",
+      "remoteKilnwarden": "Kilnwarden è in esecuzione: rilascia le mod nella pagina Mod del suo pannello web (Kilnwarden 0.1.5 o successivo).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 o successivo su quel server accetta le mod rilasciate nella pagina Mod del suo pannello web; senza, copiale tu nella sua cartella kiln/mods.",
       "flowTitle": "Aggiunta di mod a {name}",
       "stepMods": "Installa le mod",
       "flowDone": "Mod aggiunte, server in esecuzione."

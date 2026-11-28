@@ -2350,8 +2350,8 @@
       "profileFailed": "プロファイルに追加できませんでした",
       "remoteTitle": "このサーバーは別のコンピューターにあります",
       "remote": "ドロップと「Mod を追加」は、このコンピューター上のサーバーフォルダーにファイルを置きます。このサーバーは {host} にあり、SSH で接続しています。",
-      "remoteKilnwarden": "Kilnwarden が動いています。Mod はウェブパネルで管理してください。",
-      "remoteNoKilnwarden": "そこに Kilnwarden を入れてウェブパネルから Mod を管理するか、自分で kiln/mods フォルダーにコピーしてください。",
+      "remoteKilnwarden": "Kilnwarden が動いています。ウェブパネルの Mod ページに Mod をドロップしてください (Kilnwarden 0.1.5 以降)。",
+      "remoteNoKilnwarden": "そのサーバーの Kilnwarden 0.1.5 以降は、ウェブパネルの Mod ページにドロップされた Mod を受け付けます。ない場合は、自分で kiln/mods フォルダーにコピーしてください。",
       "flowTitle": "{name} に Mod を追加中",
       "stepMods": "Mod をインストール",
       "flowDone": "Mod を追加しました。サーバーは実行中です。"

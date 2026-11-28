@@ -94,7 +94,7 @@ test("a remote server's Mods page says it has no folder here, and a drop there c
   const note = page.locator(".k-banner").filter({ hasText: "This server is on another computer" });
   await expect(note).toBeVisible();
   await expect(note).toContainText("this one is on vps-01, reached over SSH");
-  await expect(note).toContainText("Install Kilnwarden there");
+  await expect(note).toContainText("Kilnwarden 0.1.5 or newer on that server takes mods dropped on its web panel");
   await expect(page.getByRole("button", { name: "Add mods" })).toBeDisabled();
   await drop(page, ["big-stacks-0.3.1.zip"]);
   await expect(toastWith(page, "This server is on another computer")).toBeVisible();

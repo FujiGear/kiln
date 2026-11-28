@@ -2473,8 +2473,8 @@
       "profileFailed": "Nie dodano do twojego profilu",
       "remoteTitle": "Ten serwer jest na innym komputerze",
       "remote": "Upuszczanie i Dodaj mody umieszczają pliki w folderze serwera na tym komputerze; ten jest na {host}, osiągalnym przez SSH.",
-      "remoteKilnwarden": "Działa na nim Kilnwarden: zarządzaj jego modami w panelu webowym.",
-      "remoteNoKilnwarden": "Zainstaluj tam Kilnwarden, aby zarządzać jego modami w panelu webowym, albo sam skopiuj je do jego folderu kiln/mods.",
+      "remoteKilnwarden": "Działa na nim Kilnwarden: upuść mody na stronie Mody w jego panelu webowym (Kilnwarden 0.1.5 lub nowszy).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 lub nowszy na tym serwerze przyjmuje mody upuszczone na stronie Mody w jego panelu webowym; bez niego sam skopiuj je do jego folderu kiln/mods.",
       "flowTitle": "Dodawanie modów do {name}",
       "stepMods": "Zainstaluj mody",
       "flowDone": "Mody dodane, serwer działa."

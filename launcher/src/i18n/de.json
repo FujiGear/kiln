@@ -2391,8 +2391,8 @@
       "profileFailed": "Nicht zu deinem Profil hinzugefügt",
       "remoteTitle": "Dieser Server läuft auf einem anderen Computer",
       "remote": "Ablegen und Mods hinzufügen legen Dateien in einen Serverordner auf diesem Computer; dieser Server ist auf {host}, per SSH erreicht.",
-      "remoteKilnwarden": "Kilnwarden läuft darauf: Verwalte seine Mods im Webpanel.",
-      "remoteNoKilnwarden": "Installiere dort Kilnwarden, um seine Mods im Webpanel zu verwalten, oder kopiere sie selbst in seinen Ordner kiln/mods.",
+      "remoteKilnwarden": "Kilnwarden läuft darauf: Leg die Mods auf der Mods-Seite seines Webpanels ab (Kilnwarden 0.1.5 oder neuer).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 oder neuer auf diesem Server nimmt Mods an, die du auf der Mods-Seite seines Webpanels ablegst; ohne ihn kopiere sie selbst in seinen Ordner kiln/mods.",
       "flowTitle": "Mods werden zu {name} hinzugefügt",
       "stepMods": "Mods installieren",
       "flowDone": "Mods hinzugefügt, Server läuft."

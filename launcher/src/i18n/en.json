@@ -2703,8 +2703,8 @@
       "profileFailed": "Not added to your profile",
       "remoteTitle": "This server is on another computer",
       "remote": "Drops and Add mods put files into a server folder on this computer; this one is on {host}, reached over SSH.",
-      "remoteKilnwarden": "Kilnwarden runs on it: manage its mods in the web panel.",
-      "remoteNoKilnwarden": "Install Kilnwarden there to manage its mods from its web panel, or copy them into its kiln/mods folder yourself.",
+      "remoteKilnwarden": "Kilnwarden runs on it: drop the mods on its web panel's Mods page (Kilnwarden 0.1.5 or newer).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 or newer on that server takes mods dropped on its web panel's Mods page; without it, copy them into its kiln/mods folder yourself.",
       "flowTitle": "Adding mods to {name}",
       "stepMods": "Install the mods",
       "flowDone": "Mods added, server running."
