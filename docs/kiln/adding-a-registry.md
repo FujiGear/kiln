@@ -2,7 +2,7 @@
 
 For Kiln maintainers who add the next registry (NPCs, pets, ...) to the ones that ship today (items,
 recipes, loot, drops, balance; since dev.32 creatures, arsenals, perks, skills, stations, buffs, abilities, world, difficulty, limits,
-lootRules and randomLoot). It says what a new registry gets for free, the steps in order, every pitfall the first
+lootRules, randomLoot and impacts). It says what a new registry gets for free, the steps in order, every pitfall the first
 five hit and the fix that is in the code now, and when a new registry is done. Mod-facing docs are
 [modding/registries/README.md](modding/registries/README.md); the native tables are [services/registry.md](services/registry.md);
 the mapping and its proof are [regmap/README.md](../../regmap/README.md) and [sigport.md](sigport.md#the-registry-proof-kilnctl-regproof).
@@ -260,6 +260,20 @@ registry over one needs no kiln.content kind:
   kind is refused alone and reads `null` (as an entry without a value above). After every flush `gd_section_written` lets
   kiln.gamedata re-sort the events lists the registry moved and its buff mirror (the game reads Kiln's copy of the buff
   collection once there are buff clones) follow the game's records.
+- **Configs of a gamedata entry** (dev.32 round 2): an `impactConfig` row binds through `bind_section` like perks.value in three forms.
+  `"config": "shown"` (perks.value, buffs.magnitude): the entry's one Sint32 or float config, `gd_shown_config` (none or several:
+  that entry has no value). `"config": "0x<id>"` (impacts.pushBack): the config by its id below the row's configurations
+  (`gd_value_slot` of `<configs>.0x<id>`: a config the entry does not carry is absent, kiln.gamedata's resolver gives no node); an
+  enum schema field binds it as an enum (`bind_section_scalar` with the row's `values`), a number as `bind_section_impact`
+  (not_exact, the tooltip row). `"config": "program"` (buffs.tick.interval): the config id comes from the row's `programs` by the
+  entry's Impact program, read from the record as it is now (`gd_value_slot` of the second path, its 16 bytes as guid_text):
+  an id means one thing in one program and another elsewhere (WaitDuration is a tick wait in no buff program and a one-time delay
+  in 9130bf18), so a program Kiln has not read is no value, never a guess (P110). The model decodes the same forms
+  (`model.cpp` `decode`); the producer counts each row's config kinds over its entries (`RegistryProofTestMod.GameData.cs`
+  `CountGameDataKinds`; kinds `sint32`, `float`, `time`, `enum`) and samples each kind (P109).
+- **Impacts** (dev.32 round 2) are templates, like creatures: `gd_section_of("impacts")` is `KILN_GD_TEMPLATES`, the entries
+  `withComponent: ["Impact"]`, the kind a `component` row (`Projectile` first: a projectile, else an area) and its trait. The
+  producer samples them with the gamedata sampler (`GameDataLive`), each entry's resource its template.
 - A path's selectors (`[<index>]`, `[<Type>#<k>]` with a qualified type) are checked by regmap_check.py and kilnctl, and kilnctl
   dumps the variant types they name (regmap/README.md). The producer reads a gamedata entry's raw values by kiln.gamedata's
   paths (`RegistryProofTestMod.GameData.cs` leaves an ability's `subSequences[0].` off).
@@ -477,6 +491,15 @@ Each row: the symptom we saw, why, the fix that is in now, and the code or test 
 | P64 | the gamedata live host test died with ASan's index 20 out of bounds for `Registry [5]` | the live test harness's fake `reg(kind)` indexed `g_regs[kind]` unchecked; production's `reg` maps any other kind (a gamedata kind, 16 and up) to an empty registry | the fake clamps as registries.cpp does | `registry_live_test.cpp` `reg` |
 | P65 | (constraint, not fixed; review of 2.8b) an `abilities.timing.*` time moved past a later event of its kind reaches no Kiln client | a slot is named `events[<Type>#<k>]` by its place in the game's order; kiln.gamedata's content sync sends a slot only while that path still names it in the sender's current, sorted order (`gd_export`), so the receiver, which resolves the path in its own order, never lands on another event | keep: sending it could move the wrong event on a receiver whose order is another; the registries README says so to mod authors (the server acts at the new time, Kiln clients keep the old one there) | `gamedata_packs.cpp` `gd_export`; registries README (buffs and abilities paragraph) |
 
+### dev.32 round 2 (buff magnitude and ticks, ability length, impacts)
+
+| # | Symptom | Cause | Fix | Where |
+|---|---|---|---|---|
+| P108 | a host test of `buffs.tick.interval` read null for the burn whose program the row maps | the live test harness's `guid_text` (registry_live_test.cpp) prints a GUID's 16 bytes in memory order; kiln.content's (game.cpp) prints the game's `keen::Guid` layout (u32, u16, u16 little-endian), as tools/kfc's decode and regmap/common's `programs` do | the test writes the program's bytes as the harness prints them, with a note; a regmap key is always the game's layout (kfc's text), never a memory dump | `registry_live_gamedata_test.cpp` `BURN_PROGRAM` |
+| P109 | (found in design) a time config's round trip (`buffs.tick.interval`) would have been `changed`, an enum config's (`impacts.pushBack`) unproven | kilnctl compared an impactConfig row's raw value as a number and knew the kinds sint32 and float only: a TimeImpactConfig's raw value is nanoseconds, a PushBackForceConfig's the game's name | config kinds `time` (raw nanoseconds against Kiln seconds) and `enum` (raw name against the row's `values`), one round trip each; a row of number configs records neither (its record keeps its shape) | `roundtrip.rs` `CONFIG_KINDS`, `raw_mismatch`; tests `a_time_config_is_a_kind_proven_by_a_time_round_trip`, `an_enum_config_is_a_kind_proven_by_a_round_trip` |
+| P110 | (constraint, by design) one Kiln name over buffs whose programs keep the value in different configs | a config id is the game's config definition, which programs use for unlike things: WaitTime is the burn's extra wait (0) after its InitialWaitTime, a shock's whole interval, and WaitDuration a one-time delay | `"config": "program"`: each program Kiln has read is mapped to its config, by the record's program; a program not listed is no value (refused alone, null), so a game update's new program never inherits a meaning | regmap/common/buffs.json `programs`; docs/re/abilities.md section 11 |
+| P111 | (constraint) `buffs.magnitude` of a food buff reads null (several configs, all 0); of a bandage's or a potion's buff it reads 0 and takes an edit, reported applied, that changes nothing where its item applies it (review: the lab's float sample, buff_ff24634f, is the Fog Elixir's) | the item that applies the buff starts it with its own configs over the buff record's (impact_initialize: the buff's configs, then the used item's); the buffs of the bandages, the health and fog potions carry 0 for their item to fill, a bad food's slow its food's value. A scan of the game's data (items' `appliedBuff`, use sequences' `buffTypeOverride` and the items naming them, templates, perks, skills) finds 7 of the 56 buffs with one amount applied only by items that carry their own (the mana potions' buff by 5 that do and 5 that do not) | documented per field and in the README with the buffs named: the binder cannot tell an applier's override from the buff's own amount without every applier traced, and refusing a 0 would be a guess. An items field for the buff amount an item applies would map it (owner question) | registries README "Buff strength and ticks"; schema/registry/buffs.json `magnitude` |
+
 ### Registry trial merge (dev.32: five lanes in one tree)
 
 | # | Symptom | Cause | Fix | Where |
@@ -579,7 +602,8 @@ A new registry is done when all of this holds, with the counts in the report.
   registry only once its test mods do: an old-path edit of one of its live fields in `registry-compat-test`'s pack, the
   resource type in its dump (and, for a kiln.gamedata section, the section's changed leaves), a section edit in
   `registry-mixed-test` with a check at every step, and the field in `session.sh`'s old-vs-full `--allow-field` list
-  (dev.32: creatures, arsenals and perks over the `templates`, `arsenals` and `perks` sections).
+  (dev.32: creatures, arsenals and perks over the `templates`, `arsenals` and `perks` sections; skills over `skills`; since round 2
+  buffs, abilities and impacts over the `buffs`, `sequences` and `templates` sections, and items.launch over an item path).
 
 **The proof shows:**
 - A committed server record for the current build from a fresh lab: `verified`, `provenBy: lab`, `regmapDigest` equal to

@@ -4,7 +4,7 @@
 
 Every item the game or a mod defines: stack sizes, rarity, levels, the gear numbers a tooltip shows (power, speed, damage, armour), costs, perks and sockets.
 
-Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.2, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.ItemEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -23,6 +23,7 @@ Groups of fields:
 - `damage`: The kinds of damage a hit deals. The hit kinds (cut to poison) are shares that should add up to 1; wood, stone, metal and explosion are whole numbers.
 - `armor`: The armour of each kind the tooltip shows at levels.min. Kiln solves the game's share for it with the balance table's constants.
 - `fuel`: What the item gives as fuel. No game code reads the burn time on this game build (only whether an item is a fuel), so edits of it stay refused.
+- `launch`: What the item launches when it is used: a spell's projectile, an arrow, a thrown bomb or bait. The launch's speed, in metres per second, relative to the one who launches it. A staff's or a bow's own value counts when its ammunition (the spell, the arrow) has none of its own. Read at each launch: the next one takes it. A cast whose spawn sets a speed of its own ignores the item's (the Lightning Ball spells' cast): an edit changes nothing there.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -64,6 +65,8 @@ Groups of fields:
 | `manaCost` | float 0..100000 | now | number | 0.1.0 | mapped | now | The mana a use costs, at the next cast. |
 | `fuel.burnTime` | time s 0..86400 | worldLoad | number | 0.1.0 | unproven: no game code reads an item's burn time on this build, only whether the item is a fuel, so an edit of it would change nothing | unknown | How long one item burns. |
 | `comfort` | int 0..1000 | now | number | 0.1.0 | mapped | now | The comfort the item gives while a player plays it (the game's instruments). The game reads it at every pass, so an edit applies at once. |
+| `launch.speed` | float m/s 0..1000 | now | number | 0.1.2 | mapped | now | The forward speed: how fast a projectile or a throw leaves (0: the item launches nothing at a speed of its own). |
+| `launch.lift` | float m/s -1000..1000 | now | number | 0.1.2 | mapped | now | The upward part of the launch: the arc of a throw (0 for spells and arrows, which fly straight). |
 
 ## Traits
 

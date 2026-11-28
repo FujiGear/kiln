@@ -1,0 +1,59 @@
+{
+  "regmap": 1,
+  "registry": "impacts",
+  "entries": {
+    "kind": "resource",
+    "resourceType": "keen::ecs::TemplateResource",
+    "name": "name",
+    "unnamed": "template_%.8s",
+    "key": "templates",
+    "withComponent": [
+      "Impact"
+    ]
+  },
+  "rows": {
+    "kind": {
+      "paths": [
+        "Projectile",
+        "Impact"
+      ],
+      "conv": "component",
+      "values": {
+        "projectile": "Projectile",
+        "area": "Impact"
+      },
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/abilities.md section 11: 863 templates hold an Impact component (339 also a Projectile: Projectile_*, 524 not: Explosion_*, Zone_*, attack volumes); read-only"
+    },
+    "lifetime": {
+      "paths": [
+        "LifeTime.lifeTime"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/abilities.md section 11, docs/re/creatures.md 1.3: LifeTime is a dynamic component, copied from the template into each entity as it spawns (lab: a Fireball projectile spawned after a LifeTime change had the new value, docs/kiln/services/gamedata.md); 672 of the 863 hold one"
+    },
+    "pushBack": {
+      "paths": [
+        "ImpactConfiguration.configValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xe5254945",
+      "values": {
+        "none": "None",
+        "verySmall": "VerySmall",
+        "small": "Small",
+        "normal": "Normal",
+        "big": "Big",
+        "veryBig": "VeryBig",
+        "pullSmall": "PullSmall",
+        "pullNormal": "PullNormal"
+      },
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/abilities.md sections 1 and 11: impact_initialize 0x197250 (server f0d824be) copies the entity's ImpactConfiguration (a template-only component) into its impact instance as the program starts; PushBackStrength (PushBackForceConfig 0xe5254945) is the variable the impact's applyDamage passes; 267 of the 863 carry it"
+    }
+  }
+}

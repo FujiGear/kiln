@@ -125,8 +125,28 @@ public class RegistryTests
         // R1's five and dev.32's creatures, arsenals, perks, skills, stations, buffs, abilities, world, difficulty, limits, lootRules
         // and randomLoot (later waves add theirs)
         Assert.Superset(new HashSet<string> { "balance", "drops", "items", "loot", "recipes", "creatures", "arsenals", "perks", "skills", "stations",
-                                              "buffs", "abilities", "world", "difficulty", "limits", "lootRules", "randomLoot" },
+                                              "buffs", "abilities", "world", "difficulty", "limits", "lootRules", "randomLoot", "impacts" },
                         RegistrySchema.Versions.Keys.ToHashSet());
+    }
+
+    [Fact]
+    public void Dev32RoundTwoSpellFieldsAreTyped()
+    {
+        // buffs: magnitude (a number) and tick.interval (a time); abilities.length; the impacts registry over templates; items.launch
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("buffs.magnitude")!.Applies);
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("buffs.tick.interval")!.Applies);
+        Assert.Equal(RegistryApplies.Now, RegistrySchema.Find("abilities.length")!.Applies);
+        Assert.True(RegistrySchema.Find("impacts.kind")!.ReadOnly);
+        Assert.False(RegistrySchema.Find("impacts.lifetime")!.ReadOnly);
+        Assert.False(RegistrySchema.Find("items.launch.speed")!.ReadOnly);
+        Assert.Equal("0.1.1", RegistrySchema.Versions["buffs"]);
+        Assert.Equal("0.1.0", RegistrySchema.Versions["impacts"]);
+        Assert.Equal(typeof(RegistryEntries<ImpactEntry>), typeof(RegistryStage).GetProperty("Impacts")!.PropertyType);
+        Assert.Equal(typeof(TimeSpan), typeof(BuffTick).GetProperty("Interval")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(BuffEntry).GetProperty("Magnitude")!.PropertyType);
+        Assert.Equal(typeof(TimeSpan), typeof(AbilityEntry).GetProperty("Length")!.PropertyType);
+        Assert.Equal(typeof(ImpactPushBack), typeof(ImpactEntry).GetProperty("PushBack")!.PropertyType);
+        Assert.Equal(typeof(double), typeof(ItemLaunch).GetProperty("Speed")!.PropertyType);
     }
 
     [Fact]

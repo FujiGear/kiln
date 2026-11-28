@@ -36,6 +36,9 @@ inline constexpr const char* kDecoderVersion = "kiln-model 1";
 // An impactConfig row's config naming the entry's one whole-number or fractional configuration, the value its tooltip shows
 // (perks.value: its id differs per perk), not one config id (regmap/README.md).
 inline constexpr const char* kShownConfig = "shown";
+// An impactConfig row's config naming the config by the entry's Impact program (dev.32, buffs.tick.interval): the row's
+// "programs" maps each program Kiln knows to the config id its value is in; paths are [the configurations, the program].
+inline constexpr const char* kProgramConfig = "program";
 
 // Where an entry's data is: a resource, or one element of a resource's array member.
 struct Place {

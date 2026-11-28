@@ -240,6 +240,58 @@ class Checks(unittest.TestCase):
         bad["rare"]["backend"] = "live"                       # no writer of one bit yet
         self.assertTrue(any("things.rare" in e for e in self.run_check(bad, s).errors))
 
+    # dev.32 round 2 (buffs.tick.interval): an impactConfig value whose config id depends on the entry's Impact program
+    def test_a_program_config_row_maps_each_program_to_its_config_id(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["tick"] = {"type": "time", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["tick"] = {"paths": ["configs", "ref"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live",
+                        "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2"}}
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+        for bad_progs, word in (({}, "maps each program"), (None, "maps each program"),
+                                ({"51A10F44-8A11-46E4-90A1-FF5ABD0B8B9B": "0x765574f2"}, "lower case"),
+                                ({"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "WaitTime"}, "config id")):
+            bad = copy.deepcopy(rows)
+            if bad_progs is None:
+                del bad["tick"]["programs"]
+            else:
+                bad["tick"]["programs"] = bad_progs
+            errs = self.run_check(bad, s, types).errors
+            self.assertTrue(any("things.tick" in e and word in e for e in errs), (bad_progs, errs))
+        bad = copy.deepcopy(rows)
+        bad["tick"]["paths"] = ["configs", "size"]  # the program is a reference, never a number
+        self.assertTrue(any("things.tick" in e and "program" in e for e in self.run_check(bad, s, types).errors))
+        bad = copy.deepcopy(rows)
+        bad["tick"]["config"] = "0x765574f2"  # programs only with the program form
+        self.assertTrue(any("things.tick" in e and "programs is for" in e for e in self.run_check(bad, s, types).errors))
+
+    # review of dev.32 round 2 (impacts.pushBack): an impactConfig row of an enum field maps each of the schema's values to the
+    # game's name, as an enum row does (the binder writes a Kiln value only through the row's values; one the row lacks would be
+    # refused at every edit, a row without values would read no entry and refuse every edit); a number config has no values
+    def test_an_enum_impact_config_row_maps_every_schema_value(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["push"] = {"type": "enum", "values": ["none", "big"], "applies": "now", "ops": "set"}
+        s["fields"]["amount"] = {"type": "float", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["push"] = {"paths": ["configs"], "conv": "impactConfig", "config": "0xe5254945", "values": {"none": "None", "big": "Big"},
+                        "read": "now", "backend": "live"}
+        rows["amount"] = {"paths": ["configs"], "conv": "impactConfig", "config": "0x765574f2", "read": "now", "backend": "live"}
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+        for change, word in ((lambda r: r["push"]["values"].pop("big"), "the schema's value big has no game name"),
+                             (lambda r: r["push"].pop("values"), "the schema's value none has no game name"),
+                             (lambda r: r["push"]["values"].update(huge="Huge"), "huge is not a value of the schema's field"),
+                             (lambda r: r["amount"].update(values={"big": "Big"}), "values are for an impactConfig row of an enum field")):
+            bad = copy.deepcopy(rows)
+            change(bad)
+            errs = self.run_check(bad, s, types).errors
+            self.assertTrue(any(word in e for e in errs), (word, errs))
+
     def test_static_array_holds_max_items(self):
         s = copy.deepcopy(SCHEMA)
         s["fields"]["three"]["maxItems"] = 4

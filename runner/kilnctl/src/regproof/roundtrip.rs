@@ -153,7 +153,9 @@ pub struct FieldResult {
 }
 
 /// The impact-config kinds a proof knows, as the producer names them.
-pub const CONFIG_KINDS: [&str; 2] = ["sint32", "float"];
+/// dev.32 round 2: `time` (a TimeImpactConfig, buffs.tick.interval: its raw value is nanoseconds) and `enum` (an enum config,
+/// impacts.pushBack: its raw value is the game's name): one round trip proves each.
+pub const CONFIG_KINDS: [&str; 4] = ["sint32", "float", "time", "enum"];
 /// The producer's count of id-table entries the lab's world does not hold (no live edit reaches them on this build).
 pub const NOT_IN_WORLD: &str = "notInWorld";
 /// A kind with no entry on the build: recorded, never a gap (a later build that has it must prove it).
@@ -161,6 +163,8 @@ pub const NONE_ON_THIS_BUILD: &str = "none on this build";
 /// The `missing` texts of impactConfig rows (mod.rs turns them into the record's reasons).
 pub const MISSING_SINT32: &str = "impact config: the build has Sint32 configs, but no Sint32 whole round trip and named fractional refusal";
 pub const MISSING_FLOAT: &str = "impact config: the build has float configs, but no float fractional round trip";
+pub const MISSING_TIME: &str = "impact config: the build has time configs, but no time round trip";
+pub const MISSING_ENUM: &str = "impact config: the build has enum configs, but no round trip of one";
 pub const MISSING_UNKNOWN: &str = "impact config: the lab could not read the config kind of some entries that hold it";
 pub const MISSING_NONE: &str = "impact config: no entry of the build holds it";
 pub const MISSING_KINDS: &str = "impact config: the lab did not count the config kinds of the build; need a Sint32 whole round trip, a named \
@@ -250,10 +254,16 @@ fn same(conv: &str, a: &Value, b: &Value) -> bool {
 }
 
 /// How the raw member values differ from a Kiln value, per conversion; None when they agree.
-fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value) -> Option<String> {
+fn raw_mismatch(row: &Row, raw: &[Value], kiln: &Value, config_kind: Option<&str>) -> Option<String> {
     let first = raw.first().unwrap_or(&Value::Null);
     if first.is_null() && row.conv != "optionalEnum" { return None; } // missing comparison, not a wrong value
-    let agree = match row.conv.as_str() {
+    // an impact config of kind time (dev.32 round 2): the game's nanoseconds, as a time member's
+    let conv = match (row.conv.as_str(), config_kind) {
+        ("impactConfig", Some("time")) => "time",
+        ("impactConfig", Some("enum")) => "enum",  // the game's name, as the row's values map it
+        (c, _) => c,
+    };
+    let agree = match conv {
         "int" => num(first).is_some() && num(first) == num(kiln),
         "float" | "impactConfig" => num(first).zip(num(kiln)).is_some_and(|(a, b)| close(a, b)),
         "bool" => truthy(first).is_some() && truthy(first) == kiln.as_bool(),
@@ -307,7 +317,7 @@ fn sample_problems(row: &Row, x: &Sample, raw: Raw) -> Vec<String> {
         Some(v) if v.len() != n => p.push(format!("{e}: {} raw values {what} the write, the row has {n} paths", v.len())),
         Some(v) => {
             if raw == Raw::Compared {
-                if let Some(m) = raw_mismatch(row, v, kiln) {
+                if let Some(m) = raw_mismatch(row, v, kiln, x.config_kind.as_deref()) {
                     p.push(format!("{e}: {what} the write the raw member {m}"));
                 }
             }
@@ -400,7 +410,7 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
         let raw = raw_kind(&row.conv);
         let (mut problems, mut samples, mut passed, mut in_generation) = (Vec::new(), 0, 0, false);
         let mut unread = false;
-        let (mut sint_whole, mut sint_refusal, mut float_fraction) = (false, false, false);
+        let (mut sint_whole, mut sint_refusal, mut float_fraction, mut time_trip, mut enum_trip) = (false, false, false, false, false);
         for s in &good {
             for x in s.samples.iter().filter(|x| x.field == q) {
                 // a member the lab could not read raw: no evidence for the comparison (missing), not a wrong value
@@ -418,6 +428,8 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
                         sint_whole |= x.config_kind.as_deref() == Some("sint32") && !fractional && !x.expect_refused;
                         sint_refusal |= x.config_kind.as_deref() == Some("sint32") && fractional && x.expect_refused;
                         float_fraction |= x.config_kind.as_deref() == Some("float") && fractional && !x.expect_refused;
+                        time_trip |= x.config_kind.as_deref() == Some("time") && !x.expect_refused;
+                        enum_trip |= x.config_kind.as_deref() == Some("enum") && !x.expect_refused;
                     }
                 }
                 problems.extend(p.into_iter().map(|m| format!("{} generation: {m}", s.generation)));
@@ -456,7 +468,7 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
                                 suite.not_in_world.get(&q).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
                             let off_world = holders.iter().filter(|h| listed.contains(h.as_str())).count() as u64;
                             let in_world = holders.len() as u64 - off_world;
-                            let counted = n("sint32") + n("float") + n("unknown");
+                            let counted = n("sint32") + n("float") + n("time") + n("enum") + n("unknown");
                             if listed.len() as u64 != n(NOT_IN_WORLD) {
                                 missing.push(format!("{MISSING_UNKNOWN} (the lab counted {} entries outside its world but named {})",
                                                      n(NOT_IN_WORLD), listed.len()));
@@ -475,8 +487,12 @@ pub fn check(map: &RegMap, side: &str, exe_sha256: &str, regmap_digest: &str, su
                             }
                         }
                     }
-                    let proven = [("sint32", sint_whole && sint_refusal, MISSING_SINT32), ("float", float_fraction, MISSING_FLOAT)];
+                    let proven = [("sint32", sint_whole && sint_refusal, MISSING_SINT32), ("float", float_fraction, MISSING_FLOAT),
+                                  ("time", time_trip, MISSING_TIME), ("enum", enum_trip, MISSING_ENUM)];
                     for (kind, have, gap) in proven {
+                        if (kind == "time" || kind == "enum") && n(kind) == 0 {
+                            continue;  // a kind of dev.32's time configs only: the records of number configs keep their shape
+                        }
                         let state = if n(kind) == 0 {
                             NONE_ON_THIS_BUILD.to_string()
                         } else if have {
@@ -541,8 +557,8 @@ pub(crate) mod tests {
         let row = Row { paths: vec!["subSequences[0].events[keen::actor::SpawnEntityEvent#0].time".into()], conv: "eventTime".into(),
                         backend: "live".into(), ..Default::default() };
         assert_eq!(raw_kind("eventTime"), Raw::Compared);
-        assert!(raw_mismatch(&row, &[json!(650000000)], &json!(0.65)).is_none());
-        assert!(raw_mismatch(&row, &[json!(900000000)], &json!(0.65)).is_some(), "another event's time does not give the field's");
+        assert!(raw_mismatch(&row, &[json!(650000000)], &json!(0.65), None).is_none());
+        assert!(raw_mismatch(&row, &[json!(900000000)], &json!(0.65), None).is_some(), "another event's time does not give the field's");
     }
 
     /// The check without a values export (the rows these tests judge have no kind counts).
@@ -846,6 +862,78 @@ pub(crate) mod tests {
                                   "regmapDigest": DIGEST, "samples": [whole, refused]}).to_string()).unwrap();
         let f = check(&map, "server", SHA, DIGEST, &[suite]).fields.remove("plans.cap").unwrap();
         assert!(!f.ok && f.missing.contains(&MISSING_KINDS.to_string()), "{f:?}");
+    }
+
+    /// dev.32 round 2 (buffs.tick.interval): a time config (TimeImpactConfig) is a kind of its own: its raw value is the game's
+    /// nanoseconds against the Kiln seconds, and one round trip of it proves the kind (a time has no fraction to refuse); a
+    /// build without time configs records nothing for the kind
+    #[test]
+    fn a_time_config_is_a_kind_proven_by_a_time_round_trip() {
+        let mut map = map_with_float_cap();
+        map.get_mut("plans").unwrap().rows.get_mut("cap").unwrap().conv = "impactConfig".into();
+        map.get_mut("plans").unwrap().rows.get_mut("cap").unwrap().backend = "live".into();
+        let bytes = "ab".repeat(32);
+        let mk = |extra: Value| {
+            let mut s = json!({"field": "plans.cap", "entry": "game:wait", "read": 0.9, "rawBefore": [900000000],
+                               "reverted": true, "bytesBefore": bytes, "bytesAfter": bytes});
+            s.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            s
+        };
+        let time = mk(json!({"configKind": "time", "probe": 0.5, "readBack": 0.5, "rawAfter": [500000000]}));
+        let run = |samples: Vec<Value>, kinds: Value| {
+            let n: u64 = kinds.as_object().unwrap().values().filter_map(Value::as_u64).sum();
+            let names: Vec<String> = (0..n).map(|i| format!("game:e{i}")).collect();
+            let values = cap_holders(&names.iter().map(String::as_str).collect::<Vec<_>>());
+            let suite = parse(&json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "generation": "live",
+                                     "regmapDigest": DIGEST, "kinds": {"plans.cap": kinds}, "samples": samples}).to_string()).unwrap();
+            super::check(&map, "server", SHA, DIGEST, &[suite], Some(&values)).fields.remove("plans.cap").unwrap()
+        };
+        let f = run(vec![time.clone()], json!({"sint32": 0, "float": 0, "time": 16, "unknown": 0}));
+        assert!(f.ok, "{f:?}");
+        assert!(f.kinds["time"].starts_with("proven (16 entries"), "{f:?}");
+        // the raw nanoseconds must give the Kiln seconds
+        let mut off = time.clone();
+        off["rawAfter"] = json!([600000000]);
+        let f = run(vec![off], json!({"time": 16}));
+        assert!(!f.problems.is_empty(), "{f:?}");
+        // time configs present but no time round trip: not proven
+        let f = run(vec![], json!({"time": 4}));
+        assert!(!f.ok && f.missing.contains(&MISSING_TIME.to_string()), "{f:?}");
+        // a build of Sint32 and float configs only records no time kind (the records of items' and perks' rows keep their shape)
+        let whole = mk(json!({"configKind": "sint32", "read": 2, "rawBefore": [2], "probe": 3, "readBack": 3, "rawAfter": [3]}));
+        let refused = mk(json!({"configKind": "sint32", "read": 2, "rawBefore": [2], "probe": 2.5, "expectRefused": true, "refused": true,
+                                "refusalReason": "not_exact: value cannot be represented exactly", "refusalCode": "not_exact", "readBack": 2, "rawAfter": [2]}));
+        let f = run(vec![whole, refused], json!({"sint32": 3, "float": 0, "unknown": 0}));
+        assert!(f.ok && !f.kinds.contains_key("time") && !f.kinds.contains_key("enum"), "{f:?}");
+    }
+
+    /// dev.32 round 2 (impacts.pushBack): an enum config is a kind of its own: its raw value is the game's name the row's values
+    /// map the Kiln name to; one round trip proves it
+    #[test]
+    fn an_enum_config_is_a_kind_proven_by_a_round_trip() {
+        let mut map = map_with_float_cap();
+        let cap = map.get_mut("plans").unwrap().rows.get_mut("cap").unwrap();
+        cap.conv = "impactConfig".into();
+        cap.backend = "live".into();
+        cap.values = [("small".to_string(), "Small".to_string()), ("big".to_string(), "Big".to_string())].into();
+        let bytes = "ab".repeat(32);
+        let run = |samples: Vec<Value>, kinds: Value| {
+            let n: u64 = kinds.as_object().unwrap().values().filter_map(Value::as_u64).sum();
+            let names: Vec<String> = (0..n).map(|i| format!("game:e{i}")).collect();
+            let values = cap_holders(&names.iter().map(String::as_str).collect::<Vec<_>>());
+            let suite = parse(&json!({"format": 1, "kind": KIND, "side": "server", "exeSha256": SHA, "generation": "live",
+                                     "regmapDigest": DIGEST, "kinds": {"plans.cap": kinds}, "samples": samples}).to_string()).unwrap();
+            super::check(&map, "server", SHA, DIGEST, &[suite], Some(&values)).fields.remove("plans.cap").unwrap()
+        };
+        let named = json!({"field": "plans.cap", "entry": "game:blast", "configKind": "enum", "read": "small", "rawBefore": ["Small"],
+                           "probe": "big", "readBack": "big", "rawAfter": ["Big"], "reverted": true, "bytesBefore": bytes, "bytesAfter": bytes});
+        let f = run(vec![named.clone()], json!({"enum": 5}));
+        assert!(f.ok && f.kinds["enum"].starts_with("proven (5 entries"), "{f:?}");
+        let mut wrong = named;
+        wrong["rawAfter"] = json!(["Small"]);
+        assert!(!run(vec![wrong], json!({"enum": 5})).problems.is_empty());
+        let f = run(vec![], json!({"enum": 5}));
+        assert!(!f.ok && f.missing.contains(&MISSING_ENUM.to_string()), "{f:?}");
     }
 
     /// review3 S1 (coordinator ruling): the counts never decide "none on this build" over a count with gaps. Every entry the

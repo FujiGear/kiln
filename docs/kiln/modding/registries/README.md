@@ -47,7 +47,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 
 | Registry | What it holds | Edit | Page |
 |---|---|---|---|
-| `items` | every item: stacks, rarity, levels, power, speed, damage, armour, costs, perks, sockets | fields; add, hide | [items.md](items.md) |
+| `items` | every item: stacks, rarity, levels, power, speed, damage, armour, costs, perks, sockets; what it launches: speed and lift | fields; add, hide | [items.md](items.md) |
 | `recipes` | every crafting recipe: inputs, outputs, duration, unlock; its station read-only | fields; add, hide | [recipes.md](recipes.md) |
 | `loot` | random loot per item: stack sizes, rarities | fields; hide | [loot.md](loot.md) |
 | `drops` | the game's drop tables (default inventories): counts, chances, weights | fields, stacks | [drops.md](drops.md) |
@@ -57,15 +57,16 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `perks` | every perk: its value, the armour bonus of the simple perks | fields | [perks.md](perks.md) |
 | `skills` | the skill tree's nodes: cost in skill points (levels, kind, class, unlocked ability read-only) | `cost` | [skills.md](skills.md) |
 | `stations` | the crafting stations (workbench, production stations, villagers' stations) | read-only | [stations.md](stations.md) |
-| `buffs` | every buff and debuff: duration and what applying it again does | fields | [buffs.md](buffs.md) |
-| `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays and applies a buff | fields | [abilities.md](abilities.md) |
+| `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval | fields | [buffs.md](buffs.md) |
+| `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays, applies a buff, sounds, shows its effect, shakes the camera and makes noise; how long it lasts | fields | [abilities.md](abilities.md) |
+| `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime and push-back; its kind read-only | fields | [impacts.md](impacts.md) |
 | `world` | the world's build rules from its scene: no-build zones, the big dungeons' playable areas (restart) | fields, boxes | [world.md](world.md) |
 | `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (restart) | fields | [difficulty.md](difficulty.md) |
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
 | `lootRules` | the world-wide rarity weights of random loot (one entry, `game:loot`) | fields | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules and its own rarity weights | fields | [randomLoot.md](randomLoot.md) |
 
-`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other twelve since 0.2.0-dev.32. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
+`items`, `recipes`, `loot`, `drops` and `balance` ship since 0.2.0-dev.31; the other thirteen since 0.2.0-dev.32. `buffs` and `abilities` are kiln.gamedata's data under Kiln names: the data packs'
 older `buffs` and `sequences` sections (the game's paths) keep working, and a registry edit is the later layer and wins (reported).
 
 The per-registry pages are generated: the reference from `schema/registry/<registry>.json` and the sections after "Entries" from
@@ -109,6 +110,46 @@ To follow a settings change while a world runs: `Registries.Reauthor()`
 registry by name (stable) and any other resource type of the running build under Kiln names derived from the game's
 reflection (advanced: verified per game build, read-only); `RegistryStage.Entries(name)` edits any registry of the schema by
 name, typed by its fields, including registries without a typed property.
+
+### Buff strength and ticks, ability length, projectiles and areas (since 0.2.0-dev.32)
+
+A buff's amounts are its program's own configs, and no one config means the same in every buff, so the registry names two things Kiln can say for any buff:
+
+- `buffs.magnitude` is the buff's one amount, whatever it changes: a slow's share of movement speed (below 0), a burn's fire damage
+  per tick, a shock's damage modifier, a regeneration's points, an attribute buff's change. 56 of the game's 274 buffs carry
+  exactly one; a buff with none (its program's literals act) or with several (the food buffs, an explosive debuff's damage and
+  radius) reads `null` and refuses an edit for that buff alone. A relative op needs a selection of buffs that have one (by id, or
+  by the value's sign in C#). An item that applies a buff with an amount of its own replaces the buff's amount every time it
+  applies it (the game starts the buff with the buff's configs, then the used item's). A food buff's amounts are its food's (the
+  buff reads `null`); the buffs of the bandages and of the health and fog potions carry 0 for their item to fill, and a bad food's
+  slow carries its food's: an edit of such a buff's magnitude is applied to the buff, and reported applied, but changes nothing
+  where its item applies it (the mana potions' buff: only for the over-time potions, which carry their own). On this game build 7
+  of the 56 buffs with one amount are applied only by items that carry their own; no registry field maps an item's buff amount yet.
+- `buffs.tick.interval` is the time a ticking buff waits between two ticks (a burn, a shock, a poison that spawns its damage). It is
+  the config of the buff's program that the program waits on, which differs per program: Kiln maps the programs it has read
+  (regmap "programs"), so a buff of another program, or one whose record leaves the time to its program, reads `null`.
+- Both are read when the buff starts: the next application takes an edit; a buff already running keeps what it started with.
+- `abilities.length` is how long an ability plays: the next playback takes a change, and a moment after the new end never comes.
+- `impacts` are the templates that run an impact program: projectiles (`has: ["projectile"]`) and areas (`has: ["area"]`):
+  `lifetime` (a projectile's reach with its speed, an area's duration) and `pushBack` reach impacts that spawn after the edit.
+  A projectile's speed is the item that launches it: `items.launch.speed` (straight ahead) and `items.launch.lift` (upward, a
+  throw's arc), read at each launch; a cast whose spawn sets a speed of its own (the Lightning Ball spells') ignores the item's,
+  so an edit of those items' speed changes nothing. An area's or a projectile's size is not mapped yet (when the game builds its collision
+  shape is not traced): a resource patch or kiln.gamedata's `templates` section still edits it.
+
+In multiplayer, `buffs` fields are the server's alone (`serverOnly`: a client shows the time the server gave the buff), except that
+a buff's tooltip row that shows its magnitude follows on Kiln clients through the content sync (`buffs.magnitude` is `now`). An
+`abilities.timing.*` edit makes the server spawn, hit, pay, apply buffs and make noise at the new time (its sound and camera
+shake moments it takes at the new time too; what a dedicated server does with them is not traced); a vanilla client keeps playing
+the ability's animation and effects at the old times, and a Kiln client gets the new time through the content sync.
+`abilities.timing.effect` (the first visual effect) is the clients' alone: a dedicated server never reads it, so on one only Kiln
+clients show the new time. One exception:
+a time moved past a later event of the same kind in that ability is not sent, so Kiln clients keep the old time there too (the
+server still acts at the new one); a move that keeps the order (earlier, or later but not past such an event) is sent.
+`abilities.length` acts on the server the same way (the server ends the ability; a vanilla client plays its own length, a Kiln
+client gets the new one). `impacts` fields are the server's: it spawns and ends the impacts and applies their push-back.
+`items.launch.*` launches the server's projectile at the new speed; the content sync carries it to Kiln clients like the other item
+fields, and what a vanilla client shows of its own launch is not verified.
 
 ## C# authoring (API 0.2.17)
 
@@ -514,8 +555,8 @@ matching files ([data-pack caveat](../../services/content.md#multiplayer-registr
 
 | Fields / operation | `clients` | Why |
 |---|---|---|
-| `loot`, `drops`, `creatures`, `arsenals`, `buffs`, `lootRules`, `randomLoot`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
-| Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `perks.value` and `perks.armor.*`, `skills.cost` | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
+| `loot`, `drops`, `creatures`, `arsenals`, `buffs` (but `buffs.magnitude`), `impacts`, `lootRules`, `randomLoot`; any `serverOnly` field (including the read-only balance gear constants, which cannot be edited) | `none` | Only the server needs the values. |
+| Synced `items` / `recipes` / `abilities` fields (`now` or `worldLoad`), `perks.value` and `perks.armor.*`, `skills.cost`, `buffs.magnitude` (its tooltip row) | `kiln` for matching UI/prediction; `none` deliberately permits vanilla UI/prediction | Kiln clients get server layers; vanilla clients do not. |
 | Client-needed `balance`, `world`, `difficulty` and `limits` fields (`restart`) | `mod`, with `side: "both"` | Each process must bake its own matching value/settings and load order; `kiln` alone cannot transfer it. |
 | Client-only fields (`localOnly`, currently `recipes.unlock`) | `mod`, with `side: "both"` | The client's own mod supplies them; a dedicated server refuses client-only edits. |
 | Item/recipe entry add/remove | At least `kiln`; `mod` for custom assets or other client-local content | Definitions and visibility are not just scalar server rules. Existing content/look-alike rules still apply. Loot removal alone remains server-only (`none`). |
@@ -526,7 +567,8 @@ mapping (`staminaCost` follows ContentSync like `manaCost`: the server charges i
 read their own copy); `block`, `comfort` and `fuel.burnTime` are `unknown` until their read timing is proven. Other item
 fields follow ContentSync. `recipes.station` is read-only/server-only; the remaining recipe fields sync except
 `unlock`. `loot`/`drops` never require a client copy. `skills.cost` follows ContentSync; the other `skills` fields and every
-`stations` field are read-only. The generated pages are the per-field reference.
+`stations` field are read-only. Of `buffs`, only `magnitude` is `now` (a buff's tooltip row); `impacts` are `serverOnly`; `items.launch.*`
+follows ContentSync. The generated pages are the per-field reference.
 
 `kiln lint` / `kiln-manage lint` reports `KL213` for a registry-only pack whose effective `clients` requirement differs
 from those fields, with a suggested value. It does not silently change admission, lower a mixed/code mod's policy, or
@@ -939,7 +981,7 @@ edit of them against the value without it (the game's, or what an older path wro
 | `creatureLevel` | `creatures.levelMax` lower (dev.32) | a creature's level is clamped to its highest, so a saved creature of that kind (a villager, a farm animal) above the new value may load lower; whether a save keeps a creature's level is not traced | **warning**, applied |
 | `skillTree` | `skills.cost` higher (since 0.2.0-dev.32), also than the cost the last world ran on (a lowered cost taken back up) | a character in a save whose unlocked nodes now cost more than their skill points gets the game's free reset of the whole skill tree at their next join (the points come back; the nodes have to be unlocked again) | **warning**, applied |
 | `settingsRange` | `difficulty.<setting>.max` lower, `difficulty.<setting>.min` higher (dev.32) | a world's own (Custom) setting outside the new bounds is clamped into them when the game reads the settings at start; whether the game then saves the clamped value is not traced | **warning**, applied |
-| (none) | everything else: recipes, loot, drops; an item's rarity, rolled, socket, power, speed, damage, armour, costs; the balance table's gear, unlock, socket chance and fog numbers; every other creature field, arsenals and perks; a lower `skills.cost` (until a later start takes it back up: `skillTree` above); the world's no-build zones and playable areas; a difficulty setting's wider bounds | read at use, or only for new copies | applied |
+| (none) | everything else: recipes, loot, drops; an item's rarity, rolled, socket, power, speed, damage, armour, costs; the balance table's gear, unlock, socket chance and fog numbers; every other creature field, arsenals and perks; buffs (an edit changes no saved buff; whether a buff loaded from a save starts its program again with the values of then is not traced), an ability's timing and length, impacts, an item's launch; a lower `skills.cost` (until a later start takes it back up: `skillTree` above); the world's no-build zones and playable areas; a difficulty setting's wider bounds | read at use, or only for new copies | applied |
 
 Refusals are in registry.json `refused` and kiln.log (`saves: ...; this edit was not applied`), the rest in registry.json
 `saves` (field, class, decision, text) and kiln.log (`registry: saves: ...`). Restart fields are checked at the stage, live
@@ -975,6 +1017,7 @@ How a game entry's stable name is made (each registry's page repeats its own rul
 | drops | see "Drop tables" below | 420 tables |
 | balance | `game:balance` (one entry) | 1 |
 | skills | `skill_<node id, 8 hex>` (a node has no debug name; kiln.gamedata's and the catalogs' name) | 243 nodes |
+| impacts | its template's id (as creatures: the template's debug name in lower case, the clash suffixes the templates have) | 863 templates with an impact program: 339 projectiles, 524 areas |
 | stations | the id of the item that builds the station (a villager's: the villager's item); `station_<station id, 8 hex>` when it has none | 51 stations, 7 without an item; no two share an item |
 | world | `game:world` (one entry: the world's scene; the game's menu and character scenes are not entries) | 1 |
 | difficulty | `game:difficulty` (one entry) | 1 |

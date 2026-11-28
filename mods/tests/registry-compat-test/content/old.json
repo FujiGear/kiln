@@ -1,9 +1,14 @@
 {
   "format": 1,
-  "comment": "an old data pack: below the registry (D1); since dev.32 also old gamedata sections the creatures, arsenals, perks and skills registries layer on",
+  "comment": "an old data pack: below the registry (D1); since dev.32 also old gamedata sections the creatures, arsenals, perks, skills, buffs, abilities and impacts registries layer on, and an old item data path under items.launch",
   "items": {
     "Material_T1_Wood_Logs": {
       "maxStackSize": {
+        "mul": 2
+      }
+    },
+    "Ammo_T1_Spell_Fire_Ball_lvl10": {
+      "equipment.placedEntityLocalSpawnVelocity.z": {
         "mul": 2
       }
     }
@@ -11,6 +16,11 @@
   "templates": {
     "Enemy_Vukah_Melee": {
       "Enemy01BehaviorState.combatCommitmentSetup.view.range": {
+        "mul": 2
+      }
+    },
+    "Projectile_Player_Staff_Fireball_1": {
+      "LifeTime.lifeTime": {
         "mul": 2
       }
     }
@@ -32,6 +42,25 @@
   "skills": {
     "0x4475e8dd": {
       "costs": 2
+    }
+  },
+  "buffs": {
+    "0x748645cd": {
+      "defaultLifeTime": {
+        "mul": 2
+      },
+      "impactValues.0xfe2ff8bc": {
+        "mul": 2
+      },
+      "impactValues.0x765574f2": 0.6
+    }
+  },
+  "sequences": {
+    "Attack_Player_Staff_FixedAnim_Fireball_fast": {
+      "events[SpawnEntityEvent#0].time": 0.5,
+      "length": {
+        "mul": 2
+      }
     }
   }
 }

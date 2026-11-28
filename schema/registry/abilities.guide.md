@@ -15,6 +15,9 @@ is Fireball I's quick cast). The fields are its first moments of each kind, in s
 | `timing.shake` | it first shakes the camera (abilities 0.1.1) |
 | `timing.noise` | it first makes a noise creatures can hear, which draws enemies (abilities 0.1.1) |
 
+`length` (abilities 0.1.1) is how long the ability plays, in seconds: the next playback takes a change (one already playing keeps
+its end), and a moment after the new end never comes.
+
 - `"field": "timing.release", "op": 0.45`, or `{"mul": 0.8}`. Each field is the **first** such moment: every event of the same kind
   at that moment moves with it, and every other event stays (later moments of that kind, the other kinds and the animation
   events).
@@ -35,7 +38,7 @@ Kiln.Registry.Registries.For(context).Alter(stage =>
 ```
 
 `stage.Abilities` is a `RegistryEntries<AbilityEntry>` with one group, `Timing` (`Release`, `Hit`, `Cost`, `Buff`, `Sound`, `Effect`, `Shake`, `Noise`;
-`TimeSpan`s). The
+`TimeSpan`s), and `Length` (a `TimeSpan`). The
 complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
 
 ## Views
@@ -70,7 +73,8 @@ a Kiln client gets the new time through the content sync (kiln.gamedata's sequen
 client keeps playing the ability's animation and effects at the old times. `timing.effect` (the first visual effect) is the
 clients' alone: a dedicated server never reads it, so on one only Kiln clients show the new time. One exception: a time moved past a later event of the same
 kind in that ability is not sent, so Kiln clients keep the old time there too (the server still acts at the new one); a move that
-keeps the order (earlier, or later but not past such an event) is sent. A pack of timing edits is `clients: kiln`
+keeps the order (earlier, or later but not past such an event) is sent. `length` acts on the server the same way (the server ends
+the ability; a vanilla client plays its own length, a Kiln client gets the new one). A pack of timing or length edits is `clients: kiln`
 ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 
 ## Known limits

@@ -16,6 +16,8 @@
 // x3 (x6), the section removed (the old pack's x2 alone: no residue), the section back (x8). The C# edit stays throughout.
 // dev.32: the same for a creature's sight, an arsenal's first attack's range and a perk's armour over the older mod's old
 // gamedata sections (templates x2, arsenals +1, perks x2): x1.5 (x3), 9, x3 (x6) at the world load, gone with the section.
+// dev.32 round 2: a burn's duration, magnitude and tick interval (buffs), the Fireball cast's release and length (abilities), its
+// projectile's lifetime (impacts) and its spell's launch speed (items.launch), each over the older mod's old path.
 // With <data>/old-only present (the compat runner's baseline session) the mod does nothing of the registry's and checks
 // only the old pack. Lines "registry-mixed-test: PASS/FAIL ..." and "registry-mixed-test: DONE pass=N fail=M" in kiln.log.
 using System.Reflection;
@@ -111,6 +113,30 @@ public sealed unsafe class RegistryMixedTestMod : Mod
         Check(Near(Gd(VukahArsenal, Range), registry ? 9 : r0 + 1), $"{when}: arsenals attacks[0].maxRange {(registry ? "9 over the old pack's +1" : "the old pack's +1 alone")}: {Gd(VukahArsenal, Range)} (game {r0})");
         Check(Near(Gd(FogPerk, Fog), (registry ? 6 : 2) * f0), $"{when}: perks.armor.shroud {(registry ? "x3 composed on the old pack's x2" : "the old pack's x2 alone")}: {Gd(FogPerk, Fog)} (game {f0})");
     }
+    // dev.32 round 2: the burn's record (buffs), the Fireball cast (abilities), its projectile (impacts) and its spell (items.launch):
+    // the older mod's old path below, the section above it
+    private const uint Burn = 0x748645cd;
+    private const string Cast = "Attack_Player_Staff_FixedAnim_Fireball_fast", Bolt = "Projectile_Player_Staff_Fireball_1", Spell = "Ammo_T1_Spell_Fire_Ball_lvl10";
+    private const string Release = "events[SpawnEntityEvent#0].time", Speed = "equipment.placedEntityLocalSpawnVelocity.z";
+    private static GameDataEntry? BurnBuff => Content.Buffs.FirstOrDefault(b => b.Id == Burn && !b.IsClone);
+    private void CheckSpells(string when, bool registry)
+    {
+        var b = BurnBuff;
+        double d0 = Gd0(b, "defaultLifeTime"), m0 = Gd0(b, "impactValues.0xfe2ff8bc");
+        Check(Near(Gd(b, "defaultLifeTime"), registry ? 2 * d0 + 1 : 2 * d0), $"{when}: buffs.duration {(registry ? "+1 s over the old pack's x2" : "the old pack's x2 alone")}: {Gd(b, "defaultLifeTime")} (game {d0})");
+        Check(Near(Gd(b, "impactValues.0xfe2ff8bc"), registry ? 3 * m0 : 2 * m0), $"{when}: buffs.magnitude {(registry ? "x1.5 composed on the old pack's x2" : "the old pack's x2 alone")}: {Gd(b, "impactValues.0xfe2ff8bc")} (game {m0})");
+        Check(Near(Gd(b, "impactValues.0x765574f2"), registry ? 0.3 : 0.6), $"{when}: buffs.tick.interval {(registry ? "x0.5 over the old pack's 0.6 s" : "the old pack's 0.6 s alone")}: {Gd(b, "impactValues.0x765574f2")}");
+        var cast = Content.Sequences.Get(Cast);
+        double l0 = Gd0(cast, "length");
+        Check(Near(Gd(cast, Release), registry ? 0.4 : 0.5), $"{when}: abilities.timing.release {(registry ? "x0.8 over the old pack's 0.5 s" : "the old pack's 0.5 s alone")}: {Gd(cast, Release)}");
+        Check(Near(Gd(cast, "length"), registry ? 2 * l0 - 1 : 2 * l0), $"{when}: abilities.length {(registry ? "-1 s over the old pack's x2" : "the old pack's x2 alone")}: {Gd(cast, "length")} (game {l0})");
+        var bolt = Content.Templates.Get(Bolt);
+        double t0 = Gd0(bolt, "LifeTime.lifeTime");
+        Check(Near(Gd(bolt, "LifeTime.lifeTime"), registry ? 2 * t0 + 1 : 2 * t0), $"{when}: impacts.lifetime {(registry ? "+1 s over the old pack's x2" : "the old pack's x2 alone")}: {Gd(bolt, "LifeTime.lifeTime")} (game {t0})");
+        var spell = Content.Items.Get(Spell);
+        double v = spell?.GetNumber(Speed) ?? double.NaN, v0 = spell?.Original(Speed).AsDouble ?? double.NaN;
+        Check(Near(v, registry ? 2 * v0 + 5 : 2 * v0), $"{when}: items.launch.speed {(registry ? "+5 over the old pack's x2" : "the old pack's x2 alone")}: {v} (game {v0})");
+    }
     // dev.32: Airborne Architect's cost (the skills registry over kiln.gamedata's skills slot): the old pack sets 2, the section x2
     private const uint Node = 0x4475e8dd;
     private static double Cost() => Content.Skills.Get(Node)?.GetNumber("costs") ?? double.NaN;
@@ -133,6 +159,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
             {
                 Check(Num(Wood) == 2 * _wood0, $"old-only: the old pack's x2 alone: {Num(Wood)} (game {_wood0})");
                 CheckGamedata("old-only", false);
+                CheckSpells("old-only", false);
                 Check(Cost() == 2, $"old-only: the old skills section's cost 2 alone: {Cost()}");
                 _step = 99;
                 Done();
@@ -142,6 +169,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
             Check(Num(Wood) == 8 * _wood0, $"world load: the registry's x4 composed on the old pack's x2: {Num(Wood)} = 8 x {_wood0}");
             Check(Num(Fibre) == 500, $"world load: the C# edit's maxStack 500 on {Fibre}: {Num(Fibre)}");
             CheckGamedata("world load", true);
+            CheckSpells("world load", true);
             var d = Content.Recipes.Get(Recipe)?.GetNumber("craftingDuration") ?? double.NaN;
             Check(Math.Abs(d - 7) < 1e-6, $"world load: {Recipe} craftingDuration 7 s: {d}");
             var state = Path.GetFullPath(Path.Combine(Context.Info.Directory, "..", "..", "state", "registry.json"));
@@ -179,6 +207,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
         {
             Check(Num(Wood) == 6 * _wood0, $"reload, the section edited (x3): {Num(Wood)} = 6 x {_wood0}");
             CheckGamedata("reload, the section edited", true);
+            CheckSpells("reload, the section edited", true);
             Check(Num(Fibre) == 500, $"reload: the C# edit stays: {Num(Fibre)}");
             Check(Cost() == 4, $"reload, the section edited: skills.cost x2 stays: {Cost()}");
             _step = 2;
@@ -192,6 +221,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
             var d0 = Content.Recipes.Get(Recipe)?.Original("craftingDuration").AsDouble ?? double.NaN;
             Check(d == d0, $"reload, the section removed: {Recipe} craftingDuration back to the game's {d0}: {d}");
             CheckGamedata("reload, the section removed (no residue)", false);
+            CheckSpells("reload, the section removed (no residue)", false);
             Check(Cost() == 2, $"reload, the section removed: the old skills section's cost 2 alone, no residue: {Cost()}");
             _step = 3;
             File.WriteAllText(SectionPath, _section);
@@ -201,6 +231,7 @@ public sealed unsafe class RegistryMixedTestMod : Mod
         {
             Check(Num(Wood) == 8 * _wood0, $"reload, the section back: x8 again: {Num(Wood)}");
             CheckGamedata("reload, the section back", true);
+            CheckSpells("reload, the section back", true);
             Check(Cost() == 4, $"reload, the section back: skills.cost 4 again: {Cost()}");
             _step = 99;
             Done();

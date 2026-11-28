@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the abilities registry. Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.</summary>
+/// <summary>An entry of the abilities registry. Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/abilities.md")]
 public sealed partial class AbilityEntry : IRegistryEntry
 {
@@ -19,6 +19,10 @@ public sealed partial class AbilityEntry : IRegistryEntry
 
     /// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the other kinds, animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
     public AbilityTiming Timing => new(_c, _i);
+
+    /// <summary>How long the ability plays, in seconds from its start: when it ends, the character can act again (as far as the ability's own timing has not let it act earlier). The next time the ability plays takes the new length; one already playing keeps the end it started with. A moment set after the new end never comes. A looping ability or one kept going by its input (a held bow or staff) ends by its own rules, not at its length.</summary>
+    [RegistryField("abilities.length", RegistryApplies.Now, JoinedClient = "now")]
+    public global::System.TimeSpan Length { get => RegistryCells.Time(_c, AbilityFields.Length, _i); set => RegistryCells.Set(_c, AbilityFields.Length, _i, value); }
 }
 
 /// <summary>When the ability does things, in seconds from its start. Each field is the first such moment of the ability; every event of the same kind at that moment moves with it, and every other event stays where it is (later moments of that kind, the other kinds, animation events). The next time the ability plays takes the new time. An ability without such a moment refuses the edit; a time after the ability ends never comes.</summary>
@@ -72,4 +76,5 @@ internal static class AbilityFields
     internal const int TimingEffect = 0x000b0006;
     internal const int TimingShake = 0x000b0007;
     internal const int TimingNoise = 0x000b0008;
+    internal const int Length = 0x000b0009;
 }

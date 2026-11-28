@@ -1,10 +1,24 @@
 ## Edit it from a data pack
 
 `buffs` is [kiln.gamedata](../../services/gamedata.md)'s buff data under Kiln names. A game buff has no debug name: its id is `game:buff_<its 32-bit id as 8 hex digits>`
-(`game:buff_5f425faf` is the Poisoned debuff, the id kiln.gamedata shows). Fields: `duration` (seconds), `stacking` (what applying it again does), and the
-read-only `kind` and `saved`.
+(`game:buff_5f425faf` is the Poisoned debuff, the id kiln.gamedata shows). Fields: `duration` (seconds), `stacking` (what applying it again does),
+`magnitude` (its one amount) and `tick.interval` (a ticking buff's wait between ticks, seconds; both buffs 0.1.1), and the read-only
+`kind` and `saved`.
 
 - `"field": "duration", "op": 20`; `"field": "stacking", "op": "refresh"`.
+- `magnitude` is the buff's one amount, whatever it changes (a slow's share of movement speed below 0, a burn's fire damage per
+  tick, a regeneration's points). Only a buff that carries exactly one amount has it (56 of the game's 274 on this build); a buff
+  with none or with several (the food buffs) reads `null` and refuses an edit for that buff alone, so a relative op needs a
+  selection of buffs that have one. A whole-number amount refuses a fraction (`not_exact`).
+- An item that applies a buff with an amount of its own replaces the buff's amount every time it applies it: the bandages', the
+  health and fog potions', a bad food's slow and the bleed and burn gems' buffs are edited through the item's field
+  ([items](items.md) `restore.*`, `bonus.*`, `gem.*`), not `magnitude` (an edit of such a buff's magnitude is applied and reported
+  applied, but changes nothing where its item applies it).
+- `tick.interval` is the config the buff's program waits on between two ticks (a burn, a shock, a poison that spawns its damage);
+  Kiln maps the programs it has read, so a buff of another program, or one whose record leaves the time to its program, reads
+  `null`.
+- `magnitude` and `tick.interval` are read when the buff starts: the next application takes an edit, a running buff keeps what it
+  started with.
 - A buff **applied with a time of its own** (an item, an ability or a program that gives one) keeps it: `duration` is the time
   of an application that gives none. A food buff's time is also scaled by the world's food buff duration setting.
 - No raw paths and no entry add or remove: a mod's own buffs are kiln.gamedata clones or blocks. The old `buffs` data-pack
@@ -28,8 +42,8 @@ public sealed class Poison : Mod
 }
 ```
 
-`stage.Buffs` is a `RegistryEntries<BuffEntry>` (`Duration` a `TimeSpan`, `Stacking` a `BuffStacking`, `Kind` and `Saved`
-read-only). The complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
+`stage.Buffs` is a `RegistryEntries<BuffEntry>` (`Duration` a `TimeSpan`, `Stacking` a `BuffStacking`, `Magnitude` a `double`,
+`Tick.Interval` a `TimeSpan`, `Kind` and `Saved` read-only; a buff without a value reads 0: tell such buffs by id, never by a 0). The complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
 
 ## Views
 
@@ -56,12 +70,16 @@ The next new application takes the time; a buff already running keeps its end.
 
 ## In multiplayer
 
-Buff fields are the server's alone (`serverOnly`): the server applies the buff and a client shows the time the server gave it. A
-pack of buff edits is `clients: none` ([choosing clients](README.md#registry-only-packs-choosing-clients)).
+Buff fields are the server's alone (`serverOnly`): the server applies the buff and a client shows the time the server gave it.
+`magnitude` is the exception (`now`): a buff's tooltip row that shows its amount follows on Kiln clients through the content sync.
+A pack of buff edits is `clients: none`, or `kiln` for `magnitude`'s tooltip ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 
 ## Known limits
 
 - `replaceAtEnd` is applied by the game as `replace` on this build. A buff in the same place as another (a food slot) always
   replaces it, whatever `stacking` says.
 - A running buff keeps its end; refresh restarts it with the length it started with.
-- Not yet seen in a real game: a buff's timing on a joined client.
+- A food buff's amounts are its food's (the buff reads `null`); see the items fields above for the buffs items fill.
+- `tick.interval` covers only the programs Kiln has read; a game update that changes a mapped program under the same id is checked
+  by `regmap_check.py --exe`, not by the proof.
+- Not yet seen in a real game: a buff's timing on a joined client, a changed magnitude or tick rate in play.

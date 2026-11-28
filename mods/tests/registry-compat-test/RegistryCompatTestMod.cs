@@ -12,7 +12,8 @@
 //     own resource, the recipe and loot registries' one resource each, a drop table's);
 //   - "registry": state/registry.json as it is then.
 // dev.32: the resources of templates, the arsenal registry, perks, the skill tree and the workshop registry too, kiln.gamedata's
-// changed leaves of the templates, arsenals and perks sections, and the skill nodes' changed costs.
+// changed leaves of the templates, arsenals and perks sections, and the skill nodes' changed costs; since round 2 also the buff
+// collection and the action sequences, with the changed leaves of the buffs and sequences sections (buffs, abilities registries).
 // Writes nothing else and changes nothing. "registry-compat-test: DUMP <n> <file> resources=<k>" in kiln.log.
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -27,11 +28,14 @@ public sealed class RegistryCompatTestMod : Mod
         "keen::ItemInfo", "keen::RecipeRegistryResource", "keen::LootableItemsResource", "keen::ecs::DefaultInventoryResource", "keen::BalancingTable",
         // dev.32: creatures (templates), arsenals, perks; skills (its cost: kiln.gamedata's skills slots) and stations
         "keen::ecs::TemplateResource", "keen::enemy::EnemyArsenalRegistryResource", "keen::Perk", "keen::SkillTreeResource", "keen::WorkshopRegistryResource",
+        // dev.32 round 2: buffs (the one collection) and abilities (sequence resources)
+        "keen::BuffTypeCollectionResource", "keen::actor::ActorSequenceResource",
     };
     // the kiln.gamedata sections the dev.32 registries live in, with the resource an entry is in (null: its own, by its GUID)
     private static readonly (GameDataRegistry Section, string Name, string? Shared)[] Sections =
     {
         (Content.Templates, "templates", null), (Content.Arsenals, "arsenals", "keen::enemy::EnemyArsenalRegistryResource"), (Content.Perks, "perks", null),
+        (Content.Buffs, "buffs", "keen::BuffTypeCollectionResource"), (Content.Sequences, "sequences", null),
     };
     private int _n;
 

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "Spell registry example: Kiln registry fields only (docs/kiln/modding/registries/abilities.md). Fireball I's cast (game:attack_player_staff_fixedanim_fireball_fast) releases its projectile at 0.45 s instead of 0.65 s, pays its mana, plays its sound, shakes the camera and makes its noise at the same moment, and shows its hand flash at 0.43 s: every event of a kind at its first moment moves with the field. This is mods/samples/SpellTweaks' sequences section (each event moved by its kiln.gamedata path) as registry edits. The buffs are in SpellRegistryMod.cs.",
+  "comment": "Spell registry example: Kiln registry fields only (docs/kiln/modding/registries/abilities.md, impacts.md, items.md). Fireball I's cast (game:attack_player_staff_fixedanim_fireball_fast) releases its projectile at 0.45 s instead of 0.65 s, pays its mana, plays its sound, shakes the camera and makes its noise at the same moment, and shows its hand flash at 0.43 s: every event of a kind at its first moment moves with the field. This is mods/samples/SpellTweaks' sequences section (each event moved by its kiln.gamedata path) as registry edits. The cast ends 0.3 s sooner; its projectile (game:projectile_player_staff_fireball_1) flies 1.5 times as fast for 2/3 of its time, so it reaches as far; and Light Burst's first blast (game:explosion_player_spell_lightburst_explosion1) pushes harder, veryBig instead of the game's big (the Fireball's own explosion carries no push-back of its own: its program's default acts there, and impacts.pushBack reads null and refuses an edit of it). The buffs are in SpellRegistryMod.cs.",
   "registry": {
     "alter": [
       {
@@ -50,6 +50,44 @@
         },
         "field": "timing.effect",
         "op": 0.43
+      },
+      {
+        "registry": "abilities",
+        "select": {
+          "id": "game:attack_player_staff_fixedanim_fireball_fast"
+        },
+        "field": "length",
+        "op": {
+          "add": -0.3
+        }
+      },
+      {
+        "registry": "items",
+        "select": {
+          "id": "game:ammo_t1_spell_fire_ball_lvl10"
+        },
+        "field": "launch.speed",
+        "op": {
+          "mul": 1.5
+        }
+      },
+      {
+        "registry": "impacts",
+        "select": {
+          "id": "game:projectile_player_staff_fireball_1"
+        },
+        "field": "lifetime",
+        "op": {
+          "mul": 0.6667
+        }
+      },
+      {
+        "registry": "impacts",
+        "select": {
+          "id": "game:explosion_player_spell_lightburst_explosion1"
+        },
+        "field": "pushBack",
+        "op": "veryBig"
       }
     ]
   }

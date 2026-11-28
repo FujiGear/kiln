@@ -13,7 +13,11 @@
 namespace {
 using namespace kc;
 
-constexpr uint32_t VUKAH = 0xC1, WOLF = 0xC2, ARS = 0xA1, PERK_INT = 0xB1, PERK_FLOAT = 0xB2, PERK_ARMOR = 0xB3;
+constexpr uint32_t VUKAH = 0xC1, WOLF = 0xC2, ARS = 0xA1, PERK_INT = 0xB1, PERK_FLOAT = 0xB2, PERK_ARMOR = 0xB3, BOLT = 0xD1, BLAST = 0xD2;
+// dev.32 round 2 (impacts): a projectile and an explosion (templates with an Impact component): the bolt's lifetime and push-back
+// config, the blast has a lifetime and no push-back config of its own
+const uint8_t D1[16] = {0xd1, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7}, D2[16] = {0xd2, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8};
+constexpr size_t BOLT_AT = 0x53000, BLAST_AT = 0x53100;
 const uint8_t C1[16] = {0xc1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, C2[16] = {0xc2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2},
               A1[16] = {0xa1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3}, B1[16] = {0xb1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
               B2[16] = {0xb2, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5}, B3[16] = {0xb3, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6};
@@ -74,6 +78,15 @@ void gd_world() {
     mem<int32_t>(PERK_INT_AT, 140), mem<int32_t>(PERK_INT_AT + 4, 140);
     mem<float>(PERK_FLOAT_AT, -0.1f), mem<int32_t>(PERK_FLOAT_AT + 4, -10);
     mem<uint8_t>(PERK_ARMOR_AT, 1), mem<float>(PERK_ARMOR_AT + 4, 0.03f);
+    auto pushes = std::make_shared<EnumInfo>();
+    pushes->values = {{"None", 0}, {"Small", 1}, {"Normal", 2}, {"Big", 3}, {"VeryBig", 4}, {"VerySmall", 5}, {"PullSmall", 6}, {"PullNormal", 7}};
+    T.entries[guid_text(D1)] = gd_entry(BOLT, "Projectile_Player_Staff_Fireball_1", BOLT_AT, D1);
+    T.entries[guid_text(D2)] = gd_entry(BLAST, "Explosion_Player_Spell_Fireball_1", BLAST_AT, D2);
+    gd_slot_at(KILN_GD_TEMPLATES, BOLT, "LifeTime.lifeTime", BOLT_AT, 8, KILN_CV_TIME);
+    gd_slot_at(KILN_GD_TEMPLATES, BOLT, "ImpactConfiguration.configValues.0xe5254945", BOLT_AT + 8, 1, KILN_CV_INT, pushes);
+    gd_slot_at(KILN_GD_TEMPLATES, BLAST, "LifeTime.lifeTime", BLAST_AT, 8, KILN_CV_TIME);
+    T.absent.insert({BLAST, "ImpactConfiguration.configValues.0xe5254945"});  // no push-back config of its own
+    mem<int64_t>(BOLT_AT, 5'000'000'000ll), mem<uint8_t>(BOLT_AT + 8, 1), mem<int64_t>(BLAST_AT, 1'000'000'000ll);
 }
 
 registry::Value vstruct(std::vector<std::pair<std::string, registry::Value>> kv) {
@@ -109,6 +122,12 @@ registry::BaseModel gd_base() {
     p2.id = "game:perk_mana_cost_mod_10", p2.fields["value"] = Value::number(-0.1);
     p3.id = "game:perk_armor_fog", p3.fields["value"] = Value{}, p3.fields["armor.enabled"] = Value::boolean(true), p3.fields["armor.shroud"] = Value::number(0.03);
     b.registries["perks"] = {p1, p2, p3};
+    registry::BaseModel::Entry i1, i2;
+    i1.id = "game:projectile_player_staff_fireball_1", i1.fields["kind"] = Value::text("projectile"), i1.fields["lifetime"] = Value::number(5);
+    i1.fields["pushBack"] = Value::text("small"), i1.traits.insert("projectile");
+    i2.id = "game:explosion_player_spell_fireball_1", i2.fields["kind"] = Value::text("area"), i2.fields["lifetime"] = Value::number(1);
+    i2.fields["pushBack"] = Value{}, i2.traits.insert("area");
+    b.registries["impacts"] = {i1, i2};
     return b;
 }
 
@@ -134,11 +153,12 @@ void stage_gd(const std::vector<PackFile>& files) {
     in.ids = {{"items|game:material_t1_wood_logs", guid_text(G1)}, {"creatures|game:enemy_vukah_melee", guid_text(C1)},
               {"creatures|game:animal_wildlife_wolf", guid_text(C2)}, {"arsenals|game:enemy_vukah_melee", guid_text(A1)},
               {"perks|game:perk_max_adder_health_t7", guid_text(B1)}, {"perks|game:perk_mana_cost_mod_10", guid_text(B2)},
-              {"perks|game:perk_armor_fog", guid_text(B3)}};
+              {"perks|game:perk_armor_fog", guid_text(B3)}, {"impacts|game:projectile_player_staff_fireball_1", guid_text(D1)},
+              {"impacts|game:explosion_player_spell_fireball_1", guid_text(D2)}};
     in.nums = {{"items|game:material_t1_wood_logs", WOOD}};
     if (g_vukah_by_num) in.ids["creatures|game:enemy_vukah_melee"] = "", in.nums["creatures|game:enemy_vukah_melee"] = VUKAH;
     for (const char* f : {"creatures.level", "creatures.faction", "creatures.scale", "creatures.sight.range", "creatures.resist.cut", "arsenals.attacks",
-                          "perks.value", "perks.armor.enabled", "perks.armor.shroud"})
+                          "perks.value", "perks.armor.enabled", "perks.armor.shroud", "impacts.lifetime", "impacts.pushBack"})
         in.decoded.insert(f);
     in.report = [](const registry::Result& r, bool) {
         g_last_report = r;
@@ -372,6 +392,29 @@ void read_only_fields_read_in_a_world() {
 }
 }  // namespace
 
+// dev.32 round 2: impacts over the templates that run an impact program: a lifetime (a time on a dynamic component) and a push-back
+// (an enum config of the impact's configurations, by its id): write, read back, revert; an impact without the config refuses that
+// entry alone (an absolute value) and reads null; nothing of the game's names in a refusal
+void impact_fields_write_read_revert() {
+    gd_world();
+    apply_gd(R"([{"registry": "impacts", "select": "game:projectile_player_staff_fireball_1", "field": "lifetime", "op": {"mul": 1.5}},
+                 {"registry": "impacts", "select": "game:*", "field": "pushBack", "op": "veryBig"},
+                 {"registry": "impacts", "select": {"id": "game:*", "has": ["area"]}, "field": "lifetime", "op": 2}])");
+    check(at<int64_t>(BOLT_AT) == 7'500'000'000ll, "the bolt lives 7.5 s (the game's nanoseconds)" + refusals());
+    check(at<int64_t>(BLAST_AT) == 2'000'000'000ll, "areas selected by their trait: the blast lives 2 s");
+    check(at<uint8_t>(BOLT_AT + 8) == 4, "pushBack veryBig is the game's VeryBig (4) in the bolt's config");
+    check(read("impacts", "game:projectile_player_staff_fireball_1", "pushBack") == "\"veryBig\"" &&
+              read("impacts", "game:projectile_player_staff_fireball_1", "lifetime") == "7.5",
+          "read back: " + read("impacts", "game:projectile_player_staff_fireball_1", "pushBack"));
+    bool blast_refused = false;
+    for (const registry::Refusal& r : g_last_report.refused)
+        blast_refused |= r.id == "game:explosion_player_spell_fireball_1" && r.field == "pushBack" && r.reason.find("this impact has no value of this field") != std::string::npos;
+    check(blast_refused && no_game_names(), "the blast, without a push-back config, is refused alone, in Kiln words:" + refusals());
+    check(read("impacts", "game:explosion_player_spell_fireball_1", "pushBack") == "null", "and reads null");
+    apply_registry_files(pack("[]"));
+    check(at<int64_t>(BOLT_AT) == 5'000'000'000ll && at<int64_t>(BLAST_AT) == 1'000'000'000ll && at<uint8_t>(BOLT_AT + 8) == 1, "the section goes: every value back");
+}
+
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;
@@ -394,6 +437,7 @@ int main() {
         {"entry_by_its_number", entry_by_its_number},
         {"absent_values_read_null", absent_values_read_null},
         {"read_only_fields_read_in_a_world", read_only_fields_read_in_a_world},
+        {"impact_fields_write_read_revert", impact_fields_write_read_revert},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

@@ -769,8 +769,9 @@ argument is the `BuffType*`:
   ReplaceAtEnd 15, Invalid 10; slots Buff 127, Debuff 118, Food 17, TerrainDebuff 11, Rested 1; defaultLifeTime 0 to 900 s.
 - Magnitude and tick rate are configs of each buff's own program (`impactValues`: 346 config ids in the game, the buffs use
   75; the most common are AttackMod 23, Stamina_Recharge 19, DebuffType 19, SpawnEntityOnTick 15 and a TimeImpactConfig
-  whose programs call it Duration, Interval or WaitTime, 15): no single field means the same in every buff, so the registry
-  has none yet.
+  whose programs call it Duration, Interval or WaitTime, 15): no single field means the same in every buff. Since round 2 the
+  registry names the one amount a buff carries (`buffs.magnitude`) and the tick interval of the programs whose wait it has traced
+  (`buffs.tick.interval`): section 11.
 
 **Abilities: the sequence window walker `0x34520` -> `0x34620`.** It reads each event's `time` (`+0`) and `duration` (`+8`) from
 the sub-sequence's events at every step and stops at the first event whose time is at or after the window's end
@@ -801,7 +802,7 @@ the sub-sequence's events at every step and stops at the first event whose time 
 
 So an event's time is **read now**, at each playback (Kiln keeps the list sorted after a change: gamedata.md "Event order").
 The sub-sequence accessors `0x9328d0` / `0x932930` (registry Find `0x9327c0`) hand the sub-sequence to the walkers; no caller
-reads `length` (`+8`) right after them, and its reader is not traced: the registry has no `length` field yet.
+reads `length` (`+8`) right after them; the sequence start copies it (section 11: `abilities.length`).
 - The 2,157 sequences (decoded with tools/kfc): 5 have a second part; every events list is sorted by time and the first event of
   a kind is its earliest. First moments: SpawnImpact in 442 sequences, SpawnEntityEvent 418, PayUsageCost 152, ApplyBuffEvent
   106; another event of the same kind at the first moment in 99, 42 and 31 of them (Fireball I: two PayUsageCost at 0.65 s).
@@ -810,3 +811,59 @@ reads `length` (`+8`) right after them, and its reader is not traced: the regist
 - No player cooldown exists beyond this timing (section "Short answers"). Two programs (a742438c-…, b1e3f38c-…) take a cooldown
   as a buff (configs CooldownBuff, CooldownDelayBuff, CooldownDebuffDuration); where that buff's time is its own, it is the
   buff's `buffs.duration` [hyp for which items use them].
+
+## 11. Buff magnitude and tick interval, ability length, impacts and the launch (dev.32 round 2; server f0d824be, build 26430253) **[dis] [data]**
+Evidence for `regmap/common/buffs.json` (`magnitude`, `tick.interval`), `abilities.json` (`length`), `impacts.json` and
+`items.json` (`launch.*`). Buff records decoded offline with tools/kfc from the lab base install's KFC; the buff programs with
+`tools/impact/impact.py dis` (both read as data); capstone over a read-only copy of the server exe, RVAs of this build.
+
+**Buff magnitude.** A buff's amounts are its record's `impactValues` (`BuffType+0x60`), copied into the buff entity's impact
+instance as it starts (§1, `impact_initialize` 0x197250: the BuffType's configs, then the used item's, which override an id they
+share). The 274 records: 156 carry no config at all (their program's own literals act), 56 carry exactly one Sint32 or float config
+(19 Sint32, 37 float) and 32 carry more than one. The one config of the 56 is the amount the buff's program applies: the slows'
+MovementMod (program 7273aee2: -0.3 to -0.9), the burn's FireDamage per tick (51a10f44: 3, 6, 9, 12), the shock-like debuffs'
+AttackMod passed to their applyDamage (11dc1506, 659c5f91, e96e628e, c89da6d4), a stamina regeneration's points (c5f04f2b: 10 to
+60), an attribute buff's Value with its AttributeReference (937e39f4, 00d95bee, 9781b46d), the shroud time loss (07d4ce76: -60,
+-240). So `buffs.magnitude` is the regmap's `"config": "shown"` (the one whole or fractional config, as `perks.value`), and a buff
+with none or several reads null. The food buffs carry their 20 to 22 attribute configs at 0 and the potions their percentage at 0:
+the food or potion item applies them with its own configs (the used item's override), so their amounts are the item's. Review [data]: the buffs referenced only by items (an item's `equipment.appliedBuff`, or an `ApplyBuffEvent.buffTypeOverride` of a use sequence and the items naming that sequence) whose own `impactValues` hold the buff's one config id: 6 of the 56 (the bandages' heal 0x703d61ca, the Fog Elixir's 0xc106d384, the bad Butter's slow 0x65d4559d, a gem's burn 0x854ea8fa, two attribute buffs 0x0a0c87e7), 7 with the health potions' heal over time (0xbbe4bf53: all 12 items naming its use sequence carry it; its other sequence is named by no item). An edit of such a buff's amount changes nothing where its item applies it. The mana potions' buff (0xec54a581) is applied by 10 items, 5 of which carry their own (the over-time ones).
+
+**Tick interval.** A ticking buff's program waits on a Time config between two ticks with the VM's wait loop (`gload $X; ltime;
+iadd; L: dup; ltime; ileq; brt; rvm; br L`) and loops. Per program (tools/impact dis):
+
+| Program | Loop | The interval's config |
+|---|---|---|
+| 51a10f44 (burn, 5 buffs) | wait InitialWaitTime, fire damage (FireDamage), wait WaitTime (0 in every record), repeat | `0x765574f2` InitialWaitTime (0.9 s) |
+| 11dc1506, c89da6d4 | applyDamage (AttackMod), wait WaitTime, repeat | `0xe21b4b72` WaitTime (0.2 s, 0.333 s) |
+| 659c5f91, e96e628e | wait InitialWaitTime (unset: 0), applyDamage, wait WaitTime, repeat | `0xe21b4b72` WaitTime (0.2 s) |
+| 8131057d | wait (its variable WaitTime2 binds `0xe21b4b72`), spawn on tick and applyDamage, repeat | `0xe21b4b72` (0.5 s) |
+| 38094cc1 | wait WaitTime2 (`0xaa1f9d8c`, PostWaitTime), applyDamage and spawn on tick, repeat | `0xaa1f9d8c` (0.32 s on one record) |
+
+The config ids mean different things in other programs (WaitDuration `0x952ec6b4` is a one-time delay before a follow-up buff in
+9130bf18), so the row maps a program to its config (`"config": "program"`, `"programs"`), by the record's `impact` (`+0x4c`) as it
+holds it. 16 of the 274 records carry the time; the other buffs of these programs (the poison f10ff30e) take their program's default.
+Like every config, the time is copied into the instance as it starts: a buff already running keeps its interval.
+
+**Ability length [dis].** The sequence start (the chunk at 0x373b8) finds the playing sub-sequence (`0x9328d0`, call at 0x37431:
+the sequence registry's record, `+0x10` its sub-sequences, 72 bytes each, the index at the playback's `+0x170`) and copies its
+`length` (`SequenceResource+8`, 0x3756f) into the actor's playback end (`+0x188`, 0x3759e); the start's other chunk (0x366ba)
+zeroes it first. The step's end check 0x348a0 runs while the sequence plays (`+0x1b1` bit 0), is not held by a loop (bit 2) and has
+no keep-alive mask (`+0xbe8`): when the playback time (`+0x180`) reaches the copy (0x348d5) it ends the sequence (the state cleared
+at 0x34915). Nothing else reads `+0x188` but a queued trigger's own (0x3710b, another structure). So the length is read at each
+start: the next playback takes a change; one playing keeps its end; a looping or kept-alive sequence ends by its own rules.
+
+**Impacts [data].** 863 of the 12,269 templates hold an `ecs::Impact` component: 339 also hold `Projectile` (`Projectile_*`, 301 of
+them by name; the component is an empty tag), 524 do not (148 `Explosion_*`, 81 `Zone_*`, attack and terraform volumes). 672 hold a
+`LifeTime` (all 339 projectiles), a dynamic component copied into each entity as it spawns (docs/re/creatures.md 1.3; the lab of
+docs/kiln/services/gamedata.md: a Fireball projectile spawned after a change had the new LifeTime). `ImpactConfiguration` (a
+template-only component) is copied into the impact instance as its program starts (§1); 267 carry PushBackStrength
+(`PushBackForceConfig` `0xe5254945`, values None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal), the variable their
+applyDamage passes. Not mapped: the collider's size (`ColliderResourceComponent`'s shapes; its readers, e.g. 0x38010 and the
+physics setup 0x641923 / 0x646f1a, are not traced to the time they build an entity's shape from it, and a sphere's shape is a struct
+of one member, which kiln.content's model reads at its parent, P1), and a projectile's gravity (`StaticGravityModifier`, 59
+templates; its reader is not traced).
+
+**The launch [dis] [data].** A spawn event with an empty template spawns the used item's (or the ammunition's) `placedEntity` at its
+`equipment.placedEntityLocalSpawnVelocity` (`ItemInfo+0x430`), read by actor_spawn_entity at each spawn (§2, "What an empty
+SpawnEntityEvent spawns"). Of the 4,268 items, 209 launch straight ahead (z only: staffs 20, wands 15 to 45, spells 30 to 42, bows 90
+to 100) and 51 throw with an upward part (y: grenades, baits, thrown food). Review [data]: of the 52 SpawnEntityEvents with an empty template in sequences that items with a velocity name, one sets `ignoreSpawnVelocity` (Attack_Player_Staff_FixedAnim_LightningBall, the Lightning Ball spells' cast): it launches at the event's own `spawnVelocity`, so those items' `items.launch.*` change nothing there. Whether a spawn with a template of its own takes the item's velocity is not traced.

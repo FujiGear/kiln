@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals and perks over the old pack's gamedata sections",
+  "comment": "a registry section: composes on the old pack's value (live) and wins over the old boot patch (boot); dev.32: creatures, arsenals, perks, skills, buffs, abilities, impacts and items.launch over the old pack's gamedata sections",
   "registry": {
     "alter": [
       {
@@ -65,6 +65,76 @@
         "field": "cost",
         "op": {
           "mul": 2
+        }
+      },
+      {
+        "registry": "buffs",
+        "select": {
+          "id": "game:buff_748645cd"
+        },
+        "field": "duration",
+        "op": {
+          "add": 1
+        }
+      },
+      {
+        "registry": "buffs",
+        "select": {
+          "id": "game:buff_748645cd"
+        },
+        "field": "magnitude",
+        "op": {
+          "mul": 1.5
+        }
+      },
+      {
+        "registry": "buffs",
+        "select": {
+          "id": "game:buff_748645cd"
+        },
+        "field": "tick.interval",
+        "op": {
+          "mul": 0.5
+        }
+      },
+      {
+        "registry": "abilities",
+        "select": {
+          "id": "game:attack_player_staff_fixedanim_fireball_fast"
+        },
+        "field": "timing.release",
+        "op": {
+          "mul": 0.8
+        }
+      },
+      {
+        "registry": "abilities",
+        "select": {
+          "id": "game:attack_player_staff_fixedanim_fireball_fast"
+        },
+        "field": "length",
+        "op": {
+          "add": -1
+        }
+      },
+      {
+        "registry": "impacts",
+        "select": {
+          "id": "game:projectile_player_staff_fireball_1"
+        },
+        "field": "lifetime",
+        "op": {
+          "add": 1
+        }
+      },
+      {
+        "registry": "items",
+        "select": {
+          "id": "game:ammo_t1_spell_fire_ball_lvl10"
+        },
+        "field": "launch.speed",
+        "op": {
+          "add": 5
         }
       }
     ]

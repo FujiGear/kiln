@@ -75,6 +75,32 @@ public sealed class RegistryAuthoringTests
         Assert.Null(kiln.Registry.Refused);
         kiln.Unload(mod);
     }
+    // 0.2.0-dev.32 round 2: buffs.magnitude, buffs.tick.interval, abilities.length, the impacts registry and items.launch author
+    // offline over seeded values like every registry (a time as seconds, an enum by its Kiln name)
+    [Fact]
+    public void SpellFieldsAuthorOverSeededValues()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<TkSpellRegistryMod>(new ModManifest("tk-spells")); kiln.Boot();
+        kiln.Registry.Seed("buffs", "game:buff_748645cd", "magnitude", "3");
+        kiln.Registry.Seed("buffs", "game:buff_748645cd", "tick.interval", "0.9");
+        kiln.Registry.Seed("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "length", "2.083");
+        kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "kind", "\"projectile\"");
+        kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "lifetime", "5");
+        kiln.Registry.Seed("impacts", "game:projectile_player_staff_fireball_1", "pushBack", "\"small\"");
+        kiln.Registry.Seed("items", "game:ammo_t1_spell_fire_ball_lvl10", "launch.speed", "30");
+        var edits = JsonNode.Parse(kiln.Registry.Author(mod)!)!["edits"]!.AsArray();
+        JsonNode? Op(string registry, string field) =>
+            edits.FirstOrDefault(e => (string?)e!["registry"] == registry && (string?)e["field"] == field)?["op"];
+        Assert.Equal(6.0, Op("buffs", "magnitude")!.GetValue<double>());
+        Assert.Equal(0.45, Op("buffs", "tick.interval")!.GetValue<double>(), 6);
+        Assert.Equal(1.583, Op("abilities", "length")!.GetValue<double>(), 6);
+        Assert.Equal(8.0, Op("impacts", "lifetime")!.GetValue<double>());
+        Assert.Equal("big", Op("impacts", "pushBack")!.GetValue<string>());
+        Assert.Equal(40.0, Op("items", "launch.speed")!.GetValue<double>());
+        Assert.Null(Op("impacts", "kind"));  // read-only: read, never written
+        kiln.Unload(mod);
+    }
     [Fact]
     public void MissingSeedsThrowInsteadOfInventingGameValues()
     {

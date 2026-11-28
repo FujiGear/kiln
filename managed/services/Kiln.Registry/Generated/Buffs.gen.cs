@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln.Registry;
 
-/// <summary>An entry of the buffs registry. Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts and what applying it again does.</summary>
+/// <summary>An entry of the buffs registry. Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/buffs.md")]
 public sealed partial class BuffEntry : IRegistryEntry
 {
@@ -32,6 +32,26 @@ public sealed partial class BuffEntry : IRegistryEntry
     /// <summary>The buff stays on a character through a save and a load.</summary>
     [RegistryField("buffs.saved", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public bool Saved => RegistryCells.Bool(_c, BuffFields.Saved, _i);
+
+    /// <summary>How strong the buff is: its one amount, whatever it changes (a slow's share of movement speed, below 0; a burn's damage per tick; the damage modifier of a shock's ticks; a regeneration's points; an attribute's change). A buff with no amount of its own, or with more than one (the food buffs, an explosion's damage and radius), has none: an edit of it is refused for that buff, and its value reads null. The next application takes it; a buff already running keeps the amount it started with. An item that applies the buff with an amount of its own overrides it every time that item applies it (the item's amount replaces the buff's as the buff starts): the buffs of the bandages and of the health and fog potions carry 0 for their item to fill, and a bad food's slow carries its food's, so an edit of such a buff is applied to the buff but changes nothing where its item applies it. A buff whose game value is a whole number takes whole numbers only (a fraction is refused, never rounded); its tooltip row follows.</summary>
+    [RegistryField("buffs.magnitude", RegistryApplies.Now, JoinedClient = "now")]
+    public double Magnitude { get => RegistryCells.Double(_c, BuffFields.Magnitude, _i); set => RegistryCells.Set(_c, BuffFields.Magnitude, _i, value); }
+
+    /// <summary>How often a buff that acts again and again (a burn, a shock, a poison that spawns its damage) acts while it runs.</summary>
+    public BuffTick Tick => new(_c, _i);
+}
+
+/// <summary>How often a buff that acts again and again (a burn, a shock, a poison that spawns its damage) acts while it runs.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/buffs.md")]
+public sealed partial class BuffTick
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BuffTick(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The time from one of the buff's ticks to the next, in seconds (0: every game step). Only the buffs whose way of ticking Kiln knows and that carry the time themselves have one; other buffs read null and refuse an edit. The next application takes it; a buff already running keeps its interval.</summary>
+    [RegistryField("buffs.tick.interval", RegistryApplies.Now, JoinedClient = "serverOnly")]
+    public global::System.TimeSpan Interval { get => RegistryCells.Time(_c, BuffFields.TickInterval, _i); set => RegistryCells.Set(_c, BuffFields.TickInterval, _i, value); }
 }
 
 /// <summary>What applying the buff again does while it runs: keep (the running one stays and the new one is refused), refresh (the running one starts its time again), replace (the running one ends and a new one starts, its effects with it). replaceAtEnd: on this game build the game applies it as replace. A buff in the same place as another buff (a food slot) always replaces it.</summary>
@@ -80,4 +100,6 @@ internal static class BuffFields
     internal const int Stacking = 0x000c0002;
     internal const int Kind = 0x000c0003;
     internal const int Saved = 0x000c0004;
+    internal const int Magnitude = 0x000c0005;
+    internal const int TickInterval = 0x000c0006;
 }

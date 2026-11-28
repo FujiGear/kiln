@@ -50,6 +50,10 @@ struct Row {
     std::string conv;
     std::map<std::string, std::string> values;  // enum / flags: Kiln name -> the game's
     std::string formula, config, reason, evidence;
+    // impactConfig with config "program" (dev.32, buffs.tick.interval): the config id the value is in, by the entry's Impact
+    // program (the reference paths[1] names): the program's GUID (guid_text, lower case) -> "0x<8 hex>". An entry whose
+    // program is not listed, or whose configurations lack that id, has no value of the field.
+    std::map<std::string, std::string> programs;
     Read read = Read::Unknown;
     Backend backend = Backend::None;
     bool client_needs = false;

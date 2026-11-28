@@ -171,7 +171,9 @@
             "staminaCost",
             "manaCost",
             "fuel.burnTime",
-            "comfort"
+            "comfort",
+            "launch.speed",
+            "launch.lift"
           ]
         },
         "fieldIndexed": {
@@ -1657,7 +1659,8 @@
             "timing.sound",
             "timing.effect",
             "timing.shake",
-            "timing.noise"
+            "timing.noise",
+            "length"
           ]
         },
         "edit": {
@@ -1698,7 +1701,9 @@
         "field": {
           "enum": [
             "duration",
-            "stacking"
+            "stacking",
+            "magnitude",
+            "tick.interval"
           ]
         },
         "edit": {
@@ -2655,6 +2660,51 @@
         }
       }
     },
+    "impacts": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "lifetime",
+            "pushBack"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the impacts registry (docs/kiln/modding/registries/impacts.md).",
+          "properties": {
+            "registry": {
+              "const": "impacts"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/impacts/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "edit": {
       "oneOf": [
         {
@@ -2707,6 +2757,9 @@
         },
         {
           "$ref": "#/$defs/randomLoot/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/impacts/$defs/edit"
         }
       ]
     }

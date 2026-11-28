@@ -2,7 +2,7 @@
 
 <!-- Generated from schema/registry/abilities.json by tools/registrygen/registrygen.py. Do not edit. -->
 
-Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.
+Every action the game plays as a timed sequence: spell casts, weapon attacks, abilities (the double jump, the dodge, blink), item uses and creature attacks. Their timing: when a cast releases what it spawns, when a hit lands, when the cost is paid and when a buff is applied, and how long the ability lasts. Costs themselves are the item's (items.manaCost, items.staminaCost); the game has no cooldown for players beyond this timing.
 
 Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.AbilityEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
@@ -31,6 +31,7 @@ Groups of fields:
 | `timing.effect` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability's first visual effect plays (a cast's flash at the hand). Only clients show it: a dedicated server has no use of it, Kiln clients take the server's value, a vanilla client keeps the game's. |
 | `timing.shake` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability first shakes the camera. |
 | `timing.noise` | time s 0..600 | now | number | 0.1.1 | mapped | now | When the ability first makes a noise creatures can hear (a cast's or a swing's noise that draws enemies). |
+| `length` | time s 0..600 | now | number | 0.1.1 | mapped | now | How long the ability plays, in seconds from its start: when it ends, the character can act again (as far as the ability's own timing has not let it act earlier). The next time the ability plays takes the new length; one already playing keeps the end it started with. A moment set after the new end never comes. A looping ability or one kept going by its input (a held bow or staff) ends by its own rules, not at its length. |
 
 ## Entries
 
@@ -55,6 +56,9 @@ is Fireball I's quick cast). The fields are its first moments of each kind, in s
 | `timing.shake` | it first shakes the camera (abilities 0.1.1) |
 | `timing.noise` | it first makes a noise creatures can hear, which draws enemies (abilities 0.1.1) |
 
+`length` (abilities 0.1.1) is how long the ability plays, in seconds: the next playback takes a change (one already playing keeps
+its end), and a moment after the new end never comes.
+
 - `"field": "timing.release", "op": 0.45`, or `{"mul": 0.8}`. Each field is the **first** such moment: every event of the same kind
   at that moment moves with it, and every other event stays (later moments of that kind, the other kinds and the animation
   events).
@@ -75,7 +79,7 @@ Kiln.Registry.Registries.For(context).Alter(stage =>
 ```
 
 `stage.Abilities` is a `RegistryEntries<AbilityEntry>` with one group, `Timing` (`Release`, `Hit`, `Cost`, `Buff`, `Sound`, `Effect`, `Shake`, `Noise`;
-`TimeSpan`s). The
+`TimeSpan`s), and `Length` (a `TimeSpan`). The
 complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
 
 ## Views
@@ -110,7 +114,8 @@ a Kiln client gets the new time through the content sync (kiln.gamedata's sequen
 client keeps playing the ability's animation and effects at the old times. `timing.effect` (the first visual effect) is the
 clients' alone: a dedicated server never reads it, so on one only Kiln clients show the new time. One exception: a time moved past a later event of the same
 kind in that ability is not sent, so Kiln clients keep the old time there too (the server still acts at the new one); a move that
-keeps the order (earlier, or later but not past such an event) is sent. A pack of timing edits is `clients: kiln`
+keeps the order (earlier, or later but not past such an event) is sent. `length` acts on the server the same way (the server ends
+the ability; a vanilla client plays its own length, a Kiln client gets the new one). A pack of timing or length edits is `clients: kiln`
 ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 
 ## Known limits
