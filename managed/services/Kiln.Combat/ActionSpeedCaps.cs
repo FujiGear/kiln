@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Kiln.ActionSpeed in the capability registry (docs/kiln/services/caps.md). combat.action_speed and combat.bow_timing are
 // sigdb features (the core's rows), lowered here when kiln.combat.speed cannot serve them; combat.melee_sampling is a
-// sigdb feature too (its sites resolve) that this release does not serve; combat.action_speed.prediction is this
-// service's own row.
+// sigdb feature too, lowered when the native sampler part is off (its layouts, the backend, a refused link or wrap, or
+// kiln/config/combat.json); combat.action_speed.prediction is this service's own row.
 namespace Kiln;
 
 internal static unsafe class SpeedCaps
@@ -18,14 +18,13 @@ internal static unsafe class SpeedCaps
     private static void Report()
     {
         var s = SpeedNative.Read();
-        ServiceCaps.LowerOff(MeleeSampling, CapabilityReason.ServiceOlder,
-            "planned: Kiln's melee contact sampler needs an in-game check first; nothing is sampled between frames in this release (a mod may keep its own sampling and read the rate with ActionSpeed.Get)");
         if (s is not { } v)
         {
             var (reason, text) = ServiceCaps.Cause(CapabilityReason.ServiceMissing,
                 "kiln.combat.speed is not loaded (an older kiln-combat.dll, or none)", Service);
             ServiceCaps.Lower(ActionSpeed, reason, text);
             ServiceCaps.Lower(BowTiming, reason, text);
+            ServiceCaps.Lower(MeleeSampling, reason, text);
             ServiceCaps.Static(Prediction, false, reason, text, Service);
             return;
         }
@@ -39,6 +38,8 @@ internal static unsafe class SpeedCaps
             ServiceCaps.LowerOff(ActionSpeed, CapabilityReason.SymbolMissing, $"the presentation sites did not resolve on this game client: {why}");
         if (!wraps || (v.Parts & SpeedNative.Bow) == 0)
             ServiceCaps.LowerOff(BowTiming, CapabilityReason.Faulted, $"kiln.combat.speed cannot divide bow timings here: {why}");
+        if (!wraps || (v.Parts & (SpeedNative.Sequence | SpeedNative.Sampling)) != (SpeedNative.Sequence | SpeedNative.Sampling))
+            ServiceCaps.LowerOff(MeleeSampling, CapabilityReason.Faulted, $"kiln.combat.speed does not sample melee contacts here: {why}");
         if (!client)
             ServiceCaps.Report(Prediction, CapabilityState.Unavailable, CapabilityReason.WrongSide,
                 "prediction is a game client's: a dedicated server sends its rates to joined clients, which apply them there");

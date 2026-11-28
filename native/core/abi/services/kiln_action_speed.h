@@ -22,8 +22,13 @@
  *
  * Threads: set_rates and set_item_kinds on a world's thread outside its programs (the server tick thread, or the
  * client's main thread); status and item_kinds on any thread.
+ * Melee contact sampling (SAMPLING, since 0.2.0-dev.31.31): while a player's effective melee rate is above 2.0
+ * (Kiln.ActionSpeed.MeleeSamplingAbove), the authority (a dedicated server or a host) casts the game's own box collider
+ * of the player's melee impact at up to 10 poses between two frames of the server world and hands the contacts to the
+ * original impact before damage (docs/kiln/services/combat.md, "Melee contact sampling"). kiln/config/combat.json
+ * {"meleeSampling": false} switches it off.
  * Capabilities (Kiln.Combat): combat.action_speed (SEQUENCE and GRAPH), combat.bow_timing (BOW),
- * combat.melee_sampling (not in this release: never set), combat.action_speed.prediction (PREDICTION).
+ * combat.melee_sampling (SAMPLING), combat.action_speed.prediction (PREDICTION).
  */
 #ifndef KILN_ACTION_SPEED_H
 #define KILN_ACTION_SPEED_H
@@ -54,7 +59,8 @@ enum {
     KILN_SPEED_SEQUENCE = 1u << 0,     /* the sequence clock site resolved (sigdb combat.action_speed) */
     KILN_SPEED_GRAPH = 1u << 1,        /* the graph binding and evaluation sites resolved (combat.action_speed) */
     KILN_SPEED_BOW = 1u << 2,          /* the bow parameter site resolved (combat.bow_timing) */
-    KILN_SPEED_SAMPLING = 1u << 3,     /* melee contact sampling (not in this release: never set) */
+    KILN_SPEED_SAMPLING = 1u << 3,     /* melee contact sampling (sigdb combat.melee_sampling, layouts as reviewed, not
+                                          switched off by kiln/config/combat.json; since 0.2.0-dev.31.31) */
     KILN_SPEED_PREDICTION = 1u << 4,   /* a game client: its prediction storage can be wrapped (systems.wraps.prediction) */
     KILN_SPEED_PRESENTATION = 1u << 5, /* a game client: the presentation sites resolved (combat.action_speed.client) */
     KILN_SPEED_WRAPS = 1u << 6,        /* kiln.world's program wraps are there (the runs are told apart by them) */

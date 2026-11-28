@@ -323,7 +323,7 @@ multipliers for melee, bow and tool actions. Players see nothing new until a mod
 | Layer | What |
 |---|---|
 | C table | `kiln.combat.speed` v1 (`native/core/abi/services/kiln_action_speed.h`): `set_rates` (the whole effective table), `status`, `item_kinds`, `set_item_kinds` |
-| Native | `native/services/combat/action_speed.cpp` (links, wraps, items) and `speed_core.h` (the logic, host-tested by `tests/speed_test.cpp`), in kiln-combat.dll |
+| Native | `native/services/combat/action_speed.cpp` (links, wraps, items), `speed_core.h` (the logic, host-tested by `tests/speed_test.cpp`) and the melee sampler's `sampler_core.h` / `sampler_bind.h` / `sampler_seh.cpp` (host-tested by `tests/sampler_test.cpp`, ASan/UBSan and TSan), in kiln-combat.dll |
 | Symbols | `sigdb/symbols/server.d/combat-speed.json`, `client.d/combat-speed.json` (features `combat.action_speed`, `combat.action_speed.client`, `combat.bow_timing`, `combat.melee_sampling`); checks `tools/sigport/tests/test_combat_speed.py` |
 | Managed | `Kiln.ActionSpeed` in Kiln.Combat (`ActionSpeed.cs`, `ActionSpeedState.cs`, `ActionSpeedRelay.cs`, `ActionSpeedCaps.cs`); tests `managed/tests/Kiln.Contract.Tests/ActionSpeedTests.cs` |
 
@@ -380,14 +380,40 @@ world). A site that runs outside a marked run is left alone and counted (`unmark
   and drops the copy it receives.
 
 ### Melee contact sampling
-`ActionSpeed.MeleeSamplingAbove` is 2.0, and `Status.MeleeSampling` is **false in this release**. Kiln samples nothing
-between frames: at high melee rates a hit lands where the game's own frames find it. Kiln's sampler is planned and
-follows in a later release, after an in-game check. Until then a mod may keep its own contact sampling and read the
-rate with `ActionSpeed.Get(player, ActionKind.Melee)`. The sampler's sites (CATT's 11-18) resolve in sigdb
-(`combat.melee_sampling` stays on there for sigport) and are not hooked; the capability row says `service-older`
-("planned: needs an in-game check first"). Its game-free logic is in `sampler_core.h` with host tests (the step
-interval intersected with the impact window, swings shorter than one and two ticks, late colliders, at most 10 casts,
-fixed storage, merge within capacity with dedupe). What is left is listed in the porting note.
+Since 0.2.0-dev.31.31. While a player's effective melee rate is above `ActionSpeed.MeleeSamplingAbove` (2.0), the
+authority (a dedicated server or a host) samples the player's melee impact between two frames of the server world and
+hands the contacts to the original impact before damage. Evidence and the sites: [../../re/action-speed.md](../../re/action-speed.md) ("The sampler's sites").
+
+How, per server step (CATT's sites 11-18, all hooked or called through kiln.hooks links owned by kiln-combat):
+1. The sequence clock (01/02) records the step's sequence interval of the player's melee action.
+2. At the end of the player's row in `server_update_animation_graph_slots_2` (11), Kiln converts both hand slots to
+   world space with the game's own SlotToWorld (12) and keeps them in a short per-player history (6 steps).
+3. Before `sequence_event_collider` creates or moves the impact's collider (13, 14), Kiln takes the part of the impact's
+   window (the event's start and duration) not sampled yet, up to the collider's current time, and places the collider
+   at up to 10 evenly spaced times in it: the hand's pose at that time (lerp and slerp between measured frames)
+   composed with the collider's offset from the hand. Each 0x60-byte box shape of the event is cast there with the
+   game's CastShape (15) as an overlap. A collider that appears late (after its window) samples the window from the
+   history on its first update.
+4. While that cast runs on this thread, its contact writer (16) is pointed at a thread-local list of 32 records with no
+   grow callback: the stock collision event list is never touched and nothing is allocated.
+5. In the impact's preparation (17), after the game rebuilt the impact's contact stream, Kiln appends its contacts:
+   distinct impact/target pairs only (the stream's own, also reversed, are known), within the stream's existing
+   capacity. Filtering, blocks, repeat hits and damage then run as for the game's own contacts.
+
+| Safety | |
+|---|---|
+| Native reads and calls | every read, write and call (SlotToWorld, CastShape, the backend getter, world/CurrentEntityId) under SEH; a link that faults anyway is disabled by kiln.hooks |
+| Layouts | every frame and layout value is a sigdb capture with a fixed value; Kiln checks them by name at boot and the reflected layouts (slot component, CollisionEvent, SequenceEventCollider, ActionSequence) at ready |
+| When it runs | the links install once, with the first table in which some player's melee rate is above 2.0; while none is, each returns at once; runs are told apart by server-world wraps on the three programs (prediction and client worlds are never sampled) |
+| Cost bounds | at most 10 casts per impact and step and 64 per step in all; 32 contacts per cast, 16 kept per impact; fixed storage (about 1 MB, no allocation per contact); no message or replication of its own |
+| Backend | only on the Jolt path (`speed/CollisionBackend` true, the game's default); otherwise off with its reason |
+| Faults | a cast that faults switches the sampler off for the process (the game's physics lock may be held); only finite, unit-rotation poses inside the world's range are cast |
+| Kill switch | `kiln/config/combat.json` `{"meleeSampling": false}`, read at boot: off, with the reason in `Status.Reason` and kiln.log; action speed keeps working |
+
+kiln.log (`speed:`): `melee sampling on: ...` when the links install, then about every 40 s while it works:
+`melee sampling: N hand poses, N impact updates sampled, N casts, N contacts kept, N merged; skipped: N out of step,
+N far from the hand, N over the step budget, N stream full; N faults`. A reason line when it is off. **Not yet seen in a
+real game**: the program order it relies on (the collider runs before the slots program in a step) is static evidence.
 
 Lab evidence (CATT beta.6 with its own sampler, dedicated server, bots): sword hits per swing 0.94 at 1x, 0.19-0.64 at
 3x, 0.22 at 10x (a 10x swing lasts 68 ms, under two 41 ms server ticks); axe hits 0.94-0.98 at every speed. At 10x,
@@ -399,7 +425,7 @@ replication, so part of it may be the bots). Values above about 3-5x on busy ded
 |---|---|---|
 | `Sequence`, `Graph` (and `Available`) | `combat.action_speed` (sigdb; lowered by Kiln.Combat when kiln.combat.speed cannot serve it) | the clock, binding and evaluator sites resolved and kiln.world's wraps are there; on a game client also `combat.action_speed.client` (presentation) |
 | `BowTiming` | `combat.bow_timing` (sigdb, lowered the same way) | the bow parameter site resolved |
-| `MeleeSampling` | `combat.melee_sampling` (lowered, `service-older`) | never in this release |
+| `MeleeSampling` | `combat.melee_sampling` (sigdb; lowered by Kiln.Combat when the sampler part is off) | the sampler's sites resolved with the reviewed layouts, kiln.world's wraps are there, the backend is Jolt and `kiln/config/combat.json` does not switch it off |
 | `Prediction` | `combat.action_speed.prediction` (managed, static) | a game client whose prediction storage can be wrapped (`systems.wraps.prediction`) with the presentation sites; `wrong-side` on a dedicated server |
 
 kiln.log (`speed:` lines): `resolved: sequence clock yes, graph yes, bow timing yes, presentation yes`, `routes:
@@ -409,11 +435,17 @@ wrap kiln.world refuses. `status` counts the scaled sequence steps, graph evalua
 
 ### Limits
 - Players only (1..1023); NPCs and creatures are left for later. At most 64 players with values of their own.
-- `Max` is 10, but values above about 3-5x on busy dedicated servers are untested, and above 2x melee hits can be
-  missed between server ticks (no sampling in this release).
+- `Max` is 10, but values above about 3-5x on busy dedicated servers are untested. Above 2x Kiln samples melee
+  contacts between ticks (HandR and HandL impacts of players only, at most 10 casts per impact and step); it has not
+  been seen in a real game yet.
 - Cost: Kiln's per-step work is a few table lookups per player and site, with no allocation and no message per
   swing (the rates go out only when they change). Host benchmark (ASan/UBSan, -O1): about 1.1 µs for one 10x step
-  with 4 attacking players (sequence, graph binding and evaluation each), before the mid-hook stub's own cost.
+  with 4 attacking players (sequence, graph binding and evaluation each), before the mid-hook stub's own cost. The
+  sampler: about 6.6 µs (-O2) for one 10x step with 4 swinging players (records, hand captures, a collider update and a
+  merge each) plus the game's own overlap casts, 8 per player in that step (their cost is the game's). Once the
+  sampler's links are in (the first melee rate above 2.0), every animated entity's row passes the hand link and every
+  stock shape cast's contact loop passes the writer link: a mid-hook stub and a flag test each, also while no rate is
+  above 2.0 any more.
 - While a classified action runs, the player's whole graph instance takes the rate (legs too, when moving while
   attacking). CATT confines it to graph states and overlays.
 - A guest's prediction compares the row's entity with kiln.client's local player. On a host the ids are shared. For a

@@ -11,17 +11,28 @@
 //  - speed_core.h decides, with the effective rates Kiln.ActionSpeed set, the classified items (kiln.items' catalog,
 //    or on a guest the server's list) and kiln.client's local player.
 // Nothing is hooked while every rate is 1: the first table with another rate installs the links and wraps (once).
+//
+// The melee contact sampler (sampler_bind.h, sites 11-18; since 0.2.0-dev.31.31): five more mid links (hand slots,
+// collider create and move, the cast's contact writer, the impact preparation) and three server-world wraps
+// (server_update_animation_graph_slots_2, sequence_event_collider, impact_prepare), installed once, by the first table
+// in which some player's melee rate is above 2.0; while none is, every sampler hook returns at once. Off with its
+// reason when a site, a layout value or the reflection disagrees, when the backend is not Jolt, when a link or wrap is
+// refused, or by kiln/config/combat.json {"meleeSampling": false}. Speed itself keeps working in every case.
 #include <windows.h>
 
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
+#include "sampler_bind.h"
 #include "speed_core.h"
 #include "services/kiln_action_speed.h"
 #include "services/kiln_client.h"
@@ -33,6 +44,16 @@ namespace kc::speed {
 void boot(const KilnApi* api, KilnOwner owner);
 void on_ready();
 }  // namespace kc::speed
+
+namespace kc::sampler::seh {  // sampler_seh.cpp
+bool read(uintptr_t at, void* out, size_t n);
+bool write(uintptr_t at, const void* in, size_t n);
+bool entity(uintptr_t fn, uintptr_t accessor, uint32_t* out);
+bool slot_to_world(uintptr_t fn, void* out, const void* slot, const void* origin, bool* ok);
+bool cast(uintptr_t fn, uintptr_t system, uint32_t impact, uint32_t source, uint32_t type, const void* shape, const void* poses,
+          unsigned long* code);
+bool backend(uintptr_t fn, bool* jolt);
+}  // namespace kc::sampler::seh
 
 namespace {
 using namespace kc::speed;
@@ -81,6 +102,49 @@ bool g_seq_on = false, g_graph_on = false, g_bow_on = false;
 
 thread_local Mark t_mark;
 
+// ---- the melee sampler's state ----
+namespace ks = kc::sampler;
+ks::State g_sampler;            // per-player records, pending contacts, counters (fixed storage)
+ks::SLayout g_slayout;
+uintptr_t g_hand_site = 0, g_create_site = 0, g_move_site = 0, g_writer_site = 0, g_impact_site = 0;
+uintptr_t g_slot_to_world = 0, g_cast_shape = 0, g_backend = 0;
+bool g_sampler_parts = false;   // resolved, layouts checked, not switched off: KILN_SPEED_SAMPLING can work here
+bool g_sampler_on = false;      // its links are installed
+std::atomic<bool> g_sampler_tried{false};
+kiln::MidHook2 g_hand_hook, g_create_hook, g_move_hook, g_writer_hook, g_impact_hook;
+thread_local ks::CastScratch t_scratch;
+std::atomic<unsigned long> g_cast_fault{0};
+
+uint32_t sampler_entity(uintptr_t accessor) {
+    uint32_t e = 0;
+    return g_current_entity && ks::seh::entity(reinterpret_cast<uintptr_t>(g_current_entity), accessor, &e) ? e : 0;
+}
+bool sampler_slot_to_world(ks::WorldXform* out, const void* slot, const void* origin) {
+    bool ok = false;
+    return ks::seh::slot_to_world(g_slot_to_world, out, slot, origin, &ok) && ok;
+}
+bool sampler_cast(uintptr_t system, uint32_t impact, uint32_t source, uint32_t type, const ks::ShapeRef* shape,
+                  const ks::CastPair* poses) {
+    unsigned long code = 0;
+    if (ks::seh::cast(g_cast_shape, system, impact, source, type, shape, poses, &code)) return true;
+    g_cast_fault.store(code ? code : 1, std::memory_order_relaxed);
+    return false;
+}
+bool sampler_jolt() {
+    bool jolt = false;
+    return ks::seh::backend(g_backend, &jolt) && jolt;
+}
+
+ks::SEnv sampler_env() {
+    ks::SEnv e;
+    e.rates = &g_rates;
+    e.mark = t_mark;
+    e.now_ms = static_cast<uint32_t>(GetTickCount64());
+    e.read = &ks::seh::read, e.write = &ks::seh::write, e.entity_of = &sampler_entity;
+    e.slot_to_world = &sampler_slot_to_world, e.cast = &sampler_cast, e.jolt = &sampler_jolt;
+    return e;
+}
+
 uint32_t entity_of(uintptr_t accessor) {
     if (!accessor || !g_current_entity) return 0;
     uint32_t out = 0;
@@ -100,7 +164,29 @@ Env env_now() {
 
 void hk_seq(KilnRegisters& r) {
     if (!g_rates.scaling()) return;
-    seq_clock(r, g_layout, env_now(), g_counters);
+    if (!g_sampler_on || !g_rates.melee_fast()) return seq_clock(r, g_layout, env_now(), g_counters);
+    const Env env = env_now();
+    SeqSeen seen;
+    seq_clock(r, g_layout, env, g_counters, &seen);
+    if (seen.kind == KILN_ACTION_MELEE) ks::record_step(g_sampler, seen, env.mark);
+}
+// the sampler's links: each returns at once while no melee rate is above 2.0
+void hk_hand(KilnRegisters& r) {
+    if (!g_rates.melee_fast()) return;
+    ks::hand_slots(r, g_slayout, sampler_env(), g_sampler);
+}
+void hk_create(KilnRegisters& r) {
+    if (!g_rates.melee_fast()) return;
+    ks::collider(r, g_slayout, sampler_env(), g_sampler, t_scratch, true);
+}
+void hk_move(KilnRegisters& r) {
+    if (!g_rates.melee_fast()) return;
+    ks::collider(r, g_slayout, sampler_env(), g_sampler, t_scratch, false);
+}
+void hk_writer(KilnRegisters& r) { ks::contact_writer(r, t_scratch); }  // a thread-local test: every stock cast passes it
+void hk_impact(KilnRegisters& r) {
+    if (t_mark.program != kProgImpact || !g_sampler.pending.impacts()) return;
+    ks::impact_contacts(r, g_slayout, sampler_env(), g_sampler);
 }
 void hk_bind(KilnRegisters& r) {
     if (!g_rates.scaling()) return;
@@ -132,7 +218,12 @@ WrapSpec g_wraps[] = {
     {KILN_WORLD_PREDICTION, "server_player_ranged_weapon", kPrediction, kProgRanged},
     {KILN_WORLD_CLIENT, "actor_client_play", kPresentation, kProgSim},
     {KILN_WORLD_CLIENT, "client_update_animation_graph_2", kPresentation, kProgGraph},
+    // the melee sampler's (server world only: the authority samples, the guests see its hits)
+    {KILN_WORLD_SERVER, "server_update_animation_graph_slots_2", kAuthority, kProgSlots},
+    {KILN_WORLD_SERVER, "sequence_event_collider", kAuthority, kProgCollider},
+    {KILN_WORLD_SERVER, "impact_prepare", kAuthority, kProgImpact},
 };
+bool sampler_wrap(const WrapSpec& w) { return w.prog >= kProgSlots; }
 
 void KILN_CALL stage_before(KilnGameSlice* slice, void* user) {
     const auto* w = static_cast<const WrapSpec*>(user);
@@ -149,8 +240,17 @@ bool wanted(const WrapSpec& w) {
     const bool client = g_api->side() == KILN_SIDE_CLIENT;
     if (w.world_kind != KILN_WORLD_SERVER && !client) return false;
     if (w.world_kind == KILN_WORLD_CLIENT && !(g_parts & KILN_SPEED_PRESENTATION)) return false;
+    if (sampler_wrap(w)) return g_sampler_on;
     if (w.prog == kProgRanged) return g_bow_on;
     return g_seq_on;
+}
+
+void sampler_off(const char* why) {
+    // the links stay (a thread may be inside one); State.off makes each return at once
+    g_sampler.off.store(true, std::memory_order_relaxed);
+    g_sampler_parts = false;
+    LOGW("melee sampling is off: %s (action speed itself keeps working)", why);
+    g_detail += std::string("melee sampling: off, ") + why + "; ";
 }
 
 // Applies what can be applied for the world kinds whose directory is there now (any world thread outside programs).
@@ -167,6 +267,14 @@ void try_wraps() {
                                  : g_world->game_program_wrap(g_owner, w.world_kind, index, KILN_WRAP_BEFORE, 1000000, &stage_before, &w, &w.before);
         if (rc == KILN_OK && !w.after)
             rc = g_world->game_program_wrap(g_owner, w.world_kind, index, KILN_WRAP_AFTER, 1000000, &stage_after, &w, &w.after);
+        if (rc != KILN_OK && sampler_wrap(w)) {
+            w.refused = true;
+            LOGW("kiln.world refused the server wrap of %s (%d)", w.program, rc);
+            g_sampler.off.store(true, std::memory_order_relaxed);
+            g_sampler_parts = false;
+            g_detail += std::string("melee sampling: off, the server wrap of ") + w.program + " was refused; ";
+            continue;
+        }
         if (rc != KILN_OK) {
             w.refused = true;
             const char* kind = w.world_kind == KILN_WORLD_SERVER ? "server" : w.world_kind == KILN_WORLD_CLIENT ? "client" : "prediction";
@@ -183,7 +291,7 @@ uint32_t wrap_bits() {
     std::lock_guard lock(g_mu);
     uint32_t ok = 0x7, any = 0;
     for (const WrapSpec& w : g_wraps) {
-        if (!wanted(w)) continue;
+        if (!wanted(w) || sampler_wrap(w)) continue;  // the sampler's wraps say so in its own part, not in these bits
         any |= 1u << w.world_kind;
         bool on = w.before && w.after;
         for (KilnHandle h : {w.before, w.after}) {
@@ -232,6 +340,59 @@ KilnResult activate() {
     return g_seq_on || g_bow_on ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 
+// ---- the sampler's activation (the first table with a melee rate above 2.0), on the tick thread outside programs ----
+void activate_sampler() {
+    {
+        std::lock_guard lock(g_mu);
+        if (g_sampler_tried.exchange(true) || !g_sampler_parts) return;
+        if (!(g_parts & KILN_SPEED_SEQUENCE) || !g_seq_on) {
+            g_sampler_parts = false;
+            g_detail += "melee sampling: off, it needs the sequence clock link; ";
+            return;
+        }
+        if (!sampler_jolt()) {
+            g_sampler_parts = false;
+            LOGW("melee sampling is off: the game's collision backend is not Jolt here (speed/CollisionBackend)");
+            g_detail += "melee sampling: off, the game's collision backend is not Jolt here; ";
+            return;
+        }
+        // the writer and the impact link first (inert alone), then the hand capture, then the casts
+        const bool ok = install(g_writer_hook, g_writer_site, &hk_writer, "speed/ContactWriter") &&
+                        install(g_impact_hook, g_impact_site, &hk_impact, "speed/ImpactContacts") &&
+                        install(g_hand_hook, g_hand_site, &hk_hand, "speed/HandSlots") &&
+                        install(g_create_hook, g_create_site, &hk_create, "speed/ColliderCreate") &&
+                        install(g_move_hook, g_move_site, &hk_move, "speed/ColliderMove");
+        if (!ok) {
+            for (kiln::MidHook2* h : {&g_move_hook, &g_create_hook, &g_hand_hook, &g_impact_hook, &g_writer_hook}) h->revoke();
+            g_sampler_parts = false;
+            g_detail += "melee sampling: off, a sampler link could not be installed (see kiln.log); ";
+            return;
+        }
+        g_sampler_on = true;
+        LOGI("melee sampling on: up to %u overlap casts per impact and step (%u per step in all), contacts merged into the "
+             "impact before damage; links owned by kiln-combat",
+             ks::kMaxSamples, ks::kStepBudget);
+    }
+    try_wraps();
+}
+
+void log_sampler(uint32_t step) {
+    static uint64_t last_casts = ~0ull;
+    if (!g_sampler_on || (step & 1023) != 7) return;
+    const auto& c = g_sampler.counters;
+    const uint64_t casts = c.casts.load();
+    if (casts == last_casts) return;
+    last_casts = casts;
+    LOGI("melee sampling: %llu hand poses, %llu impact updates sampled, %llu casts, %llu contacts kept, %llu merged; "
+         "skipped: %llu out of step, %llu far from the hand, %llu over the step budget, %llu stream full; %llu faults%s",
+         (unsigned long long)c.poses.load(), (unsigned long long)c.colliders.load(), (unsigned long long)casts,
+         (unsigned long long)c.contacts.load(), (unsigned long long)c.merged.load(), (unsigned long long)c.out_of_step.load(),
+         (unsigned long long)c.far_from_hand.load(), (unsigned long long)c.budget.load(), (unsigned long long)c.full.load(),
+         (unsigned long long)c.faults.load(), g_sampler.off.load() ? " (switched off)" : "");
+    if (const unsigned long code = g_cast_fault.exchange(0))
+        LOGW("melee sampling: the game's shape cast faulted (0x%08lx): the sampler is off until the game restarts", code);
+}
+
 // ---- items: kiln.items' catalog where it is (a server or a host) ----
 void build_items() {
     if (g_local_catalog || !g_items_api || !g_items_api->item_count || !g_items_api->item_at) return;
@@ -263,6 +424,7 @@ void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
     if (!g_local_catalog && (tick->step & 63) == 1) build_items();
     if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 3) try_wraps();
+    log_sampler(static_cast<uint32_t>(tick->step));
 }
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
@@ -319,14 +481,17 @@ KilnResult KILN_CALL t_set_rates(const float defaults[KILN_ACTION_KINDS], const 
         return KILN_ERR_WRONG_THREAD;
     bool any = false;
     if (!g_rates.set(defaults, players, count, &any)) return KILN_ERR_INVALID_ARGUMENT;
-    if (any && !g_active.load()) return activate();
-    return KILN_OK;
+    KilnResult rc = KILN_OK;
+    if (any && !g_active.load()) rc = activate();
+    if (g_rates.melee_fast() && g_active.load() && !g_sampler_tried.load()) activate_sampler();
+    return rc;
 }
 
 KilnResult KILN_CALL t_status(KilnActionSpeedStatus* out) {
     if (!out || out->size < sizeof(KilnActionSpeedStatus)) return KILN_ERR_INVALID_ARGUMENT;
     std::memset(reinterpret_cast<uint8_t*>(out) + sizeof(uint32_t), 0, sizeof *out - sizeof(uint32_t));
-    out->parts = g_parts | (g_item_kinds.ready() ? KILN_SPEED_ITEMS : 0u);
+    out->parts = g_parts | (g_item_kinds.ready() ? KILN_SPEED_ITEMS : 0u) |
+                 (g_sampler_parts && !g_sampler.off.load() ? KILN_SPEED_SAMPLING : 0u);
     out->active = g_active.load() ? 1 : 0;
     out->scaling = g_rates.scaling() ? 1 : 0;
     out->wraps = g_active.load() ? wrap_bits() : 0;
@@ -369,6 +534,53 @@ void note(const char* what) {
     g_detail += "; ";
 }
 
+// kiln/config/combat.json {"meleeSampling": false}: the server admin's kill switch (read once, at boot)
+std::optional<bool> combat_config_sampling() {
+    char b[1024];
+    size_t n = 0;
+    if (!g_api->path || g_api->path(KILN_PATH_CONFIG, b, sizeof b, &n) != KILN_OK || n >= sizeof b) return std::nullopt;
+    try {
+        const std::u8string dir(reinterpret_cast<const char8_t*>(b), n);
+        std::ifstream f(std::filesystem::path(dir) / "combat.json", std::ios::binary);
+        if (!f) return std::nullopt;
+        const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        return ks::melee_sampling_setting(text);
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
+void boot_sampler() {
+    if (!(g_parts & KILN_SPEED_SEQUENCE)) return note("melee sampling: off, it needs the sequence clock (combat.action_speed)");
+    if (combat_config_sampling() == false) {
+        g_sampler.off.store(true);
+        return note("melee sampling: off by kiln/config/combat.json (meleeSampling: false)");
+    }
+    if (!feat("combat.melee_sampling") || !sym("speed/HandSlots", &g_hand_site) || !sym("speed/ColliderCreate", &g_create_site) ||
+        !sym("speed/ColliderMove", &g_move_site) || !sym("speed/ContactWriter", &g_writer_site) ||
+        !sym("speed/ImpactContacts", &g_impact_site) || !sym("speed/SlotToWorld", &g_slot_to_world) ||
+        !sym("speed/CastShape", &g_cast_shape) || !sym("speed/CollisionBackend", &g_backend))
+        return note("melee sampling: off, its sites did not resolve on this game build (combat.melee_sampling)");
+    ks::SigValues v{};
+    const bool all = cst("speed/hand.buffer", &v.hand_buffer) && cst("speed/hand.origin", &v.hand_origin) &&
+                     cst("speed/hand.slots", &v.hand_slots) && cst("speed/hand.stride", &v.hand_stride) &&
+                     cst("speed/hand.end", &v.hand_end) && cst("speed/col.event", &v.col_event) &&
+                     cst("speed/col.collider", &v.col_collider) && cst("speed/event.colliders", &v.event_colliders) &&
+                     cst("speed/event.duration_entry", &v.event_duration_entry) && cst("speed/event.slot", &v.event_slot) &&
+                     cst("speed/cast.list", &v.cast_list) && cst("speed/cast.physics", &v.cast_physics) &&
+                     cst("speed/cast.box", &v.cast_box) && cst("speed/impact.entity", &v.impact_entity) &&
+                     cst("speed/impact.flags", &v.impact_flags) && cst("speed/impact.done", &v.impact_done) &&
+                     cst("speed/impact.stream", &v.impact_stream);
+    const char* bad = "a layout constant is missing";
+    const auto L = all ? ks::layout_of(v, &bad) : std::nullopt;
+    if (!L) {
+        LOGW("melee sampling: %s is not the reviewed value", bad);
+        return note("melee sampling: off, the game's layout differs from the reviewed build");
+    }
+    g_slayout = *L;
+    g_sampler_parts = true;
+}
+
 }  // namespace
 
 namespace kc::speed {
@@ -406,7 +618,7 @@ void boot(const KilnApi* api, KilnOwner owner) {
     } else {
         note("combat.bow_timing is off on this game build: bow draw and fire durations keep the game's timing");
     }
-    g_detail += "melee contact sampling: planned, it needs an in-game check first (Kiln samples nothing between frames in this release; hits land as the game finds them); ";
+    boot_sampler();
     LOGI("resolved: sequence clock %s, graph %s, bow timing %s%s", (g_parts & KILN_SPEED_SEQUENCE) ? "yes" : "NO",
          (g_parts & KILN_SPEED_GRAPH) ? "yes" : "NO", (g_parts & KILN_SPEED_BOW) ? "yes" : "NO",
          client ? ((g_parts & KILN_SPEED_PRESENTATION) ? ", presentation yes" : ", presentation NO") : "");
@@ -444,6 +656,31 @@ void on_ready() {
     }
     g_layout.seq_trigger = trig;
     g_layout.seq_item = item;
+    // the sampler's layouts against the game's reflection, where it is: any difference switches the sampler off
+    if (g_sampler_parts) {
+        struct Field { const char* type; const char* path; int64_t want; };
+        const Field fields[] = {
+            {"keen::ecs::AnimationGraphSlotComponentBase", "origin", g_slayout.hand_origin},
+            {"keen::ecs::AnimationGraphSlotComponentBase", "localSlots", g_slayout.hand_slots},
+            {"keen::ecs::CollisionEvent", "entityB", 4},
+            {"keen::ecs::CollisionEvent", "queryId", 8},
+            {"keen::ecs::SequenceEventCollider", "subSequenceId", 4},
+            {"keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", 0},
+            {"keen::actor::ActionSequence", "playbackContext.subSequenceId", 0x170},
+        };
+        for (const Field& f : fields) {
+            int64_t got = -1;
+            if (field_path(f.type, f.path, &got) && got != f.want) {
+                LOGW("melee sampling: %s.%s is at +0x%llx in this game, the sampler reads +0x%llx", f.type, f.path,
+                     static_cast<unsigned long long>(got), static_cast<unsigned long long>(f.want));
+                sampler_off("the game's reflected layout differs from the reviewed build");
+                break;
+            }
+        }
+        int64_t sid = 0, sub = 0x170;
+        if (field_path("keen::actor::ActionSequence", "triggerContext.sequenceRuntimeId.sequenceId", &sid)) g_layout.seq_id = sid;
+        if (field_path("keen::actor::ActionSequence", "playbackContext.subSequenceId", &sub)) g_layout.seq_sub = sub;
+    }
     if (field_path("keen::ranged_weapon::WeaponParameters", "weaponType", &wt) &&
         field_path("keen::ranged_weapon::WeaponParameters", "chargeDuration", &ch) &&
         field_path("keen::ranged_weapon::WeaponParameters", "fireDuration", &fi))

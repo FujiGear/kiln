@@ -27,7 +27,11 @@ inline bool is_player(uint32_t e) { return e >= 1 && e <= kPlayerMax; }
 
 // ---- the runs a hook can be in (marked by kiln.world wrap stages around the game's update) ----
 enum Scope : uint8_t { kScopeNone = 0, kAuthority = 1, kPrediction = 2, kPresentation = 3, kScopes = 4 };
-enum Program : uint8_t { kProgNone = 0, kProgSim = 1, kProgGraph = 2, kProgRanged = 3 };
+enum Program : uint8_t {
+    kProgNone = 0, kProgSim = 1, kProgGraph = 2, kProgRanged = 3,
+    // the melee sampler's programs (server world only; sampler_bind.h)
+    kProgSlots = 4, kProgCollider = 5, kProgImpact = 6,
+};
 struct Mark {
     uint8_t scope = kScopeNone;
     uint8_t program = kProgNone;
@@ -72,6 +76,7 @@ inline int classify(uint16_t trigger, int item_kind, uint8_t ranged_type) {
 inline bool valid_rate(float r) { return std::isfinite(r); }
 inline float clamp_rate(float r) { return std::clamp(r, KILN_ACTION_SPEED_MIN, KILN_ACTION_SPEED_MAX); }
 constexpr int64_t kTimeLimit = INT64_C(1) << 56;  // larger magnitudes are the game's sentinels (±INT64_MAX): untouched
+constexpr float kSamplingAbove = 2.0f;  // Kiln.ActionSpeed.MeleeSamplingAbove: the melee sampler works above this rate
 
 // The step's elapsed sequence time (signed ns) at `rate`. Zero, negative and sentinel values are the game's.
 inline int64_t scale_elapsed(int64_t ns, float rate) {
@@ -147,10 +152,16 @@ public:
             s->entity.store(players[i].entity, std::memory_order_release);
         }
         players_ = count;
+        bool fast = d[KILN_ACTION_MELEE] > kSamplingAbove;
+        for (uint32_t i = 0; i < count; ++i) fast |= clamp_rate(players[i].rate[KILN_ACTION_MELEE]) > kSamplingAbove;
+        melee_fast_.store(fast, std::memory_order_release);
         scaling_.store(scaling, std::memory_order_release);
         *any = scaling;
         return true;
     }
+
+    // Some player's effective melee rate is above kSamplingAbove (2.0): the melee sampler's links are wanted.
+    bool melee_fast() const { return melee_fast_.load(std::memory_order_relaxed); }
 
     // A rate other than 1 is set somewhere: the hooks' first test.
     bool scaling() const { return scaling_.load(std::memory_order_relaxed); }
@@ -189,6 +200,7 @@ private:
     Slot slots_[kSlots];
     uint32_t players_ = 0;
     std::atomic<bool> scaling_{false};
+    std::atomic<bool> melee_fast_{false};
 };
 
 // ---- per run and entity: the rate of the classified action the sequence hook saw, and when (the graph hook reads it) ----
@@ -346,6 +358,9 @@ struct Layout {
     int seq_reg = -1;           // 6 rsi (server exe), 7 rdi (client exe): the ActionSequence at the clock site
     int64_t seq_trigger = -1;   // ActionSequence.triggerContext.triggerType (u16)
     int64_t seq_item = -1;      // ActionSequence.triggerContext.usedItem.itemId (u32)
+    int64_t seq_id = 0;         // ActionSequence.triggerContext.sequenceRuntimeId.sequenceId (u32; the sampler)
+    int64_t seq_sub = 0x170;    // ActionSequence.playbackContext.subSequenceId (u8; the sampler)
+    int64_t seq_time = 0x180;   // ActionSequence.playbackContext.currentTime (sint64; the clock site's own displacement)
     int64_t server_actor = 0;   // rbp-relative entity slot of server_update_animation_graph_2 (signed)
     int64_t client_actor = 0;   // the same in client_update_animation_graph_2
     int64_t bow_params = -1;    // rbp-relative WeaponParameters at the bow site
@@ -378,8 +393,18 @@ inline bool run_allows(uint8_t scope, uint32_t entity, uint32_t local) {
     return (scope == kPrediction || scope == kPresentation) && local != 0 && entity == local;
 }
 
-// Sites 01/02: rax -> the step's elapsed ns; rbx = the row accessor; seq_reg = the ActionSequence.
-inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counters& c) {
+// What the clock saw of a classified action in one step (the melee sampler records the authority's melee steps).
+struct SeqSeen {
+    uint32_t entity = 0;
+    int kind = kNone;            // KILN_ACTION_*, kNone: not classified (nothing else is set)
+    float rate = 1.0f;
+    int64_t before = 0, after = 0;  // the sequence time before and after this step's advance (after the rate)
+    uint32_t seq = 0, sub = 0;   // the sequence id and sub-sequence index
+};
+
+// Sites 01/02: rax -> the step's elapsed ns; rbx = the row accessor; seq_reg = the ActionSequence. `seen` (optional):
+// what was classified, for the sampler.
+inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counters& c, SeqSeen* seen = nullptr) {
     if (!env.rates->scaling()) return;
     if (env.mark.program != kProgSim || env.mark.scope == kScopeNone) {
         c.unmarked.fetch_add(1, std::memory_order_relaxed);
@@ -398,8 +423,21 @@ inline void seq_clock(KilnRegisters& r, const Layout& L, const Env& env, Counter
     const float rate = kind == kNone ? 1.0f : env.rates->rate(entity, kind);
     env.records->put(env.mark.scope, entity, rate, env.mark.step);
     if (rate == 1.0f) return;
+    const int64_t before_elapsed = *elapsed;
     *elapsed = scale_elapsed(*elapsed, rate);
     c.seq.fetch_add(1, std::memory_order_relaxed);
+    if (seen && kind == KILN_ACTION_MELEE && L.seq_time >= 0 && L.seq_sub >= 0 && L.seq_id >= 0) {
+        int64_t now = 0;
+        uint32_t id = 0;
+        uint8_t sub = 0;
+        std::memcpy(&now, seq + L.seq_time, 8);
+        std::memcpy(&id, seq + L.seq_id, 4);
+        std::memcpy(&sub, seq + L.seq_sub, 1);
+        if (now >= 0 && now < kTimeLimit && before_elapsed > 0 && before_elapsed < kTimeLimit) {
+            seen->entity = entity, seen->kind = kind, seen->rate = rate, seen->before = now, seen->after = now + *elapsed;
+            seen->seq = id, seen->sub = sub;
+        }
+    }
 }
 
 // Site 06: rax = the graph instance being bound; the caller's rbp frame holds the actor.

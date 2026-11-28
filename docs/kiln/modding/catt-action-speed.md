@@ -1,7 +1,7 @@
 # Combat And Attack Tweaks on Kiln's action speed
 
 For the Combat And Attack Tweaks author: which of the 20 sites in the beta.6 native notes each Kiln API replaces, and
-what is still yours. Kiln 0.2.0-dev.31.30 (mod API 0.2.28). Speed: `Kiln.ActionSpeed`
+what is still yours. Kiln 0.2.0-dev.31.30 (mod API 0.2.28); the melee sampler since 0.2.0-dev.31.31 (no API change). Speed: `Kiln.ActionSpeed`
 ([action-speed.md](action-speed.md), [../services/combat.md](../services/combat.md#action-speed)). Input:
 `Kiln.Client.GameInput`, documented with Kiln.Client. Evidence for every site on both exes:
 [../../re/action-speed.md](../../re/action-speed.md).
@@ -39,14 +39,14 @@ if (ActionSpeed.Available && !Client.IsRemote)
 | 08 | ClientGraphCallCode | anchor; `[rbp+0x14]` | nothing |
 | 09 | EvaluateGraphCode | `speed/GraphEval`: scales xmm3 on the first pass for a bound instance | nothing |
 | 10 | BowTimingCode | `speed/BowTiming`: divides charge and fire durations when weaponType is Bow (0) | `ActionKind.Bow` |
-| 11 | HandSlotsCode | resolved in sigdb (`speed/HandSlots`), **not hooked in this release** | keep yours for now (below) |
-| 12 | SlotToWorldCode | resolved (`speed/SlotToWorld`), not used yet | keep yours |
-| 13 | ColliderCreateCode | resolved (`speed/ColliderCreate`), not hooked | keep yours |
-| 14 | ColliderMoveCode | resolved (`speed/ColliderMove`), not hooked | keep yours |
-| 15 | CastShapeCode | resolved (`speed/CastShape`), not used yet | keep yours |
-| 16 | CollisionBufferCode | resolved (`speed/ContactWriter`), not hooked | keep yours |
-| 17 | ImpactContactCode | resolved (`speed/ImpactContacts`), not hooked. The stock instruction there tests **bit 1** (0x02) of `+0x1F3`; check your bit-0 condition against it | keep yours |
-| 18 | CollisionFlagCode | resolved as the getter (`speed/CollisionBackend`). Your +7 fix is right: 0x283F334 / 0x14DB314. Kiln will call the getter | keep yours (with the +7 fix) |
+| 11 | HandSlotsCode | since 0.2.0-dev.31.31: `speed/HandSlots`, Kiln keeps both hands' world poses per player | drop it on 31.31 |
+| 12 | SlotToWorldCode | Kiln calls `speed/SlotToWorld` | drop it |
+| 13 | ColliderCreateCode | `speed/ColliderCreate`: Kiln samples the impact's window (also a late collider's, from the hand history) | drop it |
+| 14 | ColliderMoveCode | `speed/ColliderMove`: the rest of the window, step by step | drop it |
+| 15 | CastShapeCode | Kiln calls `speed/CastShape` with equal endpoints (overlaps), box shapes only | drop it |
+| 16 | CollisionBufferCode | `speed/ContactWriter`: only Kiln's own cast on that thread goes to a 32-record thread-local list | drop it |
+| 17 | ImpactContactCode | `speed/ImpactContacts`: merge after the stream was rebuilt. Your bit-0 condition is right: block A (bit 0 of `+0x1F3` set, of `+0x1F4` clear) rebuilds the stream just before; the stock instruction at the site (bit 1) is block B's | drop it |
+| 18 | CollisionFlagCode | Kiln calls the getter (`speed/CollisionBackend`); your +7 reading is right (0x283F334 / 0x14DB314) | drop it |
 | 19 | InputWriterCode | Kiln.Client `GameInput` (OnSample, Repeat, Press/Release, BowFullyDrawn) | port Hold to Light Attack to GameInput |
 | 20 | InputMessageCode | Kiln clears stale synthetic presses itself (GameInput) | nothing |
 
@@ -58,24 +58,24 @@ if (ActionSpeed.Available && !Client.IsRemote)
   tell us which action, and we add the trigger or slot to Kiln's table.
 - **Graph.** While the classified action runs, Kiln scales the player's whole graph instance, not just the matched state
   or overlay. Legs move at the rate while a player attacks on the move.
-- **Melee sampling above 2x** is not in this release (`ActionSpeed.Status.MeleeSampling` is false; capability
-  `combat.melee_sampling` says `service-older`, "planned: needs an in-game check first"). Kiln's sampler follows in a
-  later release, after an in-game check. Until then you may keep your own contact sampling (sites 11-18) next to Kiln's
-  speed, and read the effective melee rate with `ActionSpeed.Get(player, ActionKind.Melee)` instead of your config.
-  Kiln's clock site does not hand out the step's sequence interval: if your sampler took it from your own site 01/02
-  hook, keep that hook as a read-only observer, so nothing is scaled twice. When Kiln ships its sampler,
-  `Status.MeleeSampling` turns true and you drop sites 11-18.
+- **Melee sampling above 2x** is Kiln's from 0.2.0-dev.31.31 (`ActionSpeed.Status.MeleeSampling` true where it
+  works): you can drop sites 11-18 and `MeleeSweepHooks.cs` / `MeleeContactSampling.cs` when your mod asks for
+  `"kiln": ">=0.2.0-dev.31.31"`. Kiln follows your approach (the step interval against the SpawnImpact window, the
+  stock box shape, up to ten overlaps, a thread-local contact list, a merge before damage with your dedupe rules), with
+  three differences: the collider is posed through the hand (the interpolated hand pose composed with the collider's
+  offset from the hand, so the blade follows its arc instead of the chord between two box poses); a new action's hand
+  history starts with the previous step's pose; and a cast that faults switches the sampler off for the process. It has
+  not been seen in a real game yet: keep your build as a fallback until a test confirms it. A server admin can switch
+  it off with `kiln/config/combat.json` `{"meleeSampling": false}`; then `Status.MeleeSampling` is false and your own
+  sampling (read the rate with `ActionSpeed.Get(player, ActionKind.Melee)`) can take over.
 - **Untested above about 3-5x on busy dedicated servers.** Your lab numbers (beta.6, bots) are in
   [../services/combat.md](../services/combat.md#melee-contact-sampling).
 - **Who applies what.** The host or dedicated server has authority. A guest applies the server's rates only to its own
   player. Guests on an older Kiln see server-timed results.
 
-## What is left for Kiln's sampler
-The hand-pose history per actor at site 11, through SlotToWorld (12). Interpolated box poses (lerp position and scale,
-slerp rotation, up to ten) cast with CastShape (15) at sites 13 and 14, into a bounded thread-local list redirected at
-site 16. A merge into the impact's contact stream at 17 within its capacity, with your dedupe rules (pending, native and
-reversed pairs). The backend check through 18's getter. The BoxColliderData checks (0x60 bytes, shape 0x88154C34,
-mask 0x200, enabled +0x4B, continuous +0x5C), and the SpawnImpact window intersection. Kiln's sites resolve on both
-exes today. The game-free part (window intersection, sample times, pose interpolation, merge and dedupe, fixed
-storage) is in `native/services/combat/sampler_core.h` with host tests, including swings shorter than one and two
-server ticks and colliders that appear late. Binding the sites, a lab run and an in-game check are the remaining work.
+## Kiln's sampler (0.2.0-dev.31.31)
+Sites 11-18 are bound in `native/services/combat/sampler_bind.h` and `action_speed.cpp`, with every frame and layout
+value pinned in sigdb on both exes and re-verified statically ([../../re/action-speed.md](../../re/action-speed.md)).
+Host tests over fakes of the hook contexts: capture to sweep to merge, sub-tick swings, a late collider, a full stream,
+the dedupe with the native stream (reversed pairs too), the kill switch, a non-Jolt backend, nothing at 2x, threads.
+What is left: a test in a real game.
