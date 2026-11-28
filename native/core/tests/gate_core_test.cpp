@@ -1280,6 +1280,27 @@ void test_review_list_removal() {
           "a list the binder cannot revert: kept, the report says why");
 }
 
+// A saved hold row carries what its removal puts back: the value beneath the holds (G1b's remove_absent reverts to it).
+void test_review_saved_hold_base() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    f.hold(a, 0, 1, KILN_GATE_MAX, KilnContentValue{}, vi(500));  // never clamps
+    f.turn();
+    f.put(b, 0, 1, vi(300));
+    f.turn();
+    f.hold(a, 0, 2, KILN_GATE_MIN, vi(150));  // clamps the game's 40
+    f.turn();
+    f.cr.set_health(2, 40);
+    f.turn();
+    int64_t base1 = -1, base2 = -1;
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        if (r.hold && r.key.a == 1) base1 = r.base.i;
+        if (r.hold && r.key.a == 2) base2 = r.base.i;
+    });
+    check(base1 == 300, "a saved hold that changed nothing: its base is the field as it is (300, was 100)");
+    check(base2 == 40, "a saved hold that clamps: its base is the value beneath it (the game's 40, was 100)");
+}
+
 }  // namespace
 
 int main() {
@@ -1294,6 +1315,7 @@ int main() {
     test_review_restore_handles();
     test_review_notices_bounded();
     test_review_list_removal();
+    test_review_saved_hold_base();
     test_order_generations();
     test_refusals();
     test_resolve();

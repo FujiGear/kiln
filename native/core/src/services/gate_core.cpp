@@ -4236,7 +4236,10 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 r.world_kind = world_kind, r.field = ck.field, r.key = c.gkey, r.registry = b.reg(), r.field_name = b.nm();
                 r.lock_id = lock_id, r.mod = h->mod, r.label = h->label, r.generation = h->gen, r.hold = true;
                 r.hold_kind = h->kind, r.lo = h->lo, r.hi = h->hi, r.cadence = h->cadence, r.removal = h->removal, r.flags = h->flags;
-                r.base = h->has_before ? h->before : c.base, r.last = c.has_left ? c.left : c.last, r.since = h->armed_step;
+                r.last = c.has_left ? c.left : c.last, r.since = h->armed_step;
+                // what the hold's removal puts back: the value beneath the holds while they made the field's value, else
+                // the field as it is (nothing of the holds' in it: remove_absent then has nothing to revert)
+                r.base = c.has_unheld ? (c.held_made ? c.unheld : r.last) : h->has_before ? h->before : c.base;
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                 out.push_back(std::move(r));
             }
