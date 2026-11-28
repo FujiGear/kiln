@@ -308,8 +308,8 @@ internal static class PetClearance
                 if (creature is null || creature.IndexOf(':') <= 0) { problems.Add($"{name}: \"creature\" is not a creature's Kiln id"); continue; }
                 name = $"{name} ({creature})";
             }
-            var scale = Num(p["scale"]) ?? 1;
-            if (!double.IsFinite(scale) || scale < 0.25 || scale > 4) { problems.Add($"{name}: \"scale\" is outside 0.25..4"); continue; }
+            var scale = p["scale"] is null ? 1 : Num(p["scale"]) ?? double.NaN;   // no scale is 1; text or true is no scale
+            if (!double.IsFinite(scale) || scale < 0.25 || scale > 4) { problems.Add($"{name}: \"scale\" is not a number in 0.25..4"); continue; }
             if (Int(p["game"]) is not { } game || game <= 0) { problems.Add($"{name}: no \"game\" build number (a profile is measured on one game build)"); continue; }
             var h = Num(p["horizontalSpace"]);
             var v = Num(p["verticalSpace"]);

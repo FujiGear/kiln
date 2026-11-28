@@ -421,9 +421,9 @@ so for a body that does not walk the next creature profile down answers.
     "body": { "walkerRadius": 0, "walkerHeight": 2, "colliderWidth": 1, "colliderHeight": 1, "templateScale": 1 },
     "calibration": { "gate": "19d C6, by body", "creatures": ["game:enemy_wildbeast_boar", "..."] } } ] }
 ```
-- `creature` is the Kiln id, `scale` the definition's `Level.Scale` (0.25..4). A game creature's id matches whatever its
-  case, as the creatures registry resolves it; a creature block's id matches exactly. A body profile has
-  `"match": "body"` and no `creature`.
+- `creature` is the Kiln id, `scale` the definition's `Level.Scale` (a number, 0.25..4; none is 1, text is no scale). A
+  game creature's id matches whatever its case, as the creatures registry resolves it; a creature block's id matches
+  exactly. A body profile has `"match": "body"` and no `creature`.
 - `game` is the game's own build number (svn), as Kiln's build record of the running exe names it
   (`kiln/sigdb/builds/<side>/<sha256>.json`); the dedicated server and a client that hosts share it. Kiln hashes the
   running exe once, off the tick thread.
@@ -433,10 +433,10 @@ so for a body that does not walk the next creature profile down answers.
   block that changed its `Body.Size` or `Body.Scale`, a data pack) invalidates the profile; Kiln reads a template's body
   again every 10 s.
 - `calibration` is the evidence summary; Kiln does not read it.
-- A profile without `game` or `body`, or out of range, is left out with a warning naming it; a file of another format, or
-  the pre-dev.32 bare list, gives none. A file Kiln cannot read (another program holds it open, its permissions) gives
-  none while it cannot: kiln.log warns once, and Kiln tries it again every 10 s, also when its last write time stays
-  the same (fixed permissions).
+- A profile without `game` or `body`, out of range, or with a `scale` that is not a number, is left out with a warning
+  naming it; a file of another format, or the pre-dev.32 bare list, gives none. A file Kiln cannot read (another
+  program holds it open, its permissions) gives none while it cannot: kiln.log warns once, and Kiln tries it again
+  every 10 s, also when its last write time stays the same (fixed permissions).
 
 **Refusals** (the follower's `Limited`, always `ClearanceMappingUnverified: ...`): no measured path clearance for the
 creature at the scale; no profile names it and no body profile of this build is its body (or its template does not

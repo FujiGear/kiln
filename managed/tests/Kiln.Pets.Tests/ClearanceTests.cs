@@ -739,6 +739,26 @@ public sealed class ClearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_profile_whose_scale_is_not_a_number_is_left_out_and_named_not_taken_as_scale_1()
+    {
+        // a scale written as text (or true) is no scale: taken as 1, the profile measured at 1.5 applied to scale 1 pets
+        var quoted = Profile(scale: 1.5).Replace("\"scale\":1.5", "\"scale\":\"1.5\"");
+        var flag = Profile("game:enemy_wildbeast_boar").Replace("\"scale\":1", "\"scale\":true");
+        Assert.Contains("\"scale\":\"1.5\"", quoted);
+        Assert.Contains("\"scale\":true", flag);
+        var list = PetClearance.Parse(File1(quoted, flag, Profile("game:enemy_vukah_melee")), "t", out var problems);
+        Assert.Equal("game:enemy_vukah_melee", Assert.Single(list).Creature);
+        Assert.Equal(2, problems.Count);
+        Assert.Contains(problems, p => p.Contains("profiles[0]") && p.Contains("\"scale\""));
+        Assert.Contains(problems, p => p.Contains("profiles[1]") && p.Contains("\"scale\""));
+        // no scale at all is scale 1, as before
+        var none = Profile().Replace("\"scale\":1,", "");
+        Assert.DoesNotContain("\"scale\"", none);
+        Assert.Equal(1, Assert.Single(PetClearance.Parse(File1(none), "t", out var p2)).Scale);
+        Assert.Empty(p2);
+    }
+
+    [Fact]
     public void A_body_profile_states_its_template_scale_and_names_no_creature()
     {
         var noScale = """{"match": "body", "scale": 1, "game": 5, "horizontalSpace": 0.5, "verticalSpace": 2, "body": {"walkerRadius": 0, "walkerHeight": 2, "colliderWidth": 1, "colliderHeight": 1}}""";
