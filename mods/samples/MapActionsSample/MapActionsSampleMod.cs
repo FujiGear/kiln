@@ -29,15 +29,19 @@ public sealed class MapActionsSampleMod : Mod
         if (Client.Available && Client.IsClient)
         {
             // the opt-in: the game's waypoint menu on Shift+right-click, Kiln's menu (these entries) on a plain right-click
-            MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
-            MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here", Order = 0 });
-            MapMenu.Add(new MapMenuEntry("Remove base")
-            {
-                Scope = MapScope.OwnMarkers("base:"),
-                Action = "remove-base",
-                OnResult = r => Hud.Toast(r.Ok ? r.Message ?? "base removed" : $"Remove base: {r.Reason}",
-                    r.Ok ? ToastKind.Success : ToastKind.Warning),
-            });
+            IKilnResult[] made =
+            [
+                MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift)),
+                MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here", Order = 0 }),
+                MapMenu.Add(new MapMenuEntry("Remove base")
+                {
+                    Scope = MapScope.OwnMarkers("base:"),
+                    Action = "remove-base",
+                    OnResult = r => Hud.Toast(r.Ok ? r.Message ?? "base removed" : $"Remove base: {r.Reason}",
+                        r.Ok ? ToastKind.Success : ToastKind.Warning),
+                }),
+            ];
+            foreach (var r in made) if (!r.Ok) Log.Warn($"map-actions-sample: {r.Reason}");   // kiln.map off on this game
         }
         // the server half: used on a dedicated server and by the hosting client's own server world (a joined client's copy
         // is never asked); the markers are sent at the server world's steps only
