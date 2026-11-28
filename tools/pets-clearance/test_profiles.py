@@ -444,5 +444,41 @@ class NeverStood(unittest.TestCase):
         self.assertIn("game:part", g["why"])
 
 
+class NothingAsked(unittest.TestCase):
+    """The review (dev32 review-pets-3): the lab writes a creature's body line before it asks for any route, and returns
+    without one when the body's PetFollow lease never got ready (control Pending or Failed); a session that ends after a
+    body line leaves the same. Nothing of that body was measured either (no route asked, no fixture start tried), yet it
+    counted as a calibrated creature "without a profile" and took its body's profile away (for the 1 x 2 body: from 300
+    walking templates), and in a --merge run it dropped the merged body profile too."""
+
+    @staticmethod
+    def idle(c, control="Pending"):
+        b = body(c)
+        b["control"] = control
+        return [b]
+
+    def test_a_body_no_route_was_asked_for_is_not_calibrated_and_leaves_the_body_profile_alone(self):
+        recs = Review().body_records(["game:a", "game:b", "game:c"]) + self.idle("game:idle") + self.idle("game:failed", "Failed")
+        result = prof.decide(prof.load_records(recs))
+        for c in ("game:idle", "game:failed"):
+            d = result[(c, 1.0, GAME)]
+            self.assertIsNone(d["chosen"])
+            self.assertIn("not calibrated", d["why"])
+            self.assertIn("no route", d["why"])
+        doc = prof.clearance(result, lab="t")
+        bodies = [p for p in doc["profiles"] if p.get("match") == "body"]
+        self.assertEqual(len(bodies), 1)
+        self.assertEqual((bodies[0]["horizontalSpace"], bodies[0]["verticalSpace"]), (1, 2))
+        self.assertEqual(bodies[0]["calibration"]["creatures"], ["game:a", "game:b", "game:c"])
+        self.assertEqual(bodies[0]["calibration"]["notCalibrated"], ["game:failed", "game:idle"])
+
+    def test_merging_a_run_that_measured_nothing_of_a_creature_keeps_its_profiles(self):
+        shipped = {"match": "body", "scale": 1, "game": GAME, "horizontalSpace": 0.5, "verticalSpace": 2, "body": {**WOLF, "templateScale": 1}}
+        own = {"creature": "game:idle", "scale": 1, "game": GAME, "horizontalSpace": 1, "verticalSpace": 2, "body": {**WOLF, "templateScale": 1}}
+        for recs in (self.idle("game:idle"), NeverStood.sunk("game:idle")):
+            doc = prof.clearance(prof.decide(prof.load_records(session() + recs)), lab="t", merge={"format": 1, "profiles": [shipped, own]})
+            self.assertEqual(doc["profiles"], [own, shipped])
+
+
 if __name__ == "__main__":
     unittest.main()

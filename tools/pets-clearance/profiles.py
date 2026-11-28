@@ -21,9 +21,10 @@ chosen. The chosen pair is the passing, vouching pair that walks the most fixtur
 the larger horizontal requirement (the one that refuses more of what the fixtures did not measure). A body wider than
 the widest measured gap or taller than the highest measured headroom gets no profile: every pair it passes walks the
 control only, which says nothing about the gaps between the two (calibrate it with wider or higher fixtures). Nor does a
-body whose walker and collider Kiln.Pets did not read in the lab (its profile could never be checked), nor one that never
-stood at a fixture's start (PlaceFailed at every fixture: it did not stand grounded where the lab put it, so nothing of it
-was measured): it is not calibrated.
+body whose walker and collider Kiln.Pets did not read in the lab (its profile could never be checked), nor one the lab
+asked no route for: one that never stood at a fixture's start (PlaceFailed at every fixture: it did not stand grounded
+where the lab put it), or whose PetFollow lease never got ready, or whose session ended after its body line. Nothing of
+it was measured: it is not calibrated.
 Every session's evidence counts: one fail anywhere fails the pair. The profile is keyed by the game build the session
 ran on: a game update invalidates it (Kiln.Pets checks the build and the body it was measured on).
 
@@ -32,8 +33,9 @@ movement collider's, so creatures with the same body (walker radius and height, 
 template's own scale) walk the same. When at least 1 + SPOT walking creatures of one body were calibrated at a scale on
 a build and every one of them chose the same pair, the file also gets a body profile with that pair: Kiln.Pets applies
 it to every walking creature with that body that has no creature profile. One creature of the body without a profile,
-or with another pair, and the body gets none. A creature that was not calibrated (its body not read, or it never stood
-at a fixture's start) neither counts toward nor against a body profile; the profile names it ("notCalibrated").
+or with another pair, and the body gets none. A creature that was not calibrated (its body not read, or no route asked
+for it) neither counts toward nor against a body profile; the profile names it ("notCalibrated"). Nor does it replace a
+profile of an existing file merged in (--merge): a run that measured nothing of a creature is no new evidence.
 """
 import argparse
 import datetime
@@ -312,8 +314,9 @@ def decide(sessions):
         for (creature, scale), b in s.bodies.items():
             key = (creature, scale, s.game)
             d = found.setdefault(key, {"body": Body.of(b), "verdicts": {}, "native": {}, "fixtures": {}, "control": set(), "sessions": 0,
-                                       "placed": set(), "unplaced": set()})
+                                       "placed": set(), "unplaced": set(), "lease": None})
             d["sessions"] += 1
+            d["lease"] = b.get("control") or d["lease"]
             d["unplaced"] |= {(id(s), f) for f in s.unplaced.get((creature, scale), ())}
             for name, f in s.fixtures.items():
                 d["fixtures"][name] = f
@@ -389,6 +392,9 @@ def decide(sessions):
         elif not d["placed"] and d["unplaced"]:
             chosen, why = None, (f"not calibrated: the body never stood at a fixture's start in the lab (PlaceFailed at all "
                                  f"{len(d['unplaced'])}: it did not stand grounded where it was put), so nothing of it was measured")
+        elif not d["placed"]:
+            chosen, why = None, (f"not calibrated: no route was asked for this body in the lab (its PetFollow lease was "
+                                 f"{d['lease'] or 'not reported'}, or the session ended after its body line), so nothing of it was measured")
         elif not good:
             why = "no pair passes"
         elif unjudged:
@@ -402,9 +408,10 @@ def decide(sessions):
 
 
 def calibrated(d):
-    """Whether the lab measured the creature at all: Kiln.Pets read its body, and it stood at a fixture's start at least
-    once (a body that never stood, PlaceFailed at every fixture, walked nothing and was asked for no route)."""
-    return d["body"].read and not (not d["placed"] and d["unplaced"])
+    """Whether the lab measured the creature at all: Kiln.Pets read its body, and a route was asked for it at a fixture at
+    least once (it stood at that fixture's start). A body that never stood (PlaceFailed at every fixture), whose lease
+    never got ready, or whose session ended after its body line, was asked for no route and walked nothing."""
+    return d["body"].read and bool(d["placed"])
 
 
 def beyond(body, fixtures):
@@ -535,7 +542,8 @@ def clearance(result, lab="lab", merge=None, date=None):
                 **({"notCalibrated": g["notCalibrated"]} if g.get("notCalibrated") else {}),
             },
         })
-    done = {_merge_key({"creature": c, "scale": sc, "game": gm}) for c, sc, gm in result}
+    # a creature the run measured nothing of is no new evidence: a merged profile of its own stays
+    done = {_merge_key({"creature": c, "scale": sc, "game": gm}) for (c, sc, gm), d in result.items() if d.get("calibrated", True)}
     done |= {("body", sig, sc, gm) for sig, sc, gm in bodies}
     for old in (merge or {}).get("profiles", []):
         if _merge_key(old) not in done:

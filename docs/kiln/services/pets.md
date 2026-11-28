@@ -336,9 +336,11 @@ What the lab measured:
   them either. Every one gets 0.5/2: it walks 1.5 m and 2 m gaps under 2 m of headroom or more, and catches up
   through 1 m gaps and under 1 to 1.5 m ceilings.
 - One creature never stood at a fixture's start: `game:enemy_wildlife_bunny_sm` (a 1 x 2 body) fell through the lab's
-  floor and never grounded, so the lab measured nothing of it. `profiles.py` reports such a body as not calibrated: it
-  gets no profile and neither makes nor blocks a body profile (a fixture another body did not stand at is inconclusive
-  for every pair). The 1 x 2 body profile still names its body; whether it walks is not known.
+  floor and never grounded, so the lab measured nothing of it. `profiles.py` reports such a body as not calibrated, as
+  any body the lab asked no route for (its PetFollow lease never got ready, or the session ended after its body line):
+  it gets no profile, neither makes nor blocks a body profile, and in a `--merge` run leaves the merged file's profiles
+  as they were (a fixture another body did not stand at is inconclusive for every pair). The 1 x 2 body profile still
+  names its body; whether it walks is not known.
 
 Kiln's shipped profiles for them (game build 1287369, scale 1; every one 0.5 / 2). Body profiles, for every walking
 creature with the body (Kiln's creature profile still wins among Kiln's):
@@ -540,8 +542,8 @@ labbot-test's `standin`), out/pets-2.
   scale, a body read again, game ids in any case, body profiles, the follower's pair, every shipped profile, the
   wildlife and farm ones included);
   `python3 -I tools/pets-clearance/test_profiles.py` (the C6 judgement of walks, the pair chosen and whether it vouches
-  for the body, the bodies the fixtures cannot judge, body profiles, a body that never stood at a fixture's start, the
-  profile file);
+  for the body, the bodies the fixtures cannot judge, body profiles, a body that never stood at a fixture's start or
+  was asked for no route, the profile file);
   `python3 -I tools/pets-clearance/test_calibrate.py` (`calibrate.sh run` against a lab that is not running).
 - Lab (dedicated server, no client): `mods/tests/pets-clearance-lab` through `tools/pets-clearance/calibrate.sh`
   (fixtures, the route sweep, the real follower's walks, an enemy body's native walker; evidence in `runs.jsonl`). Its
