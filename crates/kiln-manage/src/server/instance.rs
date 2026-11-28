@@ -642,6 +642,8 @@ struct Raw {
     kiln: RawKiln,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    /// (0.2.0-dev.31.31) The SteamCMD of this instance (the program or its folder); absent: `steamcmd` on PATH.
+    steamcmd: Option<String>,
 }
 
 #[cfg(feature = "server")]
@@ -698,6 +700,9 @@ pub struct Instance {
     pub stop_timeout: Duration,
     pub kiln: Kiln,
     pub env: BTreeMap<String, String>,
+    /// (0.2.0-dev.31.31) `steamcmd = "..."`: the SteamCMD kilnctl runs for this instance (an absolute path to the program or
+    /// its folder; kiln_manage::server::steamcmd::check_program when kilnctl uses it); None: `steamcmd` on PATH.
+    pub steamcmd: Option<PathBuf>,
 }
 
 impl Instance {
@@ -825,6 +830,11 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
             _ => {}
         }
     }
+    // an absolute path; whether SteamCMD is there is checked when kilnctl runs it (the launcher lists the instance anyway)
+    let steamcmd = match set(&raw.steamcmd) {
+        Some(p) => Some(abs("steamcmd", &p)?),
+        None => None,
+    };
     Ok(Instance {
         name: name.to_string(),
         file: file.to_path_buf(),
@@ -837,6 +847,7 @@ pub fn parse(name: &str, file: &Path, text: &str, home: &Path) -> Result<Instanc
         stop_timeout: Duration::from_secs(raw.stop_timeout),
         kiln: Kiln { source, build, policy: raw.kiln.policy, samples: raw.kiln.samples },
         env: raw.env,
+        steamcmd,
     })
 }
 

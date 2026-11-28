@@ -585,6 +585,50 @@ pub fn update_outcome(now: i64, r: &Result<Option<String>>) -> Outcome {
     }
 }
 
+// ---------------------------------------------------------------- kilnctl run under systemd
+
+fn kilnctl_state(run_id: &str, phase: &str, cfg: &SupervisorConfig, cfg_err: Option<&str>) -> SupervisorState {
+    let now = crate::util::now_unix();
+    let mut st = Watch::new().state(now, "kilnctl", Some(run_id), cfg, cfg_err, &super::steamcmd::program_label());
+    st.phase = phase.into();
+    st
+}
+
+/// `kilnctl run` as kiln@.service's main process, at the start: systemd restarts this server (crash restarts are
+/// systemd's: Restart=on-failure, RestartSec=15, 5 starts in 10 minutes; a requested restart exits 75).
+pub fn write_kilnctl_started(server: &Path, run_id: &str, cfg: &SupervisorConfig, cfg_err: Option<&str>) {
+    let mut st = kilnctl_state(run_id, "running", cfg, cfg_err);
+    if let Some(old) = read_state(server).filter(|o| o.via == "kilnctl") {
+        st.last_exit = old.last_exit;
+        st.last_update = old.last_update;
+        st.log = old.log;
+    }
+    let _ = write_state(server, &st);
+}
+
+/// `kilnctl run` under systemd, after the server exited: why, and the update before a requested restart.
+pub fn write_kilnctl_state(server: &Path, run_id: &str, restarting: bool, code: i32, cfg: &SupervisorConfig, cfg_err: Option<&str>,
+                           last_update: Option<Outcome>) {
+    let now = crate::util::now_unix();
+    let mut st = kilnctl_state(run_id, if restarting { "restarting" } else { "stopped" }, cfg, cfg_err);
+    let old = read_state(server).filter(|o| o.via == "kilnctl");
+    let (kind, why) = if restarting {
+        (ExitKind::Restart, "a restart asked for through Kiln.Admin: systemd starts it again".to_string())
+    } else if code == 0 {
+        (ExitKind::Stopped, "stopped (exit 0)".to_string())
+    } else {
+        (ExitKind::Crash, format!("exited {code}: systemd restarts it unless the exit code says not to (kiln@.service)"))
+    };
+    st.last_exit = Some(ExitRecord { at: crate::util::rfc3339(now), kind, why: why.clone(), report: None });
+    st.last_update = last_update.or(old.as_ref().and_then(|o| o.last_update.clone()));
+    st.log = old.map(|o| o.log).unwrap_or_default();
+    st.log.push(LogLine { at: crate::util::rfc3339(now), text: why });
+    if st.log.len() > LOG_MAX {
+        st.log.drain(..st.log.len() - LOG_MAX);
+    }
+    let _ = write_state(server, &st);
+}
+
 // ---------------------------------------------------------------- the driver (launcher, kilnctl supervise)
 
 /// One server a supervisor watches: its instance, the decisions, this run. The launcher keeps one per server it

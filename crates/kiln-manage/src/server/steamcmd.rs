@@ -80,6 +80,10 @@ pub fn steamcmd_args_with(dir: &Path, validate: bool) -> Vec<String> {
 
 static PROGRAM: std::sync::RwLock<Option<std::path::PathBuf>> = std::sync::RwLock::new(None);
 
+/// Tests that change the process-wide program hold this.
+#[cfg(test)]
+pub(crate) static PROGRAM_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The SteamCMD this process runs from now on (None: `steamcmd` on PATH). The caller checked it ([`check_program`]).
 pub fn set_program(p: Option<std::path::PathBuf>) {
     *PROGRAM.write().unwrap_or_else(|e| e.into_inner()) = p;

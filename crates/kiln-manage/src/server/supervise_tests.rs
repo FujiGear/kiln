@@ -351,8 +351,8 @@ fn a_steamcmd_location_is_checked_without_running_it() {
 
 #[test]
 fn the_program_setting_is_what_an_update_runs() {
-    use crate::server::steamcmd::{program, program_label, set_program};
-    // (one test owns the process-wide setting)
+    use crate::server::steamcmd::{program, program_label, set_program, PROGRAM_TEST};
+    let _one = PROGRAM_TEST.lock().unwrap_or_else(|e| e.into_inner());
     set_program(None);
     assert_eq!(program(), std::path::PathBuf::from("steamcmd"));
     assert_eq!(program_label(), "steamcmd (PATH)");
