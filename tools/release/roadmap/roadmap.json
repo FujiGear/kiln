@@ -1,6 +1,86 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.31.29",
+      "date": "2026-11-28",
+      "title": "Windows 11 main menu fix",
+      "summary": "Windows 11 players whose mods bring their own models, materials or textures get past the main menu again.",
+      "patch": true,
+      "features": [
+        {
+          "title": "No more main-menu crash on Windows 11 with content mods",
+          "text": "On Windows 11 the game reads its files through a newer Windows reader that Kiln did not answer, so a mod's own models, materials and textures read as empty and the game stopped in the main menu (\"error loading streamed texture mip tail\" in its log). Kiln now has the game use its standard reader, the one it uses on Windows 10 and with its --disable-ioring launch option (thanks Rebur, KR-KZRX).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Support reports spot this crash",
+          "text": "A support report from an older Kiln that hit this crash now says so and names the --disable-ioring launch option, which can be removed after updating.",
+          "area": "launcher",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.31.28",
+      "date": "2026-11-28",
+      "title": "Steady map icons",
+      "summary": "Map icons that mods place with Kiln.Markers stay on the world map in every frame, at any frame rate, instead of blinking above 60 fps.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Mod markers on the world map no longer flicker",
+          "text": "The game rebuilds its list of map markers in every frame, and Kiln added the mods' icons only at the game's 60 steps per second, so above 60 fps they blinked. Kiln now puts them back after every frame's rebuild; the game's own markers, Kiln's compass strip and its world labels were never affected (thanks cykel-far, #159).",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.31.27",
+      "date": "2026-11-28",
+      "title": "ShroudForge 1.8 mods with grouped choices",
+      "summary": "ShroudForge 1.8 mods whose settings sort their choices into groups, such as Gear Up, can be added again, and when Kiln does refuse a ShroudForge mod it names the setting and what ShroudForge expects.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Gear Up and other ShroudForge 1.8 mods can be added",
+          "text": "Add mods refused Gear Up as \"invalid metadata\": the launcher and Kiln's in-game Mods page now take ShroudForge 1.8's grouped choices, and the Mods page shows each group as a heading over its choices (thanks Ezra).",
+          "area": "compat",
+          "kind": "fix"
+        },
+        {
+          "title": "ShroudForge refusals say what is wrong",
+          "text": "When a ShroudForge mod breaks ShroudForge's own rules, Kiln names the setting and the field and says what ShroudForge expects, instead of \"invalid metadata\", and it refuses the same things ShroudForge refuses.",
+          "area": "compat",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.31.26",
+      "date": "2026-11-28",
+      "title": "Greeneye mods beside other hooks",
+      "summary": "Greeneye Loader mods such as Hollow Halls Progression read the same game code they found again where Kiln or another mod has hooked the game, and kiln.log says what a Greeneye mod asked for when it does not start.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Greeneye mods read the code they found",
+          "text": "Hollow Halls Progression stopped at the start with \"unsupported game signatures\" next to Kiln's newer hooks: Greeneye mods now get the game's own code where Kiln or another mod has hooked it, the same code they found (thanks Dark-Thoughts).",
+          "area": "compat",
+          "kind": "fix"
+        },
+        {
+          "title": "Why a Greeneye mod did not start",
+          "text": "When a Greeneye mod stops at the start, kiln.log names the game signatures it could not find and where Kiln read the game's code, so a support report shows what went wrong.",
+          "area": "compat",
+          "kind": "improved"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.31.25",
       "date": "2026-11-28",
       "title": "Cameras anywhere, Kiln's overlay by choice",

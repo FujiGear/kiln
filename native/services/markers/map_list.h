@@ -16,6 +16,7 @@
 #define KILN_MARKERS_MAP_LIST_H
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace kmk {
 
@@ -53,6 +54,32 @@ struct Appended {
 // clear it in between), they are replaced in place instead of appended again. Returns the rows written; *state says
 // whether the guards held.
 uint32_t append_rows(uint8_t* ui, const MapLayout& l, const MapRow* rows, uint32_t n, Appended* last, ListState* state);
+
+// ---- every client step (GitHub issue 159) -----------------------------------------------------------------------------
+// The game clears this list and fills it again at every client SimStep (clear_map_markers_for_ui, then
+// replicate_map_markers_for_ui; the client world's StepPrograms waits for their jobs before SimStep returns), the map
+// reads it in the UI frame on the same thread, and Kiln's Post runs only at the SimSteps that advance the client clock
+// (60 Hz). Above 60 fps the SimSteps in between left the list without Kiln's rows and the icons flickered. So the rows a
+// Post wrote are kept and written again at the end of every client SimStep (docs/re/map.md, "The list in a frame").
+struct MapKeep {
+    uint64_t epoch = 0;        // the client world epoch of the Post that wrote them; 0 = nothing kept
+    std::vector<MapRow> rows;  // in the Post's order
+    bool posted = false;       // a client Post began since the last client step's end
+    void set(uint64_t e, const MapRow* r, uint32_t n);
+    void clear();
+    // The start of a client Post: nothing kept until post_map keeps what this Post writes.
+    void begin_post();
+    // The end of a client SimStep, before the rows are written again. The core runs the client Post at every ticked step
+    // (tick.cpp), so a ticked step without one means the Post is gone (the core removes a tick subscriber that faults):
+    // the kept rows are dropped, as nothing would move or remove them any more. Returns whether rows are kept.
+    bool end_step(bool ticked);
+};
+
+// The end of a client SimStep: the kept rows again through append_rows when they are this epoch's (the same guards and
+// room: the game's rows are never displaced, rows beyond the room are left out). Rows already at the list's end (this
+// step's Post wrote them, or the step's clear did not run) are written over in place, never twice. Returns the rows
+// written; nothing kept for this epoch writes nothing and leaves *state Ok.
+uint32_t rewrite_kept(uint8_t* ui, const MapLayout& l, const MapKeep& keep, uint64_t epoch, Appended* last, ListState* state);
 
 }  // namespace kmk
 #endif
