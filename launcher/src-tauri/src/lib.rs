@@ -40,6 +40,9 @@ pub mod selftest;
 pub mod selfupdate;
 pub mod snapshot;
 pub mod state;
+/// (0.2.0-dev.31.31) The launcher as the supervisor of the servers it starts: restarts on Kiln.Admin's marker and after
+/// crashes (kiln_manage::server::supervise), never after a Stop.
+pub mod supervise;
 pub mod watch;
 /// The page's web process ending (Linux: reload once, then a native fallback screen) and a close that never waits for a
 /// dead page (0.2.0-dev.31.13).
@@ -456,6 +459,9 @@ pub(crate) fn after_snapshot(app: &tauri::AppHandle) {
         }
     }
     watch::start(app.clone());
+    // the SteamCMD of Settings > Game & Kiln, then the servers this launcher supervises (supervise.rs)
+    supervise::apply_steamcmd(state::read_settings().ok().and_then(|s| s.steamcmd_path).as_deref());
+    supervise::begin(app.clone());
     let shipped = app.clone();
     std::thread::spawn(move || commands::runtime::import_shipped(&shipped));
     // kiln://last-server comes from the modpack watcher (commands/modpack.rs)

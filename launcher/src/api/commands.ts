@@ -217,6 +217,9 @@ export interface LauncherSettings {
   /** (dev.30) The folder each kind of file dialog was last used in (ui/dialogFolder.ts); only app_dialog_remember
    *  changes it (a settings save keeps the file's). */
   dialogFolders?: Record<string, string>;
+  /** (dev.31.31) Settings > Game & Kiln > SteamCMD: the SteamCMD that installs and updates the dedicated servers (the
+   *  program; the backend checks it on save and keeps a folder's program); absent or null: `steamcmd` on PATH. */
+  steamcmdPath?: string | null;
 }
 /** The most `keepVersions` may be (kiln_manage::kept::KEEP_MAX). */
 export const KEEP_MAX = 5;

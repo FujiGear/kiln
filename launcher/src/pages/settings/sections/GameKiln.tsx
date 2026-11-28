@@ -1,7 +1,7 @@
 // Settings > Game & Kiln, for the selected game: the installs the launcher knows (default game, save backups), Kiln in the
 // game (kiln.json's look, size, chat and outlines) and which ShroudForge runs this game's ShroudForge mods.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { FolderPlus, RefreshCw, Trash2 } from "lucide-react";
+import { Check, FolderPlus, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import * as api from "../../../api/commands";
 import { qk, useGame, useGameStatus, useSettings } from "../../../api/hooks";
@@ -13,6 +13,8 @@ import { useKilnJson } from "../kilnJson";
 import { CardGroup, Group, SettingRow, useSettingsView, useShown } from "../parts";
 import { kilnGroupOf, kilnLabels, kilnSchema } from "../searchIndex";
 import { useSetSettings } from "./Mods";
+import { saveSettings } from "../../../deck/mode";
+import { steamcmdNow, steamcmdValue } from "../steamcmd";
 
 /** Windows (WebView2): path examples in Windows form. */
 export const WIN = /Windows/i.test(navigator.userAgent);
@@ -47,7 +49,7 @@ function GamesGroup() {
   }, onError: (e) => toast.error(e) });
   const v = s.data;
   return (
-    <Group id="games" items={["games.list", "games.add", "defaultGame", "savesKeep"]} hint={t("settings.rows.games")}
+    <Group id="games" items={["games.list", "games.add", "defaultGame", "savesKeep", "steamcmd"]} hint={t("settings.rows.games")}
       actions={<Button size="s" icon={<RefreshCw />} loading={detect.isPending} onClick={() => detect.mutate()}>{t("settings.games.detect")}</Button>}>
       {showList && (games.length === 0 ? <span className="k-hint k-st-note">{t("settings.games.none")}</span> : (
         <div className="k-list k-st-items" data-setting="games.list">
@@ -70,10 +72,43 @@ function GamesGroup() {
         <SettingRow id="savesKeep" htmlFor="st-keep"
           control={<NumberInput id="st-keep" integer min={1} max={100} value={v.savesKeep} onCommit={(n) => set({ savesKeep: n })} style={{ width: 96 }} />} />
       )}
+      {v && <SteamCmdRow path={v.steamcmdPath ?? null} />}
       {startFor && <StartModal game={startFor.game} added={startFor.added} open onClose={() => setStartFor(null)} />}
       <ConfirmDanger open={!!rm} onClose={() => setRm(null)} title={t("settings.games.forgetAsk")} word={t("common.confirmWord.forget")} action={t("settings.games.forget")} message={t("settings.games.forgetMessage")}
         onConfirm={async () => { try { await api.gameRemove(rm!.id); qc.invalidateQueries({ queryKey: qk.games }); } catch (e) { toast.error(e); throw e; } }} />
     </Group>
+  );
+}
+
+/** (0.2.0-dev.31.31) The SteamCMD the launcher runs for its dedicated servers: a path (the program or its folder), checked
+ *  by the backend on Save; Use PATH clears it. Only the launcher sets it (../steamcmd.ts). */
+function SteamCmdRow({ path }: { path: string | null }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [text, setText] = useState(path ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async (value: string | null) => {
+    setBusy(true);
+    const next = await saveSettings(qc, () => ({ steamcmdPath: value }));
+    setBusy(false);
+    if (next) {
+      setText(next.steamcmdPath ?? "");
+      toast.ok(next.steamcmdPath ? t("settings.games.steamcmdSaved") : t("settings.games.steamcmdCleared"));
+    }
+  };
+  const dirty = (steamcmdValue(text) ?? "") !== (path ?? "");
+  return (
+    <SettingRow id="steamcmd" htmlFor="st-steamcmd" wide hint={steamcmdNow(path)} testId="steamcmd-row"
+      control={(
+        <div className="k-input-group k-st-path">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <PathPicker id="st-steamcmd" value={text} onChange={setText} kind="file"
+              placeholder={WIN ? "C:\\steamcmd\\steamcmd.exe" : "/opt/steamcmd/steamcmd.sh"} />
+          </div>
+          <IconButton label={t("common.save")} variant="secondary" icon={<Check />} disabled={!dirty || busy} loading={busy} onClick={() => void save(steamcmdValue(text))} />
+          <Button size="s" variant="ghost" disabled={!path || busy} onClick={() => void save(null)}>{t("settings.games.steamcmdClear")}</Button>
+        </div>
+      )} />
   );
 }
 

@@ -2741,6 +2741,7 @@
       "defaultGame": "Standardspiel",
       "firstFound": "Zuerst gefundenes",
       "savesKeep": "Spielstand-Sicherungen behalten",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Pro Spiel.",
       "keepVersions": "Frühere Versionen behalten",
       "keepVersionsHint": "Pro Mod, bei einem Update: ihre frühere Version und ihre damaligen Einstellungen, für Zurückrollen in ihrem Menü. 0 behält keine.",
@@ -2825,7 +2826,12 @@
       "addFolder": "Ordner hinzufügen",
       "forgetAsk": "Dieses Spiel vergessen?",
       "forgetMessage": "Nur der Eintrag im Launcher verschwindet. Spielordner und Kiln bleiben.",
-      "startTip": "Wie Kiln dieses Spiel startet: über Steam oder direkt"
+      "startTip": "Wie Kiln dieses Spiel startet: über Steam oder direkt",
+      "steamcmdPath": "Jetzt: steamcmd aus PATH.",
+      "steamcmdUses": "Jetzt: {path}",
+      "steamcmdSaved": "SteamCMD-Pfad gespeichert.",
+      "steamcmdCleared": "Der Launcher nutzt wieder steamcmd aus PATH.",
+      "steamcmdClear": "PATH nutzen"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3039,7 +3045,11 @@
       "noMarkers": "keine Markierungsdaten"
     },
     "typeToConfirm": "Zum Entfernen den Namen einer Mod eintippen",
-    "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach."
+    "typeToConfirmHint": "Aus: Eine Mod zu entfernen ist ein Klick auf Entfernen. Deinstallieren, Profile, Server und Sicherungen fragen immer nach.",
+    "rows": {
+      "steamcmd": "Installiert und aktualisiert deine dedizierten Server.",
+      "steamcmdMore": "Das Programm oder der Ordner, in dem es liegt: steamcmd.exe unter Windows, steamcmd.sh oder steamcmd unter Linux. Der Launcher prüft es beim Speichern und startet nichts anderes. Nur der Launcher legt es fest: das Webpanel eines Servers zeigt es an, kann es aber nicht ändern. Leer: steamcmd aus PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Konfigurationen nicht verfügbar",

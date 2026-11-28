@@ -2741,6 +2741,7 @@
       "defaultGame": "Jeu par défaut",
       "firstFound": "Le premier trouvé",
       "savesKeep": "Copies de secours des sauvegardes à garder",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Par jeu.",
       "keepVersions": "Versions précédentes à garder",
       "keepVersionsHint": "Par mod, à chaque mise à jour : sa version précédente et les paramètres qu'il avait, pour « Revenir à » dans son menu. 0 n'en garde aucune.",
@@ -2825,7 +2826,12 @@
       "addFolder": "Ajouter un dossier",
       "forgetAsk": "Oublier ce jeu ?",
       "forgetMessage": "Seule la fiche du lanceur disparaît. Le dossier du jeu et Kiln restent.",
-      "startTip": "Comment Kiln lance ce jeu : via Steam, ou directement"
+      "startTip": "Comment Kiln lance ce jeu : via Steam, ou directement",
+      "steamcmdPath": "Actuellement : steamcmd du PATH.",
+      "steamcmdUses": "Actuellement : {path}",
+      "steamcmdSaved": "Emplacement de SteamCMD enregistré.",
+      "steamcmdCleared": "Le launcher utilise de nouveau steamcmd du PATH.",
+      "steamcmdClear": "Utiliser PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3039,7 +3045,11 @@
       "noMarkers": "aucune donnée de marqueurs"
     },
     "typeToConfirm": "Taper le nom d'un mod pour le retirer",
-    "typeToConfirmHint": "Désactivé : retirer un mod se fait en un clic sur « Retirer ». La désinstallation, les profils, les serveurs et les copies de secours demandent toujours confirmation."
+    "typeToConfirmHint": "Désactivé : retirer un mod se fait en un clic sur « Retirer ». La désinstallation, les profils, les serveurs et les copies de secours demandent toujours confirmation.",
+    "rows": {
+      "steamcmd": "Installe et met à jour tes serveurs dédiés.",
+      "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Configurations indisponibles",

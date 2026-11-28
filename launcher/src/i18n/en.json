@@ -3056,6 +3056,7 @@
       "defaultGame": "Default game",
       "firstFound": "First found",
       "savesKeep": "Save backups to keep",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Per game.",
       "keepVersions": "Earlier versions to keep",
       "keepVersionsHint": "Per mod, at an update: its earlier version and the settings it had, for Roll back in its menu. 0 keeps none.",
@@ -3154,7 +3155,12 @@
       "addFolder": "Add a folder",
       "forgetAsk": "Forget this game?",
       "forgetMessage": "Only the launcher's record goes. The game folder and Kiln stay.",
-      "startTip": "How Kiln starts this game: through Steam, or directly"
+      "startTip": "How Kiln starts this game: through Steam, or directly",
+      "steamcmdPath": "Now: steamcmd from PATH.",
+      "steamcmdUses": "Now: {path}",
+      "steamcmdSaved": "SteamCMD location saved.",
+      "steamcmdCleared": "The launcher uses steamcmd from PATH again.",
+      "steamcmdClear": "Use PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3464,6 +3470,8 @@
       "addFolder": "A copy of the game Steam does not list.",
       "defaultGame": "The install Play opens with.",
       "savesKeep": "Per game. The oldest goes first.",
+      "steamcmd": "Installs and updates your dedicated servers.",
+      "steamcmdMore": "The program, or the folder it is in: steamcmd.exe on Windows, steamcmd.sh or steamcmd on Linux. The launcher checks it when you save and runs nothing else. Only the launcher sets it: a server's web panel shows it but can't change it. Empty: steamcmd from PATH.",
       "amd": "Auto runs FSR 3.1 for now.",
       "upscalerGroup": "Choose FSR 3 as the upscaler in the game's graphics settings: Kiln runs your choice in its place.",
       "upscalers": "AMD's and Intel's files, downloaded only when you ask.",

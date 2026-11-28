@@ -2741,6 +2741,7 @@
       "defaultGame": "Jogo padrão",
       "firstFound": "O primeiro encontrado",
       "savesKeep": "Backups de saves a manter",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Por jogo.",
       "keepVersions": "Versões anteriores a manter",
       "keepVersionsHint": "Por mod, numa atualização: a versão anterior dele e as configurações que tinha, para Voltar versão no menu dele. 0 não mantém nenhuma.",
@@ -2825,7 +2826,12 @@
       "addFolder": "Adicionar uma pasta",
       "forgetAsk": "Esquecer este jogo?",
       "forgetMessage": "Só o registro do launcher some. A pasta do jogo e o Kiln ficam.",
-      "startTip": "Como o Kiln inicia este jogo: pela Steam ou diretamente"
+      "startTip": "Como o Kiln inicia este jogo: pela Steam ou diretamente",
+      "steamcmdPath": "Agora: steamcmd do PATH.",
+      "steamcmdUses": "Agora: {path}",
+      "steamcmdSaved": "Local do SteamCMD salvo.",
+      "steamcmdCleared": "O launcher volta a usar o steamcmd do PATH.",
+      "steamcmdClear": "Usar PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3039,7 +3045,11 @@
       "noMarkers": "sem dados de marcadores"
     },
     "typeToConfirm": "Digitar o nome de um mod para removê-lo",
-    "typeToConfirmHint": "Desativado: remover um mod é um clique em Remover. Desinstalar, perfis, servidores e backups sempre perguntam."
+    "typeToConfirmHint": "Desativado: remover um mod é um clique em Remover. Desinstalar, perfis, servidores e backups sempre perguntam.",
+    "rows": {
+      "steamcmd": "Instala e atualiza seus servidores dedicados.",
+      "steamcmdMore": "O programa, ou a pasta onde ele está: steamcmd.exe no Windows, steamcmd.sh ou steamcmd no Linux. O launcher verifica ao salvar e não executa mais nada. Só o launcher define isso: o painel web de um servidor mostra, mas não pode mudar. Vazio: steamcmd do PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Configurações indisponíveis",

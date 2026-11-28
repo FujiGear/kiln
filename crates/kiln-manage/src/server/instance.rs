@@ -574,7 +574,7 @@ pub fn record(s: &ServerInstance) -> Result<()> {
 }
 
 /// Maps a sub-step's 0..1 into `from..to`.
-pub(crate) struct Scaled<'a> {
+pub struct Scaled<'a> {
     pub inner: &'a mut dyn Progress,
     pub from: f32,
     pub to: f32,
