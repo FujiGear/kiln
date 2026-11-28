@@ -459,3 +459,15 @@ fn a_restart_whose_stop_and_start_end_between_two_looks_is_no_crash() {
     assert_eq!(w.phase, Phase::Running);
     assert_eq!(w.pid, Some(8));
 }
+
+#[test]
+fn a_stop_that_did_not_happen_leaves_the_next_crash_a_crash() {
+    let mut w = Watch::new();
+    up(&mut w, T0, 7);
+    w.deliberate(T0 + 1);
+    // refused (players online on a Steam install): the server still runs
+    w.stop_failed(T0 + 2);
+    w.exited(T0 + 600, &crash(), &cfg());
+    assert_eq!(w.last_exit.as_ref().unwrap().kind, ExitKind::Crash);
+    assert!(matches!(w.phase, Phase::Waiting { .. }));
+}

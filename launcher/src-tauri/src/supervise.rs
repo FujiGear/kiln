@@ -63,7 +63,14 @@ pub fn deliberate(server_id: &str) {
 /// Stop: [`deliberate`], then the stop.
 pub fn stop(inst: &ServerInstance, progress: &mut dyn Progress) -> Result<ServerStatus, Error> {
     deliberate(&inst.id);
-    kiln_manage::server::run::stop(inst, progress)
+    let r = kiln_manage::server::run::stop(inst, progress);
+    // refused or timed out while the server still runs: its next exit counts again
+    if r.is_err() && kiln_manage::server::run::pid(inst).is_some()
+        && let Some(s) = watched().get_mut(&inst.id)
+    {
+        s.watch.stop_failed(kiln_manage::util::now_unix());
+    }
+    r
 }
 
 /// Restart: a stop on purpose, then a supervised start.

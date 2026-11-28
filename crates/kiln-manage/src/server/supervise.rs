@@ -359,6 +359,15 @@ impl Watch {
         }
     }
 
+    /// The stop asked for on purpose did not happen (refused: players online on a Steam install, a timeout) and the
+    /// server still runs: its next exit is looked at again as usual.
+    pub fn stop_failed(&mut self, now: i64) {
+        if self.phase == Phase::Running && self.stop_requested {
+            self.stop_requested = false;
+            self.note(now, "the stop did not happen: the server runs and is watched as before");
+        }
+    }
+
     /// A start made by the user or another tool (not the supervisor): a give-up ends, and so does a pending restart
     /// (the server runs again); the window starts over. A new run: whatever ran before is not looked at any more (a
     /// Restart's stop and start can both end between two looks).
