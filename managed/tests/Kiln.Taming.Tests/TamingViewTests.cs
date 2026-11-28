@@ -125,7 +125,8 @@ public sealed class TamingViewTests
         var tokens = new Queue<ulong>([11, 22]);
         var pub = new TamingViewPublisher { NewToken = () => tokens.Dequeue() };
         var sent = new List<TamingOwnerView>();
-        pub.Step([(f.A, 5)], f.Engine.ViewsOf, 1, 100, (o, b) => { sent.Add(TamingViewCodec.Read(b, out var err)!); return true; }, _ => false);
+        pub.Step([(f.A, 5)], _ => throw new InvalidOperationException("built a view for a peer without kiln:taming"),
+            1, 100, (o, b) => { sent.Add(TamingViewCodec.Read(b, out var err)!); return true; }, _ => false);
         Assert.Empty(sent);
         pub.Step([(f.A, 5)], f.Engine.ViewsOf, 1, 101, (o, b) => { sent.Add(TamingViewCodec.Read(b, out var err)!); return true; });
         pub.Step([(f.A, 9)], f.Engine.ViewsOf, 1, 103, (o, b) => { sent.Add(TamingViewCodec.Read(b, out var err)!); return true; });

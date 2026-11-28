@@ -307,11 +307,11 @@ internal sealed class TamingViewPublisher
         {
             var key = owner with { Entity = EntityRef.None };
             seen.Add(key);
+            if (reachable is not null && !reachable(owner)) continue;
             var attempts = attemptsOf(owner);
             _links.TryGetValue(key, out var l);
             if (attempts.Count == 0 && (l is null || l.Empty)) continue;   // nothing runs and nothing to clear
             if (l is null || l.Join != session) _links[key] = l = new Link { Join = session, Token = NewToken() };
-            if (reachable is not null && !reachable(owner)) continue;
             var list = attempts.Take(TamingViewCodec.MaxAttempts).Select(a => a.Spent.Count > TamingViewCodec.MaxSpent ? a with { Spent = a.Spent.Take(TamingViewCodec.MaxSpent).ToArray() } : a).ToList();
             byte[] body;
             try { body = TamingViewCodec.Write(new TamingOwnerView(epoch, l.Token, 0, list)); }
