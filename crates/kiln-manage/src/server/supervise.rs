@@ -585,6 +585,237 @@ pub fn update_outcome(now: i64, r: &Result<Option<String>>) -> Outcome {
     }
 }
 
+// ---------------------------------------------------------------- the driver (launcher, kilnctl supervise)
+
+/// One server a supervisor watches: its instance, the decisions, this run. The launcher keeps one per server it
+/// started (or found running with its own state file); `kilnctl supervise` has one.
+#[derive(Debug, Clone)]
+pub struct Supervised {
+    pub instance: super::instance::ServerInstance,
+    pub watch: Watch,
+    /// "launcher" or "supervise".
+    pub via: String,
+    pub run_id: Option<String>,
+    /// When this run started (markers, shutdown lines and crash reports count from here).
+    pub run_started: Option<std::time::SystemTime>,
+    last_beat: i64,
+    last_written: Option<(String, usize, Option<u32>)>,
+}
+
+impl Supervised {
+    pub fn new(instance: super::instance::ServerInstance, via: &str) -> Supervised {
+        Supervised { instance, watch: Watch::new(), via: via.into(), run_id: None, run_started: None, last_beat: i64::MIN, last_written: None }
+    }
+
+    fn dir(&self) -> Option<&Path> {
+        self.instance.dir.as_deref()
+    }
+
+    /// Before any start of this server through the supervisor (the launcher's Start, the supervisor's restart): a new
+    /// run id in the start's environment (KILN_RUN_ID, KILN_RESTART=<via>).
+    pub fn begin_run(&mut self) -> Option<String> {
+        let dir = self.dir()?.to_path_buf();
+        let id = begin_run(&dir, &self.instance.id, &self.via);
+        self.run_id = Some(id.clone());
+        self.run_started = Some(std::time::SystemTime::now() - std::time::Duration::from_secs(1));
+        Some(id)
+    }
+
+    /// Takes over a server that runs with this supervisor's state file (a launcher started again while its servers
+    /// kept running): its run id and pid from the file. False when the file is another supervisor's or another run's.
+    pub fn adopt(&mut self, now: i64) -> bool {
+        let (Some(dir), Some(pid)) = (self.dir().map(Path::to_path_buf), super::run::pid(&self.instance)) else { return false };
+        let Some(st) = read_state(&dir) else { return false };
+        if st.via != self.via || st.pid != Some(pid) || st.run_id.is_none() {
+            return false;
+        }
+        self.run_id = st.run_id;
+        self.run_started = crate::proc::start_time(pid);
+        self.watch.running(now, pid, super::run::world_up(&self.instance));
+        self.watch.last_exit = st.last_exit;
+        self.watch.last_restart = st.last_restart;
+        self.watch.last_update = st.last_update;
+        self.watch.log = st.log;
+        self.watch.note(now, format!("{} watches it again (pid {pid})", self.via));
+        true
+    }
+
+    /// What there is to see once the process is gone.
+    pub fn seen(&self) -> ExitSeen {
+        let Some(dir) = self.dir() else { return ExitSeen::default() };
+        let since = self.run_started.unwrap_or(std::time::UNIX_EPOCH);
+        ExitSeen {
+            marker: self.run_id.as_deref().and_then(|id| super::run::take_restart_request(dir, id, since)),
+            shutdown_logged: super::run::log_path(&self.instance).is_ok_and(|g| shutdown_logged(&g, &dir.join("kiln/logs/kiln.log"), since)),
+            crash_report: crash_report_since(dir, since),
+            elsewhere: systemd_owner(&self.instance),
+        }
+    }
+
+    /// One look (every few seconds): the process, then what is due. Writes the state file when something changed and
+    /// at least every HEARTBEAT_EVERY_S s while there is something to watch.
+    pub fn poll(&mut self, now: i64) -> Option<Action> {
+        let dir = self.dir()?.to_path_buf();
+        let (cfg, cfg_err) = SupervisorConfig::read(&dir);
+        match super::run::pid(&self.instance) {
+            Some(p) => {
+                let up = self.watch.world_ran() && self.watch.pid == Some(p) || super::run::world_up(&self.instance);
+                self.watch.running(now, p, up);
+            }
+            None if self.watch.phase == Phase::Running => {
+                let seen = self.seen();
+                self.watch.exited(now, &seen, &cfg);
+            }
+            None => {}
+        }
+        let due = self.watch.due(now);
+        self.beat(now, &cfg, cfg_err.as_deref());
+        due
+    }
+
+    /// Writes the state file when it changed or the heartbeat is due (not for a server nobody watches any more).
+    pub fn beat(&mut self, now: i64, cfg: &SupervisorConfig, cfg_err: Option<&str>) {
+        let Some(dir) = self.dir().map(Path::to_path_buf) else { return };
+        let key = (self.watch.phase.word().to_string(), self.watch.log.len(), self.watch.pid);
+        let changed = self.last_written.as_ref() != Some(&key);
+        let watching = !matches!(self.watch.phase, Phase::Idle | Phase::GaveUp { .. });
+        if !changed && !(watching && now - self.last_beat >= HEARTBEAT_EVERY_S) {
+            return;
+        }
+        let st = self.watch.state(now, &self.via, self.run_id.as_deref(), cfg, cfg_err, &super::steamcmd::program_label());
+        if write_state(&dir, &st).is_ok() {
+            self.last_beat = now;
+            self.last_written = Some(key);
+        }
+    }
+
+    /// The settings the supervisor uses now.
+    pub fn config(&self) -> SupervisorConfig {
+        self.dir().map(|d| SupervisorConfig::read(d).0).unwrap_or_default()
+    }
+}
+
+impl Watch {
+    /// The world of the current run was seen running.
+    pub fn world_ran(&self) -> bool {
+        self.world_ran
+    }
+}
+
+/// kilnctl's systemd unit runs this server (`kiln@<name>` active or restarting): systemd decides about restarts.
+pub fn systemd_owner(instance: &super::instance::ServerInstance) -> Option<String> {
+    if !cfg!(unix) || instance.runner != super::instance::ServerRunner::Kilnctl {
+        return None;
+    }
+    let name = instance.kilnctl.as_deref()?;
+    let unit = format!("kiln@{name}.service");
+    let out = crate::hostenv::command("systemctl").args(["--user", "is-active", &unit]).stderr(std::process::Stdio::null()).output().ok()?;
+    let state = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    matches!(state.as_str(), "active" | "activating" | "reloading" | "deactivating").then(|| format!("{unit} (systemd)"))
+}
+
+/// The supervisor's restart, after its backoff: SteamCMD first when `update` (not for a Steam install: Steam updates
+/// it; a failed update is reported and the build there starts), then the start. The caller registered the run
+/// ([`Supervised::begin_run`]) and records the result ([`Watch::restarted`]). `update_done` gets the update's outcome.
+pub fn restart_run(instance: &super::instance::ServerInstance, update: bool, progress: &mut dyn crate::task::Progress,
+                   update_done: &mut dyn FnMut(Outcome)) -> Result<super::ServerStatus> {
+    if super::run::pid(instance).is_some() {
+        return Err(Error::new(crate::ErrorCode::Conflict, format!("{} runs already", instance.id)));
+    }
+    if update {
+        let now = crate::util::now_unix();
+        if instance.runner == super::instance::ServerRunner::Steam {
+            update_done(Outcome { at: crate::util::rfc3339(now), ok: true, message: "a Steam install: Steam updates it".into() });
+        } else {
+            progress.stage("updating");
+            let dir = instance.local_dir()?.to_path_buf();
+            let r = super::steamcmd::update_quick(&dir, &mut |l: &str| {
+                if !l.trim().is_empty() {
+                    progress.report(super::steamcmd::parse_progress(l), l.trim());
+                }
+            });
+            update_done(update_outcome(crate::util::now_unix(), &r));
+        }
+    }
+    super::run::start(instance, progress)
+}
+
+/// `kilnctl supervise <server folder>`: the folder as a Windows server (its id from the folder's name).
+pub fn folder_instance(dir: &Path) -> Result<super::instance::ServerInstance> {
+    let dir = std::fs::canonicalize(dir).map_err(crate::util::io_at(dir, "opening"))?;
+    if !dir.join(super::game::EXE).is_file() {
+        return Err(Error::not_found(format!("{} has no {}", dir.display(), super::game::EXE)));
+    }
+    let base = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut id: String = base.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '-' }).take(48).collect();
+    if !id.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) {
+        id = format!("s{}", id.chars().take(47).collect::<String>());
+    }
+    let name = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| id.clone());
+    Ok(super::instance::windows_instance(&id, &name, &dir))
+}
+
+/// A stop asked for in this console (Ctrl-C, Ctrl-Break; SIGINT, SIGTERM, SIGHUP): `kilnctl supervise` stops the
+/// server with its save and ends. A Ctrl-C this process sends to the server's console (it reaches this process too)
+/// does not count.
+pub mod console_stop {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ASKED: AtomicBool = AtomicBool::new(false);
+
+    pub fn asked() -> bool {
+        ASKED.load(Ordering::SeqCst)
+    }
+
+    #[cfg(unix)]
+    extern "C" fn on_signal(_sig: libc::c_int) {
+        ASKED.store(true, Ordering::SeqCst);
+    }
+
+    #[cfg(unix)]
+    pub fn install() {
+        for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+            // SAFETY: the handler only stores into an atomic, which is async-signal-safe.
+            unsafe {
+                let mut sa: libc::sigaction = std::mem::zeroed();
+                sa.sa_sigaction = on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t;
+                libc::sigemptyset(&mut sa.sa_mask);
+                sa.sa_flags = libc::SA_RESTART;
+                libc::sigaction(sig, &sa, std::ptr::null_mut());
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    }
+
+    #[cfg(windows)]
+    unsafe extern "system" fn on_ctrl(event: u32) -> i32 {
+        // 0 Ctrl-C, 1 Ctrl-Break: handled here; the close of the window goes on to the default (the server keeps running)
+        if event <= 1 {
+            if !super::super::run::swallowing_ctrl_c() {
+                ASKED.store(true, Ordering::SeqCst);
+            }
+            return 1;
+        }
+        0
+    }
+
+    #[cfg(windows)]
+    pub fn install() {
+        // SAFETY: a static handler that only touches atomics.
+        unsafe {
+            SetConsoleCtrlHandler(Some(on_ctrl), 1);
+        }
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn install() {}
+}
+
 #[cfg(test)]
 #[path = "supervise_tests.rs"]
 mod tests;

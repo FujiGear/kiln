@@ -361,3 +361,83 @@ fn the_program_setting_is_what_an_update_runs() {
     assert_eq!(program_label(), "/opt/steam/steamcmd.sh");
     set_program(None);
 }
+
+/// A server folder with an exe that is never run, as a Windows server (no process of it exists on this machine).
+fn folder(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("km-supervise-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("logs")).unwrap();
+    std::fs::write(dir.join(crate::server::game::EXE), b"not a program").unwrap();
+    dir
+}
+
+#[test]
+fn the_driver_restarts_on_this_runs_marker_and_writes_the_state_file() {
+    let dir = folder("drv-marker");
+    let mut s = Supervised::new(folder_instance(&dir).unwrap(), "launcher");
+    let run = s.begin_run().unwrap();
+    let now = crate::util::now_unix();
+    s.watch.running(now, 4242, true); // seen running before; the process is gone now
+    std::fs::create_dir_all(admin_dir(&dir)).unwrap();
+    std::fs::write(crate::server::run::restart_marker(&dir), format!(r#"{{"format":1,"runId":"{run}","by":"Kilnwarden schedule","update":true}}"#)).unwrap();
+    assert_eq!(s.poll(now + 1), None, "the backoff first");
+    assert!(matches!(s.watch.phase, Phase::Waiting { update: true, .. }), "{:?}", s.watch.phase);
+    let st = read_state(&dir).expect("written at once");
+    assert_eq!((st.via.as_str(), st.phase.as_str(), st.run_id.as_deref()), ("launcher", "waiting", Some(run.as_str())));
+    assert!(st.next_restart.is_some());
+    assert_eq!(st.last_exit.as_ref().map(|e| e.kind.clone()), Some(ExitKind::Restart));
+    assert!(heartbeat_fresh(&st, &run, now + 2));
+    assert_eq!(s.poll(now + 11), Some(Action::Restart { update: true, reason: "restart asked for by Kilnwarden schedule".into() }));
+    end_runs(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_driver_leaves_a_stopped_server_stopped_and_ignores_another_runs_marker() {
+    let dir = folder("drv-stop");
+    let mut s = Supervised::new(folder_instance(&dir).unwrap(), "supervise");
+    s.begin_run().unwrap();
+    let now = crate::util::now_unix();
+    s.watch.running(now, 4243, true);
+    std::fs::create_dir_all(admin_dir(&dir)).unwrap();
+    std::fs::write(crate::server::run::restart_marker(&dir), r#"{"format":1,"runId":"an-earlier-run","by":"x"}"#).unwrap();
+    std::fs::write(dir.join("logs/enshrouded_server.log"), "[I 01:00:00] [app] Trigger gameflow shutdown, exit: Ctrl_C\n").unwrap();
+    assert_eq!(s.poll(now + 1), None);
+    assert_eq!(s.watch.phase, Phase::Idle);
+    assert_eq!(s.watch.last_exit.as_ref().unwrap().kind, ExitKind::Stopped);
+    assert!(!crate::server::run::restart_marker(&dir).exists(), "a stale marker is taken and dropped");
+    assert_eq!(s.poll(now + 100_000), None, "nothing later either");
+    assert_eq!(read_state(&dir).unwrap().phase, "stopped");
+    end_runs(&dir);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_driver_adopts_only_its_own_running_server() {
+    let dir = folder("drv-adopt");
+    let mut s = Supervised::new(folder_instance(&dir).unwrap(), "launcher");
+    assert!(!s.adopt(crate::util::now_unix()), "no state file, no process");
+    let st = Watch::new().state(T0, "launcher", Some("r"), &cfg(), None, "steamcmd");
+    write_state(&dir, &SupervisorState { pid: Some(1), ..st }).unwrap();
+    assert!(!s.adopt(crate::util::now_unix()), "the server does not run here");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_supervised_folder_gets_an_id_from_its_name() {
+    let base = std::env::temp_dir().join(format!("km-supervise-ids-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let d = base.join("Ember Isles (main)");
+    std::fs::create_dir_all(&d).unwrap();
+    assert!(folder_instance(&d).unwrap_err().message.contains(crate::server::game::EXE), "no server there");
+    std::fs::write(d.join(crate::server::game::EXE), b"x").unwrap();
+    let i = folder_instance(&d).unwrap();
+    assert_eq!(i.id, "ember-isles--main-");
+    assert_eq!(i.runner, crate::server::instance::ServerRunner::Windows);
+    assert_eq!(i.name, "Ember Isles (main)");
+    let d2 = base.join("_srv");
+    std::fs::create_dir_all(&d2).unwrap();
+    std::fs::write(d2.join(crate::server::game::EXE), b"x").unwrap();
+    assert_eq!(folder_instance(&d2).unwrap().id, "s_srv");
+    let _ = std::fs::remove_dir_all(&base);
+}

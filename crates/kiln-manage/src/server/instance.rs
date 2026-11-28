@@ -414,7 +414,8 @@ fn create_platform(spec: &ServerSpec, resuming: bool, progress: &mut dyn Progres
     Ok(s)
 }
 
-fn windows_instance(id: &str, name: &str, dir: &Path) -> ServerInstance {
+/// A server folder run as a Windows server (the exe started directly): a launcher record, or `kilnctl supervise`.
+pub fn windows_instance(id: &str, name: &str, dir: &Path) -> ServerInstance {
     let q = query_port_of(dir);
     ServerInstance {
         id: id.into(),

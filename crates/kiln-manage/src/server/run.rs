@@ -693,6 +693,13 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// A Ctrl-C this process sends to a server's console is on its way (it reaches this process too): a console
+/// program's own Ctrl-C handler (kilnctl supervise) ignores it.
+#[cfg(windows)]
+pub(super) fn swallowing_ctrl_c() -> bool {
+    now_ms() < SWALLOW_UNTIL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 #[cfg(windows)]
 unsafe extern "system" fn swallow_ctrl_c(event: u32) -> i32 {
     (event == 0 && now_ms() < SWALLOW_UNTIL.load(std::sync::atomic::Ordering::SeqCst)) as i32
