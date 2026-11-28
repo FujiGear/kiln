@@ -1,6 +1,57 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.31.31",
+      "date": "2026-11-28",
+      "title": "Server drag and drop, restarts and melee hits",
+      "summary": "Servers you run from the Kiln Launcher take mods by drag and drop and come back after a requested restart or a crash, and Kiln provides the framework for melee hits at high attack speed, a hosted world's own saved settings and a web panel's staged mod removal.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Drag and drop mods onto a server",
+          "text": "Drop mod archives, folders or DLLs on a launcher-managed server's Mods page, or use Add mods: Kiln shows where each mod goes in the server's folder, refuses mods the server cannot use with the reason, and can add the mod to your own profile too (thanks Genshi).",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Servers come back after restarts and crashes",
+          "text": "Kiln provides the framework for keeping a dedicated server running: the Kiln Launcher starts a server again after a restart asked for through Kiln.Admin or after a crash, with a limit, and can update the game with SteamCMD first; a plain Windows server gets the same from kilnctl supervise, and the launcher can use your own SteamCMD (thanks Genshi).",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "A web panel can remove a server mod at the next start",
+          "text": "Kiln provides the framework for a web panel (Kilnwarden 0.1.5) to stage a mod folder's removal for the next start, with one rollback, as staged updates already work.",
+          "area": "servers",
+          "gamePending": true
+        },
+        {
+          "title": "Melee hits at high attack speed",
+          "text": "Kiln provides the framework for fast swings to land: while a speed mod sets a player's melee speed above 2x, Kiln checks for hits between server ticks with the game's own weapon hitbox and damage, with an off switch for server admins (thanks to the Combat And Attack Tweaks author).",
+          "area": "api",
+          "gamePending": true
+        },
+        {
+          "title": "Mod-changed settings stay with a hosted world",
+          "text": "Kiln provides the framework for a mod's saved game settings in single player and a co-op game you host to be saved with the world itself, shown in the world settings as Custom (thanks netjunk).",
+          "area": "api",
+          "kind": "improved",
+          "gamePending": true
+        },
+        {
+          "title": "The Kiln MCP server for modding agents",
+          "text": "AI coding agents can look up Kiln's API, schemas, capabilities and releases, check a mod's files and kiln.log, and draft API requests through the Kiln MCP server, locally with kiln mcp or hosted at frostdev.io/kiln/mcp.",
+          "area": "tools",
+          "gamePending": true
+        },
+        {
+          "title": "Support Kiln, on About",
+          "text": "The launcher's About page has one line and a Support Kiln button that opens Kiln's Ko-fi page. No pop-ups, no reminders.",
+          "area": "launcher"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.31.30",
       "date": "2026-11-28",
       "title": "Settings cleanup, map names and action speed",
@@ -4163,59 +4214,8 @@
   ],
   "upcoming": [
     {
-      "version": "0.2.0-dev.31.31",
-      "status": "next",
-      "title": "Server drag and drop, restarts and melee hits",
-      "summary": "Servers you run from the Kiln Launcher take mods by drag and drop and come back after a requested restart or a crash, and Kiln provides the framework for melee hits at high attack speed, a hosted world's own saved settings and a web panel's staged mod removal.",
-      "patch": true,
-      "features": [
-        {
-          "title": "Drag and drop mods onto a server",
-          "text": "Drop mod archives, folders or DLLs on a launcher-managed server's Mods page, or use Add mods: Kiln shows where each mod goes in the server's folder, refuses mods the server cannot use with the reason, and can add the mod to your own profile too (thanks Genshi).",
-          "area": "servers",
-          "gamePending": true
-        },
-        {
-          "title": "Servers come back after restarts and crashes",
-          "text": "Kiln provides the framework for keeping a dedicated server running: the Kiln Launcher starts a server again after a restart asked for through Kiln.Admin or after a crash, with a limit, and can update the game with SteamCMD first; a plain Windows server gets the same from kilnctl supervise, and the launcher can use your own SteamCMD (thanks Genshi).",
-          "area": "servers",
-          "gamePending": true
-        },
-        {
-          "title": "A web panel can remove a server mod at the next start",
-          "text": "Kiln provides the framework for a web panel (Kilnwarden 0.1.5) to stage a mod folder's removal for the next start, with one rollback, as staged updates already work.",
-          "area": "servers",
-          "gamePending": true
-        },
-        {
-          "title": "Melee hits at high attack speed",
-          "text": "Kiln provides the framework for fast swings to land: while a speed mod sets a player's melee speed above 2x, Kiln checks for hits between server ticks with the game's own weapon hitbox and damage, with an off switch for server admins (thanks to the Combat And Attack Tweaks author).",
-          "area": "api",
-          "gamePending": true
-        },
-        {
-          "title": "Mod-changed settings stay with a hosted world",
-          "text": "Kiln provides the framework for a mod's saved game settings in single player and a co-op game you host to be saved with the world itself, shown in the world settings as Custom (thanks netjunk).",
-          "area": "api",
-          "kind": "improved",
-          "gamePending": true
-        },
-        {
-          "title": "The Kiln MCP server for modding agents",
-          "text": "AI coding agents can look up Kiln's API, schemas, capabilities and releases, check a mod's files and kiln.log, and draft API requests through the Kiln MCP server, locally with kiln mcp or hosted at frostdev.io/kiln/mcp.",
-          "area": "tools",
-          "gamePending": true
-        },
-        {
-          "title": "Support Kiln, on About",
-          "text": "The launcher's About page has one line and a Support Kiln button that opens Kiln's Ko-fi page. No pop-ups, no reminders.",
-          "area": "launcher"
-        }
-      ]
-    },
-    {
       "version": "0.2.0-dev.32",
-      "status": "planned",
+      "status": "next",
       "title": "Pets, taming and more registries",
       "summary": "Kiln makes pets and taming possible for mods, and adds registries for creatures, spells, buffs, perks, stations, skills, world rules, limits and loot.",
       "features": [
