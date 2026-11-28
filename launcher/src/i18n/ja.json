@@ -2425,6 +2425,7 @@
         "other": "{names} には新しい Kiln が必要です。"
       },
       "graphicsTool": "{name} がインストールされています（{file}）",
+      "streamlineNote": "Kiln のゲーム内オーバーレイは、これがあると自動で控えます。どちらもゲームの画面表示にフックし、一緒に使うと起動時にゲームがクラッシュしていたためです。その場合も Kiln のキー割り当てと「モッド」項目は使えますが、Kiln のウィンドウ、HUD、モッドページは表示されません。",
       "settingAsi": "Ultimate ASI Loader 用の Steam 設定",
       "notLoading": "Kiln が読み込まれていません",
       "didNotStart": "Kiln が起動しませんでした",
@@ -2715,6 +2716,7 @@
       "desktopHint": "アイコン付きで登録するので、タスクバーやドックにも Kiln のアイコンが表示されます。Kiln はこの AppImage を指すように保ちます。",
       "desktopHintFile": "アイコン付きで登録するので、タスクバーやドックにも Kiln のアイコンが表示されます。Kiln はこの AppImage を指すように保ちます。{file}",
       "desktopHintForeign": "アイコン付きで登録するので、タスクバーやドックにも Kiln のアイコンが表示されます。Kiln はこの AppImage を指すように保ちます。{file} は Kiln のものではありません。オンにすると置き換えます。",
+      "desktopHintIntegrated": "Gear Lever（または別の AppImage 統合ツール）がすでに Kiln をアプリメニューに追加しています: {file}。Kiln は 2 つ目の項目を追加しません。",
       "desktopOn": "Kiln Launcher をアプリメニューに追加しました",
       "desktopOff": "Kiln Launcher をアプリメニューから外しました"
     },
@@ -2790,9 +2792,15 @@
         "unknown": "ゲームフォルダーに別のグラフィックツールがあります（{file}）",
         "frameCap": "Kiln のフレーム上限と DLSS 設定は控えます。情報表示は引き続き使えます。",
         "frameCapUpscaler": "Kiln のフレーム上限、DLSS 設定、アップスケーラーの選択は控えます。情報表示は引き続き使えます。",
+        "overlay": "Kiln のフレーム上限、DLSS 設定、アップスケーラーの選択は控え、Kiln のオーバーレイも控えます。情報表示は「それでも Kiln のオーバーレイを描画する」がオンのときだけ表示されます。",
         "dlss": "Kiln の DLSS 設定は控えます。フレーム上限と情報表示は引き続き使えます。",
         "upscaler": "ゲームの隣に別のアップスケーラーツールのファイルがあります（{file}）",
         "upscalerOnly": "Kiln のアップスケーラーの選択は控えます。フレーム上限、DLSS 設定、情報表示は引き続き使えます。"
+      },
+      "overlayAnyway": {
+        "label": "それでも Kiln のオーバーレイを描画する（フレーム生成と併用すると起動時にクラッシュすることがあります）",
+        "hint": "次回のゲーム起動から、{tools} と一緒に Kiln のウィンドウ、HUD、モッドページが表示されます。その後ゲームが起動時に終了する場合は、これをオフにしてください。オンの間、Kiln は起動のたびに再試行します。",
+        "hintNoTool": "Kiln のオーバーレイは、起動中に終了した回の後も含め、ゲームを起動するたびに描画されます。Kiln に再び判断させるには、これをオフにしてください。"
       },
       "labels": {
         "fpsCap": "フレーム上限",
@@ -3012,6 +3020,9 @@
     "activateProfile": "ShroudForge の設定を編集するには、選択中のゲームでこのプロファイルを有効にしてください。",
     "ownFolder": "これは Kiln が置いたコピーではなく、あなた自身のフォルダーです。Kiln はここで変更した設定だけを書き換えます。",
     "none": "設定はありません。",
+    "openFile": "{file} を開く",
+    "noFileYet": "{file} はまだありません。Shroudtopia はこのプロファイルでゲームを初めて起動したとき、またはここで設定を変更したときに作成します。",
+    "notInGame": "ShroudForge が使う {file} はまだゲームの mods フォルダーにありません。このプロファイルがゲームで有効になると配置されます。",
     "titleOf": "{name} の設定",
     "title": "設定",
     "modalHint": "{kind} モッドです。変更はすぐに書き込まれ、ゲームは次回起動時に読み込みます。"
