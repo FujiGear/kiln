@@ -1,6 +1,6 @@
 # kiln.map / Kiln.Map: the world map's view, clicks, menu entries and map actions
 
-Since dev.32 (mod API 0.2.28; GitHub issue 154). A mod reacts to the game's world map on a client: it reads the map's
+Since dev.32 (mod API 0.2.29; GitHub issue 154). A mod reacts to the game's world map on a client: it reads the map's
 view (open or not, centre, zoom, screen-to-world and back), gets every click on the map with the world position and the
 Kiln marker under the cursor, adds entries to Kiln's menu at a right-click, and runs the server half of an entry as a
 **map action** with a permission check it chooses. Kiln carries the request, the sender's identity and the answer; no
