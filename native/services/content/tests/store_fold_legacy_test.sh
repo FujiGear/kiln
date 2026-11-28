@@ -24,7 +24,7 @@ sets=$(grep -c '^reset' "$out/trace-new.txt" || true)
 flushes=$(grep -c '^flush' "$out/trace-new.txt" || true)
 skipped=$(grep -c '<' "$out/trace-new.txt" || true)
 if ! cmp -s "$out/trace-legacy.txt" "$out/trace-new.txt"; then
-  diff "$out/trace-legacy.txt" "$out/trace-new.txt" | head -20
+  diff "$out/trace-legacy.txt" "$out/trace-new.txt" | head -20 || true  # head ends diff early (SIGPIPE): the verdict is the line below
   echo "store-fold-legacy-test: FAIL: the new store folds a generation-0 set differently from $legacy's"; exit 1
 fi
 standins=$(grep -c '^standin' "$out/trace-new.txt" || true)
