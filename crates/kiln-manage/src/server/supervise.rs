@@ -360,7 +360,8 @@ impl Watch {
     }
 
     /// A start made by the user or another tool (not the supervisor): a give-up ends, and so does a pending restart
-    /// (the server runs again); the window starts over.
+    /// (the server runs again); the window starts over. A new run: whatever ran before is not looked at any more (a
+    /// Restart's stop and start can both end between two looks).
     pub fn user_started(&mut self, now: i64) {
         if matches!(self.phase, Phase::GaveUp { .. } | Phase::Waiting { .. }) {
             self.note(now, "started by hand: watching it again");
@@ -369,9 +370,8 @@ impl Watch {
         self.stop_requested = false;
         self.own_run = false;
         self.world_ran = false;
-        if !matches!(self.phase, Phase::Running) {
-            self.phase = Phase::Idle;
-        }
+        self.pid = None;
+        self.phase = Phase::Idle;
     }
 
     /// The server runs as `pid`; `world_up`: its world runs.

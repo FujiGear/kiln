@@ -441,3 +441,21 @@ fn a_supervised_folder_gets_an_id_from_its_name() {
     assert_eq!(folder_instance(&d2).unwrap().id, "s_srv");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn a_restart_whose_stop_and_start_end_between_two_looks_is_no_crash() {
+    let c = cfg();
+    let mut w = Watch::new();
+    up(&mut w, T0, 7);
+    // the launcher's Restart: a stop on purpose, then its own start, before the driver looked again
+    w.deliberate(T0 + 1);
+    w.user_started(T0 + 2);
+    // the driver's next look: no process yet (the start is under way) ...
+    w.exited(T0 + 3, &crash(), &c);
+    assert_eq!(w.last_exit, None, "the old run's end is not looked at");
+    assert_eq!(w.due(T0 + 1000), None);
+    // ... then the new process
+    w.running(T0 + 6, 8, true);
+    assert_eq!(w.phase, Phase::Running);
+    assert_eq!(w.pid, Some(8));
+}
