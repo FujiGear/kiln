@@ -99,7 +99,7 @@ internal readonly struct ThreadContext
 
 /// <summary>A <c>Mod.OnRegistry</c> pass that may run off the tick (owner 2026-11-27, review of LOOT-2 finding 8). Kiln runs
 /// the GameStart pass on the game's data-stage thread, before any world tick (a tick-thread API throws there and Kiln drops
-/// the mod's GameStart edits), and a WorldLoad pass re-authored on request (<c>Registry.Reauthor</c>) on a worker thread of
+/// the mod's GameStart edits), and a WorldLoad pass re-authored on request (<c>Registries.Reauthor</c>) on a worker thread of
 /// Kiln's (Kiln then moves that mod's re-authored passes to the world tick). ModLoad, HotReload and a world's own WorldLoad
 /// pass run on the world's thread. <see cref="Points"/>: the entry points (RegistryEntryPoint bits) the code may run at.</summary>
 internal sealed class RegistryPass
@@ -118,7 +118,7 @@ internal sealed class RegistryPass
 
     public int Points { get; }
 
-    /// <summary>The mod calls Registry.Reauthor somewhere in its compilation: its WorldLoad pass may be re-authored.</summary>
+    /// <summary>The mod calls Registries.Reauthor somewhere in its compilation: its WorldLoad pass may be re-authored.</summary>
     public bool Reauthor { get; }
 
     /// <summary>The points of <see cref="Points"/> that run off the tick.</summary>
@@ -128,10 +128,10 @@ internal sealed class RegistryPass
 
     /// <summary>Completes "this OnRegistry pass may run off it: ...".</summary>
     public string Where => (OffTick & GameStart) != 0 && (OffTick & WorldLoad) != 0
-        ? "at GameStart it runs on the game's data-stage thread, before the first world tick, and a WorldLoad pass re-authored by Registry.Reauthor runs on a worker thread of Kiln's"
+        ? "at GameStart it runs on the game's data-stage thread, before the first world tick, and a WorldLoad pass re-authored by Registries.Reauthor runs on a worker thread of Kiln's"
         : (OffTick & GameStart) != 0
             ? "at GameStart it runs on the game's data-stage thread, before the first world tick"
-            : "a WorldLoad pass re-authored by Registry.Reauthor runs on a worker thread of Kiln's";
+            : "a WorldLoad pass re-authored by Registries.Reauthor runs on a worker thread of Kiln's";
 
     /// <summary>What Kiln does at run time, and what to do instead.</summary>
     public string Hint
@@ -140,12 +140,12 @@ internal sealed class RegistryPass
         {
             if ((OffTick & GameStart) == 0)
                 return "Kiln then moves this mod's re-authored passes to the world tick at run time (slower): read game state before " +
-                       "Registry.Reauthor and keep it in the mod";
+                       "Registries.Reauthor and keep it in the mod";
             if ((OffTick & WorldLoad) == 0)
                 return "the call throws there and Kiln drops the mod's GameStart edits: make edits that need game state at a later " +
                        "point ([RegistryEntryPoints] WorldLoad or ModLoad) and check context.EntryPoint";
             return "at GameStart the call throws and Kiln drops the mod's GameStart edits, and in a re-authored pass Kiln moves this " +
-                   "mod's re-authored passes to the world tick at run time (slower): read game state before Registry.Reauthor and keep " +
+                   "mod's re-authored passes to the world tick at run time (slower): read game state before Registries.Reauthor and keep " +
                    "it in the mod, and check context.EntryPoint for edits that need game state";
         }
     }
@@ -278,10 +278,11 @@ internal sealed class ThreadClassifier
         return _types = list;
     }
 
-    // 0: not looked for yet; 1: the compilation never calls Registry.Reauthor; 2: it does
+    // 0: not looked for yet; 1: the compilation never calls Registries.Reauthor; 2: it does
     private int _reauthor;
 
-    /// <summary>Whether the compilation calls (or hands out) <c>Kiln.Registry.Registry.Reauthor</c> anywhere.</summary>
+    /// <summary>Whether the compilation calls (or hands out) <c>Kiln.Registry.Registries.Reauthor</c> anywhere (the entry class
+    /// since 0.2.0-dev.32; its older name <c>Registry</c> forwards dev.31's members, which had no Reauthor).</summary>
     private bool CallsReauthor(CancellationToken ct)
     {
         var known = Volatile.Read(ref _reauthor);
@@ -296,7 +297,7 @@ internal sealed class ThreadClassifier
             foreach (var id in ids)
             {
                 var info = model.GetSymbolInfo(id, ct);
-                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { Name: "Reauthor" } s && IsKilnType(s.ContainingType, "Registry.Registry"))
+                if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol { Name: "Reauthor" } s && IsEntryClass(s.ContainingType))
                 {
                     found = true;
                     break;
@@ -307,6 +308,11 @@ internal sealed class ThreadClassifier
         Volatile.Write(ref _reauthor, found ? 2 : 1);
         return found;
     }
+
+    /// <summary>Kiln.Registry's static entry class: <c>Registries</c> (0.2.0-dev.32), or <c>Registry</c>, the forwarder of dev.31's
+    /// members. Its Change and Read take lambdas Kiln runs later on the world tick, never in the pass (TM2: the analyzer keyed on
+    /// Registry only, so beta 1's Registries.Change looked like a stage callback and Registries.Reauthor like no call).</summary>
+    private static bool IsEntryClass(ITypeSymbol? type) => IsKilnType(type, "Registry.Registries") || IsKilnType(type, "Registry.Registry");
 
     /// <summary>A lambda handed to the stage's own callbacks (RegistryStage.Add/Alter/Final, an entry list's Alter/Final,
     /// AddLike's configure, a list's RemoveWhere): it runs at once, in its pass. The pass's thread there, when the code around
@@ -320,7 +326,7 @@ internal sealed class ThreadClassifier
         var info = model.GetSymbolInfo(call, ct);
         if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is not IMethodSymbol target) return null;
         target = target.ReducedFrom ?? target;
-        if (target.ContainingAssembly?.Name != "Kiln.Registry" || IsKilnType(target.ContainingType, "Registry.Registry")) return null;
+        if (target.ContainingAssembly?.Name != "Kiln.Registry" || IsEntryClass(target.ContainingType)) return null;
         if (OuterFunction(f) is not { } outer) return null;
         var outerEntry = EntryContext(outer, model, ct, visiting);
         var at = ThreadContext.Flows(outerEntry.Kind) ? FlowAt(outer, f, outerEntry, model, ct, visiting) : outerEntry;

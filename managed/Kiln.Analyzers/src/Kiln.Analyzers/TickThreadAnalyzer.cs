@@ -26,7 +26,7 @@ public sealed class TickThreadAnalyzer : DiagnosticAnalyzer
         {
             if (start.Compilation.GetTypeByMetadataName("Kiln.Scheduler") is null) return;  // not a Kiln mod
             var cache = new KilnApis.Cache();
-            // registryPasses: Mod.OnRegistry at GameStart, or of a mod that calls Registry.Reauthor, runs off the tick (owner 2026-11-27)
+            // registryPasses: Mod.OnRegistry at GameStart, or of a mod that calls Registries.Reauthor, runs off the tick (owner 2026-11-27)
             var classifier = new ThreadClassifier(start.Compilation, registryPasses: true);
             start.RegisterOperationAction(ctx =>
             {

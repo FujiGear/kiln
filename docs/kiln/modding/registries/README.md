@@ -455,7 +455,7 @@ edits) lands in a few milliseconds where it took 0.5 s (and 0.6 to 2.1 s on a lo
   then on runs that mod's re-authored passes on the tick (slower: the pass's own time is on the tick again; kiln.log says so
   once). APIs marked `[AnyThread]` are fine (`Players.All`, `Progression.Get`: the last snapshot off the tick). The
   world-load pass itself still runs on the world thread, as before. At build time KILN101 warns about such a call in
-  `OnRegistry` of a mod that calls `Registry.Reauthor`, and in a GameStart pass, which runs before the first world tick
+  `OnRegistry` of a mod that calls `Registries.Reauthor`, and in a GameStart pass, which runs before the first world tick
   ([analyzers.md](../analyzers.md#where-code-runs-kiln101-kiln105); since 0.2.0-dev.32).
 - The pass reads the registry as it is when it starts. If the registry moves before its turn lands (another mod's change, a
   data pack, a world's end, or only what its edits bind to: a drop table the game loads meanwhile), Kiln drops that turn and

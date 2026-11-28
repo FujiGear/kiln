@@ -247,11 +247,11 @@ early returns, `try`/`catch`/`finally`, `using`):
 ([registries/README.md](registries/README.md)). Two of them run off the tick:
 - **GameStart** (also the default: a real override without `[RegistryEntryPoints]`): the game's data-stage thread, before
   the first world tick. A tick-thread API throws there, and Kiln drops the mod's GameStart edits.
-- **a WorldLoad pass re-authored by `Registry.Reauthor`**: a worker thread of Kiln's. Kiln notices the refusal, never lands
+- **a WorldLoad pass re-authored by `Registries.Reauthor`**: a worker thread of Kiln's. Kiln notices the refusal, never lands
   that pass, and from then on runs the mod's re-authored passes on the world tick, which is slower.
 
 So KILN101 treats the override as off the tick when the mod declares GameStart, or declares WorldLoad and calls
-`Kiln.Registry.Registry.Reauthor` anywhere in its compilation. The points are those of every concrete mod type whose
+`Kiln.Registry.Registries.Reauthor` anywhere in its compilation. The points are those of every concrete mod type whose
 `OnRegistry` the override is (an inherited override takes the subclass's `[RegistryEntryPoints]`).
 - Checks of `context.EntryPoint` around a call narrow the points it runs at: the branch of an `if`, `?:`, `&&`, `||` or
   `switch` section, and an earlier `if (...) return;` (or `throw`, `break`, `continue`) in the same block. A call that only
@@ -332,17 +332,17 @@ the message says where it runs and what Kiln does at run time.
 [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
 public sealed class Leveler : Mod
 {
-    int _level;                                        // read in a tick handler, before Registry.Reauthor
-    public override void OnLoad() => Context.Tick.Pre += (in TickInfo t) => { if (LevelChanged()) Registry.Reauthor(RegistryEntryPoint.WorldLoad); };
+    int _level;                                        // read in a tick handler, before Registries.Reauthor
+    public override void OnLoad() => Context.Tick.Pre += (in TickInfo t) => { if (LevelChanged()) Registries.Reauthor(); };
     public override void OnRegistry(RegistryContext context)
     {
         Chat.Broadcast("loot re-levelled");            // KILN101: ... this OnRegistry pass may run off it: a WorldLoad pass
-                                                       // re-authored by Registry.Reauthor runs on a worker thread of Kiln's; ...
-        Registry.For(context).Alter(view => Apply(view, _level));   // fine: the level kept in the mod
+                                                       // re-authored by Registries.Reauthor runs on a worker thread of Kiln's; ...
+        Registries.For(context).Alter(stage => Apply(stage, _level));   // fine: the level kept in the mod
     }
 }
 ```
-**Fix.** Read game state outside the pass (in `OnLoad`, a tick or event handler, before asking for `Registry.Reauthor`),
+**Fix.** Read game state outside the pass (in `OnLoad`, a tick or event handler, before asking for `Registries.Reauthor`),
 keep it in a field, and read the field in the pass. At GameStart there is no world yet: make edits that need game state at a
 later point (`[RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]` or `ModLoad`) and check `context.EntryPoint`. There is
 no code fix here: work posted with `Scheduler.Post` from a pass runs after it, outside it.
