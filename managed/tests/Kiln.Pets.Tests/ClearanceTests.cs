@@ -134,69 +134,74 @@ public sealed class ClearanceTests : IDisposable
     /// <summary>The game creatures Kiln calibrated (tools/pets-clearance, gate C6, on a dedicated lab server): the creature, its
     /// scale, its body as measured (walker radius and height, collider width and height) and the pair that passed and vouches
     /// for the body (no gap or headroom one cell narrower or lower than it left unmeasured). Spider Mama, the Vukah Bonehunter
-    /// and the Drak'Dal Hunter (2 m wide) stalled in the 1.5 m gap HorizontalSpace 0.5 takes, so they walk open ground only.</summary>
+    /// and the Drak'Dal Hunter (2 m wide) stalled in the 1.5 m gap HorizontalSpace 0.5 takes, so they walk open ground only.
+    /// PETS-4 (owner 11-28): the 1 m wide bodies walk the 1 m gaps HorizontalSpace 0 finds (it never finds a 0.5 m one), and
+    /// the beasts up to 1.5 m tall walk under the 1.5 m ceilings VerticalSpace 1.5 finds; the scale 1.5 profiles were not
+    /// measured again.</summary>
     public static TheoryData<string, double, double, double, double, double, double, double> Calibrated => new()
     {
-        { "game:enemy_vukah_melee", 1, 0, 2, 1, 2, 0.5, 2 },
-        { "game:enemy_lizardpeopledrak03_elite_melee", 1, 0, 2, 1, 2, 0.5, 2 },
-        { "game:enemy_fogger_soldier01", 1, 0, 2, 1, 2, 0.5, 2 },
-        { "game:enemy_fog_predator", 1, 0, 2, 1, 2, 0.5, 2 },
-        { "game:enemy_vukah_melee_elite_armored", 1, 0, 2, 1, 2.5, 0.5, 3 },
-        { "game:enemy_vukah_melee_elite_unarmored_wip", 1, 0, 2, 1, 2.5, 0.5, 3 },
-        { "game:base_enemy_vukah_melee_elite_hookpte", 1, 0, 2, 1, 2.5, 0.5, 3 },
-        { "game:enemy_wildbeast_wolf_earlygame", 1, 0, 2, 1, 1, 0.5, 2 },
+        { "game:enemy_vukah_melee", 1, 0, 2, 1, 2, 0, 2 },
+        { "game:enemy_lizardpeopledrak03_elite_melee", 1, 0, 2, 1, 2, 0, 2 },
+        { "game:enemy_fogger_soldier01", 1, 0, 2, 1, 2, 0, 2 },
+        { "game:enemy_fog_predator", 1, 0, 2, 1, 2, 0, 2 },
+        { "game:enemy_vukah_melee_elite_armored", 1, 0, 2, 1, 2.5, 0, 3 },
+        { "game:enemy_vukah_melee_elite_unarmored_wip", 1, 0, 2, 1, 2.5, 0, 3 },
+        { "game:base_enemy_vukah_melee_elite_hookpte", 1, 0, 2, 1, 2.5, 0, 3 },
+        { "game:enemy_wildbeast_wolf_earlygame", 1, 0, 2, 1, 1, 0, 1.5 },
         { "game:enemy_wildbeast_wolf_earlygame", 1.5, 0, 2, 1, 1, 2, 3 },
-        { "game:enemy_wildbeast_wolf_hook_ag2", 1, 0, 2, 1, 1, 0.5, 2 },
-        { "game:enemy_wildbeast_boar", 1, 0, 2, 1, 1, 0.5, 2 },
+        { "game:enemy_wildbeast_wolf_hook_ag2", 1, 0, 2, 1, 1, 0, 1.5 },
+        { "game:enemy_wildbeast_boar", 1, 0, 2, 1, 1, 0, 1.5 },
         { "game:enemy_wildbeast_boar", 1.5, 0, 2, 1, 1, 0.5, 3 },
-        { "game:enemy_fogger_wildbeast_infestedboar", 1, 0, 2, 1, 1.5, 0.5, 2 },
-        { "game:enemy_wildbeast_sabertooth", 1, 0, 2, 1, 1, 0.5, 2 },
-        { "game:enemy_scavenger_hound", 1, 0, 2, 1, 1, 0.5, 2 },
+        { "game:enemy_fogger_wildbeast_infestedboar", 1, 0, 2, 1, 1.5, 0, 1.5 },
+        { "game:enemy_wildbeast_sabertooth", 1, 0, 2, 1, 1, 0, 1.5 },
+        { "game:enemy_scavenger_hound", 1, 0, 2, 1, 1, 0, 1.5 },
         { "game:enemy_scavenger_hound", 1.5, 0, 2, 1, 1, 0.5, 2 },
-        { "game:enemy_skeleton_hound", 1, 0, 2, 1, 1, 0.5, 2 },
-        { "game:enemy_wildbeast_spiderant_melee", 1, 0, 2, 1, 1, 0.5, 2 },
+        { "game:enemy_skeleton_hound", 1, 0, 2, 1, 1, 0, 1.5 },
+        { "game:enemy_wildbeast_spiderant_melee", 1, 0, 2, 1, 1, 0, 1.5 },
         { "game:enemy_wildbeast_spiderant_huge_hookpte", 1, 0, 2, 2, 2, 2, 3 },
         { "game:enemy_vukah_ranger_elite_hive_tyrant", 1, 0, 2, 2, 2, 2, 3 },
         { "game:enemy_lizardpeopledrak02_ranger", 1, 0, 2, 2, 2, 2, 3 },
-        { "game:enemy_wildbeast_rat_hook", 1, 0, 2, 0.75, 0.75, 0.5, 2 },
-        { "game:enemy_wildbeast_rat_coldheights_variation_hook", 1, 0, 2, 0.75, 0.75, 0.5, 2 },
+        { "game:enemy_wildbeast_rat_hook", 1, 0, 2, 0.75, 0.75, 0, 1.5 },
+        { "game:enemy_wildbeast_rat_coldheights_variation_hook", 1, 0, 2, 0.75, 0.75, 0, 1.5 },
     };
 
     /// <summary>The game's wildlife and farm creatures Kiln calibrated (PETS-3, the same gate on a dedicated lab server; they
     /// have no enemy AI, so no native walk to compare with): the tameable animals (dogs, cats, goats, the capybara, bunnies,
     /// the cat-deer, turkeys and desert birds, the yak) and the farm babies. Their bodies are small (0.3 to 1 m wide, at most
-    /// 1.6 m tall); none stalls in the 1.5 m or 2 m gaps HorizontalSpace 0.5 takes. VerticalSpace 1 also walks the shortest
-    /// under a 1 m ceiling, but no fixture measured a 0.5 m one, so it vouches for none of them: VerticalSpace 2.</summary>
+    /// 1.6 m tall). PETS-4 (owner 11-28) measured them again on the low course: every one walks the 1 m gaps
+    /// HorizontalSpace 0 finds; those 1 m tall or less (cats, bunnies, farm babies) walk under the 1 m ceilings
+    /// VerticalSpace 1 finds, now that VerticalSpace 1 refused the 0.5 m one; those up to 1.5 m under 1.5 m ceilings; the
+    /// 1.6 m yak baby keeps VerticalSpace 2.</summary>
     public static TheoryData<string, double, double, double, double, double, double, double> CalibratedWildlife => new()
     {
-        { "game:animal_wildlife_dog_05_white_ag2", 1, 0, 2, 0.4, 1.2, 0.5, 2 },
-        { "game:animal_wildlife_dog_01_bright_ag2", 1, 0, 2, 0.4, 1.2, 0.5, 2 },
-        { "game:animal_wildlife_dog_03_dark_ag2", 1, 0, 2, 0.4, 1.2, 0.5, 2 },
-        { "game:animal_wildlife_cat_01_black_ag2", 1, 0, 2, 0.35, 0.8, 0.5, 2 },
-        { "game:animal_wildlife_cat_02_striped_ag2", 1, 0, 2, 0.35, 0.8, 0.5, 2 },
-        { "game:animal_wildlife_cat_03_bright_ag2", 1, 0, 2, 0.35, 0.8, 0.5, 2 },
-        { "game:animal_wildlife_t1_goat_ag2", 1, 0, 2, 0.3, 1.4, 0.5, 2 },
-        { "game:animal_wildlife_t5_goat_coldheights_variation_mountaingoat", 1, 0, 2, 0.3, 1.4, 0.5, 2 },
-        { "game:animal_wildlife_t6_capybara_ag2", 1, 0, 2, 0.3, 1.4, 0.5, 2 },
-        { "game:animal_wildlife_t2_bunny_ag2", 1, 0, 2, 0.3, 1, 0.5, 2 },
-        { "game:base_animal_wildlife_t2_bunny_ag2", 1, 0, 2, 0.3, 1, 0.5, 2 },
-        { "game:placement_helper_t2_animal_farm_bunny", 1, 0, 2, 0.3, 1, 0.5, 2 },
-        { "game:animal_wildlife_t3_bird_turkey_ag2", 1, 0, 2, 0.5, 1.5, 0.5, 2 },
-        { "game:animal_wildlife_t4_bird_desert_ag2", 1, 0, 2, 0.5, 1.5, 0.5, 2 },
-        { "game:placement_helper_t3_animal_farm_turkey", 1, 0, 2, 0.5, 1.5, 0.5, 2 },
-        { "game:animal_wildlife_t2_catdeer_ag2", 1, 0, 2, 0.5, 1.4, 0.5, 2 },
-        { "game:placement_helper_t2_animal_farm_catdeer", 1, 0, 2, 0.5, 1.4, 0.5, 2 },
-        { "game:animal_wildlife_t5_yak_ag2", 1, 1, 2, 1, 1.3, 0.5, 2 },
-        { "game:placement_helper_t5_animal_farm_yak", 1, 1, 2, 1, 1.3, 0.5, 2 },
-        { "game:animal_baby_t1_goat", 1, 0, 2, 0.4, 1, 0.5, 2 },
-        { "game:animal_baby_t3_turkey", 1, 0, 2, 0.4, 1, 0.5, 2 },
-        { "game:animal_baby_t4_bird_desert", 1, 0, 2, 0.4, 1, 0.5, 2 },
-        { "game:animal_baby_t5_mountaingoat", 1, 0, 2, 0.4, 1, 0.5, 2 },
-        { "game:animal_baby_t2_bunny", 1, 0, 2, 0.3, 0.7, 0.5, 2 },
-        { "game:animal_baby_t2_catdeer", 1, 0, 2, 0.4, 1.25, 0.5, 2 },
-        { "game:animal_baby_t5_yak", 1, 0, 2, 0.3, 1.6, 0.5, 2 },
-        { "game:animal_baby_t6_capybara", 1, 0, 2, 0.3, 1.25, 0.5, 2 },
-        { "game:animal_baby_t4_sanddigger", 1, 0, 2, 1, 1, 0.5, 2 },
+        { "game:animal_wildlife_dog_05_white_ag2", 1, 0, 2, 0.4, 1.2, 0, 1.5 },
+        { "game:animal_wildlife_dog_01_bright_ag2", 1, 0, 2, 0.4, 1.2, 0, 1.5 },
+        { "game:animal_wildlife_dog_03_dark_ag2", 1, 0, 2, 0.4, 1.2, 0, 1.5 },
+        { "game:animal_wildlife_cat_01_black_ag2", 1, 0, 2, 0.35, 0.8, 0, 1 },
+        { "game:animal_wildlife_cat_02_striped_ag2", 1, 0, 2, 0.35, 0.8, 0, 1 },
+        { "game:animal_wildlife_cat_03_bright_ag2", 1, 0, 2, 0.35, 0.8, 0, 1 },
+        { "game:animal_wildlife_t1_goat_ag2", 1, 0, 2, 0.3, 1.4, 0, 1.5 },
+        { "game:animal_wildlife_t5_goat_coldheights_variation_mountaingoat", 1, 0, 2, 0.3, 1.4, 0, 1.5 },
+        { "game:animal_wildlife_t6_capybara_ag2", 1, 0, 2, 0.3, 1.4, 0, 1.5 },
+        { "game:animal_wildlife_t2_bunny_ag2", 1, 0, 2, 0.3, 1, 0, 1 },
+        { "game:base_animal_wildlife_t2_bunny_ag2", 1, 0, 2, 0.3, 1, 0, 1 },
+        { "game:placement_helper_t2_animal_farm_bunny", 1, 0, 2, 0.3, 1, 0, 1 },
+        { "game:animal_wildlife_t3_bird_turkey_ag2", 1, 0, 2, 0.5, 1.5, 0, 1.5 },
+        { "game:animal_wildlife_t4_bird_desert_ag2", 1, 0, 2, 0.5, 1.5, 0, 1.5 },
+        { "game:placement_helper_t3_animal_farm_turkey", 1, 0, 2, 0.5, 1.5, 0, 1.5 },
+        { "game:animal_wildlife_t2_catdeer_ag2", 1, 0, 2, 0.5, 1.4, 0, 1.5 },
+        { "game:placement_helper_t2_animal_farm_catdeer", 1, 0, 2, 0.5, 1.4, 0, 1.5 },
+        { "game:animal_wildlife_t5_yak_ag2", 1, 1, 2, 1, 1.3, 0, 1.5 },
+        { "game:placement_helper_t5_animal_farm_yak", 1, 1, 2, 1, 1.3, 0, 1.5 },
+        { "game:animal_baby_t1_goat", 1, 0, 2, 0.4, 1, 0, 1 },
+        { "game:animal_baby_t3_turkey", 1, 0, 2, 0.4, 1, 0, 1 },
+        { "game:animal_baby_t4_bird_desert", 1, 0, 2, 0.4, 1, 0, 1 },
+        { "game:animal_baby_t5_mountaingoat", 1, 0, 2, 0.4, 1, 0, 1 },
+        { "game:animal_baby_t2_bunny", 1, 0, 2, 0.3, 0.7, 0, 1 },
+        { "game:animal_baby_t2_catdeer", 1, 0, 2, 0.4, 1.25, 0, 1.5 },
+        { "game:animal_baby_t5_yak", 1, 0, 2, 0.3, 1.6, 0, 2 },
+        { "game:animal_baby_t6_capybara", 1, 0, 2, 0.3, 1.25, 0, 1.5 },
+        { "game:animal_baby_t4_sanddigger", 1, 0, 2, 1, 1, 0, 1.5 },
     };
 
     [Theory]
@@ -225,29 +230,29 @@ public sealed class ClearanceTests : IDisposable
     }
 
     /// <summary>The bodies Kiln ships a body profile for (scale 1, game build 1287369): three or more walking creatures with
-    /// the body calibrated, every one with the pair (collider 1 x 2: 300 of the game's walking enemy templates; 1 x 1: 31;
-    /// 2 x 2: 8; 1 x 2.5: 3).</summary>
+    /// the body calibrated, the best pair every one of them passes (collider 1 x 2: 300 of the game's walking enemy templates;
+    /// 1 x 1: 31; 2 x 2: 8; 1 x 2.5: 3).</summary>
     public static TheoryData<double, double, double, double, double, double> CalibratedBodies => new()
     {
-        { 0, 2, 1, 2, 0.5, 2 },
-        { 0, 2, 1, 1, 0.5, 2 },
-        { 0, 2, 1, 2.5, 0.5, 3 },
+        { 0, 2, 1, 2, 0, 2 },
+        { 0, 2, 1, 1, 0, 1.5 },
+        { 0, 2, 1, 2.5, 0, 3 },
         { 0, 2, 2, 2, 2, 3 },
     };
 
-    /// <summary>The wildlife and farm bodies Kiln ships a body profile for (PETS-3, scale 1, game build 1287369), three or
-    /// more creatures of each calibrated: the dogs' 0.4 x 1.2 (10 templates: the five wild dogs and their placement
+    /// <summary>The wildlife and farm bodies Kiln ships a body profile for (PETS-3, PETS-4; scale 1, game build 1287369), three
+    /// or more creatures of each calibrated: the dogs' 0.4 x 1.2 (10 templates: the five wild dogs and their placement
     /// helpers), the cats' 0.35 x 0.8 (6), the goats' and the capybara's 0.3 x 1.4 (6), the bunnies' 0.3 x 1 (3), the
     /// turkey's and the desert bird's 0.5 x 1.5 (4), the farm babies' 0.4 x 1 (4). The 1 x 1 and 1 x 2 enemy body profiles
     /// cover the wildlife and farm templates with those bodies too (the farm sand digger baby, calibrated, agreed).</summary>
     public static TheoryData<double, double, double, double, double, double> CalibratedWildlifeBodies => new()
     {
-        { 0, 2, 0.4, 1.2, 0.5, 2 },
-        { 0, 2, 0.35, 0.8, 0.5, 2 },
-        { 0, 2, 0.3, 1.4, 0.5, 2 },
-        { 0, 2, 0.3, 1, 0.5, 2 },
-        { 0, 2, 0.5, 1.5, 0.5, 2 },
-        { 0, 2, 0.4, 1, 0.5, 2 },
+        { 0, 2, 0.4, 1.2, 0, 1.5 },
+        { 0, 2, 0.35, 0.8, 0, 1 },
+        { 0, 2, 0.3, 1.4, 0, 1.5 },
+        { 0, 2, 0.3, 1, 0, 1 },
+        { 0, 2, 0.5, 1.5, 0, 1.5 },
+        { 0, 2, 0.4, 1, 0, 1 },
     };
 
     [Theory]
@@ -292,7 +297,7 @@ public sealed class ClearanceTests : IDisposable
         var body = new PetClearanceBody(0, 2, 0.3, 1) { TemplateScale = 1.4, Walker = false };
         PetClearance.BodyOf = _ => body;
         var def = new PetDefinition { Id = "mod-a:pet", Creature = "game:animal_wildlife_bunny_coldheights_variation" };
-        Assert.Equal(new PetClearanceProfile(0.5, 2), PetClearance.For(def, out var why));
+        Assert.Equal(new PetClearanceProfile(0, 1.5), PetClearance.For(def, out var why));   // 1.4 m tall at its own scale (PETS-4)
         Assert.Null(why);
         // the same template at scale 1 would be another body
         PetClearance.BodyOf = _ => body with { TemplateScale = 1 };
@@ -301,9 +306,10 @@ public sealed class ClearanceTests : IDisposable
     }
 
     [Fact]
-    public void Kiln_ships_no_body_profile_where_the_calibrated_creatures_disagreed()
+    public void Kiln_ships_the_best_pair_every_creature_of_a_body_passes_and_none_for_too_few_creatures()
     {
-        // 1 x 1 at scale 1.5: the hound, the boar and the wolf chose three pairs; a 0.75 m rat body: two creatures only
+        // 1 x 1 at scale 1.5: the hound, the boar and the wolf chose three pairs (0.5/2, 0.5/3, 2/3); the body profile is the
+        // best pair all three pass and vouch for, 2/3 (open ground; PETS-4's body rule). A 0.75 m rat body: two creatures only.
         PetClearance.ResetForTests();
         PetClearance.SourcesOn = true;
         PetClearance.GameBuild = () => Build;
@@ -312,7 +318,10 @@ public sealed class ClearanceTests : IDisposable
         PetClearance.Clock = () => _clock;
         var def = new PetDefinition { Id = "mod-a:pet", Creature = "game:enemy_scavenger_melee01" };
         PetClearance.BodyOf = _ => new PetClearanceBody(0, 2, 1, 1);
-        Assert.Null(PetClearance.For(def with { Level = new PetLevelPolicy { Scale = 1.5 } }, out _));
+        Assert.Equal(new PetClearanceProfile(2, 3), PetClearance.For(def with { Level = new PetLevelPolicy { Scale = 1.5 } }, out var why));
+        Assert.Null(why);
+        // the three calibrated creatures keep their own pairs (a creature profile wins over a body profile)
+        Assert.Equal(new PetClearanceProfile(0.5, 2), PetClearance.For(def with { Creature = "game:enemy_scavenger_hound", Level = new PetLevelPolicy { Scale = 1.5 } }, out _));
         PetClearance.BodyOf = _ => new PetClearanceBody(0, 2, 0.75, 0.75);
         Assert.Null(PetClearance.For(def, out _));
     }
