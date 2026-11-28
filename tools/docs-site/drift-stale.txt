@@ -10,3 +10,6 @@ World\.Teleport\b	*	there is no World.Teleport: Teleport.To moves an entity (Kil
 Chat\.Whisper\b	*	there is no Chat.Whisper: Chat.Tell(player, text) writes to one player
 Players\.Get\(	*	there is no Players.Get: Players.Find(entity) or Players.Find(name) gives a Player
 Taming\.Define\*	*	Taming.Define and DefineJson need only kiln.taming (a definition is data, made before any world runs); Taming.Begin throws KilnUnavailableException for an off row of the steps (items.costs.exact, items.costs.wear, taming.native, pets.records), Advance for its step's
+<c>default</c> when the entry has no value of it	*	RegistryEntry.Get<T> throws InvalidOperationException for a value the entry lacks unless T is nullable (null), since 0.2.0-dev.32; TryGet asks
+(?i)NativeTamingState\.TamedBy`? (?:is )?always null	*	since TAME-2 (dev.32 beta 2) Kiln names who made each step it saw: TamedBy is null only when it saw none
+(?i)only (?:walking )?enemy creatures that walk|only walking enemies	*	since PETS-2 (dev.32 beta 2) enemies, wildlife and farm animals that walk can be pets (wildlife and farm pets never fight)

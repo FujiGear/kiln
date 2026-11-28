@@ -68,9 +68,12 @@ public sealed class RegistryEntry : IRegistryEntry
     /// <see cref="InvalidOperationException"/>, never a silent 0 or false (since 0.2.0-dev.32); <see cref="TryGet{T}"/> asks.</summary>
     /// <param name="field">A Kiln field path.</param>
     /// <typeparam name="T">The type to convert the value to.</typeparam>
-    /// <returns>The value as a <typeparamref name="T"/>; <c>default</c> when the entry has no value of it.</returns>
+    /// <returns>The value as a <typeparamref name="T"/>; null for a nullable <typeparamref name="T"/> when the entry has no
+    /// value of it.</returns>
     /// <exception cref="ArgumentException">As <see cref="Get(string)"/>.</exception>
     /// <exception cref="InvalidCastException">The value does not convert to <typeparamref name="T"/>.</exception>
+    /// <exception cref="InvalidOperationException">The entry has no value of the field and <typeparamref name="T"/> is not
+    /// nullable (read it as <c>int?</c>, or ask with <see cref="TryGet{T}"/>).</exception>
     public T Get<T>(string field)
     {
         var value = Get(field);
