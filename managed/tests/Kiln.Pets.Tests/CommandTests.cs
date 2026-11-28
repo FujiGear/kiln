@@ -31,7 +31,7 @@ public sealed class CommandTests : IDisposable
     {
         var c = new PetCommand(PetCommandKind.CancelRevive, PetA)
         {
-            OperationId = Guid.NewGuid(), ExpectedStateRevision = 0x0102030405060708, Target = new EntityId(4321), ReviveOperation = Guid.NewGuid(),
+            RequestId = Guid.NewGuid(), ExpectedStateRevision = 0x0102030405060708, Target = new EntityId(4321), ReviveRequest = Guid.NewGuid(),
         };
         var bytes = PetCommandCodec.Write(c);
         Assert.Equal(PetCommandCodec.CommandBytes, bytes.Length);
@@ -39,7 +39,7 @@ public sealed class CommandTests : IDisposable
         Assert.Null(error);
         foreach (var kind in Enum.GetValues<PetCommandKind>())
         {
-            var k = new PetCommand(kind, PetA) { Target = new EntityId(9), ReviveOperation = Guid.NewGuid() };
+            var k = new PetCommand(kind, PetA) { Target = new EntityId(9), ReviveRequest = Guid.NewGuid() };
             Assert.Equal(k, PetCommandCodec.Read(PetCommandCodec.Write(k), out _));
         }
     }
@@ -95,7 +95,7 @@ public sealed class CommandTests : IDisposable
         public readonly List<(PlayerRef Who, PetCommand Command)> Runs = [];
         public readonly List<PetCommandRequestedEvent> Asked = [];
         public readonly List<(uint Peer, PetCommandAnswer Answer)> Sent = [];
-        public Func<PetCommand, PetResult> Result = c => new PetResult(true, null, new PetSnapshot { Id = c.Pet, StateRevision = 5 }, c.OperationId, []);
+        public Func<PetCommand, PetResult> Result = c => new PetResult(true, null, new PetSnapshot { Id = c.Pet, StateRevision = 5 }, c.RequestId, []);
         public bool Veto;
         public readonly PetCommandHost H;
 
@@ -139,7 +139,7 @@ public sealed class CommandTests : IDisposable
         Assert.Equal(1, h.Flush());
         var (peer, answer) = Assert.Single(h.Sent);
         Assert.Equal(0x81u, peer);
-        Assert.Equal(new PetCommandAnswer(true, null, c.OperationId, 5), answer);
+        Assert.Equal(new PetCommandAnswer(true, null, c.RequestId, 5), answer);
         Assert.Equal(PetA, Assert.Single(h.Asked).Command.Pet);
         Assert.Equal(0, h.Flush());   // answered once
     }
@@ -160,11 +160,11 @@ public sealed class CommandTests : IDisposable
     [Fact]
     public void A_refused_request_is_answered_with_its_own_reason_and_revision()
     {
-        var h = new Host { Result = c => new PetResult(false, "NotOwner: the pet is another character's", new PetSnapshot { Id = c.Pet, StateRevision = 9 }, c.OperationId, []) };
+        var h = new Host { Result = c => new PetResult(false, "NotOwner: the pet is another character's", new PetSnapshot { Id = c.Pet, StateRevision = 9 }, c.RequestId, []) };
         var c = new PetCommand(PetCommandKind.Dismiss, PetA);
         h.H.Receive(new PetCommandHost.Sender(1, new EntityId(3)), c, 0);
         h.Flush();
-        Assert.Equal(new PetCommandAnswer(false, "NotOwner: the pet is another character's", c.OperationId, 9), Assert.Single(h.Sent).Answer);
+        Assert.Equal(new PetCommandAnswer(false, "NotOwner: the pet is another character's", c.RequestId, 9), Assert.Single(h.Sent).Answer);
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public sealed class CommandTests : IDisposable
         Assert.NotNull(got);
         Assert.False(got!.Ok);
         Assert.StartsWith("Unavailable", got.Reason);
-        Assert.Equal(c.OperationId, got.OperationId);
+        Assert.Equal(c.RequestId, got.RequestId);
     }
 
     [Fact]
@@ -315,9 +315,9 @@ public sealed class CommandTests : IDisposable
         // the same operation id while it is pending: the same task, sent once
         Assert.Same(t, c.Send(cmd, b => { wire.Add(b); return true; }, d.Delay));
         Assert.Single(wire);
-        Assert.True(c.Answer(new PetCommandAnswer(true, null, cmd.OperationId, 3)));
+        Assert.True(c.Answer(new PetCommandAnswer(true, null, cmd.RequestId, 3)));
         Assert.True(t.Wait(1000));
-        Assert.Equal(new PetCommandAnswer(true, null, cmd.OperationId, 3), t.Result);
+        Assert.Equal(new PetCommandAnswer(true, null, cmd.RequestId, 3), t.Result);
         Assert.Equal(0, c.Pending);
     }
 
@@ -340,6 +340,6 @@ public sealed class CommandTests : IDisposable
         Assert.True(unsent.IsCompleted);
         Assert.StartsWith("NotSent", unsent.Result.Reason);
         // an answer that comes after the timeout is not taken twice
-        Assert.False(c.Answer(new PetCommandAnswer(true, null, late.Result.OperationId, 1)));
+        Assert.False(c.Answer(new PetCommandAnswer(true, null, late.Result.RequestId, 1)));
     }
 }

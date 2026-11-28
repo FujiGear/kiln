@@ -40,15 +40,15 @@ public sealed class Pets2LabMod : Mod
         _out = new StreamWriter(Path.Combine(Context.DataDirectory, "p2.jsonl"), append: false) { AutoFlush = true };
         Context.Tick.Pre += OnPre;
         // the pets: a hound (Kiln's safe defaults), a hound left lying when downed, a wild dog (adopted), a cat, a brain pet
-        Define(new PetDefinition { Id = $"{Me}:hound", Creature = "game:enemy_wildbeast_wolf_earlygame", DisplayName = "Hound" });
+        Define(new PetDefinition { Id = $"{Me}:hound", Creature = "game:enemy_wildbeast_wolf_earlygame", Name = "Hound" });
         Define(new PetDefinition
         {
-            Id = $"{Me}:lying", Creature = "game:enemy_wildbeast_wolf_earlygame", DisplayName = "Lying hound",
+            Id = $"{Me}:lying", Creature = "game:enemy_wildbeast_wolf_earlygame", Name = "Lying hound",
             Downed = new PetDownedPolicy { Outcome = PetDownedOutcome.Body },
         });
-        Define(new PetDefinition { Id = $"{Me}:dog", Creature = "game:animal_wildlife_dog_05_white_ag2", DisplayName = "Dog" });
+        Define(new PetDefinition { Id = $"{Me}:dog", Creature = "game:animal_wildlife_dog_05_white_ag2", Name = "Dog" });
         // PETS-4's small pet: a cat (0.35 x 0.8 m), whose measured clearance walks it under low ceilings and through 1 m gaps
-        Define(new PetDefinition { Id = $"{Me}:cat", Creature = "game:animal_wildlife_cat_01_black_ag2", DisplayName = "Cat" });
+        Define(new PetDefinition { Id = $"{Me}:cat", Creature = "game:animal_wildlife_cat_01_black_ag2", Name = "Cat" });
         var minded = Blocks.Define("minded", new CreatureBlock { Body = Bodies.Vukah, Behaviour = Behaviours.None with { Brain = () => new LabBrain(this) } });
         Blocks.Define("minded-pet", new PetBlock
         {
@@ -59,7 +59,7 @@ public sealed class Pets2LabMod : Mod
             var c = e.Change;
             var o = new JsonObject
             {
-                ["ev"] = e.GetType().Name, ["pet"] = Short(e.Pet), ["def"] = c.After.Definition, ["cause"] = c.Cause.ToString(), ["op"] = c.OperationId.ToString(),
+                ["ev"] = e.GetType().Name, ["pet"] = Short(e.Pet), ["def"] = c.After.Definition, ["cause"] = c.Cause.ToString(), ["op"] = c.RequestId.ToString(),
                 ["life"] = c.After.Life.ToString(), ["presence"] = c.After.Presence.ToString(), ["order"] = c.After.RequestedOrder.ToString(),
                 ["body"] = c.After.Body.Id.Value, ["downedBody"] = c.After.DownedBody.Id.Value, ["health"] = c.After.Health, ["max"] = c.After.HealthMax,
                 ["rev"] = c.After.StateRevision,
@@ -83,7 +83,7 @@ public sealed class Pets2LabMod : Mod
             }
             Write("command", new JsonObject
             {
-                ["pet"] = Short(e.Command.Pet), ["cmd"] = e.Command.Kind.ToString(), ["op"] = e.Command.OperationId.ToString(), ["player"] = e.Player.Entity.Id.Value,
+                ["pet"] = Short(e.Command.Pet), ["cmd"] = e.Command.Kind.ToString(), ["op"] = e.Command.RequestId.ToString(), ["player"] = e.Player.Entity.Id.Value,
                 ["known"] = e.Pet is not null, ["canceled"] = e.Canceled,
             });
         }));

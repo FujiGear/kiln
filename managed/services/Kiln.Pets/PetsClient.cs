@@ -118,19 +118,19 @@ public static class PetsClient
     /// the owner's own request, with every rule of the pet (only the owner's pets, its target rule, its revive cost), unless a
     /// mod refuses it there (<see cref="PetCommandRequestedEvent"/>). The task ends with the server's answer (client main
     /// thread), or <c>NoAnswer</c> after 10 s (a server without Kiln.Pets' commands), <c>Disconnected</c>, or <c>NotSent</c>
-    /// (no Kiln server). Resending the same <see cref="PetCommand.OperationId"/> is the same request.</summary>
-    /// <exception cref="ArgumentException">No pet, no operation id, an unknown kind, an attack without a target, or a
-    /// cancel without the revive's operation.</exception>
+    /// (no Kiln server). Resending the same <see cref="PetCommand.RequestId"/> is the same request.</summary>
+    /// <exception cref="ArgumentException">No pet, no request id, an unknown kind, an attack without a target, or a
+    /// cancel without the revive's request.</exception>
     [ClientOnly, RequiresCapability(Pets.Caps.Commands)]
     public static Task<PetCommandAnswer> Send(PetCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
         if (command.Pet.IsNone) throw new ArgumentException("no pet", nameof(command));
-        if (command.OperationId == Guid.Empty) throw new ArgumentException("a command needs an operation id (a new Guid per action)", nameof(command));
+        if (command.RequestId == Guid.Empty) throw new ArgumentException("a command needs a request id (a new Guid per action)", nameof(command));
         if (!Enum.IsDefined(command.Kind)) throw new ArgumentException($"{command.Kind} is not a pet command", nameof(command));
         if (command.Kind == PetCommandKind.Attack && command.Target.IsNone) throw new ArgumentException("an attack needs a target", nameof(command));
-        if (command.Kind == PetCommandKind.CancelRevive && command.ReviveOperation == Guid.Empty)
-            throw new ArgumentException("a cancel names the revive's operation (PetViewEntry.ReviveOperation)", nameof(command));
+        if (command.Kind == PetCommandKind.CancelRevive && command.ReviveRequest == Guid.Empty)
+            throw new ArgumentException("a cancel names the revive's request (PetViewEntry.ReviveRequest)", nameof(command));
         var channel = _channel;
         return Commands.Send(command, bytes => channel is not null && Network.Server is { State: NetPeerState.Ready } server &&
                                                channel.SendRaw(server, PetCommandCodec.CommandMessage, bytes));

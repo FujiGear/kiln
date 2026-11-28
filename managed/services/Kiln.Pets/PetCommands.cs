@@ -3,7 +3,7 @@
 // channel; rendering itself never sends or awaits"). A Kiln client sends one command on kiln:pets v1 (message 2, fixed
 // size); the server takes it from that peer's own player only, rate-limited, asks the mods (PetCommandRequestedEvent: the
 // mod's veto), runs it through the same Pets requests a mod calls (the roster checks the owner, the revision, the target
-// rule, the broker's leases), and answers that peer alone (message 3). An operation id makes a resend the same request.
+// rule, the broker's leases), and answers that peer alone (message 3). A request id makes a resend the same request.
 // A server without this sends no answer: the client's task ends NoAnswer. Nothing here is a policy of Kiln's: whether a
 // player may order a pet from their game is the mods' (the event), and every rule of the pet still holds.
 using System.Buffers.Binary;
@@ -27,7 +27,7 @@ public enum PetCommandKind : byte
     Attack = 4,
     /// <summary><see cref="Pets.Revive"/> (the cost from the owner's first slot that holds it whole).</summary>
     Revive = 5,
-    /// <summary><see cref="Pets.CancelRevive"/> of <see cref="PetCommand.ReviveOperation"/>.</summary>
+    /// <summary><see cref="Pets.CancelRevive"/> of <see cref="PetCommand.ReviveRequest"/>.</summary>
     CancelRevive = 6,
     /// <summary><see cref="Pets.Release"/>.</summary>
     Release = 7,
@@ -40,15 +40,15 @@ public sealed record PetCommand(PetCommandKind Kind, PetId Pet)
 {
     /// <summary>The request's id: a new one per intended action, the same one for a resend (the server gives its first
     /// answer again for 10 minutes).</summary>
-    public Guid OperationId { get; init; } = Guid.NewGuid();
+    public Guid RequestId { get; init; } = Guid.NewGuid();
     /// <summary>0: any; else the pet's state revision the command was made on (<see cref="PetViewEntry.StateRevision"/>):
     /// <c>StaleRevision</c> when the pet moved on.</summary>
     public ulong ExpectedStateRevision { get; init; }
     /// <summary>The target of <see cref="PetCommandKind.Attack"/> (the server's entity id, as this game sees it); none
     /// otherwise.</summary>
     public EntityId Target { get; init; }
-    /// <summary>The revive channel <see cref="PetCommandKind.CancelRevive"/> cancels (<see cref="PetViewEntry.ReviveOperation"/>).</summary>
-    public Guid ReviveOperation { get; init; }
+    /// <summary>The revive channel <see cref="PetCommandKind.CancelRevive"/> cancels (<see cref="PetViewEntry.ReviveRequest"/>).</summary>
+    public Guid ReviveRequest { get; init; }
 }
 
 /// <summary>The server's answer to a <see cref="PetCommand"/>. Since 0.2.0-dev.32.</summary>
@@ -57,9 +57,14 @@ public sealed record PetCommand(PetCommandKind Kind, PetId Pet)
 /// <c>TargetProtected</c>, ...), <c>RefusedByMod</c> (a mod's <see cref="PetCommandRequestedEvent"/>), <c>RateLimited</c>,
 /// <c>NotInGame</c>, <c>Unavailable</c> (the server has no pets here), <c>NoAnswer</c> (none in 10 s: a server without
 /// it), <c>Disconnected</c>, or <c>NotSent</c>.</param>
-/// <param name="OperationId">The command's operation id.</param>
+/// <param name="RequestId">The command's request id (<see cref="PetCommand.RequestId"/>).</param>
 /// <param name="StateRevision">The pet's state revision after it (0 when unknown).</param>
-public sealed record PetCommandAnswer(bool Ok, string? Reason, Guid OperationId, ulong StateRevision) : IKilnResult;
+public sealed record PetCommandAnswer(bool Ok, string? Reason, Guid RequestId, ulong StateRevision) : IKilnResult
+{
+    /// <summary>Why not, as a value (<see cref="PetRefusal.RateLimited"/>, <see cref="PetRefusal.RefusedByMod"/>, ...):
+    /// <see cref="PetRefusal.None"/> when <see cref="Ok"/>. Decide on this; <see cref="Reason"/> is for logs.</summary>
+    public PetRefusal Refusal => RefusalWords.Of(Ok, Reason, PetRefusal.None, PetRefusal.Other);
+}
 
 /// <summary>An owner's game sent a command for a pet (<see cref="PetsClient.Send"/>). Cancel it to refuse (the game gets
 /// <c>RefusedByMod</c> with <see cref="Reason"/>; nothing changes). Whether players may order their pets from their own
@@ -89,15 +94,15 @@ internal static class PetCommandCodec
 
     public static byte[] Write(PetCommand c)
     {
-        if (c.OperationId == Guid.Empty) throw new ArgumentException("a command needs an operation id");
+        if (c.RequestId == Guid.Empty) throw new ArgumentException("a command needs a request id");
         var b = new byte[CommandBytes];
         b[0] = PetViewCodec.Protocol;
-        c.OperationId.TryWriteBytes(b.AsSpan(1, 16));
+        c.RequestId.TryWriteBytes(b.AsSpan(1, 16));
         c.Pet.Value.TryWriteBytes(b.AsSpan(17, 16));
         b[33] = (byte)c.Kind;
         BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(34), c.ExpectedStateRevision);
         BinaryPrimitives.WriteUInt32LittleEndian(b.AsSpan(42), c.Target.Value);
-        c.ReviveOperation.TryWriteBytes(b.AsSpan(46, 16));
+        c.ReviveRequest.TryWriteBytes(b.AsSpan(46, 16));
         return b;
     }
 
@@ -117,7 +122,7 @@ internal static class PetCommandCodec
         var revive = new Guid(data.Slice(46, 16));
         var c = new PetCommand((PetCommandKind)kind, new PetId(pet))
         {
-            OperationId = op, ExpectedStateRevision = BinaryPrimitives.ReadUInt64LittleEndian(data[34..]), Target = target, ReviveOperation = revive,
+            RequestId = op, ExpectedStateRevision = BinaryPrimitives.ReadUInt64LittleEndian(data[34..]), Target = target, ReviveRequest = revive,
         };
         if (c.Kind == PetCommandKind.Attack && target.IsNone) { error = "an attack needs a target"; return null; }
         if (c.Kind == PetCommandKind.CancelRevive && revive == Guid.Empty) { error = "no revive operation"; return null; }
@@ -135,7 +140,7 @@ internal static class PetCommandCodec
         }
         var b = new byte[1 + 16 + 1 + 8 + 1 + reason.Length];
         b[0] = PetViewCodec.Protocol;
-        a.OperationId.TryWriteBytes(b.AsSpan(1, 16));
+        a.RequestId.TryWriteBytes(b.AsSpan(1, 16));
         b[17] = a.Ok ? (byte)1 : (byte)0;
         BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(18), a.StateRevision);
         b[26] = (byte)reason.Length;
@@ -236,11 +241,11 @@ internal sealed class PetCommandHost
 
     private void Settle(uint peer, PetCommand c, Task<PetResult> t)
     {
-        if (t.IsCompletedSuccessfully) _answers.Enqueue((peer, new PetCommandAnswer(t.Result.Ok, t.Result.Reason, c.OperationId, t.Result.Pet?.StateRevision ?? 0)));
+        if (t.IsCompletedSuccessfully) _answers.Enqueue((peer, new PetCommandAnswer(t.Result.Ok, t.Result.Reason, c.RequestId, t.Result.Pet?.StateRevision ?? 0)));
         else Answer(peer, c, false, $"Failed: {t.Exception?.GetBaseException().Message ?? "the request did not settle"}");
     }
 
-    private void Answer(uint peer, PetCommand c, bool ok, string reason) => _answers.Enqueue((peer, new PetCommandAnswer(ok, reason, c.OperationId, 0)));
+    private void Answer(uint peer, PetCommand c, bool ok, string reason) => _answers.Enqueue((peer, new PetCommandAnswer(ok, reason, c.RequestId, 0)));
 
     // a token bucket per peer: Burst at first, Rate a second after
     private bool Take(uint peer, double now)
@@ -284,7 +289,7 @@ internal sealed class PetCommandHost
 
     private static Task<PetResult> DefaultRun(PlayerRef who, PetCommand c)
     {
-        var request = new PetRequest(c.OperationId, c.ExpectedStateRevision);
+        var request = new PetRequest(c.RequestId, c.ExpectedStateRevision);
         return c.Kind switch
         {
             PetCommandKind.Summon => Pets.Summon(who, c.Pet, request),
@@ -293,9 +298,9 @@ internal sealed class PetCommandHost
             PetCommandKind.Stay => Pets.Command(who, c.Pet, PetOrder.Stay, EntityRef.None, request),
             PetCommandKind.Attack => Pets.Command(who, c.Pet, PetOrder.Attack, TargetOf(c.Target), request),
             PetCommandKind.Revive => Pets.Revive(who, c.Pet, request),
-            PetCommandKind.CancelRevive => Pets.CancelRevive(who, c.Pet, c.ReviveOperation, request),
+            PetCommandKind.CancelRevive => Pets.CancelRevive(who, c.Pet, c.ReviveRequest, request),
             PetCommandKind.Release => Pets.Release(who, c.Pet, request),
-            _ => Task.FromResult(new PetResult(false, "UnknownCommand", null, c.OperationId, [])),
+            _ => Task.FromResult(new PetResult(false, $"Unsupported: {c.Kind} is not a pet command", null, c.RequestId, [])),
         };
     }
 
@@ -327,19 +332,19 @@ internal sealed class PetCommandClient
         TaskCompletionSource<PetCommandAnswer> tcs;
         lock (_gate)
         {
-            if (_pending.TryGetValue(c.OperationId, out var have)) return have.Task;
+            if (_pending.TryGetValue(c.RequestId, out var have)) return have.Task;
             tcs = new TaskCompletionSource<PetCommandAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _pending[c.OperationId] = tcs;
+            _pending[c.RequestId] = tcs;
         }
         bool sent;
         try { sent = send(PetCommandCodec.Write(c)); }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException) { sent = false; }
         if (!sent)
         {
-            End(c.OperationId, new PetCommandAnswer(false, "NotSent: no Kiln server to send it to (kiln:pets)", c.OperationId, 0));
+            End(c.RequestId, new PetCommandAnswer(false, "NotSent: no Kiln server to send it to (kiln:pets)", c.RequestId, 0));
             return tcs.Task;
         }
-        var op = c.OperationId;
+        var op = c.RequestId;
         (delay ?? (s => Task.Delay(TimeSpan.FromSeconds(s))))(TimeoutSeconds).ContinueWith(
             _ => End(op, new PetCommandAnswer(false, $"NoAnswer: the server did not answer in {TimeoutSeconds:0} s (no Kiln.Pets commands there?)", op, 0)),
             CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
@@ -347,7 +352,7 @@ internal sealed class PetCommandClient
     }
 
     /// <summary>An answer from the server: true when it completed a pending command.</summary>
-    public bool Answer(PetCommandAnswer a) => End(a.OperationId, a);
+    public bool Answer(PetCommandAnswer a) => End(a.RequestId, a);
 
     /// <summary>The connection ended: every pending command ends Disconnected.</summary>
     public void Disconnected()

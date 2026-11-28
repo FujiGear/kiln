@@ -619,25 +619,26 @@ Kiln.PetCommand.ExpectedStateRevision.get -> ulong
 Kiln.PetCommand.ExpectedStateRevision.init -> void
 Kiln.PetCommand.Kind.get -> Kiln.PetCommandKind
 Kiln.PetCommand.Kind.init -> void
-Kiln.PetCommand.OperationId.get -> System.Guid
-Kiln.PetCommand.OperationId.init -> void
+Kiln.PetCommand.RequestId.get -> System.Guid
+Kiln.PetCommand.RequestId.init -> void
 Kiln.PetCommand.Pet.get -> Kiln.PetId
 Kiln.PetCommand.Pet.init -> void
 Kiln.PetCommand.PetCommand(Kiln.PetCommandKind Kind, Kiln.PetId Pet) -> void
-Kiln.PetCommand.ReviveOperation.get -> System.Guid
-Kiln.PetCommand.ReviveOperation.init -> void
+Kiln.PetCommand.ReviveRequest.get -> System.Guid
+Kiln.PetCommand.ReviveRequest.init -> void
 Kiln.PetCommand.Target.get -> Kiln.EntityId
 Kiln.PetCommand.Target.init -> void
 Kiln.PetCommandAnswer
 Kiln.PetCommandAnswer.<Clone>$() -> Kiln.PetCommandAnswer!
-Kiln.PetCommandAnswer.Deconstruct(out bool Ok, out string? Reason, out System.Guid OperationId, out ulong StateRevision) -> void
+Kiln.PetCommandAnswer.Deconstruct(out bool Ok, out string? Reason, out System.Guid RequestId, out ulong StateRevision) -> void
 Kiln.PetCommandAnswer.Equals(Kiln.PetCommandAnswer? other) -> bool
 Kiln.PetCommandAnswer.Ok.get -> bool
 Kiln.PetCommandAnswer.Ok.init -> void
-Kiln.PetCommandAnswer.OperationId.get -> System.Guid
-Kiln.PetCommandAnswer.OperationId.init -> void
-Kiln.PetCommandAnswer.PetCommandAnswer(bool Ok, string? Reason, System.Guid OperationId, ulong StateRevision) -> void
+Kiln.PetCommandAnswer.RequestId.get -> System.Guid
+Kiln.PetCommandAnswer.RequestId.init -> void
+Kiln.PetCommandAnswer.PetCommandAnswer(bool Ok, string? Reason, System.Guid RequestId, ulong StateRevision) -> void
 Kiln.PetCommandAnswer.Reason.get -> string?
+Kiln.PetCommandAnswer.Refusal.get -> Kiln.PetRefusal
 Kiln.PetCommandAnswer.Reason.init -> void
 Kiln.PetCommandAnswer.StateRevision.get -> ulong
 Kiln.PetCommandAnswer.StateRevision.init -> void
@@ -687,3 +688,19 @@ static Kiln.Pets.Adopt(Kiln.PlayerRef owner, string! definition, Kiln.EntityRef 
 Kiln.PetDownedOutcome.Body = 3 -> Kiln.PetDownedOutcome
 Kiln.PetSnapshot.DownedBody.get -> Kiln.EntityRef
 Kiln.PetSnapshot.DownedBody.init -> void
+const Kiln.Pets.CommandsCapability = "pets.commands" -> string!
+Kiln.PetRefusal.RateLimited = 57 -> Kiln.PetRefusal
+Kiln.PetRefusal.NotInGame = 58 -> Kiln.PetRefusal
+Kiln.PetRefusal.NoAnswer = 59 -> Kiln.PetRefusal
+Kiln.PetRefusal.Disconnected = 60 -> Kiln.PetRefusal
+Kiln.PetRefusal.NotSent = 61 -> Kiln.PetRefusal
+Kiln.PetRefusal.Unavailable = 62 -> Kiln.PetRefusal
+Kiln.PetRefusal.Refused = 63 -> Kiln.PetRefusal
+Kiln.PetRefusal.Failed = 64 -> Kiln.PetRefusal
+Kiln.PetRefusal.CannotFight = 65 -> Kiln.PetRefusal
+Kiln.PetRefusal.BrainUnavailable = 66 -> Kiln.PetRefusal
+Kiln.PetRefusal.SourceGone = 67 -> Kiln.PetRefusal
+Kiln.PetRefusal.NotACreature = 68 -> Kiln.PetRefusal
+Kiln.PetRefusal.AlreadyAPet = 69 -> Kiln.PetRefusal
+Kiln.PetRefusal.SourceDead = 70 -> Kiln.PetRefusal
+Kiln.PetRefusal.CreatureMismatch = 71 -> Kiln.PetRefusal

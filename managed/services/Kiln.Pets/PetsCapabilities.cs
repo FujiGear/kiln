@@ -32,6 +32,9 @@ public static partial class Pets
     public const string HudServerCapability = Caps.HudServer;
     /// <summary>The capability: this game shows its owner's pets (the channel and the renderer: <see cref="PetsClient"/>).</summary>
     public const string HudClientCapability = Caps.HudClient;
+    /// <summary><c>pets.commands</c>: owners' games order their pets through the server (channel <c>kiln:pets</c>, messages 2
+    /// and 3): a server takes them, a client sends them (<see cref="PetsClient.Send"/>). Since 0.2.0-dev.32.</summary>
+    public const string CommandsCapability = Caps.Commands;
 
     /// <summary>The rows Kiln.Pets reports, by their short names (internal: the public names are the constants above; the
     /// literals stay here, where [RequiresCapability] and the docs' generators read them).</summary>

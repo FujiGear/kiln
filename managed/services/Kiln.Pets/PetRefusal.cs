@@ -127,6 +127,36 @@ public enum PetRefusal
     NoChannel = 55,
     /// <summary>The request is not one this pet takes.</summary>
     Unsupported = 56,
+    /// <summary>An owner's game sent more pet commands than the server takes (8 a second, a burst of 16): nothing ran. Since 0.2.0-dev.32 beta 2.</summary>
+    RateLimited = 57,
+    /// <summary>The game that sent a pet command has no player in this world. Since 0.2.0-dev.32 beta 2.</summary>
+    NotInGame = 58,
+    /// <summary>No answer to a pet command within 10 s (a server without Kiln.Pets' commands). Since 0.2.0-dev.32 beta 2.</summary>
+    NoAnswer = 59,
+    /// <summary>The connection to the server ended before a pet command was answered. Since 0.2.0-dev.32 beta 2.</summary>
+    Disconnected = 60,
+    /// <summary>A pet command could not be sent: no Kiln server to send it to. Since 0.2.0-dev.32 beta 2.</summary>
+    NotSent = 61,
+    /// <summary>The server cannot run pet commands here (the capability a command needs is off there). Since 0.2.0-dev.32 beta 2.</summary>
+    Unavailable = 62,
+    /// <summary>The server refused a pet command it cannot run as asked (a bad argument or state); the reason says which. Since 0.2.0-dev.32 beta 2.</summary>
+    Refused = 63,
+    /// <summary>A pet command's request faulted on the server; the reason says how. Since 0.2.0-dev.32 beta 2.</summary>
+    Failed = 64,
+    /// <summary>The pet's creature has no combat AI (wildlife, farm animals): it walks and never fights. Since 0.2.0-dev.32 beta 2.</summary>
+    CannotFight = 65,
+    /// <summary>A brain pet's brain could not run (no creature brain host, or its brain did not start). Since 0.2.0-dev.32 beta 2.</summary>
+    BrainUnavailable = 66,
+    /// <summary><see cref="Pets.Adopt"/>: the creature is not there. Since 0.2.0-dev.32 beta 2.</summary>
+    SourceGone = 67,
+    /// <summary><see cref="Pets.Adopt"/>: a player is never adopted. Since 0.2.0-dev.32 beta 2.</summary>
+    NotACreature = 68,
+    /// <summary><see cref="Pets.Adopt"/>: the creature is a pet's body already. Since 0.2.0-dev.32 beta 2.</summary>
+    AlreadyAPet = 69,
+    /// <summary><see cref="Pets.Adopt"/>: the creature is dead. Since 0.2.0-dev.32 beta 2.</summary>
+    SourceDead = 70,
+    /// <summary><see cref="Pets.Adopt"/>: the creature is not the definition's creature. Since 0.2.0-dev.32 beta 2.</summary>
+    CreatureMismatch = 71,
 }
 
 /// <summary>A reason's first word as a refusal value (Kiln.Pets and Kiln.Taming share it).</summary>

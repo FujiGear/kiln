@@ -46,6 +46,7 @@ internal static partial class PetsRuntime
         }
         else note = "the game's creatures are not readable yet: the creature is checked when a body is first made";
         if (PetDefinitionRules.Check(d, levelMax) is { } bad) throw new ArgumentException($"pet {d.Id}, {bad.Field}: {bad.Problem}", nameof(d));
+        d = Owned(d);
         PetDefinition? before;
         lock (Gate)
         {
@@ -68,6 +69,11 @@ internal static partial class PetsRuntime
         EnsureTick();
         return new PetDefinitionResult(true, null, d);
     }
+
+    /// <summary>The definition as Kiln keeps it: its lists are Kiln's read-only copies, never the mod's own (any thread reads
+    /// it, and a mod that keeps and changes its list must change nothing), as Kiln.Taming's Define does.</summary>
+    internal static PetDefinition Owned(PetDefinition d) =>
+        d.Targets.HostileFactions is { } list ? d with { Targets = d.Targets with { HostileFactions = Array.AsReadOnly(list.ToArray()) } } : d;
 
     private static readonly HashSet<ModContext> Watched = new(ReferenceEqualityComparer.Instance);
 

@@ -574,9 +574,9 @@ the player (a key, a button of a mod's HUD); rendering never sends.
 ```csharp
 [ClientOnly] Task<PetCommandAnswer> PetsClient.Send(PetCommand command);   // pets.commands
 public sealed record PetCommand(PetCommandKind Kind, PetId Pet) {          // Summon, Dismiss, Follow, Stay, Attack,
-    Guid OperationId; ulong ExpectedStateRevision; EntityId Target; Guid ReviveOperation;   // Revive, CancelRevive, Release
+    Guid RequestId; ulong ExpectedStateRevision; EntityId Target; Guid ReviveRequest;       // Revive, CancelRevive, Release
 }
-public sealed record PetCommandAnswer(bool Ok, string? Reason, Guid OperationId, ulong StateRevision);
+public sealed record PetCommandAnswer(bool Ok, string? Reason, Guid RequestId, ulong StateRevision) { PetRefusal Refusal; }
 [ServerOnly] public sealed class PetCommandRequestedEvent : CancelableEvent { PlayerRef Player; PetCommand Command; PetSnapshot? Pet; string Reason; }
 ```
 
@@ -587,10 +587,11 @@ order their pets from their own game, and which orders, is the mods' choice; by 
 cancels runs as the very request a mod makes (`Pets.Summon`, `Dismiss`, `Command`, `Revive` with the cost from the
 owner's first slot that holds it whole, `CancelRevive`, `Release`), so every rule of the pet holds: only the owner's
 own pets (`NotOwner`), the revision (`StaleRevision`), the target rule (`TargetProtected`), the broker's leases, the
-revive's cost and channel. The operation id makes a resend the same request (its first answer for 10 minutes). The
+revive's cost and channel. The request id makes a resend the same request (its first answer for 10 minutes). The
 answer goes back to that game alone at the pets tick after the request settles; the client's task ends with it, or
 `NoAnswer` after 10 s (a server without this), `Disconnected` or `NotSent` (no Kiln server). A malformed command is
-dropped unanswered. Lab proof with a bot player: a lab peer stands in for the bot's game (`Network.LabStandIn`,
+dropped unanswered. Decide on the answer's `Refusal` (`PetRefusal.RateLimited`, `RefusedByMod`, `NoAnswer`, ...), as on
+every other Pets result; its `Reason` is for logs. Lab proof with a bot player: a lab peer stands in for the bot's game (`Network.LabStandIn`,
 labbot-test's `standin`), out/pets-2.
 
 ## Capabilities

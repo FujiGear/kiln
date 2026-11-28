@@ -275,4 +275,22 @@ public sealed class DefinitionTests : IDisposable
         Assert.NotNull(PetCreatures.ProblemOf("game:x", CreatureKind.Villager, false));
         Assert.NotNull(PetCreatures.ProblemOf("game:x", CreatureKind.None, false));
     }
+
+    // INT2 (review of API-SHAPE-2): Pets.Definition is any-thread, so what it returns is Kiln's copy, never the mod's own
+    // HostileFactions list (Taming's Owned(d) for the same issue): a list the mod changes later changes nothing
+    [Fact]
+    public void A_definitions_hostile_factions_are_Kilns_copy_so_the_mods_list_changed_later_changes_nothing()
+    {
+        var mine = new List<Faction> { Faction.Fogger };
+        var r = Pets.DefineAs(Wolf() with { Targets = new PetTargetPolicy { HostileFactions = mine } }, "mod-a");
+        Assert.True(r.Ok, r.Reason);
+        mine.Add(Faction.Vukah);   // the mod keeps its list and changes it after Define
+        foreach (var seen in new[] { Pets.Definition("mod-a:wolf")!, Pets.Definitions.Single(), r.Definition! })
+        {
+            Assert.Equal([Faction.Fogger], seen.Targets.HostileFactions!);
+            Assert.False(seen.Targets.HostileFactions is List<Faction> || seen.Targets.HostileFactions is Faction[]);   // nobody's to change
+            Assert.Equal(1u << (byte)Faction.Fogger, seen.Targets.HostileMask);
+        }
+        Assert.True(Pets.DefineAs(Wolf() with { Targets = new PetTargetPolicy { HostileFactions = [Faction.Fogger] } }, "mod-a").Ok);   // the same by value
+    }
 }

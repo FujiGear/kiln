@@ -38,6 +38,7 @@ public sealed class ApiShapeTests
         Assert.Equal("pets.downed", Pets.DownedCapability);
         Assert.Equal("pets.hud.server", Pets.HudServerCapability);
         Assert.Equal("pets.hud.client", Pets.HudClientCapability);
+        Assert.Equal("pets.commands", Pets.CommandsCapability);   // PETS-2's row (INT2)
     }
 
     [Fact]
@@ -58,6 +59,9 @@ public sealed class ApiShapeTests
     [InlineData("OwnerOffline", PetRefusal.OwnerOffline)]
     [InlineData("RefusedByMod: mod b refused it (nothing was taken)", PetRefusal.RefusedByMod)]
     [InlineData("CanceledCostCommitted: the owner left while the cost settled", PetRefusal.CanceledCostCommitted)]
+    [InlineData("RateLimited: at most 8 pet commands a second from one game", PetRefusal.RateLimited)]
+    [InlineData("CannotFight: a wildlife pet has no combat AI", PetRefusal.CannotFight)]
+    [InlineData("AlreadyAPet: the creature is a pet's body", PetRefusal.AlreadyAPet)]
     [InlineData("SomethingNew: a later Kiln's word", PetRefusal.Other)]
     [InlineData("", PetRefusal.Other)]
     public void A_refusal_is_a_value_read_from_the_reasons_word(string reason, PetRefusal refusal)
@@ -109,6 +113,25 @@ public sealed class ApiShapeTests
         Assert.Equal(nameof(PetResult.RequestId), typeof(PetResult).GetProperty("RequestId")!.Name);
         Assert.NotNull(typeof(PetChange).GetProperty("RequestId"));
         Assert.NotNull(typeof(PetSnapshot).GetProperty("ReviveRequest"));
+    }
+
+    // ---- INT2: PETS-2's command path in API-SHAPE-2's shape: a request id, the revive's request, a refusal value ----
+
+    [Fact]
+    public void A_command_names_its_request_id_and_the_revives_request_and_its_answer_has_a_refusal_value()
+    {
+        var revive = Guid.NewGuid();
+        var c = new PetCommand(PetCommandKind.CancelRevive, new PetId(Guid.NewGuid())) { ReviveRequest = revive };
+        Assert.NotEqual(Guid.Empty, c.RequestId);
+        Assert.Equal(revive, c.ReviveRequest);
+        var back = PetCommandCodec.Read(PetCommandCodec.Write(c), out var error);
+        Assert.Null(error);
+        Assert.Equal(c, back);
+        var answer = new PetCommandAnswer(false, "RateLimited: at most 8 pet commands a second from one game", c.RequestId, 0);
+        Assert.Equal(c.RequestId, answer.RequestId);
+        Assert.Equal(PetRefusal.RateLimited, answer.Refusal);
+        Assert.Equal(PetRefusal.None, (answer with { Ok = true, Reason = null }).Refusal);
+        Assert.Equal(PetRefusal.NoAnswer, new PetCommandAnswer(false, "NoAnswer: the server did not answer in 10 s", c.RequestId, 0).Refusal);
     }
 
     // ---- A10: PetsClient checks the capability it declares ----
