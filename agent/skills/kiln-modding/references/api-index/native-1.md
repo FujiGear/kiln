@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.27): part 1 of 3
+# Native ABI rows (mod API 0.2.28): part 1 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -73,6 +73,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_abilities.h `KilnAbilitiesApi.native_ecs_write` @304 `0.2.4` — The same through the other_write accessor with the job's tracker (saved and replicated like the game's own...
 - kiln_abilities.h `KilnAbilitiesApi.item_use` @312 `0.2.13` — since 0.2.0-dev.30.3 (mod API 0.2.13): an item used from a player's slot, check header.size (a table...
 
+## services/kiln_action_speed.h — service `kiln.combat.speed`
+### KilnActionSpeedApi — 40 bytes
+- kiln_action_speed.h `KilnActionSpeedApi.set_rates` @8 `0.2.28` — Replaces the whole table: defaults (KILN_ACTION_KINDS rates for every player) and 'count' per-player sets...
+- kiln_action_speed.h `KilnActionSpeedApi.status` @16 `0.2.28`
+- kiln_action_speed.h `KilnActionSpeedApi.item_kinds` @24 `0.2.28` — The classified items of this process (kiln.items' catalog; KILN_ERR_UNAVAILABLE until it is read, as on a...
+- kiln_action_speed.h `KilnActionSpeedApi.set_item_kinds` @32 `0.2.28` — A guest: the server's classified items (count \<= 8192).
+
 ## services/kiln_assets.h — service `kiln.assets`
 ### KilnAssetsApi — 272 bytes
 - kiln_assets.h `KilnAssetsApi.icon_register_png` @8 — icon_register_png: 'png' = the bytes of a PNG file (8-bit RGBA/RGB/grey, any size up to 1024x1024; drawn...
@@ -106,8 +113,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_assets.h `KilnAssetsApi.loaded_snapshot` @232 `0.2.13` — since 0.2.0-dev.30.3 (check header.size >= offsetof(KilnAssetsApi, loaded_list) + sizeof(void*)) ----...
 - kiln_assets.h `KilnAssetsApi.loaded_list` @240 `0.2.13`
 - kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange` @248 `0.2.13` — since 0.2.0-dev.30.3 (check header.size >= offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) +...
-- kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange_named` @256 `0.2.27` — since 0.2.0-dev.32 (check header.size >= offsetof(KilnAssetsApi, loaded_write_records) + sizeof(void*)...
-- kiln_assets.h `KilnAssetsApi.loaded_write_records` @264 `0.2.27`
+- kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange_named` @256 `0.2.28` — since 0.2.0-dev.32 (check header.size >= offsetof(KilnAssetsApi, loaded_write_records) + sizeof(void*)...
+- kiln_assets.h `KilnAssetsApi.loaded_write_records` @264 `0.2.28`
 
 ## services/kiln_assets_vfx.h — service `kiln.assets.vfx`
 ### KilnAssetsVfxApi — 32 bytes
@@ -224,6 +231,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_client_crosshair.h — service `kiln.client.crosshair`
 ### KilnClientCrosshairApi — 16 bytes
 - kiln_client_crosshair.h `KilnClientCrosshairApi.get` @8 `0.2.22` — The newest sample, copied into *out (out->size >= sizeof(KilnCrosshairHit)); *out_reason (may be NULL)...
+
+## services/kiln_client_game_input.h — service `kiln.client.game_input`
+### KilnClientGameInputApi — 40 bytes
+- kiln_client_game_input.h `KilnClientGameInputApi.last` @8 `0.2.28` — The newest sample into *out (out->size >= sizeof(KilnGameInputSample)); *out_reason (may be NULL) says...
+- kiln_client_game_input.h `KilnClientGameInputApi.subscribe` @16 `0.2.28` — fn(sample, user) at every sample whose gate is OPEN, until unsubscribe or the owner is revoked.
+- kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
+- kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe or repeat.
 
 ## services/kiln_combat.h — service `kiln.combat`
 ### KilnCombatApi — 128 bytes
