@@ -2855,11 +2855,81 @@ void boot_sync_dev32_registries(const std::string& dir) {
     model::set_hook_values(nullptr);
 }
 
+// TM2 (P3x review x OWNER-CALLS x SET-NOLIMITS): a settings-bounds layer (source kiln.settings: Kiln.Host's for a Kiln mod, kiln-set's
+// kiln-set.<folder> for a SET mod) is this process's own store, never the other side's, so it stays out of the join's registry part
+// as a one-side mod's writes do: a field only it writes takes no part (the join part is the one a peer without the layer
+// publishes); a field a side-both mod edits too is not compared at all (the two sides' values differ by design), said in kiln.log
+void boot_sync_leaves_the_settings_layer_out(const std::string& dir) {
+    model::set_hook_values([](const std::string& n, json* out, std::string* why) {
+        if (n == "altarCap") return *out = 16, true;
+        if (n == "giftRange") return *out = 50.0, true;
+        return *why = "no such hook value", false;
+    });
+    struct Opt {
+        bool layer = false;       // lab-mod's widened enemyDamageFactor bound, submitted before the stage as kiln.settings' layer
+        bool mod_damage = false;  // mod a (side both) edits the same bound
+        std::string layer_mod = "lab-mod";
+    };
+    auto run = [&](const Opt& o, std::vector<std::string>* log) -> json {
+        TreeView view = world();
+        view.add("keen::GameSettingsPresetsResource", "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+                 {{"minValues", {{"enemyDamageFactor", 0.25}}}, {"maxValues", {{"enemyDamageFactor", 2.5}}}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.data = [=](const Schema& schema) {
+            json alter = json::array({{{"registry", "limits"}, {"select", "game:limits"}, {"field", "maxAltars"}, {"op", 24}}});
+            if (o.mod_damage) alter.push_back({{"registry", "difficulty"}, {"select", "game:difficulty"}, {"field", "enemyDamageFactor.max"}, {"op", 5}});
+            return stage::read_sections("a", "1", {{"content/a.json", json{{"registry", {{"alter", alter}}}}.dump()}}, schema);
+        };
+        e.log = [log](int, const std::string& line) { if (log) log->push_back(line); };
+        stage::Runner r(std::move(e));
+        r.set_order(R"([{"mod":"a"},{"mod":"lab-mod"}])");  // kiln-set's mods are not in Kiln.Host's order
+        if (o.layer) {
+            uint32_t a = 0, b = 0;
+            std::string rep;
+            const std::string doc = R"({"ir":1,"mod":")" + o.layer_mod + R"(","stage":"final","source":"kiln.settings","edits":[{"registry":"difficulty","select":"game:difficulty","field":"enemyDamageFactor.max","op":{"min":8,"raiseOnly":true}}]})";
+            check(r.submit(21, o.layer_mod, doc, &a, &b, &rep) == KILN_OK, "the settings layer is queued before the stage: " + rep);
+        }
+        const auto boot = r.run({});
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& resource : boot)
+            for (const auto& f : resource.fields) {
+                Value below = f.field.registry == "difficulty" ? Value::number(2.5) : f.field.registry == "limits" ? Value::integer(16) : Value::of_list({});
+                outcomes.push_back({f.field, true, evaluate(f.rows, below, f.spec), ""});
+            }
+        r.finish(outcomes);
+        const json rep = json::parse(files.report);
+        check(rep["refused"].empty(), "nothing refused: " + rep["refused"].dump().substr(0, 600));
+        return rep.contains("bootSync") ? rep["bootSync"] : json();
+    };
+    const json peer = run({}, nullptr);  // the other side: no settings store, so no layer
+    check(peer.is_object() && peer["fields"].contains("limits.maxAltars"), "the peer publishes its join part: " + peer.dump());
+    for (const std::string who : {"lab-mod", "kiln-set.healer"}) {
+        Opt o;
+        o.layer = true, o.layer_mod = who;
+        const json own = run(o, nullptr);
+        check(own.is_object() && !own["fields"].contains("difficulty.enemyDamageFactor.max"),
+              who + "'s settings layer takes no part in the join: " + own.dump());
+        check(own == peer, who + ": the join part is the peer's, so a client without the store joins: " + own.dump() + " vs " + peer.dump());
+    }
+    // a side-both mod's edit of the same field: the two sides' values differ by design, so this process compares no registry values
+    Opt both;
+    both.layer = true, both.mod_damage = true;
+    std::vector<std::string> log;
+    const json shared = run(both, &log);
+    check(shared.is_null(), "a field the settings layer and a side-both mod both write: no join part: " + shared.dump());
+    bool said = false;
+    for (const std::string& l : log) said = said || (l.find("not compared at joins") != std::string::npos && l.find("kiln.settings") != std::string::npos);
+    check(said, "kiln.log says why, naming the settings layer");
+    model::set_hook_values(nullptr);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
-        {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, 
+        {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, {"boot_sync_leaves_the_settings_layer_out", [&] { boot_sync_leaves_the_settings_layer_out(dir); }},
+        
         {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
         {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
         {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},

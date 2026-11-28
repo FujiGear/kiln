@@ -2416,6 +2416,12 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             auto it = d.sides.find(mod);
             return it != d.sides.end() && !it->second.empty() && it->second != "both";
         };
+        // TM2 (P3x review, SET review): a settings-bounds layer (source kiln.settings: Kiln.Host's for a Kiln mod, kiln-set's
+        // kiln-set.<folder> for a SET mod) comes from this process's own settings store, which the other side does not share:
+        // it is kept out of the join part as a one-side mod's writes are, keyed on the row's source (a SET mod is in no load order,
+        // and Kiln.Host's layer shares its mod id with the mod's own edits, so neither the side nor the mod could tell it)
+        auto own_bound = [](const ChainRow& c) { return c.source == "kiln.settings"; };
+        auto side_both_edit = [&](const ChainRow& c) { return c.kind == WriterKind::Registry && !c.mod.empty() && !one_side(c.mod) && !own_bound(c); };
         auto client_held = [&](const std::string& registry, const std::string& field) {
             auto reg = d.rm.registries.find(registry);
             if (reg == d.rm.registries.end()) return false;
@@ -2436,7 +2442,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         if (d.counts.failed) not_compared = "the stage could not read the game's base";
         for (const Refusal& x : d.result.refused) {
             if (!not_compared.empty()) break;
-            if (x.mod.empty() || one_side(x.mod) || !ran.count(x.mod)) continue;
+            if (x.mod.empty() || one_side(x.mod) || !ran.count(x.mod) || x.source == "kiln.settings") continue;
             if (x.registry.empty()) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
             else if (!x.raw && !x.field.empty() && client_held(x.registry, x.field))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
@@ -2444,9 +2450,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         for (const auto& [ref, fo] : d.boot_fields) {
             if (!written.count(ref)) {
                 // a refused write left d.result (the refusal scan above names it); this one no write reached at all
-                if (not_compared.empty() && client_held(ref.registry, ref.field) &&
-                    std::any_of(fo.chain.begin(), fo.chain.end(),
-                                [&](const ChainRow& c) { return c.kind == WriterKind::Registry && !c.mod.empty() && !one_side(c.mod); }))
+                if (not_compared.empty() && client_held(ref.registry, ref.field) && std::any_of(fo.chain.begin(), fo.chain.end(), side_both_edit))
                     not_compared = ref.text() + " has a side-both mod's edit that no boot write reached";
                 continue;
             }
@@ -2458,12 +2462,15 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 continue;
             // a field a side server/client mod writes (any writer kind) differs by design: the other side never runs that mod. It
             // stays out on both sides only while no side-both mod edits it too (the other side keeps such a field).
-            const auto foreign = std::find_if(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& c) { return !c.mod.empty() && one_side(c.mod); });
+            const auto foreign = std::find_if(fo.chain.begin(), fo.chain.end(),
+                                              [&](const ChainRow& c) { return own_bound(c) || (!c.mod.empty() && one_side(c.mod)); });
             if (foreign != fo.chain.end()) {
-                const bool shared = std::any_of(fo.chain.begin(), fo.chain.end(),
-                                                [&](const ChainRow& c) { return c.kind == WriterKind::Registry && !c.mod.empty() && !one_side(c.mod); });
+                const bool shared = std::any_of(fo.chain.begin(), fo.chain.end(), side_both_edit);
                 if (shared && not_compared.empty())
-                    not_compared = ref.text() + " is written by mod " + foreign->mod + " (side " + d.sides[foreign->mod] + ") and edited by a side-both mod";
+                    not_compared = own_bound(*foreign)
+                                       ? ref.text() + " holds this process's own settings bound (kiln.settings, mod " + foreign->mod +
+                                             ") and is edited by a side-both mod"
+                                       : ref.text() + " is written by mod " + foreign->mod + " (side " + d.sides[foreign->mod] + ") and edited by a side-both mod";
                 continue;
             }
             bool edited = false;
