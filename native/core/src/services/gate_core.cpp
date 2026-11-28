@@ -176,7 +176,7 @@ bool normalize(const Value& in, uint32_t reg_type, Value* out, std::string* why)
 constexpr uint32_t kRowHold = 101;        // an armed hold of the mod
 constexpr uint32_t kRowHoldClosed = 201;  // a hold released or removed
 constexpr uint32_t kRowClosed = 301;      // a ONCE row its removal closed (reverted, kept, drifted)
-constexpr uint32_t kRowList = 401;        // list ops (the binder's; kept on removal)
+constexpr uint32_t kRowList = 401;        // list ops (reverted on removal through the binder: BIND_REVERT of the list)
 
 constexpr uint64_t kInfTurn = std::numeric_limits<uint64_t>::max();      // restored, waiting for the mod's instance
 constexpr uint64_t kReloadTurn = std::numeric_limits<uint64_t>::max() - 1;  // held through a mod_reload BEGIN..END
@@ -2648,8 +2648,9 @@ struct Gate::Impl {
         if (r.outcome == KILN_GATE_REFUSED) note_refusal(W, o.mod, r.reason, b.space);
     }
 
-    // a list field's ops (json) go to the binder as they are; journaled as a ONCE of the owner. The Gate cannot put a
-    // list back itself: on removal the row says "kept (list ops)" unless the binder reverts them through its own actions
+    // a list field's ops (json) go to the binder as they are; journaled as a list row of the owner with its removal
+    // choice. The Gate cannot put a list back itself: on removal (D11) it asks the binder (BIND_REVERT of the field for
+    // the owner: the binder keeps each owner's list ops as its layers) and reports "kept: <why>" when the binder cannot
     void process_list(World& W, Entry& e) {
         const Bind b = bind_of(e.field);
         const std::string ref = b.ok ? b.reg() + "[" + key_text_bind(b, e.key) + "]." + b.nm() : "?";
@@ -2677,8 +2678,9 @@ struct Gate::Impl {
             Cell& c = cell(W, cell_of(e.field, e.key), e.key);
             journal_touch(W, c, Value{});
             std::lock_guard l(W.tmx);
-            OwnerRow& row = row_of_locked(W, c, o, kRowList);  // a list row: kept on removal
-            row.step = W.step, row.source = e.source, row.owner = e.owner, row.removal = KILN_GATE_REMOVAL_KEEP;
+            OwnerRow& row = row_of_locked(W, c, o, kRowList);
+            row.step = W.step, row.source = e.source, row.owner = e.owner, row.removal = e.removal;
+            if (row.orphan) { row.orphan = false; if (W.orphans) --W.orphans; }
             ++row.writes;
             ring_push(c, W.step, KILN_GATE_ONCE, o.label, Value{}, Value{});
             c.touched = W.step;
@@ -2976,7 +2978,7 @@ struct Gate::Impl {
                     ++W.orphans;
                 }
             for (OwnerRow& r : c.rows)
-                if (set.count(r.owner) && !r.orphan && r.kind == KILN_GATE_ONCE) {
+                if (set.count(r.owner) && !r.orphan && (r.kind == KILN_GATE_ONCE || r.kind == kRowList)) {
                     r.orphan = true;
                     r.deadline = deadline_for(W, r.mod);
                     ++W.orphans;
@@ -3099,6 +3101,20 @@ struct Gate::Impl {
         std::string who;
         if (r.removal == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
+        } else if (r.kind == kRowList) {
+            // a list: the binder puts back what this owner's list ops changed (its own layers), or says why it cannot
+            if (alive(b, c.gkey) != 1) {
+                outcome = "dropped";
+            } else {
+                KilnGateBindWrite bw{};
+                bw.bind = KILN_GATE_BIND_REVERT;
+                bw.owner = r.owner, bw.generation = r.gen, bw.removal = KILN_GATE_REMOVAL_REVERT;
+                bw.source = KilnStr{r.source.data(), r.source.size()};
+                KilnGateResult res{};
+                bwrite(W, b, c.gkey, bw, &res, Value{});
+                outcome = res.outcome == KILN_GATE_REFUSED ? std::string("kept: ") + (res.reason[0] ? res.reason : "the binder cannot revert list ops")
+                                                           : "reverted";
+            }
         } else {
             Value cur{};
             if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) {

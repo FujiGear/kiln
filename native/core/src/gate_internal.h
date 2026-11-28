@@ -52,7 +52,10 @@ enum {
 enum {
     KILN_GATE_BIND_ONCE = 1,   /* the turn's composed result of ONCE writes and holds: write value (absolute) */
     KILN_GATE_BIND_HOLD = 2,   /* a hold re-applied (step / change cadence): write value (absolute) */
-    KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before) */
+    KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before).
+                                  A KILN_GATE_F_LIST field (D11): put back what owner's list ops changed (value and
+                                  json empty; the binder keeps each owner's list ops as its own layers); REFUSED with a
+                                  gate: reason when it cannot (reported "kept: <reason>") */
     KILN_GATE_BIND_ARM = 4,    /* inline cadence: enforce [value, hi] (the composed holds of the cell) from now on */
     KILN_GATE_BIND_DISARM = 5, /* inline cadence: the cell has no inline hold any more */
     KILN_GATE_BIND_LAYER = 6,  /* a LAYERED kind (definitions): one owner's write as its layer, op and value as asked */

@@ -1243,6 +1243,43 @@ void test_review_notices_bounded() {
                                                                             std::to_string(f.g->stats(0).notices) + ")");
 }
 
+// D11 for lists: a list write reverts with its owner through the binder (or is kept, and said so).
+void test_review_list_removal() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), k = f.mod("k");
+    KilnGateWrite lw = wr(f.cr.field(5), Creatures::key(2), KilnContentValue{});
+    lw.json = ks(R"(["haste"])");
+    uint64_t t = 0;
+    f.g->write(a, &lw, &t);
+    KilnGateWrite kw = wr(f.cr.field(5), Creatures::key(3), KilnContentValue{});
+    kw.json = ks(R"(["regen"])");
+    kw.removal = KILN_GATE_REMOVAL_KEEP;
+    f.g->write(k, &kw, &t);
+    f.turn();
+    f.core.revoke(a);
+    f.core.revoke(k);
+    f.turn();
+    f.turn();
+    const std::string rep = report(*f.g);
+    check(f.cr.get(2).buffs == "[]" && has(rep, R"("mod":"a","ref":"creatureState[e:2.1].buffs","outcome":"reverted")"),
+          "a list write reverts with its owner through the binder (D11), reported reverted");
+    check(f.cr.get(3).buffs == R"(["regen"])" && has(rep, R"("mod":"k","ref":"creatureState[e:3.1].buffs","outcome":"kept")"),
+          "a list write marked keep stays, reported kept");
+    // a binder that cannot revert a list: kept, and the report says why
+    Fixture g;
+    const KilnOwner b = g.mod("b");
+    KilnGateWrite bw = wr(g.cr.field(5), Creatures::key(4), KilnContentValue{});
+    bw.json = ks(R"(["slow"])");
+    g.g->write(b, &bw, &t);
+    g.turn();
+    g.cr.refuse_writes = true;
+    g.core.revoke(b);
+    g.turn();
+    g.turn();
+    check(g.cr.get(4).buffs == R"(["slow"])" && has(report(*g.g), R"("mod":"b","ref":"creatureState[e:4.1].buffs","outcome":"kept: )"),
+          "a list the binder cannot revert: kept, the report says why");
+}
+
 }  // namespace
 
 int main() {
@@ -1256,6 +1293,7 @@ int main() {
     test_review_pending_timeout();
     test_review_restore_handles();
     test_review_notices_bounded();
+    test_review_list_removal();
     test_order_generations();
     test_refusals();
     test_resolve();
