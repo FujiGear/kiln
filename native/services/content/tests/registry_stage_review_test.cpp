@@ -539,23 +539,27 @@ void registry_users_decode_at_the_stage(const std::string& dir) {
     check(runner.read(0, "items", "game:material_t1_wood_logs", "maxStack", &value) == KILN_OK && value == "10" && opens == 1,
           "reads use the stage's base without opening the archive again");
 }
+// G2 (start speed, owner 11-27): a start whose mods' code uses the registry API reads the whole base (the live back-end may read
+// or change any of it), so its order names such a mod; a data-only start reads only what its edits change, under its own cache
+// (registry_stage_test data_only_start_reads_what_it_changes).
 void full_live_base_uses_cache(const std::string& dir) {
+    const std::string user = R"([{"mod":"late","version":"1.0.0","registry":true}])";
     TreeView view = world(); Files files;
     auto env = env_of(&view, &files, dir, &items_only); env.prepare_live = true;
-    { stage::Runner runner(std::move(env)); runner.run({}); runner.finish({}); }
+    { stage::Runner runner(std::move(env)); runner.set_order(user); runner.run({}); runner.finish({}); }
     bool cached = false;
     for (const auto& [path, text] : files.data) cached |= path.rfind("cache/", 0) == 0;
     check(cached, "a full stable-field model is cached, not decoded on every registry start");
     TreeView again = world(); Files second; second.data = files.data;
     auto next = env_of(&again, &second, dir, &items_only); next.prepare_live = true;
-    { stage::Runner runner(std::move(next)); runner.run({}); runner.finish({}); }
+    { stage::Runner runner(std::move(next)); runner.set_order(user); runner.run({}); runner.finish({}); }
     bool hit = false;
     for (const auto& line : second.log) hit |= line.find("the cache holds") != std::string::npos;
     check(hit, "a second full decode with matching resources/listings uses the cache");
     TreeView changed = world(); changed.values[g(1)]["maxStackSize"] = 41;
     Files third; third.data = files.data;
     auto last = env_of(&changed, &third, dir, &items_only); last.prepare_live = true;
-    stage::Runner runner(std::move(last)); runner.run({}); runner.finish({});
+    stage::Runner runner(std::move(last)); runner.set_order(user); runner.run({}); runner.finish({});
     std::string value;
     check(runner.read(0, "items", "game:material_t1_wood_logs", "maxStack", &value) == KILN_OK && value == "41",
           "changed resource bytes invalidate the full-model cache");
@@ -572,15 +576,16 @@ void entry_backend_admission_and_inherited_reads(const std::string& dir) {
     check(runner.read(2, "items", "late:plank", "maxStack", &value) == KILN_OK && value == "20", "stage resolved reads expose inherited fields of a new stable id");
 }
 void cache_without_entry_metadata_is_rejected(const std::string& dir) {
+    const std::string user = R"([{"mod":"late","version":"1.0.0","registry":true}])";  // the whole base (full_live_base_uses_cache)
     TreeView first = world(); Files files;
     auto env = env_of(&first, &files, dir, &items_only); env.prepare_live = true;
-    { stage::Runner runner(std::move(env)); runner.run({}); runner.finish({}); }
+    { stage::Runner runner(std::move(env)); runner.set_order(user); runner.run({}); runner.finish({}); }
     for (auto& [path, text] : files.data) if (path.starts_with("cache/")) {
         auto cached = json::parse(text); cached["base"].erase("entryMetadata"); text = cached.dump();
     }
     TreeView second = world(); Files again; again.data = files.data;
     auto next = env_of(&second, &again, dir, &items_only); next.prepare_live = true;
-    { stage::Runner runner(std::move(next)); runner.run({}); runner.finish({}); }
+    { stage::Runner runner(std::move(next)); runner.set_order(user); runner.run({}); runner.finish({}); }
     bool hit = false;
     for (const auto& line : again.log) hit |= line.find("the cache holds") != std::string::npos;
     check(!hit, "a cached base without entry/group metadata is never reused");

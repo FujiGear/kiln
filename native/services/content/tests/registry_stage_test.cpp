@@ -2464,7 +2464,12 @@ void plan_cache_misses_on_every_input(const std::string& dir) {
              o.queued = R"({"ir":1,"mod":"bigmod","stage":"alter","edits":[{"registry":"balance","select":{"id":"game:balance"},"field":"levelCap","op":70}]})"; }),
          "the mods' registry edits"},
         {"an old boot document", with([](PlanOpt& o) { o.docs[0].sets[0].second = 56; }), "the older paths' boot documents"},
-        {"no old boot document", with([](PlanOpt& o) { o.docs.clear(); }), "the older paths' boot documents"},
+        // (G2: with a registry user, as the start then reads the whole base; without one and without old documents it is a
+        // data-only start, which reads part of the base and composes without the plan cache)
+        {"no old boot document", with([](PlanOpt& o) {
+             o.docs.clear();
+             o.order = R"([{"mod":"bigmod","version":"2.0.0","registry":true},{"mod":"late","version":"1.0.0"}])"; }),
+         "the older paths' boot documents"},
         {"the game data", with([](PlanOpt& o) {
              o.view = [](TreeView& v) { v.values[g(2)]["maxStackSize"] = 25; }; }), "the game data the stage read"},
         {"the game data (a new item)", with([](PlanOpt& o) {

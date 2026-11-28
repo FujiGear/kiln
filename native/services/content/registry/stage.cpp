@@ -1684,7 +1684,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     }
     // (no old boot document either: its rows resolve over the model, so a partial one would leave some out of registry.json)
     const bool data_only_candidate = d.env.prepare_live && eager && !fronts_only && !users && !callbacks && !replay_record && !rolled &&
-                                     !ids_missing && freeze.empty() && d.front_candidates.empty() && (!inputs.empty() || !fallback.empty());
+                                     !ids_missing && !old_fn && freeze.empty() && d.front_candidates.empty() && (!inputs.empty() || !fallback.empty());
     const bool freeze_old = !eager && d.env.prepare_live && !freeze.empty();
     std::unique_ptr<model::Source> src = !eager && !ids_missing && !freeze_old ? nullptr : d.env.source ? d.env.source(&why) : nullptr;
     if ((!eager || (!want_base && !src)) && d.env.prepare_live) d.lazy_old = old_fn; // production supplies owned document copies
