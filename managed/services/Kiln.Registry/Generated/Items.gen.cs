@@ -335,6 +335,10 @@ public sealed partial class ItemBonus
     /// <summary>What the item adds to the attribute the item names (an attribute flask's amount, some armour's share): the item's own amount, which replaces that of the buff it applies (buffs.magnitude). Its unit is the attribute's (points, a share, seconds). Whole numbers on the items that keep it whole (a fraction is refused there). Items without it read null and refuse an edit.</summary>
     [RegistryField("items.bonus.attribute", RegistryApplies.Now, JoinedClient = "now")]
     public double Attribute { get => RegistryCells.Double(_c, ItemFields.BonusAttribute, _i); set => RegistryCells.Set(_c, ItemFields.BonusAttribute, _i, value); }
+
+    /// <summary>What the item adds to its user's damage against the Fell (the shroud's fogger enemies), as a share (0.1 is 10%): the Fog Elixir's buff (its 0.1 on this build) while it lasts. A food's or a ring's damage against the Fell is another config, not this field. Read when the buff starts (the next use). Items without it read null and refuse an edit.</summary>
+    [RegistryField("items.bonus.fellDamage", RegistryApplies.Now, JoinedClient = "now")]
+    public double FellDamage { get => RegistryCells.Double(_c, ItemFields.BonusFellDamage, _i); set => RegistryCells.Set(_c, ItemFields.BonusFellDamage, _i, value); }
 }
 
 /// <summary>What a use of the item gives back: a potion's health or mana, a bandage's share of health, a mana-over-time potion's mana per tick.</summary>
@@ -440,6 +444,7 @@ internal static class ItemFields
     internal const int BonusMagicDamage = 0x00010034;
     internal const int BonusMovement = 0x00010038;
     internal const int BonusAttribute = 0x00010039;
+    internal const int BonusFellDamage = 0x0001003c;
     internal const int RestoreHealth = 0x00010035;
     internal const int RestoreMana = 0x00010036;
     internal const int RestoreHealthShare = 0x0001003a;

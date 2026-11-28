@@ -994,6 +994,7 @@ the kind. Each config with a `locaTag` has one `uiValues` row (FNV-1a of the tag
 | `bonus.movement` | `0x65d4559d` (MovementMod) | float (a share) | the bad butter, a gem, two test items |
 | `bonus.attribute` | `0x0a0c87e7` (Value, beside an AttributeReferenceConfig naming the attribute) | Sint32 on the attribute flasks, float on armour | 20 (the record: 17 float, 3 Sint32) |
 | `gem.debuffDamageMod` | `0x854ea8fa` (AttackMod) | float | the Gems of Bleeding and Burning |
+| `bonus.fellDamage` (TM2, items 0.1.5) | `0xc106d384` (DamageMod_Against_Fogger_Value in the elixir's buff program) | float (a share) | the Fog Elixir (0.1); Food_WheatProduct_Bread holds 0.25 that its food program never reads |
 | `staminaCost` (dev.31) | `0x727d7f78` | Sint32 on 46 items, **ScaledSint32 on 2** (`Ability_Jump_*_Submerged`: value 0, scale 0.1 / 0.25, function Percentage) | 48 |
 
 The last row is why a scaled kind is no change of the shipped rows' mapping: `items.staminaCost` already held two scaled configs on
@@ -1002,8 +1003,19 @@ them as `scaledSint32` and the lab must round-trip one of them.
 
 Items 0.1.4 (after the review of R2c's scan: 7 of the 56 buffs with one amount are applied only by items that carry their own, docs/re/abilities.md
 section 11) maps those items' amounts: the bandages', the mana-over-time potions', the bad butter's slow, the attribute flasks', the
-bleed and burn gems'; the health potions' is `restore.health`. The Fog Elixir's `0xc106d384` (SusceptabilityValue,
-DamageMod_Against_Fogger_Value in the programs' names) is not mapped: whether it is damage dealt or taken is not traced.
+bleed and burn gems'; the health potions' is `restore.health`.
+
+**The Fog Elixir (TM2, items 0.1.5: `bonus.fellDamage`) [data].** `Consumable_Potion_Flask_Fog_Elixir` holds two configs:
+`0xc106d384` = 0.1 (FloatImpactConfig, valueFormat Percentage) and `0xbc3567e0` = -120 (Sint32, Duration: the config the fog armour
+(+30) and rings (+60) hold, time in the Shroud, not mapped). It applies buff `0xff24634f` (its `equipment.appliedBuff`
+a7b37acd-..., FNV-1a of that GUID; 30 minutes), whose program `afcd83e6` has one config-bound variable, DamageMod_Against_Fogger_Value
+(`0xc106d384`), and calls getRoot then applyAttributeValue with attribute `e7c1f1fe-4f65-4461-a42c-df0c14213816`, operation 0 (add).
+The food buff program `3c0f204c` applies the same attribute as its Damage_Vs_Fogger from config `0x71c6311b` (the night herb tea's
+0.15, a ring's 0.05). So the elixir adds to the player's damage against the Fell (damage dealt), as the herb tea does: a positive
+share, +10% on this build (guides of other versions say +30%). Other programs bind `0xc106d384` to other things: SusceptabilityValue
+(`cbb5ff34`, `f447bac3`: attribute `9e147516-...`, damage taken) and DamageMod (`922ec26a`, six 15 s buffs); no item holds the config
+for those. Food_WheatProduct_Bread holds `0xc106d384` = 0.25 (Normal), but its food program `3c0f204c` binds no variable to it: an
+edit of bread's value is applied and changes nothing. A food's or ring's damage against the Fell (`0x71c6311b`) is not mapped.
 
 **When the game reads them [dis].** impact_initialize (`0x197250`, client `0x3f5ed0`; docs/re/abilities.md section 1) copies
 configs into an impact instance once, as it starts: the template's `ImpactConfiguration`, the BuffType's, the used item's

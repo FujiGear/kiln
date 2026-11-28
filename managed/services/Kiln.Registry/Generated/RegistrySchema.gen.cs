@@ -65,6 +65,7 @@ public static partial class RegistrySchema
         new(0x00010034, "items.bonus.magicDamage", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -10.0, 10.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.3") { JoinedClient = "now" },
         new(0x00010038, "items.bonus.movement", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -1.0, 10.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "now" },
         new(0x00010039, "items.bonus.attribute", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -100000.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "now" },
+        new(0x0001003c, "items.bonus.fellDamage", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, -10.0, 10.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.5") { JoinedClient = "now" },
         new(0x00010035, "items.restore.health", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.3") { JoinedClient = "now" },
         new(0x00010036, "items.restore.mana", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 100000.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.3") { JoinedClient = "now" },
         new(0x0001003a, "items.restore.healthShare", RegistryFieldType.Float, null, RegistryApplies.Now, RegistryOps.Number, 0.0, 1.0, 0, null, null, null, null, false, false, 0, null, 0, "0.1.4") { JoinedClient = "now" },
@@ -331,7 +332,7 @@ public static partial class RegistrySchema
 
     private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()
     {
-        ["items"] = "0.1.4",
+        ["items"] = "0.1.5",
         ["recipes"] = "0.1.0",
         ["loot"] = "0.1.0",
         ["drops"] = "0.1.0",

@@ -803,7 +803,7 @@ class Repository(unittest.TestCase):
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.4", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
+                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.5", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -896,10 +896,11 @@ class Repository(unittest.TestCase):
                 "bonus.mana": "float", "bonus.healthRegen": "float", "bonus.staminaRegen": "float", "bonus.manaRegen": "float",
                 "bonus.meleeDamage": "float", "bonus.rangedDamage": "float", "bonus.magicDamage": "float", "restore.health": "float",
                 "restore.mana": "float", "gem.debuffDamageMod": "float", "bonus.movement": "float", "bonus.attribute": "float",
-                "restore.healthShare": "float", "restore.manaGain": "float"}
+                "restore.healthShare": "float", "restore.manaGain": "float",
+                "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.4")
+        self.assertEqual(m.registries["items"].version, "0.1.5")
 
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its

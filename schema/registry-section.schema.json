@@ -189,6 +189,7 @@
             "bonus.magicDamage",
             "bonus.movement",
             "bonus.attribute",
+            "bonus.fellDamage",
             "restore.health",
             "restore.mana",
             "restore.healthShare",

@@ -188,12 +188,12 @@ public class RegistryTests
     {
         // dev.32 J1c: an item's impact configs as items fields (a gem's damage and debuff duration, the buff a food gives, the bonus
         // of food and gear, a potion's restore), items 0.1.3; an impact's sphere radius and gravity factor, impacts 0.1.1
-        Assert.Equal("0.1.4", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply
+        Assert.Equal("0.1.5", RegistrySchema.Versions["items"]);  // 0.1.4: the amounts of the buffs items apply; 0.1.5: bonus.fellDamage (TM2)
         foreach (var f in new[] { "items.gem.damage", "items.gem.debuffDuration", "items.buff.duration", "items.bonus.health", "items.bonus.stamina",
                                   "items.bonus.mana", "items.bonus.healthRegen", "items.bonus.staminaRegen", "items.bonus.manaRegen",
                                   "items.bonus.meleeDamage", "items.bonus.rangedDamage", "items.bonus.magicDamage", "items.restore.health",
                                   "items.restore.mana", "items.gem.debuffDamageMod", "items.bonus.movement", "items.bonus.attribute",
-                                  "items.restore.healthShare", "items.restore.manaGain", "impacts.radius", "impacts.gravity" })
+                                  "items.restore.healthShare", "items.restore.manaGain", "items.bonus.fellDamage", "impacts.radius", "impacts.gravity" })
         {
             var field = RegistrySchema.Find(f)!;
             Assert.Equal(RegistryApplies.Now, field.Applies);

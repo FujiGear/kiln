@@ -372,6 +372,8 @@
 [KILNX031]Kiln.Registry.ItemBonus
 [KILNX031]Kiln.Registry.ItemBonus.Attribute.get -> double
 [KILNX031]Kiln.Registry.ItemBonus.Attribute.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.FellDamage.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.FellDamage.set -> void
 [KILNX031]Kiln.Registry.ItemBonus.Health.get -> double
 [KILNX031]Kiln.Registry.ItemBonus.Health.set -> void
 [KILNX031]Kiln.Registry.ItemBonus.HealthRegen.get -> double

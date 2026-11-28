@@ -130,7 +130,7 @@ A buff's amounts are its program's own configs, and no one config means the same
   of the 56 buffs with one amount are applied only by items that carry their own. Edit the item's own amount there (since
   0.2.0-dev.32's items 0.1.3 and 0.1.4, below): a health potion's `items.restore.health`, a bandage's `restore.healthShare`, a
   mana-over-time potion's `restore.manaGain`, the bad butter's slow `bonus.movement`, an attribute flask's `bonus.attribute`, the
-  bleed and burn gems' `gem.debuffDamageMod`; the Fog Elixir's amount is not mapped yet (what its config does is not traced).
+  bleed and burn gems' `gem.debuffDamageMod`, the Fog Elixir's damage against the Fell `bonus.fellDamage` (items 0.1.5).
 - `buffs.tick.interval` is the time a ticking buff waits between two ticks (a burn, a shock, a poison that spawns its damage). It is
   the config of the buff's program that the program waits on, which differs per program: Kiln maps the programs it has read
   (regmap "programs"), so a buff of another program, or one whose record leaves the time to its program, reads `null`.

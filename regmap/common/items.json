@@ -623,6 +623,17 @@
       "clientNeeds": true,
       "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; equipment_impacts (0x147330) for worn gear; 0x0a0c87e7 (Value, with an AttributeReferenceConfig naming the attribute) on 19 items, Sint32 on the attribute flasks, float on the armour"
     },
+    "bonus.fellDamage": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xc106d384",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 (TM2): the Fog Elixir (Consumable_Potion_Flask_Fog_Elixir) applies buff 0xff24634f, whose program afcd83e6 binds 0xc106d384 to DamageMod_Against_Fogger_Value and applies it to its root (GetRoot, applyAttributeValue) on attribute e7c1f1fe-4f65-4461-a42c-df0c14213816, the attribute the food buff program 3c0f204c's Damage_Vs_Fogger changes (the herb tea's damage against the Fell, config 0x71c6311b): damage dealt against the Fell; impact_initialize (server 0x197250) copies the used item's configs over the buff's (0x191c10) as the buff starts, so the next use reads an edit; the elixir holds it as a float, 0.1 (Percentage); Food_WheatProduct_Bread holds 0.25 that its food program never reads (no variable binds 0xc106d384 there)"
+    },
     "restore.healthShare": {
       "paths": [
         "impactValues"

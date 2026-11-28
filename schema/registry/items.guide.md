@@ -29,7 +29,9 @@ An item's own effect numbers (items 0.1.2 to 0.1.4, dev.32) are its impact confi
 - `restore.health`, `restore.mana`, `restore.healthShare` (a bandage's share), `restore.manaGain` (a mana-over-time potion's per tick).
 - Each is read when the item's effect starts; an item without the value reads `null` and refuses an edit for that item alone. The
   whole-number ones refuse a fraction (`not_exact`). An item that applies a buff with its own amount replaces the buff's
-  `magnitude` ([buffs](buffs.md)): edit the item's field. The Fog Elixir's amount is not mapped yet.
+  `magnitude` ([buffs](buffs.md)): edit the item's field.
+- `bonus.fellDamage` (items 0.1.5): the damage against the Fell the Fog Elixir's buff adds, as a share (its 0.1 on this build). A
+  food's or a ring's damage against the Fell is another config, not this field.
 
 ## Edit it from C#
 

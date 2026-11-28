@@ -4,7 +4,7 @@
   "registries": {
     "items": {
       "id": 1,
-      "version": "0.1.4",
+      "version": "0.1.5",
       "since": "0.1.0",
       "history": [
         {
@@ -21,6 +21,9 @@
         },
         {
           "version": "0.1.4"
+        },
+        {
+          "version": "0.1.5"
         }
       ],
       "fields": {
@@ -610,6 +613,16 @@
           "readOnly": false,
           "min": 0,
           "max": 100000
+        },
+        "bonus.fellDamage": {
+          "id": 60,
+          "since": "0.1.5",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -10,
+          "max": 10
         }
       },
       "retired": {}
