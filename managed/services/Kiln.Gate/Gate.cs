@@ -187,7 +187,12 @@ public static unsafe class Gate
         var b = Backend!;
         GateNotices.Watch(Owner);
         var rc = b.Hold(Owner, new GateHoldArgs((uint)kind, handle, (uint)removal, null, binary, lo, hi, (uint)cadence, 0, field.ToString()), out var h, out var t);
-        return rc == GateNative.Ok && h != 0 ? new GateHold(h, t, null) : new GateHold(0, 0, Refusal("hold", rc));
+        if (rc == GateNative.Ok && h != 0) return new GateHold(h, t, null);
+        // review of G2: past the mod's or the world's hold limit kiln.gate refuses KILN_ERR_BUFFER_TOO_SMALL with a ticket whose
+        // reason says so (gate:hold_limit); without a ticket it was the world's queue
+        if (rc == 5 && t != 0 && b.Result(t, out var refused) == GateNative.Ok && refused is { Reason.Length: > 0 } && refused.Outcome == GateOutcome.Refused)
+            return new GateHold(0, 0, refused.Reason);
+        return new GateHold(0, 0, Refusal("hold", rc));
     }
 
     internal static bool ReleaseHold(ulong handle, GateRemoval removal) => Backend?.Release(Owner, handle, (uint)removal) == GateNative.Ok;

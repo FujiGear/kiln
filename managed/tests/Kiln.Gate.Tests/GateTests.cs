@@ -16,6 +16,7 @@ internal sealed unsafe class FakeGate : IGateBackend
     public readonly Dictionary<ulong, GateResult> Results = [];
     public readonly Dictionary<(uint, ulong, ulong), GateNative.Value> Values = [];
     public int WriteRc;
+    public string? HoldLimitReason;
     public bool Layered;
     public bool Notices = true;
     public ulong LastOwner;
@@ -66,8 +67,17 @@ internal sealed unsafe class FakeGate : IGateBackend
         return 0;
     }
 
+    public int HoldRc;
     public int Hold(ulong owner, in GateHoldArgs h, out ulong handle, out ulong ticket)
     {
+        if (HoldRc != 0)
+        {
+            // kiln.gate's hold(): KILN_ERR_BUFFER_TOO_SMALL; a hold limit also gives a ticket refused with its reason (gate_core.cpp)
+            handle = 0;
+            ticket = HoldLimitReason == null ? 0 : ++_next;
+            if (HoldLimitReason != null) Results[ticket] = new GateResult(GateOutcome.Refused, ticket, 0, default, default, HoldLimitReason);
+            return HoldRc;
+        }
         Holds.Add(h);
         handle = ++_next;
         ticket = ++_next;
@@ -377,6 +387,20 @@ public sealed class GateTests : IDisposable
         Assert.StartsWith("gate:txn", txn.Write(Health, GateKey.World, 4).Reason);
         _fake.WriteRc = 5;  // outside a transaction it stays the queue's bound
         Assert.StartsWith("gate:queue_full", Gate.Write(Health, GateKey.World, 5).Reason);
+    }
+
+    // review of G2: a hold past the mod's hold limit is refused KILN_ERR_BUFFER_TOO_SMALL with a ticket whose reason is
+    // gate:hold_limit; Kiln.Gate said gate:queue_full
+    [Fact]
+    public void AHoldPastTheHoldLimitSaysSo()
+    {
+        _fake.HoldRc = 5;
+        _fake.HoldLimitReason = "gate:hold_limit: too many holds";
+        var h = Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1);
+        Assert.False(h.Ok);
+        Assert.True(h.Reason?.StartsWith("gate:hold_limit", StringComparison.Ordinal) == true, $"hold: {h.Reason}");
+        _fake.HoldLimitReason = null;  // no ticket: the world's queue was full
+        Assert.StartsWith("gate:queue_full", Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1).Reason);
     }
 
     [Fact]
