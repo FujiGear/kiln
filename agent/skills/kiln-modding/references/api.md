@@ -24,6 +24,7 @@ file per assembly named by its `KilnServices` entry, and `native.md` for the nat
 | Spawn, time, settings, combat, typed ECS reads, tracked world writes, terrain edits (overlays; baked tiles are tools only in dev.32), **block queries and breaking** (`Build.BlockAt`, `FindWall`, `BreakBox`), **building tools** | [api-world.md](api-world.md) |
 | Menus, screens, HUD, key bindings (also controller keys), themes, item icons, values in the game's UI, the game's inventory slots, tooltip lines, outlines | [api-ui.md](api-ui.md) |
 | Network channels, Steam messages, the client (`BuildingInput`, `SteamGuard`) | [api-network.md](api-network.md) |
+| **World map** (dev.32 beta 2, `Kiln.Map`): `Map.Clicked` (any button, the world position, the Kiln marker under the cursor), `Map.View`, `MapMenu` entries in Kiln's popup, `MapActions.Handle` with a `MapPermission` you choose, `MapGameMenu.Rebind`/`Opening` | `docs/kiln/services/map.md`; sample `MapActionsSample` |
 | Hooks (advanced tier), another mod's DLL, native plugin rows, typed hooks, EML, EMF, other engines' mods | [api-hooks.md](api-hooks.md) |
 
 Where the sections of the old single page went (links to `api.md#...` land here):

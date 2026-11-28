@@ -14,7 +14,7 @@ namespace DocSnippets.docs_services_npc_speech_1
     {
         public async Task Run()
         {
-#line 61 "docs/kiln/services/npc-speech.md"
+#line 63 "docs/kiln/services/npc-speech.md"
 
 
 // once: over the NPC's head now, for 6 seconds, no voice
@@ -48,7 +48,7 @@ namespace DocSnippets.docs_services_npc_speech_2
     {
         public async Task Run()
         {
-#line 83 "docs/kiln/services/npc-speech.md"
+#line 85 "docs/kiln/services/npc-speech.md"
 // greetings: a new line at each greeting (the default is SpeechPick.Random, never the same twice in a row)
 var speech = Npcs.Speech(npc);
 speech.Pick = SpeechPick.InOrder;                  // or SpeechPick.Seeded(42), or SpeechPick.By(ctx => ...)
@@ -93,7 +93,7 @@ namespace DocSnippets.docs_services_npc_speech_3
     {
         public void Run()
         {
-#line 283 "docs/kiln/services/npc-speech.md"
+#line 285 "docs/kiln/services/npc-speech.md"
 using var h = new KilnHarness();
 h.Step();
 Assert.True(h.Run(() => Npcs.Say(npc, "I'm starving...", TimeSpan.FromSeconds(30))).Ok);
@@ -121,7 +121,7 @@ namespace DocSnippets.docs_services_npc_speech_4
         public void Run()
         {
             using var h = new KilnHarness();
-#line 297 "docs/kiln/services/npc-speech.md"
+#line 299 "docs/kiln/services/npc-speech.md"
 Assert.True(h.Run(() => Npcs.Topics(npc).Set(new NpcTopic("feed", "Here, have some bread.") { OnPick = ctx => _ = ctx.Reply("Thanks!") })).Ok);
 Assert.Equal(["Here, have some bread."], h.NpcSpeech.TopicsOf(npc));
 Assert.True(h.NpcSpeech.PickTopic(npc, "feed", player));

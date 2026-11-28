@@ -8,7 +8,7 @@ namespace DocSnippets.skill_api_taming_1
     {
         public async Task Run()
         {
-#line 25 "agent/skills/kiln-modding/references/api-taming.md"
+#line 26 "agent/skills/kiln-modding/references/api-taming.md"
 // 1. data: a TamingBlock (blocks/*.json section "tamings"), items and pets named as blocks name them
 var bait = Blocks.Define("wolf-bait", new ItemBlock { Name = "Wolf Bait", Stack = 20 });
 var pet = Blocks.Define("tame-wolf", new PetBlock { Creature = "game:enemy_wildbeast_wolf_earlygame", Name = "Tamed Wolf" });
@@ -53,7 +53,7 @@ namespace DocSnippets.skill_api_taming_2
     {
         public async Task Run()
         {
-#line 79 "agent/skills/kiln-modding/references/api-taming.md"
+#line 80 "agent/skills/kiln-modding/references/api-taming.md"
 if (!Capabilities.Is(Taming.Capability)) return;                         // "taming.steps": a server world runs
 var r = await Taming.Begin(player, EntityRef.Of(wolf), "my-mod:wolf", TamingRequest.New());   // a begin takes no token
 if (!r.Ok || r.Progress is not { } p) { Log.Info(r.Reason ?? "refused"); return; }     // Busy, TemplateMismatch, OutOfRange, DefinitionUnknown, ...

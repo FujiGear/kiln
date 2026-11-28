@@ -28,3 +28,25 @@ if (!defined.Ok) Log.Warn($"{defined.Refusal}: {defined.Reason}");   // Definiti
         }
     }
 }
+
+namespace DocSnippets.docs_services_taming_2
+{
+    using static DocSnippets.docs_services_taming_2.Stubs;
+    internal static class Stubs
+    {
+        public static bool MakeMyPet(PlayerRef who, EntityId creature) => false;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 256 "docs/kiln/services/taming.md"
+NativeTaming.Hook("my-mod:fox", new NativeTamingHook
+{
+    Progress = e => Log.Info($"{e.By} petted {e.Creature}: {e.After}/{e.Required}"),
+    Tamed = e => e.TamedBy is { } who && MakeMyPet(who, e.Creature) ? NativeTamedOutcome.Remove : NativeTamedOutcome.Keep,
+});
+#line default
+        }
+    }
+}

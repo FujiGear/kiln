@@ -72,7 +72,7 @@ public sealed record NativeStep(int Steps = 1) : TamingStep
 }
 
 /// <summary>What happens to the costs of an attempt that does not end in a tame: the mod's choice, set per definition
-/// (<see cref="TamingDefinition.Refund"/>). Kiln gives refunds back through <see cref="ItemCosts.Refund"/>; the receipts are
+/// (<see cref="TamingDefinition.Refund"/>). Kiln gives refunds back through <see cref="ItemCosts.Refund(CostReceipt, Guid)"/>; the receipts are
 /// in <see cref="TamingProgress.Refunds"/>. Since 0.2.0-dev.32.</summary>
 public enum TamingRefundPolicy
 {

@@ -231,9 +231,10 @@ dev.32+ (pages in the repository's `docs/kiln/`; new surface on the dev.32 beta,
 | What survives a game update: the stable, advanced and native tiers; `"native": true` | `modding/tiers.md` |
 | Effect replay of ShroudForge and EML packages; the hosted journal | `modding/registries/README.md` "Effect replay", `shroudforge-compat.md` |
 | Analyzer hints that name a registry field (KILN124, KILN125), KILN122, KILN123 | `modding/analyzers.md` |
-| New capability rows (`pets.*`, `taming.*`, `items.costs.*`, `npcspeech.*`) | `services/caps.md` |
+| World-map clicks, a right-click menu on the map, map actions with your permission check, the map view (`Kiln.Map`, kiln#154; dev.32 beta 2) | `services/map.md` |
+| New capability rows (`pets.*`, `taming.*`, `items.costs.*`, `npcspeech.*`, `map.*`) | `services/caps.md` |
 
-dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRegistry.
+dev.32+ samples: PetsSample, TamingSample, HungryCrafter, RegistryEdits, SpellRegistry, MapActionsSample (beta 2).
 
 Sample mods: Hello, SampleLib, SampleConsumer, SampleTests, BigStacks, NewItems, SpellTweaks, CreatureTweaks, EliteVukah, FireNova,
 ImpactSample, AssetSample, ModelSample, SoundSample, VfxSample, SkillTreeSample, quests-sample, NpcSample, Schematics, MenuButtons, UiSample,

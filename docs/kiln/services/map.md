@@ -4,7 +4,7 @@ Since dev.32 (mod API 0.2.28; GitHub issue 154). A mod reacts to the game's worl
 view (open or not, centre, zoom, screen-to-world and back), gets every click on the map with the world position and the
 Kiln marker under the cursor, adds entries to Kiln's menu at a right-click, and runs the server half of an entry as a
 **map action** with a permission check it chooses. Kiln carries the request, the sender's identity and the answer; no
-mod writes networking for it. Evidence for the game's side: [docs/re/map.md](../../re/map.md) section 8.
+mod writes networking for it. Kiln provides the framework for map mods: players see nothing new until they run a mod that uses it. Evidence for the game's side: [docs/re/map.md](../../re/map.md) section 8.
 
 | Part | Where | What |
 |---|---|---|
@@ -40,9 +40,13 @@ Only Kiln markers are hit-tested so far (`MapMarkerKind.Kiln`); a followed marke
 ## Kiln's map menu (`MapMenu`)
 
 ```csharp
-MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here" });
-MapMenu.Add(new MapMenuEntry("Remove base") { Scope = MapScope.OwnMarkers("base:"), Action = "remove-base" });
-MapMenu.AddProvider(MapScope.AnyMarker, click => [new MapMenuEntry($"Inspect {click.Marker!.Id}", c => Inspect(c))]);
+MapMenuRegistration[] entries =
+[
+    MapMenu.Add(new MapMenuEntry("Teleport here") { Scope = MapScope.Ground, Action = "teleport-here" }),
+    MapMenu.Add(new MapMenuEntry("Remove base") { Scope = MapScope.OwnMarkers("base:"), Action = "remove-base" }),
+    MapMenu.AddProvider(MapScope.AnyMarker, click => [new MapMenuEntry($"Inspect {click.Marker!.Id}", c => Inspect(c))]),
+];
+foreach (var r in entries) if (!r.Ok) Log.Warn($"map menu: {r.Reason}");   // no game client here, or kiln.map is off
 ```
 
 - An entry has a label (or a `LabelKey` of the mod's locale files), a `Group` (default: the mod's name) and an `Order`,
@@ -71,7 +75,8 @@ MapMenu.AddProvider(MapScope.AnyMarker, click => [new MapMenuEntry($"Inspect {cl
 
 ```csharp
 // the game's waypoint menu on Shift+right-click; a plain right-click opens Kiln's menu (this mod's entries)
-MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
+var binding = MapGameMenu.Rebind(MapTrigger.RightClickWith(KeyMods.Shift));
+if (!binding.Ok) Log.Warn($"the game's map menu stays on right-click: {binding.Reason}");
 // or per press: keep the game's menu off this mod's markers only
 MapGameMenu.Opening += e => { if (e.Click.Marker?.IsOwnedBy("my-mod") == true) e.Cancel(); };
 ```

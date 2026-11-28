@@ -5,7 +5,8 @@ happens when it goes down, revives and their costs, who may fight whom, the owne
 a player gets a pet from a wild creature) is [api-taming.md](api-taming.md). Signatures are the common ones: grep
 [api-index/Pets.md](api-index/Pets.md) (and `Blocks-pets.md` for `PetBlock`) before you write one.
 
-**Kiln makes pets possible; your mod decides what a pet is.** Kiln keeps the records (per character, in the world's save),
+**Kiln provides the framework for pet mods; your mod decides what a pet is.** Players see nothing new until they run a mod
+that uses it. Kiln keeps the records (per character, in the world's save),
 the bodies, the movement leases, protection, the revive channel with its cost receipts and the owner's bar. Every behaviour
 choice is yours: the creature, its level, who it may fight, what going down means, what a revive costs, when to attack. Where
 you say nothing, Kiln's default is the safe one: every player protected, a downed pet is a bodyless recovery anchor.
@@ -63,12 +64,12 @@ The same as data (`blocks/*.json`, section `pets`; names are the camelCase of th
 
 | Choice | Member | Default and range |
 |---|---|---|
-| The body | `Creature`: a creatures-registry id (`game:enemy_...`) or a creature block of a mod (`my-mod:name`, a `CreatureBlock` handle in a `PetBlock`) | required. Never a template name or GUID. **Only enemy creatures that walk** (`CreatureUnsupported` otherwise: no wildlife, farm animals or flyers) |
+| The body | `Creature`: a creatures-registry id (`game:enemy_...`) or a creature block of a mod (`my-mod:name`, a `CreatureBlock` handle in a `PetBlock`) | required. Never a template name or GUID. **Creatures that walk**: enemies, wildlife and farm animals (dev.32 beta 2: these walk and never fight, so an attack is `CannotFight` and `EngineGuard` is refused); flyers and bosses are `CreatureUnsupported` |
 | Name | `Name` on the block and on `PetDefinition` | the creature's own; 1 to 64 UTF-8 bytes |
 | Level and size | `PetLevelPolicy`: `Mode` (`Fixed`, `OwnerAtTame`, `OwnerAtSummon`), `Level` 1..255 (not above the creature's highest), `Scale` 0.25..4 | fixed 1, scale 1 |
-| Following | `PetMovementPolicy`: `Mode` (`QueryInput` Kiln's walk-only routes, `EngineGuard` the game's guard), `FollowDistance` 1..10, `RunDistance` up to 30, `CatchUpDistance` 10..160, `StuckAfter` 1..30 s, `RepathInterval` 0.1..5 s (TimeSpans; JSON `stuckSeconds`, `repathSeconds`), `GroundSearchMeters` 0.5..8, `AllowCatchUp` | 3 m, run past 10 m, catch up past 60 m or 5 s stuck |
+| Following | `PetMovementPolicy`: `Mode` (`QueryInput` Kiln's walk-only routes, `EngineGuard` the game's guard, `Brain` your creature block's own brain under Kiln's lease), `FollowDistance` 1..10, `RunDistance` up to 30, `CatchUpDistance` 10..160, `StuckAfter` 1..30 s, `RepathInterval` 0.1..5 s (TimeSpans; JSON `stuckSeconds`, `repathSeconds`), `GroundSearchMeters` 0.5..8, `AllowCatchUp` | 3 m, run past 10 m, catch up past 60 m or 5 s stuck |
 | Who it fights | `PetTargetPolicy`: `HostileFactions` (never Player, AutomatedPlayer, PlayerAlly, FarmAnimal: `Define` refuses them), `Pvp` (`Off`, `ByModRule`) | Fogger, Vukah, Scavenger, WildBeast, Skeleton, Cyclops, Drak, Ancients; PvP off |
-| Going down | `PetDownedPolicy.Outcome`: `RecoveryAnchor`, `Absent`, `Release`; per pet in `PetDowningEvent` | a recovery anchor where it fell |
+| Going down | `PetDownedPolicy.Outcome`: `RecoveryAnchor`, `Absent`, `Release`, `Body` (a decorative body lies at the anchor until it is revived; `PetSnapshot.DownedBody`); per pet in `PetDowningEvent` | a recovery anchor where it fell |
 | Revive | `PetRevivePolicy` / `ReviveBlock`: `Allowed`, `ChannelDuration` 0.1..60 s, `RangeMeters` 1..8, `HealthFraction` (0, 1], `Cost` (one plain stack item, 1..999), `CancelOnMovement`, `MaxOwnerDisplacement` 0.1..2, `CancelOnObservedOwnerDamage` | allowed, 3 s, 3 m, half health, free, movement and damage cancel |
 | How many | `PetLimits` (JSON `limits`): `RetainedPerCharacter` 1..128, `LivePerCharacter` 1..16, `LivePerWorld` 1..256 | 32, 1, 16 |
 | The owner's HUD | `PetHudPolicy`: `Bar`, `RecoveryMarker` | both on |
@@ -171,6 +172,17 @@ creature block of your own, or a game creature at another scale, needs a profile
 `tools/pets-clearance/calibrate.sh` (a Kiln source checkout on Linux and a lab base): `docs/kiln/modding/pets.md`. A body
 wider than 2 m or taller than 3 m gets none.
 
+## Adopt a creature, and orders from the owner's game (dev.32 beta 2)
+
+- `Pets.Adopt(owner, definition, creature, PetRequest.New(), new PetAdoptOptions { ... })` makes a record over a creature in
+  the world: a wild or farm animal the player tamed the game's way (`NativeTamedEvent`, with `TamedBy`), or any creature you
+  give. `KeepHealth`, `RemoveSource` (its own body goes; the pet's body is Kiln's) and `Summon` are yours. Refusals:
+  `SourceGone`, `NotACreature`, `AlreadyAPet`, `SourceDead`, `CreatureMismatch`, ...; a refusal changes nothing.
+- A Kiln client orders its owner's pets with `PetsClient.Send(new PetCommand(PetCommandKind.Stay, pet))` (an explicit player
+  action, never a frame); the server runs it as the owner's own request with every rule of the pet and answers that game
+  alone (`PetCommandAnswer`: decide on `Refusal`: `RateLimited`, `RefusedByMod`, `NoAnswer`, ...). To refuse some orders,
+  cancel `PetCommandRequestedEvent` on the server. Capability `Pets.CommandsCapability` (`pets.commands`).
+
 ## The owner's HUD
 
 Kiln draws a pet bar for owners whose game runs Kiln: `PetHudPolicy` per definition, `PetsClient.Configure(new
@@ -189,5 +201,6 @@ stand in for a player on a test server; never ship it.
 ## Rules that bite
 
 [pitfalls.md](pitfalls.md#dev32-additions) has the table. The short list: the API is server-only and tick-thread; every
-request needs its own `PetRequest.New()`; a game creature's id, never a GUID; only walking enemies; an id lower case with your
+request needs its own `PetRequest.New()`; a game creature's id, never a GUID; only creatures that walk (wildlife and farm
+animals never fight); an id lower case with your
 mod id in front; revive costs are one plain stack item; decide by `r.Refusal` (`PetRefusal`), never by the `Reason` text.

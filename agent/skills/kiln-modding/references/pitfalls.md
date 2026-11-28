@@ -190,8 +190,8 @@ only a player can see as "needs a client check". Server and client, edit caps an
 | Calling `Advance` with an old token | `StaleStep`, nothing taken | keep the last `TamingResult.Progress` and make the next request on its token: `TamingRequest.New(progress.Token)` |
 | Matching a pet or taming refusal by its text (`Reason.StartsWith("Cap")`) | words change between releases; a new word reads as nothing you know | `r.Refusal == PetRefusal.Capacity` (`TamingRefusal` for taming): the same words in both services, `Other` for a word a later Kiln adds |
 | Resubmitting a cost whose receipt is `Uncertain`, or refunding it | it may be paid twice; `Refund` never refunds an uncertain receipt | read `CostReceipt.State`; treat uncertain as paid until you know |
-| Promising a player who left a refund | it is not settled for an owner who is gone | tell players refunds are for players in the game |
-| Reading `NativeTamingState.TamedBy` | always null: the game records no tamer | decide credit in your mod |
+| Promising a player who left a refund | it is not settled for an owner who is gone, unless your definition holds it (`HoldRefunds`), and a hold does not survive a server restart yet | set `HoldRefunds` and say how long; tell players a restart forfeits it |
+| Reading `NativeTamingState.TamedBy` (or `NativeTamedEvent.TamedBy`) as always set | null when Kiln did not watch the step (no listener, another session, `taming.native_observe` off and no `PetStep(creature, player)`) | decide credit in your mod when it is null |
 | `Npcs.*` guarded by `Npcs.Available` or `Capabilities.Is("npcspeech.bubble")` | false on a dedicated server, so a guarded mod shows nothing to anyone | call it; the server still sends to Kiln players |
 | A line over 200 characters, 2048 bytes for all languages of one line, 33 `Replace` lines | `ArgumentException` at the call | shorter lines; keep names and timers that change often out of texts (4,096 distinct texts per world) |
 | `SpeechPick.By` reading state that changed, with no `Refresh()` | players see the answer given one open ago | `Refresh()` after the state changes; the callback is on the host's tick thread |

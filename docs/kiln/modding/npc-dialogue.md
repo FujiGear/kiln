@@ -1,5 +1,7 @@
 # NPC dialogue: your lines in the game's speech bubble and menu
 
+Kiln provides the framework for NPC dialogue mods. Players see nothing new until they run a mod that uses it.
+
 A mod puts its own text in the game's own speech bubble over a friendly NPC (a villager, a craftsperson, an assistant) and, since
 0.2.0-dev.32, in its dialogue menu (the E key): the greetings, the farewells, the line the menu opens with, and a talk page of
 your own topics. The host decides; every player whose game runs Kiln sees it. A server mod is enough. The contract, every rule and

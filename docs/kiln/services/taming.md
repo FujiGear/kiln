@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Kiln.Taming: the taming framework (since 0.2.0-dev.32)
 
-Kiln makes taming possible; it does not decide what taming is. Kiln.Taming ships the mechanism of dossier chapter 19e:
+Kiln provides the framework for taming mods: it makes taming possible and does not decide what taming is. Players see nothing new until they run a mod that uses it. Kiln.Taming ships the mechanism of dossier chapter 19e:
 attempts, server challenges and a replay cache, exact-cost steps with receipts, timeouts, before- and after-events, and
 the settlement of costs at the end. It also ships the game's own taming as mechanism (`NativeTaming`). **Every policy is
 the mod's declaration** (`TamingDefinition`):

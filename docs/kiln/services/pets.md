@@ -3,7 +3,7 @@
 Since 0.2.0-dev.32. Managed service `Kiln.Pets`; native safety table `kiln.pets` v1 in `kiln-creature-control.dll`
 (`native/core/abi/services/kiln_pets.h`), beside the creature control broker it uses. Design: dossier chapter 19d.
 
-Kiln makes pets possible; it does not decide what a pet is. Kiln ships the mechanisms: durable owned records, the
+Kiln provides the framework for pet mods: it makes pets possible and does not decide what a pet is. Players see nothing new until they run a mod that uses it. Kiln ships the mechanisms: durable owned records, the
 broker's leases on a pet's body, the lifecycle and its events, the revive channel and its cost receipts, the owner's
 view data and the built-in bar, and typed definitions. **Every behaviour choice is the mod's**, declared in its
 `PetDefinition` (or `PetBlock`) or decided through the API and events. Where a mod says nothing, Kiln's default is the

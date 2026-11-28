@@ -6,7 +6,7 @@ namespace DocSnippets.skill_api_pets_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 26 "agent/skills/kiln-modding/references/api-pets.md"
+#line 27 "agent/skills/kiln-modding/references/api-pets.md"
 public override void OnLoad()
 {
     // a game creature by its creatures-registry id: asks nothing of players' games
@@ -45,7 +45,7 @@ namespace DocSnippets.skill_api_pets_2
     {
         public async Task Run()
         {
-#line 85 "agent/skills/kiln-modding/references/api-pets.md"
+#line 86 "agent/skills/kiln-modding/references/api-pets.md"
 if (!Capabilities.Is(Pets.RecordsCapability) || !Capabilities.Is(Pets.SummonCapability)) return;   // ask the rows you call
 var key = CharacterData.KeyOf(player);                  // the character (never account-only)
 var given = await Pets.Grant(key, "my-mod:hound", PetRequest.New());       // a Ready record, no body yet
@@ -85,7 +85,7 @@ namespace DocSnippets.skill_api_pets_3
     {
         public async Task Run()
         {
-#line 137 "agent/skills/kiln-modding/references/api-pets.md"
+#line 138 "agent/skills/kiln-modding/references/api-pets.md"
 Events.On<PetDowningEvent>(e =>                         // a down is coming: choose what it becomes (it cannot be refused)
 {
     if (e.Pet.Definition == "my-mod:hound" && FarFromOwner(e.Pet)) e.Outcome = PetDownedOutcome.Release;

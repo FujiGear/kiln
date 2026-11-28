@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_npc_dialogue_1
 {
-#line 18 "docs/kiln/modding/npc-dialogue.md"
+#line 20 "docs/kiln/modding/npc-dialogue.md"
 public sealed class HungryNpcMod : Mod
 {
     private readonly HashSet<EntityId> _hungry = [];

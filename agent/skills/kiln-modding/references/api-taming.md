@@ -6,7 +6,8 @@ makes is [api-pets.md](api-pets.md); the exact-cost adapter under it is
 [api-items.md](api-items.md#exact-costs-and-receipts-dev32). Grep [api-index/Taming.md](api-index/Taming.md) (and
 `Blocks-pets.md` for `TamingBlock`) before you write a signature.
 
-**Kiln makes taming possible; your mod decides what taming is.** Kiln runs the attempts server-side: it claims the target,
+**Kiln provides the framework for taming mods; your mod decides what taming is.** Players see nothing new until they run a
+mod that uses it. Kiln runs the attempts server-side: it claims the target,
 takes each cost exactly from the slot the player picked, receipts it, replays a retried request instead of paying twice, times
 the attempt out in simulation time, settles refunds and grants the pet record. You choose the creatures, the steps and their
 costs, the refund policy, the times and the pet.
@@ -14,8 +15,8 @@ costs, the refund policy, the times and the pet.
 - Assembly: `Taming` (and `Pets`, `Items`, `Blocks` as you use them). Server side; a joined client has no attempts.
 - Pages: `docs/kiln/modding/taming.md`, `docs/kiln/services/taming.md`, wiki https://frostdev.io/kiln/wiki/taming. Sample:
   `TamingSample` (`/tame begin|step|feed|retry|cancel|status`).
-- Status: dev.32 beta. Ran on a dedicated lab server with a bot (15 checks), not with a client: the natural bait flow, who
-  tamed what, the client's progress display and refunds were not seen in a real game.
+- Status: dev.32 beta. Ran on dedicated lab servers with bots (the natural bait, eat and pet flow with who made each step included), not
+  with a client: a client's own petting, the client's progress display and a held refund over a real leave were not seen in a real game.
 
 ## Declare a taming
 
@@ -125,7 +126,12 @@ else if (r.Refusal == TamingRefusal.CommitDeferred) { /* every step paid: Taming
 Events (server tick thread): `TamingStartedEvent`, `TamingStepChangedEvent`, `TamedEvent` (the one ownership event: `Pet`),
 `TamingCompletedEvent`, `TamingCommitDeferredEvent`, `TamingFailedEvent` / `TamingCanceledEvent` / `TamingExpiredEvent` (each
 with `After.Refunds`). All have `After`, `Before`, `Cause` (a word: Expired, BodyGone, OwnerLeft, WorldEnded, ...) and `Receipts`.
-A refund goes back to the same owner in the same world: for a player who has left, it is not settled yet, so do not promise one.
+A refund goes back to the same owner in the same world. For a player who has left, it is held only when the definition says so
+(`HoldRefunds`, a TimeSpan, JSON `holdRefundsSeconds`, default none): the same character back in this world before the hold
+ends gets it (`TamingRefundsReturnedEvent`), else it is forfeited (`TamingRefundsForfeitedEvent`, `Cause` `Expired` or
+`WorldEnded`). Holds live in the running server only (not across a restart yet). Each owner's game can show its own
+attempts: `TamingClient.Snapshot` (`TamingOwnerView`, channel `kiln:taming`, `TamingClient.Capability`); a request made on
+a view names `TamingRequest.New(view.Token)`.
 
 ## The game's own taming
 
@@ -136,10 +142,14 @@ Kiln changes none of that.
 - `NativeTaming.Read(entity)` says where an animal is (`NativeTamingState`: `Phase`, `Progress`, `Required`, `Bait`,
   `BaitTemplate` (the favourite bait's template Guid), `EatDuration`); `NativeTamedEvent`, `NativeTamingProgressEvent`, `NativeBaitEatenEvent`
   report it. Ask `NativeTaming.Available` (`taming.native`).
-- A `NativeStep` in a definition follows the game's count, so a taming can be the game's, Kiln's, or both. The game does **not**
-  record who tamed an animal: `NativeTamingState.TamedBy` is always null on this build (`taming.native_observe` is off);
-  your mod decides who gets credit.
-- `NativeTaming.PetStep` is experimental (KILNX002, not proven to make the game count a step). `NativeTaming.PlaceBait` is
+- A `NativeStep` in a definition follows the game's count, so a taming can be the game's, Kiln's, or both. The game keeps no owner,
+  but Kiln names who made each step it watched (`taming.native_observe`, on where the sigdb feature `taming.native_flow`
+  resolves): `NativeTamingProgressEvent.By`, `NativeTamedEvent.TamedBy` and `StepsBy`, `NativeTamingState.TamedBy` and
+  `LastStepBy`; null (or empty) when Kiln did not see the step, and then your mod decides who gets credit.
+- `NativeTaming.PetStep(creature, player)` makes one step of the game's taming for a player in game (lab-proven on the
+  server; a player who is not there is `OwnerOffline`); `PetStep(creature)` with nobody named stays experimental (KILNX002).
+  `NativeTaming.Hook(creature, new NativeTamingHook { Progress, BaitEaten, Tamed })` hooks the game's taming of your
+  creatures; `Tamed` answers `NativeTamedOutcome.Keep` (the farm animal stays) or `Remove` (you made your own result). `NativeTaming.PlaceBait` is
   refused (`taming.native_bait` off): today the player places the game's own bait item.
 - The registry can edit it: `creatures.tamingSteps` (and `Tameable`, `FavoriteBait` read only) per creature
   ([api-registry.md](api-registry.md)).

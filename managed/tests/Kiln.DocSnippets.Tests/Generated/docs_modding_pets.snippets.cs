@@ -56,7 +56,27 @@ Blocks.Define("duelist", new PetBlock
 
 namespace DocSnippets.docs_modding_pets_3
 {
-    using static DocSnippets.docs_modding_pets_3.Stubs;
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 99 "docs/kiln/modding/pets.md"
+Events.On<NativeTamedEvent>(e =>
+{
+    if (!Capabilities.Is(Pets.RecordsCapability)) return;   // records are kept on the server only
+    // this mod's rule: the player who made the step that tamed it gets the pet; nobody when Kiln saw no petting
+    if (e.TamedBy is not { } tamer) return;
+    Pets.Adopt(tamer, "my-mod:dog", EntityRef.Of(e.Creature), PetRequest.New())
+        .ContinueWith(t => Log.Info(t.Result.Ok ? "adopted" : $"not adopted: {t.Result.Refusal}"), TaskContinuationOptions.OnlyOnRanToCompletion);
+});
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_pets_5
+{
+    using static DocSnippets.docs_modding_pets_5.Stubs;
     internal static class Stubs
     {
         public static EntityId player => default!;
@@ -66,7 +86,7 @@ namespace DocSnippets.docs_modding_pets_3
     {
         public async Task Run()
         {
-#line 96 "docs/kiln/modding/pets.md"
+#line 135 "docs/kiln/modding/pets.md"
 if (!Capabilities.Is(Pets.RecordsCapability) || !Capabilities.Is(Pets.SummonCapability)) return;   // a joined client has neither
 var owner = CharacterData.KeyOf(player);              // the character
 var given = await Pets.Grant(owner, "my-mod:hound", PetRequest.New());
@@ -89,6 +109,45 @@ if (Capabilities.Is(Pets.DownedCapability))
 r = await Pets.Release(who, pet, PetRequest.New());
 if (!r.Ok) Log.Info($"not released: {r.Refusal}");
 foreach (var p in Pets.Of(owner)) Log.Info($"{p.Label}: {p.Life} {p.Presence} {p.Health}/{p.HealthMax}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_pets_6
+{
+    using static DocSnippets.docs_modding_pets_6.Stubs;
+    internal static class Stubs
+    {
+        public static PetId pet => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 249 "docs/kiln/modding/pets.md"
+// the owner's game: a key or a button of your HUD
+if (!Capabilities.Is(Pets.CommandsCapability)) return;   // no Kiln server, or a game without Kiln.Network
+PetCommandAnswer answer = await PetsClient.Send(new PetCommand(PetCommandKind.Stay, pet));
+if (!answer.Ok) Log.Info($"the pet did not stay: {answer.Refusal}");   // RateLimited, RefusedByMod, NoAnswer, NotOwner, ...
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_modding_pets_7
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 259 "docs/kiln/modding/pets.md"
+Events.On<PetCommandRequestedEvent>(e =>
+{
+    if (e.Command.Kind != PetCommandKind.Release) return;
+    e.Reason = "release a pet with /pet release";
+    e.Cancel();   // the game is told RefusedByMod with this reason; nothing changes
+});
 #line default
         }
     }

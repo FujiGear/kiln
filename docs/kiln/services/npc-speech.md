@@ -1,5 +1,7 @@
 # Kiln.Npcs: your lines in the game's NPC speech bubble and dialogue menu
 
+Kiln provides the framework for NPC dialogue mods. Players see nothing new until they run a mod that uses it.
+
 A mod puts its own text in the game's own speech bubble over a friendly NPC: a villager (Ramone, Hannah, ...), a
 craftsperson (the Blacksmith, the Alchemist, ...) or an assistant, and since 0.2.0-dev.32 in the NPC's dialogue menu
 (E). Decided by the host and shown by every player whose game runs Kiln:

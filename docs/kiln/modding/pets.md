@@ -1,6 +1,6 @@
 # Pets for mod authors
 
-Since 0.2.0-dev.32. Kiln keeps pets (records, bodies, movement, protection, revive, the owner's HUD); **your mod decides
+Since 0.2.0-dev.32. Kiln provides the framework for pet mods (players see nothing new until they run a mod that uses it). Kiln keeps pets (records, bodies, movement, protection, revive, the owner's HUD); **your mod decides
 what a pet is**. Contract and every rule: [services/pets.md](../services/pets.md). A complete example:
 `mods/samples/PetsSample`. To make a pet by taming a wild creature: [taming.md](taming.md).
 
@@ -93,15 +93,16 @@ creature in the world: a wild or farm animal the owner tamed (the game's own tam
 `TamedEvent`), or any creature your mod gives a player. The creature must be the definition's creature, alive, and no
 player or pet. The pet keeps its share of health, the animal's own body goes and the pet is summoned next to its owner
 (`PetAdoptOptions`: `KeepHealth`, `RemoveSource`, `Summon`). Who adopts which animal, and when, is your mod's rule: the
-game records no tamer.
+game records no tamer, and Kiln names who made the taming step it saw (`NativeTamedEvent.TamedBy`, null when it saw none).
 
 ```csharp
 Events.On<NativeTamedEvent>(e =>
 {
-    // this mod's rule: the nearest player within 8 m tamed it (the game says nothing of who did)
-    var tamer = Players.All.Where(p => p.Position is { } at && World.TryGetPosition(e.Creature, out var a) && at.DistanceTo(a) < 8)
-                           .OrderBy(p => World.Position(e.Creature)!.Value.DistanceTo(p.Position!.Value)).FirstOrDefault();
-    if (tamer is not null) _ = Pets.Adopt(PlayerRef.Of(tamer.Entity), "my-mod:dog", EntityRef.Of(e.Creature), PetRequest.New());
+    if (!Capabilities.Is(Pets.RecordsCapability)) return;   // records are kept on the server only
+    // this mod's rule: the player who made the step that tamed it gets the pet; nobody when Kiln saw no petting
+    if (e.TamedBy is not { } tamer) return;
+    Pets.Adopt(tamer, "my-mod:dog", EntityRef.Of(e.Creature), PetRequest.New())
+        .ContinueWith(t => Log.Info(t.Result.Ok ? "adopted" : $"not adopted: {t.Result.Refusal}"), TaskContinuationOptions.OnlyOnRanToCompletion);
 });
 ```
 
@@ -242,8 +243,26 @@ Kiln draws a pet bar for owners whose game runs Kiln. Per definition: `PetHudPol
 Your HUD's buttons or keys order a pet through the server: `PetsClient.Send(new PetCommand(PetCommandKind.Stay, pet))`
 (Summon, Dismiss, Follow, Stay, Attack with a `Target`, Revive, CancelRevive with the `ReviveRequest`, Release). The
 server runs it as the owner's own request with every rule of the pet, and answers your game alone
-(`PetCommandAnswer`). To refuse some orders from players' games (say, no release from the HUD, or no attack outside an
-arena), cancel `PetCommandRequestedEvent` on the server and set its `Reason`.
+(`PetCommandAnswer`; decide on its `Refusal`). A command is an explicit action of the player, never something a frame sends:
+
+```csharp
+// the owner's game: a key or a button of your HUD
+if (!Capabilities.Is(Pets.CommandsCapability)) return;   // no Kiln server, or a game without Kiln.Network
+PetCommandAnswer answer = await PetsClient.Send(new PetCommand(PetCommandKind.Stay, pet));
+if (!answer.Ok) Log.Info($"the pet did not stay: {answer.Refusal}");   // RateLimited, RefusedByMod, NoAnswer, NotOwner, ...
+```
+
+To refuse some orders from players' games (say, no release from the HUD, or no attack outside an arena), cancel
+`PetCommandRequestedEvent` on the server and set its `Reason`:
+
+```csharp
+Events.On<PetCommandRequestedEvent>(e =>
+{
+    if (e.Command.Kind != PetCommandKind.Release) return;
+    e.Reason = "release a pet with /pet release";
+    e.Cancel();   // the game is told RefusedByMod with this reason; nothing changes
+});
+```
 
 ## What a player's game needs
 

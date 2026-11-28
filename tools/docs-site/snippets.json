@@ -26,7 +26,11 @@
     "docs/kiln/modding/pets.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
       "2": { "wrap": "method" },
-      "3": { "wrap": "method", "stubs": ["EntityId player", "EntityId enemy"] }
+      "3": { "wrap": "method" },
+      "4": { "skip": "the Tick override of a creature block's NpcBrain subclass, shown alone (its class is the block's brain, docs/kiln/modding/npc-blocks.md)" },
+      "5": { "wrap": "method", "stubs": ["EntityId player", "EntityId enemy"] },
+      "6": { "wrap": "method", "stubs": ["PetId pet"] },
+      "7": { "wrap": "method" }
     } },
     "docs/kiln/modding/taming.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
@@ -48,10 +52,17 @@
     } },
     "docs/kiln/services/pets.md": { "cover": "all", "fences": {
       "1": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
-      "2": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
+      "2": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" },
+      "3": { "skip": "a signature listing of the contract (no bodies, no modifiers), not code" }
     } },
     "docs/kiln/services/taming.md": { "cover": "all", "fences": {
-      "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] }
+      "1": { "wrap": "method", "stubs": ["ItemId meat", "ItemId whistle"] },
+      "2": { "wrap": "method", "stubs": ["bool MakeMyPet(PlayerRef who, EntityId creature) => false"] }
+    } },
+    "docs/kiln/services/map.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method", "stubs": ["void Inspect(MapClick click) { }"] },
+      "2": { "wrap": "method" },
+      "3": { "wrap": "method" }
     } },
     "docs/kiln/services/npc-speech.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["EntityId npc"] },

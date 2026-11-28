@@ -208,7 +208,7 @@ public sealed record NativeStepResult(bool Ok, string? Reason) : IKilnResult
 /// The game's own taming as mechanism: a wild animal eats a bait of its favourite food and is petted while it eats; each
 /// petting is one step, and at its required steps the game makes it a farm animal. Kiln reads that state
 /// (<see cref="Read"/>), reports it as events (<see cref="NativeTamingProgressEvent"/>, <see cref="NativeTamedEvent"/>,
-/// <see cref="NativeBaitEatenEvent"/>) and lets a server mod play the animal's own pet sequence (<see cref="PetStep"/>).
+/// <see cref="NativeBaitEatenEvent"/>) and lets a server mod play the animal's own pet sequence (<see cref="PetStep(EntityId, PlayerRef)"/>).
 /// Nothing of the game's is hooked or replaced: the animal keeps its own offers, and who may tame what and what it costs stay
 /// the mod's. Server only, tick thread. Capability <c>taming.native</c> (sigdb: the game's four taming programs and their
 /// components' layouts on this build). Since 0.2.0-dev.32.
