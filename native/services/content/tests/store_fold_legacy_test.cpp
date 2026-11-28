@@ -2,10 +2,11 @@
 // kiln.content, host test (the Gate, DESIGN 3.5 and risk R2): every old mod keeps today's numbers. With no generation-1 layer
 // the store must fold exactly as it did before the stack band (0e2e1cf4, "fold_legacy"). store_fold_legacy_test.sh builds
 // this file twice, over the store of 0e2e1cf4 (STORE_HEADER/STORE_SRC from git) and over today's, runs 10,000 generated
-// generation-0 layer sets through each (packs, the registry band's evaluated and plain layers, code, drops, another writer's
-// writes, flushes) and diffs everything the store says about them: game memory after each flush, store_effective,
-// store_below_registry, store_effective_without_registry, store_original, store_changed, the conflicts and the skipped
-// writes. Only API both stores have is used. Byte for byte, or the test fails.
+// generation-0 layer sets through each (J3c's stand-ins below the packs, packs, the registry band's evaluated and plain layers,
+// code, drops, another writer's writes, flushes) and diffs everything the store says about them: game memory after each flush,
+// store_effective, store_below_registry, store_effective_without_registry, store_original, store_game_original, store_changed,
+// the conflicts and the skipped writes. Only API both stores have is used. Byte for byte, or the test fails. (Review of G2: the
+// old store is c97f27ca's, with J3c's stand-in band: the old stack keeps the stand-in at its bottom, DESIGN 0.3.)
 #include <windows.h>
 #include <cstdarg>
 #include <cstdio>
@@ -69,7 +70,7 @@ uint64_t next() {  // splitmix64: the same sets on both builds
 uint32_t pick(uint32_t n) { return static_cast<uint32_t>(next() % n); }
 
 constexpr uintptr_t kSlots[] = {0x1000, 0x1010, 0x1020, 0x1030, 0x1040};
-constexpr KilnOwner kPacks[] = {11, 12, 13}, kCodes[] = {41, 42}, kRegs[] = {33, 34};
+constexpr KilnOwner kPacks[] = {11, 12, 13}, kCodes[] = {41, 42}, kRegs[] = {33, 34}, kStandIns[] = {61, 62};  // stand-ins: one owner per package
 const char* const kMods[] = {"", "bigstacks", "registry-mixed-test", "auto-loot"};
 
 uint32_t at(uintptr_t a) {
@@ -128,8 +129,10 @@ void observe(uint32_t set, uint32_t step) {
         const bool w = store_effective_without_registry(a, 4, &reader, without);
         const bool wn = store_effective_without_registry(a, 4, nullptr, without_none);
         const bool o = store_original(a, 4, orig);
+        uint8_t game[4] = {};
+        const bool gm = store_game_original(a, 4, game);
         s += " [" + std::to_string(at(a)) + " e" + (e ? hex(eff, 4) : "-") + " b" + (b ? hex(below, 4) : "-") + " w" + (w ? hex(without, 4) : "-") +
-             " n" + (wn ? hex(without_none, 4) : "-") + " o" + (o ? hex(orig, 4) : "-") + (store_has(a) ? " has" : "") + "]";
+             " n" + (wn ? hex(without_none, 4) : "-") + " o" + (o ? hex(orig, 4) : "-") + " g" + (gm ? hex(game, 4) : "-") + (store_has(a) ? " has" : "") + "]";
     }
     s += " changed " + std::to_string(store_changed());
     for (const Conflict& c : store_conflicts()) s += " {" + c.what + "|" + c.winner + "|" + c.loser + "|" + c.winner_value + "|" + c.loser_value + "}";
@@ -139,7 +142,7 @@ void observe(uint32_t set, uint32_t step) {
 
 void one_set(uint32_t set) {
     fresh();
-    uint32_t pack_seq = 0, ordinal = 0;
+    uint32_t pack_seq = 0, ordinal = 0, standin = 0;
     const uint32_t steps = 2 + pick(14);
     for (uint32_t step = 0; step < steps; ++step) {
         const uintptr_t a = kSlots[pick(5)];
@@ -147,7 +150,7 @@ void one_set(uint32_t set) {
         const uint32_t v = pick(2000);
         std::memcpy(b, &v, 4);
         LayerModScope scope(kMods[pick(4)]);
-        switch (pick(11)) {
+        switch (pick(13)) {
             case 0: case 1: {  // a data pack's layer (pack_base: 1 << 44 | mod << 32 | file)
                 const uint64_t seq = (1ull << 44) | (uint64_t{pick(3)} << 32) | ++pack_seq;
                 store_put(kPacks[pick(3)], seq, 1, 1, 0, -1, a, 4, b, "pack " + std::to_string(pick(3)) + ": content/a.json");
@@ -162,6 +165,12 @@ void one_set(uint32_t set) {
             case 7: store_drop_owner(pick(2) ? kCodes[pick(2)] : kRegs[pick(2)]); break;
             case 8: mem(a, v); break;  // another writer (a ShroudForge run-time write, a DLL)
             case 9: store_mark_evals(); break;
+            case 11: {  // J3c: a replayed package's stand-in, plain bytes in the band below every pack (registry_live.cpp put_standin)
+                store_put(kStandIns[pick(2)], standin_seq(++standin), 1, 1, 0, -1, a, 4, b, "replay pkg: stand-in");
+                line("standin " + std::to_string(a));
+                break;
+            }
+            case 12: store_drop(kStandIns[pick(2)], a); break;  // a package taken out of a world
             default: break;
         }
         if (pick(3) == 0) {
