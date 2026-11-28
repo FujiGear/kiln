@@ -199,6 +199,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     // the side each mod of this start's load order had (LoadAll; on a client that may host, its server mods' from the registry
     // stage's order too): it holds until the process ends (SideRefusal)
     private readonly Dictionary<string, ManifestSide> _startSides = new(StringComparer.Ordinal);
+    // the Gate (review of G2): each mod's generation at the start (GateGeneration.Of; the stage's order rows, its partition, the store's
+    // band and the Gate's owner table hold it until the process ends)
+    private readonly Dictionary<string, int> _startGenerations = new(StringComparer.Ordinal);
     private volatile ModEntry[] _snapshot = [];
     private long _modsJsonGeneration;
 
@@ -307,7 +310,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         // a client that may host a world: the registry stage ordered its server mods too, with their side (RegistryOrder), though
         // they load only while it hosts, so LoadAll's order below does not have them (review-registry-fixes)
         if (_options.Side == ManifestSide.Client && _options.HostedServerMods)
+        {
             foreach (var (id, _, side) in RegistryOrder()) _startSides.TryAdd(id, side);
+            foreach (var (manifest, _) in BootCandidates()) _startGenerations.TryAdd(manifest.Id, GateGeneration.Of(manifest));
+        }
         _reportStart = true;
         List<string> loaded;
         try { loaded = LoadSet(candidates); }
@@ -403,7 +409,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         {
             StartProgress.Step("mods", "Loading the mods", "", 0, count);
             foreach (var c in result.Order)
-                if (c.Manifest is { } sm) _startSides.TryAdd(sm.Id, sm.Side);  // the order the registry stage composed (RegistryOrder)
+                if (c.Manifest is { } sm)
+                {
+                    _startSides.TryAdd(sm.Id, sm.Side);  // the order the registry stage composed (RegistryOrder)
+                    _startGenerations.TryAdd(sm.Id, GateGeneration.Of(sm));
+                }
         }
         foreach (var c in result.Order)
         {
@@ -1051,6 +1061,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
                 return new ModOperationResult(false, message, [id]);
             }
+            WarnGenerationChange(directories);
             mod = null;
             // the Gate (review of G2): from here to FinishReload the old owners' Gate holds and one-time writes are a reload's, not
             // an unload's (RegistryHost.GateReload; the end comes with the new load, or when the reload is given up)
@@ -1077,6 +1088,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _host.Log(LogLevel.Warn, $"reload {id}: {message}");
                 return new ModOperationResult(false, message, [id]);
             }
+            WarnGenerationChange(directories);
         }
         return FinishReload(id, directories, cascade, reloading: begun);
     }
@@ -1090,6 +1102,18 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (ModCandidate.Read(dir).Manifest is { } m && SideRefusal(m) is { } refusal)
                 return refusal;
         return null;
+    }
+
+    /// <summary>The Gate (review of G2): a reload's new build of another generation than the mod had at the start (its kiln.mod.json
+    /// "gate", kilnBuild.api or a data-only apiVersion: GateGeneration.Of). The generation is a composition input of the start (its order
+    /// row, the stage's partition, the store's band, the Gate's owner table), so the reloaded mod's registry edits keep the start's until
+    /// a restart; kiln.log says so (the reload goes on: mechanism, not policy).</summary>
+    private void WarnGenerationChange(IEnumerable<string> directories)
+    {
+        foreach (var dir in directories)
+            if (ModCandidate.Read(dir).Manifest is { } m && _startGenerations.TryGetValue(m.Id, out var was) && GateGeneration.Of(m) is var now && now != was)
+                _host.Log(LogLevel.Warn, $"reload {m.Id}: its new build is generation {now} ({(now == 1 ? "built for the Gate: its relative edits stack on the value beneath" : "built before the Gate: its relative edits keep the game's value as their base")}); " +
+                                         $"its registry edits keep generation {was} until the game (or the server) restarts");
     }
 
     /// <summary>The side a mod has in this process: the start's (it was in the start's load order, or a hosting client's registry

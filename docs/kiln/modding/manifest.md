@@ -72,7 +72,10 @@ KILN141 names each relative op whose base moves when a mod is rebuilt. Without `
 `kilnBuild.api`, or a data-only mod's `apiVersion` lower bound, is at least the Gate's mod API (0.2.29), else 0. A value other
 than 0 or 1 is ignored with a warning, never a refusal. A registry edit of a generation-1 mod that wants the game's value as its
 base says so on its op: `{"mul": 4, "base": "game"}`. native.json takes `"gate"` too (a native mod without it is generation 0);
-packages of other loaders hosted by Kiln (EMF, ShroudForge, EML, ...) are always generation 0.
+packages of other loaders hosted by Kiln (EMF, ShroudForge, EML, ...) are always generation 0. The generation holds for the
+process: a hot reload of a build of the other generation loads it, and its registry edits keep the start's generation until the
+next start (kiln.log: `reload <id>: its new build is generation 1 (...); its registry edits keep generation 0 until the game (or
+the server) restarts`).
 
 ## Steam peer messages (`steamMessages`, since 0.2.0-dev.30.3)
 `"steamMessages": true` says the mod talks to Steam users directly: it opens its own Steam peer message leases with

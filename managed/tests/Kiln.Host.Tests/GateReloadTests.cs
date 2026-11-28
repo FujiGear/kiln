@@ -73,6 +73,33 @@ public sealed unsafe class GateReloadTests : ModsFixture
         }
     }
 
+    // review of G2: a mod's generation is a composition input of the start (its order row, the stage's partition, the store's band,
+    // the Gate's owner table); a hot reload of a build of the other generation keeps the start's until a restart, and says so
+    [Fact]
+    public void A_reload_of_a_build_of_the_other_generation_says_its_edits_keep_the_starts()
+    {
+        var dir = InstallHello();
+        var path = Path.Combine(dir, Manifest.FileName);
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        mods.LoadAll();
+        var start = GateGeneration.Of(Manifest.Parse(File.ReadAllText(path)));
+        var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        node["gate"] = 1 - start;
+        File.WriteAllText(path, node.ToJsonString());
+        mods.Pre(Tick(1), []);
+        Assert.True(mods.Reload("hello", out var error), error);
+        Assert.True(host.Has($"reload hello: its new build is generation {1 - start}"), host.Dump());
+        Assert.True(host.Has($"keep generation {start} until the game (or the server) restarts"), host.Dump());
+        // a build of the start's generation again: nothing said
+        node["gate"] = start;
+        File.WriteAllText(path, node.ToJsonString());
+        var lines = host.Lines.Count;
+        mods.Pre(Tick(2), []);
+        Assert.True(mods.Reload("hello", out error), error);
+        lock (host.Lines) Assert.DoesNotContain(host.Lines.Skip(lines), l => l.Contains("its new build is generation", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_refused_reload_tells_the_gate_nothing_and_a_plain_unload_is_no_reload()
     {
