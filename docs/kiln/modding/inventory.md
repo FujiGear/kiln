@@ -79,8 +79,8 @@ players and the save follow, as after a drag and drop.
 
 `Items.Move` names its source by slot number: when it runs, it moves whatever is in that slot then. A move a player asked
 for on an old view (a drag and drop in a mod's own inventory screen, a request that arrives twice) can then move another
-stack, or another piece of gear. `Items.MoveChecked` (since 0.2.0-dev.32) takes the slots as a read listed them and moves
-only while they still hold that:
+stack, or another piece of gear. `Items.MoveChecked` (since 0.2.0-dev.31.30, mod API 0.2.28) takes the slots as a read
+listed them and moves only while they still hold that. Detect it through `Items.CheckedMovesAvailable`:
 
 ```csharp
 if (!Items.Available || !Items.CheckedMovesAvailable) return;    // kiln.items, and checked moves on this Kiln
@@ -101,8 +101,13 @@ if (r.Status == ItemsStatus.SlotChanged) { /* the view was old: send the player 
 - The same request twice moves once: the second finds its source changed. A plain stack has no identity, so a stack of the
   same item and count put in its place passes.
 - No options: equipped and held items and the action bar are refused, as by `Items.Move` without options.
-- `Items.CheckedMovesAvailable` is false on an older Kiln (then `MoveChecked` is `Unavailable` and says to update Kiln) and
-  while moves are off. Gear also needs capability `items.instances`; without it a checked move of gear is `Unavailable`.
+- `Items.CheckedMovesAvailable` is false while moves are off (then `MoveChecked` is `Unavailable` and says why) and on a
+  runtime whose kiln.items has no checked moves (`Unavailable`, saying to update Kiln). Gear also needs capability
+  `items.instances`; without it a checked move of gear is `Unavailable`.
+- Both members are mod API 0.2.28: a mod built against MDK 0.2.0-dev.31.30 or later asks for it, and a Kiln older than
+  0.2.0-dev.31.30 (where neither member exists) refuses that mod cleanly at load. A mod that must also load on an older
+  Kiln builds against an older MDK, finds `CheckedMovesAvailable` and `MoveChecked` by reflection and takes a missing
+  member as false, as Flamebound Ledger does.
 - The test kit does not model moves: offline, `CheckedMovesAvailable` is false and `MoveChecked` is `Unavailable`.
 
 ## Using a consumable for a player (0.2.0-dev.30.3)

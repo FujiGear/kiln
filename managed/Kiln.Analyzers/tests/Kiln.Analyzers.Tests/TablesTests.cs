@@ -13,7 +13,8 @@ public sealed class TablesTests
     // Creative effects (0.2.0-dev.31.2, Kiln.Rules): missing from the table until its regeneration for 0.2.0-dev.31.14
     [InlineData("M:Kiln.Creative.Effects(Kiln.EntityId)")]
     [InlineData("M:Kiln.Creative.SetEffect(Kiln.EntityId,System.String,System.Boolean)")]
-    // Items.MoveChecked (0.2.0-dev.32): Services.RequireTickThread, missing until the table's regeneration in its review
+    // Items.MoveChecked (0.2.0-dev.31.30, mod API 0.2.28): Services.RequireTickThread, missing until the table's
+    // regeneration in its review
     [InlineData("M:Kiln.Items.MoveChecked(Kiln.EntityId,Kiln.InventorySlot,Kiln.EntityId,System.Int32,Kiln.InventorySlot)")]
     public void Tick_thread_members(string id) => Assert.Contains(id, KilnApis.TickThread);
 
@@ -66,7 +67,7 @@ public sealed class TablesTests
     [InlineData("P:Kiln.Crosshair.Available", "kiln.client.crosshair")]    // => CrosshairNative.Members != null && Capabilities.Is(...)
     [InlineData("P:Kiln.Crosshair.Available", "client.crosshair")]
     [InlineData("P:Kiln.PadInput.Available", "kiln.ui.input")]             // UiNative.Input == null: false
-    [InlineData("P:Kiln.Items.CheckedMovesAvailable", "items.move")]       // => Can(Caps.Move) && ... (0.2.0-dev.32)
+    [InlineData("P:Kiln.Items.CheckedMovesAvailable", "items.move")]       // => Can(Caps.Move) && ... (0.2.0-dev.31.30)
     // dev.32 api-shape (docs lane C's C8): guarded the documented way, these still got KILN121
     [InlineData("P:Kiln.Registry.Registries.Available", "kiln.registry")]     // [CapabilityGuard]: the host's transport
     [InlineData("P:Kiln.Registry.Registries.Available", "kiln.registry.live")]
@@ -123,6 +124,7 @@ public sealed class TablesTests
         ["P:Kiln.Vfx.Available"] = "one row on one side, another on the other",
         ["P:Kiln.ScreenEffects.Available"] = "one row on one side, another on the other",
         ["P:Kiln.NewContent.Available"] = "its summary names content.new; its code asks a table version, no row",
+        ["P:Kiln.ActionSpeed.Available"] = "a native status read (kiln.combat.speed's parts: sequence, graph, wraps), no row",
         ["P:Kiln.Attributes.Available"] = "reads from a table (Ids(...) is not null), not the table",
         ["P:Kiln.Arsenals.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.Bases.Available"] = "its code asks no row the scan can show",
