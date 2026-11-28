@@ -109,6 +109,7 @@ static Kiln.CostReceipt.operator ==(Kiln.CostReceipt? left, Kiln.CostReceipt? ri
 static Kiln.ItemCosts.Check(Kiln.ItemSelection! selection, int amount, bool allowBreak = false) -> string?
 static Kiln.ItemCosts.Choose(Kiln.EntityRef owner, Kiln.ItemId item, int count = 1) -> Kiln.ItemSelection?
 static Kiln.ItemCosts.Refund(Kiln.CostReceipt! receipt, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
+static Kiln.ItemCosts.Refund(Kiln.CostReceipt! receipt, System.Guid requestId, Kiln.EntityRef holder) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
 static Kiln.ItemCosts.StacksAvailable.get -> bool
 static Kiln.ItemCosts.Take(Kiln.ItemSelection! selection, int count, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
 static Kiln.ItemCosts.Wear(Kiln.ItemSelection! selection, int units, System.Guid requestId, bool allowBreak = false) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!

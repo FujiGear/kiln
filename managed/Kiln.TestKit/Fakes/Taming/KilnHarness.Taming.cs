@@ -127,6 +127,10 @@ internal sealed class KitTamingWorld : ITamingWorld
     }
 
     public TamingTarget? Target(EntityRef target) => Targets.TryGetValue(target.Id, out var t) ? t : null;
+
+    // TAME-2's held refunds: the same person and character, in game now (the kit's players never change session)
+    public TamingOwner? Returned(PlayerRef person) =>
+        Owners.Values.FirstOrDefault(o => o.Player.IsSamePerson(person) && o.Player.CharacterId == person.CharacterId);
 }
 
 /// <summary>Exact costs on the kit's inventories: a take takes from the selected slot only, a refund gives back to it.</summary>
@@ -172,6 +176,20 @@ internal sealed class KitTamingCosts : ITamingCosts
         if (paid.Selection is { } s && _slots.TryGetValue(s.InventoryOwner.Id, out var list) && list.FindIndex(x => x.Slot == s.Slot) is var i and >= 0)
             list[i] = list[i] with { Count = list[i].Count + paid.Taken };
         return Task.FromResult(new CostReceipt(paid.Item, paid.Taken, paid.Taken, true) { RequestId = requestId, RefundOf = paid.RequestId, Kind = CostKind.StackRefund });
+    }
+
+    // a held refund given in a later session: into the holder's slot of that item, or a new one
+    public Task<CostReceipt> RefundTo(CostReceipt paid, EntityRef holder, Guid requestId)
+    {
+        if (!_slots.TryGetValue(holder.Id, out var list)) _slots[holder.Id] = list = [];
+        var i = list.FindIndex(x => x.Item == paid.Item);
+        InventorySlot slot;
+        if (i >= 0) list[i] = slot = list[i] with { Count = list[i].Count + paid.Taken };
+        else list.Add(slot = new InventorySlot(new SlotId(_slot++), paid.Item, paid.Taken, EntityId.None, 0, null, default, 0, false, false, false, 0));
+        return Task.FromResult(new CostReceipt(paid.Item, paid.Taken, paid.Taken, true)
+        {
+            RequestId = requestId, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Selection = ItemSelection.Of(holder, slot),
+        });
     }
 
     public IReadOnlyList<InventorySlot> Slots(EntityRef owner) => _slots.GetValueOrDefault(owner.Id) ?? [];

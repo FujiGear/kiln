@@ -4,7 +4,9 @@
 // (NativeTaming.Read), reports it (NativeTamingProgressEvent, NativeTamedEvent, NativeBaitEatenEvent) and lets a mod drive
 // it from the server (PlaceBait: the animal's own bait; PetStep: the animal's own pet sequence, the step a player's petting
 // makes). Nothing of the game's is hooked or erased: the animal keeps its own offers, and the policy (who may tame what,
-// what it costs) stays the mod's. Who tamed an animal the game does not record: see NativeTamingState.TamedBy.
+// what it costs) stays the mod's. Who made a step: the game keeps no owner, but its own state names the petting player while
+// the step happens (the animal's accepted offer, the player's interaction host: docs/re/taming.md 9), which the watch reads
+// (taming.native_observe). A mod's creature gets the native flow's events and its outcome through NativeTaming.Hook.
 using System.Buffers.Binary;
 
 namespace Kiln;
@@ -44,18 +46,25 @@ public sealed record NativeTamingState(EntityId Creature, bool Tameable, int Pro
     /// <summary>The game's raw state byte (wildlife::State), for logs.</summary>
     public int RawState { get; init; }
 
-    /// <summary>Who tamed it. Unavailable until native attribution is proven: null while
-    /// <see cref="NativeTaming.ObserveCapability"/> (<c>taming.native_observe</c>) is off, as it is on every build this Kiln
-    /// knows (the game records no player for a step, docs/re/taming.md 4). Kiln fills it once a lab proves where the petting
-    /// player is read; meanwhile a mod that needs an owner decides it (the nearest player, its own attempt).</summary>
+    /// <summary>Who made the step that tamed it (the last counted step before the farm transformation): the player the
+    /// game's own state named for that step while Kiln watched it (<see cref="NativeTaming.ObserveCapability"/>, docs/re/taming.md
+    /// 9); null while it is not tamed, when Kiln did not watch it, or when the step had no player (a raw write, a startle
+    /// back and forth). The game itself keeps no owner: a mod that needs one decides with this. Since 0.2.0-dev.32.</summary>
     [RequiresCapability(NativeTaming.ObserveCapability)]
     public PlayerRef? TamedBy { get; init; }
+
+    /// <summary>Who made its latest counted step, as <see cref="TamedBy"/> reads it; null when unknown. Since 0.2.0-dev.32.</summary>
+    public PlayerRef? LastStepBy { get; init; }
+
+    /// <summary>The animal's Kiln id: a mod's creature block (<c>my-mod:fox</c>) when it is one, else its creatures registry
+    /// id (<c>game:animal_wildlife_dog_05_white_ag2</c>); null when Kiln cannot tell. Since 0.2.0-dev.32.</summary>
+    public string? CreatureId { get; init; }
 }
 
 /// <summary>Why the game's taming progress of an animal changed. Since 0.2.0-dev.32.</summary>
 public enum NativeTamingCause
 {
-    /// <summary>Progress rose: a step (a petting while it ate its bait, or <see cref="NativeTaming.PetStep"/>). The watch
+    /// <summary>Progress rose: a step (a petting while it ate its bait, or <see cref="NativeTaming.PetStep(EntityId)"/>). The watch
     /// sees only the progress, so a mod's raw write of it reads the same (lab 11-27).</summary>
     Step = 0,
     /// <summary>Progress fell while the animal is wild: a startle (the world setting <c>tamingStartleRepercussion</c>:
@@ -91,6 +100,14 @@ public sealed class NativeTamingProgressEvent : KilnEvent
     /// <summary>Why the progress changed: a step, a startle, or something else.</summary>
     public NativeTamingCause Cause { get; }
 
+    /// <summary>A step (<see cref="NativeTamingCause.Step"/>): the player whose petting the game counted, as its own state
+    /// named them (<see cref="NativeTaming.ObserveCapability"/>), or the player a mod named in
+    /// <see cref="NativeTaming.PetStep(EntityId, PlayerRef)"/>; null when unknown. Since 0.2.0-dev.32.</summary>
+    public PlayerRef? By { get; internal init; }
+
+    /// <summary>The animal's Kiln id (<see cref="NativeTamingState.CreatureId"/>). Since 0.2.0-dev.32.</summary>
+    public string? CreatureId { get; internal init; }
+
     /// <summary>For logs.</summary>
     public override string ToString() => $"{Creature}: taming {Before} -> {After} of {Required} ({Cause})";
 }
@@ -111,8 +128,43 @@ public sealed class NativeTamedEvent : KilnEvent
     /// <summary>The steps it took.</summary>
     public int Steps { get; }
 
+    /// <summary>Who made the step that tamed it (<see cref="NativeTamingState.TamedBy"/>); null when unknown. Since
+    /// 0.2.0-dev.32.</summary>
+    public PlayerRef? TamedBy { get; internal init; }
+
+    /// <summary>Every player Kiln saw make a counted step of it, in the order of their first step (the steps of one
+    /// world session that Kiln watched). Since 0.2.0-dev.32.</summary>
+    public IReadOnlyList<PlayerRef> StepsBy { get; internal init; } = [];
+
+    /// <summary>The animal's Kiln id (<see cref="NativeTamingState.CreatureId"/>). Since 0.2.0-dev.32.</summary>
+    public string? CreatureId { get; internal init; }
+
     /// <summary>For logs.</summary>
     public override string ToString() => $"{Creature}: tamed after {Steps} step(s)";
+}
+
+/// <summary>What becomes of an animal the game tamed, as a mod's <see cref="NativeTamingHook"/> decides. Since
+/// 0.2.0-dev.32.</summary>
+public enum NativeTamedOutcome
+{
+    /// <summary>The game's farm animal stays as the game made it (the default).</summary>
+    Keep = 0,
+    /// <summary>The mod made something of its own of it (a pet record, a creature of its own): Kiln removes the farm
+    /// animal's body.</summary>
+    Remove = 1,
+}
+
+/// <summary>A mod's hook on the game's own taming of its creatures (<see cref="NativeTaming.Hook"/>): called on the tick
+/// thread after the matching event was posted. Each callback is optional, and a hook that throws counts as the default.
+/// Since 0.2.0-dev.32.</summary>
+public sealed record NativeTamingHook
+{
+    /// <summary>A step was counted (or progress fell): the event, with who made it.</summary>
+    public Action<NativeTamingProgressEvent>? Progress { get; init; }
+    /// <summary>The animal finished a bait.</summary>
+    public Action<NativeBaitEatenEvent>? BaitEaten { get; init; }
+    /// <summary>The game tamed it: what becomes of the farm animal. Null: <see cref="NativeTamedOutcome.Keep"/>.</summary>
+    public Func<NativeTamedEvent, NativeTamedOutcome>? Tamed { get; init; }
 }
 
 /// <summary>An animal finished a bait. <see cref="Counted"/> false: it ate it to the end without a petting, the bait is
@@ -138,10 +190,10 @@ public sealed class NativeBaitEatenEvent : KilnEvent
     public override string ToString() => $"{Creature}: bait {Bait} eaten ({(Counted ? "a step" : "no step")})";
 }
 
-/// <summary>The result of <see cref="NativeTaming.PetStep"/>. Since 0.2.0-dev.32.</summary>
-/// <param name="Ok">The animal's pet sequence started while it eats its bait. That the game then counts the step (its
-/// taming event, 3.75 s in on this build, unless the bait goes first) is not proven yet: watch
-/// <see cref="NativeTamingProgressEvent"/> for the step itself.</param>
+/// <summary>The result of <see cref="NativeTaming.PetStep(EntityId)"/>. Since 0.2.0-dev.32.</summary>
+/// <param name="Ok">The animal's pet sequence started while it eats its bait; the game counts the step 3.75 s in on this build
+/// (lab-proven), unless the bait goes first or the animal is startled: <see cref="NativeTamingProgressEvent"/> is the step
+/// itself.</param>
 /// <param name="Reason">Why not, in words for a log: its first word is <see cref="Refusal"/>.</param>
 public sealed record NativeStepResult(bool Ok, string? Reason) : IKilnResult
 {
@@ -181,8 +233,9 @@ public static class NativeTaming
     /// (not proven).</summary>
     public const string BaitCapability = "taming.native_bait";
 
-    /// <summary>The capability of who tamed an animal (<see cref="NativeTamingState.TamedBy"/>): off until a lab with a player
-    /// proves where the game's petting player can be read.</summary>
+    /// <summary>The capability of who made a step (<see cref="NativeTamingProgressEvent.By"/>,
+    /// <see cref="NativeTamingState.TamedBy"/>): the game's own state names the petting player while the step happens
+    /// (sigdb feature <c>taming.native_flow</c>; lab-proven with a bot player on this build, docs/re/taming.md 9).</summary>
     public const string ObserveCapability = "taming.native_observe";
 
     internal const string BaitUnproven = "not proven: a bait Kiln spawns from its template has no bait marker and no animal sensed it in the lab "
@@ -242,18 +295,20 @@ public static class NativeTaming
     }
 
     /// <summary>One step of the game's taming, made by the server: the animal plays its own synced pet sequence, the one a
-    /// player's petting starts, so the game may count the step itself (its TameWildlifeEvent, 3.75 s in, would consume the
-    /// bait and add one: not proven yet, see remarks). Nothing is written: it only plays the game's own sequence. Refused, nothing played, unless the animal is eating its bait now and below its required steps. A step
-    /// costs a bait like the game's own; the step's cost to a player is the mod's.</summary>
+    /// player's petting starts, so the game counts the step itself (its TameWildlifeEvent, 3.75 s in, consumes the bait and
+    /// adds one). Nothing is written: it only plays the game's own sequence. Refused, nothing played, unless the animal is
+    /// eating its bait now and below its required steps. A step costs a bait like the game's own; the step's cost to a player
+    /// is the mod's.</summary>
     /// <param name="creature">The animal that is eating its bait.</param>
     /// <returns>Ok when the animal's pet sequence started; else a reason (a word first): <c>NotWild</c>, <c>NotTameable</c>,
     /// <c>Tamed</c>, <c>Complete</c> (it has its steps; the game tames it at its next step), <c>NotEating</c> (a step counts only
     /// while it eats its bait), <c>OtherPetSequence</c> (its pet interaction is not the game's standard one) or
-    /// <c>SequenceRefused</c>. Ok only means the sequence started: watch <see cref="NativeTamingProgressEvent"/> for the step.</returns>
+    /// <c>SequenceRefused</c>. <see cref="NativeTamingProgressEvent"/> is the step itself.</returns>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
-    /// <remarks>Experimental (KILNX002): its refusals are lab-proven; that the game counts the step on an eating animal is not
-    /// proven yet (the lab's animals never ate a Kiln-placed bait; docs/re/taming.md 6).</remarks>
+    /// <remarks>Lab-proven on the server (dev.32 round 2, docs/re/taming.md 9.4: with a bot player, a dog eating the bait
+    /// the bot threw counted the step 3.75 s later, the bait went, and the last step made it a farm animal). Experimental
+    /// (KILNX002) still: what a player's game shows of it (the dog's pet animation) is not seen in a real client.</remarks>
     [System.Diagnostics.CodeAnalysis.Experimental("KILNX002", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/analyzers.md#kilnx002")]
     [TickThreadOnly]
     [RequiresCapability("taming.native")]
@@ -273,6 +328,56 @@ public static class NativeTaming
             ? new NativeStepResult(true, null)
             : new NativeStepResult(false, "SequenceRefused: the game did not start the pet sequence");
     }
+
+    /// <summary><see cref="PetStep(EntityId)"/> made on behalf of <paramref name="by"/>: the step the game counts from it is
+    /// <paramref name="by"/>'s (<see cref="NativeTamingProgressEvent.By"/>, and <see cref="NativeTamingState.TamedBy"/> when
+    /// it tames), as a player's own petting is theirs. <paramref name="by"/> is a player in game now (the same person, by
+    /// Steam id or character, the step names as they are now); one who is not (who left, or never joined) is refused
+    /// (<c>OwnerOffline</c>) and nothing is played: a step is never credited to a player who is not there. Since
+    /// 0.2.0-dev.32.</summary>
+    /// <exception cref="ArgumentException"><paramref name="by"/> is none.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    /// <exception cref="KilnUnavailableException">The capability <c>taming.native</c> is off.</exception>
+    /// <remarks>A normal API (owner 11-27): the server side is lab-proven (docs/re/taming.md 9.4). What a player's game draws
+    /// of the step (the animal's pet animation) is still unseen in a real client, which is why
+    /// <see cref="PetStep(EntityId)"/>, with nobody named, stays experimental (KILNX002).</remarks>
+    [TickThreadOnly]
+    [RequiresCapability("taming.native")]
+    public static NativeStepResult PetStep(EntityId creature, PlayerRef by)
+    {
+        if (by.IsNone) throw new ArgumentException("no player to make the step for", nameof(by));
+        Services.RequireTickThread("NativeTaming.PetStep");
+        NativeTamingRuntime.Require("NativeTaming.PetStep");
+        if (NativeTamingRuntime.InGame(by) is not { } who)
+            return new NativeStepResult(false, $"OwnerOffline: {by} is not in game; a step is made only for a player who is there");
+#pragma warning disable KILNX002
+        var r = PetStep(creature);
+#pragma warning restore KILNX002
+        if (r.Ok) NativeTamingRuntime.Petted(creature, who);
+        return r;
+    }
+
+    /// <summary>Hooks the game's own taming of <paramref name="creature"/> (a mod's creature block, <c>my-mod:fox</c>, or a
+    /// creatures registry id, <c>game:animal_wildlife_dog_05_white_ag2</c>; a trailing <c>*</c> matches a prefix): Kiln
+    /// calls <paramref name="hook"/> when the game counts a step of such an animal, when it finishes a bait and when the game
+    /// tames it, after the event (<see cref="NativeTamingProgressEvent"/>, <see cref="NativeBaitEatenEvent"/>,
+    /// <see cref="NativeTamedEvent"/>), and the hook decides what becomes of the tamed animal
+    /// (<see cref="NativeTamedOutcome"/>; default: the game's farm animal stays). One hook per id: the most specific one
+    /// applies (an exact id before the longest prefix). The hook goes with the returned handle or the mod's unload. A mod's
+    /// creature runs the game's taming when its body is a tameable wild animal's (its template's Wildlife, the creatures
+    /// registry's <c>tameable</c>); an enemy's body has no such program.</summary>
+    /// <exception cref="ArgumentException">Not a creature id (<c>mod:name</c>, lower case), or no hook.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or another mod hooks this id.</exception>
+    [TickThreadOnly]
+    public static IDisposable Hook(string creature, NativeTamingHook hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        ArgumentException.ThrowIfNullOrWhiteSpace(creature);
+        Services.RequireTickThread("NativeTaming.Hook");
+        if (creature != creature.ToLowerInvariant() || !creature.Contains(':') || creature.IndexOf('*') is var star && star >= 0 && star != creature.Length - 1)
+            throw new ArgumentException($"\"{creature}\" is not a creature id (my-mod:fox, game:animal_wildlife_dog_*; lower case)", nameof(creature));
+        return NativeTamingRuntime.AddHook(creature, hook, ModContext.CurrentMod);
+    }
 }
 
 /// <summary>What NativeTaming asks of the game (tests replace it).</summary>
@@ -291,6 +396,13 @@ internal interface INativeTamingWorld
     float? Yaw(EntityId e);
     Task<EntityId> SpawnTransient(Guid template, WorldPosition at);
     bool PlaySequence(EntityId e, Guid sequence);
+    /// <summary>Seconds of the game's world clock (Kiln.Taming's own: the attribution window).</summary>
+    double Now { get; }
+    /// <summary>The players in game: their entity and who they are.</summary>
+    IReadOnlyList<(EntityId Entity, PlayerRef Player)> PlayersInGame();
+    /// <summary>The entity's Kiln creature id (a creature block's variant, else its creatures registry id); null when unknown.</summary>
+    string? CreatureIdOf(EntityId e);
+    bool Destroy(EntityId e);
 }
 
 internal sealed class GameNativeTamingWorld : INativeTamingWorld
@@ -311,6 +423,34 @@ internal sealed class GameNativeTamingWorld : INativeTamingWorld
     public float? Yaw(EntityId e) => Kiln.World.Transform(e) is { } t ? (float)t.YawDegrees : null;
     public Task<EntityId> SpawnTransient(Guid template, WorldPosition at) => Spawn.Entity(template, at, options: new SpawnOptions { Flags = SpawnFlags.Transient });
     public bool PlaySequence(EntityId e, Guid sequence) => Abilities.PlaySequence(e, sequence, abortCurrent: false);
+    public double Now => GameTamingWorld.Clock;
+
+    public IReadOnlyList<(EntityId Entity, PlayerRef Player)> PlayersInGame()
+    {
+        try
+        {
+            var list = new List<(EntityId, PlayerRef)>();
+            foreach (var p in Players.All)
+                if (p.InGame && !p.Entity.IsNone) list.Add((p.Entity, PlayerRef.Of(p.Entity)));
+            return list;
+        }
+        catch (Exception e) when (e is NotSupportedException or KilnUnavailableException) { return []; }
+    }
+
+    public string? CreatureIdOf(EntityId e)
+    {
+        try
+        {
+            // a mod's creature block: its creatures are its kiln.creatures variant, named <mod>:<name>
+            if (CreatureVariants.Of(e)?.Id is { } v && v.Contains(':')) return v.ToLowerInvariant();
+            if (Spawn.Inspect(e)?.Template is not { } t || !Creatures.Available) return null;
+            var tpl = Creatures.Template(t);
+            return TamingCreatureIds.IdOf(t, tpl?.Name, Creatures.Templates.Select(x => (x.Id, x.Name)));
+        }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException or ArgumentException or KilnUnavailableException) { return null; }
+    }
+
+    public bool Destroy(EntityId e) => Spawn.Destroy(e);
 }
 
 /// <summary>The layouts, the reads and the watch behind NativeTaming.</summary>
@@ -387,9 +527,13 @@ internal static class NativeTamingRuntime
             _ => NativeTamingPhase.Wild,
         };
         var bait = BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(Bait));
+        Watched.TryGetValue(creature, out var seen);
         return new NativeTamingState(creature, setup.Tameable, d[Progress], steps, phase, new EntityId(bait), setup.Bait, setup.SensorMeters, Seconds.Of(setup.EatSeconds))
         {
             RawState = state,
+            LastStepBy = seen?.LastBy,
+            TamedBy = tame ? seen?.TamedBy : null,
+            CreatureId = seen?.CreatureId ?? World.CreatureIdOf(creature),
         };
     }
 
@@ -408,25 +552,211 @@ internal static class NativeTamingRuntime
         public int Progress, Required;
         public bool Tame, Eating;
         public EntityId Bait;
+        public string? CreatureId;
+        // who is petting it now (the game's own state, or a mod's PetStep for a player), and when Kiln saw it
+        public PlayerRef? Petter;
+        public double PetterAt = double.NegativeInfinity;
+        public long AcceptTime;
+        public bool AcceptKnown;   // AcceptTime is a baseline Kiln read (an acceptance before it is no petting of now)
+        public PlayerRef? LastBy, TamedBy;
+        public readonly List<PlayerRef> StepsBy = new();
     }
 
+    /// <summary>A step counts for the petter Kiln saw within this many seconds before it (the game counts a petting 3.75 s
+    /// after it starts, while the animal eats).</summary>
+    internal const double AttributionSeconds = 10;
+
+    // the layouts the observation reads (sigdb taming.native_flow, this build's reflection: docs/re/taming.md 9)
+    internal const int ActorSize = 3832, ActorHost = 0x78, ActorHostType = 0x80;
+    internal const int OfferSize = 0x38, OfferAcceptTime = 0x00, OfferGuest = 0x18;
+
     private static readonly Dictionary<EntityId, Seen> Watched = new();
+    private static readonly List<HookEntry> Hooks = new();
+    private static readonly Dictionary<EntityId, (PlayerRef By, double At)> Pending = new();
     private static IReadOnlyList<EntityId> _wild = [];
     private static ulong _listed;
+    internal static Func<bool> Observing = () => Capabilities.Is(NativeTaming.ObserveCapability);
     internal static Func<bool> Listening = () =>
-        Events.HasSubscribers<NativeTamingProgressEvent>() || Events.HasSubscribers<NativeTamedEvent>() || Events.HasSubscribers<NativeBaitEatenEvent>();
+        Hooks.Count > 0 || Events.HasSubscribers<NativeTamingProgressEvent>() || Events.HasSubscribers<NativeTamedEvent>() || Events.HasSubscribers<NativeBaitEatenEvent>();
+    internal static Action<string> Log = m => Backend.Current.Log(0, LogLevel.Warn, m);
+
+    // ---- hooks of mods' creatures ----
+    private sealed class HookEntry(string creature, NativeTamingHook hook, ModContext? mod)
+    {
+        public readonly string Creature = creature;
+        public readonly NativeTamingHook Hook = hook;
+        public readonly ModContext? Mod = mod;
+    }
+
+    private sealed class HookHandle(HookEntry entry) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (Hooks) Hooks.Remove(entry);
+        }
+    }
+
+    internal static IDisposable AddHook(string creature, NativeTamingHook hook, ModContext? mod)
+    {
+        HookEntry entry;
+        lock (Hooks)
+        {
+            if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } held)
+                throw new InvalidOperationException($"NativeTaming.Hook: {creature} is hooked already (by {held.Mod?.Info.Id ?? "kiln"}); one hook per creature id");
+            entry = new HookEntry(creature, hook, mod);
+            // another mod's hook that matches some of the same creatures: the more specific one gets them, so the other
+            // mod no longer hears of those (one hook per creature); said here, naming both
+            foreach (var other in Hooks.Where(h => h.Mod != mod && Overlap(h.Creature, creature)))
+                Log($"Kiln.Taming: NativeTaming.Hook {creature} ({ModInvoke.Name(mod)}) and {other.Creature} ({ModInvoke.Name(other.Mod)}) " +
+                    "match some of the same creatures: the more specific id gets their taming, the other hook no longer does");
+            Hooks.Add(entry);
+        }
+        var handle = new HookHandle(entry);
+        if (mod is not null) mod.Retiring += handle.Dispose;
+        return handle;
+    }
+
+    // whether two hook ids (an exact id, or a prefix with a trailing *) match a creature id in common
+    private static bool Overlap(string a, string b)
+    {
+        bool Prefix(string x) => x.EndsWith('*');
+        string Stem(string x) => x[..^1];
+        if (!Prefix(a) && !Prefix(b)) return a == b;
+        if (Prefix(a) && Prefix(b)) return Stem(a).StartsWith(Stem(b), StringComparison.Ordinal) || Stem(b).StartsWith(Stem(a), StringComparison.Ordinal);
+        var (p, id) = Prefix(a) ? (a, b) : (b, a);
+        return id.StartsWith(Stem(p), StringComparison.Ordinal);
+    }
+
+    /// <summary>The hook of a Kiln creature id: an exact id first, else the longest prefix (a trailing *).</summary>
+    internal static NativeTamingHook? HookOf(string? creature) => EntryOf(creature)?.Hook;
+
+    private static HookEntry? EntryOf(string? creature)
+    {
+        if (creature is null) return null;
+        lock (Hooks)
+        {
+            if (Hooks.FirstOrDefault(h => h.Creature == creature) is { } exact) return exact;
+            return Hooks.Where(h => h.Creature.EndsWith('*') && creature.StartsWith(h.Creature[..^1], StringComparison.Ordinal))
+                .OrderByDescending(h => h.Creature.Length).FirstOrDefault();
+        }
+    }
+
+    // a hook is the mod's code: it runs as that mod (its CurrentMod and scheduler, as every handler Kiln calls: ModInvoke),
+    // never while it unloads; one that throws counts as the default, said in Kiln's log and the mod's
+    private static void Call(string? creature, string what, Action<NativeTamingHook> call)
+    {
+        if (EntryOf(creature) is not { } h) return;
+        ModInvoke.Run(h.Mod, () =>
+        {
+            try { call(h.Hook); }
+            catch (Exception e)
+            {
+                Log($"Kiln.Taming: the native taming hook of {creature} ({ModInvoke.Name(h.Mod)}) threw in {what} (the default applies): {e.Message}");
+                h.Mod?.Log.Warn($"the native taming hook of {creature} threw in {what} (the default applies): {e.Message}");
+            }
+        }, $"the native taming hook of {creature} ({what})");
+    }
+
+    // a hook's Remove: kiln.spawn may refuse (spawn.destroy off) or throw; the look goes on either way, and the tame it
+    // posted stays posted once (a throw here once left the tame unnoted, so the next look posted it again)
+    private static void Remove(EntityId e, string? creature)
+    {
+        string? why;
+        try { why = World.Destroy(e) ? null : "it was gone"; }
+        catch (Exception x) when (x is NotSupportedException or InvalidOperationException or ArgumentException) { why = x.Message; }
+        if (why is not null) Log($"Kiln.Taming: the hook of {creature} asked to remove the tamed {e}; kiln.spawn did not remove it: {why}");
+    }
+
+    /// <summary>A mod's PetStep for a player: the step the game counts from it is theirs.</summary>
+    internal static void Petted(EntityId creature, PlayerRef by) => Pending[creature] = (by, World.Now);
+
+    /// <summary>The player in game now who is <paramref name="who"/> (the same ref, or the same person by Steam id or
+    /// character, with the entity of now); null when they are not in game.</summary>
+    internal static PlayerRef? InGame(PlayerRef who)
+    {
+        foreach (var (_, p) in World.PlayersInGame())
+            if (!p.IsNone && (p == who || p.IsSamePerson(who))) return p;
+        return null;
+    }
 
     internal static void Reset()
     {
         World = new GameNativeTamingWorld();
         Available = () => Capabilities.Is(NativeTaming.Capability);
         BaitProven = () => Capabilities.Is(NativeTaming.BaitCapability);
+        Observing = () => Capabilities.Is(NativeTaming.ObserveCapability);
         Sink = ev => Events.Post(ev);
-        Listening = () => Events.HasSubscribers<NativeTamingProgressEvent>() || Events.HasSubscribers<NativeTamedEvent>() || Events.HasSubscribers<NativeBaitEatenEvent>();
+        Log = m => Backend.Current.Log(0, LogLevel.Warn, m);
+        Listening = () => Hooks.Count > 0 || Events.HasSubscribers<NativeTamingProgressEvent>() || Events.HasSubscribers<NativeTamedEvent>() || Events.HasSubscribers<NativeBaitEatenEvent>();
         Watched.Clear();
+        Pending.Clear();
         Setups.Clear();
+        lock (Hooks) Hooks.Clear();
         _wild = [];
         _listed = 0;
+    }
+
+    // who pets which animal now, by the players' own state: the interaction host of the sequence a player plays (the game's
+    // SyncedSequenceEvent names that player as the one who triggered the animal's pet sequence: docs/re/taming.md 9)
+    private static Dictionary<EntityId, PlayerRef> Hosts()
+    {
+        var map = new Dictionary<EntityId, PlayerRef>();
+        foreach (var (e, p) in World.PlayersInGame())
+        {
+            if (World.ReadBytes(e, "Actor") is not { Length: ActorSize } a || a[ActorHostType] != 0) continue;
+            var host = BinaryPrimitives.ReadUInt64LittleEndian(a.AsSpan(ActorHost));
+            if (host is > 0 and <= uint.MaxValue) map[new EntityId((uint)host)] = p;
+        }
+        return map;
+    }
+
+    // a mod's PetStep for a player names them: no read of the game's state is needed for that (taming.native_observe may
+    // be off on a build whose flow did not resolve, and the step is still theirs)
+    private static void Named(EntityId e, Seen was)
+    {
+        if (Pending.Remove(e, out var p) && World.Now - p.At <= AttributionSeconds)
+        {
+            was.Petter = p.By;
+            was.PetterAt = p.At;
+        }
+    }
+
+    // the time of the animal's latest accepted offer; null when it has no offer this build can read
+    private static long? AcceptTimeOf(EntityId e) =>
+        World.ReadBytes(e, "InteractionOfferRuntime") is { Length: OfferSize } o ? BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime)) : null;
+
+    // the animal's petter as its own state names them: the guest whose acceptance of its offer is new, or a player whose
+    // interaction host it is
+    private static void Observe(EntityId e, Seen was, bool eating, ref Dictionary<EntityId, PlayerRef>? hosts)
+    {
+        var now = World.Now;
+        if (World.ReadBytes(e, "InteractionOfferRuntime") is { Length: OfferSize } o)
+        {
+            var at = BinaryPrimitives.ReadInt64LittleEndian(o.AsSpan(OfferAcceptTime));
+            var guest = new EntityId(BinaryPrimitives.ReadUInt32LittleEndian(o.AsSpan(OfferGuest)));
+            // the pet offer exists only while the animal eats (docs/re/taming.md 9.2): the acceptance Kiln finds when the
+            // eating starts, or the first time it looks, is an earlier one (a petting minutes ago), never a petting of now
+            if (!was.AcceptKnown || eating && !was.Eating)
+            {
+                was.AcceptTime = at;
+                was.AcceptKnown = true;
+            }
+            else if (at != was.AcceptTime)
+            {
+                was.AcceptTime = at;
+                if (!guest.IsNone && World.PlayersInGame().FirstOrDefault(x => x.Entity == guest) is { Player: { IsNone: false } who })
+                {
+                    was.Petter = who;
+                    was.PetterAt = now;
+                }
+            }
+        }
+        hosts ??= Hosts();
+        if (hosts.TryGetValue(e, out var petting))
+        {
+            was.Petter = petting;
+            was.PetterAt = now;
+        }
     }
 
     /// <summary>One look (the service tick calls it every step; it works every 5th).</summary>
@@ -438,6 +768,8 @@ internal static class NativeTamingRuntime
             _wild = World.Find("DynamicWildlife");
             _listed = step;
         }
+        var observe = Observing();
+        Dictionary<EntityId, PlayerRef>? hosts = null;
         var alive = new HashSet<EntityId>();
         foreach (var e in _wild)
         {
@@ -447,16 +779,51 @@ internal static class NativeTamingRuntime
             var tame = s.Phase == NativeTamingPhase.Tamed;
             if (!Watched.TryGetValue(e, out var was))
             {
-                Watched[e] = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait };
+                var first = new Seen { Progress = s.Progress, Required = s.Required, Tame = tame, Eating = eating, Bait = s.Bait, CreatureId = s.CreatureId };
+                if (observe && AcceptTimeOf(e) is { } at)
+                {
+                    first.AcceptTime = at;      // a baseline: what was accepted before Kiln watched it is no petting of now
+                    first.AcceptKnown = true;
+                }
+                Watched[e] = first;
                 continue;
             }
+            was.CreatureId ??= s.CreatureId;   // kiln.creatures could not name it at first sight: read again until it can
+            Named(e, was);
+            if (observe && (eating || was.Eating || s.Progress != was.Progress)) Observe(e, was, eating, ref hosts);
             if (s.Progress != was.Progress)
-                Sink(new NativeTamingProgressEvent(e, was.Progress, s.Progress, s.Required,
-                    s.Progress > was.Progress ? NativeTamingCause.Step : tame ? NativeTamingCause.Other : NativeTamingCause.Startle));
+            {
+                var rose = s.Progress > was.Progress;
+                PlayerRef? by = null;
+                if (rose && was.Petter is { } petter && World.Now - was.PetterAt <= AttributionSeconds)
+                {
+                    by = petter;
+                    was.Petter = null;  // the next step needs a petting of its own
+                    if (!was.StepsBy.Any(x => x.IsSamePerson(by.Value) || x == by.Value)) was.StepsBy.Add(by.Value);
+                }
+                if (rose) was.LastBy = by;
+                var ev = new NativeTamingProgressEvent(e, was.Progress, s.Progress, s.Required,
+                    rose ? NativeTamingCause.Step : tame ? NativeTamingCause.Other : NativeTamingCause.Startle)
+                { By = by, CreatureId = was.CreatureId };
+                Sink(ev);
+                Call(was.CreatureId, "Progress", h => h.Progress?.Invoke(ev));
+            }
             // a bait that was being eaten is gone: counted when the progress rose with it
             if (was.Eating && !was.Bait.IsNone && s.Bait != was.Bait && !World.Exists(was.Bait))
-                Sink(new NativeBaitEatenEvent(e, was.Bait, s.Progress > was.Progress));
-            if (tame && !was.Tame) Sink(new NativeTamedEvent(e, s.Required));
+            {
+                var ate = new NativeBaitEatenEvent(e, was.Bait, s.Progress > was.Progress);
+                Sink(ate);
+                Call(was.CreatureId, "BaitEaten", h => h.BaitEaten?.Invoke(ate));
+            }
+            if (tame && !was.Tame)
+            {
+                was.TamedBy = was.LastBy;
+                var done = new NativeTamedEvent(e, s.Required) { TamedBy = was.TamedBy, StepsBy = was.StepsBy.ToArray(), CreatureId = was.CreatureId };
+                Sink(done);
+                var outcome = NativeTamedOutcome.Keep;
+                Call(was.CreatureId, "Tamed", h => outcome = h.Tamed?.Invoke(done) ?? NativeTamedOutcome.Keep);
+                if (outcome == NativeTamedOutcome.Remove) Remove(e, was.CreatureId);
+            }
             was.Progress = s.Progress;
             was.Required = s.Required;
             was.Tame = tame;
@@ -464,5 +831,6 @@ internal static class NativeTamingRuntime
             was.Bait = s.Bait;
         }
         foreach (var gone in Watched.Keys.Where(k => !alive.Contains(k)).ToList()) Watched.Remove(gone);
+        foreach (var stale in Pending.Where(kv => World.Now - kv.Value.At > AttributionSeconds).Select(kv => kv.Key).ToList()) Pending.Remove(stale);
     }
 }

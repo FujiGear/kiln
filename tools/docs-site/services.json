@@ -756,7 +756,7 @@
         },
         {
           "name": "items.costs.exact",
-          "members": 2
+          "members": 3
         },
         {
           "name": "items.costs.wear",
@@ -1503,7 +1503,7 @@
       "capabilities": [
         {
           "name": "taming.native",
-          "members": 3
+          "members": 4
         },
         {
           "name": "taming.native_bait",

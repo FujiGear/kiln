@@ -9,9 +9,9 @@
   "verified": true,
   "note": "runtime-verified in labs on this exe, 2026-11-11, Kiln 0.2.0-dev+20261112.68988ae, policy any, standard lab save copied fresh for each group, one group per boot (or per run of boots): the running core resolved sigdb 447/447 symbols (355 defined, 92 captured), 542/542 constants (493 defined, 49 captured) and 146/146 features, each to the same value as the offline resolve (compared per name from sigdb-report.json); base world 24/0, players 30/0, chat+time 50/0, hooks 17/0, content 33/0, newcontent 24/0; api 74/0; settings 70/0; items 95/0 (kiln.items self-test on); combat 203/0 (watch-all); spawn 57/0 over 3 boots; gameplay 48/0; creatures 63/0; assets 17/0; rules 53/0; pacing 21/0; types 32/0 + types-peer 8/0; progression 45/0 (no player); net 168/0 with nettest 95 PASS, 0 FAIL; quests 188/0 over 3 boots; skills 124/0 over 2 boots; characters 53/0 over 3 boots; gamedata 71/0 over 2 boots (reload, restart); saves 54/0 over 8 boots (SIGINT, kill -9 x3, restore, game backup); build 79/0 over 4 boots; placeholder 34/0 over 4 boots (kill -9). Failing, so their names stay static: abilities 70/3, 70/3, 71/2 over three runs (the bow shot is refused by the core's PlaySequence guard every time, the Greet emote ran 73/66/79 steps of the 80 the test wants, the staff cast 38/35 then passed, the PC under heavy load); npcai 25/6 twice (force ready unavailable on four spawned creatures, the peacekeeper's relations not applied). Not run: emf (its probe needs third-party EMF mods). Levels: lab 1093 names in 24 services, static 42 (abilities, npcai, emf). With this record under verified-only: build verified, SimStep hooked, every server service loaded (27; audio, screen, ui and vfx skipped as client-only), 0 error lines.",
   "declared": {
-    "symbols": 781,
-    "constants": 860,
-    "features": 218
+    "symbols": 788,
+    "constants": 873,
+    "features": 219
   },
   "features": {
     "abilities.attributes": true,
@@ -202,6 +202,7 @@
     "stations.read": true,
     "survivors.assignment.layout": true,
     "taming.native": true,
+    "taming.native_flow": true,
     "tick": true,
     "tick.wait_jobs": true,
     "time.read": true,
@@ -685,9 +686,16 @@
     "stations/ResolveRecipeInputs": "0x92d4c0",
     "stations/StationWrite": "0xabf70",
     "survivors/AssignNpcProgram": "0xc4170",
+    "taming/BaitSensor": "0x21e160",
+    "taming/EatBait": "0x221770",
     "taming/EnemyTransformer": "0x21fa80",
     "taming/FarmTransformer": "0x21fe70",
     "taming/InteractionTaming": "0xa8320",
+    "taming/PursueBait": "0x2219e0",
+    "taming/StateTransition": "0x21e540",
+    "taming/StepEvents": "0x21c370",
+    "taming/SyncedSequenceEmit": "0x79c70",
+    "taming/TransitionTable": "0x21d200",
     "taming/Wildlife": "0x21f880",
     "time/DaytimeSyncIfChanged": "0x96fd70",
     "time/DaytimeUpdate": "0x969a70",
@@ -1467,12 +1475,25 @@
     "survivors/npc_saved.home": "0x0",
     "survivors/npc_saved.size": "0x30",
     "survivors/npc_tpl.bed_radius": "0xbc",
+    "taming/Actor.interactionHostId": "0x78",
+    "taming/Actor.interactionHostType": "0x80",
+    "taming/Actor.interactionOfferId": "0x88",
+    "taming/Actor.size": "0xef8",
+    "taming/ActorInput.size": "0x1c8",
+    "taming/ActorInput.triggerContext": "0x8",
     "taming/DynamicWildlife.foodBaitEntityId": "0x88",
+    "taming/DynamicWildlife.foodBaitNeedinessTimeStamp": "0x78",
     "taming/DynamicWildlife.hasFullyAtenFoodBait": "0x8d",
+    "taming/DynamicWildlife.hasSensedFoodBait": "0x8c",
     "taming/DynamicWildlife.size": "0xb0",
     "taming/DynamicWildlife.state": "0x0",
     "taming/DynamicWildlife.tamingProgress": "0x8e",
     "taming/FoodBait.size": "0x1",
+    "taming/InteractionOfferRuntime.lastAcceptGuest": "0x18",
+    "taming/InteractionOfferRuntime.lastAcceptTime": "0x0",
+    "taming/InteractionOfferRuntime.offerId": "0x28",
+    "taming/InteractionOfferRuntime.overrideSequence": "0xc",
+    "taming/InteractionOfferRuntime.size": "0x38",
     "taming/IsTame.size": "0x1",
     "taming/NetworkWildlife.isEatingFoodBait": "0x11",
     "taming/NetworkWildlife.size": "0x18",
@@ -3844,6 +3865,59 @@
         "stations.read": "lab"
       }
     },
+    "taming": {
+      "level": "static",
+      "date": "2026-11-26",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "taming/BaitSensor": "static",
+        "taming/EatBait": "static",
+        "taming/EnemyTransformer": "static",
+        "taming/FarmTransformer": "static",
+        "taming/InteractionTaming": "static",
+        "taming/PursueBait": "static",
+        "taming/StateTransition": "static",
+        "taming/StepEvents": "static",
+        "taming/SyncedSequenceEmit": "static",
+        "taming/TransitionTable": "static",
+        "taming/Wildlife": "static"
+      },
+      "constants": {
+        "taming/Actor.interactionHostId": "static",
+        "taming/Actor.interactionHostType": "static",
+        "taming/Actor.interactionOfferId": "static",
+        "taming/Actor.size": "static",
+        "taming/ActorInput.size": "static",
+        "taming/ActorInput.triggerContext": "static",
+        "taming/DynamicWildlife.foodBaitEntityId": "static",
+        "taming/DynamicWildlife.foodBaitNeedinessTimeStamp": "static",
+        "taming/DynamicWildlife.hasFullyAtenFoodBait": "static",
+        "taming/DynamicWildlife.hasSensedFoodBait": "static",
+        "taming/DynamicWildlife.size": "static",
+        "taming/DynamicWildlife.state": "static",
+        "taming/DynamicWildlife.tamingProgress": "static",
+        "taming/FoodBait.size": "static",
+        "taming/InteractionOfferRuntime.lastAcceptGuest": "static",
+        "taming/InteractionOfferRuntime.lastAcceptTime": "static",
+        "taming/InteractionOfferRuntime.offerId": "static",
+        "taming/InteractionOfferRuntime.overrideSequence": "static",
+        "taming/InteractionOfferRuntime.size": "static",
+        "taming/IsTame.size": "static",
+        "taming/NetworkWildlife.isEatingFoodBait": "static",
+        "taming/NetworkWildlife.size": "static",
+        "taming/NetworkWildlife.tamingProgress": "static",
+        "taming/TamingSetup.favoriteFood": "static",
+        "taming/TamingSetup.foodBaitSensorRange": "static",
+        "taming/TamingSetup.necessaryTamingSteps": "static",
+        "taming/TamingSetup.size": "static",
+        "taming/Wildlife.size": "static",
+        "taming/Wildlife.tamingSetup": "static"
+      },
+      "features": {
+        "taming.native": "static",
+        "taming.native_flow": "static"
+      }
+    },
     "time": {
       "level": "lab",
       "date": "2026-11-12",
@@ -4114,38 +4188,6 @@
         "world.read_other": "lab",
         "world.teleport": "lab",
         "world.write": "lab"
-      }
-    },
-    "taming": {
-      "level": "static",
-      "date": "2026-11-26",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "taming/EnemyTransformer": "static",
-        "taming/FarmTransformer": "static",
-        "taming/InteractionTaming": "static",
-        "taming/Wildlife": "static"
-      },
-      "constants": {
-        "taming/DynamicWildlife.foodBaitEntityId": "static",
-        "taming/DynamicWildlife.hasFullyAtenFoodBait": "static",
-        "taming/DynamicWildlife.size": "static",
-        "taming/DynamicWildlife.state": "static",
-        "taming/DynamicWildlife.tamingProgress": "static",
-        "taming/FoodBait.size": "static",
-        "taming/IsTame.size": "static",
-        "taming/NetworkWildlife.isEatingFoodBait": "static",
-        "taming/NetworkWildlife.size": "static",
-        "taming/NetworkWildlife.tamingProgress": "static",
-        "taming/TamingSetup.favoriteFood": "static",
-        "taming/TamingSetup.foodBaitSensorRange": "static",
-        "taming/TamingSetup.necessaryTamingSteps": "static",
-        "taming/TamingSetup.size": "static",
-        "taming/Wildlife.size": "static",
-        "taming/Wildlife.tamingSetup": "static"
-      },
-      "features": {
-        "taming.native": "static"
       }
     }
   }

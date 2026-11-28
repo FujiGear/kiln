@@ -20,6 +20,16 @@ internal sealed class FakeTamingWorld : ITamingWorld
     }
 
     public TamingTarget? Target(EntityRef target) => Targets.TryGetValue(target.Id, out var t) ? t : null;
+
+    /// <summary>People in game by person (a later session's owner: a new entity and session).</summary>
+    public readonly List<TamingOwner> Back = new();
+
+    public TamingOwner? Returned(PlayerRef person)
+    {
+        foreach (var o in Owners.Values.Concat(Back))
+            if (o.Player.IsSamePerson(person) && o.Player.CharacterId == person.CharacterId) return o;
+        return null;
+    }
 }
 
 internal sealed class FakeTamingCosts : ITamingCosts
@@ -61,6 +71,18 @@ internal sealed class FakeTamingCosts : ITamingCosts
     }
 
     public IReadOnlyList<InventorySlot> Slots(EntityRef owner) => Inventory;
+
+    public readonly List<(CostReceipt Paid, EntityRef Holder, Guid Request)> RefundsTo = new();
+    public Func<CostReceipt, EntityRef, Guid, CostReceipt>? RefundToAnswer;
+
+    public Task<CostReceipt> RefundTo(CostReceipt paid, EntityRef holder, Guid requestId)
+    {
+        RefundsTo.Add((paid, holder, requestId));
+        return Task.FromResult(RefundToAnswer?.Invoke(paid, holder, requestId) ?? new CostReceipt(paid.Item, paid.Taken, paid.Taken, true)
+        {
+            RequestId = requestId, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Selection = paid.Selection! with { InventoryOwner = holder },
+        });
+    }
 }
 
 internal sealed class FakeBinder : ITamingBinder
@@ -114,9 +136,9 @@ internal sealed class TamingFixture
     public readonly EntityRef Wolf = new(new EntityId(500), 7);
     public readonly EntityRef Dog = new(new EntityId(501), 8);
 
-    public TamingFixture()
+    public TamingFixture(ITamingHeldStore? held = null)
     {
-        Engine = new TamingEngine(World, Costs)
+        Engine = new TamingEngine(World, Costs, held)
         {
             Binder = Binder,
             Ask = ev =>

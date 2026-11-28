@@ -22,6 +22,52 @@ internal interface ITamingWorld
     ulong WorldEpoch { get; }
     TamingOwner? Owner(PlayerRef player, out string? reason);
     TamingTarget? Target(EntityRef target);
+    /// <summary>The same person playing the same character, in game now in any session (by Steam id and character, never by
+    /// a session entity another player may hold now); null while they are not.</summary>
+    TamingOwner? Returned(PlayerRef person);
+}
+
+/// <summary>An attempt's refunds Kiln holds for its owner's return (<see cref="TamingDefinition.HoldRefunds"/>), as
+/// its store keeps them. The times are the engine's clock (seconds of simulation of the world session
+/// <see cref="WorldEpoch"/>); the receipts are kiln.item_costs' own, refundable in that world.</summary>
+internal sealed record TamingHeldRefunds
+{
+    public TameAttemptId Attempt { get; init; }
+    public PlayerRef Owner { get; init; }
+    public string Definition { get; init; } = "";
+    public ulong WorldEpoch { get; init; }
+    public double Until { get; init; }
+    /// <summary>Still held.</summary>
+    public IReadOnlyList<CostReceipt> Paid { get; init; } = [];
+    /// <summary>Given back, or refused for good, so far.</summary>
+    public IReadOnlyList<TamingRefund> Done { get; init; } = [];
+    /// <summary>Tries so far (each asks under request ids of its own: TamingEngine.HeldRefundId).</summary>
+    public int Tries { get; init; }
+    public double NextTry { get; init; } = double.NegativeInfinity;
+}
+
+/// <summary>Where the engine keeps held refunds: every change goes through it, and the engine reads it back when it starts.
+/// Kiln.Taming's own (<see cref="MemoryTamingHeldStore"/>) lives in the process, so a restart forfeits them; dev.32 round 3's
+/// Gate save backs one with the world's save (what it must also carry: a restart is another world session and another
+/// kiln.item_costs ledger, so a saved hold's receipts need a refund path of their own there).</summary>
+internal interface ITamingHeldStore
+{
+    /// <summary>Every hold kept.</summary>
+    IReadOnlyList<TamingHeldRefunds> Load();
+    /// <summary>A hold was added or changed.</summary>
+    void Save(TamingHeldRefunds hold);
+    /// <summary>A hold ended: given back, or forfeited.</summary>
+    void Remove(TameAttemptId attempt);
+}
+
+/// <summary>Held refunds in the process (Kiln.Taming's own store): gone with a restart, as TamingRefundsForfeitedEvent's
+/// WorldEnded says.</summary>
+internal sealed class MemoryTamingHeldStore : ITamingHeldStore
+{
+    private readonly Dictionary<TameAttemptId, TamingHeldRefunds> _holds = new();
+    public IReadOnlyList<TamingHeldRefunds> Load() => _holds.Values.ToArray();
+    public void Save(TamingHeldRefunds hold) => _holds[hold.Attempt] = hold;
+    public void Remove(TameAttemptId attempt) => _holds.Remove(attempt);
 }
 
 internal interface ITamingCosts
@@ -29,6 +75,8 @@ internal interface ITamingCosts
     Task<CostReceipt> Take(ItemSelection selection, int count, Guid requestId);
     Task<CostReceipt> Wear(ItemSelection selection, int wear, Guid requestId, bool allowBreak);
     Task<CostReceipt> Refund(CostReceipt paid, Guid requestId);
+    /// <summary>A refund into <paramref name="holder"/>'s inventories: the owner of a held refund, in a later session.</summary>
+    Task<CostReceipt> RefundTo(CostReceipt paid, EntityRef holder, Guid requestId);
     IReadOnlyList<InventorySlot> Slots(EntityRef owner);
 }
 
@@ -67,7 +115,7 @@ internal sealed class TamingEngine
 {
     // 19e 4.2 quotas (Kiln's policy, not game capacities)
     internal const int MaxRequestsPerSecond = 10, MaxReceiptsPerAttempt = 256, MaxStepsPerDefinition = 64, MaxActive = 512, MaxTombstones = 65536;
-    internal const double ClosedPayloadSeconds = 600;
+    internal const double ClosedPayloadSeconds = 600, MaxHoldRefundsSeconds = 86400, HeldCheckSeconds = 1;
 
     private readonly ITamingWorld _world;
     private readonly ITamingCosts _costs;
@@ -90,11 +138,62 @@ internal sealed class TamingEngine
     private readonly Dictionary<PlayerRef, Queue<double>> _rate = new();
     private ulong _epoch;
 
-    internal TamingEngine(ITamingWorld world, ITamingCosts costs)
+    /// <summary>Refunds held for an owner who was not in game when the attempt ended (TamingDefinition.HoldRefunds).</summary>
+    private sealed class HeldRefund
+    {
+        public TameAttemptId Attempt;
+        public PlayerRef Owner;
+        public string Definition = "";
+        public ulong Epoch;
+        public double Until;
+        public readonly List<CostReceipt> Paid = new();               // still held
+        public readonly List<TamingRefund> Done = new();              // given back (or refused for good) so far
+        public List<(CostReceipt Paid, Task<CostReceipt> Refund)>? Running;
+        public int Tries;                                             // rounds submitted so far (each under ids of its own)
+        public double NextTry = double.NegativeInfinity;              // after a refused round: not before this
+    }
+
+    /// <summary>The longest a held refund waits between two tries after a refusal (a full inventory): 2, 4, 8, ... seconds
+    /// up to this.</summary>
+    internal const double MaxHeldRetrySeconds = 60;
+
+    private readonly List<HeldRefund> _held = new();
+    private readonly ITamingHeldStore _heldStore;
+    private double _heldChecked = double.NegativeInfinity;
+
+    /// <summary>How many attempts have refunds held for their owner's return.</summary>
+    internal int HeldRefunds => _held.Count;
+
+    internal TamingEngine(ITamingWorld world, ITamingCosts costs, ITamingHeldStore? held = null)
     {
         _world = world;
         _costs = costs;
         _epoch = world.WorldEpoch;
+        _heldStore = held ?? new MemoryTamingHeldStore();
+        // the holds the store kept (a save's, once one backs it): the engine goes on with them
+        foreach (var r in _heldStore.Load())
+        {
+            var h = new HeldRefund
+            {
+                Attempt = r.Attempt, Owner = r.Owner, Definition = r.Definition, Epoch = r.WorldEpoch, Until = r.Until, Tries = r.Tries, NextTry = r.NextTry,
+            };
+            h.Paid.AddRange(r.Paid);
+            h.Done.AddRange(r.Done);
+            if (h.Paid.Count > 0) _held.Add(h);
+        }
+    }
+
+    // every change of a hold goes to its store; a hold that ended leaves it
+    private void Keep(HeldRefund h) => _heldStore.Save(new TamingHeldRefunds
+    {
+        Attempt = h.Attempt, Owner = h.Owner, Definition = h.Definition, WorldEpoch = h.Epoch, Until = h.Until, Paid = h.Paid.ToArray(), Done = h.Done.ToArray(),
+        Tries = h.Tries, NextTry = h.NextTry,
+    });
+
+    private void Drop(HeldRefund h)
+    {
+        _held.Remove(h);
+        _heldStore.Remove(h.Attempt);
     }
 
     private sealed class Attempt
@@ -179,6 +278,8 @@ internal sealed class TamingEngine
         if (!(d.MaxAttemptSeconds >= d.InactivitySeconds && d.MaxAttemptSeconds <= 3600))
             throw new ArgumentException("maxAttemptSeconds is at least inactivitySeconds and at most 3600", nameof(d));
         if (!Enum.IsDefined(d.Refund)) throw new ArgumentException("not a refund policy", nameof(d));
+        if (!(d.HoldRefunds >= TimeSpan.Zero && d.HoldRefunds.TotalSeconds <= MaxHoldRefundsSeconds))
+            throw new ArgumentException("holdRefunds is 0 to 24 hours (holdRefundsSeconds 0 to 86400)", nameof(d));
         if (d.Pet is not null && (d.Pet.Length is 0 or > 128 || !d.Pet.Contains(':') || d.Pet != d.Pet.ToLowerInvariant()))
             throw new ArgumentException($"pet \"{d.Pet}\" is not a pet definition id (my-mod:wolf)", nameof(d));
         if (d.Creatures is null || d.Creatures.Count == 0) throw new ArgumentException("a definition names the creatures it tames", nameof(d));
@@ -798,9 +899,53 @@ internal sealed class TamingEngine
             done();
             return;
         }
+        if (a.Def.HoldRefunds > TimeSpan.Zero && !OwnerHere(a))
+        {
+            // the owner is not in game (they left): nothing is submitted now; Kiln holds the refunds for their return
+            Hold(a, paid);
+            done();
+            return;
+        }
         a.RefundsPending = paid.Select(p => (p, RefundOf(p))).ToList();
         a.AfterRefunds = done;
         PollRefunds(a);
+    }
+
+    private bool OwnerHere(Attempt a) => _world.Owner(a.Owner, out _) is { } o && o.Session == a.Session && _world.WorldEpoch == a.Epoch;
+
+    private void Hold(Attempt a, IReadOnlyList<CostReceipt> paid)
+    {
+        var h = _held.FirstOrDefault(x => x.Attempt.Equals(a.Id));
+        if (h is null)
+        {
+            h = new HeldRefund { Attempt = a.Id, Owner = a.Owner, Definition = a.Def.Id, Epoch = a.Epoch, Until = _world.Now + a.Def.HoldRefunds.TotalSeconds };
+            _held.Add(h);
+        }
+        foreach (var p in paid)
+        {
+            if (h.Paid.Contains(p)) continue;
+            h.Paid.Add(p);
+            a.Refunds.RemoveAll(r => r.Paid == p);
+            a.Refunds.Add(new TamingRefund(p, null) { Held = true });
+        }
+        Keep(h);
+    }
+
+    /// <summary>The request id of a held refund's try <paramref name="attempt"/> (0, 1, ...): another than the immediate
+    /// refund's, and another for every try, as kiln.item_costs answers an id it settled from its record (a refused
+    /// answer too: the same id asked again after a full inventory would only get that refusal back). A paid receipt is
+    /// still given back at most once: kiln.item_costs keeps its own record of every paid receipt and refuses a second
+    /// refund of it under any id (AlreadyRefunded), and a hold never has two tries running.</summary>
+    internal static Guid HeldRefundId(Guid paid, int attempt = 0)
+    {
+        var b = paid.ToByteArray();
+        for (var i = 0; i < b.Length; i++) b[i] ^= 0xa5;
+        b[0] ^= (byte)attempt;
+        b[1] ^= (byte)(attempt >> 8);
+        b[2] ^= (byte)(attempt >> 16);
+        b[3] ^= (byte)(attempt >> 24);
+        b[7] = (byte)((b[7] & 0x0f) | 0x40);
+        return new Guid(b);
     }
 
     // one refund through the adapter; one it refuses by throwing (its row went off, a shape it does not take) is a refused
@@ -830,8 +975,15 @@ internal sealed class TamingEngine
     private void PollRefunds(Attempt a)
     {
         if (a.RefundsPending is not { } pending || pending.Any(p => !p.Refund.IsCompleted)) return;
+        var left = new List<CostReceipt>();
         foreach (var (paid, r) in pending)
-            a.Refunds.Add(new TamingRefund(paid, r.IsCompletedSuccessfully ? r.Result : null));
+        {
+            var receipt = r.IsCompletedSuccessfully ? r.Result : null;
+            // the owner left while the refund was on its way (refused for their session): held for their return
+            if (a.Def.HoldRefunds > TimeSpan.Zero && receipt is { Committed: false, Uncertain: false, Refusal: CostRefusal.StaleSession }) left.Add(paid);
+            else a.Refunds.Add(new TamingRefund(paid, receipt));
+        }
+        if (left.Count > 0) Hold(a, left);
         a.RefundsPending = null;
         var done = a.AfterRefunds;
         a.AfterRefunds = null;
@@ -923,7 +1075,117 @@ internal sealed class TamingEngine
             }
         }
         while (_tombOrder.Count > MaxTombstones) _tombstones.Remove(_tombOrder.Dequeue());
+        TickHeld(now);
+    }
+
+    // held refunds: forfeited when the world changed or the hold ran out; given back once the owner is in game again
+    private void TickHeld(double now)
+    {
+        if (_held.Count == 0) return;
+        foreach (var h in _held.ToList())
+        {
+            if (h.Running is { } running)
+            {
+                if (running.Any(r => !r.Refund.IsCompleted)) continue;
+                h.Running = null;
+                var again = false;
+                foreach (var (paid, r) in running)
+                {
+                    var receipt = r.IsCompletedSuccessfully ? r.Result : null;
+                    // not in game after all, a full inventory, a busy queue: still held (until the hold runs out), tried
+                    // again under a new id after a wait that doubles up to a minute
+                    if (receipt is { Committed: false, Uncertain: false, Refusal: CostRefusal.StaleSession or CostRefusal.NoRoom or CostRefusal.Busy })
+                    {
+                        again = true;
+                        continue;
+                    }
+                    h.Paid.Remove(paid);
+                    h.Done.Add(new TamingRefund(paid, receipt));
+                }
+                if (again) h.NextTry = now + Math.Min(MaxHeldRetrySeconds, Math.Pow(2, Math.Min(h.Tries, 16)));
+                Record(h);
+                if (h.Paid.Count == 0)
+                {
+                    Drop(h);
+                    Tell(new TamingRefundsReturnedEvent(h.Attempt, h.Owner, h.Definition, h.Done.ToArray()));
+                }
+                else Keep(h);
+                continue;
+            }
+            string? end = _world.WorldEpoch != h.Epoch ? TamingRefundsForfeitedEvent.WorldEnded : now >= h.Until ? TamingRefundsForfeitedEvent.Expired : null;
+            if (end is not null)
+            {
+                Drop(h);
+                Tell(new TamingRefundsForfeitedEvent(h.Attempt, h.Owner, h.Definition, h.Paid.ToArray(), end));
+                if (h.Done.Count > 0) Tell(new TamingRefundsReturnedEvent(h.Attempt, h.Owner, h.Definition, h.Done.ToArray()));
+                continue;
+            }
+            if (now - _heldChecked < HeldCheckSeconds || now < h.NextTry) continue;
+            if (_world.Returned(h.Owner) is not { } back) continue;
+            var list = new List<(CostReceipt, Task<CostReceipt>)>();
+            var round = h.Tries++;
+            foreach (var paid in h.Paid)
+            {
+                var id = HeldRefundId(paid.RequestId, round);
+                Task<CostReceipt> t;
+                try { t = _costs.RefundTo(paid, back.Entity, id); }
+                catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+                {
+                    t = Task.FromResult(new CostReceipt(paid.Item, paid.Taken, 0, false)
+                    {
+                        RequestId = id, Kind = paid.Kind == CostKind.GearWear ? CostKind.GearRestore : CostKind.StackRefund, Selection = paid.Selection,
+                        Refusal = CostRefusal.NotRun, Reason = $"the refund could not be submitted: {e.Message}", RefundOf = paid.RequestId,
+                    });
+                }
+                list.Add((paid, t));
+            }
+            h.Running = list;
+            h.Owner = back.Player;
+            Keep(h);
+        }
+        if (now - _heldChecked >= HeldCheckSeconds) _heldChecked = now;
+    }
+
+    // a held refund's outcome on the attempt's own view, while it is kept
+    private void Record(HeldRefund h)
+    {
+        if (!_attempts.TryGetValue(h.Attempt, out var a)) return;
+        foreach (var d in h.Done)
+        {
+            a.Refunds.RemoveAll(r => r.Paid == d.Paid);
+            a.Refunds.Add(d);
+        }
     }
 
     internal int Active => _attempts.Values.Count(a => !Terminal(a.State));
+
+    internal ulong WorldEpoch => _world.WorldEpoch;
+
+    // ------------------------------------------------------------------------------------------- the owner view ---
+
+    /// <summary>How long an attempt that ended stays in its owner's view (the end state reaches their UI).</summary>
+    internal const double ClosedShownSeconds = 5;
+
+    /// <summary>The owner's own attempts for the channel kiln:taming: those that run, and those that ended in the last
+    /// few seconds, newest first.</summary>
+    internal IReadOnlyList<TamingAttemptView> ViewsOf(PlayerRef owner)
+    {
+        var now = _world.Now;
+        var list = new List<(double Started, TamingAttemptView View)>();
+        foreach (var a in _attempts.Values)
+        {
+            if (!(a.Owner.IsSamePerson(owner) || a.Owner == owner)) continue;
+            var over = Terminal(a.State);
+            if (over && now - a.ClosedAt > ClosedShownSeconds) continue;
+            list.Add((a.Started, new TamingAttemptView
+            {
+                Attempt = a.Id, Definition = a.Def.Id, State = a.State, CompletedSteps = a.Completed, TotalSteps = a.Def.Steps.Count,
+                NextStep = !over && a.Completed < a.Def.Steps.Count ? a.Def.Steps[a.Completed].Kind : "", Revision = a.Revision, StepChallenge = over ? Guid.Empty : a.Challenge,
+                TimeLeft = over ? TimeSpan.Zero : TimeSpan.FromSeconds(Math.Max(0, Deadline(a) - now)), Target = a.Target.Id.Value,
+                Spent = a.Spent.Where(r => r.Committed || r.Uncertain).Take(TamingViewCodec.MaxSpent).Select(r => new TamingCostView(r.Item, r.Taken, r.State)).ToArray(),
+                HeldRefunds = _held.Where(h => h.Attempt.Equals(a.Id)).Sum(h => h.Paid.Count),
+            }));
+        }
+        return list.OrderByDescending(x => x.Started).Take(TamingViewCodec.MaxAttempts).Select(x => x.View).ToArray();
+    }
 }

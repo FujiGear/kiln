@@ -118,6 +118,10 @@ public sealed record TamingBlock : IBlock
     public bool RemoveTarget { get; init; } = true;
     /// <summary>With a pet: the new pet is summoned at once (default true).</summary>
     public bool SummonPet { get; init; } = true;
+    /// <summary>With refundOnFail or escrow: seconds Kiln holds a refund for an owner who left, and gives it when the same
+    /// character is in game again in this world, 0..86400 (default 0: no hold). See
+    /// <see cref="TamingDefinition.HoldRefunds"/>.</summary>
+    public double HoldRefundsSeconds { get; init; }
     /// <summary>The name before a rename: the id comes from the oldest name, so a running server keeps naming it the same.</summary>
     public string? Was { get; init; }
 }
@@ -297,11 +301,14 @@ internal static class TamingCompiler
         if (!(t.MaxAttemptSeconds >= t.InactivitySeconds && t.MaxAttemptSeconds <= 3600))
             throw new BlockError(ctx.Block, "maxAttemptSeconds", "is at least inactivitySeconds and at most 3600");
         if (!Enum.IsDefined(t.Refund)) throw new BlockError(ctx.Block, "refund", "not a refund policy (nonRefundable, refundOnFail, escrow)");
+        if (!(t.HoldRefundsSeconds >= 0 && t.HoldRefundsSeconds <= TamingEngine.MaxHoldRefundsSeconds))
+            throw new BlockError(ctx.Block, "holdRefundsSeconds", "is 0 to 86400");
 
         var def = new TamingDefinition
         {
             Id = id, Steps = steps, Creatures = creatures, Pet = pet, RangeMeters = t.RangeMeters, RequireThresholdUntilCommit = t.RequireThresholdUntilCommit,
             InactivitySeconds = t.InactivitySeconds, MaxAttemptSeconds = t.MaxAttemptSeconds, Refund = t.Refund, RemoveTarget = t.RemoveTarget, SummonPet = t.SummonPet,
+            HoldRefunds = TimeSpan.FromSeconds(t.HoldRefundsSeconds),
         };
         try { TamingEngine.Validate(def); }   // the engine's own rules, the same as Taming.Define's
         catch (ArgumentException e) { throw new BlockError(ctx.Block, null, e.Message.Replace(" (Parameter 'd')", "")); }
@@ -311,6 +318,7 @@ internal static class TamingCompiler
             ["id"] = id, ["creatures"] = new JsonArray(creatures.Select(c => (JsonNode?)c).ToArray()), ["pet"] = pet, ["steps"] = lowered,
             ["rangeMeters"] = t.RangeMeters, ["requireThresholdUntilCommit"] = t.RequireThresholdUntilCommit, ["inactivitySeconds"] = t.InactivitySeconds,
             ["maxAttemptSeconds"] = t.MaxAttemptSeconds, ["refund"] = JsonNamingPolicyCamel(t.Refund), ["removeTarget"] = t.RemoveTarget, ["summonPet"] = t.SummonPet,
+            ["holdRefundsSeconds"] = t.HoldRefundsSeconds,
         };
         var owner = ctx.Mod;
         var blockName = ctx.Block;

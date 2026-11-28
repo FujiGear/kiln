@@ -32,6 +32,9 @@ internal sealed class GameTamingWorld : ITamingWorld
     /// steps.</summary>
     public double Now => Volatile.Read(ref _seconds);
 
+    /// <summary>The same clock, for NativeTaming's attribution window.</summary>
+    internal static double Clock => Volatile.Read(ref _seconds);
+
     /// <summary>Kiln.Taming's service tick, before the engine's (tick thread).</summary>
     internal static void Advance(in TickInfo tick) => Volatile.Write(ref _seconds, _seconds + tick.ClockDelta / 60.0);
 
@@ -51,6 +54,24 @@ internal sealed class GameTamingWorld : ITamingWorld
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { entity = new EntityRef(p.Entity, 0); }
         if (entity.IsNone) entity = new EntityRef(p.Entity, 0);
         return new TamingOwner(player, entity, ((ulong)p.Handle << 32) ^ p.JoinedStep, p.Position ?? default);
+    }
+
+    public TamingOwner? Returned(PlayerRef person)
+    {
+        if (person.SteamId == 0 && !person.HasCharacter) return null;
+        Player? p = null;
+        try { p = Players.FindPerson(person with { Entity = EntityRef.None }); }
+        catch (Exception e) when (e is NotSupportedException or KilnUnavailableException) { /* no kiln.players */ }
+        if (p is not { InGame: true }) return null;
+        PlayerRef now;
+        try { now = PlayerRef.Of(p.Entity); }
+        catch (Exception e) when (e is NotSupportedException or KilnUnavailableException) { return null; }
+        // the same person, and the same character when the attempt knew it (a refund never goes to another character)
+        if (!now.IsSamePerson(person) || person.HasCharacter && now.CharacterId != person.CharacterId) return null;
+        EntityRef entity;
+        try { entity = EntityRef.Of(p.Entity); }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { entity = new EntityRef(p.Entity, 0); }
+        return new TamingOwner(now, entity, ((ulong)p.Handle << 32) ^ p.JoinedStep, p.Position ?? default);
     }
 
     public TamingTarget? Target(EntityRef target)
@@ -84,6 +105,7 @@ internal sealed class GameTamingCosts : ITamingCosts
     public Task<CostReceipt> Wear(ItemSelection selection, int wear, Guid requestId, bool allowBreak) =>
         ItemCosts.AsService(() => ItemCosts.Wear(selection, wear, requestId, allowBreak));
     public Task<CostReceipt> Refund(CostReceipt paid, Guid requestId) => ItemCosts.AsService(() => ItemCosts.Refund(paid, requestId));
+    public Task<CostReceipt> RefundTo(CostReceipt paid, EntityRef holder, Guid requestId) => ItemCosts.AsService(() => ItemCosts.Refund(paid, requestId, holder));
     public IReadOnlyList<InventorySlot> Slots(EntityRef owner) => Items.Read(owner.Id)?.Slots ?? [];
 }
 
@@ -126,8 +148,32 @@ internal static class TamingRuntime
     /// <summary>The service tick (every step).</summary>
     internal static void Tick(ulong step)
     {
-        if (_engine is { } e && Lifecycle.IsServerRunning) e.Tick();
+        if (_engine is { } e && Lifecycle.IsServerRunning)
+        {
+            e.Tick();
+            if (step % 5 == 0) Publish(e);
+        }
+        else if (step % 25 == 0 && Network.Available && Network.Server is not { State: NetPeerState.Ready }) TamingClient.Disconnected();
         NativeTamingRuntime.Tick(step);
+    }
+
+    /// <summary>The owners' views of their attempts (channel kiln:taming).</summary>
+    internal static TamingViewPublisher Publisher { get; } = new();
+
+    private static void Publish(TamingEngine e)
+    {
+        if (TamingClient.Channel is not { } channel || !Network.Available) return;
+        var online = new List<(PlayerRef, ulong)>();
+        try
+        {
+            foreach (var p in Players.All)
+                if (p.InGame && !p.Entity.IsNone) online.Add((PlayerRef.Of(p.Entity), ((ulong)p.Handle << 32) ^ p.JoinedStep));
+        }
+        catch (Exception x) when (x is NotSupportedException or KilnUnavailableException) { return; }
+        // a game without Kiln, or without kiln:taming, never takes a view: none is built for it
+        Publisher.Step(online, e.ViewsOf, e.WorldEpoch, GameTamingWorld.Clock,
+            (owner, bytes) => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && channel.SendRaw(peer, TamingViewCodec.ViewMessage, bytes),
+            owner => Network.PeerOf(owner.Entity.Id) is { State: NetPeerState.Ready } peer && peer.HasChannel(channel.Name));
     }
 
     /// <summary>For tests: a fresh engine on the next use.</summary>

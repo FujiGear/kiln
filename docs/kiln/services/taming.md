@@ -17,7 +17,7 @@ Kiln's sample is only a sample.
 |---|---|
 | Side | server (the authoritative world) |
 | Threads | every `Taming.*` and `NativeTaming.*` call on the tick thread, but `Taming.Definition` and `Taming.Definitions` (any thread, as Kiln.Pets' `Pets.Definition`) |
-| Capabilities | `kiln.taming` (definitions: a mod defines its tamings when it loads, before any world runs), `taming.steps` (Kiln's steps: the attempts, while a server world runs), `taming.native` (the game's taming read and driven: sigdb), `taming.native_observe` (who tamed a native animal: **off**, not proven); an attempt of a definition also needs the rows of its steps: `items.costs.exact` (feed), `items.costs.wear` (tool), `taming.native` (native), `pets.records` (a definition that names a pet) |
+| Capabilities | `kiln.taming` (definitions: a mod defines its tamings when it loads, before any world runs), `taming.steps` (Kiln's steps: the attempts, while a server world runs), `taming.native` (the game's taming read and driven: sigdb), `taming.native_flow` (sigdb: the natural flow and the layouts who-made-a-step reads), `taming.native_observe` (who made a native step: on where `taming.native` and `taming.native_flow` are), `taming.progress.server` / `taming.progress.client` (each owner's view of their attempts, channel `kiln:taming`); an attempt of a definition also needs the rows of its steps: `items.costs.exact` (feed), `items.costs.wear` (tool), `taming.native` (native), `pets.records` (a definition that names a pet) |
 | Costs | [item-costs.md](item-costs.md): `ItemCosts.Take` for feed steps, `ItemCosts.Wear` for tool steps, `ItemCosts.Refund` for refunds |
 | Binds to | [pets.md](pets.md): a tame of a definition with `Pet` grants a Kiln.Pets record |
 | Game research | [docs/re/taming.md](../../re/taming.md): the game's taming (wildlife, bait, petting, the farm transformation) |
@@ -59,8 +59,10 @@ Fields and bounds:
 | `Pet` | null | a Kiln.Pets definition id |
 | `RemoveTarget` | true | with a pet |
 | `SummonPet` | true | with a pet |
+| `HoldRefunds` (`TimeSpan`; JSON `holdRefundsSeconds`) | zero (no hold) | 0 to 24 hours (86400 s): with `RefundOnFail` or `Escrow`, how long Kiln holds a refund for an owner who left ([below](#costs-and-the-refund-policy)) |
 
-The same in JSON: `Taming.DefineJson(json)`, one object or an array ([modding/taming.md](../modding/taming.md)).
+The same in JSON: `Taming.DefineJson(json)`, one object or an array ([modding/taming.md](../modding/taming.md)); the
+schema is `schema/kiln-taming.schema.json` (kiln lint and the editor check `tamings/*.json` with it).
 
 ## An attempt
 
@@ -146,12 +148,49 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   and the rest is never taken again (19e 5.2). A gear wear another hook changed (`ModifiedByOtherMod`) is the use, once.
 - **An uncertain receipt** (a fault inside the game's change) is never refunded or retried. It ends the attempt
   `UncertainCommit` with that receipt, and the policy still applies to the receipts that are certain.
-- **A refund reaches only an owner in game, in the world the step was paid in.** An attempt that fails because its owner
-  left (`OwnerLeft`), or ends with its world (`WorldEnded`), refunds nothing even with `Escrow` or `RefundOnFail`: the
-  refund's receipt in `Progress.Refunds` says why (`StaleSession`, `WrongWorld`), and a mod that owes the player decides
-  what to do (a later `Items.Give` when they are back, say). Kiln keeps no refund for a later session.
+- **A refund reaches only an owner in game, in the world the step was paid in.** By default an attempt that fails because
+  its owner left (`OwnerLeft`), or ends with its world (`WorldEnded`), refunds nothing even with `Escrow` or
+  `RefundOnFail`: the refund's receipt in `Progress.Refunds` says why (`StaleSession`, `WrongWorld`).
+- **Held refunds, the mod's opt-in** (`HoldRefunds` above zero, owner decision 11-27: no refund for a player who left
+  unless the mod opts in). When the owner is not in game as the attempt ends (they left, or left while the refund was on
+  its way), Kiln submits nothing into the session that is gone and holds the refunds (`TamingRefund.Held`, in
+  `Progress.Refunds` and the end event). Once the same character (the same Steam id and character id, never another
+  character of the account) is in game again in the same server world, Kiln gives them into that session's inventories
+  (`ItemCosts.Refund(receipt, requestId, holder)`, the game picking the slot when the cost's slot is not one of the new
+  session's) and posts `TamingRefundsReturnedEvent` with the receipts. A full inventory (or a session that was gone after
+  all) keeps the refund held and it is tried again, each try under a request id of its own (kiln.item_costs answers an id
+  it settled from its record, so the same id would only bring the first refusal back), 2, 4, 8, ... seconds apart up to
+  a minute; the end of the hold or of the world forfeits it (`TamingRefundsForfeitedEvent`, its `Cause` one of the
+  constants `TamingRefundsForfeitedEvent.Expired` and `.WorldEnded`). Held refunds live in a store, Kiln.Taming's own in
+  the running server process (a restart forfeits them; dev.32 round 3's Gate save backs the store with the world's
+  save). A paid receipt is still given back at most once, whichever path or id asks (kiln.item_costs keeps its own
+  record of every paid receipt, and a hold never has two tries running). A tool's durability is not given back
+  in a later session: the tool is another item entity then (the receipt says `StaleSelection`).
 - **Not promised:** crash atomicity across the inventory and the pet record. A committed receipt means the inventory
   changed in the running world, nothing more.
+
+## Taming progress on the owner channel
+
+Each owner in game gets their own attempts, and nobody else's, on the channel `kiln:taming` v1 (19e 5.4; the same shape
+as Kiln.Pets' `kiln:pets`): a full, bounded binary snapshot at most 5 times a second while it changes, once a second as
+a keepalive while attempts run, and one empty snapshot when the last one is gone. A fresh random session token per join
+and a strictly increasing sequence within it; a game without Kiln, or without the channel, gets none built.
+
+On the owner's game, `TamingClient.Snapshot` is the newest `TamingOwnerView` (one immutable snapshot: read it once per
+frame), `TamingClient.State` says whether it is current or stale (no keepalive for 3 s while attempts run), and
+`TamingOwnerViewChangedEvent` / `TamingViewStateChangedEvent` say when either changes. Each `TamingAttemptView` has the
+attempt id, the definition, the state, the steps done and in all, the next step's kind, the revision and server challenge
+(what a mod's own UI echoes back through its own request path), the time left (`TimeLeft`; a view saying more than an
+attempt can last, 3600 s, is malformed and refused), the target's server entity id
+(informational, never an entity to resolve on a client), the costs spent (at most 16) and the refunds held for the owner.
+An attempt that ended stays 5 s in the view, so the end state reaches the UI. A view never changes gameplay: every
+request is checked again on the server.
+
+| Limit | |
+|---|---|
+| attempts per view | 16 (newest first) |
+| costs per attempt | 16 |
+| a view | 16 KiB |
 
 ## The tame and Kiln.Pets
 
@@ -179,8 +218,9 @@ offer.
 |---|---|
 | `NativeTaming.Read(creature)` | the animal's taming now: tameable, progress, required steps, phase (wild, pursuing, eating, tamed, dead), its bait and favourite bait template, sensor range, eat time |
 | `NativeTaming.PlaceBait(creature)` | would place its own favourite bait. **Refused until proven** (`taming.native_bait` off, policy; KILNX002): a bait spawned from its template has no bait marker, the lab's simulated dog did not sense it, and a player could pick it up as a free item, so it throws and spawns nothing |
-| `NativeTaming.PetStep(creature)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), so the game may count the step itself (refused unless it eats its bait and needs steps). **Experimental (KILNX002)**: the refusals are lab-proven; that the game counts the step is not, so `Ok` means only that the sequence started (watch `NativeTamingProgressEvent`) |
-| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens: progress (a step or a startle), the farm transformation, a bait eaten with or without a step |
+| `NativeTaming.PetStep(creature)` / `PetStep(creature, by)` | one step made by the server: the animal plays its own synced pet sequence (the game's own, as a player's petting starts it; nothing is written), and the game counts the step 3.75 s later, consuming the bait (refused unless it eats its bait and needs steps). Lab-proven with a bot player (round 2). With `by`, the step is that player's: `by` is a player in game now (one who is not, who left or never joined, is refused `OwnerOffline` and nothing is played), named as they are in game, also where `taming.native_observe` is off. `PetStep(creature, by)` is a normal API (owner 11-27); `PetStep(creature)`, nobody named, stays **experimental (KILNX002)** until a real client shows the pet animation |
+| `NativeTamingProgressEvent`, `NativeTamedEvent`, `NativeBaitEatenEvent` | the watch, every 5 steps while anyone listens (or a hook is set): progress (a step, with who made it, or a startle), the farm transformation (with who tamed it), a bait eaten with or without a step |
+| `NativeTaming.Hook(creature, hook)` | a mod's hook on the game's own taming of its creatures: their steps, baits and tame, and what becomes of the tamed animal (below) |
 | `NativeStep` in a definition | Kiln's attempt waits for the game's own count, so a mod chooses native, Kiln steps, or both |
 
 What is tameable is registry data, the creatures registry's `tameable` (read only), `tamingSteps` (live: every animal of
@@ -188,10 +228,37 @@ the entry, at once) and `favoriteBait` (read only) fields ([registries/creatures
 [docs/re/taming.md](../../re/taming.md) 8). A mod changes how many pettings an animal takes there, never through a game
 member.
 
-Who tamed a native animal is not known yet: the game records no player for a step. `NativeTamingState.TamedBy` is
-unavailable until native attribution is proven: it is marked `[RequiresCapability("taming.native_observe")]`
-(`NativeTaming.ObserveCapability`) and stays null while that row is off, as it is until a lab with a signed-in player shows
-where the petting player can be read. Guard a read with `Capabilities.Is(NativeTaming.ObserveCapability)`.
+**Who made a step** (`taming.native_observe`). The game keeps no owner, but while a step happens its own state names the
+petting player ([docs/re/taming.md](../../re/taming.md) 9): the guest whose acceptance of the animal's offer is new
+(`InteractionOfferRuntime.lastAcceptData`), and the player whose interaction sequence has the animal as its host
+(`Actor.currentAction.triggerContext.interactionHostId`; the game's own `SyncedSequenceEvent` names that player as the one
+who triggered the animal's pet sequence, whose `TameWildlifeEvent` is the step). The watch reads both while an animal
+eats, and gives a counted step to the petter it saw within 10 s before it (each step needs its own petting). The pet
+offer exists only while the animal eats, so an acceptance from before (an earlier petting, seen when the eating starts or
+at the watch's first look) names nobody:
+`NativeTamingProgressEvent.By`, `NativeTamingState.LastStepBy`. The tame names who made its last step
+(`NativeTamedEvent.TamedBy`, `NativeTamingState.TamedBy`) and every player who made one (`NativeTamedEvent.StepsBy`).
+`NativeTaming.PetStep(creature, by)` makes the server's step `by`'s. What counts is what Kiln watched: a step it did not
+see (no listener, another world session) has no name, and a mod that needs an owner decides with these.
+
+**A mod's creature** (`NativeTaming.Hook(creature, hook)`). The events carry the animal's Kiln id
+(`CreatureId`: a mod's creature block, `my-mod:fox`, when the animal is one, else its creatures registry id). A hook on an
+id (an exact id, or a prefix with `*`; one hook per id, the most specific applies) gets the animal's steps
+(`Progress`), its finished baits (`BaitEaten`) and its tame (`Tamed`), and decides what becomes of the farm animal:
+`NativeTamedOutcome.Keep` (the default: the game's farm animal stays) or `Remove` (the mod made its own result, such as a
+pet record, and Kiln removes the farm animal's body; a removal kiln.spawn refuses is logged, and the tame is still posted
+once). A hook runs as the mod that set it (its `CurrentMod` and scheduler, never while it unloads), and one that throws
+counts as the default (said in Kiln's log and the mod's). A creature runs the
+game's taming when its body is a tameable wild animal's (the creatures registry's `tameable`); an enemy's body has no such
+program.
+
+```csharp
+NativeTaming.Hook("my-mod:fox", new NativeTamingHook
+{
+    Progress = e => Log.Info($"{e.By} petted {e.Creature}: {e.After}/{e.Required}"),
+    Tamed = e => e.TamedBy is { } who && MakeMyPet(who, e.Creature) ? NativeTamedOutcome.Remove : NativeTamedOutcome.Keep,
+});
+```
 
 ## Tests
 
@@ -209,6 +276,17 @@ where the petting player can be read. Guard a read with `Capabilities.Is(NativeT
   - NativeTaming over a made-up world.
 - Lab (`mods/tests/item-costs-test`, `mods/tests/native-taming-test`, player-free): the adapter against the real game,
   and the game's taming with the server petting.
+- Lab with a LABBOT bot player, the game's own taming (`mods/tests/taming-flow-test`, round 2, 11-27, server build
+  f0d824be; [docs/re/taming.md](../../re/taming.md) 9.4): the bot's thrown bait sensed, pursued and eaten, the pet offer,
+  a step from the player's pet interaction through the game's `SyncedSequenceEvent` and one from `PetStep`, each named
+  for the bot, and the farm transformation with `TamedBy` the bot (flow6: 10 PASS, 1 FAIL that was the check's own
+  timing); a startle costing progress.
+- Lab with two LABBOT bot players (the review of TAME-2, 11-27, server build f0d824be, run r5 22 PASS, 0 FAIL;
+  [docs/re/taming.md](../../re/taming.md) 9.5): two dogs tamed in one session; a step from one player's petting and the next from the other's accepted offer, each named for its player, the
+  tame `TamedBy` the second with `StepsBy` both; `NativeTaming.Hook` answering `Remove` took the farm animal away; a
+  `PetStep` for a player not in game refused, nothing played; the second dog tamed by `PetStep(dog, player)` and kept
+  (`Keep`); the player's interaction host cleared once the pet
+  interaction ends; stack refunds into a cost slot that holds another item, or is full, given where the game puts them.
 - Lab with a LABBOT bot player as the tamer (`mods/tests/taming-review-test`, 15 PASS, 0 FAIL on 11-27, server build
   f0d824be): a taming defined in `OnLoad` before any world, the `tamings` blocks of a data file, `PlaceBait` refused, Kiln's
   steps end to end with the pet summoned next to its owner and the wild body removed, an escrow refund given back once

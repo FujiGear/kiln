@@ -88,6 +88,20 @@ public sealed class TamingBlockTests : IDisposable
         Assert.Equal(cs.ToJsonString(), Lower(Mod("tame-b"), "wolf", block).Json.ToJsonString());
     }
 
+    // TAME-2: a held refund (the owner left) is the block's choice as much as the definition's
+    [Fact]
+    public void A_refund_hold_compiles_into_the_definition_and_its_json()
+    {
+        var block = BlockJson.Parse<TamingBlock>("""
+            { "creatures": ["game:enemy_wildbeast_wolf_earlygame"], "steps": [ { "kind": "weaken", "maxHealthFraction": 0.4 } ],
+              "refund": "escrow", "holdRefundsSeconds": 900 }
+            """);
+        var (_, json, low) = Lower(Mod("tame-h"), "wolf", block);
+        low.CommitAfter();
+        Assert.Equal(900.0, Assert.Single(_defined).Def.HoldRefunds.TotalSeconds);
+        Assert.Equal(900.0, json["holdRefundsSeconds"]!.GetValue<double>());
+    }
+
     [Fact]
     public void Json_names_the_mod_s_own_items_creatures_and_pet()
     {
@@ -145,6 +159,7 @@ public sealed class TamingBlockTests : IDisposable
     [InlineData("inactivitySeconds")]
     [InlineData("maxAttemptSeconds")]
     [InlineData("pet")]
+    [InlineData("holdRefundsSeconds")]
     public void Wrong_values_are_refused_by_field(string field)
     {
         var ok = Wolf();
@@ -163,6 +178,7 @@ public sealed class TamingBlockTests : IDisposable
             "inactivitySeconds" => ok with { InactivityTimeout = TimeSpan.Zero },
             "maxAttemptSeconds" => ok with { InactivityTimeout = TimeSpan.FromSeconds(60), MaxAttemptDuration = TimeSpan.FromSeconds(30) },
             "pet" => ok with { Pet = "nowhere" },
+            "holdRefundsSeconds" => ok with { HoldRefundsSeconds = 86401 },
             _ => throw new ArgumentOutOfRangeException(nameof(field)),
         };
         var e = Assert.Throws<BlockError>(() => Compiler.Lower(Mod("tame-d"), "t", bad));
