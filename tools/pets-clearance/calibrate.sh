@@ -3,6 +3,8 @@
 # docs/kiln/modding/pets.md "Measured clearance" says how a mod author calibrates its own creature or scale with it.
 #
 #   tools/pets-clearance/calibrate.sh prepare [options]   build the lab mod (and Kiln), make/deploy the lab, write its plan
+#   tools/pets-clearance/calibrate.sh plan [options]      only write the plan into the (stopped) lab: the next session's
+#                                                         creatures, fixtures and pairs, nothing rebuilt
 #   tools/pets-clearance/calibrate.sh run [options]       one whole lab session: start, wait for the lab mod's DONE, stop,
 #                                                         copy the evidence to <out>/session-<time>/ (run it under your
 #                                                         lab lock: tools/lab tools/pets-clearance/calibrate.sh run ...)
@@ -14,6 +16,9 @@
 #   --out DIR            evidence and results (default <repo>/.out/pets-clearance)
 #   --creature ID[@S]    a creature by its Kiln id at scale S (default 1); repeat for more. Default game:enemy_wildbeast_wolf_earlygame
 #   --fixtures A,B       only these fixtures (names in mods/tests/pets-clearance-lab/Fixtures.cs); default all
+#   --horizontal A,B     the HorizontalSpace values to sweep, metres 0..16 (default 0,0.5,1,2: 0 is the only one that
+#                        finds a 1 m gap); --vertical A,B the VerticalSpace values (default 1,1.5,2,3: 1.5 walks a body
+#                        of 1 to 1.5 m under a 1.5 m ceiling). Every horizontal is asked with every vertical, per fixture.
 #   --census             also write the census of the creatures a pet may be (enemies, wildlife, farm animals)
 #   --no-native          skip the body's own walker (the comparison; wildlife and farm bodies have none, so never walk it)
 #   --walk S / --native-seconds S   game seconds per walk (default 20) and per native walk (default 20)
@@ -28,7 +33,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 cmd=${1:-}; shift || true
 lab=dev32-pets-clearance port=32066 out=$repo/.out/pets-clearance census=false native=true walk=20 nsec=20 deploy=1 timeout=3600
-fixtures="" creatures=() mods=()
+fixtures="" creatures=() mods=() horizontal=0,0.5,1,2 vertical=1,1.5,2,3
 while (($#)); do
   case $1 in
     --lab) lab=$2; shift ;;
@@ -36,6 +41,8 @@ while (($#)); do
     --out) out=$2; shift ;;
     --creature) creatures+=("$2"); shift ;;
     --fixtures) fixtures=$2; shift ;;
+    --horizontal) horizontal=$2; shift ;;
+    --vertical) vertical=$2; shift ;;
     --census) census=true ;;
     --no-native) native=false ;;
     --walk) walk=$2; shift ;;
@@ -55,19 +62,39 @@ export KILN_OUT=${KILN_OUT:-$repo/.out/pets-clearance-build}
 slot=(${KILN_SLOT:-})
 mkdir -p "$out"
 
+# a sweep list: metres from 0 to 16 (kiln.queries' range), comma separated; whole numbers stay whole in the plan
+for list in "--horizontal:$horizontal" "--vertical:$vertical"; do
+  python3 -I -c '
+import math, sys
+name, _, text = sys.argv[1].partition(":")
+try:
+    vs = [float(t) for t in text.split(",")]
+    assert vs and all(math.isfinite(v) and 0 <= v <= 16 for v in vs)
+except (ValueError, AssertionError):
+    sys.exit(f"{name} {text!r}: a comma-separated list of metres from 0 to 16")' "$list" || exit 2
+done
+
 plan() {
-  python3 - "$dir/kiln/data/pets-clearance-lab/plan.json" "$fixtures" "$census" "$native" "$walk" "$nsec" "${creatures[@]}" <<'PY'
+  python3 - "$dir/kiln/data/pets-clearance-lab/plan.json" "$fixtures" "$census" "$native" "$walk" "$nsec" "$horizontal" "$vertical" "${creatures[@]}" <<'PY'
 import json, os, sys
-path, fixtures, census, native, walk, nsec, *creatures = sys.argv[1:]
-plan = {"creatures": [], "fixtures": [f for f in fixtures.split(",") if f] or None, "horizontal": [0.5, 1, 2], "vertical": [1, 2, 3],
+path, fixtures, census, native, walk, nsec, horizontal, vertical, *creatures = sys.argv[1:]
+def metres(text):
+    return [int(v) if v == int(v) else v for v in (float(t) for t in text.split(","))]
+plan = {"creatures": [], "fixtures": [f for f in fixtures.split(",") if f] or None, "horizontal": metres(horizontal), "vertical": metres(vertical),
         "native": native == "true", "census": census == "true", "walkSeconds": float(walk), "nativeSeconds": float(nsec), "roster": True, "rosterSeconds": 60}
 for c in creatures:
     cid, _, scale = c.partition("@")
     plan["creatures"].append({"id": cid, "scale": float(scale or 1)})
 os.makedirs(os.path.dirname(path), exist_ok=True)
 json.dump(plan, open(path, "w"), indent=2)
-print(f"plan: {len(plan['creatures'])} creature(s), fixtures {plan['fixtures'] or 'all'}")
+print(f"plan: {len(plan['creatures'])} creature(s), fixtures {plan['fixtures'] or 'all'}, HorizontalSpace {plan['horizontal']} x VerticalSpace {plan['vertical']}")
 PY
+}
+
+plan_only() {
+  [[ -d $dir ]] || { echo "no lab $lab under $LABS: prepare it first" >&2; exit 1; }
+  [[ -z $(cd "$repo" && tools/lab/lab.sh pid "$lab" 2>/dev/null) ]] || { echo "lab $lab is running; stop it first" >&2; exit 1; }
+  plan
 }
 
 prepare() {
@@ -129,11 +156,12 @@ profile() {
 
 case $cmd in
   prepare) prepare ;;
+  plan) plan_only ;;
   run) run ;;
   profile) profile ;;
   all)
     prepare
     if [[ -n ${KILN_LAB_WRAP:-} ]]; then $KILN_LAB_WRAP "$0" run --lab "$lab" --out "$out" --timeout "$timeout"; else run; fi
     profile ;;
-  *) sed -n '2,30p' "$0"; exit 2 ;;
+  *) sed -n '2,31p' "$0"; exit 2 ;;
 esac

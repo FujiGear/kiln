@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // What a calibration session measures: kiln/data/pets-clearance-lab/plan.json (tools/pets-clearance/calibrate.sh writes it).
-//   {"creatures": [{"id": "game:enemy_wildbeast_wolf_earlygame", "scale": 1}], "fixtures": null (all), "horizontal": [0.5, 1, 2],
-//    "vertical": [1, 2, 3], "native": true, "census": false, "walkSeconds": 20, "nativeSeconds": 20,
+//   {"creatures": [{"id": "game:enemy_wildbeast_wolf_earlygame", "scale": 1}], "fixtures": null (all), "horizontal": [0, 0.5, 1, 2],
+//    "vertical": [1, 1.5, 2, 3], "native": true, "census": false, "walkSeconds": 20, "nativeSeconds": 20,
 //    "roster": true, "rosterSeconds": 60, "readinessDetour": true}
 // A creature is a Kiln id: a game creature (game:<name>) or a creature block of a mod deployed with the lab (<mod>:<name>).
 using System.Text.Json.Nodes;
@@ -15,8 +15,11 @@ internal sealed record Plan
     public List<PlanCreature> Creatures { get; init; } = [new("game:enemy_wildbeast_wolf_earlygame", 1)];
     /// <summary>Fixture names to build and walk; null: all of <see cref="FixtureSpec.All"/>.</summary>
     public List<string>? Fixtures { get; init; }
-    public double[] Horizontal { get; init; } = [0.5, 1, 2];
-    public double[] Vertical { get; init; } = [1, 2, 3];
+    /// <summary>The HorizontalSpace values swept (metres): 0, the game's own for most bodies, is the only one that finds a
+    /// 1 m gap (0.5 needs 1.5 m).</summary>
+    public double[] Horizontal { get; init; } = [0, 0.5, 1, 2];
+    /// <summary>The VerticalSpace values swept (metres): a route is found only under a ceiling at least that high.</summary>
+    public double[] Vertical { get; init; } = [1, 1.5, 2, 3];
     /// <summary>Also walk each fixture with the body's own walker (the game's guard walk, AI on), as the comparison.</summary>
     public bool Native { get; init; } = true;
     /// <summary>Write the census of the creatures a pet may be: enemies, wildlife and farm animals (their walker and
