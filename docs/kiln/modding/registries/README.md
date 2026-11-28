@@ -609,10 +609,13 @@ At each start Kiln runs three stages, each across **all** mods (in the load orde
   one band above everything an older mod writes, code included, in load order, and each relative op stacks on the value beneath
   it: BigStacks built for the Gate gives wood logs 2000 x 4 = 8000 over a registry pack of 2000, whatever the load order. A mod
   without `"gate": 1` (every mod built before the Gate) is generation 0 and keeps the rules above, number for number (BigStacks
-  built before the Gate still gives 1000 next to registry-mixed-test). At the stage, every generation-0 mod's add, alter and final
-  run first, then every generation-1 mod's add, alter and final over that result. `exclusive` and `yield` claims hold across the
-  two: a generation-1 edit after an exclusive generation-0 edit of the same field is refused. registry.json lists the
-  generation-1 rows after the rows below them (code included).
+  built before the Gate still gives 1000 next to registry-mixed-test). At the stage, every mod's `add` runs first, in load
+  order, whatever its generation: an added entry is a definition, not a layer, so an older addon still edits the entries of a
+  library rebuilt for the Gate, a `like` copy is the entry as the add stage sees it, and the values an add gives are the entry's
+  own, below every edit (as the game's values are for its own entries). Then every generation-0 mod's alter and final run, then
+  every generation-1 mod's alter and final over that result. `exclusive` and `yield` claims hold across the two: a generation-1
+  edit after an exclusive generation-0 edit of the same field is refused. registry.json lists the generation-1 rows after the
+  rows below them (code included).
 - **`"base": "game"`.** A relative op of a generation-1 mod that wants the game's value as its base, as an older mod's data
   pack op has it, says so: `{"mul": 4, "max": 9999, "raiseOnly": true, "base": "game"}` computes on the game's value (the
   archive's, with older boot patches and other loaders' archive values; not another mod's data pack or registry edit) and still

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Host test (the Gate, DESIGN 3.2-3.3): the registry stage partitioned by the generation of each mod. compose() runs every
-// generation-0 mod's add, alter and final exactly as before the Gate, then every generation-1 mod's add, alter and final over
-// that result, each in load order (owner answer Q1: a new mod's layer lies above every old one, whatever the load order); every
+// Host test (the Gate, DESIGN 3.2-3.3): the registry stage partitioned by the generation of each mod. compose() runs every mod's
+// add in load order (an entry is a definition: review of G2), then every generation-0 mod's alter and final exactly as before the
+// Gate, then every generation-1 mod's alter and final over that result, each in load order (owner answer Q1: a new mod's layer
+// lies above every old one, whatever the load order); every
 // Registry row carries its mod's generation, which the live back-end uses to pick the store's band. Then the stage's order rows
 // ("gate": 0 | 1 from Kiln.Host), the folder-order fallback's kiln.mod.json signals and the shared detection cases
 // (gate_generation_cases.json, also read by Kiln.Host.Tests and kiln-manage's tests).
@@ -127,7 +128,7 @@ static void compose_partition() {
         CHECK(result(r).as_double() == 300, "the exclusive claim keeps the field");
         CHECK(!r.refused.empty() && r.refused[0].mod == "newmod", "the later (generation-1) edit is refused, named");
     }
-    // a new mod's entry: added in its own pass, its constructor values its own
+    // a new mod's entry: added with every mod's adds, its constructor values its own
     {
         Schema s2 = s;
         s2.registries["items"].add = true;
@@ -140,8 +141,47 @@ static void compose_partition() {
         CHECK(d != r.definitions.end() && d->second.constructor_values.count("maxStack") && d->second.constructor_values.at("maxStack").as_double() == 40,
               "its constructor values are its own add's");
         const auto pl = r.fields.find({"items", "newmod:planks", "maxStack"});
-        CHECK(pl != r.fields.end() && !pl->second.chain.empty() && pl->second.chain.back().generation == 1, "its rows are generation 1");
+        // review of G2: the add's rows are the entry's own values, the base both stacks build on (generation 0 rows: below every layer)
+        CHECK(pl != r.fields.end() && !pl->second.chain.empty() && pl->second.chain.back().generation == 0 && pl->second.chain.back().mod == "newmod",
+              "its add's rows are its own values, in the old stack's place (generation 0)");
         CHECK(result(r).as_double() == 500, "the old mod's edit stands");
+    }
+    // review of G2: an entry is a definition, not a layer. Every mod's adds run first, in load order, as before the Gate: an old
+    // addon that depends on a library rebuilt for the Gate still edits the library's entries (the generation passes ran the old
+    // addon's alter before the library's add and refused it, "no entry"), and a like-copy is the entry as the add stage sees it
+    {
+        Schema s2 = s;
+        s2.registries["items"].add = true;
+        const std::string planks = R"([{"registry": "items", "entry": "add", "id": "lib:planks", "like": ")" + logs + R"(", "fields": {"maxStack": 40}}])";
+        const std::string twice = R"([{"registry": "items", "select": {"id": "lib:planks"}, "field": "maxStack", "op": {"mul": 2}}])";
+        const std::vector<ModInput> in = {mod("lib", 1, {batch(s2, "lib", "add", planks)}), mod("addon", 0, {batch(s2, "addon", "alter", twice)})};
+        const Result r = compose(s2, b, {}, in);
+        CHECK(r.refused.empty(), ("an old addon's edit of a new library's entry is not refused" + (r.refused.empty() ? std::string() : ": " + r.refused[0].reason)).c_str());
+        const auto pl = r.fields.find({"items", "lib:planks", "maxStack"});
+        CHECK(pl != r.fields.end() && pl->second.result.as_double() == 80, "the old addon's x2 on the entry's 40, as before the Gate");
+        // the add's row is the entry's definition: the base both stacks build on, so the live back-end binds it below every layer
+        bool add_row_base = false, addon_row = false;
+        if (pl != r.fields.end())
+            for (const ChainRow& row : pl->second.chain) {
+                if (row.stage == Stage::Add) add_row_base = row.mod == "lib" && row.generation == 0;
+                if (row.mod == "addon") addon_row = row.generation == 0 && add_row_base;
+            }
+        CHECK(add_row_base && addon_row, "the add's row comes first and lies in the old stack (the entry's own value), the addon's over it");
+        // a new mod's later alter of its own entry still stacks above the old addon's
+        const std::string plus = R"([{"registry": "items", "select": {"id": "lib:planks"}, "field": "maxStack", "op": {"add": 5}}])";
+        const std::vector<ModInput> in2 = {mod("lib", 1, {batch(s2, "lib", "add", planks), batch(s2, "lib", "alter", plus)}),
+                                           mod("addon", 0, {batch(s2, "addon", "alter", twice)})};
+        const Result r2 = compose(s2, b, {}, in2);
+        const auto pl2 = r2.fields.find({"items", "lib:planks", "maxStack"});
+        CHECK(pl2 != r2.fields.end() && pl2->second.result.as_double() == 85, "the library's +5 (generation 1) over the addon's 80: 85");
+        // like: the entry as the add stage sees it, before any mod's alter (an old mod's 500 on logs is not copied into the clone)
+        const std::string bare = R"([{"registry": "items", "entry": "add", "id": "lib:planks", "like": ")" + logs + R"("}])";
+        const std::vector<ModInput> in3 = {mod("oldmod", 0, {batch(s2, "oldmod", "alter", set(500))}), mod("lib", 1, {batch(s2, "lib", "add", bare)})};
+        const Result r3 = compose(s2, b, {}, in3);
+        const auto d3 = r3.definitions.find({"items", "lib:planks"});
+        CHECK(d3 != r3.definitions.end() && d3->second.constructor_values.count("maxStack") && d3->second.constructor_values.at("maxStack").as_double() == 250,
+              "a like-copy takes the like entry's value at the add stage (250), as before the Gate");
+        CHECK(result(r3).as_double() == 500, "and the old mod's 500 stays on logs");
     }
 }
 

@@ -1651,8 +1651,26 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
         }
     }
     std::map<EntryRef, std::map<std::string, Value>> constructors;
-    // The Gate (DESIGN 3.2): one pass of add, alter and final per generation, generation 0 first, each in load order. With no
-    // generation-1 mod this is one pass over every mod: the composition before the Gate, unchanged.
+    // Adds first: every mod's, in load order, whatever its generation (review of G2). An added entry is a definition, not a layer:
+    // like the game's own entries it is there for every mod's alter and final (an old addon that depends on a library rebuilt for
+    // the Gate edits the library's entries as before), a like-copy is the entry as the add stage sees it (before any alter), and
+    // the rows an add writes are the entry's own values, the base both stacks build on (generation 0: the live back-end binds them
+    // below every layer, as before the Gate). Then the alter and final of each generation (DESIGN 3.2): generation 0 first, each in
+    // load order. With no generation-1 mod this is the composition before the Gate, unchanged.
+    {
+        const bool any_code = std::any_of(mods.begin(), mods.end(), [](const ModInput& m) { return bool(m.code); });
+        std::optional<State> seen;  // what code reads during this stage: the state as the previous stage left it
+        if (any_code) seen = s;
+        c.generation = 0;
+        for (const ModInput& m : mods) run_mod(c, s, m, Stage::Add, seen ? *seen : s);
+        if (!previous) for (const EntryRef& ref : out.added) {
+            const auto* entry = s.entry(ref.registry, ref.id);
+            if (!entry) continue;
+            auto& values = constructors[ref]; values = entry->base;
+            for (auto f = s.fields.lower_bound({ref.registry, ref.id, ""}); f != s.fields.end() && f->first.registry == ref.registry && f->first.id == ref.id; ++f)
+                if (!is_raw_field(f->first.field)) values[f->first.field] = f->second.result;
+        }
+    }
     std::vector<const ModInput*> passes[2];
     for (const ModInput& m : mods) passes[m.generation ? 1 : 0].push_back(&m);
     if (passes[1].empty()) passes[0].clear(), std::transform(mods.begin(), mods.end(), std::back_inserter(passes[0]), [](const ModInput& m) { return &m; });
@@ -1661,20 +1679,11 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
         if (pass.empty()) continue;
         c.generation = generation;
         const bool any_code = std::any_of(pass.begin(), pass.end(), [](const ModInput* m) { return bool(m->code); });
-        const size_t added_before = out.added.size();  // a later pass's constructors: its own adds only
-        for (const Stage stage : {Stage::Add, Stage::Alter}) {
+        {
             std::optional<State> seen;  // what code reads during this stage: the state as the previous stage left it
             if (any_code) seen = s;
-            for (const ModInput* m : pass) run_mod(c, s, *m, stage, seen ? *seen : s);
-            if (!previous && stage == Stage::Add) for (size_t a = added_before; a < out.added.size(); ++a) {
-                const EntryRef& ref = out.added[a];
-                const auto* entry = s.entry(ref.registry, ref.id);
-                if (!entry) continue;
-                auto& values = constructors[ref]; values = entry->base;
-                for (auto f = s.fields.lower_bound({ref.registry, ref.id, ""}); f != s.fields.end() && f->first.registry == ref.registry && f->first.id == ref.id; ++f)
-                    if (!is_raw_field(f->first.field)) values[f->first.field] = f->second.result;
-            }
-            if (!previous && stage == Stage::Alter) refuse_unsafe_item_removals(c, s);
+            for (const ModInput* m : pass) run_mod(c, s, *m, Stage::Alter, seen ? *seen : s);
+            if (!previous) refuse_unsafe_item_removals(c, s);
         }
         // final: each mod on its own overlay over the post-alter state (its data files' selectors see add+alter and its own final
         // edits, never another mod's; its code reads the post-alter view; the post-alter state is not changed until every final
