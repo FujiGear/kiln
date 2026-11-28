@@ -18,23 +18,36 @@
 
 ## NativeStepResult `0.2.27` — The result of `NativeTaming.PetStep`.
 - `NativeStepResult(bool Ok, string? Reason)`
-- `Ok { get; init; } -> bool` — The animal's pet sequence started while it eats its bait.
+- `Ok { get; init; } -> bool` — The animal's pet sequence started while it eats its bait; the game counts the step 3.75 s in on this build...
 - `Reason { get; init; } -> string?` — Why not, in words for a log: its first word is `NativeStepResult.Refusal`.
 - `Refusal { get; } -> TamingRefusal` — Why not, as a value (`TamingRefusal.NotWild`, `TamingRefusal.NotEating`, ...): `TamingRefusal.None` when...
 
 ## NativeTamedEvent `0.2.27` — The game tamed an animal (it became a farm animal with IsTame).
 - `Creature { get; } -> EntityId` — The animal (the same entity, now a farm animal).
+- `CreatureId { get; } -> string?` — The animal's Kiln id (`NativeTamingState.CreatureId`).
 - `Steps { get; } -> int` — The steps it took.
+- `StepsBy { get; } -> IReadOnlyList<PlayerRef>` — Every player Kiln saw make a counted step of it, in the order of their first step (the steps of one world session...
+- `TamedBy { get; } -> PlayerRef?` — Who made the step that tamed it (`NativeTamingState.TamedBy`); null when unknown.
+
+## NativeTamedOutcome `0.2.27` — What becomes of an animal the game tamed, as a mod's `NativeTamingHook` decides.
+enum: Keep, Remove
 
 ## NativeTaming `0.2.27` — The game's own taming as mechanism: a wild animal eats a bait of its favourite food and is petted while it eats; each petting is one step, and at its required steps...
 - `static Available { get; } -> bool` — True when the game's taming can be read and driven here (the capability `NativeTaming.Capability` is on).
 - `const BaitCapability = "taming.native_bait" -> string` — The capability of `NativeTaming.PlaceBait`: a bait Kiln places that the game senses.
 - `const Capability = "taming.native" -> string` — The capability of reading and driving the game's taming: `"taming.native"`.
-- `const ObserveCapability = "taming.native_observe" -> string` — The capability of who tamed an animal (`NativeTamingState.TamedBy`): off until a lab with a player proves where the...
+- `static Hook(string creature, NativeTamingHook hook) -> IDisposable` — Hooks the game's own taming of `creature` (a mod's creature block, `my-mod:fox`, or a creatures registry id...
+- `const ObserveCapability = "taming.native_observe" -> string` — The capability of who made a step (`NativeTamingProgressEvent.By`, `NativeTamingState.TamedBy`): the game's own...
+- `static PetStep(EntityId creature, PlayerRef by) -> NativeStepResult` — `NativeTaming.PetStep` made on behalf of `by`: the step the game counts from it is `by`'s...
 - `static Read(EntityId creature) -> NativeTamingState?` — The animal's taming now; null when it is no wild animal (no DynamicWildlife: a farm animal that never was wild, any...
 
 ## NativeTamingCause `0.2.27` — Why the game's taming progress of an animal changed.
 enum: Step, Startle, Other
+
+## NativeTamingHook `0.2.27` — A mod's hook on the game's own taming of its creatures (`NativeTaming.Hook`): called on the tick thread after the matching event was posted.
+- `BaitEaten { get; init; } -> Action<NativeBaitEatenEvent>?` — The animal finished a bait.
+- `Progress { get; init; } -> Action<NativeTamingProgressEvent>?` — A step was counted (or progress fell): the event, with who made it.
+- `Tamed { get; init; } -> Func<NativeTamedEvent, NativeTamedOutcome>?` — The game tamed it: what becomes of the farm animal.
 
 ## NativeTamingPhase `0.2.27` — Where a wild animal is in the game's taming.
 enum: Wild, PursuingBait, EatingBait, Tamed, Dead
@@ -42,8 +55,10 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 ## NativeTamingProgressEvent `0.2.27` — An animal's taming progress changed in the game.
 - `After { get; } -> int` — Its progress now, in the game's steps (`NativeTamingProgressEvent.Required` is the number that tames it).
 - `Before { get; } -> int` — Its progress before the change, in the game's steps.
+- `By { get; } -> PlayerRef?` — A step (`NativeTamingCause.Step`): the player whose petting the game counted, as its own state named them...
 - `Cause { get; } -> NativeTamingCause` — Why the progress changed: a step, a startle, or something else.
 - `Creature { get; } -> EntityId` — The wild animal whose taming progress changed.
+- `CreatureId { get; } -> string?` — The animal's Kiln id (`NativeTamingState.CreatureId`).
 - `Required { get; } -> int` — Steps to the farm transformation.
 
 ## NativeTamingState `0.2.27` — One animal's taming as the game has it now.
@@ -51,14 +66,16 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 - `Bait { get; init; } -> EntityId` — The bait it is after or eating; none otherwise.
 - `BaitTemplate { get; init; } -> Guid` — Its favourite bait's template (what `NativeTaming.PlaceBait` places); empty when it has none.
 - `Creature { get; init; } -> EntityId` — The animal.
+- `CreatureId { get; init; } -> string?` — The animal's Kiln id: a mod's creature block (`my-mod:fox`) when it is one, else its creatures registry id...
 - `EatDuration { get; init; } -> TimeSpan` — How long it eats one bait (a petting must start before it is done).
+- `LastStepBy { get; init; } -> PlayerRef?` — Who made its latest counted step, as `NativeTamingState.TamedBy` reads it; null when unknown.
 - `Phase { get; init; } -> NativeTamingPhase` — Where it is.
 - `Progress { get; init; } -> int` — Steps so far (the game's byte; it never goes above `Required`).
 - `RawState { get; init; } -> int` — The game's raw state byte (wildlife::State), for logs.
 - `Required { get; init; } -> int` — Steps to the farm transformation (its template's).
 - `SensorRangeMeters { get; init; } -> double` — How far it senses a bait.
 - `Tameable { get; init; } -> bool` — Its template allows taming (the Wildlife template's Tameable feature).
-- `TamedBy { get; init; } -> PlayerRef?` — Who tamed it.
+- `TamedBy { get; init; } -> PlayerRef?` — Who made the step that tamed it (the last counted step before the farm transformation): the player the game's own...
 
 ## TameAttemptId `0.2.27` — An attempt's id: random, never reused.
 - `TameAttemptId()`
@@ -81,6 +98,7 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 - `static Definitions { get; } -> IReadOnlyList<TamingDefinition>` — Every registered definition, of every mod, in no particular order.
 - `static Inspect(TameAttemptId attempt) -> TamingProgress?` — The attempt as it is now; null once it is gone (10 minutes of simulation after it closed).
 - `static Retry(PlayerRef player, TameAttemptId attempt, TamingRequest request) -> Task<TamingResult>` — The cost-free retry of a deferred tame (`TamingState.AwaitingCommit`): checks again and binds, taking nothing.
+- `const ServiceCapability = "kiln.taming" -> string` — The capability of Kiln.Taming itself: `"kiln.taming"`, on wherever the service is loaded.
 
 ## TamingAdvanceContext `0.2.27` — What `Taming.Advance` asks, as `TamingAdvancingEvent` shows it to handlers: the step, what it would cost and whether it would try the final tame.
 - `TamingAdvanceContext(TamingProgress Before, Guid RequestId, TamingToken Token, int StepIndex, string StepKind, ItemSelection? Selection, int QuotedQuantity, int QuotedWear, bool WillTryFinalCommit)`
@@ -96,6 +114,21 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 
 ## TamingAdvancingEvent `0.2.27` — A step is about to be paid and applied: cancel it to refuse (nothing is spent, the token stays valid).
 - `Context { get; } -> TamingAdvanceContext` — What is asked.
+
+## TamingAttemptView `0.2.27` — One attempt in its owner's view.
+- `Attempt { get; init; } -> TameAttemptId` — The attempt.
+- `CompletedSteps { get; init; } -> int` — Steps done.
+- `Definition { get; init; } -> string` — Its definition's id.
+- `HeldRefunds { get; init; } -> int` — Refunds Kiln holds for this owner's return (`TamingDefinition.HoldRefunds`).
+- `NextStep { get; init; } -> string` — The next step's kind (feed, weaken, tool, native); empty when every step is done.
+- `Revision { get; init; } -> ulong` — The attempt's revision (the token's expected revision).
+- `Spent { get; init; } -> IReadOnlyList<TamingCostView>` — The costs spent (at most 16 shown).
+- `State { get; init; } -> TamingState` — Where it is.
+- `StepChallenge { get; init; } -> Guid` — The server's challenge for the next request (the token's).
+- `Target { get; init; } -> uint` — The target's server entity id: informational, never an entity to resolve on a client.
+- `TimeLeft { get; init; } -> TimeSpan` — Simulation time until it expires (zero once it is over).
+- `Token { get; } -> TamingToken` — The token a request made on this view names (`TamingRequest.New(view.Token)`), as `TamingProgress.Token` gives it: a...
+- `TotalSteps { get; init; } -> int` — Steps in all.
 
 ## TamingBeginContext `0.2.27` — What `Taming.Begin` asks, as `TamingBeginningEvent` shows it to handlers.
 - `TamingBeginContext(Guid RequestId, PlayerRef Player, EntityRef Target, string Definition, int TotalSteps)`
@@ -126,6 +159,12 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 - `Token { get; init; } -> TamingToken?` — The view the choices were read on: a request for one of them echoes it (`TamingRequest.New(choices.Token)`); null...
 - `Truncated { get; init; } -> bool` — More slots could pay the step than the 256 `TamingChoicesResult.Choices` lists: these are the first 256 in the...
 
+## TamingClient `0.2.27` — This game's view of its own taming attempts, as the server sends it on the channel kiln:taming (each owner gets their own attempts only): their state, step, revision...
+- `const Capability = "taming.progress.client" -> string` — The capability: this game reads its own taming view.
+- `const ServerCapability = "taming.progress.server" -> string` — The server's capability: `"taming.progress.server"`, on where a server world runs with Kiln.Network and sends each...
+- `static Snapshot { get; } -> TamingOwnerView?` — The latest view, or null (none yet, disconnected).
+- `static State { get; } -> TamingViewState` — Whether `TamingClient.Snapshot` is current, stale or there is none.
+
 ## TamingCommitContext `0.2.27` — What the final tame asks, as `TamingCommittingEvent` shows it to handlers: before the last step's cost, or on a cost-free retry.
 - `TamingCommitContext(TameAttemptId Attempt, Guid RequestId, PlayerRef Owner, EntityRef Target, string Definition, IReadOnlyList<CostReceipt> EarlierCosts, ItemSelection? PendingSelection, int PendingQuantity, int PendingWear, bool CostFreeRetry)`
 - `Attempt { get; init; } -> TameAttemptId` — The attempt.
@@ -146,8 +185,15 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 
 ## TamingCompletedEvent `0.2.27` — The attempt is over with a tame (after `TamedEvent`).
 
+## TamingCostView `0.2.27` — A cost an attempt spent, as its owner's view summarizes it.
+- `TamingCostView(ItemId Item, int Taken, CostState State)`
+- `Item { get; init; } -> ItemId` — The item.
+- `State { get; init; } -> CostState` — Committed or uncertain.
+- `Taken { get; init; } -> int` — Items taken, or durability units for a tool.
+
 ## TamingDefinition `0.2.27` — A taming, as a mod declares it: which creatures it tames, the steps a player takes in order (the last one tames), the timeouts, what happens to paid steps when the...
 - `Creatures { get; init; } -> IReadOnlyList<string>` — Which creatures it tames: creatures registry ids (`game:enemy_wildbeast_wolf_earlygame`, a mod's `my-mod:wolf`); a...
+- `HoldRefunds { get; init; } -> TimeSpan` — With a policy that gives paid steps back (`TamingRefundPolicy.RefundOnFail`, `TamingRefundPolicy.Escrow`): how long...
 - `Id { get; init; } -> string` — The definition's id: `<mod id>:<name>` (`my-mod:wolf`), lower case, at most 128 characters, with the mod's own id as...
 - `InactivityTimeout { get; init; } -> TimeSpan` — How long in simulation time without an applied step before the attempt expires: 1 to 300 s.
 - `MaxAttemptDuration { get; init; } -> TimeSpan` — The longest an attempt lasts in simulation time: at least `TamingDefinition.InactivityTimeout`, at most 3600 s.
@@ -175,6 +221,16 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 - `Label { get; init; } -> string` — A short text for a menu: the slot's name and count (at most 64 characters).
 - `Selection { get; init; } -> ItemSelection` — The slot, as read: its inventory owner, slot, item and count.
 
+## TamingOwnerView `0.2.27` — An owner's whole view of their taming attempts, as one snapshot.
+- `TamingOwnerView(ulong WorldEpoch, ulong CharacterSession, ulong Sequence, IReadOnlyList<TamingAttemptView> Attempts)`
+- `Attempts { get; init; } -> IReadOnlyList<TamingAttemptView>` — The attempts that run, and those that ended in the last few seconds (at most 16).
+- `CharacterSession { get; init; } -> ulong` — The owner's join (a fresh random token each time).
+- `Sequence { get; init; } -> ulong` — Strictly increasing within the session.
+- `WorldEpoch { get; init; } -> ulong` — The server world session.
+
+## TamingOwnerViewChangedEvent `0.2.27` — This game got a new view of its own taming attempts.
+- `View { get; } -> TamingOwnerView` — The new view.
+
 ## TamingProgress `0.2.27` — An attempt as it is now: an immutable copy, never updated.
 - `TamingProgress(TameAttemptId Id, PlayerRef Owner, ulong WorldEpoch, ulong CharacterSession, EntityRef Target, string Definition, TamingState State, int CompletedSteps, int TotalSteps, ulong Revision, Guid StepChallenge, TimeSpan StartedAt, TimeSpan LastProgressAt, TimeSpan ExpiresAt, IReadOnlyList<CostReceipt> Spent)`
 - `CancelRequested { get; init; } -> bool` — A cancel was asked while a cost was being paid: it ends when the cost settled.
@@ -198,14 +254,30 @@ enum: Wild, PursuingBait, EatingBait, Tamed, Dead
 
 ## TamingRefund `0.2.27` — A refund of a paid step (the definition's `TamingRefundPolicy`), pairing the step's receipt with the receipt of what was given back.
 - `TamingRefund(CostReceipt Paid, CostReceipt? Refund)`
+- `Held { get; init; } -> bool` — Kiln holds this refund for the owner's return (`TamingDefinition.HoldRefunds`): the owner was not in game when the...
 - `Paid { get; init; } -> CostReceipt` — The receipt of the step's cost, as it was taken.
 - `Refund { get; init; } -> CostReceipt?` — The refund's receipt (`ItemCosts.Refund`); null when nothing was given back: the step was not refundable, or nothing...
 
 ## TamingRefundPolicy `0.2.27` — What happens to the costs of an attempt that does not end in a tame: the mod's choice, set per definition (`TamingDefinition.Refund`).
 enum: NonRefundable, RefundOnFail, Escrow
 
+## TamingRefundsForfeitedEvent `0.2.27` — Refunds Kiln held for an owner who was not in game were not given: the hold ran out (`TamingRefundsForfeitedEvent.Expired`) or the server world ended...
+- `Attempt { get; } -> TameAttemptId` — The attempt the refunds are of.
+- `Cause { get; } -> string` — `TamingRefundsForfeitedEvent.Expired` or `TamingRefundsForfeitedEvent.WorldEnded`: compare with those, never other text.
+- `Definition { get; } -> string` — The definition.
+- `const Expired = "Expired" -> string` — `TamingRefundsForfeitedEvent.Cause`: the hold ran out.
+- `Owner { get; } -> PlayerRef` — The owner.
+- `Paid { get; } -> IReadOnlyList<CostReceipt>` — The paid steps that were not given back.
+- `const WorldEnded = "WorldEnded" -> string` — `TamingRefundsForfeitedEvent.Cause`: the server world ended (a restart, another world).
+
+## TamingRefundsReturnedEvent `0.2.27` — Refunds Kiln held for an owner who was not in game when their attempt ended (`TamingDefinition.HoldRefunds`) went to the same character, in game again in this world.
+- `Attempt { get; } -> TameAttemptId` — The attempt the refunds are of.
+- `Definition { get; } -> string` — The definition.
+- `Owner { get; } -> PlayerRef` — The owner, with the entity the refunds went to.
+- `Refunds { get; } -> IReadOnlyList<TamingRefund>` — Each held refund and its receipt (one that the game refused for good, such as a tool that is another item in the new...
+
 ## TamingRefusal `0.2.27` — Why a `Taming` call (`TamingResult.Refusal`, `TamingChoicesResult.Refusal`) or a `NativeTaming.PetStep` (`NativeStepResult.Refusal`) was refused: the first word of...
-enum: None, Other, NotOwner, OwnerOffline, OwnerLeft, NoCharacter, StaleSession, Busy, StaleStep, RequestConflict, TooManyRequests, StaleSelection, OutOfRange, Threshold, BodyGone, TemplateMismatch, Capacity, DefinitionUnknown, DefinitionInUse, DefinitionGone, WrongState, NativePending, CommitDeferred, AttemptClosed, Expired, Canceled, RefusedByMod, Refused, UncertainCommit, PartialCostCommitted, WorldEnded, NotWild, NotTameable, Tamed, Complete, NotEating, OtherPetSequence, SequenceRefused
+enum: None, Other, NotOwner, OwnerOffline, OwnerLeft, NoCharacter, StaleSession, Busy, StaleStep, RequestConflict, RateLimited, StaleSelection, OutOfRange, Threshold, BodyGone, TemplateMismatch, Capacity, DefinitionUnknown, DefinitionInUse, DefinitionGone, WrongState, NativePending, CommitDeferred, AttemptClosed, Expired, Canceled, RefusedByMod, Refused, UncertainCommit, PartialCostCommitted, WorldEnded, NotWild, NotTameable, Tamed, Complete, NotEating, OtherPetSequence, SequenceRefused
 
 ## TamingRequest `0.2.27` — A taming request, in the one request shape of Kiln.Pets and Kiln.Taming (as `PetRequest`): its id and what it expects of the view it was made on.
 - `TamingRequest(Guid RequestId, TamingToken? Token = null)`
@@ -240,6 +312,12 @@ enum: Active, CostPending, AwaitingCommit, Committed, Canceled, Failed, Expired
 - `ExpectedRevision { get; init; } -> ulong` — The attempt's revision the caller saw (`TamingProgress.Revision`).
 - `StepChallenge { get; init; } -> Guid` — The server's random challenge for the current step (`TamingProgress.StepChallenge`); it changes every time a step...
 - `StepIndex { get; init; } -> int` — The number of steps the caller saw done (`TamingProgress.CompletedSteps`): the index of the step it asks to take.
+
+## TamingViewState `0.2.27` — Whether this game's view of its own taming attempts is current.
+enum: Disconnected, Current, Stale
+
+## TamingViewStateChangedEvent `0.2.27` — This game's taming view went current, stale or away.
+- `State { get; } -> TamingViewState` — The state now.
 
 ## UseToolStep `0.2.27` — Use a tool: `Wear` durability off the exact gear item the player selected, through the game's own durability debit (`ItemCosts.Wear`).
 - `UseToolStep(ItemId Item, int Wear = 1, bool AllowBreak = false)`

@@ -1,5 +1,10 @@
 # Pets (Kiln.Pets)
 
+## PetAdoptOptions `0.2.27` — How `Pets.Adopt` treats the creature.
+- `KeepHealth { get; init; } -> bool` — The pet keeps the creature's share of its health (a weakened tame stays weakened).
+- `RemoveSource { get; init; } -> bool` — The creature's own body is removed once the record is made (the pet's body comes from its summon).
+- `Summon { get; init; } -> bool` — The pet is summoned right after (a body next to its owner; a refused summon leaves it Ready).
+
 ## PetBodyLostEvent `0.2.27` — A pet's body was gone without Kiln retiring it; the pet is down (never rebuilt by itself).
 
 ## PetBodyRetiredEvent `0.2.27` — A pet's body was removed from the world (dismiss, logout, release, down).
@@ -25,7 +30,33 @@ enum: Request, BodyLost, NativeLethal, ProtectionLost, Logout, WorldEnd, Login, 
 - `Owner { get; } -> CharacterKey` — The character that owns the pet.
 - `Pet { get; } -> PetId` — The pet that changed: its id (`PetChangeEvent.Change` holds the whole before and after).
 
+## PetCommand `0.2.27` — One command an owner's game sends for one of its pets.
+- `PetCommand(PetCommandKind Kind, PetId Pet)`
+- `ExpectedStateRevision { get; init; } -> ulong` — 0: any; else the pet's state revision the command was made on (`PetViewEntry.StateRevision`): `StaleRevision` when...
+- `Kind { get; init; } -> PetCommandKind` — What to do.
+- `Pet { get; init; } -> PetId` — The pet (from `PetsClient.Snapshot`).
+- `RequestId { get; init; } -> Guid` — The request's id: a new one per intended action, the same one for a resend (the server gives its first answer again...
+- `ReviveRequest { get; init; } -> Guid` — The revive channel `PetCommandKind.CancelRevive` cancels (`PetViewEntry.ReviveRequest`).
+- `Target { get; init; } -> EntityId` — The target of `PetCommandKind.Attack` (the server's entity id, as this game sees it); none otherwise.
+
+## PetCommandAnswer `0.2.27` — The server's answer to a `PetCommand`.
+- `PetCommandAnswer(bool Ok, string? Reason, Guid RequestId, ulong StateRevision)`
+- `Ok { get; init; } -> bool` — True when the pet did what was asked (or had: an idempotent repeat).
+- `Reason { get; init; } -> string?` — Why not: the request's own refusal (`NotOwner`, `Busy`, `StaleRevision`, `TargetProtected`, ...), `RefusedByMod` (a...
+- `Refusal { get; } -> PetRefusal` — Why not, as a value (`PetRefusal.RateLimited`, `PetRefusal.RefusedByMod`, ...): `PetRefusal.None` when...
+- `RequestId { get; init; } -> Guid` — The command's request id (`PetCommand.RequestId`).
+- `StateRevision { get; init; } -> ulong` — The pet's state revision after it (0 when unknown).
+
 ## PetCommandChangedEvent `0.2.27` — A pet's order or target changed.
+
+## PetCommandKind `0.2.27` — What an owner's game asks of one of its pets (`PetsClient.Send`).
+enum: Summon, Dismiss, Follow, Stay, Attack, Revive, CancelRevive, Release
+
+## PetCommandRequestedEvent `0.2.27` — An owner's game sent a command for a pet (`PetsClient.Send`).
+- `Command { get; } -> PetCommand` — The command.
+- `Pet { get; } -> PetSnapshot?` — The pet as the server has it now; null when the server does not know it (the request then refuses).
+- `Player { get; } -> PlayerRef` — The player whose game sent it.
+- `Reason { get; set; } -> string` — The reason the game is told when a handler cancels; default "a mod refused it".
 
 ## PetCommit `0.2.27` — The save that holds a pet's state: what was serialized and committed.
 - `BundleHash { get; init; } -> string` — The sha256 of the committed record bundle (hex).
@@ -73,7 +104,7 @@ enum: Request, BodyLost, NativeLethal, ProtectionLost, Logout, WorldEnd, Login, 
 ## PetDownedEvent `0.2.27` — A pet went down: its combat body is gone (the event comes after that), what it became is the definition's (or `PetDowningEvent`'s) choice.
 
 ## PetDownedOutcome `0.2.27` — What a pet becomes when it goes down.
-enum: RecoveryAnchor, Absent, Release
+enum: RecoveryAnchor, Absent, Release, Body
 
 ## PetDownedPolicy `0.2.27` — What a downed pet is.
 - `Outcome { get; init; } -> PetDownedOutcome` — Default `PetDownedOutcome.RecoveryAnchor`.
@@ -124,7 +155,7 @@ enum: Ready, Downed, Released
 - `RetainedPerCharacter { get; init; } -> int` — Records of this definition one character keeps (released ones not counted), 1..128.
 
 ## PetMovementMode `0.2.27` — How a pet's body moves while it follows.
-enum: QueryInput, EngineGuard
+enum: QueryInput, EngineGuard, Brain
 
 ## PetMovementPolicy `0.2.27` — Follow distances, catch-up and their limits: the mod's choice for its pets.
 - `AllowCatchUp { get; init; } -> bool` — Whether a far or stuck pet is put next to its owner.
@@ -167,7 +198,7 @@ enum: Off, ByModRule
 ## PetRecoveryAnchorChangedEvent `0.2.27` — A downed pet's recovery anchor appeared, moved or was hidden.
 
 ## PetRefusal `0.2.27` — Why a `Pets` request (`PetResult.Refusal`) or a definition (`PetDefinitionResult.Refusal`) was refused: the first word of its `Reason`, as a value.
-enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline, OwnerLeft, NoOwner, NoCharacter, NotFound, AlreadyReleased, AlreadyCompleted, AlreadyEnded, Capacity, LevelUnavailable, DefinitionUnknown, DefinitionUnloaded, DefinitionInUse, CreatureUnknown, CreatureUnsupported, CreatureAmbiguous, CreaturesUnavailable, RecordsUnavailable, RecordsUnreadable, WorldNotRunning, WorldEnded, SpawnUnavailable, SpawnRefused, NoSafeGround, BodyNotReady, BodyRefused, BodyDowned, BodyGone, ControlUnavailable, ControlRefused, ControlLost, ControlFailed, ProtectionUnavailable, ProtectionRefused, ProtectionLost, RetireFailed, NotSummoned, TargetProtected, TargetGone, NotDowned, RecoveryNotSummoned, OutOfRange, ReviveNotAllowed, RefusedByMod, CostUnavailable, CanceledNoCost, CanceledCostCommitted, ReviveFailedCostCommitted, UncertainCommit, NoChannel, Unsupported
+enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline, OwnerLeft, NoOwner, NoCharacter, NotFound, AlreadyReleased, AlreadyCompleted, AlreadyEnded, Capacity, LevelUnavailable, DefinitionUnknown, DefinitionUnloaded, DefinitionInUse, CreatureUnknown, CreatureUnsupported, CreatureAmbiguous, CreaturesUnavailable, RecordsUnavailable, RecordsUnreadable, WorldNotRunning, WorldEnded, SpawnUnavailable, SpawnRefused, NoSafeGround, BodyNotReady, BodyRefused, BodyDowned, BodyGone, ControlUnavailable, ControlRefused, ControlLost, ControlFailed, ProtectionUnavailable, ProtectionRefused, ProtectionLost, RetireFailed, NotSummoned, TargetProtected, TargetGone, NotDowned, RecoveryNotSummoned, OutOfRange, ReviveNotAllowed, RefusedByMod, CostUnavailable, CanceledNoCost, CanceledCostCommitted, ReviveFailedCostCommitted, UncertainCommit, NoChannel, Unsupported, RateLimited, NotInGame, NoAnswer, Disconnected, NotSent, Unavailable, Refused, Failed, CannotFight, BrainUnavailable, SourceGone, NotACreature, AlreadyAPet, SourceDead, CreatureMismatch
 
 ## PetReleasedEvent `0.2.27` — A pet was released: its record is a tombstone.
 
@@ -209,8 +240,10 @@ enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline,
 - `RequestId { get; } -> Guid` — The revive's request id (`Pets.CancelRevive` names it).
 
 ## Pets `0.2.27` — Pets: owned creatures that follow their owner, fight, go down and are revived.
+- `static Adopt(PlayerRef owner, string definition, EntityRef creature, PetRequest request, PetAdoptOptions? options = null) -> Task<PetResult>` — Makes a pet record over a creature in the world (PETS-2): a wild or farm animal its owner tamed (the game's own...
 - `static CancelRevive(PlayerRef owner, PetId pet, Guid reviveRequest, PetRequest request) -> Task<PetResult>` — Cancels the revive `reviveRequest` names (its request's id, `PetSnapshot.ReviveRequest`; never a later one).
 - `static Command(PlayerRef owner, PetId pet, PetOrder order, EntityRef target, PetRequest request) -> Task<PetResult>` — Orders a live pet: follow, stay, or attack `target` (needs `pets.fight`, and the pet's target rule must allow it...
+- `const CommandsCapability = "pets.commands" -> string` — `pets.commands`: owners' games order their pets through the server (channel `kiln:pets`, messages 2 and 3): a server...
 - `const ControlCapability = "pets.control" -> string` — The capability: the broker takes pets' leases (creature_control).
 - `static Define(PetDefinition definition) -> PetDefinitionResult` — Registers a kind of pet as the calling mod's.
 - `static Definition(string id) -> PetDefinition?` — The definition registered under `id`, or null.
@@ -240,6 +273,7 @@ enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline,
 ## PetsClient `0.2.27` — This game's view of its owner's pets, as the server sends it, and the built-in pet bar.
 - `static Configure(PetHudOptions options) -> void` — Sets where and whether the built-in bar draws (this game only; never a server state).
 - `static Options { get; } -> PetHudOptions` — The built-in bar's options on this game: the defaults until `PetsClient.Configure` sets others.
+- `static Send(PetCommand command) -> Task<PetCommandAnswer>` — Sends a command for one of this game's owner's pets to the server (channel `kiln:pets`): an explicit action of the...
 - `static Snapshot { get; } -> PetOwnerView?` — The latest view, or null (none received, disconnected).
 - `static State { get; } -> PetViewState` — Whether `PetsClient.Snapshot` is current, stale (no keepalive for 3 s) or there is none.
 
@@ -247,6 +281,7 @@ enum: None, Other, Busy, StaleRevision, RequestConflict, NotOwner, OwnerOffline,
 - `Body { get; init; } -> EntityRef` — The body while `PetSnapshot.Presence` is Live or Retiring; none otherwise.
 - `BodyGeneration { get; init; } -> ulong` — The body's generation (the broker's; 0: no body).
 - `Definition { get; init; } -> string` — The id of its `PetDefinition` (`my-mod:hound`).
+- `DownedBody { get; init; } -> EntityRef` — A downed pet's decorative body while it lies at its anchor (`PetDownedOutcome.Body`): an inert entity, never a...
 - `DurableRevision { get; init; } -> ulong` — The highest `PetSnapshot.StateRevision` a committed save holds.
 - `Health { get; init; } -> int` — Its health (0 while down; while it has no body, its kept share of `PetSnapshot.HealthMax`).
 - `HealthMax { get; init; } -> int` — Its maximum health (the last body's).

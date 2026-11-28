@@ -289,6 +289,8 @@ enum: PendingRestart, Ready, Failed, RemovalPendingRestart, Removed
 - `Name { get; } -> string` — The creature block's name.
 - `PerceptionPolicy { get; } -> NpcPerceptionPolicy` `0.2.3` — How this creature sees: its behaviour's `BehaviourBlock.Perception` as it was when the creature was spawned.
 - `PerceptionStats { get; } -> NpcPerceptionStats` `0.2.3` — What its sight did so far: how many looks, and how each candidate's line of sight ended.
+- `Pet { get; } -> PetSnapshot?` `0.2.27` — The pet this creature is, when its body is a pet's of a definition with `PetMovementMode.Brain` (Kiln.Pets): its...
+- `PetOwner { get; } -> EntityId` `0.2.27` — The player entity of the pet's owner while they are in game (`NpcControl.Pet`); none otherwise.
 - `Pose(AnimState state) -> void` — Holds a state of its animation while no sequence plays (the state input when nothing else sets one)...
 - `Position { get; } -> WorldPosition?` — Where the creature is in metres, or null when it does not exist or has no transform.
 - `Seen { get; } -> IReadOnlyList<EntityId>` — Enemies within its sight, nearest first, looked for four times a second.

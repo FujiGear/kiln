@@ -1,12 +1,12 @@
 # Map (Kiln.Map)
 
-## Map `0.2.25` — The game's world map on this client: whether it is open, its view (centre, zoom, conversions between the screen and the world) and the clicks on it.
+## Map `0.2.27` — The game's world map on this client: whether it is open, its view (centre, zoom, conversions between the screen and the world) and the clicks on it.
 - `static Available { get; } -> bool` — The map view is read on this client (capability `map.view`).
 - `static Clicked -> Action<MapClick>?` — A click with any mouse button on the open map (on its visible part), on the game's main thread after the click.
 - `static IsOpen { get; } -> bool` — The game's world map is open now (the M screen or the in-game menu's map tab).
 - `static View { get; } -> MapView?` — The map's view now, in the game window's client pixels, or null while it is not open (or not `Map.Available`).
 
-## MapActionRequest `0.2.25` — A map action as the server got it: who asked, and the click's context.
+## MapActionRequest `0.2.27` — A map action as the server got it: who asked, and the click's context.
 - `MapActionRequest(string Action, string Mod, EntityId Player, string PlayerName, ulong AccountId, WorldPosition Position, MapMarkerRef? Marker, string? Argument)`
 - `AccountId { get; init; } -> ulong` — The game's account id of the player (0 when unknown).
 - `Action { get; init; } -> string` — The action's id.
@@ -22,7 +22,7 @@
 - `Position { get; init; } -> WorldPosition` — The clicked world position (height 0 unless `MapActionRequest.Height` is known).
 - `TimeLeft { get; } -> TimeSpan` — How long the client still waits for the answer (its limit is 10 seconds from the request, less a second's margin for...
 
-## MapActionResult `0.2.25` — A map action's answer.
+## MapActionResult `0.2.27` — A map action's answer.
 - `MapActionResult(MapActionStatus Status, string? Reason)`
 - `static Done(string? message = null) -> MapActionResult` — Done, with an optional message for the player.
 - `static Fail(string reason) -> MapActionResult` — Failed, with the reason.
@@ -32,20 +32,20 @@
 - `static Refuse(string reason) -> MapActionResult` — Refused, with the reason the player sees.
 - `Status { get; init; } -> MapActionStatus` — Ok, refused or failed.
 
-## MapActions `0.2.25` — Map actions: the server half of a map menu entry.
+## MapActions `0.2.27` — Map actions: the server half of a map menu entry.
 - `static Handle(string id, MapPermission permission, Func<MapActionRequest, MapActionResult> handler) -> IDisposable` — Declares the map action `id` of the calling mod on the server: `permission` is checked first, then `handler` runs...
 - `static Handle(string id, MapPermission permission, Func<MapActionRequest, Task<MapActionResult>> handler) -> IDisposable` — Like `MapActions.Handle` for a handler that waits (a teleport): its task's result is the answer (the 10-second limit...
 - `const MaxActionsPerMod = 64 -> int` — The most actions one mod declares.
 - `const MaxArgumentBytes = 512 -> int` — The most UTF-8 bytes of `MapMenuEntry.Argument`.
 - `static Run(string id, MapClick click, string? argument = null) -> Task<MapActionResult>` — Runs the calling mod's map action `id` on the server with `click`'s context.
 
-## MapActionStatus `0.2.25` — How a map action ended.
+## MapActionStatus `0.2.27` — How a map action ended.
 enum: Ok, Refused, Failed
 
-## MapButton `0.2.25` — A mouse button on the map.
+## MapButton `0.2.27` — A mouse button on the map.
 enum: Left, Right, Middle, Back, Forward
 
-## MapClick `0.2.25` — A click on the world map: which button, where in the world, the marker under the cursor if any, and the map's view at the time.
+## MapClick `0.2.27` — A click on the world map: which button, where in the world, the marker under the cursor if any, and the map's view at the time.
 - `MapClick(MapButton Button, KeyMods Mods, Vector2 Pixel, WorldPosition Position, MapMarkerRef? Marker, MapView View)`
 - `Button { get; init; } -> MapButton` — The mouse button.
 - `Height { get; init; } -> double?` — The ground's height there when it is known (the marker's height on a marker), else null: the map is a view from...
@@ -58,7 +58,7 @@ enum: Left, Right, Middle, Back, Forward
 - `ReachedGame { get; init; } -> bool` — The game got this press as without Kiln.
 - `View { get; init; } -> MapView` — The map's view at the press.
 
-## MapEntryState `0.2.25` — Whether an entry shows, and whether it can be chosen.
+## MapEntryState `0.2.27` — Whether an entry shows, and whether it can be chosen.
 - `MapEntryState()`
 - `MapEntryState(bool Visible, bool Enabled, string? Reason)`
 - `static Disabled(string reason) -> MapEntryState` — Shown greyed out with `reason`.
@@ -68,28 +68,28 @@ enum: Left, Right, Middle, Back, Forward
 - `static Shown { get; } -> MapEntryState` — Shown and enabled.
 - `Visible { get; init; } -> bool` — It shows in the menu.
 
-## MapGameMenu `0.2.25` — The game's own menu on the world map: the "(Waypoint)" popup a right-click opens on empty map (Send Ping, Create Marker, Set Waypoint) and the one it opens on a marker.
+## MapGameMenu `0.2.27` — The game's own menu on the world map: the "(Waypoint)" popup a right-click opens on empty map (Send Ping, Create Marker, Set Waypoint) and the one it opens on a marker.
 - `static Opening -> Action<MapGameMenuOpening>?` — A press the game's map menu is about to get, on the visible map: the right button (with the modifiers of...
 - `static Rebind(MapTrigger trigger) -> MapGameMenuBinding` — Moves the game's map menu to `trigger` for as long as the returned binding is held (and the mod is loaded): a...
 - `static SetBy { get; } -> string?` — The id of the mod whose trigger applies now (`MapGameMenu.Trigger`), or null.
 - `static Trigger { get; } -> MapTrigger?` — The trigger the game's map menu opens on now, or null: no mod asked, the game gets every right-click as without Kiln.
 
-## MapGameMenuBinding `0.2.25` — A trigger a mod gave the game's map menu (`MapGameMenu.Rebind`).
+## MapGameMenuBinding `0.2.27` — A trigger a mod gave the game's map menu (`MapGameMenu.Rebind`).
 - `Dispose() -> void` — Takes the trigger back.
 - `Ok { get; } -> bool` — It was registered (it may still be overridden by a newer one: `MapGameMenu.SetBy`).
 - `Reason { get; } -> string?` — Why not, or null.
 - `Trigger { get; } -> MapTrigger` — The trigger this binding asks for.
 
-## MapGameMenuOpening `0.2.25` — A press the game's map menu is about to get (`MapGameMenu.Opening`): cancel it and the game never sees that press, so its menu does not open.
+## MapGameMenuOpening `0.2.27` — A press the game's map menu is about to get (`MapGameMenu.Opening`): cancel it and the game never sees that press, so its menu does not open.
 - `Cancel() -> void` — The game does not get this press: its map menu does not open, and where the press is a plain right-click Kiln's own...
 - `Cancelled { get; } -> bool` — A handler cancelled it (also one before this handler).
 - `CancelledBy { get; } -> string?` — The id of the mod whose handler cancelled it first, or null.
 - `Click { get; } -> MapClick` — The press: the button, the modifiers, the world position, the Kiln marker under the cursor and the view.
 
-## MapMarkerKind `0.2.25` — What kind of map marker a `MapMarkerRef` is.
+## MapMarkerKind `0.2.27` — What kind of map marker a `MapMarkerRef` is.
 enum: Kiln
 
-## MapMarkerRef `0.2.25` — A marker under the cursor: a Kiln.Markers marker on the map (`MarkerSpec.Id` and the mod that set or sent it).
+## MapMarkerRef `0.2.27` — A marker under the cursor: a Kiln.Markers marker on the map (`MarkerSpec.Id` and the mod that set or sent it).
 - `MapMarkerRef(string Id, string Owner, MarkerSource Source, MarkerIcon Icon, WorldPosition Position)`
 - `Icon { get; init; } -> MarkerIcon` — Its map icon.
 - `Id { get; init; } -> string` — The marker's id (`MarkerSpec.Id`), unique within `Owner`.
@@ -99,7 +99,7 @@ enum: Kiln
 - `Position { get; init; } -> WorldPosition` — Where the map shows it (a marker that follows an entity: where it was at the click).
 - `Source { get; init; } -> MarkerSource` — Set on this client (`MarkerSource.Local`) or sent by the server (`MarkerSource.Received`).
 
-## MapMenu `0.2.25` — Kiln's menu at a right-click on the world map.
+## MapMenu `0.2.27` — Kiln's menu at a right-click on the world map.
 - `static Add(MapMenuEntry entry) -> MapMenuRegistration` — Adds a static entry for the calling mod.
 - `static AddProvider(MapScope scope, Func<MapClick, IEnumerable<MapMenuEntry>?> entries) -> MapMenuRegistration` — Adds a provider for the calling mod: `entries` is called each time the menu opens on a spot in `scope`, with the...
 - `static Close() -> void` — Closes Kiln's map menu if it is open.
@@ -108,7 +108,7 @@ enum: Kiln
 - `const MaxEntriesPerMod = 32 -> int` — The most entries one mod shows in one menu.
 - `const MaxRegistrationsPerMod = 64 -> int` — The most registrations one mod may hold.
 
-## MapMenuEntry `0.2.25` — One entry of Kiln's map menu.
+## MapMenuEntry `0.2.27` — One entry of Kiln's map menu.
 - `MapMenuEntry(string Label, Action<MapClick>? OnSelect = null)`
 - `Action { get; init; } -> string?` — A map action of the same mod to run on the server with the click when the entry is chosen (`MapActions.Handle`)...
 - `Argument { get; init; } -> string?` — A string for `MapMenuEntry.Action` (`MapActionRequest.Argument`; at most 512 UTF-8 bytes).
@@ -122,12 +122,12 @@ enum: Kiln
 - `Scope { get; init; } -> MapScope` — Where it applies (default anywhere).
 - `State { get; init; } -> Func<MapClick, MapEntryState>?` — Asked when the menu opens (main thread): shown, hidden, or disabled with a reason.
 
-## MapMenuRegistration `0.2.25` — A registration in Kiln's map menu (`MapMenu.Add`, `MapMenu.AddProvider`).
+## MapMenuRegistration `0.2.27` — A registration in Kiln's map menu (`MapMenu.Add`, `MapMenu.AddProvider`).
 - `Dispose() -> void` — Removes it.
 - `Ok { get; } -> bool` — It was added.
 - `Reason { get; } -> string?` — Why not, or null.
 
-## MapPermission `0.2.25` — Who may run a map action: the check runs on the server before the handler, on the tick thread.
+## MapPermission `0.2.27` — Who may run a map action: the check runs on the server before the handler, on the tick thread.
 - `MapPermission(MapPermission original)`
 - `static Admin { get; } -> MapPermission` — Server admins only (Kiln.Permissions: `Permissions.IsAdmin` of the player).
 - `static AllOf(params MapPermission[] all) -> MapPermission` — Allowed when every one of `all` allows (the first refusal's reason).
@@ -138,7 +138,7 @@ enum: Kiln
 - `static MarkerOwner(Func<MapActionRequest, EntityId?> ownerOf) -> MapPermission` — The owner of the marker the click was on: `ownerOf` says who owns it (the mod knows: a base's owner, its own...
 - `static Node(string node) -> MapPermission` — Players who hold the permission node `node` (Kiln.Permissions; register it with `Permissions.Register`).
 
-## MapRect `0.2.25` — A rectangle: `MapRect.X`, `MapRect.Y` its top-left corner.
+## MapRect `0.2.27` — A rectangle: `MapRect.X`, `MapRect.Y` its top-left corner.
 - `MapRect()`
 - `MapRect(float X, float Y, float Width, float Height)`
 - `Bottom { get; } -> float` — The bottom edge.
@@ -151,7 +151,7 @@ enum: Kiln
 - `X { get; init; } -> float` — The left edge.
 - `Y { get; init; } -> float` — The top edge.
 
-## MapScope `0.2.25` — Where a map menu entry applies: empty ground, any marker, the registering mod's own markers, another mod's markers, markers with an icon, or anywhere.
+## MapScope `0.2.27` — Where a map menu entry applies: empty ground, any marker, the registering mod's own markers, another mod's markers, markers with an icon, or anywhere.
 - `static AnyMarker { get; } -> MapScope` — Any marker, whoever's it is.
 - `static Anywhere { get; } -> MapScope` — Anywhere on the map: empty ground and every marker.
 - `static Ground { get; } -> MapScope` — Empty ground: no marker under the cursor.
@@ -162,7 +162,7 @@ enum: Kiln
 - `Matches(MapClick click, string? modId) -> bool` — Whether a click at `click` is in this scope for the mod `modId` (the mod that registered it: "own" markers are its).
 - `static OwnMarkers(string? idPrefix = null) -> MapScope` — The registering mod's own markers (set by it on this client, or sent by its server half), optionally only those...
 
-## MapTrigger `0.2.25` — When the game's own map menu opens: the right mouse button with exactly these modifiers, or never.
+## MapTrigger `0.2.27` — When the game's own map menu opens: the right mouse button with exactly these modifiers, or never.
 - `IsNever { get; } -> bool` — The game's map menu never opens from the mouse.
 - `Matches(MapButton button, KeyMods mods) -> bool` — A press of `button` with `mods` is this trigger.
 - `Mods { get; } -> KeyMods?` — The modifiers held with the right button, or null for `MapTrigger.Never`.
@@ -170,7 +170,7 @@ enum: Kiln
 - `static RightClick { get; } -> MapTrigger` — A plain right-click (no Ctrl, Shift or Alt).
 - `static RightClickWith(KeyMods mods) -> MapTrigger` — A right-click with exactly `mods` held (e.g. `KeyMods.Shift`).
 
-## MapView `0.2.25` — The game's world map as one frame showed it on this client: where the world is on the screen, the part of it that shows, the zoom, and conversions between the game...
+## MapView `0.2.27` — The game's world map as one frame showed it on this client: where the world is on the screen, the part of it that shows, the zoom, and conversions between the game...
 - `AgeMilliseconds { get; } -> long` — How old the view was when it was read, in milliseconds.
 - `Center { get; } -> WorldPosition` — The world position at the middle of `MapView.Visible` (height 0).
 - `ClientSize { get; } -> Vector2` — The game window's client size the pixels are of.

@@ -145,7 +145,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_map.h — service `kiln.map`
 ### KilnMapApi — 16 bytes
-- kiln_map.h `KilnMapApi.view` @8 `0.2.25` — The view of the last completed UI frame (out->size set first).
+- kiln_map.h `KilnMapApi.view` @8 `0.2.27` — The view of the last completed UI frame (out->size set first).
 
 ## services/kiln_markers.h — service `kiln.markers`, `kiln.markers.bridge`
 ### KilnMarkersApi — 144 bytes
@@ -181,7 +181,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 
 ## services/kiln_markers_map.h — service `kiln.markers.map`
 ### KilnMarkersMapApi — 16 bytes
-- kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.25`
+- kiln_markers_map.h `KilnMarkersMapApi.rows` @8 `0.2.27`
 
 ## services/kiln_mod_values.h — service `kiln.mod-values`
 ### KilnModValuesApi — 72 bytes
