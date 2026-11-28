@@ -1176,6 +1176,7 @@ KilnResult Runner::set_order(const std::string& order_json) {
     std::map<std::string, std::string> sides;
     std::set<std::string> seen;
     bool users = false, readers = false;
+    std::vector<std::string> advanced;  // "views": "advanced": the mod reads only advanced views (TM2, owner): nothing to prepare
     for (const auto& row : j) {
         if (!row.is_object() || !row.contains("mod") || !row["mod"].is_string()) return KILN_ERR_INVALID_ARGUMENT;
         const std::string mod = row["mod"].get<std::string>();
@@ -1184,6 +1185,7 @@ KilnResult Runner::set_order(const std::string& order_json) {
         if (row.contains("side") && row["side"].is_string()) sides[mod] = row["side"].get<std::string>();
         users |= row.contains("registry") && row["registry"].is_boolean() && row["registry"].get<bool>();
         readers |= row.contains("views") && row["views"].is_boolean() && row["views"].get<bool>();
+        if (row.contains("views") && row["views"] == "advanced") advanced.push_back(mod);
     }
     std::lock_guard lk(d_->mu);
     if (phase_.load() != Phase::None) return KILN_ERR_UNAVAILABLE;
@@ -1192,6 +1194,13 @@ KilnResult Runner::set_order(const std::string& order_json) {
     d_->order_set = true;
     d_->registry_users = users;
     d_->view_readers = readers;
+    if (!advanced.empty()) {
+        std::string names;
+        for (const std::string& m : advanced) names += (names.empty() ? "" : ", ") + m;
+        d_->log(0, "registry: " + names + " read" + (advanced.size() == 1 ? "s" : "") +
+                       " advanced registry views only (kiln.mod.json \"views\": \"advanced\"): the start prepares no registry values for " +
+                       (advanced.size() == 1 ? "it" : "them"));
+    }
     return KILN_OK;
 }
 

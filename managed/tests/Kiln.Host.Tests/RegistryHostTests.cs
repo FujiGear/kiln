@@ -33,6 +33,15 @@ public sealed class RegistryHostTests
             new HashSet<string>(StringComparer.Ordinal) { "both" }, null, new HashSet<string>(StringComparer.Ordinal) { "reader", "both" });
         Assert.Equal("""[{"mod":"plain","version":"1.0.0"},{"mod":"reader","version":"1.0.0","views":true},{"mod":"both","version":"1.0.0","registry":true,"views":true}]""", json);
     }
+    // TM2 (owner): a mod whose manifest says "views": "advanced" reads only advanced views: the order says so ("views":
+    // "advanced"), and the stage prepares no registry values for it at resources-ready
+    [Fact]
+    public void AdvancedOnlyViewReadersSayItInTheOrder()
+    {
+        var json = RegistryHost.OrderJson([("reader", "1.0.0"), ("lister", "1.0.0")], null, null,
+            new HashSet<string>(StringComparer.Ordinal) { "reader" }, new HashSet<string>(StringComparer.Ordinal) { "lister" });
+        Assert.Equal("""[{"mod":"reader","version":"1.0.0","views":true},{"mod":"lister","version":"1.0.0","views":"advanced"}]""", json);
+    }
     // The join's registry fingerprint leaves out the fields a one-side mod writes: the stage learns the side from the order.
     [Fact]
     public void OneSideModsCarryTheirSideInTheOrder()

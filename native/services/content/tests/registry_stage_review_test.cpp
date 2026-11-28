@@ -543,6 +543,34 @@ void registry_users_decode_at_the_stage(const std::string& dir) {
 // J1b: a mod that reads registry views (Kiln.Host's "views": true) gets its first registry read from a base the stage decoded at
 // resources-ready, as a registry user's (review4 NS1), never from a decode on its own thread (the tick, in the dev.32 lab: 7.2 s,
 // and 12.2 s waiting for a worker that decoded during the game's load); what it reads is what a first-use preparation gives.
+// TM2 (owner, review of J1b): a mod whose manifest says "views": "advanced" reads only advanced views, which never need the
+// registry's values: the order says "views": "advanced", the stage decodes nothing at resources-ready for it, finish() posts no warm,
+// and kiln.log names the mod once
+void advanced_view_readers_prepare_nothing(const std::string& dir) {
+    TreeView view = world(); Files files = warm_id_table(dir);
+    auto env = env_of(&view, &files, dir, &no_sections);
+    env.prepare_live = true;
+    int opened = 0;
+    auto source = env.source;
+    env.source = [&](std::string* why) { ++opened; return source(why); };
+    std::thread worker;
+    int posts = 0;
+    env.post_work = [&](std::function<void()> fn) { ++posts; worker = std::thread(std::move(fn)); };
+    std::vector<std::string> log;
+    env.log = [&](int, const std::string& l) { log.push_back(l); };
+    stage::Runner runner(std::move(env));
+    check(runner.set_order(R"([{"mod":"plain","version":"1.0.0"},{"mod":"lister","version":"1.0.0","views":"advanced"}])") == KILN_OK,
+          "the order may say a mod reads advanced views only");
+    runner.run({});
+    check(opened == 0, "no base decode at resources-ready for an advanced-only reader (" + std::to_string(opened) + ")");
+    runner.finish({});
+    check(posts == 0 && !worker.joinable(), "finish() posts no warm for it");
+    bool named = false;
+    for (const std::string& l : log) named = named || (l.find("lister") != std::string::npos && l.find("advanced") != std::string::npos);
+    check(named, "kiln.log names the mod that reads advanced views only");
+    if (worker.joinable()) worker.join();
+}
+
 void view_readers_decode_at_the_stage(const std::string& dir) {
     TreeView view = world(); Files files = warm_id_table(dir);
     auto env = env_of(&view, &files, dir, &no_sections);
@@ -1265,6 +1293,7 @@ int main(int argc, char** argv) {
         {"P2 unused_live_base_is_lazy", [&] { unused_live_base_is_lazy(dir); }},
         {"NS1 registry_users_decode_at_the_stage", [&] { registry_users_decode_at_the_stage(dir); }},
         {"J1b view_readers_decode_at_the_stage", [&] { view_readers_decode_at_the_stage(dir); }},
+        {"TM2 advanced_view_readers_prepare_nothing", [&] { advanced_view_readers_prepare_nothing(dir); }},
         {"J1b warm_on_request", [&] { warm_on_request(dir); }},
         {"J1b review warm_during_the_live_handoff", [&] { warm_during_the_live_handoff(dir); }},
         {"J1b preparation_holds_back_no_other_call", [&] { preparation_holds_back_no_other_call(dir); }},

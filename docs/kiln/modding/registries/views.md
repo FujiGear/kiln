@@ -52,7 +52,9 @@ lab's server build:
   uses the registry API does, so its first read takes milliseconds (lab: 1 ms at content ready; it was 7.2 s on the tick
   before; the game's load took about 5 s longer for it on that busy lab machine). A first read from code Kiln.Host cannot see
   (another DLL, native code) waits for the values: they are prepared on Kiln's worker from the first view call on, and nothing
-  else of the registry waits meanwhile;
+  else of the registry waits meanwhile. A mod that reads **only advanced views** never needs those values: its kiln.mod.json says
+  `"views": "advanced"` and the start skips preparing them for it (kiln.log: `... reads advanced registry views only ...`); the
+  default, `"prepare"`, is the behaviour above ([manifest.md](../manifest.md));
 - an advanced view's first `Select`, read or `Snapshot` lists its entries, reading each one's name: about 0.2 s for
   `itemInfo` (4,268 entries) or `template` (12,269); Kiln keeps the listing until the type's resources change;
 - a `Snapshot` decodes every field, every element of every list: up to about 1.2 s for one resource with long lists

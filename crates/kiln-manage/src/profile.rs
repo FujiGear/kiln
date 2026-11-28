@@ -965,6 +965,7 @@ fn native_as_manifest(n: &NativeManifest) -> KilnManifest {
         exports: Vec::new(),
         advanced: false,
         steam_messages: false,
+        views_advanced: false,
         tests: None,
         kiln_build: None,
         boot: false,
