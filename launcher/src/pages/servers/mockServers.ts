@@ -41,11 +41,22 @@ const schema = {
     { key: "canExtendBase", field: "CanExtendBase", label: "Extend bases" },
   ],
 };
-const mods = [
+const mods: Record<string, unknown>[] = [
   { id: "kiln-admin", version: "0.2.0", folder: "kiln-admin", enabled: true, source: null, clients: "none", state: "loaded", kind: "kiln" },
   { id: "isle-icons", version: "1.1.0", folder: "isle-icons", enabled: true, source: { kind: "kiln", id: "isle-icons", version: "1.1.0", hash: hash("a") }, clients: "mod", state: "loaded", kind: "kiln", steamMessages: true },
   { id: "fps-unlock", version: "2.0.0", folder: "fps-unlock", enabled: false, source: { kind: "native", id: "fps-unlock", version: "2.0.0", hash: hash("b") }, clients: "mod", state: null, kind: "native" },
 ];
+/** (0.2.0-dev.31.next) A drop on the server's Mods page put these in (server_mods_add): a row replaces the one of its
+ *  folder and kind, or joins the list. */
+export const serverModsMockHooks = {
+  list: () => [...mods, ...(webAdmin ? [webadminMod] : []), ...panelMods.map(panelModRow)],
+  put: (rows: Record<string, unknown>[]) => {
+    for (const r of rows) {
+      const i = mods.findIndex((m) => m.folder === r.folder && (m.kind ?? "kiln") === (r.kind ?? "kiln"));
+      if (i >= 0) mods[i] = r; else mods.push(r);
+    }
+  },
+};
 const required = [
   { id: "isle-icons", version: "1.1.0", hash: hash("a"), kind: "kiln", name: "Isle Icons" },
 ];
@@ -167,7 +178,7 @@ export const serverMockHandlers: Record<string, (args: Args) => unknown> = {
   server_console_close: () => null,
   server_settings_get: () => ({ path: "/home/player/srv/enshrouded/lab/enshrouded_server.json", values: settings, schema, running: false }),
   server_settings_set: (a) => ({ path: "/home/player/srv/enshrouded/lab/enshrouded_server.json", values: { ...settings, ...(a.values as object) }, schema, running: false }),
-  server_mods: () => [...mods, ...(webAdmin ? [webadminMod] : []), ...panelMods.map(panelModRow)],
+  server_mods: () => serverModsMockHooks.list(),
   server_mod_enable: () => null,
   server_backups: () => backups,
   server_query: () => ({ name: "Lab server", players: 0, maxPlayers: 4, version: "0.0.15.0", pingMs: 2 }),
