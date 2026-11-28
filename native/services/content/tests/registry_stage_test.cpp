@@ -15,6 +15,7 @@
 #include "services/kiln_caps.h"
 #include "../registry/boot_hooks.h"
 #include "../registry/plan_cache.h"
+#include <cstdlib>
 #include "../registry/replay.h"
 #include "../registry/schema_ir.h"
 #include "../registry/stage.h"
@@ -2344,6 +2345,7 @@ struct PlanOpt {
     std::string order;                   // Kiln.Host's order (empty: the folders')
     std::string queued;                  // a batch of mod bigmod's submitted before the stage
     bool callback = false;               // a native stage callback of mod late
+    int* calls = nullptr;                // counts the callback's alter turns (G2: a kept plan serves it without calling it)
     bool old_key = true;                 // the old documents' identity is given
 };
 std::string boot_text(const std::vector<stage::BootResource>& boot) {
@@ -2374,8 +2376,9 @@ PlanRun plan_run(Files& files, const std::string& dir, const PlanOpt& o = {}) {
     }
     uint64_t h = 0;
     if (o.callback)
-        r.subscribe_stage(12, "late", [&r](Stage s, const View&) {
+        r.subscribe_stage(12, "late", [&r, calls = o.calls](Stage s, const View&) {
             if (s != Stage::Alter) return true;
+            if (calls) ++*calls;
             uint32_t a = 0, b = 0;
             std::string rep;
             r.submit(12, "late", R"({"ir":1,"mod":"late","stage":"alter","edits":[{"registry":"items","select":{"id":"game:plank"},"field":"maxStack","op":{"add":1}}]})", &a, &b, &rep);
@@ -2515,6 +2518,79 @@ void plan_cache_misses_on_every_input(const std::string& dir) {
         const PlanRun back = plan_run(files, dir);
         check(back.hit && same_part(back.report) == same_part(kept.report), std::string(c.name) + ": back to the first inputs: their plan, still kept");
     }
+}
+
+// G2 (DESIGN 3.3, review-p3x "round 3's SDK generation has to go into the key"): each mod's generation is a composition input.
+// The same mods, edits and order with one mod built for the Gate compose otherwise (its rows stack above code): never the plan
+// of the start that had it as generation 0.
+void plan_cache_keys_each_mods_generation(const std::string& dir) {
+    // bigmod's code uses the registry API: the stage reads the whole base (a data-only start reads part of it and is not keyed)
+    const std::string gen0 = R"([{"mod":"bigmod","version":"2.0.0","registry":true},{"mod":"late","version":"1.0.0"}])";
+    const std::string gen1 = R"([{"mod":"bigmod","version":"2.0.0","registry":true},{"mod":"late","version":"1.0.0","gate":1}])";
+    PlanOpt o0, o1;
+    o0.order = gen0;
+    o1.order = gen1;
+    Files files;
+    const PlanRun first = plan_run(files, dir, o0);
+    check(first.miss, "generation 0: the first start keeps its plan: " + plan_line(first));
+    const PlanRun again0 = plan_run(files, dir, o0);
+    check(again0.hit, "the same order again: its plan: " + plan_line(again0));
+    Files fresh;
+    const PlanRun want = plan_run(fresh, dir, o1);
+    const PlanRun got = plan_run(files, dir, o1);
+    check(got.miss && !got.hit, "mod late built for the Gate: the generation-0 plan is not taken: " + plan_line(got));
+    check(plan_line(got).find("generations") != std::string::npos, "the miss names the mods' generations: " + plan_line(got));
+    check(same_part(got.report) == same_part(want.report) && got.boot == want.boot, "the start gives what composing gives");
+    check(plan_run(files, dir, o1).hit, "its own plan next time");
+    const PlanRun back = plan_run(files, dir, o0);
+    check(back.hit && same_part(back.report) == same_part(first.report), "generation 0 again: the first plan, still kept");
+}
+
+// Start speed (owner 11-27): a GameStart stage callback of a mod built for the Gate whose code and inputs fingerprint Kiln.Host
+// gives (the order row's "inputs") is keyed by it: a start with the same fingerprint and every other input the same takes the
+// kept plan, with the callback's recorded turns, and does not call it. Without a fingerprint, or for a build older than the Gate
+// (its callback may read anything, as today), the callback runs at every start.
+void plan_cache_serves_gamestart_callbacks(const std::string& dir) {
+    auto order = [](const std::string& late) { return R"([{"mod":"bigmod","version":"2.0.0"},{"mod":"late","version":"1.0.0")" + late + "}]"; };
+    const std::string fp(64, 'a'), fp2(64, 'b');
+    int calls = 0;
+    PlanOpt o;
+    o.callback = true;
+    o.calls = &calls;
+    o.order = order(R"(,"gate":1,"inputs":")" + fp + "\"");
+    Files files;
+    const PlanRun first = plan_run(files, dir, o);
+    check(first.miss && !first.bypass, "a fingerprinted callback's start is keyed and keeps its plan: " + plan_line(first));
+    check(calls == 1, "the callback ran: " + std::to_string(calls));
+    const PlanRun second = plan_run(files, dir, o);
+    check(second.hit, "the same fingerprint and inputs: the kept plan: " + plan_line(second));
+    check(calls == 1, "the callback is not called on a hit: " + std::to_string(calls));
+    check(same_part(second.report) == same_part(first.report), "the kept plan gives the same registry.json (the callback's edit in it)");
+    check(second.boot == first.boot, "and the same boot writes: " + second.boot);
+    check(second.report.dump().find("\"late\"") != std::string::npos, "registry.json has the callback's edit (items.maxStack is live, no boot row)");
+    bool said = false;
+    for (const std::string& l : second.log) said = said || (l.find("registry: plan cache: ") != std::string::npos && l.find("late") != std::string::npos &&
+                                                            l.find("not called") != std::string::npos);
+    check(said, "kiln.log names the callback the plan served");
+    // the start's plan (plans/<hash>.json, what the live back-end and a rollback start from) holds the callback's turn
+    const std::string hash = second.report["plan"]["hash"].get<std::string>();
+    const json plan = json::parse(files.data["plans/" + hash + ".json"]);
+    bool turn = false;
+    for (const json& m : plan["inputs"])
+        if (m["mod"] == "late")
+            for (const json& b : m["batches"]) turn = turn || b.dump().find("\"add\":1") != std::string::npos;
+    check(turn, "the plan the start ran on holds the callback's turn: " + plan["inputs"].dump().substr(0, 400));
+    o.order = order(R"(,"gate":1,"inputs":")" + fp2 + "\"");
+    const PlanRun changed = plan_run(files, dir, o);
+    check(changed.miss && calls == 2, "another fingerprint (its code, data or configuration changed): it composes and the callback runs: " + plan_line(changed));
+    check(plan_line(changed).find("stage callbacks") != std::string::npos, "the miss names the callbacks' code and inputs: " + plan_line(changed));
+    o.order = order(R"(,"gate":1)");
+    const PlanRun none = plan_run(files, dir, o);
+    check(none.bypass && calls == 3 && plan_line(none).find("fingerprint") != std::string::npos, "no fingerprint: the callback runs: " + plan_line(none));
+    o.order = order(R"(,"inputs":")" + fp + "\"");
+    const PlanRun old = plan_run(files, dir, o);
+    check(old.bypass && calls == 4 && plan_line(old).find("older than the Gate") != std::string::npos,
+          "a build older than the Gate: its callback runs at every start, as today: " + plan_line(old));
 }
 
 void plan_cache_never_trusts_a_damaged_entry(const std::string& dir) {
@@ -2894,7 +2970,9 @@ int main(int argc, char** argv) {
         {"plan_cache_keys_every_entry_source_member", [&] { plan_cache_keys_every_entry_source_member(dir); }},
         {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
-        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }},
+        {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
+        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},
@@ -2923,7 +3001,10 @@ int main(int argc, char** argv) {
         {"generations_from_the_order", [&] { generations_from_the_order(dir); }},
         {"data_only_start_reads_what_it_changes", [&] { data_only_start_reads_what_it_changes(dir); }},
         {"partial_caches_are_bounded", [&] { partial_caches_are_bounded(dir); }}};
+    // KILN_TEST_ONLY=<group>[,<group>...]: only those groups (a lane's red and green runs); unset: every group
+    const char* only = std::getenv("KILN_TEST_ONLY");
     for (const auto& [name, fn] : groups) {
+        if (only && *only && ("," + std::string(only) + ",").find("," + std::string(name) + ",") == std::string::npos) continue;
         try {
             fn();
         } catch (const std::exception& e) {

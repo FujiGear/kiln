@@ -400,6 +400,9 @@ struct Runner::Impl {
     // The Gate (DESIGN 3.3): mod -> 1 for a mod built for the Gate (set_order's "gate": 1, else the folders' manifests); a mod
     // not here is generation 0. A composition input (P3x's plan cache keys it).
     std::map<std::string, uint8_t> generations;
+    // Start speed (G2): mod -> Kiln.Host's fingerprint of its code and inputs (set_order's "inputs", 64 hex digits). A GameStart
+    // stage callback of a mod built for the Gate with one is keyed by it (plan_bypass, plan_parts) instead of always composing.
+    std::map<std::string, std::string> code_inputs;
     uint8_t generation_of(const std::string& mod) const {
         if (const auto it = generations.find(mod); it != generations.end()) return it->second;
         return env.generation_of ? (env.generation_of(mod) ? 1 : 0) : 0;
@@ -975,8 +978,16 @@ struct Runner::Impl {
         if (replay || !replay_ids.empty()) return "effect replay records or replays an archive-writer package this start";
         if (!need.raw.empty()) return "an edit names raw member paths (the Advanced tier), read per entry from the game data";
         if (!need.all) return "the stage read only part of the game data";
-        for (const ModInput& m : in)
-            if (m.code) return "the stage callback of mod " + m.id + " (OnRegistry at GameStart) runs, so its edits are made again";
+        // G2 (start speed): a callback is keyed by its code and inputs when the mod is built for the Gate (its build documents that
+        // a kept plan serves OnRegistry at GameStart) and Kiln.Host fingerprinted them; an older build's callback may read anything
+        // (the clock, a random roll, another folder), so it runs at every start as before the Gate
+        for (const ModInput& m : in) {
+            if (!m.code) continue;
+            if (m.generation == 0)
+                return "the stage callback of mod " + m.id + " (OnRegistry at GameStart) runs at every start: its build is older than the Gate";
+            if (!code_inputs.count(m.id))
+                return "the stage callback of mod " + m.id + " (OnRegistry at GameStart) runs: Kiln.Host gave no fingerprint of its code and inputs";
+        }
         if (has_old && old_key.empty()) return "the older paths' boot documents have no identity";
         return "";
     }
@@ -1000,8 +1011,13 @@ struct Runner::Impl {
                 hooks += json({name, e.id, fields}).dump() + "\n";
             }
         }
-        json mods = json::array();
+        json mods = json::array(), gens = json::array(), code = json::array();
         for (const ModInput& m : in) {
+            gens.push_back({m.id, m.generation});  // G2: each mod's generation (DESIGN 3.3)
+            if (m.code) {  // G2: a keyed callback's code and inputs (plan_bypass let only fingerprinted ones through)
+                const auto fp = code_inputs.find(m.id);
+                code.push_back({m.id, fp == code_inputs.end() ? std::string() : fp->second});
+            }
             json batches = json::array(), refused = json::array();
             for (const Batch& b : m.batches) batches.push_back(batch_json(b));
             for (const Refusal& x : m.refused)
@@ -1012,7 +1028,8 @@ struct Runner::Impl {
         return {{"format", plan_cache::kFormat}, {"compose", plan_cache::kComposeVersion}, {"decoder", model::kDecoderVersion},
                 {"kiln", env.kiln_version}, {"build", env.build}, {"side", env.side}, {"exe", env.exe_sha256}, {"regmap", regmap_digest(rm)},
                 {"verified", rm.verified()}, {"schema", plan_cache::schema_digest(schema)}, {"base", base_id}, {"hooks", sha_hex(hooks)}, {"archive", sha_hex(named)},
-                {"inputs", sha_hex(mods.dump())}, {"old", old_key}, {"fronts", front_candidates}};
+                {"inputs", sha_hex(mods.dump())}, {"generations", sha_hex(gens.dump())}, {"code", sha_hex(code.dump())}, {"old", old_key},
+                {"fronts", front_candidates}};
     }
     size_t plan_bytes = 0;  // a hit: its entry's length (plan_touch lists it again in an index that lost it)
     // The kept plan of this key, or none (a miss; a damaged entry is ignored, said, and kept again after this start composes).
@@ -1182,6 +1199,7 @@ KilnResult Runner::set_order(const std::string& order_json) {
     std::vector<std::pair<std::string, std::string>> order;
     std::map<std::string, std::string> sides;
     std::map<std::string, uint8_t> generations;
+    std::map<std::string, std::string> code_inputs;
     std::set<std::string> seen;
     bool users = false;
     for (const auto& row : j) {
@@ -1193,12 +1211,17 @@ KilnResult Runner::set_order(const std::string& order_json) {
         users |= row.contains("registry") && row["registry"].is_boolean() && row["registry"].get<bool>();
         // the Gate (DESIGN 3.3): Kiln.Host's generation of the mod; 0, absent or anything else: generation 0
         if (const auto g = row.find("gate"); g != row.end() && g->is_number_integer() && g->get<int64_t>() == 1) generations[mod] = 1;
+        // start speed (G2): Kiln.Host's fingerprint of the mod's code and inputs (a SHA-256 in hex); anything else: none
+        if (const auto f = row.find("inputs"); f != row.end() && f->is_string() && f->get<std::string>().size() == 64 &&
+                                                f->get<std::string>().find_first_not_of("0123456789abcdef") == std::string::npos)
+            code_inputs[mod] = f->get<std::string>();
     }
     std::lock_guard lk(d_->mu);
     if (phase_.load() != Phase::None) return KILN_ERR_UNAVAILABLE;
     d_->order = std::move(order);
     d_->sides = std::move(sides);
     d_->generations = std::move(generations);
+    d_->code_inputs = std::move(code_inputs);
     d_->order_set = true;
     d_->registry_users = users;
     return KILN_OK;
@@ -1896,6 +1919,24 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         r = std::move(cached->result);
         save_refused = std::move(cached->save_refused);
         d.times.plan_how = "plan cache";
+        // G2: the keyed stage callbacks are not called; the turns they made at the kept plan's start are their edits again (the
+        // live back-end's batches, the start's plan, registry.json's order), as if they had made them now
+        std::set<std::string> served;
+        {
+            std::lock_guard lk(d.mu);
+            for (auto& [mod, b] : cached->turns) {
+                served.insert(mod);
+                d.recorded[mod].push_back(std::move(b));
+            }
+        }
+        for (const ModInput& in : inputs)
+            if (in.code) served.insert(in.id);
+        if (!served.empty()) {
+            std::string names;
+            for (const std::string& mod : served) names += (names.empty() ? "" : ", ") + mod;
+            d.log(0, "registry: plan cache: the stage callbacks of " + names + " (OnRegistry at GameStart) were not called: their code and inputs "
+                     "are the kept plan's start's, so the edits they made then are taken");
+        }
     } else {
         if (src) r = compose_checked(inputs, rolled);
         // a replayed package is all or nothing: one of its edits refused takes it out, and the stage composes again; so does one
@@ -2074,7 +2115,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         pre.insert(pre.end(), d.pre_refused.begin(), d.pre_refused.end());
     }
     std::optional<plan_cache::Plan> to_keep;  // a miss: the plan this start keeps for the next
-    if (!plan_key.empty() && !cached) to_keep = plan_cache::Plan{std::move(plan_old), r, save_refused, {}};
+    if (!plan_key.empty() && !cached) {
+        to_keep = plan_cache::Plan{std::move(plan_old), r, save_refused, {}, {}};
+        std::lock_guard lk(d.mu);  // G2: the keyed callbacks' turns, in the inputs' order (a hit gives them back)
+        for (const ModInput& in : inputs)
+            if (const auto it = d.recorded.find(in.id); it != d.recorded.end())
+                for (const Batch& b : it->second) to_keep->turns.emplace_back(in.id, b);
+    }
     r.refused.insert(r.refused.begin(), pre.begin(), pre.end());
     {
         std::lock_guard lk(d.mu);

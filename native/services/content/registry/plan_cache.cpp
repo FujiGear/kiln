@@ -440,7 +440,9 @@ json plan_json(const Plan& p) {
     for (const OldWrite& w : p.old) old.push_back(old_json(w));
     json places = json::object();
     for (const auto& [k, v] : p.places) places[k] = json::array({v.first, v.second});
-    return {{"old", old}, {"result", result_json(p.result)}, {"saveRefused", refusals_json(p.save_refused)}, {"places", places}};
+    json turns = json::array();
+    for (const auto& [mod, b] : p.turns) turns.push_back({{"mod", mod}, {"batch", batch_json(b)}, {"migrated", b.migrated}});
+    return {{"old", old}, {"result", result_json(p.result)}, {"saveRefused", refusals_json(p.save_refused)}, {"places", places}, {"turns", turns}};
 }
 
 bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
@@ -455,6 +457,27 @@ bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
             const json& v = it.value();
             if (!v.is_array() || v.size() != 2 || !v[0].is_string() || !v[1].is_string()) bad("a place is not [key, type]");
             p.places[it.key()] = {v[0].get<std::string>(), v[1].get<std::string>()};
+        }
+        // G2: the stage callbacks' turns (an entry without them is one no keyed callback reached)
+        if (j.contains("turns")) {
+            const json& turns = at(j, "turns");
+            if (!turns.is_array()) bad("turns is not a list");
+            for (const json& t : turns) {
+                if (!t.is_object() || !t.contains("mod") || !t["mod"].is_string() || !t.contains("batch")) bad("a turn is not {mod, batch}");
+                Batch b;
+                std::vector<Refusal> refused;
+                std::string err;
+                if (!parse_batch(t["batch"], schema, &b, &refused, &err)) bad("a stage callback's turn cannot be read: " + err);
+                if (!refused.empty()) bad("a stage callback's turn has an edit this Kiln refuses: " + refused.front().reason);
+                if (t.contains("migrated")) {
+                    if (!t["migrated"].is_array()) bad("a turn's migrated is not a list");
+                    for (const json& m : t["migrated"]) {
+                        if (!m.is_string()) bad("a turn's migrated note is not a text");
+                        b.migrated.push_back(m.get<std::string>());
+                    }
+                }
+                p.turns.emplace_back(t["mod"].get<std::string>(), std::move(b));
+            }
         }
         *out = std::move(p);
         return true;
@@ -539,6 +562,8 @@ std::string what_differs(const json& now, const std::vector<Kept>& kept) {
     if (kept.empty() || !kept.front().parts.is_object() || !now.is_object()) return "";
     static const std::pair<const char*, const char*> kWords[] = {
         {"inputs", "the mods' registry edits (data sections, batches before the stage) or their order"},
+        {"generations", "the mods' generations (a mod built for the Gate, or no longer)"},
+        {"code", "the code and inputs of the mods' stage callbacks (Kiln.Host's fingerprints)"},
         {"old", "the older paths' boot documents"},
         {"base", "the game data the stage read"},
         {"hooks", "the values Kiln's hooks read from the game's code (limits)"},

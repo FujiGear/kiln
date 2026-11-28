@@ -187,7 +187,9 @@ when the same intended value is authored at several points.
 Contexts carry `EntryPoint`, `Phase`, `World` (Kiln token, kind and bound save id), and `Identity`. Code, point/pass,
 world identity and settings actually observed in that callback contribute to Identity. The stage keeps each start's plan
 ("Plans and rollback" below) but never starts from a kept plan by itself: only a rollback someone asks for does. The plan
-cache ("The plan cache" below, 0.2.0-dev.32) never stands in for a `GameStart` callback: a start with one composes its edits.
+cache ("The plan cache" below, 0.2.0-dev.32) stands in for a `GameStart` callback only for a mod built for the Gate, when its
+code and inputs are those of the kept plan's start: the callback is then not called, and the edits it made at that start are
+taken. Any other `GameStart` callback runs at every start.
 Global `Config.Register<T>()` and `WorldConfig<T>()` can be used as inputs; fallback authoring snapshots do not install
 watchers or write defaults. Register live settings in `OnLoad` to get ordinary change events. Per-world settings are
 refused at GameStart/ModLoad, and while a world's settings are unbound. Later points never write restart-only fields:
@@ -847,6 +849,8 @@ boot values, the same join part and the same `plans/<sha256>.json` as one that c
 | Input | What changes it |
 |---|---|
 | the mods' registry edits | a data pack's `registry` section, a batch submitted before the stage, an edit refused before the stage, a mod's version, the load order, a mod added or removed |
+| the mods' generations | a mod built for the Gate (`"gate": 1`, a build with the current SDK), or one that no longer is: its edits compose above every older mod's |
+| a `GameStart` callback's code and inputs | a mod built for the Gate whose `OnRegistry` runs at `GameStart`: Kiln.Host's fingerprint of every input file of its folder (its code included, by content) and its configuration files (`<configDir>/<id>.json`, `<configDir>/<id>/`) |
 | the older paths | the boot documents below the registry (resource patches, base rules, front-end candidates: `gearRules`) |
 | the game data | any byte of any resource the stage's base was decoded from, a resource of a listed type added or removed (a game update, a ShroudForge or EML package), a value Kiln's hooks read from the game's code (`limits`: no resource holds it) |
 | the archive writer | the ShroudForge or EML packages its change journal names on the game's entries |
@@ -861,9 +865,20 @@ have a kept plan (<key>, <n> field(s)): the edits are not composed again`, and `
 cache)`.
 
 **A start composes every time** (kiln.log `registry: plan cache: this start composes its edits (<why>)`) when its plan cannot
-be keyed soundly: a mod's `GameStart` callback (`OnRegistry` code) runs, a rollback request is there, effect replay records or
+be keyed soundly: a `GameStart` callback (`OnRegistry` code) of a build older than the Gate is there (it may read the clock, a
+random roll or another folder, so it runs every time, as before), or Kiln.Host gave no fingerprint of a callback's code and
+inputs, a rollback request is there, effect replay records or
 replays an archive-writer package that start, an edit names raw member paths (the Advanced tier), or
-`kiln/data/content/registry/plan-cache.off` is there (support and labs: no plan is used or kept while it is).
+`kiln/data/content/registry/plan-cache.off` is there (support and labs: no plan is used or kept while it is). A data-only start
+(no mod's code uses the registry API) reads only the part of the game data its edits change and composes; it needs no plan.
+
+**A `GameStart` callback served from the plan** (a mod built for the Gate): kiln.log says `registry: plan cache: the stage
+callbacks of <mods> (OnRegistry at GameStart) were not called: ...`. The edits the callback made at the kept plan's start are its
+edits again: the same values, the same `plans/<sha256>.json`, the same live edits a later change recomposes. Its code is not run
+at that start, so an `OnRegistry` override that must run at every start for something other than its registry edits (a field it
+sets, a log line) does that in `OnLoad`, or keeps `kiln/data/content/registry/plan-cache.off` for testing. What the callback
+reads besides its folder, its configuration and the registry (the clock, a random roll, the network, another mod's files) is not
+part of the key: such a callback's edits are those of the start that kept the plan.
 
 **Files**: `<game>/kiln/data/content/registry/plan-cache/<key>.json`, one per kept plan, and `plan-cache/index.json`. At most
 8 plans and 64 MiB are kept, the most recently used first; a plan over 32 MiB is not kept. A file Kiln did not write there, or

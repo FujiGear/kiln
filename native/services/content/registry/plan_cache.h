@@ -11,10 +11,15 @@
 //     registries (limits: read from the game's code, no resource; review-p3x);
 //   - the mods' inputs: each mod in compose order with its version, every batch as IR (data sections, batches submitted
 //     before the stage), the edits refused before the stage;
+//   - each mod's generation (the Gate, DESIGN 3.3: a generation-1 mod's rows compose above every older mod's; G2);
+//   - a GameStart stage callback's code and inputs: Kiln.Host's fingerprint of its folder's input files and its configuration
+//     (the order row's "inputs", RegistryHost.InputsFingerprint), for a mod built for the Gate (G2, start speed);
 //   - the older paths: the boot documents below the registry (their content and the front-end candidates).
 // The stage keys a start by a SHA-256 over all of them; a start whose key has a kept plan takes it and composes nothing
 // (stage.cpp). Any other input misses: no false hits. A start the cache cannot key soundly composes as before and says why
-// (a rollback, effect replay, raw member edits, a stage callback, old paths without an identity, plan-cache.off).
+// (a rollback, effect replay, raw member edits, a stage callback without a fingerprint or of a build older than the Gate, old
+// paths without an identity, plan-cache.off). A hit does not call a keyed stage callback: the plan holds the turns it made at
+// the start that kept it, and they are the mod's edits again (the composition, the live back-end's batches, the start's plan).
 // The entries live under kiln.content's data folder (plan-cache/<key>.json, never game files), each with a digest of its own
 // text: a damaged or foreign entry is ignored and written again, never trusted. At most kKeep entries and kMaxBytes are kept
 // (plan-cache/index.json, newest first).
@@ -46,6 +51,9 @@ struct Plan {
     std::vector<Refusal> save_refused;  // the save checks' refusals of restart fields (saves.h)
     // a boot field's entry: "<registry>|<id>" -> its resource's key (stage.cpp key_text) and type
     std::map<std::string, std::pair<std::string, std::string>> places;
+    // G2: the GameStart stage callbacks' turns, in the order they were made (mod, batch): a hit gives them back as those mods'
+    // edits without calling the callbacks (only keyed callbacks reach a kept plan: stage.cpp plan_bypass)
+    std::vector<std::pair<std::string, Batch>> turns;
 };
 
 // The schema as a digest (a key part: every name, type, range and op of every field and its migrations).
