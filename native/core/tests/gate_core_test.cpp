@@ -1189,6 +1189,24 @@ void test_review_txn_bounded() {
     check(f.g->txn_begin(a, &t3) == KILN_OK, "an aborted transaction frees its place");
 }
 
+// A PENDING result its binder never completes does not stay forever: UNCERTAIN after the results' keep time.
+void test_review_pending_timeout() {
+    kiln::gate::Config c;
+    c.result_keep_us = 1000;
+    Fixture f(c);
+    f.cr.pending = true;
+    const KilnOwner a = f.mod("a");
+    const uint64_t t = f.put(a, 0, 1, vi(55));
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "PENDING");
+    f.core.clock += 5000;
+    f.turn();
+    f.turn();
+    const KilnGateResult r = res(*f.g, t);
+    check(r.outcome == KILN_GATE_UNCERTAIN && has(r.reason, "gate:"), "a PENDING never completed: UNCERTAIN after the keep time (outcome " +
+                                                                          std::to_string(r.outcome) + ")");
+}
+
 }  // namespace
 
 int main() {
@@ -1199,6 +1217,7 @@ int main() {
     test_review_world_state_per_world();
     test_review_cells_published_bounded();
     test_review_txn_bounded();
+    test_review_pending_timeout();
     test_order_generations();
     test_refusals();
     test_resolve();

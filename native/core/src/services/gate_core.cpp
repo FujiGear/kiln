@@ -810,8 +810,10 @@ struct Gate::Impl {
     }
 
     // results are kept 10 minutes or until read twice (DESIGN 1.5), and at most cfg.results_max finished ones: the oldest
-    // go first. Open ones (QUEUED, PENDING) are never dropped. Cost: the expired front of the creation order only.
-    void prune_results(uint64_t now) {
+    // go first. Open ones are never dropped: a QUEUED one waits in a queue or a transaction (both bounded); a PENDING one
+    // whose binder never answered within the keep time becomes UNCERTAIN (then kept as a finished one). Cost: the expired
+    // front of the creation order only.
+    void prune_results(World& W, uint64_t now) {
         std::lock_guard l(rmu);
         size_t budget = 4096 + results.size() / 8;  // a bounded amount of work per turn
         while (!result_order.empty() && budget--) {
@@ -821,8 +823,14 @@ struct Gate::Impl {
             const bool expired = now - created > cfg.result_keep_us;
             const bool over = results.size() > cfg.results_max;
             if (!expired && !over) break;
-            const bool open = it->second.r.outcome == KILN_GATE_QUEUED || it->second.r.outcome == KILN_GATE_PENDING;
+            bool open = it->second.r.outcome == KILN_GATE_QUEUED || it->second.r.outcome == KILN_GATE_PENDING;
             result_order.pop_front();
+            if (it->second.r.outcome == KILN_GATE_PENDING && expired) {
+                it->second.r.outcome = KILN_GATE_UNCERTAIN;
+                set_reason(it->second.r.reason, "gate:no_binder: the binder never said what became of the write");
+                if (it->second.world == W.kind) W.finished.push_back(t);  // its notice (another world's: no notice)
+                open = true;  // kept as a finished result from now
+            }
             if (open) result_order.emplace_back(t, now);  // still waiting: looked at again later
             else results.erase(it);
         }
@@ -1668,7 +1676,7 @@ struct Gate::Impl {
         hold_phase(W, step, KILN_GATE_POINT_PRE, 0);
         const uint64_t t2 = env.now_us(env.user);
         expire_orphans(W);
-        prune_results(t2);
+        prune_results(W, t2);
         W.stats.turn_us_last = static_cast<uint32_t>(std::min<uint64_t>(t2 - t0, UINT32_MAX));
         W.stats.turn_us_max = std::max(W.stats.turn_us_max, W.stats.turn_us_last);
         W.stats.holds_us_last = static_cast<uint32_t>(std::min<uint64_t>(t2 - t1, UINT32_MAX));
@@ -2188,9 +2196,7 @@ struct Gate::Impl {
         it->second.r.before = before;
         it->second.r.after = after;
         it->second.r.flags |= flags;
-        pending_by_ticket[ticket] = true;
     }
-    std::unordered_map<uint64_t, bool> pending_by_ticket;  // under rmu
 
     // a relative or absolute op on the value beneath, in the field's type
     bool op_value(const Bind& b, const Value& v, const Entry& e, Value* out, std::string* why) {
@@ -4033,7 +4039,6 @@ KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) {
         std::memcpy(s.reason, r->reason, sizeof s.reason);
         s.reason[sizeof s.reason - 1] = 0;
         world = it->second.world;
-        impl_->pending_by_ticket.erase(ticket);
     }
     Impl::World& W = impl_->worlds[world];
     std::lock_guard tl(W.tmx);
