@@ -497,8 +497,20 @@ void keepSetLayers(const KilnApi* api, const std::string& storeFile) {
     if (!api) return;
     std::string text;
     {
-        std::ifstream f(pathOf(storeFile), std::ios::binary);
-        if (!f) return;
+        // no file: nothing to keep, no word. A file that is there but cannot be opened (no permission; on Windows another process
+        // holding it, an antivirus scan) is said, as Kiln.Host says it for the Kiln mods' rows, never taken for no file (review of
+        // SET-NOLIMITS: it was silent, and the values went back into the game's range without a word)
+        const std::filesystem::path path = pathOf(storeFile);
+        std::error_code ec;
+        const bool there = std::filesystem::exists(path, ec);
+        if (!there && !ec) return;
+        std::ifstream f;
+        if (there) f.open(path, std::ios::binary);
+        if (!f) {
+            adminLog(LV_WARN "settings-bounds.json could not be read (" + (ec ? ec.message() : std::string("it cannot be opened")) +
+                     "): the values SET mods set outside the game's own range are taken back into it at this start");
+            return;
+        }
         text.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     }
     const auto store = kset::read_store(text);

@@ -99,6 +99,19 @@
  assert(batches.empty() && ownerIds.empty());
  if (!logged("is not a file Kiln can read")) { dump(); assert(false); }
 
+ // ---- review of SET-NOLIMITS: a store that is there but cannot be opened (no permission; on Windows another process holding it,
+ // an antivirus scan): said, as Kiln.Host says it for the Kiln mods' rows ("is not readable"), never taken for no file; nothing
+ // submitted. Root reads a file without permissions anyway: then this case cannot be made here.
+ reset();
+ write(storeText);
+ fs::permissions(store, fs::perms::none);
+ if (!std::ifstream(store)) {
+  rt::keepSettingsBounds(&core, store.string());
+  assert(batches.empty() && ownerIds.empty());
+  if (!logged("settings-bounds.json could not be read")) { dump(); assert(false); }
+ }
+ fs::permissions(store, fs::perms::owner_read | fs::perms::owner_write);
+
  // ---- nothing to do: no file, a store with no SET mod, or no installed SET mod with widened bounds: no word, no batch
  reset();
  fs::remove(store);
