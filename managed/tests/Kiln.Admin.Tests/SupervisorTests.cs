@@ -95,7 +95,7 @@ public sealed class RestartSupportTests
         supported = false;  // gone during the countdown: the request keeps what it told the players
         Assert.Equal("supported", r.Support.ToJson()["supported"]!.GetValue<string>());
         r.Cancel("web:alice");
-        Assert.Equal("unknown", r.Support.ToJson()["supported"]!.GetValue<string>(), "after the request: what it is now");
+        Assert.Equal("unknown", r.Support.ToJson()["supported"]!.GetValue<string>());  // after the request: what it is now
     }
 }
 
