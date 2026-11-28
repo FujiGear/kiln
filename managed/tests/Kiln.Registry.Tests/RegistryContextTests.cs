@@ -109,6 +109,10 @@ public sealed class RegistryContextTests
         any.Set("configs.0x765574f2", 0.25);  // seconds for a time config, by its kind
         Assert.Throws<ArgumentException>(() => any.Set("configs", 1));
         Assert.Equal(RegistryFieldType.Map, any.Spec("configs.0x765574f2").Type);
+        // review: "<named field>.0x<8 hex>" is no field: never read or set as that named field
+        Assert.Throws<ArgumentException>(() => any.Set("duration.0x12345678", 5.0));
+        Assert.Throws<ArgumentException>(() => any.Get("magnitude.0xfe2ff8bc"));
+        Assert.Throws<ArgumentException>(() => any.Spec("tick.interval.0x765574f2"));
         var edits = JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray();
         Assert.Equal(new[] { "configs.0x33333333", "configs.0x765574f2", "configs.0xc24ecbbb", "configs.0xe5254945", "configs.0x11111111", "configs.0x765574f2" },
                      edits.Select(e => e!["field"]!.GetValue<string>()).ToArray());

@@ -238,8 +238,16 @@ public static partial class RegistrySchema
         string key = Normalise(qualifiedField);
         foreach (var f in s_fields)
             if (string.Equals(f.Field, key, StringComparison.Ordinal))
-                return f;
+                // a key place ("<field>.0x<8 hex>") is a raw map's only: after another field it is no field (review of R2d)
+                return f.Type != RegistryFieldType.Map && !string.Equals(key, qualifiedField, StringComparison.Ordinal) && IsKeyPlace(qualifiedField) ? null : f;
         return null;
+    }
+
+    // "<path>.0x<8 hex digits>" with no list index: a raw map key's place (dev.32 R2d)
+    internal static bool IsKeyPlace(string field)
+    {
+        int dot = field.LastIndexOf('.');
+        return dot > 0 && field.IndexOf('[') < 0 && RegistryRawMap.TryParseKey(field[(dot + 1)..], out _);
     }
 
     internal static string Normalise(string field)

@@ -117,11 +117,12 @@ struct RegistrySpec {
     bool raw = false;  // "raw": "allowed": edits may name the game's member paths (the Advanced tier, D5)
     uint32_t edits_per_call = 4096;  // edits of this registry one call takes (schema editsPerCall): refuse_over_cap
     // A field by its path; an element's index ("[3]", "[*]") reads as "[]": "inputs[2].count" is "inputs[].count".
-    // A raw map's key ("configs.0x765574f2") reads as its map; its value's spec is the key's on each entry (map_key_spec).
+    // A raw map's key ("configs.0x765574f2") reads as its map; its value's spec is the key's on each entry (map_key_spec). A key
+    // place is a raw map's only: after another field ("magnitude.0xfe2ff8bc") it is no field (review of R2d).
     const FieldSpec* field(const std::string& path) const {
         auto it = fields.find(path);
         if (it == fields.end() && (path.find('[') != std::string::npos || path.find(".0x") != std::string::npos)) it = fields.find(generic_path(path));
-        if (it != fields.end() && it->second.type == FieldType::Map && it->first != path && !is_map_key(path)) return nullptr;
+        if (it != fields.end() && it->first != path && (it->second.type == FieldType::Map) != is_map_key(path)) return nullptr;
         return it == fields.end() ? nullptr : &it->second;
     }
 };

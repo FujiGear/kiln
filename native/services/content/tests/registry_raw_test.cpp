@@ -469,6 +469,17 @@ int main(int argc, char** argv) {
         CHECK(generic_path("configs.0x765574f2") == "configs" && ms.registry("buffs")->field("configs.0x765574f2") &&
                   ms.registry("buffs")->field("configs.0x765574f2")->type == FieldType::Map && !ms.registry("buffs")->field("configs.0xnope"),
               "field() and generic_path read a key place as its map");
+        // review: a key place belongs to a raw map only; after a named field it is no field at all (never that named field, never a
+        // chain of its own that registry.json would call a raw map key)
+        CHECK(!ms.registry("buffs")->field("magnitude.0xfe2ff8bc") && !ms.registry("buffs")->field("tick.interval.0x765574f2") &&
+                  !ms.registry("buffs")->field("duration.0x12345678"),
+              "field() reads no named field through a key place");
+        std::vector<Refusal> nk;
+        const Batch named_key = batch(ms, "a", "alter", "[" + nedit(kBurn, "magnitude.0xfe2ff8bc", "5") + "," + nedit(kBurn, "tick.interval.0x765574f2", "0.5") + "," +
+                                                      nedit(kBurn, "duration.0x12345678", R"({"mul": 2})") + "]", &nk);
+        CHECK(named_key.edits.empty() && nk.size() == 3 && nk[0].reason.find("no field") != std::string::npos &&
+                  nk[1].reason.find("no field") != std::string::npos && nk[2].reason.find("no field") != std::string::npos,
+              "an edit of \"<named field>.0x<8 hex>\" is refused: the field does not exist (it is not that named field)");
 
         // its own chain, typed by the key's kind on that entry
         Result r = compose(ms, mb, {}, {mod("a", {batch(ms, "a", "alter", "[" + medit(kShock, "0xc24ecbbb", R"({"mul": 3})") + "," + medit(kBurn, "0x33333333", "8") + "," +

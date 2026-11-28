@@ -165,6 +165,10 @@ public class RegistryTests
         Assert.True(configs.Raw);
         Assert.Equal(RegistryOps.Number, configs.Ops);
         Assert.Same(configs, RegistrySchema.Find("buffs.configs.0x765574f2"));  // a key reads as its map
+        // review: a key place belongs to a raw map only; after a named field it is no field (never that named field)
+        Assert.Null(RegistrySchema.Find("buffs.magnitude.0xfe2ff8bc"));
+        Assert.Null(RegistrySchema.Find("buffs.tick.interval.0x765574f2"));
+        Assert.Null(RegistrySchema.Find("buffs.duration.0x12345678"));
         Assert.Equal(new[] { "buffs.configs" }, RegistrySchema.Fields.Where(f => f.Raw).Select(f => f.Field).ToArray());
         var prop = typeof(BuffEntry).GetProperty("Configs")!;
         Assert.Equal(typeof(RegistryRawMap), prop.PropertyType);

@@ -132,7 +132,7 @@ public sealed class RegistryEntry : IRegistryEntry
                 return (list, index);
             }
         }
-        if (spec is null) throw new ArgumentException($"{Registry} has no field {RegistrySchema.Normalise(field)}", nameof(field));
+        if (spec is null) throw new ArgumentException($"{Registry} has no field {(RegistrySchema.IsKeyPlace(field) ? field : RegistrySchema.Normalise(field))}", nameof(field));
         type = spec.Type == RegistryFieldType.List && index >= 0 && spec.Element is { } e ? e : spec.Type;
         return (spec, index);
     }
