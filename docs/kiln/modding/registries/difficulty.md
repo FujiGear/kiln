@@ -144,8 +144,9 @@ with `Min` and `Max`. [RegistryEdits sample](../../../../mods/samples/RegistryEd
 
 ## Views
 
-`RegistryViews.Find("difficulty")` is the stable view. Kiln's settings service reads these bounds too: where a mod set one,
-`Settings.Set` accepts a value inside it ([services/settings.md](../../services/settings.md#the-registrys-bounds-since-dev32)).
+`RegistryViews.Find("difficulty")` is the stable view. Kiln's settings service reads these bounds too: `Settings.Min`/`Max`
+report them (a bound a mod set here counts), and a value a mod sets outside them is kept past a restart as that mod's own layer
+here, source `kiln.settings` (OWNER-CALLS: no limits for mods; [services/settings.md](../../services/settings.md#no-limits-for-mods-since-020-dev32)).
 
 ## Worked example
 
