@@ -124,6 +124,7 @@ public sealed class TablesTests
         ["P:Kiln.Vfx.Available"] = "one row on one side, another on the other",
         ["P:Kiln.ScreenEffects.Available"] = "one row on one side, another on the other",
         ["P:Kiln.NewContent.Available"] = "its summary names content.new; its code asks a table version, no row",
+        ["P:Kiln.ActionSpeed.Available"] = "a native status read (kiln.combat.speed's parts: sequence, graph, wraps), no row",
         ["P:Kiln.Attributes.Available"] = "reads from a table (Ids(...) is not null), not the table",
         ["P:Kiln.Arsenals.Available"] = "its code asks no row the scan can show",
         ["P:Kiln.Bases.Available"] = "its code asks no row the scan can show",
