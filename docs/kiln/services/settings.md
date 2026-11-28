@@ -136,9 +136,9 @@ kiln/control/st.cmd`.
 - When the game closes the server world, the instance, the block and the world's original values (what `reset()`
   restores) are dropped; the next world is read fresh, even when the game reuses the addresses.
 
-### Save() in a hosted world (since 0.2.0-dev.31.30)
-`Settings.Save()` writes the live values into the world's own settings, with the Custom preset, through the game's own
-store (the one its world settings dialog uses), and returns what it did:
+### Save() in a hosted world
+Since the release after 0.2.0-dev.31.30. `Settings.Save()` writes the live values into the world's own settings, with
+the Custom preset, through the game's own store (the one its world settings dialog uses), and returns what it did:
 
 ```
 saved 38 settings (2 changed) to the world 'Embervale' with the Custom preset; the game stores them on its next frame
