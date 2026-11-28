@@ -434,7 +434,9 @@ so for a body that does not walk the next creature profile down answers.
   again every 10 s.
 - `calibration` is the evidence summary; Kiln does not read it.
 - A profile without `game` or `body`, or out of range, is left out with a warning naming it; a file of another format, or
-  the pre-dev.32 bare list, gives none.
+  the pre-dev.32 bare list, gives none. A file Kiln cannot read (another program holds it open, its permissions) gives
+  none while it cannot: kiln.log warns once, and Kiln tries it again every 10 s, also when its last write time stays
+  the same (fixed permissions).
 
 **Refusals** (the follower's `Limited`, always `ClearanceMappingUnverified: ...`): no measured path clearance for the
 creature at the scale; no profile names it and no body profile of this build is its body (or its template does not

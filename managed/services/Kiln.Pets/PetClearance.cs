@@ -234,7 +234,13 @@ internal static class PetClearance
         s.Entries = [];
         if (stamp == DateTime.MinValue) return s.Entries;
         try { s.Entries = Parse(File.ReadAllText(path), label, out var problems).ToList(); Warn(path, problems); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Warn(path, [$"not read: {e.Message}"]); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // read again at the next recheck: a file held open while it is written, or one whose permissions are fixed,
+            // keeps its last write time, so its stamp alone would never bring its profiles back
+            s.Stamp = DateTime.MinValue;
+            Warn(path, [$"not read: {e.Message}"]);
+        }
         return s.Entries;
     }
 

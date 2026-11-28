@@ -725,6 +725,20 @@ public sealed class ClearanceTests : IDisposable
     }
 
     [Fact]
+    public void A_server_file_that_could_not_be_read_is_read_again_once_it_can_be()
+    {
+        // a file held open while it is written, or its permissions fixed: neither changes its last write time, so the stamp
+        // alone never brings the operator's profiles back
+        Put(ServerFile, File1(Profile(h: 1, v: 2)));
+        PetClearance.ShippedJson = () => File1(Profile(h: 2, v: 3));
+        using (new FileStream(ServerFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal(new PetClearanceProfile(2, 3), PetClearance.For(_def, out _));   // not readable: Kiln's answers
+        _clock += 11;
+        Assert.Equal(new PetClearanceProfile(1, 2), PetClearance.For(_def, out var why));
+        Assert.Null(why);
+    }
+
+    [Fact]
     public void A_body_profile_states_its_template_scale_and_names_no_creature()
     {
         var noScale = """{"match": "body", "scale": 1, "game": 5, "horizontalSpace": 0.5, "verticalSpace": 2, "body": {"walkerRadius": 0, "walkerHeight": 2, "colliderWidth": 1, "colliderHeight": 1}}""";
