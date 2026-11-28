@@ -139,16 +139,17 @@ bool gd_item_config_slot(const Entry& e, const std::string& path, GdValueSlot* o
     struct Cfg { const char* path; size_t at; uint32_t bytes; decltype(Field::vt) vt; int32_t field; };
     static const Cfg kJ1c[] = {{"impactValues.0x5e34f09b", 0xa0, 4, KILN_CV_INT, 9}, {"impactValues.0x3ff81f2b", 0xa8, 8, KILN_CV_TIME, 10},
                                {"impactValues.0xbee6d4a9", 0xb8, 8, KILN_CV_TIME, 11}};
+    // an item without the config: kiln.gamedata's value_slot marks it absent (this item has none), as production does
     for (const Cfg& c : kJ1c) {
         if (path != c.path) continue;
-        if (e.id != 0x222) return *why = "the item has no such configuration (Kiln's live back-end does not add one)", false;
+        if (e.id != 0x222) return out->absent = true, *why = "the item has no such configuration (Kiln's live back-end does not add one)", false;
         out->addr = e.addr + c.at, out->kind = 1000, out->id = e.id, out->field = c.field;
         out->f.path = path + ".value", out->f.offset = 0, out->f.bytes = c.bytes, out->f.vt = c.vt, out->f.is_signed = true, out->f.writable = true;
         out->tip = e.addr + c.at + c.bytes, out->tip_format = 0;
         return true;
     }
     const bool mana = path == "impactValues.0xaf236ece", stamina = path == "impactValues.0x727d7f78";
-    if (e.id != 0x222 || (!mana && !stamina)) return *why = "the item has no such configuration (Kiln's live back-end does not add one)", false;
+    if (e.id != 0x222 || (!mana && !stamina)) return out->absent = true, *why = "the item has no such configuration (Kiln's live back-end does not add one)", false;
     const size_t offset = mana ? 0x40 : 0x48;
     const bool integer = g_integer_impacts.count(mana ? "manaCost" : "staminaCost") != 0;
     out->addr = e.addr + offset, out->kind = 1000, out->id = e.id, out->field = mana ? 7 : 8;
@@ -870,6 +871,22 @@ void item_impact_configs() {
     check(at<int32_t>(SWORD_AT + 0xa0) == 8 && at<int32_t>(SWORD_AT + 0xa4) == 8 && at<int64_t>(SWORD_AT + 0xa8) == 6'000'000'000ll &&
               at<int32_t>(SWORD_AT + 0xb0) == 6 && at<int64_t>(SWORD_AT + 0xb8) == 600'000'000'000ll && at<int32_t>(SWORD_AT + 0xc0) == 600,
           "every config and tooltip back to the game's");
+    // review of J1c (P52 for items' configs): in a world an item without the config reads null, as its base does before one, so
+    // a runtime pass's typed read (view.Items[x].Gem.Damage over every item) is 0, never a failed author (UNAVAILABLE)
+    world();
+    mem<int32_t>(SWORD_AT + 0xa0, 8), mem<int32_t>(SWORD_AT + 0xa4, 8);
+    g_files = {{"m/content/a.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:sword_t2"}, "field": "gem.damage", "op": 14}]}})"}};
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    std::string text;
+    KilnResult rc = registry_live_read("items", "game:material_t1_wood_logs", "gem.damage", &text);
+    check(rc == KILN_OK && text == "null", "an item that is no gem reads gem.damage null in a world: rc " + std::to_string(rc) + " " + text);
+    rc = registry_live_read("items", "game:material_t1_wood_logs", "manaCost", &text);
+    check(rc == KILN_OK && text == "null", "an item without a mana cost reads manaCost null in a world: rc " + std::to_string(rc) + " " + text);
+    rc = registry_live_read("items", "game:sword_t2", "gem.damage", &text);
+    check(rc == KILN_OK && text != "null" && std::stod(text) == 14, "the gem's damage reads in a world: rc " + std::to_string(rc) + " " + text);
+    check(registry_live_read("items", "game:no_such_item", "gem.damage", &text) == KILN_ERR_NOT_FOUND, "an id no world has stays NOT_FOUND");
 }
 
 // fields the live back-end does not take are refused loudly; restart fields are not touched and not refused
