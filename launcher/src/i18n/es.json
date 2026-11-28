@@ -4439,7 +4439,9 @@
     "launcherUses": "El launcher usa",
     "tagline": "Mods para Enshrouded. Tema y diseño: frostdev.",
     "credits": "Créditos",
-    "creditsFrom": "De CREDITS.md"
+    "creditsFrom": "De CREDITS.md",
+    "supportKiln": "Apoyar a Kiln",
+    "supportText": "Kiln es gratuito y de código abierto. Si te resulta útil, puedes apoyar su desarrollo en Ko-fi."
   },
   "saves": {
     "kind": {

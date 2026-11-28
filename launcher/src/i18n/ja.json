@@ -4348,7 +4348,9 @@
     "launcherUses": "ランチャーが使用しているもの",
     "tagline": "Enshrouded のためのモッド。テーマとデザイン: frostdev。",
     "credits": "クレジット",
-    "creditsFrom": "CREDITS.md より"
+    "creditsFrom": "CREDITS.md より",
+    "supportKiln": "Kiln を応援する",
+    "supportText": "Kiln は無料のオープンソースです。役に立ったと思ったら、Ko-fi で開発を支援できます。"
   },
   "saves": {
     "kind": {

@@ -4828,7 +4828,9 @@
     "launcherUses": "启动器使用的组件",
     "tagline": "Enshrouded 模组启动器。主题与设计：frostdev。",
     "credits": "鸣谢",
-    "creditsFrom": "来自 CREDITS.md"
+    "creditsFrom": "来自 CREDITS.md",
+    "supportKiln": "支持 Kiln",
+    "supportText": "Kiln 免费且开源。如果它对你有帮助，可以在 Ko-fi 上支持它的开发。"
   },
   "saves": {
     "kind": {

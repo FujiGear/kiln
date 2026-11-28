@@ -4621,7 +4621,9 @@
     "launcherUses": "Launcher korzysta z",
     "tagline": "Mody do Enshrouded. Motyw i projekt: frostdev.",
     "credits": "Podziękowania",
-    "creditsFrom": "Z pliku CREDITS.md"
+    "creditsFrom": "Z pliku CREDITS.md",
+    "supportKiln": "Wesprzyj Kiln",
+    "supportText": "Kiln jest darmowy i open source. Jeśli ci pomaga, możesz wesprzeć jego rozwój na Ko-fi."
   },
   "saves": {
     "kind": {

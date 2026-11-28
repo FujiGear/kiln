@@ -4348,7 +4348,9 @@
     "launcherUses": "런처가 사용하는 것",
     "tagline": "Enshrouded용 모드. 테마와 디자인: frostdev.",
     "credits": "크레딧",
-    "creditsFrom": "CREDITS.md에서"
+    "creditsFrom": "CREDITS.md에서",
+    "supportKiln": "Kiln 후원하기",
+    "supportText": "Kiln은 무료 오픈 소스입니다. 도움이 되었다면 Ko-fi에서 개발을 후원할 수 있습니다."
   },
   "saves": {
     "kind": {
