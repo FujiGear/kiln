@@ -16,6 +16,21 @@ The gear numbers (`power`, `speed`, `damage.*`, `armor.*`) are what the tooltip 
 game's own factors for them. A data pack's older `gear` section says the same things by other names
 ([content.md](../../services/content.md#gear-values-and-the-items-registry-020-dev32)).
 
+An item's own effect numbers (items 0.1.2 to 0.1.4, dev.32) are its impact configurations:
+
+- `launch.speed` and `launch.lift`: the speed what the item launches (a spell's bolt, an arrow, a throw) leaves with, straight
+  ahead and upward, read at each launch ([impacts](impacts.md) holds the projectile's own lifetime, size and gravity).
+- `gem.damage`, `gem.debuffDuration`, `gem.debuffDamageMod`: a gem's damage, its debuff's time and damage modifier at the gem's
+  first level (the game grows them with the gem's level). A gem takes them when its effect starts: when the weapon is equipped or
+  taken into the hand.
+- `buff.duration`: how long the buff an item gives lasts (a food's, times the world's food duration setting).
+- `bonus.*` (`health`, `stamina`, `mana`, their `*Regen`, `meleeDamage`, `rangedDamage`, `magicDamage`, `movement`, `attribute`):
+  what a food's buff or worn gear adds to its user.
+- `restore.health`, `restore.mana`, `restore.healthShare` (a bandage's share), `restore.manaGain` (a mana-over-time potion's per tick).
+- Each is read when the item's effect starts; an item without the value reads `null` and refuses an edit for that item alone. The
+  whole-number ones refuse a fraction (`not_exact`). An item that applies a buff with its own amount replaces the buff's
+  `magnitude` ([buffs](buffs.md)): edit the item's field. The Fog Elixir's amount is not mapped yet.
+
 ## Edit it from C#
 
 ```csharp
@@ -81,6 +96,9 @@ and `mod` for assets of your own ([choosing clients](README.md#registry-only-pac
 ## Known limits
 
 - `fuel.burnTime` is refused on this build: no game code reads an item's burn time, so an edit would change nothing.
+- A gem's numbers reach a weapon at its next equip; the tooltip rows of the effect numbers follow on Kiln clients, a vanilla client
+  shows the game's. Which of the heal-over-time potions' two `restore.health` configs their heal reads is not traced (the first
+  one is the field).
 - `perks` and `socket` reach new copies only; a copy that exists keeps its rarity, perks and socket. A lower `maxStack`
   is guarded (stacks a save holds stay whole), a lower `levels.max` or a higher `levels.min` is refused for that entry
   ([edits that change existing saves](README.md#edits-that-change-existing-saves)).

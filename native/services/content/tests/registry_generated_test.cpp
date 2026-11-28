@@ -109,9 +109,11 @@ int main() {
         // the shipped schema versions: items 0.1.1 since 31.x (block and comfort apply now) and 0.1.2 since dev.32 round 2
         // (launch.*), balance 0.1.1 since dev.32 (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields,
         // abilities 0.1.1 since round 2 (J1b's sound, visual effect, camera shake and noise moments, R2c's length), buffs 0.1.1
-        // since round 2 (magnitude, tick.interval) and 0.1.2 since R2d (configs, the raw map), the others 0.1.0; dev.32's skills,
-        // stations, buffs and abilities take no raw game paths (raw: refused), and limits are Kiln's hooks (no raw game path)
-        CHECK(r.version == (n == "items" || n == "buffs" ? "0.1.2" : n == "balance" || n == "creatures" || n == "abilities" ? "0.1.1" : "0.1.0") &&
+        // since round 2 (magnitude, tick.interval) and 0.1.2 since R2d (configs, the raw map), items 0.1.3 (gem, buff, bonus,
+        // restore) and 0.1.4 (the amounts of the buffs items apply) since J1c, impacts 0.1.1 since J1c (radius, gravity), the others
+        // 0.1.0; dev.32's skills, stations, buffs and abilities take no raw game paths (raw: refused), and limits are Kiln's hooks (no
+        // raw game path)
+        CHECK(r.version == (n == "items" ? "0.1.4" : n == "buffs" ? "0.1.2" : n == "balance" || n == "creatures" || n == "abilities" || n == "impacts" ? "0.1.1" : "0.1.0") &&
               r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
@@ -333,7 +335,7 @@ int main() {
     meta.regmap = {"server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "regmap/server/f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2.json", true};
     meta.order = {{"newstuff", "1.0.0", ""}, {"tuner", "1.0.0", ""}, {"remover", "1.0.0", ""}};
     const json doc = report_json(s, r, meta);
-    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.2" && doc["schema"]["registries"].size() == s.registries.size() &&
+    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.4" && doc["schema"]["registries"].size() == s.registries.size() &&
           doc["schema"]["registries"]["creatures"] == "0.1.1" && doc["schema"]["registries"]["randomLoot"] == "0.1.0" &&  // creatures: TAME's fields
           doc["schema"]["registries"]["lootRules"] == "0.1.0");
     bool saw_ms = false, saw_xp = false;

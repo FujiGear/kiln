@@ -858,10 +858,27 @@ them by name; the component is an empty tag), 524 do not (148 `Explosion_*`, 81 
 docs/kiln/services/gamedata.md: a Fireball projectile spawned after a change had the new LifeTime). `ImpactConfiguration` (a
 template-only component) is copied into the impact instance as its program starts (§1); 267 carry PushBackStrength
 (`PushBackForceConfig` `0xe5254945`, values None, Small, Normal, Big, VeryBig, VerySmall, PullSmall, PullNormal), the variable their
-applyDamage passes. Not mapped: the collider's size (`ColliderResourceComponent`'s shapes; its readers, e.g. 0x38010 and the
-physics setup 0x641923 / 0x646f1a, are not traced to the time they build an entity's shape from it, and a sphere's shape is a struct
-of one member, which kiln.content's model reads at its parent, P1), and a projectile's gravity (`StaticGravityModifier`, 59
-templates; its reader is not traced).
+applyDamage passes. The collider's size and a projectile's gravity were left unmapped by R2c (their readers were not traced); dev.32 J1c traced
+both (below).
+
+**Impact size and gravity (dev.32 J1c) [dis] [data].** The two values R2c left unmapped (`impacts.radius`, `impacts.gravity`):
+- **Size.** `ColliderResourceComponent` is a template-only component (the `tpl` list of the programs that read it; docs/re/world.md:
+  `resolveAccess` takes tpl names from the template map). It holds one `ColliderResourceData` per collider mode (`colliders`,
+  stride 0x38: `dataArray`, a list of `ColliderData` variants: `SphereColliderData`, `BoxColliderData`, `CapsuleColliderData`,
+  `CylinderColliderData`, ...; a sphere's shape is `SphereColliderShape {radius}` at +0x50). The `collider` program (server update
+  `0x6b9170`, every step) makes an entity's collider when its `Collider.colliderId` is 0: it takes the element of the entity's
+  collider mode (`activeColliderSetup`, clamped to the count) and calls the ColliderSystem's create (`0x61b6a0`), which **keeps that
+  element's address** (`+0x68` of the system's collider record) and takes the collider's bounds from it (`0x619d20`: every shape of
+  `dataArray`); `move_colliders` (`0x6b9bb0`, every step) updates the colliders as their entities move. No copy of the shape is
+  made: the shapes are read from the template's own memory, so an impact that spawns after an edit has the new size, and one in
+  the world takes it at its next bounds update. The registry maps the radius of the first sphere of the normal collider
+  (`colliders[0]`, the Default mode): `colliders[0].dataArray[keen::ecs::SphereColliderData#0].shape.radius`; an impact whose
+  first collider has no sphere reads null.
+- **Gravity.** `StaticGravityModifier {modifier}` is a dynamic (per-entity) component: it is in the `read` list of
+  `gravity_calculate_static_modifier` (`0xa1d50`, every step, which scales the entity's `Gravity` by it) and written by
+  `airwolf_skill` (template components are never written). A dynamic component is copied from the template into each entity as
+  it spawns (docs/re/creatures.md 1.3, the lab of nine such components; LifeTime above), so an impact spawned after an edit gets
+  the new factor, and one in the world keeps its own. 60 of the impacts hold one on f0d824be (59 projectiles and one area, `game:vfx_player_icendiary_grenade_fuse`; the J1c lab's values export; the Fireball projectile 0.1).
 
 **The launch [dis] [data].** A spawn event with an empty template spawns the used item's (or the ammunition's) `placedEntity` at its
 `equipment.placedEntityLocalSpawnVelocity` (`ItemInfo+0x430`), read by actor_spawn_entity at each spawn (§2, "What an empty

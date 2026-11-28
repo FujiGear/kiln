@@ -971,7 +971,12 @@ std::string config_path(const std::string& config) {  // Kiln's config names as 
 void bind_impact(const std::shared_ptr<Binding>& b, const std::string& path) {
     GdValueSlot s;
     std::string why;
-    if (!gd_item_config_slot(b->entry, path, &s, &why)) return (void)fail(b, why);
+    if (!gd_item_config_slot(b->entry, path, &s, &why)) {
+        // an item without the config (an item that is no gem, no food, no caster) has none of the field: refused for that item
+        // alone, and a read of it in a world is null, as its base reads it before one (P52; review of J1c)
+        if (s.absent && g.reading) g.read_absent = true;
+        return (void)fail(b, why);
+    }
     const Field vf = s.f;
     LayerEval ev = [b, vf](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
         const Value v = registry::evaluate(b->rows, to_kiln(vf, nullptr, b->spec, below), b->spec);

@@ -1622,11 +1622,31 @@ def hint_path(path):
     return re.sub(r"\[(?:[A-Za-z0-9_]+::)+", "[", path).lower()
 
 
+def config_aliases(root):
+    """The config vocabulary's aliases of each config id (tools/impact/data/configs.json: the impact programs' own variable names),
+    lower case, as a data pack may name a configuration ("impactValues.Scaled_Damage_Cut"); an alias two ids share is none of
+    theirs (kiln.gamedata takes neither, gamedata_walk.cpp config_ids). Empty when the vocabulary is not in the tree."""
+    f = Path(root) / "tools" / "impact" / "data" / "configs.json"
+    if not f.is_file():
+        return {}
+    configs = json.loads(f.read_text(encoding="utf-8")).get("configs") or []
+    owners = {}
+    for c in configs:
+        for a in c.get("aliases") or []:
+            owners.setdefault(str(a).lower(), set()).add(str(c.get("id", "")).lower())
+    out = {}
+    for c in configs:
+        cid = str(c.get("id", "")).lower()
+        out[cid] = sorted({str(a).lower() for a in c.get("aliases") or [] if owners[str(a).lower()] == {cid}})
+    return out
+
+
 def render_hints(model, root):
     """RegistryHints.g.cs: every old data path a registry field covers, for KILN124 and its fix, and every game function a
     hooks registry's field covers, for KILN125. Made from the schemas and regmap/common, so a new registry is in it once its
     files are; nothing here is kept by hand."""
     docs = regmap_docs(root)
+    aliases = config_aliases(root)
     paths, hooks, sections = [], [], dict(GAMEDATA_SECTIONS)
     for name in sorted(model.registries):
         reg = model.registries[name]
@@ -1662,6 +1682,8 @@ def render_hints(model, root):
                 ranked = ranked[:1]
                 config = row["config"]
                 names = sorted(set(row.get("programs", {}).values())) if config == "program" else [] if config == "shown" else [config]
+                # dev.32 J1c: a config id's aliases too (SpellTweaks' "configValues.PushBackStrength" is impacts.pushBack)
+                names += [a for n in list(names) for a in aliases.get(n.lower(), []) if a not in (x.lower() for x in names)]
                 ranked += [(f"{ps[0]}.{n}", 1) for n in names] if ps else []
             for p, rank in ranked:
                 q = hint_path(p)

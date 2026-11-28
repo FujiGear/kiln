@@ -47,7 +47,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 
 | Registry | What it holds | Edit | Page |
 |---|---|---|---|
-| `items` | every item: stacks, rarity, levels, power, speed, damage, armour, costs, perks, sockets; what it launches: speed and lift | fields; add, hide | [items.md](items.md) |
+| `items` | every item: stacks, rarity, levels, power, speed, damage, armour, costs, perks, sockets; what it launches: speed and lift; a gem's damage and debuff, a food's buff time and bonuses, a potion's or bandage's restore | fields; add, hide | [items.md](items.md) |
 | `recipes` | every crafting recipe: inputs, outputs, duration, unlock; its station read-only | fields; add, hide | [recipes.md](recipes.md) |
 | `loot` | random loot per item: stack sizes, rarities | fields; hide | [loot.md](loot.md) |
 | `drops` | the game's drop tables (default inventories): counts, chances, weights | fields, stacks | [drops.md](drops.md) |
@@ -59,7 +59,7 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 | `stations` | the crafting stations (workbench, production stations, villagers' stations) | read-only | [stations.md](stations.md) |
 | `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id | fields, raw map | [buffs.md](buffs.md) |
 | `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays, applies a buff, sounds, shows its effect, shakes the camera and makes noise; how long it lasts | fields | [abilities.md](abilities.md) |
-| `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime and push-back; its kind read-only | fields | [impacts.md](impacts.md) |
+| `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime, push-back, size and gravity; its kind read-only | fields | [impacts.md](impacts.md) |
 | `world` | the world's build rules from its scene: no-build zones, the big dungeons' playable areas (restart) | fields, boxes | [world.md](world.md) |
 | `difficulty` | the bounds of the world's difficulty settings: each setting's lowest and highest value (restart) | fields | [difficulty.md](difficulty.md) |
 | `limits` | numbers the game's code holds: the most Flame Altars, the gifting distance (restart) | fields | [limits.md](limits.md) |
@@ -125,7 +125,10 @@ A buff's amounts are its program's own configs, and no one config means the same
   buff reads `null`); the buffs of the bandages and of the health and fog potions carry 0 for their item to fill, and a bad food's
   slow carries its food's: an edit of such a buff's magnitude is applied to the buff, and reported applied, but changes nothing
   where its item applies it (the mana potions' buff: only for the over-time potions, which carry their own). On this game build 7
-  of the 56 buffs with one amount are applied only by items that carry their own; no registry field maps an item's buff amount yet.
+  of the 56 buffs with one amount are applied only by items that carry their own. Edit the item's own amount there (since
+  0.2.0-dev.32's items 0.1.3 and 0.1.4, below): a health potion's `items.restore.health`, a bandage's `restore.healthShare`, a
+  mana-over-time potion's `restore.manaGain`, the bad butter's slow `bonus.movement`, an attribute flask's `bonus.attribute`, the
+  bleed and burn gems' `gem.debuffDamageMod`; the Fog Elixir's amount is not mapped yet (what its config does is not traced).
 - `buffs.tick.interval` is the time a ticking buff waits between two ticks (a burn, a shock, a poison that spawns its damage). It is
   the config of the buff's program that the program waits on, which differs per program: Kiln maps the programs it has read
   (regmap "programs"), so a buff of another program, or one whose record leaves the time to its program, reads `null`.
@@ -135,8 +138,39 @@ A buff's amounts are its program's own configs, and no one config means the same
   `lifetime` (a projectile's reach with its speed, an area's duration) and `pushBack` reach impacts that spawn after the edit.
   A projectile's speed is the item that launches it: `items.launch.speed` (straight ahead) and `items.launch.lift` (upward, a
   throw's arc), read at each launch; a cast whose spawn sets a speed of its own (the Lightning Ball spells') ignores the item's,
-  so an edit of those items' speed changes nothing. An area's or a projectile's size is not mapped yet (when the game builds its collision
-  shape is not traced): a resource patch or kiln.gamedata's `templates` section still edits it.
+  so an edit of those items' speed changes nothing. Since 0.2.0-dev.32's impacts 0.1.1, `impacts.radius` is an impact's size (the radius of
+  its sphere, the first sphere of its normal collider: explosions, zones, most projectiles; an impact shaped as a box or a
+  capsule reads null) and `impacts.gravity` how strongly gravity pulls it (a factor of the world's: Fireball I's bolt 0.1; only
+  the 60 impacts with a factor of their own have one, all but one of them projectiles). Both reach impacts that spawn after the edit; a radius also reaches one
+  in the world at its next move.
+
+#### An item's own numbers: gems, food, potions, gear bonuses (items 0.1.3 and 0.1.4)
+
+Many of an item's numbers are its impact
+configurations: what its effect starts from. The registry names the ones mods edit:
+
+- `items.gem.damage` and `items.gem.debuffDuration`: a gem's damage (per hit or per tick) and the time its debuff (a bleed, a burn)
+  lasts, at the gem's first level; the game grows both with the gem's level, by the gem's own factor, so a level 20 gem still does
+  more than a level 1 one. A gem takes its numbers when its effect starts: when the weapon is equipped or taken into the hand, or
+  its gem changes (players: switch the hotbar away from the weapon and back).
+- `items.buff.duration`: how long the buff an item gives lasts (a food's status after it is eaten, times the world's food
+  duration setting).
+- `items.bonus.*` (`health`, `stamina`, `mana`, their `*Regen`, `meleeDamage`, `rangedDamage`, `magicDamage`): what an item adds to
+  its user: a food's buff while it lasts, a ring or armour while it is worn. A food or potion buff's own amounts read 0 in
+  `buffs.magnitude`: the item that applies the buff gives them, so these are the fields to edit.
+- `items.restore.health` and `items.restore.mana`: what a use of a potion gives back; `restore.healthShare` a bandage's share of
+  maximum health, `restore.manaGain` a mana-over-time potion's mana per tick (a mana leech beam spell's per hit).
+- The amounts of the buffs items apply (items 0.1.4): `items.bonus.movement` (a slow below 0: the bad butter's), `bonus.attribute`
+  (an attribute flask's amount, in the unit of the attribute it names), `gem.debuffDamageMod` (the damage modifier a bleed or burn
+  gem's debuff hits with). An item's own amount replaces the buff's (`buffs.magnitude`) whenever that item applies the buff.
+
+Each is read when the item's effect starts (the next use, the next time gear is put on); an item without the value reads null and
+refuses an edit for that item alone (select by id, or by a trait or a value in C#). The whole-number ones (a gem's damage, the
+point bonuses, a mana potion) refuse a fraction with `not_exact` and are never rounded. Their tooltip rows follow on Kiln clients;
+the effects run on the server, so they are right for every player; a vanilla client shows the game's tooltip numbers. The
+older paths (`items` sections' `impactValues.0x5e34f09b`, `impactValues.Scaled_Damage_Cut`, ...) keep working; KILN124 names the
+registry field for them. Example: [GemSample](../../../../mods/samples/GemSample/content/gems.json) (the Gem of Bleeding's bleed)
+and [RegistryEdits](../../../../mods/samples/RegistryEdits/content/food-and-potions.json) (a food, a potion, a gem).
 
 In multiplayer, `buffs` fields are the server's alone (`serverOnly`: a client shows the time the server gave the buff), except that
 a buff's tooltip row that shows its magnitude follows on Kiln clients through the content sync (`buffs.magnitude` is `now`). An

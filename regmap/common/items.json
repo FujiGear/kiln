@@ -435,6 +435,215 @@
       "backend": "live",
       "clientNeeds": true,
       "evidence": "docs/re/abilities.md sections 2 and 11: actor_spawn_entity 0x454f0 (server f0d824be, svn 1287369) hands its command builder 0x3f6a0 the used item's and the ammunition's equipment.placedEntityLocalSpawnVelocity (+0x430) at every spawn event that takes the item's projectile (the ammunition's when it is not zero); 209 items launch straight ahead (z only), 51 throws add an upward part (y)"
+    },
+    "gem.damage": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x5e34f09b",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/kiln/services/gems.md: equipment_impacts (server 0x147330) spawns a gem impact for a socketed gem, and impact_initialize (0x197250) copies the gem item's impactValues into it as it starts (ImpactItemConfig/UsedItem, 0x191c10), so the next equip, hotbar switch or socket change reads it; 0x5e34f09b is a ScaledSint32ImpactConfig on the 16 gems that deal damage (Scaled_Damage_Cut and its aliases), grown by WeaponPowerCreep over the gem's own level; its uiValue row follows (locaTag)"
+    },
+    "gem.debuffDuration": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x3ff81f2b",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/kiln/services/gems.md: equipment_impacts (server 0x147330) spawns a gem impact for a socketed gem, and impact_initialize (0x197250) copies the gem item's impactValues into it as it starts (ImpactItemConfig/UsedItem, 0x191c10), so the next equip, hotbar switch or socket change reads it; 0x3ff81f2b is a ScaledTimeImpactConfig on 6 gems (Bleeding, Burning, Puncturing, Toxic Betrayal, Currents, Cleansing), the duration of the debuff the gem program applies"
+    },
+    "buff.duration": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xbee6d4a9",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; 0xbee6d4a9 (BuffDuration/PrimerBuffDuration, a TimeImpactConfig on 146 items, 133 of them food) is the buff's time; Kiln.Blocks' food items set it (ItemCompiler ConfigFoodDuration)"
+    },
+    "bonus.health": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x9d74c0c0",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0x9d74c0c0 (Health_Max_Adder) on 176 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "bonus.stamina": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x6fcbc14e",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0x6fcbc14e (Stamina_Max_Adder) on 154 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "bonus.mana": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xcdfaf8a5",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0xcdfaf8a5 (Mana_Max_Adder) on 107 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "bonus.healthRegen": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xc24ecbbb",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0xc24ecbbb (Health_Recharge) on 102 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "bonus.staminaRegen": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xa22ca171",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0xa22ca171 (Stamina_Recharge) on 141 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "bonus.manaRegen": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x4e133b42",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0x4e133b42 (Mana_Recharge) on 174 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "bonus.meleeDamage": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x0f614860",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0x0f614860 (MeleeDamageMultiplier) on 29 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "bonus.rangedDamage": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xc0d6755c",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0xc0d6755c (RangedDamageMultiplier) on 34 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "bonus.magicDamage": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x4bf0438d",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; gear: equipment_impacts (0x147330) spawns the worn item's own impact and copies the item's configs into it as it starts (an equip); 0x4bf0438d (MagicDamageMultiplier) on 19 items (food, rings, armour), the attribute amount the buff or the gear's program adds; Kiln.Blocks' EquipBonus writes the same config"
+    },
+    "restore.health": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xbbe4bf53",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; 0xbbe4bf53 (HealthChange) on 20 items: a Sint32 on the health potions, a float on the heal-over-time potions (which hold it twice, the float first); Kiln.Blocks' heals writes it, its Health tooltip row follows"
+    },
+    "restore.mana": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x6c5a64fb",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; 0x6c5a64fb (ManaChange), a Sint32ImpactConfig on the 10 mana potions"
+    },
+    "gem.debuffDamageMod": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x854ea8fa",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0x854ea8fa (AttackMod), a FloatImpactConfig on the Gems of Bleeding and Burning, the one amount of the burn and bleed debuffs they apply (the review of R2c's scan: a buff applied only by items carrying its amount)"
+    },
+    "bonus.movement": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x65d4559d",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0x65d4559d (MovementMod), a FloatImpactConfig on the bad butter (its slow), a gem and two test items"
+    },
+    "bonus.attribute": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x0a0c87e7",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; equipment_impacts (0x147330) for worn gear; 0x0a0c87e7 (Value, with an AttributeReferenceConfig naming the attribute) on 19 items, Sint32 on the attribute flasks, float on the armour"
+    },
+    "restore.healthShare": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x703d61ca",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0x703d61ca (HealPercentage), a FloatImpactConfig on the 4 bandages, the one amount of the heal buff they apply"
+    },
+    "restore.manaGain": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0xec54a581",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0xec54a581 (ManaGain): float on the 5 mana-over-time potions (the mana potions' buff's amount), Sint32 on the 8 mana leech beam spells"
     }
   }
 }

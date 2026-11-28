@@ -268,6 +268,43 @@ class Checks(unittest.TestCase):
         bad["tick"]["config"] = "0x765574f2"  # programs only with the program form
         self.assertTrue(any("things.tick" in e and "programs is for" in e for e in self.run_check(bad, s, types).errors))
 
+    # dev.32 J1c (items.gem.*): an impactConfig row names its config (a Kiln name, shown, program or 0x and 8 hex digits), and on a
+    # build's reflection every config kind the producer and kilnctl name (scaled ones included) must hold its value in the
+    # storage its kind says (a scaled whole-number config whose value became a float is another kind: its exactness rule)
+    def test_config_rows_name_their_config_and_the_kinds_hold_their_storage(self):
+        def kinds(scaled_value="keen::sint32"):
+            return {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                              if t["name"] == "keen::Thing" else t for t in TYPES["types"]] + [
+                T("keen::sint32", 7, 4),
+                T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0), ("scaled", "keen::uint32", 8)]),
+                T("keen::impact::ImpactConfig", 18, 64, fields=[("configId", "keen::uint32", 48)]),
+                T("keen::impact::Sint32ImpactConfig", 18, 72, inner="keen::impact::ImpactConfig", fields=[("value", "keen::sint32", 64)]),
+                T("keen::impact::ScaledSint32ImpactConfig", 18, 96, inner="keen::impact::ImpactConfig",
+                  fields=[("scaleFactor", "keen::float32", 64), ("value", scaled_value, 88)]),
+                T("keen::impact::ScaledTimeImpactConfig", 18, 96, inner="keen::impact::ImpactConfig",
+                  fields=[("scaleFactor", "keen::float32", 64), ("value", "keen::Time", 88)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["damage"] = {"type": "float", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["damage"] = {"paths": ["configs"], "conv": "impactConfig", "config": "0x5e34f09b", "read": "now", "backend": "live"}
+        self.assertEqual(self.run_check(rows, s, kinds()).errors, [])
+        for name in ("ManaCost", "StaminaCost", "shown"):
+            ok = copy.deepcopy(rows)
+            ok["damage"]["config"] = name
+            self.assertEqual(self.run_check(ok, s, kinds()).errors, [], name)
+        for bad_config in ("0x5E34F09B", "Scaled_Damage_Cut", "0x5e34f09", "", None):
+            bad = copy.deepcopy(rows)
+            if bad_config is None:
+                del bad["damage"]["config"]
+            else:
+                bad["damage"]["config"] = bad_config
+            errs = self.run_check(bad, s, kinds()).errors
+            self.assertTrue(any("things.damage" in e and "names its config" in e for e in errs), (bad_config, errs))
+        # a scaled whole-number kind's value retyped to a float on this build: the kind's storage is not its own
+        errs = self.run_check(rows, s, kinds("keen::float32")).errors
+        self.assertTrue(any("things.damage" in e and "ScaledSint32ImpactConfig" in e and "scaledSint32" in e for e in errs), errs)
+        # a kind's type the build lacks (ScaledFloat, Uint32 here) is none of the row's business; the table covers every kind
+        self.assertEqual({k for k, _, _ in rc.CONFIG_KINDS} >= {"sint32", "float", "time", "scaledSint32", "scaledFloat", "scaledTime"}, True)
     # review of dev.32 round 2 (impacts.pushBack): an impactConfig row of an enum field maps each of the schema's values to the
     # game's name, as an enum row does (the binder writes a Kiln value only through the row's values; one the row lacks would be
     # refused at every edit, a row without values would read no entry and refuse every edit); a number config has no values

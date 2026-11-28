@@ -51,6 +51,23 @@ FIRST_EVENT_TIME = re.compile(r"\[[^\[\]#]+#0\]\.time$")
 # an impactConfig "program" row's programs: a program's GUID (kiln.content's guid_text, lower case) -> a config id
 GUID_TEXT = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 CONFIG_ID = re.compile(r"^0x[0-9a-f]{8}$")
+# an impactConfig row's "config": Kiln's names of item costs (regmap.cpp, model.cpp config_path), "shown" (the entry's one whole or
+# fractional config), "program" (by the entry's Impact program, "programs"), or the config's id
+CONFIG_NAMES = ("ManaCost", "StaminaCost", "shown", "program")
+# dev.32 J1c: the impact-config kinds the proof producer and kilnctl name (runner/kilnctl roundtrip.rs CONFIG_KIND_TABLE): the game's
+# config type of each and the storage of its value. A scaled config keeps its value at another place than a plain one, so it is a
+# kind of its own; an enum config's types are one per enum (none here). A kind whose value is stored otherwise on a build is another
+# kind there (a whole-number kind's binder refuses fractions, P3): every row over impact configs is then wrong on that build.
+CONFIG_KINDS = (
+    ("sint32", "keen::impact::Sint32ImpactConfig", "whole"),
+    ("float", "keen::impact::FloatImpactConfig", "float"),
+    ("time", "keen::impact::TimeImpactConfig", "time"),
+    ("uint32", "keen::impact::Uint32ImpactConfig", "whole"),
+    ("scaledSint32", "keen::impact::ScaledSint32ImpactConfig", "whole"),
+    ("scaledFloat", "keen::impact::ScaledFloatImpactConfig", "float"),
+    ("scaledTime", "keen::impact::ScaledTimeImpactConfig", "time"),
+    ("scaledUint32", "keen::impact::ScaledUint32ImpactConfig", "whole"),
+)
 
 
 def split_path(dotted):
@@ -430,6 +447,21 @@ def check_conv(db, q, conv, types, row, spec):
                         errs.append(f"{q}: programs maps a program's GUID (lower case) to a config id (0x and 8 hex digits): {g!r}: {cid!r}")
         elif progs is not None:
             errs.append(f"{q}: programs is for a row whose config is \"program\"")
+        config = row.get("config")
+        if not isinstance(config, str) or not (config in CONFIG_NAMES or CONFIG_ID.match(config)):
+            errs.append(f"{q}: an impactConfig row names its config: {', '.join(CONFIG_NAMES)} or its id (0x and 8 lower-case hex "
+                        f"digits), not {config!r}")
+        # dev.32 J1c: the build's config kinds hold their values in their kinds' storage (a kind the build lacks is fine)
+        stores = {"whole": lambda r: r["kind"] in INT_RANGE, "float": lambda r: r["kind"] in FLOATS,
+                  "time": lambda r: r["name"] == "keen::Time"}
+        for kind, type_name, storage in CONFIG_KINDS:
+            if db.get(type_name) is None:
+                continue
+            vt = db.member_type(type_name, "value")
+            value = db.resolve(vt) if vt is not None else None
+            if value is None or not stores[storage](value):
+                errs.append(f"{q}: {type_name}'s value is {kind_name(value)} on this build, the config kind {kind} is stored as "
+                            f"{storage}: the kinds of impact configs need a Kiln update")
         # review of dev.32 round 2 (impacts.pushBack): an enum field's config maps each schema value to the game's name, as an enum
         # row does (the live binder writes only through the row's values; the model reads a game name the row lacks as no value)
         if spec.get("type") == "enum":

@@ -89,7 +89,7 @@ public sealed unsafe partial class RegistryProofTestMod
             if ((string?)row["conv"] == "impactConfig")
             {
                 _kinds[$"{registry}.{field}"] = CountGameDataKinds(registry, field, row, paths, entries, table);
-                foreach (var mode in new[] { "sint32", "sint32-refusal", "float", "time", "enum" })
+                foreach (var mode in ConfigModes())  // dev.32 J1c: the scaled kinds too
                     if (SampleGameDataRow(registry, field, row, paths, entries, mode) is { } m) _samples.Add(m);
                 continue;
             }
@@ -254,23 +254,30 @@ public sealed unsafe partial class RegistryProofTestMod
             }
             if (id is null || !id.StartsWith("0x", StringComparison.Ordinal)) return null;
             var v = e.Get(configs + "." + id);
-            var kind = v.Type switch
-            {
-                ContentValueType.Int when v.Name is not null => "enum",  // an enum config (impacts.pushBack): the game's name
-                ContentValueType.Int => "sint32", ContentValueType.Float => "float", ContentValueType.Time => "time", _ => null,
-            };
+            JsonNode? json = null;
+            try { json = e.GetJson(configs + "." + id); }
+            catch (Exception) { }
+            var kind = GameDataKindOf(json, v);
             return kind is null ? null : (kind, RawValue(v));
         }
         catch (Exception) { return null; }
     }
+
+    /// <summary>dev.32 J1c: the kind of a gamedata entry's config by its own type (kiln.gamedata's JSON of the config: configType)
+    /// and its value (an enum config's value has a name: impacts.pushBack). Review of J1c: a core without configType (before
+    /// 0.2.0-dev.32) gives none, so the entry counts unknown and the row stays unproven, as kiln.content's items do
+    /// (<see cref="ConfigOf"/>); never a guess from the value's storage, which counts a scaled config as a plain one (P115).</summary>
+    internal static string? GameDataKindOf(JsonNode? configJson, ContentValue v) => KindOfConfigType(ConfigTypeIn(configJson), v.Name is not null);
 
     /// <summary>The probe of an impactConfig row's sample of one config kind: a Sint32 whole round trip (one more), its fractional
     /// refusal (a half more: the binder must refuse it, never round it), an enum config another of the row's Kiln names. Null when
     /// there is none (no guess).</summary>
     internal static JsonNode? ConfigKindProbe(string mode, JsonNode? read, JsonObject row) => mode switch
     {
-        "sint32" when read is JsonValue v && v.TryGetValue<double>(out var whole) => JsonValue.Create(whole + (whole < int.MaxValue ? 1 : -1)),
-        "sint32-refusal" when read is JsonValue v && v.TryGetValue<double>(out var part) => JsonValue.Create(Math.Floor(part) + 0.5),
+        // a whole-number kind (Sint32, Uint32, their scaled kinds: dev.32 J1c) and its refusal
+        _ when IsWholeKind(mode) && read is JsonValue v && v.TryGetValue<double>(out var whole) => JsonValue.Create(whole + (whole < int.MaxValue ? 1 : -1)),
+        _ when mode.EndsWith("-refusal", StringComparison.Ordinal) && IsWholeKind(KindOfMode(mode)) && read is JsonValue v && v.TryGetValue<double>(out var part)
+            => JsonValue.Create(Math.Floor(part) + 0.5),
         "enum" => (row["values"] as JsonObject)?.Select(p => p.Key).FirstOrDefault(k => k != (string?)read) is { } other ? JsonValue.Create(other) : null,
         _ => null,
     };
@@ -295,7 +302,7 @@ public sealed unsafe partial class RegistryProofTestMod
                 else { counts["notInWorld"]++; outside.Add(id); }
                 continue;
             }
-            if (GameDataConfigOf(registry, e, row, paths) is { } c) counts[c.Kind]++;
+            if (GameDataConfigOf(registry, e, row, paths) is { } c) counts[c.Kind] = counts.GetValueOrDefault(c.Kind) + 1;
             else if (holds) counts["unknown"]++;
         }
         _notInWorld[$"{registry}.{field}"] = outside;
@@ -320,7 +327,7 @@ public sealed unsafe partial class RegistryProofTestMod
             : !Compared.Contains(conv) && conv != "eventTime"
                 ? new(paths.Select(_ => (JsonNode?)JsonValue.Create("resource:" + BytesSha(GameDataResourceOf(registry, e)))).ToArray())
                 : new(paths.Select(p => GameDataRaw(registry, e, p)).ToArray());
-        var kindOf = mode == "sint32-refusal" ? "sint32" : mode;
+        var kindOf = KindOfMode(mode);
         var tries = 0;
         var candidates = backend != "live" && conv == "bool" ? entries.OrderByDescending(x => Read(registry, x.Id, field) == "true").ToList() : entries;
         foreach (var (e, id) in candidates.Take(600))
@@ -337,13 +344,13 @@ public sealed unsafe partial class RegistryProofTestMod
             s["bytesBefore"] = BytesSha(key);
             if (backend != "live") return s;  // read-only: read only
             var probe = conv == "eventTime" ? EventTimeProbe(read)
-                : mode is "sint32" or "sint32-refusal" or "enum" ? ConfigKindProbe(mode, read, row)
+                : mode.Length > 0 && (IsWholeKind(kindOf) || mode == "enum") ? ConfigKindProbe(mode, read, row)
                 : ProbeOf(read, s["rawBefore"] as JsonArray, row, Array.Empty<string>());
             if (probe is null || JsonNode.DeepEquals(probe, read)) { Skip("no probe"); continue; }
             if (mode.Length > 0) s["configKind"] = kindOf;
             var (ok, refusal, exact) = Change(registry, id, field, probe, out var handle);
             s["probe"] = probe.DeepClone();
-            if (mode == "sint32-refusal")
+            if (mode.EndsWith("-refusal", StringComparison.Ordinal))
             {
                 s["expectRefused"] = true;
                 s["refused"] = !ok && exact;

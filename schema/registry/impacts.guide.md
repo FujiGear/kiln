@@ -8,6 +8,11 @@ an enemy's shot) or an area (`has: ["area"]`: an explosion, a zone, a slam's hit
   duration). Impacts that spawn after the edit get it; one already in the world keeps the end it spawned with.
 - `"field": "pushBack", "op": "veryBig"`: how hard it pushes back what it hits (`pullSmall` and `pullNormal` pull it in), read when
   its program starts.
+- `"field": "radius", "op": {"mul": 1.5}`: its size, the radius of its sphere (the first sphere of its normal collider: explosions,
+  zones, most projectiles; impacts 0.1.1). One shaped as a box or a capsule reads `null`. It reaches impacts that spawn after the
+  edit, and one in the world at its next move.
+- `"field": "gravity", "op": 0`: how strongly gravity pulls it, a factor of the world's (Fireball I's bolt 0.1; impacts 0.1.1).
+  Only the impacts with a factor of their own have one (60 on this build, all but one projectiles).
 - An impact without a value of a field (no lifetime of its own, no push-back in its own data: the Fireball's explosion uses its
   program's default) reads `null`: an absolute value is refused for that impact alone and a relative operation refuses the edit.
   Select the impacts that have it, or name them.
@@ -30,7 +35,7 @@ Kiln.Registry.Registries.For(context).Alter(stage =>
 ```
 
 `stage.Impacts` is a `RegistryEntries<ImpactEntry>` (`Kind` an `ImpactKind`, read-only; `Lifetime` a `TimeSpan`; `PushBack` an
-`ImpactPushBack`). The complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
+`ImpactPushBack`; `Radius` and `Gravity` `double`s). The complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
 
 ## Views
 
@@ -39,8 +44,8 @@ advanced view `template` lists every template and reports `CoveredBy` where this
 
 ## Worked example
 
-Fireball I's bolt flies 1.5 times as fast for two thirds of its time, so it reaches as far, and Light Burst's first blast pushes
-harder:
+Fireball I's bolt flies 1.5 times as fast for two thirds of its time, so it reaches as far, Light Burst's first blast pushes
+harder, and the Fireball's explosion is half again as wide (SpellTweaks' collider radius edit):
 
 ```json
 {
@@ -49,7 +54,8 @@ harder:
     "alter": [
       { "registry": "items", "select": { "id": "game:ammo_t1_spell_fire_ball_lvl10" }, "field": "launch.speed", "op": { "mul": 1.5 } },
       { "registry": "impacts", "select": { "id": "game:projectile_player_staff_fireball_1" }, "field": "lifetime", "op": { "mul": 0.6667 } },
-      { "registry": "impacts", "select": { "id": "game:explosion_player_spell_lightburst_explosion1" }, "field": "pushBack", "op": "veryBig" }
+      { "registry": "impacts", "select": { "id": "game:explosion_player_spell_lightburst_explosion1" }, "field": "pushBack", "op": "veryBig" },
+      { "registry": "impacts", "select": { "id": "game:explosion_player_spell_fireball_1" }, "field": "radius", "op": { "mul": 1.5 } }
     ]
   }
 }
@@ -67,5 +73,5 @@ sync like the other item fields.
 
 - Only impacts whose own data carries a value can take an edit of it; the others keep their program's default.
 - A cast that sets its own spawn speed (the Lightning Ball spells) ignores `items.launch.*`.
-- Not yet seen in a real game: a projectile living for its new lifetime, a hit pushing by the new push-back, what a vanilla client
-  shows of a changed projectile.
+- Not yet seen in a real game: a projectile living for its new lifetime, a hit pushing by the new push-back, an explosion of the new
+  radius hitting what it reaches, a projectile falling by its new gravity, what a vanilla client shows of a changed projectile.

@@ -346,12 +346,16 @@
 [KILNX031]Kiln.Registry.DifficultyThreatBonus.Min.get -> double
 [KILNX031]Kiln.Registry.DifficultyThreatBonus.Min.set -> void
 [KILNX031]Kiln.Registry.ImpactEntry
+[KILNX031]Kiln.Registry.ImpactEntry.Gravity.get -> double
+[KILNX031]Kiln.Registry.ImpactEntry.Gravity.set -> void
 [KILNX031]Kiln.Registry.ImpactEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.ImpactEntry.Kind.get -> Kiln.Registry.ImpactKind
 [KILNX031]Kiln.Registry.ImpactEntry.Lifetime.get -> System.TimeSpan
 [KILNX031]Kiln.Registry.ImpactEntry.Lifetime.set -> void
 [KILNX031]Kiln.Registry.ImpactEntry.PushBack.get -> Kiln.Registry.ImpactPushBack
 [KILNX031]Kiln.Registry.ImpactEntry.PushBack.set -> void
+[KILNX031]Kiln.Registry.ImpactEntry.Radius.get -> double
+[KILNX031]Kiln.Registry.ImpactEntry.Radius.set -> void
 [KILNX031]Kiln.Registry.ImpactEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.ImpactKind
 [KILNX031]Kiln.Registry.ImpactKind.Area = 1 -> Kiln.Registry.ImpactKind
@@ -365,12 +369,58 @@
 [KILNX031]Kiln.Registry.ImpactPushBack.Small = 2 -> Kiln.Registry.ImpactPushBack
 [KILNX031]Kiln.Registry.ImpactPushBack.VeryBig = 5 -> Kiln.Registry.ImpactPushBack
 [KILNX031]Kiln.Registry.ImpactPushBack.VerySmall = 1 -> Kiln.Registry.ImpactPushBack
+[KILNX031]Kiln.Registry.ItemBonus
+[KILNX031]Kiln.Registry.ItemBonus.Attribute.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.Attribute.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.Health.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.Health.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.HealthRegen.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.HealthRegen.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.MagicDamage.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.MagicDamage.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.Mana.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.Mana.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.ManaRegen.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.ManaRegen.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.MeleeDamage.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.MeleeDamage.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.Movement.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.Movement.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.RangedDamage.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.RangedDamage.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.Stamina.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.Stamina.set -> void
+[KILNX031]Kiln.Registry.ItemBonus.StaminaRegen.get -> double
+[KILNX031]Kiln.Registry.ItemBonus.StaminaRegen.set -> void
+[KILNX031]Kiln.Registry.ItemBuff
+[KILNX031]Kiln.Registry.ItemBuff.Duration.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.ItemBuff.Duration.set -> void
+[KILNX031]Kiln.Registry.ItemEntry.Bonus.get -> Kiln.Registry.ItemBonus!
+[KILNX031]Kiln.Registry.ItemEntry.Buff.get -> Kiln.Registry.ItemBuff!
+[KILNX031]Kiln.Registry.ItemEntry.Gem.get -> Kiln.Registry.ItemGem!
 [KILNX031]Kiln.Registry.ItemEntry.Launch.get -> Kiln.Registry.ItemLaunch!
+[KILNX031]Kiln.Registry.ItemEntry.Restore.get -> Kiln.Registry.ItemRestore!
+[KILNX031]Kiln.Registry.ItemGem
+[KILNX031]Kiln.Registry.ItemGem.Damage.get -> double
+[KILNX031]Kiln.Registry.ItemGem.Damage.set -> void
+[KILNX031]Kiln.Registry.ItemGem.DebuffDamageMod.get -> double
+[KILNX031]Kiln.Registry.ItemGem.DebuffDamageMod.set -> void
+[KILNX031]Kiln.Registry.ItemGem.DebuffDuration.get -> System.TimeSpan
+[KILNX031]Kiln.Registry.ItemGem.DebuffDuration.set -> void
 [KILNX031]Kiln.Registry.ItemLaunch
 [KILNX031]Kiln.Registry.ItemLaunch.Lift.get -> double
 [KILNX031]Kiln.Registry.ItemLaunch.Lift.set -> void
 [KILNX031]Kiln.Registry.ItemLaunch.Speed.get -> double
 [KILNX031]Kiln.Registry.ItemLaunch.Speed.set -> void
+[KILNX031]Kiln.Registry.ItemRestore
+[KILNX031]Kiln.Registry.ItemRestore.Health.get -> double
+[KILNX031]Kiln.Registry.ItemRestore.Health.set -> void
+[KILNX031]Kiln.Registry.ItemRestore.HealthShare.get -> double
+[KILNX031]Kiln.Registry.ItemRestore.HealthShare.set -> void
+[KILNX031]Kiln.Registry.ItemRestore.Mana.get -> double
+[KILNX031]Kiln.Registry.ItemRestore.Mana.set -> void
+[KILNX031]Kiln.Registry.ItemRestore.ManaGain.get -> double
+[KILNX031]Kiln.Registry.ItemRestore.ManaGain.set -> void
 [KILNX031]Kiln.Registry.LimitsEntry
 [KILNX031]Kiln.Registry.LimitsEntry.GiftingRange.get -> double
 [KILNX031]Kiln.Registry.LimitsEntry.GiftingRange.set -> void

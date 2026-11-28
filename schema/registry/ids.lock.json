@@ -4,7 +4,7 @@
   "registries": {
     "items": {
       "id": 1,
-      "version": "0.1.2",
+      "version": "0.1.4",
       "since": "0.1.0",
       "history": [
         {
@@ -15,6 +15,12 @@
         },
         {
           "version": "0.1.2"
+        },
+        {
+          "version": "0.1.3"
+        },
+        {
+          "version": "0.1.4"
         }
       ],
       "fields": {
@@ -414,6 +420,196 @@
           "readOnly": false,
           "min": -1000,
           "max": 1000
+        },
+        "gem.damage": {
+          "id": 41,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000
+        },
+        "gem.debuffDuration": {
+          "id": 42,
+          "since": "0.1.3",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 3600
+        },
+        "buff.duration": {
+          "id": 43,
+          "since": "0.1.3",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 86400
+        },
+        "bonus.health": {
+          "id": 44,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "bonus.stamina": {
+          "id": 45,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "bonus.mana": {
+          "id": 46,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "bonus.healthRegen": {
+          "id": 47,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "bonus.staminaRegen": {
+          "id": 48,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "bonus.manaRegen": {
+          "id": 49,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "bonus.meleeDamage": {
+          "id": 50,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -10,
+          "max": 10
+        },
+        "bonus.rangedDamage": {
+          "id": 51,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -10,
+          "max": 10
+        },
+        "bonus.magicDamage": {
+          "id": 52,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -10,
+          "max": 10
+        },
+        "restore.health": {
+          "id": 53,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000
+        },
+        "restore.mana": {
+          "id": 54,
+          "since": "0.1.3",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000
+        },
+        "gem.debuffDamageMod": {
+          "id": 55,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "bonus.movement": {
+          "id": 56,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -1,
+          "max": 10
+        },
+        "bonus.attribute": {
+          "id": 57,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100000,
+          "max": 100000
+        },
+        "restore.healthShare": {
+          "id": 58,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1
+        },
+        "restore.manaGain": {
+          "id": 59,
+          "since": "0.1.4",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000
         }
       },
       "retired": {}
@@ -3173,11 +3369,14 @@
     },
     "impacts": {
       "id": 18,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -3220,6 +3419,26 @@
             "pullSmall",
             "pullNormal"
           ]
+        },
+        "radius": {
+          "id": 4,
+          "since": "0.1.1",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "gravity": {
+          "id": 5,
+          "since": "0.1.1",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": -100,
+          "max": 100
         }
       },
       "retired": {}

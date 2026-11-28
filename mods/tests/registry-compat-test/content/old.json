@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "comment": "an old data pack: below the registry (D1); since dev.32 also old gamedata sections the creatures, arsenals, perks, skills, buffs, abilities and impacts registries layer on, and an old item data path under items.launch",
+  "comment": "an old data pack: below the registry (D1); since dev.32 also old gamedata sections the creatures, arsenals, perks, skills, buffs, abilities and impacts registries layer on, and an old item data path under items.launch; since dev.32 J1c also old item config paths (impactValues) under items.gem, buff, bonus and restore, and a template's collider radius and gravity factor under impacts.radius and gravity",
   "items": {
     "Material_T1_Wood_Logs": {
       "maxStackSize": {
@@ -9,6 +9,27 @@
     },
     "Ammo_T1_Spell_Fire_Ball_lvl10": {
       "equipment.placedEntityLocalSpawnVelocity.z": {
+        "mul": 2
+      }
+    },
+    "T1_Gem_GemOfBleeding": {
+      "impactValues.0x5e34f09b": {
+        "mul": 2
+      },
+      "impactValues.0x3ff81f2b": {
+        "mul": 2
+      }
+    },
+    "Food_T6_dish_hydration_CoffeeBlack": {
+      "impactValues.0xbee6d4a9": {
+        "mul": 2
+      },
+      "impactValues.0x6fcbc14e": {
+        "add": 10
+      }
+    },
+    "Consumable_Bandage_T1": {
+      "impactValues.0x703d61ca": {
         "mul": 2
       }
     }
@@ -21,6 +42,14 @@
     },
     "Projectile_Player_Staff_Fireball_1": {
       "LifeTime.lifeTime": {
+        "mul": 2
+      },
+      "StaticGravityModifier.modifier": {
+        "mul": 2
+      }
+    },
+    "Explosion_Player_Spell_Fireball_1": {
+      "ColliderResourceComponent.colliders[0].dataArray[0].shape.radius": {
         "mul": 2
       }
     }

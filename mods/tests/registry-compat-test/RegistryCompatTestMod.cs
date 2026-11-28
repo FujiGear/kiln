@@ -13,7 +13,9 @@
 //   - "registry": state/registry.json as it is then.
 // dev.32: the resources of templates, the arsenal registry, perks, the skill tree and the workshop registry too, kiln.gamedata's
 // changed leaves of the templates, arsenals and perks sections, and the skill nodes' changed costs; since round 2 also the buff
-// collection and the action sequences, with the changed leaves of the buffs and sequences sections (buffs, abilities registries).
+// collection and the action sequences, with the changed leaves of the buffs and sequences sections (buffs, abilities registries);
+// since dev.32 J1c also the changed leaves of kiln.gamedata's item section ("itemdata": the items' impact configs and their tooltip
+// rows, items.gem, buff, bonus and restore).
 // Writes nothing else and changes nothing. "registry-compat-test: DUMP <n> <file> resources=<k>" in kiln.log.
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -36,6 +38,8 @@ public sealed class RegistryCompatTestMod : Mod
     {
         (Content.Templates, "templates", null), (Content.Arsenals, "arsenals", "keen::enemy::EnemyArsenalRegistryResource"), (Content.Perks, "perks", null),
         (Content.Buffs, "buffs", "keen::BuffTypeCollectionResource"), (Content.Sequences, "sequences", null),
+        // dev.32 J1c: the items' impact configs (items.gem, buff, bonus, restore: kiln.gamedata's item section, the item's own resource)
+        (Content.ItemData, "itemdata", null),
     };
     private int _n;
 

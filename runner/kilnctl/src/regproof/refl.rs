@@ -616,6 +616,26 @@ fn row_diff(old: &TypeDb, new: &TypeDb, f: &RegFile, field: &str, row: &Row, oro
             }
         }
     }
+    // dev.32 J1c: an impactConfig row's value is in the config an entry holds, a variant of the configurations' lists that no
+    // member path reaches: each config kind's type is walked to its value on both builds (a moved value carries, a retyped one
+    // or a kind's type gone changes the row; a kind the old build lacks is the round trip's to prove, by the producer's counts)
+    if row.conv == "impactConfig" {
+        for k in &super::roundtrip::CONFIG_KIND_TABLE {
+            let Some(ty) = k.game_type else { continue };
+            let path = format!("{ty}.value");
+            match (walk(old, ty, "value"), walk(new, ty, "value")) {
+                (Ok(os), Ok(ns)) => {
+                    moved(&os, &ns, &mut notes);
+                    let (a, b) = (leaf(&os), leaf(&ns));
+                    if retyped(old, new, &a, &b) {
+                        changes.push(Change::Retyped { path, was: a, now: b });
+                    }
+                }
+                (Ok(_), Err(s)) => changes.push(Change::Unresolved { path, owner: s.owner, member: if s.member.is_empty() { "value".into() } else { s.member } }),
+                (Err(_), _) => {}
+            }
+        }
+    }
     if !old_ok {
         return if changes.is_empty() { RowDiff::new_row() } else { RowDiff::of(changes, notes, proposals) };
     }
@@ -1098,6 +1118,62 @@ pub(crate) mod tests {
         replace(&mut m, en("demo::Grade", &[("Low", 0), ("High", 1), ("Mid", 2)]));
         let d2 = diff(&sample(), &db(old_types(), "a"), &db(m, "b"));
         assert_eq!(status(&d2, "gadgets.tier"), Status::Carried);
+    }
+
+    /// dev.32 J1c: an impactConfig row's value is in the config an entry holds, a variant of the configurations' lists that no
+    /// member path reaches; each config kind's type (a gem's ScaledSint32ImpactConfig, a ScaledTimeImpactConfig) is walked to
+    /// its value on both builds: a moved value carries with a note, a retyped one or a kind's type gone changes the row, and the
+    /// reflection dump holds those types (`roots`)
+    fn kit_types(value_at: u64, value_ty: &str) -> Vec<Value> {
+        vec![
+            t("keen::sint32", 6, 4), t("keen::float", 10, 4), t("keen::sint64", 9, 8),
+            st("keen::Time", 8, 0x20, &[("value", "keen::sint64", 0)]),
+            arr("demo::ConfigList", "demo::BlobVariant<keen::impact::ImpactConfig>"),
+            json!({"name": "demo::BlobVariant<keen::impact::ImpactConfig>", "kind": K_BLOB_VARIANT, "size": 12, "layout": 0, "inner": "keen::impact::ImpactConfig"}),
+            st("keen::impact::Configurations", 16, 0x21, &[("simple", "demo::ConfigList", 0), ("scaled", "demo::ConfigList", 8)]),
+            st("keen::impact::ImpactConfig", 0x40, 0x22, &[("configId", "keen::sint32", 0x30)]),
+            json!({"name": "keen::impact::Sint32ImpactConfig", "kind": K_STRUCT, "size": 0x48, "layout": 0x23, "inner": "keen::impact::ImpactConfig",
+                   "fields": [{"name": "value", "type": "keen::sint32", "offset": 0x40}]}),
+            json!({"name": "keen::impact::ScaledSint32ImpactConfig", "kind": K_STRUCT, "size": 0x60, "layout": 0x24, "inner": "keen::impact::ImpactConfig",
+                   "fields": [{"name": "scaleFactor", "type": "keen::float", "offset": 0x40}, {"name": "value", "type": value_ty, "offset": value_at}]}),
+            json!({"name": "keen::impact::ScaledTimeImpactConfig", "kind": K_STRUCT, "size": 0x60, "layout": 0x25, "inner": "keen::impact::ImpactConfig",
+                   "fields": [{"name": "scaleFactor", "type": "keen::float", "offset": 0x40}, {"name": "value", "type": "keen::Time", "offset": 0x58}]}),
+            st("demo::Kit", 16, 0x26, &[("impactValues", "keen::impact::Configurations", 0)]),
+        ]
+    }
+    fn kit_map() -> RegMap {
+        let rows = r#"{"regmap": 1, "registry": "kits", "entries": {"kind": "resource", "resourceType": "demo::Kit", "name": "", "unnamed": "kit_%08x"},
+            "rows": {"damage": {"paths": ["impactValues"], "conv": "impactConfig", "config": "0x5e34f09b", "read": "now", "backend": "live"}}}"#;
+        let mut map = RegMap::new();
+        map.insert("kits".into(), crate::regproof::regmap::parse(rows, "kits").unwrap());
+        map
+    }
+
+    #[test]
+    fn config_kinds_are_walked_to_their_values() {
+        let old = db(kit_types(0x58, "keen::sint32"), "a");
+        assert_eq!(status(&diff(&kit_map(), &old, &db(kit_types(0x58, "keen::sint32"), "b")), "kits.damage"), Status::Same);
+        // the scaled config's value moved: carried, with the note
+        let d = diff(&kit_map(), &old, &db(kit_types(0x5c, "keen::sint32"), "b"));
+        assert_eq!(status(&d, "kits.damage"), Status::Carried, "{:?}", d.rows["kits.damage"]);
+        assert!(d.rows["kits.damage"].notes.contains(&Note::Moved { owner: "keen::impact::ScaledSint32ImpactConfig".into(), member: "value".into(), was: 0x58, now: 0x5c }));
+        // retyped: a whole-number kind whose value became a float is another kind (the binder's exactness rule would be wrong)
+        let d = diff(&kit_map(), &old, &db(kit_types(0x58, "keen::float"), "b"));
+        assert_eq!(status(&d, "kits.damage"), Status::Changed, "{:?}", d.rows["kits.damage"]);
+        // a kind's type gone on the new build
+        let mut gone = kit_types(0x58, "keen::sint32");
+        gone.retain(|x| x["name"] != "keen::impact::ScaledTimeImpactConfig");
+        assert_eq!(status(&diff(&kit_map(), &old, &db(gone, "b")), "kits.damage"), Status::Changed);
+        // a kind neither build has (ScaledFloat, Uint32 here) changes nothing; one only the new build has neither
+        let mut only_old = kit_types(0x58, "keen::sint32");
+        only_old.retain(|x| x["name"] != "keen::impact::ScaledTimeImpactConfig");
+        assert_eq!(status(&diff(&kit_map(), &db(only_old, "a"), &db(kit_types(0x58, "keen::sint32"), "b")), "kits.damage"), Status::Same);
+        // the dump holds every kind's type for a map with an impactConfig row
+        let r = crate::regproof::roots(&kit_map());
+        for ty in ["keen::impact::Sint32ImpactConfig", "keen::impact::ScaledSint32ImpactConfig", "keen::impact::ScaledTimeImpactConfig",
+                   "keen::impact::ScaledFloatImpactConfig", "keen::impact::TimeImpactConfig"] {
+            assert!(r.contains(&ty.to_string()), "{ty} not in {r:?}");
+        }
     }
 
     #[test]
