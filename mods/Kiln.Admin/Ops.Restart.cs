@@ -10,26 +10,81 @@ using System.Text.Json.Nodes;
 
 namespace Kiln.Admin;
 
-/// <summary>Whether a stop comes back by itself. kilnctl run sets <c>KILN_RUN_ID</c> for every server it runs and
-/// <c>KILN_RESTART=kilnctl</c> when it is a systemd unit's main process (kiln@.service restarts on its exit code 75).</summary>
+/// <summary>Whether a stop comes back by itself, and who brings it back:
+/// <list type="bullet">
+/// <item><c>kilnctl</c>: kilnctl run sets <c>KILN_RUN_ID</c> for every server it runs and <c>KILN_RESTART=kilnctl</c> when
+/// it is a systemd unit's main process (kiln@.service restarts on its exit code 75).</item>
+/// <item><c>launcher</c>, <c>supervise</c> (0.2.0-dev.31.31): the Kiln Launcher and <c>kilnctl supervise</c> set
+/// <c>KILN_RESTART</c> and <c>KILN_RUN_ID</c> on the servers they start and bring a requested restart back while they run;
+/// that is known from their heartbeat in <c>supervisor-state.json</c> (Kiln.Admin's data folder), which must name this
+/// run and be younger than <see cref="HeartbeatFreshSeconds"/> (the launcher may be closed).</item>
+/// <item><c>host</c> (0.2.0-dev.31.31): the operator says their host restarts the server on any exit (a container with
+/// <c>restart: unless-stopped</c>): set <c>KILN_RESTART=host</c> in the server's environment.</item>
+/// </list></summary>
 internal sealed record RestartSupport(bool Supported, string? Via, string? RunId)
 {
     /// <summary>What `kilnctl run` exits with after a requested restart (EX_TEMPFAIL; kiln@.service's
     /// SuccessExitStatus=75 and RestartForceExitStatus=75).</summary>
     public const int KilnctlExitCode = 75;
 
-    public static RestartSupport Detect(Func<string, string?> env)
+    /// <summary>A supervisor's heartbeat counts this long (kiln_manage::server::supervise::HEARTBEAT_FRESH_S).</summary>
+    public const int HeartbeatFreshSeconds = 60;
+
+    public const string StateFile = "supervisor-state.json";
+
+    /// <summary><paramref name="supervisorState"/>: the text of supervisor-state.json (null: none).</summary>
+    public static RestartSupport Detect(Func<string, string?> env, Func<string?>? supervisorState = null, DateTimeOffset? now = null)
     {
         var run = env("KILN_RUN_ID") is { Length: > 0 and <= 64 } r ? r : null;
-        return env("KILN_RESTART") == "kilnctl" && run is not null ? new(true, "kilnctl", run) : new(false, null, run);
+        var via = env("KILN_RESTART");
+        if (via == "kilnctl" && run is not null) return new(true, "kilnctl", run);
+        if (via == "host") return new(true, "host", run);
+        if (via is "launcher" or "supervise" && run is not null && HeartbeatFresh(supervisorState?.Invoke(), via, run, now ?? DateTimeOffset.UtcNow))
+            return new(true, via, run);
+        return new(false, null, run);
     }
 
-    public static RestartSupport FromEnvironment() => Detect(Environment.GetEnvironmentVariable);
+    /// <summary>The state file names this supervisor and run, and its heartbeat is recent (not from the future).</summary>
+    public static bool HeartbeatFresh(string? json, string via, string run, DateTimeOffset now)
+    {
+        if (string.IsNullOrEmpty(json)) return false;
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject o) return false;
+            if (Str(o, "via") != via || Str(o, "runId") != run) return false;
+            if (!DateTimeOffset.TryParse(Str(o, "heartbeat"), System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var beat)) return false;
+            var age = now - beat;
+            return age < TimeSpan.FromSeconds(HeartbeatFreshSeconds) && age > TimeSpan.FromSeconds(-5);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
 
-    /// <summary>{supported: "supported" | "unknown", via: "kilnctl" | null, code: 75 | null}.</summary>
+    private static string? Str(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
+
+    /// <summary>This process's environment, and the supervisor's state file in <paramref name="dataDirectory"/>.</summary>
+    public static RestartSupport FromEnvironment(string? dataDirectory = null) => Detect(Environment.GetEnvironmentVariable,
+        dataDirectory is null ? null : () =>
+        {
+            try
+            {
+                var p = Path.Combine(dataDirectory, StateFile);
+                return File.Exists(p) ? File.ReadAllText(p) : null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        });
+
+    /// <summary>{supported: "supported" | "unknown", via: "kilnctl" | "launcher" | "supervise" | "host" | null,
+    /// code: 75 (kilnctl's exit code) | null}.</summary>
     public JsonObject ToJson() => new()
     {
-        ["supported"] = Supported ? "supported" : "unknown", ["via"] = Via, ["code"] = Supported ? KilnctlExitCode : null,
+        ["supported"] = Supported ? "supported" : "unknown", ["via"] = Via, ["code"] = Supported && Via == "kilnctl" ? KilnctlExitCode : null,
     };
 }
 
@@ -66,8 +121,18 @@ internal enum RestartState
 }
 
 /// <summary>One requested restart. Tick thread: <see cref="Tick"/> every step drives it.</summary>
-internal sealed class RestartController(IRestartHost host, RestartSupport support)
+internal sealed class RestartController(IRestartHost host, Func<RestartSupport> current)
 {
+    /// <summary>A fixed answer (tests, older callers).</summary>
+    public RestartController(IRestartHost host, RestartSupport support) : this(host, () => support)
+    {
+    }
+
+    /// <summary>The support of the request under way (asked once, when it was scheduled), else what it is now.</summary>
+    private RestartSupport support => Busy && _active is { } a ? a : current();
+    private RestartSupport? _active;
+    private bool _update;
+
     /// <summary>Seconds before the restart at which chat is told again (with the first announcement).</summary>
     public static readonly int[] Marks = [600, 300, 120, 60, 30, 10, 5, 4, 3, 2, 1];
     public const int MaxSeconds = 3600, DefaultSeconds = 60, MaxMessage = 200, MaxBy = 120;
@@ -81,6 +146,9 @@ internal sealed class RestartController(IRestartHost host, RestartSupport suppor
     private string? _error, _how;
 
     public RestartSupport Support => support;
+
+    /// <summary>The request asks for a SteamCMD update before the start (the marker's <c>update</c>).</summary>
+    public bool Update => _update;
     public RestartState? State { get; private set; }
 
     /// <summary>A restart is counting down, saving or stopping.</summary>
@@ -92,10 +160,12 @@ internal sealed class RestartController(IRestartHost host, RestartSupport suppor
     private string Verb => support.Supported ? "restarts" : "stops";
 
     /// <summary>server_restart. Throws <see cref="AdminError"/> while one is already under way.</summary>
-    public JsonObject Schedule(int seconds, string? message, string by)
+    public JsonObject Schedule(int seconds, string? message, string by, bool update = false)
     {
         if (Busy) throw new AdminError($"a restart is already {Describe()} (server_restart_cancel first)");
         if (seconds < 0 || seconds > MaxSeconds) throw new AdminError($"seconds: 0 to {MaxSeconds}");
+        _active = current();
+        _update = update;
         _at = host.NowMs + seconds * 1000L;
         _by = by;
         _message = message ?? "";
@@ -210,6 +280,8 @@ internal sealed class RestartController(IRestartHost host, RestartSupport suppor
     {
         ["format"] = 1, ["runId"] = support.RunId, ["pid"] = Environment.ProcessId, ["at"] = _requested, ["by"] = _by,
         ["message"] = _message.Length > 0 ? _message : null,
+        // (0.2.0-dev.31.31) the supervisor updates the game with SteamCMD before it starts the server again
+        ["update"] = _update ? true : null,
     };
 
     /// <summary>For admin_info and the op's answer: null before any request.</summary>
@@ -222,6 +294,7 @@ internal sealed class RestartController(IRestartHost host, RestartSupport suppor
             ["state"] = st.ToString().ToLowerInvariant(), ["by"] = _by, ["requested"] = _requested,
             ["secondsLeft"] = st == RestartState.Counting ? (int)((left + 999) / 1000) : 0,
             ["message"] = _message.Length > 0 ? _message : null, ["error"] = _error, ["via"] = _how,
+            ["update"] = _update,
             ["restart"] = support.ToJson(),
         };
     }
@@ -309,7 +382,7 @@ internal static partial class Ops
     internal static void RegisterRestart(Bridge bridge, Logger log, RestartController restart)
     {
         Restart = restart;
-        // {seconds?: 0..3600 (default 60), message?: <= 200 characters, by?: <= 120 characters}
+        // {seconds?: 0..3600 (default 60), message?: <= 200 characters, by?: <= 120 characters, update?: bool}
         bridge.Register("server_restart", req =>
         {
             var seconds = RestartController.DefaultSeconds;
@@ -320,7 +393,14 @@ internal static partial class Ops
                 seconds = (int)n;
             }
             var message = OptionalText(req, "message", RestartController.MaxMessage);
-            return restart.Schedule(seconds, message, By(req));
+            // (0.2.0-dev.31.31) update: the supervisor runs SteamCMD before the start (the marker says so)
+            var update = req["update"] switch
+            {
+                null => false,
+                JsonValue v when v.TryGetValue<bool>(out var b) => b,
+                _ => throw new AdminError("update must be true or false"),
+            };
+            return restart.Schedule(seconds, message, By(req), update);
         });
         bridge.Register("server_restart_cancel", req => restart.Cancel(By(req)));
     }
