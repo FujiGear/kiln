@@ -11,7 +11,7 @@
 # 2. There (one deploy at a time, /var/lock/kiln-mcp-deploy.lock): builds the image kiln-mcp:<version> (Dockerfile:
 #    ubuntu:22.04 plus that kiln), puts the bundle in /opt/frostdev-downloads/kiln/mcp/ and points current.zip at it when
 #    there is none yet (later releases move it with tools/release/publish.sh), installs /opt/kiln-mcp/compose.yml and
-#    .env (the image), starts it, and waits for /kiln/mcp/health and an MCP initialize on 127.0.0.1:8798. If it doesn't
+#    .env (the image), starts it, and waits for /kiln/mcp/health and an MCP initialize on 127.0.0.1:8777. If it doesn't
 #    come up, the previous image comes back (.env.prev) and the script fails.
 # nginx needs the locations of tools/mcp-host/nginx.conf and the zone of nginx.http.conf first (frostdev.io's
 # ops/kiln-mcp.md is the runbook). Nothing here touches nginx, DNS or any other service.
@@ -97,10 +97,10 @@ up() { docker compose --project-directory "$app" -f "$app/compose.yml" up -d --f
 ok() {
   local i
   for ((i = 0; i < 60; i++)); do
-    if curl -fsS --max-time 3 http://127.0.0.1:8798/kiln/mcp/health | grep -q "\"ok\":true" &&
+    if curl -fsS --max-time 3 http://127.0.0.1:8777/kiln/mcp/health | grep -q "\"ok\":true" &&
        curl -fsS --max-time 10 -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -H "Host: frostdev.io" \
          -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"deploy\",\"version\":\"1\"}}}" \
-         http://127.0.0.1:8798/kiln/mcp | grep -q "\"serverInfo\""; then
+         http://127.0.0.1:8777/kiln/mcp | grep -q "\"serverInfo\""; then
       return 0
     fi
     sleep 1
@@ -119,7 +119,7 @@ if ! ok; then
   fi
   exit 1
 fi
-echo "kiln mcp $version is live on 127.0.0.1:8798 (image $image); health: $(curl -fsS http://127.0.0.1:8798/kiln/mcp/health)"
+echo "kiln mcp $version is live on 127.0.0.1:8777 (image $image); health: $(curl -fsS http://127.0.0.1:8777/kiln/mcp/health)"
 '
 r ssh "$host" bash -s -- "$remote_stage" "$version" <<<"$remote_script"
 ((dry)) && { echo "(dry run: nothing was sent)"; exit 0; }
