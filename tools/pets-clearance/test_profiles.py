@@ -480,5 +480,33 @@ class NothingAsked(unittest.TestCase):
             self.assertEqual(doc["profiles"], [own, shipped])
 
 
+class MergeFew(unittest.TestCase):
+    """The review (dev32 review-pets-3): --merge with the shipped file and a run that calibrated one or two creatures of a
+    body Kiln already ships a body profile for. Too few for a body profile of their own, they made a group without a
+    pair, and that group replaced the merged body profile: one new 1 x 2 creature calibrated and merged took the 1 x 2
+    body profile from 300 templates. Creatures that agree with the merged body profile keep it; one that chose another
+    pair (or none) contradicts it, and it goes."""
+
+    SHIPPED = {"match": "body", "scale": 1, "game": GAME, "horizontalSpace": 1, "verticalSpace": 2, "body": {**WOLF, "templateScale": 1}}
+
+    def merged(self, recs):
+        doc = prof.clearance(prof.decide(prof.load_records(recs)), lab="t", merge={"format": 1, "profiles": [self.SHIPPED]})
+        return [p for p in doc["profiles"] if p.get("match") == "body"]
+
+    def test_one_or_two_creatures_that_agree_with_a_merged_body_profile_keep_it(self):
+        self.assertEqual(self.merged(Review().body_records(["game:new"])), [self.SHIPPED])
+        self.assertEqual(self.merged(Review().body_records(["game:new", "game:newer"])), [self.SHIPPED])
+
+    def test_one_that_chose_another_pair_or_none_drops_it(self):
+        self.assertEqual(self.merged(Review().body_records(["game:odd"], odd=True)), [])      # 2/3, not 1/2
+        none = [r for r in Review().body_records(["game:none"]) if not (r["kind"] == "walk" and r["fixture"] == "control-w5-open")]
+        self.assertEqual(self.merged(none), [])                                               # no pair passes
+        self.assertEqual(self.merged(Review().body_records(["game:a", "game:b"], walker=False)), [])   # not walkers
+
+    def test_three_that_agree_still_write_their_own(self):
+        (b,) = self.merged(Review().body_records(["game:a", "game:b", "game:c"]))
+        self.assertEqual(b["calibration"]["creatures"], ["game:a", "game:b", "game:c"])
+
+
 if __name__ == "__main__":
     unittest.main()

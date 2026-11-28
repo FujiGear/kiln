@@ -33,9 +33,11 @@ movement collider's, so creatures with the same body (walker radius and height, 
 template's own scale) walk the same. When at least 1 + SPOT walking creatures of one body were calibrated at a scale on
 a build and every one of them chose the same pair, the file also gets a body profile with that pair: Kiln.Pets applies
 it to every walking creature with that body that has no creature profile. One creature of the body without a profile,
-or with another pair, and the body gets none. A creature that was not calibrated (its body not read, or no route asked
-for it) neither counts toward nor against a body profile; the profile names it ("notCalibrated"). Nor does it replace a
-profile of an existing file merged in (--merge): a run that measured nothing of a creature is no new evidence.
+or with another pair, and the body gets none. With --merge, a body the run calibrated replaces the merged file's body
+profile, unless its creatures were too few for a body profile of their own and every one chose the merged pair. A
+creature that was not calibrated (its body not read, or no route asked for it) neither counts toward nor against a body
+profile; the profile names it ("notCalibrated"). Nor does it replace a profile of an existing file merged in (--merge):
+a run that measured nothing of a creature is no new evidence.
 """
 import argparse
 import datetime
@@ -480,7 +482,7 @@ def body_profiles(result):
     for key, members in sorted(groups.items()):
         creatures = sorted(c for c, _ in members)
         chosen = {d["chosen"] for _, d in members}
-        why = None
+        why = few = None
         if not all(d["body"].walker for _, d in members):
             why = "a calibrated creature of this body does not walk (no path finding, or it flies): " + \
                   ", ".join(c for c, d in members if not d["body"].walker)
@@ -491,8 +493,9 @@ def body_profiles(result):
                   ", ".join(f"{c} {fmt(d['chosen'])}" for c, d in sorted(members))
         elif len(members) < 1 + SPOT:
             why = f"{len(members)} creature(s) of this body calibrated; a body profile needs {1 + SPOT}"
+            few = next(iter(chosen))    # they agree, too few for a body profile of their own (--merge: one with this pair stays)
         out[key] = {"body": members[0][1]["body"], "chosen": None if why else next(iter(chosen)), "creatures": creatures,
-                    "why": why, "notCalibrated": sorted(left.get(key, []))}
+                    "why": why, "notCalibrated": sorted(left.get(key, [])), "agree": few}
     return out
 
 
@@ -544,7 +547,16 @@ def clearance(result, lab="lab", merge=None, date=None):
         })
     # a creature the run measured nothing of is no new evidence: a merged profile of its own stays
     done = {_merge_key({"creature": c, "scale": sc, "game": gm}) for (c, sc, gm), d in result.items() if d.get("calibrated", True)}
-    done |= {("body", sig, sc, gm) for sig, sc, gm in bodies}
+    # a body the run calibrated replaces the merged body profile, unless its creatures were too few for one of their own
+    # and every one chose the merged profile's pair (agreeing evidence: the merged profile stays)
+    merged = {_merge_key(p): p for p in (merge or {}).get("profiles", [])}
+    for (sig, sc, gm), g in bodies.items():
+        old = merged.get(("body", sig, sc, gm))
+        pair = old and (old.get("horizontalSpace"), old.get("verticalSpace"))
+        if (pair and g.get("agree") is not None and all(isinstance(x, (int, float)) for x in pair)
+                and g["agree"] == tuple(num(x) for x in pair)):
+            continue
+        done.add(("body", sig, sc, gm))
     for old in (merge or {}).get("profiles", []):
         if _merge_key(old) not in done:
             profiles.append(old)
