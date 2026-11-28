@@ -431,7 +431,8 @@ profile is new: 1 x 1 at scale 1.5 (2/3), from the body rule above.
 
 A pet still catches up through a 0.5 m gap, around a 1 m corner, and under a ceiling lower than its pair.
 
-**The bot lab** (out/pets-4 runs r1 and r2, the same both times): two small pets of a lab bot, each summoned through the
+**The bot lab** (out/pets-4 runs r1 and r2: the dog in both, the same both times; the cat in r2 only, as r1's scenario
+missed the answer to its grant and skipped it): two small pets of a lab bot, each summoned through the
 command path on Kiln's shipped profile (no server file). A cat (`game:animal_wildlife_cat_01_black_ag2`, granted, 0/1)
 and the wild dog tamed by the game's farm transformation and adopted (0/1.5), both with no Health component. Per fixture
 the bot was put in the sealed lane (the pet caught up into it), then walked through the passage into the exit room:
