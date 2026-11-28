@@ -70,7 +70,11 @@ public abstract class Mod
     /// <summary>Authors registry edits at the declared points (default: GameStart). Called once per add/alter/final pass;
     /// use Kiln.Registry.Registry.For(context). GameStart uses a retained author instance, not the transient OnBoot owner.
     /// Only world-load or later frames may read per-world settings. The context expires when this call returns. A WorldLoad pass
-    /// re-authored on request (Registry.Reauthor) runs on a worker thread of Kiln's, not the world's (0.2.0-dev.32).</summary>
+    /// re-authored on request (Registry.Reauthor) runs on a worker thread of Kiln's, not the world's (0.2.0-dev.32).
+    /// For a mod built for the Gate (kiln.mod.json <c>"gate": 1</c>, the SDK's default since 0.2.0-dev.32) the GameStart passes may
+    /// not be called at all: when its code, files and configuration and every other input of the start are those of a start the
+    /// registry kept a plan of, the edits they made then are taken again. Do per-start work that is not a registry edit (a field,
+    /// a log line) in <see cref="OnLoad"/>.</summary>
     [RegistryThreadOnly, System.Diagnostics.CodeAnalysis.Experimental("KILNX031")]
     public virtual void OnRegistry(RegistryContext context) { }
 
