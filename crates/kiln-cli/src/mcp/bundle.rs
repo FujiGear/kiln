@@ -1,0 +1,1217 @@
+// SPDX-License-Identifier: MIT
+//! The MCP server's data bundle (docs/kiln/modding/mcp.md "The data bundle"): plain files from the repository plus
+//! `bundle.json`, read from a zip or a folder into memory, then parsed once into what the knowledge tools look up.
+//! [`build`] makes the zip from a checkout (`kiln mcp bundle`, tools/release/release.sh).
+
+use super::text;
+use anyhow::{Context, Result, bail};
+use kiln_manage::semver::SemVersion;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+
+/// The bundle format this kiln reads and writes.
+pub const FORMAT: u64 = 1;
+/// A bundle file larger than this is refused (a release's is about 5 MB).
+pub const MAX_ZIP: u64 = 96 << 20;
+/// One file inside it.
+const MAX_FILE: u64 = 8 << 20;
+
+pub const REPO: &str = "https://github.com/frostdev-ops/kiln";
+pub const SITE: &str = "https://frostdev.io";
+
+/// The raw files: bundle path -> bytes.
+pub type Files = BTreeMap<String, Vec<u8>>;
+
+/// Reads a bundle zip or folder into memory.
+pub fn read_files(path: &Path) -> Result<Files> {
+    let mut files = Files::new();
+    if path.is_dir() {
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).with_context(|| format!("reading {}", d.display()))?.flatten() {
+                let p = e.path();
+                let ft = e.file_type()?;
+                if ft.is_dir() {
+                    stack.push(p);
+                } else if ft.is_file() && e.metadata()?.len() <= MAX_FILE {
+                    let rel = p.strip_prefix(path).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+                    files.insert(rel, std::fs::read(&p)?);
+                }
+            }
+        }
+    } else {
+        let len = std::fs::metadata(path).with_context(|| format!("no data bundle at {}", path.display()))?.len();
+        if len > MAX_ZIP {
+            bail!("{}: {len} bytes, more than a data bundle may be", path.display());
+        }
+        files = read_zip(&std::fs::read(path)?)?;
+    }
+    if !files.contains_key("bundle.json") {
+        bail!("{} is not a Kiln MCP data bundle (no bundle.json)", path.display());
+    }
+    Ok(files)
+}
+
+pub fn read_zip(bytes: &[u8]) -> Result<Files> {
+    let mut a = zip::ZipArchive::new(std::io::Cursor::new(bytes)).context("not a zip")?;
+    let mut files = Files::new();
+    for i in 0..a.len() {
+        let mut f = a.by_index(i)?;
+        if !f.is_file() || f.size() > MAX_FILE {
+            continue;
+        }
+        let Some(name) = f.enclosed_name().map(|p| p.to_string_lossy().replace('\\', "/")) else { continue };
+        let mut b = Vec::with_capacity(f.size() as usize);
+        f.by_ref().take(MAX_FILE).read_to_end(&mut b)?;
+        files.insert(name, b);
+    }
+    Ok(files)
+}
+
+// ------------------------------------------------------------------------------------------------- parsed ----
+
+/// `bundle.json`.
+#[derive(Debug, Clone, Default)]
+pub struct Meta {
+    pub format: u64,
+    pub kiln: String,
+    pub mod_api: String,
+    pub commit: String,
+    pub built: String,
+}
+
+/// One assembly of the API index (INDEX.md's table).
+#[derive(Debug, Clone, Default)]
+pub struct Assembly {
+    pub name: String,
+    /// The `KilnServices` entry, or what INDEX.md says instead (`(always)`).
+    pub services: String,
+    pub purpose: String,
+    pub guides: Vec<String>,
+    pub docs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ApiMember {
+    pub signature: String,
+    /// The member's name (`SetDefault`, a constructor: the type's name, a property: its name).
+    pub name: String,
+    pub api: Option<String>,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ApiType {
+    pub name: String,
+    pub assembly: String,
+    /// `managed` or `native` (an ABI table).
+    pub kind: String,
+    pub api: Option<String>,
+    pub summary: String,
+    pub enum_values: Option<String>,
+    pub members: Vec<ApiMember>,
+    /// The index file it is in (`Combat.md`).
+    pub file: String,
+}
+
+/// One capability row (docs/kiln/services/caps.md's row tables; the state from docs/kiln/status.generated.md).
+#[derive(Debug, Clone, Default)]
+pub struct CapRow {
+    pub name: String,
+    pub kind: String,
+    pub reported_by: String,
+    pub says: String,
+    pub unconfirmed: String,
+    /// The section of caps.md it is listed in (`Rows added in dev.29`).
+    pub section: String,
+    pub server: Option<String>,
+    pub why: Option<String>,
+}
+
+/// One section of a Markdown page, for search.
+#[derive(Debug, Clone, Default)]
+pub struct Section {
+    pub doc: usize,
+    pub heading: String,
+    pub anchor: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Doc {
+    /// The bundle path (`docs/modding/manifest.md`, `wiki/manifest.md`, `skill/references/api.md`).
+    pub path: String,
+    pub title: String,
+    pub url: String,
+    /// wiki, skill, docs
+    pub source: &'static str,
+}
+
+/// One code example: a fenced block of a guide, or a sample mod's file.
+#[derive(Debug, Clone, Default)]
+pub struct Example {
+    pub doc: usize,
+    pub heading: String,
+    pub anchor: String,
+    pub lang: String,
+    pub code: String,
+    /// The sentence before the block (what it shows).
+    pub lead: String,
+    /// A sample mod's file: it builds with every release.
+    pub sample: bool,
+}
+
+/// A row of skill/references/versions.md's table.
+#[derive(Debug, Clone, Default)]
+pub struct VersionRow {
+    pub builds: String,
+    pub mod_api: String,
+    pub mdk: String,
+    pub new: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Release {
+    pub version: String,
+    pub date: String,
+    pub title: String,
+    pub summary: String,
+}
+
+pub struct Bundle {
+    pub meta: Meta,
+    pub assemblies: Vec<Assembly>,
+    pub types: Vec<ApiType>,
+    /// api-history.tsv: the entry as written there -> (release, mod API).
+    pub history: Vec<(String, String, String)>,
+    /// `Type` / `Type.Member` -> (release, mod API) that added it (the earliest overload).
+    pub since: HashMap<String, (String, String)>,
+    /// capability-members.tsv / member-attrs: `Type.Member` -> attributes (`capability:x`, `experimental:KILNX031`).
+    pub attrs: HashMap<String, Vec<String>>,
+    pub caps: Vec<CapRow>,
+    /// caps.md "States and reasons": code -> meaning.
+    pub reasons: Vec<(String, String)>,
+    pub docs: Vec<Doc>,
+    pub sections: Vec<Section>,
+    pub examples: Vec<Example>,
+    pub search: text::Index,
+    pub example_index: text::Index,
+    pub notes: BTreeMap<String, String>,
+    /// schema file name -> parsed schema
+    pub schemas: BTreeMap<String, Value>,
+    /// schema/schemas.json's rows
+    pub schema_index: Vec<Value>,
+    pub versions: Vec<VersionRow>,
+    pub released: Vec<Release>,
+    pub upcoming: Vec<Release>,
+    pub known_issues: Vec<Value>,
+    /// tools/docs-site/wiki.json: assembly -> [(slug, title)]
+    pub wiki_pages: HashMap<String, Vec<(String, String)>>,
+    pub skill_md: String,
+    /// The zip as read, for the hosted server's `data.zip` (None for a folder).
+    pub zip: Option<std::sync::Arc<Vec<u8>>>,
+}
+
+fn utf8(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).replace("\r\n", "\n")
+}
+
+impl Bundle {
+    pub fn load(path: &Path) -> Result<Bundle> {
+        let files = read_files(path)?;
+        let mut b = Bundle::from_files(&files)?;
+        if !path.is_dir() {
+            b.zip = Some(std::sync::Arc::new(std::fs::read(path)?));
+        }
+        Ok(b)
+    }
+
+    pub fn from_files(files: &Files) -> Result<Bundle> {
+        let meta_v: Value = serde_json::from_slice(files.get("bundle.json").context("no bundle.json")?).context("bundle.json")?;
+        let meta = Meta {
+            format: meta_v["format"].as_u64().unwrap_or(0),
+            kiln: meta_v["kiln"].as_str().unwrap_or("?").to_string(),
+            mod_api: meta_v["modApi"].as_str().unwrap_or("?").to_string(),
+            commit: meta_v["commit"].as_str().unwrap_or("").to_string(),
+            built: meta_v["built"].as_str().unwrap_or("").to_string(),
+        };
+        if meta.format != FORMAT {
+            bail!("data bundle format {} (this kiln reads format {FORMAT}): use a kiln of the same release", meta.format);
+        }
+        let mut b = Bundle {
+            meta,
+            assemblies: vec![],
+            types: vec![],
+            history: vec![],
+            since: HashMap::new(),
+            attrs: HashMap::new(),
+            caps: vec![],
+            reasons: vec![],
+            docs: vec![],
+            sections: vec![],
+            examples: vec![],
+            search: text::Index::default(),
+            example_index: text::Index::default(),
+            notes: BTreeMap::new(),
+            schemas: BTreeMap::new(),
+            schema_index: vec![],
+            versions: vec![],
+            released: vec![],
+            upcoming: vec![],
+            known_issues: vec![],
+            wiki_pages: HashMap::new(),
+            skill_md: files.get("skill/SKILL.md").map(|t| utf8(t)).unwrap_or_default(),
+            zip: None,
+        };
+        if let Some(t) = files.get("api-index/INDEX.md") {
+            b.assemblies = parse_index(&utf8(t));
+        }
+        for (path, bytes) in files.range("api-index/".to_string().."api-index0".to_string()) {
+            let name = &path["api-index/".len()..];
+            if name == "INDEX.md" || name.contains('/') || !name.ends_with(".md") {
+                continue;
+            }
+            parse_api_file(name, &utf8(bytes), &mut b.types);
+        }
+        if let Some(t) = files.get("api-history.tsv") {
+            for line in utf8(t).lines().skip(1) {
+                let c: Vec<&str> = line.split('\t').collect();
+                if c.len() >= 5 {
+                    b.history.push((c[2].to_string(), c[3].to_string(), c[4].to_string()));
+                }
+            }
+        }
+        b.since = since_index(&b.history);
+        if let Some(t) = files.get("member-attrs.tsv") {
+            for line in utf8(t).lines() {
+                if let Some((m, a)) = line.split_once('\t') {
+                    b.attrs.entry(m.to_string()).or_default().push(a.to_string());
+                }
+            }
+        }
+        if let Some(t) = files.get("docs/services/caps.md") {
+            let (rows, reasons) = parse_caps(&utf8(t));
+            b.caps = rows;
+            b.reasons = reasons;
+        }
+        if let Some(t) = files.get("docs/status.generated.md") {
+            merge_status(&utf8(t), &mut b.caps);
+        }
+        // pages for search and examples
+        for (path, bytes) in files {
+            let source = if path.starts_with("wiki/") {
+                "wiki"
+            } else if path.starts_with("skill/") {
+                "skill"
+            } else if path.starts_with("docs/") {
+                "docs"
+            } else if path.starts_with("samples/") {
+                "sample"
+            } else {
+                continue;
+            };
+            if source == "sample" {
+                b.add_sample(path, &utf8(bytes));
+                continue;
+            }
+            if !path.ends_with(".md") || path == "docs/status.generated.md" {
+                continue;
+            }
+            b.add_page(path, source, &utf8(bytes));
+        }
+        b.search = text::Index::build(b.sections.iter().map(|s| (s.heading.as_str(), s.text.as_str(), boost(b.docs[s.doc].source))));
+        let bodies: Vec<String> = b.examples.iter().map(|e| format!("{} {} {}", b.docs[e.doc].title, e.lead, e.code)).collect();
+        b.example_index = text::Index::build(b.examples.iter().zip(&bodies).map(|(e, body)| (e.heading.as_str(), body.as_str(), if e.sample { 1.1 } else { 1.0 })));
+        for (path, bytes) in files.range("release-notes/".to_string().."release-notes0".to_string()) {
+            if let Some(v) = path["release-notes/".len()..].strip_suffix(".md") {
+                b.notes.insert(v.to_string(), utf8(bytes));
+            }
+        }
+        for (path, bytes) in files.range("schema/".to_string().."schema0".to_string()) {
+            let name = &path["schema/".len()..];
+            if !name.ends_with(".json") || name.starts_with("examples/") || name.starts_with("fixtures/") || name.starts_with("tests/") {
+                continue;
+            }
+            if let Ok(v) = serde_json::from_slice::<Value>(bytes) {
+                if name == "schemas.json" {
+                    b.schema_index = v["schemas"].as_array().cloned().unwrap_or_default();
+                } else {
+                    b.schemas.insert(name.to_string(), v);
+                }
+            }
+        }
+        if let Some(t) = files.get("skill/references/versions.md") {
+            b.versions = parse_versions(&utf8(t));
+        }
+        if let Some(v) = files.get("roadmap.json").and_then(|t| serde_json::from_slice::<Value>(t).ok()) {
+            let rel = |x: &Value| Release {
+                version: x["version"].as_str().unwrap_or("").to_string(),
+                date: x["date"].as_str().unwrap_or("").to_string(),
+                title: x["title"].as_str().unwrap_or("").to_string(),
+                summary: x["summary"].as_str().or(x["status"].as_str()).unwrap_or("").to_string(),
+            };
+            b.released = v["released"].as_array().into_iter().flatten().map(rel).collect();
+            b.upcoming = v["upcoming"].as_array().into_iter().flatten().map(|x| {
+                let mut r = rel(x);
+                r.date = x["status"].as_str().unwrap_or("").to_string();
+                r.summary = x["summary"].as_str().unwrap_or("").to_string();
+                r
+            }).collect();
+        }
+        if let Some(v) = files.get("known-issues.json").and_then(|t| serde_json::from_slice::<Value>(t).ok()) {
+            b.known_issues = v["issues"].as_array().cloned().unwrap_or_default();
+        }
+        if let Some(v) = files.get("wiki.json").and_then(|t| serde_json::from_slice::<Value>(t).ok()) {
+            for (asm, pages) in v["assemblies"].as_object().into_iter().flatten() {
+                let list = pages.as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_str()?.to_string(), p[1].as_str()?.to_string()))).collect();
+                b.wiki_pages.insert(asm.clone(), list);
+            }
+        }
+        Ok(b)
+    }
+
+    fn add_page(&mut self, path: &str, source: &'static str, text: &str) {
+        let (front, body) = split_front_matter(text);
+        let mut title = front.get("title").cloned().unwrap_or_default();
+        let doc = self.docs.len();
+        let url = page_url(path, "");
+        let mut heading = String::new();
+        let mut anchor = String::new();
+        let mut buf = String::new();
+        let mut fence: Option<(String, String)> = None; // (lang, code)
+        let mut last_para = String::new();
+        let mut code_buf = String::new();
+        for line in body.lines() {
+            if let Some((lang, _)) = &fence {
+                if line.trim_start().starts_with("```") {
+                    let lang = lang.clone();
+                    if matches!(lang.as_str(), "csharp" | "cs" | "c#" | "json" | "jsonc" | "xml" | "sh" | "bash" | "c" | "cpp" | "toml" | "ini") && code_buf.lines().count() >= 2 {
+                        self.examples.push(Example { doc, heading: heading.clone(), anchor: anchor.clone(), lang, code: code_buf.trim_end().to_string(), lead: last_para.clone(), sample: false });
+                    }
+                    code_buf.clear();
+                    fence = None;
+                } else {
+                    code_buf.push_str(line);
+                    code_buf.push('\n');
+                }
+                buf.push_str(line);
+                buf.push('\n');
+                continue;
+            }
+            if let Some(rest) = line.trim_start().strip_prefix("```") {
+                fence = Some((rest.trim().to_ascii_lowercase(), String::new()));
+                buf.push_str(line);
+                buf.push('\n');
+                continue;
+            }
+            if let Some(h) = heading_of(line) {
+                if h.0 == 1 && title.is_empty() {
+                    title = h.1.clone();
+                }
+                self.push_section(doc, &heading, &anchor, &buf);
+                buf.clear();
+                heading = h.1.clone();
+                anchor = text::slug(&h.1);
+                last_para.clear();
+                continue;
+            }
+            if !line.trim().is_empty() {
+                last_para = line.trim().to_string();
+            }
+            buf.push_str(line);
+            buf.push('\n');
+        }
+        self.push_section(doc, &heading, &anchor, &buf);
+        if title.is_empty() {
+            title = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_string();
+        }
+        // a page's text before its first heading is found by the page's title
+        for sec in self.sections.iter_mut().rev().take_while(|x| x.doc == doc) {
+            if sec.heading.is_empty() {
+                sec.heading = title.clone();
+            }
+        }
+        self.docs.push(Doc { path: path.to_string(), title, url, source });
+    }
+
+    fn push_section(&mut self, doc: usize, heading: &str, anchor: &str, text: &str) {
+        if text.trim().is_empty() && heading.is_empty() {
+            return;
+        }
+        self.sections.push(Section { doc, heading: heading.to_string(), anchor: anchor.to_string(), text: text.to_string() });
+    }
+
+    fn add_sample(&mut self, path: &str, text: &str) {
+        let lang = match path.rsplit('.').next() {
+            Some("cs") => "csharp",
+            Some("json") => "json",
+            _ => return,
+        };
+        let doc = self.docs.len();
+        let rel = &path["samples/".len()..];
+        let name = rel.split('/').next().unwrap_or(rel).to_string();
+        let lead = text.lines().filter(|l| l.trim_start().starts_with("//")).map(|l| l.trim_start().trim_start_matches('/').trim()).filter(|l| !l.starts_with("SPDX")).take(3).collect::<Vec<_>>().join(" ");
+        self.docs.push(Doc { path: path.to_string(), title: format!("Sample mod {name}"), url: format!("{REPO}/blob/main/mods/samples/{rel}"), source: "sample" });
+        self.examples.push(Example { doc, heading: format!("{name}: {}", rel.rsplit('/').next().unwrap_or(rel)), anchor: String::new(), lang: lang.into(), code: text.trim_end().to_string(), lead, sample: true });
+    }
+
+    /// The public URL of a page and anchor.
+    pub fn link(&self, doc: usize, anchor: &str) -> String {
+        page_url(&self.docs[doc].path, anchor)
+    }
+}
+
+fn boost(source: &str) -> f64 {
+    match source {
+        "wiki" => 1.25,
+        "skill" => 1.15,
+        _ => 1.0,
+    }
+}
+
+/// The public address of a bundle page: the wiki on frostdev.io, the skill on frostdev.io/kiln/agents, the docs in the
+/// repository on GitHub.
+pub fn page_url(path: &str, anchor: &str) -> String {
+    let hash = if anchor.is_empty() { String::new() } else { format!("#{anchor}") };
+    if let Some(slug) = path.strip_prefix("wiki/").and_then(|p| p.strip_suffix(".md")) {
+        format!("{SITE}/kiln/wiki/{slug}{hash}")
+    } else if let Some(rel) = path.strip_prefix("skill/") {
+        format!("{SITE}/kiln/agents/kiln-modding/{rel}")
+    } else if let Some(rel) = path.strip_prefix("docs/") {
+        format!("{REPO}/blob/main/docs/kiln/{rel}{hash}")
+    } else if let Some(rel) = path.strip_prefix("samples/") {
+        format!("{REPO}/blob/main/mods/samples/{rel}")
+    } else {
+        format!("{REPO}/blob/main/{path}")
+    }
+}
+
+fn split_front_matter(text: &str) -> (HashMap<String, String>, &str) {
+    let mut m = HashMap::new();
+    if let Some(rest) = text.strip_prefix("---\n")
+        && let Some(end) = rest.find("\n---\n")
+    {
+        for line in rest[..end].lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                m.insert(k.trim().to_string(), v.trim().trim_matches('"').to_string());
+            }
+        }
+        return (m, &rest[end + 5..]);
+    }
+    (m, text)
+}
+
+fn heading_of(line: &str) -> Option<(usize, String)> {
+    let n = line.bytes().take_while(|&c| c == b'#').count();
+    if (1..=4).contains(&n) && line.as_bytes().get(n) == Some(&b' ') {
+        return Some((n, line[n + 1..].trim().to_string()));
+    }
+    None
+}
+
+// ------------------------------------------------------------------------------------------- api index ----
+
+fn cells(line: &str) -> Vec<String> {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    // split on | not escaped
+    let mut out = vec![];
+    let mut cur = String::new();
+    let mut prev = ' ';
+    let mut tick = false;
+    for c in t.chars() {
+        if c == '`' {
+            tick = !tick;
+        }
+        if c == '|' && prev != '\\' && !tick {
+            out.push(cur.trim().to_string());
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+        prev = c;
+    }
+    out.push(cur.trim().to_string());
+    out
+}
+
+fn unmd(s: &str) -> String {
+    let mut out = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '`' => {}
+            '[' => {
+                // [text](link) -> text
+                let mut inner = String::new();
+                for d in chars.by_ref() {
+                    if d == ']' {
+                        break;
+                    }
+                    inner.push(d);
+                }
+                if chars.peek() == Some(&'(') {
+                    for d in chars.by_ref() {
+                        if d == ')' {
+                            break;
+                        }
+                    }
+                }
+                out.push_str(&inner);
+            }
+            '\\' => {
+                if let Some(d) = chars.next() {
+                    out.push(d);
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out.trim().to_string()
+}
+
+fn ticked(s: &str) -> Vec<String> {
+    s.split('`').skip(1).step_by(2).map(str::to_string).collect()
+}
+
+fn parse_index(text: &str) -> Vec<Assembly> {
+    let mut out = vec![];
+    for line in text.lines() {
+        if !line.starts_with("| Kiln.") && !line.starts_with("| Native") {
+            continue;
+        }
+        let c = cells(line);
+        if c.len() < 5 {
+            continue;
+        }
+        out.push(Assembly {
+            name: c[0].clone(),
+            services: unmd(&c[1]),
+            purpose: unmd(&c[2]),
+            guides: c[3].split(", ").filter(|g| *g != "-").map(|g| unmd(g).trim_start_matches("../").to_string()).collect(),
+            docs: ticked(&c[4]),
+        });
+    }
+    out
+}
+
+/// `- `signature` `0.2.28` — summary` -> (signature, api, summary).
+fn member_line(line: &str) -> Option<(String, Option<String>, String)> {
+    let rest = line.strip_prefix("- `")?;
+    let end = rest.find('`')?;
+    let sig = rest[..end].to_string();
+    let mut tail = rest[end + 1..].trim_start();
+    let mut api = None;
+    if let Some(r) = tail.strip_prefix('`')
+        && let Some(e) = r.find('`')
+        && r[..e].chars().all(|c| c.is_ascii_digit() || c == '.')
+    {
+        api = Some(r[..e].to_string());
+        tail = r[e + 1..].trim_start();
+    }
+    let summary = tail.strip_prefix('—').or_else(|| tail.strip_prefix("--")).unwrap_or(tail).trim().to_string();
+    Some((sig, api, summary))
+}
+
+/// A member's name from its signature: `static SetDefault(ActionKind kind, ...) -> void` -> SetDefault.
+pub fn member_name(sig: &str) -> String {
+    let s = sig.split(" -> ").next().unwrap_or(sig);
+    let head = s.split('(').next().unwrap_or(s);
+    let head = head.split(" {").next().unwrap_or(head);
+    let head = head.split(" = ").next().unwrap_or(head);
+    let w = head.split_whitespace().last().unwrap_or(head);
+    // extension members are written on their receiver: `Creature.IsInCombat`
+    let w = w.rsplit('.').next().unwrap_or(w);
+    w.split('<').next().unwrap_or(w).trim_matches(|c: char| !c.is_alphanumeric() && c != '_').to_string()
+}
+
+fn parse_api_file(file: &str, text: &str, types: &mut Vec<ApiType>) {
+    let mut lines = text.lines();
+    let Some(title) = lines.next() else { return };
+    let native = file.starts_with("native");
+    if title.ends_with(": map") {
+        return;
+    }
+    let assembly = if native {
+        "Native ABI".to_string()
+    } else {
+        title.split('(').nth(1).and_then(|r| r.split(')').next()).unwrap_or(file.trim_end_matches(".md")).to_string()
+    };
+    let mut header = String::new();
+    for line in lines {
+        if native {
+            if let Some(h) = line.strip_prefix("## ") {
+                header = h.trim().to_string();
+            } else if let Some(t) = line.strip_prefix("### ") {
+                let (name, summary) = t.split_once(" — ").map(|(a, b)| (a.trim().to_string(), b.trim().to_string())).unwrap_or((t.trim().to_string(), String::new()));
+                types.push(ApiType { name, assembly: assembly.clone(), kind: "native".into(), summary: format!("{summary} ({header})"), file: file.into(), ..Default::default() });
+            } else if let Some(rest) = line.strip_prefix("- ") {
+                // - kiln_action_speed.h `KilnActionSpeedApi.set_rates` @8 `0.2.28` — text
+                let t = ticked(rest);
+                let Some(full) = t.first() else { continue };
+                let api = t.get(1).filter(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.')).cloned();
+                let summary = rest.split_once(" — ").map(|x| x.1.trim().to_string()).unwrap_or_default();
+                let (tname, mname) = full.rsplit_once('.').unwrap_or((full.as_str(), ""));
+                let at = rest.split_whitespace().find(|w| w.starts_with('@')).unwrap_or("");
+                let m = ApiMember { signature: format!("{} {full} {at}", rest.split_whitespace().next().unwrap_or("")), name: mname.to_string(), api, summary };
+                match types.iter_mut().rev().find(|x| x.kind == "native" && x.name == tname) {
+                    Some(ty) => ty.members.push(m),
+                    None => types.push(ApiType { name: tname.to_string(), assembly: assembly.clone(), kind: "native".into(), summary: header.clone(), file: file.into(), members: vec![m], ..Default::default() }),
+                }
+            }
+            continue;
+        }
+        if let Some(t) = line.strip_prefix("## ") {
+            // ## ActionSpeed `0.2.28` — summary
+            let name = t.split([' ', '`']).next().unwrap_or(t).to_string();
+            let rest = t[name.len()..].trim_start();
+            let mut api = None;
+            let mut tail = rest;
+            if let Some(r) = rest.strip_prefix('`')
+                && let Some(e) = r.find('`')
+            {
+                api = Some(r[..e].to_string());
+                tail = r[e + 1..].trim_start();
+            }
+            let summary = tail.strip_prefix('—').unwrap_or(tail).trim().to_string();
+            types.push(ApiType { name, assembly: assembly.clone(), kind: "managed".into(), api, summary, file: file.into(), ..Default::default() });
+        } else if let Some(v) = line.strip_prefix("enum: ") {
+            if let Some(ty) = types.last_mut() {
+                ty.enum_values = Some(v.trim().to_string());
+            }
+        } else if let Some((sig, api, summary)) = member_line(line)
+            && let Some(ty) = types.last_mut()
+        {
+            let name = member_name(&sig);
+            ty.members.push(ApiMember { signature: sig, name, api, summary });
+        }
+    }
+}
+
+/// `Type` and `Type.Member` of an API-record entry: `static Kiln.ActionSpeed.SetDefault(Kiln.ActionKind kind) -> void`
+/// gives ActionSpeed.SetDefault, `Kiln.ActionSpeedChanged.Kind.get -> ...` ActionSpeedChanged.Kind, `Kiln.ActionSpeed`
+/// ActionSpeed; a native row `kiln_api.h:KilnApi:log` gives KilnApi.log.
+pub fn history_key(entry: &str) -> Option<String> {
+    if entry.contains(".h:") {
+        let mut p = entry.split(':').skip(1);
+        let t = p.next()?;
+        return Some(match p.next() { Some(m) => format!("{t}.{m}"), None => t.to_string() });
+    }
+    let mut e = entry;
+    for m in ["static ", "const ", "abstract ", "virtual ", "override ", "readonly ", "sealed ", "event "] {
+        while let Some(r) = e.strip_prefix(m) {
+            e = r;
+        }
+    }
+    let head = e.split('(').next().unwrap_or(e);
+    let head = head.split(" -> ").next().unwrap_or(head);
+    let head = head.split(" = ").next().unwrap_or(head).trim();
+    let head = head.strip_suffix(".get").or_else(|| head.strip_suffix(".set")).or_else(|| head.strip_suffix(".init")).unwrap_or(head);
+    let head = head.split('<').next().unwrap_or(head);
+    let parts: Vec<&str> = head.split('.').filter(|p| !p.is_empty()).collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    // a type: every part from Kiln on starts upper case; a member: the last part follows its type
+    let last = parts[parts.len() - 1];
+    let prev = parts[parts.len() - 2];
+    if e.contains('(') || e.contains(" -> ") || e.contains(" = ") {
+        Some(format!("{prev}.{last}"))
+    } else {
+        Some(last.to_string())
+    }
+}
+
+fn older(a: &str, b: &str) -> bool {
+    let p = |v: &str| SemVersion::try_parse(v.trim_start_matches("<="));
+    match (p(a), p(b)) {
+        (Some(x), Some(y)) => x.compare(&y) == std::cmp::Ordering::Less || (x.compare(&y) == std::cmp::Ordering::Equal && a.starts_with("<=")),
+        _ => false,
+    }
+}
+
+fn since_index(history: &[(String, String, String)]) -> HashMap<String, (String, String)> {
+    let mut m: HashMap<String, (String, String)> = HashMap::new();
+    for (e, rel, api) in history {
+        let Some(k) = history_key(e) else { continue };
+        match m.get(&k) {
+            Some((r, _)) if !older(rel, r) => {}
+            _ => {
+                m.insert(k, (rel.clone(), api.clone()));
+            }
+        }
+    }
+    m
+}
+
+// ------------------------------------------------------------------------------------------ capabilities ----
+
+fn parse_caps(text: &str) -> (Vec<CapRow>, Vec<(String, String)>) {
+    let mut rows: Vec<CapRow> = vec![];
+    let mut reasons = vec![];
+    let mut section = String::new();
+    let mut header: Vec<String> = vec![];
+    for line in text.lines() {
+        if let Some((_, h)) = heading_of(line) {
+            section = h;
+            header.clear();
+            continue;
+        }
+        if !line.starts_with('|') {
+            header.clear();
+            continue;
+        }
+        let c = cells(line);
+        if c.iter().all(|x| x.chars().all(|ch| ch == '-' || ch == ':')) {
+            continue;
+        }
+        if header.is_empty() {
+            header = c;
+            continue;
+        }
+        if header[0] == "Reason" && c.len() >= 2 {
+            reasons.push((unmd(&c[0]), unmd(&c[1])));
+            continue;
+        }
+        if !(header[0] == "Row" || header[0] == "Capability" || header[0] == "Name") {
+            continue;
+        }
+        let names = ticked(&c[0]);
+        let col = |want: &str| header.iter().position(|h| h.eq_ignore_ascii_case(want)).and_then(|i| c.get(i)).map(|s| unmd(s)).unwrap_or_default();
+        let says = { let s = col("What it says"); if s.is_empty() { c.last().map(|s| unmd(s)).unwrap_or_default() } else { s } };
+        for name in names {
+            if name.is_empty() || name.contains(' ') || !name.chars().all(|ch| ch.is_ascii_alphanumeric() || "._/-<>".contains(ch)) {
+                continue;
+            }
+            if rows.iter().any(|r| r.name == name) {
+                continue;
+            }
+            rows.push(CapRow {
+                name,
+                kind: col("Kind"),
+                reported_by: col("Reported by"),
+                says: says.clone(),
+                unconfirmed: { let u = col("Unconfirmed"); if u.is_empty() { col("Held by") } else { u } },
+                section: section.clone(),
+                server: None,
+                why: None,
+            });
+        }
+    }
+    (rows, reasons)
+}
+
+fn merge_status(text: &str, rows: &mut Vec<CapRow>) {
+    for line in text.lines() {
+        if !line.starts_with("| `") {
+            continue;
+        }
+        let c = cells(line);
+        if c.len() < 3 {
+            continue;
+        }
+        let name = unmd(&c[0]);
+        let server = unmd(&c[1]);
+        let why = c.get(3).map(|s| unmd(s)).filter(|s| !s.is_empty());
+        match rows.iter_mut().find(|r| r.name == name) {
+            Some(r) => {
+                r.server = Some(server);
+                r.why = why;
+            }
+            None => rows.push(CapRow { name, server: Some(server), why, section: "status page".into(), ..Default::default() }),
+        }
+    }
+}
+
+fn parse_versions(text: &str) -> Vec<VersionRow> {
+    let mut out = vec![];
+    for line in text.lines() {
+        if !line.starts_with("| dev.") && !line.starts_with("| 0.") {
+            continue;
+        }
+        let c = cells(line);
+        if c.len() < 4 {
+            continue;
+        }
+        out.push(VersionRow { builds: c[0].clone(), mod_api: c[1].clone(), mdk: c[2].clone(), new: c[3..].join(" | ") });
+    }
+    out
+}
+
+// ------------------------------------------------------------------------------------------------ build ----
+
+/// What `kiln mcp bundle` puts in, from a checkout. `site`: a frostdev.io checkout (the wiki pages, known issues).
+pub struct BuildInput<'a> {
+    pub repo: &'a Path,
+    pub site: Option<&'a Path>,
+    pub version: &'a str,
+}
+
+/// Collects the bundle's files from a checkout.
+pub fn collect(inp: &BuildInput) -> Result<Files> {
+    let repo = inp.repo;
+    let need = |rel: &str| -> Result<PathBuf> {
+        let p = repo.join(rel);
+        if !p.exists() {
+            bail!("{} has no {rel}: not a Kiln checkout", repo.display());
+        }
+        Ok(p)
+    };
+    let mut files = Files::new();
+    let skill = need("agent/skills/kiln-modding")?;
+    add_tree(&mut files, &skill.join("references/api-index"), "api-index", &|p| p.ends_with(".md"))?;
+    files.insert("skill/SKILL.md".into(), std::fs::read(skill.join("SKILL.md"))?);
+    add_tree(&mut files, &skill.join("references"), "skill/references", &|p| p.ends_with(".md") && !p.contains("api-index/"))?;
+    files.insert("api-history.tsv".into(), std::fs::read(need("managed/api-history.tsv")?)?);
+    let docs = need("docs/kiln")?;
+    add_tree(&mut files, &docs, "docs", &|p| p.ends_with(".md") && !p.starts_with("release-notes/") && !p.starts_with("translations/") && !p.starts_with("wiki-notes/"))?;
+    add_tree(&mut files, &docs.join("release-notes"), "release-notes", &|p| p.ends_with(".md") && !p.contains('/'))?;
+    let schema = need("schema")?;
+    add_tree(&mut files, &schema, "schema", &|p| p.ends_with(".json") && (!p.contains('/') || p.starts_with("registry/")))?;
+    if let Ok(b) = std::fs::read(repo.join("tools/release/roadmap/roadmap.json")) {
+        files.insert("roadmap.json".into(), b);
+    }
+    if let Ok(b) = std::fs::read(repo.join("tools/docs-site/wiki.json")) {
+        files.insert("wiki.json".into(), b);
+    }
+    let samples = repo.join("mods/samples");
+    if samples.is_dir() {
+        add_tree(&mut files, &samples, "samples", &|p| {
+            let skip = p.split('/').any(|c| matches!(c, "bin" | "obj" | "node_modules" | "cooked" | "tests"));
+            !skip && (p.ends_with(".cs") || p.ends_with("kiln.mod.json") || (p.ends_with(".json") && (p.contains("/blocks/") || p.contains("/content/"))))
+        })?;
+    }
+    files.insert("member-attrs.tsv".into(), member_attrs(&repo.join("managed")).into_bytes());
+    if let Some(site) = inp.site {
+        let wiki = site.join("src/content/kiln-wiki");
+        if wiki.is_dir() {
+            add_tree(&mut files, &wiki, "wiki", &|p| p.ends_with(".md") && !p.contains('/'))?;
+        }
+        if let Ok(b) = std::fs::read(site.join("public/kiln/known-issues.json")) {
+            files.insert("known-issues.json".into(), b);
+        }
+    }
+    let mod_api = files.get("api-index/INDEX.md").map(|b| utf8(b)).and_then(|t| t.lines().next().and_then(|l| l.rsplit("mod API ").next()).map(|v| v.trim_end_matches(')').trim().to_string())).unwrap_or_default();
+    // a release's export has no .git of its own (it may sit inside another checkout): KILN_GIT names the commit
+    let commit = std::env::var("KILN_GIT").ok().filter(|v| !v.is_empty())
+        .or_else(|| std::process::Command::new("git").arg("-C").arg(repo).args(["rev-parse", "HEAD"]).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()))
+        .unwrap_or_default();
+    let built = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.parse::<i64>().ok()).map(kiln_manage::util::rfc3339).unwrap_or_else(kiln_manage::util::now_rfc3339);
+    let meta = json!({"format": FORMAT, "kiln": inp.version, "modApi": mod_api, "commit": commit, "built": built, "files": files.len() + 1,
+        "site": inp.site.is_some() && files.keys().any(|k| k.starts_with("wiki/"))});
+    files.insert("bundle.json".into(), serde_json::to_vec_pretty(&meta)?);
+    Ok(files)
+}
+
+fn add_tree(files: &mut Files, dir: &Path, prefix: &str, keep: &dyn Fn(&str) -> bool) -> Result<()> {
+    if !dir.is_dir() {
+        return Ok(());
+    }
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d)?.flatten() {
+            let p = e.path();
+            let ft = e.file_type()?;
+            let rel = p.strip_prefix(dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            if ft.is_dir() {
+                stack.push(p);
+            } else if ft.is_file() && keep(&rel) && e.metadata()?.len() <= MAX_FILE {
+                files.insert(format!("{prefix}/{rel}"), std::fs::read(&p)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Writes the zip: sorted names, one fixed time (SOURCE_DATE_EPOCH, else 2026-01-01), so a commit gives the same bytes.
+pub fn write_zip(files: &Files, out: &Path) -> Result<u64> {
+    if let Some(d) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(d)?;
+    }
+    let epoch = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.parse::<i64>().ok()).unwrap_or(1_767_225_600);
+    let (y, mo, d, h, mi, s) = kiln_manage::util::utc_secs(epoch);
+    let when = zip::DateTime::from_date_and_time(y.clamp(1980, 2107) as u16, mo as u8, d as u8, h as u8, mi as u8, s as u8).unwrap_or_else(|_| zip::DateTime::default_for_write());
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(9)).last_modified_time(when).unix_permissions(0o644);
+    let tmp = out.with_extension("zip.part");
+    {
+        let f = std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+        let mut w = zip::ZipWriter::new(std::io::BufWriter::new(f));
+        for (name, bytes) in files {
+            w.start_file(name.as_str(), opts)?;
+            w.write_all(bytes)?;
+        }
+        w.finish()?.flush()?;
+    }
+    std::fs::rename(&tmp, out)?;
+    Ok(std::fs::metadata(out)?.len())
+}
+
+/// `Type.Member\tcapability:<row>` and `Type.Member\texperimental:<id>` (a type alone: `Type`), from the
+/// `[RequiresCapability(...)]` and `[Experimental("KILNX...")]` attributes of managed/'s public sources (tests and
+/// spikes left out). A capability given as a constant is resolved by the constant's name when a `const string` of
+/// that name is found; otherwise it is written as it stands.
+pub fn member_attrs(managed: &Path) -> String {
+    let mut sources = vec![];
+    let mut stack = vec![managed.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if p.is_dir() {
+                if !matches!(name.as_str(), "tests" | "spikes" | "bin" | "obj" | "Kiln.Analyzers") {
+                    stack.push(p);
+                }
+            } else if name.ends_with(".cs")
+                && let Ok(t) = std::fs::read_to_string(&p)
+            {
+                sources.push(t);
+            }
+        }
+    }
+    member_attrs_of(&sources)
+}
+
+pub fn member_attrs_of(sources: &[String]) -> String {
+    // constants: NAME -> "value"
+    let mut consts: HashMap<String, String> = HashMap::new();
+    for s in sources {
+        for line in s.lines() {
+            let l = line.trim();
+            if let Some(i) = l.find("const string ") {
+                let rest = &l[i + "const string ".len()..];
+                if let Some((n, v)) = rest.split_once('=')
+                    && let Some(val) = v.trim().strip_prefix('"').and_then(|v| v.split('"').next())
+                {
+                    consts.entry(n.trim().to_string()).or_insert_with(|| val.to_string());
+                }
+            }
+        }
+    }
+    let mut out = std::collections::BTreeSet::new();
+    for s in sources {
+        let mut stack: Vec<(String, i64, bool)> = vec![];
+        let mut depth: i64 = 0;
+        let mut pending: Vec<String> = vec![];
+        let mut in_comment = false;
+        for raw in s.lines() {
+            let line = raw.trim();
+            if in_comment {
+                if line.contains("*/") {
+                    in_comment = false;
+                }
+                continue;
+            }
+            if line.starts_with("/*") && !line.contains("*/") {
+                in_comment = true;
+                continue;
+            }
+            if line.starts_with("//") || line.is_empty() {
+                continue;
+            }
+            let code = strip_strings(line);
+            if line.starts_with('[') {
+                for a in attrs_in(line) {
+                    let a = match a.split_once(':') {
+                        Some(("capability", v)) => {
+                            let key = v.rsplit('.').next().unwrap_or(v);
+                            format!("capability:{}", consts.get(key).cloned().unwrap_or_else(|| v.to_string()))
+                        }
+                        _ => a,
+                    };
+                    pending.push(a);
+                }
+                // an attribute line may hold the declaration after it: `[Experimental("X")] public void M()`
+                if let Some(close) = code.rfind(']')
+                    && code[close + 1..].trim().is_empty()
+                {
+                    depth += brace_delta(&code);
+                    continue;
+                }
+            }
+            let decl = declared(&code);
+            if let Some((kind, name)) = &decl {
+                let owner: Vec<&str> = stack.iter().map(|(n, _, _)| n.as_str()).collect();
+                let full = {
+                    let mut v = owner.clone();
+                    v.push(name);
+                    v.join(".")
+                };
+                for a in pending.drain(..) {
+                    if !owner.is_empty() || *kind == "type" {
+                        out.insert(format!("{full}\t{a}"));
+                    }
+                }
+                if *kind == "type" {
+                    // the type's body opens on this line or a later one
+                    stack.push((name.clone(), depth + 1, false));
+                }
+            } else if !line.starts_with('[') {
+                pending.clear();
+            }
+            depth += brace_delta(&code);
+            if let Some(top) = stack.last_mut()
+                && depth >= top.1
+            {
+                top.2 = true;
+            }
+            while stack.last().is_some_and(|(_, d, opened)| *opened && depth < *d) {
+                stack.pop();
+            }
+            // a type declared with `;` (record X(...);) has no body
+            if let Some(("type", _)) = decl.as_ref().map(|(k, n)| (*k, n.as_str()))
+                && code.trim_end().ends_with(';')
+                && !code.contains('{')
+            {
+                stack.pop();
+            }
+        }
+    }
+    out.into_iter().map(|l| l + "\n").collect()
+}
+
+fn strip_strings(line: &str) -> String {
+    let mut out = String::new();
+    let mut in_s = false;
+    let mut prev = ' ';
+    for c in line.chars() {
+        if c == '"' && prev != '\\' {
+            in_s = !in_s;
+            out.push('"');
+        } else if !in_s {
+            if c == '/' && prev == '/' {
+                out.pop();
+                break;
+            }
+            out.push(c);
+        }
+        prev = c;
+    }
+    out
+}
+
+fn brace_delta(code: &str) -> i64 {
+    code.chars().map(|c| match c {
+        '{' => 1,
+        '}' => -1,
+        _ => 0,
+    }).sum()
+}
+
+fn attrs_in(line: &str) -> Vec<String> {
+    let mut v = vec![];
+    for (key, tag) in [("RequiresCapability(", "capability"), ("Experimental(", "experimental")] {
+        let mut rest = line;
+        while let Some(i) = rest.find(key) {
+            let after = &rest[i + key.len()..];
+            let arg = after.split(')').next().unwrap_or("").trim();
+            let arg = arg.trim_matches('"');
+            if !arg.is_empty() {
+                v.push(format!("{tag}:{arg}"));
+            }
+            rest = after;
+        }
+    }
+    v
+}
+
+/// What a line declares: ("type", name) or ("member", name).
+fn declared(code: &str) -> Option<(&'static str, String)> {
+    let c = code.split(']').next_back().unwrap_or(code).trim();
+    let words: Vec<&str> = c.split_whitespace().collect();
+    if !words.iter().any(|w| matches!(*w, "public" | "protected")) {
+        return None;
+    }
+    for (i, w) in words.iter().enumerate() {
+        if matches!(*w, "class" | "struct" | "interface" | "enum" | "record") {
+            let n = words.get(i + 1).copied()?;
+            let n = if matches!(n, "struct" | "class") { words.get(i + 2).copied()? } else { n };
+            let name: String = n.chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_').collect();
+            return (!name.is_empty()).then_some(("type", name));
+        }
+        if *w == "delegate" {
+            break;
+        }
+    }
+    // a member: the identifier before '(' or before '{' / '=>' / '=' / ';'
+    let head = c.split(['(', '{', ';']).next().unwrap_or(c);
+    let head = head.split("=>").next().unwrap_or(head);
+    let head = head.split(" = ").next().unwrap_or(head).trim();
+    let last = head.split_whitespace().last()?;
+    let name: String = last.split('<').next().unwrap_or(last).chars().filter(|ch| ch.is_alphanumeric() || *ch == '_').collect();
+    if name.is_empty() || matches!(name.as_str(), "public" | "static" | "readonly" | "override" | "get" | "set" | "init") {
+        return None;
+    }
+    let name = if c.contains(" this[") { "this[]".to_string() } else { name };
+    Some(("member", name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn member_names() {
+        assert_eq!(member_name("static SetDefault(ActionKind kind, double multiplier) -> void"), "SetDefault");
+        assert_eq!(member_name("Amount { get; init; } -> ClientTransferAmount"), "Amount");
+        assert_eq!(member_name("const Max = 10 -> double"), "Max");
+        assert_eq!(member_name("static Changed -> Action<ActionSpeedChanged>?"), "Changed");
+        assert_eq!(member_name("ClientTransfer(EntityId Source, EntityId Target)"), "ClientTransfer");
+        assert_eq!(member_name("static Get<T>(EntityId e) -> T"), "Get");
+    }
+
+    #[test]
+    fn attributes_of_members_and_types() {
+        let src = r#"
+namespace Kiln;
+public static class Tasks
+{
+    public const string Capability = "tasks.pool";
+    [AnyThread, RequiresCapability(Capability)]
+    public static void Run(Action a) => X();
+    [Experimental("KILNX031")]
+    public static int Lab { get; }
+    public static void Plain() { }
+}
+[Experimental("KILNX031")]
+public sealed record LabThing(int A);
+public static class Other
+{
+    [RequiresCapability("mods.boot")]
+    public static void Boot() { }
+}
+"#;
+        let t = member_attrs_of(&[src.to_string()]);
+        assert!(t.contains("Tasks.Run\tcapability:tasks.pool\n"), "{t}");
+        assert!(t.contains("Tasks.Lab\texperimental:KILNX031\n"), "{t}");
+        assert!(t.contains("LabThing\texperimental:KILNX031\n"), "{t}");
+        assert!(t.contains("Other.Boot\tcapability:mods.boot\n"), "{t}");
+        assert!(!t.contains("Plain"), "{t}");
+    }
+
+    #[test]
+    fn history_keys() {
+        assert_eq!(history_key("static Kiln.ActionSpeed.SetDefault(Kiln.ActionKind kind, double multiplier) -> void").as_deref(), Some("ActionSpeed.SetDefault"));
+        assert_eq!(history_key("Kiln.ActionSpeedChanged.Kind.get -> Kiln.ActionKind").as_deref(), Some("ActionSpeedChanged.Kind"));
+        assert_eq!(history_key("const Kiln.ActionSpeed.Max = 10 -> double").as_deref(), Some("ActionSpeed.Max"));
+        assert_eq!(history_key("Kiln.ActionSpeed").as_deref(), Some("ActionSpeed"));
+        assert_eq!(history_key("kiln_api.h:KilnApi:log").as_deref(), Some("KilnApi.log"));
+        assert!(older("<=0.2.0-dev.26", "0.2.0-dev.31.30"));
+        assert!(!older("0.2.0-dev.31.30", "0.2.0-dev.29"));
+    }
+
+    #[test]
+    fn api_file_lines() {
+        let mut types = vec![];
+        parse_api_file("Combat.md", "# Combat (Kiln.Combat)\n\n## ActionSpeed `0.2.28` — Per-player speed.\n- `static SetDefault(ActionKind kind, double multiplier) -> void` — Sets this mod's multiplier.\n- `const Max = 10 -> double` `0.2.29` — The largest.\n\n## Kind — What.\nenum: A, B\n", &mut types);
+        assert_eq!(types.len(), 2);
+        assert_eq!(types[0].assembly, "Kiln.Combat");
+        assert_eq!(types[0].api.as_deref(), Some("0.2.28"));
+        assert_eq!(types[0].members[0].name, "SetDefault");
+        assert_eq!(types[0].members[1].api.as_deref(), Some("0.2.29"));
+        assert_eq!(types[1].enum_values.as_deref(), Some("A, B"));
+    }
+}
