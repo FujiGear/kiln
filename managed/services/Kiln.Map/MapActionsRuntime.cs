@@ -271,6 +271,7 @@ internal static class MapActionServer
 internal static class MapActionClient
 {
     internal const int TimeoutMs = 10_000;
+    private const string TimeoutReason = "no answer from the server";
     private static readonly ConcurrentDictionary<uint, (TaskCompletionSource<MapActionResult> Tcs, long At)> Pending = new();
     private static int _next;
 
@@ -288,12 +289,18 @@ internal static class MapActionClient
             // a hosted game: the server world is this process; the asker is the host's own player
             // (it waits like a network request: a step that never comes, or a mod that unloads first, fails it after 10 s)
             var tcs = new TaskCompletionSource<MapActionResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Pending[req] = (tcs, t.NowMs);
+            var sentAt = t.NowMs;
+            Pending[req] = (tcs, sentAt);
             var owner = MapActionServer.Find(mod, id)?.Owner;
             var from = new MapSender(t.LocalPlayer, "host", 0, null, true);
-            var sentAt = t.NowMs;  // the client's 10 s run from here, not from the server step that serves it
             t.PostServer(owner, () =>
             {
+                if (tcs.Task.IsCompleted) return;
+                if (t.NowMs - sentAt >= TimeoutMs)
+                {
+                    t.PostClient(() => OnAnswer(req, MapActionResult.Fail(TimeoutReason)));
+                    return;
+                }
                 MapActionServer.Serve(w, from, sentAt).ContinueWith(task =>
                 {
                     var r = task.IsCompletedSuccessfully ? task.Result : MapActionResult.Fail("the map action failed");
@@ -325,7 +332,7 @@ internal static class MapActionClient
     {
         foreach (var kv in Pending)
             if (now - kv.Value.At >= TimeoutMs && Pending.TryRemove(kv.Key, out var p))
-                p.Tcs.TrySetResult(MapActionResult.Fail("no answer from the server"));
+                p.Tcs.TrySetResult(MapActionResult.Fail(TimeoutReason));
     }
 
     /// <summary>The client world went: nothing will answer.</summary>

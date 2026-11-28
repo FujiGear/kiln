@@ -650,6 +650,27 @@ public sealed class ActionTests : MapTestBase
         T.Server.Clear();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AHostedActionDoesNotStartAfterItsClientDeadline(bool clientTicked)
+    {
+        T.IsHosting = true;
+        var calls = 0;
+        MapActions.Handle("act", MapPermission.AnyPlayer, _ =>
+        {
+            calls++;
+            return MapActionResult.Done();
+        });
+        var task = MapActions.Run("act", Click());
+        T.NowMs += MapActionClient.TimeoutMs;
+        if (clientTicked) MapActionClient.Expire(T.NowMs);
+        T.RunAll();
+        Assert.Equal(0, calls);
+        Assert.True(task.IsCompleted);
+        Assert.Equal("no answer from the server", (await task).Reason);
+    }
+
     [Fact]
     public void TheWireRoundTrips()
     {
