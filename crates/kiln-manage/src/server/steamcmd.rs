@@ -30,6 +30,18 @@ pub fn update(dir: &Path, progress: &mut dyn Progress) -> Result<Option<String>>
     Ok(if after != before { after } else { None })
 }
 
+/// (0.2.0-dev.31.31) The update before a supervised restart: `app_update` without `validate` (only what changed);
+/// returns the new build id when it changed. The server must be stopped.
+pub fn update_quick(dir: &Path, line: &mut dyn FnMut(&str)) -> Result<Option<String>> {
+    let before = buildid(dir);
+    app_update_with(dir, false, line)?;
+    if !dir.join(super::game::EXE).exists() {
+        return Err(Error::new(crate::ErrorCode::Io, format!("steamcmd reported success but {} is missing", dir.join(super::game::EXE).display())));
+    }
+    let after = buildid(dir);
+    Ok(if after != before { after } else { None })
+}
+
 /// `Update state (0x61) downloading, progress: 45.23 (...)` -> 0.4523
 pub fn parse_progress(line: &str) -> Option<f32> {
     let i = line.find("progress: ")? + "progress: ".len();
@@ -47,21 +59,91 @@ use std::process::Stdio;
 pub const APP_ID: &str = "2278520";
 
 pub fn steamcmd_args(dir: &Path) -> Vec<String> {
-    [
-        "+@sSteamCmdForcePlatformType",
-        "windows",
-        "+force_install_dir",
-        &dir.display().to_string(),
-        "+login",
-        "anonymous",
-        "+app_update",
-        APP_ID,
-        "validate",
-        "+quit",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect()
+    steamcmd_args_with(dir, true)
+}
+
+/// [`steamcmd_args`]; `validate: false` (the update before a restart) only downloads what changed, it does not check
+/// every file again.
+pub fn steamcmd_args_with(dir: &Path, validate: bool) -> Vec<String> {
+    let dir = dir.display().to_string();
+    let mut a = vec!["+@sSteamCmdForcePlatformType", "windows", "+force_install_dir", &dir, "+login", "anonymous", "+app_update", APP_ID];
+    if validate {
+        a.push("validate");
+    }
+    a.push("+quit");
+    a.into_iter().map(str::to_string).collect()
+}
+
+// ---- which SteamCMD (0.2.0-dev.31.31) -----------------------
+// The launcher's setting (Settings > Game & Kiln) or kilnctl's instance key `steamcmd`; never anything a web panel or a
+// server's own files say (that would let them make this machine run another program). Default: `steamcmd` on PATH.
+
+static PROGRAM: std::sync::RwLock<Option<std::path::PathBuf>> = std::sync::RwLock::new(None);
+
+/// Tests that change the process-wide program hold this.
+#[cfg(test)]
+pub(crate) static PROGRAM_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The SteamCMD this process runs from now on (None: `steamcmd` on PATH). The caller checked it ([`check_program`]).
+pub fn set_program(p: Option<std::path::PathBuf>) {
+    *PROGRAM.write().unwrap_or_else(|e| e.into_inner()) = p;
+}
+
+/// The program [`app_update`] runs.
+pub fn program() -> std::path::PathBuf {
+    PROGRAM.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| "steamcmd".into())
+}
+
+/// The program in words (the supervisor's state file, logs): its path, or `steamcmd (PATH)`.
+pub fn program_label() -> String {
+    match PROGRAM.read().unwrap_or_else(|e| e.into_inner()).as_deref() {
+        Some(p) => p.display().to_string(),
+        None => "steamcmd (PATH)".into(),
+    }
+}
+
+/// The SteamCMD file names allowed on `windows` or not: `steamcmd.exe` there; `steamcmd.sh` or `steamcmd` elsewhere
+/// (the Windows SteamCMD is refused off Windows: it would run under Wine). Pure, so both are tested everywhere.
+pub fn program_name_ok(name: &str, windows: bool) -> std::result::Result<(), String> {
+    let l = name.to_ascii_lowercase();
+    if windows {
+        return if l == "steamcmd.exe" { Ok(()) } else { Err(format!("{name} is not SteamCMD: pick steamcmd.exe")) };
+    }
+    match l.as_str() {
+        "steamcmd" | "steamcmd.sh" => Ok(()),
+        "steamcmd.exe" => Err("steamcmd.exe is the Windows SteamCMD: on Linux pick steamcmd.sh (from Valve's steamcmd_linux.tar.gz) or the steamcmd your distribution installs".into()),
+        _ => Err(format!("{name} is not SteamCMD: pick steamcmd.sh or steamcmd")),
+    }
+}
+
+/// Checks a SteamCMD location typed in a setting: an absolute path to the program, or to the folder that holds it
+/// (then the program in it); it must exist, be named like SteamCMD ([`program_name_ok`]) and, off Windows, be
+/// executable. Nothing is run. Returns the program's path.
+pub fn check_program(input: &str) -> Result<std::path::PathBuf> {
+    let windows = cfg!(windows);
+    let t = input.trim();
+    if t.is_empty() {
+        return Err(Error::invalid("the SteamCMD location is empty (clear the setting to use steamcmd on PATH)"));
+    }
+    let p = std::path::PathBuf::from(t);
+    if !p.is_absolute() {
+        return Err(Error::invalid(format!("{t} is not an absolute path")));
+    }
+    let md = std::fs::metadata(&p).map_err(|_| Error::not_found(format!("nothing at {t}")))?;
+    let file = if md.is_dir() {
+        let names: &[&str] = if windows { &["steamcmd.exe"] } else { &["steamcmd.sh", "steamcmd"] };
+        names.iter().map(|n| p.join(n)).find(|c| c.is_file()).ok_or_else(|| {
+            Error::not_found(format!("{t} has no {}", names.join(" or ")))
+        })?
+    } else {
+        p
+    };
+    let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    program_name_ok(&name, windows).map_err(Error::invalid)?;
+    if !windows && !crate::util::is_executable(&file) {
+        return Err(Error::new(ErrorCode::Permission, format!("{} is not executable (chmod +x it)", file.display())));
+    }
+    Ok(file)
 }
 
 /// Drops ANSI escape sequences (SteamCMD colours its output even into a pipe).
@@ -93,14 +175,20 @@ pub fn is_success(line: &str) -> bool {
 /// Installs or validates the server in `dir`; `line` receives the command line first (`steamcmd <args>`), then every
 /// line SteamCMD prints (ANSI codes stripped).
 pub fn app_update(dir: &Path, line: &mut dyn FnMut(&str)) -> Result<()> {
-    let args = steamcmd_args(dir);
-    line(&format!("steamcmd {}", args.join(" ")));
-    let mut child = crate::hostenv::command("steamcmd")
+    app_update_with(dir, true, line)
+}
+
+/// [`app_update`], with or without `validate`.
+pub fn app_update_with(dir: &Path, validate: bool, line: &mut dyn FnMut(&str)) -> Result<()> {
+    let args = steamcmd_args_with(dir, validate);
+    let prog = program();
+    line(&format!("{} {}", prog.display(), args.join(" ")));
+    let mut child = crate::hostenv::command(&prog)
         .args(&args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
-        .map_err(|e| Error::new(ErrorCode::NotFound, format!("starting steamcmd (is it installed and on PATH?): {e}")))?;
+        .map_err(|e| Error::new(ErrorCode::NotFound, format!("starting {} (is it installed? set its location in the settings): {e}", program_label())))?;
     let mut ok = false;
     let mut last_error = None;
     let out = child.stdout.take().ok_or_else(|| Error::new(ErrorCode::Internal, "steamcmd stdout"))?;

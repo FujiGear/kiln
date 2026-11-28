@@ -52,6 +52,7 @@ required.
 | `[kiln] build` | `<source>/native/build` | Kiln build output (`KILN_OUT`) that `deploy` lays out |
 | `[kiln] policy` | `"verified-only"` | Written to `kiln/kiln.json` on deploy; `"any"` for labs |
 | `[kiln] samples` | `false` | Also deploy the sample mod and native plugin |
+| `steamcmd` | none | (0.2.0-dev.31.31) The SteamCMD for `install`, `update` and the update before a restart: an absolute path (or `~/...`) to steamcmd.sh / steamcmd, or the folder that holds it; checked (never run) when kilnctl reads the file; none: `steamcmd` on PATH. Put it above `[kiln]` and `[env]` |
 | `[env]` | empty | Extra variables for every Wine call (`WINEDEBUG`, `KILN_DISABLE = "1"`, ...) |
 
 Refused at load time: relative paths, `dir == prefix`, a `dir`/`prefix` inside a Steam client library
@@ -82,6 +83,7 @@ runtime opens assemblies through it, and every managed load then fails with `0x8
 | `stop <name> [--timeout S]` | If `kiln@<name>` is active: `systemctl --user stop` (so `Restart=on-failure` does not bring it back). Otherwise SIGINT to the server, wait up to `stop_timeout`, `wineserver -w`. Reports whether a save was written during the stop. On timeout: SIGKILL + `wineserver -k`, exit 1 |
 | `status <name>` | Install/build id, prefix, wine version, pid, uptime, world state (last `Switching state` line), UDP bound, ntsync in use (an fd on `/dev/ntsync`), unit state, Kiln policy and its build line from `kiln.log`, the registry edits that wait for a restart (since 0.2.0-dev.31.17: `registry  2 registry edits wait for a restart: <mod> balance.levelCap, ...` from `kiln/state/registry.json`'s `RestartRequired` rows, `kiln_manage::registry_restart`), save, backups. Exit 0 running, 3 stopped |
 | `logs <name> [-n N] [-f] [--kiln\|--run]` | Game log (CRs stripped), `kiln/logs/kiln.log`, or the detached runner's output |
+| `supervise <server folder> [--steamcmd PATH]` | (0.2.0-dev.31.31, Windows) A plain dedicated server's supervisor: starts the server without a window, then starts it again after a restart Kiln.Admin asked for or a crash, with the backoff and limit of its `kiln/data/kiln-admin/supervisor.json`, SteamCMD first when asked; Ctrl-C stops the server with its save. On Linux the unit `kiln@<name>` does this. [launcher/servers.md](launcher/servers.md) "Supervision" (and the Task Scheduler entry) |
 | `backup <name>` | `tar -czf <backup_dir>/<name>-savegame-<UTC stamp>.tar.gz` of the save folder (`saveDirectory`). While the server runs, a tar that sees the save change (GNU tar exit 1) is retried up to 3 times |
 | `update <name> [--no-start] [--timeout S]` | Stop (if running; remembers whether systemd ran it), back up, `steamcmd ... validate`, then `tools/sigport/sigdb_check.py` on the new exe with the deployed definitions: build id and exe sha256 before/after, symbols/constants that fail, features on and OFF, and what the policy does with this build. Starts again the same way it was running. On a new build without a verified record (Kiln deployed): `sigport port` from the cached old exe, the lab gate, and the verified record only when the port is complete, the definitions need no change and the gate is green, then the registry proof (docs/kiln/sigport.md). `--dry-run [--new-exe E] [--old E]`, `--no-port`, `--no-gate`, `--no-mark` |
 | `port <name> [--old E] [--new E] [--defs T] [--no-gate] [--mark]` | Port the symbols to the instance's exe and boot the lab gate; `--mark` writes the record on green |
@@ -212,6 +214,13 @@ start (adds `gameSettings`). kilnctl never edits an existing file; change the po
   that restarts anyway (`SuccessExitStatus=75`, `RestartForceExitStatus=75`, below). Any other marker (another run's, an old one, not JSON) is deleted and changes nothing; one left
   from an earlier run is also deleted before the server starts. Admin protocol: docs/kiln/launcher/admin-protocol.md
   section 11.
+- **The update before a restart (0.2.0-dev.31.31).** When the marker says `"update": true` (`server_restart {update:
+  true}`, a Kilnwarden restart schedule's "Update the game first") or `kiln/data/kiln-admin/supervisor.json` says
+  `updateOnRestart`, `run` runs SteamCMD (`app_update 2278520` without `validate`, the instance's `steamcmd`) after the
+  server has exited and before its exit 75; a failed update is logged and the unit starts the build there. Unlike
+  `kilnctl update` it does not port Kiln's symbols or boot the lab gate. As a unit's main process `run` also writes
+  `kiln/data/kiln-admin/supervisor-state.json` (`via: "kilnctl"`, the run, the last exit and update) for admin tools;
+  crash restarts stay systemd's (below), `supervisor.json`'s crash-restart numbers are not used here.
 
 ## systemd (user units)
 Files in `runner/systemd/`:

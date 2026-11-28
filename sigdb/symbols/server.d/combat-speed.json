@@ -118,7 +118,7 @@
       "comment": "CATT site 15 (sampler, not used yet). ColliderSystem's shape cast (physics object at +0x1A0): (system, impact, source actor, shape type, ShapeRef*, PosePair*).",
       "find": [
         {
-          "pattern": "48 83 EC 48 48 8B 89 A0 01 00 00 48 85 C9 74 ?? 48 8B 44 24 70 0F 10 00 48 8B 44 24 78 48 89 44 24 28"
+          "pattern": "48 83 EC 48 48 8B 89 {speed/cast.physics:d32} 48 85 C9 74 ?? 48 8B 44 24 70 0F 10 00 48 8B 44 24 78 48 89 44 24 28"
         }
       ]
     },
@@ -146,6 +146,78 @@
           "pattern": "80 3D ?? ?? ?? ?? 00 0F 94 C0 C3 CC CC CC CC"
         }
       ]
+    },
+    "@speed/HandSlots.buffer": {
+      "comment": "server_update_animation_graph_slots_2 stores the finished slot mask into the row's ServerAnimationGraphSlotComponent (the pointer at [rsp + hand.buffer]) right before the site: the component the HandSlots link reads",
+      "find": [
+        {
+          "pattern": "48 8B 44 24 {speed/hand.buffer:d8} 48 89 18 41 B8 50 00 00 00 48 8D 54 24 30 49 8B CF E8"
+        }
+      ]
+    },
+    "@speed/HandSlots.layout": {
+      "comment": "the same program writes the root origin (WorldPosition, 24 bytes) at component + hand.origin and each converted float3x4 slot at + hand.slots + i * hand.stride, i < hand.end / hand.stride (36, keen::AttachmentSlot's Count)",
+      "find": [
+        {
+          "pattern": "0F 11 70 {speed/hand.origin:d8} F2 0F 11 78 18 0F 1F 40 00 49 8B 06 40 0F B6 CE 48 0F A3 C8"
+        }
+      ]
+    },
+    "@speed/HandSlots.slots": {
+      "comment": "the slot loop's store and stride: 48-byte float3x4 entries from component + hand.slots, 0x6C0 bytes in all",
+      "find": [
+        {
+          "pattern": "0F 11 44 03 {speed/hand.slots:d8} 0F 10 45 00 0F 11 4C 03 30 0F 11 44 03 40 48 FF C6 48 83 C7 40 48 83 C3 {speed/hand.stride:d8} 48 81 FB {speed/hand.end:d32}"
+        }
+      ]
+    },
+    "@speed/Collider.frame": {
+      "comment": "sequence_event_collider's row loop: the SequenceEventCollider pointer at [rbp + col.event] (sequenceId +0, subSequenceId +4, eventGuid +8: the lookup's arguments), the ActionSequenceRegistry at [rbp + 8], the event lookup speed/EventData, the Collider at [rbp + col.collider], and r14 = event + event.colliders (the event's BlobArray of collider shapes: rel offset +0, count +4) as both collider calls receive it",
+      "find": [
+        {
+          "pattern": "48 8B 55 {speed/col.event:d8} 4C 8D 4C 24 50 48 8B 4D 08 0F 10 42 08 44 0F B6 42 04 8B 12 0F 29 44 24 50 E8 {speed/EventData:rel32} 48 8B 5D {speed/col.collider:d8} 48 85 C0 0F 84 ?? ?? ?? ?? 4C 8D B0 {speed/event.colliders:d32}"
+        }
+      ]
+    },
+    "@speed/EventWindow": {
+      "comment": "the sequence's event selector (server 0x34620, client the same body): an event's data starts at its entry + 4 + rel; it reads the start time at data + 0 and the duration at entry + event.duration_entry (= data + 8), and an event is active while start < span end and start + duration >= span start",
+      "find": [
+        {
+          "pattern": "49 8D 0C 28 48 03 CA 49 8D 04 28 48 83 C2 {speed/event.duration_entry:d8} 48 03 D0 48 8B 49 04 48 3B CB"
+        }
+      ]
+    },
+    "@speed/EventSlot": {
+      "comment": "the impact spawner's attachment: for the slot mode it copies the event's AttachmentSlot byte at event + event.slot into the spawned attachment",
+      "find": [
+        {
+          "pattern": "41 0F B6 86 {speed/event.slot:d32} 41 88 47 50 48 8B 46 78 48 85 C0 75 04"
+        }
+      ]
+    },
+    "@speed/CastShape.list": {
+      "comment": "the shape cast's contact writer: the physics object's collision event list (ptr +0, count +8, capacity +0x10, grow callback +0x18; the ContactWriter pattern) is at physics + cast.list; impact_prepare reads the same list",
+      "find": [
+        {
+          "pattern": "49 81 C5 {speed/cast.list:d32} 45 8B F8 0F 1F 44 00 00 49 8B 55 08"
+        }
+      ]
+    },
+    "@speed/CastShape.box": {
+      "comment": "the shape cast's dispatch by shape type: cast.box is the box shape's type hash (the 0x60-byte box the sampler casts)",
+      "find": [
+        {
+          "pattern": "81 FE 49 AA 49 5C 0F 84 ?? ?? ?? ?? 81 FE {speed/cast.box:d32} 0F 84"
+        }
+      ]
+    },
+    "@speed/ImpactContacts.ready": {
+      "comment": "the impact preparation before site 17: the impact entity (world/CurrentEntityId) at [rbp + impact.entity]; when bit 0 of impact + impact.flags is set and bit 0 of impact + impact.done is clear it rebuilds the contact stream at impact + impact.stream (the list layout of ContactWriter) from the collision event list, by entity A or B, query 0, each unordered pair once",
+      "find": [
+        {
+          "pattern": "48 8D 55 {speed/impact.entity:d8} E8 {world/CurrentEntityId:rel32} 49 8B 0C 24 48 8D 55 ?? E8 ?? ?? ?? ?? F6 86 {speed/impact.flags:d32} 01 0F 84 ?? ?? ?? ?? F6 86 {speed/impact.done:d32} 01 0F 85 ?? ?? ?? ?? 48 8D 9E {speed/impact.stream:d32} 48 83 3B 00"
+        }
+      ]
     }
   },
   "constants": {
@@ -163,6 +235,57 @@
     },
     "speed/seq.modrm": {
       "value": 134
+    },
+    "speed/hand.buffer": {
+      "value": 72
+    },
+    "speed/hand.origin": {
+      "value": 8
+    },
+    "speed/hand.slots": {
+      "value": 32
+    },
+    "speed/hand.stride": {
+      "value": 48
+    },
+    "speed/hand.end": {
+      "value": 1728
+    },
+    "speed/col.event": {
+      "value": 208
+    },
+    "speed/col.collider": {
+      "value": 216
+    },
+    "speed/event.colliders": {
+      "value": 412
+    },
+    "speed/event.duration_entry": {
+      "value": 12
+    },
+    "speed/event.slot": {
+      "value": 145
+    },
+    "speed/cast.list": {
+      "value": 1496
+    },
+    "speed/cast.physics": {
+      "value": 416
+    },
+    "speed/cast.box": {
+      "value": 2283097140
+    },
+    "speed/impact.entity": {
+      "value": 151
+    },
+    "speed/impact.flags": {
+      "value": 499
+    },
+    "speed/impact.done": {
+      "value": 500
+    },
+    "speed/impact.stream": {
+      "value": 192
     }
   },
   "features": {
@@ -199,7 +322,7 @@
       ]
     },
     "combat.melee_sampling": {
-      "comment": "the high-speed melee contact sampler's sites, resolved and tracked by sigport; kiln.combat.speed does not hook them in this release (its capability says so)",
+      "comment": "kiln.combat.speed's melee contact sampler (docs/re/action-speed.md, sites 11-18): links on the hand slots, the collider calls, the contact writer and the impact preparation, calls of SlotToWorld, CastShape and the backend getter; every frame and layout constant is a fixed value the captures must equal",
       "symbols": [
         "speed/HandSlots",
         "speed/SlotToWorld",
@@ -209,7 +332,37 @@
         "speed/ContactWriter",
         "speed/ImpactContacts",
         "speed/CollisionBackend",
-        "world/IterNext"
+        "world/IterNext",
+        "@speed/HandSlots.buffer",
+        "@speed/HandSlots.layout",
+        "@speed/HandSlots.slots",
+        "@speed/Collider.frame",
+        "@speed/EventWindow",
+        "@speed/EventSlot",
+        "@speed/CastShape.list",
+        "@speed/CastShape.box",
+        "@speed/ImpactContacts.ready",
+        "speed/EventData",
+        "world/CurrentEntityId"
+      ],
+      "constants": [
+        "speed/cast.box",
+        "speed/cast.list",
+        "speed/cast.physics",
+        "speed/col.collider",
+        "speed/col.event",
+        "speed/event.colliders",
+        "speed/event.duration_entry",
+        "speed/event.slot",
+        "speed/hand.buffer",
+        "speed/hand.end",
+        "speed/hand.origin",
+        "speed/hand.slots",
+        "speed/hand.stride",
+        "speed/impact.done",
+        "speed/impact.entity",
+        "speed/impact.flags",
+        "speed/impact.stream"
       ]
     }
   }

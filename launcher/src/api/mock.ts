@@ -19,7 +19,8 @@ import { serverMockHandlers, webPanelMockHooks } from "../pages/servers/mockServ
 import { updateMockHandlers } from "./mockUpdate";
 import { deckMockHandlers } from "../deck/mockDeck";
 import { nexusMockHandlers, NEXUS_MOCK_ENABLED } from "./mockNexus";
-import { webPanelModMockHooks } from "../pages/servers/mockServers";
+import { serverModsMockHooks, webPanelModMockHooks } from "../pages/servers/mockServers";
+import type { ServerAddItem, ServerAddPlan, ServerAddResult } from "./commands";
 import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
 import { updatesMockHandlers } from "./mockUpdates";
@@ -1347,7 +1348,21 @@ const handlers: Record<string, Handler> = {
   app_desktop_set: (a) => (desktop = { ...desktop, on: !!a.on, installed: !!a.on, foreign: false }),
   app_locales: () => ({ dir: `${mockDataDir()}/locales`, files: [], errors: [] }),
   app_settings_get: () => settings,
-  app_settings_set: (a) => (settings = { ...(a.settings as LauncherSettings) }),
+  // the SteamCMD location as kiln_manage::server::steamcmd::check_program answers (an absolute path to steamcmd.exe,
+  // steamcmd.sh or steamcmd, or the folder that holds steamcmd.sh: kept as that program); empty: steamcmd on PATH
+  app_settings_set: (a) => {
+    const next = { ...(a.settings as LauncherSettings) };
+    const p = next.steamcmdPath?.trim();
+    if (!p) next.steamcmdPath = undefined;
+    else {
+      if (!/^(\/|[A-Za-z]:[\\/])/.test(p)) reject("invalid_argument", `${p} is not an absolute path`);
+      const name = p.split(/[\\/]/).pop() ?? "";
+      if (!/\./.test(name)) next.steamcmdPath = /^steamcmd$/i.test(name) ? p : `${p.replace(/[\\/]+$/, "")}/steamcmd.sh`;
+      else if (/^steamcmd\.(sh|exe)$/i.test(name)) next.steamcmdPath = p;
+      else reject("invalid_argument", `${name} is not SteamCMD: pick steamcmd.sh or steamcmd`);
+    }
+    return (settings = next);
+  },
   app_open_path: (a) => { openedPaths.push(S(a.path)); return null; },
   app_open_url: (a) => { if (!S(a.url).startsWith("https://")) reject("refused", "Only https links open."); openedUrls.push(S(a.url)); return null; },
   // the Discord app is "installed" with ?discordapp=1 (kiln_manage::community::open: the app link, else the web link)
@@ -2080,6 +2095,45 @@ const handlers: Record<string, Handler> = {
     ], () => ({ name, created: now(), bytes: 412_000, source: "kilnctl" }));
   },
   admin_sessions: () => [],
+  // (0.2.0-dev.31.31) a drop on the server's Mods page (kiln_manage::server::add): the Library's import, then where
+  // each mod goes in the server folder; the install puts the confirmed ones in
+  server_mods_plan: (a) => {
+    const rec = srvOf(a);
+    if (rec.inst.kind === "remote") reject("unsupported", `${rec.inst.id} is a remote server`);
+    const paths = (a.paths as string[]) ?? [];
+    if (!paths.length) reject("invalid_argument", "Nothing to add.");
+    return startTask("server_mods_plan", paths.length === 1 ? `Read ${paths[0].split(/[\\/]/).pop()}` : `Read ${paths.length} items`,
+      ["Reading", "Hashing", "Detecting"], (): ServerAddPlan => {
+        const modpacks = paths.filter((p) => /modpack/i.test(p));
+        const report = importPaths(paths.filter((p) => !modpacks.includes(p)));
+        const running = rec.status.state === "running";
+        const seen = new Set<string>();
+        const refs = [...report.imported, ...report.existing].filter((r) => !seen.has(`${r.kind}:${r.id}`) && !!seen.add(`${r.kind}:${r.id}`));
+        return {
+          items: refs.map((r) => serverAddItem(r, running)), running, notes: [],
+          skipped: [...modpacks.map((path) => ({ path, reason: "A modpack is for players' launchers: build this server's modpack on its Modpack page." })), ...report.skipped],
+        };
+      }, 250);
+  },
+  server_mods_add: (a) => {
+    const rec = srvOf(a);
+    if (rec.inst.kind === "remote") reject("unsupported", `${rec.inst.id} is a remote server`);
+    const refs = (a.entries as LibraryRef[]) ?? [];
+    if (!refs.length) reject("invalid_argument", "Nothing to add.");
+    return startTask("server_mods_add", `Adding mods to ${rec.inst.id}`, ["Checking the Library entries", "Copying", "Writing markers"], (): ServerAddResult => {
+      const running = rec.status.state === "running";
+      const items = refs.map((r) => serverAddItem(r, running));
+      const refused = items.filter((i) => i.action === "refused");
+      if (refused.length) reject("refused", `${refused.length} mod(s) can't go on this server: ${refused.map((i) => `${i.name}: ${i.reason}`).join("; ")}`);
+      const stop = items.filter((i) => i.live === "stop");
+      if (stop.length) reject("game_running", `Stop the server first: ${stop.map((i) => i.name).join(", ")} can't change while it runs.`);
+      serverModsMockHooks.put(items.filter((i) => i.action === "new" || i.action === "update").map((i) => ({
+        id: i.entry.id, version: i.entry.version, folder: i.entry.id, enabled: !i.staysOff, source: i.entry, clients: i.clients,
+        state: i.live === "hot" ? "loaded" : null, kind: i.entry.kind,
+      })));
+      return { items, mods: serverModsMockHooks.list() as unknown as ServerAddResult["mods"], live: running && items.some((i) => i.live === "hot") };
+    }, 300);
+  },
   ...serverMockHandlers,
   // the server's own name and slots (?servers=3: each server's)
   server_query: (a) => {
@@ -2393,6 +2447,34 @@ function detect(path: string): Detected {
   if (lower.includes("native")) return { kind: "native", path, id: base, version, name, reason: "native.json", items: [] };
   if (lower.endsWith(".zip") || !lower.includes(".")) return { kind: "kiln", path, id: base, version, name, reason: "kiln.mod.json", items: [] };
   return { kind: "unknown", path, id: null, version: null, name, reason: "No kiln.mod.json, native.json, emf.json or DLL", items: [] };
+}
+
+/** Where a server folder keeps each kind (kiln_manage::server::control::root, engine_mods::server_root). */
+const SERVER_ROOTS: Partial<Record<string, string>> = {
+  kiln: "kiln/mods", native: "kiln/native", eml: "kiln/eml/mods", shroudforge: "mods", set: "shrouded_engine_tweaks/mods",
+  enshwick: "mods", flame: "mods", shroudtopia: "mods", greeneye: "greeneye", shroudlink: "shroudlink_mods", ember: "ember/mods",
+};
+/** One mod of a server drop (kiln_manage::server::add::plan_one) against the mock server's mods. */
+function serverAddItem(ref: LibraryRef, running: boolean): ServerAddItem {
+  const e = library.find((l) => l.kind === ref.kind && l.id === ref.id);
+  const v = e?.versions.find((x) => x.hash === ref.hash) ?? e?.versions.find((x) => x.version === ref.version);
+  const item: ServerAddItem = { entry: ref, name: e?.name ?? ref.id, action: "refused", to: null, side: v?.side ?? null, clients: v?.clients ?? null };
+  const root = SERVER_ROOTS[ref.kind];
+  if (!root) {
+    const reason = ref.kind === "plugin" ? "Kiln plugin DLLs are not placed on servers from here." : ref.kind === "emf" ? "EMF mods are not placed on servers from here."
+      : ref.kind === "dllmod" ? "A package for Enshrouded ModLoader, which runs in the game client only: a dedicated server does not load it." : `${ref.kind} mods are not placed on servers.`;
+    return { ...item, reason, clientOnly: ref.kind === "dllmod", profileEntry: ref.kind === "dllmod" ? ref : null };
+  }
+  if (item.side === "client") return { ...item, clientOnly: true, profileEntry: ref, reason: "Made for the game client only: a dedicated server does not run it." };
+  const to = `${root}/${ref.id}`;
+  const cur = (serverModsMockHooks.list() as { id: string; folder: string; kind?: string | null; enabled: boolean; version: string | null; source: LibraryRef | null }[])
+    .find((m) => m.folder === ref.id && (m.kind ?? "kiln") === ref.kind);
+  if (cur && !cur.source) return { ...item, to, reason: `A folder put there by hand has this name (${to}): remove or rename it first.` };
+  const action: ServerAddItem["action"] = !cur ? "new" : cur.source!.hash === ref.hash ? "same" : "update";
+  const staysOff = !!cur && !cur.enabled;
+  const engine = !["kiln", "native", "plugin", "emf"].includes(ref.kind);
+  const live: ServerAddItem["live"] = !running || action === "same" ? null : engine ? "stop" : staysOff ? null : ref.kind === "kiln" ? "hot" : action === "new" ? "restart" : "stop";
+  return { ...item, to, action, replaces: action === "update" ? cur!.version : null, staysOff, live, profileEntry: item.clients === "mod" ? ref : null };
 }
 
 function importPaths(paths: string[]): ImportReport {

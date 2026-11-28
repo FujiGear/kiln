@@ -40,9 +40,12 @@ public sealed record ActionSpeedStatus(bool Sequence, bool Graph, bool BowTiming
 /// choice, and nothing changes in a game until a mod sets a value.</para>
 /// <para>What is classified: a player's light and heavy melee attacks (a melee weapon's Primary and Heavy triggers),
 /// tool swings, and bow shots (a ranged weapon's Primary trigger while the player's ranged weapon is a bow; staffs and
-/// wands keep their timing). Blocks, dodges, spells, eating and everything else keep the game's timing. In this release
-/// <see cref="ActionSpeedStatus.MeleeSampling"/> is false: Kiln samples nothing between frames, so at high melee rates a
-/// hit lands where the game's own frames find it.</para>
+/// wands keep their timing). Blocks, dodges, spells, eating and everything else keep the game's timing.</para>
+/// <para>Melee sampling (since 0.2.0-dev.31.31): while a player's effective melee multiplier is above
+/// <see cref="MeleeSamplingAbove"/>, the authority casts the game's own box collider of the swing at up to ten poses between
+/// two server frames and hands what it touches to the original impact before damage. A server admin can switch it off
+/// with <c>kiln/config/combat.json</c> <c>{"meleeSampling": false}</c>; <see cref="ActionSpeedStatus.MeleeSampling"/> then
+/// says false and <see cref="ActionSpeedStatus.Reason"/> says why.</para>
 /// <para>Where it applies: the server world (a dedicated server or a host) for every player; a joined client with Kiln
 /// applies the server's rates to its own player's prediction and presentation (other players look as the server sends
 /// them). A client on an older Kiln sees server-timed results.</para>

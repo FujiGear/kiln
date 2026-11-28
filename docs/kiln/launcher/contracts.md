@@ -1502,6 +1502,8 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | server | `server_settings_set` | serverId, values: unknown | `ServerSettings` |
 | server | `server_mods` | serverId | `ServerMod[]` |
 | server | `server_mods_sync` | serverId, mods: LibraryRef[] | `TaskId` -> `ServerMod[]` |
+| server | `server_mods_plan` | serverId, paths: string[] | `TaskId` -> `ServerAddPlan` {items: `ServerAddItem` {entry: LibraryRef, name, action: 'new'\|'update'\|'same'\|'refused', to: string \| null (relative to the server folder), replaces?, reason?, clientOnly?, side, clients, staysOff?, live?: 'hot'\|'restart'\|'stop', profileEntry?: LibraryRef}[], skipped: {path, reason}[], notes: string[], running} (imports the drop into the Library; the server folder does not change; remote: unsupported; [servers.md](servers.md) "mods") |
+| server | `server_mods_add` | serverId, entries: LibraryRef[] | `TaskId` -> `ServerAddResult` {items: ServerAddItem[], mods: ServerMod[], live: boolean} (refused as a whole: `refused` when an entry can't go on the server, `game_running` when one must not change while it runs, `invalid_argument` for an empty list or a mod twice) |
 | server | `server_mod_enable` | serverId, folder: string, enabled: boolean | null |
 | server | `server_backups` | serverId | `ServerBackup[]` |
 | server | `server_backup_create` | serverId | `TaskId` -> `ServerBackup` |
@@ -1653,7 +1655,11 @@ launcher before dev.29 drops the field when it saves its settings, and dev.29 th
 "Rolling back an update"), language?: string (dev.29: the launcher's language, "system" or absent = the system's,
 else a tag such as "zh-CN"; [translating.md](../translating.md)), preview?: string[] (dev.29: previews of unfinished
 features by name, set by hand with the launcher closed and kept by every save; none is used in 0.2.0-dev.29.18 (the
-upscaler files are out of preview); left out while empty)}` (`checkUpdates`, never used, is gone;
+upscaler files are out of preview); left out while empty), steamcmdPath?: string (0.2.0-dev.31.31: Settings > Game & Kiln >
+SteamCMD, the SteamCMD that installs and updates the dedicated servers; `app_settings_set` checks it without running it
+(`kiln_manage::server::steamcmd::check_program`: an absolute path to steamcmd.exe on Windows, steamcmd.sh or steamcmd
+elsewhere, or the folder that holds it, kept as the program's path) and refuses anything else; absent: `steamcmd` on
+PATH; [servers.md](servers.md) "Supervision")}` (`checkUpdates`, never used, is gone;
 readers ignore it), `UpdateStatus` (`launcher/src-tauri/src/selfupdate/mod.rs`; [releasing.md](releasing.md); `distribution`
 "direct", or in the Nexus build "nexus" with `phase: "disabled"`, `commands/update.rs`),
 `Task {id, kind (the command), title, state: 'queued'|'running'|'done'|'failed'|'canceled', progress: number|null,

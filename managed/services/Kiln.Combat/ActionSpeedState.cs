@@ -123,11 +123,12 @@ internal static unsafe class ActionSpeedState
         var bow = wraps && (v.Parts & SpeedNative.Bow) != 0;
         var client = global::Kiln.Mods.Side == ModSide.Client;
         var prediction = client && seq && (v.Parts & SpeedNative.Prediction) != 0 && (v.Parts & SpeedNative.Presentation) != 0;
+        var sampling = seq && (v.Parts & SpeedNative.Sampling) != 0;
         var reasons = new List<string>();
         var detail = SpeedNative.Detail(v);
         if (detail.Length > 0) reasons.Add(detail);
         if (!client) reasons.Add("a dedicated server has no prediction: its rates go to joined clients, which apply them there");
-        return new ActionSpeedStatus(seq, graph, bow, false, prediction, reasons.Count == 0 ? null : string.Join("; ", reasons));
+        return new ActionSpeedStatus(seq, graph, bow, sampling, prediction, reasons.Count == 0 ? null : string.Join("; ", reasons));
     }
 
     // ---- writes (server or host, tick thread) ----

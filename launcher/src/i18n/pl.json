@@ -2424,6 +2424,60 @@
       "from": "{description} Od {owner}.",
       "noDescription": "Brak opisu.",
       "needs": "Wymaga {node} {permission}"
+    },
+    "addMods": {
+      "add": "Dodaj mody",
+      "addHint": "Wybierz archiwa modów lub pliki DLL dla tego serwera",
+      "dropHint": "Upuść archiwa modów, foldery lub pliki DLL w dowolnym miejscu tej strony, aby dodać je do {name}. Zobaczysz, gdzie trafi każdy z nich, zanim cokolwiek się zmieni.",
+      "veilWord": "Upuść, aby dodać",
+      "veilHint": "do folderu {name}",
+      "veilRemote": "Ten serwer jest na innym komputerze",
+      "title": "Dodaj mody do {name}",
+      "intro": "Kiln odczytuje każdy plik tak jak po upuszczeniu na okno i pokazuje, gdzie trafi w folderze serwera. Nic się nie zmieni, dopóki nie zainstalujesz.",
+      "reading": "Odczytywanie plików.",
+      "cantRead": "Nie udało się odczytać plików",
+      "planLabel": "Co gdzie trafi",
+      "new": "Nowy",
+      "update": "Aktualizacja",
+      "same": "Już jest",
+      "refused": "Nie może tu trafić",
+      "replaces": "Zastępuje {version}.",
+      "staysOff": "Pozostaje wyłączony, jak kopia na serwerze.",
+      "itemHot": "Ładuje się od razu do działającego serwera.",
+      "itemRestart": "Ładuje się przy następnym starcie.",
+      "itemStop": "Wymaga zatrzymanego serwera.",
+      "nothing": "Nic do zainstalowania na serwerze: każdy mod już tam jest albo nie może tam trafić.",
+      "stopTitle": "Najpierw zatrzymaj serwer",
+      "stopText": "{names} nie może się zmienić, gdy serwer działa. Instalacja go zatrzyma, umieści mody i uruchomi go ponownie.",
+      "runningTitle": "Serwer działa",
+      "restartText": "Nowe mody natywne ładują się przy jego następnym starcie: uruchom go ponownie po instalacji.",
+      "hotText": "Kiln od razu ładuje do niego mody Kiln.",
+      "profileTitle": "Twój profil",
+      "profileAlso": "Dodaj też {name} do {profile}",
+      "profileAlsoHint": "Gracze potrzebują tego moda, aby dołączyć, ty też.",
+      "profileInstead": "Dodaj {name} do {profile} zamiast tego",
+      "profileInsteadHint": "Tylko gra uruchamia ten mod.",
+      "noProfile": "Wczytaj profil w Graj, aby dodać do niego stąd mody potrzebne graczom.",
+      "profileOnly": "Dodaj do mojego profilu",
+      "installCount": "Zainstaluj ({count})",
+      "stopInstall": "Zatrzymaj, zainstaluj, uruchom ponownie",
+      "leftOut": "Pominięte i uwagi ({count})",
+      "added": "Dodano do {name}: {mods}",
+      "addedHot": "Załadowano do działającego serwera.",
+      "addedRestart": "Załadują się przy następnym starcie: uruchom serwer ponownie, aby załadować je teraz.",
+      "addedNext": "Załadują się przy następnym starcie.",
+      "restart": "Uruchom ponownie",
+      "failed": "Nie dodano modów",
+      "profileAdded": "Dodano do {profile}: {mods}",
+      "profileNextPlay": "Gra działa: załadują się przy następnym uruchomieniu gry.",
+      "profileFailed": "Nie dodano do twojego profilu",
+      "remoteTitle": "Ten serwer jest na innym komputerze",
+      "remote": "Upuszczanie i Dodaj mody umieszczają pliki w folderze serwera na tym komputerze; ten jest na {host}, osiągalnym przez SSH.",
+      "remoteKilnwarden": "Działa na nim Kilnwarden: upuść mody na stronie Mody w jego panelu webowym (Kilnwarden 0.1.5 lub nowszy).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 lub nowszy na tym serwerze przyjmuje mody upuszczone na stronie Mody w jego panelu webowym; bez niego sam skopiuj je do jego folderu kiln/mods.",
+      "flowTitle": "Dodawanie modów do {name}",
+      "stepMods": "Zainstaluj mody",
+      "flowDone": "Mody dodane, serwer działa."
     }
   },
   "play": {
@@ -2853,6 +2907,7 @@
       "defaultGame": "Domyślna gra",
       "firstFound": "Pierwsza znaleziona",
       "savesKeep": "Ile kopii zapisów trzymać",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Dla każdej gry.",
       "keepVersions": "Ile wcześniejszych wersji trzymać",
       "keepVersionsHint": "Dla każdego moda, przy aktualizacji: jego wcześniejsza wersja i jej ustawienia, do przywrócenia w jego menu. 0 nie trzyma żadnej.",
@@ -2937,7 +2992,12 @@
       "addFolder": "Dodaj folder",
       "forgetAsk": "Zapomnieć tę grę?",
       "forgetMessage": "Znika tylko wpis w launcherze. Folder gry i Kiln zostają.",
-      "startTip": "Jak Kiln uruchamia tę grę: przez Steam albo bezpośrednio"
+      "startTip": "Jak Kiln uruchamia tę grę: przez Steam albo bezpośrednio",
+      "steamcmdPath": "Teraz: steamcmd z PATH.",
+      "steamcmdUses": "Teraz: {path}",
+      "steamcmdSaved": "Zapisano lokalizację SteamCMD.",
+      "steamcmdCleared": "Launcher znowu używa steamcmd z PATH.",
+      "steamcmdClear": "Użyj PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3153,7 +3213,11 @@
       "noMarkers": "brak danych znaczników"
     },
     "typeToConfirm": "Wpisz nazwę moda, aby go usunąć",
-    "typeToConfirmHint": "Wyłączone: usunięcie moda to jedno kliknięcie Usuń. Odinstalowanie, profile, serwery i kopie zawsze pytają."
+    "typeToConfirmHint": "Wyłączone: usunięcie moda to jedno kliknięcie Usuń. Odinstalowanie, profile, serwery i kopie zawsze pytają.",
+    "rows": {
+      "steamcmd": "Instaluje i aktualizuje twoje serwery dedykowane.",
+      "steamcmdMore": "Program albo folder, w którym się znajduje: steamcmd.exe w Windows, steamcmd.sh lub steamcmd w Linuksie. Launcher sprawdza go przy zapisie i nie uruchamia niczego innego. Ustawia go tylko launcher: panel webowy serwera go pokazuje, ale nie może go zmienić. Puste: steamcmd z PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Konfiguracje niedostępne",
@@ -4621,7 +4685,9 @@
     "launcherUses": "Launcher korzysta z",
     "tagline": "Mody do Enshrouded. Motyw i projekt: frostdev.",
     "credits": "Podziękowania",
-    "creditsFrom": "Z pliku CREDITS.md"
+    "creditsFrom": "Z pliku CREDITS.md",
+    "supportKiln": "Wesprzyj Kiln",
+    "supportText": "Kiln jest darmowy i open source. Jeśli ci pomaga, możesz wesprzeć jego rozwój na Ko-fi."
   },
   "saves": {
     "kind": {

@@ -9,7 +9,7 @@ and on request writes them back to `enshrouded_server.json` so they survive one.
 |---|---|
 | C table | `native/core/abi/services/kiln_settings.h` (`kiln.settings` v1) |
 | Native | `native/services/settings/` → `kiln/services/kiln-settings.dll` |
-| Symbols | `sigdb/symbols/server.d/settings.json` (features `settings.live`, `settings.resend`, `settings.world`, `settings.daytime`) |
+| Symbols | `sigdb/symbols/server.d/settings.json` (features `settings.live`, `settings.resend`, `settings.world`, `settings.daytime`); on the game client also `client.d/settings.json` (feature `settings.world_save`: [Save() in a hosted world](#in-a-game-client-hosted-worlds), evidence [docs/re/world-settings.md](../../re/world-settings.md)) |
 | Managed | `managed/services/Kiln.Settings/` → `kiln/host/Kiln.Settings.dll`, static class `Kiln.Settings` |
 | Test mod | `mods/tests/settings-test/` |
 
@@ -22,7 +22,8 @@ and on request writes them back to `enshrouded_server.json` so they survive one.
 3. It changes nothing on disk. `Save()` writes the live values into `enshrouded_server.json` with
    `"gameSettingsPreset": "Custom"` (the game ignores `gameSettings` with any other preset), keeping every other key;
    the old file stays as `enshrouded_server.json.kiln-backup`. The server reads the file when it starts (and rewrites
-   it in its own format then).
+   it in its own format then). In a hosted or single-player world `Save()` writes them into the world's own settings
+   instead ([below](#in-a-game-client-hosted-worlds)).
 
 No setting needs a restart on the server. A mod's value is not limited to a range (since 0.2.0-dev.32, below): it is
 refused only where its kind or its storage needs it, never clamped. `anyValue: true` is needed only for a setting Kiln
@@ -83,7 +84,8 @@ A value outside the game's own range is set like any other:
     one: Kiln.Host says at the start that no bound is widened then, and kiln.settings keeps it as
     `settings-bounds.json.unreadable` before it writes a new store.
   - The value itself survives a restart the way any setting does: `Save()` writes it into `enshrouded_server.json`
-    (a client-hosted world keeps it in its save). With the widened bound the game keeps it there.
+    (in a client-hosted world into the world's own settings, [below](#save-in-a-hosted-world)). With the widened bound
+    the game keeps it there.
   - Each bound field reaches what its value's type holds (`difficulty` 0.1.1, owner 2026-11-27): a factor's float32
     (±3.4028234663852886e+38), a duration's 64-bit nanoseconds (±9223372036 s), `flameLevelFogRemoval`'s byte (0 to 255).
     So any value a mod can set is kept after a restart.
@@ -140,17 +142,21 @@ Settings.Resend();                                    // ... and send them to th
 Settings.Reset("bossHealthFactor");                   // back to the value the server started with
 Settings.ResetAll();
 string msg = Settings.Save();                         // "saved 38 settings (2 changed) to ...enshrouded_server.json; ..."
+                                                      // hosted world: "saved 38 settings (2 changed) to the world 'Embervale' ..."
 var st = Settings.Status;                             // Ready, Revision, ResendsSent, Preset, DayDuration, TimeOfDay, ...
 ```
 
 - Everything except `Available`, `Ready`, `Status` and `Revision` runs on the tick thread (mods are called there).
-- Exceptions: `ArgumentException` (value refused for its kind or storage; the message says why), `KeyNotFoundException` (no such setting),
-  `InvalidOperationException` (not ready yet / wrong thread), `KilnUnavailableException` naming `kiln.settings`
-  (service unavailable on this build; a `NotSupportedException`, as before), `IOException` from `Save`.
+- Exceptions: `ArgumentException` (value refused for its kind or storage; the message says why), `KeyNotFoundException`
+  (no such setting), `InvalidOperationException` (not ready yet / wrong thread; from `Save` in a game client also a
+  refusal, the message says why: [below](#in-a-game-client-hosted-worlds)), `KilnUnavailableException` naming
+  `kiln.settings` (service unavailable on this build; a `NotSupportedException`, as before), `IOException` from `Save` on
+  a dedicated server.
 - The contract (dev.27, [contract.md](../modding/contract.md)): server side only (`[ServerOnly]`). Capability rows
   `kiln.settings` and `settings.ready` (session: pending until the live settings are found at the end of the server's
   first world step; the same as `Ready`); without the service Kiln.Settings lowers the sigdb features `settings.live`,
-  `settings.world`, `settings.resend` and `settings.daytime`. A call before the settings are ready keeps throwing
+  `settings.world`, `settings.resend`, `settings.daytime` and `settings.world_save` (game client only: `Save()` in a
+  hosted world). A call before the settings are ready keeps throwing
   `InvalidOperationException`: a `catch` written for it would not catch `KilnUnavailableException`. `TrySet` already
   gives the reason of a refused value; there is no result record. Every change posts `SettingChangedEvent`.
 - Values are JSON-friendly, as `enshrouded_server.json` has them: factors `double` (rounded to 6 decimals), whole
@@ -212,8 +218,62 @@ kiln/control/st.cmd`.
   `Settings.Get`.
 
 ## In a game client (hosted worlds)
-- A client-hosted world has no `enshrouded_server.json`: its settings belong to the world (the game's world settings,
-  stored with the save). `status.config_path` is empty, and `save()` returns UNAVAILABLE with "client-hosted world: there
-  is no enshrouded_server.json; ...". Live reads and changes work on the running world as on a server.
+- Live reads and changes work on a hosted or single-player world as on a server: the running world uses them at once and
+  every connected player gets them.
+- A client-hosted world has no `enshrouded_server.json`: its settings belong to the world, the record the game saves
+  with the world (its save slot), shows in the main menu's world settings ("Difficulty") and starts the world with.
+  `status.config_path` is empty there.
 - When the game closes the server world, the instance, the block and the world's original values (what `reset()`
   restores) are dropped; the next world is read fresh, even when the game reuses the addresses.
+
+### Save() in a hosted world
+Since 0.2.0-dev.31.31. `Settings.Save()` writes the live values into the world's own settings, with
+the Custom preset, through the game's own store (the one its world settings dialog uses), and returns what it did:
+
+```
+saved 38 settings (2 changed) to the world 'Embervale' with the Custom preset; the game stores them on its next frame
+and writes the world's save slot then, so the world starts with them and its world settings show them
+```
+"changed" counts the settings that differ from what the world had saved. Rules:
+- **What is saved:** every setting (all 38 on game client 26430625: the world's record holds the whole block). A setting
+  the record would not hold (a future field past its 144 bytes) is listed as "not saved" in the result.
+- **When it is on disk:** Kiln takes the values on the tick thread and hands them to the game's main thread, where the
+  game's store puts them into the world's record on the next frame and marks it; the game's save system writes the save
+  slot at its next update (within a frame or two), not only at the world's next autosave. The kiln.log line
+  `settings: save: the world '<name>' (slot 0x0001): 38 settings: the world's save slot record holds them ...` says the
+  store took them; an `ERROR` line there says it did not (the world changed in that frame, for example).
+- **The preset becomes Custom:** the game starts a world with its record's own values only with the Custom preset; with
+  any other preset it takes that preset's values. The main menu's world settings then show Custom with your values.
+- **The game's own range:** when the world starts, the game keeps a Custom world's factors, `fromHungerToStarving`, the
+  day and night lengths and `flameLevelFogRemoval` inside its own range. A value outside it (Min..Max; since
+  0.2.0-dev.32 a mod may set one, [above](#no-limits-for-mods-since-020-dev32)) is saved as it is and named in the result
+  ("outside the range Kiln knows, the game may clamp them"). A Kiln or SET mod's value has its widened bound, so the
+  world starts with it; any other caller's (a native plugin's, an EMF mod's) comes back clamped at the next start.
+- **Refused** (`InvalidOperationException`, the message says which; nothing is written): a joined game (the world runs
+  on its host: the host's `Save()` saves it), a world with no save slot of its own (an adventure), a world that is not
+  the save system's current world, and a game build without capability `settings.world_save` (`symbol-missing` there).
+  Before `Ready` it throws as every call does.
+- **Not saved by the game itself:** a change made in the game's in-game admin settings, or by `Set`, stays in the running
+  world only until something saves it; `Save()` is that something.
+- **Dedicated servers are unchanged:** `Save()` writes `enshrouded_server.json` there.
+
+### Example: a time mod that keeps its day length
+```csharp
+using Kiln;
+
+// after the player picked new lengths in the mod's own menu (on the tick thread)
+Settings.Set("dayTimeDuration", TimeSpan.FromMinutes(50), resend: false);
+Settings.Set("nightTimeDuration", TimeSpan.FromMinutes(10));    // this one resends both
+try
+{
+    Log.Info(Settings.Save());   // dedicated server: enshrouded_server.json; hosted world: the world's own settings
+}
+catch (InvalidOperationException e)
+{
+    Log.Warn($"day length kept for this session only: {e.Message}");   // e.g. a joined game: the host's mod saves it
+}
+```
+On a joined game the world's settings are the host's: run the mod on the host (or the server) and call `Save()` there.
+
+C: `save()` answers the same; on a client `KILN_ERR_UNAVAILABLE` with `last_error` for the refusals above. Evidence and
+RVAs: [docs/re/world-settings.md](../../re/world-settings.md). Not yet seen in a real game (see the release notes).

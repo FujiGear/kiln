@@ -23,6 +23,7 @@ exact costs of [api-items.md](api-items.md#exact-costs-and-receipts-dev32), bake
 | Make a prop, a station that works on its own (a forge, a drying rack), comfort | `world-blocks` |
 | A cosmetic, a hat, a cape: a model worn on the body | `blocks`, `models` |
 | The `kiln` command | `cli` |
+| Kiln's MCP server: API look-ups, schemas, validation and log findings as tools for an agent | [mcp.md](mcp.md); repository `modding/mcp.md` |
 | Manifest, sides, `clients`, version ranges, boot content, update checks | `manifest` |
 | Events, configs, commands, saved data, other mods | `code-mods`, `events` |
 | Content the game reads at start, resource patches (dev.28+) | `onboot` |

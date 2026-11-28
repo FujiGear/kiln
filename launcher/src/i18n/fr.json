@@ -2342,6 +2342,60 @@
       "from": "{description} De {owner}.",
       "noDescription": "Pas de description.",
       "needs": "Nécessite {node} {permission}"
+    },
+    "addMods": {
+      "add": "Ajouter des mods",
+      "addHint": "Choisir des archives de mods ou des DLL pour ce serveur",
+      "dropHint": "Dépose des archives de mods, des dossiers ou des DLL n'importe où sur cette page pour les ajouter à {name}. Tu vois où va chacun avant que rien ne change.",
+      "veilWord": "Dépose pour ajouter",
+      "veilHint": "dans le dossier de {name}",
+      "veilRemote": "Ce serveur est sur un autre ordinateur",
+      "title": "Ajouter des mods à {name}",
+      "intro": "Kiln lit chaque fichier comme un dépôt sur la fenêtre et montre où il va dans le dossier du serveur. Rien ne change avant l'installation.",
+      "reading": "Lecture des fichiers.",
+      "cantRead": "Impossible de lire les fichiers",
+      "planLabel": "Ce qui va où",
+      "new": "Nouveau",
+      "update": "Mise à jour",
+      "same": "Déjà là",
+      "refused": "Ne peut pas aller ici",
+      "replaces": "Remplace {version}.",
+      "staysOff": "Reste éteint, comme la copie du serveur.",
+      "itemHot": "Se charge tout de suite dans le serveur en marche.",
+      "itemRestart": "Se charge au prochain démarrage.",
+      "itemStop": "Demande un serveur arrêté.",
+      "nothing": "Rien à installer sur le serveur : chaque mod y est déjà ou ne peut pas y aller.",
+      "stopTitle": "Arrête d'abord le serveur",
+      "stopText": "{names} ne peut pas changer tant que le serveur tourne. Installer l'arrête, place les mods et le redémarre.",
+      "runningTitle": "Le serveur est en marche",
+      "restartText": "Les nouveaux mods natifs se chargent à son prochain démarrage : redémarre-le après l'installation.",
+      "hotText": "Kiln y charge tout de suite les mods Kiln.",
+      "profileTitle": "Ton profil",
+      "profileAlso": "Ajouter aussi {name} à {profile}",
+      "profileAlsoHint": "Les joueurs ont besoin de ce mod pour rejoindre, toi aussi.",
+      "profileInstead": "Ajouter {name} à {profile} à la place",
+      "profileInsteadHint": "Seul le jeu exécute ce mod.",
+      "noProfile": "Charge un profil dans Jouer pour y ajouter d'ici les mods dont les joueurs ont besoin.",
+      "profileOnly": "Ajouter à mon profil",
+      "installCount": "Installer ({count})",
+      "stopInstall": "Arrêter, installer, redémarrer",
+      "leftOut": "Laissés de côté et notes ({count})",
+      "added": "Ajoutés à {name} : {mods}",
+      "addedHot": "Chargés dans le serveur en marche.",
+      "addedRestart": "Ils se chargent au prochain démarrage : redémarre le serveur pour les charger maintenant.",
+      "addedNext": "Ils se chargent au prochain démarrage.",
+      "restart": "Redémarrer",
+      "failed": "Mods non ajoutés",
+      "profileAdded": "Ajoutés à {profile} : {mods}",
+      "profileNextPlay": "Le jeu tourne : ils se chargent à la prochaine partie.",
+      "profileFailed": "Non ajoutés à ton profil",
+      "remoteTitle": "Ce serveur est sur un autre ordinateur",
+      "remote": "Le dépôt et Ajouter des mods placent les fichiers dans un dossier de serveur sur cet ordinateur ; celui-ci est sur {host}, joint par SSH.",
+      "remoteKilnwarden": "Kilnwarden y tourne : dépose les mods sur la page Mods de son panneau web (Kilnwarden 0.1.5 ou plus récent).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 ou plus récent sur ce serveur accepte les mods déposés sur la page Mods de son panneau web ; sans lui, copie-les toi-même dans son dossier kiln/mods.",
+      "flowTitle": "Ajout de mods à {name}",
+      "stepMods": "Installer les mods",
+      "flowDone": "Mods ajoutés, serveur en marche."
     }
   },
   "play": {
@@ -2741,6 +2795,7 @@
       "defaultGame": "Jeu par défaut",
       "firstFound": "Le premier trouvé",
       "savesKeep": "Copies de secours des sauvegardes à garder",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Par jeu.",
       "keepVersions": "Versions précédentes à garder",
       "keepVersionsHint": "Par mod, à chaque mise à jour : sa version précédente et les paramètres qu'il avait, pour « Revenir à » dans son menu. 0 n'en garde aucune.",
@@ -2825,7 +2880,12 @@
       "addFolder": "Ajouter un dossier",
       "forgetAsk": "Oublier ce jeu ?",
       "forgetMessage": "Seule la fiche du lanceur disparaît. Le dossier du jeu et Kiln restent.",
-      "startTip": "Comment Kiln lance ce jeu : via Steam, ou directement"
+      "startTip": "Comment Kiln lance ce jeu : via Steam, ou directement",
+      "steamcmdPath": "Actuellement : steamcmd du PATH.",
+      "steamcmdUses": "Actuellement : {path}",
+      "steamcmdSaved": "Emplacement de SteamCMD enregistré.",
+      "steamcmdCleared": "Le launcher utilise de nouveau steamcmd du PATH.",
+      "steamcmdClear": "Utiliser PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3039,7 +3099,11 @@
       "noMarkers": "aucune donnée de marqueurs"
     },
     "typeToConfirm": "Taper le nom d'un mod pour le retirer",
-    "typeToConfirmHint": "Désactivé : retirer un mod se fait en un clic sur « Retirer ». La désinstallation, les profils, les serveurs et les copies de secours demandent toujours confirmation."
+    "typeToConfirmHint": "Désactivé : retirer un mod se fait en un clic sur « Retirer ». La désinstallation, les profils, les serveurs et les copies de secours demandent toujours confirmation.",
+    "rows": {
+      "steamcmd": "Installe et met à jour tes serveurs dédiés.",
+      "steamcmdMore": "Le programme, ou le dossier qui le contient : steamcmd.exe sous Windows, steamcmd.sh ou steamcmd sous Linux. Le launcher le vérifie à l'enregistrement et ne lance rien d'autre. Seul le launcher le règle : le panneau web d'un serveur l'affiche mais ne peut pas le changer. Vide : steamcmd du PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Configurations indisponibles",
@@ -4439,7 +4503,9 @@
     "launcherUses": "Le lanceur utilise",
     "tagline": "Des mods pour Enshrouded. Thème et design : frostdev.",
     "credits": "Crédits",
-    "creditsFrom": "Tiré de CREDITS.md"
+    "creditsFrom": "Tiré de CREDITS.md",
+    "supportKiln": "Soutenir Kiln",
+    "supportText": "Kiln est gratuit et open source. S'il vous est utile, vous pouvez soutenir son développement sur Ko-fi."
   },
   "saves": {
     "kind": {

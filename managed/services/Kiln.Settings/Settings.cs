@@ -416,11 +416,17 @@ public static unsafe partial class Settings
     }
 
     /// <summary>
-    /// Writes the live values into enshrouded_server.json with <c>"gameSettingsPreset": "Custom"</c> (the game ignores
-    /// <c>gameSettings</c> otherwise), keeping every other key; the previous file stays as <c>.kiln-backup</c>. The game
-    /// reads the file when it starts. Returns what was done ("saved 38 settings ...").
+    /// Makes the live values permanent and returns what was done. On a dedicated server: writes them into
+    /// enshrouded_server.json with <c>"gameSettingsPreset": "Custom"</c> (the game ignores <c>gameSettings</c> otherwise),
+    /// keeping every other key; the previous file stays as <c>.kiln-backup</c>; the game reads the file when it starts
+    /// ("saved 38 settings ..."). On a client-hosted or single-player world: writes them into the world's own settings
+    /// with the Custom preset, the record the game saves with the world, its world settings show and the world starts
+    /// with ("saved 38 settings (2 changed) to the world 'Embervale' ..."); the game stores them on its next frame.
     /// </summary>
     /// <exception cref="IOException">the file could not be read, parsed or written</exception>
+    /// <exception cref="InvalidOperationException">not ready yet, or Save is refused: a joined game (the world's settings
+    /// are its host's), a world with no save slot of its own (an adventure), or capability <c>settings.world_save</c>
+    /// off on this game build; the message says which</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Service)]
     public static string Save()

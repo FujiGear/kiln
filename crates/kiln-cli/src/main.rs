@@ -15,6 +15,7 @@ mod debug;
 mod debug_inspect;
 mod blocks;
 mod logs;
+mod mcp;
 mod new;
 mod out;
 mod project;
@@ -35,7 +36,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "kiln", version, about = "Kiln mod development: new, build, cook, run, deploy, reload, test, debug, lint, pack, logs, catalog",
+#[command(name = "kiln", version, about = "Kiln mod development: new, build, cook, run, deploy, reload, test, debug, lint, pack, logs, catalog, mcp",
           after_help = "Server resolution: --server (a folder, a lab name or a server instance id), else $KILN_SERVER, else the project's KilnServer property.\nDocs: docs/kiln/modding/cli.md")]
 struct Cli {
     /// Machine-readable output: one JSON document on stdout.
@@ -86,6 +87,8 @@ enum Cmd {
     BootSnapshot(boot_snapshot::BootSnapshotArgs),
     /// Look for newer versions of the installed mods: a notice and a link per mod, never a download.
     Updates(updates::UpdatesArgs),
+    /// The Kiln modding MCP server for AI agents: stdio (every tool) or --http (the knowledge tools); `bundle` makes its data.
+    Mcp(mcp::McpArgs),
 }
 
 #[derive(clap::Args)]
@@ -161,6 +164,13 @@ pub enum CatalogCmd {
 fn main() {
     let cli = Cli::parse();
     let json = cli.json;
+    // kiln mcp holds no lock on the data folder for its whole session (hours): each command it runs takes its own
+    if let Cmd::Mcp(a) = cli.cmd {
+        std::process::exit(match mcp::run(a, json) {
+            Ok(code) => code,
+            Err(e) => out::fail_to_stderr(&e, json),
+        });
+    }
     // Keep the root in use stable for the whole command, including SDK extraction and child tools. Commands that
     // do not use an existing data root need not create one; their own locating errors remain unchanged.
     let lock = (|| -> anyhow::Result<_> {
@@ -190,6 +200,7 @@ fn main() {
         Cmd::Skeleton(a) => skeleton::run(a, json),
         Cmd::BootSnapshot(a) => boot_snapshot::run(a, json),
         Cmd::Updates(a) => updates::run(a, json),
+        Cmd::Mcp(_) => unreachable!("handled above"),
     });
     std::process::exit(match r {
         Ok(code) => code,

@@ -28,6 +28,7 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
 {
     private static readonly List<(float[] Defaults, (uint Entity, float[] Rates)[] Players)> Pushed = [];
     private static uint _parts = SpeedNative.Sequence | SpeedNative.Graph | SpeedNative.Bow | SpeedNative.Wraps;
+    private static string _detail = "";
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int FakeSetRates(float* defaults, SpeedNative.Rate* players, uint count)
@@ -43,8 +44,8 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
     private static int FakeStatus(SpeedNative.Status* s)
     {
         s->Parts = _parts;
-        var text = "melee contact sampling: planned, it needs an in-game check first; "u8;
-        for (var i = 0; i < text.Length; i++) s->Detail[i] = text[i];
+        var text = System.Text.Encoding.UTF8.GetBytes(_detail);
+        for (var i = 0; i < text.Length && i < 255; i++) s->Detail[i] = text[i];
         return 0;
     }
 
@@ -54,7 +55,8 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
     public ActionSpeedStateTests()
     {
         Pushed.Clear();
-        _parts = SpeedNative.Sequence | SpeedNative.Graph | SpeedNative.Bow | SpeedNative.Wraps;
+        _parts = SpeedNative.Sequence | SpeedNative.Graph | SpeedNative.Bow | SpeedNative.Sampling | SpeedNative.Wraps;
+        _detail = "";
         var t = Alloc<SpeedNative.Table>();
         t->Header = new ServiceHeader { Size = (uint)sizeof(SpeedNative.Table), Version = 1 };
         t->SetRates = &FakeSetRates;
@@ -239,16 +241,25 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
     }
 
     [Fact]
-    public void Status_names_each_part_and_why_sampling_is_off()
+    public void Status_names_each_part_and_melee_sampling_follows_the_native_part()
     {
         var s = ActionSpeed.Status;
-        Assert.True(s.Sequence && s.Graph && s.BowTiming);
-        Assert.False(s.MeleeSampling);
+        Assert.True(s.Sequence && s.Graph && s.BowTiming && s.MeleeSampling);
         Assert.True(ActionSpeed.Available);
-        Assert.Contains("sampling: planned, it needs an in-game check", s.Reason);
+        // the server admin's kill switch (kiln/config/combat.json): the native part is gone and the detail says why
+        _parts = SpeedNative.Sequence | SpeedNative.Graph | SpeedNative.Bow | SpeedNative.Wraps;
+        _detail = "melee sampling: off by kiln/config/combat.json (meleeSampling: false); ";
+        s = ActionSpeed.Status;
+        Assert.False(s.MeleeSampling);
+        Assert.True(ActionSpeed.Available);  // speed itself keeps working
+        Assert.Contains("meleeSampling: false", s.Reason);
+        _parts = SpeedNative.Sequence | SpeedNative.Graph | SpeedNative.Bow | SpeedNative.Sampling;  // no kiln.world wraps
+        Assert.False(ActionSpeed.Status.MeleeSampling);
+        _detail = "";
         _parts = SpeedNative.Bow | SpeedNative.Wraps;  // the sequence sites did not resolve
         Assert.False(ActionSpeed.Available);
         Assert.False(ActionSpeed.Status.Sequence);
+        Assert.False(ActionSpeed.Status.MeleeSampling);
         _parts = SpeedNative.Sequence | SpeedNative.Graph | SpeedNative.Bow;  // no kiln.world wraps: the runs cannot be told apart
         Assert.False(ActionSpeed.Available);
         Assert.False(ActionSpeed.Status.BowTiming);

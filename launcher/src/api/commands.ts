@@ -217,6 +217,9 @@ export interface LauncherSettings {
   /** (dev.30) The folder each kind of file dialog was last used in (ui/dialogFolder.ts); only app_dialog_remember
    *  changes it (a settings save keeps the file's). */
   dialogFolders?: Record<string, string>;
+  /** (dev.31.31) Settings > Game & Kiln > SteamCMD: the SteamCMD that installs and updates the dedicated servers (the
+   *  program; the backend checks it on save and keeps a folder's program); absent or null: `steamcmd` on PATH. */
+  steamcmdPath?: string | null;
 }
 /** The most `keepVersions` may be (kiln_manage::kept::KEEP_MAX). */
 export const KEEP_MAX = 5;
@@ -1318,6 +1321,41 @@ export interface ServerMod {
    *  messages. Absent: it does not (or an older backend). */
   steamMessages?: boolean;
 }
+/** A drop on a server's Mods page (kiln_manage::server::add): what happens to one mod. */
+export type ServerAddAction = "new" | "update" | "same" | "refused";
+/** How a running server takes a mod that goes in: hot = Kiln.Admin loads it now; restart = at the next start; stop =
+ *  the server must be stopped first (engine mods, a loaded native DLL). */
+export type ServerLiveApply = "hot" | "restart" | "stop";
+export interface ServerAddItem {
+  entry: LibraryRef;
+  name: string;
+  action: ServerAddAction;
+  /** Where it goes in the server folder ("kiln/mods/night-owl"); null when refused before a place. */
+  to: string | null;
+  replaces?: string | null;
+  reason?: string | null;
+  /** Refused because only the game client runs it. */
+  clientOnly?: boolean;
+  side: Side | null;
+  clients: Clients | null;
+  /** The server's copy is switched off: the new one stays off. */
+  staysOff?: boolean;
+  live?: ServerLiveApply | null;
+  /** The copy of the drop a game profile takes: client-only mods and mods players need (clients "mod"). */
+  profileEntry?: LibraryRef | null;
+}
+export interface ServerAddPlan {
+  items: ServerAddItem[];
+  skipped: { path: string; reason: string }[];
+  notes: string[];
+  running: boolean;
+}
+export interface ServerAddResult {
+  items: ServerAddItem[];
+  mods: ServerMod[];
+  /** Kiln.Admin answered: the "hot" Kiln mods are loaded now. */
+  live: boolean;
+}
 export interface ServerBackup {
   name: string;
   created: string;
@@ -2239,6 +2277,10 @@ export const serverSettingsSet = (serverId: ServerId, values: Json) => call<Serv
 export const serverMods = (serverId: ServerId) => call<ServerMod[]>("server_mods", { serverId });
 /** Task result: ServerMod[]. */
 export const serverModsSync = (serverId: ServerId, mods: LibraryRef[]) => call<TaskId>("server_mods_sync", { serverId, mods });
+/** A drop on the server's Mods page, step 1: imports the files and plans where each mod goes. Task result: ServerAddPlan. */
+export const serverModsPlan = (serverId: ServerId, paths: string[]) => call<TaskId>("server_mods_plan", { serverId, paths });
+/** Step 2: installs the confirmed Library entries into the server folder. Task result: ServerAddResult. */
+export const serverModsAdd = (serverId: ServerId, entries: LibraryRef[]) => call<TaskId>("server_mods_add", { serverId, entries });
 export const serverModEnable = (serverId: ServerId, folder: string, enabled: boolean) =>
   call<null>("server_mod_enable", { serverId, folder, enabled });
 export const serverBackups = (serverId: ServerId) => call<ServerBackup[]>("server_backups", { serverId });
@@ -2509,7 +2551,7 @@ export const COMMANDS = [
   "editor_storage_read", "editor_return_storage",
   "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
   "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
-  "server_mods_sync", "server_mod_enable", "server_backups", "server_backup_create", "server_backup_restore", "server_query",
+  "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mod_enable", "server_backups", "server_backup_create", "server_backup_restore", "server_query",
   "server_modpack_status", "server_modpack_build", "server_modpack_publish",
   "admin_connect", "admin_open_web_panel", "admin_close_web_panel", "admin_web_panels", "admin_web_panel_settings", "admin_web_panel_settings_set", "admin_disconnect", "admin_sessions", "admin_call", "admin_subscribe", "admin_unsubscribe",
   "modpack_pending", "modpack_inspect", "modpack_install", "modpack_dismiss",

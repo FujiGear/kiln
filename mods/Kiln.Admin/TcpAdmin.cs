@@ -67,6 +67,9 @@ internal sealed class TcpAdmin : IDisposable
     /// <summary>What <c>ready.restart</c> says (set at load: whether a restart comes back, and how).</summary>
     public JsonObject? RestartInfo { get; set; }
 
+    /// <summary>(0.2.0-dev.31.31) What <c>ready.restart</c> says, asked at each handshake (else <see cref="RestartInfo"/>).</summary>
+    public Func<JsonObject?>? RestartInfoSource { get; set; }
+
     public double UptimeSeconds => (Environment.TickCount64 - _started) / 1000.0;
 
     private sealed record Request(Conn Conn, ulong Id, string Op, JsonObject Args);
@@ -515,7 +518,7 @@ internal sealed class TcpAdmin : IDisposable
                 ["maxFrame"] = MaxServerFrame, ["maxClientFrame"] = MaxClientFrame, ["inflight"] = MaxInflight,
                 ["pingS"] = PingS, ["idleS"] = IdleS,
             },
-            ["restart"] = RestartInfo?.DeepClone(),
+            ["restart"] = (RestartInfoSource?.Invoke() ?? RestartInfo)?.DeepClone(),
         });
         c.Ready = true;
         _log.Info($"KAP {c}: session {c.Session} ready");

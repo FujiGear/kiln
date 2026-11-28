@@ -54,6 +54,16 @@ pub fn fail(e: &anyhow::Error, json: bool) -> i32 {
     if code == "usage" { 2 } else { 1 }
 }
 
+/// [`fail`] for `kiln mcp`, whose stdout is the protocol: the error always goes to stderr.
+pub fn fail_to_stderr(e: &anyhow::Error, _json: bool) -> i32 {
+    let (code, message) = match e.downcast_ref::<CliError>() {
+        Some(c) => (c.code.clone(), c.message.clone()),
+        None => ("error".to_string(), format!("{e:#}")),
+    };
+    eprintln!("kiln: {message}");
+    if code == "usage" { 2 } else { 1 }
+}
+
 /// Prints a JSON value (pretty) to stdout.
 pub fn print_json(v: &Value) {
     println!("{}", serde_json::to_string_pretty(v).unwrap_or_else(|_| v.to_string()));

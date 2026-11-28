@@ -51,7 +51,7 @@ enum: Bool, Float, Int, Enum, Duration
 - `static Reset(string name, bool resend = true) -> SettingChange` — Back to the world's own value (what the server started with).
 - `static ResetAll(bool resend = true) -> int` — Every setting back to the world's own value.
 - `static Revision { get; } -> long` — +1 for every change kiln.settings saw (its own, or the game's admin menu).
-- `static Save() -> string` — Writes the live values into enshrouded_server.json with `"gameSettingsPreset": "Custom"` (the game ignores...
+- `static Save() -> string` — Makes the live values permanent and returns what was done.
 - `static Set(string name, object value, bool resend = true, bool anyValue = false) -> SettingChange` — Changes a setting now and sends the settings to every player (unless `resend` is false).
 - `static Status { get; } -> SettingsStatus` — State of kiln.settings and of the day/night clock.
 - `static TrySet(string name, object value, out SettingChange? change, out string error, bool resend = true, bool anyValue = false) -> bool` — `Settings.Set` without the argument exception: false and the reason when refused.

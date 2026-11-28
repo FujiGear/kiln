@@ -145,7 +145,10 @@ typedef struct KilnSettingsApi {
     /* Writes the live values into enshrouded_server.json (status.config_path) with "gameSettingsPreset": "Custom",
      * so they survive a restart; every other key is kept. The previous file is kept as <name>.kiln-backup. A message
      * ("saved 38 settings to ...") goes to `message` (may be NULL). flags: 0 (reserved). The game reads the file only
-     * when it starts. */
+     * when it starts. On a client-hosted world (status.config_path empty): writes them into the world's own settings
+     * (its save slot record) with the Custom preset; the game stores them on its next frame and writes the slot
+     * ("saved 38 settings (2 changed) to the world '<name>' ..."). KILN_ERR_UNAVAILABLE + last_error on a joined game,
+     * a world without a save slot of its own, or a build without sigdb feature settings.world_save. */
     KilnResult(KILN_CALL* save)(uint32_t flags, char* message, size_t capacity, size_t* out_len);
     /* The calling thread's last refusal or error text of set/reset/save ("" if none). */
     KilnResult(KILN_CALL* last_error)(char* buffer, size_t capacity, size_t* out_len);

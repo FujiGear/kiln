@@ -2342,6 +2342,60 @@
       "from": "{description} De {owner}.",
       "noDescription": "Sin descripción.",
       "needs": "Necesita {node} {permission}"
+    },
+    "addMods": {
+      "add": "Añadir mods",
+      "addHint": "Elige archivos de mods o DLL para este servidor",
+      "dropHint": "Suelta archivos de mods, carpetas o DLL en cualquier parte de esta página para añadirlos a {name}. Verás adónde va cada uno antes de que cambie nada.",
+      "veilWord": "Suelta para añadir",
+      "veilHint": "a la carpeta de {name}",
+      "veilRemote": "Este servidor está en otro ordenador",
+      "title": "Añadir mods a {name}",
+      "intro": "Kiln lee cada archivo como al soltarlo en la ventana y muestra adónde va en la carpeta del servidor. Nada cambia hasta que instales.",
+      "reading": "Leyendo los archivos.",
+      "cantRead": "No se pudieron leer los archivos",
+      "planLabel": "Qué va adónde",
+      "new": "Nuevo",
+      "update": "Actualización",
+      "same": "Ya está",
+      "refused": "No puede ir aquí",
+      "replaces": "Sustituye a {version}.",
+      "staysOff": "Sigue apagado, como la copia del servidor.",
+      "itemHot": "Se carga en el servidor en marcha al instante.",
+      "itemRestart": "Se carga en el próximo inicio.",
+      "itemStop": "Necesita el servidor detenido.",
+      "nothing": "Nada que instalar en el servidor: cada mod ya está o no puede ir en él.",
+      "stopTitle": "Detén primero el servidor",
+      "stopText": "{names} no puede cambiar mientras el servidor está en marcha. Instalar lo detiene, coloca los mods y lo vuelve a iniciar.",
+      "runningTitle": "El servidor está en marcha",
+      "restartText": "Los mods nativos nuevos se cargan en su próximo inicio: reinícialo después de instalar.",
+      "hotText": "Kiln carga los mods de Kiln en él al instante.",
+      "profileTitle": "Tu perfil",
+      "profileAlso": "Añadir también {name} a {profile}",
+      "profileAlsoHint": "Los jugadores necesitan este mod para unirse, tú también.",
+      "profileInstead": "Añadir {name} a {profile} en su lugar",
+      "profileInsteadHint": "Solo el juego ejecuta este mod.",
+      "noProfile": "Carga un perfil en Jugar para añadirle desde aquí los mods que necesitan los jugadores.",
+      "profileOnly": "Añadir a mi perfil",
+      "installCount": "Instalar ({count})",
+      "stopInstall": "Detener, instalar, volver a iniciar",
+      "leftOut": "Omitidos y notas ({count})",
+      "added": "Añadidos a {name}: {mods}",
+      "addedHot": "Cargados en el servidor en marcha.",
+      "addedRestart": "Se cargan en el próximo inicio: reinicia el servidor para cargarlos ya.",
+      "addedNext": "Se cargan en el próximo inicio.",
+      "restart": "Reiniciar",
+      "failed": "Mods no añadidos",
+      "profileAdded": "Añadidos a {profile}: {mods}",
+      "profileNextPlay": "El juego está en marcha: se cargan en la próxima partida.",
+      "profileFailed": "No se añadieron a tu perfil",
+      "remoteTitle": "Este servidor está en otro ordenador",
+      "remote": "Soltar y Añadir mods colocan archivos en una carpeta de servidor de este ordenador; este está en {host}, al que se llega por SSH.",
+      "remoteKilnwarden": "Kilnwarden se ejecuta en él: suelta los mods en la página Mods de su panel web (Kilnwarden 0.1.5 o más reciente).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 o más reciente en ese servidor acepta mods soltados en la página Mods de su panel web; sin él, cópialos tú en su carpeta kiln/mods.",
+      "flowTitle": "Añadiendo mods a {name}",
+      "stepMods": "Instalar los mods",
+      "flowDone": "Mods añadidos, servidor en marcha."
     }
   },
   "play": {
@@ -2741,6 +2795,7 @@
       "defaultGame": "Juego predeterminado",
       "firstFound": "El primero encontrado",
       "savesKeep": "Copias de partidas a conservar",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Por juego.",
       "keepVersions": "Versiones anteriores a conservar",
       "keepVersionsHint": "Por mod, al actualizar: su versión anterior y los ajustes que tenía, para Revertir en su menú. 0 no conserva ninguna.",
@@ -2825,7 +2880,12 @@
       "addFolder": "Añadir una carpeta",
       "forgetAsk": "¿Olvidar este juego?",
       "forgetMessage": "Solo se borra el registro del launcher. La carpeta del juego y Kiln se quedan.",
-      "startTip": "Cómo inicia Kiln este juego: con Steam o directamente"
+      "startTip": "Cómo inicia Kiln este juego: con Steam o directamente",
+      "steamcmdPath": "Ahora: steamcmd del PATH.",
+      "steamcmdUses": "Ahora: {path}",
+      "steamcmdSaved": "Ubicación de SteamCMD guardada.",
+      "steamcmdCleared": "El launcher vuelve a usar steamcmd del PATH.",
+      "steamcmdClear": "Usar PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3039,7 +3099,11 @@
       "noMarkers": "sin datos de marcadores"
     },
     "typeToConfirm": "Escribir el nombre de un mod para quitarlo",
-    "typeToConfirmHint": "Desactivado: quitar un mod es un clic en Quitar. Desinstalar, perfiles, servidores y copias de seguridad siempre preguntan."
+    "typeToConfirmHint": "Desactivado: quitar un mod es un clic en Quitar. Desinstalar, perfiles, servidores y copias de seguridad siempre preguntan.",
+    "rows": {
+      "steamcmd": "Instala y actualiza tus servidores dedicados.",
+      "steamcmdMore": "El programa o la carpeta donde está: steamcmd.exe en Windows, steamcmd.sh o steamcmd en Linux. El launcher lo comprueba al guardar y no ejecuta nada más. Solo el launcher lo configura: el panel web de un servidor lo muestra, pero no puede cambiarlo. Vacío: steamcmd del PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Configuraciones no disponibles",
@@ -4439,7 +4503,9 @@
     "launcherUses": "El launcher usa",
     "tagline": "Mods para Enshrouded. Tema y diseño: frostdev.",
     "credits": "Créditos",
-    "creditsFrom": "De CREDITS.md"
+    "creditsFrom": "De CREDITS.md",
+    "supportKiln": "Apoyar a Kiln",
+    "supportText": "Kiln es gratuito y de código abierto. Si te resulta útil, puedes apoyar su desarrollo en Ko-fi."
   },
   "saves": {
     "kind": {

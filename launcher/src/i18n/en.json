@@ -2314,7 +2314,8 @@
         "runningManyNobody": "{servers} are running with nobody on them",
         "noneRunning": "None is running",
         "updateOne": "{name} has a Kiln update",
-        "updateMany": "{count} have a Kiln update"
+        "updateMany": "{count} have a Kiln update",
+        "busyMods": "{name} is getting new mods"
       },
       "banner": {
         "title": "Update",
@@ -2586,14 +2587,16 @@
         "deploy": "Kiln install",
         "create": "Install",
         "backup": "Backup",
-        "remove": "Remove"
+        "remove": "Remove",
+        "mods": "Mod install"
       },
       "step": {
         "stop": "stop",
         "deploy": "install",
         "start": "start",
         "update": "update",
-        "create": "install"
+        "create": "install",
+        "mods": "mods"
       },
       "started": "Started in {time}.",
       "startedKiln": "Started in {time}, Kiln {kiln}.",
@@ -2610,7 +2613,8 @@
       "backedUp": "Backed up in {time}.",
       "removed": "Removed from the launcher. Its files stay on disk.",
       "failed": "{what} failed after {time}: {reason}",
-      "canceled": "{what} canceled after {time}."
+      "canceled": "{what} canceled after {time}.",
+      "modsAdded": "Mods added ({steps}: {time})."
     },
     "wizard": {
       "title": "New server",
@@ -2650,6 +2654,60 @@
       "open": "Open the server",
       "failedAt": "It stopped at: {step}.",
       "halfMadeRetry": "The launcher now lists {id}, half made. Try again finishes it in the same folder; or remove it from its ··· menu (its files stay) and install again."
+    },
+    "addMods": {
+      "add": "Add mods",
+      "addHint": "Pick mod archives or DLLs for this server",
+      "dropHint": "Drop mod archives, folders or DLLs anywhere on this page to add them to {name}. You see where each one goes before anything changes.",
+      "veilWord": "Drop to add",
+      "veilHint": "into {name}'s folder",
+      "veilRemote": "This server is on another computer",
+      "title": "Add mods to {name}",
+      "intro": "Kiln reads each file as a drop on the window does and shows where it goes in the server folder. Nothing changes until you install.",
+      "reading": "Reading the files.",
+      "cantRead": "Couldn't read the drop",
+      "planLabel": "What goes where",
+      "new": "New",
+      "update": "Update",
+      "same": "There already",
+      "refused": "Can't go here",
+      "replaces": "Replaces {version}.",
+      "staysOff": "Stays off, as the server's copy is.",
+      "itemHot": "Loads into the running server at once.",
+      "itemRestart": "Loads at the next start.",
+      "itemStop": "Needs the server stopped.",
+      "nothing": "Nothing to install on the server: each mod is there already or can't go on it.",
+      "stopTitle": "Stop the server first",
+      "stopText": "{names} can't change while the server runs. Install stops it, puts the mods in and starts it again.",
+      "runningTitle": "The server is running",
+      "restartText": "New native mods load at its next start: restart it after the install.",
+      "hotText": "Kiln loads the Kiln mods into it at once.",
+      "profileTitle": "Your profile",
+      "profileAlso": "Also add {name} to {profile}",
+      "profileAlsoHint": "Players need this mod to join, you too.",
+      "profileInstead": "Add {name} to {profile} instead",
+      "profileInsteadHint": "Only the game runs this mod.",
+      "noProfile": "Load a profile on Play to add the mods players need to it from here.",
+      "profileOnly": "Add to my profile",
+      "installCount": "Install ({count})",
+      "stopInstall": "Stop, install, start again",
+      "leftOut": "Left out and notes ({count})",
+      "added": "Added to {name}: {mods}",
+      "addedHot": "Loaded into the running server.",
+      "addedRestart": "They load at the next start: restart the server to load them now.",
+      "addedNext": "They load at the next start.",
+      "restart": "Restart",
+      "failed": "Mods not added",
+      "profileAdded": "Added to {profile}: {mods}",
+      "profileNextPlay": "The game is running: they load at the next Play.",
+      "profileFailed": "Not added to your profile",
+      "remoteTitle": "This server is on another computer",
+      "remote": "Drops and Add mods put files into a server folder on this computer; this one is on {host}, reached over SSH.",
+      "remoteKilnwarden": "Kilnwarden runs on it: drop the mods on its web panel's Mods page (Kilnwarden 0.1.5 or newer).",
+      "remoteNoKilnwarden": "Kilnwarden 0.1.5 or newer on that server takes mods dropped on its web panel's Mods page; without it, copy them into its kiln/mods folder yourself.",
+      "flowTitle": "Adding mods to {name}",
+      "stepMods": "Install the mods",
+      "flowDone": "Mods added, server running."
     }
   },
   "play": {
@@ -3056,6 +3114,7 @@
       "defaultGame": "Default game",
       "firstFound": "First found",
       "savesKeep": "Save backups to keep",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Per game.",
       "keepVersions": "Earlier versions to keep",
       "keepVersionsHint": "Per mod, at an update: its earlier version and the settings it had, for Roll back in its menu. 0 keeps none.",
@@ -3154,7 +3213,12 @@
       "addFolder": "Add a folder",
       "forgetAsk": "Forget this game?",
       "forgetMessage": "Only the launcher's record goes. The game folder and Kiln stay.",
-      "startTip": "How Kiln starts this game: through Steam, or directly"
+      "startTip": "How Kiln starts this game: through Steam, or directly",
+      "steamcmdPath": "Now: steamcmd from PATH.",
+      "steamcmdUses": "Now: {path}",
+      "steamcmdSaved": "SteamCMD location saved.",
+      "steamcmdCleared": "The launcher uses steamcmd from PATH again.",
+      "steamcmdClear": "Use PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3464,6 +3528,8 @@
       "addFolder": "A copy of the game Steam does not list.",
       "defaultGame": "The install Play opens with.",
       "savesKeep": "Per game. The oldest goes first.",
+      "steamcmd": "Installs and updates your dedicated servers.",
+      "steamcmdMore": "The program, or the folder it is in: steamcmd.exe on Windows, steamcmd.sh or steamcmd on Linux. The launcher checks it when you save and runs nothing else. Only the launcher sets it: a server's web panel shows it but can't change it. Empty: steamcmd from PATH.",
       "amd": "Auto runs FSR 3.1 for now.",
       "upscalerGroup": "Choose FSR 3 as the upscaler in the game's graphics settings: Kiln runs your choice in its place.",
       "upscalers": "AMD's and Intel's files, downloaded only when you ask.",
@@ -5007,7 +5073,9 @@
     "launcherUses": "The launcher uses",
     "tagline": "Mods for Enshrouded. Theme and design: frostdev.",
     "credits": "Credits",
-    "creditsFrom": "From CREDITS.md"
+    "creditsFrom": "From CREDITS.md",
+    "supportKiln": "Support Kiln",
+    "supportText": "Kiln is free and open source. If it helps you, you can support its development on Ko-fi."
   },
   "saves": {
     "kind": {
