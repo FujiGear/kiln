@@ -9,7 +9,7 @@ using Xunit;
 namespace Kiln.Host.Tests;
 
 /// <summary>Kiln.Admin's side of staged updates (mods/Kiln.Admin/Staging.cs, linked here as it is): update_stage of a mod and of
-/// a Kiln bundle, update_cancel, update_rollback and update_list, in the formats native/core/src/staged.cpp applies at the
+/// a Kiln bundle, update_remove of a mod folder, update_cancel, update_rollback and update_list, in the formats native/core/src/staged.cpp applies at the
 /// next start. Sources come from kiln/staged/incoming only and are copied; kiln/data is never read or written.</summary>
 public sealed class StagingTests : IDisposable
 {
@@ -176,6 +176,107 @@ public sealed class StagingTests : IDisposable
         // a rollback request waits: cancel it first
         Put(Path.Combine(Staged, "rollback", "mod.m.json"), "{}");
         Refused("a rollback of mod folder m is requested", () => Staging.StageMod(Kiln, "ok", null, null, null, null, "t"));
+        DataSame(data);
+    }
+
+    [Fact]
+    public void A_mod_folders_removal_is_staged_as_kiln_core_reads_it()
+    {
+        var data = DataBefore();
+        foreach (var (rel, text) in ModFiles("m", "1.0.0")) Put(Path.Combine(Kiln, "mods", "m-folder", rel), text);
+        var r = Staging.StageRemove(Kiln, "m-folder", "m", "removed in the panel", "kilnwarden: olivia");
+        Assert.Equal("mod.m-folder", r["unit"]!.GetValue<string>());
+        Assert.Contains("kept for one rollback", r["note"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.True(r["staged"]!["removal"]!.GetValue<bool>());
+        Assert.Equal("1.0.0", r["staged"]!["from"]!.GetValue<string>());
+        var dir = Path.Combine(Staged, "mods", "m-folder");
+        var doc = Read(Path.Combine(dir, "staged.json"));
+        // native/core/src/staged.cpp load_staged: "remove": true, no files, the version "" and the mod's id
+        Assert.Equal(1, doc["format"]!.GetValue<int>());
+        Assert.Equal("mod", doc["kind"]!.GetValue<string>());
+        Assert.Equal("m-folder", doc["folder"]!.GetValue<string>());
+        Assert.Equal("m", doc["id"]!.GetValue<string>());
+        Assert.Equal("", doc["version"]!.GetValue<string>());
+        Assert.Equal("1.0.0", doc["from"]!.GetValue<string>());
+        Assert.True(doc["remove"]!.GetValue<bool>());
+        Assert.Empty((JsonArray)doc["files"]!);
+        Assert.Equal("kilnwarden: olivia", doc["by"]!.GetValue<string>());
+        Assert.Equal("removed in the panel", doc["label"]!.GetValue<string>());
+        Assert.Equal(new[] { "staged.json" }, Directory.EnumerateFileSystemEntries(dir).Select(f => Path.GetFileName(f)));
+        Assert.Equal(ModFiles("m", "1.0.0"), Tree(Path.Combine(Kiln, "mods", "m-folder")));  // nothing is removed now
+        Assert.Empty(Directory.EnumerateDirectories(Staged, ".stage-*"));
+        var unit = ((JsonArray)Staging.List(Kiln)["units"]!).Single()!;
+        Assert.Equal("1.0.0", unit["current"]!["version"]!.GetValue<string>());
+        Assert.Equal("", unit["staged"]!["version"]!.GetValue<string>());
+        Assert.True(unit["staged"]!["removal"]!.GetValue<bool>());
+        Assert.Equal(0, unit["staged"]!["files"]!.GetValue<int>());
+        // a staged update or removal waits for its cancel: the other one is refused meanwhile
+        Assert.Contains("is staged already; cancel it first", Assert.Throws<StagingError>(() => Staging.StageRemove(Kiln, "m-folder", null, null, "t")).Message,
+            StringComparison.Ordinal);
+        Source("m-2", ModFiles("m", "2.0.0"));
+        Assert.Contains("is staged already; cancel it first", Assert.Throws<StagingError>(() => Staging.StageMod(Kiln, "m-2", "m", null, null, null, "t")).Message,
+            StringComparison.Ordinal);
+        Assert.Equal(new[] { "update" }, Staging.Cancel(Kiln, "mod.m-folder")["canceled"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.False(Directory.Exists(dir));
+        // an update's summary says it is no removal
+        Staging.StageMod(Kiln, "m-2", "m", null, null, null, "t");
+        Assert.False(((JsonArray)Staging.List(Kiln)["units"]!).Single()!["staged"]!["removal"]!.GetValue<bool>());
+        DataSame(data);
+    }
+
+    [Fact]
+    public void Removal_refusals_leave_nothing_staged()
+    {
+        var data = DataBefore();
+        void Refused(string what, Action stage)
+        {
+            var e = Assert.Throws<StagingError>(stage);
+            Assert.Contains(what, e.Message, StringComparison.Ordinal);
+            Assert.False(Directory.Exists(Path.Combine(Staged, "mods")) && Directory.EnumerateDirectories(Path.Combine(Staged, "mods")).Any(), what);
+            Assert.Empty(Directory.Exists(Staged) ? Directory.EnumerateDirectories(Staged, ".stage-*") : []);
+        }
+        foreach (var (rel, text) in ModFiles("m", "1.0.0")) Put(Path.Combine(Kiln, "mods", "m", rel), text);
+        Refused("is not there (nothing to remove)", () => Staging.StageRemove(Kiln, "gone", null, null, "t"));
+        Refused("folder must be the name of a folder under kiln/mods", () => Staging.StageRemove(Kiln, "../data", null, null, "t"));
+        Refused("folder must be the name of a folder under kiln/mods", () => Staging.StageRemove(Kiln, ".stage-x", null, null, "t"));
+        Refused("folder must be the name of a folder under kiln/mods", () => Staging.StageRemove(Kiln, null, null, null, "t"));
+        Refused("folder must be the name of a folder under kiln/mods", () => Staging.StageRemove(Kiln, "a/b", null, null, "t"));
+        Refused("holds mod m, not other", () => Staging.StageRemove(Kiln, "m", "other", null, "t"));
+        Put(Path.Combine(Kiln, "mods", "loose.txt"), "x");
+        Refused("is a file, not a mod folder", () => Staging.StageRemove(Kiln, "loose.txt", null, null, "t"));
+        Directory.CreateDirectory(Path.Combine(Kiln, "mods", "bare"));
+        Refused("has no readable kiln.mod.json, so it is not mod bare", () => Staging.StageRemove(Kiln, "bare", "bare", null, "t"));
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(Path.Combine(Kiln, "mods", "linked"), Path.Combine(Kiln, "mods", "m"));
+            Refused("is a link or a junction", () => Staging.StageRemove(Kiln, "linked", null, null, "t"));
+        }
+        // part of Kiln (its receipt lists the folder): it goes with Kiln, never on its own
+        foreach (var (rel, text) in ModFiles("kiln-admin", "1.0.0")) Put(Path.Combine(Kiln, "mods", "kiln-admin", rel), text);
+        Put(Path.Combine(Kiln, ".install.json"), """{"format":1,"side":"server","runtime":{"version":"1"},"files":[{"path":"kiln/mods/kiln-admin/Kiln.Admin.dll","sha256":"00"}]}""");
+        Refused("is part of Kiln", () => Staging.StageRemove(Kiln, "kiln-admin", null, null, "t"));
+        // a rollback request or an open change waits
+        Put(Path.Combine(Staged, "rollback", "mod.m.json"), "{}");
+        Refused("a rollback of mod folder m is requested", () => Staging.StageRemove(Kiln, "m", null, null, "t"));
+        File.Delete(Path.Combine(Staged, "rollback", "mod.m.json"));
+        Put(Path.Combine(Staged, "tx", "mod.m", "journal.json"), "{}");
+        Refused("is still open from an earlier start", () => Staging.StageRemove(Kiln, "m", null, null, "t"));
+        Directory.Delete(Path.Combine(Staged, "tx"), true);
+        // the kept copy's paths fit Windows' MAX_PATH
+        try
+        {
+            Staging.TestMaxPath = Path.Combine(Staged, "previous", "mods", "m", "files", "data", "a.json").Length - 1;
+            Refused("longer than Windows'", () => Staging.StageRemove(Kiln, "m", null, null, "t"));
+        }
+        finally
+        {
+            Staging.TestMaxPath = null;
+        }
+        // a folder without kiln.mod.json can go when no id is asked for (its id is its folder name)
+        var bare = Staging.StageRemove(Kiln, "bare", null, null, "t");
+        Assert.Equal("bare", Read(Path.Combine(Staged, "mods", "bare", "staged.json"))["id"]!.GetValue<string>());
+        Assert.Null(bare["staged"]!["from"]);
+        Assert.Equal(ModFiles("m", "1.0.0"), Tree(Path.Combine(Kiln, "mods", "m")));
         DataSame(data);
     }
 
