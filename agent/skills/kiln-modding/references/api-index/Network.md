@@ -199,7 +199,7 @@ enum: Connecting, Ready, Vanilla, Rejected, Closed
 - `static RefreshRequired() -> void` — Server side: hash the required mods again now (they are refreshed when the mod list changes and every 60 s anyway).
 - `static Rejected -> Action<string, IReadOnlyList<string>>?` — Client: the server refused this client (reason, details).
 - `static ReloadConfig() -> void` — Re-reads `kiln/config/network.json`.
-- `static ReplaySync { get; set; } -> bool` `0.2.28` — Effect replay sync (0.2.0-dev.32), on this server: a joining Kiln client opts in every ShroudForge or EML package...
+- `static ReplaySync { get; set; } -> bool` `0.2.29` — Effect replay sync (0.2.0-dev.32), on this server: a joining Kiln client opts in every ShroudForge or EML package...
 - `static Server { get; } -> NetPeer?` — Client side: the server connection, null when not in a game.
 - `static ServerAdvert { get; } -> NetServerAdvert?` — Client side: what the server sent in its REJECT/WELCOME (null before an answer).
 - `static ServerHasKiln { get; } -> bool` — Client side: connected to a server that speaks Kiln (handshake done).
@@ -226,7 +226,7 @@ enum: Connecting, Ready, Vanilla, Rejected, Closed
 - `ModSync { get; init; } -> ModSyncPolicy` — What to do with clients that lack a required (`side: both`) mod.
 - `ModSyncStated { get; init; } -> bool` — `network.json` sets `NetworkConfig.ModSync`.
 - `OptionalMods { get; init; } -> IReadOnlyList<string>` — `side: both` mods that clients may lack.
-- `ReplaySync { get; init; } -> bool` `0.2.28` — Effect replay sync (0.2.0-dev.32): a joining Kiln client opts in, in its own opt-in file, every ShroudForge or EML...
+- `ReplaySync { get; init; } -> bool` `0.2.29` — Effect replay sync (0.2.0-dev.32): a joining Kiln client opts in, in its own opt-in file, every ShroudForge or EML...
 - `RequireKiln { get; init; } -> bool` — Refuse every client without Kiln, whatever `NetworkConfig.ModSync` says.
 - `ServerId { get; init; } -> string?` — The server's stable id (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) sent to clients in REJECT/WELCOME.
 - `ServerName { get; init; } -> string?` — The server's name sent to clients.
