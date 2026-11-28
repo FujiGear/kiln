@@ -1,6 +1,47 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.31.24",
+      "date": "2026-11-28",
+      "title": "ShroudForge mods in the right place",
+      "summary": "A ShroudForge mod that Kiln also counted as an EML mod is one row under ShroudForge in the Kiln menu, with its switch and settings, and Chinese, Japanese or Korean text in mods shows instead of question marks.",
+      "patch": true,
+      "features": [
+        {
+          "title": "One row per ShroudForge mod",
+          "text": "Mods such as Mineral Production Boxes, Endless Chests and Quiver & Spellbook are listed once, under ShroudForge, and their switch and settings change the copy ShroudForge runs (thanks HTR).",
+          "area": "compat",
+          "kind": "fix"
+        },
+        {
+          "title": "Chinese, Japanese and Korean text in mods",
+          "text": "Mod settings and names written in Chinese, Japanese or Korean show in an English (or any other) game: Kiln loads the game's own Chinese font the first time such text is drawn.",
+          "area": "content",
+          "kind": "fix"
+        }
+      ]
+    },
+    {
+      "version": "0.2.0-dev.31.23",
+      "date": "2026-11-27",
+      "title": "Spell picker without the flicker",
+      "summary": "A mod's spell or arrow you pick in the HUD list no longer flickers back to the one before it for a moment, and testers can follow each pick in kiln.log.",
+      "patch": true,
+      "features": [
+        {
+          "title": "No flicker after a pick",
+          "text": "A spell or arrow a mod puts in the HUD list (Grimoire, for example) stays under the cursor after you pick it until the mod's swap arrives, instead of showing the previous spell for a moment and coming back, alone and on a dedicated server (thanks Fuzen777).",
+          "area": "content",
+          "kind": "fix"
+        },
+        {
+          "title": "A pick trace for testers",
+          "text": "With \"ammoTrace\": true in kiln.json's \"ui\" section, kiln.log follows each pick of a spell or arrow row frame by frame: the game's choice, each build of the list and what the HUD drew. It is off by default.",
+          "area": "tools"
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.31.22",
       "date": "2026-11-27",
       "title": "Settings past the slider and exact asset hashes",
