@@ -40,6 +40,7 @@ writes `"advanced"`. The Advanced tier needs no opt-in.
 | Typed blocks: `blocks/*.json`, `Kiln.Blocks`, `BootDefinitions` | Stable | [blocks.md](blocks.md) |
 | Kiln's services and events by Kiln name (Kiln.Items, Kiln.World, Kiln.Players, Kiln.Chat, ...) | Stable | Kiln maps them onto each game build (sigdb) the way it maps registries; a member that takes the game's names is Advanced (below) |
 | `raw` member paths in a registry edit | Advanced | checked per entry against the build's reflection |
+| A registry's raw map: `buffs.configs` (every config by the game's config id), `RegistryRawMap` | Advanced | its read, write and revert proven per game build; what a key means is never proven (since 0.2.0-dev.32) |
 | Data pack sections with the game's paths: `items`, `recipes`, `loot`, `drops` (kiln.content); `templates`, `arsenals`, `sequences`, `buffs`, `perks`, `skills`, `itemdata` (kiln.gamedata) | Advanced | KILN124 names the registry field that covers a path |
 | `ContentEntry` / `GameDataEntry` paths (`Content.Items.Get(x).Set("maxStackSize", ...)`), `Content.Apply` JSON | Advanced | KILN124 on a constant path a registry field covers |
 | Resource patches: `resourcePatches` in blocks files, `ResourcePatchBlock` | Advanced | [resource-patches.md](resource-patches.md); KILN124 on covered paths |

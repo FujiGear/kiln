@@ -40,7 +40,7 @@ BITMASKS = (K_BM8, K_BM16, K_BM32, K_BM64)
 ARRAYS = (K_STATIC_ARRAY, K_BLOB_ARRAY)
 READ_RANK = {"now": 0, "worldLoad": 1, "restart": 2}
 CONVS = ("int", "float", "bool", "time", "enum", "flags", "ref", "refList", "formula", "impactConfig", "list", "stackCount",
-         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag")
+         "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag", "configMap")
 TEMPLATE = "keen::ecs::TemplateResource"  # a template's paths start at one of its components, by type name (Level.dataStorage[0])
 # One member of a path: a name, then optionally selectors: [<index>] (an array's element) or [<Type>#<k>] (the k-th element of
 # that type in a list of variants; Type qualified, or its last name part when one variant of the list's base has it). The
@@ -442,6 +442,11 @@ def check_conv(db, q, conv, types, row, spec):
                     errs.append(f"{q}: {k} is not a value of the schema's field")
         elif "values" in row:
             errs.append(f"{q}: values are for an impactConfig row of an enum field")
+    elif conv == "configMap":
+        # dev.32 R2d (buffs.configs): every config of the entry by its id, the configurations themselves
+        if len(rs) != 1:
+            errs.append(f"{q}: a configMap row has one path, the impact configurations")
+        want(0, lambda r: r["name"] == "keen::impact::Configurations", "the impact configurations")
     elif conv == "list":
         if want(0, lambda r: r["kind"] in ARRAYS, "an array"):
             if rs[0]["kind"] == K_STATIC_ARRAY and spec.get("maxItems") and rs[0].get("count") and spec["maxItems"] > rs[0]["count"]:
@@ -499,11 +504,12 @@ def check(root, db):
         # a refusal reason is shown to players and mod authors: Kiln words only (the game's names belong in "evidence")
         game = rg.game_names(root, model.registries)
         for f, row in rows.items():
-            reason = str(row.get("reason") or "")
-            bad = rg.GAME_WORDS.search(reason) or next((w for w in sorted(game) if re.search(r"\b" + re.escape(w) + r"\b", reason)), None)
-            if bad:
-                res.errors.append(f"{name}.{f}: the reason names the game's {bad.group(0) if hasattr(bad, 'group') else bad!r} "
-                                  "(Kiln words only; game members go in evidence)")
+            for key in ("reason", "meaningReason"):  # meaningReason: a raw map's (dev.32 R2d), shown as its record's meaning
+                reason = str(row.get(key) or "")
+                bad = rg.GAME_WORDS.search(reason) or next((w for w in sorted(game) if re.search(r"\b" + re.escape(w) + r"\b", reason)), None)
+                if bad:
+                    res.errors.append(f"{name}.{f}: the {key} names the game's {bad.group(0) if hasattr(bad, 'group') else bad!r} "
+                                      "(Kiln words only; game members go in evidence)")
         # 0.2.0-dev.32 (P3x): the join's registry part (kiln.registry.boot, docs/kiln/network.md "Registry boot values and
         # order") holds a field exactly when every joining client must hold the same value of it: a boot- or hook-routed row a
         # client needs (clientNeeds). The schema says so to mod authors as joinedClient "restart"; the two must agree, else a
@@ -601,6 +607,18 @@ def check_rows(db, name, specs, rows, res, entry_root, root_known):
                 for sel in SELECTOR.findall(p):
                     if not sel.isdigit() and "::" not in sel.partition("#")[0]:
                         errs.append(f"{q}: [{sel}] names a variant type by its last name; Kiln's mapping names it qualified")
+            # dev.32 R2d: a raw map's row (conv configMap) maps its mechanics, never a meaning: it says so, with the reason in
+            # Kiln words players and mod authors read; only a raw-tier field's row may say it, and a raw map takes no other conv
+            raw_tier = spec_row.spec.get("tier") == "raw"
+            if raw_tier != (conv == "configMap"):
+                errs.append(f"{q}: a raw map's row is conv configMap, and a configMap row is a raw map's")
+            if raw_tier:
+                if row.get("meaning") != "unproven":
+                    errs.append(f"{q}: a raw map's row says its meaning is unproven (\"meaning\": \"unproven\"): Kiln proves its mechanics only")
+                if not str(row.get("meaningReason") or ""):
+                    errs.append(f"{q}: a raw map's row says why its meaning is unproven (meaningReason, Kiln words)")
+            elif "meaning" in row or "meaningReason" in row:
+                errs.append(f"{q}: meaning and meaningReason are for a raw map's row (a named field's meaning is proven)")
             # dev.32: the native loader (regmap.cpp load_common) turns such a row off; fail it here first
             if "resize" in row and (not isinstance(row["resize"], bool) or (row["resize"] and (conv != "list" or backend != "boot"))):
                 errs.append(f"{q}: resize is true or false, and only for a list row of the boot back-end")
@@ -795,13 +813,22 @@ def record(root, db, side, game_build, steam_build, entries=None, previous=None,
         aliases, table = compute_aliases(root, entries, previous, previous_table, game_build)
     else:
         aliases, table = (previous or {}).get("aliases") or {"renames": [], "removals": [], "suffixes": []}, None
-    return {"regmap": 1, "side": side, "exeSha256": db.exe_sha256, "gameBuild": game_build, "steamBuild": steam_build,
+    # dev.32 R2d: a raw map's row is ok for its mechanics; the record says that what a key means is not proven (its reason)
+    meaning = {}
+    for name, m in sorted(load_regmap(root).items()):
+        for f, row in sorted((m.get("rows") or {}).items()):
+            if isinstance(row, dict) and row.get("meaning") == "unproven":
+                meaning[f"{name}.{f}"] = "unproven: " + str(row.get("meaningReason") or "")
+    rec = {"regmap": 1, "side": side, "exeSha256": db.exe_sha256, "gameBuild": game_build, "steamBuild": steam_build,
             # verified: the proof covered every root type; a row that failed it is listed "unmapped" and refused alone
             "verified": not res.absent,
             "proof": proof,
             "layouts": {k: f"0x{v:08x}" for k, v in sorted(res.layouts.items()) if v is not None},
             "rows": dict(sorted(res.rows.items())),
-            "aliases": aliases}, table
+            "aliases": aliases}
+    if meaning:
+        rec["meaning"] = meaning
+    return rec, table
 
 
 def main(argv=None):

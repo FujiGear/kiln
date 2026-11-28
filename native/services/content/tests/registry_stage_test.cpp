@@ -115,6 +115,10 @@ void registry_caps(const std::string& dir) {
     expect(server, "registry.stations", KILN_CAP_REASON_NONE, "verified");
     expect(server, "registry.stations.npc", KILN_CAP_REASON_NONE, "applies: restart");
     expect(server, "registry.recipes.station", KILN_CAP_REASON_NONE, "applies: restart");
+    // review of R2d: a raw map's row says it is raw (its mechanics proven, never a key's meaning); a named field's never does
+    expect(server, "registry.buffs.configs", KILN_CAP_REASON_NONE, "raw: what a key means is not proven");
+    check(server.at("registry.buffs.magnitude").detail.find("raw") == std::string::npos, "a named field's capability is not raw: " +
+                                                                                          server.at("registry.buffs.magnitude").detail);
 
     const auto client = run("client", kClientExe);
     expect(client, "registry.recipes.unlock", KILN_CAP_REASON_NONE, "applies: now");

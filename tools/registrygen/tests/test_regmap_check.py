@@ -292,6 +292,48 @@ class Checks(unittest.TestCase):
             errs = self.run_check(bad, s, types).errors
             self.assertTrue(any(word in e for e in errs), (word, errs))
 
+    # dev.32 R2d: a raw map row (conv configMap, a raw-tier map field): every config of the entry by its id. Kiln proves its
+    # mechanics per build; what a key means differs per program and is not proven, so the row says so ("meaning": "unproven",
+    # with a reason in Kiln words), and only a raw-tier field's row may say it (a named field's meaning is always proven)
+    MEANING = "what each config does differs per program; Kiln proves its read, write and revert, not its meaning"
+
+    def config_map(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["configs"] = {"type": "map", "keys": "configId", "tier": "raw", "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["configs"] = {"paths": ["configs"], "conv": "configMap", "read": "now", "backend": "live", "meaning": "unproven",
+                           "meaningReason": self.MEANING}
+        return types, s, rows
+
+    def test_a_config_map_row_is_the_configurations_and_says_its_meaning_is_unproven(self):
+        types, s, rows = self.config_map()
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+        for change, word in ((lambda r: r["configs"].update(paths=["size"]), "configurations"),
+                             (lambda r: r["configs"].pop("meaning"), "meaning"),
+                             (lambda r: r["configs"].update(meaning="proven"), "meaning"),
+                             (lambda r: r["configs"].pop("meaningReason"), "meaningReason"),
+                             (lambda r: r["configs"].update(meaningReason="keen::impact::Configurations differ"), "Kiln words"),
+                             (lambda r: r["size"].update(meaning="unproven", meaningReason=self.MEANING), "meaning"),
+                             (lambda r: r["configs"].update(conv="impactConfig", config="0x765574f2"), "configMap"),
+                             (lambda r: r["size"].update(conv="configMap"), "configMap")):
+            bad = copy.deepcopy(rows)
+            change(bad)
+            errs = self.run_check(bad, s, types).errors
+            self.assertTrue(any(word in e for e in errs), (word, errs))
+
+    def test_the_record_names_a_raw_rows_unproven_meaning(self):
+        types, s, rows = self.config_map()
+        t = Tree(rows, s)
+        try:
+            rec, _ = rc.record(t.root, rc.TypeDb.from_refl(dict(types, exe_sha256="ab" * 32)), "server", "1", "2")
+            self.assertEqual(rec["rows"]["things.configs"], "ok")  # its mechanics are a mapping like any other
+            self.assertEqual(rec["meaning"], {"things.configs": "unproven: " + self.MEANING})
+        finally:
+            t.close()
+
     def test_static_array_holds_max_items(self):
         s = copy.deepcopy(SCHEMA)
         s["fields"]["three"]["maxItems"] = 4

@@ -64,11 +64,18 @@ HINT_EXACT = ("int", "float", "bool", "time")
 
 APPLIES = ("now", "worldLoad", "restart")
 JOINED_CLIENT = ("now", "worldLoad", "rejoin", "restart", "serverOnly", "localOnly", "unknown")
-TYPES = ("int", "float", "bool", "enum", "flags", "ref", "time", "struct", "list")
+TYPES = ("int", "float", "bool", "enum", "flags", "ref", "time", "struct", "list", "map")
 NUMBERS = ("int", "float", "time")
 RESERVED_MODS = ("game", "kiln")
 OPS_FOR = {"int": ("number", "set"), "float": ("number", "set"), "time": ("number", "set"), "bool": ("set",),
-           "enum": ("set",), "flags": ("set",), "ref": ("set",), "list": ("list", "indexed")}
+           "enum": ("set",), "flags": ("set",), "ref": ("set",), "list": ("list", "indexed"),
+           # a raw map (dev.32 R2d): one key at a time, a value or (on a number kind) the relative operations
+           "map": ("number", "set")}
+# A raw map's keys (dev.32 R2d, buffs.configs): the game's config ids, "0x" and 8 hex digits (kiln.gamedata's names of them).
+# The only map, and the only field of the raw tier: its mechanics are proven per build like any field's; what a key means
+# differs per program and is not proven (regmap row "meaning": "unproven").
+MAP_KEYS = {"configId": r"0x[0-9a-fA-F]{8}"}
+TIERS = ("raw",)
 # One id grammar (native regmap.cpp is_kiln_id, C# RegistryId, the data section's schema): <namespace>:<name>, lower case,
 # a game entry's clash suffix "~<8 to 32 hex digits>" at the end.
 KILN_ID = re.compile(r"^[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+(~[0-9a-f]{8,32})?$")
@@ -405,7 +412,7 @@ def check_registry(d, name):
 
 FIELD_KEYS = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "unit", "values", "registry", "fields", "of",
               "maxItems", "formula", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset", "joinedClient",
-              "nullValue", "csName"}
+              "nullValue", "csName", "keys", "tier"}
 
 
 def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
@@ -465,6 +472,25 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
                 errors.append(f"{q}: csName is for a field with a value or a list (a struct's property and type follow its name)")
             elif not TYPE_NAME.match(str(spec["csName"])):
                 errors.append(f"{q}: csName must be a C# member name")
+        if t != "map":
+            for k in ("keys", "tier"):
+                if k in spec:
+                    errors.append(f"{q}: {k} is for a raw map only (the raw tier: a named field's meaning is proven)")
+        if t == "map":
+            # dev.32 R2d: a raw map, a registry's top-level field (never in a struct or a list's elements)
+            if prefix or list_path:
+                errors.append(f"{q}: a map is a top-level field of its registry, never in a struct or a list's elements")
+                continue
+            if spec.get("keys") not in MAP_KEYS:
+                errors.append(f"{q}: a map names its keys (keys: {', '.join(MAP_KEYS)})")
+            if spec.get("tier") not in TIERS:
+                errors.append(f"{q}: a map is the raw tier (tier: raw): what a key means is not proven")
+            for k in ("min", "max", "values", "unit", "registry", "of", "fields", "formula", "maxItems", "typeName"):
+                if k in spec:
+                    errors.append(f"{q}: {k} is not for a map (each key's value is the game's own kind, checked per entry)")
+            ops = check_ops(q, spec, t, ro, errors)
+            reg.rows.append(Row(reg.name, path, t, a, ops, ro, spec))
+            continue
         if t == "struct":
             if "ops" in spec:
                 errors.append(f"{q}: a struct has no ops (its fields have)")
@@ -628,11 +654,13 @@ def contract(row):
     for k in ("maxItems", "fixedLength", "lengthField", "lengthOffset"):
         if s.get(k) is not None:
             c[k] = s[k]
+    if row.kind == "map":  # dev.32 R2d: its keys and tier are its contract (another keys or tier is a breaking change)
+        c["keys"], c["tier"] = s.get("keys"), s.get("tier")
     return c
 
 
 CONTRACT_KEYS = ("kind", "applies", "ops", "readOnly", "element", "min", "max", "values", "optional", "maxItems",
-                 "fixedLength", "lengthField", "lengthOffset")
+                 "fixedLength", "lengthField", "lengthOffset", "keys", "tier")
 
 
 def contract_change(old, new):
@@ -850,6 +878,8 @@ def type_text(row):
         return f"list of {el}" + (f", at most {s['maxItems']}" if s.get("maxItems") else "")
     if row.kind == "ref":
         return f"ref {s.get('registry')}" + (", optional" if s.get("optional") else "")
+    if row.kind == "map":
+        return "map: config id (0x and 8 hex digits) to the config's own kind, raw"
     if row.kind in ("enum", "flags"):
         return f"{row.kind} ({', '.join(s.get('values', []))})"
     unit = f" {s['unit']}" if s.get("unit") else ""
@@ -886,7 +916,7 @@ def ident(path):
 
 # ---------------------------------------------------------------- native
 
-NATIVE_KIND = {"int": "Int", "float": "Float", "bool": "Bool", "enum": "Enum", "flags": "Flags", "ref": "Ref",
+NATIVE_KIND = {"map": "Map", "int": "Int", "float": "Float", "bool": "Bool", "enum": "Enum", "flags": "Flags", "ref": "Ref",
                "time": "Time", "list": "List", "struct": "Struct"}
 
 
@@ -919,7 +949,7 @@ def render_native(model, lock):
            "",
            "namespace kc::registry::gen {",
            "",
-           "enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct };",
+           "enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct, Map };",
            "enum class Applies : uint8_t { Now = 1, WorldLoad = 2, Restart = 3 };  // KILN_REGISTRY_APPLIES_*",
            "enum class Ops : uint8_t { None, Set, Number, List, Indexed };  // Indexed: a list of fixed length, edited per element",
            "enum class Side : uint8_t { Both, Server, Client };",
@@ -947,6 +977,7 @@ def render_native(model, lock):
            "    int32_t length_offset;",
            "    Side side = Side::Both;  // which game process reads the field",
            '    const char* joined_client = "unknown";  // additive schema metadata, not local applies',
+           "    bool raw = false;      // a raw map (dev.32 R2d, kind Map): the raw tier, what a key means is not proven",
            "};",
            "",
            "struct Registry {",
@@ -980,7 +1011,7 @@ def render_native(model, lock):
         values = "|".join(el.get("values", [])) if el.get("type") in ("enum", "flags") else ""
         ref = el.get("registry", "") if el.get("type") == "ref" else ""
         side = s.get("side", "both")
-        side_init = f", Side::{pascal(side)}, {cstr(s.get('joinedClient', 'unknown'))}"
+        side_init = f", Side::{pascal(side)}, {cstr(s.get('joinedClient', 'unknown'))}" + (", true" if s.get("tier") == "raw" else "")
         out.append(f"    {{0x{field_id(lock, r):08x}u, {cstr(r.registry)}, {cstr(r.path)}, Kind::{NATIVE_KIND[r.kind]}, "
                    f"Kind::{NATIVE_KIND[r.element or r.kind]}, "
                    f"{'true' if el.get('min') is not None else 'false'}, {'true' if el.get('max') is not None else 'false'}, "
@@ -1020,7 +1051,7 @@ def render_native(model, lock):
 CS_SCALAR = {"int": "int", "float": "double", "bool": "bool", "time": "global::System.TimeSpan", "ref": "RegistryId"}
 CS_GET = {"int": "Int", "float": "Double", "bool": "Bool", "time": "Time", "ref": "Id"}
 CS_KIND = {"int": "Int", "float": "Float", "bool": "Bool", "enum": "Enum", "flags": "Flags", "ref": "Ref", "time": "Time",
-           "list": "List"}
+           "list": "List", "map": "Map"}
 
 
 def experimental(reg):
@@ -1052,9 +1083,13 @@ class CsWriter:
 
     def prop(self, row, name, indent):
         marker = f', JoinedClient = "{row.spec["joinedClient"]}"' if "joinedClient" in row.spec else ""
+        if row.spec.get("tier") == "raw":
+            marker += ", Raw = true"
         attr = f'{indent}[RegistryField("{row.qualified}", RegistryApplies.{pascal(row.applies)}{marker})]'
         doc = summary(row.spec.get("doc"), indent)
         fid = self.fid(row)
+        if row.kind == "map":  # dev.32 R2d: a raw map, by key (RegistryRawMap, hand-written)
+            return doc + [attr, f"{indent}public RegistryRawMap {name} => new(_c, {fid}, _i);"]
         if row.kind == "list":
             of = row.spec["of"]
             if of["type"] == "struct":
@@ -1239,7 +1274,8 @@ def render_cs_catalog(model, lock):
                          f"{int(s.get('maxItems') or 0)}, {vals}, {ref}, {unit}, {json.dumps(formula) if formula else 'null'}, "
                          f"{'true' if r.read_only else 'false'}, {'true' if s.get('optional') else 'false'}, {int(s.get('fixedLength') or 0)}, "
                          f"{json.dumps(s['lengthField']) if s.get('lengthField') else 'null'}, {int(s.get('lengthOffset') or 0)}, "
-                         f"\"{lock['registries'][reg.name]['fields'][r.path]['since']}\") {{ JoinedClient = \"{s.get('joinedClient', 'unknown')}\" }},")
+                         f"\"{lock['registries'][reg.name]['fields'][r.path]['since']}\") {{ JoinedClient = \"{s.get('joinedClient', 'unknown')}\"" +
+                         (", Raw = true" if s.get("tier") == "raw" else "") + " },")
     lines += ["    };", "",
               "    private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()",
               "    {"] + vers + ["    };", "",
@@ -1343,7 +1379,7 @@ def render_section(model, lock):
     edits = []
     for reg in ordered(model, lock):
         name = reg.name
-        writable = [r.path for r in reg.rows if not r.read_only and r.ops != "indexed"]
+        writable = [r.path for r in reg.rows if not r.read_only and r.ops != "indexed" and r.kind != "map"]
         indexed = [re.escape(r.path).replace(r"\[\]", r"\[([0-9]+|\*)\]") for r in reg.rows if not r.read_only and "[]" in r.path]
         indexed += [re.escape(r.path) + r"\[([0-9]+|\*)\]" for r in reg.rows if r.kind == "list" and not r.read_only]
         # a field of fixed length takes only indexed edits: "xpPerLevel[2]"
@@ -1351,11 +1387,18 @@ def render_section(model, lock):
         # no valid JSON Schema for ajv, which refuses the whole document)
         rd = {"$defs": {"field": {"enum": writable} if writable else
                         {"not": {}, "description": f"Every field of the {name} registry is read-only: an edit names none."}}}
+        refs = [{"$ref": f"#/$defs/{name}/$defs/field"}]
         if indexed:
             rd["$defs"]["fieldIndexed"] = {"type": "string", "pattern": "^(" + "|".join(indexed) + ")$"}
-            field_ref = {"anyOf": [{"$ref": f"#/$defs/{name}/$defs/field"}, {"$ref": f"#/$defs/{name}/$defs/fieldIndexed"}]}
-        else:
-            field_ref = {"$ref": f"#/$defs/{name}/$defs/field"}
+            refs.append({"$ref": f"#/$defs/{name}/$defs/fieldIndexed"})
+        # dev.32 R2d: a raw map's key ("configs.0x765574f2"): one key at a time, never the whole map
+        keyed = [re.escape(r.path) + r"\." + MAP_KEYS[r.spec["keys"]] for r in reg.rows
+                 if r.kind == "map" and not r.read_only and r.spec.get("keys") in MAP_KEYS]
+        if keyed:
+            rd["$defs"]["fieldKey"] = {"type": "string", "pattern": "^(" + "|".join(keyed) + ")$",
+                                       "description": "A raw map's key (the raw tier): the game's config id. What it means differs per program and is not proven."}
+            refs.append({"$ref": f"#/$defs/{name}/$defs/fieldKey"})
+        field_ref = refs[0] if len(refs) == 1 else {"anyOf": refs}
         e = reg.doc["entry"]
         props = {"registry": {"const": name}, "select": {"$ref": "#/$defs/select"}, "field": field_ref,
                  "op": {"$ref": "#/$defs/op"}, "list": {"$ref": "#/$defs/list"}, "exclusive": {"type": "boolean"},
@@ -1448,6 +1491,8 @@ def mapping_text(rows, path):
     if row is None:
         return "not mapped yet"
     state = row.get("state", "mapped")
+    if state == "mapped" and row.get("meaning") == "unproven":  # a raw map (dev.32 R2d): its mechanics, not its meaning
+        return "mapped (raw: what a key means is not proven)"
     return state if state == "mapped" else f"{state}: {str(row.get('reason', '')).replace('|', '/')}"
 
 
@@ -1501,6 +1546,9 @@ def render_doc(model, lock, reg):
             about = (about + " " if about else "") + f"Formula: {code(f)}."
         if r.spec.get("side") == "client":
             about = (about + " " if about else "") + "Read by game clients only."
+        if r.spec.get("tier") == "raw":
+            about = (about + " " if about else "") + (f"The raw tier: an edit names one key ({code(r.path + '.0x<8 hex digits>')}); "
+                                                     "Kiln proves its read, write and revert per game build, never what a key means.")
         ops = "read-only" if r.read_only else r.ops
         about = about.replace("|", "/")
         out.append(f"| {code(r.path)} | {type_text(r)} | {r.applies} | {ops} | {lr['fields'][r.path]['since']} | "
@@ -1592,7 +1640,8 @@ def render_hints(model, root):
         # the roots its rows start at: one, or one per source of an "arrays" registry (randomLoot's label and chest tables)
         bases = [b for b in (entry_root({**s, "kind": "array"}) for s in entries.get("sources") or [] if isinstance(s, dict)) if b] \
             if entries.get("kind") == "arrays" else [base] if base else []
-        fields = {r.path for r in reg.rows}
+        # KILN124 points at the stable tier: a raw map (dev.32 R2d) is no such field, so no old path is hinted at it
+        fields = {r.path for r in reg.rows if r.kind != "map"}
         for field, row in sorted((m.get("rows") or {}).items()):
             if field not in fields or "[]" in field or not isinstance(row, dict) or row.get("state") == "unmapped":
                 continue

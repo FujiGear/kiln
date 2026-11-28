@@ -6412,7 +6412,10 @@
       "notJson": "Der Registerbericht ist kein gültiges JSON.",
       "format": "Nicht unterstütztes Format des Registerberichts (erwartet: 1).",
       "malformed": "Ungültiger Registerbericht ({part})."
-    }
+    },
+    "rawMapField": "{field} (Rohwert-Map: die Bedeutung dieser Konfiguration ist nicht belegt)",
+    "rawMapWriter": "Geschrieben als {key} (Rohwert-Map)",
+    "rawMapConflict": "Ein Ziel, zwei Namen: {key} (Rohwert-Map) und sein benanntes Feld"
   },
   "playerStorage": {
     "tab": "Lager",

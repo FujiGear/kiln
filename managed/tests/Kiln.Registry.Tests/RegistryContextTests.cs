@@ -67,6 +67,90 @@ public sealed class RegistryContextTests
         Assert.Equal(0, edit["op"]!.GetValue<int>());
     }
 
+    // dev.32 R2d: buffs.configs, the raw map: every config by id with its kind; an edit names one key and is typed by its kind on
+    // the entry (a whole number, a number, a time, a bool, an enum's own name); a reference is read only; a key the buff does not
+    // carry is refused; the untyped entry reads and sets keys by path; the callback reads its own key edit back
+    [Fact]
+    public void BuffConfigsAreARawMapByConfigId()
+    {
+        const string map = """
+            {"0x33333333": {"kind": "sint32", "value": 7}, "0x765574f2": {"kind": "time", "value": 0.9},
+             "0xc24ecbbb": {"kind": "float", "value": 0.5}, "0xe5254945": {"kind": "enum", "value": "Small", "values": ["None", "Small", "Big"]},
+             "0x5adb2644": {"kind": "reference", "value": "11ba3313-8166-481a-933f-000000000001"}, "0x11111111": {"kind": "bool", "value": false}}
+            """;
+        var context = new RegistryContext(Mod(), RegistryEntryPoint.GameStart, RegistryPhase.Alter, null, "test-code",
+            (registry, _, field) => (registry, field) switch { ("buffs", "configs") => map, _ => "null" }, (_, _) => new[] { "game:buff_748645cd" });
+        using var scope = context.Enter();
+        var registry = DataRegistry.For(context);
+        var configs = registry.Buffs["game:buff_748645cd"].Configs;
+        Assert.Equal(6, configs.Count);
+        Assert.Equal(new uint[] { 0x11111111, 0x33333333, 0x5adb2644, 0x765574f2, 0xc24ecbbb, 0xe5254945 }, configs.Keys);
+        Assert.Equal(RegistryRawKind.Sint32, configs[0x33333333]!.Value.Kind);
+        Assert.Equal(7L, configs[0x33333333]!.Value.Value);
+        Assert.Equal(TimeSpan.FromSeconds(0.9), configs[0x765574f2]!.Value.Value);
+        Assert.Equal(new[] { "None", "Small", "Big" }, configs[0xe5254945]!.Value.Values);
+        Assert.False(configs[0x5adb2644]!.Value.Writable);
+        Assert.Null(configs[0x44444444]);
+        configs.Set(0x33333333, 9);
+        configs.Set(0x765574f2, TimeSpan.FromSeconds(0.5));
+        configs.Set(0xc24ecbbb, 0.75);
+        configs.Set(0xe5254945, "Big");
+        configs.Set(0x11111111, true);
+        Assert.Equal(9L, configs[0x33333333]!.Value.Value);  // the callback reads its own edit
+        Assert.Throws<ArgumentException>(() => configs.Set(0x33333333, 9.5));           // a whole-number config: a fraction is no value
+        Assert.Throws<ArgumentException>(() => configs.Set(0xe5254945, "Huge"));        // not one of the config's names
+        Assert.Throws<ArgumentException>(() => configs.Set(0x5adb2644, "game:buff_x"));  // a reference: read only
+        Assert.Throws<ArgumentException>(() => configs.Set(0x44444444, 1));             // a config the buff does not carry
+        Assert.Throws<ArgumentException>(() => configs.Set(0x765574f2, 1.0));           // a time takes a TimeSpan
+        var any = registry.Entries("buffs")["game:buff_748645cd"];
+        Assert.Equal(TimeSpan.FromSeconds(0.5), any.Get("configs.0x765574f2"));
+        Assert.IsType<RegistryRawMap>(any.Get("configs"));
+        Assert.Null(any.Get("configs.0x44444444"));
+        any.Set("configs.0x765574f2", 0.25);  // seconds for a time config, by its kind
+        Assert.Throws<ArgumentException>(() => any.Set("configs", 1));
+        Assert.Equal(RegistryFieldType.Map, any.Spec("configs.0x765574f2").Type);
+        // review: "<named field>.0x<8 hex>" is no field: never read or set as that named field
+        Assert.Throws<ArgumentException>(() => any.Set("duration.0x12345678", 5.0));
+        Assert.Throws<ArgumentException>(() => any.Get("magnitude.0xfe2ff8bc"));
+        Assert.Throws<ArgumentException>(() => any.Spec("tick.interval.0x765574f2"));
+        var edits = JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray();
+        Assert.Equal(new[] { "configs.0x33333333", "configs.0x765574f2", "configs.0xc24ecbbb", "configs.0xe5254945", "configs.0x11111111", "configs.0x765574f2" },
+                     edits.Select(e => e!["field"]!.GetValue<string>()).ToArray());
+        Assert.Equal(9, edits[0]!["op"]!.GetValue<double>());
+        Assert.Equal(0.5, edits[1]!["op"]!.GetValue<double>());
+        Assert.Equal("Big", edits[3]!["op"]!.GetValue<string>());
+        Assert.True(edits[4]!["op"]!.GetValue<bool>());
+        Assert.Equal(0.25, edits[5]!["op"]!.GetValue<double>());
+    }
+
+    // review of R2d: a raw map key that is a named field's place on the entry (the read marks its cell with "field") and that field
+    // are one value: a write through either name reads back through both in the same callback; a key no named field names is its own
+    [Fact]
+    public void ARawKeyAndItsNamedFieldReadBackAsOneValue()
+    {
+        const string map = """
+            {"0xfe2ff8bc": {"kind": "sint32", "value": 3, "field": "magnitude"}, "0x765574f2": {"kind": "time", "value": 0.9, "field": "tick.interval"},
+             "0x33333333": {"kind": "sint32", "value": 7}}
+            """;
+        var context = new RegistryContext(Mod(), RegistryEntryPoint.GameStart, RegistryPhase.Alter, null, "test-code",
+            (registry, _, field) => (registry, field) switch
+            {
+                ("buffs", "configs") => map, ("buffs", "magnitude") => "3", ("buffs", "tick.interval") => "0.9", _ => "null",
+            }, (_, _) => new[] { "game:buff_748645cd" });
+        using var scope = context.Enter();
+        var burn = DataRegistry.For(context).Buffs["game:buff_748645cd"];
+        burn.Magnitude = 5;
+        Assert.Equal(5L, burn.Configs[0xfe2ff8bc]!.Value.Value);  // the named field's edit, read through its key
+        burn.Configs.Set(0x765574f2, TimeSpan.FromSeconds(0.5));
+        Assert.Equal(TimeSpan.FromSeconds(0.5), burn.Tick.Interval);  // the key's edit, read through its named field
+        burn.Configs.Set(0xfe2ff8bc, 6);
+        Assert.Equal(6.0, burn.Magnitude);
+        burn.Configs.Set(0x33333333, 8);  // a key no named field names changes no named field
+        Assert.Equal(6.0, burn.Magnitude);
+        Assert.Equal(TimeSpan.FromSeconds(0.5), burn.Tick.Interval);
+        Assert.Equal(8L, burn.Configs[0x33333333]!.Value.Value);
+    }
+
     // dev.32 (registry-r3b): the world rules and limits singletons are typed entries; a list of boxes clears, a bound and a limit
     // are numbers, each a restart field
     [Fact]

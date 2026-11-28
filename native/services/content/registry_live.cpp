@@ -243,6 +243,28 @@ const char* entry_word(const std::string& registry) {
 
 std::string num_key(const std::string& registry, uint32_t num) { return registry + "|" + std::to_string(num); }
 
+// dev.32 R2d: the base entry of a Kiln id (the stage's base model), or nullptr.
+const registry::BaseModel::Entry* base_entry(const std::string& registry, const std::string& id) {
+    const auto reg = g.in->base.registries.find(registry);
+    if (reg == g.in->base.registries.end()) return nullptr;
+    for (const auto& e : reg->second)
+        if (e.id == id) return &e;
+    return nullptr;
+}
+// The spec of a raw map key's value on one entry: its kind there (map_key_spec), from the entry's map as the base holds it.
+// nullopt: the entry carries no such key.
+std::optional<FieldSpec> map_key_spec_of(const registry::FieldRef& fr) {
+    std::string map, key, kind;
+    std::vector<std::string> values;
+    if (!registry::map_key_of(fr.field, &map, &key)) return std::nullopt;
+    const registry::BaseModel::Entry* e = base_entry(fr.registry, fr.id);
+    const registry::RegistrySpec* rs = g.in->schema->registry(fr.registry);
+    const FieldSpec* mf = rs ? rs->field(map) : nullptr;
+    const auto mv = e ? e->fields.find(map) : decltype(e->fields.end()){};
+    if (!e || !mf || mv == e->fields.end() || !registry::map_cell(mv->second, key, &kind, nullptr, &values)) return std::nullopt;
+    return registry::map_key_spec(fr.field, kind, values, mf->applies);
+}
+
 std::vector<const ChainRow*> registry_rows(const registry::FieldOutcome& fo) {
     std::vector<const ChainRow*> out;
     for (const ChainRow& r : fo.chain)
@@ -1039,6 +1061,59 @@ bool section_slot(const std::shared_ptr<Binding>& b, uint32_t section, const std
     return false;
 }
 
+// review of R2d: the raw map key a named field is at on this entry in this world, as its binder finds it now: an impactConfig row
+// naming one config of the entry ("shown": its one whole or fractional config; "program": the config its Impact program waits on;
+// "0x<id>": that id). "" where it has none here, or the row names no one config. The base's covers (BaseModel::Entry::covers) say
+// the same from the game's own records, read before any data pack; a pack that switched the entry's program or gave it another
+// amount moves the named field to another key (or to none) in the world.
+std::string live_named_key(uint32_t section, const Entry& entry, const rmap::Row& rw) {
+    if (rw.conv != "impactConfig" || rw.paths.empty()) return {};
+    std::string key;
+    if (rw.config == registry::model::kShownConfig) {
+        std::string path, why;
+        if (!gd_shown_config(section, entry, rw.paths[0], &path, &why)) return {};
+        const size_t dot = path.rfind('.');
+        return dot != std::string::npos && registry::map_key_text(path.substr(dot + 1), &key) ? key : std::string();
+    }
+    if (rw.config == registry::model::kProgramConfig) {
+        GdValueSlot ps;
+        std::string why;
+        uint8_t prog[16] = {};
+        if (rw.paths.size() != 2 || !gd_value_slot(section, entry, rw.paths[1], &ps, &why) || ps.f.bytes != 16 || !rd(ps.addr, prog, 16)) return {};
+        const auto it = rw.programs.find(guid_text(prog));
+        return it != rw.programs.end() && registry::map_key_text(it->second, &key) ? key : std::string();
+    }
+    return registry::map_key_text(rw.config, &key) ? key : std::string();
+}
+// The named field whose place a raw map key is on this entry in this world (live_named_key over the registry's rows that name one
+// config, live and mapped on this build), or "".
+std::string live_named_field(const std::string& registry, uint32_t section, const Entry& entry, const std::string& key) {
+    const auto rm = g.in->regmap->registries.find(registry);
+    if (rm == g.in->regmap->registries.end()) return {};
+    for (const auto& [field, rw] : rm->second.rows) {
+        std::string why;
+        if (rw.conv != "impactConfig" || rw.backend != rmap::Backend::Live || g.in->regmap->mapping(registry, field, &why) != rmap::Mapping::Mapped) continue;
+        if (live_named_key(section, entry, rw) == key) return field;
+    }
+    return {};
+}
+// Whether a raw map key the base calls a named field's place still is in this world (true where Kiln cannot look: no gamedata
+// section, the entry not in a world, no regmap row; the base's covers then stand).
+bool covered_here(const std::string& registry, const std::string& id, const std::string& named, const std::string& key) {
+    const uint32_t section = gd_section_of(registry);
+    if (!section) return true;
+    std::string guid;
+    uint32_t num = 0;
+    if (auto it = g.in->ids.find(registry + "|" + id); it != g.in->ids.end()) guid = lower(it->second);
+    if (auto it = g.in->nums.find(registry + "|" + id); it != g.in->nums.end()) num = it->second;
+    Entry e;
+    if ((guid.empty() && !num) || !gd_section_entry(section, guid, num, &e)) return true;
+    const auto rm = g.in->regmap->registries.find(registry);
+    const auto row = rm == g.in->regmap->registries.end() ? decltype(rm->second.rows.end()){} : rm->second.rows.find(named);
+    if (rm == g.in->regmap->registries.end() || row == rm->second.rows.end()) return true;
+    return live_named_key(section, e, row->second) == key;
+}
+
 void bind_section_scalar(const std::shared_ptr<Binding>& b, const GdValueSlot& s) {
     const Field fc = s.f;
     LayerEval ev = [b, fc](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
@@ -1207,16 +1282,41 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         return bind_section_scalar(b, s);
     }
     std::string reason;
-    if (g.in->regmap->mapping(fr.registry, fr.field, &reason) != rmap::Mapping::Mapped) return refuse(fr, rows, reason);
+    const std::string mapped = registry::generic_path(fr.field);  // a raw map key (dev.32 R2d): its map's row
+    if (g.in->regmap->mapping(fr.registry, mapped, &reason) != rmap::Mapping::Mapped) return refuse(fr, rows, reason);
     const auto rm = g.in->regmap->registries.find(fr.registry);
     if (rm == g.in->regmap->registries.end()) return refuse(fr, rows, "no regmap rows for this registry");
-    const auto row = rm->second.rows.find(fr.field);
+    const auto row = rm->second.rows.find(mapped);
     if (row == rm->second.rows.end()) return refuse(fr, rows, "no regmap row");
     b->row = row->second;
     const rmap::Row& rw = row->second;
     if (rw.backend != rmap::Backend::Live) return refuse(fr, rows, "this field has no live back-end on this game build");
     const std::string member0 = rw.paths.empty() ? std::string("?") : rw.paths[0];
     if (rw.paths.empty()) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
+    if (rw.conv == "configMap") {
+        // dev.32 R2d (buffs.configs): one key of the raw map, by the key's kind on this entry (b->spec): its config by id below
+        // the configurations, as impacts.pushBack's; a number of whole-number storage refuses a fraction (not_exact), an enum
+        // config takes the game's value names (the row maps none)
+        std::string map, key;
+        if (!registry::map_key_of(fr.field, &map, &key)) return refuse(fr, rows, "a raw map is edited one key at a time");
+        if (!section_slot(b, section, rows, rw.paths[0] + "." + key, &s)) return;
+        if (s.f.ref || s.f.vt == KILN_CV_GUID) return refuse(fr, rows, "this config is a reference: the raw map reads it, never writes it");
+        // review of R2d: in this world the key can be a named field's place the base did not name (a data pack switched the buff's
+        // program or gave it another amount); where that field has registry writers too, the two would write one config: the named
+        // field (the stable tier) writes it, the key's own edits are refused, named
+        if (!g.reading)
+            if (const std::string named = live_named_field(fr.registry, section, b->entry, key); !named.empty())
+                if (const auto nf = g.in->result.fields.find({fr.registry, fr.id, named}); nf != g.in->result.fields.end() && !registry_rows(nf->second).empty())
+                    return refuse(fr, rows, fr.field + " is " + fr.registry + "." + named + " on this " + entry_word(fr.registry) + " in this world (its program or configs " +
+                                                "changed below the registry, a data pack's), which is edited too: this raw edit was not applied");
+        if (b->spec.type == registry::FieldType::Enum) {
+            if (s.f.enum_kind != KILN_CONTENT_ENUM || !s.f.en)
+                return refuse_mapping(fr, rows, std::string("the game's value of this config is not an enum on this game build") + kMappingUpdate, member0);
+            return bind_section_scalar(b, s);
+        }
+        if (b->spec.type == registry::FieldType::Bool) return bind_section_scalar(b, s);
+        return bind_section_impact(b, s);
+    }
     if (rw.conv == "int" || rw.conv == "float" || rw.conv == "bool" || rw.conv == "time" || rw.conv == "enum") {
         if (!section_slot(b, section, rows, rw.paths[0], &s)) return;
         if (s.f.ref || s.f.vt == KILN_CV_GUID)  // a GUID or a reference is no plain value: a mapping this build broke
@@ -1224,6 +1324,20 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (rw.conv == "enum" && (s.f.enum_kind != KILN_CONTENT_ENUM || !s.f.en))
             return refuse_mapping(fr, rows, std::string("the game's value of this field is not an enum on this game build") + kMappingUpdate, member0);
         return bind_section_scalar(b, s);
+    }
+    if (rw.conv == "impactConfig" && !g.reading && std::any_of(rows.begin(), rows.end(), [](const ChainRow* r) { return !r->raw_map.empty(); })) {
+        // review of R2d: a row that named this field by a raw map key (composed into its chain because the base, from the game's own
+        // records, says the key is its place) must still name its place in this world; a data pack that switched the entry's program
+        // or gave it another amount moved the field, and the raw edit would land on another config: the field is refused for this
+        // entry, named (never a guess)
+        const std::string here = live_named_key(section, b->entry, rw);
+        for (const ChainRow* r : rows) {
+            std::string map, key;
+            if (r->raw_map.empty() || !registry::map_key_of(r->raw_map, &map, &key) || key == here) continue;
+            return refuse(fr, rows, r->raw_map + " (" + r->mod + "'s raw edit) is not " + fr.registry + "." + fr.field + " on this " + entry_word(fr.registry) +
+                                        " in this world (its program or configs changed below the registry, a data pack's" +
+                                        (here.empty() ? std::string(")") : "; it is at " + map + "." + here + " now)") + ": this edit was not applied");
+        }
     }
     if (rw.conv == "impactConfig" && rw.config == registry::model::kProgramConfig) {
         // dev.32 round 2 (buffs.tick.interval): the config the entry's Impact program reads the value from (regmap "programs", by the
@@ -1293,7 +1407,14 @@ void bind(const registry::FieldRef& fr, const registry::FieldOutcome& fo) {
     if (rows.empty()) return;  // only older writers: nothing of the registry's
     const registry::RegistrySpec* rs = g.in->schema->registry(fr.registry);
     const bool raw = registry::is_raw_field(fr.field);
-    const FieldSpec* spec = raw ? (fo.raw_spec ? &*fo.raw_spec : nullptr) : rs ? rs->field(fr.field) : nullptr;
+    // dev.32 R2d: a raw map key's value takes the key's spec for its kind on the entry (the chain's, else the base's)
+    std::optional<FieldSpec> keyed;
+    if (registry::is_map_key(fr.field) && !fo.raw_spec) keyed = map_key_spec_of(fr);
+    const FieldSpec* spec = raw || registry::is_map_key(fr.field) ? (fo.raw_spec ? &*fo.raw_spec : keyed ? &*keyed : nullptr) : rs ? rs->field(fr.field) : nullptr;
+    if (!spec && registry::is_map_key(fr.field)) {
+        if (g.reading) g.read_absent = true;  // a key the entry does not carry reads null, as its base does
+        return refuse(fr, rows, std::string("this ") + entry_word(fr.registry) + " carries no such config");
+    }
     if (!spec) return refuse(fr, rows, "not a field of the schema");
     if (spec->applies == registry::Applies::Restart) return;  // the boot back-end's (S10)
     auto b = std::make_shared<Binding>();
@@ -3966,9 +4087,53 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     }
     if (!spec) return KILN_ERR_INVALID_ARGUMENT;
     std::string why;
-    if (g.in->regmap->mapping(reg_name, field, &why) != rmap::Mapping::Mapped) return KILN_ERR_UNAVAILABLE;
+    if (g.in->regmap->mapping(reg_name, registry::generic_path(field), &why) != rmap::Mapping::Mapped) return KILN_ERR_UNAVAILABLE;
     const registry::FieldRef ref{reg_name, id, field};
     if (std::find(g.in->result.removed.begin(), g.in->result.removed.end(), registry::EntryRef{reg_name, id}) != g.in->result.removed.end()) return KILN_ERR_NOT_FOUND;
+    if (spec->type == registry::FieldType::Map) {
+        // dev.32 R2d: a raw map reads as the entry's map with each key's value read as one key is; a key that is a named field's
+        // place on the entry reads that field (one value); a key the entry does not carry reads null
+        std::string map = field, key;
+        const bool keyed = registry::map_key_of(field, &map, &key);
+        const registry::BaseModel::Entry* be = base_entry(reg_name, id);
+        if (!be) return KILN_ERR_NOT_FOUND;
+        const auto mv = be->fields.find(map);
+        if (mv == be->fields.end()) return KILN_ERR_UNAVAILABLE;  // the start did not read it (RestartRequired for an edit too)
+        if (keyed) {
+            // a key the base calls a named field's place reads that field while it is its place in this world (review of R2d: a data
+            // pack may have moved the field; then the key reads its own config)
+            if (const auto cov = be->covers.find(field); cov != be->covers.end() && covered_here(reg_name, id, cov->second, key))
+                return registry_live_read(reg_name, id, cov->second, out, exclude_mod, world);
+            registry::Value cell;
+            std::string kind;
+            if (!registry::map_cell(mv->second, key, &kind, &cell)) return *out = "null", KILN_OK;
+            // a kind the raw map only reads (a reference, a scaled config) has no live binding: it reads the base, in a world too,
+            // as a read-only field does
+            if (registry::map_key_spec(field, kind, {}, spec->applies).read_only) return *out = cell.to_json().dump(), KILN_OK;
+        } else {
+            registry::Value m = mv->second;
+            for (size_t i = 0; i < m.keys.size(); ++i) {
+                // a key that is a named field's place on the entry here says so ("field"), as the stage's read does (review of R2d)
+                if (const auto cov = be->covers.find(map + "." + m.keys[i]); cov != be->covers.end() && covered_here(reg_name, id, cov->second, m.keys[i]))
+                    registry::map_mark_named(&m.list[i], cov->second);
+                std::string text;
+                const KilnResult rc = registry_live_read(reg_name, id, map + "." + m.keys[i], &text, exclude_mod, world);
+                if (rc != KILN_OK) return rc;
+                registry::Value v;
+                const auto j = registry::json::parse(text, nullptr, false);
+                if (j.is_boolean()) v = registry::Value::boolean(j.get<bool>());
+                else if (j.is_number_integer()) v = registry::Value::integer(j.get<int64_t>());
+                else if (j.is_number()) v = registry::Value::number(j.get<double>());
+                else if (j.is_string()) v = registry::Value::text(j.get<std::string>());
+                else continue;  // null or a structured value (a read-only kind): the base's cell stays
+                registry::Value& c = m.list[i];
+                for (size_t k = 0; k < c.keys.size(); ++k)
+                    if (c.keys[k] == "value" && !(c.list[k].kind == registry::Value::Struct)) c.list[k] = v;
+            }
+            *out = m.to_json().dump();
+            return KILN_OK;
+        }
+    }
     // review4 NS5: a runtime pass reads the value without the reading mod's own registry rows (its stage edits and live
     // changes), so a read-derived assignment restates the mod's intent instead of stacking on its earlier layers.
     const registry::FieldOutcome* own = nullptr;
@@ -3985,10 +4150,14 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
     std::string table_guid;
     const bool unloaded = g.world && spec->applies != registry::Applies::Restart && kind_of(reg_name) == KILN_CONTENT_DROPS &&
                           !find_entry(reg_name, id, &table_guid) && !table_guid.empty();
+    // a raw map key's value is typed by its own spec (its kind on the entry: the chain's, else the base's), never the map's
+    std::optional<FieldSpec> key_spec;
+    if (registry::is_map_key(field)) key_spec = own && own->raw_spec ? std::optional<FieldSpec>(*own->raw_spec) : map_key_spec_of(ref);
+    const FieldSpec& vspec = key_spec ? *key_spec : *spec;
     if (own && (!g.world || spec->applies == registry::Applies::Restart || unloaded)) {
         Value v = own->base;
         for (const ChainRow& r : own->chain)
-            if (others(r)) v = registry::evaluate({r}, v, *spec);
+            if (others(r)) v = registry::evaluate({r}, v, vspec);
         *out = v.to_json().dump();
         return KILN_OK;
     }
@@ -4003,6 +4172,13 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         if (auto reg = g.in->base.registries.find(reg_name); reg != g.in->base.registries.end())
             for (const auto& entry : reg->second) if (entry.id == id) {
                 auto value = entry.fields.find(field);
+                if (std::string map, key; value == entry.fields.end() && registry::map_key_of(field, &map, &key)) {
+                    // dev.32 R2d: a raw map key as the base holds it (its cell in the entry's map)
+                    registry::Value cell;
+                    const auto mv = entry.fields.find(map);
+                    if (mv == entry.fields.end() || !registry::map_cell(mv->second, key, nullptr, &cell)) return *out = "null", KILN_OK;
+                    *out = cell.to_json().dump(); return KILN_OK;
+                }
                 if (value == entry.fields.end()) return KILN_ERR_UNAVAILABLE;
                 *out = value->second.to_json().dump(); return KILN_OK;
             }
@@ -4019,6 +4195,7 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         g.read_capture = true;
     }
     if (identity.chain.empty()) identity.chain.push_back({});
+    if (key_spec) identity.raw_spec = std::make_shared<const FieldSpec>(*key_spec);  // a raw map key (dev.32 R2d)
     bind(ref, identity);
     const auto it = g.read_fields.find(ref);
     // review2 N6: an id this world does not have is NOT_FOUND, as before a world; UNAVAILABLE is an unreadable field

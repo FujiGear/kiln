@@ -24,6 +24,13 @@ internal interface IRegistryCells
 
     /// <summary>Records a list edit.</summary>
     void ListOp(int listField, RegistryListOp op, IReadOnlyList<object?> values);
+
+    /// <summary>A raw map field's configs (dev.32 R2d): each key with its kind on the entry, its value and an enum's names, in
+    /// order; empty when the entry has none.</summary>
+    IReadOnlyList<RegistryRawValue> MapCells(int mapField);
+
+    /// <summary>Records an absolute edit of one key of a raw map field (key: "0x" and 8 lower-case hex digits).</summary>
+    void SetKey(int mapField, string key, object? value);
 }
 
 internal static class RegistryCells

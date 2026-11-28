@@ -107,6 +107,11 @@ would change nothing, so it is refused.
   data pack from a lab-run fixture (`mods/tests/registry-*`, `mods/samples`), check its JSON against
   `schema/registry-section.schema.json` (a selector is an object with an `id`, or that id as a plain string) and its C# against the generated entry type, and put
   into *Known limits* what no real game has shown yet.
+- **A field whose meaning no lab can prove** (dev.32 R2d, `buffs.configs`): a raw map, `"type": "map", "keys": "configId", "tier":
+  "raw"`, a registry's top-level field. It is the only form of the raw tier: its mechanics are a mapping like any other (proven
+  per build, `ok` in the record), its regmap row says `"meaning": "unproven"` with a `meaningReason` in Kiln words, and the record
+  carries that as `"meaning"`. registrygen refuses `tier` on any other field and a map without it; regmap_check refuses `meaning`
+  on a named field's row (a named field's meaning is proven, or the field is unproven) and a raw map's row without it (P112).
 
 Done when `registrygen.py --check` passes and `git status` shows the generated files.
 
@@ -271,6 +276,22 @@ registry over one needs no kiln.content kind:
   in 9130bf18), so a program Kiln has not read is no value, never a guess (P110). The model decodes the same forms
   (`model.cpp` `decode`); the producer counts each row's config kinds over its entries (`RegistryProofTestMod.GameData.cs`
   `CountGameDataKinds`; kinds `sint32`, `float`, `time`, `enum`) and samples each kind (P109).
+- **A raw map of a gamedata entry's configs** (dev.32 R2d, `buffs.configs`, conv `configMap`): every config of the entry's
+  configurations by its id, each a cell `{kind, value[, values]}` (the model reads them id-keyed, `model_bytes.cpp` over
+  `gd::configs_at`: never by a program's name for them, which needs the vocabulary and differs per program). An edit names one key
+  (`configs.0x765574f2`); composition types it by the key's kind on that entry (`map_key_spec`: sint32 and uint32 numbers whose
+  fraction the binder refuses `not_exact`, float, time, bool, enum with the config's own value names; reference, scaled and other
+  read-only) and refuses an entry without the key (per entry at an entry point). A key that is a named field's place on the entry
+  (`BaseModel::Entry::covers`, filled by the model from the rows that name one config: `shown`, `program`, `0x<id>`) composes as
+  that named field, its row carrying `raw_map` (registry.json `rawMap`), so the two names are one target (P113). `covers` come from the
+  game's own records; the live binder checks them against the record as it is (P114: a data pack that switched the program or added
+  an amount moved the field, so such a row refuses its field for that entry, and a key's own chain at an edited named field's place
+  in the world is refused; a key reads its own config there). The live binder is
+  `gd_value_slot` of `<configs>.<key>` by the key's spec (`bind_section_impact`, or `bind_section_scalar` for an enum or a bool);
+  a read of the whole map reads each key live. A read marks a key that is a named field's place with `"field": "<named>"`
+  (`map_mark_named`, stage and live alike), so C#'s callback view keeps the two names one value (`RegistryStage` `SyncKey`). The producer counts every key by kind (`CountMapKinds`, agreeing with the raw
+  config's type) and samples one key per writable kind (`SampleMapKey`, the sample's `key`); kilnctl requires a round trip per
+  kind the build has (a named refusal for the whole-number kinds) and compares the counts with the values export's keys.
 - **Impacts** (dev.32 round 2) are templates, like creatures: `gd_section_of("impacts")` is `KILN_GD_TEMPLATES`, the entries
   `withComponent: ["Impact"]`, the kind a `component` row (`Projectile` first: a projectile, else an area) and its trait. The
   producer samples them with the gamedata sampler (`GameDataLive`), each entry's resource its template.
@@ -500,6 +521,14 @@ Each row: the symptom we saw, why, the fix that is in now, and the code or test 
 | P110 | (constraint, by design) one Kiln name over buffs whose programs keep the value in different configs | a config id is the game's config definition, which programs use for unlike things: WaitTime is the burn's extra wait (0) after its InitialWaitTime, a shock's whole interval, and WaitDuration a one-time delay | `"config": "program"`: each program Kiln has read is mapped to its config, by the record's program; a program not listed is no value (refused alone, null), so a game update's new program never inherits a meaning | regmap/common/buffs.json `programs`; docs/re/abilities.md section 11 |
 | P111 | (constraint) `buffs.magnitude` of a food buff reads null (several configs, all 0); of a bandage's or a potion's buff it reads 0 and takes an edit, reported applied, that changes nothing where its item applies it (review: the lab's float sample, buff_ff24634f, is the Fog Elixir's) | the item that applies the buff starts it with its own configs over the buff record's (impact_initialize: the buff's configs, then the used item's); the buffs of the bandages, the health and fog potions carry 0 for their item to fill, a bad food's slow its food's value. A scan of the game's data (items' `appliedBuff`, use sequences' `buffTypeOverride` and the items naming them, templates, perks, skills) finds 7 of the 56 buffs with one amount applied only by items that carry their own (the mana potions' buff by 5 that do and 5 that do not) | documented per field and in the README with the buffs named: the binder cannot tell an applier's override from the buff's own amount without every applier traced, and refusing a 0 would be a guess. An items field for the buff amount an item applies would map it (owner question) | registries README "Buff strength and ticks"; schema/registry/buffs.json `magnitude` |
 
+### dev.32 round 2 (the raw map, R2d)
+
+| # | Symptom | Cause | Fix | Where |
+|---|---|---|---|---|
+| P112 | (found in design, owner 11-27 "Add an open raw map too") an open map of a buff's configs by id had no place: a row was `ok` (Kiln vouches for what the field means) or `unproven` (every edit refused) | a lab round trip proves a mapping's mechanics, and the guide had only that one promise per row; a config id's meaning is its program's, and differs per program (P110) | the raw tier, a field form of its own: schema `"type": "map", "tier": "raw"`; its regmap row `"meaning": "unproven"` with `meaningReason`; the record's `"meaning"`; the generated page's Mapping "raw: what a key means is not proven"; its capability row's detail (`stage.cpp` `report_caps`, review); registry.json `rawMap`; C# `RegistryFieldSpec.Raw` and `RegistryFieldAttribute.Raw`. Only a map takes the tier, and only it may say its meaning is unproven | `registrygen.py` (`MAP_KEYS`, `TIERS`), `regmap_check.py` (`configMap`, `meaning`); tests `RawMaps` (test_registrygen.py), `test_a_config_map_row_is_the_configurations_and_says_its_meaning_is_unproven`, `test_the_record_names_a_raw_rows_unproven_meaning` |
+| P113 | (found in design) a raw map key that is a buff's magnitude and the magnitude itself would have been two chains on one config: two silent writers, the later bytes winning by flush order and Conflicts showing neither against the other | the raw map names the config by id, the named field by its program's meaning; nothing joined the two names | the model says per entry which keys are a named field's place (`covers`, kept in the base cache); composition puts such a key's edit in that field's chain (typed by it), so later-wins, the lines and registry.json treat both names as one target in either order; reads of either name give that one value | `compose.cpp` `map_target`; `model.cpp` `map_covers`; `stage.cpp` `base_out`; tests `registry_raw_test` (both orders, relative ops, exclusive), `registry_live_gamedata_test` `buff_raw_map_key_is_its_named_field`, `registry_model_test` `raw_map_configs` |
+| P114 | (review of R2d) a raw edit of `configs.0x765574f2` (the burn's tick interval in the game's records) was written into `0xe21b4b72` once a data pack had switched the burn to a shock-like program, and that key read the other config's value; a raw key and `tick.interval` could both write one config, the later layer winning silently | the base's `covers` come from the game's own records (the pristine view, before any data pack), while a named field's live binder finds its config in the record as it is now (its program, its one amount), and kiln.gamedata's `buffs` section can set a buff's `impact` and add configs | at binding: a named field's chain row that named it by a raw key must name its place in this world, else that field is refused for the entry, named; a key's own chain at the place of a named field that has registry writers is refused (the named field, the stable tier, writes the config); a read of a key the base calls a named field's place reads that field only while it still is (`covered_here`), else its own config | `registry_live.cpp` `live_named_key`, `live_named_field`, `covered_here`, `bind_section`; test `registry_live_gamedata_test` `buff_raw_map_key_after_a_pack_moved_the_named_field` |
+
 ### Registry trial merge (dev.32: five lanes in one tree)
 
 | # | Symptom | Cause | Fix | Where |
@@ -614,6 +643,8 @@ A new registry is done when all of this holds, with the counts in the report.
 - A client record mirrored from that server record.
 
 **What stays unproven, and how it is reported:**
+- A raw map's meaning (the raw tier, P112) is unproven by design and says so (its row's `meaning`, the record's `meaning`, the page's
+  Mapping); its mechanics are proven like any row's.
 - Each unproven row carries its reason in Kiln words in the record's `reasons` (or regmap/common's `reason`); an edit of
   it is refused "Unproven: <field> is not proven for <build> (<reason>); this edit was not applied"; its capability row
   is unavailable ("unverified mapping on this game build"); the generated page's Mapping column shows it.

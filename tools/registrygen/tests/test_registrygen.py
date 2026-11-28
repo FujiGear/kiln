@@ -765,12 +765,13 @@ class Repository(unittest.TestCase):
                 self.assertIn(f.spec.get("joinedClient"), rg.JOINED_CLIENT, f.qualified)
         # experimental 0.x; items 0.1.1 since 31.x (block and comfort apply now: an earlier applies, additive), 0.1.2 since dev.32
         # round 2 (launch.speed, launch.lift: added fields); balance 0.1.1 since dev.32 (altarsPerFlameLevel up to 255 with
-        # limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1 since dev.32 round 2 (magnitude, tick.interval, length)
+        # limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1 since dev.32 round 2 (magnitude, tick.interval, length),
+        # buffs 0.1.2 since R2d (configs, the raw map: an added field)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
                          {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.2", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.0",
-                          "stations": "0.1.0", "buffs": "0.1.1", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
+                          "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.0", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_creatures_arsenals_and_perks(self):
@@ -803,20 +804,22 @@ class Repository(unittest.TestCase):
         self.assertEqual(rows["perks.value"].spec.get("min"), -100000)
 
     def test_dev32_buffs_and_abilities(self):
-        """dev.32's gamedata registries: experimental (KILNX031), 0.1.1 since round 2's added fields, no raw paths, no entry add or
-        remove, every field now."""
+        """dev.32's gamedata registries: experimental (KILNX031), 0.1.1 since round 2's added fields (buffs 0.1.2 since R2d's raw
+        map), no raw paths, no entry add or remove, every field now."""
         m = rg.load(REPO)
-        for name in ("buffs", "abilities"):
+        for name, version in (("buffs", "0.1.2"), ("abilities", "0.1.1")):
             r = m.registries[name]
-            # buffs and abilities 0.1.1 (dev.32 round 2): J1b's sound, visual effect, camera shake and noise moments, R2c's length,
-            # magnitude and tick interval
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), ("0.1.1", "experimental", "KILNX031", "refused"))
+            # buffs 0.1.2 and abilities 0.1.1 (dev.32 round 2): J1b's sound, visual effect, camera shake and noise moments, R2c's
+            # length, magnitude and tick interval, R2d's raw map
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["raw"]), (version, "experimental", "KILNX031", "refused"))
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (False, False))
             self.assertTrue(all(f.applies == "now" for f in r.rows))
         self.assertEqual(sorted(f.path for f in m.registries["abilities"].rows),
                          ["length", "timing.buff", "timing.cost", "timing.effect", "timing.hit", "timing.noise", "timing.release", "timing.shake", "timing.sound"])
         self.assertEqual({f.path: f.read_only for f in m.registries["buffs"].rows},
-                         {"duration": False, "stacking": False, "kind": True, "saved": True, "magnitude": False, "tick.interval": False})
+                         {"duration": False, "stacking": False, "kind": True, "saved": True, "magnitude": False, "tick.interval": False, "configs": False})
+        configs = {f.path: f for f in m.registries["buffs"].rows}["configs"]
+        self.assertEqual((configs.kind, configs.spec["keys"], configs.spec["tier"], configs.ops), ("map", "configId", "raw", "number"))
 
     def test_dev32_impacts_and_launch(self):
         """dev.32 round 2: impacts (projectiles and areas, over templates), experimental 0.1.0, its kind read-only and its trait;
@@ -832,6 +835,94 @@ class Repository(unittest.TestCase):
         self.assertTrue(all(f.applies == "now" for f in r.rows))
         items = {f.path: f for f in m.registries["items"].rows}
         self.assertEqual((items["launch.speed"].kind, items["launch.lift"].kind, items["launch.speed"].applies), ("float", "float", "now"))
+
+
+# dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its
+# mechanics are Kiln's (proven per build like any field); what a key means differs per program and is not proven: the raw tier.
+RAW_MAP = {"type": "map", "keys": "configId", "tier": "raw", "applies": "now", "ops": "number", "doc": "Every config by its id."}
+
+
+def with_map(**over):
+    s = copy.deepcopy(MINI)
+    s["fields"]["configs"] = {**RAW_MAP, **over}
+    for k in [k for k, v in over.items() if v is None]:
+        del s["fields"]["configs"][k]
+    return s
+
+
+class RawMaps(unittest.TestCase):
+    def errors_of(self, schema):
+        t = Tree(schema)
+        try:
+            return rg.load(t.root).errors
+        finally:
+            t.close()
+
+    def test_a_raw_map_is_valid_and_locked_with_its_keys_and_tier(self):
+        t = Tree(with_map())
+        try:
+            self.assertEqual(rg.load(t.root).errors, [])
+            rg.update_lock(t.root)
+            f = t.lock()["registries"]["things"]["fields"]["configs"]
+            self.assertEqual({k: f[k] for k in ("kind", "keys", "tier", "applies", "ops", "readOnly")},
+                             {"kind": "map", "keys": "configId", "tier": "raw", "applies": "now", "ops": "number", "readOnly": False})
+        finally:
+            t.close()
+
+    def test_a_map_names_its_keys_and_is_the_raw_tier(self):
+        for over, word in (({"keys": None}, "keys"), ({"keys": "name"}, "keys"), ({"tier": None}, "tier"), ({"tier": "stable"}, "tier"),
+                           ({"ops": "list"}, "ops"), ({"min": 0, "max": 1}, "min"), ({"values": ["a"]}, "values")):
+            errs = self.errors_of(with_map(**over))
+            self.assertTrue(any("things.configs" in e and word in e for e in errs), (over, errs))
+        s = copy.deepcopy(MINI)
+        s["fields"]["size"]["tier"] = "raw"  # the raw tier is a map's only (a named field's meaning is always proven)
+        self.assertTrue(any("things.size" in e and "tier" in e for e in self.errors_of(s)))
+        s = copy.deepcopy(MINI)
+        s["fields"]["parts"]["fields"]["m"] = dict(RAW_MAP)  # a top-level field only: never in a struct or a list's elements
+        self.assertTrue(any("things.parts.m" in e and "map" in e for e in self.errors_of(s)))
+
+    def test_a_tier_change_is_breaking(self):
+        t = Tree(with_map())
+        try:
+            rg.update_lock(t.root)
+            old = t.lock()["registries"]["things"]["fields"]["configs"]
+            add, brk = rg.contract_change(old, dict(old, tier="advanced"))
+            self.assertTrue(any("tier" in b for b in brk), (add, brk))
+        finally:
+            t.close()
+
+    def test_outputs_carry_the_map_and_its_tier(self):
+        t = Tree(with_map())
+        try:
+            rg.update_lock(t.root)
+            model, lock = rg.load(t.root), t.lock()
+            out = rg.render(model, lock)
+            h = out["native/services/content/registry/schema.g.h"]
+            self.assertIn("enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct, Map };", h)
+            row = next(l for l in h.splitlines() if '"configs"' in l and "Kind::Map" in l)
+            self.assertTrue(row.rstrip().endswith(", true},"), row)  # raw: the field's per-key meaning is not proven
+            self.assertTrue(all(l.rstrip().endswith('"unknown"},') for l in h.splitlines() if '"size"' in l and "Kind::" in l))
+            cs = out["managed/services/Kiln.Registry/Generated/Things.gen.cs"]
+            self.assertIn('[RegistryField("things.configs", RegistryApplies.Now, Raw = true)]', cs)
+            self.assertIn("public RegistryRawMap Configs => new(_c, ThingFields.Configs, _i);", cs)
+            cat = out["managed/services/Kiln.Registry/Generated/RegistrySchema.gen.cs"]
+            line = next(l for l in cat.splitlines() if '"things.configs"' in l)
+            self.assertIn("RegistryFieldType.Map", line)
+            self.assertIn("Raw = true", line)
+            sec = json.loads(out["schema/registry-section.schema.json"])["$defs"]["things"]["$defs"]
+            self.assertNotIn("configs", sec["field"]["enum"])  # one key at a time, never the whole map
+            pat = re.compile(sec["fieldKey"]["pattern"])
+            for good in ("configs.0x765574f2", "configs.0x765574F2"):
+                self.assertTrue(pat.match(good), good)
+            for bad in ("configs", "configs.765574f2", "configs.0x", "configs.0x1234567890", "configs.WaitTime", "size.0x765574f2"):
+                self.assertFalse(pat.match(bad), bad)
+            md = out["docs/kiln/modding/registries/things.md"]
+            self.assertIn("| `configs` | map: config id (0x and 8 hex digits) to the config's own kind, raw |", md)
+            self.assertIn("raw tier", md)
+            hints = out["managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs"]
+            self.assertNotIn("things.configs", hints)  # KILN124 points at the stable tier: never at a raw map
+        finally:
+            t.close()
 
 
 if __name__ == "__main__":

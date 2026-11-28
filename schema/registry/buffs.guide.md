@@ -2,8 +2,8 @@
 
 `buffs` is [kiln.gamedata](../../services/gamedata.md)'s buff data under Kiln names. A game buff has no debug name: its id is `game:buff_<its 32-bit id as 8 hex digits>`
 (`game:buff_5f425faf` is the Poisoned debuff, the id kiln.gamedata shows). Fields: `duration` (seconds), `stacking` (what applying it again does),
-`magnitude` (its one amount) and `tick.interval` (a ticking buff's wait between ticks, seconds; both buffs 0.1.1), and the read-only
-`kind` and `saved`.
+`magnitude` (its one amount) and `tick.interval` (a ticking buff's wait between ticks, seconds; both buffs 0.1.1), the raw map
+`configs` (every config the buff carries by the game's id; buffs 0.1.2), and the read-only `kind` and `saved`.
 
 - `"field": "duration", "op": 20`; `"field": "stacking", "op": "refresh"`.
 - `magnitude` is the buff's one amount, whatever it changes (a slow's share of movement speed below 0, a burn's fire damage per
@@ -19,6 +19,11 @@
   `null`.
 - `magnitude` and `tick.interval` are read when the buff starts: the next application takes an edit, a running buff keeps what it
   started with.
+- `configs` is **raw** (at your own risk): `"field": "configs.0xf76e2e08", "op": {"mul": 2}` edits one config by the game's id,
+  in the kind it has on that buff (whole numbers refuse a fraction, `enum` takes the config's own value names, `reference`,
+  `scaled` and `other` are read-only). Kiln proves the edit is read, written and taken back, never what a key does; a key that is
+  the buff's magnitude or tick interval is that field (one value, two names: the later edit wins, Conflicts shows both). A buff
+  without the key refuses the edit; the raw map adds no config ([the raw map](README.md#raw-configs-buffsconfigs-the-raw-tier)).
 - A buff **applied with a time of its own** (an item, an ability or a program that gives one) keeps it: `duration` is the time
   of an application that gives none. A food buff's time is also scaled by the world's food buff duration setting.
 - No raw paths and no entry add or remove: a mod's own buffs are kiln.gamedata clones or blocks. The old `buffs` data-pack
@@ -43,7 +48,9 @@ public sealed class Poison : Mod
 ```
 
 `stage.Buffs` is a `RegistryEntries<BuffEntry>` (`Duration` a `TimeSpan`, `Stacking` a `BuffStacking`, `Magnitude` a `double`,
-`Tick.Interval` a `TimeSpan`, `Kind` and `Saved` read-only; a buff without a value reads 0: tell such buffs by id, never by a 0). The complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
+`Tick.Interval` a `TimeSpan`, `Configs` a `RegistryRawMap`, `Kind` and `Saved` read-only; a buff without a value reads 0: tell such
+buffs by id, never by a 0). `burn.Configs[0xf76e2e08]` is one config (`Kind`, `Value`, `Values`) or null, `burn.Configs.Set(key, value)`
+sets it. The complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
 
 ## Views
 

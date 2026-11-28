@@ -53,6 +53,8 @@ public sealed class RegistryEntry : IRegistryEntry
     public object? Get(string field)
     {
         var (spec, index) = Resolve(field, out var element);
+        if (spec.Type == RegistryFieldType.Map)  // dev.32 R2d: the raw map, or one key's value (null when the entry carries none)
+            return KeyOf(spec, field) is { } key ? new RegistryRawMap(_cells, spec.Id, -1)[key]?.Value : new RegistryRawMap(_cells, spec.Id, -1);
         if (spec.Type == RegistryFieldType.List && index < 0) throw new ArgumentException($"{Registry}.{spec.Path} is a list: read its elements by index or Count it", nameof(field));
         _ = element;
         return _cells.TryGet(spec.Id, index, out var value) ? value : null;
@@ -111,6 +113,25 @@ public sealed class RegistryEntry : IRegistryEntry
     {
         var (spec, index) = Resolve(field, out var element);
         if (spec.ReadOnly) throw new ArgumentException($"{Registry}.{spec.Path} is read-only", nameof(field));
+        if (spec.Type == RegistryFieldType.Map)
+        {
+            // dev.32 R2d: one key of the raw map, checked against that config's kind on this entry
+            var key = KeyOf(spec, field) ?? throw new ArgumentException($"{Registry}.{spec.Path} is a raw map: set one key ({spec.Path}.0x<8 hex digits>)", nameof(field));
+            var map = new RegistryRawMap(_cells, spec.Id, -1);
+            var kind = map[key]?.Kind;
+            switch (value)
+            {
+                case TimeSpan t: map.Set(key, t); break;
+                case bool b: map.Set(key, b); break;
+                case string name: map.Set(key, name); break;
+                case double or float or int or long or short or byte or uint or ushort or sbyte when kind == RegistryRawKind.Time:
+                    map.Set(key, TimeSpan.FromSeconds(Convert.ToDouble(value, CultureInfo.InvariantCulture))); break;
+                case double or float or int or long or short or byte or uint or ushort or sbyte:
+                    map.Set(key, Convert.ToDouble(value, CultureInfo.InvariantCulture)); break;
+                default: throw new ArgumentException($"{Registry}.{field} takes a number, a TimeSpan, true or false, or an enum config's value name", nameof(value));
+            }
+            return;
+        }
         if (spec.Type == RegistryFieldType.List && index < 0) throw new ArgumentException($"{Registry}.{spec.Path} is a list: set an element by index", nameof(field));
         _cells.Set(spec.Id, index, Checked(spec, element, value, field));
     }
@@ -128,6 +149,10 @@ public sealed class RegistryEntry : IRegistryEntry
 
     /// <inheritdoc/>
     public override string ToString() => $"{Registry}[{Id.Value}]";
+
+    // a raw map key's config id ("configs.0x765574f2" -> 0x765574f2); null for the map itself
+    private static uint? KeyOf(RegistryFieldSpec spec, string field) =>
+        field.Length > spec.Path.Length + 1 && RegistryRawMap.TryParseKey(field[(spec.Path.Length + 1)..], out var key) ? key : null;
 
     // "inputs[2].count" -> (inputs[].count, 2); "perks[1]" -> (perks, 1) with the element's type; "maxStack" -> (maxStack, -1)
     private (RegistryFieldSpec Spec, int Index) Resolve(string field, out RegistryFieldType type)
@@ -152,7 +177,7 @@ public sealed class RegistryEntry : IRegistryEntry
                 return (list, index);
             }
         }
-        if (spec is null) throw new ArgumentException($"{Registry} has no field {RegistrySchema.Normalise(field)}", nameof(field));
+        if (spec is null) throw new ArgumentException($"{Registry} has no field {(RegistrySchema.IsKeyPlace(field) ? field : RegistrySchema.Normalise(field))}", nameof(field));
         type = spec.Type == RegistryFieldType.List && index >= 0 && spec.Element is { } e ? e : spec.Type;
         return (spec, index);
     }

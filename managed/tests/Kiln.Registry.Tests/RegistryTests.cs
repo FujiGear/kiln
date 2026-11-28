@@ -40,6 +40,11 @@ internal sealed class FakeCells : IRegistryCells
         };
     }
 
+    // dev.32 R2d: a raw map's cells by field, and each key edit recorded
+    public readonly Dictionary<int, List<RegistryRawValue>> Maps = new();
+    public IReadOnlyList<RegistryRawValue> MapCells(int mapField) => Maps.TryGetValue(mapField, out var cells) ? cells : new List<RegistryRawValue>();
+    public void SetKey(int mapField, string key, object? value) => Edits.Add($"set {mapField:x8}.{key} = {Show(value)}");
+
     private static string Show(object? v) => v switch
     {
         null => "null",
@@ -75,9 +80,13 @@ public class RegistryTests
             Assert.Equal(f.Applies, props![0].Attr.Applies);
             Assert.Equal(f.JoinedClient, props[0].Attr.JoinedClient);
             Assert.Contains(f.JoinedClient, new[] { "now", "worldLoad", "rejoin", "restart", "serverOnly", "localOnly", "unknown" });
-            // an element's identity (a drop entry's item) is read-only once made, so it has a setter for an appended element
+            // an element's identity (a drop entry's item) is read-only once made, so it has a setter for an appended element; a list
+            // and a raw map (dev.32 R2d) are edited through their object, never set whole
             var given = f.ReadOnly && f.Field.Contains("[]", StringComparison.Ordinal) && RegistrySchema.Find(f.Field[..f.Field.IndexOf("[]", StringComparison.Ordinal)])!.ReadOnly == false;
-            Assert.Equal((f.ReadOnly && !given) || f.Type == RegistryFieldType.List, props[0].Prop.SetMethod is null);
+            Assert.Equal((f.ReadOnly && !given) || f.Type is RegistryFieldType.List or RegistryFieldType.Map, props[0].Prop.SetMethod is null);
+            if (f.Type == RegistryFieldType.Map)
+                Assert.Equal(typeof(RegistryRawMap), props[0].Prop.PropertyType);
+            Assert.Equal(f.Raw, props[0].Attr.Raw);
             if (f.Type == RegistryFieldType.List)
             {
                 var gen = props[0].Prop.PropertyType.GetGenericTypeDefinition();
@@ -139,7 +148,7 @@ public class RegistryTests
         Assert.True(RegistrySchema.Find("impacts.kind")!.ReadOnly);
         Assert.False(RegistrySchema.Find("impacts.lifetime")!.ReadOnly);
         Assert.False(RegistrySchema.Find("items.launch.speed")!.ReadOnly);
-        Assert.Equal("0.1.1", RegistrySchema.Versions["buffs"]);
+        Assert.Equal("0.1.2", RegistrySchema.Versions["buffs"]);  // R2d: the raw map (buffs.configs) added within 0.1
         Assert.Equal("0.1.0", RegistrySchema.Versions["impacts"]);
         Assert.Equal(typeof(RegistryEntries<ImpactEntry>), typeof(RegistryStage).GetProperty("Impacts")!.PropertyType);
         Assert.Equal(typeof(TimeSpan), typeof(BuffTick).GetProperty("Interval")!.PropertyType);
@@ -147,6 +156,31 @@ public class RegistryTests
         Assert.Equal(typeof(TimeSpan), typeof(AbilityEntry).GetProperty("Length")!.PropertyType);
         Assert.Equal(typeof(ImpactPushBack), typeof(ImpactEntry).GetProperty("PushBack")!.PropertyType);
         Assert.Equal(typeof(double), typeof(ItemLaunch).GetProperty("Speed")!.PropertyType);
+    }
+
+    [Fact]
+    public void Dev32BuffConfigsAreTheRawTier()
+    {
+        // R2d: buffs.configs, a raw map by config id: the only raw-tier field; its typed property is a RegistryRawMap
+        var configs = RegistrySchema.Find("buffs.configs")!;
+        Assert.Equal(RegistryFieldType.Map, configs.Type);
+        Assert.True(configs.Raw);
+        Assert.Equal(RegistryOps.Number, configs.Ops);
+        Assert.Same(configs, RegistrySchema.Find("buffs.configs.0x765574f2"));  // a key reads as its map
+        // review: a key place belongs to a raw map only; after a named field it is no field (never that named field)
+        Assert.Null(RegistrySchema.Find("buffs.magnitude.0xfe2ff8bc"));
+        Assert.Null(RegistrySchema.Find("buffs.tick.interval.0x765574f2"));
+        Assert.Null(RegistrySchema.Find("buffs.duration.0x12345678"));
+        Assert.Equal(new[] { "buffs.configs" }, RegistrySchema.Fields.Where(f => f.Raw).Select(f => f.Field).ToArray());
+        var prop = typeof(BuffEntry).GetProperty("Configs")!;
+        Assert.Equal(typeof(RegistryRawMap), prop.PropertyType);
+        var attr = (RegistryFieldAttribute)Attribute.GetCustomAttribute(prop, typeof(RegistryFieldAttribute))!;
+        Assert.True(attr.Raw);
+        Assert.Equal("buffs.configs", attr.Field);
+        Assert.Equal("0x765574f2", RegistryRawMap.KeyText(0x765574f2));
+        Assert.True(RegistryRawMap.TryParseKey("0x765574F2", out var key) && key == 0x765574f2);
+        Assert.False(RegistryRawMap.TryParseKey("0x7655", out _));
+        Assert.False(RegistryRawMap.TryParseKey("WaitTime", out _));
     }
 
     [Fact]

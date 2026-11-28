@@ -6412,7 +6412,10 @@
       "notJson": "O relatório do registro não é um JSON válido.",
       "format": "Formato de relatório do registro não suportado (esperado 1).",
       "malformed": "Relatório do registro inválido ({part})."
-    }
+    },
+    "rawMapField": "{field} (mapa bruto: o significado desta configuração não foi comprovado)",
+    "rawMapWriter": "Escrito como {key} (mapa bruto)",
+    "rawMapConflict": "Um alvo com dois nomes: {key} (mapa bruto) e seu campo nomeado"
   },
   "playerStorage": {
     "tab": "Armazenamento",

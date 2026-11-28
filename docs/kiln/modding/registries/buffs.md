@@ -2,9 +2,9 @@
 
 <!-- Generated from schema/registry/buffs.json by tools/registrygen/registrygen.py. Do not edit. -->
 
-Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts.
+Every buff and debuff the game defines (food buffs, Well Rested, Poisoned, Burning, the slows and the shields of spells and potions): how long one lasts, what applying it again does, how strong it is and how often it acts, and (raw, for power users) every config it carries by id.
 
-Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BuffEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.2, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.BuffEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -29,6 +29,7 @@ Groups of fields:
 | `saved` | bool | now | read-only | 0.1.0 | mapped | serverOnly | The buff stays on a character through a save and a load. |
 | `magnitude` | float -1000000..1000000 | now | number | 0.1.1 | mapped | now | How strong the buff is: its one amount, whatever it changes (a slow's share of movement speed, below 0; a burn's damage per tick; the damage modifier of a shock's ticks; a regeneration's points; an attribute's change). A buff with no amount of its own, or with more than one (the food buffs, an explosion's damage and radius), has none: an edit of it is refused for that buff, and its value reads null. The next application takes it; a buff already running keeps the amount it started with. An item that applies the buff with an amount of its own overrides it every time that item applies it (the item's amount replaces the buff's as the buff starts): the buffs of the bandages and of the health and fog potions carry 0 for their item to fill, and a bad food's slow carries its food's, so an edit of such a buff is applied to the buff but changes nothing where its item applies it. A buff whose game value is a whole number takes whole numbers only (a fraction is refused, never rounded); its tooltip row follows. |
 | `tick.interval` | time s 0..3600 | now | number | 0.1.1 | mapped | serverOnly | The time from one of the buff's ticks to the next, in seconds (0: every game step). Only the buffs whose way of ticking Kiln knows and that carry the time themselves have one; other buffs read null and refuse an edit. The next application takes it; a buff already running keeps its interval. |
+| `configs` | map: config id (0x and 8 hex digits) to the config's own kind, raw | now | number | 0.1.2 | mapped (raw: what a key means is not proven) | unknown | Raw: every config the buff's record carries, by the game's config id (an edit names one: configs.0x and its 8 hex digits), each valued by its own kind on that buff: a whole number (sint32, uint32: a fraction is refused, never rounded), a number (float), a time in seconds, true or false, or one of an enum config's value names as the game names them. A reference config (a buff, a template, an attribute) or a material id is read, never written, and a buff takes no key it does not carry. What a config does is the buff's program's, and one id means different things in different programs: Kiln proves on each game build that an edit is read, written and taken back, never what a key means, so mods use it at their own risk. A key that is the buff's magnitude or tick interval is that field: the two names are one value, the later edit wins and Conflicts shows both. The next application takes an edit; a buff already running keeps what it started with, and an item that applies the buff with a config of its own (a food, a potion) overrides it. The raw tier: an edit names one key (`configs.0x<8 hex digits>`); Kiln proves its read, write and revert per game build, never what a key means. |
 
 ## Entries
 
@@ -40,8 +41,8 @@ Groups of fields:
 
 `buffs` is [kiln.gamedata](../../services/gamedata.md)'s buff data under Kiln names. A game buff has no debug name: its id is `game:buff_<its 32-bit id as 8 hex digits>`
 (`game:buff_5f425faf` is the Poisoned debuff, the id kiln.gamedata shows). Fields: `duration` (seconds), `stacking` (what applying it again does),
-`magnitude` (its one amount) and `tick.interval` (a ticking buff's wait between ticks, seconds; both buffs 0.1.1), and the read-only
-`kind` and `saved`.
+`magnitude` (its one amount) and `tick.interval` (a ticking buff's wait between ticks, seconds; both buffs 0.1.1), the raw map
+`configs` (every config the buff carries by the game's id; buffs 0.1.2), and the read-only `kind` and `saved`.
 
 - `"field": "duration", "op": 20`; `"field": "stacking", "op": "refresh"`.
 - `magnitude` is the buff's one amount, whatever it changes (a slow's share of movement speed below 0, a burn's fire damage per
@@ -57,6 +58,11 @@ Groups of fields:
   `null`.
 - `magnitude` and `tick.interval` are read when the buff starts: the next application takes an edit, a running buff keeps what it
   started with.
+- `configs` is **raw** (at your own risk): `"field": "configs.0xf76e2e08", "op": {"mul": 2}` edits one config by the game's id,
+  in the kind it has on that buff (whole numbers refuse a fraction, `enum` takes the config's own value names, `reference`,
+  `scaled` and `other` are read-only). Kiln proves the edit is read, written and taken back, never what a key does; a key that is
+  the buff's magnitude or tick interval is that field (one value, two names: the later edit wins, Conflicts shows both). A buff
+  without the key refuses the edit; the raw map adds no config ([the raw map](README.md#raw-configs-buffsconfigs-the-raw-tier)).
 - A buff **applied with a time of its own** (an item, an ability or a program that gives one) keeps it: `duration` is the time
   of an application that gives none. A food buff's time is also scaled by the world's food buff duration setting.
 - No raw paths and no entry add or remove: a mod's own buffs are kiln.gamedata clones or blocks. The old `buffs` data-pack
@@ -81,7 +87,9 @@ public sealed class Poison : Mod
 ```
 
 `stage.Buffs` is a `RegistryEntries<BuffEntry>` (`Duration` a `TimeSpan`, `Stacking` a `BuffStacking`, `Magnitude` a `double`,
-`Tick.Interval` a `TimeSpan`, `Kind` and `Saved` read-only; a buff without a value reads 0: tell such buffs by id, never by a 0). The complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
+`Tick.Interval` a `TimeSpan`, `Configs` a `RegistryRawMap`, `Kind` and `Saved` read-only; a buff without a value reads 0: tell such
+buffs by id, never by a 0). `burn.Configs[0xf76e2e08]` is one config (`Kind`, `Value`, `Values`) or null, `burn.Configs.Set(key, value)`
+sets it. The complete mod: [SpellRegistry sample](../../../../mods/samples/SpellRegistry/SpellRegistryMod.cs).
 
 ## Views
 

@@ -59,6 +59,9 @@
     "Kiln.GameTypes": "advanced",
     "Kiln.Reflected": "advanced",
     "Kiln.ReflectedResources": "advanced",
+    "Kiln.Registry.RegistryRawKind": "advanced",
+    "Kiln.Registry.RegistryRawMap": "advanced",
+    "Kiln.Registry.RegistryRawValue": "advanced",
     "Kiln.ResourcePatchBlock": "advanced"
   }
 }

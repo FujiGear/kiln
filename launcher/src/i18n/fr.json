@@ -6412,7 +6412,10 @@
       "notJson": "Le rapport du registre n'est pas du JSON valide.",
       "format": "Format de rapport du registre non pris en charge (1 attendu).",
       "malformed": "Rapport du registre non valide ({part})."
-    }
+    },
+    "rawMapField": "{field} (table brute : la signification de cette configuration n'est pas prouvée)",
+    "rawMapWriter": "Écrit comme {key} (table brute)",
+    "rawMapConflict": "Une cible sous deux noms : {key} (table brute) et son champ nommé"
   },
   "playerStorage": {
     "tab": "Stockage",

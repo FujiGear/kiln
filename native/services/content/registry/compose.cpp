@@ -142,6 +142,48 @@ bool element_step(const ElementRef& r, const Op& op, const FieldSpec& el, const 
 
 }  // namespace
 
+bool map_cell(const Value& map, const std::string& key, std::string* kind, Value* value, std::vector<std::string>* values) {
+    if (map.kind != Value::Struct) return false;
+    const Value* cell = map.leaf(key);
+    if (!cell || cell->kind != Value::Struct) return false;
+    const Value* k = cell->leaf("kind");
+    if (kind) *kind = k && k->kind == Value::Text ? k->t : "other";
+    if (value) *value = cell->leaf("value") ? *cell->leaf("value") : Value{};
+    if (values) {
+        values->clear();
+        if (const Value* vs = cell->leaf("values"))
+            for (const Value& v : vs->list)
+                if (v.kind == Value::Text) values->push_back(v.t);
+    }
+    return true;
+}
+
+void map_mark_named(Value* cell, const std::string& named) {
+    if (cell->kind != Value::Struct || cell->leaf("field")) return;
+    size_t at = 0;
+    while (at < cell->keys.size() && cell->keys[at] < "field") ++at;
+    cell->keys.insert(cell->keys.begin() + static_cast<std::ptrdiff_t>(at), "field");
+    cell->list.insert(cell->list.begin() + static_cast<std::ptrdiff_t>(at), Value::text(named));
+}
+
+Value map_overlay(const Value& base_map, const std::string& map_field, const std::map<std::string, std::string>& covers,
+                  const std::function<const Value*(const std::string& field)>& result_of) {
+    Value out = base_map;
+    if (out.kind != Value::Struct) return out;
+    for (size_t i = 0; i < out.keys.size(); ++i) {
+        Value& cell = out.list[i];
+        if (cell.kind != Value::Struct) continue;
+        const std::string place = map_field + "." + out.keys[i];
+        const auto cov = covers.find(place);
+        if (cov != covers.end()) map_mark_named(&cell, cov->second);
+        const Value* now = result_of(cov != covers.end() ? cov->second : place);
+        if (!now) continue;
+        for (size_t k = 0; k < cell.keys.size(); ++k)
+            if (cell.keys[k] == "value") cell.list[k] = *now;
+    }
+    return out;
+}
+
 Value evaluate(const std::vector<ChainRow>& rows, const Value& below, const FieldSpec& f) {
     Value v = below;
     for (const ChainRow& r : rows) {
@@ -174,6 +216,7 @@ struct EntryState {
     bool retired = false;  // the ids ledger retired this id: never added again, never edited
     std::vector<std::string> archive;  // BaseModel::Entry::archive: the archive-writer packages that wrote it (a game entry only)
     std::map<std::string, std::set<std::string>> archive_fields;  // BaseModel::Entry::archive_fields: packages named per field
+    std::map<std::string, std::string> covers;  // BaseModel::Entry::covers: raw map keys that are a named field's place here
     // The packages named on `field`, in run order: each whole-entry package, and each per-field one whose fields hold it.
     std::vector<std::pair<std::string, bool>> archive_for(const std::string& field) const {
         std::vector<std::pair<std::string, bool>> out;
@@ -264,7 +307,13 @@ struct State {
         const EntryState* e = entry(f.registry, f.id);
         if (!e) return {};
         const auto b = e->base.find(f.field);
-        return b == e->base.end() ? Value{} : b->second;
+        if (b != e->base.end()) return b->second;
+        // a raw map's key (dev.32 R2d): its cell's value in the entry's map
+        std::string m, k, kind;
+        Value v;
+        if (map_key_of(f.field, &m, &k))
+            if (const auto mb = e->base.find(m); mb != e->base.end() && map_cell(mb->second, k, &kind, &v)) return v;
+        return {};
     }
     Value current(const FieldRef& f) const {
         const FieldOutcome* fo = find_field(f);
@@ -338,14 +387,28 @@ struct State {
 
 class StateView final : public View {
 public:
-    explicit StateView(const State& s) : s_(s) {}
+    // schema: a raw map's field reads as its map with the composed keys over it (dev.32 R2d)
+    explicit StateView(const State& s, const Schema* schema = nullptr) : s_(s), schema_(schema) {}
     bool exists(const std::string& reg, const std::string& id) const override {
         const EntryState* e = s_.entry(reg, id);
         return e && !e->removed;
     }
     std::optional<Value> get(const FieldRef& f) const override {
         if (!exists(f.registry, f.id)) return std::nullopt;
+        if (const RegistrySpec* r = schema_ ? schema_->registry(f.registry) : nullptr)
+            if (const auto it = r->fields.find(f.field); it != r->fields.end() && it->second.type == FieldType::Map) {
+                const Value base = s_.base_of(f);
+                if (base.kind == Value::None) return std::nullopt;
+                return map_overlay(base, f.field, s_.entry(f.registry, f.id)->covers, [&](const std::string& field) -> const Value* {
+                    const FieldOutcome* fo = s_.find_field({f.registry, f.id, field});
+                    return fo ? &fo->result : nullptr;
+                });
+            }
         Value v = s_.current(f);
+        if (std::string m, k; map_key_of(f.field, &m, &k)) {  // a raw map key that is a named field's place: that field's value
+            const auto& covers = s_.entry(f.registry, f.id)->covers;
+            if (const auto cov = covers.find(f.field); cov != covers.end()) v = s_.current({f.registry, f.id, cov->second});
+        }
         if (v.kind == Value::None) return std::nullopt;
         return v;
     }
@@ -363,6 +426,7 @@ public:
 
 private:
     const State& s_;
+    const Schema* schema_ = nullptr;
 };
 
 struct Ctx {
@@ -519,6 +583,8 @@ struct Target {
     ListOp list = ListOp::None;
     const std::vector<Value>* list_values = nullptr;
     std::string raw;         // the raw path as written (an Advanced-tier write), else empty
+    std::string raw_map;     // a raw map's key as the edit named it ("configs.0x765574f2", dev.32 R2d), else empty
+    std::shared_ptr<const FieldSpec> own_spec;  // ...its spec for the key's kind on the entry (map_key_spec), when spec is it
     std::string conv_field;  // a raw member behind a Kiln field Kiln converts: that field (one place, two scales)
     const ElementRef* element = nullptr;  // an element edit of the list at ref ("inputs[2].count")
     ElementRef own_element;               // ...or a raw element of a covered list ("perkIds[2]" -> perks[2])
@@ -545,6 +611,8 @@ Certainty certainty_of(WriterKind k) {
 // The place a target names, for messages: "items[game:x].maxStack", "items[game:x].damageSetup.dmgMod (raw)".
 std::string place_text(const Target& t) {
     if (t.elem()) return t.ref.registry + "[" + t.ref.id + "]." + t.path;
+    if (!t.raw_map.empty())  // dev.32 R2d: a raw map key, its own place or a named field's ("... magnitude (as configs.0x..., raw map)")
+        return t.ref.field == t.raw_map ? t.ref.text() + " (raw map)" : t.ref.text() + " (as " + t.raw_map + ", raw map)";
     return t.raw.empty() || !is_raw_field(t.ref.field) ? t.ref.text() : t.ref.registry + "[" + t.ref.id + "]." + t.raw + " (raw)";
 }
 
@@ -591,11 +659,15 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         Certainty certainty = Certainty::Certain;
         bool by_field = false;  // the archive-writer package below is named on this field (format 2), not the entry
         std::optional<FieldRef> supersede;  // the other scale's chain this absolute value overrides
+        std::string other_raw_map;          // the row below wrote the field as a raw map key (dev.32 R2d)
         std::string over_who, over_place;
         Certainty over_cert = Certainty::Certain;
     };
     auto refuse_line = [&](const Target& t, const std::string& winner, Certainty cert, const std::string& text) {
-        if (report) c.out.lines.push_back({LineKind::Exclusive, t.ref, winner, w.mod, text, cert});
+        if (report) {
+            c.out.lines.push_back({LineKind::Exclusive, t.ref, winner, w.mod, text, cert});
+            c.out.lines.back().raw_map = t.raw_map;  // dev.32 R2d
+        }
         *why = text;
         c.failed_id = t.ref.id;
         return false;
@@ -686,6 +758,7 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
                 st.kind = absolute(*prev) ? LineKind::ComposedOn : LineKind::Composed;
             }
             st.other = prev->who;
+            st.other_raw_map = prev->raw_map;
             st.certainty = certainty_of(prev->kind);
             st.by_field = prev->archive_field;
         }
@@ -718,11 +791,14 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         if (is_raw_field(t.ref.field)) {
             if (fo.raw.empty()) fo.raw = t.raw;
             if (!fo.raw_spec) fo.raw_spec = std::make_shared<const FieldSpec>(*t.spec);
+        } else if (t.own_spec && !fo.raw_spec) {  // a raw map key's chain (dev.32 R2d): the key's spec for its kind on the entry
+            fo.raw_spec = t.own_spec;
         }
         const Value before = fo.result;
         ChainRow r;
         r.kind = WriterKind::Registry;
         r.raw = t.raw;
+        if (t.raw_map != t.ref.field) r.raw_map = t.raw_map;  // a raw map key that is this named field's place (dev.32 R2d)
         r.mod = r.who = w.mod;
         r.stage = w.stage;
         r.source = w.source;
@@ -739,7 +815,9 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
         fo.result = st.next;
         fo.winner = w.mod;
         if (report && st.line) {
-            const std::string place = place_text(t), was = report_value_text(before), now = report_value_text(st.next);
+            const std::string place = place_text(t), now = report_value_text(st.next);
+            // dev.32 R2d: the row below wrote this named field as a raw map key: the line says so (one target, two names)
+            const std::string was = report_value_text(before) + (st.other_raw_map.empty() ? "" : " (as " + st.other_raw_map + ", raw map)");
             // an archive-writer package below: the journal names the entry's resource (format 1) or this field (format 2's
             // member paths), never the value it wrote (archive_journal.h)
             std::string text = st.certainty == Certainty::Named
@@ -749,6 +827,7 @@ bool apply_targets(Ctx& c, State& s, const Who& w, const Edit& e, const std::vec
                                : st.kind == LineKind::ComposedOn ? cat({place, ": ", w.mod, "'s change composed on ", st.other, "'s value: ", was, " -> ", now})
                                                                  : cat({place, ": ", w.mod, "'s change stacks on ", st.other, "'s: ", was, " -> ", now});
             c.out.lines.push_back({st.kind, t.ref, w.mod, st.other, std::move(text), st.certainty});
+            c.out.lines.back().raw_map = !t.raw_map.empty() ? t.raw_map : st.other_raw_map;
         }
     }
     return true;
@@ -780,6 +859,43 @@ std::vector<Target> field_targets(const FieldSpec& f, const Edit& e, const std::
         ts.push_back(std::move(t));
     }
     return ts;
+}
+
+// One raw map key of one entry as a write (dev.32 R2d): the key's own chain, typed by its kind on the entry, or the named field
+// whose place it is there (BaseModel::Entry::covers), typed by that field. false + *why: refused for this entry.
+bool map_target(Ctx& c, State& s, const Edit& e, const std::string& id, Target* t, std::string* why) {
+    std::string map, key, kind, err;
+    map_key_of(e.field, &map, &key);
+    const RegistrySpec* reg = c.schema.registry(e.registry);
+    const FieldSpec* mf = reg ? reg->field(map) : nullptr;
+    const EntryState* es = s.entry(e.registry, id);
+    const std::string place = e.registry + "[" + id + "]." + e.field;
+    Value cur;
+    std::vector<std::string> values;
+    const auto mb = es ? es->base.find(map) : std::map<std::string, Value>::const_iterator{};
+    if (!es || !mf || mb == es->base.end() || !map_cell(mb->second, key, &kind, &cur, &values))
+        return *why = place + ": this " + (e.registry == "buffs" ? std::string("buff") : "entry") + " carries no config " + key +
+                      " (a raw map edits the configs an entry has, it adds none); this edit was not applied", false;
+    t->raw_map = e.field;
+    t->own = true;
+    if (const auto cov = es->covers.find(e.field); cov != es->covers.end()) {  // one value with a named field: its chain
+        const FieldSpec* nf = reg->field(cov->second);
+        if (!nf || nf->read_only || nf->ops == FieldOps::None)
+            return *why = place + " is " + e.registry + "." + cov->second + " on this entry, which takes no edit; this edit was not applied", false;
+        t->ref = {e.registry, id, cov->second};
+        t->spec = nf;
+        if (!op_of(e.map_op, *nf, &t->own_op, &err)) return *why = place + " (" + e.registry + "." + cov->second + " on this entry): " + err, false;
+        if (nf->ops == FieldOps::Set && t->own_op.relative()) return *why = place + " (" + e.registry + "." + cov->second + ") takes a value only", false;
+        return true;
+    }
+    auto spec = std::make_shared<FieldSpec>(map_key_spec(e.field, kind, values, mf->applies));
+    if (spec->read_only)
+        return *why = place + ": a " + kind + " config is read, not written, in the raw map (kiln.gamedata's own paths edit it); this edit was not applied", false;
+    t->ref = {e.registry, id, e.field};
+    t->own_spec = spec;
+    t->spec = spec.get();
+    if (!op_of(e.map_op, *spec, &t->own_op, &err)) return *why = place + ": " + err, false;
+    return true;
 }
 
 // A covered member as a cover key (BaseModel::raw_cover): the regmap may spell it as the game does ("maxStackSize"); the
@@ -973,7 +1089,7 @@ void run_edit(Ctx& c, State& s, const Who& w, const Edit& e, bool report, const 
     }
     if (w.stage == Stage::Add) return refuse(c, w, e, "stage add adds entries; field edits belong in alter or final");
     if (e.entry != EntryOp::Remove && e.raw.empty() && !reg->field(e.element.on ? e.element.list : e.field)) return refuse(c, w, e, e.registry + " has no field \"" + e.field + "\"");
-    if (e.entry == EntryOp::None && e.raw.empty()) {
+    if (e.entry == EntryOp::None && e.raw.empty() && !e.map_key) {
         std::string why;
         if (!ops_allow(*reg->field(e.element.on ? e.element.list : e.field), e, &why)) return refuse(c, w, e, why);
     }
@@ -990,7 +1106,7 @@ void run_edit(Ctx& c, State& s, const Who& w, const Edit& e, bool report, const 
         }
     } else {
         std::string why, dropped_by;
-        if (!select(StateView(s), c.schema, s, e.registry, e.select, &ids, &why, &dropped_by)) return refuse(c, w, e, why);
+        if (!select(StateView(s, &c.schema), c.schema, s, e.registry, e.select, &ids, &why, &dropped_by)) return refuse(c, w, e, why);
         if (!dropped_by.empty()) {
             if (report)
                 c.out.lines.push_back({LineKind::Dropped, {e.registry, e.select.id, edit_field(e)}, dropped_by, w.mod,
@@ -1020,6 +1136,19 @@ void run_edit(Ctx& c, State& s, const Who& w, const Edit& e, bool report, const 
                 if (!raw_target(c, s, e.registry, id, rw, &t, &why)) return c.failed_id = id, refuse(c, w, e, why);
                 ts.push_back(std::move(t));
             }
+    } else if (e.map_key) {  // dev.32 R2d: one key of each entry's raw map, typed per entry by the key's kind there
+        for (const std::string& id : ids) {
+            Target t;
+            std::string why;
+            if (map_target(c, s, e, id, &t, &why)) {
+                ts.push_back(std::move(t));
+                continue;
+            }
+            c.failed_id = id;
+            if (!e.per_entry) return refuse(c, w, e, why);  // an edit is all or nothing over its selection
+            refuse(c, w, e, why);                           // review4 NS6: an entry point's edit refuses this entry alone
+        }
+        if (ts.empty()) return;
     } else {
         ts = field_targets(*reg->field(e.element.on ? e.element.list : e.field), e, ids);
     }
@@ -1040,7 +1169,7 @@ void run_mod(Ctx& c, State& s, const ModInput& m, Stage stage, const State& seen
         if (m.code) {
             Batch cb;
             cb.source = "code";
-            m.code(stage, StateView(seen), &cb);
+            m.code(stage, StateView(seen, &c.schema), &cb);
             refuse_all(cb);
         }
         return;
@@ -1059,7 +1188,7 @@ void run_mod(Ctx& c, State& s, const ModInput& m, Stage stage, const State& seen
         cb.mod = m.id;
         cb.stage = stage;
         cb.source = "code";
-        m.code(stage, StateView(seen), &cb);
+        m.code(stage, StateView(seen, &c.schema), &cb);
         const Who w{m.id, cb.source, stage};
         for (const Edit& e : cb.edits) run_edit(c, s, w, e, true, nullptr);
     }
@@ -1477,6 +1606,7 @@ static State base_state(const BaseModel& base) {
             x.removed_by = e.removed_in.empty() ? "" : "game build " + e.removed_in;
             x.archive = e.archive;
             x.archive_fields = e.archive_fields;
+            x.covers = e.covers;
             s.add_entry(reg, std::move(x));
         }
     // retired ids ("<registry>|<id>") hold their place, removed: an add of one is refused as taken, an edit as missing
@@ -1625,7 +1755,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
             if (!entry) continue;
             auto& values = constructors[ref]; values = entry->base;
             for (auto f = s.fields.lower_bound({ref.registry, ref.id, ""}); f != s.fields.end() && f->first.registry == ref.registry && f->first.id == ref.id; ++f)
-                if (!is_raw_field(f->first.field)) values[f->first.field] = f->second.result;
+                if (!is_raw_field(f->first.field) && !is_map_key(f->first.field)) values[f->first.field] = f->second.result;
         }
         if (!previous && stage == Stage::Alter) refuse_unsafe_item_removals(c, s);
     }
@@ -1664,7 +1794,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
             if (e.entry != EntryOp::Remove && e.raw.empty() && !reg->field(e.element.on ? e.element.list : e.field)) return refuse(c, w, e, e.registry + " has no field \"" + e.field + "\"");
             std::vector<std::string> ids;
             std::string why, dropped_by;
-            if (!select(StateView(scratch), schema, scratch, e.registry, e.select, &ids, &why, &dropped_by)) return refuse(c, w, e, why);
+            if (!select(StateView(scratch, &schema), schema, scratch, e.registry, e.select, &ids, &why, &dropped_by)) return refuse(c, w, e, why);
             held.push_back({w, e, ids, dropped_by});
             if (dropped_by.empty()) run_edit(sc, scratch, w, e, false, &ids);  // its own later reads see it
         };
@@ -1676,7 +1806,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
             cb.mod = m.id;
             cb.stage = Stage::Final;
             cb.source = "code";
-            m.code(Stage::Final, StateView(s), &cb);  // the view as alter left it (never this stage's pending edits)
+            m.code(Stage::Final, StateView(s, &schema), &cb);  // the view as alter left it (never this stage's pending edits)
             for (const Edit& e : cb.edits) take({m.id, cb.source, Stage::Final}, e, cb.mod);
         }
     }
@@ -1707,7 +1837,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
             d.constructor_values = constructors.at(ref);
             d.values = e->base;
             for (auto f = s.fields.lower_bound({ref.registry, ref.id, ""}); f != s.fields.end() && f->first.registry == ref.registry && f->first.id == ref.id; ++f)
-                if (!is_raw_field(f->first.field)) d.values[f->first.field] = f->second.result;
+                if (!is_raw_field(f->first.field) && !is_map_key(f->first.field)) d.values[f->first.field] = f->second.result;
             out.definitions[ref] = std::move(d);
         }
     }

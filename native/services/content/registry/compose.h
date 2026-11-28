@@ -18,7 +18,12 @@
 //     on this build (BaseModel::raw_cover) is that field's place: the edit joins the field's chain, so it composes with the
 //     field's other writers and every conflict between them is seen. A raw path behind a field Kiln converts (units, a
 //     formula) is one place on two scales: an edit of the raw path and a writer of the field there (another mod, the same
-//     mod, an old path) cannot be composed, so the later of the two is refused whole and reported (as "exclusive").
+//     mod, an old path) cannot be composed, so the later of the two is refused whole and reported (as "exclusive");
+//   - a raw map (dev.32 R2d, buffs.configs): an edit names one key of one entry's map ("configs.0x765574f2"), typed by that key's
+//     kind on the entry (map_key_spec); a key the entry does not carry, or of a kind the map only reads, refuses that entry. A key
+//     that is a named field's place on the entry (BaseModel::Entry::covers: its magnitude, its tick interval) is that field: the
+//     edit joins the named field's chain (its row says which key it named), so later-wins, the lines and the report treat the two
+//     names as one target, never two silent writers.
 // The result is deterministic: it depends on the inputs and their order only. Plain data in, plain data out: no game
 // memory, no service table, no lock, no clock.
 #pragma once
@@ -62,6 +67,9 @@ struct BaseModel {
         // A package of `archive` the journal names on some fields only (format 2's member paths): who -> those Kiln
         // fields. A package in `archive` and not here is named on the whole entry.
         std::map<std::string, std::set<std::string>> archive_fields;
+        // A raw map's keys that are a named field's place on this entry (dev.32 R2d): "configs.0x765574f2" -> "tick.interval".
+        // The model fills it from the regmap rows that name one config of the entry (shown, program, 0x<id>).
+        std::map<std::string, std::string> covers;
     };
     std::map<std::string, std::vector<Entry>> registries;  // entries in the registry's own order
     std::set<std::string> retired;                          // "<registry>|<id>" the ids ledger retired: never added again
@@ -112,6 +120,9 @@ struct OldWrite {
 struct ChainRow {
     WriterKind kind = WriterKind::Registry;
     std::string raw;  // the raw member path as written, when this row came from an Advanced-tier edit
+    // A raw map key as the edit named it ("configs.0x765574f2", dev.32 R2d) when the key is this row's named field's place
+    // (BaseModel::Entry::covers): registry.json "rawMap" on the writer
+    std::string raw_map;
     ElementRef element;                             // an element edit of this list ("inputs[2].count"): op applies to that element
     std::shared_ptr<const FieldSpec> element_spec;  // ...typed by its leaf's (or the element's) spec (shared by the edit's rows)
     std::string mod;  // the Kiln mod (empty: an archive-writer package)
@@ -135,7 +146,8 @@ struct FieldOutcome {
     Value result;
     std::string winner;  // the writer whose row decided the result last (empty: the base)
     // A raw member's own chain (FieldRef::field "raw:<key>"): the path as first written, and the member's spec on this build
-    // (a Kiln field's spec is the schema's). Back-ends evaluate the chain with it.
+    // (a Kiln field's spec is the schema's); a raw map key's chain ("configs.0x765574f2", dev.32 R2d): the key's spec for its
+    // kind on the entry (map_key_spec). Back-ends evaluate the chain with it.
     std::string raw;
     std::shared_ptr<const FieldSpec> raw_spec;
     // compose's bookkeeping, not part of the result's meaning: the chain's last rows that are not the archive writer's (all,
@@ -159,6 +171,9 @@ struct Line {
     FieldRef field;
     std::string winner, loser, text;
     Certainty certainty = Certainty::Certain;
+    // a raw map key either side of the line named (dev.32 R2d: "configs.0x765574f2", the field's place on that entry), else
+    // empty: registry.json "rawMap" on the conflict
+    std::string raw_map;
 };
 
 class View {
@@ -223,5 +238,17 @@ Result compose_after(const Schema& schema, const BaseModel& base, const Prepared
 
 // The registry rows of a chain over another value below them (the live back-end: a pack's value under a relative layer).
 Value evaluate(const std::vector<ChainRow>& rows, const Value& below, const FieldSpec& f);
+
+// ---- raw maps (dev.32 R2d) ----
+// A key's cell of an entry's raw map value (a Struct of keys, each {kind, value[, values]}): its kind, value and, for an enum
+// config, the game's value names. false: the map has no such key.
+bool map_cell(const Value& map, const std::string& key, std::string* kind, Value* value, std::vector<std::string>* values = nullptr);
+// A raw map's value as composed: each key's cell with its value from result_of(place): the key's own chain ("configs.0x...") or,
+// where the key is a named field's place on the entry (covers), that field's, the cell marked with it ("field": "magnitude", review
+// of R2d: a reader sees which keys are a named field, one value under two names). result_of gives nullptr where nothing wrote it.
+Value map_overlay(const Value& base_map, const std::string& map_field, const std::map<std::string, std::string>& covers,
+                  const std::function<const Value*(const std::string& field)>& result_of);
+// Marks a raw map key's cell as a named field's place ("field": <named>, its leaves kept sorted).
+void map_mark_named(Value* cell, const std::string& named);
 
 }  // namespace kc::registry

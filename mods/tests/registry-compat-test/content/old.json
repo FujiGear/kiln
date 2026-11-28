@@ -52,7 +52,10 @@
       "impactValues.0xfe2ff8bc": {
         "mul": 2
       },
-      "impactValues.0x765574f2": 0.6
+      "impactValues.0x765574f2": 0.6,
+      "impactValues.0xf76e2e08": {
+        "mul": 2
+      }
     }
   },
   "sequences": {

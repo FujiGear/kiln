@@ -39,7 +39,10 @@ enum class Applies : uint8_t { Now = 1, WorldLoad = 2, Restart = 3 };  // KILN_R
 // Flags: a set of the schema's names (enum_values), held as a list in the schema's order, each name at most once.
 // Struct: only as a list's element (FieldSpec::element): an element with fields of its own (recipes.inputs {item, count},
 // drops.entries), its leaves in element_fields; the schema names each leaf "<list>[].<leaf>" ("inputs[].count").
-enum class FieldType : uint8_t { Int, Float, Bool, Enum, Id, List, Flags, Struct };
+// Map (dev.32 R2d, buffs.configs): a raw map, every config of an entry by the game's config id. Its value is a Struct keyed by
+// "0x<8 hex digits>", each key's cell a Struct {kind, value[, values]}; an edit names one key ("configs.0x765574f2") and is typed
+// per entry by that key's kind there (map_key_spec), as a raw member is by its own spec.
+enum class FieldType : uint8_t { Int, Float, Bool, Enum, Id, List, Flags, Struct, Map };
 
 // The schema's "ops" for a field: which edits it takes. Any: a hand-filled descriptor that says nothing (every edit its type
 // allows). None: read-only. Set: a value only. Number: a value and the relative ops. List: clear, append, remove, replace (and
@@ -62,6 +65,10 @@ struct FieldSpec {
     int64_t length_offset = 0;
     std::vector<FieldSpec> element_fields;  // element Struct: its leaves by their own name ("item", "count"); link_elements()
     bool optional = false;   // an id that may be absent: null clears it (the schema's "optional")
+    // a Map (dev.32 R2d): what its keys are ("configId": the game's config ids), and the raw tier (schema "tier": "raw"): Kiln
+    // proves its read, write and revert per game build, never what a key means
+    std::string keys;
+    bool raw_tier = false;
     const FieldSpec* element_field(const std::string& leaf) const {
         for (const FieldSpec& f : element_fields)
             if (f.name == leaf) return &f;
@@ -69,8 +76,26 @@ struct FieldSpec {
     }
 };
 
-// "inputs[3].count" and "inputs[*].count" as the schema names them: "inputs[].count".
+// "inputs[3].count" and "inputs[*].count" as the schema names them: "inputs[].count"; a raw map's key ("configs.0x765574f2",
+// dev.32 R2d) as its map: "configs".
 std::string generic_path(const std::string& path);
+
+// ---- raw maps (dev.32 R2d) ----
+// A raw map key's place: "<map>.0x<8 hex digits>" ("configs.0x765574f2"). Schema field names start with a letter, so a part
+// starting "0x" is always a key. false: not a key place. *key: lower case.
+bool map_key_of(const std::string& field, std::string* map, std::string* key);
+inline bool is_map_key(const std::string& field) {
+    std::string m, k;
+    return map_key_of(field, &m, &k);
+}
+// A key as an edit may write it ("0x765574F2", "0x765574f2"): exactly "0x" and 8 hex digits, made lower case. false: not one.
+bool map_key_text(const std::string& text, std::string* key);
+// The kinds of a raw map key's value (the config's own type on that entry): writable ones, then those only read.
+inline constexpr const char* kMapKinds[] = {"sint32", "uint32", "float", "time", "bool", "enum", "reference", "scaled", "other"};
+// The spec a key's value takes for its kind on one entry: sint32 and uint32 a number of their storage's range (a fraction is the
+// binder's not_exact refusal, never rounded), float, time (seconds), bool, enum (values: the game's value names), the rest
+// read-only. name: the place, as the edit names it.
+FieldSpec map_key_spec(const std::string& name, const std::string& kind, const std::vector<std::string>& values, Applies applies);
 
 // One breaking step of a registry schema's versions and its id migration (schema/registry/migrations/<registry>-<from>-<to>.json,
 // generated into schema.g.h): Kiln ids and field paths, old -> new.
@@ -92,9 +117,12 @@ struct RegistrySpec {
     bool raw = false;  // "raw": "allowed": edits may name the game's member paths (the Advanced tier, D5)
     uint32_t edits_per_call = 4096;  // edits of this registry one call takes (schema editsPerCall): refuse_over_cap
     // A field by its path; an element's index ("[3]", "[*]") reads as "[]": "inputs[2].count" is "inputs[].count".
+    // A raw map's key ("configs.0x765574f2") reads as its map; its value's spec is the key's on each entry (map_key_spec). A key
+    // place is a raw map's only: after another field ("magnitude.0xfe2ff8bc") it is no field (review of R2d).
     const FieldSpec* field(const std::string& path) const {
         auto it = fields.find(path);
-        if (it == fields.end() && path.find('[') != std::string::npos) it = fields.find(generic_path(path));
+        if (it == fields.end() && (path.find('[') != std::string::npos || path.find(".0x") != std::string::npos)) it = fields.find(generic_path(path));
+        if (it != fields.end() && it->first != path && (it->second.type == FieldType::Map) != is_map_key(path)) return nullptr;
         return it == fields.end() ? nullptr : &it->second;
     }
 };
@@ -199,6 +227,10 @@ struct Edit {
     std::string add_id, like;
     std::map<std::string, Value> add_fields;
     std::vector<RawWrite> raw;  // not empty: an Advanced-tier edit of raw member paths (then field, op and list are unset)
+    // A raw map's key (dev.32 R2d, field "configs.0x765574f2"): its op as written, typed per entry at composition by the key's
+    // kind there (the IR checks only its shape, as a raw path's); op is unset.
+    bool map_key = false;
+    json map_op;
     bool exclusive = false, yield = false;
     // Kiln-internal, never read from IR: a target this edit cannot take (a conflict, a value that does not fit) refuses that
     // entry alone, named, and the edit applies to the others (entry-point live changes, review4 NS6). Off: the whole edit.

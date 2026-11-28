@@ -118,6 +118,7 @@ json base_out(const BaseModel& b) {
             if (!e.traits.empty()) row["traits"] = e.traits;
             if (!e.removed_in.empty()) row["removedIn"] = e.removed_in;
             if (!e.drop_groups.empty()) row["dropGroups"] = e.drop_groups;
+            if (!e.covers.empty()) row["covers"] = e.covers;  // dev.32 R2d: raw map keys that are a named field's place
             a.push_back(std::move(row));
         }
         regs[reg] = std::move(a);
@@ -143,6 +144,13 @@ bool base_in(const json& j, BaseModel* b) {
             if (row.contains("traits")) e.traits = row["traits"].get<std::set<std::string>>();
             if (row.contains("removedIn")) e.removed_in = row["removedIn"].get<std::string>();
             if (row.contains("dropGroups")) e.drop_groups = row["dropGroups"].get<std::vector<std::pair<size_t, size_t>>>();
+            if (row.contains("covers")) {
+                if (!row["covers"].is_object()) return false;
+                for (auto c = row["covers"].begin(); c != row["covers"].end(); ++c) {
+                    if (!c.value().is_string()) return false;
+                    e.covers[c.key()] = c.value().get<std::string>();
+                }
+            }
             dst.push_back(std::move(e));
         }
     }
@@ -1110,6 +1118,8 @@ struct Runner::Impl {
             for (size_t i = reg.first; i < reg.first + reg.count; ++i) {
                 const auto& f = gen::kFields[i];
                 std::string detail = std::string("applies: ") + applies_word(schema_detail::applies_of(f.applies));
+                // a raw map (dev.32 R2d, the raw tier): its mapping is proven like any field's, never what a key means (review)
+                if (f.raw) detail += "; raw: what a key means is not proven";
                 CapCoverage coverage = CapCoverage::WrongSide;
                 const char* side = only_side(f.side);
                 if (side && env.side != side) {
@@ -2806,6 +2816,31 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
     const Phase ph = phase_.load();
     if (view == 2 && ph != Phase::Start && ph != Phase::WorldLoad) return KILN_ERR_UNAVAILABLE;
     if (view == 0 && ph == Phase::None) return KILN_ERR_UNAVAILABLE;
+    // dev.32 R2d: a raw map, or one of its keys: the entry's map as the base holds it (view 0), with the composed keys over it
+    // (view 2: a key's own chain, or the named field's whose place the key is); a key the entry does not carry reads null
+    if (const FieldSpec* fs = rs->field(field); fs && fs->type == FieldType::Map) {
+        std::string map_field = field, key;
+        const bool keyed = map_key_of(field, &map_field, &key);
+        if (view == 2)
+            for (const EntryRef& e : d_->result.removed)
+                if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;
+        const auto reg = d_->base.registries.find(registry);
+        if (reg != d_->base.registries.end())
+            for (const BaseModel::Entry& e : reg->second) {
+                if (e.id != ref.id || !e.removed_in.empty()) continue;
+                const auto f = e.fields.find(map_field);
+                if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
+                const Value m = map_overlay(f->second, map_field, e.covers, [&](const std::string& place) -> const Value* {
+                    if (view != 2) return nullptr;
+                    const auto it = d_->result.fields.find({registry, ref.id, place});
+                    return it == d_->result.fields.end() ? nullptr : &it->second.result;
+                });
+                Value v;
+                if (!keyed) return *out = m.to_json().dump(), KILN_OK;
+                return *out = map_cell(m, key, nullptr, &v) ? v.to_json().dump() : "null", KILN_OK;
+            }
+        return KILN_ERR_NOT_FOUND;
+    }
     if (view == 2) {
         for (const EntryRef& e : d_->result.removed)
             if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;

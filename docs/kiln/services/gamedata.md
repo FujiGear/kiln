@@ -94,6 +94,9 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     `configs()` list them; programs kiln.assets serves later (tools/impact) are picked up when their count changes.
   - a config a program declares by string (tools/impact `config "mymod.Radius"`): its id is FNV-1a-32 of the string,
     and names with dots go in brackets: `"impactValues[impactsample.HealPerTick]": 4`.
+  - **The registry's raw map** (since 0.2.0-dev.32, the raw tier): `buffs.configs` names a buff's configs by the same `0x` ids
+    as a registry field ([registries README](../modding/registries/README.md), "Raw configs"), with Conflicts and rollback; it edits
+    the configs a buff carries and adds none (this section adds them).
   - **Adding a config**: a config the struct does not have yet (the Fireball explosion has no `PushBackStrength`, so
     its program uses its default Small) is added: the list is re-pointed at a longer copy with an element built from
     an existing config of that id elsewhere in the game data (for an id no game data sets: one of the same program

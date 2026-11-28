@@ -6744,7 +6744,10 @@
       "notJson": "注册表报告不是有效的 JSON。",
       "format": "不支持的注册表报告格式（应为 1）。",
       "malformed": "注册表报告无效（{part}）。"
-    }
+    },
+    "rawMapField": "{field}(原始映射:此配置的含义未经验证)",
+    "rawMapWriter": "以 {key} 写入(原始映射)",
+    "rawMapConflict": "同一目标的两个名称:{key}(原始映射)及其命名字段"
   },
   "playerStorage": {
     "tab": "储物空间",

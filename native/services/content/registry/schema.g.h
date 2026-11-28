@@ -9,7 +9,7 @@
 
 namespace kc::registry::gen {
 
-enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct };
+enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct, Map };
 enum class Applies : uint8_t { Now = 1, WorldLoad = 2, Restart = 3 };  // KILN_REGISTRY_APPLIES_*
 enum class Ops : uint8_t { None, Set, Number, List, Indexed };  // Indexed: a list of fixed length, edited per element
 enum class Side : uint8_t { Both, Server, Client };
@@ -37,6 +37,7 @@ struct Field {
     int32_t length_offset;
     Side side = Side::Both;  // which game process reads the field
     const char* joined_client = "unknown";  // additive schema metadata, not local applies
+    bool raw = false;      // a raw map (dev.32 R2d, kind Map): the raw tier, what a key means is not proven
 };
 
 struct Registry {
@@ -65,13 +66,13 @@ inline constexpr Registry kRegistries[] = {
     {9, "skills", "0.1.0", true, false, "", false, 173, 5, 4096u},
     {10, "stations", "0.1.0", true, false, "", false, 178, 2, 4096u},
     {11, "abilities", "0.1.1", true, false, "", false, 180, 9, 4096u},
-    {12, "buffs", "0.1.1", true, false, "", false, 189, 6, 4096u},
-    {13, "difficulty", "0.1.0", true, false, "", true, 195, 54, 4096u},
-    {14, "world", "0.1.0", true, false, "", true, 249, 14, 4096u},
-    {15, "limits", "0.1.0", true, false, "", false, 263, 2, 4096u},
-    {16, "lootRules", "0.1.0", true, false, "", true, 265, 5, 4096u},
-    {17, "randomLoot", "0.1.0", true, false, "", true, 270, 16, 16384u},
-    {18, "impacts", "0.1.0", true, false, "", true, 286, 3, 4096u},
+    {12, "buffs", "0.1.2", true, false, "", false, 189, 7, 4096u},
+    {13, "difficulty", "0.1.0", true, false, "", true, 196, 54, 4096u},
+    {14, "world", "0.1.0", true, false, "", true, 250, 14, 4096u},
+    {15, "limits", "0.1.0", true, false, "", false, 264, 2, 4096u},
+    {16, "lootRules", "0.1.0", true, false, "", true, 266, 5, 4096u},
+    {17, "randomLoot", "0.1.0", true, false, "", true, 271, 16, 16384u},
+    {18, "impacts", "0.1.0", true, false, "", true, 287, 3, 4096u},
 };
 
 inline constexpr Field kFields[] = {
@@ -270,6 +271,7 @@ inline constexpr Field kFields[] = {
     {0x000c0004u, "buffs", "saved", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x000c0005u, "buffs", "magnitude", Kind::Float, Kind::Float, true, true, -1000000.0, 1000000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x000c0006u, "buffs", "tick.interval", Kind::Time, Kind::Time, true, true, 0.0, 3600.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x000c0007u, "buffs", "configs", Kind::Map, Kind::Map, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown", true},
     {0x000d0001u, "difficulty", "playerHealthFactor.min", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x000d0002u, "difficulty", "playerHealthFactor.max", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x000d0003u, "difficulty", "playerManaFactor.min", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
@@ -579,6 +581,7 @@ inline constexpr uint32_t buffs_kind = 0x000c0003u;
 inline constexpr uint32_t buffs_saved = 0x000c0004u;
 inline constexpr uint32_t buffs_magnitude = 0x000c0005u;
 inline constexpr uint32_t buffs_tick_interval = 0x000c0006u;
+inline constexpr uint32_t buffs_configs = 0x000c0007u;
 inline constexpr uint32_t difficulty_playerHealthFactor_min = 0x000d0001u;
 inline constexpr uint32_t difficulty_playerHealthFactor_max = 0x000d0002u;
 inline constexpr uint32_t difficulty_playerManaFactor_min = 0x000d0003u;

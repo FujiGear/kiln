@@ -180,7 +180,8 @@
             "ref",
             "time",
             "struct",
-            "list"
+            "list",
+            "map"
           ]
         },
         "doc": {
@@ -289,8 +290,56 @@
             "unknown"
           ],
           "description": "Separate from local applies: when a joined Kiln client can consume a server edit. unknown: no proven promise; localOnly: client authors it itself; serverOnly: no client copy required."
+        },
+        "keys": {
+          "enum": [
+            "configId"
+          ],
+          "description": "A map's keys (dev.32): configId, the game's config ids (0x and 8 hex digits). A map is a registry's top-level field."
+        },
+        "tier": {
+          "enum": [
+            "raw"
+          ],
+          "description": "A map's tier (dev.32): raw. Kiln proves its read, write and revert per game build; what a key means differs per program and is not proven (its regmap row says \"meaning\": \"unproven\"). Only a map takes it."
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "map"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "keys",
+              "tier"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "keys"
+                  ]
+                },
+                {
+                  "required": [
+                    "tier"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

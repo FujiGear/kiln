@@ -39,6 +39,7 @@
 [KILNX031]Kiln.Registry.ArsenalEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.ArsenalEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.BuffEntry
+[KILNX031]Kiln.Registry.BuffEntry.Configs.get -> Kiln.Registry.RegistryRawMap!
 [KILNX031]Kiln.Registry.BuffEntry.Duration.get -> System.TimeSpan
 [KILNX031]Kiln.Registry.BuffEntry.Duration.set -> void
 [KILNX031]Kiln.Registry.BuffEntry.Id.get -> Kiln.Registry.RegistryId
@@ -515,6 +516,39 @@
 [KILNX031]Kiln.Registry.RegistryEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.RegistryEntry.Set(string! field, object? value) -> void
 [KILNX031]Kiln.Registry.RegistryEntry.Spec(string! field) -> Kiln.Registry.RegistryFieldSpec!
+[KILNX031]Kiln.Registry.RegistryFieldAttribute.Raw.get -> bool
+[KILNX031]Kiln.Registry.RegistryFieldAttribute.Raw.set -> void
+[KILNX031]Kiln.Registry.RegistryFieldSpec.Raw.get -> bool
+[KILNX031]Kiln.Registry.RegistryFieldType.Map = 9 -> Kiln.Registry.RegistryFieldType
+[KILNX031]Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Bool = 4 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Enum = 5 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Float = 2 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Other = 8 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Reference = 6 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Scaled = 7 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Sint32 = 0 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Time = 3 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawKind.Uint32 = 1 -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawMap
+[KILNX031]Kiln.Registry.RegistryRawMap.Contains(uint key) -> bool
+[KILNX031]Kiln.Registry.RegistryRawMap.Count.get -> int
+[KILNX031]Kiln.Registry.RegistryRawMap.GetEnumerator() -> System.Collections.Generic.IEnumerator<Kiln.Registry.RegistryRawValue>!
+[KILNX031]Kiln.Registry.RegistryRawMap.Keys.get -> System.Collections.Generic.IReadOnlyList<uint>!
+[KILNX031]Kiln.Registry.RegistryRawMap.Set(uint key, System.TimeSpan value) -> void
+[KILNX031]Kiln.Registry.RegistryRawMap.Set(uint key, bool value) -> void
+[KILNX031]Kiln.Registry.RegistryRawMap.Set(uint key, double value) -> void
+[KILNX031]Kiln.Registry.RegistryRawMap.Set(uint key, string! name) -> void
+[KILNX031]Kiln.Registry.RegistryRawMap.this[uint key].get -> Kiln.Registry.RegistryRawValue?
+[KILNX031]Kiln.Registry.RegistryRawValue
+[KILNX031]Kiln.Registry.RegistryRawValue.Equals(Kiln.Registry.RegistryRawValue other) -> bool
+[KILNX031]Kiln.Registry.RegistryRawValue.Key.get -> uint
+[KILNX031]Kiln.Registry.RegistryRawValue.Kind.get -> Kiln.Registry.RegistryRawKind
+[KILNX031]Kiln.Registry.RegistryRawValue.Number.get -> double
+[KILNX031]Kiln.Registry.RegistryRawValue.RegistryRawValue() -> void
+[KILNX031]Kiln.Registry.RegistryRawValue.Value.get -> object?
+[KILNX031]Kiln.Registry.RegistryRawValue.Values.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX031]Kiln.Registry.RegistryRawValue.Writable.get -> bool
 [KILNX031]Kiln.Registry.RegistryStage.Abilities.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.AbilityEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Arsenals.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.ArsenalEntry!>!
 [KILNX031]Kiln.Registry.RegistryStage.Buffs.get -> Kiln.Registry.RegistryEntries<Kiln.Registry.BuffEntry!>!
@@ -673,6 +707,8 @@
 [KILNX031]Kiln.Registry.WorldPlayableAreaMin.Z.set -> void
 [KILNX031]const Kiln.Registry.RegistryViews.Service = "kiln.registry.view" -> string!
 [KILNX031]override Kiln.Registry.RegistryEntry.ToString() -> string!
+[KILNX031]override Kiln.Registry.RegistryRawValue.GetHashCode() -> int
+[KILNX031]override Kiln.Registry.RegistryRawValue.ToString() -> string!
 [KILNX031]override Kiln.Registry.RegistryView.ToString() -> string!
 [KILNX031]override Kiln.Registry.RegistryViewEntry.ToString() -> string!
 [KILNX031]override Kiln.Registry.RegistryViewField.Equals(object? obj) -> bool
@@ -681,6 +717,10 @@
 [KILNX031]override Kiln.Registry.RegistryViewSnapshot.Equals(object? obj) -> bool
 [KILNX031]override Kiln.Registry.RegistryViewSnapshot.GetHashCode() -> int
 [KILNX031]override Kiln.Registry.RegistryViewSnapshot.ToString() -> string!
+[KILNX031]static Kiln.Registry.RegistryRawMap.KeyText(uint key) -> string!
+[KILNX031]static Kiln.Registry.RegistryRawMap.TryParseKey(string? text, out uint key) -> bool
+[KILNX031]static Kiln.Registry.RegistryRawValue.operator !=(Kiln.Registry.RegistryRawValue left, Kiln.Registry.RegistryRawValue right) -> bool
+[KILNX031]static Kiln.Registry.RegistryRawValue.operator ==(Kiln.Registry.RegistryRawValue left, Kiln.Registry.RegistryRawValue right) -> bool
 [KILNX031]static Kiln.Registry.RegistrySchema.EditsPerCall.get -> System.Collections.Generic.IReadOnlyDictionary<string!, int>!
 [KILNX031]static Kiln.Registry.RegistryViewField.operator !=(Kiln.Registry.RegistryViewField? left, Kiln.Registry.RegistryViewField? right) -> bool
 [KILNX031]static Kiln.Registry.RegistryViewField.operator ==(Kiln.Registry.RegistryViewField? left, Kiln.Registry.RegistryViewField? right) -> bool
@@ -715,3 +755,4 @@
 [KILNX031]static Kiln.Registry.RegistryReauthorResult.operator !=(Kiln.Registry.RegistryReauthorResult? left, Kiln.Registry.RegistryReauthorResult? right) -> bool
 [KILNX031]static Kiln.Registry.RegistryReauthorResult.operator ==(Kiln.Registry.RegistryReauthorResult? left, Kiln.Registry.RegistryReauthorResult? right) -> bool
 [KILNX031]Kiln.Registry.RegistryEntry.TryGet<T>(string! field, out T value) -> bool
+~[KILNX031]override Kiln.Registry.RegistryRawValue.Equals(object obj) -> bool
