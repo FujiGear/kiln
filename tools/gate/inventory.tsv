@@ -286,7 +286,7 @@ native/services/tools/hooks/terrain_payment.cpp	G10	route	tool actions/terrain c
 native/services/tools/impact_args.h	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
 native/services/tools/impact_binding.cpp	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
 native/services/types/scan.h	G1a	route	type catalog/reflection reads (Kiln-internal translation); system_set_enabled -> Gate action (G10)
-native/services/types/types.cpp	G1a	route	type catalog/reflection reads (Kiln-internal translation); system_set_enabled -> Gate action (G10)
+native/services/types/types.cpp	G10	route	type catalog/reflection reads (Kiln-internal translation); system_set_enabled and event_post (public kiln.types members that change game state) -> Gate actions (G10); tag the file once they are
 native/services/ui/chat_input_probe.cpp	G15	route	client UI/render/input memory: client-owned kind
 native/services/ui/code_copy_win.h	G15	route	client UI/render/input memory: client-owned kind
 native/services/ui/device_merge.h	G15	route	client UI/render/input memory: client-owned kind

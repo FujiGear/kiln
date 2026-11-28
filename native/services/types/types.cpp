@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MIT
-// gate: binder translation (the type catalog: Kiln's reflection names; system_set_enabled becomes a Gate action, G10)
 // kiln.types: the game's type registry, ECS systems and ECS event streams (native/core/abi/services/kiln_types.h).
 //  - Types: scan.h finds the static type table in the loaded image (no code pattern). Lookups by hash and name are
 //    built once at boot.
