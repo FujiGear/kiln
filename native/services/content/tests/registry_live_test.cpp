@@ -115,10 +115,6 @@ bool walk_drop_table(uintptr_t resource, std::vector<DropStackRef>* out) {
     out->push_back({A(0x31040), 0});
     return true;
 }
-// the old packs' drop rules and new content's stacks: none here (drops_table_loaded, a drop table the world loads later)
-bool drops_have_rules() { return false; }
-void drops_apply_rules(const Entry&) {}
-void nc_drops_table(const Entry&) {}
 bool patch_code_byte(uintptr_t, uint8_t, uint8_t) { return false; }
 uintptr_t type_by_hash(uint32_t) { return 0; }
 std::string read_text(uintptr_t, uint64_t) { return {}; }
@@ -1753,7 +1749,11 @@ void stand_in_later_table_judges_the_withdrawal() {
         check(at<uint32_t>(WOOD_AT) == 25 && at<uint32_t>(0x31018) == 3, "the replayed stacks in the world, the drop table not loaded yet");
         g_guard_ok = guard, g_guard_calls = 0;
         add_drop_table();
-        drops_table_loaded(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        {  // drops_table_loaded's steps (no old drop rules or new content here; registry_sync_test links packs.cpp, which has them)
+            std::lock_guard lock(store_mutex());
+            registry_live_table_stand_ins(g_regs[KILN_CONTENT_DROPS].entries[0]);
+            registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        }
         store_flush(nullptr);
         apply_registry_files({});
         const std::string tag = guard ? "with the guard: " : "without the guard: ";
