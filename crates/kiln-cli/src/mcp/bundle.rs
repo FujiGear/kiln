@@ -868,7 +868,8 @@ pub fn collect(inp: &BuildInput) -> Result<Files> {
     files.insert("api-history.tsv".into(), std::fs::read(need("managed/api-history.tsv")?)?);
     let docs = need("docs/kiln")?;
     add_tree(&mut files, &docs, "docs", &|p| p.ends_with(".md") && !p.starts_with("release-notes/") && !p.starts_with("translations/") && !p.starts_with("wiki-notes/"))?;
-    add_tree(&mut files, &docs.join("release-notes"), "release-notes", &|p| p.ends_with(".md") && !p.contains('/'))?;
+    // a release's notes (0.2.0-dev.31.30.md), not a lane's draft for the next one (0.2.0-dev.31.next-<lane>.md)
+    add_tree(&mut files, &docs.join("release-notes"), "release-notes", &|p| p.ends_with(".md") && !p.contains('/') && !p.contains(".next"))?;
     let schema = need("schema")?;
     add_tree(&mut files, &schema, "schema", &|p| p.ends_with(".json") && (!p.contains('/') || p.starts_with("registry/")))?;
     if let Ok(b) = std::fs::read(repo.join("tools/release/roadmap/roadmap.json")) {
