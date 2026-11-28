@@ -168,6 +168,7 @@ json op_json(const Op& op) {
     if (op.max) j["max"] = *op.max;
     put(j, "r", op.raise_only);
     put(j, "l", op.lower_only);
+    put(j, "bg", op.base_game);  // review of G2: "base": "game" (the Gate), else a cached start computed on the value beneath
     return j;
 }
 Op op_from(const json& j) {
@@ -176,6 +177,7 @@ Op op_from(const json& j) {
     op.value = oval(j, "v");
     op.mul = odbl(j, "mul"), op.add = odbl(j, "add"), op.min = odbl(j, "min"), op.max = odbl(j, "max");
     op.raise_only = oflag(j, "r"), op.lower_only = oflag(j, "l");
+    op.base_game = oflag(j, "bg");
     return op;
 }
 json field_ref_json(const FieldRef& f) { return json::array({f.registry, f.id, f.field}); }
@@ -248,7 +250,8 @@ std::shared_ptr<const FieldSpec> element_spec_of(const Schema& schema, const std
 }
 
 // a chain row: k kind (always), raw, el element, mod, who, af archiveField, si standIn, st stage (Alter left out), src source,
-// n, op, lo list op, lv list values, x exclusive, f front, a after, es the element spec's name
+// n, op, lo list op, lv list values, x exclusive, f front, a after, es the element spec's name; review of G2 (the Gate): g its
+// generation (0 left out: the live back-end binds a row in the store's band of it) and gb a "base": "game" row's game value
 json chain_row_json(const ChainRow& c) {
     json j = {{"k", static_cast<int>(c.kind)}};
     put(j, "raw", c.raw);
@@ -262,6 +265,8 @@ json chain_row_json(const ChainRow& c) {
     put(j, "x", c.exclusive), put(j, "f", c.front);
     put_val(j, "a", c.after);
     if (c.element_spec) j["es"] = c.element_spec->name;
+    put_num(j, "g", c.generation);
+    put_val(j, "gb", c.game_base);
     return j;
 }
 ChainRow chain_row_from(const json& j, const Schema& schema, const std::string& registry) {
@@ -277,6 +282,9 @@ ChainRow chain_row_from(const json& j, const Schema& schema, const std::string& 
     c.list = oenum<ListOp>(j, "lo", ListOp::None, static_cast<int>(ListOp::Replace));
     if (const json* lv = opt(j, "lv")) c.list_values = values_from(*lv);
     c.exclusive = oflag(j, "x"), c.front = oflag(j, "f"), c.after = oval(j, "a");
+    c.generation = static_cast<uint8_t>(onum(j, "g"));
+    if (c.generation > 1) bad("g is not a generation");
+    c.game_base = oval(j, "gb");
     const std::string es = ostr(j, "es");
     if (!es.empty()) {
         if (!c.element.on) bad("an element spec on a row of no element");

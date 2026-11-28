@@ -3012,6 +3012,40 @@ void plan_cache_round_trip(const std::string& dir) {
                                                                               j["plan"].dump().substr(0, 600));
 }
 
+// Review of G2: a kept plan's rows keep their generation and a "base": "game" row its game value. A hit takes the plan's result
+// and the live back-end binds each row by its generation (the registry band or the stack band) and evaluates a "base": "game" row
+// on the value the stage saw; the plan's text had neither, so a cached start put a mod built for the Gate's rows in the old
+// stack (the lab: wood logs 1000 under BigStacks' code instead of the new mod's 500) and computed its "base": "game" op on the
+// value beneath.
+void plan_cache_keeps_each_rows_generation_and_game_base(const std::string&) {
+    plan_cache::Plan p;
+    FieldOutcome fo;
+    fo.base = Value::integer(250);
+    ChainRow old;
+    old.kind = WriterKind::Registry, old.mod = old.who = "oldmod", old.op.set = true, old.op.value = Value::integer(2000), old.after = Value::integer(2000);
+    ChainRow fresh;
+    fresh.kind = WriterKind::Registry, fresh.mod = fresh.who = "newmod", fresh.generation = 1;
+    fresh.op.mul = 4, fresh.op.base_game = true, fresh.game_base = Value::integer(250), fresh.after = Value::integer(1000);
+    fo.chain = {old, fresh};
+    fo.result = Value::integer(1000);
+    fo.winner = "newmod";
+    p.result.fields[{"items", "game:plank", "maxStack"}] = fo;
+    const json text = plan_cache::plan_json(p);
+    plan_cache::Plan back;
+    std::string why;
+    check(plan_cache::plan_in(text, generated_schema(), &back, &why), "the plan reads back: " + why);
+    const auto it = back.result.fields.find({"items", "game:plank", "maxStack"});
+    check(it != back.result.fields.end() && it->second.chain.size() == 2, "both rows come back");
+    if (it == back.result.fields.end() || it->second.chain.size() != 2) return;
+    const ChainRow& a = it->second.chain[0];
+    const ChainRow& b = it->second.chain[1];
+    check(a.generation == 0 && b.generation == 1, "each row keeps its generation (the stack band for the new mod's): " + text.dump().substr(0, 400));
+    check(b.op.base_game && b.game_base.kind != Value::None && b.game_base.as_double() == 250, "the base-game row keeps the game value it computed on");
+    check(a.game_base.kind == Value::None, "a row without it has none");
+    const std::string body = text.dump();
+    check(body.find("\"g\":0") == std::string::npos, "generation 0 is left out of the text (the default)");
+}
+
 // P3x: the join's registry part over dev.32's registries. difficulty and world (boot back-end) and limits (Kiln's hooks) are
 // restart fields every joining client must hold the same of (joinedClient "restart", regmap clientNeeds): each takes part and has
 // its own digest. The live dev.32 registries (creatures, arsenals, perks, skills, buffs, abilities, lootRules, randomLoot) never
@@ -3096,7 +3130,7 @@ int main(int argc, char** argv) {
         {"plan_cache_keys_every_entry_source_member", [&] { plan_cache_keys_every_entry_source_member(dir); }},
         {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
-        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }},
+        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"plan_cache_keeps_each_rows_generation_and_game_base", [&] { plan_cache_keeps_each_rows_generation_and_game_base(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
         {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
