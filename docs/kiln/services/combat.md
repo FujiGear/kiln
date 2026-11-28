@@ -442,7 +442,10 @@ wrap kiln.world refuses. `status` counts the scaled sequence steps, graph evalua
   swing (the rates go out only when they change). Host benchmark (ASan/UBSan, -O1): about 1.1 µs for one 10x step
   with 4 attacking players (sequence, graph binding and evaluation each), before the mid-hook stub's own cost. The
   sampler: about 6.6 µs (-O2) for one 10x step with 4 swinging players (records, hand captures, a collider update and a
-  merge each) plus the game's own overlap casts, 8 per player in that step (their cost is the game's).
+  merge each) plus the game's own overlap casts, 8 per player in that step (their cost is the game's). Once the
+  sampler's links are in (the first melee rate above 2.0), every animated entity's row passes the hand link and every
+  stock shape cast's contact loop passes the writer link: a mid-hook stub and a flag test each, also while no rate is
+  above 2.0 any more.
 - While a classified action runs, the player's whole graph instance takes the rate (legs too, when moving while
   attacking). CATT confines it to graph states and overlays.
 - A guest's prediction compares the row's entity with kiln.client's local player. On a host the ids are shared. For a
