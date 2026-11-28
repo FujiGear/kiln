@@ -4,7 +4,7 @@
 // command path run on the wire. This mod defines the pets and records what Kiln.Pets did; admin commands the lab script
 // runs as the bot (bot.command("p2 ...")):
 //   p2 hello                     capabilities
-//   p2 grant <hound|lying|minded> a record of pets2-lab:<kind> for the caller
+//   p2 grant <hound|lying|minded|cat> a record of pets2-lab:<kind> for the caller (cat: a black cat, PETS-4's small pet)
 //   p2 tame <dx> <dz>            a wild dog at the caller + (dx, dz), its taming progress written to its required steps (the
 //                                game's farm transformation, lab only), then Pets.Adopt as the caller's pets2-lab:dog
 //   p2 lethal <pet> <attacker>   a lethal engine hit on the pet's body from that creature (an unowned enemy)
@@ -39,7 +39,7 @@ public sealed class Pets2LabMod : Mod
         Directory.CreateDirectory(Context.DataDirectory);
         _out = new StreamWriter(Path.Combine(Context.DataDirectory, "p2.jsonl"), append: false) { AutoFlush = true };
         Context.Tick.Pre += OnPre;
-        // the pets: a hound (Kiln's safe defaults), a hound left lying when downed, a wild dog (adopted), a brain pet
+        // the pets: a hound (Kiln's safe defaults), a hound left lying when downed, a wild dog (adopted), a cat, a brain pet
         Define(new PetDefinition { Id = $"{Me}:hound", Creature = "game:enemy_wildbeast_wolf_earlygame", DisplayName = "Hound" });
         Define(new PetDefinition
         {
@@ -47,6 +47,8 @@ public sealed class Pets2LabMod : Mod
             Downed = new PetDownedPolicy { Outcome = PetDownedOutcome.Body },
         });
         Define(new PetDefinition { Id = $"{Me}:dog", Creature = "game:animal_wildlife_dog_05_white_ag2", DisplayName = "Dog" });
+        // PETS-4's small pet: a cat (0.35 x 0.8 m), whose measured clearance walks it under low ceilings and through 1 m gaps
+        Define(new PetDefinition { Id = $"{Me}:cat", Creature = "game:animal_wildlife_cat_01_black_ag2", DisplayName = "Cat" });
         var minded = Blocks.Define("minded", new CreatureBlock { Body = Bodies.Vukah, Behaviour = Behaviours.None with { Brain = () => new LabBrain(this) } });
         Blocks.Define("minded-pet", new PetBlock
         {
