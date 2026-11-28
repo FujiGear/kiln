@@ -253,8 +253,8 @@ Server 26430253 (`f0d824be…`), static, capstone over the read-only copy; the r
   kiln.settings' catalog say 5). Since 0.2.0-dev.32 (owner 2026-11-27, "no limits for mods") kiln.settings reports this resource's
   bounds, as the `difficulty` registry resolves them, as each setting's own range (`Min`/`Max`; the catalog's readme range only
   where the registry cannot say) and refuses no mod's value for its range (`native/services/settings/bounds.cpp`). For a value a
-  Kiln mod sets outside them it widens the bound as that mod's layer in the registry from the next start
-  (`kiln/state/settings-bounds.json`, submitted by Kiln.Host), so the reader above keeps the value
+  Kiln mod or a SET mod sets outside them it widens the bound as that mod's layer in the registry from the next start
+  (`kiln/state/settings-bounds.json`, submitted by Kiln.Host for a Kiln mod, by kiln-set for a SET mod), so the reader above keeps the value
   ([settings.md](../kiln/services/settings.md#no-limits-for-mods-since-020-dev32)).
 - Kiln: the `difficulty` registry (`difficulty.<setting>.min`/`.max`, boot back-end); XHL Enemy Difficulty Limits raises seven
   `maxValues` to 100 through a resource patch on the same resource.
