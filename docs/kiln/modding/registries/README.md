@@ -187,8 +187,8 @@ when the same intended value is authored at several points.
 
 Contexts carry `EntryPoint`, `Phase`, `World` (Kiln token, kind and bound save id), and `Identity`. Code, point/pass,
 world identity and settings actually observed in that callback contribute to Identity. The stage keeps each start's plan
-("Plans and rollback" below) but never starts from a kept plan by itself: only a rollback someone asks for does. There is
-no plan cache keyed by what the edits read.
+("Plans and rollback" below) but never starts from a kept plan by itself: only a rollback someone asks for does. The plan
+cache ("The plan cache" below, 0.2.0-dev.32) never stands in for a `GameStart` callback: a start with one composes its edits.
 Global `Config.Register<T>()` and `WorldConfig<T>()` can be used as inputs; fallback authoring snapshots do not install
 watchers or write defaults. Register live settings in `OnLoad` to get ordinary change events. Per-world settings are
 refused at GameStart/ModLoad, and while a world's settings are unbound. Later points never write restart-only fields:
@@ -824,6 +824,45 @@ count in `resultEntriesLeftOut`, `base.entriesLeftOut`, or the writer's `valueEn
 `opEntriesLeftOut` as applicable. Formula rows keep the numeric `result` and include `formulaInputs` in evaluation order.
 Power lists the damage factor, attack speed factor, and minimum level. Armor lists the armor share and minimum level.
 
+## The plan cache (0.2.0-dev.32)
+
+A start's **plan cache** keeps what composing its registry edits gave, so the next start with the same inputs does not compose
+them again. It never changes what a start does: a start that takes a kept plan writes the same registry.json, the same
+boot values, the same join part and the same `plans/<sha256>.json` as one that composes.
+
+**What a kept plan is keyed by**: everything the composition reads, as one SHA-256:
+
+| Input | What changes it |
+|---|---|
+| the mods' registry edits | a data pack's `registry` section, a batch submitted before the stage, an edit refused before the stage, a mod's version, the load order, a mod added or removed |
+| the older paths | the boot documents below the registry (resource patches, base rules, front-end candidates: `gearRules`) |
+| the game data | any byte of any resource the stage's base was decoded from, a resource of a listed type added or removed (a game update, a ShroudForge or EML package), a value Kiln's hooks read from the game's code (`limits`: no resource holds it) |
+| the archive writer | the ShroudForge or EML packages its change journal names on the game's entries |
+| the mapping | regmap/common or this build's record (a re-proof, `--mark`) |
+| Kiln | its version and build stamp, the registries' schema, the decoder and the composer |
+| the build | the game exe, the side |
+
+Any of them changed and the start composes, as before; kiln.log says what differs from the newest kept plan
+(`registry: plan cache: no kept plan for this start's inputs (they differ from the newest kept plan's in the mods' registry
+edits ...)`), and the start keeps its own plan for next time. The same inputs give `registry: plan cache: this start's inputs
+have a kept plan (<key>, <n> field(s)): the edits are not composed again`, and `registry: stage times: ... compose 0.4 ms (plan
+cache)`.
+
+**A start composes every time** (kiln.log `registry: plan cache: this start composes its edits (<why>)`) when its plan cannot
+be keyed soundly: a mod's `GameStart` callback (`OnRegistry` code) runs, a rollback request is there, effect replay records or
+replays an archive-writer package that start, an edit names raw member paths (the Advanced tier), or
+`kiln/data/content/registry/plan-cache.off` is there (support and labs: no plan is used or kept while it is).
+
+**Files**: `<game>/kiln/data/content/registry/plan-cache/<key>.json`, one per kept plan, and `plan-cache/index.json`. At most
+8 plans and 64 MiB are kept, the most recently used first; a plan over 32 MiB is not kept. A file Kiln did not write there, or
+a plan whose text does not match the digest it carries (cut short, edited), is ignored with a warning and written again:
+never trusted. Deleting the folder loses nothing but the next start's time.
+
+**Cost** (a dedicated server, 0.2.0-dev.32 lab, the PC under load): a start with registry edits spends 1.2 to 1.8 s reading the
+game's base from the base cache, then composing: 242 ms for 9 fields (most of it a fixed cost of indexing the whole base), 364
+ms for 6,812. A kept plan is read and checked in 0.6 ms (8 KiB) and 108 ms (1.6 MiB) and the stage's other steps take 45 to 60
+ms, so the plan cache saves about 180 and 210 ms of those starts. See [limits.md](../limits.md).
+
 ## Plans and rollback
 
 Each start's stage writes its **plan**: `<game>/kiln/data/content/registry/plans/<sha256>.json` (format 2), named by the
@@ -1003,6 +1042,8 @@ Native-tier code (KILN125), info level only ([analyzers.md](../analyzers.md#kiln
 | `schema/registry/migrations/` | id and field renames a breaking schema version ships (applied to every edit, "Versions" above) |
 | `<game>/kiln/data/content/registry/plans/<sha256>.json`, `plans/index.json` | each start's plan (the ones still needed and the newest 10 others are kept: "Which plans are kept"); the last good plan and the plan the last world ran on ("Plans and rollback"); `plans/index.unreadable.json`: an index that could not be read, kept |
 | `<game>/kiln/data/content/registry/rollback.json` | a rollback request (`kilnctl registry rollback`), kept until `--clear` |
+| `<game>/kiln/data/content/registry/plan-cache/<key>.json`, `plan-cache/index.json` | the plan cache (0.2.0-dev.32): the newest 8 plans (64 MiB) by their inputs' key ("The plan cache") |
+| `<game>/kiln/data/content/registry/plan-cache.off` | support and labs: while it is there, no start uses or keeps a plan |
 | `<game>/kiln/data/content/registry/front-ends.off` | support and labs only: while it is there, the older paths stay off the registry from the next start ("Older paths as front-ends") |
 | `schema/registry-section.schema.json` | the data section's schema (generated) |
 | `regmap/` | how each field maps onto the game, per game build (Kiln's part: mods never read it) |

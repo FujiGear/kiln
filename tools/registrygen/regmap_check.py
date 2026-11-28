@@ -476,6 +476,23 @@ def check(root, db):
             if bad:
                 res.errors.append(f"{name}.{f}: the reason names the game's {bad.group(0) if hasattr(bad, 'group') else bad!r} "
                                   "(Kiln words only; game members go in evidence)")
+        # 0.2.0-dev.32 (P3x): the join's registry part (kiln.registry.boot, docs/kiln/network.md "Registry boot values and
+        # order") holds a field exactly when every joining client must hold the same value of it: a boot- or hook-routed row a
+        # client needs (clientNeeds). The schema says so to mod authors as joinedClient "restart"; the two must agree, else a
+        # join always differs (a field one side keeps out) or a difference no join sees. An element leaf has its list's marker.
+        for f, row in rows.items():
+            spec = specs.get(f)
+            if spec is None or spec.read_only or row.get("state") == "unmapped":
+                continue
+            lst = f.split("[]")[0]
+            joined = (specs[lst].spec if "[]" in f and lst in specs else spec.spec).get("joinedClient")
+            in_join = row.get("backend") in ("boot", "hook") and bool(row.get("clientNeeds"))
+            if in_join and joined != "restart":
+                res.errors.append(f"{name}.{f}: a client-needed boot value takes part in the join's registry part, but the schema's "
+                                  f"joinedClient is {joined or 'unknown'} (restart: a joining client needs the same value)")
+            elif joined == "restart" and not in_join:
+                res.errors.append(f"{name}.{f}: joinedClient restart (every joining client needs the same value) needs a boot or hook "
+                                  "row with clientNeeds, so the join's registry part compares it")
         e = m.get("entries", {})
         if e.get("kind") == "hooks":
             check_hooks(root, db, name, e, rows, specs, res)

@@ -14,6 +14,7 @@
 
 #include "services/kiln_caps.h"
 #include "../registry/boot_hooks.h"
+#include "../registry/plan_cache.h"
 #include "../registry/replay.h"
 #include "../registry/schema_ir.h"
 #include "../registry/stage.h"
@@ -337,12 +338,22 @@ void boot_sync(const std::string& dir) {
         return report.contains("bootSync") ? report["bootSync"] : json();
     };
     auto with = [](std::function<void(Opt&)> f) { Opt o; f(o); return o; };
-    const auto base = run({});
+    auto base = run({});
     check(base.is_object() && base["values"].is_string() && base["values"].get<std::string>().size() == 64, "full resolved values hash in registry.json");
     check(base == run({}), "deterministic across starts");
     check(base["values"] != run(with([](Opt& o) { o.cap = 61; }))["values"], "resolved boot value changes hash");
+    // P3x: one digest per Kiln field beside the values hash, so a join that differs can name the registry and field
+    check(base["fields"].is_object() && base["fields"].size() == 2 && base["fields"]["balance.levelCap"].is_string() &&
+              base["fields"]["balance.levelCap"].get<std::string>().size() == 64 && base["fields"]["balance.skillPointsPerLevel"].is_string(),
+          "bootSync.fields: a digest per compared field: " + base.dump());
+    auto cap61 = run(with([](Opt& o) { o.cap = 61; }));
+    check(cap61["fields"]["balance.levelCap"] != base["fields"]["balance.levelCap"] &&
+              cap61["fields"]["balance.skillPointsPerLevel"] == base["fields"]["balance.skillPointsPerLevel"],
+          "another value changes that field's digest only");
+    check(!run(with([](Opt& o) { o.needs = false; }))["fields"].contains("balance.skillPointsPerLevel"), "a server-only field has no digest");
     auto reverse = run(with([](Opt& o) { o.reverse = true; }));
     check(base["values"] == reverse["values"] && base["order"] != reverse["order"], "same values, other registry order detected");
+    check(base["fields"] == reverse["fields"], "the field digests do not depend on the load order");
     check(run(with([](Opt& o) { o.needs = false; })) == run(with([](Opt& o) { o.needs = false; o.points = 9; })), "server-only values and writers excluded");
     // a side server/client mod runs on one side only (kiln.boot leaves such mods out too): the fields it writes take no part
     check(base["values"] != run(with([](Opt& o) { o.points = 9; }))["values"], "a side-both mod's client-needed value takes part");
@@ -423,6 +434,13 @@ void one_start(const std::string& dir) {
     bool plan = false;
     for (const auto& [k, v] : files.data) plan = plan || k.rfind("plans/", 0) == 0;
     check(plan && rep["plan"].is_object(), "the plan is written and named in registry.json");
+    // P3x: one kiln.log line times the stage's steps (the lab measures a start with it)
+    std::string times;
+    for (const std::string& l : files.log)
+        if (l.rfind("0 registry: stage times: ", 0) == 0) times = l;
+    for (const char* step : {"inputs ", "base ", "old paths ", "compose ", "boot list ", "report and plan ", " in all"})
+        check(times.find(step) != std::string::npos, std::string("the stage times line names ") + step + ": " + times);
+    check(times.find("(decoded)") != std::string::npos, "the first start decodes its base: " + times);
     std::string out;
     check(r.read(2, "balance", "game:balance", "levelCap", &out) == KILN_OK && out == "60", "read resolved");
     check(r.read(0, "items", "game:plank", "maxStack", &out) == KILN_OK && out == "20", "read base");
@@ -448,6 +466,9 @@ void one_start(const std::string& dir) {
     for (const std::string& l : files2.log) hit = hit || l.find("the cache holds") != std::string::npos;
     check(hit, "the second start takes its base from the cache");
     check(files2.report == start_report, "and writes the same registry.json");
+    bool cached_times = false;
+    for (const std::string& l : files2.log) cached_times = cached_times || (l.rfind("0 registry: stage times: ", 0) == 0 && l.find("(base cache)") != std::string::npos);
+    check(cached_times, "the second start's times say its base came from the base cache");
 }
 
 void host_order_and_code(const std::string& dir) {
@@ -2161,11 +2182,576 @@ void per_entry_detail_at_debug(const std::string& dir) {
     check(said.find("(each is in kiln.log with \"log_level\": \"debug\")") != std::string::npos, "the note says where the entries are: " + said);
 }
 
+
+
+// ---- P3x: the plan cache (registry/plan_cache.h) ----
+// One start in a data folder that persists across starts (files): its registry.json, its log and its boot writes as text.
+struct PlanRun {
+    json report;
+    std::vector<std::string> log;
+    std::string boot;  // every boot resource's fields with their rows
+    bool hit = false, miss = false, bypass = false;
+    std::string times;
+};
+struct PlanOpt {
+    std::function<std::vector<stage::Env::DataFile>(const Schema&)> data = sections;
+    std::vector<boothook::OldDoc> docs = old_patch();
+    std::function<void(TreeView&)> view;
+    std::function<void(stage::Env&)> env;
+    std::string order;                   // Kiln.Host's order (empty: the folders')
+    std::string queued;                  // a batch of mod bigmod's submitted before the stage
+    bool callback = false;               // a native stage callback of mod late
+    bool old_key = true;                 // the old documents' identity is given
+};
+std::string boot_text(const std::vector<stage::BootResource>& boot) {
+    std::string t;
+    for (const auto& b : boot) {
+        t += kc::guid_text(b.key.guid) + "/" + std::to_string(b.key.type) + " " + b.type + "\n";
+        for (const auto& f : b.fields) {
+            t += "  " + f.field.text() + " " + f.spec.name + "\n";
+            for (const auto& c : f.rows) t += "    " + c.who + " " + c.op.to_json().dump() + " -> " + c.after.to_json().dump() + "\n";
+        }
+    }
+    return t;
+}
+PlanRun plan_run(Files& files, const std::string& dir, const PlanOpt& o = {}) {
+    TreeView view = world();
+    if (o.view) o.view(view);
+    files.log.clear();
+    stage::Env e = env_of(&view, &files, dir, nullptr);
+    e.data = o.data;
+    e.prepare_live = true;  // as kiln-content.dll: the stage decodes the whole base for the live back-end
+    if (o.env) o.env(e);
+    stage::Runner r(std::move(e));
+    if (!o.order.empty()) r.set_order(o.order);
+    if (!o.queued.empty()) {
+        uint32_t a = 0, b = 0;
+        std::string rep;
+        check(r.submit(11, "bigmod", o.queued, &a, &b, &rep) == KILN_OK, "a batch before the stage is queued: " + rep);
+    }
+    uint64_t h = 0;
+    if (o.callback)
+        r.subscribe_stage(12, "late", [&r](Stage s, const View&) {
+            if (s != Stage::Alter) return true;
+            uint32_t a = 0, b = 0;
+            std::string rep;
+            r.submit(12, "late", R"({"ir":1,"mod":"late","stage":"alter","edits":[{"registry":"items","select":{"id":"game:plank"},"field":"maxStack","op":{"add":1}}]})", &a, &b, &rep);
+            return true;
+        }, &h);
+    const auto docs = o.docs;
+    stage::Runner::OldWritesFn old;
+    if (!docs.empty()) old = [docs](model::Model& m) { return boothook::old_writes(docs, m); };
+    const auto boot = r.run(old, {}, {}, o.old_key && !docs.empty() ? boothook::docs_key(docs, {}) : std::string());
+    std::vector<stage::BootOutcome> outcomes;
+    for (const auto& b : boot)
+        for (const auto& f : b.fields) outcomes.push_back({f.field, true, evaluate(f.rows, Value::integer(55), f.spec), ""});
+    r.finish(outcomes);
+    PlanRun out;
+    out.report = json::parse(files.report);
+    out.log = files.log;
+    out.boot = boot_text(boot);
+    for (const std::string& l : files.log) {
+        out.hit = out.hit || l.find("registry: plan cache: this start's inputs have a kept plan") != std::string::npos;
+        out.miss = out.miss || l.find("registry: plan cache: no kept plan") != std::string::npos;
+        out.bypass = out.bypass || l.find("registry: plan cache: this start composes its edits (") != std::string::npos;
+        if (l.find("registry: stage times: ") != std::string::npos) out.times = l;
+    }
+    return out;
+}
+std::string plan_line(const PlanRun& r) {
+    for (const std::string& l : r.log)
+        if (l.find("registry: plan cache: ") != std::string::npos) return l;
+    return "(no plan cache line)";
+}
+size_t plan_files(const Files& files) {
+    size_t n = 0;
+    for (const auto& [rel, text] : files.data) n += rel.rfind("plan-cache/", 0) == 0 && rel != "plan-cache/index.json";
+    return n;
+}
+// The report of a start without its per-start members (the plan cache must give the same registry.json as composing).
+json same_part(json rep) {
+    rep.erase("written");
+    return rep;
+}
+
+std::vector<stage::Env::DataFile> sections_x3(const Schema& schema) {
+    auto out = sections(schema);
+    auto l = stage::read_sections("late", "1.0.0", {{"content/x.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "field": "maxStack", "op": {"mul": 3}}]}})"}}, schema);
+    for (auto& f : out)
+        if (f.mod == "late") f = l.at(0);
+    return out;
+}
+
+void plan_cache_hits_and_gives_the_same_start(const std::string& dir) {
+    Files files;
+    const PlanRun first = plan_run(files, dir);
+    check(first.miss && !first.hit, "the first start composes and keeps its plan: " + plan_line(first));
+    check(plan_files(files) == 1 && files.data.count("plan-cache/index.json"), "one plan kept, and the index");
+    check(first.times.find("(composed)") != std::string::npos, "the times say it composed: " + first.times);
+    const PlanRun second = plan_run(files, dir);
+    check(second.hit && !second.miss, "the same inputs: the kept plan: " + plan_line(second));
+    check(second.times.find("(base cache)") != std::string::npos && second.times.find("(plan cache)") != std::string::npos,
+          "the times say the base came from the base cache and the plan from the plan cache: " + second.times);
+    check(same_part(second.report) == same_part(first.report), "the kept plan gives the same registry.json as composing");
+    check(second.boot == first.boot && !first.boot.empty(), "and the same boot writes (resource, fields, rows): " + second.boot);
+    check(second.report["bootSync"] == first.report["bootSync"], "and the same join part");
+    // the start's plan (plans/<hash>.json) is the same plan: a rollback to it finds it
+    check(second.report["plan"]["hash"] == first.report["plan"]["hash"], "the plan the start ran on is the same one");
+    const PlanRun third = plan_run(files, dir);
+    check(third.hit && same_part(third.report) == same_part(first.report), "and again");
+}
+
+void plan_cache_misses_on_every_input(const std::string& dir) {
+    // each kind of input the composition reads, changed alone: the start composes (never the kept plan), says what differs, and
+    // gives what a start without any cache gives
+    struct Case {
+        const char* name;
+        PlanOpt opt;
+        const char* differs;  // what the miss names (what_differs), empty: not checked
+    };
+    auto with = [](std::function<void(PlanOpt&)> f) { PlanOpt o; f(o); return o; };
+    std::vector<Case> cases = {
+        {"a pack's edit", with([](PlanOpt& o) { o.data = sections_x3; }), "the mods' registry edits"},
+        {"the load order", with([](PlanOpt& o) { o.order = R"([{"mod":"late","version":"1.0.0"},{"mod":"bigmod","version":"2.0.0"}])"; }), "the mods' registry edits"},
+        {"a mod's version", with([](PlanOpt& o) { o.order = R"([{"mod":"bigmod","version":"2.0.1"},{"mod":"late","version":"1.0.0"}])"; }), "the mods' registry edits"},
+        {"a batch before the stage", with([](PlanOpt& o) {
+             o.queued = R"({"ir":1,"mod":"bigmod","stage":"alter","edits":[{"registry":"balance","select":{"id":"game:balance"},"field":"levelCap","op":70}]})"; }),
+         "the mods' registry edits"},
+        {"an old boot document", with([](PlanOpt& o) { o.docs[0].sets[0].second = 56; }), "the older paths' boot documents"},
+        {"no old boot document", with([](PlanOpt& o) { o.docs.clear(); }), "the older paths' boot documents"},
+        {"the game data", with([](PlanOpt& o) {
+             o.view = [](TreeView& v) { v.values[g(2)]["maxStackSize"] = 25; }; }), "the game data the stage read"},
+        {"the game data (a new item)", with([](PlanOpt& o) {
+             o.view = [](TreeView& v) {
+                 v.add("keen::ItemInfo", g(9), {{"itemId", 1009}, {"objectId", g(9)}, {"debugName", "Stone"}, {"maxStackSize", 50}, {"rarity", "Common"},
+                                                {"damageSetup", {{"dmgMod", 0.0}, {"speedMod", 1.0}, {"isSet", false}}}, {"itemLevelRange", {{"minLevel", 1}, {"maxLevel", 1}}}});
+             }; }), "the game data the stage read"},
+        {"the regmap", with([](PlanOpt& o) {
+             o.env = [](stage::Env& e) {
+                 auto inner = e.regmap;
+                 e.regmap = [inner](map::RegMap* rm, std::vector<std::string>* errs) {
+                     const bool ok = inner(rm, errs);
+                     rm->build.rows["balance.levelCap"] = map::BuildRow::Changed;  // this build no longer proves it
+                     return ok;
+                 };
+             }; }), "the regmap"},
+        {"Kiln's build", with([](PlanOpt& o) { o.env = [](stage::Env& e) { e.build = "0.2.0-test+20261127.deadbee"; }; }), "Kiln's build"},
+        {"Kiln's version", with([](PlanOpt& o) { o.env = [](stage::Env& e) { e.kiln_version = "0.2.0-test2"; }; }), "Kiln's version"},
+        {"the archive writer's packages", with([](PlanOpt& o) {
+             o.env = [](stage::Env& e) {
+                 e.writer = "kiln-eml";
+                 e.archive_journal = [](std::string* generation, std::string*) -> std::optional<std::string> {
+                     *generation = std::string(64, 'a');
+                     return json{{"format", 1}, {"stem", "enshrouded_server"}, {"generation", std::string(64, 'a')}, {"receiptSha256", std::string(64, 'b')},
+                                 {"dialect", "shroudforge"}, {"attempt", "first"}, {"truncated", false},
+                                 {"packages", json::array({{{"id", "betterstacks"}, {"version", "1.0.0"}, {"kind", "shroudforge"},
+                                                            {"contentSha256", std::string(64, '1')}, {"settingsSha256", std::string(64, '2')}, {"truncated", false},
+                                                            {"changed", json::array({{{"guid", g(2)}, {"typeHash", "8c3dbe3d"}, {"part", 0}, {"createdBy", nullptr}}})},
+                                                            {"created", json::array()}, {"contents", json::array()}}})},
+                                 {"unattributed", {{"truncated", false}, {"changed", json::array()}, {"created", json::array()}, {"contents", json::array()}}}}
+                         .dump();
+                 };
+             }; }), "the archive writer's packages named on the game data"},
+    };
+    for (const Case& c : cases) {
+        Files files;
+        const PlanRun kept = plan_run(files, dir);
+        check(kept.miss, std::string(c.name) + ": the first start keeps its plan");
+        Files fresh;  // the same changed start without any cache: what it must give
+        // a start that records an archive-writer package's effect (effect replay) composes once; the next one is keyed
+        PlanRun want = plan_run(fresh, dir, c.opt);
+        if (want.bypass) want = plan_run(fresh, dir, c.opt);
+        PlanRun got = plan_run(files, dir, c.opt);
+        if (got.bypass) got = plan_run(files, dir, c.opt);
+        check(got.miss && !got.hit, std::string(c.name) + " changed: the kept plan is not taken: " + plan_line(got));
+        if (*c.differs) check(plan_line(got).find(c.differs) != std::string::npos, std::string(c.name) + ": the miss names it: " + plan_line(got));
+        check(same_part(got.report) == same_part(want.report), std::string(c.name) + ": the start gives what composing gives");
+        check(got.boot == want.boot, std::string(c.name) + ": the same boot writes as composing");
+        const PlanRun again = plan_run(files, dir, c.opt);
+        check(again.hit && same_part(again.report) == same_part(want.report), std::string(c.name) + ": its own plan is kept and taken next time");
+        const PlanRun back = plan_run(files, dir);
+        check(back.hit && same_part(back.report) == same_part(kept.report), std::string(c.name) + ": back to the first inputs: their plan, still kept");
+    }
+}
+
+void plan_cache_never_trusts_a_damaged_entry(const std::string& dir) {
+    Files files;
+    const PlanRun first = plan_run(files, dir);
+    std::string rel;
+    for (const auto& [k, v] : files.data)
+        if (k.rfind("plan-cache/", 0) == 0 && k != "plan-cache/index.json") rel = k;
+    check(!rel.empty(), "the kept plan's file");
+    const std::string good = files.data[rel];
+    auto damaged = [&](const std::string& how, std::string text) {
+        files.data[rel] = std::move(text);
+        const PlanRun r = plan_run(files, dir);
+        check(!r.hit && same_part(r.report) == same_part(first.report), how + ": ignored, the start composes and gives the same: " + plan_line(r));
+        bool said = false;
+        for (const std::string& l : r.log) said = said || (l.rfind("1 registry: plan cache: ", 0) == 0 && l.find("is ignored") != std::string::npos);
+        check(said, how + ": a warning names the file and why");
+        check(files.data[rel] == good, how + ": the plan is kept again, whole");
+        check(plan_run(files, dir).hit, how + ": and taken by the next start");
+    };
+    damaged("cut short", good.substr(0, good.size() / 2));
+    damaged("not JSON", "\x01\x02 not a plan");
+    // an entry is its header line (format, key, parts, the digest and length of the plan's text), then the plan's text
+    const size_t nl = good.find('\n');
+    check(nl != std::string::npos, "an entry is a header line and the plan");
+    const json header = json::parse(good.substr(0, nl));
+    const json plan = json::parse(good.substr(nl + 1));
+    auto entry_of = [](json h, const std::string& text, bool recheck) {
+        if (recheck) h["check"] = kiln::boot_gd::hex_of(kiln::boot_gd::sha256(text)), h["bytes"] = text.size();
+        return h.dump() + "\n" + text;
+    };
+    {
+        json pl = plan;  // a value changed after Kiln wrote it: the digest no longer matches
+        pl["result"]["fields"][0][1]["r"] = {{"i", 999}};
+        damaged("a value changed", entry_of(header, pl.dump(), false));
+    }
+    {
+        json h = header;  // a well-formed entry of another key under this key's name
+        h["key"] = std::string(64, 'f');
+        damaged("another start's plan", entry_of(h, good.substr(nl + 1), false));
+    }
+    {
+        json pl = plan;  // the digest made to match, but a member of another type: never half read
+        pl["result"]["fields"][0][1]["c"] = "rows";
+        damaged("a member of another type", entry_of(header, pl.dump(), true));
+    }
+    {
+        json pl = plan;  // the digest made to match, a chain row naming a row its chain does not have
+        pl["result"]["fields"][0][1]["s"] = json::array({7, -1, -1, -1});
+        damaged("a summary past its chain", entry_of(header, pl.dump(), true));
+    }
+    files.data["plan-cache/index.json"] = "{ damaged";
+    check(plan_run(files, dir).hit, "a damaged index loses nothing: the plan is found by its key");
+}
+
+// review-p3x: a header or index that is JSON with a member of another type (a hand edit, another tool's file) is damaged like
+// any other: ignored with a warning, never thrown out of the stage (resources-ready has no handler: the start would end there)
+void plan_cache_header_of_another_type(const std::string& dir) {
+    Files files;
+    const PlanRun first = plan_run(files, dir);
+    std::string rel;
+    for (const auto& [k, v] : files.data)
+        if (k.rfind("plan-cache/", 0) == 0 && k != "plan-cache/index.json") rel = k;
+    check(!rel.empty(), "the kept plan's file");
+    const std::string good = files.data[rel];
+    const size_t nl = good.find('\n');
+    const json header = json::parse(good.substr(0, nl));
+    auto start = [&](const std::string& how) {
+        PlanRun r;
+        try {
+            r = plan_run(files, dir);
+        } catch (const std::runtime_error&) {
+            throw;  // a check of plan_run
+        } catch (const std::exception& e) {
+            check(false, how + ": the stage threw (" + e.what() + ")");
+        }
+        return r;
+    };
+    for (const auto& [member, value] : std::vector<std::pair<std::string, json>>{{"format", 1}, {"key", 7}, {"format", nullptr}, {"key", json::array()}}) {
+        json h = header;
+        h[member] = value;
+        files.data[rel] = h.dump() + good.substr(nl);
+        const std::string how = "the header's " + member + " is " + value.dump();
+        const PlanRun r = start(how);
+        check(!r.hit && same_part(r.report) == same_part(first.report), how + ": ignored, the start composes and gives the same: " + plan_line(r));
+        bool said = false;
+        for (const std::string& l : r.log) said = said || (l.rfind("1 registry: plan cache: ", 0) == 0 && l.find("is ignored") != std::string::npos);
+        check(said, how + ": a warning names the file and why");
+        check(files.data[rel] == good, how + ": the plan is kept again, whole");
+    }
+    // the index: read at a miss (what differs), after a start keeps its plan and after a hit
+    for (const json& idx : {json{{"format", 1}, {"kept", json::array()}}, json{{"format", "kiln-plan-cache 1"}, {"kept", json::array({{{"key", std::string(64, 'a')}, {"bytes", 1}, {"parts", 5}}})}}}) {
+        files.data["plan-cache/index.json"] = idx.dump();
+        files.data.erase(rel);  // a miss: the index is read for what differs
+        const std::string how = "the index " + idx.dump();
+        const PlanRun miss = start(how + " at a miss");
+        check(miss.miss && same_part(miss.report) == same_part(first.report), how + ": the start composes: " + plan_line(miss));
+        check(files.data.count(rel) && files.data[rel] == good, how + ": its plan is kept");
+        files.data["plan-cache/index.json"] = idx.dump();
+        const PlanRun hit = start(how + " at a hit");
+        check(hit.hit, how + ": a damaged index loses no plan: " + plan_line(hit));
+        check(plan_cache::read_index(files.data["plan-cache/index.json"]).size() >= 1, how + ": the index is written again");
+    }
+}
+
+// review-p3x: a hooks registry's base (limits: the game's own value Kiln reads from its code, limits.h) is no resource the base's
+// digest covers. A start whose code value differs (another sigdb, the exe's code read another way) never takes a plan composed
+// over the old one: its chain's base and a relative edit's result are the start's own.
+void plan_cache_keys_the_hook_values(const std::string& dir) {
+    int altars = 16;
+    model::set_hook_values([&altars](const std::string& n, json* out, std::string* why) {
+        if (n == "altarCap") return *out = altars, true;
+        if (n == "giftRange") return *out = 50.0, true;
+        return *why = "no such hook value", false;
+    });
+    PlanOpt o;
+    o.data = [](const Schema& schema) {
+        return stage::read_sections("bigmod", "2.0.0", {{"content/b.json", R"({"registry": {"alter": [
+            {"registry": "limits", "select": {"id": "game:limits"}, "field": "maxAltars", "op": {"mul": 2}}]}})"}}, schema);
+    };
+    auto altars_of = [](const PlanRun& r) {
+        for (const json& f : r.report.value("fields", json::array()))
+            if (f.value("registry", "") == "limits" && f.value("field", "") == "maxAltars") return f["base"].value("value", json());
+        return json();
+    };
+    Files files;
+    const PlanRun first = plan_run(files, dir, o);
+    check(first.miss && altars_of(first) == 16 && first.boot.find("-> 32") != std::string::npos,
+          "the game's 16 altars, doubled: " + altars_of(first).dump() + " " + first.boot + plan_line(first));
+    check(plan_run(files, dir, o).hit, "the same start takes its kept plan");
+    altars = 20;
+    for (auto it = files.data.begin(); it != files.data.end();)  // the base decoded again (its cache gone: a support step, a damaged file)
+        it = it->first.rfind("cache/", 0) == 0 ? files.data.erase(it) : std::next(it);
+    Files fresh;
+    const PlanRun want = plan_run(fresh, dir, o);
+    check(altars_of(want) == 20 && want.boot.find("-> 40") != std::string::npos, "composed over the game's 20: " + altars_of(want).dump() + " " + want.boot);
+    const PlanRun got = plan_run(files, dir, o);
+    check(!got.hit, "another value of the game's code: the kept plan is not taken: " + plan_line(got));
+    check(same_part(got.report) == same_part(want.report) && got.boot == want.boot, "the start gives what composing gives: " + altars_of(got).dump());
+    model::set_hook_values(nullptr);
+}
+
+// review-p3x: the regmap's part of the key (stage.cpp regmap_digest, also the base cache's family) holds every member the model
+// reads to list a registry's entries: which templates are creatures (withComponent), which member names a station (keyMember).
+// Another value of one lists other entries over the same resources: neither the base cache nor a kept plan may stand in.
+void plan_cache_keys_every_entry_source_member(const std::string& dir) {
+    auto with_map = [](std::function<void(map::RegMap&)> f) {
+        PlanOpt o;
+        o.env = [f](stage::Env& e) {
+            auto inner = e.regmap;
+            e.regmap = [inner, f](map::RegMap* rm, std::vector<std::string>* errs) {
+                const bool ok = inner(rm, errs);
+                f(*rm);
+                return ok;
+            };
+        };
+        return o;
+    };
+    const std::vector<std::pair<std::string, PlanOpt>> cases = {
+        {"creatures' withComponent", with_map([](map::RegMap& rm) { rm.registries["creatures"].entries.with_component.push_back("keen::ecs::DefaultInventoryComponent"); })},
+        {"stations' keyMember", with_map([](map::RegMap& rm) { rm.registries["stations"].entries.key_member = "otherItemId"; })},
+        {"regmap/common's digest without a build record", with_map([](map::RegMap& rm) {
+             rm.has_build = false;
+             rm.common_digest = std::string(64, 'c');
+         })},
+    };
+    for (const auto& [name, opt] : cases) {
+        Files files;
+        PlanOpt before = opt;
+        if (name.find("without a build record") != std::string::npos)
+            before = with_map([](map::RegMap& rm) { rm.has_build = false; });  // the same start before regmap/common changed
+        else
+            before = PlanOpt{};
+        check(plan_run(files, dir, before).miss, name + ": the first start keeps its plan");
+        check(plan_run(files, dir, before).hit, name + ": and takes it again");
+        const PlanRun got = plan_run(files, dir, opt);
+        check(!got.hit, name + " changed: the kept plan is not taken: " + plan_line(got));
+        bool base_cache = false;
+        for (const std::string& l : got.log) base_cache = base_cache || l.find("the cache holds") != std::string::npos;
+        check(!base_cache, name + " changed: the base is not the cached one either");
+    }
+}
+
+void plan_cache_is_bounded(const std::string& dir) {
+    Files files;
+    files.data["plan-cache/stray.json"] = "{}";  // a file no index names (another Kiln's, a lost index)
+    for (int i = 0; i < 12; ++i) {
+        PlanOpt o;
+        o.queued = R"({"ir":1,"mod":"bigmod","stage":"alter","edits":[{"registry":"balance","select":{"id":"game:balance"},"field":"levelCap","op":)" +
+                   std::to_string(60 + i) + "}]}";
+        check(plan_run(files, dir, o).miss, "start " + std::to_string(i) + " keeps its own plan");
+    }
+    check(plan_files(files) == plan_cache::kKeep, "at most kKeep plans: " + std::to_string(plan_files(files)));
+    check(!files.data.count("plan-cache/stray.json"), "a file no index names goes");
+    const json idx = json::parse(files.data["plan-cache/index.json"]);
+    check(idx["kept"].size() == plan_cache::kKeep, "the index lists the kept plans");
+    // the newest are kept: the last start's inputs hit, the first's miss
+    PlanOpt last;
+    last.queued = R"({"ir":1,"mod":"bigmod","stage":"alter","edits":[{"registry":"balance","select":{"id":"game:balance"},"field":"levelCap","op":71}]})";
+    check(plan_run(files, dir, last).hit, "the newest plan is kept");
+    PlanOpt oldest;
+    oldest.queued = R"({"ir":1,"mod":"bigmod","stage":"alter","edits":[{"registry":"balance","select":{"id":"game:balance"},"field":"levelCap","op":60}]})";
+    check(plan_run(files, dir, oldest).miss, "the oldest went");
+    // the pruning rule itself: newest first, within the bytes, and one plan over half the bytes is never kept
+    std::vector<plan_cache::Kept> kept, now;
+    std::vector<std::string> gone;
+    for (int i = 0; i < 3; ++i) kept.push_back({std::string(63, 'a') + char('0' + i), json::object(), plan_cache::kMaxBytes / 3});
+    plan_cache::keep(kept, {std::string(64, 'b'), json::object(), plan_cache::kMaxBytes / 3}, &now, &gone);
+    check(now.size() == 3 && now[0].key == std::string(64, 'b') && gone.size() == 1 && gone[0] == kept[2].key, "within kMaxBytes: the oldest goes");
+    plan_cache::keep(kept, {std::string(64, 'c'), json::object(), plan_cache::kMaxBytes / 2 + 1}, &now, &gone);
+    check(now.size() == 3 && gone.size() == 1 && gone[0] == std::string(64, 'c'), "a plan over half the limit is not kept");
+}
+
+void plan_cache_bypasses_what_it_cannot_key(const std::string& dir) {
+    struct Case {
+        const char* name;
+        std::function<void(Files&, PlanOpt&)> setup;
+        const char* why;
+    };
+    const std::vector<Case> cases = {
+        {"plan-cache.off", [](Files& f, PlanOpt&) { f.data["plan-cache.off"] = ""; }, "plan-cache.off"},
+        {"a rollback request", [](Files& f, PlanOpt&) { f.data["rollback.json"] = R"({"format": 1, "plan": ")" + std::string(64, 'e') + "\"}"; }, "rollback request"},
+        {"a stage callback", [](Files&, PlanOpt& o) { o.callback = true; }, "stage callback"},
+        {"old paths without an identity", [](Files&, PlanOpt& o) { o.old_key = false; }, "no identity"},
+        {"a raw member edit", [](Files&, PlanOpt& o) {
+             o.data = [](const Schema& schema) {
+                 return stage::read_sections("bigmod", "2.0.0", {{"content/b.json",
+                     R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:plank"}, "raw": {"damageSetup.dmgMod": 1.5}}]}})"}}, schema);
+             }; }, "raw member paths"},
+    };
+    for (const Case& c : cases) {
+        Files files;
+        PlanOpt o;
+        c.setup(files, o);
+        Files plain;  // the same start in a folder that never kept a plan, for comparison
+        PlanOpt po = o;
+        c.setup(plain, po);
+        const PlanRun want = plan_run(plain, dir, po);
+        const PlanRun first = plan_run(files, dir, o);
+        const PlanRun second = plan_run(files, dir, o);
+        check(first.bypass && second.bypass && !second.hit && plan_line(second).find(c.why) != std::string::npos,
+              std::string(c.name) + ": the start composes and says why: " + plan_line(second));
+        check(plan_files(files) == 0, std::string(c.name) + ": no plan is kept");
+        check(same_part(second.report) == same_part(want.report), std::string(c.name) + ": as before");
+    }
+    // a start whose base the stage could not read has no plan to key
+    Files files;
+    PlanOpt o;
+    o.env = [](stage::Env& e) { e.source = [](std::string* why) -> std::unique_ptr<model::Source> { *why = "test: no base"; return nullptr; }; };
+    plan_run(files, dir, o);
+    check(plan_files(files) == 0, "no base: no plan kept");
+}
+
+// The plan's own round trip, every kind of member: a composed result with element rows, entry adds and removals, lines and
+// refusals comes back equal (a hit's result is the composed one, field for field).
+void plan_cache_round_trip(const std::string& dir) {
+    TreeView view = world();
+    Files files;
+    stage::Env e = env_of(&view, &files, dir, nullptr);
+    e.prepare_live = true;
+    e.entry_support = [](const std::string&, bool, std::string*) { return true; };
+    e.data = [](const Schema& schema) {
+        return stage::read_sections("bigmod", "2.0.0", {{"content/b.json", R"({"registry": {
+            "add": [{"registry": "items", "entry": "add", "id": "bigmod:stone", "like": "game:plank", "fields": {"maxStack": 30}}],
+            "alter": [
+              {"registry": "recipes", "select": {"id": "game:craft_planks"}, "field": "inputs[0].count", "op": {"mul": 2}},
+              {"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60},
+              {"registry": "items", "select": "game:*", "field": "maxStack", "op": {"mul": 2, "max": 9999}},
+              {"registry": "items", "select": {"id": "game:nothing_here"}, "field": "maxStack", "op": 5}]}})"}}, schema);
+    };
+    stage::Runner r(std::move(e));
+    const auto docs = old_patch();
+    r.run([&](model::Model& m) { return boothook::old_writes(docs, m); }, {}, {}, boothook::docs_key(docs, {}));
+    std::string kept;
+    for (const auto& [k, v] : files.data)
+        if (k.rfind("plan-cache/", 0) == 0 && k != "plan-cache/index.json") kept = v;
+    check(!kept.empty(), "the plan is kept");
+    const json j = {{"plan", json::parse(kept.substr(kept.find('\n') + 1))}};
+    plan_cache::Plan p;
+    std::string why;
+    check(plan_cache::plan_in(j["plan"], generated_schema(), &p, &why), "the plan reads back: " + why);
+    check(plan_cache::plan_json(p) == j["plan"], "and writes the same JSON again (no member lost)");
+    // default members are left out of the text (a plan of thousands of fields is read at every start that takes it)
+    const std::string body = kept.substr(kept.find('\n') + 1);
+    for (const char* member : {"\"af\"", "\"si\"", "\"raw\"", "\"x\"", "\"lv\"", "\"es\":null", "\"mul\":null"})
+        check(body.find(member) == std::string::npos, std::string("a default member is left out: ") + member);
+    bool element = false, added = false, line = false;
+    for (const auto& [ref, fo] : p.result.fields)
+        for (const auto& c : fo.chain) element = element || (c.element.on && c.element_spec && c.element_spec->name == "inputs[0].count");
+    added = !p.result.added.empty() && p.result.definitions.count({"items", "bigmod:stone"});
+    line = !p.result.lines.empty();
+    check(element && added && line && !p.old.empty() && !p.places.empty(), "element rows with their spec, entry adds, lines, old rows, places: " +
+                                                                              j["plan"].dump().substr(0, 600));
+}
+
+// P3x: the join's registry part over dev.32's registries. difficulty and world (boot back-end) and limits (Kiln's hooks) are
+// restart fields every joining client must hold the same of (joinedClient "restart", regmap clientNeeds): each takes part and has
+// its own digest. The live dev.32 registries (creatures, arsenals, perks, skills, buffs, abilities, lootRules, randomLoot) never
+// reach the boot back-end: ContentSync carries what a client needs of them, or only the server reads them; like items and
+// recipes, they take no part.
+void boot_sync_dev32_registries(const std::string& dir) {
+    model::set_hook_values([](const std::string& n, json* out, std::string* why) {
+        if (n == "altarCap") return *out = 16, true;
+        if (n == "giftRange") return *out = 50.0, true;
+        return *why = "no such hook value", false;
+    });
+    struct Opt {
+        double damage = 10;
+        int altars = 24;
+        bool zones = true;  // clear the world's no-build zones
+    };
+    auto run = [&](const Opt& o) -> json {
+        TreeView view = world();
+        auto fx = [](double metres) { return static_cast<int64_t>(metres * 4294967296.0); };
+        view.add("keen::SceneResource", "509feadb-4c60-425f-9c7c-deeefd9b6920",
+                 {{"noBuildZones", json::array({{{"worldBoxMin", {{"x", fx(-364)}, {"y", fx(-500)}, {"z", fx(6748)}}},
+                                                 {"worldBoxMax", {{"x", fx(2636)}, {"y", fx(1500)}, {"z", fx(10252)}}}}})},
+                  {"resetPlayersOutOfBounds", {{"marginHorizontal", 10.0}, {"playableAreas", json::array()}}}});
+        view.add("keen::GameSettingsPresetsResource", "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
+                 {{"minValues", {{"enemyDamageFactor", 0.25}}}, {"maxValues", {{"enemyDamageFactor", 2.5}}}});
+        Files files;
+        auto e = env_of(&view, &files, dir, nullptr);
+        e.data = [=](const Schema& schema) {
+            json alter = json::array({
+                {{"registry", "difficulty"}, {"select", "game:difficulty"}, {"field", "enemyDamageFactor.max"}, {"op", o.damage}},
+                {{"registry", "limits"}, {"select", "game:limits"}, {"field", "maxAltars"}, {"op", o.altars}},
+                {{"registry", "items"}, {"select", "game:plank"}, {"field", "maxStack"}, {"op", 99}},
+                {{"registry", "recipes"}, {"select", "game:craft_planks"}, {"field", "duration"}, {"op", {{"mul", 0.5}}}},
+                {{"registry", "lootRules"}, {"select", "*"}, {"field", "rarityWeights.legendary"}, {"op", {{"mul", 2}}}}});
+            if (o.zones) alter.push_back({{"registry", "world"}, {"select", "game:world"}, {"field", "noBuildZones"}, {"list", {{"clear", true}}}});
+            return stage::read_sections("a", "1", {{"content/a.json", json{{"registry", {{"alter", alter}}}}.dump()}}, schema);
+        };
+        stage::Runner r(std::move(e));
+        r.set_order(R"([{"mod":"a"}])");
+        const auto boot = r.run({});
+        std::vector<stage::BootOutcome> outcomes;
+        for (const auto& resource : boot)
+            for (const auto& f : resource.fields) {
+                Value below = f.field.registry == "difficulty" ? Value::number(2.5) : f.field.registry == "limits" ? Value::integer(16) : Value::of_list({});
+                outcomes.push_back({f.field, true, evaluate(f.rows, below, f.spec), ""});
+            }
+        r.finish(outcomes);
+        const json rep = json::parse(files.report);
+        check(rep["refused"].empty(), "nothing refused: " + rep["refused"].dump().substr(0, 600));
+        return rep.contains("bootSync") ? rep["bootSync"] : json();
+    };
+    json base = run({});
+    check(base.is_object() && base["fields"].is_object(), "the join part is published: " + base.dump());
+    json fields = base["fields"];
+    for (const char* f : {"difficulty.enemyDamageFactor.max", "limits.maxAltars", "world.noBuildZones"})
+        check(fields.contains(f), std::string("a dev.32 restart field every client needs takes part: ") + f + " in " + fields.dump());
+    for (const char* f : {"items.maxStack", "recipes.duration", "lootRules.rarityWeights.legendary"})
+        check(!fields.contains(f), std::string("a live field takes no part: ") + f);
+    check(fields.size() == 3, "exactly the three restart fields: " + fields.dump());
+    json more_damage = run([] { Opt o; o.damage = 12; return o; }());
+    check(more_damage["values"] != base["values"] && more_damage["fields"]["difficulty.enemyDamageFactor.max"] != fields["difficulty.enemyDamageFactor.max"] &&
+              more_damage["fields"]["limits.maxAltars"] == fields["limits.maxAltars"] && more_damage["fields"]["world.noBuildZones"] == fields["world.noBuildZones"],
+          "another difficulty bound: the values and that field's digest differ, the others' stay");
+    json more_altars = run([] { Opt o; o.altars = 30; return o; }());
+    check(more_altars["values"] != base["values"] && more_altars["fields"]["limits.maxAltars"] != fields["limits.maxAltars"],
+          "another hook value (Kiln's own hook, no resource): it differs too");
+    json zones = run([] { Opt o; o.zones = false; return o; }());
+    check(zones["values"] != base["values"] && !zones["fields"].contains("world.noBuildZones"), "the world's list left as the game has it: no part");
+    model::set_hook_values(nullptr);
+}
+
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : "regmap";
     int failed = 0;
     const std::pair<const char*, std::function<void()>> groups[] = {
-        {"boot_sync", [&] { boot_sync(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"boot_sync", [&] { boot_sync(dir); }}, {"boot_sync_dev32_registries", [&] { boot_sync_dev32_registries(dir); }}, 
+        {"plan_cache_hits_and_gives_the_same_start", [&] { plan_cache_hits_and_gives_the_same_start(dir); }},
+        {"plan_cache_misses_on_every_input", [&] { plan_cache_misses_on_every_input(dir); }},
+        {"plan_cache_never_trusts_a_damaged_entry", [&] { plan_cache_never_trusts_a_damaged_entry(dir); }},
+        {"plan_cache_header_of_another_type", [&] { plan_cache_header_of_another_type(dir); }},
+        {"plan_cache_keys_the_hook_values", [&] { plan_cache_keys_the_hook_values(dir); }},
+        {"plan_cache_keys_every_entry_source_member", [&] { plan_cache_keys_every_entry_source_member(dir); }},
+        {"plan_cache_is_bounded", [&] { plan_cache_is_bounded(dir); }},
+        {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
+        {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},

@@ -258,6 +258,24 @@ class Checks(unittest.TestCase):
         rows["three"]["backend"] = "live"
         self.assertTrue(any("things.three" in e and "boot" in e for e in self.run_check(rows).errors))
 
+    # P3x: the join's registry part (kiln.registry.boot, docs/kiln/network.md) holds a field exactly when its schema says
+    # joinedClient "restart": a boot- or hook-routed row a joining client needs (clientNeeds). Either without the other is a
+    # mismatch a player would meet as a join that always differs, or a difference no join ever sees.
+    def test_the_join_part_and_joined_client_agree(self):
+        joined = copy.deepcopy(SCHEMA)
+        joined["fields"]["three"]["joinedClient"] = "restart"
+        rows = copy.deepcopy(ROWS)
+        rows["three"]["clientNeeds"] = True
+        self.assertEqual([e for e in self.run_check(rows, joined).errors if "join" in e], [])
+        self.assertTrue(any("things.three" in e and "joinedClient" in e for e in self.run_check(rows).errors),
+                        "a client-needed boot row of a field whose schema does not say joinedClient restart")
+        self.assertTrue(any("things.three" in e and "clientNeeds" in e for e in self.run_check(schema=joined).errors),
+                        "joinedClient restart over a boot row no client needs")
+        live = copy.deepcopy(SCHEMA)
+        live["fields"]["size"]["joinedClient"] = "restart"
+        self.assertTrue(any("things.size" in e and "join" in e for e in self.run_check(schema=live).errors),
+                        "joinedClient restart over a live row")
+
     def test_untraced_read_time_ships_the_cautious_applies(self):
         rows = copy.deepcopy(ROWS)
         rows["color"].update({"read": "unknown", "state": "unproven", "reason": "when the game reads the color is not traced"})

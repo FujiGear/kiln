@@ -167,7 +167,17 @@ over all mods cannot honour those rules per mod, so it does not try. Client- and
 the comparison.
 
 A values mismatch reports **registry boot values differ** with instructions to use the server's modpack/settings and
-restart. It uses the ordinary handshake missing-details/report line: REJECT under `modSync: refuse`, WELCOME warning
+restart. Since 0.2.0-dev.32 it names the registry and field: "The registry boot values differ from this server's in
+difficulty.enemyDamageFactor.max and world.noBuildZones. Use the server's modpack and settings, then restart the game." (at
+most four names, then "and N more"). A client's HELLO carries the part's fields as `kiln.registry.boot.fields`:
+`1:<count>:<registry>.<field>=<16 hex digits>,...` in ordinal order, at most 2048 bytes (`count` is every field, also those
+that did not fit), each a SHA-256 over that field's entries and values (registry.json `bootSync.fields`, the list index left
+out of the name: `balance.xpPerLevel`). The server compares them with its own: a field whose digests differ is named, and so is
+a field only one side changes when the other side sent every field it has. A client of 0.2.0-dev.31 sends no fields: the
+message keeps its old words. A HELLO is one frame of the transport's (kiln.net refuses a frame over its max frame, 8,000
+bytes or less): a HELLO the fields would push past it carries as many as fit, or none, and kiln.log says so once; the rest of
+the HELLO is as before. The server's WELCOME never carries them (only the server decides, and its frame budget is the
+required mods' list's); they change no decision. It uses the ordinary handshake missing-details/report line: REJECT under `modSync: refuse`, WELCOME warning
 under `warn` (including the default), and no player warning under `off` (the line stays in
 `NetClientHandshakeEvent.Missing`). The values cover the resolved value of every compared field, so when they match the
 player's game runs what the server runs. An order or contribution difference alone (another load order, or a setting
@@ -175,6 +185,23 @@ that a later mod overrides) is then only named in the server's log line for that
 order differ**, with the same resulting values); it is never refused, warned about or put in `Missing`. This detects
 data-only registry packs too, without requiring an `OnBoot` override. It does not transfer boot values or rebuild them
 after joining.
+
+**Which registries take part** (0.2.0-dev.32). A field is in the part exactly when a joining client must hold the same value
+of it: its regmap row is boot- or hook-routed and `clientNeeds`, which the schema tells mod authors as `joinedClient: "restart"`
+(regmap_check.py fails a row where the two disagree).
+
+| Registry | In the part | Why the others stay out |
+|---|---|---|
+| `balance` | every writable field (32) | `flameLevelMax` and the four gear constants (`gear.*`) are read only: no edit, nothing to compare |
+| `difficulty` | every bound (`<setting>.min`, `.max`) | - (a client hosting a world, or showing its settings, checks values against its own bounds) |
+| `world` | `noBuildZones`, `playableAreas` (the lists whole) | - (each side's game keeps its own copy of the world scene: build checks and big-dungeon bounds on the client too) |
+| `limits` | `maxAltars`, `giftingRange` (Kiln's hooks, no resource) | - (the client's own check of the altar count and the gifting distance answers through its own hook) |
+| `items`, `recipes`, `abilities`, `skills`, `perks` | none | live fields: ContentSync carries the server's layer to a Kiln client (`joinedClient` now / worldLoad), so a client need not start with the same |
+| `loot`, `drops`, `lootRules`, `randomLoot`, `creatures`, `arsenals`, `buffs` | none | server only (`serverOnly`): only the server rolls loot, runs creatures and applies buffs |
+| `stations` | none | read only |
+
+A ShroudForge or EML package's effect replayed through the registry (effect replay) is a registry edit of a stand-in mod: a
+side that replays it and a side that does not differ here like any other edit.
 
 ## NPC bodies at the join
 Since 0.2.0-dev.31. An NPC block with a body of its own ([modding/npc-blocks.md](modding/npc-blocks.md)) is built by each
