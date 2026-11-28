@@ -67,6 +67,14 @@ class GateCheck(unittest.TestCase):
         self.assertIn('"gate: exempt convenience" is not a closed class', out)
         self.assertNotIn('ok.cpp:', out.split('FAIL', 1)[1] if 'FAIL' in out else '')
 
+    def test_inventory_exempt_class_closed(self):
+        # the allowlist is the closed set too: an inventory row exempt for a class outside it fails
+        self.put('native/services/x/conv.cpp', 'bool g() { return seh_copy(0, 0, 1); }\n')
+        self.inv += ['native/services/x/conv.cpp\tG1a\texempt:convenience\tx\n']
+        rc, out = self.run_check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn('native/services/x/conv.cpp: inventory class "exempt:convenience" is not a closed class', out)
+
     def test_inventory_allowlist_and_pending(self):
         self.put('native/services/x/plumb.cpp', 'bool g() { return seh_copy(0, 0, 1); }\n')
         self.put('native/services/x/todo.cpp', 'bool g() { return seh_copy(0, 0, 1); }\n')

@@ -12,7 +12,8 @@ inventory would list it.
 A flagged file passes when:
   - it carries a tag line   // gate: binder <kind>   (its accesses are a Gate binder's or back-end's), or
                             // gate: exempt <class>  (a closed class: process plumbing, kiln record, offline cook, lab tier);
-  - or tools/gate/inventory.tsv lists it exempt (the allowlist, DESIGN 8.0's classes);
+  - or tools/gate/inventory.tsv lists it exempt (the allowlist, DESIGN 8.0's classes; a row exempt for another class
+    fails);
   - or the inventory lists it with its lane's route still to do ("pending"; --strict fails these: the TM3/INT3 gate,
     once every round-3 lane landed).
 Everything else fails: a new file that reads or writes game memory outside the Gate, or a tag with a class outside the
@@ -125,6 +126,10 @@ def main():
     counts = collections.Counter()
     findings, pending, stale, listing = [], collections.Counter(), [], []
     flagged = set()
+    # the allowlist is the closed set too: an inventory row may only be exempt for one of the closed classes
+    for f, row in sorted(inv.items()):
+        if row['class'].startswith('exempt:') and row['class'][len('exempt:'):] not in EXEMPT_CLASSES:
+            findings.append('%s: inventory class "%s" is not a closed class (%s)' % (f, row['class'], ', '.join(EXEMPT_CLASSES)))
     for f in files:
         hits, first, tags = scan(a.root, f, names)
         for kind, cls, line in tags:
