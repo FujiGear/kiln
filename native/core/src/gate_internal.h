@@ -15,7 +15,9 @@
  *    indexes 0..field_count-1; the Gate gives them consecutive field handles from *out_first_field), the world its
  *    values live in, the side that owns them, its hold point and callbacks;
  *  - callbacks run on the kind's world thread, at the Gate turn (in Pre) or at the kind's hold point, never under a Gate
- *    lock; KILN_GATE_KIND_READ_ANY_THREAD lets read run on any thread (values a binder keeps itself);
+ *    lock but the turn's own; KILN_GATE_KIND_READ_ANY_THREAD lets read run on any thread (values a binder keeps itself).
+ *    resolve_key and format_key run on any thread, format_key also inside report_json under the Gate's turn lock: pure
+ *    parsing and formatting of a and b (or a table the binder owns), no game memory, no lock that waits for a turn;
  *  - a binder never calls back into kiln.gate's write/hold while it holds its own lock; a write it performed itself (an
  *    old path, an action's effect, a hosted loader's diff) is told with note(), a write another writer made to a field
  *    the Gate holds or journals with foreign();
@@ -52,7 +54,10 @@ enum {
 enum {
     KILN_GATE_BIND_ONCE = 1,   /* the turn's composed result of ONCE writes and holds: write value (absolute) */
     KILN_GATE_BIND_HOLD = 2,   /* a hold re-applied (step / change cadence): write value (absolute) */
-    KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before) */
+    KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before).
+                                  A KILN_GATE_F_LIST field (D11): put back what owner's list ops changed (value and
+                                  json empty; the binder keeps each owner's list ops as its own layers); REFUSED with a
+                                  gate: reason when it cannot (reported "kept: <reason>") */
     KILN_GATE_BIND_ARM = 4,    /* inline cadence: enforce [value, hi] (the composed holds of the cell) from now on */
     KILN_GATE_BIND_DISARM = 5, /* inline cadence: the cell has no inline hold any more */
     KILN_GATE_BIND_LAYER = 6,  /* a LAYERED kind (definitions): one owner's write as its layer, op and value as asked */
@@ -144,7 +149,8 @@ typedef struct KilnGateKindDesc {
     void* user;
     /* text inside the ref's brackets ("e:4711.3", "game:wood") -> key. KILN_ERR_NOT_FOUND: no such thing (gate:no_key) */
     KilnResult(KILN_CALL* resolve_key)(void* user, KilnStr text, KilnGateKey* out);
-    /* key -> its text form (reports, notices); optional (NULL: "<kind>:<a>.<b>") */
+    /* key -> its text form (reports, notices); optional (NULL: "<kind>:<a>.<b>"). Any thread, maybe under the Gate's turn
+     * lock (report_json): format a and b only */
     KilnResult(KILN_CALL* format_key)(void* user, const KilnGateKey* key, char* buf, size_t cap, size_t* out_len);
     /* 1: the key names a live thing; 0: it is gone or names another one now (gate:stale_key); optional */
     int32_t(KILN_CALL* key_alive)(void* user, const KilnGateKey* key);
@@ -235,9 +241,11 @@ typedef struct KilnGateInternalApi {
     /* the Native tier's and the per-frame back-ends (one each; a later registration replaces the earlier one) */
     KilnResult(KILN_CALL* register_raw)(KilnOwner service, const KilnGateRawBackend* backend);
     KilnResult(KILN_CALL* register_frame)(KilnOwner service, const KilnGateFrameBackend* backend);
-    /* a mod's hot reload: between BEGIN and END its revoked owner's holds stay armed and its ONCE records stay; at END
-     * (or without these calls: one turn after a new owner of the same mod appeared) holds the new owner did not take
-     * again are released with their removal choice */
+    /* a mod's hot reload: between BEGIN and END its revoked owner's holds stay armed and its ONCE and list rows stay; at
+     * END the holds the new owner did not take again are released (with their removal choice) one turn later. Without
+     * these calls the Gate cannot tell a reload from an unload: one turn after the revoke, a mod with a live new owner
+     * keeps its rows (holds not taken again go one turn after that owner appeared), a mod without one has them removed
+     * (reverted or kept). A reload slower than one turn needs BEGIN/END (Kiln.Host's reload, G2) */
     KilnResult(KILN_CALL* mod_reload)(KilnStr mod, uint32_t phase);
 } KilnGateInternalApi;
 

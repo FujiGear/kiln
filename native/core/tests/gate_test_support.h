@@ -263,7 +263,10 @@ struct Creatures {
             case 1: e.stamina = w->value.f; break;
             case 2: e.invulnerable = w->value.i != 0; break;
             case 3: e.level = w->value.i; break;
-            case 5: e.buffs.assign(w->json.ptr, w->json.len); break;
+            case 5:  // a list: the ops as asked; a REVERT puts back what the owner's ops changed (here: the empty list)
+                if (w->bind == KILN_GATE_BIND_REVERT) e.buffs = "[]";
+                else e.buffs.assign(w->json.ptr, w->json.len);
+                break;
             default: return KILN_ERR_INVALID_ARGUMENT;
             }
             if (c->pending) out->outcome = KILN_GATE_PENDING;

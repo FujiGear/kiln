@@ -59,6 +59,7 @@
 
 #include "greeneye_internal.h"
 #include "original_code.h"
+#include "start_notes.h"
 
 using kgreeneye::Log;
 using kgreeneye::Narrow;
@@ -76,6 +77,8 @@ struct Generation {
     const GreeneyeHot* api = nullptr;
     GreeneyeHot hotApi{};
     ULONGLONG begin = 0; // when it started
+    StartNotes notes;    // its finds and reads while it started (start_notes.h)
+    bool declined = false; // GreeneyeModStart returned false by itself: no fault, every hook taken
 };
 
 struct Mod {
@@ -203,11 +206,13 @@ bool Copy(void* out, const void* p, size_t n)
     }
 }
 
-void Read(const void* p, void* out, size_t n)
+// The live bytes at p with every Greeneye slot's patch laid back; false when they cannot be read.
+bool ReadLive(const void* p, void* out, size_t n)
 {
-    if (!n || !Span(p, n) || !Span(out, n)) return;
+    if (!n || !Span(p, n) || !Span(out, n)) return false;
     AcquireSRWLockShared(&g_slotsLock);
-    if (Copy(out, p, n)) {
+    const bool copied = Copy(out, p, n);
+    if (copied) {
         // Restore the actual patch operands, including a RIP-indirect jump's pointer outside target's prologue.
         const auto at = reinterpret_cast<uintptr_t>(p);
         for (auto it = g_slots.rbegin(); it != g_slots.rend(); ++it) {
@@ -220,6 +225,23 @@ void Read(const void* p, void* out, size_t n)
         }
     }
     ReleaseSRWLockShared(&g_slotsLock);
+    return copied;
+}
+
+// The pointer a "jmp [rip+x]" jumps through, read under a fault guard.
+bool ReadPointer(uintptr_t at, uintptr_t* target)
+{
+    return Copy(target, reinterpret_cast<const void*>(at), sizeof(*target));
+}
+
+// The loaded exe image: where it starts and its SizeOfImage ("outside the image" for the hook forms).
+bool ImageSpan(uintptr_t& base, size_t& size)
+{
+    auto* image = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(image + reinterpret_cast<IMAGE_DOS_HEADER*>(image)->e_lfanew);
+    base = reinterpret_cast<uintptr_t>(image);
+    size = nt->OptionalHeader.SizeOfImage;
+    return true;
 }
 
 bool TextSection(uint8_t*& start, size_t& size)
@@ -268,8 +290,29 @@ bool ReadOriginalCode(std::vector<uint8_t>& out, std::string& why)
     if (!TextSection(text, textSize)) return why = "no loaded code section", false;
     const code::Identity id{reinterpret_cast<uintptr_t>(base), nt->FileHeader.TimeDateStamp,
         nt->OptionalHeader.SizeOfImage, static_cast<uint32_t>(text - base), textSize};
-    return code::OriginalText(view.bytes, static_cast<size_t>(size.QuadPart), id, text, out, why,
-        [](uintptr_t at, uintptr_t* target) { return Copy(target, reinterpret_cast<const void*>(at), sizeof(*target)); });
+    return code::OriginalText(view.bytes, static_cast<size_t>(size.QuadPart), id, text, out, why, &ReadPointer);
+}
+
+// The notes of the generation starting on this thread (the loader's own safe-point hook included), else null.
+StartNotes* CurrentNotes()
+{
+    return g_staging ? &g_staging->notes : nullptr;
+}
+
+// Kiln's verified view of the exe file's code (kiln.hooks read_original), set by the plugin before the mods start.
+bool (*g_kilnCode)(uintptr_t at, void* out, size_t n) = nullptr;
+size_t g_kilnCodeChunk = 0;
+
+bool ReadKilnCode(std::vector<uint8_t>& out, std::string& why)
+{
+    auto* base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS*>(base + reinterpret_cast<IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    uint8_t* text = nullptr;
+    size_t textSize = 0;
+    if (!TextSection(text, textSize)) return why = "no loaded code section", false;
+    const code::Identity id{reinterpret_cast<uintptr_t>(base), nt->FileHeader.TimeDateStamp,
+        nt->OptionalHeader.SizeOfImage, static_cast<uint32_t>(text - base), textSize};
+    return code::OriginalTextFrom(g_kilnCode, g_kilnCodeChunk, id, text, out, why, &ReadPointer);
 }
 
 #include "find_code.h"
@@ -947,8 +990,10 @@ void Activate(Generation* g, std::string& outcome)
             why = "crashed while starting (0x" + std::to_string(fault) + ")";
         else if (g_stagingFailed)
             why = "a hook could not be installed";
-        else
+        else {
             why = "did not start";
+            g->declined = true;
+        }
         Decline(g, why, reload, outcome);
         return;
     }
@@ -1102,8 +1147,10 @@ DWORD WINAPI Watcher(void*)
 
 } // namespace
 
-void Init(int side, const std::wstring& gameDir, bool hotReload)
+void Init(int side, const std::wstring& gameDir, bool hotReload, bool (*kilnCode)(uintptr_t, void*, size_t), size_t chunk)
 {
+    g_kilnCode = kilnCode;
+    g_kilnCodeChunk = chunk;
     g_starting = true;
     g_stopping = false;
     g_side = side;
@@ -1159,6 +1206,8 @@ std::string StartMod(const ModInfo& info, bool* started)
     std::string outcome;
     Activate(g, outcome);
     bool ok = mod.active.load() == g;
+    if (const std::string note = g->notes.Line(ok, CodeSource(), g->declined); !note.empty())
+        Log("%s: %s", info.name.c_str(), note.c_str());
     if (g_side == kGreeneyeClient && info.id == "quick-deposit") {
         auto state = [&](const char* pattern) {
             uint8_t* target = Find(pattern, nullptr);
@@ -1169,9 +1218,8 @@ std::string StartMod(const ModInfo& info, bool* started)
         };
         const char* loop = state("40 53 55 56 57 41 54 41 55 41 56 41 57 48 81 EC 98 00 00 00 48 8D 81 ?? 4F 03 00");
         const char* dispatch = state("4C 8B DC 55 56 57 49 8D AB 18 FF FF FF");
-        Log("Quick Deposit startup: active=%s; UiCommandLoop=%s; UiDispatch=%s; code=%s%s; %s",
-            ok ? "yes" : "no", loop, dispatch, g_codeFromFile ? "exe file" : "live: ",
-            g_codeFromFile ? "" : g_codeNote.c_str(), outcome.c_str());
+        Log("Quick Deposit startup: active=%s; UiCommandLoop=%s; UiDispatch=%s; code=%s; %s",
+            ok ? "yes" : "no", loop, dispatch, CodeSource().c_str(), outcome.c_str());
     }
     if (started)
         *started = ok;

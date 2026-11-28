@@ -2468,6 +2468,7 @@
         "other": "{names} precisam de um Kiln mais novo."
       },
       "graphicsTool": "{name} está instalado ({file})",
+      "streamlineNote": "Por conta própria, o overlay do Kiln no jogo dá passagem ao lado dele: os dois se ligam à apresentação de quadros do jogo, e juntos faziam o jogo travar ao iniciar. Nesse caso, os atalhos do Kiln e a entrada Mods continuam funcionando; as janelas, os HUDs e a página de mods do Kiln não aparecem.",
       "settingAsi": "Uma configuração da Steam para o Ultimate ASI Loader",
       "notLoading": "O Kiln não está carregando",
       "didNotStart": "O Kiln não iniciou",
@@ -2771,6 +2772,7 @@
       "desktopHint": "Com o ícone, para a barra de tarefas e o dock mostrarem o ícone do Kiln também. O Kiln o mantém apontando para este AppImage.",
       "desktopHintFile": "Com o ícone, para a barra de tarefas e o dock mostrarem o ícone do Kiln também. O Kiln o mantém apontando para este AppImage. {file}",
       "desktopHintForeign": "Com o ícone, para a barra de tarefas e o dock mostrarem o ícone do Kiln também. O Kiln o mantém apontando para este AppImage. {file} não é do Kiln: ativar isto o substitui.",
+      "desktopHintIntegrated": "O Gear Lever (ou outro integrador de AppImage) já adicionou o Kiln ao menu de aplicativos: {file}. O Kiln não adiciona uma segunda entrada.",
       "desktopOn": "O Kiln Launcher está no menu de apps",
       "desktopOff": "O Kiln Launcher saiu do menu de apps"
     },
@@ -2846,9 +2848,15 @@
         "unknown": "Outra ferramenta gráfica está na pasta do jogo ({file})",
         "frameCap": "O limite de quadros e as configurações de DLSS do Kiln dão passagem; o painel de desempenho continua funcionando.",
         "frameCapUpscaler": "O limite de quadros, as configurações de DLSS e a escolha de upscaler do Kiln dão passagem; o painel de desempenho continua funcionando.",
+        "overlay": "O limite de quadros, as configurações de DLSS e a escolha de upscaler do Kiln dão passagem, e o overlay do Kiln também: o painel de desempenho só aparece enquanto \"Desenhar o overlay do Kiln mesmo assim\" estiver ativado.",
         "dlss": "As configurações de DLSS do Kiln dão passagem; o limite de quadros e o painel de desempenho continuam funcionando.",
         "upscaler": "Os arquivos de outra ferramenta de upscaler estão junto do jogo ({file})",
         "upscalerOnly": "A escolha de upscaler do Kiln dá passagem; o limite de quadros, as configurações de DLSS e o painel de desempenho continuam funcionando."
+      },
+      "overlayAnyway": {
+        "label": "Desenhar o overlay do Kiln mesmo assim (pode travar ao iniciar com geração de quadros)",
+        "hint": "A partir do próximo início do jogo, as janelas, os HUDs e a página de mods do Kiln aparecem ao lado de {tools}. Se o jogo então fechar ao iniciar, desative isto: enquanto estiver ativado, o Kiln tenta de novo a cada início.",
+        "hintNoTool": "O overlay do Kiln é desenhado em todo início do jogo, também depois de um que fechou enquanto ele iniciava. Desative isto para o Kiln voltar a decidir."
       },
       "labels": {
         "fpsCap": "Limite de quadros",
@@ -3069,6 +3077,9 @@
     "activateProfile": "Ative este perfil no jogo selecionado para editar as configurações do ShroudForge.",
     "ownFolder": "Esta é a sua própria pasta, não uma cópia que o Kiln colocou: o Kiln muda só a configuração que você mudar aqui.",
     "none": "Sem configurações.",
+    "openFile": "Abrir {file}",
+    "noFileYet": "{file} ainda não existe: o Shroudtopia o cria na primeira inicialização do jogo com este perfil, ou quando você muda uma configuração aqui.",
+    "notInGame": "O {file} que o ShroudForge usa ainda não está na pasta de mods do jogo: ele estará lá quando este perfil estiver ativo no jogo.",
     "titleOf": "Configurações de {name}",
     "title": "Configurações",
     "modalHint": "Mod {kind}. As mudanças são gravadas na hora; o jogo as lê no próximo início."

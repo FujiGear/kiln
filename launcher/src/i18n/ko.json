@@ -2425,6 +2425,7 @@
         "other": "{names}에는 더 새로운 Kiln이 필요합니다."
       },
       "graphicsTool": "{name} 설치됨 ({file})",
+      "streamlineNote": "Kiln의 게임 내 오버레이는 이것이 있으면 스스로 비켜섭니다. 둘 다 게임의 화면 출력에 후킹하며, 함께 쓰면 시작할 때 게임이 충돌했습니다. 그때도 Kiln의 키 설정과 모드 항목은 계속 작동하지만, Kiln의 창, HUD, 모드 페이지는 표시되지 않습니다.",
       "settingAsi": "Ultimate ASI Loader용 Steam 설정 하나",
       "notLoading": "Kiln이 로드되지 않음",
       "didNotStart": "Kiln이 시작되지 않음",
@@ -2715,6 +2716,7 @@
       "desktopHint": "아이콘과 함께 표시되어 작업 표시줄과 독에도 Kiln 아이콘이 보입니다. Kiln이 이 AppImage를 가리키도록 유지합니다.",
       "desktopHintFile": "아이콘과 함께 표시되어 작업 표시줄과 독에도 Kiln 아이콘이 보입니다. Kiln이 이 AppImage를 가리키도록 유지합니다. {file}",
       "desktopHintForeign": "아이콘과 함께 표시되어 작업 표시줄과 독에도 Kiln 아이콘이 보입니다. Kiln이 이 AppImage를 가리키도록 유지합니다. {file}은(는) Kiln의 파일이 아닙니다. 켜면 덮어씁니다.",
+      "desktopHintIntegrated": "Gear Lever(또는 다른 AppImage 통합 도구)가 이미 Kiln을 앱 메뉴에 추가했습니다: {file}. Kiln은 두 번째 항목을 추가하지 않습니다.",
       "desktopOn": "Kiln Launcher가 앱 메뉴에 있습니다",
       "desktopOff": "Kiln Launcher가 앱 메뉴에서 빠졌습니다"
     },
@@ -2790,9 +2792,15 @@
         "unknown": "게임 폴더에 다른 그래픽 도구가 있습니다 ({file})",
         "frameCap": "Kiln의 프레임 제한과 DLSS 설정은 비켜섭니다. 정보 표시는 계속 작동합니다.",
         "frameCapUpscaler": "Kiln의 프레임 제한, DLSS 설정, 업스케일러 선택은 비켜섭니다. 정보 표시는 계속 작동합니다.",
+        "overlay": "Kiln의 프레임 제한, DLSS 설정, 업스케일러 선택은 비켜서고 Kiln 오버레이도 비켜섭니다. 정보 표시는 '그래도 Kiln 오버레이 그리기'가 켜져 있을 때만 보입니다.",
         "dlss": "Kiln의 DLSS 설정은 비켜섭니다. 프레임 제한과 정보 표시는 계속 작동합니다.",
         "upscaler": "게임 옆에 다른 업스케일러 도구의 파일이 있습니다 ({file})",
         "upscalerOnly": "Kiln의 업스케일러 선택은 비켜섭니다. 프레임 제한, DLSS 설정, 정보 표시는 계속 작동합니다."
+      },
+      "overlayAnyway": {
+        "label": "그래도 Kiln 오버레이 그리기 (프레임 생성과 함께 쓰면 시작할 때 충돌할 수 있음)",
+        "hint": "다음 게임 시작부터 Kiln의 창, HUD, 모드 페이지가 {tools} 옆에서도 표시됩니다. 그 뒤 게임이 시작할 때 꺼지면 이 설정을 끄세요. 켜져 있는 동안 Kiln은 시작할 때마다 다시 시도합니다.",
+        "hintNoTool": "Kiln 오버레이는 시작 중에 꺼진 게임 다음에도 게임을 시작할 때마다 그려집니다. Kiln이 다시 판단하게 하려면 이 설정을 끄세요."
       },
       "labels": {
         "fpsCap": "프레임 제한",
@@ -3012,6 +3020,9 @@
     "activateProfile": "ShroudForge 설정을 편집하려면 선택한 게임에서 이 프로필을 활성화하세요.",
     "ownFolder": "Kiln이 넣은 사본이 아니라 직접 만든 폴더입니다. Kiln은 여기서 바꾼 설정만 바꿉니다.",
     "none": "설정 없음.",
+    "openFile": "{file} 열기",
+    "noFileYet": "{file} 파일이 아직 없습니다. Shroudtopia는 이 프로필로 게임을 처음 시작하거나 여기서 설정을 변경할 때 파일을 만듭니다.",
+    "notInGame": "ShroudForge가 사용하는 {file} 파일이 아직 게임의 mods 폴더에 없습니다. 이 프로필이 게임에서 활성화되면 그곳에 놓입니다.",
     "titleOf": "{name} 설정",
     "title": "설정",
     "modalHint": "{kind} 모드. 변경 사항은 바로 기록되며, 게임은 다음 실행 때 읽습니다."

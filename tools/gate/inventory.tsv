@@ -286,7 +286,7 @@ native/services/tools/hooks/terrain_payment.cpp	G10	route	tool actions/terrain c
 native/services/tools/impact_args.h	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
 native/services/tools/impact_binding.cpp	G10	route	tool actions/terrain carve/payment: per-use event Gate; tool families -> declared registry (G13)
 native/services/types/scan.h	G1a	route	type catalog/reflection reads (Kiln-internal translation); system_set_enabled -> Gate action (G10)
-native/services/types/types.cpp	G1a	route	type catalog/reflection reads (Kiln-internal translation); system_set_enabled -> Gate action (G10)
+native/services/types/types.cpp	G10	route	type catalog/reflection reads (Kiln-internal translation); system_set_enabled and event_post (public kiln.types members that change game state) -> Gate actions (G10); tag the file once they are
 native/services/ui/chat_input_probe.cpp	G15	route	client UI/render/input memory: client-owned kind
 native/services/ui/code_copy_win.h	G15	route	client UI/render/input memory: client-owned kind
 native/services/ui/device_merge.h	G15	route	client UI/render/input memory: client-owned kind
@@ -336,3 +336,6 @@ native/services/worldtables/merge.cpp	G11	route	voxel materials -> materials reg
 native/services/worldtables/reflect.cpp	G11	route	voxel materials -> materials registry
 native/services/worldtables/terrain.cpp	G11	route	voxel materials -> materials registry
 native/services/worldtables/worldtables.cpp	G11	route	voxel materials -> materials registry
+native/plugins/greeneye/src/find_code.h	G5b	route	hosted foreign DLL loaders (from main 4d5a18b6): Greeneye's code finder reads live code (ReadLive) -> Gate raw views named by mod
+native/services/tools/tools.cpp	G10	route	kiln.tools (from main 4d5a18b6): its one hit today is a string cast (kiln.json path); tag with the service's route (per-use event Gate, G10)
+native/services/ui/font_group.h	G15	route	client UI fonts (from main 4d5a18b6): its one hit today is a string cast (no game data); a client-owned kind with the rest of kiln.ui (G15)
