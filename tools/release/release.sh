@@ -1075,9 +1075,11 @@ python3 "$lib/release.py" sums "$out"
 
 # ---------------------------------------------------------------- 10. checks
 results=()
-check() { # name command...
-  local name=$1; shift
-  if "$@" >>"$log" 2>&1; then results+=("PASS  $name"); else results+=("FAIL  $name (see $log)"); fi
+check() { # title command...
+  # The local is not called name: the checks (check_mcp_bundle) read the release's $name, which a local of that name
+  # would shadow (bash scopes locals dynamically); 0.2.0-dev.31.31's bundle check failed that way.
+  local check_title=$1; shift
+  if "$@" >>"$log" 2>&1; then results+=("PASS  $check_title"); else results+=("FAIL  $check_title (see $log)"); fi
 }
 if ((checks)); then
   step "checks"
