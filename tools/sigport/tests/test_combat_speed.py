@@ -4,7 +4,8 @@ combat.bow_timing and combat.melee_sampling; sigdb/symbols/{server,client}.d/com
 These tests never execute a game binary.
 
 The sites are the ones the Combat And Attack Tweaks author documented for beta.6 (their sites 01-18). Kiln hooks the
-sequence clock, the graph binding and evaluation, and the bow parameters; the sampler's sites resolve and are tracked.
+sequence clock, the graph binding and evaluation, the bow parameters and, since 0.2.0-dev.31.31, the melee sampler's
+sites (11, 13, 14, 16 and 17 as links; 12, 15 and 18 are called), with every frame and layout constant they read pinned.
 
     KILN_SPEED_CLIENT_EXE=<read-only copy of enshrouded.exe 26430625> \\
     KILN_SPEED_SERVER_EXE=<read-only copy of enshrouded_server.exe 26430253> \\
@@ -53,6 +54,16 @@ SITES = {
     "speed/ContactWriter": (0x9A7B30, 0x6439C0),    # CATT 16
     "speed/ImpactContacts": (0x123ED53, 0x995C33),  # CATT 17
     "speed/CollisionBackend": (0x9CFFA0, 0x66BEF0), # CATT 18
+    "speed/EventData": (0x217500, 0x344A0),         # the sequence event lookup sequence_event_collider calls
+}
+# The sampler's frame and layout constants (docs/re/action-speed.md, sites 11-18): the same values on both exes, whose
+# functions at these sites are instruction for instruction the same.
+SAMPLER_CONSTANTS = {
+    "speed/hand.buffer": 0x48, "speed/hand.origin": 0x8, "speed/hand.slots": 0x20, "speed/hand.stride": 0x30,
+    "speed/hand.end": 0x6C0, "speed/col.event": 0xD0, "speed/col.collider": 0xD8, "speed/event.colliders": 0x19C,
+    "speed/event.duration_entry": 0x0C, "speed/event.slot": 0x91, "speed/cast.list": 0x5D8, "speed/cast.physics": 0x1A0,
+    "speed/cast.box": 0x88154C34, "speed/impact.entity": 0x97, "speed/impact.flags": 0x1F3, "speed/impact.done": 0x1F4,
+    "speed/impact.stream": 0xC0,
 }
 # program -> update rva (the game's program descriptors), per side
 PROGRAMS = {
@@ -61,6 +72,9 @@ PROGRAMS = {
     "server_update_animation_graph_2": (0x34A6E0, 0x109D40),
     "client_update_animation_graph_2": (0x307580, None),
     "server_player_ranged_weapon": (0x2EBC70, 0xD7C10),
+    "server_update_animation_graph_slots_2": (0x34AC90, 0x10A2F0),
+    "sequence_event_collider": (0x3F7100, 0x1983A0),
+    "impact_prepare": (0x3F6950, 0x197BF0),
 }
 FEATURES = {"server": ["combat.action_speed", "combat.bow_timing", "combat.melee_sampling"],
             "client": ["combat.action_speed", "combat.action_speed.client", "combat.bow_timing", "combat.melee_sampling"]}
@@ -222,7 +236,8 @@ class _Side(unittest.TestCase):
         import capstone
         md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         img = bytes(self.image.img)
-        for name in ("speed/SeqClock", "speed/GraphBind", "speed/GraphEval", "speed/BowTiming"):
+        for name in ("speed/SeqClock", "speed/GraphBind", "speed/GraphEval", "speed/BowTiming", "speed/HandSlots",
+                     "speed/ColliderCreate", "speed/ColliderMove", "speed/ContactWriter", "speed/ImpactContacts"):
             site = at(self.side, name)
             n, ins = 0, []
             for i in md.disasm(img[site:site + 32], site):
@@ -251,6 +266,69 @@ class _Side(unittest.TestCase):
         # the stock code copies the 32-byte WeaponParameters from [rax] right after the site
         self.assertEqual(bytes.fromhex("48 8b 4d 00 0f 10 00"), bytes(img[site:site + 7]))
         self.assertEqual(self.program_update("server_player_ranged_weapon"), self.function_of(site))
+
+    def capture_at(self, name):
+        """Where the one match of a capture-only definition (@...) lies."""
+        doc = json.loads(FRAGMENT[self.side].read_text())
+        rx = parse(doc["symbols"][name]["find"][0]["pattern"])[0]
+        hits = self.resolver.scan(rx, self.resolver.text_lo, self.resolver.text_hi)
+        self.assertEqual(1, len(hits), name)
+        return hits[0]
+
+    def test_the_sampler_constants_are_the_reviewed_layout(self):
+        for name, want in SAMPLER_CONSTANTS.items():
+            self.assertIn(name, self.consts, name)
+            self.assertEqual(want, self.consts[name]["value"], name)
+        doc = json.loads(FRAGMENT[self.side].read_text())
+        feature = doc["features"]["combat.melee_sampling"]
+        self.assertLessEqual(set(SAMPLER_CONSTANTS), set(feature["constants"]))
+        for name in ("@speed/HandSlots.buffer", "@speed/HandSlots.layout", "@speed/HandSlots.slots", "@speed/Collider.frame",
+                     "@speed/EventWindow", "@speed/EventSlot", "@speed/CastShape.list", "@speed/CastShape.box",
+                     "@speed/ImpactContacts.ready", "speed/EventData", "world/CurrentEntityId"):
+            self.assertIn(name, feature["symbols"], name)
+
+    def test_the_sampler_links_run_in_their_programs(self):
+        slots = self.program_update("server_update_animation_graph_slots_2")
+        collider = self.program_update("sequence_event_collider")
+        self.assertEqual(slots, self.function_of(at(self.side, "speed/HandSlots")))
+        for name in ("@speed/HandSlots.buffer", "@speed/HandSlots.layout", "@speed/HandSlots.slots"):
+            self.assertEqual(slots, self.function_of(self.capture_at(name)), name)
+        for name in ("speed/ColliderCreate", "speed/ColliderMove"):
+            self.assertEqual(collider, self.function_of(at(self.side, name)), name)
+        self.assertEqual(collider, self.function_of(self.capture_at("@speed/Collider.frame")))
+        # site 17's function has one caller, in impact_prepare's update
+        prep = self.function_of(at(self.side, "speed/ImpactContacts"))
+        self.assertEqual(prep, self.function_of(self.capture_at("@speed/ImpactContacts.ready")))
+        img = bytes(self.image.img)
+        callers = [m.start() + self.resolver.text_lo for m in re.finditer(rb"\xe8", img[self.resolver.text_lo:self.resolver.text_hi])
+                   if self.rel32(m.start() + self.resolver.text_lo) == prep]
+        self.assertEqual([self.program_update("impact_prepare")], [self.function_of(c) for c in callers])
+        # the contact writer is in the function CastShape calls; the list offset and the box type are read there
+        cast = at(self.side, "speed/CastShape")
+        inner = self.rel32(cast + 0x31)
+        self.assertEqual(bytes.fromhex("e8"), bytes(img[cast + 0x31:cast + 0x32]))
+        for rva in (at(self.side, "speed/ContactWriter"), self.capture_at("@speed/CastShape.list"),
+                    self.capture_at("@speed/CastShape.box")):
+            self.assertEqual(inner, self.function_of(rva))
+
+    def test_the_collider_calls_pass_the_event_colliders_in_r14(self):
+        img = bytes(self.image.img)
+        create, move = at(self.side, "speed/ColliderCreate"), at(self.side, "speed/ColliderMove")
+        for site in (create, move):
+            self.assertEqual(0xE8, img[site])
+            self.assertIn(bytes.fromhex("4c 89 74 24 28"), img[site - 0x80:site])  # mov [rsp + 0x28], r14
+        self.assertIn(bytes.fromhex("4c 8d 4c 24 70"), img[create - 0x40:create])    # create: r9 = the pose pair
+        self.assertIn(bytes.fromhex("4c 8d 44 24 70"), img[move - 0x80:move])        # move: r8 = the current pose
+        self.assertNotEqual(self.rel32(create), self.rel32(move))
+        self.assertEqual(at(self.side, "speed/EventData"), self.rel32(self.capture_at("@speed/Collider.frame") + 29))
+
+    def test_the_hand_and_impact_links_sit_where_their_data_is_complete(self):
+        img = bytes(self.image.img)
+        hand = at(self.side, "speed/HandSlots")
+        self.assertEqual(bytes.fromhex("48 8b 44 24 48 48 89 18"), img[hand - 8:hand])  # the mask is stored
+        imp = at(self.side, "speed/ImpactContacts")
+        self.assertEqual(bytes.fromhex("f6 86 f3 01 00 00 02"), img[imp:imp + 7])         # block B's test, after A
+        self.assertLess(self.capture_at("@speed/ImpactContacts.ready"), imp)
 
     def test_the_collision_backend_flag_is_at_the_compare_end_plus_its_displacement(self):
         img = self.image.img
