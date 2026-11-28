@@ -18,8 +18,19 @@ registry.Alter(stage =>
     foreach (var recipe in stage.Recipes.Select())
         if (recipe.Station == forge) recipe.Duration /= 2;           // every forge recipe takes half as long
 });
+#line default
+        }
+    }
+}
 
-// reading the stations themselves, outside a pass (on the tick thread, in your mod)
+namespace DocSnippets.docs_modding_registries_stations_2
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 63 "docs/kiln/modding/registries/stations.md"
+if (!Kiln.Registry.Registries.Available) return;                 // kiln.registry
 Kiln.Registry.Registries.Read(stage =>
 {
     foreach (var station in stage.Stations.Select())

@@ -76,14 +76,14 @@ public sealed class ManifestTests
     // TM2 (owner, review of J1b): "views": "advanced" says a mod reads only advanced views, so the start need not prepare the
     // registry's values for it; the default is "prepare" (what a mod whose code uses RegistryViews gets since J1b)
     [Theory]
-    [InlineData(null, ManifestViews.Prepare)]
-    [InlineData("prepare", ManifestViews.Prepare)]
-    [InlineData("advanced", ManifestViews.Advanced)]
-    public void Views_defaults_to_prepare_and_can_say_advanced(string? views, ManifestViews expected)
+    [InlineData(null, nameof(ManifestViews.Prepare))]
+    [InlineData("prepare", nameof(ManifestViews.Prepare))]
+    [InlineData("advanced", nameof(ManifestViews.Advanced))]
+    public void Views_defaults_to_prepare_and_can_say_advanced(string? views, string expected)  // ManifestViews is internal
     {
         var extra = views is null ? "" : $$""","views":"{{views}}" """;
         var m = Manifest.Parse($$"""{"id":"v","version":"1.0.0","apiVersion":"0.2","entryAssembly":"V.dll","side":"server"{{extra}}}""");
-        Assert.Equal(expected, m.Views);
+        Assert.Equal(expected, m.Views.ToString());
         Assert.Empty(m.Warnings);
     }
 

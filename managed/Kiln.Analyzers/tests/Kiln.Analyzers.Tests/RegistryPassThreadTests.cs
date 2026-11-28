@@ -226,7 +226,9 @@ public sealed class RegistryPassThreadTests
     }
 
     // TM2 (beta 1's API shape x OWNER-CALLS): the entry class is Registries since 0.2.0-dev.32. Its Change and Read take a lambda
-    // that is no stage callback: Kiln runs it later on the world tick, never in the pass, as Registry's did before
+    // that is no stage callback: Kiln runs it later on the world tick, never in the pass, as Registry's did before. The calls
+    // themselves are tick-thread only ([TickThreadOnly]), so a pass that makes them gets KILN101 for each call, never for the
+    // lambdas' bodies
     [Fact]
     public async Task A_Registries_Change_or_Read_lambda_is_no_stage_callback()
     {
@@ -242,7 +244,10 @@ public sealed class RegistryPassThreadTests
                 }
             }
             """);
-        Assert.DoesNotContain(d, x => x.Id == "KILN101" && x.GetMessage().Contains("GameStart"));
+        Ids(d, "KILN101", "KILN101");
+        Assert.Contains("'Registries.Read'", d[0].GetMessage());
+        Assert.Contains("'Registries.Change'", d[1].GetMessage());
+        Assert.DoesNotContain(d, x => x.GetMessage().Contains("Chat.Broadcast"));
     }
 
     [Fact]
