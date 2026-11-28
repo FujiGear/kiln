@@ -1352,6 +1352,5 @@
   },
   "meaning": {
     "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
-  },
-  "markedLocally": true
+  }
 }
