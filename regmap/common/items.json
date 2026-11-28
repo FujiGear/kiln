@@ -577,7 +577,7 @@
       "read": "now",
       "backend": "live",
       "clientNeeds": true,
-      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; 0xbbe4bf53 (HealthChange) on 20 items: a Sint32 on the health potions, a float on the heal-over-time potions (which hold it twice, the float first); Kiln.Blocks' heals writes it, its Health tooltip row follows"
+      "evidence": "docs/re/items.md section 23 and docs/re/abilities.md section 1: a food or potion use applies its buff (the use sequence's ApplyBuffEvent with the used item), and impact_initialize (server 0x197250) copies the BuffType's configs and then the used item's (0x191c10), which override an id they share, into the buff's impact instance as it starts: read at each use; 0xbbe4bf53 (HealthChange) on 14 items (20 configs): a Sint32 on the health potions; the six heal-over-time potions hold it twice, a Sint32 and a float, and the field is the first they hold (the float on T2_T3, T5, T6 and T7, the Sint32 on T1 and T4; which of the two their heal reads is not traced); Kiln.Blocks' heals writes it, its Health tooltip row follows"
     },
     "restore.mana": {
       "paths": [
