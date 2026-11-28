@@ -1,0 +1,30 @@
+{
+  "released": [
+    {
+      "version": "0.2.0-dev.31.30",
+      "date": "2026-11-28",
+      "title": "Settings cleanup, map names and action speed",
+      "summary": "The Configs window marks and clears the settings of removed mods, Flamebound Ledger no longer needs its own host setup, and Kiln provides the framework for mods to name their map markers, change attack, bow and tool speed, and use the game's own input actions."
+    },
+    {
+      "version": "0.2.0-dev.31.29",
+      "date": "2026-11-28",
+      "title": "Windows 11 main menu fix",
+      "summary": "Windows 11 players whose mods bring their own models, materials or textures get past the main menu again."
+    },
+    {
+      "version": "0.2.0-dev.27",
+      "date": "2026-11-08",
+      "title": "Results everywhere",
+      "summary": "Results."
+    }
+  ],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.32",
+      "status": "next",
+      "title": "Pets, taming and more registries",
+      "summary": "Kiln makes pets and taming possible for mods, and adds registries for creatures, spells, buffs, perks, stations, skills, world rules, limits and loot."
+    }
+  ]
+}

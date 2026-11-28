@@ -390,6 +390,59 @@ pub fn lint_text(path: &Path, text: &str, opts: &LintOptions) -> LintReport {
     l.finish(Some(&[me]))
 }
 
+thread_local! {
+    /// Set while [`lint_isolated`] runs on this thread: the rules that would read a file around the linted text
+    /// (referenced files, the mod's sources and DLLs, translations, a git work tree) read nothing.
+    static ISOLATED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True while [`lint_isolated`] runs on this thread.
+pub(crate) fn isolated() -> bool {
+    ISOLATED.with(|c| c.get())
+}
+
+struct IsolatedGuard(bool);
+
+impl Drop for IsolatedGuard {
+    fn drop(&mut self) {
+        let was = self.0;
+        ISOLATED.with(|c| c.set(was));
+    }
+}
+
+/// The kinds of file a mod folder reads (linted in a mod of their own by [`lint_isolated`]); the rest are linted alone.
+const MOD_KINDS: &[&str] = &["manifest", "native", "programs", "content", "skills", "quests", "blocks", "mod-values", "assets", "cook", "physics", "playerstates", "natives"];
+
+/// Lints one pasted text on its own (the MCP server's `kiln_validate`, docs/kiln/modding/mcp.md): `name` picks the
+/// schema as a path would (`kiln.mod.json`, `content/pack.json`, `blocks/spells.json`), and nothing but the text is
+/// read: no file of the disk (the name is never opened, nothing around it is looked at), no catalog, no profile. The
+/// parse, the schema and the rules over the file's own content run; the checks of files it names, of the mod's sources
+/// and DLLs, its translations and its git work tree are left out, and references to the game's data are not checked.
+pub fn lint_isolated(name: &str, text: &str, opts: &LintOptions) -> LintReport {
+    let _guard = IsolatedGuard(ISOLATED.with(|c| c.replace(true)));
+    let opts = LintOptions { catalog: None, no_catalog: true, profile: None, ..opts.clone() };
+    let path = PathBuf::from(name);
+    let mut overlay = HashMap::new();
+    overlay.insert(path.clone(), text.to_string());
+    let mut l = Linter::new(&opts, overlay);
+    let d = display(&path);
+    match schema_for(&path) {
+        Some(e) => {
+            if let Some(f) = l.load(&path, &e) {
+                if MOD_KINDS.contains(&e.kind.as_str()) {
+                    let root = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                    let id = if e.kind == "manifest" || e.kind == "native" { f.root.as_ref().and_then(|r| r.str_of("id")).map(str::to_string) } else { None };
+                    l.mods.push(LMod { display: display(&root), root, id, native: e.kind == "native", report: true, files: vec![f] });
+                } else {
+                    l.loose.push(f);
+                }
+            }
+        }
+        None => l.diag(Diagnostic::new(&d, codes::NOTHING, Span::default(), "kiln lint does not know this file (schema/schemas.json maps names to schemas)")),
+    }
+    l.finish(Some(&[d]))
+}
+
 /// Lints every enabled Kiln and native mod of a launcher profile together (cross-mod checks included).
 pub fn lint_profile(dirs: &crate::paths::DataDirs, profile_id: &str, opts: &LintOptions) -> crate::Result<LintReport> {
     let dirs_of = profile_mod_dirs(dirs, profile_id)?;

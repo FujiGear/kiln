@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "base": "https://frostdev.io/kiln/wiki/",
+  "assemblies": {
+    "Kiln.Combat": [
+      [
+        "player-rules",
+        "Player rules"
+      ]
+    ]
+  }
+}

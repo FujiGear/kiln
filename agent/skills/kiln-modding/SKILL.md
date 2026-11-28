@@ -27,6 +27,20 @@ Enshrouded is a trademark of Keen Games GmbH. Kiln is unofficial.
    - `clients`: `none` (vanilla players can join), `kiln` (players need Kiln; the server sends definitions), or `mod`
      (players need this mod, from a server modpack). A stated `kiln` or `mod` makes servers refuse vanilla clients.
 
+## Kiln MCP server
+
+Kiln has an MCP server with tools for this work: `kiln_api` (a type or member's signature, the mod API that added it, its
+capability rows), `kiln_search`, `kiln_examples`, `kiln_schema` and `kiln_validate` (kiln.mod.json, blocks, data packs),
+`kiln_capabilities`, `kiln_versions` (what an `apiVersion` or `kiln` range accepts), `kiln_explain_log`, `kiln_request_api`
+(drafts a request, posts nothing). Locally it also runs the `kiln` commands (`kiln_new`, `kiln_build`, `kiln_deploy`, ...).
+When it is connected, prefer it to grepping these references: its answers come from the release's data with links.
+
+- Claude Code: `claude mcp add --transport http kiln https://frostdev.io/kiln/mcp` (hosted, knowledge tools), or
+  `claude mcp add kiln -- kiln mcp` (local, every tool; `kiln` from the SDK on PATH).
+- Codex, Cursor and other clients: the URL `https://frostdev.io/kiln/mcp` (Streamable HTTP) or the command `kiln mcp` (stdio).
+
+The tools and their arguments: [references/mcp.md](references/mcp.md).
+
 ## Workflow
 
 1. **Scaffold**: `kiln new <template> <Name> --server <server>` (`kiln new --list`; or `dotnet new kiln-mod`). Never by hand.

@@ -1,0 +1,93 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "loot",
+  "typeName": "ItemLoot",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "doc": "How an item drops as random loot: its stack size and its rarities. One entry per item that can drop.",
+  "ids": {
+    "game": "game:<the item's stable name>",
+    "mod": "<mod id>:<the item's name>",
+    "rule": "A loot entry has the id of its item (items registry). An entry whose item has no name is game:item_<its 32-bit item id as 8 hex digits>."
+  },
+  "traits": {},
+  "fields": {
+    "stack": {
+      "type": "struct",
+      "applies": "now",
+      "doc": "The stack size of a drop.",
+      "fields": {
+        "min": {
+          "type": "int",
+          "min": 0,
+          "max": 65535,
+          "ops": "number",
+          "doc": "The smallest stack a drop has.",
+          "joinedClient": "serverOnly"
+        },
+        "max": {
+          "type": "int",
+          "min": 0,
+          "max": 65535,
+          "ops": "number",
+          "doc": "The largest stack a drop has.",
+          "joinedClient": "serverOnly"
+        },
+        "scalable": {
+          "type": "bool",
+          "ops": "set",
+          "doc": "The stack grows with the world's loot amount, up to maxScaled.",
+          "joinedClient": "serverOnly"
+        },
+        "maxScaled": {
+          "type": "int",
+          "min": 0,
+          "max": 65535,
+          "ops": "number",
+          "doc": "The largest stack a drop has with the world's loot amount applied (when scalable).",
+          "joinedClient": "serverOnly"
+        }
+      },
+      "typeName": "ItemLootStack"
+    },
+    "rarities": {
+      "type": "flags",
+      "values": [
+        "common",
+        "uncommon",
+        "rare",
+        "epic",
+        "legendary"
+      ],
+      "applies": "now",
+      "ops": "set",
+      "doc": "The rarities a drop may roll.",
+      "typeName": "RegistryRarities",
+      "joinedClient": "serverOnly"
+    },
+    "fixedRarity": {
+      "type": "enum",
+      "values": [
+        "none",
+        "common",
+        "uncommon",
+        "rare",
+        "epic",
+        "legendary"
+      ],
+      "applies": "now",
+      "ops": "set",
+      "doc": "A rarity every drop gets (none: rolled from rarities).",
+      "typeName": "ItemLootRarity",
+      "joinedClient": "serverOnly"
+    }
+  },
+  "entry": {
+    "add": false,
+    "remove": "disabled",
+    "removeDoc": "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."
+  },
+  "raw": "allowed"
+}
