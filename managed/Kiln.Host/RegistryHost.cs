@@ -215,8 +215,8 @@ internal sealed partial class ModManager
     }
 
     /// <summary>Start speed (dev.32 round 3): what a mod's GameStart OnRegistry can depend on, as one SHA-256: every input file of its
-    /// folder (its code included, by content; BootInputs' rules) and its configuration files (<c>&lt;configDir&gt;/&lt;id&gt;.json</c> and
-    /// <c>&lt;configDir&gt;/&lt;id&gt;/</c>, by their bytes). For a mod built for the Gate, equal fingerprints and equal other inputs (the
+    /// folder (its code included, by content; BootInputs' rules) and its configuration files (<c>&lt;configDir&gt;/&lt;id&gt;.json</c>, every
+    /// <c>&lt;configDir&gt;/&lt;id&gt;-*.json</c> (Config.Register's named and side files) and <c>&lt;configDir&gt;/&lt;id&gt;/</c>, by their bytes). For a mod built for the Gate, equal fingerprints and equal other inputs (the
     /// stage's plan cache key) let the stage take the edits the callback made at the earlier start instead of calling it again; an older
     /// build's callback runs at every start (stage.cpp plan_bypass). Null: an input could not be read (the callback runs).</summary>
     internal static string? InputsFingerprint(string id, string directory, string? dataDirectory, string? configDirectory)
@@ -231,6 +231,10 @@ internal sealed partial class ModManager
             {
                 var files = new List<string>();
                 if (File.Exists(Path.Combine(configDirectory, id + ".json"))) files.Add(Path.Combine(configDirectory, id + ".json"));
+                // review of G2: Config.Register's other files of the mod, <id>-<name>.json and <id>[-<name>]-server|-client.json (a server
+                // mod's usual file); another mod whose id starts "<id>-" adds its file here too, which only costs a miss
+                files.AddRange(Directory.EnumerateFiles(configDirectory, id + "-*.json", SearchOption.TopDirectoryOnly)
+                    .Where(f => Path.GetFileName(f).StartsWith(id + "-", StringComparison.Ordinal)));
                 if (Directory.Exists(Path.Combine(configDirectory, id)))
                     files.AddRange(Directory.EnumerateFiles(Path.Combine(configDirectory, id), "*", SearchOption.AllDirectories));
                 foreach (var f in files.Select(f => (Rel: Path.GetRelativePath(configDirectory, f).Replace('\\', '/'), Path: f)).OrderBy(f => f.Rel, StringComparer.Ordinal))

@@ -106,6 +106,20 @@ public sealed class GateGenerationTests
             Assert.NotEqual(b, c);
             File.WriteAllText(Path.Combine(mod, "content", "table.json"), "{}");  // a file the callback may read
             Assert.NotEqual(c, Fp());
+            // review of G2: every config file of the mod (Config.Register's <id>[-<name>][-server|-client].json), not only <id>.json:
+            // a server mod's OnRegistry reading its leveler-server.json was served the kept plan after the operator changed it
+            var d = Fp();
+            File.WriteAllText(Path.Combine(config, "leveler-server.json"), """{"rate": 4}""");
+            var e = Fp();
+            Assert.NotEqual(d, e);
+            File.WriteAllText(Path.Combine(config, "leveler-server.json"), """{"rate": 5}""");
+            var f = Fp();
+            Assert.NotEqual(e, f);
+            File.WriteAllText(Path.Combine(config, "leveler-tuning-client.json"), """{"x": 1}""");
+            Assert.NotEqual(f, Fp());
+            var g = Fp();
+            File.WriteAllText(Path.Combine(config, "levelerx.json"), """{"x": 1}""");  // another mod's id that only starts the same
+            Assert.Equal(g, Fp());
             var json = RegistryHost.OrderJson([("leveler", "1.0.0")], new HashSet<string>(StringComparer.Ordinal) { "leveler" }, null, null,
                 new Dictionary<string, string>(StringComparer.Ordinal) { ["leveler"] = a });
             Assert.Equal($$"""[{"mod":"leveler","version":"1.0.0","registry":true,"inputs":"{{a}}"}]""", json);

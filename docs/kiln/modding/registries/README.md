@@ -875,7 +875,7 @@ boot values, the same join part and the same `plans/<sha256>.json` as one that c
 |---|---|
 | the mods' registry edits | a data pack's `registry` section, a batch submitted before the stage, an edit refused before the stage, a mod's version, the load order, a mod added or removed |
 | the mods' generations | a mod built for the Gate (`"gate": 1`, a build with the current SDK), or one that no longer is: its edits compose above every older mod's |
-| a `GameStart` callback's code and inputs | a mod built for the Gate whose `OnRegistry` runs at `GameStart`: Kiln.Host's fingerprint of every input file of its folder (its code included, by content) and its configuration files (`<configDir>/<id>.json`, `<configDir>/<id>/`) |
+| a `GameStart` callback's code and inputs | a mod built for the Gate whose `OnRegistry` runs at `GameStart`: Kiln.Host's fingerprint of every input file of its folder (its code included, by content) and its configuration files (`<configDir>/<id>.json`, every `<configDir>/<id>-*.json`: `Config.Register`'s named and `-server`/`-client` files, and `<configDir>/<id>/`) |
 | the older paths | the boot documents below the registry (resource patches, base rules, front-end candidates: `gearRules`) |
 | the game data | any byte of any resource the stage's base was decoded from, a resource of a listed type added or removed (a game update, a ShroudForge or EML package), a value Kiln's hooks read from the game's code (`limits`: no resource holds it) |
 | the archive writer | the ShroudForge or EML packages its change journal names on the game's entries |
