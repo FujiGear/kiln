@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT
-// kiln.combat.speed's melee contact sampler, the part without the game (header-only; tests/speed_test.cpp). NOT BOUND
-// to the game in this release: Kiln.ActionSpeed's Status.MeleeSampling is false and capability combat.melee_sampling is
-// lowered. The sites it will use resolve in sigdb (combat-speed.json: speed/HandSlots, SlotToWorld, ColliderCreate,
-// ColliderMove, CastShape, ContactWriter, ImpactContacts, CollisionBackend; docs/re/action-speed.md).
+// kiln.combat.speed's melee contact sampler, the part without the game (header-only; tests/speed_test.cpp and
+// tests/sampler_test.cpp). Bound to the game by sampler_bind.h and action_speed.cpp since 0.2.0-dev.31.31 (sites 11-18,
+// sigdb combat-speed.json feature combat.melee_sampling; evidence docs/re/action-speed.md).
 //
 // What it decides, per melee impact collider and step, with fixed storage only (no allocation, a capped sample count):
 //  - which part of the impact's window this step covers: the step's sequence interval [lo, hi] (after the rate)
@@ -11,11 +10,13 @@
 //    or after it closed) samples, on its first sweep, the window from its start, from the hand's pose history;
 //  - when to sample: evenly over that interval, at most kMaxSamples, never fewer than one;
 //  - the pose at a sample time: from the actor's hand pose history (one pose per step), position and scale lerped,
-//    rotation slerped (estimated poses between measured frames);
+//    rotation slerped (estimated poses between measured frames), and the collider's pose as the hand's pose composed
+//    with the collider's offset in the hand's frame (so a blade swings round the hand, not along the chord);
 //  - which contacts to hand to the original impact: distinct targets not already in its stream (also as the reversed
 //    impact/target pair), within the stream's capacity, so block and repeat-hit rules apply as for the game's own.
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -93,6 +94,50 @@ inline Pose interpolate(const Pose& a, const Pose& b, float f) {
     return p;
 }
 
+// ---- frames: the collider's pose relative to its hand, and back ----
+inline void qmul(const float a[4], const float b[4], float out[4]) {  // Hamilton product a * b (x, y, z, w)
+    const double ax = a[0], ay = a[1], az = a[2], aw = a[3], bx = b[0], by = b[1], bz = b[2], bw = b[3];
+    double q[4] = {aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+                   aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz};
+    double n = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (!(n > 0)) n = 1;
+    for (int i = 0; i < 4; ++i) out[i] = static_cast<float>(q[i] / n);
+}
+inline void qrotate(const float q[4], const double v[3], double out[3]) {  // v rotated by the unit quaternion q
+    const double x = q[0], y = q[1], z = q[2], w = q[3];
+    const double tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
+    out[0] = v[0] + w * tx + (y * tz - z * ty);
+    out[1] = v[1] + w * ty + (z * tx - x * tz);
+    out[2] = v[2] + w * tz + (x * ty - y * tx);
+}
+// The pose of `child` in `parent`'s frame: position in the parent's rotated and scaled axes, rotation relative to the
+// parent's; the child's own scale is kept as it is.
+inline Pose relative(const Pose& parent, const Pose& child) {
+    Pose r;
+    const float inv[4] = {-parent.rot[0], -parent.rot[1], -parent.rot[2], parent.rot[3]};
+    const double d[3] = {child.pos[0] - parent.pos[0], child.pos[1] - parent.pos[1], child.pos[2] - parent.pos[2]};
+    qrotate(inv, d, r.pos);
+    for (int i = 0; i < 3; ++i) {
+        r.pos[i] = parent.scale[i] != 0 ? r.pos[i] / parent.scale[i] : r.pos[i];
+        r.scale[i] = child.scale[i];
+    }
+    qmul(inv, child.rot, r.rot);
+    return r;
+}
+// The inverse of relative(): `local` placed in `parent`'s frame.
+inline Pose compose(const Pose& parent, const Pose& local) {
+    Pose r;
+    const double s[3] = {local.pos[0] * parent.scale[0], local.pos[1] * parent.scale[1], local.pos[2] * parent.scale[2]};
+    qrotate(parent.rot, s, r.pos);
+    for (int i = 0; i < 3; ++i) r.pos[i] += parent.pos[i], r.scale[i] = local.scale[i];
+    qmul(parent.rot, local.rot, r.rot);
+    return r;
+}
+inline double distance(const Pose& a, const Pose& b) {
+    const double dx = a.pos[0] - b.pos[0], dy = a.pos[1] - b.pos[1], dz = a.pos[2] - b.pos[2];
+    return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
 // One actor's measured hand poses, one per step, keyed by the step's sequence time (fixed ring, no allocation).
 class PoseHistory {
 public:
@@ -107,6 +152,7 @@ public:
         pose_[i] = p;
     }
     uint32_t size() const { return count_; }
+    int64_t latest() const { return count_ ? at_[(head_ + count_ - 1) % kHistory] : 0; }  // the newest pose's time
     // The pose at `time`: interpolated between the two measured poses around it, the nearest one outside them.
     bool at(int64_t time, Pose* out) const {
         if (!count_) return false;
@@ -132,12 +178,26 @@ private:
 };
 
 // ---- contacts ----
-// The fields of a CollisionEvent (0x40 bytes) the merge reads (the author's layout; checked again when it is bound).
+// A keen::ecs::CollisionEvent (0x40 bytes, reflected on both builds: entityA +0, entityB +4, queryId +8, position
+// +0x0C, normal +0x18, colliderFlagsB +0x34): the fields the merge reads, and the whole record it appends.
+constexpr uint32_t kEventSize = 0x40;
 struct Contact {
     uint32_t impact = 0, target = 0, query = 0;
     float pos[3] = {0, 0, 0}, normal[3] = {0, 0, 0};
     uint32_t target_flags = 0;
+    uint8_t raw[kEventSize] = {};  // the record as the game wrote it (empty for contacts made up by tests)
 };
+inline Contact contact_of(const uint8_t* rec) {
+    Contact c;
+    std::memcpy(c.raw, rec, kEventSize);
+    std::memcpy(&c.impact, rec + 0, 4);
+    std::memcpy(&c.target, rec + 4, 4);
+    std::memcpy(&c.query, rec + 8, 4);
+    std::memcpy(c.pos, rec + 0x0C, 12);
+    std::memcpy(c.normal, rec + 0x18, 12);
+    std::memcpy(&c.target_flags, rec + 0x34, 4);
+    return c;
+}
 
 inline bool same_pair(const Contact& a, uint32_t impact, uint32_t target) {
     return (a.impact == impact && a.target == target) || (a.impact == target && a.target == impact);
@@ -160,18 +220,29 @@ inline uint32_t merge(Contact* stream, uint32_t* count, uint32_t capacity, const
     return added;
 }
 
-// Contacts a cast found for one impact this step, kept until the impact's preparation takes them (fixed storage).
+// Contacts a cast found for one impact, kept until the impact's preparation takes them (fixed storage).
+// Threads: add runs in sequence_event_collider, take in impact_prepare. The two never overlap (the first writes the
+// ColliderSystem, the second reads it, so the scheduler orders them), but impact_prepare runs its slices in parallel on
+// workers: take on different impacts at once is safe (atomic keys and counts; a slot is only touched by its impact).
 class Pending {
 public:
     static constexpr uint32_t kImpacts = 64, kPerImpact = 16;
-    // false: no room (the contact is dropped; the game's own contacts still count)
-    bool add(const Contact& c) {
+    static constexpr uint32_t kStaleMs = 1000;  // an impact whose preparation never came (it ended): its slot is reused
+    // false: no room (the contact is dropped; the game's own contacts still count). now_ms: 0 = never reuse a slot.
+    // *fresh (optional): the contact was new (not already there).
+    bool add(const Contact& c, uint32_t now_ms = 0, bool* fresh = nullptr) {
+        if (fresh) *fresh = false;
         Slot* s = find(c.impact);
-        if (!s) s = claim(c.impact);
-        if (!s || s->n >= kPerImpact) return false;
-        for (uint32_t i = 0; i < s->n; ++i)
+        if (!s) s = claim(c.impact, now_ms);
+        if (!s) return false;
+        const uint32_t n = s->n.load(std::memory_order_relaxed);
+        for (uint32_t i = 0; i < n; ++i)
             if (same_pair(s->c[i], c.impact, c.target)) return true;  // already there
-        s->c[s->n++] = c;
+        if (n >= kPerImpact) return false;
+        if (fresh) *fresh = true;
+        s->c[n] = c;
+        s->stamp.store(now_ms, std::memory_order_relaxed);
+        s->n.store(n + 1, std::memory_order_release);
         return true;
     }
     // Hands the impact's contacts to `fn(const Contact*, uint32_t)` and forgets them.
@@ -179,32 +250,58 @@ public:
     void take(uint32_t impact, Fn&& fn) {
         Slot* s = find(impact);
         if (!s) return;
-        fn(static_cast<const Contact*>(s->c), s->n);
-        s->impact = 0, s->n = 0;
+        const uint32_t n = s->n.load(std::memory_order_acquire);
+        fn(static_cast<const Contact*>(s->c), n);
+        s->n.store(0, std::memory_order_relaxed);
+        s->impact.store(0, std::memory_order_release);
+    }
+    bool has(uint32_t impact) const {
+        if (!impact) return false;
+        for (const Slot& s : slots_)
+            if (s.impact.load(std::memory_order_acquire) == impact) return true;
+        return false;
     }
     uint32_t impacts() const {
         uint32_t n = 0;
-        for (const Slot& s : slots_) n += s.impact != 0;
+        for (const Slot& s : slots_) n += s.impact.load(std::memory_order_relaxed) != 0;
         return n;
     }
     void clear() {
-        for (Slot& s : slots_) s.impact = 0, s.n = 0;
+        for (Slot& s : slots_) s.n.store(0, std::memory_order_relaxed), s.impact.store(0, std::memory_order_release);
     }
 
 private:
     struct Slot {
-        uint32_t impact = 0, n = 0;
+        std::atomic<uint32_t> impact{0}, n{0}, stamp{0};
         Contact c[kPerImpact];
     };
     Slot* find(uint32_t impact) {
-        for (Slot& s : slots_)
-            if (s.impact == impact) return &s;
-        return nullptr;
-    }
-    Slot* claim(uint32_t impact) {
         if (!impact) return nullptr;
         for (Slot& s : slots_)
-            if (!s.impact) return s.impact = impact, s.n = 0, &s;
+            if (s.impact.load(std::memory_order_acquire) == impact) return &s;
+        return nullptr;
+    }
+    Slot* claim(uint32_t impact, uint32_t now_ms) {
+        if (!impact) return nullptr;
+        for (Slot& s : slots_) {
+            uint32_t free = 0;
+            if (s.impact.load(std::memory_order_relaxed) == 0 &&
+                s.impact.compare_exchange_strong(free, impact, std::memory_order_acq_rel)) {
+                s.n.store(0, std::memory_order_relaxed);
+                s.stamp.store(now_ms, std::memory_order_relaxed);
+                return &s;
+            }
+        }
+        if (!now_ms) return nullptr;
+        for (Slot& s : slots_) {
+            uint32_t old = s.impact.load(std::memory_order_acquire);
+            if (old && now_ms - s.stamp.load(std::memory_order_relaxed) > kStaleMs &&
+                s.impact.compare_exchange_strong(old, impact, std::memory_order_acq_rel)) {
+                s.n.store(0, std::memory_order_relaxed);
+                s.stamp.store(now_ms, std::memory_order_relaxed);
+                return &s;
+            }
+        }
         return nullptr;
     }
     Slot slots_[kImpacts];

@@ -218,6 +218,28 @@ static void sequence_hook() {
         seq_clock(f.r, s.L, s.env(kAuthority, kProgSim), s.counters);
         CHECK(f.elapsed == 66'666'666);
     }
+    // what the clock reports to the melee sampler: the step's sequence interval after the rate and the action's ids
+    {
+        const float m[3] = {3.0f, 1.0f, 1.0f};
+        CHECK(w.rates.set(m, nullptr, 0, &any) && w.rates.melee_fast());
+        SeqFrame f(3, kPrimary, 0xAA);
+        const int64_t now = 500'000'000;
+        const uint32_t id = 0xABCD;
+        const uint8_t sub = 2;
+        std::memcpy(f.seq + 0x180, &now, 8);
+        std::memcpy(f.seq + 0x0, &id, 4);
+        std::memcpy(f.seq + 0x170, &sub, 1);
+        SeqSeen seen;
+        seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters, &seen);
+        CHECK(seen.entity == 3 && seen.kind == KILN_ACTION_MELEE && seen.rate == 3.0f && seen.seq == 0xABCD && seen.sub == 2);
+        CHECK(seen.before == now && seen.after == now + 99'999'999 && f.elapsed == 99'999'999);
+        SeqSeen tool;
+        SeqFrame g(9, kToolTrigger, 0xCC);  // a tool swing at 1x: nothing for the sampler
+        seq_clock(g.r, w.L, w.env(kAuthority, kProgSim), w.counters, &tool);
+        CHECK(tool.kind == kNone);
+        const float slow[3] = {2.0f, 5.0f, 5.0f};
+        CHECK(w.rates.set(slow, nullptr, 0, &any) && !w.rates.melee_fast());  // 2.0 is not above MeleeSamplingAbove
+    }
     // a bow shot needs the actor's ranged weapon type to be a bow
     {
         const float b[3] = {1.0f, 3.0f, 1.0f};
