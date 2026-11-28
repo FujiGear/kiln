@@ -618,6 +618,17 @@
         "order": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
+        },
+        "fields": {
+          "type": "object",
+          "description": "0.2.0-dev.32: the same values grouped by Kiln field (\"<registry>.<field>\", list indexes left out): one SHA-256 each over that field's entries and values, so a join whose values differ names the registry and field (handshake property kiln.registry.boot.fields). Absent from older writers.",
+          "propertyNames": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9]*\\.[a-zA-Z0-9.]+$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
         }
       }
     }

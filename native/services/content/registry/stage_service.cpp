@@ -52,6 +52,8 @@
 namespace kc {
 bool eml_live_generation(std::string* hex, std::string* why);  // gamedata_bootview_eml.cpp
 }
+// This DLL's Kiln build (native/cmake/kiln_build_stamp.cpp, compiled into every kiln_service DLL): version + "+<date>.<git>".
+extern "C" const char* KILN_CALL kiln_build_stamp(void);
 
 namespace kc::registry::stage {
 
@@ -344,6 +346,7 @@ Env make_env() {
     e.owner_gone = &registry_live_owner_gone;
     e.pid = GetCurrentProcessId();
     e.now = &utc_now;
+    e.build = kiln_build_stamp();  // this DLL's own build (cmake/kiln_build_stamp.cpp): part of the plan cache's key
     {
         const registry::ArchiveBase a = archive_writer();
         e.writer = a.writer;
@@ -864,7 +867,8 @@ void bind_service() {
             // Retain owned documents, never the callback's stack reference.
             Runner::OldWritesFn old;
             if (!docs.empty()) old = [docs, front_ids](model::Model& model) { return boothook::old_writes(docs, model, &front_ids); };
-            return runner().run(old, freeze, fronts);
+            // the documents' identity: the plan cache (plan_cache.h) keys a start with old paths by it
+            return runner().run(old, freeze, fronts, docs.empty() ? std::string() : boothook::docs_key(docs, front_ids));
         },
         &boothook::write, [](const std::vector<BootOutcome>& o) { runner().finish(o, std::exchange(applied_fronts(), {})); },
         [](const BootResource& rb, std::vector<BootOutcome>* outcomes, std::vector<std::string>* notes) {

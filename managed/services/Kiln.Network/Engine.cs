@@ -187,7 +187,7 @@ internal static class NetEngine
         lock (Lock) Properties[key] = (provider, owner);
     }
 
-    private static Dictionary<string, string> PropertyValues()
+    private static Dictionary<string, string> PropertyValues(bool hello = false)
     {
         KeyValuePair<string, (Func<string> Provider, ModContext? Owner)>[] list;
         lock (Lock) list = Properties.ToArray();
@@ -200,7 +200,7 @@ internal static class NetEngine
         foreach (var (k, v) in WorldTablesGate.Properties()) d[k] = v;
         foreach (var (k, v) in PlayerGraphGate.Properties()) d[k] = v;
         foreach (var (k, v) in NpcBodyGate.Properties()) d[k] = v;
-        foreach (var (k, v) in BootGate.Properties()) d[k] = v;  // nothing without a boot generation
+        foreach (var (k, v) in BootGate.Properties(hello)) d[k] = v;  // nothing without a boot generation
         return d;
     }
 
@@ -927,9 +927,37 @@ internal static class NetEngine
     {
         var chans = AllChannels().Select(c => new Wire.ChannelEntry(0, c.Name, c.Version, c.Required)).ToList();
         var hello = new Wire.Hello(Wire.Protocol, Game.KilnVersion, (uint)Environment.TickCount, LocalMods(client: true), chans,
-            PropertyValues());
-        var rc = SendFrame(NetNative.PeerServer, Wire.EncodeHello(hello), link);
+            PropertyValues(hello: true));
+        var rc = SendFrame(NetNative.PeerServer, HelloFrame(hello, MaxFrameBytes), link);
         if (!update) Log(LogLevel.Info, $"handshake: hello #{link.HelloAttempts + 1} to the server ({hello.Mods.Count} mod(s), {chans.Count} channel(s)), rc {rc}");
+    }
+
+    private static int _helloCutLogged;
+
+    /// <summary>The HELLO's frame within <paramref name="max"/> bytes. A HELLO is one frame (kiln.net refuses one over its max frame,
+    /// and a client whose HELLO never arrives takes the server for a vanilla one). The registry part's fields
+    /// (<see cref="BootGate.RegistryFieldsKey"/>, 0.2.0-dev.32) only name the fields of a values difference: a HELLO they would push
+    /// past the frame carries as many as fit (the count still says how many there are), or none. Nothing else is cut here.</summary>
+    internal static byte[] HelloFrame(Wire.Hello hello, int max)
+    {
+        var frame = Wire.EncodeHello(hello);
+        if (frame.Length <= max || !hello.Properties.TryGetValue(BootGate.RegistryFieldsKey, out var fields)) return frame;
+        var props = new Dictionary<string, string>(hello.Properties, StringComparer.Ordinal);
+        props.Remove(BootGate.RegistryFieldsKey);
+        var without = Wire.EncodeHello(hello with { Properties = props });
+        // the property's key, two length prefixes and a property count that may take one more byte
+        var room = max - without.Length - BootGate.RegistryFieldsKey.Length - 2 - 3 - 1;
+        var result = without;
+        if (BootGate.CutRegistryFields(fields, room) is { } cut)
+        {
+            props[BootGate.RegistryFieldsKey] = cut;
+            var fitted = Wire.EncodeHello(hello with { Properties = props });
+            if (fitted.Length <= max) result = fitted;
+        }
+        if (Interlocked.Exchange(ref _helloCutLogged, 1) == 0)
+            Log(LogLevel.Info, $"handshake: the hello would be {frame.Length} bytes, over the {max}-byte frame: the registry part's field names " +
+                (result == without ? "are left out" : "are cut to fit") + " (a values difference is still refused or warned; it may name fewer fields)");
+        return result;
     }
 
     private static void ClientFrame(Wire.Type type, ReadOnlySpan<byte> frame)

@@ -4,11 +4,13 @@
 #include "boot_hooks.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
 
 #include "../gamedata.h"
+#include "../../../core/src/services/boot_gamedata.h"
 #include "model.h"
 
 namespace kc::registry::boothook {
@@ -437,5 +439,26 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
     return written;
 }
 
+std::string docs_key(const std::vector<OldDoc>& docs, const std::set<std::string>& fronts) {
+    try {
+        json a = json::array();
+        for (const OldDoc& d : docs) {
+            char key[64];
+            std::string guid;
+            for (const uint8_t b : d.res.guid) {
+                std::snprintf(key, sizeof key, "%02x", b);
+                guid += key;
+            }
+            std::snprintf(key, sizeof key, "/%08x/%u", static_cast<unsigned>(d.res.type), static_cast<unsigned>(d.res.part));
+            json sets = json::array(), lists = json::array();
+            for (const auto& [path, value] : d.sets) sets.push_back({path, value});
+            for (const OldDoc::List& l : d.lists) lists.push_back({std::string(1, l.op), l.path, l.values});
+            a.push_back({d.mod, d.key, guid + key, d.type, sets, lists});
+        }
+        return kiln::boot_gd::hex_of(kiln::boot_gd::sha256("kiln-old-docs 1\n" + a.dump() + "\n" + json(fronts).dump()));
+    } catch (const std::exception&) {
+        return {};  // a text that is not UTF-8: no identity (the start composes)
+    }
+}
 
 }  // namespace kc::registry::boothook
