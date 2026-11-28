@@ -101,6 +101,31 @@ public sealed class SettingsBoundsTests : ModsFixture
     }
 
     [Fact]
+    public void A_SET_mod_s_widened_bounds_are_kiln_set_s_to_submit_never_the_Host_s()
+    {
+        // SET-NOLIMITS: kiln.settings keeps a SET mod's widenings in the file's "set" section, by folder; kiln-set submits them at
+        // the next start as that SET mod's layer. The Host submits only the Kiln mods' ("mods"): a SET mod named like an installed
+        // Kiln mod gets no Host batch, and a SET mod is never named as a Kiln mod that is not installed.
+        InstallHello();
+        var file = Path.Combine(Root, "settings-bounds.json");
+        File.WriteAllText(file, """
+            {"format": 1, "about": "x", "mods": {"hello": {"enemyDamageFactor.max": 8}},
+             "set": {"hello": {"bossDamageFactor.max": 9}, "myheal": {"enemyDamageFactor.max": 7}}}
+            """);
+        using var native = new FakeRegistry { Phase = 0 };
+        using var manager = NewManager(native.Host, new ModManagerOptions
+        {
+            KilnVersion = native.Host.Version, HasFeature = native.Host.HasFeature, SettingsBoundsFile = file,
+        });
+        manager.PrepareRegistry(100);
+        var (_, ir) = Assert.Single(native.StageBatches);
+        var edits = JsonNode.Parse(ir)!["edits"]!.AsArray();
+        Assert.Equal("enemyDamageFactor.max", Assert.Single(edits)!["field"]!.GetValue<string>());  // the Kiln mod's own row only
+        Assert.False(native.Host.Has("myheal"), native.Host.Dump());
+        Assert.False(native.Host.Has("left out"), native.Host.Dump());
+    }
+
+    [Fact]
     public void No_file_submits_nothing()
     {
         InstallHello();
