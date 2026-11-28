@@ -41,6 +41,19 @@ public sealed class TamingViewTests
     }
 
     [Fact]
+    public void A_mod_cannot_clear_costs_or_attempts_in_the_shared_owner_view()
+    {
+        var bytes = TamingViewCodec.Write(new TamingOwnerView(1, 5, 2, [Sample()]));
+        var view = TamingViewCodec.Read(bytes, out _)!;
+        var attempt = Assert.Single(view.Attempts);
+        if (attempt.Spent is ICollection<TamingCostView> spent)
+            Assert.Throws<NotSupportedException>(() => spent.Clear());
+        if (view.Attempts is ICollection<TamingAttemptView> attempts)
+            Assert.Throws<NotSupportedException>(() => attempts.Clear());
+        Assert.Single(Assert.Single(view.Attempts).Spent);
+    }
+
+    [Fact]
     public void The_client_keeps_the_newest_snapshot_of_one_session_and_goes_stale_without_a_keepalive()
     {
         var c = new TamingViewCache();

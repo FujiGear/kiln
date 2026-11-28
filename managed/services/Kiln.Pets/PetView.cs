@@ -210,7 +210,7 @@ internal static class PetViewCodec
                 });
             }
             if (!r.End) { error = "trailing bytes"; return null; }
-            return new PetOwnerView(epoch, session, seq, list);
+            return new PetOwnerView(epoch, session, seq, list.AsReadOnly());
         }
         catch (FormatException e)
         {

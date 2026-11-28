@@ -48,6 +48,16 @@ public sealed class ViewTests : IDisposable
     }
 
     [Fact]
+    public void A_mod_cannot_clear_the_shared_owner_view()
+    {
+        var bytes = PetViewCodec.Write(View(1, 77, Entry(1)));
+        var view = PetViewCodec.Read(bytes, out _)!;
+        if (view.Entries is ICollection<PetViewEntry> entries)
+            Assert.Throws<NotSupportedException>(() => entries.Clear());
+        Assert.Single(view.Entries);
+    }
+
+    [Fact]
     public void Malformed_or_oversized_messages_are_refused()
     {
         var good = PetViewCodec.Write(View(1, 77, Entry(1)));

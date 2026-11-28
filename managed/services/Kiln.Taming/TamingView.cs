@@ -168,11 +168,11 @@ internal static class TamingViewCodec
                 list.Add(new TamingAttemptView
                 {
                     Attempt = new TameAttemptId(attempt), Definition = def, State = (TamingState)state, CompletedSteps = done, TotalSteps = total, NextStep = next,
-                    Revision = revision, StepChallenge = challenge, TimeLeft = TimeSpan.FromSeconds(left), Target = target, HeldRefunds = held, Spent = spent,
+                    Revision = revision, StepChallenge = challenge, TimeLeft = TimeSpan.FromSeconds(left), Target = target, HeldRefunds = held, Spent = spent.AsReadOnly(),
                 });
             }
             if (!r.End) { error = "trailing bytes"; return null; }
-            return new TamingOwnerView(epoch, session, seq, list);
+            return new TamingOwnerView(epoch, session, seq, list.AsReadOnly());
         }
         catch (FormatException e)
         {
