@@ -1,4 +1,8 @@
 #nullable enable
+Kiln.ActionKind
+Kiln.ActionKind.Bow = 1 -> Kiln.ActionKind
+Kiln.ActionKind.Melee = 0 -> Kiln.ActionKind
+Kiln.ActionKind.Tool = 2 -> Kiln.ActionKind
 Kiln.AdvancedApiAttribute
 Kiln.AdvancedApiAttribute.AdvancedApiAttribute() -> void
 Kiln.AnyThreadAttribute
@@ -1417,7 +1421,7 @@ const Kiln.Events.MaxDepth = 32 -> int
 const Kiln.Events.MaxFaults = 5 -> int
 const Kiln.ModLocale.Fallback = "en" -> string!
 const Kiln.ModLocale.MaxFileBytes = 1048576 -> int
-const Kiln.Mods.ApiVersion = "0.2.26" -> string!
+const Kiln.Mods.ApiVersion = "0.2.28" -> string!
 const Kiln.Pacing.ServerIdleWaitNs = 40000000 -> long
 const Kiln.Pacing.ServerMaxWaitNs = 1000000000 -> long
 const Kiln.Pacing.ServerMinWaitNs = 100000 -> long
