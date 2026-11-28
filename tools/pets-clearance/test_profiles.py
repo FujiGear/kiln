@@ -522,10 +522,10 @@ LOW_PAIRS = [(h, v) for h in (0, 0.5) for v in (1, 1.5, 2)]
 
 
 def finds(f, pair):
-    """kiln.queries as the lab measured it: HorizontalSpace 0.5 finds gaps of 1.5 m or more, 1 and 2 only the 5 m control,
-    0 every gap (the game's own value for most bodies: no space asked); VerticalSpace v finds headroom of at least v."""
+    """kiln.queries as the lab measured it: HorizontalSpace 0 finds gaps of 1 m or more (never 0.5 m: PETS-4's session 1),
+    0.5 gaps of 1.5 m or more, 1 and 2 only the 5 m control; VerticalSpace v finds headroom of at least v."""
     h, v = pair
-    need = {0: 0, 0.5: 1.5}.get(h, 5)
+    need = {0: 1, 0.5: 1.5}.get(h, 5)
     return f["gap"] >= need and (f["headroom"] is None or f["headroom"] >= v)
 
 
@@ -558,7 +558,8 @@ class LowCourse(unittest.TestCase):
     def test_a_cat_gets_horizontal_0_and_vertical_1_on_the_low_course(self):
         (key, d), = prof.decide(prof.load_records(low_records(low_sweep("game:cat", CAT)))).items()
         self.assertEqual(d["chosen"], (0, 1))
-        self.assertIn("corridor-w0.5-h1", d["pairs"][(0, 1)]["passed"])
+        self.assertIn("corridor-w1-h1", d["pairs"][(0, 1)]["passed"])
+        self.assertIn("corridor-w0.5-h3", d["pairs"][(0, 1)]["refused"])
         self.assertIn("corridor-w2-h0.5", d["pairs"][(0, 1)]["refused"])
 
     def test_without_the_half_metre_ceiling_vertical_1_does_not_vouch(self):
@@ -568,14 +569,24 @@ class LowCourse(unittest.TestCase):
         self.assertIn("0.5 m headroom unmeasured", d["pairs"][(0, 1)]["unmeasured"])
         self.assertEqual(d["chosen"], (0, 1.5))
 
-    def test_a_dog_gets_vertical_1_5_and_a_one_metre_beast_never_horizontal_0(self):
-        result = prof.decide(prof.load_records(low_records(low_sweep("game:dog", DOG), low_sweep("game:beast", BEAST))))
-        self.assertEqual(result[("game:dog", 1.0, GAME)]["chosen"], (0, 1.5))
-        self.assertFalse(result[("game:dog", 1.0, GAME)]["pairs"][(0, 1)]["passes"])   # 1.2 m tall under 1 m
-        beast = result[("game:beast", 1.0, GAME)]
-        self.assertFalse(beast["pairs"][(0, 1.5)]["passes"])                           # 1 m wide through 0.5 m
-        self.assertIn("corridor-w0.5-h3", beast["pairs"][(0, 2)]["failed"])
-        self.assertEqual(beast["chosen"][0], 0.5)
+    def test_a_dog_gets_vertical_1_5(self):
+        (key, d), = prof.decide(prof.load_records(low_records(low_sweep("game:dog", DOG)))).items()
+        self.assertEqual(d["chosen"], (0, 1.5))
+        self.assertFalse(d["pairs"][(0, 1)]["passes"])   # 1.2 m tall under 1 m
+
+    def test_a_one_metre_body_vouches_for_horizontal_0_and_its_walk_through_the_one_metre_gap_decides(self):
+        """HorizontalSpace 0 refuses the 0.5 m gap, the only whole-cell gap narrower than a 1 m body, so 0 vouches for it;
+        the 1 m corridor then passes only when the body went through it without its collider meeting a wall."""
+        (key, d), = prof.decide(prof.load_records(low_records(low_sweep("game:beast", BEAST)))).items()
+        self.assertIsNone(d["pairs"][(0, 2)]["unmeasured"])
+        self.assertEqual(d["chosen"][0], 0)
+        drift = low_sweep("game:beast", BEAST)
+        for r in drift:   # 0.2 m off the 1 m corridor's centre line: 0.3 m from a wall with a 0.5 m radius
+            if r["kind"] == "walk" and r["fixture"].startswith("corridor-w1-"):
+                r["trace"] = [[t, x + 0.2, y, z] for t, x, y, z in r["trace"]]
+        (key, d), = prof.decide(prof.load_records(low_records(drift))).items()
+        self.assertIn("corridor-w1-h3", d["pairs"][(0, 2)]["failed"])
+        self.assertEqual(d["chosen"][0], 0.5)
 
 
 class BestCommonPair(unittest.TestCase):
@@ -585,7 +596,7 @@ class BestCommonPair(unittest.TestCase):
     best pair that passes and vouches for every calibrated creature of the body (when they agree, the pair they chose)."""
 
     def test_one_creature_short_of_the_best_pair_gives_the_body_the_best_pair_they_all_pass(self):
-        flaky = low_sweep("game:c3", CAT, flake=lambda name, pair: name == "corridor-w0.5-h1" and pair == (0, 1))
+        flaky = low_sweep("game:c3", CAT, flake=lambda name, pair: name == "corridor-w1-h1" and pair == (0, 1))
         result = prof.decide(prof.load_records(low_records(low_sweep("game:c1", CAT), low_sweep("game:c2", CAT), flaky)))
         self.assertEqual(result[("game:c1", 1.0, GAME)]["chosen"], (0, 1))
         self.assertEqual(result[("game:c3", 1.0, GAME)]["chosen"], (0, 1.5))   # the most fixtures walked without 0/1
