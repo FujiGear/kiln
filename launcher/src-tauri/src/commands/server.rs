@@ -147,6 +147,34 @@ pub async fn server_mods_sync(app: AppHandle, server_id: String, mods: Vec<Libra
     }))
 }
 
+/// A drop on the server's Mods page, step 1 (kiln_manage::server::add::plan_paths): imports the dropped files into the
+/// Library and says where each mod would go in the server folder. Nothing in the server changes.
+#[tauri::command]
+pub async fn server_mods_plan(app: AppHandle, server_id: String, paths: Vec<String>) -> Result<TaskId, Error> {
+    if paths.is_empty() {
+        return Err(Error::invalid("Nothing to add."));
+    }
+    let title = match paths.as_slice() {
+        [one] => format!("Read {}", std::path::Path::new(one).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| one.clone())),
+        many => format!("Read {} items", many.len()),
+    };
+    let paths: Vec<std::path::PathBuf> = paths.into_iter().map(std::path::PathBuf::from).collect();
+    Ok(spawn_task(&app, "server_mods_plan", title, move |p| {
+        let inst = instance::get(&server_id)?;
+        to_value(kiln_manage::server::add::plan_paths(&dirs()?, &inst, &paths, p)?)
+    }))
+}
+
+/// Step 2: installs the confirmed Library entries into the server folder (kiln_manage::server::add::add); a running
+/// server takes its Kiln mods at once.
+#[tauri::command]
+pub async fn server_mods_add(app: AppHandle, server_id: String, entries: Vec<LibraryRef>) -> Result<TaskId, Error> {
+    Ok(spawn_task(&app, "server_mods_add", format!("Adding mods to {server_id}"), move |p| {
+        let inst = instance::get(&server_id)?;
+        to_value(kiln_manage::server::add::add(&dirs()?, &inst, &entries, p)?)
+    }))
+}
+
 #[tauri::command]
 pub async fn server_mod_enable(server_id: String, folder: String, enabled: bool) -> Result<(), Error> {
     blocking(move || kiln_manage::server::control::set_enabled(&instance::get(&server_id)?, &folder, enabled)).await

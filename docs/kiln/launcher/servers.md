@@ -149,6 +149,48 @@ local servers). It holds the shared admin session while the server runs.
   as a conflict and left alone. The copy is checked against the library entry's kdh1 first, staged next to the
   target, then swapped in (a `.disabled` flag is kept). A running server gets `mod_unload` before a removal,
   `mod_reload` after a change, `mod_load` for a new folder.
+  - **Add mods: drag and drop** (0.2.0-dev.31.next, Genshi; `pages/servers/ServerModsDrop.tsx`, `serverAddMods.ts`,
+    `kiln_manage::server::add`). Archives, folders and DLLs dropped anywhere on the page (or picked with "Add mods",
+    desktop app only) go to this server, not to the game: the page is marked `data-drop`, so the window's own drop
+    (which adds to the game's profile) leaves it alone, and the veil says "Drop to add, into <server>'s folder". The
+    Add mods dialog runs `server_mods_plan`: the Library's import and kind detection, the same as a window drop
+    (`library::import`; a modpack is left out: build the server's own on its Modpack page), then one row per mod
+    (kind and id; when one download holds a game copy and a dedicated-server copy, the server gets the server copy,
+    `library::side_fit`) with where it goes, relative to the server folder, and what happens:
+
+    | Kind | Goes to |
+    |---|---|
+    | Kiln | `kiln/mods/<id>` |
+    | native | `kiln/native/<id>` |
+    | EML | `kiln/eml/mods/<id>` |
+    | ShroudForge | ShroudForge's mods folder (`mods/<id>`, `sfi_routing`) |
+    | Shrouded Engine Tweaks | `shrouded_engine_tweaks/mods/<id>` |
+    | Enshwick, Flame, Shroudtopia | `mods/<id>` |
+    | Greeneye, shroudlink, Ember | `greeneye/<id>`, `shroudlink_mods/<id>`, `ember/mods/<id>` |
+    | a switched-off engine mod's update | `kiln/disabled/<kind>/<id>` (it stays off) |
+
+    `new`, `update` (the launcher's copy of another version: "Replaces 1.1.0"; a switched-off copy stays off), `same`
+    (this exact copy is there), or `refused` with the reason: made for the game client only (the manifest's side
+    `client`; a DLL dropped without a native.json counts as one), a package for Enshrouded ModLoader (client only), a
+    Kiln plugin DLL or an EMF mod (not placed on servers from here), an XHL companion (a profile places those), a
+    folder put there by hand with that name, another mod's folder, or an engine folder changed on the server.
+    Nothing in the server folder changes until Install.
+  - While the server runs, each mod that goes in says how the server takes it (`live`): `hot`, a Kiln mod, loaded
+    now (`mod_load`, or `mod_reload` for an update); `restart`, a new native mod, placed now and loaded at the next
+    start (the result's toast has Restart); `stop`, an engine mod (engine plugins read their files directly) or a
+    native mod's update (its DLL is loaded), which must not change while the server runs. With a `stop` mod the
+    install is one flow, as a running server's Kiln update is: stop, install (`server_mods_add`), start again (flow
+    kind `mods`, in the server's activity and the Recent list).
+  - `server_mods_add` installs the confirmed entries with the copy, checks and markers of Sync from the library
+    (`control::sync_add`: sync without its removals, so nothing else in the folder changes), after checking the plan
+    again: one refused entry, or a `stop` entry while the server runs, refuses the whole list and nothing is written.
+  - The player's own profile: a mod players need (`clients: "mod"`) is offered as "Also add <mod> to <profile>"
+    (on by default: players need it to join), and a client-only mod as "Add <mod> to <profile> instead" (off by
+    default). Both use `library_add_to_profile` on the game's active profile, with the drop's game copy
+    (`profileEntry`); without an active profile the dialog says to load one on Play.
+  - A remote server has no folder here: the page says so (its SSH host) and the drop changes nothing. With
+    Kilnwarden running there (the live mods list), "Open web panel" opens its panel, whose Mods page takes dropped
+    zips from Kilnwarden 0.1.5 on (staged for the next start); without it, copy the mods into its `kiln/mods` there.
 - **backups**: Kiln.Saves backups (`kiln/backups/<stamp>-<name>/`, made with the admin op `backup_create` while the
   server runs: consistent, right after a save) and kilnctl tarballs (`<backup_dir>/<id>-savegame-<stamp>.tar.gz`,
   savegame + kiln/data, made when the server is stopped or has no admin). Restore when stopped: the current save and
@@ -184,6 +226,10 @@ every topic; `false`: final, after admin_disconnect or an auth failure), `error 
   `server::tests::lab_instance_lifecycle` (create with reflink + SteamCMD, start, A2S, refusals while running, stop,
   settings edit, backup; run the test binary directly with `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, `KILN_DATA_DIR` pointing
   at scratch folders, since mise's cargo shim reads its trust store from `XDG_STATE_HOME`).
+- Drag and drop onto a server: `cargo test -p kiln-manage --features full --test server_add` (each kind into its server
+  folder, refusals, a running server's needs, a two-copy download, modpacks and remote servers), `bun test
+  unit/server-dragdrop.test.tsx` (the drop zone, the plan's rows and choices), `tests/server-dragdrop.spec.ts` (the page
+  on the mock).
 - `tools/nettest/kaptest.py --lab <lab>`: the server side of KAP/1 (37 checks), including every op over TCP against
   the file bridge.
 - Console and windowless starts: unit tests `server::console::`, `server::proton::`; ignored lab tests

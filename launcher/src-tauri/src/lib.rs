@@ -202,6 +202,8 @@ pub fn run() {
             commands::server::server_settings_set,
             commands::server::server_mods,
             commands::server::server_mods_sync,
+            commands::server::server_mods_plan,
+            commands::server::server_mods_add,
             commands::server::server_mod_enable,
             commands::server::server_backups,
             commands::server::server_backup_create,

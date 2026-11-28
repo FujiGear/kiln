@@ -143,6 +143,8 @@ pub const NAMES: &[&str] = &[
     "server_settings_set",
     "server_mods",
     "server_mods_sync",
+    "server_mods_plan",
+    "server_mods_add",
     "server_mod_enable",
     "server_backups",
     "server_backup_create",
