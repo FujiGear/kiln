@@ -268,6 +268,43 @@ class Checks(unittest.TestCase):
         bad["tick"]["config"] = "0x765574f2"  # programs only with the program form
         self.assertTrue(any("things.tick" in e and "programs is for" in e for e in self.run_check(bad, s, types).errors))
 
+    # TM2 (review of R2c): with an exe, each program a "program" row lists is read from the game's data beside it (the .kfc): its
+    # code must hold a Time variable bound to the mapped config id, or a game update that changed a listed program under the same
+    # GUID would keep the row's old meaning unseen (the proof round-trips one program; the reflection diff never sees code)
+    def test_with_an_exe_each_mapped_program_holds_its_time_variable(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["tick"] = {"type": "time", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        g1, g2 = "51a10f44-8a11-46e4-90a1-ff5abd0b8b9b", "11dc1506-843b-4034-8d54-6a17dfc9682a"
+        rows["tick"] = {"paths": ["configs", "ref"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live",
+                        "programs": {g1: "0x765574f2", g2: "0xe21b4b72"}}
+        T_TIME, T_FLOAT = rc.IMPACT_TIME_TYPE, 0xe89f7410
+
+        def check(programs):
+            tree = Tree(rows, s)
+            try:
+                db = rc.TypeDb.from_refl(types)
+                db.programs = programs  # the exe's program data: guid -> [(configId, variable type)], None: not in this build's data
+                return rc.check(tree.root, db).errors
+            finally:
+                tree.close()
+        good = {g1: [(0, T_FLOAT), (0x765574f2, T_TIME)], g2: [(0xe21b4b72, T_TIME)]}
+        self.assertEqual(check(lambda g: good.get(g)), [])
+        for name, progs, word in (
+                ("a program gone", {g1: good[g1]}, "not in this build's data"),
+                ("the config bound to a float", {g1: [(0x765574f2, T_FLOAT)], g2: good[g2]}, "no time value bound to 0x765574f2"),
+                ("the config unbound", {g1: [(0x11111111, T_TIME)], g2: good[g2]}, "no time value bound to 0x765574f2")):
+            errs = check(lambda g, p=progs: p.get(g))
+            self.assertTrue(any("things.tick" in e and word in e for e in errs), (name, errs))
+        # an exe whose game data cannot be read (no .kfc beside it) cannot vouch for the programs
+        errs = check(rc.NO_PROGRAM_DATA)
+        self.assertTrue(any("things.tick" in e and ".kfc" in e for e in errs), errs)
+        # without an exe (the committed sigdb types) there is no program data and nothing to check
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+
     # dev.32 J1c (items.gem.*): an impactConfig row names its config (a Kiln name, shown, program or 0x and 8 hex digits), and on a
     # build's reflection every config kind the producer and kilnctl name (scaled ones included) must hold its value in the
     # storage its kind says (a scaled whole-number config whose value became a float is another kind: its exactness rule)

@@ -70,6 +70,44 @@ CONFIG_KINDS = (
 )
 
 
+# The Impact VM's type hash of a Time variable (GLOAD/GSTORE take its nanoseconds as milliseconds; docs/re/abilities.md section 3)
+IMPACT_TIME_TYPE = 0xdfe4e404
+
+
+def NO_PROGRAM_DATA(_guid):
+    """TypeDb.programs of an exe whose game data (the .kfc beside it) cannot be read: no program can be vouched for."""
+    raise LookupError("no .kfc beside the exe")
+
+
+def program_reader(exe, dump):
+    """The Impact programs of the game data beside `exe` (its .kfc), decoded with the exe's own reflection: guid -> [(configId,
+    variable type hash)], or None for a program the data lacks. NO_PROGRAM_DATA when there is no readable .kfc."""
+    try:
+        from kfc import blob, refl  # noqa: E402 (tools/kfc on sys.path: TypeDb.from_exe)
+        from kfc.archive import Kfc, ResourceKey  # noqa: E402
+        # the game's own archive: a mod loader's patched one holds its mods' resources where the game's were (Kfc.unpatched)
+        archive = Kfc.unpatched(exe.parent) or Kfc(exe.parent)
+        types = refl.TypeDb(dump)
+        prog_t = types.get("keen::ImpactProgram")
+        if prog_t is None:
+            return NO_PROGRAM_DATA
+        dec = blob.Decoder(types)
+    except (OSError, ValueError, ImportError):
+        return NO_PROGRAM_DATA
+    cache = {}
+
+    def read(guid):
+        if guid not in cache:
+            key = ResourceKey(guid, prog_t["hash"], 0)
+            if not archive.has(key):
+                cache[guid] = None
+            else:
+                p = dec.decode(prog_t, archive.read(key))
+                cache[guid] = [(v["configId"]["value"], v["type"]["value"]) for v in p.get("dataLayout") or []]
+        return cache[guid]
+    return read
+
+
 def split_path(dotted):
     """A path's members: dots outside brackets split it."""
     parts, depth, cur = [], 0, ""
@@ -118,12 +156,19 @@ class TypeDb:
     def from_exe(cls, exe):
         sys.path.insert(0, str(HERE.parent / "kfc"))
         from kfc import refl  # noqa: E402
-        db = cls.from_refl(refl.extract(str(exe)))
+        dump = refl.extract(str(exe))
+        db = cls.from_refl(dump)
         db.exe_path = str(exe)
+        db.programs = program_reader(Path(exe), dump)
         return db
 
     exe_path = ""
     side = ""
+    # TM2 (review of R2c): with an exe, its game data's Impact programs: a program's GUID (guid_text) -> [(configId, the variable's
+    # Impact type hash)] of its data layout, or None when the build's data has no such program; NO_PROGRAM_DATA when the data
+    # beside the exe cannot be read; None (no exe) checks nothing
+    programs = None
+
 
     def hook_names(self, root):
         """The sigdb names of the hooks registries this exe resolves (its side's limits fragment), or None without an exe."""
@@ -480,6 +525,22 @@ def check_conv(db, q, conv, types, row, spec):
                         errs.append(f"{q}: programs maps a program's GUID (lower case) to a config id (0x and 8 hex digits): {g!r}: {cid!r}")
         elif progs is not None:
             errs.append(f"{q}: programs is for a row whose config is \"program\"")
+        # TM2 (review of R2c): each listed program, in this exe's game data, still holds a Time variable bound to the mapped id;
+        # a game update that rewrote a program under the same GUID would otherwise keep the row's old meaning unseen
+        if row.get("config") == "program" and isinstance(progs, dict) and db.programs is not None:
+            for g, cid in sorted(progs.items()):
+                if not isinstance(cid, str) or not CONFIG_ID.match(cid):
+                    continue
+                try:
+                    variables = db.programs(g)
+                except LookupError as e:
+                    errs.append(f"{q}: the program rows cannot be checked against this exe's game data ({e}): put the exe beside its .kfc")
+                    break
+                if variables is None:
+                    errs.append(f"{q}: the program {g} is not in this build's data: its row needs a Kiln update")
+                elif not any(c == int(cid, 16) and ty == IMPACT_TIME_TYPE for c, ty in variables):
+                    errs.append(f"{q}: the program {g} holds no time value bound to {cid} on this build (its tick interval moved): "
+                                "its row needs a Kiln update")
         config = row.get("config")
         if not isinstance(config, str) or not (config in CONFIG_NAMES or CONFIG_ID.match(config)):
             errs.append(f"{q}: an impactConfig row names its config: {', '.join(CONFIG_NAMES)} or its id (0x and 8 lower-case hex "
