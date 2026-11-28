@@ -105,8 +105,9 @@ public sealed record RegistryViewSnapshot(string View, RegistryId Id, IReadOnlyD
 
 /// <summary>The views of the running game: every registry (stable) and every other resource type (advanced), under Kiln
 /// names. Read-only; any thread (advanced reads wait for a data-pack application in progress: keep them off hot paths). The
-/// first calls are slow (a stable view's first read prepares the registry's values: seconds; an advanced view's first call lists
-/// its entries; a Snapshot decodes every list): make them off the game's thread. A call holds back no other. Since
+/// first calls are slow (an advanced view's first call lists its entries; a Snapshot decodes every list; a stable view's first read
+/// waits for the registry's values, which a mod referencing RegistryViews has prepared while the game loads): make them off the
+/// game's thread. A call holds back no other. Since
 /// 0.2.0-dev.32.</summary>
 /// <remarks>
 /// <para>Two tiers (<see cref="RegistryViewTier"/>): a <i>stable</i> view is one of Kiln's registries, mapped and proven per game

@@ -1653,7 +1653,11 @@
             "timing.release",
             "timing.hit",
             "timing.cost",
-            "timing.buff"
+            "timing.buff",
+            "timing.sound",
+            "timing.effect",
+            "timing.shake",
+            "timing.noise"
           ]
         },
         "edit": {

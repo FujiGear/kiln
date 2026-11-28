@@ -45,15 +45,33 @@ internal static class RegistryDeclarations
         catch (Exception) { return false; }
         var dirs = directories as string[] ?? directories.ToArray();
         if (MightOverride(assembly, dirs)) return true;
-        // the entry assembly, then the other DLLs of its own folder (a helper of the mod that makes the calls)
-        if (References(assembly, "Kiln.Registry", "Kiln.Registry", EntryClasses)) return true;
+        return InModFolder(assembly, EntryClasses);
+    }
+
+    // dev.32 J1b: a mod whose code reads registry views (Kiln.Registry's RegistryViews) reads the registry's resolved values
+    // through them, and the first such read prepared the whole base on the caller's thread (the tick, 4 to 11 s on the lab). The
+    // order's "views": true flag has the stage decode it at resources-ready instead, as for a mod that uses the registry API
+    // (the game's load takes those seconds; lab: the first read 1 ms at content ready).
+    private static readonly string[] ViewClasses = ["RegistryViews"];
+    internal static bool ReadsViews(string assembly)
+    {
+        try { if (!File.Exists(assembly)) return false; }
+        catch (Exception) { return false; }
+        return InModFolder(assembly, ViewClasses);
+    }
+
+    // The entry assembly, then the other DLLs of its own folder (a helper of the mod that makes the calls), references one of
+    // Kiln.Registry's types of these names.
+    private static bool InModFolder(string assembly, string[] types)
+    {
+        if (References(assembly, "Kiln.Registry", "Kiln.Registry", types)) return true;
         try
         {
             var folder = Path.GetDirectoryName(Path.GetFullPath(assembly));
             if (folder is null) return false;
             foreach (var dll in Directory.EnumerateFiles(folder, "*.dll"))
                 if (!string.Equals(Path.GetFullPath(dll), Path.GetFullPath(assembly), StringComparison.OrdinalIgnoreCase) &&
-                    References(dll, "Kiln.Registry", "Kiln.Registry", EntryClasses)) return true;
+                    References(dll, "Kiln.Registry", "Kiln.Registry", types)) return true;
         }
         catch (Exception) { /* an unreadable folder: the entry assembly decided */ }
         return false;

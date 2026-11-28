@@ -75,6 +75,10 @@ struct Env {
     std::function<bool(uint64_t owner)> owner_alive;
     std::function<void(uint64_t owner)> owner_gone; // queued live-layer cleanup, outside the runner lock
     bool prepare_live = false; // support a cached full stable base, deferred until the first registry user
+    // Runs fn on a thread of Kiln's own, now (kiln.content's base worker): a deferred base's preparation (Runner::warm), so a
+    // first registry read finds it ready instead of decoding the game's data on the caller's thread (dev.32 J1b). Unset: warm()
+    // does nothing and the first use prepares the base, as before.
+    std::function<void(std::function<void()> fn)> post_work;
     std::function<bool(const std::string& registry, bool add, std::string* why)> entry_support;
     // kiln.content's stack guard on (store.cpp guard_set): before a start (or a rollback) gives an item a lower max stack than a
     // world already started with (plans/index.json "stacks"), so the game keeps the bigger stacks a save holds whole
@@ -225,6 +229,14 @@ class Runner {
     void set_live(std::function<void(const LiveHandoff&)> install) { live_ = std::move(install); }
 
     // ---- reads (any thread) ----
+    // A deferred base (a start whose stage decoded nothing: no registry content, no registry user) is prepared on Env.post_work's
+    // thread now, at most once per start, so the first resolved read (kiln.registry, a registry view, the live back-end's first
+    // use) finds it ready; a read meanwhile waits for that preparation, never runs its own. The view service calls it at its
+    // first call, finish() when Kiln.Host's order names a mod that reads registry views ("views": true) whose base the stage
+    // could not read (such a mod makes the stage decode it at resources-ready, as a registry user does). Nothing when
+    // the base is not deferred, already prepared or being prepared, or the start cannot prepare it; during the live handoff
+    // the job waits for the handoff to end (review of J1b). Any thread.
+    void warm();
     Phase phase() const { return phase_.load(); }
     uint64_t generation() const;
     struct Counts {

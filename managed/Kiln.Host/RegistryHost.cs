@@ -55,10 +55,11 @@ internal static unsafe class RegistryHost
 {
     /// <summary>The order as set_order takes it: [{"mod", "version"}], every mod once, in order. A mod whose code uses the
     /// registry API carries "registry": true: the stage then decodes the game's base at resources-ready, before kiln.content
-    /// writes packs into resident resource pages (review4 NS1). A mod of one side carries "side": "server" | "client": the join's
+    /// writes packs into resident resource pages (review4 NS1). A mod whose code reads registry views carries "views": true: the
+    /// stage then decodes the base at resources-ready too, so its first read finds it ready (dev.32 J1b). A mod of one side carries "side": "server" | "client": the join's
     /// registry fingerprint leaves out the fields it writes (docs/kiln/network.md "Registry boot values and order").</summary>
     internal static string OrderJson(IEnumerable<(string Id, string Version)> order, ISet<string>? registryUsers = null,
-        IReadOnlyDictionary<string, ManifestSide>? sides = null)
+        IReadOnlyDictionary<string, ManifestSide>? sides = null, ISet<string>? viewReaders = null)
     {
         var a = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -67,6 +68,7 @@ internal static unsafe class RegistryHost
             if (!seen.Add(id)) continue;
             var row = new JsonObject { ["mod"] = id, ["version"] = version };
             if (registryUsers?.Contains(id) == true) row["registry"] = true;
+            if (viewReaders?.Contains(id) == true) row["views"] = true;
             if (sides is not null && sides.TryGetValue(id, out var side) && side != ManifestSide.Both)
                 row["side"] = side == ManifestSide.Client ? "client" : "server";
             a.Add(row);
@@ -111,12 +113,13 @@ internal static unsafe class RegistryHost
             }
             var order = mods.RegistryOrder();
             var users = mods.RegistryUsers();
+            var readers = mods.ViewReaders();
             var sides = new Dictionary<string, ManifestSide>(StringComparer.Ordinal);
             foreach (var mod in order) sides.TryAdd(mod.Id, mod.Side);
-            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides);
+            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, readers);
             var rc = NativeCalls.WithUtf8(json, s => t->SetOrder(s));
             log(rc == KilnAbi.Ok ? LogLevel.Info : LogLevel.Warn,
-                rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API"
+                rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API, {readers.Count} reading registry views"
                                  : $"registry: set_order refused the load order (rc {rc})");
             if (mode is null) return;
             var m = mode.Equals("onBoot", StringComparison.OrdinalIgnoreCase) ? KilnRegistryHostApi.ModeOnBoot
@@ -177,6 +180,20 @@ internal sealed partial class ModManager
         return Resolver.Resolve(input, env).Order.Where(c => c.Manifest is not null).Select(c => (c.Manifest!.Id, c.Manifest!.Version, c.Manifest!.Side)).ToList();
     }
 
+    /// <summary>The mods whose code references Kiln.Registry's RegistryViews, from metadata only: the stage decodes the base for
+    /// their first registry read at resources-ready, as for a registry user (dev.32 J1b).</summary>
+    internal HashSet<string> ViewReaders()
+    {
+        var readers = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var (manifest, directory) in RegistryCandidates())
+                if (manifest.HasCode && RegistryDeclarations.ReadsViews(Path.Combine(directory, manifest.EntryAssembly)))
+                    readers.Add(manifest.Id);
+        }
+        catch (Exception) { /* metadata only: an unreadable folder reads no views, and the first read prepares the base */ }
+        return readers;
+    }
     /// <summary>The mods whose code references the registry API (OnRegistry, Registries.Change/Read/Ready, or the older name
     /// Registry's), from metadata only: the
     /// stage prepares the game's base for them at resources-ready instead of at first use (review4 NS1).</summary>
