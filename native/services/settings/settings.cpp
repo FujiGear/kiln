@@ -80,6 +80,7 @@ kset::world::Layout WL;
 bool g_world_save = false;        // the feature is on and its layout complete
 uintptr_t g_world_store = 0;      // the game's own store (settings/WorldSettingsStore); 0: Kiln writes the record itself
 std::atomic<bool> g_world_direct_warned{false};
+std::atomic<uint64_t> g_world_epoch{0};  // +1 when the server world closes: a store posted before it is dropped
 const kset::world::Memory kWorldMem{&kset::read, &kset::write};
 
 // ---- tick-thread state ----
@@ -492,6 +493,7 @@ void KILN_CALL on_pre(const KilnTickInfo*, void*) {
 // The game closes the server world (a client leaving its hosted game; the next one may reuse the addresses): the
 // instance, the block and the world's original values belong to that world.
 void drop_world(const char* why) {
+    g_world_epoch.fetch_add(1, std::memory_order_acq_rel);
     g_instance.store(0, std::memory_order_release);
     unready(why, true);  // the line below says it
     g_live_instance = 0;
@@ -733,6 +735,7 @@ struct WorldJob {
     kset::world::Target target;
     std::vector<uint8_t> image;
     size_t count = 0;
+    uint64_t epoch = 0;
 };
 
 // On the game's main thread (posted to the client world, which steps there): the game's own store puts the values into
@@ -742,8 +745,11 @@ void KILN_CALL world_store_task(void* user) {
     WorldJob* job = static_cast<WorldJob*>(user);
     bool direct = false;
     std::string msg;
-    const bool ok = kset::world::store(WL, kWorldMem, g_world_store, &kset::call_world_store, job->target, job->image,
-                                       direct, msg);
+    const bool ok =
+        job->epoch == g_world_epoch.load(std::memory_order_acquire)
+            ? kset::world::store(WL, kWorldMem, g_world_store, &kset::call_world_store, job->target, job->image, direct,
+                                 msg)
+            : (msg = "the world closed before the game's main thread took the values; nothing written", false);
     if (ok && direct && !g_world_direct_warned.exchange(true))
         logf(KILN_LOG_WARN, "settings: save: the game's own world settings store (settings/WorldSettingsStore) is not "
                             "known on this game build; Kiln wrote the world's save slot record itself (the same three "
@@ -758,16 +764,14 @@ KilnResult save_world(char* out_msg, size_t capacity, size_t* out_len) {
     Gate g;
     g.hosting = g_api->world(KILN_WORLD_SERVER) != 0;
     g.in_world = g_api->world(KILN_WORLD_CLIENT) != 0;
-    g.ready = g_ready.load(std::memory_order_acquire) && g_block && g_live_instance;
+    g.ready = g_ready.load(std::memory_order_acquire);
     g.feature = g_world_save;
     std::string why;
-    if (KilnResult rc = gate(g,
-                             g_last_init_error.empty() ? "kiln.settings: the live settings are not found yet"
-                                                       : "kiln.settings: " + g_last_init_error,
-                             why);
-        rc != KILN_OK)
+    if (KilnResult rc = gate(g, "kiln.settings: the live settings are not found yet", why); rc != KILN_OK)
         return fail(rc, why);
     if (!on_tick()) return fail(KILN_ERR_WRONG_THREAD, "kiln.settings: call on the tick thread");
+    if (KilnResult rc = guard_ready(); rc != KILN_OK) return rc;  // the tick thread's own view (block, instance)
+    if (!g_live_instance) return fail(KILN_ERR_UNAVAILABLE, "kiln.settings: the live settings are not found yet");
     Target t;
     if (!find(WL, kWorldMem, g_live_instance, t, why)) return fail(KILN_ERR_UNAVAILABLE, "client-hosted world: " + why);
     std::vector<uint8_t> live, now;
@@ -790,7 +794,7 @@ KilnResult save_world(char* out_msg, size_t capacity, size_t* out_len) {
         const double x = s.kind == KILN_SETTING_FLOAT ? v.number : static_cast<double>(v.integer);
         if (x < s.min - 1e-6 || x > s.max + 1e-6) outside.push_back(s.name + " " + show(s, v));
     }
-    WorldJob* job = new WorldJob{t, std::move(image), held.size()};
+    WorldJob* job = new WorldJob{t, std::move(image), held.size(), g_world_epoch.load(std::memory_order_acquire)};
     if (KilnResult rc = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &world_store_task, job); rc != KILN_OK) {
         delete job;
         return fail(KILN_ERR_UNAVAILABLE, "client-hosted world: the game's main thread cannot be reached (error " +
