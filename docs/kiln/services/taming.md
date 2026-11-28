@@ -155,9 +155,11 @@ A step's cost is exact and receipted ([item-costs.md](item-costs.md)): `Progress
   unless the mod opts in). When the owner is not in game as the attempt ends (they left, or left while the refund was on
   its way), Kiln submits nothing into the session that is gone and holds the refunds (`TamingRefund.Held`, in
   `Progress.Refunds` and the end event). Once the same character (the same Steam id and character id, never another
-  character of the account) is in game again in the same server world, Kiln gives them into that session's inventories
-  (`ItemCosts.Refund(receipt, requestId, holder)`, the game picking the slot when the cost's slot is not one of the new
-  session's) and posts `TamingRefundsReturnedEvent` with the receipts. A full inventory (or a session that was gone after
+  character of the account) is in game again in the same server world, Kiln gives them into that session's inventories.
+  Kiln records the character from the server at the start, even when a mod passes only an account. If the server could
+  not identify the paying character, the refund stays held until expiry or world end. Kiln calls
+  `ItemCosts.Refund(receipt, requestId, holder)` and posts `TamingRefundsReturnedEvent` with the receipts. The game
+  picks a slot when the original one is unavailable in the new session. A full inventory (or a session that was gone after
   all) keeps the refund held and it is tried again, each try under a request id of its own (kiln.item_costs answers an id
   it settled from its record, so the same id would only bring the first refusal back), 2, 4, 8, ... seconds apart up to
   a minute; the end of the hold or of the world forfeits it (`TamingRefundsForfeitedEvent`, its `Cause` one of the

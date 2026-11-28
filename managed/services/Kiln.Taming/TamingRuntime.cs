@@ -53,7 +53,7 @@ internal sealed class GameTamingWorld : ITamingWorld
         try { entity = EntityRef.Of(p.Entity); }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { entity = new EntityRef(p.Entity, 0); }
         if (entity.IsNone) entity = new EntityRef(p.Entity, 0);
-        return new TamingOwner(player, entity, ((ulong)p.Handle << 32) ^ p.JoinedStep, p.Position ?? default);
+        return new TamingOwner(new PlayerRef(p.SteamId, p.CharacterId, entity), entity, ((ulong)p.Handle << 32) ^ p.JoinedStep, p.Position ?? default);
     }
 
     public TamingOwner? Returned(PlayerRef person)

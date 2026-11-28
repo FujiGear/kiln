@@ -142,6 +142,43 @@ public sealed class TamingHeldRefundTests
     }
 
     [Fact]
+    public void An_account_only_request_holds_the_refund_for_the_character_that_paid()
+    {
+        var f = new TamingFixture().With(Escrow());
+        var account = new PlayerRef(f.A.SteamId, Guid.Empty, EntityRef.None);
+        f.World.Owners[account] = f.World.Owners[f.A];
+        var p = f.Begin(who: account).Progress!;
+        Assert.True(f.Advance(p, f.Stack(Bait), who: account).Ok);
+        f.World.Owners.Clear();
+        f.Tick();
+        Assert.Equal(1, f.Engine.HeldRefunds);
+
+        Back(f, f.A with { CharacterId = Guid.NewGuid() });
+        f.Pass(2);
+        Assert.Empty(f.Costs.RefundsTo);
+        f.World.Back.Clear();
+        var original = Back(f);
+        f.Pass(2);
+        Assert.Equal(original.Entity, Assert.Single(f.Costs.RefundsTo).Holder);
+    }
+
+    [Fact]
+    public void A_hold_without_a_known_paying_character_cannot_credit_an_account_only_rejoin()
+    {
+        var f = new TamingFixture().With(Escrow());
+        var unknown = f.A with { CharacterId = Guid.Empty };
+        f.World.Owners[unknown] = f.World.Owners[f.A] with { Player = unknown };
+        var p = f.Begin(who: unknown).Progress!;
+        Assert.True(f.Advance(p, f.Stack(Bait), who: unknown).Ok);
+        f.World.Owners.Clear();
+        f.Tick();
+        Back(f, unknown);
+        f.Pass(2);
+        Assert.Empty(f.Costs.RefundsTo);
+        Assert.Equal(1, f.Engine.HeldRefunds);
+    }
+
+    [Fact]
     public void A_full_inventory_keeps_the_refund_held_and_it_is_tried_again()
     {
         var (f, _) = PaidThenLeft(Escrow());

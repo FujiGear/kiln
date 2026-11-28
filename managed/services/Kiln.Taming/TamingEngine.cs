@@ -200,6 +200,7 @@ internal sealed class TamingEngine
     {
         public TameAttemptId Id;
         public PlayerRef Owner;
+        public PlayerRef RefundOwner; // the server's character at begin, even for an account-only request
         public EntityRef OwnerEntity;
         public ulong Session, Epoch;
         public EntityRef Target;
@@ -413,7 +414,7 @@ internal sealed class TamingEngine
         if (_attempts.Values.Count(x => !Terminal(x.State)) >= MaxActive) return Refuse(requestId, "Capacity: 512 attempts run in this world");
         var a = new Attempt
         {
-            Id = new TameAttemptId(NewId()), Owner = player, OwnerEntity = owner.Entity, Session = owner.Session, Epoch = _world.WorldEpoch, Target = target,
+            Id = new TameAttemptId(NewId()), Owner = player, RefundOwner = owner.Player, OwnerEntity = owner.Entity, Session = owner.Session, Epoch = _world.WorldEpoch, Target = target,
             Def = def, State = TamingState.Active, Revision = 1, Challenge = NewId(), Started = _world.Now, LastProgress = _world.Now, NativeBaseline = Math.Max(0, t.NativeProgress),
         };
         string? refused;
@@ -918,7 +919,7 @@ internal sealed class TamingEngine
         var h = _held.FirstOrDefault(x => x.Attempt.Equals(a.Id));
         if (h is null)
         {
-            h = new HeldRefund { Attempt = a.Id, Owner = a.Owner, Definition = a.Def.Id, Epoch = a.Epoch, Until = _world.Now + a.Def.HoldRefunds.TotalSeconds };
+            h = new HeldRefund { Attempt = a.Id, Owner = a.RefundOwner, Definition = a.Def.Id, Epoch = a.Epoch, Until = _world.Now + a.Def.HoldRefunds.TotalSeconds };
             _held.Add(h);
         }
         foreach (var p in paid)
@@ -1121,7 +1122,8 @@ internal sealed class TamingEngine
                 continue;
             }
             if (now - _heldChecked < HeldCheckSeconds || now < h.NextTry) continue;
-            if (_world.Returned(h.Owner) is not { } back) continue;
+            if (!h.Owner.HasCharacter || h.Owner.SteamId == 0 || _world.Returned(h.Owner) is not { } back) continue;
+            if (back.Player.CharacterId != h.Owner.CharacterId || back.Player.SteamId != h.Owner.SteamId || back.Entity.IsNone) continue;
             var list = new List<(CostReceipt, Task<CostReceipt>)>();
             var round = h.Tries++;
             foreach (var paid in h.Paid)
