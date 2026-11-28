@@ -290,6 +290,25 @@ describe("untrusted registry report", () => {
     expect(out.refused[0].field).toBe("buffs · game:buff_748645cd · configs.0x44444444");
     expect(JSON.stringify(out)).not.toContain("SecretList");
   });
+  test("a conflict on a raw map key's own chain is labelled raw map, never 'named two ways'; a refusal keeps the key it names (review)", () => {
+    const r = registryFixture();
+    // two mods on a key no named field names: native report.cpp puts the key itself in the line's rawMap (compose.cpp apply_targets)
+    const out = parse({ ...r,
+      conflicts: [{ field: "buffs[game:buff_748645cd].configs.0x33333333", registry: "buffs", id: "game:buff_748645cd", kind: "overridden", winner: "b", loser: "a",
+                    certainty: "certain", rawMap: "configs.0x33333333",
+                    text: "buffs[game:buff_748645cd].configs.0x33333333 (raw map): b's value 9 overrides a's 8 (the later one wins)" }],
+      refused: [{ mod: "power", source: "content/raw.json", stage: "alter", n: 3, registry: "buffs", id: "game:buff_748645cd", field: "configs.0x44444444", rawMap: true,
+                  reason: "buffs[game:buff_748645cd].configs.0x44444444: this buff carries no config 0x44444444 (a raw map edits the configs an entry has, it adds none); this edit was not applied" }],
+    });
+    expect(out.conflicts[0].rawMap).toBe("");  // no named field takes part: not "one target named two ways"
+    expect(out.conflicts[0].field).toBe("buffs[game:buff_748645cd].configs.0x33333333 (raw map: what this config means is not proven)");
+    expect(out.refused[0].reason).toContain("carries no config 0x44444444");  // a config id the row names is no native detail
+    expect(out.refused[0].reason).not.toContain("native detail hidden");
+    // an address-like hex elsewhere stays hidden
+    const hidden = parse({ ...r, refused: [{ mod: "m", stage: "alter", registry: "buffs", id: "game:buff_748645cd", field: "configs.0x44444444", rawMap: true,
+                                            reason: "buffs[game:buff_748645cd].configs.0x44444444: failed at 0x7ff6deadbeef" }] });
+    expect(hidden.refused[0].reason).not.toContain("7ff6deadbeef");
+  });
   test("raw paths and native offsets never enter the view model", () => {
     const r = registryFixture();
     const field = { ...r.fields[0], raw: true, field: "SecretSetup.Offset" };

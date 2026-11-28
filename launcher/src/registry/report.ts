@@ -31,6 +31,8 @@ export interface RegistryField {
   /** A raw map key's own row (since 0.2.0-dev.32: the raw tier, what the key means is not proven). */
   rawMap: boolean;
 }
+/** rawMap: the raw map key a side named a named field by (since 0.2.0-dev.32: "configs.0xfe2ff8bc", one target, two names), else
+ * "" (also on a conflict of a key's own chain, whose field is labelled raw map instead). */
 export interface RegistryConflict { field: string; kind: string; winner: string; loser: string; certainty: string; certain: boolean; text: string; rawMap: string }
 export interface RegistryRefusal { owner: string; field: string; stage: string; reason: string }
 /** Edits that wait for a restart: refused rows whose reason starts with the stable token
@@ -67,7 +69,9 @@ function text(x: unknown): string {
   let cut = x.slice(0, REPORT_LIMITS.text);
   if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
   const s = cut.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "")
-    .replace(/\b(?:RVA|offset)\s*[:=]?\s*(?:0x[\da-f]+|\d+)\b|(?<!\.)\b0x[\da-f]{6,}\b/gi, "[native detail hidden]");
+    // a config id as Kiln's own words name it ("config 0x765574f2": a raw map's key, since 0.2.0-dev.32) is no native detail
+    .replace(/\b(?:RVA|offset)\s*[:=]?\s*(?:0x[\da-f]+|\d+)\b|(?<!\.)\b0x[\da-f]{6,}\b/gi, (m: string, at: number, all: string) =>
+      /^0x[\da-f]{8}$/i.test(m) && /config $/i.test(all.slice(Math.max(0, at - 7), at)) ? m : "[native detail hidden]");
   return s + (x.length > REPORT_LIMITS.text ? "…" : "");
 }
 function count(x: unknown): number {
@@ -285,11 +289,14 @@ export function parseRegistryReport(input: string): RegistryReport {
     conflicts: conflicts.slice(0, REPORT_LIMITS.rows).map(x => {
       const c = object(x), field = text(c.field);
       const registry = text(c.registry), prefix = `${registry}[${text(c.id)}].`;
-      const raw = c.raw === true || !field.startsWith(prefix), unknown = !raw && !isKilnField(registry, field.slice(prefix.length));
-      return { field: raw ? ADVANCED_FIELD() : unknown ? unknownField(field) : field, kind: text(c.kind), winner: owner(c.winner), loser: c.loser === null ? t("registry.noOwner") : owner(c.loser),
+      const raw = c.raw === true || !field.startsWith(prefix), own = field.slice(prefix.length), unknown = !raw && !isKilnField(registry, own);
+      // a raw map key's own chain (no named field takes part): labelled raw map; c.rawMap names it too, which is no second name
+      const keyed = !raw && !unknown && isRawMapKey(registry, own);
+      return { field: raw ? ADVANCED_FIELD() : unknown ? unknownField(field) : keyed ? t("registry.rawMapField", { field }) : field, kind: text(c.kind),
+        winner: owner(c.winner), loser: c.loser === null ? t("registry.noOwner") : owner(c.loser),
         certainty: certainty(c.certainty, [c.winner, c.loser].some(p => typeof p === "string" && runtimeNamed.has(`${field}|${p}`))),
         certain: c.certainty === "certain", text: raw ? t("registry.advancedConflict") : redactRaw(text(c.text)),
-        rawMap: !raw && typeof c.rawMap === "string" && isRawMapKey(registry, c.rawMap) ? c.rawMap : "" };
+        rawMap: !raw && !keyed && typeof c.rawMap === "string" && isRawMapKey(registry, c.rawMap) ? c.rawMap : "" };
     }),
     refused: refusedRows,
     entries: [added, removed].flatMap((rows, index) => rows.slice(0, REPORT_LIMITS.rows).map(x => {
