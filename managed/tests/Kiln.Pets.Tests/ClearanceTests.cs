@@ -680,6 +680,50 @@ public sealed class ClearanceTests : IDisposable
         Assert.Contains("changed since its path clearance was measured", why);
     }
 
+    // ---- the review (dev32 review-pets-3) ----
+
+    /// <summary>Every pair of the six levels (owner 11-27): 0 the operator's creature profile, 1 the operator's body profile,
+    /// 2 the mod's creature profile, 3 the mod's body profile, 4 Kiln's creature profile, 5 Kiln's body profile.</summary>
+    public static TheoryData<int, int> LevelPairs
+    {
+        get
+        {
+            var d = new TheoryData<int, int>();
+            for (var a = 0; a < 6; a++)
+                for (var b = a + 1; b < 6; b++)
+                    d.Add(a, b);
+            return d;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(LevelPairs))]
+    public void Every_level_beats_every_level_below_it_whatever_the_ids_case_and_only_an_operators_over_a_mods_is_noted(int higher, int lower)
+    {
+        // level k answers k+1/k+1; within one file the lower is listed first (the order in a file decides nothing)
+        string Entry(int k) => k % 2 == 0 ? Profile(body: Beast, h: k + 1, v: k + 1) : BodyProfile(Beast, h: k + 1, v: k + 1);
+        var files = new[] { new List<string>(), new List<string>(), new List<string>() };
+        files[lower / 2].Add(Entry(lower));
+        files[higher / 2].Add(Entry(higher));
+        string? F(int s) => files[s].Count == 0 ? null : File1(files[s].ToArray());
+        foreach (var creature in new[] { "game:enemy_wildbeast_wolf", "game:Enemy_WildBeast_Wolf" })
+        {
+            var notes = new List<string>();
+            Assert.Equal(new PetClearanceProfile(higher + 1, higher + 1), Answer(F(0), F(1), F(2), _def with { Creature = creature }, notes));
+            if (higher < 2 && lower is 2 or 3)
+            {
+                var note = Assert.Single(notes);
+                Assert.Contains($"the server's clearance {(higher == 0 ? "creature" : "body")} profile for {creature} at scale 1", note);
+                Assert.Contains($"overrides mod mod-a's {(lower == 2 ? "creature" : "body")} profile ({lower + 1}/{lower + 1})", note);
+            }
+            else Assert.Empty(notes);
+            // another mod's pet: the mod's file is not its, so the higher of the rest answers
+            var rest = new[] { higher, lower }.Where(k => k / 2 != 1).DefaultIfEmpty(-1).Min();
+            var other = Answer(F(0), F(1), F(2), _def with { Id = "mod-b:wolf", Creature = creature });
+            Assert.Equal(rest < 0 ? null : new PetClearanceProfile(rest + 1, rest + 1), other);
+        }
+    }
+
     [Fact]
     public void A_body_profile_states_its_template_scale_and_names_no_creature()
     {
