@@ -372,7 +372,7 @@ static void late_collider() {
     r.rbp = reinterpret_cast<uintptr_t>(f.cframe) + 0x100, r.rdx = kImpact, r.r8 = kPlayer;
     r.r9 = reinterpret_cast<uintptr_t>(&f.create_pair);
     ks::collider(r, f.L, f.env(sp::kProgCollider, 101), *f.st, f.scratch, true);
-    CHECK(g_casts == 0 && f.st->counters.far == 1);
+    CHECK(g_casts == 0 && f.st->counters.far_from_hand == 1);
 }
 
 // ---- capacity: the thread-local list (32, no grow) and the impact's stream (never grown) ----

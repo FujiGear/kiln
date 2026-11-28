@@ -39,7 +39,7 @@ struct Interval {
 inline Interval window_part(Interval step, int64_t t, int64_t duration, bool first) {
     if (duration <= 0 || step.hi <= step.lo) return {};
     const int64_t end = t + duration;
-    Interval r{first ? t : std::max(step.lo, t), std::min(step.hi, end)};
+    Interval r{first ? t : (std::max)(step.lo, t), (std::min)(step.hi, end)};
     if (r.lo < t) r.lo = t;
     return r.hi > r.lo ? r : Interval{};
 }
@@ -48,7 +48,7 @@ inline Interval window_part(Interval step, int64_t t, int64_t duration, bool fir
 // [1, cap]. Returns n; times are written to out[0..n).
 inline uint32_t sample_times(Interval part, int64_t spacing, uint32_t cap, int64_t* out) {
     if (part.empty() || cap == 0) return 0;
-    cap = std::min(cap, kMaxSamples);
+    cap = (std::min)(cap, kMaxSamples);
     const int64_t len = part.length();
     uint64_t n = spacing > 0 ? static_cast<uint64_t>((len + spacing - 1) / spacing) : cap;
     n = std::clamp<uint64_t>(n, 1, cap);

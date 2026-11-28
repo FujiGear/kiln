@@ -244,7 +244,7 @@ struct ImpactRec {
 };
 
 struct Counters {
-    std::atomic<uint64_t> poses{0}, colliders{0}, casts{0}, contacts{0}, merged{0}, full{0}, out_of_step{0}, far{0},
+    std::atomic<uint64_t> poses{0}, colliders{0}, casts{0}, contacts{0}, merged{0}, full{0}, out_of_step{0}, far_from_hand{0},
         budget{0}, faults{0};
 };
 
@@ -400,11 +400,11 @@ inline void collider(const KilnRegisters& r, const SLayout& L, const SEnv& env, 
     Pose held;
     hand.history.at(now, &held);
     const Pose collider_now = pose_of(cur);
-    if (distance(held, collider_now) > kMaxArm) return st.counters.far.fetch_add(1, std::memory_order_relaxed), void();
+    if (distance(held, collider_now) > kMaxArm) return st.counters.far_from_hand.fetch_add(1, std::memory_order_relaxed), void();
     const Pose offset = relative(held, collider_now);
     // the part of the window not sampled yet, up to the collider's current time
-    const Interval part{std::max(rec->covered, start), std::min(start + duration, now)};
-    rec->covered = std::max(rec->covered, part.hi);
+    const Interval part{(std::max)(rec->covered, start), (std::min)(start + duration, now)};
+    rec->covered = (std::max)(rec->covered, part.hi);
     int64_t times[kMaxSamples];
     const uint32_t n = sample_times(part, kSpacingNs, kMaxSamples, times);
     if (!n) return;
