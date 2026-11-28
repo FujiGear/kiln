@@ -6,7 +6,7 @@ namespace Kiln.Analyzers.Tests;
 
 /// <summary>KILN101 inside <c>Mod.OnRegistry</c> (owner 2026-11-27, review of LOOT-2 finding 8): the pass may run off the
 /// tick when the mod declares the GameStart entry point (also by default: no [RegistryEntryPoints] on a real override) or
-/// calls <c>Registry.Reauthor</c> anywhere in its compilation. A mod with neither stays as before. The tests compile against
+/// calls <c>Registries.Reauthor</c> anywhere in its compilation. A mod with neither stays as before. The tests compile against
 /// the real Kiln.Api and Kiln.Registry, not name look-alikes.</summary>
 public sealed class RegistryPassThreadTests
 {
@@ -59,7 +59,7 @@ public sealed class RegistryPassThreadTests
             [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
             public sealed class M : Mod
             {
-                public override void OnLoad() => Context.Tick.Pre += (in TickInfo t) => Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+                public override void OnLoad() => Context.Tick.Pre += (in TickInfo t) => Registries.Reauthor();
                 public override void OnRegistry(RegistryContext context)
                 {
                     if (context.EntryPoint != RegistryEntryPoint.WorldLoad) return;
@@ -70,7 +70,7 @@ public sealed class RegistryPassThreadTests
         Ids(d, "KILN101");
         var m = d[0].GetMessage();
         Assert.Contains("may run off", m);
-        Assert.Contains("Registry.Reauthor", m);
+        Assert.Contains("Registries.Reauthor", m);
         Assert.Contains("worker thread of Kiln's", m);
         Assert.Contains("moves", m);
         Assert.Contains("world tick", m);
@@ -89,11 +89,11 @@ public sealed class RegistryPassThreadTests
             }
             public static class Requests
             {
-                public static void Again() => Kiln.Registry.Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+                public static void Again() => Kiln.Registry.Registries.Reauthor();
             }
             """);
         Ids(d, "KILN101");
-        Assert.Contains("Registry.Reauthor", d[0].GetMessage());
+        Assert.Contains("Registries.Reauthor", d[0].GetMessage());
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class RegistryPassThreadTests
                 public override void OnRegistry(RegistryContext context)
                 {
                     Chat.Broadcast("x");
-                    Kiln.Registry.Registry.For(context).Alter(view => Chat.Broadcast("y"));
+                    Kiln.Registry.Registries.For(context).Alter(stage => Chat.Broadcast("y"));
                 }
             }
             """));
@@ -116,13 +116,13 @@ public sealed class RegistryPassThreadTests
     [Fact]
     public async Task Reauthor_without_a_WorldLoad_point_has_no_off_tick_pass()
     {
-        // Registry.Reauthor authors the WorldLoad point only (it returns false for a mod without one)
+        // Registries.Reauthor authors the WorldLoad point only (it refuses a mod without one)
         Ids(await Run(A, """
             #pragma warning disable KILNX031
             [RegistryEntryPoints(RegistryEntryPoint.ModLoad)]
             public sealed class M : Mod
             {
-                public override void OnLoad() => Kiln.Registry.Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+                public override void OnLoad() => Kiln.Registry.Registries.Reauthor();
                 public override void OnRegistry(RegistryContext context) => Chat.Broadcast("x");
             }
             """));
@@ -149,7 +149,7 @@ public sealed class RegistryPassThreadTests
                     }
                     if (context.EntryPoint == RegistryEntryPoint.GameStart) return;
                     Chat.Broadcast("f");
-                    Kiln.Registry.Registry.For(context).Alter(view => Chat.Broadcast("g"));
+                    Kiln.Registry.Registries.For(context).Alter(stage => Chat.Broadcast("g"));
                 }
             }
             """));
@@ -189,7 +189,7 @@ public sealed class RegistryPassThreadTests
             [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad | RegistryEntryPoint.ModLoad)]
             public sealed class M : Mod
             {
-                public override void OnLoad() => Kiln.Registry.Registry.Reauthor(RegistryEntryPoint.WorldLoad);
+                public override void OnLoad() => Kiln.Registry.Registries.Reauthor();
                 public override void OnRegistry(RegistryContext context)
                 {
                     if (context.EntryPoint == RegistryEntryPoint.WorldLoad) Chat.Broadcast("a");
@@ -199,10 +199,10 @@ public sealed class RegistryPassThreadTests
             }
             """);
         Ids(d, "KILN101", "KILN101");
-        Assert.Contains("Registry.Reauthor", d[0].GetMessage());
+        Assert.Contains("Registries.Reauthor", d[0].GetMessage());
         Assert.DoesNotContain("GameStart", d[0].GetMessage());
         Assert.Contains("GameStart", d[1].GetMessage());
-        Assert.Contains("Registry.Reauthor", d[1].GetMessage());
+        Assert.Contains("Registries.Reauthor", d[1].GetMessage());
     }
 
     [Fact]
@@ -215,14 +215,34 @@ public sealed class RegistryPassThreadTests
             {
                 public override void OnRegistry(RegistryContext context)
                 {
-                    var registry = Registry.For(context);
-                    registry.Alter(view => Chat.Broadcast("a"));
-                    registry.Final(view => { foreach (var x in new[] { 1 }.Select(i => i)) Chat.Broadcast("b"); });
+                    var registry = Registries.For(context);
+                    registry.Alter(stage => Chat.Broadcast("a"));
+                    registry.Final(stage => { foreach (var x in new[] { 1 }.Select(i => i)) Chat.Broadcast("b"); });
                 }
             }
             """);
         Ids(d, "KILN101", "KILN101");
         Assert.Contains("GameStart", d[0].GetMessage());
+    }
+
+    // TM2 (beta 1's API shape x OWNER-CALLS): the entry class is Registries since 0.2.0-dev.32. Its Change and Read take a lambda
+    // that is no stage callback: Kiln runs it later on the world tick, never in the pass, as Registry's did before
+    [Fact]
+    public async Task A_Registries_Change_or_Read_lambda_is_no_stage_callback()
+    {
+        var d = await Run(A, """
+            #pragma warning disable KILNX031
+            using Kiln.Registry;
+            public sealed class M : Mod
+            {
+                public override void OnRegistry(RegistryContext context)
+                {
+                    Registries.Read(stage => Chat.Broadcast("r"));
+                    Registries.Change(stage => Chat.Broadcast("c"));
+                }
+            }
+            """);
+        Assert.DoesNotContain(d, x => x.Id == "KILN101" && x.GetMessage().Contains("GameStart"));
     }
 
     [Fact]
@@ -310,7 +330,7 @@ public sealed class RegistryPassThreadTests
                     var a = Config.Register<Settings>().Value.Stack;
                     var b = Config.RegisterWorld<Settings>().Value.Stack;
                     var c = WorldConfig<Settings>().Value.Stack;
-                    Kiln.Registry.Registry.For(context).Alter(view => _ = Config.Register<Settings>(ConfigKind.Server).Value);
+                    Kiln.Registry.Registries.For(context).Alter(stage => _ = Config.Register<Settings>(ConfigKind.Server).Value);
                 }
             }
             """));
@@ -342,7 +362,7 @@ public sealed class RegistryPassThreadTests
                     if (context.EntryPoint == RegistryEntryPoint.WorldLoad) Greet();
                     if (context.EntryPoint == RegistryEntryPoint.GameStart) return;
                     Greet();
-                    Kiln.Registry.Registry.For(context).Alter(view => Greet());
+                    Kiln.Registry.Registries.For(context).Alter(stage => Greet());
                     void Greet() => Chat.Broadcast("x");
                 }
             }
@@ -374,7 +394,7 @@ public sealed class RegistryPassThreadTests
             public sealed class M : Mod
             {
                 public override void OnRegistry(RegistryContext context) =>
-                    Kiln.Registry.Registry.For(context).Alter(view => Thread.Sleep(1));
+                    Kiln.Registry.Registries.For(context).Alter(stage => Thread.Sleep(1));
             }
             """);
         Ids(d, "KILN105");
