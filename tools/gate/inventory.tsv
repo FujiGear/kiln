@@ -336,3 +336,6 @@ native/services/worldtables/merge.cpp	G11	route	voxel materials -> materials reg
 native/services/worldtables/reflect.cpp	G11	route	voxel materials -> materials registry
 native/services/worldtables/terrain.cpp	G11	route	voxel materials -> materials registry
 native/services/worldtables/worldtables.cpp	G11	route	voxel materials -> materials registry
+native/plugins/greeneye/src/find_code.h	G5b	route	hosted foreign DLL loaders (from main 4d5a18b6): Greeneye's code finder reads live code (ReadLive) -> Gate raw views named by mod
+native/services/tools/tools.cpp	G10	route	kiln.tools (from main 4d5a18b6): its one hit today is a string cast (kiln.json path); tag with the service's route (per-use event Gate, G10)
+native/services/ui/font_group.h	G15	route	client UI fonts (from main 4d5a18b6): its one hit today is a string cast (no game data); a client-owned kind with the rest of kiln.ui (G15)
