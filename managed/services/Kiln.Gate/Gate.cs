@@ -264,14 +264,21 @@ public static unsafe class Gate
     {
         var b = Backend;
         if (b == null) return new GateResult(GateOutcome.Refused, ticket, 0, default, default, Unavailable);
-        return b.Result(ticket, out var r) == GateNative.Ok && r != null ? r : new GateResult(GateOutcome.Queued, ticket, 0, default, default, "");
+        return b.Result(ticket, out var r) == GateNative.Ok && r != null ? Shown(r) : new GateResult(GateOutcome.Queued, ticket, 0, default, default, "");
     }
 
     internal static GateResult FromNative(GateNative.Result* r) =>
-        new((GateOutcome)r->Outcome, r->Ticket, r->Step, GateValues.Public(r->Before), GateValues.Public(r->After), GateNative.Text(r->Reason, 160))
+        Shown(new((GateOutcome)r->Outcome, r->Ticket, r->Step, GateValues.Public(r->Before), GateValues.Public(r->After), GateNative.Text(r->Reason, 160))
         {
             SameTurn = (r->Flags & GateNative.ResultSameTurn) != 0,
-        };
+        });
+
+    // review of G2 (the review of G1a): UNCERTAIN is a PENDING write whose binder never answered within the results' keep time
+    // (10 minutes): whether it happened is not known. Its result says so, also from a core or fake that gave no text.
+    internal const string NeverAnswered = "gate:no_binder: the binder never answered: whether the write happened is not known";
+
+    internal static GateResult Shown(GateResult r) =>
+        r.Outcome == GateOutcome.Uncertain && !r.Reason.StartsWith("gate:", StringComparison.Ordinal) ? r with { Reason = NeverAnswered } : r;
 }
 
 /// <summary>A read lease on a world's live state: component bytes straight from game memory, no copies, valid until disposed
@@ -404,7 +411,7 @@ internal static unsafe class GateNotices
     internal static void Deliver(GateResult r)
     {
         if (r.Outcome is GateOutcome.Queued or GateOutcome.Pending) return;
-        if (Waiting.TryRemove(r.Ticket, out var tcs)) tcs.TrySetResult(r);
+        if (Waiting.TryRemove(r.Ticket, out var tcs)) tcs.TrySetResult(Gate.Shown(r));
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

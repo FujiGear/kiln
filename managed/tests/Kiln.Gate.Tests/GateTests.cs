@@ -403,6 +403,21 @@ public sealed class GateTests : IDisposable
         Assert.StartsWith("gate:queue_full", Gate.Hold(Health, GateKey.World, GateHoldKind.Pin, 1).Reason);
     }
 
+    // review of G2 (G1a's review: "show UNCERTAIN as the binder never answered"): a PENDING write whose binder never answered
+    // within the results' keep time ends UNCERTAIN; its result says so even when the core gave no text
+    [Fact]
+    public void AnUncertainResultSaysTheBinderNeverAnswered()
+    {
+        _fake.Notices = false;
+        var t = Gate.Write(Health, GateKey.World, 2);
+        _fake.Results[t.Ticket] = new GateResult(GateOutcome.Uncertain, t.Ticket, 3, default, default, "");
+        var r = t.Poll();
+        Assert.Equal(GateOutcome.Uncertain, r.Outcome);
+        Assert.False(r.Ok);
+        Assert.True(r.Reason.StartsWith("gate:no_binder", StringComparison.Ordinal) && r.Reason.Contains("never answered", StringComparison.Ordinal), r.Reason);
+        Assert.Equal(r.Reason, ((IKilnResult)r).Reason);
+    }
+
     [Fact]
     public async Task WithoutNoticesTheResultIsPolled()
     {

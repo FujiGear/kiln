@@ -97,7 +97,8 @@ public enum GateOutcome
     Dropped = 4,
     /// <summary>Its binder answers in a later turn.</summary>
     Pending = 5,
-    /// <summary>Applied, but Kiln could not read it back.</summary>
+    /// <summary>The binder never answered: a <see cref="Pending"/> write still without an answer after the results' keep time (10
+    /// minutes). Whether it happened is not known (<see cref="GateResult.Reason"/>: <c>gate:no_binder</c>); read the field to see.</summary>
     Uncertain = 6,
 }
 
