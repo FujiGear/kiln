@@ -48,6 +48,13 @@ pub fn footer(b: &Bundle) -> String {
     format!("\n\n(Kiln {} data, mod API {})", b.meta.kiln, b.meta.mod_api)
 }
 
+/// Ends an answer with one blank line and the data's version.
+fn finish(out: &mut String, b: &Bundle) {
+    let keep = out.trim_end().len();
+    out.truncate(keep);
+    out.push_str(&footer(b));
+}
+
 // ------------------------------------------------------------------------------------------------ search ----
 
 pub fn search(b: &Bundle, a: &Value) -> Out {
@@ -81,7 +88,7 @@ pub fn search(b: &Bundle, a: &Value) -> Out {
             break;
         }
     }
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -262,7 +269,7 @@ pub fn api(b: &Bundle, a: &Value) -> Out {
         let _ = write!(msg, " kiln_search finds it by what it does; a missing API is a request (kiln_request_api).");
         return Err(msg);
     }
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -323,7 +330,7 @@ pub fn api_list(b: &Bundle, a: &Value) -> Out {
         let names: Vec<String> = b.assemblies.iter().map(|x| x.name.trim_start_matches("Kiln.").to_string()).collect();
         return Err(format!("\"{q}\" is no service, assembly or type. Services: {}. A type: kiln_api_list with its name (ActionSpeed).", names.join(", ")));
     }
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -380,7 +387,7 @@ pub fn capabilities(b: &Bundle, a: &Value) -> Out {
             return Err(format!("\"{code}\" is no reason code. Codes: {}", b.reasons.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>().join(", ")));
         };
         let _ = writeln!(out, "Reason `{code}`: {meaning}\nWhat to do: {}", reason_fix(code));
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     }
     if let Some(nm) = name {
@@ -394,7 +401,7 @@ pub fn capabilities(b: &Bundle, a: &Value) -> Out {
             }
             let _ = writeln!(out, "\nAt run time: `Capabilities.Is(\"{nm}\")`, `Capabilities.Why(\"{nm}\")` (one sentence with the reason code), `CapabilityChangedEvent`; kiln/state/capabilities.json on the machine.");
             let _ = writeln!(out, "Reason codes: {}", b.reasons.iter().map(|(c, _)| c.as_str()).collect::<Vec<_>>().join(", "));
-            out.push_str(&footer(b));
+            finish(&mut out, b);
             return Ok(out);
         }
         let close: Vec<&str> = b.caps.iter().filter(|r| r.name.contains(nm) || nm.contains(r.name.as_str())).map(|r| r.name.as_str()).take(12).collect();
@@ -428,7 +435,7 @@ pub fn capabilities(b: &Bundle, a: &Value) -> Out {
             let _ = writeln!(out, "... {} more (limit)", rows.len() - limit);
         }
         let _ = write!(out, "kiln_capabilities with `name` explains one.");
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     }
     let _ = writeln!(out, "Capabilities: one table per process of what works here and why not. {} documented rows ({}).", b.caps.len(), page_url("docs/services/caps.md", ""));
@@ -441,7 +448,7 @@ pub fn capabilities(b: &Bundle, a: &Value) -> Out {
     areas.sort();
     areas.dedup();
     let _ = write!(out, "Areas: {}. Ask with `query` (a prefix or words) or `name`.", areas.join(", "));
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -528,7 +535,7 @@ pub fn schema(b: &Bundle, a: &Value) -> Out {
             let _ = writeln!(out, "Registries (`registry/<name>`): {}", regs.join(", "));
         }
         let _ = write!(out, "kiln_schema with `name` (a file name, a kind, a schema file) shows one; `pointer` a part of it; kiln_validate checks a file.");
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     };
     let Some((file, row)) = schema_row(b, q) else {
@@ -540,13 +547,13 @@ pub fn schema(b: &Bundle, a: &Value) -> Out {
         let part = v.pointer(p).ok_or_else(|| format!("{file} has nothing at {p} (a JSON pointer: /properties/side, /$defs/<name>)"))?;
         let text = serde_json::to_string_pretty(part).unwrap_or_default();
         let _ = writeln!(out, "{file}{p}:\n```json\n{}\n```", cut(&text, 24_000));
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     }
     if full {
         let text = serde_json::to_string_pretty(v).unwrap_or_default();
         let _ = writeln!(out, "{file}{}:\n```json\n{}\n```", if text.len() > 48_000 { " (cut at 48 KB: use `pointer` for a part)" } else { "" }, cut(&text, 48_000));
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     }
     if v.get("registrySchema").is_some() {
@@ -574,7 +581,7 @@ pub fn schema(b: &Bundle, a: &Value) -> Out {
         }
         let _ = writeln!(out, "Docs: {}", page_url(&format!("docs/modding/registries/{}.md", v["registry"].as_str().unwrap_or("README")), ""));
         let _ = write!(out, "`pointer` (/fields/<name>) shows a part; `full` the whole file.");
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     }
     let _ = writeln!(out, "# {} (`{file}`)", v["title"].as_str().unwrap_or(&file));
@@ -607,7 +614,7 @@ pub fn schema(b: &Bundle, a: &Value) -> Out {
         }
     }
     let _ = write!(out, "`pointer` (/properties/<name>, /$defs/<name>) shows a part; `full` the whole schema.");
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -686,7 +693,7 @@ pub fn validate(b: &Bundle, a: &Value) -> Out {
         let _ = writeln!(out, "No problems with the schema and the file's own rules.");
     }
     let _ = write!(out, "Checked alone: the schema and the linter's rules over this file's content. Not checked here: files it names, the mod's other files and code, game names (a catalog): `kiln lint` in the mod folder does those (kiln_lint locally).");
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -776,7 +783,7 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
         let cur = SemVersion::try_parse(&b.meta.mod_api).is_some_and(|v| range.satisfies(&v));
         let _ = writeln!(out, "- Kiln {} (mod API {}): {}", b.meta.kiln, b.meta.mod_api, if cur { "loads it" } else { "refuses it (`apiVersion ... is not provided`)" });
         let _ = write!(out, "Write the mod API you build against (`\"apiVersion\": \"{}\"`), not a range, unless you mean one. {}", b.meta.mod_api, page_url("docs/modding/manifest.md", "version-ranges"));
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     }
     if let Some(kr) = opt(a, "kiln")? {
@@ -789,7 +796,7 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
         let cur = SemVersion::try_parse(&current).is_some_and(|v| range.satisfies_kiln(&v));
         let _ = writeln!(out, "- The newest, {current}: {}", if cur { "accepted" } else { "refused (`needs Kiln ...`)" });
         let _ = write!(out, "A plain range (`>=0.2.0`) also accepts dev builds as their release; one that names a pre-release (`>=0.2.0-dev.30.9`) compares the actual version. {}", page_url("docs/modding/manifest.md", "requiring-a-particular-kiln-dev-release"));
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     }
     if let Some(v) = opt(a, "version")? {
@@ -809,7 +816,7 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
             }
         }
         let _ = write!(out, "Notes: kiln_release_notes \"{full}\"; {REPO}/releases/tag/v{full}");
-        out.push_str(&footer(b));
+        finish(&mut out, b);
         return Ok(out);
     }
     let _ = writeln!(out, "Kiln {current} is the newest release (mod API {}). This data: Kiln {}.", mod_api_of(b, &current).unwrap_or_else(|| b.meta.mod_api.clone()), b.meta.kiln);
@@ -826,7 +833,7 @@ pub fn versions(b: &Bundle, a: &Value) -> Out {
         }
     }
     let _ = write!(out, "Ask with `version`, a manifest's `apiVersion` or a `kiln` range. Roadmap: {SITE}/kiln/roadmap");
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -840,7 +847,7 @@ pub fn release_notes(b: &Bundle, a: &Value) -> Out {
     let mut out = String::new();
     let _ = writeln!(out, "{}", cut(text.trim(), max));
     let _ = write!(out, "\n{REPO}/releases/tag/v{full} · {}", page_url(&format!("docs/release-notes/{full}.md"), ""));
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -876,7 +883,7 @@ pub fn known_issues(b: &Bundle, a: &Value) -> Out {
         let _ = writeln!(out, "No known problem{} in this data.", q.map(|x| format!(" matches \"{x}\"")).unwrap_or_default());
     }
     let _ = write!(out, "\nWhat has no API yet and hard limits: {}. Common mod mistakes: {SITE}/kiln/agents/kiln-modding/references/pitfalls.md. A player's problem: the launcher's support report.", page_url("docs/modding/limits.md", ""));
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -916,7 +923,7 @@ pub fn examples(b: &Bundle, a: &Value) -> Out {
         let _ = writeln!(out, "```{fence}\n{}\n```{}", lines[..shown].join("\n"), if lines.len() > shown { format!("\n({} more lines at the link)", lines.len() - shown) } else { String::new() });
     }
     let _ = write!(out, "Check names against the API (kiln_api) before you copy: a guide's snippet is a sketch, a sample builds.");
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
@@ -939,7 +946,7 @@ pub fn explain_log(b: &Bundle, a: &Value) -> Out {
         let _ = writeln!(out, "... {} more finding(s)", e.more);
     }
     let _ = write!(out, "Quotes are short and have home folders, user and player names, Steam ids and addresses taken out. Logs: {}", page_url("docs/modding/faults.md", ""));
-    out.push_str(&footer(b));
+    finish(&mut out, b);
     Ok(out)
 }
 
