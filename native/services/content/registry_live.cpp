@@ -1325,7 +1325,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
             return refuse_mapping(fr, rows, std::string("the game's value of this field is not an enum on this game build") + kMappingUpdate, member0);
         return bind_section_scalar(b, s);
     }
-    if (rw.conv == "impactConfig" && !g.reading) {
+    if (rw.conv == "impactConfig" && !g.reading && std::any_of(rows.begin(), rows.end(), [](const ChainRow* r) { return !r->raw_map.empty(); })) {
         // review of R2d: a row that named this field by a raw map key (composed into its chain because the base, from the game's own
         // records, says the key is its place) must still name its place in this world; a data pack that switched the entry's program
         // or gave it another amount moved the field, and the raw edit would land on another config: the field is refused for this
