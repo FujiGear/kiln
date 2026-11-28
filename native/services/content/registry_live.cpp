@@ -1061,6 +1061,59 @@ bool section_slot(const std::shared_ptr<Binding>& b, uint32_t section, const std
     return false;
 }
 
+// review of R2d: the raw map key a named field is at on this entry in this world, as its binder finds it now: an impactConfig row
+// naming one config of the entry ("shown": its one whole or fractional config; "program": the config its Impact program waits on;
+// "0x<id>": that id). "" where it has none here, or the row names no one config. The base's covers (BaseModel::Entry::covers) say
+// the same from the game's own records, read before any data pack; a pack that switched the entry's program or gave it another
+// amount moves the named field to another key (or to none) in the world.
+std::string live_named_key(uint32_t section, const Entry& entry, const rmap::Row& rw) {
+    if (rw.conv != "impactConfig" || rw.paths.empty()) return {};
+    std::string key;
+    if (rw.config == registry::model::kShownConfig) {
+        std::string path, why;
+        if (!gd_shown_config(section, entry, rw.paths[0], &path, &why)) return {};
+        const size_t dot = path.rfind('.');
+        return dot != std::string::npos && registry::map_key_text(path.substr(dot + 1), &key) ? key : std::string();
+    }
+    if (rw.config == registry::model::kProgramConfig) {
+        GdValueSlot ps;
+        std::string why;
+        uint8_t prog[16] = {};
+        if (rw.paths.size() != 2 || !gd_value_slot(section, entry, rw.paths[1], &ps, &why) || ps.f.bytes != 16 || !rd(ps.addr, prog, 16)) return {};
+        const auto it = rw.programs.find(guid_text(prog));
+        return it != rw.programs.end() && registry::map_key_text(it->second, &key) ? key : std::string();
+    }
+    return registry::map_key_text(rw.config, &key) ? key : std::string();
+}
+// The named field whose place a raw map key is on this entry in this world (live_named_key over the registry's rows that name one
+// config, live and mapped on this build), or "".
+std::string live_named_field(const std::string& registry, uint32_t section, const Entry& entry, const std::string& key) {
+    const auto rm = g.in->regmap->registries.find(registry);
+    if (rm == g.in->regmap->registries.end()) return {};
+    for (const auto& [field, rw] : rm->second.rows) {
+        std::string why;
+        if (rw.conv != "impactConfig" || rw.backend != rmap::Backend::Live || g.in->regmap->mapping(registry, field, &why) != rmap::Mapping::Mapped) continue;
+        if (live_named_key(section, entry, rw) == key) return field;
+    }
+    return {};
+}
+// Whether a raw map key the base calls a named field's place still is in this world (true where Kiln cannot look: no gamedata
+// section, the entry not in a world, no regmap row; the base's covers then stand).
+bool covered_here(const std::string& registry, const std::string& id, const std::string& named, const std::string& key) {
+    const uint32_t section = gd_section_of(registry);
+    if (!section) return true;
+    std::string guid;
+    uint32_t num = 0;
+    if (auto it = g.in->ids.find(registry + "|" + id); it != g.in->ids.end()) guid = lower(it->second);
+    if (auto it = g.in->nums.find(registry + "|" + id); it != g.in->nums.end()) num = it->second;
+    Entry e;
+    if ((guid.empty() && !num) || !gd_section_entry(section, guid, num, &e)) return true;
+    const auto rm = g.in->regmap->registries.find(registry);
+    const auto row = rm == g.in->regmap->registries.end() ? decltype(rm->second.rows.end()){} : rm->second.rows.find(named);
+    if (rm == g.in->regmap->registries.end() || row == rm->second.rows.end()) return true;
+    return live_named_key(section, e, row->second) == key;
+}
+
 void bind_section_scalar(const std::shared_ptr<Binding>& b, const GdValueSlot& s) {
     const Field fc = s.f;
     LayerEval ev = [b, fc](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
@@ -1248,6 +1301,14 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (!registry::map_key_of(fr.field, &map, &key)) return refuse(fr, rows, "a raw map is edited one key at a time");
         if (!section_slot(b, section, rows, rw.paths[0] + "." + key, &s)) return;
         if (s.f.ref || s.f.vt == KILN_CV_GUID) return refuse(fr, rows, "this config is a reference: the raw map reads it, never writes it");
+        // review of R2d: in this world the key can be a named field's place the base did not name (a data pack switched the buff's
+        // program or gave it another amount); where that field has registry writers too, the two would write one config: the named
+        // field (the stable tier) writes it, the key's own edits are refused, named
+        if (!g.reading)
+            if (const std::string named = live_named_field(fr.registry, section, b->entry, key); !named.empty())
+                if (const auto nf = g.in->result.fields.find({fr.registry, fr.id, named}); nf != g.in->result.fields.end() && !registry_rows(nf->second).empty())
+                    return refuse(fr, rows, fr.field + " is " + fr.registry + "." + named + " on this " + entry_word(fr.registry) + " in this world (its program or configs " +
+                                                "changed below the registry, a data pack's), which is edited too: this raw edit was not applied");
         if (b->spec.type == registry::FieldType::Enum) {
             if (s.f.enum_kind != KILN_CONTENT_ENUM || !s.f.en)
                 return refuse_mapping(fr, rows, std::string("the game's value of this config is not an enum on this game build") + kMappingUpdate, member0);
@@ -1263,6 +1324,20 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (rw.conv == "enum" && (s.f.enum_kind != KILN_CONTENT_ENUM || !s.f.en))
             return refuse_mapping(fr, rows, std::string("the game's value of this field is not an enum on this game build") + kMappingUpdate, member0);
         return bind_section_scalar(b, s);
+    }
+    if (rw.conv == "impactConfig" && !g.reading) {
+        // review of R2d: a row that named this field by a raw map key (composed into its chain because the base, from the game's own
+        // records, says the key is its place) must still name its place in this world; a data pack that switched the entry's program
+        // or gave it another amount moved the field, and the raw edit would land on another config: the field is refused for this
+        // entry, named (never a guess)
+        const std::string here = live_named_key(section, b->entry, rw);
+        for (const ChainRow* r : rows) {
+            std::string map, key;
+            if (r->raw_map.empty() || !registry::map_key_of(r->raw_map, &map, &key) || key == here) continue;
+            return refuse(fr, rows, r->raw_map + " (" + r->mod + "'s raw edit) is not " + fr.registry + "." + fr.field + " on this " + entry_word(fr.registry) +
+                                        " in this world (its program or configs changed below the registry, a data pack's" +
+                                        (here.empty() ? std::string(")") : "; it is at " + map + "." + here + " now)") + ": this edit was not applied");
+        }
     }
     if (rw.conv == "impactConfig" && rw.config == registry::model::kProgramConfig) {
         // dev.32 round 2 (buffs.tick.interval): the config the entry's Impact program reads the value from (regmap "programs", by the
@@ -4018,7 +4093,10 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         const auto mv = be->fields.find(map);
         if (mv == be->fields.end()) return KILN_ERR_UNAVAILABLE;  // the start did not read it (RestartRequired for an edit too)
         if (keyed) {
-            if (const auto cov = be->covers.find(field); cov != be->covers.end()) return registry_live_read(reg_name, id, cov->second, out, exclude_mod, world);
+            // a key the base calls a named field's place reads that field while it is its place in this world (review of R2d: a data
+            // pack may have moved the field; then the key reads its own config)
+            if (const auto cov = be->covers.find(field); cov != be->covers.end() && covered_here(reg_name, id, cov->second, key))
+                return registry_live_read(reg_name, id, cov->second, out, exclude_mod, world);
             registry::Value cell;
             std::string kind;
             if (!registry::map_cell(mv->second, key, &kind, &cell)) return *out = "null", KILN_OK;

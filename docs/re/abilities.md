@@ -880,4 +880,6 @@ a template, an attribute, a material) are read, not written: a reference is chec
 own paths (`docs/kiln/services/gamedata.md` "Paths"), which the raw map does not take over.
 
 **One value, two names.** A key that is a buff's `magnitude` config (its one Sint32 or float config) or its `tick.interval` config
-(the time its program waits on) is one place in the record: the registry composes an edit of either as that named field's edit.
+(the time its program waits on) is one place in the record: the registry composes an edit of either as that named field's edit. Which key
+that is comes from the game's own records; a data pack that sets the buff's `impact` or adds a config can move it in a world, which the
+live binder checks (adding-a-registry.md P100).

@@ -27,6 +27,10 @@ constexpr size_t BURN_PROG = BURN_AT + 0x4c, BURN_DAMAGE = BURN_AT + 0x80, BURN_
 // dev.32 R2d: two more of the burn's configs for its raw map (buffs.configs): a Sint32 no named field names, an enum config, and a
 // buff reference (read, never written)
 constexpr size_t BURN_EXTRA = BURN_AT + 0xa0, BURN_PUSH = BURN_AT + 0xa8, BURN_REF = BURN_AT + 0xb0;
+// review of R2d: a second time config the burn carries, 0xe21b4b72 (the wait of the shock-like programs), 0.2 s; and the program of one
+// of those (11dc1506-843b-4034-8d54-6a17dfc9682a, mapped to 0xe21b4b72), as a data pack may switch the burn to it
+constexpr size_t BURN_SHOCK_WAIT = BURN_AT + 0xc0;
+const uint8_t SHOCK_PROGRAM[16] = {0x11, 0xdc, 0x15, 0x06, 0x84, 0x3b, 0x40, 0x34, 0x8d, 0x54, 0x6a, 0x17, 0xdf, 0xc9, 0x68, 0x2a};
 constexpr size_t CAST_LENGTH = CAST_AT + 0x100;
 // 51a10f44-8a11-46e4-90a1-ff5abd0b8b9b as registry_live_test.cpp's guid_text prints it (the bytes in memory order; kiln.content's
 // game.cpp prints the game's keen::Guid layout, u32 u16 u16 little-endian, which tools/kfc's decode and regmap/common use)
@@ -73,7 +77,7 @@ void gd_world() {
     mem<int64_t>(TURN_SPAWN, 200'000'000ll);
     for (int i = 0; i < 16; ++i) mem<uint8_t>(BURN_PROG + i, BURN_PROGRAM[i]), mem<uint8_t>(BUFF_PROG + i, G5[i]);
     mem<int32_t>(BURN_DAMAGE, 3), mem<int64_t>(BURN_WAIT, 900'000'000ll), mem<int64_t>(CAST_LENGTH, 2'083'000'000ll);
-    mem<int32_t>(BURN_EXTRA, 7), mem<uint8_t>(BURN_PUSH, 1);
+    mem<int32_t>(BURN_EXTRA, 7), mem<uint8_t>(BURN_PUSH, 1), mem<int64_t>(BURN_SHOCK_WAIT, 200'000'000ll);
 }
 
 // kiln.gamedata's buffs and sequences sections in this world, as gamedata_packs.cpp gives them to the one writer (the
@@ -112,6 +116,7 @@ void gd_sections() {
     push.en = std::make_shared<EnumInfo>(), push.en->values = {{"None", 0}, {"Small", 1}, {"Big", 2}};
     B.slots[{BURN, "impactValues.0xe5254945"}] = slot(A(BURN_PUSH), push, GD_BUFFS, BURN, 9);
     B.slots[{BURN, "impactValues.0x5adb2644"}] = slot(A(BURN_REF), prog, GD_BUFFS, BURN, 10);
+    B.slots[{BURN, "impactValues.0xe21b4b72"}] = slot(A(BURN_SHOCK_WAIT), time_field(), GD_BUFFS, BURN, 11);
     Entry cast, turn;
     cast.id = CAST, cast.addr = A(CAST_AT), cast.name = "Fire_Cast";
     turn.id = TURN, turn.addr = A(TURN_AT), turn.name = "Turn";
@@ -156,10 +161,10 @@ registry::BaseModel gd_base() {
     };
     registry::Value configs;
     configs.kind = registry::Value::Struct;
-    configs.keys = {"0x33333333", "0x5adb2644", "0x765574f2", "0xe5254945", "0xfe2ff8bc"};
+    configs.keys = {"0x33333333", "0x5adb2644", "0x765574f2", "0xe21b4b72", "0xe5254945", "0xfe2ff8bc"};
     configs.list = {cell("sint32", registry::Value::integer(7)), cell("reference", registry::Value::text("11ba3313-8166-481a-933f-000000000001")),
-                    cell("time", registry::Value::number(0.9)), cell("enum", registry::Value::text("Small"), {"None", "Small", "Big"}),
-                    cell("sint32", registry::Value::integer(3))};
+                    cell("time", registry::Value::number(0.9)), cell("time", registry::Value::number(0.2)),
+                    cell("enum", registry::Value::text("Small"), {"None", "Small", "Big"}), cell("sint32", registry::Value::integer(3))};
     burn.fields["configs"] = configs;
     burn.covers = {{"configs.0xfe2ff8bc", "magnitude"}, {"configs.0x765574f2", "tick.interval"}};
     b.registries["buffs"].push_back(burn);
@@ -559,6 +564,57 @@ void buff_raw_map_key_is_its_named_field() {
     }
 }
 
+// review of R2d: the base says which raw keys are a named field's place from the game's own records (the burn's program waits on
+// 0x765574f2, its one amount is 0xfe2ff8bc); a data pack can switch a buff's program (kiln.gamedata "impact") or give it another
+// amount, so in a world the named field can sit at another key. A raw key's edit is never written into another config, a key and a
+// named field never both write one config, and a key reads its own config.
+void buff_raw_map_key_after_a_pack_moved_the_named_field() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    for (int i = 0; i < 16; ++i) mem<uint8_t>(BURN_PROG + i, SHOCK_PROGRAM[i]);  // a pack switched the burn to a shock-like program
+    const auto a = begin_change(71, "r", "[{" + burn + R"("field":"configs.0x765574f2","op":0.5}])");
+    registry_live_commit(71, a, &reply);
+    check(at<int64_t>(BURN_SHOCK_WAIT) == 200'000'000ll, "a raw edit of 0x765574f2 is never written into 0xe21b4b72 (the moved tick interval): " +
+                                                         std::to_string(at<int64_t>(BURN_SHOCK_WAIT)));
+    check(reply.outcome == RegistryLiveOutcome::Refused && at<int64_t>(BURN_WAIT) == 900'000'000ll && reply.reason.find("configs.0x765574f2") != std::string::npos,
+          "...it is refused for this buff, named (loud, never a guess): " + reply.reason);
+    registry_live_revert(71, a, &reply);
+    check(read("buffs", "game:buff_748645cd", "tick.interval") == "0.2", "the tick interval follows the record's program: " + read("buffs", "game:buff_748645cd", "tick.interval"));
+    check(read("buffs", "game:buff_748645cd", "configs.0x765574f2") == "0.9", "a key the base calls the tick interval reads its own config, not the moved field's: " +
+                                                                                  read("buffs", "game:buff_748645cd", "configs.0x765574f2"));
+    const auto whole = registry::json::parse(read("buffs", "game:buff_748645cd", "configs"), nullptr, false);
+    check(whole.is_object() && whole["0x765574f2"]["value"] == 0.9 && whole["0xe21b4b72"]["value"] == 0.2, "the whole map reads each config as it is: " + whole.dump());
+    for (const bool named_first : {true, false}) {
+        gd_fresh();
+        for (int i = 0; i < 16; ++i) mem<uint8_t>(BURN_PROG + i, SHOCK_PROGRAM[i]);
+        const std::string named = "[{" + burn + R"("field":"tick.interval","op":0.5}])", raw = "[{" + burn + R"("field":"configs.0xe21b4b72","op":0.3}])";
+        const auto first = begin_change(72, named_first ? "n" : "r", named_first ? named : raw);
+        registry_live_commit(72, first, &reply);
+        const auto second = begin_change(73, named_first ? "r" : "n", named_first ? raw : named);
+        registry_live_commit(73, second, &reply);
+        // one config, one writer: the named field's (the stable tier); the raw key at its place is refused, named
+        check(at<int64_t>(BURN_SHOCK_WAIT) == 500'000'000ll, std::string(named_first ? "named first" : "raw first") +
+                                                             ": the named field writes its config, the raw key at its place does not: " + std::to_string(at<int64_t>(BURN_SHOCK_WAIT)));
+        check(read("buffs", "game:buff_748645cd", "configs.0xe21b4b72") == "0.5" && read("buffs", "game:buff_748645cd", "tick.interval") == "0.5",
+              "both names read the one value");
+        registry_live_publish();
+        const auto doc = registry::report_json(registry_schema(), g_last_report, {});
+        bool refused_key = false;
+        for (const auto& r : doc.at("refused"))
+            refused_key = refused_key || (r.value("reason", "").find("configs.0xe21b4b72 is buffs.tick.interval") != std::string::npos);
+        check(refused_key, "registry.json refuses the raw key, naming the field whose place it is in this world: " + doc.at("refused").dump());
+        registry_live_revert(73, second, &reply);
+        registry_live_revert(72, first, &reply);
+        check(at<int64_t>(BURN_SHOCK_WAIT) == 200'000'000ll && at<int64_t>(BURN_WAIT) == 900'000'000ll, "and the game's values come back");
+    }
+    gd_fresh();
+    g_gd_sections[KILN_GD_BUFFS].shown[BURN] = "several";  // a pack gave the burn a second amount: no one magnitude in this world
+    check(num(read("buffs", "game:buff_748645cd", "configs.0xfe2ff8bc")) == 3, "the key the base calls the magnitude reads its own config: " +
+                                                                              read("buffs", "game:buff_748645cd", "configs.0xfe2ff8bc"));
+    check(registry::json::parse(read("buffs", "game:buff_748645cd", "configs"), nullptr, false).is_object(), "and the whole map reads");
+    g_gd_sections[KILN_GD_BUFFS].shown[BURN] = "impactValues.0xfe2ff8bc";
+}
+
 // dev.32 round 2: abilities.length is the first part's length, read at each start
 void ability_length_read_write_revert() {
     gd_fresh();
@@ -608,6 +664,7 @@ int main() {
         {"ability_length_read_write_revert", ability_length_read_write_revert},
         {"buff_raw_map_key_read_write_revert", buff_raw_map_key_read_write_revert},
         {"buff_raw_map_key_is_its_named_field", buff_raw_map_key_is_its_named_field},
+        {"buff_raw_map_key_after_a_pack_moved_the_named_field", buff_raw_map_key_after_a_pack_moved_the_named_field},
     };
     for (const auto& [name, fn] : tests) {
         try {

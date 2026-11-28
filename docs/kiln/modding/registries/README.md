@@ -120,6 +120,11 @@ meaning is unproven by design). Use a named field (`magnitude`, `tick.interval`)
 - **One value, two names.** A key that is the buff's magnitude (its one Sint32 or float config) or its tick interval (the time its
   program waits on) is that field on that buff: an edit of `configs.0xfe2ff8bc` and one of `magnitude` are one target, composed in
   the magnitude's chain, the later one wins and Conflicts shows both (the raw writer names its key: registry.json `rawMap`).
+  Which key that is comes from the game's own records. A data pack that switches a buff's program or gives it another amount
+  (kiln.gamedata's `buffs` section) moves the field to another key, or to none, in that world. Kiln checks this as each edit is
+  written. A raw edit is never written into another config: where its key is no longer the field's place, that buff's field is
+  refused, named. Where a key turns out to be the place of a named field that is edited too, the named field writes the config and
+  the raw edit is refused. A key always reads its own config.
 - registry.json marks the raw map's rows `"rawMap"`: a key's own row (`"rawMap": true`), a writer that named a named field by its
   key (`"rawMap": "configs.0xfe2ff8bc"`), its conflict lines and refused edits; the launcher's Conflicts view shows them as raw.
 - When it applies: every config is copied into the buff as it starts, so the next application takes an edit; a running buff keeps
