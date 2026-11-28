@@ -245,11 +245,11 @@ and writes the world's save slot then, so the world starts with them and its wor
   store took them; an `ERROR` line there says it did not (the world changed in that frame, for example).
 - **The preset becomes Custom:** the game starts a world with its record's own values only with the Custom preset; with
   any other preset it takes that preset's values. The main menu's world settings then show Custom with your values.
-- **The game's own range:** when the world starts, the game keeps a Custom world's factors, `fromHungerToStarving`, the
-  day and night lengths and `flameLevelFogRemoval` inside its own range. A value outside it (Min..Max; since
-  0.2.0-dev.32 a mod may set one, [above](#no-limits-for-mods-since-020-dev32)) is saved as it is and named in the result
-  ("outside the range Kiln knows, the game may clamp them"). A Kiln or SET mod's value has its widened bound, so the
-  world starts with it; any other caller's (a native plugin's, an EMF mod's) comes back clamped at the next start.
+- **Values outside the game's range.** `Save()` writes the live value and names it in the result. At the next start the
+  game clamps a Custom world's factors, `fromHungerToStarving`, day and night lengths, and `flameLevelFogRemoval` to
+  the difficulty bounds resolved for that start. If a mod's widened bound still covers the saved value, the world
+  starts with it. EMF also reapplies values set with `EMF_WS_PERSIST` after the world loads.
+  See [No limits for mods](#no-limits-for-mods-since-020-dev32).
 - **Refused** (`InvalidOperationException`, the message says which; nothing is written): a joined game (the world runs
   on its host: the host's `Save()` saves it), a world with no save slot of its own (an adventure), a world that is not
   the save system's current world, and a game build without capability `settings.world_save` (`symbol-missing` there).
