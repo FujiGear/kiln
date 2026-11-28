@@ -50,6 +50,12 @@ public sealed record NetworkConfig
     /// <summary>Refuse every client without Kiln, whatever <see cref="ModSync"/> says. Default: false.</summary>
     public bool RequireKiln { get; init; }
 
+    /// <summary>Effect replay sync (0.2.0-dev.32): a joining Kiln client opts in, in its own opt-in file, every ShroudForge or EML
+    /// package this server replays from its recorded effect that the client has a record of (also one the player opted out of: the
+    /// server's sync wins), and is told a restart applies it (docs/kiln/network.md, "Effect replay at
+    /// the join"). Default: false (each game keeps its player's own opt-ins). A mod can turn it on too (<see cref="Network.ReplaySync"/>).</summary>
+    public bool ReplaySync { get; init; }
+
     /// <summary><c>side: both</c> mods that clients may lack.</summary>
     public IReadOnlyList<string> OptionalMods { get; init; } = [];
 
@@ -158,6 +164,7 @@ public sealed record NetworkConfig
                     c = c with { VersionMatch = p.Value.GetString()?.ToLowerInvariant() switch { "major" => ModVersionMatch.Major, "any" => ModVersionMatch.Any, _ => ModVersionMatch.Exact } };
                     break;
                 case "requireKiln": c = c with { RequireKiln = p.Value.ValueKind == JsonValueKind.True }; break;
+                case "replaySync": c = c with { ReplaySync = p.Value.ValueKind == JsonValueKind.True }; break;
                 case "optionalMods":
                     c = c with { OptionalMods = p.Value.ValueKind == JsonValueKind.Array ? p.Value.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => s.Length > 0).ToArray() : [] };
                     break;

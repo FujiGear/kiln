@@ -680,6 +680,19 @@ bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = g_slots.find(addr);
     if (it == g_slots.end() || it->second.n != n) return false;
     std::memcpy(out, it->second.original, n);
+    // J3c: a replayed package's stand-in stands where its archive value stood, below every pack (content.h kStandInSeq)
+    for (const Layer& l : it->second.layers) {
+        if (l.seq >= kPackSeqFloor) break;
+        if (is_standin_seq(l.seq) && !l.eval) std::memcpy(out, l.bytes, n);
+    }
+    return true;
+}
+
+bool store_game_original(uintptr_t addr, uint8_t n, uint8_t* out) {
+    std::lock_guard lock(g_mu);
+    auto it = g_slots.find(addr);
+    if (it == g_slots.end() || it->second.n != n) return false;
+    std::memcpy(out, it->second.original, n);
     return true;
 }
 
@@ -1034,6 +1047,9 @@ std::vector<Conflict> store_conflicts() {
         for (size_t i = 0; i + 1 < top; ++i) {
             const Layer& l = s.layers[i];
             if (excluded(s, l)) continue;
+            // a replayed package's stand-in (content.h kStandInSeq) stands for its archive value, the game's original: a layer over
+            // it is no conflict with it, as none over the game's value is (the registry's report names it; review-j3c)
+            if (is_standin_seq(l.seq)) continue;
             if (l.owner == win.owner || std::memcmp(l.bytes, win.bytes, s.n) == 0) continue;
             if ((!l.mod.empty() || !win.mod.empty()) && !win_mod.empty() && layer_mod(l) == win_mod) continue;
             if (what.empty()) what = slot_what(s, &field, &f);

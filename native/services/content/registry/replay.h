@@ -32,6 +32,7 @@
 // Host-tested through the stage (tests/registry_stage_test.cpp effect_replay) and the reader (registry_writers_test.cpp).
 #pragma once
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -121,5 +122,16 @@ struct Outcome {
     bool opt_in = false;      // the opt-in file opts it in
 };
 json outcomes_json(const std::vector<Outcome>& rows);
+
+// The join's view of a start's effect replay (J3c; Kiln.Network ReplayGate, docs/kiln/network.md "Effect replay at the join"): the
+// start snapshot's "replaySync", {"format": 1, "packages": [{"who", "state": "ran" | "replayed" | "failed", "record"}]}: each
+// package the start's journal lists, whether its Lua ran, it was replayed (record: record_digest of the recorded effect it was
+// replayed from) or its Lua was not applied and it was not replayed. `failed`: the packages the journal lists as not applied;
+// `records`: who -> its record's digest, for those replayed.
+// record_digest: the first 16 hex digits of the SHA-256 of the description's "fields" (each field with its value, in the record's
+// order), never its game build, side, time or Kiln (review-j3c): each side keeps its own record, so two sides replaying one effect
+// name the same digest, and one recorded value that differs names another.
+std::string record_digest(const Description& d);
+json join_json(const std::vector<Outcome>& rows, const std::set<std::string>& failed, const std::map<std::string, std::string>& records);
 
 }  // namespace kc::registry::replay

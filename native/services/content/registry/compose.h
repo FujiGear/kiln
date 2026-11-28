@@ -218,6 +218,14 @@ struct Result {
     std::vector<EntryRef> added, removed;
     std::map<EntryRef, EntryDefinition> definitions;
     std::map<EntryRef, EntryRemoval> removals;
+    // The live back-end's (J3c): a replayed package (its stand-in mod id) taken out of this world whole, and why (a field of it
+    // its saves check refuses, or one it cannot write here) with what stays of it (its restart fields until the next start, review-j3c),
+    // one sentence; registry.json "replay" says it is refused in this world, in these words.
+    std::map<std::string, std::string> stand_ins_out;
+    // The live back-end's (review-j3c): a replayed package that stays in this world though a drop table loaded later refused it
+    // (taking its values off a running world would lower what saves hold without the stack guard), and why; registry.json "replay"
+    // adds it to the package's row.
+    std::map<std::string, std::string> stand_ins_partial;
 };
 
 Result compose(const Schema& schema, const BaseModel& base, const std::vector<OldWrite>& old, const std::vector<ModInput>& mods);

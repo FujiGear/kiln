@@ -180,6 +180,27 @@ json outcomes_json(const std::vector<Outcome>& rows) {
     return out;
 }
 
+// review-j3c: the effect's fields and values only, as the record lists them (describe sorts them); never its build, side, time or Kiln,
+// which differ between a server's record and a client's of one effect
+std::string record_digest(const Description& d) {
+    return kiln::boot_gd::hex_of(kiln::boot_gd::sha256(description_json(d)["fields"].dump())).substr(0, 16);
+}
+
+json join_json(const std::vector<Outcome>& rows, const std::set<std::string>& failed, const std::map<std::string, std::string>& records) {
+    json packages = json::array();
+    std::set<std::string> seen;
+    for (const Outcome& o : rows) {
+        if (o.who.empty() || !seen.insert(o.who).second) continue;
+        const char* state = o.state == "replayed" ? "replayed" : o.state == "recorded" ? "ran" : failed.count(o.who) ? "failed" : nullptr;
+        if (!state) continue;  // opted in but not in this start's journal: not installed here
+        json p = {{"who", o.who}, {"state", state}};
+        if (o.state == "replayed")
+            if (const auto r = records.find(o.who); r != records.end()) p["record"] = r->second;
+        packages.push_back(std::move(p));
+    }
+    return {{"format", 1}, {"packages", std::move(packages)}};
+}
+
 json index_json(const Index& x) {
     json packages = json::object();
     for (const auto& [who, e] : x.packages)

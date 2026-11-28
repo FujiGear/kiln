@@ -859,7 +859,8 @@ apply (`notApplied`: the one that failed and those that need it), which effect r
   they wrote is still in the base, and registry edits still win over it, but no row names them; the report says so
   (`base.journal.state` `none`). `base.journal.writer` says whose journal was looked for (`kiln-eml`, or `shroudforge`
   for hosted and installed ShroudForge). Hosted ShroudForge's journal names every package of its pass a ShroudForge
-  package (it runs EML packages as its own), and its packages' content digests are null (no launch plan froze them). (The first start after a Kiln update runs the EML mods again,
+  package (it runs EML packages as its own), with a digest of each package's files (`contentSha256`; since 0.2.0-dev.32). EML's own
+  pass gives each mod folder's digest too (since 0.2.0-dev.32; before, null). (The first start after a Kiln update runs the EML mods again,
   as kiln-eml's change cache belongs to one kiln-eml build, so an EML start gets its journal then.)
 - **Who published the base** (0.2.0-dev.31.18; before, `base.writer` said `none` on every start but a kiln-mode one, also where
   kiln-eml or hosted ShroudForge had patched the archive): `base.writer` is this start's archive writer: `kiln-eml` (its EML
@@ -945,13 +946,23 @@ decision D6: mechanism, not policy).
 - **Replaying:** in a start whose journal lists an opted-in package as not applied (`notApplied`: its Lua failed, or it
   needs a package that did), on another game build than the one its record was made on, from the same archive writer's
   journal, with the same id, version and content digest (hosted ShroudForge's journal carries a digest of each package's
-  files since 0.2.0-dev.32; EML's own pass carries none: id and version), Kiln adds the record's values as absolute
+  files since 0.2.0-dev.32, EML's own pass each mod folder's, the digest kiln mode's launch plan freezes; a folder it cannot
+  digest has none: id and version), Kiln adds the record's values as absolute
   registry edits of a stand-in writer, `replay.sf.<id>`, before every mod, in the journal's (the plan's) order. Registry
   mods' edits win over them and relative edits compose on them, as on the package's own archive values (D1); a stand-in
   edit never makes another mod's `exclusive` edit a conflict or its `yield` edit stand back. The package's value lay below
   Kiln's older paths, and so does the stand-in: a field an old boot document of a Kiln mod sets keeps that document's value
   (the row says how many), and a package whose field an old boot document changes relatively (it composed on the package's
-  own value) is refused whole. kiln.log says so as a warning, and `registry.json` `replay` lists it (`replayed`, its fields,
+  own value) is refused whole. On a live field the stand-in stands below every data pack too (since 0.2.0-dev.32): it is a layer
+  of kiln.content's own, in a band below every pack's, put at each world's load before the packs apply, so a data pack's
+  absolute value wins over it and a pack's or code's relative change (`mul`, `add`, `raiseOnly`, a condition) is computed
+  on it, as kiln.content computed it on the package's own archive value; registry edits compose over the packs as before.
+  The order is the one the registry guide gives every writer (later wins): the game's value, the package's (or its
+  stand-in), Kiln's older paths (boot documents, base rules, data packs), registry edits, `Content.*` code. Wood logs a
+  replayed BigStacks-style package set to 25 under a pack's `{"mul": 4}` are 100, as they were while its Lua ran; under a
+  pack's `30` and a registry mod's `{"mul": 2}`, 60. The Conflicts page lists the stand-in below the packs, with a line
+  (`oldstacks: content/a.json's value 30 lies over the replayed value of replay.sf.betterstacks (25)`). kiln.log says so as
+  a warning, and `registry.json` `replay` lists it (`replayed`, its fields,
   the build its effect was recorded on); its writer rows say `"standIn": true`. The start's plan keeps its edits (the
   input says `"standIn": true`), so a rollback to that plan brings them back as stand-ins with the plan, with no installed
   mod needed for them; a rolled-back start replays nothing else.
@@ -962,15 +973,29 @@ decision D6: mechanism, not policy).
   (`replay.sf.<id>`), an old boot document's relative change of one of its fields, or no record at all: nothing of the
   package is replayed, and `replay` says why (`refused`). A start that cannot read the base records nothing (`none`; the
   next start tries again).
+- **Saves checks, whole:** a replayed package's own values are judged against the value under them on every field of it,
+  restart and live, at the stage (since 0.2.0-dev.32; before, a live field only at the world's load, field by field): a field
+  whose edit would change what saves hold in a way Kiln refuses (a narrower level range) refuses the package whole. At
+  each world's load its live fields are judged again, whole: a field of it the saves check refuses there, a lowered max
+  stack where Kiln's stack guard is not available, or a field this world cannot write (an entry it lacks, a value that no
+  longer converts) takes every live layer of the package off for that world. `registry.json` `replay` then says `refused`
+  ("refused in this world: ..."), one refusal row names the package and the field, and kiln.log says so once; its restart
+  fields keep what the start wrote until the next start, which judges the package again. Those words say so ("its 1
+  restart field(s) keep what this start wrote until the next start"), and the Conflicts page still names the package, with
+  the value the game has, on those fields. A drop table the world loads later, after the package's other values are in the
+  game, can refuse it too (its recorded stacks no longer fit the table): taking those values off a running world is then
+  judged as any write is. Where it would lower what saves hold (a max stack, without Kiln's stack guard) or narrow a level
+  range, the package stays replayed in that world and only that table keeps its own values (the refusal row and `replay`
+  say "the package stays replayed in this world"); otherwise the guard goes on first where needed and the package comes off
+  whole.
 - **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
-  follow the game's own new values where the package set a field (the recorded value is set as it was). A data pack's
-  value on a live field (items, recipes) sits below every registry edit, a stand-in's too, while the package's own archive
-  value sat below the pack: on such a field the replayed value wins over the pack, and the Conflicts page says so (a
-  parity difference not yet closed). The saves check of a live field runs at the world's load, field by field: one that
-  refuses a replayed value there leaves that field alone and the rest of the package replayed (restart fields are
-  checked at the stage, and refuse the package whole). Each side keeps its own records, so a joined client replays only what it recorded
-  and opted in itself; boot fields a replay changes take part in the join's comparison as any registry edit does, so a
-  side that replays and one that does not show as registry boot values that differ (opt the package in on both).
+  follow the game's own new values where the package set a field (the recorded value is set as it was). Each side keeps
+  its own records, so a joined client replays only what it recorded and opted in itself; boot fields a replay changes take
+  part in the join's comparison as any registry edit does. The join names every package one side replays and the other
+  does not, and a server (or a mod on it) can turn on replay sync, so joining Kiln clients opt in what it replays and they
+  have a record of, also a package the player switched off (the server's sync wins)
+  ([network.md](../../network.md#effect-replay-at-the-join), since 0.2.0-dev.32). A joined Kiln client gets the server's live
+  values through ContentSync, a stand-in's included.
 
 ### Native callback and owner lifetime
 

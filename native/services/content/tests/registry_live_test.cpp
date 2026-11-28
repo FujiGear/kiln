@@ -1735,6 +1735,191 @@ void save_checks_at_world_load() {
     g_registry_stack_guard = &fake_guard, g_guard_ok = true;
 }
 
+// J3c 2: a replayed package's live saves check at the world's load refuses the package whole, never one field of it: its
+// stand-in (effect replay) is all or nothing in every world, as at the stage. A narrower level range (refuse) or a lowered max
+// stack without the stack guard on one of its fields leaves every field of it the game's (the other one too), says so once
+// for the package, and the report knows the package is out of this world (registry.json replay says refused). With the guard,
+// both are written. A rest of the package that the saves never refuse is never written alone.
+registry::Batch stand_in_batch(const std::string& mod, const std::vector<std::pair<registry::FieldRef, registry::json>>& fields) {
+    registry::json edits = registry::json::array();
+    for (const auto& [ref, value] : fields)
+        edits.push_back({{"registry", ref.registry}, {"select", {{"id", ref.id}}}, {"field", ref.field}, {"op", value}});
+    const registry::json doc = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "replay/" + mod + ".json"}, {"edits", edits}};
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string err;
+    if (!registry::parse_batch(doc, registry_schema(), &b, &refused, &err) || !refused.empty()) throw std::runtime_error("stand-in batch: " + err);
+    for (registry::Edit& e : b.edits) e.stand_in = true, e.yield = true;
+    return b;
+}
+// A registry mod's batch of one edit (a mod's code: after the stand-ins, as the stage puts them in front)
+registry::Batch code_batch(const std::string& mod, const registry::FieldRef& ref, const registry::json& op) {
+    const registry::json doc = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "code"},
+                                {"edits", {{{"registry", ref.registry}, {"select", {{"id", ref.id}}}, {"field", ref.field}, {"op", op}}}}};
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string err;
+    if (!registry::parse_batch(doc, registry_schema(), &b, &refused, &err) || !refused.empty()) throw std::runtime_error("code batch: " + err);
+    return b;
+}
+void stand_in_saves_whole() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, levels{"items", "game:sword_t2", "levels.max"};
+    const std::string mod = "replay.sf.betterstacks";
+    g_registry_stack_guard = &fake_guard;
+    auto run = [&](const std::vector<std::pair<registry::FieldRef, registry::json>>& fields) {
+        world();
+        stage({}, {stand_in_batch(mod, fields)});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+    };
+    // a raise of the stacks (no verdict) and a narrower level range (refuse): neither is written
+    g_guard_ok = true;
+    run({{wood, 25}, {levels, 12}});
+    check(at<uint32_t>(WOOD_AT) == 10 && at<uint32_t>(SWORD_AT + 0x14) == 15,
+          "one field's saves check refuses the package whole: the stacks stay the game's 10 (" + std::to_string(at<uint32_t>(WOOD_AT)) + "), the range 15 (" +
+              std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
+    size_t rows = 0;
+    for (const registry::Refusal& r : g_last_report.refused)
+        rows += r.mod == mod && r.reason.find("narrows the level range") != std::string::npos && r.reason.find("nothing of the package is replayed") != std::string::npos;
+    check(rows == 1, "one refusal row names the package, the field and why");
+    check(g_last_report.stand_ins_out.count(mod) && g_last_report.stand_ins_out.at(mod).find("narrows the level range") != std::string::npos,
+          "the report knows the package is out of this world (registry.json replay)");
+    bool kept = false;
+    for (const auto& [ref, fo] : g_last_report.fields)
+        for (const registry::ChainRow& c : fo.chain) kept = kept || (c.stand_in && c.mod == mod);
+    check(!kept, "and lists none of its rows");
+    // a lowered max stack without the stack guard: refused whole too
+    g_guard_ok = false;
+    run({{wood, 5}, {levels, 20}});
+    check(at<uint32_t>(WOOD_AT) == 10 && at<uint32_t>(SWORD_AT + 0x14) == 15, "without the guard the lowered stacks refuse the package whole, its wider range too");
+    // with the guard: both written
+    g_guard_ok = true, g_guard_calls = 0;
+    run({{wood, 5}, {levels, 20}});
+    check(at<uint32_t>(WOOD_AT) == 5 && at<uint32_t>(SWORD_AT + 0x14) == 20 && g_guard_calls > 0 && g_last_report.stand_ins_out.empty(),
+          "with the guard both are written, the guard on first (" + std::to_string(at<uint32_t>(WOOD_AT)) + ", " + std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
+}
+
+// review-j3c 4: a drop table the world loads later, whose recorded value no longer fits it (another number of stacks after the game
+// update), refuses the package there, in a world already running with the package's other values (its raised max stack). Taking
+// those off now changes what players hold, so it is judged as any write is (saves.h): a lowered max stack needs the stack guard.
+// Without it the package keeps its values in this world and only that table keeps its own; with it, the guard goes on first and
+// the package comes off whole, as before.
+void stand_in_later_table_judges_the_withdrawal() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, wolf{"drops", "game:dt_wolf", "entries"};
+    const std::string mod = "replay.sf.moreloot";
+    registry::json three = registry::json::array();  // the table has two stacks on this build
+    for (int i = 0; i < 3; ++i) three.push_back({{"chance", 0.5}, {"count.max", 9}, {"count.min", 1}, {"item", "game:material_t1_wood_logs"}, {"weight", 1}});
+    g_registry_stack_guard = &fake_guard;
+    for (const bool guard : {false, true}) {
+        world();
+        g_guard_ok = true;
+        stage({}, {stand_in_batch(mod, {{wood, 25}, {wolf, three}})});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+        check(at<uint32_t>(WOOD_AT) == 25 && at<uint32_t>(0x31018) == 3, "the replayed stacks in the world, the drop table not loaded yet");
+        g_guard_ok = guard, g_guard_calls = 0;
+        add_drop_table();
+        {  // drops_table_loaded's steps (no old drop rules or new content here; registry_sync_test links packs.cpp, which has them)
+            std::lock_guard lock(store_mutex());
+            registry_live_table_stand_ins(g_regs[KILN_CONTENT_DROPS].entries[0]);
+            registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        }
+        store_flush(nullptr);
+        apply_registry_files({});
+        const std::string tag = guard ? "with the guard: " : "without the guard: ";
+        check(at<uint32_t>(0x31018) == 3 && at<uint32_t>(0x31058) == 3, tag + "the table keeps its own counts (" + std::to_string(at<uint32_t>(0x31018)) + ")");
+        if (!guard) {
+            check(at<uint32_t>(WOOD_AT) == 25, tag + "the max stack players hold stays the replayed 25, never lowered under them: " + std::to_string(at<uint32_t>(WOOD_AT)));
+            bool said = false;
+            for (const registry::Refusal& r : g_last_report.refused)
+                said = said || (r.mod == mod && r.reason.find("drops[game:dt_wolf].entries") != std::string::npos &&
+                                r.reason.find("stays replayed in this world") != std::string::npos);
+            check(said && !g_last_report.stand_ins_out.count(mod), tag + "one refusal names the table and says the package stays");
+            const registry::json w = json_field(wood), t = json_field(wolf);
+            bool wood_named = false, wolf_named = false;
+            for (const auto& x : w["writers"]) wood_named = wood_named || (x.value("standIn", false) && x.value("mod", "") == mod);
+            for (const auto& x : t["writers"]) wolf_named = wolf_named || (x.value("standIn", false) && x.value("mod", "") == mod);
+            check(wood_named && w["result"] == 25 && !wolf_named, tag + "registry.json: the stand-in on the stacks, none on the table: " + t.dump());
+        } else {
+            check(at<uint32_t>(WOOD_AT) == 10 && g_guard_calls > 0 && g_last_report.stand_ins_out.count(mod),
+                  tag + "the guard on first, then the package off whole: " + std::to_string(at<uint32_t>(WOOD_AT)) + ", guard calls " + std::to_string(g_guard_calls));
+        }
+    }
+    g_guard_ok = true;
+}
+
+// review-j3c 1: two replayed packages on one field stand in the plan's order (the journal's, in which their Lua ran), as the
+// registry composed them: the later package's value is the one in the game, and registry.json says the same value and winner.
+// The stand-ins' own ids (their alphabetical order) never decide it.
+void stand_ins_in_the_plan_order() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"};
+    world();
+    // the journal's order: zeta's Lua ran first, alpha's after it
+    stage({}, {stand_in_batch("replay.sf.zeta", {{wood, 30}}), stand_in_batch("replay.sf.alpha", {{wood, 40}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    const registry::json row = json_field(wood);
+    check(at<uint32_t>(WOOD_AT) == 40, "the later package's value is in the game, as the registry composed it: " + std::to_string(at<uint32_t>(WOOD_AT)) +
+                                           " (registry.json: " + row.dump() + ")");
+    check(row["result"] == 40 && row["winner"] == "replay.sf.alpha", "registry.json says the same value and winner: " + row.dump());
+    std::string values;
+    for (const auto& w : row["writers"])
+        if (w.value("standIn", false)) values += w.value("mod", "") + "=" + w.value("value", registry::json()).dump() + " ";
+    check(values == "replay.sf.zeta=30 replay.sf.alpha=40 ", "each stand-in row with its own value, in the plan's order: " + values);
+}
+
+// review-j3c 2: a replayed package's value that has a tooltip row (an item's mana or stamina cost, a perk's value): the row
+// follows the replayed value, as it followed the package's own archive value, and a registry edit over it as before
+void stand_in_tooltip_follows() {
+    const registry::FieldRef mana{"items", "game:sword_t2", "manaCost"};
+    world();
+    stage({}, {stand_in_batch("replay.sf.cheapmana", {{mana, 15}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    check(at<float>(SWORD_AT + 0x40) == 15.0f, "the replayed manaCost: " + std::to_string(at<float>(SWORD_AT + 0x40)));
+    check(at<int32_t>(SWORD_AT + 0x44) == 15, "its tooltip row follows the replayed value: " + std::to_string(at<int32_t>(SWORD_AT + 0x44)) + " (the game's 10)");
+    // a registry edit that changes nothing over it keeps the replayed tooltip; one that changes it shows its own value (the stand-in
+    // first, as the stage puts it in front of every mod)
+    for (const auto& [mul, want] : std::vector<std::pair<int, int>>{{1, 15}, {2, 30}}) {
+        world();
+        stage({}, {stand_in_batch("replay.sf.cheapmana", {{mana, 15}}), code_batch("m", mana, {{"mul", mul}})});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+        check(at<float>(SWORD_AT + 0x40) == static_cast<float>(want) && at<int32_t>(SWORD_AT + 0x44) == want,
+              "x" + std::to_string(mul) + " over the replayed 15: " + std::to_string(at<float>(SWORD_AT + 0x40)) + ", its tooltip " +
+                  std::to_string(at<int32_t>(SWORD_AT + 0x44)));
+    }
+}
+
+// review-j3c 3: a replayed package taken out of a world at its load (a live field of it refused there) keeps its restart fields as
+// the start's boot back-end wrote them, until the next start (docs: the documented limit). registry.json still names the
+// package on those fields with the value the game has, and the refusal says what stays instead of "nothing is replayed".
+void stand_in_out_keeps_restart_fields() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, cap{"balance", "game:balance", "levelCap"};
+    const std::string mod = "replay.sf.capstacks";
+    g_registry_stack_guard = &fake_guard;
+    g_guard_ok = false;  // the lowered stacks cannot be written in this world: the package's live part comes off whole
+    world();
+    stage({}, {stand_in_batch(mod, {{wood, 5}, {cap, 30}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    g_guard_ok = true;
+    check(at<uint32_t>(WOOD_AT) == 10 && g_last_report.stand_ins_out.count(mod), "the live field is not written: the package is out of this world");
+    const registry::FieldOutcome& fo = g_last_report.fields.at(cap);
+    const bool named = std::any_of(fo.chain.begin(), fo.chain.end(), [&](const registry::ChainRow& c) { return c.stand_in && c.mod == mod; });
+    check(named && fo.result == registry::Value::integer(30),
+          "the restart field keeps the value the start wrote, named as the package's: " + fo.result.text_of() + (named ? "" : " (no stand-in row)"));
+    const registry::json row = json_field(wood);
+    check(row["result"] == 10, "the live field's row has the game's value: " + row.dump());
+    bool said = false, wrong = false;
+    for (const registry::Refusal& r : g_last_report.refused) {
+        if (r.mod != mod) continue;
+        said = said || (r.reason.find("1 restart field") != std::string::npos && r.reason.find("next start") != std::string::npos);
+        wrong = wrong || r.reason.find("nothing of the package is replayed") != std::string::npos;
+    }
+    check(said && !wrong, "the refusal says its restart field stays until the next start, never that nothing of it is replayed");
+}
+
 // dev.32 skills: a skill node's cost is kiln.gamedata's slot (the skills section's store kind): a pack's registry edit, a relative
 // edit over an older skills-section layer, a Manual live change read back and reverted, another writer's value kept and named
 // by its Kiln place, the range, a node missing from this world refused for that entry only, and the saves note of a raise.
@@ -1892,6 +2077,11 @@ int main() {
         {"live_transaction_foreign_revert", live_transaction_foreign_revert},
         {"live_transaction_points_and_revoke", live_transaction_points_and_revoke},
         {"save_checks_at_world_load", save_checks_at_world_load},
+        {"stand_in_saves_whole", stand_in_saves_whole},
+        {"review-j3c stand_ins_in_the_plan_order", stand_ins_in_the_plan_order},
+        {"review-j3c stand_in_tooltip_follows", stand_in_tooltip_follows},
+        {"review-j3c stand_in_out_keeps_restart_fields", stand_in_out_keeps_restart_fields},
+        {"review-j3c stand_in_later_table_judges_the_withdrawal", stand_in_later_table_judges_the_withdrawal},
         {"rolled_back_start_live", rolled_back_start_live},
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},
