@@ -169,6 +169,12 @@ pub(super) fn world_runs(instance: &ServerInstance, dir: &Path, started: Option<
     started.zip(written).is_some_and(|(s, w)| w >= s) && super::game::read_log(&kiln).is_some_and(|t| kiln_world_started(&t))
 }
 
+/// The world of a running local server runs (the status' `running`, without its A2S query): the supervisor's look.
+pub fn world_up(instance: &ServerInstance) -> bool {
+    let (Some(p), Some(dir)) = (pid(instance), instance.dir.as_deref()) else { return false };
+    world_runs(instance, dir, crate::proc::start_time(p))
+}
+
 fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
     let r = instance.remote.as_ref().ok_or_else(|| Error::invalid("remote server without ssh details"))?;
     let ep = crate::admin::discover::remote_endpoint(r).ok().flatten();
@@ -348,6 +354,8 @@ fn start_kilnctl(instance: &ServerInstance, logs: StartLogs, pre: &[String], pro
     std::fs::create_dir_all(inst.dir.join("logs")).ok();
     let mut cmd = runner.command(&inst);
     headless(&mut cmd);
+    // a supervised start (the launcher): this run's id and who brings a requested restart back (supervise.rs)
+    cmd.envs(super::supervise::launch_env(&inst.dir));
     cmd.arg(format!("./{}", super::game::EXE)).current_dir(&inst.dir);
     let mut child = spawn_detached(&mut cmd, log).map_err(|e| Error::new(ErrorCode::Io, format!("starting {}: {e}", runner.wine.display())))?;
     let spawned = Instant::now();
@@ -429,6 +437,7 @@ fn start_steam(instance: &ServerInstance, logs: StartLogs, pre: &[String], progr
     }
     cmd.envs(plan.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     headless(&mut cmd);
+    cmd.envs(super::supervise::launch_env(&dir));
     cmd.arg(format!("./{}", super::game::EXE)).args(&plan.args).current_dir(&dir);
     let mut child = spawn_detached(&mut cmd, out).map_err(|e| Error::new(ErrorCode::Io, format!("starting {}: {e}", plan.wine.display())))?;
     let spawned = Instant::now();
@@ -470,6 +479,8 @@ pub fn spawn_windowless(exe: &Path, dir: &Path, args: &[String], output: std::fs
     use std::os::windows::process::CommandExt;
     let mut cmd = crate::hostenv::command(exe);
     cmd.current_dir(dir).args(args).stdin(std::process::Stdio::null()).stdout(output.try_clone()?).stderr(output);
+    // a supervised start (the launcher, kilnctl supervise): this run's id and who brings a requested restart back
+    cmd.envs(super::supervise::launch_env(dir));
     match cmd.creation_flags(WINDOWS_START_FLAGS | CREATE_BREAKAWAY_FROM_JOB).spawn() {
         Ok(c) => Ok(c),
         Err(_) => cmd.creation_flags(WINDOWS_START_FLAGS).spawn(),
@@ -877,6 +888,19 @@ pub fn restart_marker(server_dir: &Path) -> PathBuf {
 /// only when its `runId` is this run's and the file was written after the run started. A marker of another run (an
 /// earlier server, a copied folder) is stale: a later normal stop must never turn into a restart.
 pub fn take_restart(server_dir: &Path, run_id: &str, started: SystemTime) -> Option<String> {
+    take_restart_request(server_dir, run_id, started).map(|r| r.by)
+}
+
+/// A restart this run's marker asked for: who asked, and (0.2.0-dev.31.31) whether the game is to be updated with
+/// SteamCMD before the start (`"update": true`, server_restart's `update`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestartRequest {
+    pub by: String,
+    pub update: bool,
+}
+
+/// [`take_restart`] with the whole request.
+pub fn take_restart_request(server_dir: &Path, run_id: &str, started: SystemTime) -> Option<RestartRequest> {
     let p = restart_marker(server_dir);
     let bytes = std::fs::read(&p).ok()?;
     let written = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
@@ -885,7 +909,10 @@ pub fn take_restart(server_dir: &Path, run_id: &str, started: SystemTime) -> Opt
     let ours = v.get("runId").and_then(|r| r.as_str()) == Some(run_id);
     // a second of slack for file systems that keep coarse times
     let fresh = written.is_some_and(|w| w + Duration::from_secs(1) >= started);
-    (ours && fresh).then(|| v.get("by").and_then(|b| b.as_str()).unwrap_or("Kiln.Admin").to_string())
+    (ours && fresh).then(|| RestartRequest {
+        by: v.get("by").and_then(|b| b.as_str()).unwrap_or("Kiln.Admin").to_string(),
+        update: v.get("update").and_then(|u| u.as_bool()).unwrap_or(false),
+    })
 }
 
 /// True when this process is a systemd unit's main process (kiln@.service's `kilnctl run`): `SYSTEMD_EXEC_PID` is our

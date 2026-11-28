@@ -19,6 +19,8 @@ pub mod remote;
 pub mod run;
 pub mod settings;
 pub mod steamcmd;
+/// (0.2.0-dev.31.31) What brings a server back: restarts on Kiln.Admin's marker, crash restarts, the update first.
+pub mod supervise;
 
 #[cfg(all(test, unix))]
 mod tests;
