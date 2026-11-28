@@ -187,9 +187,9 @@ internal sealed partial class ModManager
 
     /// <summary>Start speed (dev.32 round 3): what a mod's GameStart OnRegistry can depend on, as one SHA-256: every input file of its
     /// folder (its code included, by content; BootInputs' rules) and its configuration files (<c>&lt;configDir&gt;/&lt;id&gt;.json</c> and
-    /// <c>&lt;configDir&gt;/&lt;id&gt;/</c>, by their bytes). Equal fingerprints and equal other inputs (the stage's plan cache key) let the
-    /// stage take the edits the callback made at the earlier start instead of calling it again. Null: an input could not be read (the
-    /// callback runs).</summary>
+    /// <c>&lt;configDir&gt;/&lt;id&gt;/</c>, by their bytes). For a mod built for the Gate, equal fingerprints and equal other inputs (the
+    /// stage's plan cache key) let the stage take the edits the callback made at the earlier start instead of calling it again; an older
+    /// build's callback runs at every start (stage.cpp plan_bypass). Null: an input could not be read (the callback runs).</summary>
     internal static string? InputsFingerprint(string id, string directory, string? dataDirectory, string? configDirectory)
     {
         try
