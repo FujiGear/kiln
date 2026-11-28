@@ -599,7 +599,8 @@ def report(result):
                 "width/height, template scale) calibrated at the scale on the build, every one with the same pair.", "",
                 "| body (walker r/h, collider w/h, template scale) | scale | build | creatures | profile |", "|---|---|---|---|---|"]
         for (sig, scale, game), g in bodies.items():
-            left = f" (not calibrated, left out: {', '.join(g['notCalibrated'])}: it never stood or was not read)" if g.get("notCalibrated") else ""
+            left = (f" (not calibrated, left out: {', '.join(g['notCalibrated'])}: no route was asked for it, as it never stood "
+                    f"or its lease never got ready)") if g.get("notCalibrated") else ""
             out.append(f"| {' / '.join(format(x, 'g') for x in sig)} | {scale:g} | {game} | {', '.join(g['creatures'])}{left} | "
                        f"{fmt(g['chosen']) if g['chosen'] else 'none: ' + g['why']} |")
         out.append("")
