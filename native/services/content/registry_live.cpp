@@ -1440,15 +1440,19 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (!section_slot(b, section, rows, rw.paths[0] + "." + it->second, &s)) return;
         return bind_section_impact(b, s);
     }
-    if (rw.conv == "impactConfig" && rw.config.rfind("0x", 0) == 0) {
+    if (rw.conv == "impactConfig" && rw.config.rfind("0x", 0) == 0 && rw.config.find('.') == std::string::npos) {
         // dev.32 round 2 (impacts.pushBack): a config by its id below the row's configurations; an entry that does not carry it
         // (its program's default applies) has no value of the field. An enum config's value binds as an enum (the row's values).
+        // TM2: a config's member ("0x<id>.<member>", R3c's skills.amountPerLevel) is the branch below's, which tells a config
+        // without the member (this entry has none) from a mapping this build broke; here such a node was refused as a broken mapping
         if (!section_slot(b, section, rows, rw.paths[0] + "." + rw.config, &s)) return;
         if (b->spec.type == registry::FieldType::Enum) {
             if (s.f.enum_kind != KILN_CONTENT_ENUM || !s.f.en)
                 return refuse_mapping(fr, rows, std::string("the game's value of this field is not an enum on this game build") + kMappingUpdate, member0);
             return bind_section_scalar(b, s);
         }
+        if (s.f.ref || s.f.vt == KILN_CV_GUID || s.f.vt == KILN_CV_BOOL)  // R3c: a reference, a GUID or a bool is no amount
+            return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build: it is not a number there") + kMappingUpdate, member0);
         return bind_section_impact(b, s);
     }
     if (rw.conv == "impactConfig" && rw.config == registry::model::kShownConfig) {
