@@ -432,13 +432,14 @@ public static unsafe partial class Settings
     [RequiresCapability(Caps.Service)]
     public static string Save()
     {
-        Require("Settings.Save");
+        // Native Save distinguishes a joined game from a host still waiting for its settings.
+        Require("Settings.Save", requireReady: false);
         var buf = stackalloc byte[1024];
-        nuint len;
+        nuint len = 0;
         var rc = T->Save(0, buf, 1024, &len);
+        if (rc == Unavailable || rc == WrongThread) Check(rc, "save");
         var msg = Encoding.UTF8.GetString(buf, (int)Math.Min(len, 1023));
         if (rc == Ok) return msg;
-        if (rc == Unavailable || rc == WrongThread) Check(rc, "save");
         throw new IOException(msg.Length > 0 ? msg : LastError());
     }
 
@@ -451,7 +452,7 @@ public static unsafe partial class Settings
         return s;
     }
 
-    private static void Require(string api)
+    private static void Require(string api, bool requireReady = true)
     {
         if (T == null)
         {
@@ -459,7 +460,7 @@ public static unsafe partial class Settings
             throw ServiceCaps.Unavailable(Caps.Service, "kiln.settings is unavailable on this game build");
         }
         Services.RequireTickThread(api);
-        if (Native().Ready == 0)
+        if (requireReady && Native().Ready == 0)
             throw new InvalidOperationException("kiln.settings: the live settings are not found yet (they are from the end of the server's first world step)");
     }
 
