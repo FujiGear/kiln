@@ -987,7 +987,7 @@ the kind. Each config with a `locaTag` has one `uiValues` row (FNV-1a of the tag
 | `bonus.health` / `stamina` / `mana` | `0x9d74c0c0` / `0x6fcbc14e` / `0xcdfaf8a5` (Health_Max_Adder, Stamina_Max_Adder, Mana_Max_Adder) | Sint32 | 176 / 154 / 107: food, rings, armour |
 | `bonus.healthRegen` / `staminaRegen` / `manaRegen` | `0xc24ecbbb` / `0xa22ca171` / `0x4e133b42` | Sint32 (staminaRegen: one float, a boot armour) | 102 / 141 / 174 |
 | `bonus.meleeDamage` / `rangedDamage` / `magicDamage` | `0x0f614860` / `0xc0d6755c` / `0x4bf0438d` | float (a share) | 29 / 34 / 19 |
-| `restore.health` | `0xbbe4bf53` (HealthChange) | Sint32 on the health potions, float on the heal-over-time ones (`_..._HoT`, which hold it twice: float first) | 20 |
+| `restore.health` | `0xbbe4bf53` (HealthChange) | Sint32 on the health potions; the six heal-over-time ones (`_..._HoT`) hold it twice, a Sint32 and a float, and Kiln's field is the first: the float on T2_T3, T5, T6 and T7, the Sint32 on T1 and T4 (the record's 8 Sint32 entries are the 6 potions and those 2). Which of the two their heal reads is not traced (impact_initialize logs a type mismatch for a config whose type is not the program variable's) | 20 |
 | `restore.mana` | `0x6c5a64fb` (ManaChange) | Sint32 | 10 mana potions |
 | `restore.healthShare` | `0x703d61ca` (HealPercentage) | float (a share) | 4 bandages |
 | `restore.manaGain` | `0xec54a581` (ManaGain) | float on the 5 mana-over-time potions, Sint32 on the 8 mana leech beam spells | 13 |

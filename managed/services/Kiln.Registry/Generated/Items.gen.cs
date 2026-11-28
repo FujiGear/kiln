@@ -308,7 +308,7 @@ public sealed partial class ItemBonus
     [RegistryField("items.bonus.healthRegen", RegistryApplies.Now, JoinedClient = "now")]
     public double HealthRegen { get => RegistryCells.Double(_c, ItemFields.BonusHealthRegen, _i); set => RegistryCells.Set(_c, ItemFields.BonusHealthRegen, _i, value); }
 
-    /// <summary>What the item adds to its user's stamina regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. A whole number on this game build: a fraction is refused. Items without it read null and refuse an edit.</summary>
+    /// <summary>What the item adds to its user's stamina regeneration, in points: a food's buff while it lasts, a ring or a piece of armour while it is worn. Whole numbers on this game build (a fraction is refused there), but for one boot armour that keeps it as a fraction. Items without it read null and refuse an edit.</summary>
     [RegistryField("items.bonus.staminaRegen", RegistryApplies.Now, JoinedClient = "now")]
     public double StaminaRegen { get => RegistryCells.Double(_c, ItemFields.BonusStaminaRegen, _i); set => RegistryCells.Set(_c, ItemFields.BonusStaminaRegen, _i, value); }
 
@@ -345,7 +345,7 @@ public sealed partial class ItemRestore
     private readonly int _i;
     internal ItemRestore(IRegistryCells cells, int index) { _c = cells; _i = index; }
 
-    /// <summary>The health a use of the item gives (a health potion's heal). Most potions keep it as whole points (a fraction is refused there); the game's heal-over-time potions keep it as a fraction. Read at each use. Items without it read null and refuse an edit.</summary>
+    /// <summary>The health a use of the item gives (a health potion's heal). Most potions keep it as whole points (a fraction is refused there). The game's heal-over-time potions hold it twice, a whole number and a fraction: Kiln's field is the first of the two, the fraction on four of them and the whole number on two (T1 and T4), and which of the two their heal reads is not traced. Read at each use. Items without it read null and refuse an edit.</summary>
     [RegistryField("items.restore.health", RegistryApplies.Now, JoinedClient = "now")]
     public double Health { get => RegistryCells.Double(_c, ItemFields.RestoreHealth, _i); set => RegistryCells.Set(_c, ItemFields.RestoreHealth, _i, value); }
 
