@@ -224,3 +224,5 @@ Kiln.NpcLines.Refresh() -> void
 Kiln.NpcLines.Replace(System.Collections.Generic.IEnumerable<Kiln.UiText!>! lines) -> Kiln.SpeechResult!
 Kiln.NpcLines.Replace(params string![]! lines) -> Kiln.SpeechResult!
 override Kiln.NpcLines.ToString() -> string!
+Kiln.NpcControl.Pet.get -> Kiln.PetSnapshot?
+Kiln.NpcControl.PetOwner.get -> Kiln.EntityId

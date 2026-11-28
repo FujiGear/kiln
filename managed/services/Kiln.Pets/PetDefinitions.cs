@@ -39,6 +39,12 @@ public enum PetMovementMode
     QueryInput = 0,
     /// <summary>The game's own guard behaviour keeps the body near its owner (the broker's EngineGuard lease: AI on).</summary>
     EngineGuard = 1,
+    /// <summary>The creature block's own brain moves the body (a creature block whose behaviour names an <c>NpcBrain</c>;
+    /// Kiln.Blocks' <c>NpcControl.Pet</c> tells it the pet's owner, order and target). Kiln holds the body's base lease
+    /// (PetFollow: the game's AI off) and the brain writes under it; orders change no lease, the brain decides what Follow,
+    /// Stay and Attack mean for it; Kiln only catches a far pet up when <see cref="PetMovementPolicy.AllowCatchUp"/> says
+    /// so (never while it stays). The native hit rule still decides every hit. Since 0.2.0-dev.32 (PETS-2).</summary>
+    Brain = 2,
 }
 
 /// <summary>Follow distances, catch-up and their limits: the mod's choice for its pets. Since 0.2.0-dev.32.</summary>
@@ -150,11 +156,18 @@ public enum PetDownedOutcome
     Absent = 1,
     /// <summary>The pet is released when it goes down: its record ends (a tombstone until the next save).</summary>
     Release = 2,
+    /// <summary>A body is left lying where it fell (PETS-2): the combat body is removed as for every down, and a decorative
+    /// body of the same creature is put at the recovery anchor, held in the engine's Dead animation state. It is inert (the
+    /// broker holds its AI off and writes no move, the native guard keeps it invulnerable and harmless, on no side so nothing
+    /// targets it), never a combat body and never saved; it goes when the pet is revived, dismissed, released or re-anchored,
+    /// or its owner leaves. Where no decorative body can be made the pet keeps its bodyless anchor (logged). Every player sees
+    /// it (it is a server entity). Since 0.2.0-dev.32.</summary>
+    Body = 3,
 }
 
-/// <summary>What a downed pet is. The mod's choice; <see cref="PetDowningEvent"/> may choose per pet. A body left lying (a
-/// decorative corpse) is not an outcome: it needs a client-side decorative body that can neither act nor be hit, which Kiln
-/// does not have (see docs/kiln/services/pets.md). Since 0.2.0-dev.32.</summary>
+/// <summary>What a downed pet is. The mod's choice; <see cref="PetDowningEvent"/> may choose per pet: a bodyless recovery anchor
+/// (the default), absent, released, or a decorative body left lying (<see cref="PetDownedOutcome.Body"/>). Since
+/// 0.2.0-dev.32.</summary>
 public sealed record PetDownedPolicy
 {
     /// <summary>Default <see cref="PetDownedOutcome.RecoveryAnchor"/>.</summary>
@@ -215,8 +228,9 @@ public sealed record PetDefinition
     public required string Id { get; init; }
     /// <summary>The creature the pet's body is, by its Kiln id: a game creature of the <c>creatures</c> registry
     /// (<c>game:enemy_wildbeast_wolf_earlygame</c>) or a creature block of a mod (<c>&lt;mod id&gt;:&lt;name&gt;</c>). Never a game
-    /// template name or GUID. Bodies are enemy creatures that walk: wildlife, farm animals and bosses are refused
-    /// (<c>CreatureUnsupported</c>), and a pet never flies (its routes are walk-only).</summary>
+    /// template name or GUID. Bodies are creatures that walk: enemies, wildlife and farm animals (these walk and never fight:
+    /// no combat AI, so an attack order is <c>CannotFight</c> and EngineGuard is refused); flying bodies wait for riding
+    /// flight.</summary>
     public required string Creature { get; init; }
     /// <summary>The name owners read (1 to 64 UTF-8 bytes), as a <c>PetBlock</c>'s <c>Name</c> is; null: the creature's own.
     /// A pet's resolved name is <see cref="PetSnapshot.Label"/>.</summary>

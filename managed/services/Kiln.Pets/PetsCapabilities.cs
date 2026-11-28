@@ -47,6 +47,9 @@ public static partial class Pets
         public const string Downed = "pets.downed";
         public const string HudServer = "pets.hud.server";
         public const string HudClient = "pets.hud.client";
+        /// <summary>Owners' games order their pets through the server (channel kiln:pets, messages 2 and 3): a server takes
+        /// them, a client sends them.</summary>
+        public const string Commands = "pets.commands";
 
         internal static readonly ServiceCapRows Rows = new(Service, Report, everySteps: 60);
 

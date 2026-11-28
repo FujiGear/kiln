@@ -32,11 +32,16 @@ internal static partial class PetsRuntime
     {
         var levelMax = (int?)null;
         string? note = null;
+        if (d.Movement.Mode == PetMovementMode.Brain && !PetCreatures.IsBlock(d.Creature))
+            return new PetDefinitionResult(false, $"CreatureUnsupported: movement mode Brain needs a creature block with a brain (BehaviourBlock.Brain); {d.Creature} is not a creature block", null);
         if (PetCreatures.IsBlock(d.Creature) || PetCreatures.Source.Ready)
         {
             var info = PetCreatures.Resolve(d.Creature, out var why);
             if (info is null) return new PetDefinitionResult(false, why, null);
             if (info.Problem is { } problem) return new PetDefinitionResult(false, problem, null);
+            if (d.Movement.Mode == PetMovementMode.Brain && (info.Variant is null || Brains?.HasBrain(info.Variant) != true))
+                return new PetDefinitionResult(false, $"CreatureUnsupported: movement mode Brain needs a creature block with a brain (BehaviourBlock.Brain); {d.Creature} has none", null);
+            if (PetRoster.MovementProblem(d, info) is { } movement) return new PetDefinitionResult(false, movement, null);
             levelMax = info.LevelMax;
         }
         else note = "the game's creatures are not readable yet: the creature is checked when a body is first made";
@@ -158,7 +163,31 @@ internal static partial class PetsRuntime
         }
         Roster?.Step();
         if (Roster is not null && !_testOwned) Publish(Roster);
+        FlushCommands();
         DrainEvents();
+    }
+
+    /// <summary>Owners' commands from their games (PetsClient.Send): taken on the server tick thread, answered at the pets
+    /// tick after they settle, to the sending peer alone.</summary>
+    internal static PetCommandHost Commands { get; set; } = new();
+
+    // server tick thread (kiln.net dispatches a server's frames there): a peer's command, as its own player
+    internal static void ReceiveCommand(NetPeer sender, ReadOnlySpan<byte> body)
+    {
+        if (!Lifecycle.IsServerRunning) return;
+        var player = sender.State == NetPeerState.Ready ? sender.Player : EntityId.None;
+        Commands.Receive(new PetCommandHost.Sender(sender.Id, player), body, GamePetWorld.Clock);
+    }
+
+    private static void FlushCommands()
+    {
+        if (Commands.Waiting == 0 || PetsClient.Channel is not { } channel || !Network.Available) return;
+        Commands.Flush((peer, bytes) =>
+        {
+            foreach (var p in Network.Peers)
+                if (p.Id == peer && p.State == NetPeerState.Ready) return channel.SendRaw(p, PetCommandCodec.AnswerMessage, bytes);
+            return false;
+        });
     }
 
     internal static void DrainEvents()
@@ -308,5 +337,7 @@ internal static partial class PetsRuntime
         if (net && Render.Available) ServiceCaps.Report(Pets.Caps.HudClient, CapabilityState.Available);
         else ServiceCaps.Report(Pets.Caps.HudClient, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
             net ? "needs the renderer (kiln.render) for the bar" : "needs Kiln.Network (kiln.net) for the channel kiln:pets");
+        if (net) ServiceCaps.Report(Pets.Caps.Commands, CapabilityState.Available);
+        else ServiceCaps.Report(Pets.Caps.Commands, CapabilityState.Unavailable, CapabilityReason.ServiceMissing, "needs Kiln.Network (kiln.net) for the channel kiln:pets");
     }
 }

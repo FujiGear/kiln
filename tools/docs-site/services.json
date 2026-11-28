@@ -971,6 +971,10 @@
       ],
       "capabilities": [
         {
+          "name": "pets.commands",
+          "members": 1
+        },
+        {
           "name": "pets.definitions",
           "members": 1
         },
@@ -992,7 +996,7 @@
         },
         {
           "name": "pets.records",
-          "members": 8
+          "members": 9
         },
         {
           "name": "pets.summon",

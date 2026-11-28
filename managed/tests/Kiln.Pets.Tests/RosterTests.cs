@@ -226,6 +226,39 @@ public sealed class RosterTests : IDisposable
         Assert.Equal(PetLife.Downed, Roster.Get(p.Id)!.Life);
     }
 
+    // review of PETS-2: a body the world lost was forgotten without being retired. Its guard row (the native guard matches
+    // rows by world and entity id) stayed, so the next creature the game gave that id was guarded as a pet body; its broker
+    // binding and PETS-2's pet-body mark (Kiln.Blocks leaves such a body alone, Pets.Adopt refuses it) stayed too
+    [Fact]
+    public void A_lost_body_is_still_retired_in_the_world_and_retried_until_it_is()
+    {
+        var p = Summoned(A);
+        var body = p.Body.Id.Value;
+        World.Bodies.Clear();
+        World.RetireRefuses = true;   // not yet (a rider's two steps): tried again
+        Step();
+        Assert.Equal(PetLife.Downed, Roster.Get(p.Id)!.Life);
+        Assert.Equal(["BodyLost", "Downed"], Names());
+        Assert.DoesNotContain(World.Log, l => l.StartsWith($"retire {body} ", StringComparison.Ordinal));
+        World.RetireRefuses = false;
+        Step(2);
+        Assert.Single(World.Log, l => l == $"retire {body} BodyLost");
+        Step(3);
+        Assert.Single(World.Log, l => l.StartsWith($"retire {body} ", StringComparison.Ordinal));
+        Assert.Empty(Names());
+        // one not retired yet whose entity id is some new entity's by the next try is let go, never retired (destroyed)
+        var q = Summoned(B);
+        var second = q.Body.Id.Value;
+        World.Bodies.Clear();
+        World.RetireRefuses = true;
+        Step();
+        World.Bodies[second] = new FakeWorld.FakeBody { Entity = second };   // the game gave the id to a new entity
+        World.RetireRefuses = false;
+        Step(3);
+        Assert.DoesNotContain(World.Log, l => l.StartsWith($"retire {second} ", StringComparison.Ordinal));
+        Assert.True(World.Bodies.ContainsKey(second));
+    }
+
     [Fact]
     public void The_events_of_one_change_share_its_revision()
     {

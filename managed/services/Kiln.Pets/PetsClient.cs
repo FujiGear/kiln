@@ -47,6 +47,7 @@ public static class PetsClient
     private static NetChannel? _channel;
     private static PetViewState _posted = PetViewState.Disconnected;
     private static readonly object Gate = new();
+    private static readonly PetCommandClient Commands = new();
 
     /// <summary>The latest view, or null (none received, disconnected). One immutable snapshot: read it once per frame. It may be
     /// stale: check <see cref="State"/> before drawing it as current.</summary>
@@ -112,6 +113,29 @@ public static class PetsClient
         throw ServiceCaps.Unavailable(Pets.Caps.HudClient, $"{api}: this game shows no pets");
     }
 
+    /// <summary>Sends a command for one of this game's owner's pets to the server (channel <c>kiln:pets</c>): an explicit
+    /// action of the player (a key, a button of your HUD), never something a frame sends by itself. The server runs it as
+    /// the owner's own request, with every rule of the pet (only the owner's pets, its target rule, its revive cost), unless a
+    /// mod refuses it there (<see cref="PetCommandRequestedEvent"/>). The task ends with the server's answer (client main
+    /// thread), or <c>NoAnswer</c> after 10 s (a server without Kiln.Pets' commands), <c>Disconnected</c>, or <c>NotSent</c>
+    /// (no Kiln server). Resending the same <see cref="PetCommand.OperationId"/> is the same request.</summary>
+    /// <exception cref="ArgumentException">No pet, no operation id, an unknown kind, an attack without a target, or a
+    /// cancel without the revive's operation.</exception>
+    [ClientOnly, RequiresCapability(Pets.Caps.Commands)]
+    public static Task<PetCommandAnswer> Send(PetCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (command.Pet.IsNone) throw new ArgumentException("no pet", nameof(command));
+        if (command.OperationId == Guid.Empty) throw new ArgumentException("a command needs an operation id (a new Guid per action)", nameof(command));
+        if (!Enum.IsDefined(command.Kind)) throw new ArgumentException($"{command.Kind} is not a pet command", nameof(command));
+        if (command.Kind == PetCommandKind.Attack && command.Target.IsNone) throw new ArgumentException("an attack needs a target", nameof(command));
+        if (command.Kind == PetCommandKind.CancelRevive && command.ReviveOperation == Guid.Empty)
+            throw new ArgumentException("a cancel names the revive's operation (PetViewEntry.ReviveOperation)", nameof(command));
+        var channel = _channel;
+        return Commands.Send(command, bytes => channel is not null && Network.Server is { State: NetPeerState.Ready } server &&
+                                               channel.SendRaw(server, PetCommandCodec.CommandMessage, bytes));
+    }
+
     /// <summary>Opens the channel on a game client (server: the publisher's own side) and subscribes the bar.</summary>
     internal static void Start()
     {
@@ -132,9 +156,21 @@ public static class PetsClient
 
     internal static NetChannel? Channel => _channel;
 
-    // client main thread: a snapshot from the server (only the server peer's are taken)
+    // client main thread: a snapshot from the server (only the server peer's are taken), or a command's answer; server tick
+    // thread: an owner's command (PetsRuntime's host)
     private static void OnRaw(NetContext ctx, ushort id, ReadOnlySpan<byte> body)
     {
+        if (id == PetCommandCodec.CommandMessage && !ctx.Sender.IsServer)
+        {
+            PetsRuntime.ReceiveCommand(ctx.Sender, body);
+            return;
+        }
+        if (id == PetCommandCodec.AnswerMessage && ctx.Sender.IsServer)
+        {
+            if (PetCommandCodec.ReadAnswer(body, out var bad) is { } answer) Commands.Answer(answer);
+            else PetsRuntime.Log(LogLevel.Debug, $"Kiln.Pets: a pet command's answer was refused: {bad}");
+            return;
+        }
         if (id != PetViewCodec.ViewMessage || !ctx.Sender.IsServer) return;
         var view = PetViewCodec.Read(body, out var error);
         if (view is null)
@@ -159,6 +195,7 @@ public static class PetsClient
     {
         bool had;
         lock (Gate) had = Cache.Clear();
+        Commands.Disconnected();
         if (had) PostState();
     }
 

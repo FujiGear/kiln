@@ -214,6 +214,36 @@ public static partial class Pets
         return Grant(who.Key, definition, request);
     }
 
+    /// <summary>Makes a pet record over a creature in the world (PETS-2): a wild or farm animal its owner tamed (the game's
+    /// own taming, <c>NativeTamedEvent</c>, or Kiln.Taming's), or any creature the mod gives a player. The creature must be
+    /// the definition's creature (its template), alive, and no player or pet. The owner's character gets a Ready record of
+    /// <paramref name="definition"/> (<see cref="PetGrantedEvent"/>), with the creature's share of health when
+    /// <see cref="PetAdoptOptions.KeepHealth"/>; then, as the options say, the creature's own body is removed (the pet's
+    /// body is Kiln's transient one, so the world never has both) and the pet is summoned. Who adopts what, and when, is the
+    /// mod's choice: the game records no tamer (Kiln.Taming's attribution may name one).</summary>
+    /// <returns>Ok with the new record (before its summon); else <c>DefinitionUnknown</c>, <c>CreatureUnknown</c>,
+    /// <c>CreatureUnsupported</c>, <c>SourceGone</c>, <c>NotACreature</c>, <c>AlreadyAPet</c>, <c>SourceDead</c>,
+    /// <c>CreatureMismatch</c>, <c>Capacity</c>, <c>OwnerOffline</c>, ... A refusal changes nothing (the creature stays).</returns>
+    /// <exception cref="ArgumentException">No owner, no definition id, no creature, or an empty operation id.</exception>
+    [ServerOnly, TickThreadOnly, RequiresCapability(Caps.Records)]
+    public static Task<PetResult> Adopt(PlayerRef owner, string definition, EntityRef creature, PetRequest request, PetAdoptOptions? options = null)
+    {
+        if (owner.IsNone) throw new ArgumentException("no owner", nameof(owner));
+        ArgumentException.ThrowIfNullOrEmpty(definition);
+        if (creature.IsNone) throw new ArgumentException("no creature", nameof(creature));
+        Check(request);
+        var r = Roster("Pets.Adopt");
+        var o = options ?? new PetAdoptOptions();
+        if (o.Summon) Require(Caps.Summon);
+        var who = r.World.Owner(owner, out var why);
+        if (who is null) return Task.FromResult(new PetResult(false, why ?? "OwnerOffline", null, request.RequestId, []));
+        return r.Submit(new PetRoster.Op
+        {
+            Kind = PetRoster.Kind.Adopt, OperationId = request.RequestId, OwnerKey = who.Value.Key, Who = owner, Definition = definition, Target = creature,
+            Adopt = o, Payload = $"adopt|{definition}|{creature.Id.Value}:{creature.Serial}|{o.KeepHealth}|{o.RemoveSource}|{o.Summon}",
+        });
+    }
+
     /// <summary>Brings the pet out: a Ready pet gets a protected body 2 to 4 m from its owner, at its kept health, following;
     /// a Downed pet's recovery anchor is put next to its owner (no body, no health). Already out: Ok, nothing changes.</summary>
     /// <param name="owner">The pet's owner, in game, as a <see cref="PlayerRef"/> (<c>PlayerRef.Of(player.Entity)</c>). Another
@@ -477,6 +507,19 @@ public static partial class Pets
         fill?.Invoke(op);
         return r.Submit(op);
     }
+}
+
+/// <summary>How <see cref="Pets.Adopt"/> treats the creature. Since 0.2.0-dev.32.</summary>
+public sealed record PetAdoptOptions
+{
+    /// <summary>The pet keeps the creature's share of its health (a weakened tame stays weakened). False: full health.
+    /// Default true.</summary>
+    public bool KeepHealth { get; init; } = true;
+    /// <summary>The creature's own body is removed once the record is made (the pet's body comes from its summon). False: it
+    /// stays as it is (a farm animal keeps living in its base). Default true.</summary>
+    public bool RemoveSource { get; init; } = true;
+    /// <summary>The pet is summoned right after (a body next to its owner; a refused summon leaves it Ready). Default true.</summary>
+    public bool Summon { get; init; } = true;
 }
 
 /// <summary>A pet definition was registered or replaced (<see cref="Pets.Define"/>). Posted on the tick thread, at the

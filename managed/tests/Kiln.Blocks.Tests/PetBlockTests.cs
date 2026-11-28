@@ -256,4 +256,64 @@ public sealed class PetBlockTests : IDisposable
         var pet = Pet(Mod("pets-h"), "companion", new PetBlock { Creature = "game:enemy_wildbeast_wolf", Was = "hound" });
         Assert.Equal("pets-h:hound", pet["id"]!.GetValue<string>());
     }
+
+    private sealed class Mind : NpcBrain
+    {
+        public readonly List<string> Calls = [];
+        public override void Start(NpcControl npc) => Calls.Add("start");
+        public override void Tick(NpcControl npc) => Calls.Add("tick");
+        public override void Stop(NpcControl npc) => Calls.Add("stop");
+    }
+
+    // PETS-2 item 3: a mod's own creature with its own brain as a pet
+    [Fact]
+    public void A_brain_pet_needs_a_creature_block_with_a_brain()
+    {
+        var mod = Mod("pets-brain");
+        var minded = Compiler.Define(mod, "minded", new CreatureBlock { Body = Bodies.Vukah, Behaviour = Behaviours.None with { Brain = () => new Mind() } });
+        var pet = Pet(mod, "minded-pet", new PetBlock { Creature = (BlockHandle<CreatureBlock>)minded, Movement = new PetMovementPolicy { Mode = PetMovementMode.Brain } });
+        Assert.Equal("brain", pet["movement"]!["mode"]!.GetValue<string>());
+        Compiler.Define(mod, "plain", new CreatureBlock { Body = Bodies.Vukah });
+        var none = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "p1", new PetBlock { Creature = "plain", Movement = new PetMovementPolicy { Mode = PetMovementMode.Brain } }));
+        Assert.Equal("movement.mode", none.Field);
+        var game = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "p2", new PetBlock { Creature = "game:enemy_wildbeast_wolf", Movement = new PetMovementPolicy { Mode = PetMovementMode.Brain } }));
+        Assert.Equal("movement.mode", game.Field);
+    }
+
+    [Fact]
+    public void A_pets_body_runs_its_brain_only_as_a_brain_pet_under_the_pets_lease()
+    {
+        var mind = new Mind();
+        var c = new NpcCreature { Mod = "pets-brain2", Name = "minded", Variant = "pets-brain2:minded", Template = "test", Owner = default, Brain = () => mind };
+        NpcRuntime.Register(c);
+        Assert.True(PetsRuntime.Brains!.HasBrain("pets-brain2:minded"));
+        Assert.False(PetsRuntime.Brains.HasBrain("pets-brain2:nothing"));
+        var body = new EntityId(41000);
+        var lease = new ControlLeaseId(77);
+        PetsRuntime.BodyMade(body);
+        try
+        {
+            var driven = NpcRuntime.Counters.Driven;
+            // the poll (or a block's spawn) finds the pet's body: never taken over with a lease of the block's own
+            NpcRuntime.Spawned(c, body);
+            Assert.Equal(driven, NpcRuntime.Counters.Driven);
+            Assert.Empty(mind.Calls);
+            Assert.False(NpcInput.Leases.ContainsKey(body.Value));
+            // a brain pet's body: its brain starts and writes under the pet's lease
+            PetsRuntime.Brains.Start(body, "pets-brain2:minded", lease);
+            Assert.Equal(["start"], mind.Calls);
+            Assert.Equal(lease, NpcInput.Leases[body.Value]);
+            Assert.Equal(driven + 1, NpcRuntime.Counters.Driven);
+            PetsRuntime.Brains.Start(body, "pets-brain2:minded", lease);   // once
+            Assert.Equal(["start"], mind.Calls);
+            // retirement: the brain stops and the gate goes (the lease is the pet's to end, never released here)
+            PetsRuntime.Brains.Stop(body);
+            Assert.Equal(["start", "stop"], mind.Calls);
+            Assert.False(NpcInput.Leases.ContainsKey(body.Value));
+            Assert.Equal(driven, NpcRuntime.Counters.Driven);
+            // a pet's body without the pet's lease is never written (no unleased fallback for it)
+            NpcInput.Write(body, System.Numerics.Vector3.UnitX, null, NpcInput.Walk);
+        }
+        finally { PetsRuntime.BodyGone(body); }
+    }
 }

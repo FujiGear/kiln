@@ -187,8 +187,26 @@ internal sealed class KitPetWorld : IPetWorld
     public bool Retire(PetBody body, PetChangeCause cause)
     {
         _bodies.Remove(body.Entity.Id.Value);
+        _decors.Remove(body.Entity.Id.Value);
         return true;
     }
+
+    // a downed pet's decorative body (PetDownedOutcome.Body): kept apart from the live bodies the test reads
+    private readonly HashSet<uint> _decors = [];
+
+    public PetBody? CreateDecor(PetBodyRequest request, out string? reason)
+    {
+        reason = null;
+        var e = _next++;
+        _decors.Add(e);
+        return new PetBody(new EntityRef(new EntityId(e), 1), WorldEpoch, ++_generations);
+    }
+
+    public bool HoldDecor(PetBody decor) => _decors.Contains(decor.Entity.Id.Value);
+
+    // the kit's world has no creatures of its own to adopt: Pets.Adopt answers SourceGone, and nothing is removed
+    public PetSourceReading? ReadSource(EntityRef creature) => null;
+    public bool RemoveSource(EntityRef creature) => false;
 }
 
 /// <summary>The kit's save for the roster: records in memory, no staging (a test of save receipts uses Kiln.Pets.Tests').</summary>

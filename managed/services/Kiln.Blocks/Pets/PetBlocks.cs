@@ -125,6 +125,9 @@ internal static class PetCompiler
 
         // the creature: a game creature by its registry id, or a creature block (compiled now when written inline)
         var (creatureId, block) = CreatureOf(ctx, p.Creature, $"{name}.creature", "creature");
+        if ((p.Movement ?? new()).Mode == PetMovementMode.Brain &&
+            (block is null || CreatureHandleOf(ctx, p.Creature, $"{name}.creature", "creature").Info.Brain is null))
+            throw new BlockError(ctx.Block, "movement.mode", "brain needs a creature block whose behaviour has a brain (BehaviourBlock.Brain); its brain moves the pet");
 
         // the revive cost: an item of the game or of a mod, as a plain stack
         // (an item not readable now is checked once content is ready, as loot tables do: the SDK's bake and a game client's
