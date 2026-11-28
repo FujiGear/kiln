@@ -105,8 +105,8 @@ fields, and what a vanilla client shows of its own launch is not verified.
 **Raw configs: `buffs.configs` (the raw tier, 0.2.0-dev.32).** For power users, every config a buff's record carries, by the
 game's config id, each valued by its own kind on that buff. It is **raw**: what a config does is the buff's program's, and one id
 means different things in different programs (a tick interval in one, a one-time wait in another). Kiln proves on each game build
-that an edit of a key is read, written and taken back, never what the key means (the field's Mapping says "raw"; its regmap row's
-meaning is unproven by design). Use a named field (`magnitude`, `tick.interval`) where one fits; use the raw map at your own risk.
+that an edit of a key is read, written and taken back, never what the key means (the field's Mapping says "raw", and so does its
+capability row `registry.buffs.configs`; its regmap row's meaning is unproven by design). Use a named field (`magnitude`, `tick.interval`) where one fits; use the raw map at your own risk.
 
 - A read of `configs` gives every key with its kind and value: `{"0x765574f2": {"kind": "time", "value": 0.9}, "0xfe2ff8bc":
   {"kind": "sint32", "value": 3}, "0xe5254945": {"kind": "enum", "value": "Small", "values": ["None", "Small", "Big"]}}`. Kinds:

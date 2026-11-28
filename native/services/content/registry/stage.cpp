@@ -925,6 +925,8 @@ struct Runner::Impl {
             for (size_t i = reg.first; i < reg.first + reg.count; ++i) {
                 const auto& f = gen::kFields[i];
                 std::string detail = std::string("applies: ") + applies_word(schema_detail::applies_of(f.applies));
+                // a raw map (dev.32 R2d, the raw tier): its mapping is proven like any field's, never what a key means (review)
+                if (f.raw) detail += "; raw: what a key means is not proven";
                 CapCoverage coverage = CapCoverage::WrongSide;
                 const char* side = only_side(f.side);
                 if (side && env.side != side) {
