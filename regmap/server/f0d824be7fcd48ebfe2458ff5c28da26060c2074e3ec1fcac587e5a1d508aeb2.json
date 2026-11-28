@@ -5,8 +5,8 @@
   "gameBuild": "1287369",
   "steamBuild": "26430253",
   "verified": true,
-  "proof": "kilnctl regproof (2026-11-27 17:24:11Z): first build (no reflection diff); formulas 10/10; round trip 266/281 fields; ids 0 kept, 28516 added, 0 removed, 0 GUID changes; rows ok 266/281 (15 unproven)",
-  "regmapDigest": "8a9d7ef39cd9e90f6114d91753936a78105585e3e4b73f9e2f31e99adcdaad56",
+  "proof": "kilnctl regproof (2026-11-28 10:07:09Z): first build (no reflection diff); formulas 10/10; round trip 303/318 fields; ids 0 kept, 29987 added, 0 removed, 0 GUID changes; rows ok 303/318 (15 unproven)",
+  "regmapDigest": "ddffd9e605d02f195828f7077fcc74ed5db1c070a005a62951cc4dfea7d3856f",
   "provenBy": "lab",
   "layouts": {
     "keen::BalancingTable": "0xe9f12710",
@@ -36,6 +36,7 @@
     "keen::enemy::EnemyArsenalResource": "0x30a5d455"
   },
   "rows": {
+    "abilities.length": "ok",
     "abilities.timing.buff": "ok",
     "abilities.timing.cost": "ok",
     "abilities.timing.effect": "ok",
@@ -90,10 +91,13 @@
     "balance.xpCurve.seed": "ok",
     "balance.xpCurve.start": "ok",
     "balance.xpPerLevel": "ok",
+    "buffs.configs": "ok",
     "buffs.duration": "ok",
     "buffs.kind": "ok",
+    "buffs.magnitude": "ok",
     "buffs.saved": "ok",
     "buffs.stacking": "ok",
+    "buffs.tick.interval": "ok",
     "creatures.arsenal": "ok",
     "creatures.damage.multiplier": "ok",
     "creatures.damage.perPlayer": "ok",
@@ -194,6 +198,11 @@
     "drops.entries[].count.min": "ok",
     "drops.entries[].item": "ok",
     "drops.entries[].weight": "ok",
+    "impacts.gravity": "ok",
+    "impacts.kind": "ok",
+    "impacts.lifetime": "ok",
+    "impacts.pushBack": "ok",
+    "impacts.radius": "ok",
     "items.armor.blunt": "ok",
     "items.armor.cut": "ok",
     "items.armor.fire": "ok",
@@ -204,6 +213,19 @@
     "items.armor.pierce": "ok",
     "items.armor.shroud": "ok",
     "items.block": "ok",
+    "items.bonus.attribute": "ok",
+    "items.bonus.fellDamage": "ok",
+    "items.bonus.health": "ok",
+    "items.bonus.healthRegen": "ok",
+    "items.bonus.magicDamage": "ok",
+    "items.bonus.mana": "ok",
+    "items.bonus.manaRegen": "ok",
+    "items.bonus.meleeDamage": "ok",
+    "items.bonus.movement": "ok",
+    "items.bonus.rangedDamage": "ok",
+    "items.bonus.stamina": "ok",
+    "items.bonus.staminaRegen": "ok",
+    "items.buff.duration": "ok",
     "items.comfort": "ok",
     "items.damage.blunt": "ok",
     "items.damage.cut": "ok",
@@ -219,8 +241,13 @@
     "items.damage.stone": "ok",
     "items.damage.wood": "ok",
     "items.fuel.burnTime": "unproven",
+    "items.gem.damage": "ok",
+    "items.gem.debuffDamageMod": "ok",
+    "items.gem.debuffDuration": "ok",
     "items.hasArmor": "ok",
     "items.hasDamage": "ok",
+    "items.launch.lift": "ok",
+    "items.launch.speed": "ok",
     "items.levels.max": "ok",
     "items.levels.min": "ok",
     "items.manaCost": "ok",
@@ -228,6 +255,10 @@
     "items.perks": "ok",
     "items.power": "ok",
     "items.rarity": "ok",
+    "items.restore.health": "ok",
+    "items.restore.healthShare": "ok",
+    "items.restore.mana": "ok",
+    "items.restore.manaGain": "ok",
     "items.rolled": "ok",
     "items.socket": "ok",
     "items.speed": "ok",
@@ -296,13 +327,19 @@
     "recipes.outputs[].item": "ok",
     "recipes.station": "ok",
     "recipes.unlock": "ok",
+    "skills.amount": "ok",
+    "skills.amountPerLevel": "ok",
     "skills.class": "ok",
     "skills.cost": "ok",
     "skills.kind": "ok",
+    "skills.links": "ok",
     "skills.maxLevel": "ok",
     "skills.unlocks": "ok",
     "stations.item": "ok",
     "stations.npc": "ok",
+    "storage.areaDeposit": "ok",
+    "storage.craftingStock": "ok",
+    "storage.water": "ok",
     "world.noBuildZones": "ok",
     "world.noBuildZones[].max.x": "ok",
     "world.noBuildZones[].max.y": "ok",
@@ -495,6 +532,36 @@
         "guid": "783fc511-0fb1-4662-949e-f8a1d00ce5a6",
         "id": "game:base_animal_wildlife_flying",
         "registry": "creatures"
+      },
+      {
+        "guid": "4807ba92-9a8f-44e5-b3d1-69867b6fb1ab",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged",
+        "registry": "impacts"
+      },
+      {
+        "guid": "53431928-2ca5-483e-b286-837aa68c9217",
+        "id": "game:explosion_enemy_mushroom_sporecloud_big_death",
+        "registry": "impacts"
+      },
+      {
+        "guid": "760b378e-a5e2-456e-91a6-cda7e192bfb1",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary",
+        "registry": "impacts"
+      },
+      {
+        "guid": "7ab831ae-2c10-41ce-83ea-46b03ab17299",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged",
+        "registry": "impacts"
+      },
+      {
+        "guid": "c7505379-96b6-4594-92a6-7669b51db500",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow",
+        "registry": "impacts"
+      },
+      {
+        "guid": "364bdb31-2c06-4048-83b6-7205bd03263b",
+        "id": "game:lootcontainer_enemy_heavy_key_gold_deprecated",
+        "registry": "storage"
       },
       {
         "guid": "023b8911-d151-4d56-887b-40c0f09da660",
@@ -874,6 +941,51 @@
         "registry": "creatures"
       },
       {
+        "guid": "88615f56-587b-4eb8-95d0-aa2e07865623",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary~88615f56",
+        "registry": "impacts"
+      },
+      {
+        "guid": "983c94e6-94c2-4db7-b17f-5b4909ca875b",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary~983c94e6",
+        "registry": "impacts"
+      },
+      {
+        "guid": "98933d96-bde3-4a98-9f35-d5b8f933bb58",
+        "id": "game:explosion_enemy_mushroom_sporecloud_big_death~98933d96",
+        "registry": "impacts"
+      },
+      {
+        "guid": "d66ffc3c-b2d3-428a-88ad-3e1a09f343be",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow~d66ffc3c",
+        "registry": "impacts"
+      },
+      {
+        "guid": "dd17a648-30d0-4868-8596-0718907abc1a",
+        "id": "game:projectile_enemy_scavenger_crossbow_firearrow_encouraged~dd17a648",
+        "registry": "impacts"
+      },
+      {
+        "guid": "e1d92262-abdd-45a9-9c43-d6ff2f024f61",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged~e1d92262",
+        "registry": "impacts"
+      },
+      {
+        "guid": "f7ae8928-2024-4204-ad11-2bb04d188429",
+        "id": "game:projectile_enemy_scavenger_ranger_grenade_incendiary_encouraged~f7ae8928",
+        "registry": "impacts"
+      },
+      {
+        "guid": "f7e3f47c-d44d-449f-86fe-6d9856e0669a",
+        "id": "game:base_enemy_spawner_crittereggcluster~f7e3f47c",
+        "registry": "impacts"
+      },
+      {
+        "guid": "4bd27bda-8ab8-4065-8c57-0304c20ddc4f",
+        "id": "game:lootcontainer_enemy_heavy_key_gold_deprecated~4bd27bda",
+        "registry": "storage"
+      },
+      {
         "guid": "1d18b507-c5ba-4d37-8c46-c58ddde298a1",
         "id": "game:prop_wetland_bamboo_cage_02_a~1d18b507",
         "registry": "templates"
@@ -1098,18 +1210,148 @@
     "perks.damage.wood": "when the game reads a perk's damage bonus is not traced yet"
   },
   "kinds": {
+    "buffs.configs": {
+      "bool": "none on this build",
+      "enum": "proven (6 keys on this build)",
+      "float": "proven (161 keys on this build)",
+      "other": "read only (13 keys on this build; the raw map never writes them)",
+      "reference": "read only (67 keys on this build; the raw map never writes them)",
+      "sint32": "proven (184 keys on this build)",
+      "time": "proven (43 keys on this build)",
+      "uint32": "proven (11 keys on this build)"
+    },
+    "buffs.magnitude": {
+      "float": "proven (37 entries on this build)",
+      "sint32": "proven (19 entries on this build)"
+    },
+    "buffs.tick.interval": {
+      "float": "none on this build",
+      "sint32": "none on this build",
+      "time": "proven (16 entries on this build)"
+    },
+    "impacts.pushBack": {
+      "enum": "proven (267 entries on this build)",
+      "float": "none on this build",
+      "sint32": "none on this build"
+    },
+    "items.bonus.attribute": {
+      "float": "proven (17 entries on this build)",
+      "sint32": "proven (3 entries on this build)"
+    },
+    "items.bonus.fellDamage": {
+      "float": "proven (1 entries on this build)",
+      "notInWorld": "1 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.health": {
+      "float": "none on this build",
+      "notInWorld": "5 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (171 entries on this build)"
+    },
+    "items.bonus.healthRegen": {
+      "float": "none on this build",
+      "sint32": "proven (102 entries on this build)"
+    },
+    "items.bonus.magicDamage": {
+      "float": "proven (19 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.mana": {
+      "float": "none on this build",
+      "notInWorld": "6 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (101 entries on this build)"
+    },
+    "items.bonus.manaRegen": {
+      "float": "none on this build",
+      "notInWorld": "6 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (168 entries on this build)"
+    },
+    "items.bonus.meleeDamage": {
+      "float": "proven (29 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.movement": {
+      "float": "proven (2 entries on this build)",
+      "notInWorld": "2 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.rangedDamage": {
+      "float": "proven (34 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.bonus.stamina": {
+      "float": "none on this build",
+      "notInWorld": "10 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (144 entries on this build)"
+    },
+    "items.bonus.staminaRegen": {
+      "float": "proven (1 entries on this build)",
+      "sint32": "proven (140 entries on this build)"
+    },
+    "items.buff.duration": {
+      "float": "none on this build",
+      "sint32": "none on this build",
+      "time": "proven (146 entries on this build)"
+    },
+    "items.gem.damage": {
+      "float": "none on this build",
+      "scaledSint32": "proven (16 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.gem.debuffDamageMod": {
+      "float": "proven (2 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.gem.debuffDuration": {
+      "float": "none on this build",
+      "scaledTime": "proven (6 entries on this build)",
+      "sint32": "none on this build"
+    },
     "items.manaCost": {
       "float": "none on this build",
       "notInWorld": "3 entries not in the lab's world (no edit reaches them on this build)",
       "sint32": "proven (138 entries on this build)"
     },
+    "items.restore.health": {
+      "float": "proven (4 entries on this build)",
+      "notInWorld": "2 entries not in the lab's world (no edit reaches them on this build)",
+      "sint32": "proven (8 entries on this build)"
+    },
+    "items.restore.healthShare": {
+      "float": "proven (4 entries on this build)",
+      "sint32": "none on this build"
+    },
+    "items.restore.mana": {
+      "float": "none on this build",
+      "sint32": "proven (10 entries on this build)"
+    },
+    "items.restore.manaGain": {
+      "float": "proven (5 entries on this build)",
+      "sint32": "proven (8 entries on this build)"
+    },
     "items.staminaCost": {
       "float": "none on this build",
-      "sint32": "proven (48 entries on this build)"
+      "scaledSint32": "proven (2 entries on this build)",
+      "sint32": "proven (46 entries on this build)"
     },
     "perks.value": {
       "float": "proven (128 entries on this build)",
       "sint32": "proven (222 entries on this build)"
+    },
+    "skills.amount": {
+      "float": "proven (10 entries on this build)",
+      "scaledFloat": "proven (60 entries on this build)",
+      "scaledSint32": "proven (4 entries on this build)",
+      "scaledUint32": "proven (1 entries on this build)",
+      "sint32": "proven (76 entries on this build)"
+    },
+    "skills.amountPerLevel": {
+      "float": "proven (65 entries on this build)",
+      "sint32": "none on this build"
     }
-  }
+  },
+  "meaning": {
+    "buffs.configs": "unproven: what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means"
+  },
+  "markedLocally": true
 }
