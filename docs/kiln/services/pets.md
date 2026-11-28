@@ -339,8 +339,9 @@ What the lab measured:
   floor and never grounded, so the lab measured nothing of it. `profiles.py` reports such a body as not calibrated, as
   any body the lab asked no route for (its PetFollow lease never got ready, or the session ended after its body line):
   it gets no profile, neither makes nor blocks a body profile, and in a `--merge` run leaves the merged file's profiles
-  as they were (a fixture another body did not stand at is inconclusive for every pair). The 1 x 2 body profile still
-  names its body; whether it walks is not known.
+  as they were. A body that stood at some fixtures' starts and not at others is calibrated, and inconclusive at those
+  for every pair (no profile of its own, so it blocks its body's profile). The 1 x 2 body profile still applies to
+  `game:enemy_wildlife_bunny_sm` (it is its body); whether that creature walks is not known.
 
 Kiln's shipped profiles for them (game build 1287369, scale 1; every one 0.5 / 2). Body profiles, for every walking
 creature with the body (Kiln's creature profile still wins among Kiln's):
