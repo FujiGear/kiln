@@ -30,7 +30,7 @@ public enum RegistryRawKind
     Reference,
     /// <summary>A scaled config: read, never written through the raw map.</summary>
     Scaled,
-    /// <summary>Another kind: read, never written through the raw map.</summary>
+    /// <summary>Another kind (a material id, ...): read, never written through the raw map.</summary>
     Other,
 }
 

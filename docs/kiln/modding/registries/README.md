@@ -112,8 +112,8 @@ capability row `registry.buffs.configs`; its regmap row's meaning is unproven by
   {"kind": "sint32", "value": 3}, "0xe5254945": {"kind": "enum", "value": "Small", "values": ["None", "Small", "Big"]}}`. Kinds:
   `sint32` and `uint32` (whole numbers: a fraction is refused with `not_exact`, never rounded), `float`, `time` (seconds), `bool`,
   `enum` (one of the config's own value names, as the game names them), and the read-only `reference` (a buff, a template, an
-  attribute, a material), `scaled` and `other`. The kind is the record's: one id can be a whole number on one buff and a float on
-  another. A key that is a named field's place on that buff in this world says which (`"field": "magnitude"`, below), and its value
+  attribute), `scaled` and `other` (a material id is one). The kind is the record's: one id can be a whole number on one buff and a
+  float on another. A key that is a named field's place on that buff in this world says which (`"field": "magnitude"`, below), and its value
   is that field's.
 - An edit names one key, `"field": "configs.0x<8 hex digits>"`, with a value or (for a number kind) a relative op; never the whole
   map. A buff that does not carry the key refuses the edit (at the stage the whole edit, at an entry point that buff alone): the raw

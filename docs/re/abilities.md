@@ -876,7 +876,7 @@ raw map's meaning is unproven by design.
 **Writable kinds.** A key's value keeps its record's variant type (Kiln never changes a config's type, so the program's
 `Config Variable ... type did not match` check cannot fire): Sint32 and Uint32 (whole numbers; a fraction refused, never rounded),
 float, time (seconds; the game keeps nanoseconds) and bool, and an enum config by the game's value name. References (a buff,
-a template, an attribute, a material) are read, not written: a reference is checked against loaded resources by kiln.gamedata's
+a template, an attribute) and material ids (the raw map's `other`) are read, not written: a reference is checked against loaded resources by kiln.gamedata's
 own paths (`docs/kiln/services/gamedata.md` "Paths"), which the raw map does not take over.
 
 **One value, two names.** A key that is a buff's `magnitude` config (its one Sint32 or float config) or its `tick.interval` config

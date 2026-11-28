@@ -289,8 +289,9 @@ the build has (coordinator ruling, 2026-11-23): Sint32 configs need a Sint32 who
 probe refused without changing the value or bytes; float configs need a float-config fractional round trip; since dev.32 round 2
 time configs (`"time"`, the raw value in nanoseconds) and enum configs (`"enum"`, the raw value the game's name) need one round
 trip each, and a row of number configs records no time or enum kind. A raw map's row (conv `configMap`, dev.32 R2d) is counted per
-key, not per entry: the suite's `"kinds": {"buffs.configs": {"sint32": 184, "uint32": 11, "float": 161, "time": 43, "enum": 6,
-"reference": 80, "unknown": 0, "notInWorld": 0}}` counts every key of every entry the lab's world holds by its kind (the
+key, not per entry: the suite's `"kinds": {"buffs.configs": {"sint32": 184, "uint32": 11, "float": 161, "time": 43, "bool": 0,
+"enum": 6, "reference": 67, "scaled": 0, "other": 13, "unknown": 0, "notInWorld": 0}}` (server f0d824be) counts every key of every
+entry the lab's world holds by its kind (the
 registry's, agreeing with the raw config's type; `notInWorld` counts entries), and kilnctl counts the values export's keys the same
 way; each writable kind the build has needs a sample of its own (`"key": "0x..."`, `configKind`): sint32 and uint32 a whole round
 trip and a named fractional refusal, float a fractional round trip, time, bool and enum one round trip each (an enum key's raw
