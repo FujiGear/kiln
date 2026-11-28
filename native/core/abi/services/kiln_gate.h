@@ -37,7 +37,9 @@
  *    are restored when their owner is revoked.
  * Removal: when an owner is revoked (mod unload, reload, failed start) its live writes revert unless it asked to keep
  * them (removal KEEP), with compare-before-write: a value that is no longer the owner's stays and is reported
- * "drifted". A hot reload of the same mod keeps its holds through the reload.
+ * "drifted". A hold that goes gives the field back the value beneath the holds (a write it clamped, the game's last
+ * change, the value before it), never a value no hold made. List writes are put back by their binder. A hot reload of
+ * the same mod keeps its holds through the reload.
  *
  * Threads:
  *  - resolve, status, result, journal_json, report_json, read_json of a published value: any thread;
@@ -51,11 +53,12 @@
  * Notices (subscribe) are delivered on the world's thread, in Pre, after the turn that produced them.
  *
  * Results and refusals. A write or hold that is malformed is refused by its return code (KILN_ERR_INVALID_ARGUMENT:
- * NULL, a bad size, owner 0; KILN_ERR_REVOKED: a revoked owner; KILN_ERR_BUFFER_TOO_SMALL: a queue or hold bound; for
- * hold() also the refusals its member comment lists). Every other write is KILN_OK with a ticket, and the ticket's result (result(), or a notice) says what happened:
- * QUEUED, APPLIED, CLAMPED (a hold changed it; the hold's owner is named), REFUSED, DROPPED (its key went away, its
- * owner was revoked, its transaction aborted), PENDING (the binder answers in a later turn), UNCERTAIN. A refusal's
- * reason starts with a stable token, never to be parsed from the rest of the text:
+ * NULL, a bad size, owner 0; KILN_ERR_REVOKED: a revoked owner; KILN_ERR_BUFFER_TOO_SMALL: a queue, hold or transaction
+ * bound; for hold() also the refusals its member comment lists). Every other write is KILN_OK with a ticket, and the
+ * ticket's result (result(), or a notice) says what happened: QUEUED, APPLIED, CLAMPED (a hold changed it; the hold's
+ * owner is named), REFUSED, DROPPED (its key went away, its owner was revoked, its transaction aborted), PENDING (the
+ * binder answers in a later turn), UNCERTAIN (a PENDING whose binder never answered within the results' keep time). A
+ * refusal's reason starts with a stable token, never to be parsed from the rest of the text:
  *   gate:unmapped gate:unproven gate:removed gate:read_only gate:not_exact gate:range gate:no_key gate:stale_key
  *   gate:server_owned gate:client_owned gate:queue_full gate:hold_limit gate:budget gate:wrong_thread gate:revoked
  *   gate:restart_required gate:save_check:<class> gate:raw_covered:<field> gate:raw_unsafe gate:use_a_layer
@@ -273,7 +276,8 @@ typedef struct KilnGateApi {
     KilnResult(KILN_CALL* result)(uint64_t ticket, KilnGateResult* out);
     /* several writes in one turn, all or nothing: writes with KilnGateWrite.txn = *txn wait until txn_commit, which
      * queues them as one entry (*ticket: the whole transaction's result; each write keeps its own ticket too). A
-     * refusal of one refuses all. Every write of a transaction must be in one world. */
+     * refusal of one refuses all. Every write of a transaction must be in one world. Bounds: 4,096 writes per transaction
+     * and 64 open transactions per owner (KILN_ERR_BUFFER_TOO_SMALL). A rollback leaves no trace (journal, results) */
     KilnResult(KILN_CALL* txn_begin)(KilnOwner owner, uint64_t* txn);
     KilnResult(KILN_CALL* txn_commit)(KilnOwner owner, uint64_t txn, uint64_t* ticket);
     KilnResult(KILN_CALL* txn_abort)(KilnOwner owner, uint64_t txn);
