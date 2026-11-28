@@ -31,13 +31,18 @@ ran on: a game update invalidates it (Kiln.Pets checks the build and the body it
 Body profiles ("match": "body"): the routes kiln.queries finds do not depend on the creature, and the walk is the
 movement collider's, so creatures with the same body (walker radius and height, collider width and height, the
 template's own scale) walk the same. When at least 1 + SPOT walking creatures of one body were calibrated at a scale on
-a build and every one of them chose the same pair, the file also gets a body profile with that pair: Kiln.Pets applies
-it to every walking creature with that body that has no creature profile. One creature of the body without a profile,
-or with another pair, and the body gets none. With --merge, a body the run calibrated replaces the merged file's body
-profile, unless its creatures were too few for a body profile of their own and every one chose the merged pair. A
-creature that was not calibrated (its body not read, or no route asked for it) neither counts toward nor against a body
-profile; the profile names it ("notCalibrated"). Nor does it replace a profile of an existing file merged in (--merge):
-a run that measured nothing of a creature is no new evidence.
+a build, the file also gets a body profile with the best pair that passes and vouches for every one of them (ranked as a
+creature's, by the fewest fixtures any of them walked with it; when they all chose the same pair, that pair): Kiln.Pets
+applies it to every walking creature with that body that has no creature profile. One creature of the body without a
+profile, or no pair every one of them passes, and the body gets none. With --merge, a body the run calibrated replaces
+the merged file's body profile, unless its creatures were too few for a body profile of their own and every one passes
+and vouches for the merged pair. A creature that was not calibrated (its body not read, or no route asked for it)
+neither counts toward nor against a body profile; the profile names it ("notCalibrated"). Nor does it replace a profile
+of an existing file merged in (--merge): a run that measured nothing of a creature is no new evidence.
+
+--against old.json (the shipped file): existing profiles never get worse. Every profile of the old file the new one drops
+(gone) or gives a larger HorizontalSpace or VerticalSpace (worse: it refuses a route the old one walked) is named, and
+the exit status is 1, after both files are written.
 """
 import argparse
 import datetime
@@ -466,9 +471,15 @@ def unmeasured(body, fixtures, row):
 
 # ---- body profiles ----
 
+def vouching(d):
+    """The pairs that pass the gate and vouch for the creature's body."""
+    return {p for p, r in d["pairs"].items() if r["passes"] and not r.get("unmeasured")}
+
+
 def body_profiles(result):
-    """{(signature, scale, game): {"body", "chosen", "creatures", "why"}}: per body (Body.signature) at a scale on a build,
-    a pair when at least 1 + SPOT walking creatures with that body were calibrated and every one chose it."""
+    """{(signature, scale, game): {"body", "chosen", "creatures", "why", "common"}}: per body (Body.signature) at a scale on a
+    build, the best pair that passes and vouches for every one of its calibrated walking creatures, when there are at least
+    1 + SPOT of them (common: every such pair, for --merge)."""
     groups, left = {}, {}
     for (creature, scale, game), d in result.items():
         b = d["body"]
@@ -482,20 +493,26 @@ def body_profiles(result):
     for key, members in sorted(groups.items()):
         creatures = sorted(c for c, _ in members)
         chosen = {d["chosen"] for _, d in members}
-        why = few = None
+        why = best = None
+        common = set()
         if not all(d["body"].walker for _, d in members):
             why = "a calibrated creature of this body does not walk (no path finding, or it flies): " + \
                   ", ".join(c for c, d in members if not d["body"].walker)
         elif None in chosen:
             why = "a calibrated creature of this body has no profile: " + ", ".join(c for c, d in members if d["chosen"] is None)
-        elif len(chosen) > 1:
-            why = "the calibrated creatures of this body chose different pairs: " + \
-                  ", ".join(f"{c} {fmt(d['chosen'])}" for c, d in sorted(members))
-        elif len(members) < 1 + SPOT:
-            why = f"{len(members)} creature(s) of this body calibrated; a body profile needs {1 + SPOT}"
-            few = next(iter(chosen))    # they agree, too few for a body profile of their own (--merge: one with this pair stays)
-        out[key] = {"body": members[0][1]["body"], "chosen": None if why else next(iter(chosen)), "creatures": creatures,
-                    "why": why, "notCalibrated": sorted(left.get(key, [])), "agree": few}
+        else:
+            common = set.intersection(*(vouching(d) for _, d in members))
+            if not common:
+                why = "no pair passes and vouches for every calibrated creature of this body: " + \
+                      ", ".join(f"{c} {fmt(d['chosen'])}" for c, d in sorted(members))
+            else:
+                # ranked as a creature's pairs (decide), by the fewest fixtures any of them walked with it: when they all
+                # chose one pair, that pair ranks first
+                best = max(common, key=lambda p: (min(len(d["pairs"][p]["passed"]) for _, d in members), p[1], p[0]))
+                if len(members) < 1 + SPOT:
+                    why = f"{len(members)} creature(s) of this body calibrated; a body profile needs {1 + SPOT}"
+        out[key] = {"body": members[0][1]["body"], "chosen": None if why else best, "creatures": creatures,
+                    "why": why, "notCalibrated": sorted(left.get(key, [])), "common": common}
     return out
 
 
@@ -548,13 +565,13 @@ def clearance(result, lab="lab", merge=None, date=None):
     # a creature the run measured nothing of is no new evidence: a merged profile of its own stays
     done = {_merge_key({"creature": c, "scale": sc, "game": gm}) for (c, sc, gm), d in result.items() if d.get("calibrated", True)}
     # a body the run calibrated replaces the merged body profile, unless its creatures were too few for one of their own
-    # and every one chose the merged profile's pair (agreeing evidence: the merged profile stays)
+    # and every one passes and vouches for the merged profile's pair (agreeing evidence: the merged profile stays)
     merged = {_merge_key(p): p for p in (merge or {}).get("profiles", [])}
     for (sig, sc, gm), g in bodies.items():
         old = merged.get(("body", sig, sc, gm))
         pair = old and (old.get("horizontalSpace"), old.get("verticalSpace"))
-        if (pair and g.get("agree") is not None and all(isinstance(x, (int, float)) for x in pair)
-                and g["agree"] == tuple(num(x) for x in pair)):
+        if (pair and len(g["creatures"]) < 1 + SPOT and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in pair)
+                and tuple(num(x) for x in pair) in g.get("common", ())):
             continue
         done.add(("body", sig, sc, gm))
     for old in (merge or {}).get("profiles", []):
@@ -563,6 +580,41 @@ def clearance(result, lab="lab", merge=None, date=None):
     profiles.sort(key=lambda p: (p.get("match") == "body", p.get("creature") or "", _merge_key(p)[1] if p.get("match") == "body" else (),
                                  float(p.get("scale") or 1), p.get("game") or 0))
     return {"format": 1, "generator": "tools/pets-clearance/profiles.py (dossier 19d, gate C6)", "profiles": profiles}
+
+
+def _pair(p):
+    h, v = p.get("horizontalSpace"), p.get("verticalSpace")
+    ok = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (h, v))
+    return (num(h), num(v)) if ok else None
+
+
+def against(old, new):
+    """{"better", "worse", "gone": [(key, old pair, new pair)], "same": n}: every profile of the old file (a creature's or a
+    body's, at a scale on a build) against the new file's. Worse: a larger HorizontalSpace or VerticalSpace (the new pair
+    refuses a route the old one walked); better: neither larger and one smaller; gone: no profile of that key."""
+    have = {_merge_key(p): p for p in (new or {}).get("profiles", [])}
+    out = {"better": [], "worse": [], "gone": [], "same": 0}
+    for p in (old or {}).get("profiles", []):
+        k = _merge_key(p)
+        a = _pair(p)
+        q = have.get(k)
+        if q is None:
+            out["gone"].append((k, a, None))
+            continue
+        b = _pair(q)
+        if a is None or b is None or b[0] > a[0] or b[1] > a[1]:
+            out["worse"].append((k, a, b))
+        elif b != a:
+            out["better"].append((k, a, b))
+        else:
+            out["same"] += 1
+    return out
+
+
+def _key_text(k):
+    if k[0] == "body":
+        return f"body {'/'.join(format(x, 'g') for x in k[1])} x{k[2]:g} build {k[3]}"
+    return f"{k[0]} x{k[1]:g} build {k[2]}"
 
 
 SYM = {"pass": "walks", "fail": "FAIL", "inconclusive": "?", "refused": "-"}
@@ -626,11 +678,13 @@ def main(argv=None):
     ap.add_argument("--report")
     ap.add_argument("--merge", help="an existing clearance.json whose profiles of other creatures, scales or builds are kept")
     ap.add_argument("--lab", default="lab")
+    ap.add_argument("--against", help="an existing clearance.json (the shipped one): exit 1 when a profile of it is gone or worse")
     a = ap.parse_args(argv)
     result = decide(load_records(read(a.runs)))
     merge = json.load(open(a.merge)) if a.merge else None
+    doc = clearance(result, a.lab, merge)
     with open(a.out, "w") as fh:
-        json.dump(clearance(result, a.lab, merge), fh, indent=2)
+        json.dump(doc, fh, indent=2)
         fh.write("\n")
     if a.report:
         with open(a.report, "w") as fh:
@@ -640,6 +694,14 @@ def main(argv=None):
     for (sig, scale, game), g in body_profiles(result).items():
         print(f"body {'/'.join(format(x, 'g') for x in sig)} x{scale:g} build {game} ({len(g['creatures'])} creatures): " +
               (fmt(g["chosen"]) if g["chosen"] else f"none ({g['why']})"))
+    if a.against:
+        c = against(json.load(open(a.against)), doc)
+        for word in ("better", "worse", "gone"):
+            for k, x, y in c[word]:
+                print(f"against: {word}: {_key_text(k)}: {fmt(x) if x else '?'} -> {fmt(y) if y else 'none'}")
+        print(f"against {a.against}: {len(c['better'])} better, {c['same']} the same, {len(c['worse'])} worse, {len(c['gone'])} gone")
+        if c["worse"] or c["gone"]:
+            return 1
     return 0
 
 
