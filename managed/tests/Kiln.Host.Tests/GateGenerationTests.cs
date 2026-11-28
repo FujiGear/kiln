@@ -9,14 +9,21 @@ namespace Kiln.Host.Tests;
 // kiln-manage run too (native/services/content/tests/gate_generation_cases.json): the three readers must agree on every signal.
 public sealed class GateGenerationTests
 {
-    private static JsonNode Cases()
+    // The cases file by this source file's own path (CallerFilePath: where it was compiled), so a build whose output is outside the
+    // repository (win1's --artifacts-path) finds it; else up from the test assembly (a build inside the repository).
+    private static JsonNode Cases([System.Runtime.CompilerServices.CallerFilePath] string self = "")
     {
-        var dir = AppContext.BaseDirectory;
+        const string rel = "native/services/content/tests/gate_generation_cases.json";
         string? repo = null;
-        for (var i = 0; i < 12 && dir is not null; i++, dir = Path.GetDirectoryName(dir))
-            if (Directory.Exists(Path.Combine(dir, "native", "services", "content"))) { repo = dir; break; }
-        Assert.NotNull(repo);
-        return JsonNode.Parse(File.ReadAllText(Path.Combine(repo!, "native", "services", "content", "tests", "gate_generation_cases.json")))!;
+        foreach (var start in new[] { Path.GetDirectoryName(self), AppContext.BaseDirectory })
+        {
+            var dir = start;
+            for (var i = 0; i < 12 && dir is not null && repo is null; i++, dir = Path.GetDirectoryName(dir))
+                if (File.Exists(Path.Combine(dir, rel))) repo = dir;
+            if (repo is not null) break;
+        }
+        Assert.True(repo is not null, $"{rel} is not above {self} or {AppContext.BaseDirectory}");
+        return JsonNode.Parse(File.ReadAllText(Path.Combine(repo!, rel)))!;
     }
 
     [Fact]
