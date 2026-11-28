@@ -564,6 +564,7 @@ std::string what_differs(const json& now, const std::vector<Kept>& kept) {
         {"inputs", "the mods' registry edits (data sections, batches before the stage) or their order"},
         {"generations", "the mods' generations (a mod built for the Gate, or no longer)"},
         {"code", "the code and inputs of the mods' stage callbacks (Kiln.Host's fingerprints)"},
+        {"order", "the mods Kiln.Host loads and their versions (a keyed stage callback may depend on them)"},
         {"old", "the older paths' boot documents"},
         {"base", "the game data the stage read"},
         {"hooks", "the values Kiln's hooks read from the game's code (limits)"},

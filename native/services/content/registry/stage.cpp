@@ -1032,11 +1032,16 @@ struct Runner::Impl {
             const auto v = versions.find(m.id);
             mods.push_back({m.id, v == versions.end() ? std::string() : v->second, batches, refused});
         }
+        // review of G2: a keyed stage callback may depend on which mods Kiln.Host loads (a compat callback adds recipes when another mod
+        // is installed), and a mod without registry content is no input above: with a keyed callback the whole load order is a part
+        json loaded = json::array();
+        if (!code.empty())
+            for (const auto& [mod, version] : order) loaded.push_back({mod, version});
         return {{"format", plan_cache::kFormat}, {"compose", plan_cache::kComposeVersion}, {"decoder", model::kDecoderVersion},
                 {"kiln", env.kiln_version}, {"build", env.build}, {"side", env.side}, {"exe", env.exe_sha256}, {"regmap", regmap_digest(rm)},
                 {"verified", rm.verified()}, {"schema", plan_cache::schema_digest(schema)}, {"base", base_id}, {"hooks", sha_hex(hooks)}, {"archive", sha_hex(named)},
-                {"inputs", sha_hex(mods.dump())}, {"generations", sha_hex(gens.dump())}, {"code", sha_hex(code.dump())}, {"old", old_key},
-                {"fronts", front_candidates}};
+                {"inputs", sha_hex(mods.dump())}, {"generations", sha_hex(gens.dump())}, {"code", sha_hex(code.dump())},
+                {"order", sha_hex(loaded.dump())}, {"old", old_key}, {"fronts", front_candidates}};
     }
     size_t plan_bytes = 0;  // a hit: its entry's length (plan_touch lists it again in an index that lost it)
     // The kept plan of this key, or none (a miss; a damaged entry is ignored, said, and kept again after this start composes).

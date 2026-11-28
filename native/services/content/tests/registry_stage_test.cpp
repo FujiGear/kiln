@@ -2685,6 +2685,40 @@ void plan_cache_serves_gamestart_callbacks(const std::string& dir) {
           "a build older than the Gate: its callback runs at every start, as today: " + plan_line(old));
 }
 
+// Review of G2: a kept plan serves a GameStart callback only for the mods and versions it was kept with. A callback's edits may
+// depend on which other mods are there (a compat mod adds recipes when Busy Hands is installed); a mod without registry content is
+// no composition input of its own, so the load order (every mod and version Kiln.Host loads) is a key part when a callback is keyed.
+void plan_cache_keys_the_load_order_for_callbacks(const std::string& dir) {
+    const std::string fp(64, 'a');
+    auto order = [&](const std::string& extra) {
+        return R"([{"mod":"bigmod","version":"2.0.0"},{"mod":"late","version":"1.0.0","gate":1,"inputs":")" + fp + "\"}" + extra + "]";
+    };
+    int calls = 0;
+    PlanOpt o;
+    o.callback = true;
+    o.calls = &calls;
+    o.order = order("");
+    Files files;
+    const PlanRun first = plan_run(files, dir, o);
+    check(first.miss && calls == 1, "the first start composes and keeps its plan: " + plan_line(first));
+    check(plan_run(files, dir, o).hit && calls == 1, "the same mods: the kept plan, the callback not called");
+    o.order = order(R"(,{"mod":"busy-hands","version":"0.2.8"})");
+    const PlanRun added = plan_run(files, dir, o);
+    check(added.miss && !added.hit && calls == 2, "another mod installed (no registry content of its own): the callback runs again: " + plan_line(added));
+    check(plan_run(files, dir, o).hit && calls == 2, "and that set's own plan next time");
+    o.order = order(R"(,{"mod":"busy-hands","version":"0.2.9"})");
+    const PlanRun updated = plan_run(files, dir, o);
+    check(updated.miss && calls == 3, "that mod updated: the callback runs again: " + plan_line(updated));
+    // without a keyed callback the load order is no key part (P3x's keys stay as they were: data edits compose the same)
+    PlanOpt d;
+    d.order = R"([{"mod":"bigmod","version":"2.0.0","registry":true}])";
+    Files f2;
+    check(plan_run(f2, dir, d).miss, "no callback: the first start keeps its plan");
+    d.order = R"([{"mod":"bigmod","version":"2.0.0","registry":true},{"mod":"busy-hands","version":"0.2.8"}])";
+    const PlanRun data = plan_run(f2, dir, d);
+    check(data.hit, "no callback: a mod without registry content does not move the key: " + plan_line(data));
+}
+
 void plan_cache_never_trusts_a_damaged_entry(const std::string& dir) {
     Files files;
     const PlanRun first = plan_run(files, dir);
@@ -3064,7 +3098,7 @@ int main(int argc, char** argv) {
         {"plan_cache_bypasses_what_it_cannot_key", [&] { plan_cache_bypasses_what_it_cannot_key(dir); }},
         {"plan_cache_round_trip", [&] { plan_cache_round_trip(dir); }},
         {"plan_cache_keys_each_mods_generation", [&] { plan_cache_keys_each_mods_generation(dir); }},
-        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
+        {"plan_cache_serves_gamestart_callbacks", [&] { plan_cache_serves_gamestart_callbacks(dir); }}, {"plan_cache_keys_the_load_order_for_callbacks", [&] { plan_cache_keys_the_load_order_for_callbacks(dir); }}, {"one_start", [&] { one_start(dir); }}, {"host_order_and_code", [&] { host_order_and_code(dir); }}, {"id_table_without_content", [&] { id_table_without_content(dir); }}, {"bridge_write", [] { bridge_write(); }}, {"bridge_resize", [] { bridge_resize(); }}, {"limits_go_to_the_hooks", [&] { limits_go_to_the_hooks(dir); }}, {"limits_hook_lines_are_reported", [&] { limits_hook_lines_are_reported(dir); }},
         {"registry_caps", [&] { registry_caps(dir); }}, {"other_mapping_report", [&] { other_mapping_report(dir); }},
         {"plans_link_the_last_good_plan", [&] { plans_link_the_last_good_plan(dir); }},
         {"rollback_starts_on_the_previous_plan", [&] { rollback_starts_on_the_previous_plan(dir); }},
