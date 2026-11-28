@@ -141,14 +141,29 @@ public static unsafe class Gate
         if (b == null) return new GateTicket(0, Unavailable);
         GateNotices.Watch(Owner);
         var rc = b.Write(Owner, args, out var ticket);
-        return rc == GateNative.Ok && ticket != 0 ? new GateTicket(ticket, null) : new GateTicket(0, Refusal("write", rc));
+        if (rc == GateNative.Ok && ticket != 0) return new GateTicket(ticket, null);
+        // a write into a transaction: KILN_ERR_BUFFER_TOO_SMALL is the transaction's bound, NOT_FOUND a transaction not open
+        return new GateTicket(0, args.Txn != 0 ? TxnRefusal(rc) : Refusal("write", rc));
     }
 
+    // kiln_gate.h: KILN_ERR_BUFFER_TOO_SMALL is "a queue, hold or transaction bound"; each call site says which one it hit
     private static string Refusal(string what, int rc) => rc switch
     {
         5 => $"gate:queue_full: the Gate's queue for this world is full; the {what} was not queued",
         6 => $"gate:revoked: the mod's owner is gone; the {what} was not queued",
         _ => $"gate:refused: the {what} was refused (rc {rc})",
+    };
+
+    // review of G2 (the review of G1a): a transaction holds at most one turn's bound of a mod's writes (4,096), and a mod has at
+    // most 64 open; past either kiln.gate answers KILN_ERR_BUFFER_TOO_SMALL, which is the transaction's bound, not the queue's
+    internal const int TxnsOpenMax = 64;
+
+    private static string TxnRefusal(int rc) => rc switch
+    {
+        5 => "gate:txn: a transaction holds at most 4,096 writes (one turn's bound for a mod); the write was not added",
+        2 => "gate:txn: the transaction is not open (committed, aborted, or not this mod's); the write was not added",
+        6 => "gate:revoked: the mod's owner is gone; the write was not added",
+        _ => $"gate:txn: the write was not added to the transaction (rc {rc})",
     };
 
     /// <summary>Holds one field of one key: <see cref="GateHoldKind.Pin"/> at <paramref name="value"/>, <see cref="GateHoldKind.Min"/>
@@ -194,7 +209,10 @@ public static unsafe class Gate
         if (b == null) return new GateTransaction(0, Unavailable);
         if (Owner == 0) return new GateTransaction(0, "gate:revoked: a transaction needs a mod");
         var rc = b.TxnBegin(Owner, out var txn);
-        return rc == GateNative.Ok && txn != 0 ? new GateTransaction(txn, null) : new GateTransaction(0, Refusal("transaction", rc));
+        if (rc == GateNative.Ok && txn != 0) return new GateTransaction(txn, null);
+        return new GateTransaction(0, rc == 5
+            ? $"gate:txn: the mod has {TxnsOpenMax} transactions open (the bound); commit or abort one first"
+            : Refusal("transaction", rc));
     }
 
     internal static GateTicket CommitTxn(ulong txn)

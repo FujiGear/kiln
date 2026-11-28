@@ -81,7 +81,8 @@ internal sealed unsafe class FakeGate : IGateBackend
     }
 
     public int Result(ulong ticket, out GateResult? result) => Results.TryGetValue(ticket, out result) ? 0 : 4;
-    public int TxnBegin(ulong owner, out ulong txn) { txn = 9001; return 0; }
+    public int TxnBeginRc;
+    public int TxnBegin(ulong owner, out ulong txn) { txn = TxnBeginRc == 0 ? 9001ul : 0; return TxnBeginRc; }
     public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { ticket = txn + 1; return 0; }
     public int TxnAbort(ulong owner, ulong txn) { Aborted = txn; return 0; }
     public ulong Aborted;
@@ -352,6 +353,30 @@ public sealed class GateTests : IDisposable
         }
         Assert.True(_fake.Closed);
         Assert.Throws<KilnUnavailableException>(() => { using var f = Gate.Frame(WorldKind.Prediction); });
+    }
+
+    // review of G2 (G1a's review: "treat buffer too small from begin or a write into a transaction as the transaction bound"):
+    // kiln.gate answers KILN_ERR_BUFFER_TOO_SMALL at txn_begin past 64 open transactions of the mod and at a write into one past
+    // 4,096 writes; neither is the world's queue
+    [Fact]
+    public void TheTransactionBoundIsNamedAsSuch()
+    {
+        _fake.TxnBeginRc = 5;
+        var refused = Gate.Begin();
+        Assert.True(refused.Reason?.StartsWith("gate:txn", StringComparison.Ordinal) == true, $"begin: {refused.Reason}");
+        Assert.Contains("64", refused.Reason);
+        _fake.TxnBeginRc = 0;
+        using var txn = Gate.Begin();
+        Assert.Null(txn.Reason);
+        _fake.WriteRc = 5;
+        var full = txn.Write(Health, GateKey.World, 3);
+        Assert.False(full.Ok);
+        Assert.True(full.Reason?.StartsWith("gate:txn", StringComparison.Ordinal) == true, $"write: {full.Reason}");
+        Assert.Contains("4,096", full.Reason);
+        _fake.WriteRc = 2;  // the transaction is not the mod's or is over (committed, aborted)
+        Assert.StartsWith("gate:txn", txn.Write(Health, GateKey.World, 4).Reason);
+        _fake.WriteRc = 5;  // outside a transaction it stays the queue's bound
+        Assert.StartsWith("gate:queue_full", Gate.Write(Health, GateKey.World, 5).Reason);
     }
 
     [Fact]
