@@ -495,6 +495,9 @@ void buff_raw_map_key_read_write_revert() {
     check(whole.is_object() && whole["0x33333333"]["value"] == 9 && whole["0x33333333"]["kind"] == "sint32" && whole["0xfe2ff8bc"]["value"] == 3 &&
               whole["0xe5254945"]["value"] == "Small" && whole["0xe5254945"]["values"].size() == 3,
           "the whole map reads each key's live value with its kind: " + whole.dump());
+    check(whole["0xfe2ff8bc"].value("field", "") == "magnitude" && whole["0x765574f2"].value("field", "") == "tick.interval" &&
+              !whole["0x33333333"].contains("field"),
+          "review: a key that is a named field's place says which (\"field\"); a key of its own says none: " + whole.dump());
     check(at<int32_t>(BURN_DAMAGE) == 3 && at<int64_t>(BURN_WAIT) == 900'000'000ll && at<uint8_t>(BURN_PUSH) == 1, "the buff's other configs are untouched");
     registry_live_revert(71, h, &reply);
     check(reply.outcome == RegistryLiveOutcome::Reverted && at<int32_t>(BURN_EXTRA) == 7, "revert puts the game's 7 back");
@@ -583,7 +586,8 @@ void buff_raw_map_key_after_a_pack_moved_the_named_field() {
     check(read("buffs", "game:buff_748645cd", "configs.0x765574f2") == "0.9", "a key the base calls the tick interval reads its own config, not the moved field's: " +
                                                                                   read("buffs", "game:buff_748645cd", "configs.0x765574f2"));
     const auto whole = registry::json::parse(read("buffs", "game:buff_748645cd", "configs"), nullptr, false);
-    check(whole.is_object() && whole["0x765574f2"]["value"] == 0.9 && whole["0xe21b4b72"]["value"] == 0.2, "the whole map reads each config as it is: " + whole.dump());
+    check(whole.is_object() && whole["0x765574f2"]["value"] == 0.9 && whole["0xe21b4b72"]["value"] == 0.2 && !whole["0x765574f2"].contains("field"),
+          "the whole map reads each config as it is, the moved field's old key no longer marked as it: " + whole.dump());
     for (const bool named_first : {true, false}) {
         gd_fresh();
         for (int i = 0; i < 16; ++i) mem<uint8_t>(BURN_PROG + i, SHOCK_PROGRAM[i]);

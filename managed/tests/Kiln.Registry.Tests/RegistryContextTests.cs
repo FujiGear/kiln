@@ -123,6 +123,34 @@ public sealed class RegistryContextTests
         Assert.Equal(0.25, edits[5]!["op"]!.GetValue<double>());
     }
 
+    // review of R2d: a raw map key that is a named field's place on the entry (the read marks its cell with "field") and that field
+    // are one value: a write through either name reads back through both in the same callback; a key no named field names is its own
+    [Fact]
+    public void ARawKeyAndItsNamedFieldReadBackAsOneValue()
+    {
+        const string map = """
+            {"0xfe2ff8bc": {"kind": "sint32", "value": 3, "field": "magnitude"}, "0x765574f2": {"kind": "time", "value": 0.9, "field": "tick.interval"},
+             "0x33333333": {"kind": "sint32", "value": 7}}
+            """;
+        var context = new RegistryContext(Mod(), RegistryEntryPoint.GameStart, RegistryPhase.Alter, null, "test-code",
+            (registry, _, field) => (registry, field) switch
+            {
+                ("buffs", "configs") => map, ("buffs", "magnitude") => "3", ("buffs", "tick.interval") => "0.9", _ => "null",
+            }, (_, _) => new[] { "game:buff_748645cd" });
+        using var scope = context.Enter();
+        var burn = DataRegistry.For(context).Buffs["game:buff_748645cd"];
+        burn.Magnitude = 5;
+        Assert.Equal(5L, burn.Configs[0xfe2ff8bc]!.Value.Value);  // the named field's edit, read through its key
+        burn.Configs.Set(0x765574f2, TimeSpan.FromSeconds(0.5));
+        Assert.Equal(TimeSpan.FromSeconds(0.5), burn.Tick.Interval);  // the key's edit, read through its named field
+        burn.Configs.Set(0xfe2ff8bc, 6);
+        Assert.Equal(6.0, burn.Magnitude);
+        burn.Configs.Set(0x33333333, 8);  // a key no named field names changes no named field
+        Assert.Equal(6.0, burn.Magnitude);
+        Assert.Equal(TimeSpan.FromSeconds(0.5), burn.Tick.Interval);
+        Assert.Equal(8L, burn.Configs[0x33333333]!.Value.Value);
+    }
+
     // dev.32 (registry-r3b): the world rules and limits singletons are typed entries; a list of boxes clears, a bound and a limit
     // are numbers, each a restart field
     [Fact]

@@ -220,7 +220,8 @@ public sealed class RegistryStage
                 _ => cell["value"] is { } other ? (number ? (object)d : other.ToJsonString()) : null,
             };
             var names = cell["values"] is JsonArray a ? a.Select(x => x?.GetValue<string>() ?? "").ToArray() : Array.Empty<string>();
-            list.Add(new RegistryRawValue(key, rk, value, names));
+            var named = (cell["field"] as JsonValue)?.TryGetValue<string>(out var f) == true ? f : null;
+            list.Add(new RegistryRawValue(key, rk, value, names, named));
         }
         list.Sort((x, y) => x.Key.CompareTo(y.Key));
         return list;
@@ -297,7 +298,11 @@ public sealed class RegistryStage
             if (!adding) stage.Record(new JsonObject { ["registry"] = registry, ["select"] = id, ["field"] = path, ["op"] = node?.DeepClone() });
             if (obj is not null) obj[spec.Path[(bracket + 3)..]] = node;
             else if (list is not null) list[index] = node;
-            else stage._view[(registry, id, spec.Path)] = node;
+            else
+            {
+                stage._view[(registry, id, spec.Path)] = node;
+                if (!adding) SyncKey(spec.Path, node);  // review of R2d: a raw map key that is this field's place reads it too
+            }
             if (adding)
             {
                 var root = bracket >= 0 ? spec.Path[..bracket] : spec.Path;
@@ -310,7 +315,12 @@ public sealed class RegistryStage
         {
             var spec = Field(mapField);
             if (spec.Type != RegistryFieldType.Map) throw new ArgumentException("the registry field is not a raw map");
-            return RawCells(stage.Read(registry, id, spec.Path));
+            var node = stage.Read(registry, id, spec.Path);
+            // review of R2d: a key that is a named field's place shows the value this callback holds for that field (its own edit)
+            if (node is JsonObject map)
+                foreach (var (_, cell) in map)
+                    if (cell is JsonObject c && Named(c) is { } named && stage._view.TryGetValue((registry, id, named), out var held)) c["value"] = held?.DeepClone();
+            return RawCells(node);
         }
         public void SetKey(int mapField, string key, object? value)
         {
@@ -322,8 +332,25 @@ public sealed class RegistryStage
             var node = Json(value);
             key = RegistryRawMap.KeyText(k);
             stage.Record(new JsonObject { ["registry"] = registry, ["select"] = id, ["field"] = spec.Path + "." + key, ["op"] = node?.DeepClone() });
-            if (stage.Read(registry, id, spec.Path) is JsonObject map && map[key] is JsonObject cell) cell["value"] = node?.DeepClone();  // its own later reads
+            if (stage.Read(registry, id, spec.Path) is JsonObject map && map[key] is JsonObject cell)
+            {
+                cell["value"] = node?.DeepClone();  // its own later reads
+                // review of R2d: a key that is a named field's place on the entry (the read's "field") is that field: one value
+                if (Named(cell) is { } named && RegistrySchema.Find(registry + "." + named) is { Type: not RegistryFieldType.Map })
+                    stage._view[(registry, id, named)] = node?.DeepClone();
+            }
         }
+        // A named field's value as the cell of each raw map key that is its place on this entry (the read marks the cell "field"),
+        // in the maps this callback has read, so it reads one value through both names (raw maps: dev.32 R2d, review); a map read
+        // later takes it in MapCells. Never a read of its own: a map that is not available leaves the field's edit as it was.
+        private void SyncKey(string named, JsonNode? node)
+        {
+            foreach (var f in RegistrySchema.Fields)
+                if (f.Registry == registry && f.Type == RegistryFieldType.Map && stage._view.TryGetValue((registry, id, f.Path), out var m) && m is JsonObject map)
+                    foreach (var (_, cell) in map)
+                        if (cell is JsonObject c && Named(c) == named) c["value"] = node?.DeepClone();
+        }
+        private static string? Named(JsonObject cell) => (cell["field"] as JsonValue)?.TryGetValue<string>(out var n) == true ? n : null;
         public void ListOp(int listField, RegistryListOp op, IReadOnlyList<object?> values)
         {
             var spec = Field(listField);

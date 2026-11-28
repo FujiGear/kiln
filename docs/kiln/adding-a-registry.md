@@ -279,7 +279,8 @@ registry over one needs no kiln.content kind:
   an amount moved the field, so such a row refuses its field for that entry, and a key's own chain at an edited named field's place
   in the world is refused; a key reads its own config there). The live binder is
   `gd_value_slot` of `<configs>.<key>` by the key's spec (`bind_section_impact`, or `bind_section_scalar` for an enum or a bool);
-  a read of the whole map reads each key live. The producer counts every key by kind (`CountMapKinds`, agreeing with the raw
+  a read of the whole map reads each key live. A read marks a key that is a named field's place with `"field": "<named>"`
+  (`map_mark_named`, stage and live alike), so C#'s callback view keeps the two names one value (`RegistryStage` `SyncKey`). The producer counts every key by kind (`CountMapKinds`, agreeing with the raw
   config's type) and samples one key per writable kind (`SampleMapKey`, the sample's `key`); kilnctl requires a round trip per
   kind the build has (a named refusal for the whole-number kinds) and compares the counts with the values export's keys.
 - **Impacts** (dev.32 round 2) are templates, like creatures: `gd_section_of("impacts")` is `KILN_GD_TEMPLATES`, the entries

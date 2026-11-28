@@ -553,6 +553,12 @@ int main(int argc, char** argv) {
         CHECK(map_cell(seen, "0xfe2ff8bc", &kind, &v1) && v1.as_double() == 5 && kind == "sint32" && map_cell(seen, "0x33333333", nullptr, &v2) && v2.as_double() == 9 &&
                   map_cell(seen, "0x765574f2", nullptr, &v3) && v3.as_double() == 0.9,
               "a read of the map shows the named field's value at its key, a key's own edit, and untouched keys as the record holds them");
+        const Value* c1 = seen.leaf("0xfe2ff8bc");
+        const Value* c2 = seen.leaf("0x33333333");
+        const Value* c3 = seen.leaf("0x765574f2");
+        CHECK(c1 && c1->leaf("field") && c1->leaf("field")->t == "magnitude" && c3 && c3->leaf("field") && c3->leaf("field")->t == "tick.interval" &&
+                  c2 && !c2->leaf("field") && c1->keys.front() == "field",
+              "review: a key that is a named field's place says which (\"field\"), a key of its own says none (its leaves kept sorted)");
     }
 
     // ---- the published IR example reads with the native reader, every edit taken ----

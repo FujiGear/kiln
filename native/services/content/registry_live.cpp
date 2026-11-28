@@ -4106,6 +4106,9 @@ KilnResult registry_live_read(const std::string& reg_name, const std::string& id
         } else {
             registry::Value m = mv->second;
             for (size_t i = 0; i < m.keys.size(); ++i) {
+                // a key that is a named field's place on the entry here says so ("field"), as the stage's read does (review of R2d)
+                if (const auto cov = be->covers.find(map + "." + m.keys[i]); cov != be->covers.end() && covered_here(reg_name, id, cov->second, m.keys[i]))
+                    registry::map_mark_named(&m.list[i], cov->second);
                 std::string text;
                 const KilnResult rc = registry_live_read(reg_name, id, map + "." + m.keys[i], &text, exclude_mod, world);
                 if (rc != KILN_OK) return rc;

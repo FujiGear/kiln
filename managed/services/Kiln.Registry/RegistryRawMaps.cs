@@ -38,13 +38,18 @@ public enum RegistryRawKind
 [Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/README.md")]
 public readonly record struct RegistryRawValue
 {
-    internal RegistryRawValue(uint key, RegistryRawKind kind, object? value, IReadOnlyList<string> values)
+    internal RegistryRawValue(uint key, RegistryRawKind kind, object? value, IReadOnlyList<string> values, string? named = null)
     {
         Key = key;
         Kind = kind;
         Value = value;
         Values = values;
+        Named = named;
     }
+
+    // the named field whose place this key is on the entry (the read's "field": "magnitude"), or null (review of R2d): the callback's
+    // view keeps the two names one value
+    internal string? Named { get; }
 
     /// <summary>The game's config id.</summary>
     public uint Key { get; }

@@ -158,6 +158,14 @@ bool map_cell(const Value& map, const std::string& key, std::string* kind, Value
     return true;
 }
 
+void map_mark_named(Value* cell, const std::string& named) {
+    if (cell->kind != Value::Struct || cell->leaf("field")) return;
+    size_t at = 0;
+    while (at < cell->keys.size() && cell->keys[at] < "field") ++at;
+    cell->keys.insert(cell->keys.begin() + static_cast<std::ptrdiff_t>(at), "field");
+    cell->list.insert(cell->list.begin() + static_cast<std::ptrdiff_t>(at), Value::text(named));
+}
+
 Value map_overlay(const Value& base_map, const std::string& map_field, const std::map<std::string, std::string>& covers,
                   const std::function<const Value*(const std::string& field)>& result_of) {
     Value out = base_map;
@@ -167,6 +175,7 @@ Value map_overlay(const Value& base_map, const std::string& map_field, const std
         if (cell.kind != Value::Struct) continue;
         const std::string place = map_field + "." + out.keys[i];
         const auto cov = covers.find(place);
+        if (cov != covers.end()) map_mark_named(&cell, cov->second);
         const Value* now = result_of(cov != covers.end() ? cov->second : place);
         if (!now) continue;
         for (size_t k = 0; k < cell.keys.size(); ++k)

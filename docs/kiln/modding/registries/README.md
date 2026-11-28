@@ -113,7 +113,8 @@ meaning is unproven by design). Use a named field (`magnitude`, `tick.interval`)
   `sint32` and `uint32` (whole numbers: a fraction is refused with `not_exact`, never rounded), `float`, `time` (seconds), `bool`,
   `enum` (one of the config's own value names, as the game names them), and the read-only `reference` (a buff, a template, an
   attribute, a material), `scaled` and `other`. The kind is the record's: one id can be a whole number on one buff and a float on
-  another.
+  another. A key that is a named field's place on that buff in this world says which (`"field": "magnitude"`, below), and its value
+  is that field's.
 - An edit names one key, `"field": "configs.0x<8 hex digits>"`, with a value or (for a number kind) a relative op; never the whole
   map. A buff that does not carry the key refuses the edit (at the stage the whole edit, at an entry point that buff alone): the raw
   map edits the configs a buff has, it adds none (kiln.gamedata's `buffs` section adds one).
@@ -137,7 +138,8 @@ meaning is unproven by design). Use a named field (`magnitude`, `tick.interval`)
 
 In C#, `BuffEntry.Configs` is a `RegistryRawMap`: `burn.Configs[0xf76e2e08]` is the config (`Kind`, `Value`, `Values`) or null,
 `burn.Configs.Set(0xf76e2e08, TimeSpan.FromSeconds(0.1))` sets it (`Set` takes a number, a `TimeSpan`, a bool or an enum's value
-name, checked against the key's kind). `RegistryEntry.Get("configs.0x...")` and `Set` reach keys by path. The raw map is the
+name, checked against the key's kind). `RegistryEntry.Get("configs.0x...")` and `Set` reach keys by path. In one callback the two
+names stay one value: after `burn.Magnitude = 5` the magnitude's key reads 5, and after a `Set` of that key `burn.Magnitude` reads it. The raw map is the
 registry's form of a config edit; round 3's raw entries (game paths and addresses, the Native tier) will see a buff config's game
 path `impactValues.0x<id>` as this key.
 

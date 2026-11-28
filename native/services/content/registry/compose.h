@@ -244,8 +244,11 @@ Value evaluate(const std::vector<ChainRow>& rows, const Value& below, const Fiel
 // config, the game's value names. false: the map has no such key.
 bool map_cell(const Value& map, const std::string& key, std::string* kind, Value* value, std::vector<std::string>* values = nullptr);
 // A raw map's value as composed: each key's cell with its value from result_of(place): the key's own chain ("configs.0x...") or,
-// where the key is a named field's place on the entry (covers), that field's. result_of gives nullptr where nothing wrote it.
+// where the key is a named field's place on the entry (covers), that field's, the cell marked with it ("field": "magnitude", review
+// of R2d: a reader sees which keys are a named field, one value under two names). result_of gives nullptr where nothing wrote it.
 Value map_overlay(const Value& base_map, const std::string& map_field, const std::map<std::string, std::string>& covers,
                   const std::function<const Value*(const std::string& field)>& result_of);
+// Marks a raw map key's cell as a named field's place ("field": <named>, its leaves kept sorted).
+void map_mark_named(Value* cell, const std::string& named);
 
 }  // namespace kc::registry
