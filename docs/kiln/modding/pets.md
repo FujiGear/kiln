@@ -128,13 +128,18 @@ still follows, by catching up to its owner on safe ground. Kiln ships two kinds,
 until Kiln ships new ones:
 - **creature profiles** for the game creatures it calibrated one by one (the list is on the service page);
 - **body profiles**: when three or more walking creatures with the same body (path walker, movement collider, the
-  template's own scale) were calibrated and every one passed with the same pair, every walking creature with that body
-  gets it. These cover most of the game's walking enemies at scale 1 (the service page lists the bodies).
+  template's own scale) were calibrated, every walking creature with that body gets the best pair that every one of
+  them passed. These cover most of the game's walking enemies at scale 1 (the service page lists the bodies).
 
 Since PETS-3 they cover the game's wildlife and farm animals that walk as well: the tameable dogs, cats, goats, bunnies,
 cat-deer, turkeys, desert birds, the capybara and the yak, and the farm babies, at scale 1 ([the
 list](../services/pets.md#wildlife-and-farm-bodies-pets-3)). A tamed dog adopted with `Pets.Adopt` walks beside its
 owner. Fish and flying birds have none: their pets catch up.
+
+Since PETS-4 every profiled body up to 1 m wide walks through 1 m gaps, and the short ones under low ceilings: cats,
+bunnies and the farm babies under 1 m, the dogs, goats, wolves and the other beasts up to 1.5 m tall under 1.5 m
+([the measurements](../services/pets.md#low-ceilings-and-narrow-gaps-pets-4)). Every pet still catches up through a
+0.5 m gap and around a 1 m corner.
 
 A game creature's id matches whatever its case (`game:Enemy_Vukah_Melee` is `game:enemy_vukah_melee`).
 
@@ -150,12 +155,18 @@ it needs what Kiln's developers use:
 1. Build your mod, then calibrate in a lab of your own (a lowercase `<name>-<name>` and a free UDP port):
    ```
    tools/pets-clearance/calibrate.sh prepare --lab my-pets --port 32100 --creature my-mod:wolfling --mod path/to/built/my-mod --out .out/my-clearance
-   tools/pets-clearance/calibrate.sh run --lab my-pets --out .out/my-clearance     # one lab session: 1 min, then 5 min a creature (2.5 with --no-native at prepare)
+   tools/pets-clearance/calibrate.sh run --lab my-pets --out .out/my-clearance     # one lab session: 1 min, then about 12 min a small creature with the default sweep (2.5 more with the native walk)
    tools/pets-clearance/calibrate.sh profile --lab my-pets --out .out/my-clearance
    ```
    For a game creature at another scale: `--creature game:enemy_wildbeast_wolf_earlygame@1.5`. `report.md` shows every
    fixture and requirement pair, and why a pair failed or does not vouch for the body. `run` stops at once when the lab
    server ends before the lab mod's last line.
+   The default sweep asks every fixture for `HorizontalSpace` 0, 0.5, 1 and 2 m with `VerticalSpace` 1, 1.5, 2 and 3 m.
+   0 is the only value that finds a 1 m gap, and 1.5 the only one that walks a body of 1 to 1.5 m under a 1.5 m ceiling.
+   `--horizontal 0,0.5 --vertical 1,1.5` (metres, 0 to 16) sweeps fewer pairs, which shortens a session: every accepted
+   route is walked, about 10 s each (two pairs took Kiln's lab 3 to 4 minutes a creature). For a small creature the
+   larger values only walk the open control. `calibrate.sh plan` (the same
+   options) writes the next session's plan into the stopped lab without building anything.
 2. Ship `.out/my-clearance/clearance.json` as `pets/clearance.json` in your mod's folder. It applies to your mod's pets
    only, and only on the game build it names. It may hold body profiles too, when you calibrated three or more creatures
    of one body. Any of its profiles comes before any of Kiln's (your body profile beats Kiln's creature profile for your
