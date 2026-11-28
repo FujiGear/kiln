@@ -150,8 +150,9 @@ var st = Settings.Status;                             // Ready, Revision, Resend
 - Exceptions: `ArgumentException` (value refused for its kind or storage; the message says why), `KeyNotFoundException`
   (no such setting), `InvalidOperationException` (not ready yet / wrong thread; from `Save` in a game client also a
   refusal, the message says why: [below](#in-a-game-client-hosted-worlds)), `KilnUnavailableException` naming
-  `kiln.settings` (service unavailable on this build; a `NotSupportedException`, as before), `IOException` from `Save` on
-  a dedicated server.
+  `kiln.settings` (service unavailable on this build; a `NotSupportedException`, as before). `Save()` throws
+  `IOException` if it cannot read the live settings, read a hosted world's save slot record, or update the dedicated
+  server's configuration file.
 - The contract (dev.27, [contract.md](../modding/contract.md)): server side only (`[ServerOnly]`). Capability rows
   `kiln.settings` and `settings.ready` (session: pending until the live settings are found at the end of the server's
   first world step; the same as `Ready`); without the service Kiln.Settings lowers the sigdb features `settings.live`,

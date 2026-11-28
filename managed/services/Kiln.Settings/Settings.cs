@@ -423,7 +423,8 @@ public static unsafe partial class Settings
     /// with the Custom preset, the record the game saves with the world, its world settings show and the world starts
     /// with ("saved 38 settings (2 changed) to the world 'Embervale' ..."); the game stores them on its next frame.
     /// </summary>
-    /// <exception cref="IOException">the file could not be read, parsed or written</exception>
+    /// <exception cref="IOException">the live settings or hosted world's save slot record could not be read, or the
+    /// dedicated server's configuration file could not be read, parsed or written</exception>
     /// <exception cref="InvalidOperationException">not ready yet, or Save is refused: a joined game (the world's settings
     /// are its host's), a world with no save slot of its own (an adventure), or capability <c>settings.world_save</c>
     /// off on this game build; the message says which</exception>
