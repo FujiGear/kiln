@@ -52,6 +52,7 @@
 #include "lua.h"
 #include "lualib.h"
 #include "lua_budget.h"
+#include "../../../services/settings/bounds.h"  // kiln.settings' storage check and SET mods' layers (admin.inl; SET-NOLIMITS)
 
 namespace {
 
