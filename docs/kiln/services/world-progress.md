@@ -73,7 +73,7 @@ if (WorldProgress.Chest(new WorldPosition(3800, 833, 1434)) is { } c) Log.Info(c
 | `Flame`, `FlameLevel` | tick | `FlameStatus {Level, Altars, HighestAltarLevel, WaterSources, Entity}`; null before the world runs |
 | `Flame.Stored`, `Flame.Max`, `Flame.SystemLevel` | tick | the authoritative Level attribute, its maximum, and the level the game's rules read; null when unavailable |
 | `SetFlameLevel(level)` | any | `Task<FlameChange>`; writes the world's Level attribute, marks it for saving, runs the game's formula and waits for its replicated copy |
-| `LimitsAt(level)` | tick | `FlameLimits {Level, Altars, WaterSources, FogResistance, FogRemovalLevel?, FogRemoved?}` from the balancing table and current server setting; null when unavailable or outside the table |
+| `LimitsAt(level)` | tick | `FlameLimits {Level, Altars, WaterSources, FogResistance, FogRemovalLevel?, FogRemoved?}` from the balance registry (`flameLevelMax`, `altarsPerFlameLevel`, `waterSourcesPerFlameLevel`, `fogResistance`: its resolved values, every mod's edits included; since 0.2.0-dev.32) and current server setting; null when unavailable or outside the table |
 | `Difficulty` | tick | `WorldDifficulty {Preset, Settings, IsCustom, Number(name)}`; null until kiln.settings is ready |
 | `Spires`, `Spire(id)` | any (reads: tick) | `Spire {Id, Template, NameTag, Position, Unlock, TopReached?, Beacon?}`, `Unlocked`, `UnlockedFor(p)`, `TopReachedBy(p)`, `BeaconLit` |
 | `Shrines`, `Shrine(id)` | any (reads: tick) | `FlameShrine {Id, Kind (Shrine, Sanctum), Region, Template, NameTag, Position, Discovery}`, `FoundBy(p)` |
@@ -112,7 +112,10 @@ If the attribute formula fails, Kiln restores and verifies the old level and max
 in the result. Accepted changes complete from the native result. They serialize, so a full queue can take 1638 program
 updates, or longer while the program is paused; callers do not report a timeout while a queued write can still run.
 
-`Flame.Altars` and `Flame.WaterSources` count existing objects. `LimitsAt` reports their permitted maxima. The
+`Flame.Altars` and `Flame.WaterSources` count existing objects. `LimitsAt` reports their permitted maxima, as the balance
+registry resolves them: a registry edit (`altarsPerFlameLevel[3]`), a boot document or a data pack shows in it, read again at
+each registry generation. In the first seconds of a start whose registry values are still being prepared it reads the same
+members through the game data's view of the balancing table (`balancingTable`, the values the game holds). The
 `flameLevelFogRemoval` setting is a threshold, not a stored flame level; changing the level does not change that setting.
 The game's `ServerProgressSystem` reads the new level for the altar, water-source and fog rules. A joined client is still
 needed to check menus, placement and visible fog.
