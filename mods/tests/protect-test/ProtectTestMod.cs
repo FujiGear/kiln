@@ -170,6 +170,14 @@ public sealed class ProtectTestMod : Mod
                 Info($"census: see the hostility: census lines; hurt events player-on-player {_hurtPvp}, all {_hurtAll}; {PlayerHostility.Status}");
                 c.Reply("census");
                 return;
+            case "prog":
+            {
+                var id = Convert.ToUInt32(a[1].Replace("0x", ""), 16);
+                var info = Abilities.Programs.Info(id);
+                Info($"program 0x{id:x8}: {(info == null ? "not in the registry" : $"guid {info.Guid}, {info.Variables} variables, {info.CodeWords} code words")}");
+                c.Reply($"{info?.Guid}");
+                return;
+            }
             case "god":
                 Combat.SetInvulnerable(E(1), a[2] == "on");
                 Info($"god {a[1]} {a[2]}");
