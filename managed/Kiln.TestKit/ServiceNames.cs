@@ -25,6 +25,7 @@ internal static class ServiceNames
         "kiln.client.game_input",
         "kiln.combat",
         "kiln.combat.speed",
+        "kiln.combat.villagers",
         "kiln.component_changes",
         "kiln.content",
         "kiln.craftmenu",

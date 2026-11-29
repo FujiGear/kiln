@@ -1,29 +1,4 @@
 #nullable enable
-const Kiln.Notices.Capability = "ui.notices" -> string!
-const Kiln.Notices.MaxTextBytes = 512 -> int
-const Kiln.Notices.PerPlayerBurst = 4 -> int
-Kiln.NoticeDelivery
-Kiln.NoticeDelivery.Chat = 3 -> Kiln.NoticeDelivery
-Kiln.NoticeDelivery.None = 0 -> Kiln.NoticeDelivery
-Kiln.NoticeDelivery.Sent = 2 -> Kiln.NoticeDelivery
-Kiln.NoticeDelivery.Shown = 1 -> Kiln.NoticeDelivery
-Kiln.NoticeResult
-Kiln.NoticeResult.Delivery.get -> Kiln.NoticeDelivery
-Kiln.NoticeResult.Ok.get -> bool
-Kiln.NoticeResult.Player.get -> Kiln.EntityId
-Kiln.NoticeResult.Reason.get -> string?
-Kiln.Notices
-override Kiln.NoticeResult.ToString() -> string!
-static Kiln.Notices.CanShow(Kiln.EntityId player) -> bool
-static Kiln.Notices.Show(Kiln.EntityId player, string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!
-static Kiln.Notices.ShowAll(string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int
-static readonly Kiln.Notices.PerPlayerWindow -> System.TimeSpan
-Kiln.NoticeResult.<Clone>$() -> Kiln.NoticeResult!
-Kiln.NoticeResult.Equals(Kiln.NoticeResult? other) -> bool
-override Kiln.NoticeResult.Equals(object? obj) -> bool
-override Kiln.NoticeResult.GetHashCode() -> int
-static Kiln.NoticeResult.operator !=(Kiln.NoticeResult? left, Kiln.NoticeResult? right) -> bool
-static Kiln.NoticeResult.operator ==(Kiln.NoticeResult? left, Kiln.NoticeResult? right) -> bool
 Kiln.BaseEnteredEvent
 Kiln.BaseEnteredEvent.Base.get -> Kiln.BaseId
 Kiln.BaseEnteredEvent.From.get -> Kiln.BaseId
@@ -38,5 +13,46 @@ Kiln.BaseLeftEvent.Base.get -> Kiln.BaseId
 Kiln.BaseLeftEvent.Player.get -> Kiln.EntityId
 Kiln.BaseLeftEvent.Reason.get -> Kiln.BaseLeaveReason
 Kiln.BaseLeftEvent.To.get -> Kiln.BaseId
+Kiln.NoticeDelivery
+Kiln.NoticeDelivery.Chat = 3 -> Kiln.NoticeDelivery
+Kiln.NoticeDelivery.None = 0 -> Kiln.NoticeDelivery
+Kiln.NoticeDelivery.Sent = 2 -> Kiln.NoticeDelivery
+Kiln.NoticeDelivery.Shown = 1 -> Kiln.NoticeDelivery
+Kiln.NoticeResult
+Kiln.NoticeResult.<Clone>$() -> Kiln.NoticeResult!
+Kiln.NoticeResult.Delivery.get -> Kiln.NoticeDelivery
+Kiln.NoticeResult.Equals(Kiln.NoticeResult? other) -> bool
+Kiln.NoticeResult.Ok.get -> bool
+Kiln.NoticeResult.Player.get -> Kiln.EntityId
+Kiln.NoticeResult.Reason.get -> string?
+Kiln.Notices
+Kiln.VillagerCombatBlock
+Kiln.VillagerCombatBlock.<Clone>$() -> Kiln.VillagerCombatBlock!
+Kiln.VillagerCombatBlock.Brain.get -> string!
+Kiln.VillagerCombatBlock.Brain.init -> void
+Kiln.VillagerCombatBlock.Equals(Kiln.VillagerCombatBlock? other) -> bool
+Kiln.VillagerCombatBlock.Styles.get -> System.Collections.Generic.IReadOnlyList<Kiln.VillagerFightStyle>!
+Kiln.VillagerCombatBlock.Styles.init -> void
+Kiln.VillagerCombatBlock.VillagerCombatBlock() -> void
+Kiln.VillagerCombatBlock.Villagers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.VillagerCombatBlock.Villagers.init -> void
+const Kiln.Notices.Capability = "ui.notices" -> string!
+const Kiln.Notices.MaxTextBytes = 512 -> int
+const Kiln.Notices.PerPlayerBurst = 4 -> int
 override Kiln.BaseEnteredEvent.ToString() -> string!
 override Kiln.BaseLeftEvent.ToString() -> string!
+override Kiln.NoticeResult.Equals(object? obj) -> bool
+override Kiln.NoticeResult.GetHashCode() -> int
+override Kiln.NoticeResult.ToString() -> string!
+override Kiln.VillagerCombatBlock.Equals(object? obj) -> bool
+override Kiln.VillagerCombatBlock.GetHashCode() -> int
+override Kiln.VillagerCombatBlock.ToString() -> string!
+static Kiln.NoticeResult.operator !=(Kiln.NoticeResult? left, Kiln.NoticeResult? right) -> bool
+static Kiln.NoticeResult.operator ==(Kiln.NoticeResult? left, Kiln.NoticeResult? right) -> bool
+static Kiln.Notices.CanShow(Kiln.EntityId player) -> bool
+static Kiln.Notices.Show(Kiln.EntityId player, string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!
+static Kiln.Notices.ShowAll(string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int
+static Kiln.VillagerCombatBlock.operator !=(Kiln.VillagerCombatBlock? left, Kiln.VillagerCombatBlock? right) -> bool
+static Kiln.VillagerCombatBlock.operator ==(Kiln.VillagerCombatBlock? left, Kiln.VillagerCombatBlock? right) -> bool
+static readonly Kiln.AIs.Companion -> Kiln.AIBlock!
+static readonly Kiln.Notices.PerPlayerWindow -> System.TimeSpan

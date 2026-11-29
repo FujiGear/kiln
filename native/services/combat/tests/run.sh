@@ -39,3 +39,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
 # the sampler's per-step cost without sanitizers (-O2), as the release DLL is built
 g++ -std=c++20 -O2 -Wall -Wextra -pthread -I"$here/../../../core/abi" "$here/sampler_test.cpp" -o "$out/sampler-test-o2"
 "$out/sampler-test-o2" | grep -E "^sampler: (one|all)"
+# the villager guard (since 0.2.0-dev.31.34): hits on and by villagers with a combat body, the clamp, records, floors; ASan/UBSan, then TSan
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here/guard_test.cpp" -o "$out/guard-test"
+"$out/guard-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/guard_test.cpp" -o "$out/guard-test-tsan"
+"$out/guard-test-tsan"

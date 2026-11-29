@@ -650,3 +650,11 @@ window does not move its target ([ui.md](../ui.md#docking-windows-since-020-dev3
 | `combat.bow_timing` | sigdb feature (the same files) | core (sigdb); Kiln.Combat lowers it as above | not yet observed in a running game | a bow's fresh charge and fire durations are divided by the Bow rate |
 | `combat.melee_sampling` | sigdb feature (the same files) | core (sigdb); Kiln.Combat lowers it, `faulted`, when kiln.combat.speed's sampler part is off (a layout differs, no kiln.world wraps, the backend is not Jolt, a link or wrap was refused, a cast faulted, or `kiln/config/combat.json` `{"meleeSampling": false}`), with the native reason | not yet observed in a running game | melee contacts sampled between frames above `ActionSpeed.MeleeSamplingAbove` (since 0.2.0-dev.31.31; [combat.md](combat.md#melee-contact-sampling)) |
 | `combat.action_speed.prediction` | managed, static | Kiln.Combat, at its start; `wrong-side` on a dedicated server | not yet observed in a joined client | a game client applies the server's rates to its own player's prediction and presentation (`systems.wraps.prediction` and the presentation sites) |
+
+## Rows added in 0.2.0-dev.31.34 (villager combat bodies and the villager death guard)
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `kiln.combat.villagers` | service | core (the table is registered by kiln-combat.dll) | | kiln.combat.villagers' table is here |
+| `combat.villager_guard` | service | kiln-combat.dll at its load (`symbol-missing` when `combat.hits` or `combat.health` did not resolve) | not yet observed in a running game | the villager death guard can run: a lethal hit on a villager with a combat body leaves 1 health ([villager-bodies.md](villager-bodies.md#the-villager-death-guard)); without it kiln.content makes no combat body |
+| `villagers.combat.body` | boot | kiln.content's patches collector, in the boot generation's prepare (only in a start with villager combat blocks) | not yet observed in a running game | villagers got a combat body in this start (the text names them); unavailable, with the reason, when the death guard is off ([villager-bodies.md](villager-bodies.md#fail-closed)) |

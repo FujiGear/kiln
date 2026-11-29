@@ -7,3 +7,7 @@ mkdir -p "$KILN_OUT/npcai-tests"
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/npcai_test.cpp" -o "$KILN_OUT/npcai-tests/npcai-test"
 "$KILN_OUT/npcai-tests/npcai-test"
+# villager combat bodies (since 0.2.0-dev.31.34): civilian villagers with a combat body are no one's hostile target
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
+    -I"$here/stubs" -I"$here/../../../core/abi" "$here/shield_test.cpp" -o "$KILN_OUT/npcai-tests/shield-test"
+"$KILN_OUT/npcai-tests/shield-test"
