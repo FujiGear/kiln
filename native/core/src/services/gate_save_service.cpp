@@ -3,7 +3,9 @@
 // gate: exempt kiln record (Kiln's own save records; no game memory)
 #include "gate_save_service.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -105,11 +107,22 @@ KilnResult copy_out(const std::string& s, char* buf, size_t cap, size_t* len) {
     return KILN_OK;
 }
 
+// review of G8p: the Gate core asks Kiln.Saves about an item key its binder says names nothing now (gate_host.h set_away).
+// Inside the core's own calls (this table's pump and stage among them, which hold g_mutex): no lock here; the host is set
+// once at Kiln.Saves' start, on the same thread
+int32_t away(std::string_view registry, const KilnGateKey& key) {
+    if (!g_host.set || !g_host.h.key_away) return KILN_GATE_KEY_GONE;
+    return g_host.h.key_away(g_host.h.user, KilnStr{registry.data(), registry.size()}, &key) == KILN_GATE_KEY_AWAY ? KILN_GATE_KEY_AWAY
+                                                                                                                : KILN_GATE_KEY_GONE;
+}
+
 KilnResult KILN_CALL t_set_host(const KilnGateRecordsHost* host) {
     std::lock_guard lock(g_mutex);
-    if (host && host->size < sizeof(KilnGateRecordsHost)) return KILN_ERR_INVALID_ARGUMENT;
+    if (host && host->size < offsetof(KilnGateRecordsHost, key_away)) return KILN_ERR_INVALID_ARGUMENT;
     g_host.set = host != nullptr;
-    g_host.h = host ? *host : KilnGateRecordsHost{};
+    g_host.h = KilnGateRecordsHost{};
+    if (host) std::memcpy(&g_host.h, host, std::min<size_t>(host->size, sizeof(KilnGateRecordsHost)));
+    gate::set_away(g_host.set && g_host.h.key_away ? &away : nullptr);
     return KILN_OK;
 }
 
@@ -176,6 +189,11 @@ KilnResult KILN_CALL t_session_end() {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL t_rekey(const KilnGateKey* from, const KilnGateKey* to) {
+    if (!from || !to) return KILN_ERR_INVALID_ARGUMENT;
+    return gate::rekey(KILN_WORLD_SERVER, *from, *to);  // queued: no lock of this table
+}
+
 const KilnGateRecordsApi kTable = {{sizeof(KilnGateRecordsApi), KILN_GATE_RECORDS_VERSION},
                                 sizeof(KilnGateRecordsApi),
                                 0,
@@ -185,7 +203,8 @@ const KilnGateRecordsApi kTable = {{sizeof(KilnGateRecordsApi), KILN_GATE_RECORD
                                 &t_pump,
                                 &t_close,
                                 &t_report,
-                                &t_session_end};
+                                &t_session_end,
+                                &t_rekey};
 }  // namespace
 
 void set_core(Core* core) {

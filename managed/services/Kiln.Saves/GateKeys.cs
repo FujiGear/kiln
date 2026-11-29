@@ -31,6 +31,9 @@ internal sealed class GateKeys
 
     // kiln.internal.gate.save's answers (gate_save_abi.h)
     internal const uint Matched = 1, Waiting = 2, Away = 3, Ambiguous = 4, Unmatched = 5, NoMatcher = 6;
+
+    // KilnGateKindDesc.key_alive's answers (gate_internal.h): KeyAway's
+    internal const int KeyGone = 0, KeyAlive = 1, KeyAway = 2;
     internal const uint OwnerUnknown = 0, OwnerLoaded = 1, OwnerInstalled = 2, OwnerAbsent = 3;
 
     /// <summary>What the keys are made of: the game's entities and players, and the mod list.</summary>
@@ -344,7 +347,13 @@ internal sealed class GateKeys
                 // the binder's live key: the item entity and its serial (Kiln.Items' stamp in the Items place)
                 if (_world.Instances is not { } items) return null;
                 var e = new EntityId((uint)a);
-                var item = items.LiveOf(new ItemInstanceRef(new EntityRef(e, b), ItemId.None))?.Ref ?? _world.ItemAt(e, b);
+                // an item its player carried away (review of G8p): the record that waits for it
+                if (items.GateRecordAway(ItemRef(a, b)) is { } away)
+                {
+                    _persisted.Add(away);
+                    return "i:" + away;
+                }
+                var item = items.LiveOf(ItemRef(a, b))?.Ref ?? _world.ItemAt(e, b);
                 if (items.GateRecordOf(item) is not { } record) return null;
                 _persisted.Add(record);
                 return "i:" + record;
@@ -497,6 +506,17 @@ internal sealed class GateKeys
         }
         return map;
     }
+
+    /// <summary>The world's instance data (null: none here).</summary>
+    internal InstanceStore? Instances => _world.Instances;
+
+    /// <summary>A live key whose binder says it names nothing now (review of G8p, gate_host.h set_away): <see cref="KeyAway"/>
+    /// for an item whose instance record Kiln.Saves keeps waiting for it (its player left with it), so the Gate keeps its
+    /// holds armed and saved; <see cref="KeyGone"/> for anything else (an item destroyed, a key of another kind).</summary>
+    internal int KeyState(string registry, uint kind, ulong a, ulong b) =>
+        kind == Item && a != 0 && _world.Instances is { } items && items.GateAway(ItemRef(a, b)) ? KeyAway : KeyGone;
+
+    private static ItemInstanceRef ItemRef(ulong a, ulong b) => new(new EntityRef(new EntityId((uint)a), b), ItemId.None);
 
     /// <summary>A managed mod's state for the Gate's load rules (DESIGN 2.5; Q2: installed but not loaded is set aside).</summary>
     internal uint OwnerState(string mod)

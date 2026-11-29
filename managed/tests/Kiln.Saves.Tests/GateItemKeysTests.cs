@@ -30,6 +30,25 @@ public sealed class GateItemKeysTests : IDisposable
         public readonly HashSet<string> SetAside = [];  // records whose mod failed to load (Q2): matched, never adopted
         public bool Unread;  // the loaded bundles are a newer Kiln's format: kept and written back as they are, never asked
         public readonly Dictionary<string, (uint Answer, uint Kind, ulong A, ulong B)> Answers = [];
+        public readonly List<((ulong A, ulong B) From, (ulong A, ulong B) To)> Rekeyed = [];
+
+        /// <summary>The item binder's key_alive (review of G8p): whether the item entity with that serial is in the game now.</summary>
+        public Func<ulong, ulong, bool>? ItemHere;
+
+        /// <summary>The core's hold check of its live item keys: one whose item is gone keeps its records only while Kiln.Saves
+        /// says AWAY (the record waits for the item), else they are dropped (GONE).</summary>
+        private void Check()
+        {
+            if (ItemHere is not { } here) return;
+            Live.RemoveAll(l => l.Kind == GateKeys.Item && !here(l.A, l.B) && GateKeys.Shared.KeyState(l.Registry, l.Kind, l.A, l.B) != GateKeys.KeyAway);
+        }
+
+        public void Rekey(uint kind, ulong fromA, ulong fromB, ulong toA, ulong toB)
+        {
+            Rekeyed.Add(((fromA, fromB), (toA, toB)));
+            for (var i = 0; i < Live.Count; i++)
+                if (Live[i].Kind == kind && Live[i].A == fromA && Live[i].B == fromB) Live[i] = (Live[i].Registry, kind, toA, toB);
+        }
 
         public void Load(IReadOnlyList<(string Scope, string Text)> bundles, uint revision)
         {
@@ -43,6 +62,7 @@ public sealed class GateItemKeysTests : IDisposable
 
         public IReadOnlyList<(string Scope, string Text)>? Stage(uint revision)
         {
+            Check();
             Ask();  // the core's staging pumps first
             Saved.Clear();
             var keys = new Dictionary<string, List<string>>();
@@ -56,7 +76,11 @@ public sealed class GateItemKeysTests : IDisposable
             return keys.Select(kv => (kv.Key, JsonSerializer.Serialize(new { keys = kv.Value }))).ToList();
         }
 
-        public void Pump() => Ask();
+        public void Pump()
+        {
+            Check();
+            Ask();
+        }
         public void Close() => Carried.Clear();
         public string? Report() => null;
         public void SessionEnding() { }
@@ -92,6 +116,7 @@ public sealed class GateItemKeysTests : IDisposable
 
     public GateItemKeysTests()
     {
+        _core.ItemHere = (a, b) => _h.World.Items.TryGetValue((uint)a, out var i) && i.Ref.Entity.Serial == b;
         GateRecords.Reset();
         GateRecords.CoreOverride = _core;
         GateKeys.Shared = new GateKeys(new StoreWorld(_h));
@@ -176,6 +201,93 @@ public sealed class GateItemKeysTests : IDisposable
         GateRecords.Pump();
         var now = world.At(back, 12);
         Assert.Equal((GateKeys.Matched, GateKeys.Item, (ulong)now.Entity.Id.Value, now.Entity.Serial), _core.Answers[key]);
+    }
+
+    private uint Key(ItemInstanceRef item) => (uint)GateKeys.Shared.KeyState("itemState", GateKeys.Item, item.Entity.Id.Value, item.Entity.Serial);
+
+    /// <summary>A player's leave in the store's two steps: the item entities go (Gone), and once the leave window passed with
+    /// the player out of game the records wait with the character.</summary>
+    private void LeaveWith(EntityId player)
+    {
+        _h.World.Leave(player);
+        _h.Tick();
+        GateRecords.Pump();
+        _h.World.Step += InstanceStore.LeaveWindowSteps + 1;
+        _h.Tick();
+        GateRecords.Pump();
+    }
+
+    // review of G8p (the lane's open seam): a hold on an item a player carries was dropped when the player left mid-session
+    [Fact]
+    public void A_players_item_hold_survives_leave_stop_restart_and_rejoin()
+    {
+        var p = _h.World.Join(Hero);
+        _h.Tick();
+        var ring = _h.World.Give(p, 12, Rec.Of(Rec.Ring));
+        Hold(ring);
+        _h.Save(5);
+        var key = Assert.Single(_core.Saved);
+
+        LeaveWith(p);
+        Assert.Equal(GateKeys.KeyAway, (int)Key(ring));  // the record waits with the character: away, never gone
+        Assert.Single(_core.Live);                        // so the core keeps the hold armed
+        _h.Save(6);                                       // the server stops with the player away
+        Assert.Equal(new[] { key }, _core.Saved);         // ... and saves the hold under the ring's record
+        Assert.Contains($"character-instances/{Hero.Text}/{InstanceStore.GateOwner}", _h.Scopes(6));
+
+        var world = Restart(6, FakeInstanceWorld.Load(_h.World.SaveGame()));
+        Assert.Equal(GateKeys.Away, _core.Answers[key].Answer);
+        var back = world.Join(Hero);
+        _h.Tick();
+        GateRecords.Pump();
+        var now = world.At(back, 12);
+        Assert.Equal((GateKeys.Matched, GateKeys.Item, (ulong)now.Entity.Id.Value, now.Entity.Serial), _core.Answers[key]);
+    }
+
+    [Fact]
+    public void A_player_back_in_the_same_session_finds_the_hold_on_the_items_new_entity()
+    {
+        var p = _h.World.Join(Hero);
+        _h.Tick();
+        var ring = _h.World.Give(p, 12, Rec.Of(Rec.Ring));
+        Hold(ring);
+        _h.Save(5);
+        var key = Assert.Single(_core.Saved);
+        LeaveWith(p);
+        Assert.Single(_core.Live);
+
+        var back = _h.World.Join(Hero);
+        _h.Tick();
+        GateRecords.Pump();
+        var now = _h.World.At(back, 12);
+        Assert.Equal(((ulong)ring.Entity.Id.Value, ring.Entity.Serial), Assert.Single(_core.Rekeyed).From);
+        Assert.Equal(((ulong)now.Entity.Id.Value, now.Entity.Serial), _core.Rekeyed[0].To);
+        Assert.Equal(("itemState", GateKeys.Item, (ulong)now.Entity.Id.Value, now.Entity.Serial), Assert.Single(_core.Live));
+        Assert.Equal(GateKeys.KeyGone, (int)Key(ring));  // the old key names nothing any more
+        _h.Save(6);
+        Assert.Equal(new[] { key }, _core.Saved);         // the same record, on the ring as it is now
+    }
+
+    [Fact]
+    public void An_item_destroyed_while_its_player_stays_loses_its_hold()
+    {
+        var p = _h.World.Join(Hero);
+        _h.Tick();
+        var ring = _h.World.Give(p, 12, Rec.Of(Rec.Ring));
+        Hold(ring);
+        _h.Save(5);
+        _h.World.Destroy(ring);
+        _h.Tick();
+        Assert.Equal(GateKeys.KeyAway, (int)Key(ring));  // not decided yet: destroyed, or its player leaving
+        GateRecords.Pump();
+        Assert.Single(_core.Live);
+        _h.World.Step += InstanceStore.LeaveWindowSteps + 1;
+        _h.Tick();                                        // the player stayed: it was destroyed
+        Assert.Equal(GateKeys.KeyGone, (int)Key(ring));
+        GateRecords.Pump();
+        Assert.Empty(_core.Live);
+        _h.Save(6);
+        Assert.Empty(_core.Saved);
     }
 
     [Fact]

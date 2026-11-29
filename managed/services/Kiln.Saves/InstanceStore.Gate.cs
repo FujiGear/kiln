@@ -106,6 +106,106 @@ internal sealed partial class InstanceStore
         }
     }
 
+    // ---- items a player carried away (review of G8p) ----
+    // A player's leave takes the item entities with it (the item binder answers GONE for their keys); the store keeps their
+    // records waiting for the character, and the Gate asks it about such keys (gate_host.h set_away): while a record waits,
+    // the key is away, its holds stay armed and are saved under the record. When the record attaches to the item's new
+    // entity (the player is back), the Gate's cells of the old key move to the new one (GateRecords.Retarget).
+    private readonly Dictionary<EntityRef, string> _departed = new();        // a ref the item had -> its record id
+    private readonly Dictionary<string, EntityRef> _departedRefs = new(StringComparer.OrdinalIgnoreCase);  // and back
+    private readonly List<(ItemInstanceRef From, ItemInstanceRef To)> _returned = [];
+
+    /// <summary>The item's going is not decided, or its record waits for its player: remembered under the ref it had.</summary>
+    private void Departed(LiveItem live)
+    {
+        if (_departedRefs.Remove(live.RecordId, out var was)) _departed.Remove(was);
+        _departed[live.Ref.Entity] = live.RecordId;
+        _departedRefs[live.RecordId] = live.Ref.Entity;
+    }
+
+    /// <summary>A record came back onto a live item (its holder matched it, or a claim): the Gate's cells of the ref it had
+    /// move to the item's ref now, when the record carries Kiln's mark (the Gate saved or asked about it).</summary>
+    private void Returned(string record, InstanceValues values, ItemInstanceRef now)
+    {
+        if (!_departedRefs.Remove(record, out var was)) return;
+        _departed.Remove(was);
+        if (was != now.Entity && values.ByMod.ContainsKey(GateOwner)) _returned.Add((new ItemInstanceRef(was, now.Item), now));
+    }
+
+    /// <summary>A record's item is gone for good (destroyed, dropped): its old ref names nothing any more.</summary>
+    private void Forgotten(string record)
+    {
+        if (_departedRefs.Remove(record, out var was)) _departed.Remove(was);
+    }
+
+    /// <summary>The refs of items back on other entities since the last call (GateRecords.Retarget).</summary>
+    internal List<(ItemInstanceRef From, ItemInstanceRef To)> TakeReturned()
+    {
+        var list = _returned.ToList();
+        _returned.Clear();
+        return list;
+    }
+
+    /// <summary>Asked by the Gate about an item key its binder says names nothing now: true while the store keeps the item
+    /// waiting (not yet decided after it went from a player's inventory: destroyed or the player leaving; or its record waits
+    /// for the player), then its values carry Kiln's mark; false for anything else (destroyed, gone from a world holder,
+    /// unknown). Tick thread; it calls nothing of the Gate.</summary>
+    internal bool GateAway(ItemInstanceRef item)
+    {
+        if (item.IsNone) return false;
+        if (LiveOf(item) is { } live)  // gone from the game, not seen by the store yet: decided once its follower notices
+        {
+            if (live.Holder.Kind != HolderKind.Player || live.Holder.Character.IsNone || live.Holder.Character.IsAccountOnly) return false;
+            Mark(live.Values);
+            return true;
+        }
+        if (!_departed.TryGetValue(item.Entity, out var record)) return false;
+        if (WaitingValues(record) is { } values)
+        {
+            Mark(values);
+            return true;
+        }
+        Forgotten(record);
+        return false;
+    }
+
+    /// <summary>The record id of an item key the store keeps waiting (<see cref="GateAway"/>), its mark made; null when it
+    /// is not one.</summary>
+    internal string? GateRecordAway(ItemInstanceRef item)
+    {
+        if (item.IsNone || !_departed.TryGetValue(item.Entity, out var record) || WaitingValues(record) is not { } values) return null;
+        Mark(values);
+        return record;
+    }
+
+    /// <summary>The values of a record that waits: an item being decided, or a holder's waiting or set-aside record.</summary>
+    private InstanceValues? WaitingValues(string record)
+    {
+        foreach (var p in _pending)
+            if (string.Equals(p.Item.RecordId, record, StringComparison.OrdinalIgnoreCase)) return p.Item.Values;
+        return FindRecord(record) is { } at ? at.Record.Values : null;
+    }
+
+    private void Mark(InstanceValues values)
+    {
+        var key = GateKey;
+        if (!values.ByMod.TryGetValue(key.ModId, out var keys))
+            values.ByMod[key.ModId] = keys = new SortedDictionary<string, InstanceSlot>(StringComparer.Ordinal);
+        if (!keys.TryGetValue(key.Name, out var slot)) keys[key.Name] = slot = new InstanceSlot { Session = key.Persist == Persist.Session };
+        slot.Json ??= "{}";
+    }
+
+    /// <summary>The tick: refs whose record no longer waits anywhere (dropped, discarded) are forgotten.</summary>
+    private void PruneDeparted()
+    {
+        if (_departedRefs.Count == 0) return;
+        var waiting = new HashSet<string>(_pending.Select(p => p.Item.RecordId), StringComparer.OrdinalIgnoreCase);
+        foreach (var h in _holders)
+            foreach (var r in h.Records)
+                waiting.Add(r.Id);
+        foreach (var record in _departedRefs.Keys.Where(r => !waiting.Contains(r)).ToList()) Forgotten(record);
+    }
+
     /// <summary>The Gate's staging runs as one of the store's passes: what an item read there finds out (a holder matched
     /// for the first time) is told to the mods after it, never inside the core's call.</summary>
     internal void BeginGateStage() => BeginPass();

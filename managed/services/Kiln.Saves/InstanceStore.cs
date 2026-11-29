@@ -288,6 +288,9 @@ internal sealed partial class InstanceStore
         _holders.Clear();
         _byEntity.Clear();
         _pending.Clear();
+        _departed.Clear();
+        _departedRefs.Clear();
+        _returned.Clear();
         _noted.Clear();
         _loadedGeneration = 0;
         _loadedMatch = DataMatch.None;
@@ -586,6 +589,7 @@ internal sealed partial class InstanceStore
             r.Values.ByMod.Remove(m);
         }
         if (r.Values.IsEmpty) h.Records.Remove(r);
+        if (!r.Values.ByMod.ContainsKey(GateOwner)) Returned(r.Id, live.Values, live.Ref);  // Kiln's mark moved with it
         var detail = $"claimed by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data {string.Join(", ", names)} {detail} onto {live.Ref}");
         if (Events.HasSubscribers<InstanceDataRestoredEvent>())
@@ -712,6 +716,7 @@ internal sealed partial class InstanceStore
                 Item = live, Character = live.Holder.Character, Player = live.Place.Holder, Visit = live.Holder.Visit,
                 Deadline = step + LeaveWindowSteps, InventoryAlive = alive,
             });
+            Departed(live);  // the Gate asks after its old ref (InstanceStore.Gate.cs)
             return;
         }
         Lost(live.Values, live.Fields.Item, live.Ref, InstanceLossReason.Destroyed, $"the item is gone (last in {live.Holder.Name ?? live.Place.Holder.ToString()} slot {live.Place.FlatSlot})");
@@ -819,6 +824,7 @@ internal sealed partial class InstanceStore
             // World holders are looked for all session; the window only decides when one not found yet counts as missed.
             if (_matching) ResolveWorldHolders(w);
             if (_matching && step >= _windowEnd && !_windowCounted) CountMissedHolders();
+            PruneDeparted();
         }
         catch (KilnUnavailableException)
         {
@@ -840,6 +846,7 @@ internal sealed partial class InstanceStore
                 ParkLeft(p);
                 continue;
             }
+            Forgotten(p.Item.RecordId);
             Lost(p.Item.Values, p.Item.Fields.Item, p.Item.Ref, InstanceLossReason.Destroyed, inGame
                 ? $"gone from the inventory of character {p.Character}, who stayed in game"
                 : $"gone from the inventory of character {p.Character} while it was still in use, before the player left");
@@ -1184,6 +1191,7 @@ internal sealed partial class InstanceStore
         live.Values.Take(r.Values);
         live.Follow = w.Follow(item.Ref);
         _live[item.Ref.Entity.Id.Value] = live;
+        Returned(r.Id, live.Values, item.Ref);  // an item its player carried away is back: the Gate follows it (InstanceStore.Gate.cs)
         if (!Events.HasSubscribers<InstanceDataRestoredEvent>()) return;
         foreach (var (mod, keys) in live.Values.Parts.Where(p => Told(p.Mod)))
             foreach (var k in keys)

@@ -369,6 +369,7 @@ internal static unsafe class SavesRuntime
             PlayerStorageNative.Attach();
             Store.Storage.PollWrites();
             Store.Instances.Tick();
+            GateRecords.Retarget();  // items a player carried away that the tick found again: the Gate follows them (review of G8p)
             InstanceCapabilities.Refresh();
         }
         finally

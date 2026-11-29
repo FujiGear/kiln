@@ -26,6 +26,10 @@ internal static class GateRecords
 
         /// <summary>The server's session ends (a stop: the mods unload before the final save): their revokes are no removal.</summary>
         void SessionEnding();
+
+        /// <summary>An item a player carried away is back as another entity (review of G8p): the Gate's cells of its old key move
+        /// to the new one (gate_host.h rekey).</summary>
+        void Rekey(uint kind, ulong fromA, ulong fromB, ulong toA, ulong toB) { }
     }
 
     /// <summary>Tests: a fake core (null: the native one).</summary>
@@ -127,8 +131,20 @@ internal static class GateRecords
     internal static void Pump()
     {
         if (!_started || Core is not { } core) return;
+        Retarget();
         GateKeys.Shared.Refresh();
         core.Pump();
+    }
+
+    /// <summary>Items a player carried away that InstanceData found again, as other entities (review of G8p): the Gate's holds
+    /// and journal rows of each old key move to its new one, which the Gate applies at its next turn.</summary>
+    internal static void Retarget()
+    {
+        if (GateKeys.Shared.Instances is not { } items) return;
+        var back = items.TakeReturned();
+        if (back.Count == 0 || !_started || Core is not { } core) return;
+        foreach (var (from, to) in back)
+            core.Rekey(GateKeys.Item, from.Entity.Id.Value, from.Entity.Serial, to.Entity.Id.Value, to.Entity.Serial);
     }
 
     /// <summary>The server is stopping (Kiln.Saves' ServerStopping handler: after the mods' own handlers, before they

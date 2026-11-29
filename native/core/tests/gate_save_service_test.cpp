@@ -5,6 +5,7 @@
 // bundle is written back unchanged; malformed arguments are refused. The log and the service registrar are stubs.
 // Run by test-gate-save.sh (ASan/UBSan).
 #include <cstdarg>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -46,6 +47,14 @@ std::optional<ModState> hosted_state(std::string_view) { return std::nullopt; } 
 KilnResult restore(const Record&, std::string*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult remove_absent(const Record&) { return KILN_ERR_UNAVAILABLE; }
 void report_unmatched(std::string_view, std::string_view, std::string_view, std::string_view) {}
+AwayFn g_away = nullptr;  // review of G8p
+void set_away(AwayFn fn) { g_away = fn; }
+std::vector<std::pair<KilnGateKey, KilnGateKey>> g_rekeys;
+KilnResult rekey(uint32_t w, const KilnGateKey& from, const KilnGateKey& to) {
+    if (w != KILN_WORLD_SERVER) return KILN_ERR_INVALID_ARGUMENT;
+    g_rekeys.emplace_back(from, to);
+    return KILN_OK;
+}
 }  // namespace gate
 }  // namespace kiln
 
@@ -93,6 +102,9 @@ uint32_t KILN_CALL c_match(void*, KilnStr, KilnStr key, KilnGateKey* live) {
     live->kind = KILN_GATE_KEY_WORLD;
     return KILN_GATE_RECORDS_MATCHED;
 }
+int32_t KILN_CALL c_away(void*, KilnStr registry, const KilnGateKey* key) {
+    return std::string(registry.ptr, registry.len) == "itemState" && key->a == 9120 ? KILN_GATE_KEY_AWAY : KILN_GATE_KEY_GONE;
+}
 uint32_t KILN_CALL c_owner(void*, KilnStr mod) {
     return std::string(mod.ptr, mod.len) == "my-mod" ? KILN_GATE_RECORDS_OWNER_LOADED : KILN_GATE_RECORDS_OWNER_UNKNOWN;
 }
@@ -113,8 +125,18 @@ int main() {
     KilnGateRecordsHost bad{};
     bad.size = 8;
     check(t->set_host(&bad) == KILN_ERR_INVALID_ARGUMENT, "set_host: a short host is refused");
-    KilnGateRecordsHost host{sizeof(KilnGateRecordsHost), 0, nullptr, &c_persist, &c_match, &c_owner};
+    KilnGateRecordsHost old{offsetof(KilnGateRecordsHost, key_away), 0, nullptr, &c_persist, &c_match, &c_owner, &c_away};
+    check(t->set_host(&old) == KILN_OK && !kiln::gate::g_away, "set_host: a host from before key_away is taken, without it");
+    KilnGateRecordsHost host{sizeof(KilnGateRecordsHost), 0, nullptr, &c_persist, &c_match, &c_owner, &c_away};
     check(t->set_host(&host) == KILN_OK, "set_host: Kiln.Saves' callbacks are taken");
+    const KilnGateKey sword{sizeof(KilnGateKey), KILN_GATE_KEY_ITEM, 9120, (2ull << 60) | 7}, axe{sizeof(KilnGateKey), KILN_GATE_KEY_ITEM, 9121, 1};
+    check(kiln::gate::g_away && kiln::gate::g_away("itemState", sword) == KILN_GATE_KEY_AWAY &&
+              kiln::gate::g_away("itemState", axe) == KILN_GATE_KEY_GONE,
+          "set_host: the core asks Kiln.Saves about item keys their binder says name nothing now (key_away)");
+    const KilnGateKey back{sizeof(KilnGateKey), KILN_GATE_KEY_ITEM, 9500, (2ull << 60) | 3};
+    check(t->rekey && t->rekey(&sword, &back) == KILN_OK && kiln::gate::g_rekeys.size() == 1 && kiln::gate::g_rekeys[0].second.a == 9500 &&
+              t->rekey(nullptr, &back) == KILN_ERR_INVALID_ARGUMENT,
+          "rekey: an item back as another entity reaches the core's server world");
     check(t->session_end && t->session_end() == KILN_OK && kiln::gate::g_session_ends == 1,
           "session_end: a server stop reaches the core's server world (before the mods unload)");
 
@@ -177,6 +199,7 @@ int main() {
     check(t->stage(1, 0, nullptr, 0, nullptr) == KILN_ERR_INVALID_ARGUMENT, "stage: no length pointer is refused");
     set_core(nullptr);
     t->set_host(nullptr);
+    check(!kiln::gate::g_away, "set_host(null): the core asks no one any more");
     std::printf("gate_save_service_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

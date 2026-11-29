@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Mirror of kiln.internal.gate.records v1 (native/core/src/services/gate_save_abi.h; Kiln-internal, checked with layout_size),
 // which kiln.saves hands Kiln.Saves (kiln_saves.h gate_table: the managed host resolves no kiln.internal.* name).
-// The core calls back into GateKeys (persist, match, owner_state) inside its own calls, on the tick thread.
+// The core calls back into GateKeys (persist, match, owner_state; key_away from its turns too) inside its own calls, on the tick thread.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -30,6 +30,7 @@ internal sealed unsafe class GateSaveNative : GateRecords.ICore
         public delegate* unmanaged[Cdecl]<void*, NativeStr, Key*, byte*, nuint, nuint*, int> Persist;
         public delegate* unmanaged[Cdecl]<void*, NativeStr, NativeStr, Key*, uint> Match;
         public delegate* unmanaged[Cdecl]<void*, NativeStr, uint> OwnerState;
+        public delegate* unmanaged[Cdecl]<void*, NativeStr, Key*, int> KeyAway;  // review of G8p
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -44,6 +45,7 @@ internal sealed unsafe class GateSaveNative : GateRecords.ICore
         public delegate* unmanaged[Cdecl]<int> Close;
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> Report;
         public delegate* unmanaged[Cdecl]<int> SessionEnd;
+        public delegate* unmanaged[Cdecl]<Key*, Key*, int> Rekey;  // review of G8p
     }
 
     private readonly Api* _t;
@@ -72,6 +74,7 @@ internal sealed unsafe class GateSaveNative : GateRecords.ICore
             _host->Persist = &OnPersist;
             _host->Match = &OnMatch;
             _host->OwnerState = &OnOwnerState;
+            _host->KeyAway = &OnKeyAway;
         }
         if (t->SetHost(_host) != Ok)
         {
@@ -133,6 +136,20 @@ internal sealed unsafe class GateSaveNative : GateRecords.ICore
         {
             Fault("owner_state", e);
             return GateKeys.OwnerUnknown;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int OnKeyAway(void* user, NativeStr registry, Key* key)
+    {
+        try
+        {
+            return GateKeys.Shared.KeyState(Text(registry), key->Kind, key->A, key->B);
+        }
+        catch (Exception e)
+        {
+            Fault("key_away", e);
+            return GateKeys.KeyGone;
         }
     }
 
@@ -219,6 +236,14 @@ internal sealed unsafe class GateSaveNative : GateRecords.ICore
     }
 
     public void Close() => _t->Close();
+
+    public void Rekey(uint kind, ulong fromA, ulong fromB, ulong toA, ulong toB)
+    {
+        var from = new Key { Size = (uint)sizeof(Key), Kind = kind, A = fromA, B = fromB };
+        var to = new Key { Size = (uint)sizeof(Key), Kind = kind, A = toA, B = toB };
+        var rc = _t->Rekey(&from, &to);
+        if (rc != Ok) SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: the Gate did not move the holds of item {fromA} to its new entity {toA} (error {rc}); they are dropped");
+    }
 
     public string? Report()
     {
