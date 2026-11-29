@@ -44,9 +44,14 @@ public sealed record QuestEntry(string Id, string? Name, QuestKind Kind, QuestSt
     /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
     public string DisplayNameIn(string? language) => NameOf(language).Name;
 
-    private (string Name, DisplayNameSource Source) NameOf(string? language) => Kind == QuestKind.Kiln
-        ? DisplayNames.Pick(null, null, Definition is { } d ? (string.IsNullOrWhiteSpace(language) ? d.Name.ToString() : d.Name.For(GameTextStore.Resolve(language))) : Name, Name, Id)
-        : DisplayNames.OfTag(NameTag, Name, Id, language);
+    // a Kiln quest: its definition's name text (the player's language, or the one asked for); a vanilla one: its title tag
+    private (string Name, DisplayNameSource Source) NameOf(string? language)
+    {
+        if (Kind != QuestKind.Kiln) return DisplayNames.OfTag(NameTag, Name, Id, language);
+        var own = Definition is not { } d ? Name
+            : string.IsNullOrWhiteSpace(language) ? d.Name.ToString() : d.Name.For(GameTextStore.Resolve(language));
+        return DisplayNames.Pick(null, null, own, Name, Id);
+    }
     /// <summary>True when the quest is <see cref="QuestStatus.Done"/>.</summary>
     public bool Done => Status == QuestStatus.Done;
     /// <summary>The quest's name, its status and the current step as "step n/m".</summary>
