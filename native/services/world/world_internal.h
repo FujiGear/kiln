@@ -272,6 +272,26 @@ bool seh_write_change(KilnWorldChangeFn fn, uint32_t entity, void* data, uint32_
                       unsigned long* code);
 bool seh_write_cb(KilnWorldWriteFn fn, const KilnWorldWriteResult* result, void* user, unsigned long* code);
 
+// ---- writes.cpp + gate_frame.cpp: the Gate's per-frame binder (lane G10, gate_frame.h) ----
+// Inside this thread's write-program update: one read-modify-write of `component` now (the Gate's frame holds at the
+// after-programs point). False: not inside an update.
+bool writes_now(uint32_t entity, uint32_t component, KilnWorldChangeFn change, void* user, uint32_t* status);
+void gate_frame_init();                    // on_ready: the frame kind, the frame back-end, the teleport action
+void gate_frame_pre(uint64_t step);        // server Pre: holds, only when the write program runs off the world's thread
+void gate_frame_after_programs(uint64_t step);  // the write program's update: the frame holds
+void gate_frame_note_write(KilnOwner owner, uint32_t entity, uint32_t offset, const uint8_t* before, const uint8_t* after,
+                           uint32_t length, const std::string& mod);  // an old path's CurrentTransform write ran
+void gate_frame_note_teleport(KilnOwner owner, const KilnTeleportRequest& r);  // an old path's teleport was asked
+// programs.cpp: the declared programs' write slots (Q6)
+struct ProgramSlotRow {
+    std::string program, mod;  // its name; the mod its boot reservation names ("" for one registered at run time)
+    KilnOwner owner = 0;
+    uint64_t writes = 0, updates = 0;
+    int state = 0;             // KILN_PROGRAM_*
+};
+std::vector<ProgramSlotRow> programs_slots();
+void program_slot_write();  // one write inside the running program's update (declared slot, write_other, command buffer)  // one write inside the running program's update (declared slot, write_other, command buffer)
+
 // ---- ecs_prod.cpp: verified-copy ECS reads (ecs_reads.cpp over the engine backend, ecs_engine.cpp) ----
 void ecs_prod_init();       // boot: the context answers; entity reads wait for ecs_prod_ready
 void ecs_prod_ready();      // on_ready: kiln.engine's exact profile, the availability decision, the world.ecs_read row
