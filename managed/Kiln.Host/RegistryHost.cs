@@ -128,6 +128,7 @@ internal static unsafe class RegistryHost
             var order = mods.RegistryOrder();
             var users = mods.RegistryUsers();
             var (readers, advanced) = mods.ViewReaders();
+            RegistryRuntime.ViewReaders = readers.Count > 0 || advanced.Count > 0;  // review of J1d: Kiln.Registry warms its view catalog
             var sides = new Dictionary<string, ManifestSide>(StringComparer.Ordinal);
             foreach (var mod in order) sides.TryAdd(mod.Id, mod.Side);
             var gate = mods.GateMods();

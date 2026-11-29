@@ -232,10 +232,8 @@ public static class RegistryViews
     {
         ArgumentException.ThrowIfNullOrEmpty(registry);
         if (id.Value is null) throw new ArgumentException("an empty registry id", nameof(id));
-        var json = Call(b => b.Views(out var text) is var rc ? (rc, text) : default, "views");
-        foreach (var v in (JsonArray?)json["views"] ?? [])
-            if (v?["name"]?.GetValue<string>() == registry && v["entryView"]?.GetValue<string>() is { Length: > 0 } name)
-                return new RegistryView(name, RegistryViewTier.Advanced)[id];
+        var (views, entryViews) = Catalog();
+        if (entryViews.TryGetValue(registry, out var name) && views.TryGetValue(name, out var view)) return view[id];
         throw new KilnUnavailableException(Service, $"{registry}: no view has its entries on this game build");
     }
 
@@ -248,7 +246,43 @@ public static class RegistryViews
     public static RegistryView? Find(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        return All.FirstOrDefault(v => string.Equals(v.Name, name, StringComparison.Ordinal));
+        return Catalog().Views.TryGetValue(name, out var view) ? view : null;
+    }
+
+    // review of J1d: the catalog's views by name, read once per backend: the catalog never changes while the process runs, and
+    // Find runs once per edit through a view (RegistryStage.View's Set and Target), per Template (EntryOf) and per read of a
+    // found view, often on the tick, so each call read and parsed every view's row; a view found again is the same object, its
+    // fields and kinds asked once
+    private static readonly object CatalogGate = new();
+    private static (IBackend Backend, Dictionary<string, RegistryView> Views, Dictionary<string, string> EntryViews)? _catalog;
+    private static (Dictionary<string, RegistryView> Views, Dictionary<string, string> EntryViews) Catalog()
+    {
+        var backend = Backend() ?? throw new KilnUnavailableException(Service, "Kiln serves no registry views here");
+        lock (CatalogGate)  // one build: a call while the warm builds it waits for it
+        {
+            if (_catalog is { } known && ReferenceEquals(known.Backend, backend)) return (known.Views, known.EntryViews);
+            var json = Call(b => b.Views(out var text) is var rc ? (rc, text) : default, "views");
+            var views = new Dictionary<string, RegistryView>(StringComparer.Ordinal);
+            var entryViews = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var v in (JsonArray?)json["views"] ?? [])
+            {
+                var name = v!["name"]!.GetValue<string>();
+                views[name] = new(name, v["tier"]!.GetValue<string>() == "stable" ? RegistryViewTier.Stable : RegistryViewTier.Advanced);
+                if (v["entryView"]?.GetValue<string>() is { Length: > 0 } entryView) entryViews[name] = entryView;
+            }
+            _catalog = (backend, views, entryViews);
+            return (views, entryViews);
+        }
+    }
+
+    // review of J1d: a start whose order names a mod that reads views (Kiln.Host sets RegistryRuntime.ViewReaders) warms the catalog
+    // above on a pool thread at the registry's ready (the stage's end, where the native catalog is warmed on Kiln's worker), so the
+    // first Find or edit through a view on the tick parses nothing; a call while it runs waits for it. Kiln.Registry subscribes when
+    // it loads (RegistryViewsWarm), and warms at once when it loads after that start's ready.
+    internal static void WarmCatalog()
+    {
+        try { if (Backend() is not null) Catalog(); }
+        catch (Exception) { /* not open yet, or refused: the first call reads it and says why */ }
     }
 
     // ---- the native table, or a test's
@@ -745,5 +779,25 @@ public sealed class RegistryViewEntry
         var d = node!.GetValue<double>();
         if (d != Math.Floor(d) || double.IsInfinity(d)) throw new FormatException("not a whole number");
         return checked((long)d);
+    }
+}
+
+/// <summary>review of J1d: warms <see cref="RegistryViews"/>' catalog off the tick at the registry's ready when the order has a view
+/// reader (<see cref="RegistryViews.WarmCatalog"/>).</summary>
+internal static class RegistryViewsWarm
+{
+#pragma warning disable CA2255 // a service assembly subscribes itself when it loads, as Kiln.Gameplay does
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Subscribe()
+    {
+        RegistryRuntime.Ready += (phase, _, _) => Ask(phase);
+        if (RegistryRuntime.LastReady is { } ready) Ask(ready.Phase);
+    }
+#pragma warning restore CA2255
+
+    private static void Ask(RegistryReadyPhase phase)
+    {
+        if (phase == RegistryReadyPhase.Start && RegistryRuntime.ViewReaders)
+            ThreadPool.UnsafeQueueUserWorkItem(static _ => RegistryViews.WarmCatalog(), null);
     }
 }

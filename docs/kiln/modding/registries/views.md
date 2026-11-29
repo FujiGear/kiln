@@ -60,8 +60,9 @@ lab's server build:
   default, `"prepare"`, is the behaviour above ([manifest.md](../manifest.md));
 - the catalog (every view's fields) is built once per process, about 0.1 to 0.2 s on the lab's server. Since 0.2.0-dev.32 a start
   whose load order has a mod that reads views (Kiln.Host sees `RegistryViews`, `RegistryView`, `RegistryViewEntry`, an entry's
-  `Template`, or an edit through a view, `RegistryStage.View`) builds it on Kiln's worker at the end of the registry stage, so the
-  first call from a tick finds it built; that matters for an edit through a view, which `Registries.Change` makes on the tick. A
+  `Template`, or an edit through a view, `RegistryStage.View`) builds it on Kiln's worker at the end of the registry stage, and
+  Kiln.Registry reads it once on a pool thread at the registry's ready (each view's fields and kinds are then asked once per
+  process), so the first call from a tick finds it built; that matters for an edit through a view, which `Registries.Change` makes on the tick. A
   call while the worker builds it waits for it. A mod Kiln.Host cannot see (another DLL, native code), or one that calls in the
   first moments after the stage, can build it itself: call `RegistryViews.Find(...)` from `Task.Run` at load to be sure. Each
   kind's fields are derived at the first call that needs them (about 1.3 ms each);
