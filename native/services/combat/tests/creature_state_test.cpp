@@ -577,8 +577,10 @@ void test_entity_ref_keys() {
     check(f.g->resolve(ks(wref), &fd, &k) == KILN_OK && k.a == 5000 && k.b == ws,
           "e:<id>.<serial> (GateKey.Of(EntityRef)'s text) resolves with the serial whole");
     check(f.g->resolve(ks("creatureState[e:5000." + std::to_string(2ull << 60 | 5) + "].health"), &fd, &k) != KILN_OK &&
-              f.g->resolve(ks("creatureState[e:5000." + std::to_string(1ull << 40) + "].health"), &fd, &k) != KILN_OK,
-          "an item's stamp, or a number no source makes, names no creature (gate:no_key)");
+              f.g->resolve(ks("creatureState[e:5000." + std::to_string(1ull << 40) + "].health"), &fd, &k) != KILN_OK &&
+              f.g->resolve(ks("creatureState[e:5000.99999999999999999999].health"), &fd, &k) != KILN_OK &&
+              f.g->resolve(ks("creatureState[e:5000.+3].health"), &fd, &k) != KILN_OK,
+          "an item's stamp, a number no source makes, one past 64 bits or a signed one names no creature (gate:no_key)");
     // a hold through the creature's ref applies; its checks ask kiln.spawn once for this generation
     KilnGateHold h = hd(f.field("health"), ekey(5000, ws), KILN_GATE_MIN, vi(150));
     KilnHandle hh = 0;

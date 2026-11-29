@@ -315,24 +315,35 @@ private:
 
     // "e:4711.3" (the entity and its generation), "e:4711.<serial>" (the entity while it carries that Kiln identity stamp:
     // GateKey.Of(EntityRef)'s text) or "e:4711" (the entity with this id now)
-    static bool key_b(unsigned long long b) {
+    static bool key_b(uint64_t b) {
         const uint32_t p = kiln::entitystamp::place_of(b);
         return b <= UINT32_MAX || p == kiln::entitystamp::kPlayers || p == kiln::entitystamp::kSpawn;
     }
+    // decimal digits only, within 64 bits (false: empty, another character, or past 2^64 - 1)
+    static bool dec(std::string_view t, uint64_t* out) {
+        uint64_t v = 0;
+        if (t.empty()) return false;
+        for (const char c : t) {
+            if (c < '0' || c > '9') return false;
+            const uint64_t d = static_cast<uint64_t>(c - '0');
+            if (v > (UINT64_MAX - d) / 10) return false;
+            v = v * 10 + d;
+        }
+        *out = v;
+        return true;
+    }
     static KilnResult KILN_CALL s_resolve_key(void* u, KilnStr text, KilnGateKey* out) {
         if (!out || !text.ptr || text.len < 3 || text.len > 40 || text.ptr[0] != 'e' || text.ptr[1] != ':') return KILN_ERR_NOT_FOUND;
-        const std::string s(text.ptr + 2, text.len - 2);
-        if (s.empty() || s[0] < '0' || s[0] > '9' || s.find_first_not_of("0123456789.") != std::string::npos) return KILN_ERR_NOT_FOUND;
-        unsigned long long id = 0, gen = 0;
-        char tail = 0;
-        const int n = std::sscanf(s.c_str(), "%llu.%llu%c", &id, &gen, &tail);
-        if (n == 2 && id && id <= UINT32_MAX && key_b(gen)) {
-            *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, id, gen};
+        const std::string_view s(text.ptr + 2, text.len - 2);
+        const size_t dot = s.find('.');
+        uint64_t id = 0, b = 0;
+        if (!dec(s.substr(0, dot), &id) || !id || id > UINT32_MAX) return KILN_ERR_NOT_FOUND;
+        if (dot != std::string_view::npos) {
+            if (!dec(s.substr(dot + 1), &b) || !key_b(b)) return KILN_ERR_NOT_FOUND;
+            *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, id, b};
             return KILN_OK;
         }
-        if (std::sscanf(s.c_str(), "%llu%c", &id, &tail) == 1 && id && id <= UINT32_MAX)
-            return self(u)->key_of(static_cast<uint32_t>(id), out) ? KILN_OK : KILN_ERR_NOT_FOUND;
-        return KILN_ERR_NOT_FOUND;
+        return self(u)->key_of(static_cast<uint32_t>(id), out) ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
     static KilnResult KILN_CALL s_format_key(void*, const KilnGateKey* key, char* buf, size_t cap, size_t* len) {
         char t[48];
