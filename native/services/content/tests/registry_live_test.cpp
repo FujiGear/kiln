@@ -1385,6 +1385,42 @@ void code_over_a_registry_value_is_reported() {
     check(line && line->text.find("sets 48 over m's 2400") != std::string::npos && line->text.find("game's value, 12,") != std::string::npos,
           "the value code computed on: " + (line ? line->text : std::string("none")));
 }
+// Review of G4 (its lab C: registry.json had wood logs 1000 with no BigStacks row while the game held 2000). The live report
+// does pick up a later code layer under a generation-1 row: the late look rebuilds it, the code row then the stack band's row
+// over it, with the game's value. Lab C's file was the one written after the stop (BigStacks reverted, the world's live rows
+// dropped at its end: the stage's own composition, no code band there), not the running world's.
+void later_code_under_a_generation_one_row_reaches_the_report() {
+    world();
+    g_registry_now_ms = [] { return g_now; };
+    g_generations = {{"gate-pack-test", 1}};
+    g_files = {{"gate-pack-test/content/a.json",
+                R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 2}}]}})"}};
+    const auto files = files_of({{"gate-pack-test", "gate-pack-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    put_pack(WOOD_AT, 50);  // an older mod's data pack (registry-compat-test's old.json in the lab)
+    store_flush(nullptr);
+    apply_registry_files(files);
+    const registry::FieldRef logs{"items", "game:material_t1_wood_logs", "maxStack"};
+    auto row = json_field(logs);
+    check(at<uint32_t>(WOOD_AT) == 100 && row["result"] == 100, "the world load: x2 over the old pack's 50: " + row.dump());
+    const int reports = g_reports;
+    // BigStacks (built before the Gate) after the world load: its Content code x4 on the game's 10 = 40, under the stack band
+    set_owner_label(45, "mod bigstacks");
+    uint8_t b[4] = {40, 0, 0, 0};
+    store_put(45, next_code_seq(), KILN_CONTENT_ITEMS, WOOD, 0, -1, A(WOOD_AT), 4, b, "bigstacks x4 max 9999: items *");
+    store_flush(nullptr);
+    check(at<uint32_t>(WOOD_AT) == 80, "the game: the generation-1 x2 over the code's 40: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    g_now += 2500;
+    registry_live_publish();
+    check(g_reports == reports + 1, "the late look rebuilt registry.json (" + std::to_string(g_reports - reports) + ")");
+    row = json_field(logs);
+    const auto& w = row["writers"];
+    check(row["result"] == 80 && row["winner"] == "gate-pack-test" && w.size() >= 3 && w[w.size() - 2]["kind"] == "code" &&
+              w[w.size() - 2]["who"] == "bigstacks x4 max 9999: items *" && w[w.size() - 1]["mod"] == "gate-pack-test" && w[w.size() - 1]["value"] == 80,
+          "the report: the old pack, the code row, then the generation-1 row over it, the game's value: " + row.dump());
+    g_generations.clear();
+}
 // Review (registry-followups 1): the later-writes look runs in the tick's publish under the store's lock, and read every bound
 // slot in one tick (a slot's bytes and its store signature): about 19 ms at 40,000 slots with four layers each (a loot or
 // stacks pack over every entry binds that many), every 10 s, and every 2 s while the store moves, also holding up the game's
@@ -2399,6 +2435,7 @@ int main() {
         {"drift_probe", drift_probe},
         {"drift_probe_kiln_boot_patch", drift_probe_kiln_boot_patch},
         {"later_writes_reach_the_report", later_writes_reach_the_report},
+        {"later_code_under_a_generation_one_row_reaches_the_report", later_code_under_a_generation_one_row_reaches_the_report},
         {"code_writers_are_named_in_kiln_words", code_writers_are_named_in_kiln_words},
         {"code_over_a_registry_value_is_reported", code_over_a_registry_value_is_reported},
         {"later_writes_look_a_batch_a_tick", later_writes_look_a_batch_a_tick},
