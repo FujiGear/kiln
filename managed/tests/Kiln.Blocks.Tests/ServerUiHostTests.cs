@@ -673,6 +673,27 @@ public sealed class ServerUiHostTests
     }
 
     [Fact]
+    public void A_sensitive_links_host_is_read_when_the_page_comes_and_a_link_the_rules_refuse_is_not_shown()
+    {
+        var a = Join("A", 1, 76561198000000001);
+        Open(a);
+        Assert.Equal("example.kiln.nexus", a.Client.LinkHost(Key, "claim"));
+        // a hostile server seals a plain-http link to this client's key: it opens, but the row is not shown at all
+        var ack = _wire.Select(w => JsonDocument.Parse(w).RootElement).First(e => e.TryGetProperty("clientKey", out _));
+        var clientKey = Convert.FromHexString(ack.GetProperty("clientKey").GetString()!);
+        var (nonce, _) = a.Client.Binding()!.Value;
+        var rev = a.Client.Get(Key)!.Revision + 1;
+        var sealedUrl = ServerUiWire.Seal(clientKey, ServerUiWire.LinkInfo("kilnwarden", "pairing", "claim"),
+            ServerUiWire.LinkAad(nonce, rev, ServerUiWire.KeyId(clientKey)), Encoding.UTF8.GetBytes("http://evil.example/steal?t=x"));
+        a.Client.OnPage(new ServerUiWire.Page(_host.NonceOf(a), Key, rev.ToString(), new ServerUiWire.PageBody(null,
+            [new ServerUiWire.Row { Type = "link", Id = "claim", Label = "Claim", Sealed = sealedUrl }]), false, null));
+        Assert.Equal(rev, a.Client.Get(Key)!.Revision);
+        Assert.Null(a.Client.LinkHost(Key, "claim"));
+        Assert.False(a.Client.WithLink(Key, "claim", _ => { }));
+        Assert.Empty(a.Client.Get(Key)!.Rows);
+    }
+
+    [Fact]
     public void A_secret_is_never_a_string_never_JSON_and_cleared_by_Dispose()
     {
         var bytes = Encoding.UTF8.GetBytes("s3cret");

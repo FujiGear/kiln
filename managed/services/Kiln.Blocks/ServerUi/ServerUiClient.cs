@@ -48,6 +48,9 @@ internal sealed class ServerUiClient
         public int Version;
         /// <summary>Row id → the Sensitive link's URL (UTF-8, pinned), cleared when the window closes or the page changes.</summary>
         public readonly Dictionary<string, byte[]> Links = new(StringComparer.Ordinal);
+        /// <summary>Row id → the Sensitive link's host as the dialog shows it, read from its scheme and authority alone when
+        /// the page arrived (the rest of the URL is not decoded for it).</summary>
+        public readonly Dictionary<string, string> LinkHosts = new(StringComparer.Ordinal);
     }
 
     private readonly object _gate = new();
@@ -147,12 +150,20 @@ internal sealed class ServerUiClient
                 {
                     // a Sensitive link: open it with this connection's key, keep it pinned, never as a string
                     var plain = ServerUiWire.Unseal(_clientPrivate!, ServerUiWire.LinkInfo(ModOf(m.Window), IdOf(m.Window), r.Id),
-                        ServerUiWire.LinkAad(_nonce!, revision, _clientKeyId!), r.Sealed, UrlRules.MaxLength * 4, out var length);
+                        ServerUiWire.LinkAad(_nonce!, revision, _clientKeyId!), r.Sealed, UrlRules.MaxLength * 4, out var length, _clientPublic);
                     if (plain is null) continue;
+                    // the host the row shows, from the link's scheme and authority only; a link the rules refuse is not shown
+                    var host = UrlRules.HostOfUtf8(plain.AsSpan(0, length));
+                    if (host is null)
+                    {
+                        CryptographicOperations.ZeroMemory(plain);
+                        continue;
+                    }
                     var url = GC.AllocateArray<byte>(length, pinned: true);
                     plain.AsSpan(0, length).CopyTo(url);
                     CryptographicOperations.ZeroMemory(plain);
                     shown.Links[r.Id] = url;
+                    shown.LinkHosts[r.Id] = host;
                     kept.Add(r with { Sealed = null });
                     continue;
                 }
@@ -233,6 +244,12 @@ internal sealed class ServerUiClient
     public Shown? Get(string key)
     {
         lock (_gate) return _open.TryGetValue(key, out var s) ? s : null;
+    }
+
+    /// <summary>A Sensitive link's host as the row shows it (null when the window has no such link).</summary>
+    public string? LinkHost(string key, string row)
+    {
+        lock (_gate) return _open.TryGetValue(key, out var s) && s.LinkHosts.TryGetValue(row, out var h) ? h : null;
     }
 
     /// <summary>Runs <paramref name="use"/> over a Sensitive link's UTF-8 while the window still has it.</summary>
@@ -328,6 +345,7 @@ internal sealed class ServerUiClient
     {
         foreach (var b in s.Links.Values) CryptographicOperations.ZeroMemory(b);
         s.Links.Clear();
+        s.LinkHosts.Clear();
     }
 
     private void ForgetLocked()

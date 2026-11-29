@@ -240,14 +240,9 @@ internal static class ServerUiView
         string? url = r.Url;
         if (url is null)
         {
-            // a Sensitive link: its host and "…" until Show; the URL becomes a string only for Show, Open and Copy
-            string? host = null;
-            ServerUiClient.Shared.WithLink(shown.Key, r.Id, b =>
-            {
-                var s = Encoding.UTF8.GetString(b);
-                host = UrlRules.Problem(s) is null ? UrlRules.HostOf(s) : null;
-            });
-            if (host is null) return;
+            // a Sensitive link: its host (read from the scheme and authority alone when the page came) and "…" until Show;
+            // the URL becomes a string only for Show, Open and Copy
+            if (ServerUiClient.Shared.LinkHost(shown.Key, r.Id) is not { } host) return;
             var show = ShownLinks.Contains(r.Id);
             ui.Text($"{label}: {(show ? Plain(shown, r.Id) : host + " …")}");
             ui.SameLine();
@@ -258,8 +253,9 @@ internal static class ServerUiView
         ui.SameLine();
         if (ui.SmallButton(KilnText.T("server_windows.open_browser") + id + ".open") && (url ?? Plain(shown, r.Id)) is { } open) _ = Client.OpenUrl(open);
         ui.SameLine();
+        // the clipboard gets the link's ASCII form, as Client.OpenUrl's Copy does
         if (ui.SmallButton(KilnText.T("server_windows.copy") + id + ".copy") && (url ?? Plain(shown, r.Id)) is { } copy)
-            Hud.Toast(ClipboardText.Set(copy) ? KilnText.T("server_windows.copied") : KilnText.T("server_windows.copy_failed"), ToastKind.Info, 3);
+            Hud.Toast(ClipboardText.Set(UrlRules.Canonical(copy) ?? copy) ? KilnText.T("server_windows.copied") : KilnText.T("server_windows.copy_failed"), ToastKind.Info, 3);
     }
 
     private static string? Plain(ServerUiClient.Shown shown, string row)
