@@ -870,7 +870,7 @@ pub fn parse_kiln(text: &str) -> Result<KilnManifest> {
 
 /// The mod API version of the release that ships the Gate (work-f4 sets it at release: this, GateGeneration.SwitchApi,
 /// stage_generation.h kSwitchApi and gate_generation_cases.json in one change).
-pub const GATE_SWITCH_API: &str = "0.2.29";
+pub const GATE_SWITCH_API: &str = "0.2.31";
 
 /// A version as the rules compare it: (major, minor, patch, release?) — a pre-release below its release; wildcards read 0.
 type GateVer = (u64, u64, u64, bool);
