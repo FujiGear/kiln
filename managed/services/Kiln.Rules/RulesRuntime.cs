@@ -578,6 +578,7 @@ internal static unsafe class RulesRuntime
         if (host)
         {
             RulesNet.SetLocal(part);
+            RulesSkillCost.Client(part.SkillCost, part.SkillDiscount);  // the host's own screen (the channel never runs here)
         }
         else if (!RulesNet.Send(s.Entity, part))
         {
