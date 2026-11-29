@@ -53,8 +53,9 @@ public:
         return gate::field_by_name(registry, r.name) == by_id ? Migration::Same : Migration::Renamed;
     }
 
-    // The order rows (set_mod_order) say loaded or failed; their silence is no evidence (until kiln.content passes the
-    // rows, every mod reads as absent there): Kiln.Saves' lists (managed mods, kiln-core's native mods) say what is gone.
+    // The order rows (set_mod_order: Kiln.Host's order as kiln.content passes it, every ordered mod "loaded", sent before
+    // any mod loads) say loaded or failed; their silence is no evidence (plugins and hosted packages are in no row).
+    // Kiln.Saves' answer (managed mods, kiln-core's native mods) wins over them in the engine: it knows which failed.
     OwnerState owner_state(const std::string& mod) override {
         switch (gate::mod_state(mod)) {
             case gate::ModState::Loaded: return OwnerState::Loaded;

@@ -202,7 +202,9 @@ struct Host {
     // the persistent form of a live key; false: it has none (a session-only entity): the record is not saved
     virtual bool persist(const std::string& registry, const Key& live, std::string& text) = 0;
     virtual Match match(const std::string& registry, const std::string& text, Key& live, std::string& reason) = 0;
-    virtual OwnerState owner_state(const std::string& mod) = 0;  // managed mods (Mods.All)
+    virtual OwnerState owner_state(const std::string& mod) = 0;  // managed mods (Mods.All), kiln-core's native mods: this
+                                                                  // answer wins over the core's (its order rows are
+                                                                  // Kiln.Host's order from before any mod loaded)
 };
 
 // What happened to the saved records of a load, for reports (gate.removed[], gate.parked[]) and kiln.log.

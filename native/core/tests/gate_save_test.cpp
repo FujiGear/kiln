@@ -498,6 +498,36 @@ void test_owner_states() {
     check(e.carried() == 3, "owners: three parked");
 }
 
+// Kiln.Host hands its load order to the core before any mod loads, every row "loaded" (G2's relay): a managed mod that
+// then fails to load is "loaded" in the core's order rows and "installed, not loaded" to Kiln.Saves, which knows. Kiln.Saves'
+// answer wins: the failed mod's saved values are set aside (Q2), never re-armed (review of G1b; G2's open point 1)
+void test_owner_states_host_wins() {
+    FakeCore core;
+    FakeHost host;
+    host.keys["world"] = {Match::Matched, kWorld};
+    core.owners["broken"] = OwnerState::Loaded;    // ordered: the core's row says loaded
+    host.mods["broken"] = OwnerState::Installed;   // Kiln.Saves: it failed to load
+    core.owners["native-mod"] = OwnerState::Loaded; // Kiln.Saves knows no such managed mod: the core's answer stands
+    core.owners["dropped"] = OwnerState::Loaded;   // ordered, then switched off (.disabled) before it loaded
+    host.mods["dropped"] = OwnerState::Absent;
+    Engine e(core, host);
+    e.load(one("worldState", {once_rec("world", 1, "timeOfDay", "broken", F(1), F(2)),
+                              once_rec("world", 1, "timeOfDay", "native-mod", F(1), F(2)),
+                              once_rec("world", 1, "timeOfDay", "dropped", F(1), F(2))}),
+           10, 0);
+    std::map<std::string, std::string> by;
+    for (const auto& c : core.calls) by[c.owner] = c.what;
+    check(!by.count("broken") && e.carried() == 1,
+          "owners: a mod the core's order rows call loaded but Kiln.Saves knows failed is set aside, never re-armed (Q2)");
+    check(by["native-mod"] == "adopt", "owners: ... a mod Kiln.Saves cannot tell about: the core's rows decide");
+    check(by["dropped"] == "remove", "owners: ... a mod Kiln.Saves knows is not installed is removed, whatever the rows say");
+    host.mods["broken"] = OwnerState::Loaded;  // loaded later in the session
+    e.pump(1000);
+    by.clear();
+    for (const auto& c : core.calls) by[c.owner] = c.what;
+    check(by["broken"] == "adopt", "owners: ... re-armed once Kiln.Saves says it loaded");
+}
+
 void test_fields_and_bundles() {
     FakeCore core;
     FakeHost host;
@@ -612,6 +642,7 @@ int main() {
     test_failed_owner_parked();
     test_missing_mod_revert_keep();
     test_owner_states();
+    test_owner_states_host_wins();
     test_fields_and_bundles();
     test_stage_live();
     test_refusals();
