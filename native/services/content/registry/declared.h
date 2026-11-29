@@ -137,7 +137,9 @@ class Host {
     // The key part of the plan cache: every declaration's digest and every binder's entries' digest.
     std::string digest() const;
     // The stage's (or a live recompose's) result: each declared registry's resolved values; inputs: this start's mod inputs
-    // (batches, the callbacks' recorded turns as batches) of which the declared registries' edits are kept for recompose.
+    // (batches, the callbacks' recorded turns as batches) of which the declared registries' edits are kept for recompose, and
+    // each input's generation (every mod built for the Gate is one, with its edits or none: a live change composes in its
+    // mod's generation, DESIGN 3.2).
     // Subscribers of the registries whose values changed are called (outside the lock).
     void take(const Result& r, const std::vector<ModInput>& inputs);
     // A declared-only composition (no game data): the kept inputs and the live changes over the entries. Run after provide()
@@ -214,6 +216,7 @@ class Host {
     std::map<std::pair<std::string, std::string>, std::vector<std::string>> refused_;
     std::map<std::string, Resolved> resolved_;        // after the stage
     std::vector<ModInput> kept_;                      // the stage's inputs, declared edits only, no code
+    std::map<std::string, uint8_t> generations_;      // review-gate-g13 R7: each input's generation (a live change composes in its mod's)
     std::map<std::string, std::set<std::string>> stub_ids_;  // built-in registries a declared ref names: their ids at the stage
     std::map<uint64_t, Live> live_;                   // live changes by handle
     std::vector<Refusal> last_refused_;               // the last recompose's refusals (a live change's own are taken out of it)

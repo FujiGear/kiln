@@ -699,6 +699,41 @@ static void review_live_bounds() {
 }
 // ==== end R6
 
+// ==== review R7
+// review-gate-g13 R7: a live change composes in its mod's generation (DESIGN 3.2: a mod built for the Gate stacks above every
+// older mod's layer) though the mod had no stage edits of declared registries: set-mod (Gate) sets the sawmill's slots to 4
+// at the stage, late-mod (Gate, nothing at the stage) adds 2 live: 6. It composed as an older mod's layer, under set-mod's
+// set: 4, the change taken and without effect.
+static void review_live_generation() {
+    Host h;
+    std::vector<std::string> errs;
+    CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "declared");
+    Schema s = builtin();
+    h.merge_into(&s);
+    BaseModel base;
+    h.base_into(&base);
+    Batch a;
+    std::vector<Refusal> refused;
+    std::string err;
+    CHECK(parse_batch(std::string(R"({"ir": 1, "mod": "set-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "slots", "op": 4}]})"),
+                      s, &a, &refused, &err), "set-mod's edit");
+    ModInput ma;
+    ma.id = "set-mod", ma.generation = 1;
+    ma.batches.push_back(a);
+    ModInput mb;  // the stage hands over every mod built for the Gate, with its edits or none
+    mb.id = "late-mod", mb.generation = 1;
+    const Result r = compose(s, base, {}, {ma, mb});
+    h.take(r, {ma, mb});
+    std::string out;
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "slots", &out) == KILN_OK && out == "4", "the stage's set: 4");
+    uint64_t hd = 0;
+    std::string rep;
+    CHECK(h.change(7, "late-mod", R"({"ir": 1, "mod": "late-mod", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "slots", "op": {"add": 2}}]})", &hd, &rep) == KILN_OK && hd,
+          "late-mod's live change");
+    CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "slots", &out) == KILN_OK && out == "6", ("in the Gate's stack, over the stage's set: 4 + 2 = 6, got " + out).c_str());
+}
+// ==== end R7
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -714,6 +749,7 @@ int main(int argc, char** argv) {
     review_unknown_refs();  // R4
     review_refusals_per_mod();  // R5
     review_live_bounds();  // R6
+    review_live_generation();  // R7
     review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

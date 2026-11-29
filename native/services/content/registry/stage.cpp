@@ -426,12 +426,22 @@ struct Runner::Impl {
     }
     std::vector<ModInput> declared_inputs() const {
         std::vector<ModInput> out;
+        std::set<std::string> seen;
         for (const ModInput& in : inputs) {
             ModInput k;
             k.id = in.id, k.generation = in.generation, k.batches = in.batches;
             if (const auto it = recorded.find(in.id); it != recorded.end()) k.batches.insert(k.batches.end(), it->second.begin(), it->second.end());
+            seen.insert(in.id);
             out.push_back(std::move(k));
         }
+        // review-gate-g13 R7: every mod built for the Gate, with no edits at the stage too: its live changes of declared
+        // registries compose in its generation
+        for (const auto& [mod, g] : generations)
+            if (g && seen.insert(mod).second) {
+                ModInput k;
+                k.id = mod, k.generation = g;
+                out.push_back(std::move(k));
+            }
         return out;
     }
     map::RegMap rm;
