@@ -1166,5 +1166,10 @@ not verified.
   +0x18, `minSpawnTimeout` +0x20, `maxSpawnTimeout` +0x28 (Time), `minSpawnAmount` +0x30 / `maxSpawnAmount` +0x31 (u8), the spawn
   delays +0x38/+0x40, `maxTotalSpawnCount` +0x48 / `maxEntitiesAlive` +0x49 (u8), `spawnMode` (Random, Grouped), `allowRespawn`
   +0x5d, `defaultDespawnMinRange` +0x84 (f32), the scaling flags, `useShuffleBag`. 606 templates hold one (§5).
+- **`maxEntitiesAlive` 0 is no limit** [dis] [data] (review of G11): before a spawn the update tests the byte and skips the
+  alive cap when it is 0 (`0x14010466b` `cmpb $0,0x49(%rcx)`, `je 0x140104702`); otherwise it counts the spawner's live
+  entities over its 8 tracked slots and spawns only below the cap (`0x1401046f8`). 583 of the 606 spawners hold 0 (every
+  wolf den), 23 hold 1 to 5 (nests, Vorgoth organs, dungeon bone piles). The amount's random pick returns min when max is
+  not above it (`0x140163b60`), so min above max spawns min.
 - **Not run in a lab.** A playerless lab never runs `random_spawner` ([gameplay.md](gameplay.md) 6: natural spawn events seen 0), so the
   registry's rows are proven by their mapping (write, read back, revert); a spawn following an edit needs a lab with a player.
