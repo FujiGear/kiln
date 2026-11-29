@@ -116,6 +116,29 @@ bool reset(KilnOwner owner, const std::string& registry, const std::string& entr
     return commit(owner, it->second, edits, &why);
 }
 
+bool set_field(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& field,
+               const ojson& value, std::string* why) {
+    if (!store_locked_here()) registry_live_ensure_base();  // before the lock (review4 NS1)
+    std::lock_guard lock(store_mutex());
+    Owner& o = g_owners[owner];
+    o.mod = mod;
+    auto edits = o.edits;
+    edits[{registry, entry, field}] = json::parse(value.dump());
+    return commit(owner, o, edits, why);
+}
+
+size_t reset_fields(KilnOwner owner, const std::string& registry, const std::string& entry, const std::vector<std::string>& fields) {
+    std::lock_guard lock(store_mutex());
+    const auto it = g_owners.find(owner);
+    if (it == g_owners.end()) return 0;
+    auto edits = it->second.edits;
+    size_t n = 0;
+    for (const std::string& f : fields) n += edits.erase({registry, entry, f});
+    std::string why;
+    if (!n || !commit(owner, it->second, edits, &why)) return 0;
+    return n;
+}
+
 void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* rest, size_t* n, std::vector<std::string>* kept) {
     *rest = doc;
     *n = 0;

@@ -19,7 +19,39 @@ public sealed class GearValuesTests
         public void SetBool(string path, bool value) { Require(path); Layers[path] = value ? 1 : 0; }
         public void SetName(string path, string n) { Require(path); Names[path] = n; Layers[path] = Enum.Parse<ItemRarity>(n) is var r ? (double)(int)r : 0; }
         public bool Reset(string path) { Names.Remove(path); return Layers.Remove(path); }
+        // review of G4: a mod built before the Gate (the default) has no typed keys; Gate = true: one built for it
+        public bool Gate;
+        public readonly Dictionary<string, double> TypedKeys = new();
+        public bool Typed(string key, string member, double value) { if (!Gate) return false; TypedKeys[key] = value; return true; }
+        public bool ResetTyped() { var had = TypedKeys.Count > 0; TypedKeys.Clear(); return Gate && had; }
         private void Require(string path) { if (!game.ContainsKey(path)) throw new KeyNotFoundException($"Items has no field {path}"); }
+    }
+
+    // Review of G4 (work-69): GearStats of a mod built for the Gate hands its formulas' typed keys over (power, armour, socket: the
+    // items registry's fields of those names, its registry edits, solved by the registry into the members), never the members; a mod
+    // built before the Gate writes the members exactly as before (its values byte for byte). The other values (levels, speed, block,
+    // damage shares, rarity, rolled, max stack) are members one to one: those writes are already its registry edits.
+    [Fact]
+    public void AGateModsGearValuesAreTypedKeys()
+    {
+        var sword = new FakeItem("Weapon_T1_1H_Sword_Craft", Sword()) { Gate = true };
+        var g = new GearStats(sword);
+        g.Power = 30;
+        g.Socket = true;
+        Assert.Equal(30, sword.TypedKeys.GetValueOrDefault("power"));
+        Assert.Equal(1, sword.TypedKeys.GetValueOrDefault("socket"));
+        Assert.False(sword.Layers.ContainsKey("damageSetup.dmgMod"), "no member write of dmgMod");
+        Assert.False(sword.Layers.ContainsKey("gemSlotOverride"), "nor of the socket member");
+        var chest = new FakeItem("Armor_T2_Warrior_Tank_Chest", Chest()) { Gate = true };
+        new GearStats(chest).SetArmor(GearArmorKind.Shroud, 20);
+        Assert.Equal(20, chest.TypedKeys.GetValueOrDefault("armor.shroud"));
+        Assert.False(chest.Layers.ContainsKey("armorSetup.distribution.fog"));
+        Assert.True(g.Reset() >= 1);
+        Assert.Empty(sword.TypedKeys);
+        // a mod built before the Gate: the members, as before
+        var old = new FakeItem("Weapon_T1_1H_Sword_Craft", Sword());
+        new GearStats(old).Power = 30;
+        Assert.True(old.Layers.ContainsKey("damageSetup.dmgMod") && old.TypedKeys.Count == 0);
     }
 
     private static Dictionary<string, double> Sword() => new()

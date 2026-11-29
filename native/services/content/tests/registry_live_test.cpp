@@ -1750,6 +1750,41 @@ void one_to_one_buffs_and_skills() {
     check(!configs, "impactValues is Kiln's conversion, not one to one: " + why);
 }
 
+// Review of G4 (work-69): GearStats' typed keys for a mod built for the Gate. Power and armour are formulas of the items registry
+// (dmgMod, speedMod and the level; a share and the level), so no member path GearStats writes is them one to one and they stayed
+// the code band; kiln.content's "@gear.power" / "@gear.armor.<kind>" / "@gear.socket" are the mod's edits of the Kiln fields
+// (codefront::set_field), which the registry solves into the members, and GearStats' Reset ("@gear") takes them off.
+void gear_typed_fields_of_a_gate_mod() {
+    world();
+    g_files.clear();
+    g_generations = {{"change", 1}};
+    stage({});
+    g.in->decoded.insert("items.armor.physical");  // the base holds the sword's armour (this fixture's stage() lists power only)
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &fake_bound_mod;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    const auto c = registry::formulas::constants_of({});
+    std::string why;
+    const bool power = codefront::set_field(77, "change", "items", "Sword_T2", "power", codefront::ojson(50), &why);
+    const int read = registry::formulas::power_read(at<float>(SWORD_AT + 8), at<float>(SWORD_AT + 0x0c), static_cast<int>(at<uint32_t>(SWORD_AT + 0x10)), c);
+    check(power && std::abs(read - 50) <= 1, "items.power 50 is the Gate mod's edit, solved into dmgMod: " + std::to_string(read) + " " + why);
+    const bool armor = codefront::set_field(77, "change", "items", "Sword_T2", "armor.physical", codefront::ojson(20), &why);
+    const int arm = registry::formulas::armor_read(at<float>(SWORD_AT + 0x90), static_cast<int>(at<uint32_t>(SWORD_AT + 0x10)), c);
+    check(armor && std::abs(arm - 20) <= 1, "items.armor.physical 20, solved into its share: " + std::to_string(arm) + " " + why);
+    Slot slot;
+    check(store_slot_copy(A(SWORD_AT + 8), &slot) && std::any_of(slot.layers.begin(), slot.layers.end(), [](const Layer& l) { return is_stack_seq(l.seq); }),
+          "the member's layer is in the stack band (generation 1), not the code band");
+    check(codefront::reset_fields(77, "items", "Sword_T2", {"power", "armor.physical", "socket"}) == 2 && at<float>(SWORD_AT + 8) == 1.0f &&
+              at<float>(SWORD_AT + 0x90) == 1.0f,
+          "Reset takes both edits off: the game's 1 and 1 again");
+    check(codefront::reset_fields(77, "items", "Sword_T2", {"power"}) == 0, "nothing left to take off");
+    codefront::forget(77);
+    g_generations.clear();
+}
+
 // P2: an explicit retained live change, reverted by handle, must compose over packs and never overtake code.
 void live_transactions() {
     world();
@@ -2416,6 +2451,7 @@ int main() {
         {"content_front_end_for_a_gate_mod", content_front_end_for_a_gate_mod},
         {"content_front_end_prepares_the_base_unlocked", content_front_end_prepares_the_base_unlocked},
         {"one_to_one_buffs_and_skills", one_to_one_buffs_and_skills},
+        {"gear_typed_fields_of_a_gate_mod", gear_typed_fields_of_a_gate_mod},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},

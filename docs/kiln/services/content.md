@@ -362,7 +362,11 @@ load order above every older mod, each relative op on the value beneath.
   template's components, a resource no registry holds) stays a resource patch, named in `frontEnds`.
 - **Code.** `ContentEntry.Set` / `Reset`, `Content.Apply`, block rules (`BlockRuntime.AddRules`) and `GameDataEntry.Set` of a
   path a Kiln field maps one to one are the mod's retained live registry change (replaced at each write, taken off with the
-  mod); any other path stays a Content code write, named once in kiln.log.
+  mod); any other path stays a Content code write, named once in kiln.log. `Content.Gear` (`GearStats`) is the items registry's
+  typed fields: its levels, speed, block, damage shares, rarity, rolled and max stack are members one to one, and its `Power`,
+  `SetArmor` and `Socket` hand over `items.power`, `items.armor.<kind>` and `items.socket` themselves (formulas the registry
+  solves into the members); `Reset()` takes them off too. Such a mod counts as one whose code uses the registry API: the stage
+  reads the game's base at resources-ready, never at its first write on the tick.
 A mod built before the Gate (every mod without `"gate": 1`) keeps every path above exactly as it was.
 
 ## C#

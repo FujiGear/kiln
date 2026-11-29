@@ -72,6 +72,13 @@ internal interface IGearFields
     void SetBool(string path, bool value);
     void SetName(string path, string name);
     bool Reset(string path);
+    /// <summary>Review of G4: a typed gear key (<c>power</c>, <c>armor.&lt;kind&gt;</c>, <c>socket</c>) as the calling mod's registry
+    /// edit of the items field of that name when the mod is built for the Gate (its writes are registry edits, and these keys are
+    /// formulas no member path is one to one); false for every other mod: GearStats writes the members, as before. member: the
+    /// path the change notice names.</summary>
+    bool Typed(string key, string member, double value);
+    /// <summary>Takes the calling mod's typed edits off (a mod built for the Gate); false when it had none.</summary>
+    bool ResetTyped();
 }
 
 /// <summary>
@@ -135,6 +142,7 @@ public sealed class GearStats
         {
             RequireDamage(nameof(Power));
             if (value is < 0 or > 100000) throw new ArgumentOutOfRangeException(nameof(value), $"{Item}: power {value} is outside 0..100000");
+            if (_f.Typed("power", DmgModPath, value)) return;  // a mod built for the Gate: its items.power edit (review of G4)
             _f.Set(DmgModPath, GearMath.DmgModFor(value, Level, Speed));
         }
     }
@@ -200,6 +208,7 @@ public sealed class GearStats
     {
         if (!HasArmor) throw new InvalidOperationException($"{Item} has no armour values (armorSetup.isSet is off)");
         if (armor is < 0 or > 100000) throw new ArgumentOutOfRangeException(nameof(armor), $"{Item}: armour {kind} {armor} is outside 0..100000");
+        if (_f.Typed("armor." + kind.ToString().ToLowerInvariant(), ArmorPath(kind), armor)) return;  // a Gate mod's items.armor.<kind> edit
         _f.Set(ArmorPath(kind), GearMath.ArmorShare(armor, Level));
     }
 
@@ -257,7 +266,10 @@ public sealed class GearStats
         get => (_f.Current("gemSlotOverride") ?? 0) != 0;
         [TickThreadOnly]
         [RequiresCapability("content.gear")]
-        set => _f.SetBool("gemSlotOverride", value);
+        set
+        {
+            if (!_f.Typed("socket", "gemSlotOverride", value ? 1 : 0)) _f.SetBool("gemSlotOverride", value);  // a Gate mod: items.socket
+        }
     }
 
     /// <summary>The max stack size (<c>maxStackSize</c>, 1..65535).</summary>
@@ -282,7 +294,7 @@ public sealed class GearStats
     [RequiresCapability("content.gear")]
     public int Reset()
     {
-        var n = 0;
+        var n = _f.ResetTyped() ? 1 : 0;  // a mod built for the Gate: its typed edits (power, armour, socket; review of G4)
         foreach (var p in Paths) if (_f.Current(p) != null && _f.Reset(p)) n++;
         return n;
     }
@@ -346,6 +358,8 @@ internal sealed class EntryGearFields(ContentEntry entry) : IGearFields
     public void SetBool(string path, bool value) => entry.Set(path, value);
     public void SetName(string path, string name) => entry.Set(path, name);
     public bool Reset(string path) => entry.Reset(path);
+    public bool Typed(string key, string member, double value) => entry.TryGearKey(key, member, value);
+    public bool ResetTyped() => entry.TryResetGearKeys();
 }
 
 public static partial class Content

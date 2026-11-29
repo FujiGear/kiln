@@ -31,6 +31,14 @@ bool set(KilnOwner owner, const std::string& mod, const std::string& registry, c
 // Takes the owner's registry edit of that path off (it had one: true).
 bool reset(KilnOwner owner, const std::string& registry, const std::string& entry, const std::string& path);
 
+// A Kiln field of registry, named by Kiln, as the owner's registry edit (review of G4: GearStats' typed keys for a mod built for the
+// Gate, items.power, items.armor.<kind> and items.socket: formulas or members Kiln reads another way, which no member path a mod
+// writes is one to one). value: Kiln's value or op. false + *why: the registry refused it (nothing of it applies).
+bool set_field(KilnOwner owner, const std::string& mod, const std::string& registry, const std::string& entry, const std::string& field,
+               const ojson& value, std::string* why);
+// Takes the owner's edits of these Kiln fields of that entry off; how many it had.
+size_t reset_fields(KilnOwner owner, const std::string& registry, const std::string& entry, const std::vector<std::string>& fields);
+
 // A pack document the owner's code applies (Content.Apply, block rules): every items / recipes / loot rule value a Kiln field
 // maps one to one becomes the owner's registry edit (one turn for the document); *rest: the document without them, what the
 // old code band applies; *edits: how many became edits; *kept: the values that stay, one line each.
