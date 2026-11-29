@@ -82,6 +82,12 @@ public:
         return Match::Matched;
     }
 
+    bool alive(const std::string& registry, uint32_t lock_id, const Key& live) override {
+        const uint32_t field = gate::field_by_lock_id(registry, lock_id);
+        if (!field) return true;  // no field here: the core's refusal says so
+        return gate::key_alive(field, KilnGateKey{sizeof(KilnGateKey), live.kind, live.a, live.b}) == 1;
+    }
+
     Applied adopt(const std::string& registry, const Record& r, const Key& live, std::string& reason) override {
         gate::Record g;
         if (!build(registry, r, live, g, reason)) return Applied::Refused;

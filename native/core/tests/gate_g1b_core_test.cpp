@@ -47,6 +47,7 @@ const KilnGateInternalApi* table_internal() { return g_real ? &g_internal : null
 void for_each_record(uint32_t w, bool saved_only, const std::function<void(const Record&)>& fn) { g_real->for_each_record(w, saved_only, fn); }
 KilnResult persist_key(uint32_t f, const KilnGateKey& k, std::string* out) { return g_real->persist_key(f, k, out); }
 KilnResult match_key(uint32_t f, std::string_view p, KilnGateKey* out) { return g_real->match_key(f, p, out); }
+int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_real->key_alive(f, k); }
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_real->field_by_name(r, f); }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_real->field_by_lock_id(r, id); }
 ModState mod_state(std::string_view mod) { return g_real->mod_state(mod); }
@@ -316,6 +317,36 @@ int main() {
             for (int i = 0; i < 40; ++i) w.turn();
             check(w.cr.get(5).level == 1, "restart: tamer removed later: its restored level reverts to the value before it");
         }
+    }
+
+    // ---- an uninstalled mod's record whose key names nothing at the load (a character not in game) waits for it ----
+    {
+        World w;
+        w.g->set_mod_order(ks("[]"));
+        {
+            std::lock_guard l(w.cr.mu);
+            w.cr.ents.erase(6);  // not here now
+        }
+        gs::Bundle b;
+        b.registry = "creatureState";
+        b.schema = "0.1.0";
+        gs::Record r;
+        r.key = "t:wolf@6", r.field = 1, r.name = "health", r.owner = "gone2", r.generation = 1, r.kind = gs::Kind::Once;
+        r.base.type = gs::kCvInt, r.base.i = 100, r.last.type = gs::kCvInt, r.last.i = 444;
+        b.records = {r};
+        gs::HostCore hc;
+        Keys keys;
+        gs::Engine e(hc, keys);
+        e.load({{"creatureState", gs::encode(b)}}, 5000, 0);
+        w.turn();
+        check(!has(report(*w.g), R"("outcome":"dropped")") && e.carried() == 1,
+              "removal: a key that names nothing now is not dropped: the removal waits");
+        w.cr.spawn(6);
+        w.cr.set_health(6, 444);
+        e.pump(1000);
+        w.turn();
+        check(w.cr.get(6).health == 100 && e.carried() == 0 && has(report(*w.g), R"("mod":"gone2","ref":"creatureState[e:6.1].health","outcome":"reverted")"),
+              "removal: ... reverted (compare-before-write) once the key names its thing");
     }
 
     // ---- a client: its Gate's writes of server-owned fields become requests; the server's views reach it ----

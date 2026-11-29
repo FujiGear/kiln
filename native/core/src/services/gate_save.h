@@ -192,6 +192,9 @@ struct Core {
     // match (Host answers false / NoMatcher). Default: none.
     virtual bool persist_key(const std::string&, uint32_t /*lock_id*/, const Key&, std::string&) { return false; }
     virtual Match match_key(const std::string&, uint32_t /*lock_id*/, const std::string&, Key&) { return Match::NoMatcher; }
+    // Whether a matched live key names its thing now for the field's binder (a character not in game: false). A removal
+    // waits for it (the core could not compare-before-write and would drop the record). Default: yes.
+    virtual bool alive(const std::string& /*registry*/, uint32_t /*lock_id*/, const Key&) { return true; }
     // A record was set aside at this load (its key matched nothing, its mod failed to load, ...): for the core's report.
     virtual void note_parked(const std::string& /*registry*/, const std::string& /*key*/, const std::string& /*mod*/,
                              const std::string& /*why*/) {}

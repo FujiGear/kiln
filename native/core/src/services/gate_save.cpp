@@ -539,7 +539,15 @@ bool Engine::after_match(Pending& p) {
         row(p, "parked", "its mod is installed but not loaded: set aside for the session, never reverted (Q2)");
         return true;
     }
-    // not in the order: removal per record (D11), compare-before-write against `last`
+    // not in the order: removal per record (D11), compare-before-write against `last`. Only on a key that names its thing
+    // now: a character not in game waits (never a miss) for its join, since the core drops a removal on a dead key and the
+    // mod's value would stay for good
+    if (!core_.alive(p.registry, p.rec.field, p.live)) {
+        p.state = State::Waiting;
+        p.away = true;
+        p.rec.parked = "away";
+        return true;
+    }
     switch (core_.remove(p.registry, p.rec, p.live, who, reason)) {
         case Applied::Reverted: row(p, "reverted", "its mod is not installed: the value before it came back"); return false;
         case Applied::Kept: row(p, "kept", "its mod is not installed and asked to keep the value: plain game data now"); return false;
