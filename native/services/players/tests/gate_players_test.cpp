@@ -331,6 +331,7 @@ void test_values() {
     KilnGateKey key{};
     check(f.g->resolve(ks(ref("level")), &fd, &key) == KILN_OK && key.kind == KILN_GATE_KEY_CHARACTER && key.a == f.game.players[1].a,
           "playerState[c:<account>.<guid>].level resolves to the character's key");
+    check(has(journal(*f.g, ref("level")), std::string("\"ref\":\"") + ref("level") + "\""), "the journal's ref is the key's own text (c:<account>.<guid>)");
     KilnContentValue v{};
     check(f.g->read(m, fd.id, &key, &v) == KILN_OK && v.i == 5, "a read on the world thread: the character's level (5)");
     // a once write: kiln.progression's request, PENDING, then the game's step answers it

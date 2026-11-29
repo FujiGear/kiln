@@ -294,7 +294,7 @@ KilnResult KILN_CALL k_format(void*, const KilnGateKey* key, char* buf, size_t c
         auto it = S->accounts.find({key->a, key->b});
         if (it != S->accounts.end()) account = it->second;
     }
-    const std::string t = format_char(key->a, key->b, account).substr(2);
+    const std::string t = format_char(key->a, key->b, account);  // the key's text in a ref: c:<account>.<guid>
     *len = t.size();
     if (buf && cap) std::snprintf(buf, cap, "%s", t.c_str());
     return KILN_OK;
@@ -541,13 +541,7 @@ KilnResult KILN_CALL k_action(void*, const KilnGateKey* key, const KilnGateBindW
     return S && S->table ? S->table->dispatch(key, w, out) : KILN_ERR_UNAVAILABLE;
 }
 KilnResult KILN_CALL k_persist(void* u, const KilnGateKey* key, char* buf, size_t cap, size_t* len) {
-    size_t n = 0;
-    char t[96];
-    k_format(u, key, t, sizeof t, &n);
-    const std::string s = std::string("c:") + t;
-    *len = s.size();
-    if (buf && cap) std::snprintf(buf, cap, "%s", s.c_str());
-    return KILN_OK;
+    return k_format(u, key, buf, cap, len);  // Kiln.Saves' CharacterKey text, as G1b saves it
 }
 KilnResult KILN_CALL k_match(void* u, KilnStr text, KilnGateKey* out) { return k_resolve(u, text, out); }
 
