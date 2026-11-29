@@ -169,7 +169,7 @@ Rules every picker keeps:
 - **No list, no picker.** Where the session does not list the op (an older Kiln.Admin, a role whose session has no
   `creature_catalog` or `item_search`) the picker is the plain text box it replaced, with a hint that says why.
 - **Looks:** the design system's input, select, segmented control and buttons, the suggestion list's `.ka-suggest`, and
-  `.ka-pick-*`, `.ka-stepper`, `.ka-flagchip`, `.ka-swatch` in `admin.css`, on the `--k-*` tokens only, so a host's
+  `.ka-picker` (the root; `.ka-pick` is the master lists'), `.ka-pick-*`, `.ka-stepper`, `.ka-flagchip`, `.ka-swatch` in `admin.css`, on the `--k-*` tokens only, so a host's
   theme layer styles them.
 
 **Icons.** Items have icons, creatures have none. The game ships one UI texture per item (`<debug name>_icon`), and the

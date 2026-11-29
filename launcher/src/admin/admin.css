@@ -120,8 +120,9 @@
 /* the team's colour beside its name (Kilnwarden's player session view; the colour is set by the team) */
 .ka-team-dot { display: inline-block; width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--k-ember-500); box-shadow: 0 0 0 1px var(--k-line-strong); }
 
-/* pickers (pick/EntityPicker.tsx): a text box that owns a list (the suggestion list's look), the stored id under it */
-.ka-pick { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+/* pickers (pick/EntityPicker.tsx): a text box that owns a list (the suggestion list's look), the stored id under it. Its own
+   root class: .ka-pick above is the master lists' (Crashes, Permissions), whose scroll box and row buttons are not a picker's */
+.ka-picker { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
 .ka-pick-box { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ka-pick-box > .k-input { flex: 1; min-width: 0; }
 .ka-pick-mode { flex: none; }

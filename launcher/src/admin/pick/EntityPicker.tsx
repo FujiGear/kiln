@@ -136,7 +136,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   // ---- the plain id box: no list on this server, or the advanced mode
   if (p.unavailable || raw) {
     return (
-      <div className={cx("ka-pick", p.className)} data-mode="raw">
+      <div className={cx("ka-picker", p.className)} data-mode="raw">
         <div className="ka-pick-box">
           <TextInput id={id} mono aria-label={p["aria-label"]} value={rawText ?? p.value} placeholder={p.rawPlaceholder ?? p.placeholder} disabled={p.disabled}
             autoComplete="off" spellCheck={false} onBlur={() => setRawText(null)}
@@ -155,7 +155,7 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const unknown = !!p.value && !selected && !p.loading && p.options.length > 0 && !p.ranked;
   let n = 0;
   return (
-    <div className={cx("ka-pick", p.className)} data-mode="list">
+    <div className={cx("ka-picker", p.className)} data-mode="list">
       <div className="ka-pick-box">
         {selected && p.renderIcon && text === null ? <span className="ka-pick-icon">{p.renderIcon(selected)}</span> : null}
         <TextInput

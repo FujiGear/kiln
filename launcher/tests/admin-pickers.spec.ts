@@ -35,6 +35,14 @@ test.describe("Kilnwarden's Raids > New group", () => {
     await expect(list.getByRole("option").first()).toContainText("Creature");
     await expect(list.getByRole("option").first()).toContainText("Enemy_Test_");
     await expect(list.getByRole("option").first()).toContainText("level");
+    // the open list is drawn over the page, not clipped by the picker's own box (an option below it can be clicked
+    // where it is shown)
+    const third = list.getByRole("option").nth(2);
+    expect(await third.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!at && el.contains(at);
+    })).toBe(true);
 
     // typing narrows it; the arrows move the highlight the box points at; Enter picks
     await box.fill("creature b");
