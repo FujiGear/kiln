@@ -152,6 +152,39 @@ class BlockInput(unittest.TestCase):
                 self.assertEqual(len(tags), 1, summary)
                 self.assertNotEqual(tags[0], 0)
 
+    def test_a_shared_dialogue_computes_its_conditions_per_npc(self):
+        # Living Legends #27 (since 0.2.0-dev.31.33): one dialogue for several villagers, one predicate for all of them.
+        # What the engine keeps for a line is per NPC then, and the manifest names the NPC; a dialogue one NPC opens keeps
+        # its id. Line ids stay the dialogue's own (the menu maps a picked line back to the option).
+        with tempfile.TemporaryDirectory(prefix="block-shared-", dir=OUT) as td:
+            work = Path(td)
+            mod = work / "sh"
+            (mod / "quests").mkdir(parents=True)
+            (mod / "kiln.mod.json").write_text('{"id":"sh"}')
+            option = {"text": "Come", "if": {"predicate": "come"}, "close": True}
+            (mod / "quests/talk.json").write_text(json.dumps({
+                "npcs": {"a": {"template": "NpcA", "dialogue": "d"}, "b": {"template": "NpcB", "dialogue": "sh:d"},
+                         "c": {"template": "NpcC", "dialogue": "solo"}},
+                "dialogues": {"d": {"start": "hello", "nodes": {"hello": {"options": [option, {"text": "Plain", "close": True}]}}},
+                              "solo": {"start": "hello", "nodes": {"hello": {"options": [option]}}}},
+            }))
+            names = work / "names.json"
+            names.write_text(json.dumps({"NpcA": "11111111-2222-4333-8444-555555555555", "NpcB": "11111111-2222-4333-8444-666666666666",
+                                         "NpcC": "11111111-2222-4333-8444-777777777777"}))
+            out = work / "out"
+            subprocess.run([str(self.exe), "--names", str(names), "--out", str(out), "--mod", str(mod)], capture_output=True, text=True)
+            m = json.loads((out / "summary.json").read_text())["manifest"]["mods"][0]
+            computed = {(c["target"], c["npc"]): c for c in m["computed"]}
+            self.assertEqual(set(computed), {("sh:d", "a"), ("sh:d", "b"), ("sh:solo", "c")}, m["computed"])
+            know = m["knowledge"]
+            self.assertEqual(computed[("sh:d", "a")]["id"], know["cond.d.hello.0@a"])
+            self.assertEqual(computed[("sh:d", "b")]["id"], know["cond.d.hello.0@b"])
+            self.assertNotEqual(know["cond.d.hello.0@a"], know["cond.d.hello.0@b"])
+            self.assertEqual(computed[("sh:solo", "c")]["id"], know["cond.solo.hello.0"])  # unshared: the id it always had
+            lines = {(l["npc"], l["option"]): l["line"] for l in m["lines"] if l["dialogue"] == "sh:d"}
+            self.assertEqual(lines[("a", 0)], lines[("b", 0)])
+            self.assertEqual(lines[("a", 0)], know["line.d.hello.0"])
+
     def test_external_native_dialogue_reference_is_refused_explicitly(self):
         with tempfile.TemporaryDirectory(prefix="block-external-", dir=OUT) as td:
             work = Path(td)
