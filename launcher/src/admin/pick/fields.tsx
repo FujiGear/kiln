@@ -69,6 +69,7 @@ export function gameDataSpec(type: string, value: unknown): ValueSpec {
   const t = type.replace(/^keen::/, "").toLowerCase();
   if (typeof value === "boolean" || t === "bool") return { kind: "bool" };
   if (typeof value === "number") {
+    if (t === "time") return { kind: "time", step: 0.25, unit: "s" };
     const range = intRange(type);
     if (range) return { kind: "int", ...range, step: 1 };
     if (/float|double/.test(t) || !Number.isInteger(value)) return { kind: "float" };

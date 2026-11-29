@@ -40,6 +40,7 @@ test("a content value's text reads as its type and is sent as content_set takes 
 
 test("a game data field's editor comes from its type and its value: numbers, switches, lists, and raw JSON for the rest", () => {
   expect(gameDataSpec("keen::float32", 2.5)).toEqual({ kind: "float" });
+  expect(gameDataSpec("keen::Time", 10)).toEqual({ kind: "time", step: 0.25, unit: "s" });
   expect(gameDataSpec("keen::uint8", 3)).toEqual({ kind: "int", min: 0, max: 255, step: 1 });
   expect(gameDataSpec("keen::bool", true)).toEqual({ kind: "bool" });
   expect(gameDataSpec("", 12)).toEqual({ kind: "int", step: 1 });
