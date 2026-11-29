@@ -223,6 +223,97 @@ public sealed class VillagerFightTests
         Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
     }
 
+    // Living Legends #39: an order Kiln took and then had to drop (the deferred switch refused) ends with a change event
+    [Fact]
+    public void AnEscortWhoseDeferredSwitchIsRefusedEndsWithARefusedChange()
+    {
+        var (g, f, mod) = Setup();
+        g.States[Gunther] = VillagerState.Sleep;
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod).Ok);
+        Assert.Equal(VillagerCombatChange.Order, g.Last<VillagerCombatChangedEvent>().Reason);
+        g.BrainTakes = false;  // kiln.creatures refuses the brain once he is up
+        g.States[Gunther] = VillagerState.Roam;
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.Null(f.Get(Gunther));
+        Assert.Contains("worker on", g.Calls);  // the worker's half undone
+        var e = g.Last<VillagerCombatChangedEvent>();
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatMode.Civilian, VillagerCombatChange.Refused), (e.From, e.To, e.Reason));
+        Assert.Null(e.Order);
+        Assert.Equal(VillagerCombatRefusal.Unavailable, e.Refusal);
+        Assert.False(string.IsNullOrEmpty(e.RefusalReason));
+        Assert.Equal("living-legends", e.Owner!.Id);
+    }
+
+    [Fact]
+    public void AWatchWhoseAlarmSwitchIsRefusedLaterKeepsWatchingAsACivilian()
+    {
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Watch(Home, 25), new VillagerFightOptions(), mod).Ok);
+        g.States[Gunther] = VillagerState.Sleep;
+        g.Foes.Add((Vukah, Home with { X = 1010 }));
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();  // the alarm: a GoTo wakes him, the switch waits
+        Assert.Equal(VillagerCombatChange.Alarm, g.Last<VillagerCombatChangedEvent>().Reason);
+        g.WorkerTakes = false;  // kiln.routines refuses the worker skip once he is up
+        g.States[Gunther] = VillagerState.Roam;
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        var s = f.Get(Gunther)!;
+        Assert.Equal(VillagerCombatMode.Civilian, s.Mode);
+        Assert.IsType<VillagerFightOrder.Watch>(s.Order);  // still watching
+        var e = g.Last<VillagerCombatChangedEvent>();
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatMode.Civilian, VillagerCombatChange.Refused), (e.From, e.To, e.Reason));
+        Assert.IsType<VillagerFightOrder.Watch>(e.Order);
+        Assert.NotEqual(VillagerCombatRefusal.None, e.Refusal);
+        Assert.NotNull(e.RefusalReason);
+    }
+
+    [Fact]
+    public void ARecoveryWhoseSwitchIsRefusedEndsWithARefusedChange()
+    {
+        var (g, f, mod) = Setup();
+        var policy = new VillagerDownedPolicy { Then = VillagerDownedOutcome.Recover };
+        f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Downed = policy }, mod);
+        f.OnDowned(Gunther, Vukah);
+        g.BrainTakes = false;
+        f.OnUp(Gunther, VillagerDownedOutcome.Recover);
+        Assert.Null(f.Get(Gunther));
+        var e = g.Last<VillagerCombatChangedEvent>();
+        Assert.Equal((VillagerCombatMode.Downed, VillagerCombatMode.Civilian, VillagerCombatChange.Refused), (e.From, e.To, e.Reason));
+        Assert.Null(e.Order);
+        Assert.NotNull(e.RefusalReason);
+    }
+
+    [Fact]
+    public void ANewOrderRefusedByTheGameEndsTheOldOneWithARefusedChange()
+    {
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        var before = g.Events.OfType<VillagerCombatChangedEvent>().Count();
+        g.Calls.Clear();
+        // a guard that refuses now: the new order is refused and the old one is gone with it
+        g.GuardTakesFighting = false;
+        var r = f.Order(V(Gunther), new VillagerFightOrder.Hold(Home, 20, 40), mod);
+        Assert.False(r.Ok);
+        Assert.Null(f.Get(Gunther));
+        var changes = g.Events.OfType<VillagerCombatChangedEvent>().ToList();
+        Assert.Equal(before + 1, changes.Count);
+        var e = changes[^1];
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerCombatMode.Civilian, VillagerCombatChange.Refused), (e.From, e.To, e.Reason));
+        Assert.Equal(r.Refusal, e.Refusal);
+        Assert.Equal(r.Reason, e.RefusalReason);
+    }
+
+    [Fact]
+    public void AFirstOrderRefusedByTheGamePostsNoChange()
+    {
+        var (g, f, mod) = Setup();
+        g.BrainTakes = false;
+        Assert.False(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        Assert.Empty(g.Events.OfType<VillagerCombatChangedEvent>());  // the result says it: no order was ever his
+    }
+
     [Fact]
     public void AWatchIsACivilianUntilAHostileComesNearThenCalmsDown()
     {
