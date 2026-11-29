@@ -333,6 +333,14 @@ internal static unsafe class RegistryReads
 
     // ---- the generation and the rows
 
+    /// <summary>The registry published a generation (START, a world's application of the live fields; Kiln.Host's ready
+    /// relay): its rows are read on a worker now, so a reader's first call after it already has them. Any thread, never waits.</summary>
+    internal static void Kick()
+    {
+        Volatile.Write(ref _checkedAt, long.MinValue);
+        Poll();
+    }
+
     private static void Poll()
     {
         var b = Backend();

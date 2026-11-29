@@ -66,6 +66,17 @@ public sealed class RegistryReadsTests : IDisposable
     }
 
     [Fact]
+    public void A_published_generation_is_read_before_any_reader_asks()
+    {
+        _registry.Row("items", "game:wood", "maxStack", 1000).Generation = 5;
+        Assert.Equal(0, _registry.Reports);
+        RegistryRuntime.PublishReady(RegistryReadyPhase.WorldLoad, 5, null);  // Kiln.Host's ready relay
+        Assert.Equal(1, _registry.Reports);  // read at once here (a test's backend); on a worker in the game
+        Assert.Equal(5ul, RegistryReads.Rows!.Generation);
+        Assert.Equal(1, _registry.Reports);
+    }
+
+    [Fact]
     public void A_new_generation_is_read_once()
     {
         _registry.Row("items", "game:wood", "maxStack", 1000);
