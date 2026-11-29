@@ -69,7 +69,7 @@ struct Registration {
     bool is_override = false;
     // where it came from (RegScope at the registration)
     std::string via;         // resource, blob, icon, texture, pin, gate, ref
-    std::string origin;      // manifest, managed, native, gate, kiln
+    std::string origin;      // manifest, managed (Kiln.Assets blob calls), api (other calls of the table), gate, kiln
     std::string source;      // file:<rel> | code | kiln | <asset id> (a Gate override's)
     std::string mod;         // the mod the caller named (kiln.vfx's, the manifest's), "" when not known
     std::string label;       // what it is in the caller's words ("<mod>:<block>")

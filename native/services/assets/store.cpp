@@ -166,7 +166,9 @@ thread_local const RegCtx* t_reg = nullptr;  // RegScope
 RegCtx ctx_now(const char* via) {
     RegCtx c = t_reg ? *t_reg : RegCtx{};
     if (c.via.empty()) c.via = via;
-    if (c.origin.empty()) c.origin = t_origin == KILN_BLOB_ORIGIN_MANAGED ? "managed" : t_origin == KILN_BLOB_ORIGIN_MANIFEST ? "manifest" : "native";
+    // a call of the table: Kiln.Assets' blob calls say managed (blob_add_ex), every other call is the table's ("api": Kiln.Assets'
+    // resource calls, Kiln's services, a native mod)
+    if (c.origin.empty()) c.origin = t_origin == KILN_BLOB_ORIGIN_MANAGED ? "managed" : t_origin == KILN_BLOB_ORIGIN_MANIFEST ? "manifest" : "api";
     if (c.source.empty()) c.source = "code";
     return c;
 }
@@ -1227,6 +1229,31 @@ uint64_t store_registry_generation() { return g_reg_gen.load(std::memory_order_a
 std::string store_registry_json() { return reg::report_json(*snapshot()); }
 std::string store_registry_entry(const std::string& asset_id) { return reg::entry_json(*snapshot(), asset_id); }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot() { return snapshot(); }
+
+// One owner's layer of one asset off (the Gate's empty override): its resource item of the key, and the blobs it registered for
+// that asset (a retexture's pixels, an icon's); another owner's layers stay.
+void store_remove_layer(KilnOwner owner, const KilnAssetKey& key, const std::string& asset_id) {
+    Key k;
+    std::memcpy(k.g, key.guid, 16);
+    k.type = key.type;
+    k.part = key.part;
+    std::string why;
+    const auto want = reg::parse_id(asset_id, &why);
+    const std::string canon = want ? reg::canonical(*want) : std::string();
+    std::lock_guard lock(g_mu);
+    drain_retired_locked();
+    const size_t ni = g_items.size(), nb = g_blobs.size();
+    if (!g_pinned.count(k))
+        std::erase_if(g_items, [&](const ResItem& it) { return it.owner == owner && it.key == k; });
+    std::erase_if(g_blobs, [&](const BlobItem& b) {
+        if (b.owner != owner || b.ctx.for_asset.empty()) return false;
+        const auto of = reg::parse_id(b.ctx.for_asset, &why);
+        return of && reg::canonical(*of) == canon;
+    });
+    if (g_items.size() != ni) reindex_locked(), rebuild_resources_locked();
+    if (g_blobs.size() != nb) rebuild_content_locked(), catalog_changed(kChangeRemove);
+    if (g_items.size() != ni || g_blobs.size() != nb) touch();
+}
 
 // {"id": "<mod>:<kind>/<name>", "kind": "vfx", "asset": "<asset id it is served as>", "mod": "<mod>", "label": "...",
 //  "source": "kiln" | "file:<path>" | "code", "state": "registered" | "pending: ..."}: one reference of the owner; a second

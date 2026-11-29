@@ -182,18 +182,26 @@ KilnResult KILN_CALL journal_json(void*, const KilnGateKey* key, uint32_t, char*
     }
 }
 
+// The asset id of a key (a resource's, in the game's namespace: the canonical key is what matters)
+void key_text_of(const reg::Id& id, std::string* out) {
+    *out = id.form == reg::Id::Blob ? reg::blob_id("game", id.size, id.h0, id.h1, id.h2)
+                                    : reg::resource_id("game", id.type, id.guid, id.part, id.kind == "icon");
+}
+
 // One owner's override layer of an asset: the bytes of a file of its own mod's assets folder, or of another asset of the same
 // kind. "" or null takes the owner's layer off.
 void write_override(const reg::Id& id, const std::string& text, const KilnGateBindWrite* w, KilnGateResult* out) {
     const OwnerNameRec owner = name_of(w->owner);
     const KilnAssetKey k = asset_key(id);
     std::string why;
-    if (text.empty()) {  // the owner's layer off: its resource, or its blob of that hash
+    if (text.empty()) {  // the owner's layer off: its resource and what it registered for it (a retexture's pixels), or its blob
         if (id.form == reg::Id::Blob) {
             const KilnContentHash h{id.size, id.h0, id.h1, id.h2};
             op_blob_remove(w->owner, &h);
         } else {
-            op_resource_remove(w->owner, &k);
+            std::string text_id;
+            key_text_of(id, &text_id);
+            store_remove_layer(w->owner, k, text_id);
         }
         return;
     }

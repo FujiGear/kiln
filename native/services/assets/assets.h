@@ -296,7 +296,7 @@ uint32_t current_origin();
 // Every registration on a thread carries that thread's registration context: what it is (via), where it came from (origin),
 // what gave the bytes (source: file:<path in the mod's assets folder>, code, kiln, or a Gate override's asset id), the mod the
 // caller named, its own words (label) and, for a blob or resource made for another asset (an icon's pixels, a retexture), that
-// asset's id. Unset: a call of the API (via resource/blob, origin native or managed, source code).
+// asset's id. Unset: a call of the API (via resource/blob, origin api or managed, source code).
 struct RegCtx {
     std::string via, origin, source, mod, label, for_asset;
 };
@@ -329,6 +329,7 @@ namespace reg { struct Snapshot; }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot();  // the built entries (cached per generation)
 KilnResult op_ref_declare(KilnOwner owner, KilnStr json);
 KilnResult op_ref_remove(KilnOwner owner, KilnStr id);
+void store_remove_layer(KilnOwner owner, const KilnAssetKey& key, const std::string& asset_id);
 // The Gate's asset kind (gate_binder.cpp; kiln.internal.gate, DESIGN 6.1): registered at on_ready when the Gate is there.
 void gate_register_assets_kind();
 // A committed loaded-resource write (loaded_prod.cpp): journaled by the Gate as the caller's one-time write of the scalar.

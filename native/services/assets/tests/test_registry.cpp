@@ -229,6 +229,27 @@ int main() {
     op_revert_owner(mod_a);
     op_revert_owner(mod_b);
 
+    std::puts("-- 11: cost (nothing per step: the registry is built when it is read, and kept until a layer changes)");
+    {
+        const uint32_t perf_type = 0x51515151u;
+        for (int i = 0; i < 10000; ++i) {
+            char g[40];
+            std::snprintf(g, sizeof g, "99999999-0000-0000-0000-%012d", i);
+            put(i % 2 ? mod_a : mod_b, key(g, perf_type), "P", KILN_ASSET_PUT_NEW);
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        const std::string big = store_registry_json();
+        const auto t1 = std::chrono::steady_clock::now();
+        const std::string again = store_registry_entry("retex-a:resource.51515151/99999999-0000-0000-0000-000000000001");
+        const auto t2 = std::chrono::steady_clock::now();
+        const double build_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+        const double cached_ms = std::chrono::duration<double, std::milli>(t2 - t1).count();
+        std::printf("COST 10,000 layers: build and report %.1f ms (%zu bytes), one entry from the kept build %.3f ms\n", build_ms, big.size(), cached_ms);
+        check(!again.empty() && json::parse(big)["counts"]["entries"] == 10000, "10,000 entries reported, one read from the kept build");
+        op_revert_owner(mod_a);
+        op_revert_owner(mod_b);
+    }
+
     std::printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
