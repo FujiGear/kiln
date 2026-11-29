@@ -235,8 +235,11 @@ internal sealed unsafe class FakeRegistry : IDisposable
         ++Current.Reverts; ++Current.Epoch;
         result->Outcome = 5; result->Generation = ++Current.Generation; result->World = Current.World; return 0;
     }
+    // The tables stay allocated and the last fake stays Current: a worker of Kiln.Api's registry reads that still holds them
+    // (a retry, a refresh) may call them after the test, and must never touch freed memory (INT3: the full run crashed with
+    // exit 139). The next test's FakeHost replaces Kiln.Backend, so nothing asks for them again.
     public void Dispose()
     {
-        Host.Services.Clear(); NativeMemory.Free(Stage); NativeMemory.Free(Live); NativeMemory.Free(Internal); _current = null;
+        Host.Services.Clear();
     }
 }

@@ -553,25 +553,32 @@ internal static unsafe class RegistryReads
         private static readonly object Lock = new();
         private readonly RegistryTable* _r;
         private readonly ViewTable* _v;
-        private NativeBackend(RegistryTable* r, ViewTable* v)
+        private readonly IKilnBackend _from;  // the backend that handed these tables out
+        private NativeBackend(RegistryTable* r, ViewTable* v, IKilnBackend from)
         {
             _r = r;
             _v = v;
+            _from = from;
         }
 
+        // The tables of the backend that is current: in a game that is the core's, for the whole process. A backend that
+        // replaces it (a test's next host, a harness's next scenario) gets its own tables, never the earlier one's (INT3:
+        // Kiln.Host.Tests kept a disposed fake's freed table and called it from a worker about 60 s later, exit 139).
         internal static NativeBackend? Instance
         {
             get
             {
-                if (_instance is not null) return _instance;
+                var current = Kiln.Backend.Current;
+                if (_instance is { } i && ReferenceEquals(i._from, current)) return i;
                 lock (Lock)
                 {
-                    if (_instance is not null) return _instance;
-                    var r = (RegistryTable*)Kiln.Backend.Current.Service("kiln.registry", 1);
+                    if (_instance is { } j && ReferenceEquals(j._from, current)) return j;
+                    _instance = null;
+                    var r = (RegistryTable*)current.Service("kiln.registry", 1);
                     if (r == null || r->Header.Size < (uint)sizeof(RegistryTable) || r->Status == null || r->ReportJson == null) return null;
-                    var v = (ViewTable*)Kiln.Backend.Current.Service("kiln.registry.view", 1);
+                    var v = (ViewTable*)current.Service("kiln.registry.view", 1);
                     if (v != null && (v->Header.Size < (uint)sizeof(ViewTable) || v->Read == null || v->Select == null)) v = null;
-                    return _instance = new NativeBackend(r, v);
+                    return _instance = new NativeBackend(r, v, current);
                 }
             }
         }
