@@ -27,7 +27,14 @@ public sealed unsafe partial class RegistryProofTestMod
         {
             var row = rowNode!.AsObject();
             var paths = row["paths"]?.AsArray().Select(p => (string)p!).ToList() ?? new List<string>();
-            if ((string?)row["state"] == "unmapped" || paths.Count != 1 || (string?)row["backend"] != "live") continue;
+            if ((string?)row["state"] == "unmapped") continue;
+            // INT3b: G6b's skills.links (conv nodeLinks: incomingLinks and outgoingLinks), its live round trip a link taken away
+            if (IsLinksRow((string?)row["conv"], paths.Count, (string?)row["backend"]))
+            {
+                if (SampleSkillLinks(field, paths, nodes) is { } ls) _samples.Add(ls);
+                continue;
+            }
+            if (paths.Count != 1 || (string?)row["backend"] != "live") continue;
             if ((string?)row["conv"] == "impactConfig") continue;  // dev.32 R3c: amount, amountPerLevel go through SampleRegistry (config kinds)
             if (SampleSkillRow(field, row, paths[0], nodes) is { } s) _samples.Add(s);
         }
@@ -77,6 +84,82 @@ public sealed unsafe partial class RegistryProofTestMod
             s["reverted"] = Finish(handle, true).Outcome == Reverted;
             s["bytesAfter"] = BytesSha(key);
             return s;
+        }
+        Log.Info($"registry-proof-test: no sample of {q} ({nodes.Count} nodes): " + (why.Count == 0 ? "no node" : string.Join(", ", why.Select(p => $"{p.Key} x{p.Value}"))));
+        return null;
+    }
+
+    /// <summary>INT3b: a live nodeLinks row (skills.links), sampled with both of its paths (the node's two lists of link ids).</summary>
+    internal static bool IsLinksRow(string? conv, int paths, string? backend) => conv == "nodeLinks" && paths == 2 && backend == "live";
+
+    /// <summary>INT3b: the probes of a node's links (a list of nodes): the list without one of them, the last first. A live write
+    /// takes links away only (kiln.content's binder: an added link goes into the tree at the start, RestartRequired); a removal
+    /// that cuts a node off every root is refused, so the next probe is tried. A node with no link has none.</summary>
+    internal static IEnumerable<JsonArray> LinkProbes(JsonNode? read)
+    {
+        if (read is not JsonArray a || a.Count == 0) yield break;
+        for (var k = a.Count - 1; k >= 0; --k)
+        {
+            var copy = (JsonArray)a.DeepClone();
+            copy.RemoveAt(k);
+            yield return copy;
+        }
+    }
+
+    /// <summary>INT3b: one of a node's link lists as the game holds it: each element's link id ("incomingLinks[k]", the game's
+    /// keen::HashKey32 as a number) until the list ends (kiln.gamedata refuses the index past its last entry); null when an
+    /// element is not a number. A path the section does not have reads as an empty list both times: kilnctl's check of a
+    /// structured row (the raw members must move) then leaves the row unproven, never proven by it.</summary>
+    private static JsonNode? RawLinkIds(GameDataEntry g, string path)
+    {
+        var ids = new JsonArray();
+        for (var k = 0; k < 256; ++k)
+        {
+            ContentValue v;
+            try { v = g.Get($"{path}[{k}]"); }
+            catch (Exception) { return ids; }
+            if (v.Type != ContentValueType.Int) return null;
+            ids.Add(JsonValue.Create(v.Integer));
+        }
+        return ids;
+    }
+
+    /// <summary>INT3b: skills.links' live round trip: a node whose links read, one link taken away (the first probe the binder
+    /// takes: no node is cut off), read back, the two raw lists before and after, reverted, the tree's bytes before and after.</summary>
+    private JsonObject? SampleSkillLinks(string field, List<string> paths, List<(uint Node, string Id)> nodes)
+    {
+        var q = $"skills.{field}";
+        var key = SkillTreeKey();
+        var why = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        void Skip(string reason) => why[reason] = why.GetValueOrDefault(reason) + 1;
+        var tries = 0;
+        foreach (var (node, id) in nodes)
+        {
+            if (tries >= 48) break;
+            var g = Content.Skills.Get(node);
+            if (g is null) { Skip("not in kiln.gamedata's skills section"); continue; }
+            var readText = Read("skills", id, field, out var rc);
+            if (readText is null) { Skip($"read rc={rc}"); continue; }
+            var read = JsonNode.Parse(readText);
+            var rawBefore = new JsonArray(paths.Select(p => RawLinkIds(g, p)).ToArray());
+            if (rawBefore.Any(r => r is null)) { Skip("a link list does not read raw"); continue; }
+            foreach (var probe in LinkProbes(read))
+            {
+                if (tries++ >= 48) break;
+                var s = new JsonObject { ["field"] = q, ["entry"] = id, ["element"] = null, ["read"] = read?.DeepClone(),
+                    ["rawBefore"] = rawBefore.DeepClone(), ["bytesBefore"] = BytesSha(key), ["probe"] = probe.DeepClone() };
+                var (ok, refusal, _) = Change("skills", id, field, probe, out var handle);
+                if (!ok && IsDisagreement(refusal)) { s["error"] = "the live back-end refused the probe: " + refusal; return s; }
+                if (!ok) { Skip("probe refused: " + (refusal.Length > 120 ? refusal[..120] : refusal)); continue; }
+                var back = Read("skills", id, field);
+                s["readBack"] = back is null ? null : JsonNode.Parse(back);
+                s["rawAfter"] = new JsonArray(paths.Select(p => RawLinkIds(Content.Skills.Get(node)!, p)).ToArray());
+                s["reverted"] = Finish(handle, true).Outcome == Reverted;
+                s["bytesAfter"] = BytesSha(key);
+                Log.Info($"registry-proof-test: skills.links: {id} {read?.ToJsonString()} -> {probe.ToJsonString()}, read back {back}, " +
+                         $"raw {rawBefore.ToJsonString()} -> {s["rawAfter"]!.ToJsonString()}, reverted {s["reverted"]}");
+                return s;
+            }
         }
         Log.Info($"registry-proof-test: no sample of {q} ({nodes.Count} nodes): " + (why.Count == 0 ? "no node" : string.Join(", ", why.Select(p => $"{p.Key} x{p.Value}"))));
         return null;

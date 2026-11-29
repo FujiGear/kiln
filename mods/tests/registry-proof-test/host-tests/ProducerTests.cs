@@ -561,4 +561,26 @@ public class ProducerTests
     [InlineData("none", false, true)]
     public void The_live_suite_samples_the_rows_of_its_generation(string backend, bool registryHasBoot, bool sampled) =>
         Assert.Equal(sampled, (bool)Call("LiveSuiteRow", backend, registryHasBoot)!);
+    // INT3b (G6b's skills.links, conv nodeLinks: its two paths incomingLinks and outgoingLinks): the producer samples a live
+    // nodeLinks row too. A live write takes links away only (an added link waits for the start, RestartRequired), so each probe
+    // is the node's list without one of its nodes, the last first; a node with no link has no probe.
+    [Fact]
+    public void A_links_probe_takes_one_linked_node_away()
+    {
+        var probes = ((IEnumerable<JsonArray>)Call("LinkProbes", JsonNode.Parse("""["game:a","game:b","game:c"]"""))!).Select(p => p.ToJsonString()).ToList();
+        Assert.Equal(new[] { """["game:a","game:b"]""", """["game:a","game:c"]""", """["game:b","game:c"]""" }, probes);
+        Assert.Equal(new[] { "[]" }, ((IEnumerable<JsonArray>)Call("LinkProbes", JsonNode.Parse("""["game:a"]"""))!).Select(p => p.ToJsonString()));
+        Assert.Empty((IEnumerable<JsonArray>)Call("LinkProbes", JsonNode.Parse("[]"))!);
+        Assert.Empty((IEnumerable<JsonArray>)Call("LinkProbes", (JsonNode?)null)!);
+    }
+
+    // its raw values: each path's link ids, read element by element ("incomingLinks[k]") until the list ends; the row is sampled
+    // with both paths (kilnctl's raw check wants one raw value per path)
+    [Theory]
+    [InlineData("nodeLinks", 2, "live", true)]
+    [InlineData("nodeLinks", 2, "none", false)]
+    [InlineData("int", 2, "live", false)]
+    [InlineData("nodeLinks", 1, "live", false)]
+    public void A_links_row_is_sampled_with_its_two_paths(string conv, int paths, string backend, bool sampled) =>
+        Assert.Equal(sampled, (bool)Call("IsLinksRow", conv, paths, backend)!);
 }
