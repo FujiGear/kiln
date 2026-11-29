@@ -2,9 +2,10 @@
 // PlayerRules.SkillCost (mod API 0.2.30) on kiln.skills' cost members (native/services/skills/kiln_skills.h "skill unlock
 // cost", cost_ledger.h). The server gives each player's factor to kiln.skills, whose PointsSpent hook makes the game's
 // unlock check, join check and respec count what was paid. What each level taken under a factor was paid (the record) is
-// saved per player in the world (Kiln.Saves player data "skillCostPaid", Kiln.Rules' own data owner), loaded again when
-// the player joins, and taken off the entity when they leave (entity ids are reused). A Kiln client gets the factor and
-// the record's sum through the rules channel (RulesNet), so its own skill screen and prediction count the same.
+// saved per character in the world (Kiln.Saves player data "skillCostPaid:<character id>", Kiln.Rules' own data owner),
+// given to kiln.skills when the player joins (the game's join check waits for it: cost_wait), saved again at every change
+// and before every world save, and taken off the entity when they leave (entity ids are reused). A Kiln client gets the
+// factor and the record's sum through the rules channel (RulesNet), so its own skill screen and prediction count the same.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
@@ -24,6 +25,7 @@ internal static unsafe class RulesSkillCost
     }
 
     // KilnSkillsApi: the header, 20 earlier members Kiln.Rules does not call (but shadow_on, the 9th), then the cost ones.
+    // cost_wait and cost_forget came with the review of 0.2.0-dev.31.33, before it shipped: the size check needs them.
     [StructLayout(LayoutKind.Sequential)]
     internal struct Table
     {
@@ -38,6 +40,8 @@ internal static unsafe class RulesSkillCost
         public delegate* unmanaged[Cdecl]<uint, uint, int*, int> CostDiscount;
         public delegate* unmanaged[Cdecl]<float, int, int> CostClient;
         public delegate* unmanaged[Cdecl]<ulong> CostSeq;
+        public delegate* unmanaged[Cdecl]<int, int> CostWait;
+        public delegate* unmanaged[Cdecl]<uint, uint, int> CostForget;
     }
 
     private static Table* _t;
@@ -82,7 +86,8 @@ internal static unsafe class RulesSkillCost
     internal static bool Available => T is var t && t != null && t->ShadowOn() != 0;
 
     private static readonly object Gate = new();
-    private static readonly Dictionary<uint, ulong> Owners = new();   // entity -> the SteamID64 whose record kiln.skills holds
+    // entity -> whose record kiln.skills holds: the SteamID64 and the key of the character's record
+    private static readonly Dictionary<uint, (ulong Steam, string Key)> Owners = new();
     private static readonly Dictionary<uint, float> Factors = new();  // entity -> the factor last given
     private static ulong _seq = ulong.MaxValue;
     private static bool _started;
@@ -140,7 +145,11 @@ internal static unsafe class RulesSkillCost
             if (!Players.Available) return;
             Events.On<PlayerJoinedEvent>(e => Joined(e.Player));
             Events.On<PlayerLeftEvent>(e => Left(e.Player));
+            Events.On<WorldSavingEvent>(e => Saving(e));
             ServiceTick.Add("kiln rules skill cost", static (in TickInfo _) => Tick());
+            // every player's join check waits for their record (Joined), a step or two: without it, a tree taken under a
+            // factor would be judged at the game's prices before the record is in, and the game resets it whole
+            T->CostWait(1);
         }
         catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or KilnUnavailableException)
         {
@@ -172,6 +181,22 @@ internal static unsafe class RulesSkillCost
         }
     }
 
+    /// <summary>The key of a character's record: one per character, as the game keeps a tree per character (an account's
+    /// characters never share one); <see cref="DataKey"/> alone when the character id can't be read on this build.</summary>
+    internal static string DataKeyOf(Guid character) => character == Guid.Empty ? DataKey : $"{DataKey}:{character:N}";
+
+    private static Guid CharacterOf(Player p)
+    {
+        try
+        {
+            return p.CharacterId;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or TypeLoadException or MissingMethodException)
+        {
+            return Guid.Empty;
+        }
+    }
+
     /// <summary>The saved form: "0x&lt;node&gt;" -> each level's discount, lowest first.</summary>
     internal sealed class Record
     {
@@ -197,12 +222,16 @@ internal static unsafe class RulesSkillCost
         {
             if (!k.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ||
                 !uint.TryParse(k.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var node) || node == 0) continue;
+            // a row per level: a value that can't be a discount counts as the game's price (0), keeping the levels in line
             foreach (var d in l.Take(16))
-                if (d is > 0 and <= ushort.MaxValue) rows.Add(new Paid { Node = node, Discount = (ushort)d });
-                else if (d == 0) rows.Add(new Paid { Node = node });
+                rows.Add(new Paid { Node = node, Discount = d is > 0 and <= ushort.MaxValue ? (ushort)d : (ushort)0 });
         }
         return rows.ToArray();
     }
+
+    /// <summary>Tests: the record saved for a player's character (empty: none).</summary>
+    internal static Paid[] Saved(ulong steamId, Guid character) =>
+        AsData(() => PlayerData.TryGet<Record>(steamId, DataKeyOf(character), out var r) ? FromRecord(r) : []) ?? [];
 
     private static Paid[] Read(uint entity)
     {
@@ -216,22 +245,24 @@ internal static unsafe class RulesSkillCost
         return n < buf.Length ? buf[..(int)n] : buf;
     }
 
+    // The player's record, given: kiln.skills lets their join check judge the tree from now on (an empty one too).
     private static void Write(uint entity, Paid[] rows)
     {
         var t = T;
         if (t == null) return;
-        fixed (Paid* p = rows) t->CostPaidSet(ServerWorld, entity, p, (uint)rows.Length);
+        var none = default(Paid);
+        fixed (Paid* p = rows) t->CostPaidSet(ServerWorld, entity, rows.Length > 0 ? p : &none, (uint)rows.Length);
     }
 
-    private static void Save(ulong steamId, Paid[] rows)
+    private static void Save(ulong steamId, string key, Paid[] rows)
     {
         if (steamId == 0) return;
         try
         {
             AsData<object?>(() =>
             {
-                if (rows.Length > 0) PlayerData.Set(steamId, DataKey, ToRecord(rows));
-                else if (PlayerData.Contains(steamId, DataKey)) PlayerData.Remove(steamId, DataKey);
+                if (rows.Length > 0) PlayerData.Set(steamId, key, ToRecord(rows));
+                else if (PlayerData.Contains(steamId, key)) PlayerData.Remove(steamId, key);
                 return null;
             });
         }
@@ -243,20 +274,22 @@ internal static unsafe class RulesSkillCost
 
     private static void Joined(Player p)
     {
-        lock (Gate)
-            if (Owners.TryGetValue(p.Entity.Value, out var before) && before != p.SteamId)
-                Save(before, Read(p.Entity.Value));  // a leave not heard yet: the last player's record is theirs
+        var key = DataKeyOf(CharacterOf(p));
+        (ulong Steam, string Key) before;
+        bool stale;
+        lock (Gate) stale = Owners.TryGetValue(p.Entity.Value, out before) && before != (p.SteamId, key);
+        if (stale) Save(before.Steam, before.Key, Read(p.Entity.Value));  // a leave not heard yet: the last player's record is theirs
         Paid[] rows = [];
         try
         {
-            rows = AsData(() => PlayerData.TryGet<Record>(p.SteamId, DataKey, out var r) ? FromRecord(r) : []) ?? [];
+            rows = AsData(() => p.SteamId != 0 && PlayerData.TryGet<Record>(p.SteamId, key, out var r) ? FromRecord(r) : []) ?? [];
         }
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or ArgumentException or InvalidDataException)
         {
             RulesRuntime.Log(LogLevel.Warn, $"skill cost record of {p.Name}: {e.Message}; the game's prices count for what they took before");
         }
         Write(p.Entity.Value, rows);
-        lock (Gate) Owners[p.Entity.Value] = p.SteamId;
+        lock (Gate) Owners[p.Entity.Value] = (p.SteamId, key);
         if (rows.Length > 0)
         {
             RulesRuntime.Log(LogLevel.Info, $"player {p.Name} ({p.Entity}): {rows.Length} skill level(s) paid under a skill cost rule, " +
@@ -267,16 +300,24 @@ internal static unsafe class RulesSkillCost
 
     private static void Left(Player p)
     {
-        ulong owner;
+        (ulong Steam, string Key) owner;
         lock (Gate)
         {
-            if (!Owners.TryGetValue(p.Entity.Value, out owner) || owner != p.SteamId) return;
+            if (!Owners.TryGetValue(p.Entity.Value, out owner) || owner.Steam != p.SteamId) return;
             Owners.Remove(p.Entity.Value);
             Factors.Remove(p.Entity.Value);
         }
-        Save(owner, Read(p.Entity.Value));
-        Write(p.Entity.Value, []);
-        T->CostSet(ServerWorld, p.Entity.Value, 1f);
+        Save(owner.Steam, owner.Key, Read(p.Entity.Value));
+        Forget(p.Entity.Value);
+    }
+
+    // The record and factor off the entity; the next player with it waits for their own record at their join check.
+    private static void Forget(uint entity)
+    {
+        var t = T;
+        if (t == null) return;
+        var rc = t->CostForget(ServerWorld, entity);
+        if (rc != 0) RulesRuntime.Log(LogLevel.Warn, $"skill cost record of entity {entity}: kiln.skills answered {rc} to the leave");
     }
 
     // Every ~1 s: the records that changed are saved (an unlock, an unlearn, a respec).
@@ -288,8 +329,31 @@ internal static unsafe class RulesSkillCost
         var seq = t->CostSeq();
         if (seq == _seq) return;
         _seq = seq;
-        KeyValuePair<uint, ulong>[] owners;
+        SaveAll();
+    }
+
+    private static void SaveAll()
+    {
+        KeyValuePair<uint, (ulong Steam, string Key)>[] owners;
         lock (Gate) owners = Owners.ToArray();
-        foreach (var (entity, steam) in owners) Save(steam, Read(entity));
+        foreach (var (entity, o) in owners) Save(o.Steam, o.Key, Read(entity));
+    }
+
+    // Before every world save: what was paid goes into the same save as the tree it belongs to (the character file is
+    // written at the world's saves too), never a second later. The last save of a world also ends its records here:
+    // the next world's players are other entities.
+    private static void Saving(WorldSavingEvent e)
+    {
+        if (T == null) return;
+        SaveAll();
+        if (e.Reason != SaveReason.Shutdown) return;
+        uint[] entities;
+        lock (Gate)
+        {
+            entities = [.. Owners.Keys];
+            Owners.Clear();
+            Factors.Clear();
+        }
+        foreach (var entity in entities) Forget(entity);
     }
 }

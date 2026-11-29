@@ -577,8 +577,9 @@ internal static unsafe class RulesRuntime
         }
         if (host)
         {
+            // the host's own skill screen needs no copy of the skill cost: its player is the server world's, whose
+            // factor and record kiln.skills counts on the screen too (cost_client ignores that player)
             RulesNet.SetLocal(part);
-            RulesSkillCost.Client(part.SkillCost, part.SkillDiscount);  // the host's own screen (the channel never runs here)
         }
         else if (!RulesNet.Send(s.Entity, part))
         {

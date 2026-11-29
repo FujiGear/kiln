@@ -141,6 +141,18 @@ public class SkillCostWireTests
         rec.Nodes["0x0000000b"] = [-4, 70000, 5];
         var junk = RulesSkillCost.FromRecord(rec);
         Assert.DoesNotContain(junk, p => p.Node == 0);
-        Assert.Equal([5], junk.Where(p => p.Node == 0xb).Select(p => (int)p.Discount));
+        // a row per level: a value that can't be a discount keeps its level's place, at the game's price
+        Assert.Equal([0, 0, 5], junk.Where(p => p.Node == 0xb).Select(p => (int)p.Discount));
+    }
+
+    [Fact]
+    public void EachCharacterHasItsOwnRecord()
+    {
+        // the game keeps a tree per character: a record kept per account would give one character's discounts to another
+        var a = Guid.Parse("0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0");
+        var b = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        Assert.Equal("skillCostPaid:0f1e2d3c4b5a69788796a5b4c3d2e1f0", RulesSkillCost.DataKeyOf(a));
+        Assert.NotEqual(RulesSkillCost.DataKeyOf(a), RulesSkillCost.DataKeyOf(b));
+        Assert.Equal("skillCostPaid", RulesSkillCost.DataKeyOf(Guid.Empty));  // a build without the character id: the account's
     }
 }
