@@ -1033,10 +1033,30 @@ Side effects of the widened radius, while a follow or stay needs it: npc_bed com
 still sends a follower to bed, Follow sends him back: the "Follow vs. routines" item), and kiln.survivors'
 `BedOutOfHomeRange` check reads the same copy.
 
-**Not seen in a game yet:** the leash teleport and the FindBed radius at run time, the private ActiveNpcState copy on
-a villager (the copy path was proven on Enemy01BehaviorState, §1.4), a follow beyond 51 m with the fix.
-`SurvivorAssignmentChangedEvent` for the old drop is static: kiln.survivors' observer (once a second) sees the NPC's
-`bedId` go to 0 on the same entity and posts `OldBed` = the bed, `NewBed` = None, `ByKiln` false.
+**[lab] Dedicated server 26430253, no player** (the published 0.2.0-dev.31.31 server pack with this branch's
+Kiln.Creatures, `mods/tests/villager-home-test`, two starts): **23 PASS, then 6 PASS, 0 FAIL**:
+- the cause: a Reset 120 m away moved the home, and `npc_bed` dropped the bed on both ends within 0.5 s:
+  `event: survivor 0x672da6c9 (NPC_Workshop_Blacksmith_Assistant_01): bed 2035 -> 0 (game) home (3806.0, 835.0, 1624.0)`;
+  a Reset back home did not bring it back (150 steps later still none); `AssignBed` did;
+- the fix: Follow caught up 120 m away (the engine's teleport, `(3807.5, 835.0, 1624.0)`), the home stayed within
+  0.05 m, the bed stayed his on both ends for 150 steps, `searchTargetSetup.bedRadius` read 256 from his private copy;
+  Stay there kept home and bed; StopFollowing read the shared 50 again; no game-origin bed change;
+- a save while following far away (`saved revision 2`), a graceful stop and a start: the home the one before the
+  follow, the same bed (by position, new entity ids), the shared template, no follow.
+
+**[lab] With a bot player** (`kiln.labbot`, dev.32 beta 2's server pack f4c1761f with this lane's commits
+cherry-picked, `mods/tests/villager-follow-bot-test`; second run **20 PASS, 0 FAIL**, the first run's one FAIL was the
+test measuring through a bot hanging 39 m above the ground):
+- with the player near, the villager left Start (Idle): the routine runs;
+- **the leash at run time**: put 120 m from home with the player there, he was home 0.48 s later, state Roam;
+- Follow 120 m and 400 m out: caught up, stayed within 1.5 m of the player (across the ground) for 900 steps each,
+  never back home, home and bed kept, bedRadius 512 in his private copy;
+- StopFollowing 400 m out: the game took him home within 0.1 s; home and bed as they were, the shared template again.
+The bot died at the 400 m spot in both runs while it stood still there (the game's own world), so the stay phase ran
+with a dead player near.
+
+**Not seen yet:** a game client (solo, a hosted world's host and guest), FindBed's wider query at night, how often a
+villager's routine walks him off a held spot over a long stay.
 
 ### The roster's 64-bit cache (chapter 17.3) [static] [refl] [data] [lab]
 

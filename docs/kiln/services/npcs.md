@@ -361,6 +361,11 @@ from it was lost (Living Legends, Marshall).
 the relation. Put the bed back with [Survivors](survivors.md): keep `Survivors.Find(id).Bed` while he is away (or find
 the bed again), `Teleport` him next to it (that moves the home back), then `Survivors.AssignBed(id, bed, options)`.
 
+Lab (dedicated server 26430253): `mods/tests/villager-home-test` (no player: the old Reset's bed loss, Follow and
+Stay keeping home and bed, a save and reload while following) and `mods/tests/villager-follow-bot-test` (a bot player:
+the game's leash at run time, Follow 120 m and 400 m out, StopFollowing far away); results in
+[docs/re/creatures.md](../../re/creatures.md), "Home, leash and bed". Not yet seen with a game client.
+
 Related pages:
 - **Beds:** [Survivors](survivors.md): `Survivors.Find(id).Bed`, `AssignBed`/`UnassignBed`, `SurvivorAssignmentChangedEvent`
   (also for the game's own changes, `ByKiln == false`). `SurvivorId` is `Villager.NpcId` (`new SurvivorId(v.NpcId)`).
