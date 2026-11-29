@@ -76,7 +76,7 @@ internal static class RarityRollRegistry
     private static void Take(DeclaredRegistryValues? v)
     {
         if (v is null || !v.Staged) return;
-        var next = new Dictionary<string, (ItemSource, Dictionary<Rarity, double>)>(StringComparer.Ordinal);
+        var next = new Dictionary<string, (ItemSource Sources, Dictionary<Rarity, double> Weights)>(StringComparer.Ordinal);
         foreach (var id in v.Ids)
         {
             var sources = ItemSource.None;
