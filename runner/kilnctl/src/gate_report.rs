@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! `kilnctl gate status|conflicts|show|holds` (0.2.0-dev.32, the Gate's Conflicts, DESIGN 7.2; docs/kiln/kilnctl.md): what the
 //! Gate did, from `<game>/kiln/state/registry.json` (its Gate members: `gate`, `instance`, `raw`, `events`, `actions`,
-//! `loaders`, `declared`; written by kiln.content at each report and again while a world runs when they changed) and, for one
+//! `loaders`, `declared`, and the asset registry's `assets`; written by kiln.content at each report and again while a world runs when they changed) and, for one
 //! key's journal, from the running server through the control folder (`gate show <ref>`, Kiln.Host). The lab gate
 //! (`kilnctl gate <name>`, `kilnctl gate lab <name>`) is gate.rs. Read-only: nothing here writes a file of the game's.
 use anyhow::{Context, Result, bail};
@@ -131,11 +131,12 @@ pub struct Sections {
     pub events: bool,
     pub loaders: bool,
     pub declared: bool,
+    pub assets: bool,
 }
 impl Sections {
     fn all(self) -> Self {
-        let any = self.definitions || self.instance || self.removals || self.raw || self.events || self.loaders || self.declared;
-        if any { self } else { Sections { definitions: true, instance: true, removals: true, raw: true, events: true, loaders: true, declared: true } }
+        let any = self.definitions || self.instance || self.removals || self.raw || self.events || self.loaders || self.declared || self.assets;
+        if any { self } else { Sections { definitions: true, instance: true, removals: true, raw: true, events: true, loaders: true, declared: true, assets: true } }
     }
 }
 
@@ -254,6 +255,26 @@ pub fn conflicts_lines(doc: &Value, which: Sections) -> Result<Vec<String>> {
         if ls.is_empty() {
             out.push("  none".into());
         }
+    }
+    if which.assets {
+        // the asset registry (G12, kiln.assets' registry_json): who serves each asset with a layer, and its conflict lines
+        out.push("assets (models, textures, sounds, effects mods add or replace)".into());
+        let a = doc.get("assets");
+        let entries = a.map(|a| rows(a, "entries")).unwrap_or(&[]);
+        for e in entries.iter().take(SHOWN) {
+            let layers: Vec<String> = rows(e, "layers")
+                .iter()
+                .map(|l| format!("{} ({}{})", s(l, "who"), generation_word(l), if l.get("served") == Some(&Value::Bool(true)) { ", served" } else { "" }))
+                .collect();
+            out.push(format!("  {} ({}): served {}; layers {}", s(e, "id"), s(e, "kind"), value_text(e.get("winner")), layers.join(", ")));
+        }
+        for c in a.map(|a| rows(a, "conflicts")).unwrap_or(&[]).iter().take(SHOWN) {
+            out.push(format!("  conflict {}: {}", s(c, "asset"), s(c, "text")));
+        }
+        if entries.is_empty() {
+            out.push("  none".into());
+        }
+        more(&mut out, entries.len(), "assets");
     }
     if which.declared {
         out.push("declared registries".into());
@@ -418,7 +439,11 @@ mod tests {
             "actions": [{"action": "creatureState.damage", "writers": [{"who": "oldcombat", "calls": 5, "noted": 5}]}],
             "loaders": [{"loader": "emf", "how": "hosted", "ownCode": "bestEffort", "packages": ["emf:big_stacks"]},
                         {"loader": "shroudlink", "how": "outside", "bestEffort": true, "detail": "installed beside Kiln"}],
-            "declared": [{"registry": "mymod:quests", "declaredBy": "mymod", "source": "registries/quests.json", "backend": "kiln", "version": "1.0.0", "fields": 3, "entries": 2}]
+            "declared": [{"registry": "mymod:quests", "declaredBy": "mymod", "source": "registries/quests.json", "backend": "kiln", "version": "1.0.0", "fields": 3, "entries": 2}],
+            "assets": {"format": 1, "registry": "assets", "counts": {"entries": 1, "layers": 2, "served": 1, "pending": 0, "conflicts": 1},
+                       "entries": [{"id": "game:tex", "kind": "texture", "game": true, "source": "game", "winner": "retexture",
+                                    "layers": [{"who": "oldtex", "generation": 0, "served": false}, {"who": "retexture", "generation": 1, "served": true}]}],
+                       "conflicts": [{"asset": "game:tex", "kind": "overridden", "winner": "retexture", "losers": ["oldtex"], "certainty": "certain", "text": "retexture over oldtex"}]}
         })
     }
 
@@ -451,6 +476,7 @@ mod tests {
         assert!(l.contains("write sym:game.server.tickRate by nativetick (old SDK, data, the Kiln field worldState.timeScale)"), "{l}");
         assert!(l.contains("shroudlink: installed beside Kiln, best effort") && l.contains("emf: hosted, 1 package(s)"), "{l}");
         assert!(l.contains("mymod:quests 1.0.0 (kiln, declared by mymod in registries/quests.json): 3 field(s), 2 entries"), "{l}");
+        assert!(l.contains("game:tex (texture): served retexture; layers oldtex (old SDK), retexture (new SDK, served)") && l.contains("conflict game:tex: retexture over oldtex"), "{l}");
         let only = conflicts_lines(&doc(), Sections { raw: true, ..Default::default() }).unwrap().join("\n");
         assert!(only.contains("tickRate") && !only.contains("staminapin"), "--raw: that section only: {only}");
     }

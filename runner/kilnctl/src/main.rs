@@ -462,7 +462,7 @@ enum GateCmd {
         json: bool,
     },
     /// Who touches what: definitions where old-SDK layers lie below new ones, live values (holds, one-time writes),
-    /// removed mods' outcomes, events and actions, raw entries, other loaders, declared registries [default: all]
+    /// removed mods' outcomes, events and actions, raw entries, other loaders, assets, declared registries [default: all]
     Conflicts {
         #[command(flatten)]
         at: GameAt,
@@ -480,6 +480,8 @@ enum GateCmd {
         loaders: bool,
         #[arg(long)]
         declared: bool,
+        #[arg(long)]
+        assets: bool,
     },
     /// One field: registry.json's rows for it, and with the server running one key's journal (the value before the first
     /// mod's write, Kiln's last value, the writers and holds, the game's own changes) through the control folder
@@ -833,9 +835,9 @@ fn gate_cli(cmd: GateCmd) -> anyhow::Result<i32> {
                 print(gate_report::status_lines(&doc)?);
             }
         }
-        GateCmd::Conflicts { at, definitions, instance, removals, raw, events, loaders, declared } => {
+        GateCmd::Conflicts { at, definitions, instance, removals, raw, events, loaders, declared, assets } => {
             let doc = gate_report::read(&game(&at)?)?;
-            print(gate_report::conflicts_lines(&doc, gate_report::Sections { definitions, instance, removals, raw, events, loaders, declared })?);
+            print(gate_report::conflicts_lines(&doc, gate_report::Sections { definitions, instance, removals, raw, events, loaders, declared, assets })?);
         }
         GateCmd::Holds { at, mod_id } => print(gate_report::holds_lines(&gate_report::read(&game(&at)?)?, mod_id.as_deref())?),
         GateCmd::Show { reference, at, live } => {
