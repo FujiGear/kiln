@@ -2542,6 +2542,10 @@ struct PlanOpt {
     bool callback = false;               // a native stage callback of mod late
     int* calls = nullptr;                // counts the callback's alter turns (G2: a kept plan serves it without calling it)
     bool old_key = true;                 // the old documents' identity is given
+    // review of G4: bigmod's code uses the registry API (its order row "registry": true), so the start reads the whole base and is
+    // keyed; without a registry user, old boot documents beside the data no longer make a whole-base start (a data-only start
+    // reads part of the base and takes no plan)
+    bool user = true;
 };
 std::string boot_text(const std::vector<stage::BootResource>& boot) {
     std::string t;
@@ -2563,7 +2567,16 @@ PlanRun plan_run(Files& files, const std::string& dir, const PlanOpt& o = {}) {
     e.prepare_live = true;  // as kiln-content.dll: the stage decodes the whole base for the live back-end
     if (o.env) o.env(e);
     stage::Runner r(std::move(e));
-    if (!o.order.empty()) r.set_order(o.order);
+    std::string order = o.order;
+    if (o.user) {
+        json rows = order.empty() ? json::array({{{"mod", "oldmod"}, {"version", "1.0.0"}}, {{"mod", "bigmod"}, {"version", "2.0.0"}},
+                                                 {{"mod", "late"}, {"version", "1.0.0"}}})
+                                  : json::parse(order);
+        for (json& row : rows)
+            if (row.value("mod", std::string()) == "bigmod") row["registry"] = true;
+        order = rows.dump();
+    }
+    if (!order.empty()) r.set_order(order);
     if (!o.queued.empty()) {
         uint32_t a = 0, b = 0;
         std::string rep;
@@ -3058,6 +3071,8 @@ void plan_cache_bypasses_what_it_cannot_key(const std::string& dir) {
         {"a rollback request", [](Files& f, PlanOpt&) { f.data["rollback.json"] = R"({"format": 1, "plan": ")" + std::string(64, 'e') + "\"}"; }, "rollback request"},
         {"a stage callback", [](Files&, PlanOpt& o) { o.callback = true; }, "stage callback"},
         {"old paths without an identity", [](Files&, PlanOpt& o) { o.old_key = false; }, "no identity"},
+        // review of G4: data beside old boot documents with no registry user is a data-only start (part of the base, no plan)
+        {"no registry user beside old documents", [](Files&, PlanOpt& o) { o.user = false; }, "read only part of the game data"},
         {"a raw member edit", [](Files&, PlanOpt& o) {
              o.data = [](const Schema& schema) {
                  return stage::read_sections("bigmod", "2.0.0", {{"content/b.json",
