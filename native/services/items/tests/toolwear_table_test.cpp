@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../toolwear.h"
+#include "../toolwear_internal.h"
 #include "kiln_api.h"
 #include "services/kiln_items.h"
 #include "services/kiln_hooks.h"
@@ -30,6 +31,8 @@ std::vector<kitems::toolwear::Change> queue;
 std::map<uint32_t, std::pair<int32_t, uint64_t>> registry;  // G11b: the items.toolWear band (item -> cost, owner)
 std::map<uint64_t, std::string> owner_mods;                  // the Gate's owner table: an owner's mod
 const KilnToolWearApi* table = nullptr;
+const KilnToolWearInternalApi* internal = nullptr;  // review-gate-g11b: kiln.internal.toolwear as kiln.items publishes it
+bool registry_full = false;                         // the hooks' registry band has no room (256 items in this process)
 KilnOwnerRetiringFn retiring = nullptr;
 void* retiring_user = nullptr;
 constexpr uint32_t kPickaxe = 0x2525bb44u, kAxe = 0x1111aaaau, kTorch = 0x70707070u, kSword = 0x5555u, kRake = 0x6666u;
@@ -70,7 +73,6 @@ bool set_rule(uint32_t item, int32_t cost) {
 }
 int32_t rule(uint32_t item) { return fake::rules.count(item) ? fake::rules[item] : -1; }
 void set_rule_owner(uint32_t item, uint64_t owner) { fake::owners[item] = owner; }
-bool publish_internal(const KilnApi*, uint64_t) { return true; }
 int32_t registry_cost(uint32_t item, uint64_t* owner) {
     const auto it = fake::registry.find(item);
     if (it == fake::registry.end()) return -1;
@@ -78,6 +80,21 @@ int32_t registry_cost(uint32_t item, uint64_t* owner) {
     return it->second.first;
 }
 std::string owner_mod(uint64_t owner) { return fake::owner_mods.count(owner) ? fake::owner_mods[owner] : std::string(); }
+// review-gate-g11b: the hooks' registry band (toolwear.cpp's, over the lock-free table) as the made-up other side
+bool set_registry_cost(uint32_t item, int32_t cost, uint64_t owner) {
+    if (cost < 0) return fake::registry.erase(item), true;
+    if (fake::registry_full && !fake::registry.count(item)) return false;
+    fake::registry[item] = {cost, owner};
+    return true;
+}
+int32_t rules_cost(uint32_t item, uint64_t* owner) {
+    if (owner) *owner = fake::owners.count(item) ? fake::owners[item] : 0;
+    return fake::rules.count(item) ? fake::rules[item] : -1;
+}
+int32_t effective_cost(uint32_t item, uint64_t* owner) {
+    const int32_t r = registry_cost(item, owner);
+    return r >= 0 ? r : rules_cost(item, owner);
+}
 size_t drain(Change* out, size_t max) {
     size_t n = 0;
     while (n < max && !fake::queue.empty()) {
@@ -124,6 +141,8 @@ static const void* KILN_CALL service(KilnStr name, uint32_t) {
 static KilnResult KILN_CALL register_service(KilnOwner, KilnStr name, const void* t) {
     if (name.len == std::strlen(KILN_TOOLWEAR_SERVICE) && !std::memcmp(name.ptr, KILN_TOOLWEAR_SERVICE, name.len))
         fake::table = static_cast<const KilnToolWearApi*>(t);
+    if (name.len == std::strlen(KILN_TOOLWEAR_INTERNAL_SERVICE) && !std::memcmp(name.ptr, KILN_TOOLWEAR_INTERNAL_SERVICE, name.len))
+        fake::internal = static_cast<const KilnToolWearInternalApi*>(t);
     return KILN_OK;
 }
 
@@ -434,6 +453,38 @@ int main() {
         uint64_t lost3 = 0;
         CHECK(t->rule_changes(g2, nullptr, 0, 0, &k, &lost3) == KILN_OK && k == 0 && lost3 == behind);
         CHECK(t->rule_changes(0, &one, 1, sizeof one, &k, &lost3) == KILN_OK && k == 1 && lost3 == g2 + 76 && one.generation == g2 + 77);
+    }
+
+    // review-gate-g11b: kiln.internal.toolwear's set_registry_cost, items.toolWear's hand-over from kiln.content's live back-end. The
+    // tick thread only; a value places the hooks as a rule's first define does, and is refused where they cannot be placed (the
+    // per-use point would never apply it); -1 takes it away and needs no hooks; a full band and a bad argument are refused
+    CHECK(fake::internal != nullptr);
+    if (const KilnToolWearInternalApi* in = fake::internal) {
+        CHECK(in->header.size == sizeof(KilnToolWearInternalApi) && in->header.version == KILN_TOOLWEAR_INTERNAL_VERSION);
+        fake::registry.clear();
+        int was = fake::activations;
+        fake::tick = false;
+        CHECK(in->set_registry_cost(fake::kAxe, 3, 0x91) == KILN_ERR_WRONG_THREAD && fake::activations == was && !fake::registry.count(fake::kAxe));
+        fake::tick = true;
+        fake::activation_ok = false;  // the hooks cannot be placed: the value is refused, nothing kept
+        CHECK(in->set_registry_cost(fake::kAxe, 3, 0x91) == KILN_ERR_UNAVAILABLE && fake::activations == was + 1 && !fake::registry.count(fake::kAxe));
+        fake::activation_ok = true;
+        CHECK(in->set_registry_cost(fake::kAxe, 3, 0x91) == KILN_OK && fake::activations == was + 2 && fake::registry.count(fake::kAxe) &&
+              fake::registry[fake::kAxe].first == 3 && fake::registry[fake::kAxe].second == 0x91);
+        KilnOwner o = 0;
+        CHECK(in->effective_cost(fake::kAxe, &o) == 3 && o == 0x91);
+        // taken away: no hooks asked for, the older rule (or the game's own debit) again
+        fake::activation_ok = false;
+        was = fake::activations;
+        CHECK(in->set_registry_cost(fake::kAxe, -1, 0) == KILN_OK && fake::activations == was && !fake::registry.count(fake::kAxe));
+        fake::activation_ok = true;
+        CHECK(in->effective_cost(fake::kAxe, &o) == fake::rules[fake::kAxe] && in->rules_cost(fake::kAxe, &o) == fake::rules[fake::kAxe] &&
+              o == fake::owners[fake::kAxe]);
+        CHECK(in->set_registry_cost(0, 3, 1) == KILN_ERR_INVALID_ARGUMENT && in->set_registry_cost(fake::kAxe, 32768, 1) == KILN_ERR_INVALID_ARGUMENT &&
+              in->set_registry_cost(fake::kAxe, -2, 1) == KILN_ERR_INVALID_ARGUMENT);
+        fake::registry_full = true;
+        CHECK(in->set_registry_cost(fake::kSword, 2, 1) == KILN_ERR_BUFFER_TOO_SMALL && !fake::registry.count(fake::kSword));
+        fake::registry_full = false;
     }
 
     std::printf("items-toolwear-table-test: %s\n", g_fail ? "FAILED" : "ok");

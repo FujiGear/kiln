@@ -454,7 +454,7 @@ int32_t effective_cost(uint32_t item, uint64_t* owner);
 size_t flush_uses();
 // The per-use counts waiting for the next flush (tests, status).
 uint64_t pending_uses();
-// kiln.internal.toolwear v1 (toolwear_internal.h): the three calls above for kiln-content's items registry (publish calls it)
+// kiln.internal.toolwear v1 (toolwear_internal.h): the three calls above for kiln-content's items registry (toolwear_table.cpp; publish calls it)
 bool publish_internal(const KilnApi* api, uint64_t owner);
 // Tick thread, every Pre: says a hook's fault once (kiln.log and the capability row).
 void tick();
