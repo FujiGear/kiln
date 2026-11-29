@@ -77,6 +77,11 @@ public sealed class WorldStateLabMod : Mod
     private async Task Before()
     {
         using var go = JsonDocument.Parse(File.ReadAllText(Go));
+        if (go.RootElement.TryGetProperty("only", out var only) && only.GetString() == "hold")
+        {
+            await HoldOnly();
+            return;
+        }
         var at = new Vector3(go.RootElement.GetProperty("x").GetSingle(), go.RootElement.GetProperty("y").GetSingle(),
             go.RootElement.GetProperty("z").GetSingle());
 
@@ -156,11 +161,34 @@ public sealed class WorldStateLabMod : Mod
         Log.Info($"{Id}: restart check armed; restart the server to finish it");
     }
 
+    // the rerun of the hold check alone (go.json {"only": "hold"}): a Gate pin of a world setting, kept by the Gate's save
+    private async Task HoldOnly()
+    {
+        var stamina = Gate.Hold(WorldState.Settings.PlayerStaminaFactor, W, GateHoldKind.Pin, 1.7);
+        await Ticks(3);
+        Check(stamina.Ok && Math.Abs(Convert.ToDouble(Settings.Get("playerStaminaFactor")) - 1.7) < 1e-5, "settings.hold",
+            $"playerStaminaFactor pinned: {Settings.Get("playerStaminaFactor")} ({stamina.Reason})");
+        Directory.CreateDirectory(Context.DataDirectory);
+        File.WriteAllText(Marker, JsonSerializer.Serialize(new Dictionary<string, object> { ["only"] = "hold" }));
+        Log.Info($"{Id}: restart check armed (the hold alone); restart the server to finish it");
+    }
+
     // ---- start 2 ----
     private async Task After()
     {
         await Ticks(30);  // the Gate's saved holds are re-armed at the world's load (G1b), the first turns run
         using var doc = JsonDocument.Parse(File.ReadAllText(Marker));
+        if (doc.RootElement.TryGetProperty("only", out _))
+        {
+            var held = Convert.ToDouble(Settings.Get("playerStaminaFactor"));
+            Check(Math.Abs(held - 1.7) < 1e-5, "restart.gate_hold",
+                $"playerStaminaFactor after the restart: {held} (the Gate's saved pin re-armed); journal {Cut(Gate.Journal(WorldState.Settings.PlayerStaminaFactor, W))}");
+            var release = Gate.Hold(WorldState.Settings.PlayerStaminaFactor, W, GateHoldKind.Pin, 1.0);
+            await Ticks(3);
+            release.Release(GateRemoval.Keep);
+            File.Delete(Marker);
+            return;
+        }
         var dmg = Convert.ToDouble(Settings.Get("enemyDamageFactor"));
         Check(Math.Abs(dmg - 3) < 1e-6, "restart.saved_setting", $"enemyDamageFactor after the restart: {dmg} (written through the Gate, saved by Settings.Save)");
         var st = Convert.ToDouble(Settings.Get("playerStaminaFactor"));
