@@ -349,6 +349,21 @@ public sealed class GateNetTests
     }
 
     [Fact]
+    public void A_stale_kiln_saves_dll_is_named_as_the_reason_the_gate_tables_are_missing()
+    {
+        // G8's lab r1: the core rebuilt, the services not: kiln-saves.dll got no Kiln-internal tables, and kiln.log said
+        // "the core has no kiln.internal.gate.net". The core's own row (kiln.caps kiln.saves.internal) names the stamps
+        const string text = "kiln-saves.dll: build stamp '0.2.0-dev+20261129.ab35186' is not this core's '0.2.0-dev+20261129.189cfbc' " +
+                            "(a stale or foreign service DLL): loaded without Kiln-internal tables";
+        Assert.Equal("kiln-saves.dll has no Kiln-internal tables: its build stamp 0.2.0-dev+20261129.ab35186 is not this core's " +
+                     "0.2.0-dev+20261129.189cfbc; stage the core and services from one build",
+            GateTables.NoInternalTables(new Capability("kiln.saves.internal", CapabilityState.Unavailable, CapabilityReason.ServiceOlder, text, "core")));
+        Assert.Equal("kiln-saves.dll has no Kiln-internal tables: an older one; stage the core and services from one build",
+            GateTables.NoInternalTables(new Capability("kiln.saves.internal", CapabilityState.Unavailable, CapabilityReason.ServiceOlder, "an older one", "core")));
+        Assert.Null(GateTables.NoInternalTables(new Capability("kiln.saves.internal", CapabilityState.Unavailable, CapabilityReason.Unknown, "", "")));  // no such row
+    }
+
+    [Fact]
     public void Refs_split_into_registry_key_and_field()
     {
         Assert.Equal(("worldState", "world", "timeOfDay"), GateRequestEvent.Split("worldState[world].timeOfDay"));
