@@ -5,7 +5,11 @@ namespace Kiln.Admin;
 
 internal static partial class Ops
 {
-    /// <summary>Same shape as the Lua mod: [{entity, pos{x,y,z}, ...}] plus name/steamId/admin/permissions.</summary>
+    /// <summary>Same shape as the Lua mod: [{entity, pos{x,y,z}, ...}] plus name/steamId/admin/permissions. Since
+    /// 0.2.0-dev.31.33 (lane B6) each player also has <c>userGroupId</c> and <c>rights[]</c> (the server user group's
+    /// rights by name, see <see cref="RightNames"/>; both absent when only the game log is read: it has neither),
+    /// <c>team</c> (Kiln.Admin's teams, when there are any: <see cref="TeamOf"/>) and <c>powers</c> (the admin powers
+    /// switched on for the player: <see cref="PowersOf"/>).</summary>
     internal static JsonArray PlayerList()
     {
         var list = new JsonArray();
@@ -21,6 +25,9 @@ internal static partial class Ops
                 ["permissions"] = p.Permissions.ToString(),
             };
             if (p.Position is { } pos) o["pos"] = Pos(pos);
+            AddRights(p, Players.Source == PlayerSource.Records, o);
+            TeamOf(p, o);
+            PowersOf(p, o);
             HealthOf(p.Entity, o);
             CombatOf(p.Entity, o);
             // without kiln.combat: the replicated vitals (NetworkPlayerAttributes, one step old)
@@ -33,6 +40,36 @@ internal static partial class Ops
         }
         return list;
     }
+
+    /// <summary>The rights a user group can give, in the game's bit order, by the names the web pages show. ReceiveExp is not
+    /// here: the game gives it to every group (Kiln.Permissions masks it out too).</summary>
+    internal static readonly (PlayerPermissions Bit, string Name)[] RightNames =
+    [
+        (PlayerPermissions.KickBan, "kickBan"), (PlayerPermissions.AccessInventories, "accessInventories"),
+        (PlayerPermissions.EditBase, "editBase"), (PlayerPermissions.EditWorld, "editWorld"),
+        (PlayerPermissions.ExtendBase, "extendBase"),
+    ];
+
+    /// <summary>The rights of <paramref name="rights"/> by name.</summary>
+    internal static JsonArray RightsJson(PlayerPermissions rights) =>
+        new([.. RightNames.Where(r => (rights & r.Bit) != 0).Select(r => (JsonNode)r.Name)]);
+
+    /// <summary>Adds userGroupId and rights[] where the player's record has them (<paramref name="fromRecords"/>: not when the
+    /// game log is all that is read, it knows neither).</summary>
+    internal static void AddRights(Player p, bool fromRecords, JsonObject o)
+    {
+        if (!fromRecords) return;
+        o["userGroupId"] = p.UserGroupId;
+        if (p.PermissionsKnown) o["rights"] = RightsJson(p.Permissions);
+    }
+
+    /// <summary>Adds <c>team</c> ({id, name, color, leader}) when Kiln.Admin's teams have the player in one. Implemented
+    /// where the teams are (lane B4); nothing is added without it.</summary>
+    static partial void TeamOf(Player player, JsonObject o);
+
+    /// <summary>Adds <c>powers</c> ({god, stamina, mana, noFall, aura}, only the switches that are on) for a player who
+    /// has any. Implemented where the powers are (lane B5); nothing is added without it.</summary>
+    static partial void PowersOf(Player player, JsonObject o);
 
     /// <summary>Adds health/healthMax from the NetworkHealth component when kiln.world is available (creatures have
     /// it; player characters don't). <see cref="CombatOf"/> runs after it and wins.</summary>

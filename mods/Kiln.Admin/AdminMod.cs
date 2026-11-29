@@ -50,6 +50,8 @@ public sealed class AdminMod : Mod
         Ops.RegisterKnowledgeSafe(_bridge, Log);
         Ops.RegisterQuestsSafe(_bridge, Log);
         Ops.RegisterWorldStatusSafe(_bridge, Log);
+        Ops.RegisterStatsSafe(_bridge, Log);   // server_stats (Ops.Stats.cs)
+        Ops.RegisterTallySafe(_bridge, Log);   // combat_tally and the "tally" topic (Ops.Tally.cs)
         Ops.RegisterRulesSafe(_bridge, Log);
         Ops.RegisterReplicationSafe(_bridge, Log);
         _restartHost = new GameRestartHost(Log, Context.DataDirectory);
@@ -67,6 +69,7 @@ public sealed class AdminMod : Mod
     public override void OnUnload()
     {
         Context.Tick.Pre -= OnPre;
+        Ops.TallyUnload(Log);  // stops counting, writes tally.json
         if (_postOn) Context.Tick.Post -= OnPost;
         if (_restart is { Busy: true, Stopping: false })
         {
@@ -95,6 +98,7 @@ public sealed class AdminMod : Mod
         }
         if (wants || _metrics.Running)
             if (_metrics.Pre(wants, tick.WallDeltaMs, Stopwatch.GetTimestamp(), PlayerCount) is { } window) _tcp?.OfferMetrics(window);
+        Ops.TallyStep(Environment.TickCount64, Log);  // the 5-minute write and the "tally" push
         _restart?.Tick();
         _tcp?.Drain();
         if (tick.Step % PollEverySteps == 0) _bridge.Poll();

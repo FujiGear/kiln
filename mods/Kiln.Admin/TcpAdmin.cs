@@ -29,8 +29,8 @@ internal sealed class TcpAdmin : IDisposable
     private const long SlowClientBytes = 4L << 20;
     private const int LogLinesPerPush = 256;
     /// <summary>Data topics: an op module pushes their data (<see cref="PushTopic"/>) while someone is subscribed
-    /// (<see cref="Wants"/>): "spawners" and "raids" (0.2.0-dev.31.33, Ops.Spawners.cs, Ops.Raids.cs).</summary>
-    public static readonly string[] DataTopics = ["spawners", "raids"];
+    /// (<see cref="Wants"/>): "spawners" and "raids" (0.2.0-dev.31.33, Ops.Spawners.cs, Ops.Raids.cs) and "tally" (Ops.Tally.cs).</summary>
+    public static readonly string[] DataTopics = ["spawners", "raids", "tally"];
     public static readonly string[] Topics = ["state", "log", "metrics", .. DataTopics];
 
     private readonly Bridge _bridge;
