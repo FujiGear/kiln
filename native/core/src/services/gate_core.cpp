@@ -520,6 +520,7 @@ struct Gate::Impl {
         Value value{}, before{}, after{};
         uint64_t step = 0, wall_us = 0, writes = 0;
         uint32_t removal = KILN_GATE_REMOVAL_REVERT;
+        uint32_t flags = 0;
         bool orphan = false;
         // INT3 (D11): its mod was removed while the key was away (a character not in game): orphaned with kInfTurn (one of
         // W.waiting), reverted when the key names its thing again (expire_orphans), dropped when it names nothing then
@@ -2543,6 +2544,7 @@ struct Gate::Impl {
                 // the value beneath this owner's first write: same-turn writes journal as if one came after the other
                 if (r.writes == 0 || r.orphan) r.before = x.below;
                 r.after = &x == &ws.back() ? out : x.v;
+                r.flags = x.e->flags;
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
                 if (r.orphan) { r.orphan = false; if (W.orphans) --W.orphans; }
@@ -3045,6 +3047,7 @@ struct Gate::Impl {
         std::lock_guard l(W.tmx);
         OwnerRow& r = row_of_locked(W, c, o, e.kind == KILN_GATE_ACTION ? KILN_GATE_ACTION : KILN_GATE_ONCE);
         if (r.writes == 0) r.before = e.value;
+        r.flags = e.flags;
         r.after = e.hi, r.value = e.hi, r.step = W.step, r.source = e.source, r.owner = e.owner;
         ++r.writes;
         ring_push(c, W.step, e.kind, o.label, e.value, e.hi);
@@ -3186,6 +3189,7 @@ struct Gate::Impl {
             OwnerRow& row = row_of_locked(W, c, o, kRowList);
             if (first && !before_json.empty()) set_json(W, row.before_json, std::move(before_json));
             if (!after_json.empty()) set_json(W, row.after_json, std::move(after_json));
+            row.flags = e.flags;
             row.step = W.step, row.source = e.source, row.owner = e.owner, row.removal = e.removal;
             if (row.orphan) { row.orphan = false; if (W.orphans) --W.orphans; }
             ++row.writes;
@@ -3937,6 +3941,7 @@ struct Gate::Impl {
             o.mod = r.mod, o.label = r.label.empty() ? r.mod : r.label, o.gen = r.generation;
             if (b.flags & KILN_GATE_F_LIST) {  // a list row: its lists before and after, for the next save and a removal
                 OwnerRow& row = row_of_locked(W, c, o, kRowList);
+                row.flags = r.flags;
                 set_json(W, row.before_json, r.base_json);
                 set_json(W, row.after_json, r.last_json);
                 row.step = r.since, row.removal = r.removal, row.writes = 1, row.source = r.label.empty() ? r.mod : r.label;
@@ -3946,6 +3951,7 @@ struct Gate::Impl {
                 return false;
             }
             OwnerRow& row = row_of_locked(W, c, o, KILN_GATE_ONCE);
+            row.flags = r.flags;
             row.before = r.base, row.after = r.last, row.step = r.since, row.removal = r.removal, row.writes = 1;
             c.base = r.base, c.last = r.last, c.has_last = true, c.since = r.since;
             c.game_count = r.game_count, c.game_last = r.game_last, c.game_step = r.game_step;
@@ -5276,12 +5282,13 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 out.push_back(std::move(r));
             }
             for (const Impl::OwnerRow& row : c.rows) {
+                if (saved_only && (row.flags & KILN_GATE_SESSION)) continue;
                 if (row.kind == kRowList) {  // a list row: its lists (a binder without read_json has none: not saved)
                     if (row.after_json.empty()) continue;
                     Record r;
                     r.world_kind = world_kind, r.field = ck.field, r.key = c.gkey, r.registry = b.reg(), r.field_name = b.nm();
                     r.lock_id = lock_id, r.mod = row.mod, r.label = row.label, r.generation = row.gen, r.hold = false;
-                    r.removal = row.removal, r.base_json = row.before_json, r.last_json = row.after_json, r.since = row.step;
+                    r.flags = row.flags, r.removal = row.removal, r.base_json = row.before_json, r.last_json = row.after_json, r.since = row.step;
                     r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                     out.push_back(std::move(r));
                     continue;
@@ -5291,7 +5298,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 Record r;
                 r.world_kind = world_kind, r.field = ck.field, r.key = c.gkey, r.registry = b.reg(), r.field_name = b.nm();
                 r.lock_id = lock_id, r.mod = row.mod, r.label = row.label, r.generation = row.gen, r.hold = false;
-                r.removal = row.removal, r.base = row.before, r.last = row.after, r.since = row.step;
+                r.flags = row.flags, r.removal = row.removal, r.base = row.before, r.last = row.after, r.since = row.step;
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                 out.push_back(std::move(r));
             }

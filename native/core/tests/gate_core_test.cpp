@@ -936,6 +936,29 @@ void test_pending_notices_lists() {
     (void)ft;
 }
 
+void test_session_once_save() {
+    Fixture f;
+    const auto owner = f.mod("session");
+    auto w = wr(f.cr.field(0), Creatures::key(2), vi(222));
+    w.flags = KILN_GATE_SESSION;
+    uint64_t ticket = 0;
+    f.g->write(owner, &w, &ticket);
+    f.turn();
+    check(res(*f.g, ticket).outcome == KILN_GATE_APPLIED, "session ONCE applies in its world");
+    bool flagged = false;
+    f.g->for_each_record(0, false, [&](const auto& r) { flagged |= (r.flags & KILN_GATE_SESSION) != 0; });
+    check(flagged, "the live ONCE journal retains the session flag");
+    std::vector<kiln::gate::Record> saved;
+    f.g->for_each_record(0, true, [&](const auto& r) { saved.push_back(r); });
+    check(saved.empty(), "a session ONCE has no removal record in the world save");
+
+    f.g->world_stopping(0);
+    f.g->world_started(0, 2);
+    for (const auto& r : saved) f.g->remove_absent(r);
+    f.turn();
+    check(f.cr.get(2).health == 222, "an owner absent at restart cannot revert the previous session's write");
+}
+
 void test_persistence_seams() {
     Fixture f;
     f.g->set_mod_order(ks(R"([{"mod":"keep","gate":1,"state":"loaded"},{"mod":"broken","gate":1,"state":"failed"}])"));
@@ -1653,6 +1676,7 @@ int main() {
     test_sides();
     test_foreign_layered_actions_events();
     test_pending_notices_lists();
+    test_session_once_save();
     test_persistence_seams();
     test_report_json_and_misc();
     return finish("gate_core_test");
