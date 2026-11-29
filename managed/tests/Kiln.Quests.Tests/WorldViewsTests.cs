@@ -167,7 +167,7 @@ public sealed class WorldViewsTests : IDisposable
             new(0, 10.5, 20.25, 30.125), new(1, 40000.75, 5, 6, Loot: 0x77), new(2, 1, 2, 3, Ops: [(1, 0x9100, 0), (2, 0x9101, 1)], QueryId: 0x9002, QueryType: 3),
             new(3, 7, 8, 9, Loot: 0x78));
         AddChunk(4, [marker.Guid, boss.Guid], new(0, 100, 200, 300, QueryId: 0x9001), new(1, 33000.5, 1, 1));
-        for (var p = 1; p <= 3; p++) AddChunk(p, [plain.Guid], new(0, p, p, p));
+        for (var p = 1; p <= 3; p++) AddChunk(p, [plain.Guid], new WorldProgressTests.E(0, p, p, p));
         _views.Entries(ViewWorldData.ChunkView, Scene, $"{Scene}.p1", $"{Scene}.p2", $"{Scene}.p3", $"{Scene}.p4");
 
         var raw = new RawWorldData(_bytes);
