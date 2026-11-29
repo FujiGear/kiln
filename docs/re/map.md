@@ -130,14 +130,22 @@ runtime side (the language slot, `LanguageId` values).
   worldOffset float3 +0x18, orientationOffset Quaternion +0x24}}`. 769 of 804 have one: 531 a radius alone (12-290 m), 238
   three sizes (a box: Pike's Port 89.2 x 40 x 59.9, the capital Pikemead's Reach 175.7 x 84.3 x 200.7, read as half sizes),
   174 an offset (the label is not in the middle). `orientationOffset` is the identity in all but one. Answered here: the
-  investigation markers' radius (open question below) is this spawn value. The game's test of it (sphere or cylinder; the
-  box's frame) was not disassembled: Kiln reads a radius as a sphere and the sizes as a box turned as the placement.
+  investigation markers' radius (open question below) is this spawn value. The game's test of it (sphere or cylinder; a
+  box, an ellipsoid or a cylinder for three sizes; the box's frame) was not disassembled: Kiln reads a radius as a sphere
+  and the sizes as a box turned as the placement. The sizes are half sizes: so read, the capital's box holds the markers
+  of its four districts (harbor, slums, market, Highborn) and 235 of the 238 box labels stand inside their own box; read as
+  full sizes, only Highborn and 146 (lane review, 2026-11-29, over the 804 placements).
 - **The placement's turn** (`SceneEntityTransform.orientation0 | orientation1 << 16`, 32 bits) fits a "smallest three"
-  quaternion: the largest component's index in bits 31-30, the other three in order as signed 10-bit values over ±1/√2
-  (bits 29-20, 19-10, 9-0). Of the 144 packings tried (index high or low, signed or offset values, every order) this was
-  the one under which the most placements are a turn about the up axis alone (679 of 804; `(0, 49152)` the identity,
-  `(511, 16384)` 90°); 90 more (the elixir wells' labels, `(1023, 24584)`) decode as a half turn about a level axis, which
-  for their symmetric boxes changes only the sign of a 1-6 m offset. Not cross-checked against a rendered model.
+  quaternion: the largest component's index in bits 31-30, the other three in order (bits 29-20, 19-10, 9-0), each a
+  **sign bit (bit 9) and a 9-bit magnitude** over 1/√2. `(0, 49152)` is the identity, `(511, 16384)` 90° about the up axis.
+  Evidence (lane review, 2026-11-29): so read, all 804 placements are valid packings (the dropped component is the largest)
+  and 790 are a turn about the up axis alone, the other 14 tilted 1-23° (traversal caves, fog-well plants, dragon
+  skeletons: things on slopes); the packings hold a "-0" (`0x200`, a sign with no magnitude, as float noise gives) 267
+  times. The first reading here, two's complement (`-512..511`), made 106 placements invalid packings, read 90 (the elixir
+  wells' labels, `(1023, 24584)`: really a quarter turn the other way) as standing upside down, and gave every negative
+  component a wrong angle (98 boxes or offsets turned wrong); under it 2 dungeon markers (the Barber's night door, the
+  Blacksmith's soul) also fell outside their dungeon's box. The rotation is applied as a standard (Hamilton) quaternion;
+  its handedness was not cross-checked against a rendered model.
 - **The kind** is the marker type (`MapMarkerTypeId` = FNV-1a of `markerType`'s GUID bytes): the client's
   `MapMarkerRegistryResource` (no server has it; it is UI data) gives its icon, `sortingCategory` and `showLabel`. The places
   use 31 types; Kiln ships their ids (`PlaceTable.Types`): no icon and `showLabel` (5 types) = Region, `sortingCategory`
@@ -157,7 +165,7 @@ runtime side (the language slot, `LanguageId` values).
   link from a `LoreReading` to its journal category was not looked for (`JournalRegistryResource`).
 - Answered in 5b: the investigation (search area) markers' radius is the `triggerRanges` spawn value.
 - The game's own in-range test for a three-size trigger range (box, cylinder or ellipsoid) and whether its box turns with the
-  placement; the packing of `SceneEntityTransform.orientation0/1` beyond the statistics in 5b.
+  placement; the handedness of the `SceneEntityTransform.orientation0/1` turn (5b: its packing is settled by the data).
 
 ## 7. Runtime markers, waypoints and compass (dev.28; server 26430253 / client 26430625)
 

@@ -37,7 +37,9 @@ Kiln ships the ids of the types the places use. Static evidence: [docs/re/map.md
 The first look after you subscribe (or after a world load) only learns where everyone is, and so does a player's first
 look after a join; a player who leaves posts nothing. Server side.
 
-**Limits.** The space of a place is read from its trigger range; the game's own in-range test was not disassembled, so a
-place with three sizes is read as a box (half sizes, turned with the placement's packed orientation, which was decoded from
-statistics: docs/re/map.md 5b), and a radius as a sphere. Its edge can differ from the game's by a few metres. A biome is
-not a place: `Biomes.At` answers that.
+**Limits.** The space of a place is read from its trigger range; the game's own in-range test was not disassembled. A
+radius is read as a sphere. A place with three sizes (238 of them, the capital and most towns and lakes among them) is
+read as a box of those half sizes, turned as the placement is (both checked against the game's own data, docs/re/map.md
+5b, not against the game's test): if the game tests an ellipsoid or a cylinder there instead, the corners of a big box
+differ from the game's by tens of metres, while well inside and near the middle of each side the answer is the same. Treat
+`Contains` and `At` near the edge of a big place as approximate. A biome is not a place: `Biomes.At` answers that.

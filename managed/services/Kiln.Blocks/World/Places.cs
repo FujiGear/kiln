@@ -91,7 +91,9 @@ public sealed class Place
     public string DisplayNameIn(string? language) => DisplayNames.OfTag(NameTag, Places.Readable(DebugName), null, language).Name;
 
     /// <summary>The position is in the space the game counts as this place: within a sphere's radius of its middle, or
-    /// inside its box (turned as the placement is).</summary>
+    /// inside its box (its half sizes, turned as the placement is). Approximate near the edge of a big place: the game's own
+    /// in-range test was not found, and where it tests an ellipsoid or a cylinder a box's corners differ by tens of metres
+    /// (docs/kiln/services/places.md).</summary>
     public bool Contains(WorldPosition position)
     {
         if (!double.IsFinite(position.X) || !double.IsFinite(position.Y) || !double.IsFinite(position.Z)) return false;
@@ -201,18 +203,30 @@ public static class Places
             if (_table is not null) return _table;
             var now = Environment.TickCount64;
             if (_why is not null && now < _retryAt) return null;
-            _retryAt = now + 10_000;  // a failed read is tried again after 10 s, not at every call
+            _retryAt = now + 10_000;  // data that is not there yet is tried again after 10 s, not at every call
             try
             {
                 var chunk = Read(new AssetKey(WorldGuid, PlaceTable.ChunkType, GlobalChunkPart));
                 var scene = Read(new AssetKey(WorldGuid, PlaceTable.SceneType));
                 if (chunk is null) _why = "the world's global chunk is not loaded here (no resource 509feadb… part 1600 of keen::SceneEntityChunkResource)";
                 else if (PlaceTable.Parse(chunk, scene, g => Read(new AssetKey(g, PlaceTable.TemplateType)), out var t, out var problem)) _table = t;
-                else _why = "the game's world data is not the shape this Kiln reads: " + problem;
+                else
+                {
+                    // the bytes were there and have another shape (another game build): they will not change in this
+                    // process, so they are never parsed again (PlaceChangedEvent's watch asks on the tick thread)
+                    _why = "the game's world data is not the shape this Kiln reads: " + problem;
+                    if (problem != PlaceTable.TemplatesNotLoaded) _retryAt = long.MaxValue;
+                }
             }
             catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException or DllNotFoundException)
             {
                 _why = "kiln.assets cannot read resources here: " + e.Message;
+            }
+            catch (Exception e)
+            {
+                // a layout the reader does not expect at all: the capability is off with it, never a crash
+                _why = $"the game's world data could not be read ({e.GetType().Name}: {e.Message})";
+                _retryAt = long.MaxValue;
             }
             if (_table is not null)
             {
@@ -320,6 +334,9 @@ internal sealed class PlaceTable
 
     public required IReadOnlyList<Place> All { get; init; }
 
+    /// <summary>Parse's problem when none of the chunk's templates could be read: not loaded yet, tried again later.</summary>
+    internal const string TemplatesNotLoaded = "none of its templates could be read (not loaded yet)";
+
     internal sealed record Template(string Name, bool Location, uint NameTag, uint MarkerType, uint LocaTag);
 
     internal static uint Fnv(ReadOnlySpan<byte> b)
@@ -380,8 +397,10 @@ internal sealed class PlaceTable
     }
 
     /// <summary>The placement's packed orientation (orientation0 | orientation1 &lt;&lt; 16): the index of the largest
-    /// component in the top two bits, then the other three in order as signed 10-bit values over ±1/√2 (bits 29-20, 19-10,
-    /// 9-0). Static: 679 of the 804 places decode to a turn about the up axis alone, as map labels are placed.</summary>
+    /// component in the top two bits, then the other three in order (bits 29-20, 19-10, 9-0), each a sign bit (bit 9) and a
+    /// 9-bit magnitude over 1/√2. Static (docs/re/map.md 5b): so read, all 804 placements are valid packings (the dropped
+    /// component the largest) and 790 a turn about the up axis alone, the rest tilted at most 23°; the packings hold a "-0"
+    /// (0x200) 267 times. Read as two's complement, 106 would not be valid packings and 90 would stand upside down.</summary>
     internal static (double X, double Y, double Z, double W) Orientation(uint v)
     {
         var largest = (int)(v >> 30);
@@ -389,7 +408,8 @@ internal sealed class PlaceTable
         for (var k = 0; k < 3; k++)
         {
             var raw = (int)((v >> (20 - 10 * k)) & 0x3ff);
-            c[k] = (raw >= 512 ? raw - 1024 : raw) / 511.0 * 0.70710678118654752;
+            var magnitude = raw & 0x1ff;
+            c[k] = ((raw & 0x200) != 0 ? -magnitude : magnitude) / 511.0 * 0.70710678118654752;
         }
         Span<double> q = stackalloc double[4];
         var j = 0;
@@ -421,6 +441,7 @@ internal sealed class PlaceTable
         if (eN == 0 || tN == 0) return Fail("no entities", out problem);
         var templates = new Template?[tN];
         var read = new bool[tN];
+        var found = false;
         var places = new List<Place>();
         for (var i = 0; i < eN; i++)
         {
@@ -431,6 +452,7 @@ internal sealed class PlaceTable
             {
                 read[ti] = true;
                 var bytes = template(new Guid(chunk.Slice(tAt + 16 * ti, 16)));
+                found |= bytes is not null;
                 templates[ti] = bytes is null ? null : ReadTemplate(bytes);
             }
             if (templates[ti] is not { Location: true } t) continue;
@@ -459,6 +481,8 @@ internal sealed class PlaceTable
             places.Add(new Place(kc.Kind, kc.Category, t.Name, nameTag, pos, center, box ? Place.Shape.Box : Place.Shape.Sphere,
                 r1, box ? r2 : r1, box ? r3 : r1, q));
         }
+        // none of the templates there: not loaded yet (never a table of the big dungeons' boxes alone)
+        if (!found) return Fail(TemplatesNotLoaded, out problem);
         // the big dungeons' boxes (along the world's axes)
         if (scene.Length > 0 && BlobArray(scene, PlayableAreas, AreaSize, out var aAt, out var aN))
             for (var i = 0; i < aN; i++)
@@ -473,7 +497,7 @@ internal sealed class PlaceTable
                     (hi.X - lo.X) / 2, (hi.Y - lo.Y) / 2, (hi.Z - lo.Z) / 2, (0, 0, 0, 1), axis: true));
             }
         if (places.Count == 0) return Fail("no named place in the world's global chunk", out problem);
-        table = new PlaceTable { All = places };
+        table = new PlaceTable { All = places.AsReadOnly() };  // shared by every mod: never a list one could change
         return true;
     }
 
