@@ -85,6 +85,11 @@ test("typing narrows the list and offers the text as a raw id; a list that is cu
   const server = html({ defaultOpen: true, defaultText: "w", ranked: true, minChars: 2, options: [] });
   expect(server).toContain("Type 2 letters or more to search.");
   expect(html({ defaultOpen: true, defaultText: "wo", ranked: true, minChars: 2, options: [], loading: true })).toContain("Searching…");
+  // where a raw id has a shape (a SteamID64, an item number), a text that is not one is not offered as one: Enter or
+  // that row would have dropped what was typed without a word
+  const steam = (s: string) => (/^\d{17}$/.test(s.trim()) ? s.trim() : null);
+  expect(html({ defaultOpen: true, defaultText: "7656119", normalizeRaw: steam })).not.toContain("as typed");
+  expect(html({ defaultOpen: true, defaultText: "76561190000000001", normalizeRaw: steam })).toContain("Use “76561190000000001” as typed");
 });
 
 test("advanced: every picker has the raw-id box one click away, and the way back", () => {

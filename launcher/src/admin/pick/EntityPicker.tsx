@@ -88,7 +88,9 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const exact = !!typed && flat.some((o) => o.id.toLowerCase() === typed.toLowerCase() || fold(o.name) === fold(typed));
   // the raw-id row waits for a server search to answer (else it is the only row for a moment, and a click meant for a
   // hit takes the text instead)
-  const offerTyped = !!typed && !exact && !tooShort && !(p.ranked && p.loading);
+  // a raw id this picker takes (a SteamID64 picker: 17 digits; an item picker: a number)
+  const typedRaw = typed ? (p.normalizeRaw ? p.normalizeRaw(typed) : typed) : null;
+  const offerTyped = !!typed && !exact && !tooShort && !(p.ranked && p.loading) && typedRaw !== null;
   const count = flat.length + (offerTyped ? 1 : 0);
 
   // keep the highlighted row in view
@@ -100,7 +102,9 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
   const pick = (o: PickOption<T>) => { p.onChange(o.id, o); done(); };
   const takeRaw = (s: string) => {
     const v = p.normalizeRaw ? p.normalizeRaw(s) : s.trim();
-    if (v !== null && v !== p.value) p.onChange(v);
+    // not an id here: the text stays for the admin to finish or fix (Enter used to drop it without a word)
+    if (v === null) return;
+    if (v !== p.value) p.onChange(v);
     done();
   };
   const leave = () => {
