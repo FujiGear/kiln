@@ -34,6 +34,10 @@ public abstract class CancelableEvent : KilnEvent
     /// <summary>Who canceled it: the id of the mod whose handler set <see cref="Canceled"/> ("kiln" for Kiln's own
     /// handlers); null while it is not canceled or when the poster canceled it before posting.</summary>
     public string? CanceledBy { get; internal set; }
+
+    // The Gate (dev.32, lane G10's review): the owner of the mod whose handler set Canceled (0: Kiln's own handler, or not
+    // canceled), so services count a cancel for the mod that made it however it made it (Cancel(), the setter)
+    internal ulong CanceledByOwner { get; set; }
 }
 
 /// <summary>Outcome of an event that asks for a decision (Forge's <c>Event.Result</c>).</summary>
@@ -416,7 +420,10 @@ public static class Events
                 var ticks = Stopwatch.GetTimestamp() - start;
                 RecordCall(sub, ticks);
                 if (cancelable != null && cancelable.Canceled != wasCanceled)
+                {
                     cancelable.CanceledBy = cancelable.Canceled ? sub.Owner : null;
+                    cancelable.CanceledByOwner = cancelable.Canceled ? mod?.Owner ?? 0 : 0;
+                }
             }
         }
         finally
