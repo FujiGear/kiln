@@ -24,3 +24,19 @@ override Kiln.NoticeResult.Equals(object? obj) -> bool
 override Kiln.NoticeResult.GetHashCode() -> int
 static Kiln.NoticeResult.operator !=(Kiln.NoticeResult? left, Kiln.NoticeResult? right) -> bool
 static Kiln.NoticeResult.operator ==(Kiln.NoticeResult? left, Kiln.NoticeResult? right) -> bool
+Kiln.BaseEnteredEvent
+Kiln.BaseEnteredEvent.Base.get -> Kiln.BaseId
+Kiln.BaseEnteredEvent.From.get -> Kiln.BaseId
+Kiln.BaseEnteredEvent.Player.get -> Kiln.EntityId
+Kiln.BaseEnteredEvent.Position.get -> Kiln.WorldPosition
+Kiln.BaseLeaveReason
+Kiln.BaseLeaveReason.BaseChanged = 2 -> Kiln.BaseLeaveReason
+Kiln.BaseLeaveReason.Moved = 0 -> Kiln.BaseLeaveReason
+Kiln.BaseLeaveReason.PlayerLeft = 1 -> Kiln.BaseLeaveReason
+Kiln.BaseLeftEvent
+Kiln.BaseLeftEvent.Base.get -> Kiln.BaseId
+Kiln.BaseLeftEvent.Player.get -> Kiln.EntityId
+Kiln.BaseLeftEvent.Reason.get -> Kiln.BaseLeaveReason
+Kiln.BaseLeftEvent.To.get -> Kiln.BaseId
+override Kiln.BaseEnteredEvent.ToString() -> string!
+override Kiln.BaseLeftEvent.ToString() -> string!
