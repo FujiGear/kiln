@@ -646,9 +646,6 @@ void warm_on_request(const std::string& dir) {
     plain.warm();
     check(plain.read(2, "items", "game:plank", "maxStack", &value) == KILN_OK && value == "20", "without a worker the first use prepares as before");
 }
-// review of J1b: the view service asks for a warm once, at its first call after the stage (phase start). A first call that lands
-// in the live handoff (the installer copying the runner's maps, right after phase start) must still get the base prepared on the
-// worker: warm() declined there, and nothing asked again, so the first stable read decoded on its caller's thread after all.
 // base3 (J1b x G2): a data-only start (G2) keeps its edits for its first use, which composes them over the whole base. The warm the
 // view service asks for (J1b, P106) declined there ("a start with edits"), so the first registry read of such a start decoded the
 // whole base on its caller's thread (the tick) after all; it prepares that base, with the start's edits, on Kiln's worker.
@@ -690,6 +687,9 @@ void data_only_start_warms_on_request(const std::string& dir) {
     check(runner.read(2, "items", "game:material_t1_wood_logs", "maxStack", &mapped) == KILN_OK && mapped == "10",
           "and a field the start's edits never read is there (the whole base): " + mapped);
 }
+// review of J1b: the view service asks for a warm once, at its first call after the stage (phase start). A first call that lands
+// in the live handoff (the installer copying the runner's maps, right after phase start) must still get the base prepared on the
+// worker: warm() declined there, and nothing asked again, so the first stable read decoded on its caller's thread after all.
 void warm_during_the_live_handoff(const std::string& dir) {
     TreeView view = world(); Files files = warm_id_table(dir);
     auto env = env_of(&view, &files, dir, &no_sections);
