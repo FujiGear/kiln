@@ -66,6 +66,7 @@ internal static class CombatStartup
         // action speed (since 0.2.0-dev.31.30): its rows, and the kiln:speed channel, so a joined client receives the
         // server's rates even when none of its mods touched Kiln.ActionSpeed
         SpeedCaps.Rows.Ensure();
+        HostilityCaps.Rows.Ensure();  // player against player (since 0.2.0-dev.31.33): combat.pvp, combat.pvp.masks
         try
         {
             ActionSpeedRelay.Start();
