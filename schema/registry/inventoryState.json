@@ -96,8 +96,7 @@
         "requested": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "take": {
       "doc": "Takes items out of the holder's inventories through the game's own transaction (all or nothing).",
@@ -127,8 +126,7 @@
         "requested": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "move": {
       "doc": "Moves a stack from one of the holder's slots into another holder (or one of its slots), keeping the item's own state, checked: the slot must still hold the item.",
@@ -172,8 +170,7 @@
         "moved": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "equip": {
       "doc": "Puts on an item a player has, through the game's own equip (the holder is the player).",

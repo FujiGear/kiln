@@ -23,8 +23,7 @@
       "cadence": "step",
       "replicates": "game",
       "doc": "The character level. A write sets it the way the game's admin command does (experience into the level 0), with the experience the level needs.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "now"
     },
     "experience": {
@@ -34,8 +33,7 @@
       "ops": "number",
       "replicates": "game",
       "doc": "Experience into the current level. At or above what the level needs, the game levels the character up in its next step.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "now"
     },
     "experienceNeeded": {
@@ -236,7 +234,8 @@
           "cadence": "step",
           "save": "session",
           "doc": "The character flies (CHARACTER_FLIGHT).",
-          "joinedClient": "serverOnly"
+          "joinedClient": "serverOnly",
+          "state": "proven"
         },
         "noclip": {
           "type": "bool",
@@ -411,8 +410,7 @@
         "experience": "int"
       },
       "pending": true,
-      "state": "unproven",
-      "reason": "no lab proof of this action on this game build yet"
+      "state": "proven"
     },
     "giveSkillPoints": {
       "doc": "Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has).",

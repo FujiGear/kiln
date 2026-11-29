@@ -23,8 +23,7 @@
       "cadence": "step",
       "replicates": "game",
       "doc": "Current durability. A write wears or restores the item through the game's own durability path (0 breaks it). Never above durabilityMax.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "now"
     },
     "durabilityMax": {
@@ -34,8 +33,7 @@
       "ops": "number",
       "replicates": "game",
       "doc": "Max durability, current kept at the same share of it. The game computes max again after a save load: a mod that wants it across restarts holds it or writes it again.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "now"
     },
     "level": {
@@ -56,8 +54,7 @@
       "ops": "set",
       "replicates": "game",
       "doc": "0 Common .. 4 Legendary (the item's enhancement slots: rarity + 1). Lower than the unlocked enhancements: those come down with it.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "now"
     },
     "enhancements": {
@@ -78,8 +75,7 @@
       "ops": "number",
       "save": "session",
       "doc": "x the damage the item's impacts deal (1 = its own power), applied where the game computes it; nothing of the item's saved state changes. Server world; the game's tooltip shows the type's number.",
-      "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet",
+      "state": "proven",
       "joinedClient": "serverOnly"
     },
     "armourScale": {

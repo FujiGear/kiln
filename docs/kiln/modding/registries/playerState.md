@@ -9,8 +9,8 @@ One character's live values while it plays on this server: its progression (leve
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|
-| `level` | int 1..1000 | pin, min, max | step | world | replicated by game; unproven: writes refused (no lab proof of this field on this game build yet); The character level. A write sets it the way the game's admin command does (experience into the level 0), with the experience the level needs. |
-| `experience` | int 0..100000000 | - | - | world | replicated by game; unproven: writes refused (no lab proof of this field on this game build yet); Experience into the current level. At or above what the level needs, the game levels the character up in its next step. |
+| `level` | int 1..1000 | pin, min, max | step | world | replicated by game; The character level. A write sets it the way the game's admin command does (experience into the level 0), with the experience the level needs. |
+| `experience` | int 0..100000000 | - | - | world | replicated by game; Experience into the current level. At or above what the level needs, the game levels the character up in its next step. |
 | `experienceNeeded` | int 0..100000000 | - | - | world | read-only; unproven: writes refused (no lab proof of this field on this game build yet); What the current level needs for the next one (0 until the game has set it). |
 | `skillPoints` | int -100000..100000 | - | - | world | read-only; unproven: writes refused (no lab proof of this field on this game build yet); Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login). |
 | `skillPointsTotal` | int 0..100000 | - | - | world | read-only; unproven: writes refused (no lab proof of this field on this game build yet); Skill points from the level and from skill-point knowledge. |
@@ -28,7 +28,7 @@ One character's live values while it plays on this server: its progression (leve
 | `rules.glideSteer` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); The glider's pitch is steered (GLIDE_STEER). |
 | `rules.freeCrafting` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Crafting pays nothing (FREE_CRAFTING). |
 | `rules.keepConsumables` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES). |
-| `rules.flight` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); The character flies (CHARACTER_FLIGHT). |
+| `rules.flight` | bool | pin | step | session | The character flies (CHARACTER_FLIGHT). |
 | `rules.noclip` | bool | pin | step | session | unproven: writes refused (no lab proof of this field on this game build yet); The character moves through terrain, blocks and props (NOCLIP). |
 | `rules.buildCost` | float 0..100 | pin, min, max | step | session | unproven: writes refused (no lab proof of this field on this game build yet); x what placing takes (1 = the game's; 0 = free). |
 | `rules.buildRefund` | float 0..100 | pin, min, max | step | session | unproven: writes refused (no lab proof of this field on this game build yet); x what dismantling gives back (1 = the game's). |
@@ -41,7 +41,7 @@ One character's live values while it plays on this server: its progression (leve
 
 | Action | Arguments | What it does |
 |---|---|---|
-| `addExperience` | `amount` (int, 1..100000000), `source` (int, optional, 0..6) | Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. Receipt: `level` (int), `experience` (int). Pending first: the game finishes it in a later step. Unproven: refused (no lab proof of this action on this game build yet). |
+| `addExperience` | `amount` (int, 1..100000000), `source` (int, optional, 0..6) | Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. Receipt: `level` (int), `experience` (int). Pending first: the game finishes it in a later step. |
 | `giveSkillPoints` | `points` (int, 1..1000) | Gives skill points as the game's own skill-point knowledge (+1 each, as many as the game has). Receipt: `given` (int). Pending first: the game finishes it in a later step. Unproven: refused (no lab proof of this action on this game build yet). |
 | `respec` | - | Every skill node back, free, as the game's own reset at login. Receipt: `nodes` (int). Pending first: the game finishes it in a later step. Unproven: refused (no lab proof of this action on this game build yet). |
 | `unlock` | `node` (int, 1..4294967295), `force` (bool, optional) | Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. Receipt: `nodes` (int), `skillPoints` (int). Pending first: the game finishes it in a later step. Unproven: refused (no lab proof of this action on this game build yet). |
