@@ -226,6 +226,85 @@ public sealed class WorldViewsTests : IDisposable
         Assert.Single(WorldCatalogBuilder.BossPlacers([views]));   // the boss list finds it, as from the bytes
     }
 
+    // fix-views-perf: INT3b's lab read the bosses in 31.6 s on the views route (0.33 s on the byte reader), one kiln.registry.view
+    // call per field (~110k). A world the server's size (12,269 templates, a scene of 1,601 chunk parts) gives the byte reader's
+    // records through the views in a few thousand calls: the GUID map one, the templates 2,048 a call, a chunk part one (two when it
+    // has spawn components the index reads).
+    [Fact]
+    public void A_world_the_size_of_the_servers_reads_through_the_views_in_batches_with_the_byte_readers_records()
+    {
+        const int templates = 12269, parts = 1601;
+        var all = new List<T>(templates);
+        for (var i = 0; i < templates; i++)
+        {
+            var g = new Guid(i, 0x77, 0x77, 1, 2, 3, 4, 5, 6, 7, 8);
+            all.Add((i % 97) switch
+            {
+                0 => new T($"Enemy_Bench_Boss_{i}", g, BarSeed: (uint)i + 1, Kill: (false, 0x4000u + (uint)i)),
+                1 => new T($"Spawnpoint_Bench_{i}", g, Spawns: all[i - 1].Guid),
+                2 => new T($"Random_Bench_{i}", g, Random: [all[i - 2].Guid, Guid.NewGuid()]),
+                3 => new T($"LootChest_Bench_{i}", g, Marker: true, Extra: ["RandomLootContainer", "InventoryEmptyState"]),
+                _ => new T($"Props_Bench_{i}", g),
+            });
+        }
+        foreach (var t in all) _ids[t.Guid] = t.Id;
+        foreach (var t in all) AddTemplate(t);
+        var names = new List<string>(parts);
+        for (var p = 0; p < parts; p++)
+        {
+            var ts = new[] { all[p * 7 % templates].Guid, all[p % 97 == 0 ? p : 0].Guid, all[(p * 13 + 1) % templates].Guid };
+            AddChunk(p, ts, new(0, p, 1, 2), new(1, 3, p, 4, Ops: p % 3 == 0 ? [(2, 0x9000u + (uint)p, 0)] : null, QueryId: p % 5 == 0 ? 0x8000u + (uint)p : 0),
+                new(2, 5, 6, p, Loot: p % 2 == 0 ? (uint)p + 1 : 0), new(0, 7, 8, 9));
+            names.Add(p == 0 ? Scene : $"{Scene}.p{p}");
+        }
+        _views.Entries(ViewWorldData.ChunkView, [.. names]);
+        IWorldData raw = new RawWorldData(_bytes), views = new ViewWorldData(_bytes);   // as the index reads them
+        _views.Asked = 0;
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var vt = views.Templates(views.Templates().ToList());
+        var placers = WorldCatalogBuilder.BossPlacers(vt.Values.OfType<TemplateData>());
+        var vs = views.Scene()!;
+        var vc = Enumerable.Range(0, parts).Select(p => views.Chunk(vs, p, false, placers.ContainsKey, false)).ToList();
+        var viewsTime = clock.Elapsed;
+        var asked = _views.Asked;
+        clock.Restart();
+        var rt = raw.Templates(raw.Templates().ToList());
+        var rs = raw.Scene()!;
+        var rc = Enumerable.Range(0, parts).Select(p => raw.Chunk(rs, p, false, placers.ContainsKey, false)).ToList();
+        var rawTime = clock.Elapsed;
+        TestContext.Current.TestOutputHelper?.WriteLine($"views {viewsTime.TotalMilliseconds:0} ms in {asked} calls (the fake's), bytes {rawTime.TotalMilliseconds:0} ms");
+
+        Assert.Equal(templates, vt.Count);
+        foreach (var t in all) Assert.Equal(Text(rt[t.Guid]), Text(vt[t.Guid]));
+        Assert.True(placers.Count > 200);
+        Assert.Equal((rs.Width, rs.Global), (vs.Width, vs.Global));
+        for (var p = 0; p < parts; p++) Assert.Equal(rc[p].Placements.Select(Text), vc[p].Placements.Select(Text));
+        Assert.Contains(vc, c => c.Placements.Any(x => x.Triggers.Count > 0));
+        Assert.Contains(vc, c => c.Placements.Any(x => x.Query is not null));
+        // 1 GUID map + 6 template pages + 1 scene listing + at most 2 a chunk part (one field a call: ~118k)
+        Assert.InRange(asked, 1, 1 + 6 + 1 + 2 * parts);
+    }
+
+    [Fact]
+    public void A_spawn_component_the_view_cannot_read_is_left_out_on_its_own()
+    {
+        // fix-views-perf: the components are read one by one (the whole list's read failed with one element the view cannot read, so
+        // every component of the chunk was lost)
+        var plain = new T("Props_Lone", Guid.NewGuid());
+        _ids[plain.Guid] = plain.Id;
+        AddTemplate(plain);
+        AddChunk(0, [plain.Guid], new(0, 1, 2, 3, Ops: [(2, 0x9100, 0)]), new(0, 4, 5, 6, QueryId: 0x9200));
+        _views.Entries(ViewWorldData.ChunkView, Scene);
+        _views.Refuse(ViewWorldData.ChunkView, Scene, "spawnData.components[0]", RegistryReads.Unavailable,
+            "sceneEntityChunk[game:x].spawnData.components[0]: the game holds a value Kiln has no name for on this build");
+        var views = new ViewWorldData(_bytes);
+        var placements = views.Chunk(views.Scene()!, 0, false, null, false).Placements;
+        var query = Assert.Single(placements);   // the trigger's component did not read; the query's did
+        Assert.Equal(1, query.Index);
+        Assert.Equal(0x9200u, query.Query!.Value.Id);
+    }
+
     [Fact]
     public void Without_a_registry_the_index_takes_the_labelled_byte_route_and_a_server_with_open_views_the_views()
     {
