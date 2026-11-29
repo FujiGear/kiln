@@ -327,6 +327,33 @@ public sealed class WorldViewsTests : IDisposable
     }
 
     [Fact]
+    public void The_template_map_takes_each_templates_part_0_and_leaves_out_a_guid_without_one()
+    {
+        // Codex R2-10: the GUID map took each GUID's first row of the view's every entry: a template whose other part the view
+        // lists first was read through that part, and its part 0's id (the one references name) resolved to nothing; a GUID with
+        // no part 0 was a template. The map is kiln.assets' part 0 template keys again, each the entry the view's guid: names.
+        var multi = new T("Enemy_Parts", Guid.NewGuid(), BarSeed: 5);
+        var spawner = new T("Spawnpoint_Parts", Guid.NewGuid(), Spawns: multi.Guid);
+        foreach (var t in new[] { multi, spawner }) _ids[t.Guid] = t.Id;
+        AddTemplate(multi);
+        AddTemplate(spawner);
+        var partOnly = Guid.NewGuid();
+        var v = ViewWorldData.TemplateView;
+        _bytes.Data[(multi.Guid, GameLayout.TemplateType, 1)] = WorldProgressTests.Template("Enemy_Parts");
+        _bytes.Data[(partOnly, GameLayout.TemplateType, 1)] = WorldProgressTests.Template("Parts_Only");
+        _views.Named(v, $"guid:{multi.Guid}", multi.Id, multi.Id + ".p1").Named(v, $"guid:{partOnly}", "game:parts_only.p1")
+              .Entries(v, multi.Id + ".p1", multi.Id, spawner.Id, "game:parts_only.p1")
+              .Value(v, multi.Id + ".p1", "name", "Enemy_Parts").Value(v, "game:parts_only.p1", "name", "Parts_Only");
+        var raw = new RawWorldData(_bytes);
+        var views = new ViewWorldData(_bytes);
+
+        Assert.Equal(raw.Templates().Order(), views.Templates().Order());   // the two with a part 0
+        Assert.Equal(Text(raw.Template(multi.Guid)), Text(views.Template(multi.Guid)));   // its part 0: the boss
+        Assert.Equal([multi.Guid], views.Template(spawner.Guid)!.Spawns);   // the reference by part 0's id
+        Assert.Null(views.Template(partOnly));
+    }
+
+    [Fact]
     public void Without_a_registry_the_index_takes_the_labelled_byte_route_and_a_server_with_open_views_the_views()
     {
         Assert.True(ViewWorldData.Open(out _, out var registry) is false && registry);   // a registry whose views have no query db yet
