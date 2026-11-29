@@ -182,5 +182,8 @@ public static class ItemEditsScenarios
         var final = PackJson(s)["registry"]!["final"]!.AsArray();
         Assert.Equal(2, final.Count);
         Assert.True(s.K.HasLog("was missing or different from the kept edits"), s.K.DumpLogs());
+        // this start's registry stage never read that pack: removing the edit leaves nothing waiting for a restart
+        var rm = s.Ok("item_edits_remove", new JsonObject { ["item"] = Logs, ["field"] = "maxStack" });
+        Assert.False(rm["untilRestart"]!.GetValue<bool>(), rm.ToJsonString());
     }
 }

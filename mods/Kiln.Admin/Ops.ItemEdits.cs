@@ -48,6 +48,8 @@ internal static partial class Ops
     private static RegistryEdits _edits = new();
     private static readonly Dictionary<(string Item, string Field), IDisposable> LiveEdits = [];  // RegistryChange handles
     private static IDisposable? _skillCostRule;  // Kiln.Rules' RuleSet for everyone
+    // the item fields this start's registry stage read from the pack: their values stay until the next start
+    private static readonly HashSet<(string Item, string Field)> StartEdits = [];
     private static Logger? _editsLog;
 
     internal static bool RegisterItemEditsSafe(Bridge bridge, Logger log)
@@ -68,9 +70,11 @@ internal static partial class Ops
     {
         _editsLog = log;
         LiveEdits.Clear();
+        StartEdits.Clear();
         _skillCostRule = null;
         _edits = LoadEdits(log);
-        SyncPack(log, atLoad: true);
+        // a pack that was there as the kept edits say is the one the start read
+        if (SyncPack(log, atLoad: true)) foreach (var i in _edits.Items) StartEdits.Add((i.Item, i.Field));
         ApplySkillCost(log);
 
         // {} -> [{item, field, value, applies}]
@@ -108,8 +112,10 @@ internal static partial class Ops
             return new JsonObject
             {
                 ["removed"] = true, ["item"] = item, ["field"] = field, ["applies"] = AppliesName(spec.Applies),
-                // a start-time value stays until the next start (the registry stage read the pack then)
-                ["live"] = live, ["edits"] = ItemEditsJson(),
+                // a start-time value stays until the next start (the registry stage read the pack then): a live revert
+                // goes back to it, not to the game's value
+                ["live"] = live, ["untilRestart"] = spec.Applies == RegistryApplies.Restart || StartEdits.Contains((item, field)),
+                ["edits"] = ItemEditsJson(),
             };
         });
         // {item?} -> the items registry's editable single-value fields [{field, type, applies, min, max, values?, unit?}]
@@ -202,9 +208,10 @@ internal static partial class Ops
 
     // Writes (or removes) the pack. At load, a pack that differs from the kept edits (a Kiln update replaced this folder)
     // is written again, and its now / world-load fields are applied live; its restart fields wait for the next start.
-    private static void SyncPack(Logger? log, bool atLoad)
+    // True when the pack on disk already was the kept edits (at load: the one this start's registry stage read).
+    private static bool SyncPack(Logger? log, bool atLoad)
     {
-        if (ModDirectory.Length == 0) return;
+        if (ModDirectory.Length == 0) return false;
         var path = Path.Combine(ModDirectory, "content", RegistryEditsPack);
         var empty = _edits.Items.Count == 0 && _edits.LevelCap is null && _edits.SkillPointsPerLevel is null;
         try
@@ -212,14 +219,14 @@ internal static partial class Ops
             if (empty)
             {
                 if (File.Exists(path)) File.Delete(path);
-                return;
+                return false;
             }
             var text = "// Written by Kiln.Admin from kiln/data/kiln-admin/registry-edits.json (item edits and progression rules).\n" +
                        "// Edit them in the admin panel; changes made here are overwritten.\n" + PackOf(_edits).ToJsonString(EditsJson);
-            if (File.Exists(path) && File.ReadAllText(path) == text) return;
+            if (File.Exists(path) && File.ReadAllText(path) == text) return true;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             Bridge.WriteAtomic(path, text);
-            if (!atLoad) return;
+            if (!atLoad) return false;
             log?.Warn($"{path} was missing or different from the kept edits (a Kiln update?): written again; " +
                       "item fields that apply now or at world load are applied now, the level cap, skill points and other restart fields at the next start");
             foreach (var i in _edits.Items)
@@ -230,6 +237,7 @@ internal static partial class Ops
         {
             log?.Warn($"{path}: {e.Message}; the kept edits apply at the next start only once it can be written");
         }
+        return false;
     }
 
     // ------------------------------------------------------------------------------------------------ fields -----

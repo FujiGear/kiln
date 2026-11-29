@@ -33,6 +33,15 @@ interface SetResult {
   edits: ItemEdit[];
 }
 
+/** item_edits_remove: `live` is the revert of a live change made since the start (null: none); `untilRestart`: the value
+ * this start read stays until the next start (a restart field, or an edit the start's registry stage read). */
+interface RemoveResult {
+  applies: ItemEditField["applies"];
+  live: { reverted: boolean; reason?: string | null } | null;
+  untilRestart: boolean;
+  edits: ItemEdit[];
+}
+
 export function AppliesBadge({ applies }: { applies: ItemEditField["applies"] }) {
   const t = useT();
   return <Badge tone={applies === "restart" ? "warn" : "idle"}>{t(`admin.itemEdits.applies.${applies}`)}</Badge>;
@@ -44,7 +53,7 @@ export function ItemEditsPanel({ item }: { item?: string }) {
   const fields = useAdminQuery<ItemEditField[]>("item_edit_fields", {}, { enabled: has, staleTime: 600_000 });
   const list = useAdminQuery<ItemEdit[]>("item_edits_list", {}, { enabled: has });
   const set = useAdminCall<SetResult, { item: string; field: string; value: number | boolean | string }>("item_edits_set", { invalidates: ["item_edits_list"] });
-  const remove = useAdminCall<SetResult, { item: string; field: string }>("item_edits_remove", { invalidates: ["item_edits_list"] });
+  const remove = useAdminCall<RemoveResult, { item: string; field: string }>("item_edits_remove", { invalidates: ["item_edits_list"] });
   const [id, setId] = useState(item ?? "");
   const [field, setField] = useState("");
   const [value, setValue] = useState<number | boolean | string | null>(null);
@@ -89,7 +98,7 @@ export function ItemEditsPanel({ item }: { item?: string }) {
           { key: "a", header: t("admin.itemEdits.when"), render: (r) => <AppliesBadge applies={r.applies} /> },
           { key: "x", header: "", width: "96px", render: (r) => (
             <Button size="s" variant="ghost" disabled={remove.isPending}
-              onClick={() => remove.mutate({ item: r.item, field: r.field }, { onSuccess: () => toastOk(t("admin.itemEdits.reverted"), r.applies === "now" ? undefined : t("admin.itemEdits.revertRestart")), onError: (e) => toastError(e) })}>
+              onClick={() => remove.mutate({ item: r.item, field: r.field }, { onSuccess: (res) => toastOk(t("admin.itemEdits.reverted"), res.live?.reverted && !res.untilRestart ? undefined : t("admin.itemEdits.revertRestart")), onError: (e) => toastError(e) })}>
               {t("admin.itemEdits.revert")}
             </Button>
           ) },
