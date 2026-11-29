@@ -333,6 +333,11 @@ struct Gate::Impl {
     Env& env;
     Config& cfg;
     Impl(Env& e, Config& c) : env(e), cfg(c) {}
+    // this Gate among the process's (raw_read's per-thread batches name the Gate they count for), and its revokes so far
+    // (a batch begun before a revoke settles before its next read, so a revoked owner's read is REVOKED as before)
+    static inline std::atomic<uint64_t> next_id{0};
+    const uint64_t id = ++next_id;
+    std::atomic<uint64_t> revokes{0};
 
     // ---- kinds and fields ----
     struct FieldInfo {
@@ -3781,6 +3786,7 @@ struct Gate::Impl {
                 it->second.revoked = true;
                 subs_to_revoke = it->second.subs;
             }
+            revokes.fetch_add(1, std::memory_order_release);
         }
         std::vector<Kind*> retiring_kinds;
         {
@@ -4565,16 +4571,58 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
     uint32_t wk = KILN_WORLD_SERVER;
     for (uint32_t k = 0; k < KILN_WORLD_KINDS; ++k)
         if (env_.on_world_thread(env_.user, k)) { wk = k; break; }
+    // fix-step-perf: with the soft budget (the default) a thread counts an owner's reads itself and settles them under the
+    // owner lock once in kReadBatch reads, at another owner, world or step, and after a revoke. An old mod's mid hooks read
+    // game data on the job threads some 13,000 times a second; one lock per read made those threads queue on it. The strict
+    // budget keeps the lock per read (it refuses the read past the budget). What a thread has not settled yet (the reads of
+    // its current owner and step, at most kReadBatch) is missing from the owner's count until it does, and is lost if the
+    // thread ends first.
+    struct ReadBatch {
+        uint64_t gate = 0, step = 0, revokes = 0;
+        KilnOwner owner = 0;
+        uint32_t world = 0, reads = 0;
+    };
+    static constexpr uint32_t kReadBatch = 32;
+    thread_local ReadBatch batch;
+    const uint64_t step = impl_->worlds[wk].step.load(std::memory_order_relaxed);
+    const bool soft = !impl_->cfg.frame_hard;
+    if (soft && batch.gate == impl_->id && batch.owner == owner && batch.world == wk && batch.step == step && batch.reads < kReadBatch &&
+        batch.revokes == impl_->revokes.load(std::memory_order_acquire)) {
+        ++batch.reads;
+        return rb.read(rb.user, a, out, len);
+    }
     {
         std::lock_guard l(impl_->omu);
+        // the batch this thread began (its Gate's: a batch of another Gate is dropped, its Gate may be gone), settled into its
+        // owner's step count with the reads past the budget
+        auto settle = [&](Impl::OwnerRec& o, uint32_t w, uint64_t at, uint64_t reads) {
+            if (!reads) return;
+            if (o.frame_step[w] != at) {
+                // a step that is over (another one began, or another world): its reads no longer count
+                if (at != impl_->worlds[w].step.load(std::memory_order_relaxed)) return;
+                o.frame_step[w] = at, o.frame_reads[w] = 0;
+            }
+            const uint64_t before = o.frame_reads[w], after = before + reads, budget = impl_->cfg.frame_reads;
+            o.frame_reads[w] = after;
+            if (after > budget) o.frame_over += after - std::max(before, budget);
+        };
+        if (batch.gate == impl_->id && batch.reads)
+            if (Impl::OwnerRec* b = impl_->owner_locked(batch.owner)) settle(*b, batch.world, batch.step, batch.reads);
+        batch = ReadBatch{};
         Impl::OwnerRec* o = impl_->owner_locked(owner);
         if (!o || o->revoked) return KILN_ERR_REVOKED;
-        Impl::World& W = impl_->worlds[wk];
-        if (o->frame_step[wk] != W.step) o->frame_step[wk] = W.step, o->frame_reads[wk] = 0;
-        ++o->frame_reads[wk];
-        if (o->frame_reads[wk] > impl_->cfg.frame_reads) {
-            ++o->frame_over;
-            if (impl_->cfg.frame_hard) return KILN_ERR_UNAVAILABLE;
+        if (!soft) {
+            Impl::World& W = impl_->worlds[wk];
+            if (o->frame_step[wk] != W.step) o->frame_step[wk] = W.step, o->frame_reads[wk] = 0;
+            ++o->frame_reads[wk];
+            if (o->frame_reads[wk] > impl_->cfg.frame_reads) {
+                ++o->frame_over;
+                return KILN_ERR_UNAVAILABLE;
+            }
+        } else {
+            settle(*o, wk, step, 1);
+            batch.gate = impl_->id, batch.owner = owner, batch.world = wk, batch.step = step;
+            batch.revokes = impl_->revokes.load(std::memory_order_acquire);
         }
     }
     return rb.read(rb.user, a, out, len);

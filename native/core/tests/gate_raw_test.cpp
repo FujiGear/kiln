@@ -7,7 +7,9 @@
 // note_raw / raw_closed (an old kiln.hooks write or patch the back-end applied itself: queued without waiting for a turn,
 // recorded at the next turn, reverted at removal, a patch closed when the back-end restored it). Run by test-gate-raw.sh
 // (ASan/UBSan).
+#include <chrono>
 #include <future>
+#include <thread>
 
 #include "gate_test_support.h"
 
@@ -596,6 +598,74 @@ void test_int3_raw_index() {
 
 }  // namespace
 
+
+// fix-step-perf: with the soft budget a thread counts an owner's raw reads itself and settles them under the owner lock every
+// 32 reads, at another owner, world or step, and after a revoke: the counts and the reads past the budget are the per-read
+// ones once settled, a revoked owner's next read is REVOKED, and many threads reading at once lose nothing but what a thread
+// had not settled when it ended (at most 32 reads each)
+uint64_t frame_over(Gate& g, const std::string& who) {
+    const std::string rep = report(g);
+    const std::string key = "{\"who\":\"" + who + "\"";
+    const size_t at = rep.find(key);
+    if (at == std::string::npos) return 0;
+    const size_t end = rep.find('}', at), over = rep.find("\"frameOver\":", at);
+    return over == std::string::npos || over > end ? 0 : std::stoull(rep.substr(over + 12));
+}
+
+void test_read_batches() {
+    Fixture f;
+    const KilnOwner a = f.core.make("mod:new"), b = f.core.make("mod:old");
+    const uintptr_t at = reinterpret_cast<uintptr_t>(f.mem.data) + 0x10;
+    f.g->config().frame_reads = 10;
+    f.turn();
+    uint32_t v = 0;
+    int ok = 0;
+    for (int i = 0; i < 25; ++i) ok += f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4) == KILN_OK;
+    check(ok == 25, "soft budget: 25 reads past a budget of 10 all answer");
+    f.turn();
+    check(f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4) == KILN_OK && frame_over(*f.g, "new") == 15,
+          "settled at the next step: 15 reads past the budget, as when every read took the lock");
+    // another owner on the same thread settles the first one's batch
+    for (int i = 0; i < 12; ++i) f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4);
+    f.g->raw_read(b, KilnStr{nullptr, 0}, at, &v, 4);
+    check(frame_over(*f.g, "new") == 15 + 3, "another owner's read settles the batch: 13 reads in this step, 3 past the budget");
+    // a revoke ends every batch: the revoked owner's next read is REVOKED, the other's goes on
+    for (int i = 0; i < 5; ++i) f.g->raw_read(b, KilnStr{nullptr, 0}, at, &v, 4);
+    f.core.revoke(b);
+    check(f.g->raw_read(b, KilnStr{nullptr, 0}, at, &v, 4) == KILN_ERR_REVOKED, "a revoked owner's read after its batch began: REVOKED");
+    check(f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4) == KILN_OK, "another owner's read goes on");
+    // the strict budget takes the lock per read and refuses past the budget at once
+    f.turn();
+    f.g->config().frame_hard = true;
+    ok = 0;
+    for (int i = 0; i < 12; ++i) ok += f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4) == KILN_OK;
+    check(ok == 10, "strict budget: the 11th read of the step is refused");
+    f.g->config().frame_hard = false;
+    // eight threads at once (none a world thread: counted for the server world), every read past a budget of 0
+    f.turn();
+    f.g->config().frame_reads = 0;
+    const uint64_t before = frame_over(*f.g, "new");
+    constexpr int kThreads = 8, kReads = 20000;
+    std::atomic<int> answered{0};
+    const auto t0 = std::chrono::steady_clock::now();
+    std::vector<std::thread> ts;
+    for (int t = 0; t < kThreads; ++t)
+        ts.emplace_back([&] {
+            uint32_t x = 0;
+            int n = 0;
+            for (int i = 0; i < kReads; ++i) n += f.g->raw_read(a, KilnStr{nullptr, 0}, at, &x, 4) == KILN_OK;
+            answered += n;
+        });
+    for (auto& t : ts) t.join();
+    const double ns = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / (kThreads * kReads);
+    f.g->raw_read(a, KilnStr{nullptr, 0}, at, &v, 4);  // settles this thread's batch (it read nothing since the turn)
+    const uint64_t counted = frame_over(*f.g, "new") - before;
+    std::printf("bench: raw_read from %d threads at once: %.0f ns per read (wall over all reads)\n", kThreads, ns);
+    check(answered == kThreads * kReads, "eight threads at once: every read answers");
+    check(counted <= static_cast<uint64_t>(kThreads * kReads) + 1 && counted + kThreads * 32 + 1 >= static_cast<uint64_t>(kThreads * kReads),
+          "eight threads at once: every read is counted but at most 32 a thread (not settled when it ended)");
+}
+
 int main() {
     test_int3_raw_index();
     test_classification();
@@ -610,5 +680,6 @@ int main() {
     test_coalescing_keeps_others();
     test_row_bound_keeps_revertible();
     test_session_end_keeps_raw();
+    test_read_batches();
     return finish("gate_raw_test");
 }
