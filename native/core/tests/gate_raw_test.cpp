@@ -360,6 +360,120 @@ void test_note_raw_never_waits() {
     (void)orig_write;
 }
 
+// review of G5a: a hot reload keeps an old mod's raw write (Memory.Write: write_owned's noted row), and the reloaded mod's
+// later real removal still puts it back (D11). Kiln.Host introduces each mod's new owner to the Gate when it makes it
+// (kiln.internal.gate owner_info), so the new instance counts as the same mod come back before it calls the Gate itself.
+void test_reload_keeps_raw() {
+    uint8_t* d = nullptr;
+    auto at = [&](size_t off) { return reinterpret_cast<uintptr_t>(d) + off; };
+    auto introduce = [](Gate& g, KilnOwner o) {
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        return g.owner_info(o, &info);
+    };
+    {
+        // mod_reload BEGIN..END (Kiln.Host's hot reload); the new instance writes the place again, another value
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:mw");
+        std::memcpy(d + 800, le32(0x77).data(), 4);
+        f.g->note_raw(o1, note(at(800), le32(0), le32(0x77)));
+        f.turn();
+        f.g->mod_reload(ks("mw"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(o1);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 800) == 0x77, "reload: the old instance's raw write stays while the reload runs");
+        const KilnOwner o2 = f.core.make("mod:mw");
+        check(introduce(*f.g, o2) == KILN_OK, "reload: the new instance is introduced to the Gate");
+        std::memcpy(d + 800, le32(0x88).data(), 4);
+        f.g->note_raw(o2, note(at(800), le32(0x77), le32(0x88)));
+        f.g->mod_reload(ks("mw"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 800) == 0x88 && !has(report(*f.g), "reverted"), "reload: nothing is reverted (the same mod came back)");
+        check(f.g->stats(KILN_WORLD_SERVER).orphans == 0, "reload: no raw row stays orphaned after the reload's end");
+        f.core.revoke(o2);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 800) == 0, "the reloaded mod's real removal puts back the bytes before its first write (newest row first)");
+    }
+    {
+        // the new instance has not called the Gate yet (a mod that wrote at world start): introduced only
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:quiet");
+        std::memcpy(d + 900, le32(0x55).data(), 4);
+        f.g->note_raw(o1, note(at(900), le32(0), le32(0x55)));
+        f.turn();
+        f.g->mod_reload(ks("quiet"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(o1);
+        f.turn();
+        const KilnOwner o2 = f.core.make("mod:quiet");
+        introduce(*f.g, o2);
+        f.g->mod_reload(ks("quiet"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 900) == 0x55, "reload, new instance quiet: the old instance's raw write stays");
+        check(f.g->stats(KILN_WORLD_SERVER).orphans == 0, "reload, new instance quiet: its row is the new instance's (not orphaned)");
+        f.core.revoke(o2);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 900) == 0, "reload, new instance quiet: its real removal reverts the write");
+    }
+    {
+        // a reload Kiln.Host did not announce (no mod_reload): the new owner within the grace
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:fast");
+        std::memcpy(d + 1000, le32(0x66).data(), 4);
+        f.g->note_raw(o1, note(at(1000), le32(0), le32(0x66)));
+        f.turn();
+        f.core.revoke(o1);
+        const KilnOwner o2 = f.core.make("mod:fast");
+        introduce(*f.g, o2);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 1000) == 0x66, "a quick reload keeps the raw write");
+        f.core.revoke(o2);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 1000) == 0, "...and the reloaded mod's removal reverts it");
+    }
+    {
+        // a reload whose mod did not come back (its load failed): the write goes, as an unload's (holds and ONCE alike)
+        Fixture f;
+        d = f.mem.data;
+        const KilnOwner o1 = f.core.make("mod:gone");
+        std::memcpy(d + 1100, le32(0x44).data(), 4);
+        f.g->note_raw(o1, note(at(1100), le32(0), le32(0x44)));
+        f.turn();
+        f.g->mod_reload(ks("gone"), KILN_GATE_RELOAD_BEGIN);
+        f.core.revoke(o1);
+        for (int i = 0; i < 3; ++i) f.turn();
+        f.g->mod_reload(ks("gone"), KILN_GATE_RELOAD_END);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.u32(d, 1100) == 0 && f.g->stats(KILN_WORLD_SERVER).orphans == 0,
+              "a reload that did not bring the mod back reverts its write after the reload's end");
+    }
+}
+
+// review of G5a: a server stop (session_end) is not a removal: a noted raw write stays through the mods' unload
+void test_session_end_keeps_raw() {
+    Fixture f;
+    uint8_t* d = f.mem.data;
+    const KilnOwner o = f.core.make("mod:stop");
+    std::memcpy(d + 1200, le32(0x33).data(), 4);
+    f.g->note_raw(o, note(reinterpret_cast<uintptr_t>(d) + 1200, le32(0), le32(0x33)));
+    f.turn();
+    f.g->session_ending(KILN_WORLD_SERVER);
+    f.core.revoke(o);  // the mods unload before the final save
+    // a mod whose write is noted and which unloads before the turn records it
+    const KilnOwner late = f.core.make("mod:late");
+    std::memcpy(d + 1204, le32(0x34).data(), 4);
+    f.g->note_raw(late, note(reinterpret_cast<uintptr_t>(d) + 1204, le32(0), le32(0x34)));
+    f.core.revoke(late);
+    const uint64_t scans0 = f.g->stats(KILN_WORLD_SERVER).orphan_scans;
+    for (int i = 0; i < 40; ++i) f.turn();
+    check(f.u32(d, 1200) == 0x33 && f.u32(d, 1204) == 0x34 && !has(report(*f.g), "reverted"),
+          "session end: noted raw writes are not reverted when the mods unload at a server stop");
+    check(f.g->stats(KILN_WORLD_SERVER).orphan_scans - scans0 <= 2,
+          "session end: rows waiting for the final save are looked at every 32 turns, not every turn");
+}
+
 }  // namespace
 
 int main() {
@@ -371,5 +485,7 @@ int main() {
     test_note_raw();
     test_noted_patch();
     test_note_raw_never_waits();
+    test_reload_keeps_raw();
+    test_session_end_keeps_raw();
     return finish("gate_raw_test");
 }

@@ -176,6 +176,8 @@ public:
         uint32_t turn_us_last = 0, turn_us_max = 0, holds_us_last = 0, hold_lag_max = 0;
         size_t queued = 0, holds = 0, cells = 0, journal_bytes = 0, results = 0;
         size_t notices = 0;  // finished tickets waiting for the world's next delivery
+        size_t orphans = 0;         // rows and holds of revoked owners not settled yet (reverted, kept or adopted)
+        uint64_t orphan_scans = 0;  // full passes over them (every turn while one waits for a deadline, else every 32)
     };
     Stats stats(uint32_t world_kind);
 

@@ -2938,6 +2938,7 @@ struct Gate::Impl {
                         it->orphan = true;
                         it->deadline = deadline_for(W, o.mod);
                         ++W.orphans;
+                        if (it->deadline == kInfTurn) ++W.waiting;
                     }
                     W.serial.fetch_add(1, std::memory_order_relaxed);
                     return;
@@ -2981,6 +2982,7 @@ struct Gate::Impl {
             row.orphan = true;
             row.deadline = deadline_for(W, o.mod);
             ++W.orphans;
+            if (row.deadline == kInfTurn) ++W.waiting;  // the session ends: waiting for the final save, as process_revokes'
         }
         std::lock_guard l(W.tmx);
         W.raw.push_back(std::move(row));
@@ -3210,6 +3212,7 @@ struct Gate::Impl {
         if (!W.orphans) return;
         // only restored rows waiting for their mod: look for its owner every 32 turns, not every turn
         if (W.orphans == W.waiting && W.turn_no % 32 != 0) return;
+        ++W.stats.orphan_scans;
         std::unordered_map<std::string, KilnOwner> live;
         auto live_of = [&](const std::string& mod) {
             auto it = live.find(mod);
@@ -3282,12 +3285,21 @@ struct Gate::Impl {
             const std::string ref = b.reg() + "[" + key_text_bind(b, c->gkey) + "]." + b.nm();
             revert_row(W, *c, b, r, ref);
         }
-        // raw rows
-        for (RawRow& r : W.raw) {
+        // raw rows, newest first: rows of one place unwind in order (each puts back the bytes beneath it). A reload's
+        // (mod_reload) wait for its END, then the grace, as the cells' rows do; the same mod back: the rows are its new
+        // owner's, so that owner's later real removal reverts them (D11; review of G5a: they kept the revoked owner and
+        // kReloadTurn, never reverted, and the orphan made every turn scan)
+        for (auto it = W.raw.rbegin(); it != W.raw.rend(); ++it) {
+            RawRow& r = *it;
+            if (!r.orphan) continue;
+            settle(r.mod, r.deadline, r.owner, r.orphan);
             if (!r.orphan || r.deadline > W.turn_no) continue;
-            if (live_of(r.mod)) { r.orphan = false; if (W.orphans) --W.orphans; continue; }
             r.orphan = false;
             if (W.orphans) --W.orphans;
+            if (const KilnOwner n = live_of(r.mod)) {
+                r.owner = n;
+                continue;
+            }
             revert_raw(W, r);
         }
     }
@@ -4756,6 +4768,7 @@ Gate::Stats Gate::stats(uint32_t world_kind) {
     s.cells = W.cells.size();
     s.journal_bytes = W.journal_bytes;
     s.notices = W.finished.size();
+    s.orphans = W.orphans;
     std::lock_guard r(impl_->rmu);
     s.results = impl_->results.size();
     return s;
