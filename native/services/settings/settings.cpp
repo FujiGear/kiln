@@ -425,9 +425,10 @@ void apply_registry_bounds() {
 // ---- kiln/state/settings-bounds.json: the bounds Kiln widens for the values mods set outside the game's range ----
 
 // The mod behind an owner, as the store names it (bounds.h store_key): a Kiln mod's (Kiln.Host's "mod:<manifest id>") manifest id,
-// a SET mod's (kiln-set's "kiln-set/<folder>", SET-NOLIMITS) "kiln-set/<folder>", in lower case; empty for any other owner (a
-// plugin, a native mod, an EMF mod, the core): only Kiln and SET mods get a layer (Kiln.Host submits a Kiln mod's, kiln-set a SET
-// mod's, for the mods installed at a start).
+// a SET mod's (kiln-set's "set:<folder>", or an older "kiln-set/<folder>", SET-NOLIMITS) "kiln-set/<folder>", an EMF package's
+// (kiln-emf's "emf:<package>", G5b) "emf:<package>", in lower case; empty for any other owner (a plugin, a native mod, the core):
+// only Kiln mods, SET mods and EMF packages get a layer (Kiln.Host submits a Kiln mod's, kiln-set a SET mod's, kiln-emf an EMF
+// package's, for the mods installed at a start).
 std::string mod_of(KilnOwner owner) {
     static const auto* T = static_cast<const KilnOwnersInternalApi*>(
         g_api->service(KilnStr{KILN_OWNERS_INTERNAL_SERVICE, sizeof(KILN_OWNERS_INTERNAL_SERVICE) - 1}, 2));
@@ -507,9 +508,9 @@ void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v, bool r
         logf(KILN_LOG_INFO,
              "settings: %s: %s set %s, outside the game's own range %s%s to %s%s (Kiln does not limit mods' values: Min/Max still say the "
              "game's range, the setting is flagged OutsideGameRange)%s%s",
-             s.name.c_str(), mod.empty() ? "a caller that is not a Kiln or SET mod" : mod.c_str(), show(s, v).c_str(), num(s.min / shown).c_str(), u,
+             s.name.c_str(), mod.empty() ? "a caller that is not a Kiln mod, a SET mod or an EMF package" : mod.c_str(), show(s, v).c_str(), num(s.min / shown).c_str(), u,
              num(s.max / shown).c_str(), u,
-             mod.empty() ? "; only a Kiln or SET mod's value gets a layer in the difficulty registry: the game takes it back into its range at the next start"
+             mod.empty() ? "; only a Kiln mod's, a SET mod's or an EMF package's value gets a layer in the difficulty registry: the game takes it back into its range at the next start"
                          : ("; Kiln widens difficulty." + w->field + " for " + mod +
                             " (its layer in the difficulty registry from the next start, registry.json) so the game keeps the value after a restart")
                                .c_str(),
@@ -520,6 +521,19 @@ void follow(KilnOwner owner, const Setting& s, const KilnSettingValue& v, bool r
     if (!note(g_store, mod, s.name, w)) return;
     if (!save_store()) logf(KILN_LOG_WARN, "settings: kiln/state/settings-bounds.json could not be written: %s's widened bound of %s is not kept",
                             mod.c_str(), s.name.c_str());
+}
+
+// A mod's value of s was removed by the Gate (gate_mod: its Gate mod id): its widening of s goes (bounds.h note_removed).
+void drop_removed(const std::string& gate_mod, const Setting& s) {
+    if (!(s.flags & KILN_SETTING_F_RANGE)) return;
+    load_store();
+    if (!note_removed(g_store, gate_mod, s.name)) return;
+    if (!save_store())
+        logf(KILN_LOG_WARN, "settings: kiln/state/settings-bounds.json could not be written: %s's widened bound of %s stays", gate_mod.c_str(),
+             s.name.c_str());
+    else
+        logf(KILN_LOG_INFO, "settings: %s: %s's value was removed (the Gate), and its widened bound of the setting with it", s.name.c_str(),
+             gate_mod.c_str());
 }
 
 // ------------------------------------------------------------------------------------------------ live block
@@ -1025,6 +1039,9 @@ KilnResult KILN_CALL part_write(void*, uint32_t id, const KilnGateBindWrite* w, 
     KilnSettingValue before{};
     const KilnResult rc = set_value(w->owner, static_cast<uint32_t>(i), &v, 0, &before, false);
     if (rc != KILN_OK) return refuse((rc == KILN_ERR_INVALID_ARGUMENT ? "gate:range: " : "gate:refused: ") + t_error);
+    // G5b (review of G9): a removal puts the value back with no owner, so follow() cannot drop the removed mod's widened bound
+    // of this setting: the Gate names that mod in source, and its widening goes with its value
+    if (w->bind == KILN_GATE_BIND_REVERT && w->source.ptr && w->source.len) drop_removed(std::string(w->source.ptr, w->source.len), s);
     KilnSettingValue now{};
     out->outcome = KILN_GATE_APPLIED;
     out->after = live_value(s, now) ? to_gate(s, now) : w->value;

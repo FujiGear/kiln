@@ -426,6 +426,11 @@ void test_removal() {
     f.turn();  // revoke noted; grace (1 turn)
     f.turn();
     check(f.cr.get(1).health == 100, "removal: a ONCE reverts when the field is still the mod's (300 -> 100)");
+    {
+        bool named = false;
+        for (const auto& c : f.cr.calls) named = named || (c.bind == KILN_GATE_BIND_REVERT && c.a == 1 && c.source == "a");
+        check(named, "removal: the binder's revert names the removed mod in source (G5b: kiln.settings drops its widened bound)");
+    }
     check(has(report(*f.g), R"("mod":"a","ref":"creatureState[e:1.1].health","outcome":"reverted")"), "report: removed[] says reverted");
     // keep
     const KilnOwner k = f.mod("k");
@@ -912,6 +917,11 @@ void test_persistence_seams() {
     f.turn();
     check(f.cr.get(1).stamina == 80, "restore: a loaded mod's hold is re-armed at load");
     check(f.cr.get(2).health == 100, "remove_absent: an absent mod's ONCE reverts (compare-before-write against last)");
+    {
+        bool named = false;
+        for (const auto& c : f.cr.calls) named = named || (c.bind == KILN_GATE_BIND_REVERT && c.a == 2 && c.source == "gone");
+        check(named, "remove_absent: the binder's revert names the absent mod in source (G5b)");
+    }
     check(f.cr.get(4).stamina == 50 && f.g->parked(0).size() == 1, "park: a failed mod's hold is parked (inactive, kept for the next save)");
     const std::string rep = report(*f.g);
     check(has(rep, R"("mod":"broken","ref":"creatureState.stamina","outcome":"parked")") && has(rep, R"("mod":"gone","ref":"creatureState[e:2.1].health","outcome":"reverted")"),

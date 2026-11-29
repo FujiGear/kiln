@@ -200,13 +200,15 @@ std::optional<Store> read_store(const std::string& text) {
     if (!doc.is_object() || !doc.contains("format") || !doc["format"].is_number_integer() || doc["format"].get<int64_t>() != 1 ||
         !doc.contains("mods") || !doc["mods"].is_object())
         return std::nullopt;
-    const std::string set = kSetOwnerPrefix;
-    auto take = [&](const nlohmann::json& section, bool set_mods) {
+    const std::string set = kSetOwnerPrefix, emf = kEmfOwnerPrefix;
+    // prefix: "" for the Kiln mods' "mods", kiln-set/ for "set", emf: for "emf" (G5b)
+    auto take = [&](const nlohmann::json& section, const std::string& prefix) {
         for (const auto& [name, fields] : section.items()) {
             if (name.empty() || !fields.is_object()) continue;
-            // a "mods" row named like a SET mod's key is neither a SET mod's (those are in "set") nor a Kiln mod's
-            if (!set_mods && name.compare(0, set.size(), set) == 0) continue;
-            const std::string mod = set_mods ? set + lower(name) : name;
+            // a "mods" row named like a SET mod's or an EMF package's key is none of theirs (those are in "set" / "emf"), nor a
+            // Kiln mod's
+            if (prefix.empty() && (name.compare(0, set.size(), set) == 0 || name.compare(0, emf.size(), emf) == 0)) continue;
+            const std::string mod = prefix.empty() ? name : prefix + lower(name);
             for (const auto& [field, value] : fields.items()) {
                 std::string setting, bound;
                 if (!split_field(field, &setting, &bound) || !value.is_number() || !std::isfinite(value.get<double>())) continue;
@@ -214,29 +216,34 @@ std::optional<Store> read_store(const std::string& text) {
             }
         }
     };
-    take(doc["mods"], false);
+    take(doc["mods"], "");
     // SET-NOLIMITS: the SET mods' widenings, by folder (kiln-set submits them); a "set" that is not an object is left out
-    if (doc.contains("set") && doc["set"].is_object()) take(doc["set"], true);
+    if (doc.contains("set") && doc["set"].is_object()) take(doc["set"], set);
+    // G5b: the EMF packages' widenings, by package (kiln-emf submits them); an "emf" that is not an object is left out
+    if (doc.contains("emf") && doc["emf"].is_object()) take(doc["emf"], emf);
     for (auto it = out.begin(); it != out.end();) it = it->second.empty() ? out.erase(it) : std::next(it);
     return out;
 }
 
 std::string store_json(const Store& store) {
-    const std::string prefix = kSetOwnerPrefix;
-    nlohmann::json mods = nlohmann::json::object(), set = nlohmann::json::object();
+    const std::string prefix = kSetOwnerPrefix, emf_prefix = kEmfOwnerPrefix;
+    nlohmann::json mods = nlohmann::json::object(), set = nlohmann::json::object(), emf = nlohmann::json::object();
     for (const auto& [mod, fields] : store) {
         nlohmann::json f = nlohmann::json::object();
         for (const auto& [field, value] : fields) f[field] = value;
         if (mod.compare(0, prefix.size(), prefix) == 0) set[mod.substr(prefix.size())] = std::move(f);  // a SET mod's, by folder
+        else if (mod.compare(0, emf_prefix.size(), emf_prefix) == 0) emf[mod.substr(emf_prefix.size())] = std::move(f);  // by package
         else mods[mod] = std::move(f);
     }
     nlohmann::json doc = {{"format", 1},
                           {"about", "kiln.settings: the difficulty bounds Kiln widens, per mod, for the values the mod set outside the game's own "
                                     "range, so the game keeps them at the next start (the registry's units: durations in seconds). Kiln.Host "
                                     "submits the Kiln mods' (\"mods\") at each start as the mod's layer in the difficulty registry, kiln-set the SET "
-                                    "mods' (\"set\", by folder), for the mods that are installed. docs/kiln/services/settings.md"},
+                                    "mods' (\"set\", by folder), kiln-emf the EMF packages' (\"emf\", by package), for the mods that are "
+                                    "installed. docs/kiln/services/settings.md"},
                           {"mods", std::move(mods)}};
     if (!set.empty()) doc["set"] = std::move(set);
+    if (!emf.empty()) doc["emf"] = std::move(emf);
     return doc.dump(2) + "\n";
 }
 
@@ -269,10 +276,26 @@ bool note_reset(Store& store, const std::string& mod, const std::string& setting
 }
 
 std::string store_key(const std::string& owner_id) {
-    const std::string set = kSetOwnerPrefix;
+    const std::string set = kSetOwnerPrefix, emf = kEmfOwnerPrefix;
     if (owner_id.size() > 4 && owner_id.compare(0, 4, "mod:") == 0) return lower(owner_id.substr(4));
     if (owner_id.size() > set.size() && owner_id.compare(0, set.size(), set) == 0) return lower(owner_id);
+    // G5b: kiln-set's Gate sub-owner of a SET mod ("set:<folder>") keeps the store's key of its older owner id
+    if (owner_id.size() > 4 && owner_id.compare(0, 4, "set:") == 0) return set + lower(owner_id.substr(4));
+    if (owner_id.size() > emf.size() && owner_id.compare(0, emf.size(), emf) == 0) return lower(owner_id);
     return {};
+}
+
+std::string store_key_of_mod(const std::string& gate_mod) {
+    if (gate_mod.empty() || gate_mod.rfind("kiln.", 0) == 0) return {};
+    const size_t colon = gate_mod.find(':');
+    if (colon == std::string::npos && gate_mod.find('/') == std::string::npos) return lower(gate_mod);  // a Kiln mod's manifest id
+    return store_key(gate_mod);  // emf:<package>, set:<folder>, kiln-set/<folder>; any other prefix: ""
+}
+
+bool note_removed(Store& store, const std::string& gate_mod, const std::string& setting) {
+    const std::string key = store_key_of_mod(gate_mod);
+    if (key.empty()) return false;
+    return note(store, key, setting, std::nullopt);
 }
 
 namespace {
@@ -294,8 +317,32 @@ std::string set_layer_mod(const std::string& folder) {
     return head + part + hash;
 }
 
+namespace {
+// set_layers / emf_layers: the installed mods' layers of one store section (prefix kiln-set/ or emf:)
+std::vector<SetLayer> section_layers(const Store& store, const std::string& prefix, std::string (*layer_mod)(const std::string&),
+                                     const std::vector<std::string>& installed, std::vector<std::string>* absent);
+}  // namespace
+
 std::vector<SetLayer> set_layers(const Store& store, const std::vector<std::string>& installed, std::vector<std::string>* absent) {
-    const std::string prefix = kSetOwnerPrefix;
+    return section_layers(store, kSetOwnerPrefix, &set_layer_mod, installed, absent);
+}
+
+std::string emf_layer_mod(const std::string& package) {
+    const std::string name = lower(package);
+    bool plain = !name.empty() && 9 + name.size() <= 64;
+    for (char c : name) plain = plain && mod_id_char(c);
+    if (plain) return "kiln-emf." + name;
+    const std::string s = set_layer_mod(package);  // "kiln-set.<part>-<hash>": the same rule, another head
+    return "kiln-emf." + s.substr(9);
+}
+
+std::vector<SetLayer> emf_layers(const Store& store, const std::vector<std::string>& installed, std::vector<std::string>* absent) {
+    return section_layers(store, kEmfOwnerPrefix, &emf_layer_mod, installed, absent);
+}
+
+namespace {
+std::vector<SetLayer> section_layers(const Store& store, const std::string& prefix, std::string (*layer_mod)(const std::string&),
+                                     const std::vector<std::string>& installed, std::vector<std::string>* absent) {
     std::vector<SetLayer> out;
     std::vector<std::string> seen;
     for (const std::string& folder : installed) {
@@ -326,7 +373,7 @@ std::vector<SetLayer> set_layers(const Store& store, const std::vector<std::stri
         if (edits.empty()) continue;
         SetLayer layer;
         layer.folder = folder;
-        layer.mod = set_layer_mod(folder);
+        layer.mod = layer_mod(folder);
         nlohmann::json ir = nlohmann::json::object();
         ir["ir"] = 1;
         ir["mod"] = layer.mod;
@@ -343,6 +390,7 @@ std::vector<SetLayer> set_layers(const Store& store, const std::vector<std::stri
                 absent->push_back(key.substr(prefix.size()));
     return out;
 }
+}  // namespace
 
 bool plausible_number(uint32_t kind, double kept_min, double kept_max, double max, const KilnSettingValue& v) {
     switch (kind) {

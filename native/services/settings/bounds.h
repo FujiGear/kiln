@@ -83,7 +83,8 @@ std::optional<Widening> widening(const std::string& setting, uint32_t kind, doub
 // kiln/state/settings-bounds.json: per mod id, the widened bounds ("<setting>.max" / "<setting>.min" -> value, the registry's
 // units). Format 1: {"format": 1, "about": "...", "mods": {"<mod>": {"enemyDamageFactor.max": 8}}}; since SET-NOLIMITS also
 // "set": {"<SET mod's folder>": {...}} when a SET mod has one (below). A Store's key is store_key's: a Kiln mod's id, or
-// "kiln-set/<folder>" for a SET mod (the file has it in "set" under the folder).
+// "kiln-set/<folder>" for a SET mod (the file has it in "set" under the folder); since G5b "emf:<package>" for an EMF package
+// (the file has it in "emf" under the package).
 using Store = std::map<std::string, std::map<std::string, double>>;
 Store parse_store(const std::string& text);
 // The store in `text`, or nothing when the text is not a format-1 store (cut short, edited by hand, or a newer Kiln's format):
@@ -105,10 +106,26 @@ bool note_reset(Store& store, const std::string& mod, const std::string& setting
 inline constexpr const char* kSetOwnerPrefix = "kiln-set/";
 
 // The store's key for an owner, by the id the core keeps for it (kiln.internal.owners owner_id), in lower case: a Kiln mod's
-// ("mod:<manifest id>", Kiln.Host's) its manifest id; a SET mod's ("kiln-set/<folder>", kiln-set's) "kiln-set/<folder>"; "" for any
-// other owner (a plugin, a native mod, an EMF mod, the core): its value is set as well, and the game takes it back into its range
-// at the next start.
+// ("mod:<manifest id>", Kiln.Host's) its manifest id; a SET mod's ("set:<folder>", kiln-set's Gate sub-owner since G5b, or an
+// older kiln-set's "kiln-set/<folder>") "kiln-set/<folder>"; an EMF package's ("emf:<package>", kiln-emf's Gate sub-owner, G5b)
+// "emf:<package>"; "" for any other owner (a plugin, a native mod, another loader's package, the core): its value is set as
+// well, and the game takes it back into its range at the next start.
 std::string store_key(const std::string& owner_id);
+
+// ---- EMF packages (G5b; owner 11-28: "EMF and SET mods get no limits" as Kiln mods): kiln-emf runs each EMF package under its
+// Gate sub-owner "emf:<package>". A value it sets outside the game's range (EMF world_setting_set, with or without
+// EMF_WS_PERSIST) is kept for it in the store under "emf:<package>" (the file's "emf" section, by package), and kiln-emf submits
+// it at the next start, before the registry's stage, as the package's layer kiln-emf.<package> (emf_layers): a value a hosted
+// Settings.Save() kept is then not clamped when the world loads.
+inline constexpr const char* kEmfOwnerPrefix = "emf:";
+
+// The store's key of a mod as kiln.gate names it (its Gate mod id: a Kiln mod's manifest id, "emf:<package>", "set:<folder>",
+// "kiln-set/<folder>"), in lower case; "" for Kiln's own services ("kiln.<service>") and every other loader's package.
+std::string store_key_of_mod(const std::string& gate_mod);
+// A mod's value of `setting` was removed by kiln.gate (its owner went: reverted at once, or at a world's load for a mod that is
+// not installed any more; the Gate names the removed mod): its widening of that setting goes too (review of G9: the revert
+// writes with no owner, so follow() could not drop it). true when the store changed.
+bool note_removed(Store& store, const std::string& gate_mod, const std::string& setting);
 
 // The registry's mod id of a SET mod's layer (kiln_registry.h "Mods": a-z, 0-9, '.', '_', '-', at most 64): "kiln-set." + the
 // folder in lower case where that is one; else the folder with every other byte as '_', cut to fit, and "-" + the FNV-1a hash of
@@ -128,6 +145,13 @@ struct SetLayer {
 // order, one per mod (folders compared without case); *absent (may be NULL): the store's SET mods that are not installed (their
 // folders in lower case), for kiln.log. A SET mod that is not installed at a start gets no layer: removing it removes its bounds.
 std::vector<SetLayer> set_layers(const Store& store, const std::vector<std::string>& installed, std::vector<std::string>* absent);
+
+// The registry's mod id of an EMF package's layer: "kiln-emf." + the package id (EMF ids are a-z, 0-9, '_', '.', '-', at most
+// 48 bytes, so they always fit; anything else as set_layer_mod does).
+std::string emf_layer_mod(const std::string& package);
+// The layers of the EMF packages in `installed` (kiln-emf's packages at this start) that have widened bounds in the store, as
+// set_layers does for SET mods (SetLayer.folder: the package id; kiln-emf submits each under an owner "settings:<mod>").
+std::vector<SetLayer> emf_layers(const Store& store, const std::vector<std::string>& installed, std::vector<std::string>* absent);
 
 // A value of a setting of `kind` the settings block may plausibly hold at a start (try_init's layout check, before kiln.settings
 // writes anything): a number inside generous fixed bounds, or inside what the game keeps at this start (kept_min..kept_max:

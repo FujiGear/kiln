@@ -329,8 +329,9 @@ int main() {
         auto D = [](double ns) { KilnSettingValue v{}; v.kind = KILN_SETTING_DURATION; v.integer = static_cast<int64_t>(ns); v.number = ns; return v; };
         CHECK(kset::store_key("mod:Hello") == "hello" && kset::store_key("kiln-set/MyHeal") == "kiln-set/myheal",
               "a Kiln mod's key is its manifest id, a SET mod's kiln-set's owner id for it, both in lower case");
-        CHECK(kset::store_key("emf:big_stacks").empty() && kset::store_key("plugin:kiln-set").empty() && kset::store_key("native:x").empty() &&
-                  kset::store_key("mod:").empty() && kset::store_key("kiln-set/").empty() && kset::store_key("").empty(),
+        CHECK(kset::store_key("plugin:kiln-set").empty() && kset::store_key("native:x").empty() && kset::store_key("emf:").empty() &&
+                  kset::store_key("set:").empty() && kset::store_key("mod:").empty() && kset::store_key("kiln-set/").empty() &&
+                  kset::store_key("").empty() && kset::store_key("shroudtopia:x").empty(),
               "any other owner has no key: no layer");
         kset::Store st;
         const auto eight = kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(8));
@@ -403,6 +404,70 @@ int main() {
         CHECK(spaced != plus && spaced != under && plus != under && longest != longer && unicode.rfind("kiln-set.", 0) == 0,
               "two folders never share one: " + spaced + " " + plus + " " + under);
         CHECK(kset::set_layer_mod("My Heal") == kset::set_layer_mod("my heal"), "the same folder in another case is the same mod");
+    }
+
+    // ---- G5b (owner 11-28: EMF mods get no limits either, as Kiln and SET mods): kiln-emf runs each EMF package under its
+    // Gate sub-owner "emf:<package>" and kiln-set each SET mod under "set:<folder>" (the Gate's bind_foreign). An EMF package's
+    // widenings are kept by package in the store's "emf" section, and kiln-emf submits them at the next start as the package's
+    // layer kiln-emf.<package>, so a value it set without EMF_WS_PERSIST and a Settings.Save() kept is not clamped when the
+    // world loads; a SET mod's under the old key "kiln-set/<folder>", so a store an older Kiln wrote still reads
+    {
+        auto F = [](double x) { KilnSettingValue v{}; v.kind = KILN_SETTING_FLOAT; v.number = x; return v; };
+        CHECK(kset::store_key("emf:big_stacks") == "emf:big_stacks" && kset::store_key("emf:Big_Stacks") == "emf:big_stacks",
+              "an EMF package's key: emf:<package>, lower case (it was \"\": no layer, the beta 2 limit)");
+        CHECK(kset::store_key("set:MyHeal") == "kiln-set/myheal" && kset::store_key("kiln-set/MyHeal") == "kiln-set/myheal",
+              "a SET mod's new owner set:<folder> keeps the store's key kiln-set/<folder> (an older kiln-set's owner too)");
+        kset::Store st;
+        kset::note(st, kset::store_key("emf:big_stacks"), "enemyDamageFactor", kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(8)));
+        kset::note(st, kset::store_key("emf:gone"), "bossDamageFactor", kset::widening("bossDamageFactor", KILN_SETTING_FLOAT, 0.2, 2.5, F(9)));
+        kset::note(st, kset::store_key("set:MyHeal"), "enemyDamageFactor", kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(6)));
+        kset::note(st, "hello", "enemyDamageFactor", kset::widening("enemyDamageFactor", KILN_SETTING_FLOAT, 0.25, 2.5, F(4)));
+        const std::string text = kset::store_json(st);
+        const nlohmann::json doc = nlohmann::json::parse(text, nullptr, false);
+        CHECK(doc.is_object() && doc["emf"].is_object() && doc["emf"].size() == 2 && doc["emf"]["big_stacks"]["enemyDamageFactor.max"] == 8 &&
+                  doc["set"]["myheal"]["enemyDamageFactor.max"] == 6 && doc["mods"].size() == 1 && doc["mods"]["hello"]["enemyDamageFactor.max"] == 4,
+              "an EMF package's widenings are in \"emf\" by package, beside \"set\" and \"mods\": " + text);
+        CHECK(text.find("emf:") == std::string::npos, "no owner id in the file: " + text);
+        const auto back = kset::read_store(text);
+        CHECK(back && *back == st, "the file with three sections round-trips");
+        const auto old = kset::read_store(R"({"format": 1, "mods": {"hello": {"x.max": 1}}, "set": {"myheal": {"y.max": 2}}})");
+        CHECK(old && old->size() == 2 && old->count("kiln-set/myheal") && old->count("hello"), "a store an older Kiln wrote reads as before");
+        const auto lookalike = kset::read_store(R"({"format": 1, "mods": {"emf:x": {"x.max": 1}}, "emf": [1]})");
+        CHECK(lookalike && lookalike->empty(), "a \"mods\" row named like an EMF key is no one's; an \"emf\" that is no object is left out");
+        CHECK(kset::store_json(kset::Store{}).find("\"emf\"") == std::string::npos, "no EMF package: no \"emf\" section");
+
+        std::vector<std::string> absent;
+        const auto layers = kset::emf_layers(st, {"herald", "big_stacks"}, &absent);
+        CHECK(layers.size() == 1 && layers[0].folder == "big_stacks" && layers[0].mod == "kiln-emf.big_stacks",
+              "one layer: the installed EMF package with widened bounds, mod kiln-emf.<package>");
+        CHECK(absent == std::vector<std::string>{"gone"}, "the EMF package that is not installed is named for the log (no layer)");
+        if (layers.size() == 1) {
+            const nlohmann::json ir = nlohmann::json::parse(layers[0].ir, nullptr, false);
+            CHECK(ir.is_object() && ir["mod"] == "kiln-emf.big_stacks" && ir["stage"] == "final" && ir["source"] == kset::kLayerSource &&
+                      ir["edits"].size() == 1 && ir["edits"][0]["field"] == "enemyDamageFactor.max" && ir["edits"][0]["op"]["min"] == 8 &&
+                      ir["edits"][0]["op"]["raiseOnly"] == true,
+                  "its batch raises enemyDamageFactor.max to at least 8: " + layers[0].ir);
+        }
+        CHECK(kset::emf_layers(st, {"MyHeal", "hello"}, nullptr).empty() && kset::set_layers(st, {"big_stacks"}, nullptr).empty(),
+              "an EMF package's widening is never a SET mod's layer, nor a Kiln mod's or a SET mod's an EMF layer");
+        CHECK(kset::emf_layer_mod("big_stacks") == "kiln-emf.big_stacks", "the layer's mod id: kiln-emf.<package>");
+
+        // review of G9: a mod's value the Gate removes (its owner went: revert at once or at a world's load) takes the mod's
+        // widened bound of that setting with it; the Gate names the removed mod (its Gate mod id), never an owner
+        CHECK(kset::store_key_of_mod("emf:big_stacks") == "emf:big_stacks" && kset::store_key_of_mod("set:MyHeal") == "kiln-set/myheal" &&
+                  kset::store_key_of_mod("kiln-set/MyHeal") == "kiln-set/myheal" && kset::store_key_of_mod("hello") == "hello" &&
+                  kset::store_key_of_mod("Hello") == "hello",
+              "the store's key of a Gate mod id: emf:<pkg>, set:<folder> as kiln-set/<folder>, a Kiln mod's manifest id");
+        CHECK(kset::store_key_of_mod("").empty() && kset::store_key_of_mod("kiln.settings").empty() &&
+                  kset::store_key_of_mod("shroudtopia:x").empty() && kset::store_key_of_mod("emf:").empty(),
+              "Kiln's own services and other loaders' packages have no key");
+        CHECK(kset::note_removed(st, "emf:big_stacks", "enemyDamageFactor") && !st.count("emf:big_stacks"),
+              "the removed EMF package's widening of the setting goes");
+        CHECK(!kset::note_removed(st, "emf:big_stacks", "enemyDamageFactor") && !kset::note_removed(st, "hello", "bossDamageFactor"),
+              "nothing to drop: no change");
+        CHECK(st.count("hello") && st.count("kiln-set/myheal") && st.count("emf:gone"), "another mod's widening of the same setting stays");
+        CHECK(kset::note_removed(st, "set:MyHeal", "enemyDamageFactor") && kset::note_removed(st, "hello", "enemyDamageFactor") && st.size() == 1,
+              "a SET mod's and a Kiln mod's go by their Gate mod id too");
     }
 
     std::printf("settings-bounds-test: %d checks, %d failed\n", checks, failed);

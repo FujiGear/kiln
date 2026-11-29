@@ -3450,6 +3450,7 @@ struct Gate::Impl {
                     KilnGateBindWrite bw{};
                     bw.bind = KILN_GATE_BIND_REVERT;
                     bw.value = target, bw.hi = target;
+                    bw.source = KilnStr{r.mod.data(), r.mod.size()};  // G5b: the removed mod, for what the binder keeps per mod
                     KilnGateResult res{};
                     bwrite(W, b, c.gkey, bw, &res, cur);
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
@@ -3532,6 +3533,7 @@ struct Gate::Impl {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_REVERT;
             bw.value = r.base, bw.hi = r.base;
+            bw.source = KilnStr{r.mod.data(), r.mod.size()};  // G5b: the removed mod, for what the binder keeps per mod
             KilnGateResult res{};
             bwrite(W, b, c.gkey, bw, &res, cur);
             removed_row(W, r.mod, ref, res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted", {});
