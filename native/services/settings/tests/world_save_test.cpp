@@ -353,6 +353,43 @@ void test_store_waits_for_the_games_world_save() {
     CHECK(get<uint8_t>(rec) == 4 && get<uint8_t>(kSave2 + kLoadedPreset) == 4, "record and running copy");
 }
 
+// The world's own saves are committed on the GameServer thread, not on the main thread: on client 26430625 the server's
+// save state machine 0xE67410 (thread "GameServer" 0xE52690 -> 0xE61110 -> 0xE5FA70 -> 0xE66750) requests the save
+// (0xE24720) and commits it in 0xDE3300, which sets +0xB7290 to 1 and wakes the save thread, whose WorldSave then reads
+// the running copy. A check of the flag on the main thread cannot hold such a save off: it may be committed right after
+// the check, while the main thread writes. Modelled here: the GameServer thread commits a world save while the main
+// thread is in the game's store. The main thread must then not write the copy at all.
+int g_copy_writes_while_saving = 0;
+bool racing_write(uintptr_t a, const void* in, size_t n) {
+    const uintptr_t lo = kSave2 + kLoadedPreset, hi = kSave2 + kLoadedSettings + 144;  // the copy's preset .. settings
+    if (a < hi && a + n > lo && (get<uint32_t>(kSave2 + kWorldJob) & 0xFF) == 1) ++g_copy_writes_while_saving;
+    return fake_write(a, in, n);
+}
+bool committing_store(uintptr_t fn, uintptr_t save2, const void* settings, uint32_t preset) {
+    put<uint32_t>(kSave2 + kWorldJob, 1);  // 0xDE3300 on the GameServer thread, at this moment
+    return fake_store(fn, save2, settings, preset);
+}
+
+void test_main_thread_store_leaves_the_running_copy_alone() {
+    const Layout L = layout();
+    const uintptr_t rec = world(L);
+    Target t;
+    std::string why, msg;
+    find(L, kMem, kInstance, t, why);
+    std::vector<uint8_t> img(144, 0x2C);
+    bool direct = false, retry = false;
+    const Memory racing{&fake_read, &racing_write};
+    g_copy_writes_while_saving = 0;
+    store(L, racing, 0xE23AC0, &committing_store, t, img, direct, retry, msg);
+    CHECK(g_copy_writes_while_saving == 0,
+          "no write to the running world's copy while the save thread saves the world (" +
+              std::to_string(g_copy_writes_while_saving) + " writes)");
+    CHECK(get<uint8_t>(kSave2 + kLoadedSettings) == 0x11 && get<uint8_t>(kSave2 + kLoadedPreset) == 0,
+          "the main thread's store leaves the running world's copy to the GameServer thread");
+    CHECK(std::memcmp(g_mem.data() + (rec + 0xd8 - kBase), img.data(), 144) == 0 && get<uint8_t>(rec) == 4,
+          "the record is stored (it is the main thread's)");
+}
+
 // The save system runs no copy of this world (none loaded, or another slot): the record alone, the copy untouched.
 void test_store_without_a_running_copy() {
     const Layout L = layout();
@@ -503,6 +540,7 @@ int main() {
     test_store_direct_fallback();
     test_store_refusals_write_nothing();
     test_store_waits_for_the_games_world_save();
+    test_main_thread_store_leaves_the_running_copy_alone();
     test_store_without_a_running_copy();
     test_saved_values_survive_the_worlds_own_saves();
     test_gate();
