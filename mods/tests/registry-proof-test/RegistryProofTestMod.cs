@@ -754,11 +754,28 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return null; }
     }
 
-    private static bool ToolWearCandidate(uint item)
+    private static (bool Ok, bool Pending, int? PerDebit, string Reason) ToolWearStateOf(uint item)
     {
-        try { return Items.ToolWearStatus(new ItemId(item)) is { Ok: true, PerDebit: null }; }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return false; }
+        try { return Items.ToolWearStatus(new ItemId(item)) is var s ? (s.Ok, s.Pending, s.PerDebit, s.Reason) : default; }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return (false, false, null, e.Message); }
     }
+
+    /// <summary>INT3b: why no tool is an items.toolWear candidate (kiln.toolwear status of every entry), and whether to sample it
+    /// again once kiln.items has read the game's items: any tool still pending (PendingContent: the first pass runs at registries
+    /// ready, before the items are read). The reasons by their token ("UnsupportedTool x4209"); a tool under an older rule is
+    /// "an older rule".</summary>
+    internal static (bool Later, string Why) ToolWearNoCandidate(IReadOnlyList<(bool Ok, bool Pending, int? PerDebit, string Reason)> states)
+    {
+        var why = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        foreach (var (ok, _, perDebit, reason) in states)
+        {
+            var k = ok ? (perDebit is null ? "a candidate" : "an older rule") : reason.Length == 0 ? "no reason" : reason.Split(':')[0].Trim();
+            why[k] = why.GetValueOrDefault(k) + 1;
+        }
+        return (states.Any(x => x.Pending), string.Join(", ", why.Select(p => $"{p.Key} x{p.Value}")));
+    }
+
+    private bool _toolWearLater;  // INT3b: items.toolWear's tools were pending at the first pass: sampled again in phase 2
 
     /// <summary>A probe that is a whole number (kilnctl takes only a fractional probe as float evidence and as a Sint32
     /// refusal).</summary>
@@ -822,7 +839,19 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         if (backend != "live" && conv == "bool") candidates = candidates.OrderByDescending(x => Read(registry, x.Id, element ? list : field) == "true");
         // G11b: items.toolWear takes a value for a tool with an item entity and durability of its own, without an older tool wear
         // rule (whose cost kiln.items would report beside the registry's base)
-        if (conv == "toolWear") candidates = entries.Where(x => ToolWearCandidate(x.E.Id)).ToList();
+        if (conv == "toolWear")
+        {
+            var states = entries.Select(x => (x.E, x.Id, S: ToolWearStateOf(x.E.Id))).ToList();
+            candidates = states.Where(x => x.S is { Ok: true, PerDebit: null }).Select(x => (x.E, x.Id)).ToList();
+            if (!candidates.Any())
+            {
+                var (later, reasons) = ToolWearNoCandidate(states.Select(x => x.S).ToList());
+                _toolWearLater = later;
+                Log.Info($"registry-proof-test: no sample of {q} ({entries.Count} entries) {(later ? "yet" : "")}: no tool is a candidate ({reasons})" +
+                         (later ? "; sampled again once kiln.items has read the game's items" : ""));
+                return null;
+            }
+        }
         foreach (var (e, id) in candidates)
         {
             if (mode.Length > 0)

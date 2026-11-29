@@ -583,4 +583,21 @@ public class ProducerTests
     [InlineData("nodeLinks", 1, "live", false)]
     public void A_links_row_is_sampled_with_its_two_paths(string conv, int paths, string backend, bool sampled) =>
         Assert.Equal(sampled, (bool)Call("IsLinksRow", conv, paths, backend)!);
+    // INT3b (the regproof lab: "no sample of items.toolWear (4213 entries): no entry"): the first pass runs at registries ready,
+    // before kiln.items has read the game's items, so kiln.toolwear answers PendingContent for every tool and no tool is a
+    // candidate. A pass where any tool is still pending samples items.toolWear again once the items are read (phase 2); one
+    // where none is pending (every tool unsupported or under an older rule) gives the reasons, never a retry.
+    [Fact]
+    public void Tool_wear_is_sampled_again_when_the_tools_were_pending()
+    {
+        var pending = new List<(bool, bool, int?, string)> { (false, true, null, "PendingContent"), (false, false, null, "UnsupportedTool: x is not a tool") };
+        var (later, why) = ((bool, string))Call("ToolWearNoCandidate", pending)!;
+        Assert.True(later);
+        Assert.Contains("PendingContent x1", why);
+        var settled = new List<(bool, bool, int?, string)> { (false, false, null, "UnsupportedTool: x is not a tool"), (true, false, 3, "") };
+        (later, why) = ((bool, string))Call("ToolWearNoCandidate", settled)!;
+        Assert.False(later);
+        Assert.Contains("UnsupportedTool x1", why);
+        Assert.Contains("an older rule x1", why);
+    }
 }

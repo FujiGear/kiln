@@ -42,6 +42,12 @@ public sealed partial class RegistryProofTestMod
                 loaded = await LoadDropTables();
             }
             SampleRegistry("drops");
+            // INT3b: items.toolWear, when its tools were pending at the first pass (kiln.items had not read the game's items yet)
+            if (_toolWearLater && Items.Available && Items.Status() is { Read: true })
+            {
+                _toolWearLater = false;
+                SampleRegistry("items", row => (string?)row["conv"] == "toolWear");
+            }
             if (_at is not null) await Rolls();
         }
         catch (Exception x) { Check(false, x.ToString()); }
