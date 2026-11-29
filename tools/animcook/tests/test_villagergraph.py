@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: MIT
 """The player's combat machines merged into the villager's graph (anicook/villagergraph.py), without game files: a small villager-like
 graph and a small player-like graph written with kfc.animgraph.Nodes and the bundled reflection, the merge run on their bytes, the result
-decoded and checked rule by rule. With KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs, read by path) the real-graph
-case runs too. `python3 -m unittest discover -s tools/animcook/tests -p test_villagergraph.py`."""
+decoded and checked rule by rule. With KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs, read by path; KILN_TYPES: a type
+dump of the game's exe, else the bundled layouts) the real-graph case runs too. `python3 -m unittest discover -s tools/animcook/tests -p test_villagergraph.py`."""
 import copy
 import os
 import sys
@@ -420,12 +420,12 @@ class Off(Base):
         self.off(vraw=b"\x01\x02", word="")
 
 
-@unittest.skipUnless(os.environ.get("KILN_VILLAGER_GRAPH") and os.environ.get("KILN_PLAYER_GRAPH") and os.environ.get("KILN_TYPES"),
-                     "KILN_VILLAGER_GRAPH, KILN_PLAYER_GRAPH and KILN_TYPES (the game's two graphs and its type dump) are unset")
+@unittest.skipUnless(os.environ.get("KILN_VILLAGER_GRAPH") and os.environ.get("KILN_PLAYER_GRAPH"),
+                     "KILN_VILLAGER_GRAPH and KILN_PLAYER_GRAPH (the game's two graphs) are unset")
 class Game(unittest.TestCase):
     def test_real_graphs(self):
         import json
-        types = TypeDb(json.loads(Path(os.environ["KILN_TYPES"]).read_text()))
+        types = TypeDb(json.loads(Path(os.environ["KILN_TYPES"]).read_text())) if os.environ.get("KILN_TYPES") else TYPES  # the exe's dump, else the bundled layouts
         out, rep = VG.merge(Path(os.environ["KILN_VILLAGER_GRAPH"]).read_bytes(), Path(os.environ["KILN_PLAYER_GRAPH"]).read_bytes(), types)
         self.assertEqual(rep["graph"], "merged", rep)
         ids = set(VG.entry_ids(out, types))

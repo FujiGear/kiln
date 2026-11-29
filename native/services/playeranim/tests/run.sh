@@ -43,6 +43,18 @@ for mode in decode encode merge; do
   (ulimit -c 0; timeout 5 "$out/test_typedef" "$mode" "$here/../../../../tools/animcook/types/anim-types.json")
 done
 
+# The villager merge (villager.cpp) against villagergraph.py: the synthetic cases, and the game's two graphs when KILN_VILLAGER_GRAPH and
+# KILN_PLAYER_GRAPH name them (game data, read by path; the bundled layouts decode them).
+vgraph=${KILN_VILLAGER_GRAPH-}
+if [[ -z $vgraph || -z $graph ]]; then
+  printf '%s\n' 'SKIP villager real-graph case: KILN_VILLAGER_GRAPH or KILN_PLAYER_GRAPH is unset'
+fi
+rm -rf "$out/villager-cases"
+python3 -I "$here/gen_villager_cases.py" --out "$out/villager-cases" ${vgraph:+${graph:+--villager "$vgraph" --player "$graph"}}
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" "$here/test_villager.cpp" "${src[@]:1}" "$here/../villager.cpp" \
+  -o "$out/test_villager"
+"$out/test_villager" "$out/villager-cases"
+
 # The times on the game's graph, from an optimized build without sanitizers.
 g++ -std=c++20 -O2 -Wall -Wextra "${inc[@]}" "${src[@]}" -o "$out/time_playeranim"
 "$out/time_playeranim" --time "$out/cases" ${exe:+"$exe"}
