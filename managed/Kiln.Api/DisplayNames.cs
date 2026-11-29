@@ -47,14 +47,16 @@ public static class DisplayNames
     /// <summary>
     /// A readable name made from a game debug name: <c>"Material_T2_Ore_Copper"</c> is <c>"Copper Ore (T2)"</c>,
     /// <c>"Consumable_Potion_Mana_T5"</c> is <c>"Mana Potion (T5)"</c>, <c>"Enemy_Vukah_Melee"</c> is <c>"Vukah Melee"</c>,
-    /// <c>"NPC_Workshop_Bard01"</c> is <c>"Workshop Bard"</c>. The rules: the words are split at underscores, dashes, dots,
-    /// colons and spaces and inside CamelCase; leading kind words (<c>Material</c>, <c>Weapon</c>, <c>Armor</c>,
-    /// <c>Prop</c>, <c>Enemy</c>, <c>NPC</c>, ...) go; the first tier tag <c>T1</c>..<c>T9</c> moves to the end in brackets;
-    /// handedness (<c>1H</c>, <c>2H</c>), level tags (<c>lvl47</c>), <c>Loot</c>/<c>CRAFTING</c>-style markers and a trailing
-    /// variant number (<c>_01</c>) go; a leading kind noun moves behind its qualifier (<c>Ore_Copper</c>: "Copper Ore",
-    /// <c>Potion_Mana</c>: "Mana Potion"); words are capitalised, short acronyms (<c>DPS</c>), roman numerals (<c>III</c>)
-    /// and hexadecimal ids (<c>buff_1a2b3c4d</c>: "Buff 1a2b3c4d") stay as they are. It is not the game's name ("Rusty
-    /// Sword" is <c>Weapon_T1_1H_Sword_01</c>, made "Sword (T1)"), only a readable one.
+    /// <c>"NPC_Workshop_Bard01"</c> is <c>"Workshop Bard"</c>. The rules: the parts between underscores, dashes, dots,
+    /// colons and spaces lose designer markers (<c>AG2</c>, <c>hook</c>, <c>WIP</c>, <c>OLD</c>, <c>BossHealthBar</c>,
+    /// <c>_DEPRECATED_</c>, <c>8k</c>); the first tier tag <c>T1</c>..<c>T9</c> moves to the end in brackets; leading kind
+    /// words (<c>Material</c>, <c>Weapon</c>, <c>Armor</c>, <c>Prop</c>, <c>Enemy</c>, <c>NPC</c>, <c>Base</c>, <c>Perk</c>,
+    /// ...) go as whole parts while another part follows (<c>WeaponStandWall</c> keeps its "Weapon"); the parts are split
+    /// inside CamelCase; handedness (<c>1H</c>, <c>2Hander</c>), level tags (<c>lvl47</c>), <c>Loot</c>/<c>CRAFTING</c>-style
+    /// markers and a trailing variant (<c>_01</c>, <c>_01_a</c>) go; a leading kind noun moves behind its qualifier (<c>Ore_Copper</c>: "Copper Ore", <c>Potion_Mana</c>: "Mana Potion"); words are capitalised, short
+    /// acronyms (<c>DPS</c>), roman numerals (<c>III</c>), sizes (<c>4m</c>, <c>2x2</c>) and hexadecimal ids
+    /// (<c>buff_1a2b3c4d</c>: "Buff 1a2b3c4d") stay as they are. It is not the game's name ("Rusty Sword" is
+    /// <c>Weapon_T1_1H_Sword_01</c>, made "Sword (T1)"), only a readable one.
     /// </summary>
     /// <param name="debugName">The debug name; null or blank gives "".</param>
     /// <returns>The readable name; "" only for a null or blank <paramref name="debugName"/>. A GUID is returned as it is.</returns>
@@ -64,18 +66,32 @@ public static class DisplayNames
         var s = debugName.Trim();
         if (s.Length > MaxDebugName) s = s[..MaxDebugName];
         if (Guid.TryParse(s, out _)) return s;
-        var tokens = Tokens(s);
-        if (tokens.Count == 0) return s;
 
+        // the parts between separators: designer markers out, the first tier tag aside, leading kind words off (whole parts
+        // only: "WeaponStandWall" keeps its "Weapon")
         string? tier = null;
-        var rest = new List<string>(tokens.Count);
-        foreach (var t in tokens)
+        var parts = new List<string>();
+        foreach (var part in Split.Split(s))
         {
-            if (tier is null && t.Length == 2 && t[0] == 'T' && t[1] is >= '1' and <= '9') tier = t;
-            else rest.Add(t);
+            if (part.Length == 0 || NoisePart.IsMatch(part)) continue;
+            if (tier is null && part.Length == 2 && part[0] is 'T' or 't' && part[1] is >= '1' and <= '9') tier = part.ToUpperInvariant();
+            else parts.Add(part);
         }
-        while (rest.Count > 1 && Prefixes.Contains(rest[0])) rest.RemoveAt(0);
+        if (parts.Count == 0)
+        {
+            // nothing but markers (or a tier tag alone): the parts as they are
+            parts = [.. Split.Split(s).Where(p => p.Length > 0)];
+            tier = null;
+        }
+        while (parts.Count > 1 && Prefixes.Contains(parts[0]))
+        {
+            var kind = parts[0];
+            parts.RemoveAt(0);
+            if (kind.Equals("Perk", StringComparison.OrdinalIgnoreCase)) break;  // a perk's subject is no kind word: "Armor Cut"
+        }
 
+        var rest = Tokens(parts);
+        if (rest.Count == 0) return s;
         var kept = new List<string>(rest.Count);
         for (var i = 0; i < rest.Count; i++)
         {
@@ -88,8 +104,16 @@ public static class DisplayNames
             if (IsHandedness(t) || Noise.Contains(t)) continue;
             kept.Add(t);
         }
-        while (kept.Count > 1 && IsNumber(kept[^1]) && !IsHexId(kept[^1])) kept.RemoveAt(kept.Count - 1);
-        if (kept.Count == 0) kept = rest.Count > 0 ? rest : tokens;
+        // a trailing variant: "_01", "_01_a" (a letter only behind a number)
+        while (kept.Count > 1)
+        {
+            if (IsNumber(kept[^1]) && !IsHexId(kept[^1])) kept.RemoveAt(kept.Count - 1);
+            else if (kept.Count > 2 && kept[^1].Length == 1 && char.IsAsciiLetter(kept[^1][0]) && IsNumber(kept[^2]) && !IsHexId(kept[^2]))
+                kept.RemoveAt(kept.Count - 1);
+            else break;
+        }
+        if (kept.Count == 0) kept = rest;
+        // a kind noun the game puts first: "Ore_Copper" is "Copper Ore"
         if (kept.Count > 1 && HeadNouns.Contains(kept[0]))
         {
             var head = kept[0];
@@ -111,13 +135,13 @@ public static class DisplayNames
 
     private const int MaxDebugName = 256;
 
-    // Kind words the game's debug names start with (items.tsv's 4,262 names, the template and roster names): dropped from
-    // the front while another word follows.
+    // Kind words the game's debug names start with (items.tsv's 4,262 names, the template and roster names, a client
+    // catalog's perks and templates): dropped from the front, as whole parts, while another part follows.
     private static readonly HashSet<string> Prefixes = new(StringComparer.OrdinalIgnoreCase)
     {
         "Material", "Weapon", "Armor", "Armour", "Consumable", "Food", "Ammo", "Prop", "Vanity", "Craft", "Tool", "Shield",
         "Blueprint", "Build", "BuildTool", "Block", "Collection", "Color", "Palette", "ColorPalette", "Enemy", "NPC", "Icon",
-        "Ability", "Seedling", "Instrument", "VC", "Decoration", "Animal",
+        "Ability", "Seedling", "Instrument", "VC", "Decoration", "Deco", "Animal", "Base", "Perk", "Wildlife", "Wildbeast",
     };
 
     // Kind nouns the game's names put first and its texts last ("Ore_Copper": "Copper Ore"; items.tsv: every name whose
@@ -128,31 +152,41 @@ public static class DisplayNames
         "Lute", "Flute", "Sign", "Pot", "Glider", "Elixir",
     };
 
-    // Markers for designers, not players.
+    // Markers for designers, not players (words inside a part too: "LootChest").
     private static readonly HashSet<string> Noise = new(StringComparer.OrdinalIgnoreCase)
     {
         "Loot", "Crafting", "Dummy", "Unused", "Placeholder",
     };
 
+    // Whole parts that mark a designer's variant, not a name: animation graph versions (AG2), hook templates (hook, hookPtE),
+    // WIP and OLD, boss health bar variants, generations (Gen0), deprecated copies, map sizes (8k), "REWARD"
+    private static readonly Regex NoisePart = new(
+        @"^(AG\d+|hook[A-Za-z]*|WIP|OLD|(?i:(boss)?healthbar)|Gen\d+|(?i:deprecated|backup)|\d+k|REWARD)$",
+        RegexOptions.CultureInvariant);
+
     private static readonly Regex Split = new(@"[_\-\s.:/\\]+", RegexOptions.CultureInvariant);
     private static readonly Regex Camel = new(@"[A-Z]{2,}(?=[A-Z][a-z]|\d|$)|[A-Z]?[a-z]+|[A-Z]+|\d+", RegexOptions.CultureInvariant);
     private static readonly Regex Roman = new(@"^(?=[IVXLC]+$)C{0,3}(XC|XL|L?X{0,3})(IX|IV|V?I{0,3})$", RegexOptions.CultureInvariant);
+    // a size: 4m, 50cm, 2x2
+    private static readonly Regex Size = new(@"^\d+(m|cm|x\d+)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-    private static List<string> Tokens(string s)
+    private static List<string> Tokens(List<string> parts)
     {
         var list = new List<string>();
-        foreach (var part in Split.Split(s))
+        foreach (var part in parts)
         {
-            if (part.Length == 0) continue;
-            if (IsTier(part) || IsHandedness(part) || IsHexId(part))
+            if (IsTier(part) || IsHandedness(part) || IsHexId(part) || Size.IsMatch(part))
             {
-                list.Add(part);
+                list.Add(Size.IsMatch(part) ? part.ToLowerInvariant() : part);
                 continue;
             }
+            if (Hander.IsMatch(part)) continue;  // 1Hander, 2Hander: handedness
             foreach (Match m in Camel.Matches(part)) list.Add(m.Value);
         }
         return list;
     }
+
+    private static readonly Regex Hander = new(@"^\d+Hander$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     private static bool IsTier(string t) => t.Length == 2 && t[0] is 'T' or 't' && char.IsAsciiDigit(t[1]);
 
@@ -172,6 +206,7 @@ public static class DisplayNames
     private static string Word(string t)
     {
         if (IsHexId(t)) return t.ToLowerInvariant();
+        if (Size.IsMatch(t)) return t.ToLowerInvariant();
         if (IsHandedness(t) || IsTier(t)) return t.ToUpperInvariant();
         var upper = t.AsSpan().IndexOfAnyInRange('a', 'z') < 0;
         if (upper && (Roman.IsMatch(t) || t.Length <= 3)) return t;  // III, DPS, NPC, XP

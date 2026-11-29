@@ -37,6 +37,7 @@ public sealed class DisplayNamesTests
     // the review's pass over a client catalog's items, perks, templates and Kiln's creature catalog (31.35)
     [InlineData("Base_Enemy_Vukah_Shaman", "Vukah Shaman")]             // base templates: "Base" and the kind word go
     [InlineData("Perk_Resistance_Ice_T1", "Resistance Ice (T1)")]
+    [InlineData("Perk_Armor_Cut", "Armor Cut")]                         // after "Perk" the next word is its subject
     [InlineData("Enemy_Wildlife_GiantCrab_NoCombat", "Giant Crab No Combat")]
     [InlineData("Prop_Collection_WeaponStandWall_2Hander", "Weapon Stand Wall")]  // kind words go as whole parts only
     [InlineData("Prop_Collection_WeaponStand_Shield", "Weapon Stand Shield")]
@@ -48,8 +49,9 @@ public sealed class DisplayNamesTests
     [InlineData("Enemy_Scavenger_ColdHeights_HeavySupport_Tyrant_BossHealthBar", "Scavenger Cold Heights Heavy Support Tyrant")]
     [InlineData("Enemy_Wildlife_Plague_Mosquito_Swarm_WIP", "Plague Mosquito Swarm")]
     [InlineData("_DEPRECATED_NPC_Workshop_Alchemist_8k", "Workshop Alchemist")]
-    [InlineData("Door_Collision_Large_Gate_Left", "Door Collision Large Gate Left")]  // a kind noun moves only in a short name
+    [InlineData("Ammo_Arrow_T6_Magic_Lightning_Eternal", "Magic Lightning Eternal Arrow (T6)")]  // a kind noun moves
     [InlineData("Hair_Long_Braided", "Long Braided Hair")]
+    [InlineData("Prop_Decoration_Comfort2_T0_Table_Small", "Comfort 2 T0 Table Small")]  // T1 to T9 only
     [InlineData("Fishing_Hook_T2", "Fishing Hook (T2)")]                // a word that looks like a marker stays
     public void Makes_a_readable_name(string debugName, string expected) =>
         Assert.Equal(expected, DisplayNames.FromDebugName(debugName));
