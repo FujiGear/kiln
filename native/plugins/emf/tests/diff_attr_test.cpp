@@ -6,6 +6,7 @@
 // tests/run.sh builds it (ASan/UBSan, no game, no Wine).
 #include "diff_attr.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -125,6 +126,32 @@ int main() {
         f.reset();
         check(f.empty() && f.bytes() == 0 && f.over == 0 && f.track(at(c), 8, 7, 7, read_plain), "reset: a frame for the next callback");
         check(!f.track(0, 8, 1, 1, read_plain) && !f.track(at(c) + 1, 0, 1, 1, read_plain), "no address or no size: not tracked");
+    }
+    {
+        // the cost (G5b's per-tick number): one callback that reads 10,000 components of 56 bytes (256 tracked, the rest over
+        // the budget) and writes none, and one that tracks 256 and changes 16
+        std::vector<std::vector<uint8_t>> world(10000, std::vector<uint8_t>(56, 7));
+        Frame f;
+        const int rounds = 200;
+        auto t0 = std::chrono::steady_clock::now();
+        for (int r = 0; r < rounds; ++r) {
+            f.reset();
+            for (auto& c : world) f.track(at(c), 56, 9, 9, read_plain);
+            f.finish(read_plain, [](const Span&) {});
+        }
+        const double scan_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / rounds;
+        uint32_t noted = 0;
+        t0 = std::chrono::steady_clock::now();
+        for (int r = 0; r < rounds; ++r) {
+            f.reset();
+            for (int i = 0; i < 256; ++i) f.track(at(world[i]), 56, 9, 9, read_plain);
+            for (int i = 0; i < 16; ++i) world[i * 16][r % 56] ^= 1;
+            noted += f.finish(read_plain, [](const Span&) {});
+        }
+        const double write_us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / rounds;
+        std::printf("cost: a callback reading 10,000 components %.1f us; tracking 256 and changing 16 %.1f us (%u spans)\n", scan_us, write_us,
+                    noted / rounds);
+        check(noted == 16u * rounds, "the cost run notes every changed component");
     }
     std::printf("diff_attr_test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
