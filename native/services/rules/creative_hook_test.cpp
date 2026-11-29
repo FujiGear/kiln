@@ -23,7 +23,6 @@ uint32_t pay(void*, int64_t*, uint32_t, uint32_t, void*) { ++payments; return 9;
 kiln_rules_creative::Result12* remove_items(kiln_rules_creative::Result12* out, void*, uint32_t, uint32_t, uint64_t, uint32_t) {
     ++removals; out->error = 1; out->value = 1; return out;
 }
-uint32_t craftable(void*, uint32_t, uint32_t, const void*) { return 2; }
 void fog(void*, const float*, float range) {
     ++fog_calls;
     if (range > 120) throw 1; // widened discovery can fault while the game's original range still works
@@ -51,8 +50,21 @@ const void* KILN_CALL api_service(KilnStr name, uint32_t) {
     return flame_published && std::string(name.ptr, name.len) == KILN_FLAME_SERVICE ? flame_published_table : nullptr;
 }
 uint32_t KILN_CALL api_side() { return KILN_SIDE_CLIENT; }
-bool KILN_CALL api_feature(KilnStr) { return false; }
-KilnResult KILN_CALL api_symbol(KilnStr, uintptr_t*) { return KILN_ERR_NOT_FOUND; }
+// the features and symbols this build "has" (empty: none)
+std::string features_on, symbols_on;
+bool listed(const std::string& list, KilnStr name) { return list.find("," + std::string(name.ptr, name.len) + ",") != std::string::npos; }
+bool KILN_CALL api_feature(KilnStr name) { return listed(features_on, name); }
+KilnResult KILN_CALL api_symbol(KilnStr name, uintptr_t* out) {
+    if (!listed(symbols_on, name)) return KILN_ERR_NOT_FOUND;
+    *out = 0x140b2ddd0;  // never called: a hook on it is only recorded
+    return KILN_OK;
+}
+// kiln-items.dll and its dry-run bridge (kiln_stations_craft_preview), when `items_loaded`
+bool items_loaded = false;
+void* module_export(const wchar_t* module, const char* name) {
+    static int bridge = 0;
+    return items_loaded && std::wstring(module) == L"kiln-items.dll" && std::string(name) == "kiln_stations_craft_preview" ? &bridge : nullptr;
+}
 KilnResult KILN_CALL api_constant(KilnStr, int64_t*) { return KILN_ERR_NOT_FOUND; }
 }
 
@@ -119,15 +131,32 @@ int main() {
     check(removals == 6, "unrelated removals ran the game's path exactly once each");
     check(std::memcmp(before, tx, sizeof tx) == 0, "kept consumables queue neither removals nor duplicate replacement items");
 
-    c::h_craftable.target = reinterpret_cast<void*>(&craftable);
+    // The craft buttons (AlphaNovaLight, 0.2.0-dev.31.31: Craft needed the materials with free crafting on): kiln-items'
+    // crafting-menu dry run asks kiln_rules_free_crafting_preview whether the local player crafts free.
     store(g_local, nullptr);
-    check(c::hk_craftable(nullptr, 7, 10, nullptr) == 2, "a server player's rule cannot enable the local craft buttons");
+    check(!kiln_rules_free_crafting_preview(0) && !kiln_rules_free_crafting_preview(1),
+          "a server player's free-crafting rule never makes the local crafting menu's dry run free");
     store(g_local, &rules);
-    check(c::hk_craftable(nullptr, 7, 10, nullptr) == 10 && c::hk_craftable(nullptr, 7, 1, nullptr) == 2,
-          "only the local free-crafting rule raises the buttons, without lowering the game's count");
-    check(c::hk_craftable(nullptr, 7, 0x1000a, nullptr) == 10, "the UI cap uses only the game's u16 argument");
+    {
+        const auto counted = c::S.craft_ui.load();
+        check(kiln_rules_free_crafting_preview(0) == 1 && c::S.craft_ui == counted,
+              "the local player's FREE_CRAFTING makes the menu's dry run free; asking counts nothing");
+        check(kiln_rules_free_crafting_preview(1) == 1 && c::S.craft_ui == counted + 1,
+              "an answered dry run is counted once (creative status craft_ui)");
+        KilnRulesCreative cs{};
+        cs.size = sizeof cs;
+        check(c::creative_status(&cs) == KILN_OK && cs.craft_ui == counted + 1, "the creative status reports the answered dry runs");
+    }
+    {
+        auto keep_only = kDefault;
+        keep_only.flags = KILN_RULES_KEEP_CONSUMABLES;
+        store(g_local, &keep_only);
+        const auto counted = c::S.craft_ui.load();
+        check(!kiln_rules_free_crafting_preview(1) && c::S.craft_ui == counted,
+              "other local rules (kept consumables alone) leave the dry run the game's, and count nothing");
+    }
     store(g_local, nullptr);
-    check(c::hk_craftable(nullptr, 7, 10, nullptr) == 2, "local rule revocation restores the game's buttons");
+    check(!kiln_rules_free_crafting_preview(0), "revoking the local rule gives the dry run back to the game at once");
 
     c::h_fog.target = reinterpret_cast<void*>(&fog);
     c::g_map_mode = KILN_RULES_MAP_RADIUS;
@@ -176,6 +205,33 @@ int main() {
     flame_published = true;
     off.clear();
     check(c::install(&api, 0, off) == 0 && off.find("Creative Mode") == std::string::npos, "kiln-flame without Creative Mode changes nothing");
+    {
+        // Craft buttons on a client: the menus' own dry run (kiln-items, feature stations.craft_ui), never a hook on the
+        // status cache. Before: rules/client.CraftableAmount was hooked and its status raised to the amount asked.
+        test_module_export = &module_export;
+        features_on = ",rules.craft_ui,stations.craft_ui,";
+        symbols_on = ",rules/client.CraftableAmount,";
+        items_loaded = true;
+        const int attempts = kiln::test::attempts;
+        off.clear();
+        check(c::install(&api, 0, off) == KILN_RULES_HOOK_CRAFT_UI && off.find("craft buttons") == std::string::npos,
+              "with kiln-items' dry run the craft buttons are on");
+        check(kiln::test::attempts == attempts, "nothing is hooked for the craft buttons (the menu's status cache is left alone)");
+        items_loaded = false;
+        off.clear();
+        check(c::install(&api, 0, off) == 0 && off.find("craft buttons (stations.craft_ui)") != std::string::npos &&
+                  kiln::test::attempts == attempts,
+              "without kiln-items' bridge the craft buttons are off and say why; the status cache is still not hooked");
+        items_loaded = true;
+        features_on = ",rules.craft_ui,";
+        off.clear();
+        check(c::install(&api, 0, off) == 0 && off.find("craft buttons (stations.craft_ui)") != std::string::npos,
+              "rules.craft_ui alone (the status cache's symbol) no longer turns the craft buttons on");
+        features_on.clear();
+        symbols_on.clear();
+        items_loaded = false;
+        test_module_export = nullptr;
+    }
     flame_on = true;
     off.clear();
     const int asks = flame_asks;
@@ -215,7 +271,7 @@ int main() {
     check(c::hk_remove(&out, tx, 3, 7, uint64_t{8}, 1)->error == 1 && removals == old_removals + 1,
           "late Creative Mode makes installed food hooks call the original exactly once");
     store(g_local, &rules);
-    check(c::hk_craftable(nullptr, 7, 10, nullptr) == 2, "late Creative Mode restores the original craft buttons");
+    check(!kiln_rules_free_crafting_preview(1), "late Creative Mode gives the crafting menu's dry run back to the game");
     const int old_fog = fog_calls;
     c::hk_fog(map, nullptr, 120);
     check(fog_calls == old_fog + 1, "late Creative Mode disables installed map widening and sweeps");

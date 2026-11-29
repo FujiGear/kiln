@@ -9,8 +9,13 @@
 //    with the same arguments (its only caller is the recipe function; hooked here). Answering 0 is the payment's "paid":
 //    nothing goes into the transaction, the recipe's output still does, all in the game's own transaction. Only when
 //    the transaction's operator crafts from its own inventory (operator == owner) and has FREE_CRAFTING.
-//  - craft buttons (client): the crafting menu enables its craft actions from UiCraftableAmount(gameUi, recipe, cap,
-//    selections); with the local player's FREE_CRAFTING it answers at least `cap`.
+//  - craft buttons (client): every crafting menu (the inventory, a crafting station, an NPC crafter, the altar) enables
+//    Craft and Craft x10 only for the cached status 1 of its own dry run (RecipeApply on a transaction it always rolls
+//    back; docs/re/stations.md §10.2). kiln-items' scoped dry run (stations.cpp) asks kiln_rules_free_crafting_preview
+//    below and, for the local player's FREE_CRAFTING, answers that dry run's material payment "paid", as the server's
+//    payment answers the real craft; the game's own eligibility, water and output-space checks still decide. Nothing of
+//    the menu is hooked here: the status cache (UiCraftableAmount) holds statuses, not counts, so its old hook, which
+//    raised the value to the amount asked, could not enable a refused Craft and turned a ready Craft x10 into 10.
 //  - kept consumables (server world): the spawn path's `consume` and PayUsageCost's `consume` (arrows, thrown items,
 //    spell ammunition) and ApplyBuffEvent's `consume` in actor_apply_buff (food, drinks, potions, bandages: the item
 //    goes, then the buff applies) each remove the used item with InventoryRemoveItems(out, tx, actor, item, slot, 1)
@@ -74,6 +79,8 @@ bool call_returns_to(uintptr_t ret, uintptr_t target) {
 }
 
 struct Stats {
+    // craft_ui: crafting-menu dry runs whose material payment free crafting answered "paid"
+    // (kiln_rules_free_crafting_preview, below)
     std::atomic<uint64_t> map{0}, crafts{0}, craft_ui{0}, consumes{0}, faults{0};
     std::atomic<uint32_t> revealed{0};
 } S;
@@ -192,19 +199,13 @@ uint32_t __fastcall hk_alt(void* tx, int64_t* costs, uint32_t owner, uint32_t mu
 
 // ============================================================================================ craft buttons ======
 
-using CraftableFn = uint32_t(__fastcall*)(void* ui, uint32_t recipe, uint32_t cap, const void* selections);
-kiln::RawHook h_craftable;
-uint32_t __fastcall hk_craftable(void* ui, uint32_t recipe, uint32_t cap, const void* selections) {
-    const uint32_t n = h_craftable.call<uint32_t>(ui, recipe, cap, selections);
-    if (idle()) return n;
-    KilnRulesPlayer r{};
-    const uint32_t want = cap & 0xffffu;  // the cap is a u16 (r8w)
-    if (n < want && kiln_rules_bridge::local_rules(&r) && (r.flags & KILN_RULES_FREE_CRAFTING) != 0) {
-        S.craft_ui.fetch_add(1, std::memory_order_relaxed);
-        return want;
-    }
-    // Linked crafting must use RecipeApply's material-only preview bridge, never replace a cached status with a count.
-    return n;
+// Free crafting's craft buttons are on when kiln-items has the crafting menus' dry run (stations.cpp: its exact client
+// call of RecipeApply, feature stations.craft_ui) with the bridge kiln.rules' payment hook already calls
+// (kiln_stations_craft_preview).
+bool menu_dry_run() {
+    if (!feat("stations.craft_ui")) return false;
+    const HMODULE items = GetModuleHandleW(L"kiln-items.dll");
+    return items && GetProcAddress(items, "kiln_stations_craft_preview");
 }
 
 // ============================================================================================ consumables ========
@@ -347,16 +348,14 @@ uint32_t install(const KilnApi* api, KilnOwner owner, std::string& off) {
     if (!(hooks & KILN_RULES_HOOK_CONSUME_BUFF)) note("kept food and potions (rules.consume_buff)");
 
     if (client) {
-        uintptr_t fog = 0, craftable = 0;
+        uintptr_t fog = 0;
         if (feat("rules.map_reveal") && sym("rules/client.FogDiscover", &fog) &&
             inline_hook(h_fog, fog, reinterpret_cast<void*>(&hk_fog), "the fog of war's discover call", "rules/client.FogDiscover"))
             hooks |= KILN_RULES_HOOK_MAP;
         else note("map reveal (rules.map_reveal)");
-        // Free crafting's legacy UI hook. Linked crafting keeps the native dry-run status untouched.
-        if ((feat("rules.craft_ui") || feat("stations.craft_ui")) && sym("rules/client.CraftableAmount", &craftable) &&
-            inline_hook(h_craftable, craftable, reinterpret_cast<void*>(&hk_craftable), "the craftable amount", "rules/client.CraftableAmount"))
-            hooks |= KILN_RULES_HOOK_CRAFT_UI;
-        else note("craft buttons (rules.craft_ui, stations.craft_ui)");
+        // Free crafting's craft buttons: the menus' own dry run, through kiln-items (nothing hooked here; see the top).
+        if (menu_dry_run()) hooks |= KILN_RULES_HOOK_CRAFT_UI;
+        else note("craft buttons (stations.craft_ui)");
     }
     logf(KILN_LOG_INFO, "creative hooks: free crafting %s, kept ammunition %s, kept food and potions %s%s%s%s",
          (hooks & KILN_RULES_HOOK_CRAFT) ? "on" : "OFF", (hooks & KILN_RULES_HOOK_CONSUME) ? "on" : "OFF",
@@ -411,3 +410,17 @@ KilnResult KILN_CALL creative_status(KilnRulesCreative* out) {
 }
 
 }  // namespace kiln_rules_creative
+
+// kiln-items.dll's crafting-menu dry run (stations.cpp: hk_preview_apply, craft_preview_impl), on the thread that runs the
+// menu's query, and its client world's Pre: 1 while the local player crafts free (FREE_CRAFTING in its client rules: sent
+// by the server over kiln:rules, or set by the hosting game itself) and Kiln's creative hooks are not standing aside for
+// Creative Mode; 0 otherwise. A server player's rules never count here (the menu is the local player's). `answered` 1:
+// kiln-items answered one dry run's material payment "paid", counted (KilnRulesCreative.craft_ui) when this returns 1.
+// Private (not a service ABI), as kiln_stations_craft_preview is the other way round.
+extern "C" KILN_EXPORT int KILN_CALL kiln_rules_free_crafting_preview(int answered) {
+    if (kiln_rules_creative::idle()) return 0;
+    KilnRulesPlayer r{};
+    if (!kiln_rules_bridge::local_rules(&r) || (r.flags & KILN_RULES_FREE_CRAFTING) == 0) return 0;
+    if (answered) kiln_rules_creative::S.craft_ui.fetch_add(1, std::memory_order_relaxed);
+    return 1;
+}
