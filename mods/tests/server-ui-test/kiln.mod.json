@@ -1,0 +1,10 @@
+{
+  "id": "server-ui-test",
+  "name": "Server windows lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "ServerUiTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "PASS/FAIL lines for Kiln's server windows (Kiln.ServerUi, docs/kiln/services/server-ui.md) on a dedicated server, driven by uisrvnet.py over kiln.net's lab transport: List filtering by Visible, a page, a submit with an HPKE-sealed secret, replay, a stale revision, a wrong button, a moved seal, a refused viewer, and no secret in kiln.log."
+}
