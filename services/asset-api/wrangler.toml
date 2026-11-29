@@ -1,0 +1,41 @@
+# Kiln's public asset API: https://assets.kiln.nexus (src/index.ts). Deploy steps, the bucket and the first upload:
+# DESIGN.md and PUBLISH.md of the gameart-cdn lane. Local run (no Cloudflare account needed):
+#   bunx wrangler dev --local --var ALLOW_HTTP:1 --persist-to .wrangler/state
+name = "kiln-asset-api"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+
+# only the custom domain: no *.workers.dev address and no preview URLs, so nothing reaches the Worker past its limits
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "assets.kiln.nexus", custom_domain = true }]
+
+# no request logs: the Worker keeps no addresses (the privacy note); counts go to Analytics Engine
+[observability]
+enabled = false
+
+[vars]
+VERSION = "1.0.0"
+# the limiters' period below, for Retry-After
+LIMIT_PERIOD = "60"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "kiln-gameart"
+
+# per address (an IPv4 address or an IPv6 /64), per Cloudflare location. LIMIT_ALL counts every request (a page of
+# icons is 30-60, the browser keeps them a year); LIMIT_MISS counts what the edge cache could not answer, which is what
+# reaches the bucket.
+[[ratelimits]]
+name = "LIMIT_ALL"
+namespace_id = "26111"
+simple = { limit = 2400, period = 60 }
+
+[[ratelimits]]
+name = "LIMIT_MISS"
+namespace_id = "26112"
+simple = { limit = 600, period = 60 }
+
+[[analytics_engine_datasets]]
+binding = "METRICS"
+dataset = "kiln_asset_api"
