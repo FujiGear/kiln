@@ -158,7 +158,7 @@ Service::Listing Service::entries(const View& v, std::string* why) {
         game.push_back(std::move(e));
     }
     std::vector<std::string> notes;
-    es->ids = part_ids(v, aliases_, game, parts, &notes);
+    es->ids = part_ids(v, aliases_, game, parts, &notes, have_rm_ ? &rm_ : nullptr);  // the record's pins, as the registries' (one table)
     for (const std::string& n : notes) note(n);
     for (size_t i = 0; i < es->ids.size(); ++i) {
         es->by_id[es->ids[i]] = i;

@@ -781,6 +781,40 @@ int main() {
         CHECK(armor.covered_by == "perks.armor.enabled" && armor.entry && !armor.read_only);  // the perk view names perks as perks does
     }
 
+    // ---- review of J1d: one id table. The template view's ids and the template registries' (impacts, creatures and storage are
+    // keyed by Kiln's table of every template) follow one rule but had two pin tables: the registries the build record's
+    // (renames, clash suffixes under "templates|<guid>"), the view the alias table's. After a game update that lists templates in
+    // another order, a pinned template had one id in the registries and another in the view (Template, an edit through the view
+    // and an id read from one into the other then named another template). The view takes the record's pins and removals; the
+    // alias table's ids rows for it are not used, and say so
+    {
+        map::RegMap rm = template_regmap();
+        const std::string g1 = "a1a1a1a1-0000-4000-8000-000000000001", g2 = "b2b2b2b2-0000-4000-8000-000000000002";
+        rm.build.aliases.pinned["templates|" + g1] = "game:projectile~a1a1a1a1";  // the proven build listed g2 first
+        rm.build.aliases.removed["templates|game:projectile_old"] = "1287369";
+        views::Aliases a;
+        std::vector<std::string> errs;
+        CHECK(views::load_aliases(views::json::parse(R"({"views": 1, "ids": {"pinned": {"template|)" + g2 + R"(": "game:elsewhere"}}})"), &a, &errs) &&
+              errs.empty());
+        const views::Catalog c = views::catalog(generated_schema(), {tmpl_type()}, a, &rm);
+        const views::View& t = view(c, "template");
+        CHECK(t.id_registry == "templates");
+        const std::vector<map::GameEntry> listed = {{g1, "Projectile", 0, {}}, {g2, "Projectile", 0, {}}, {"c3c3c3c3-0000-4000-8000-000000000003", "Projectile_Old", 0, {}}};
+        std::vector<std::string> notes;
+        const auto got = views::ids(t, a, listed, &notes, &rm);
+        map::EntrySource templates;
+        templates.kind = map::EntryKind::Resource, templates.resource_type = "keen::ecs::TemplateResource", templates.name = "name", templates.unnamed = "template_%.8s";
+        const auto registry = map::assign_ids("templates", templates, rm.build.aliases, listed, nullptr, nullptr);
+        CHECK(got == registry);  // one id per template, in the view and in the registries
+        CHECK(got.size() == 3 && got[0] == "game:projectile~a1a1a1a1" && got[1] == "game:projectile" && got[2] != "game:projectile_old");
+        bool said = false;
+        for (const auto& n : notes) said = said || (n.find("ids.pinned.template|" + g2) != std::string::npos && n.find("not used") != std::string::npos);
+        CHECK(said);
+        // a view whose ids are no registry's keeps the alias table's rows (and without a regmap the template view too)
+        CHECK(views::ids(t, a, listed, nullptr, nullptr)[1] == "game:elsewhere");
+        CHECK(view(views::catalog(generated_schema(), {quest()}, none, &rm), "quest").id_registry.empty());
+    }
+
     std::printf("registry-views-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

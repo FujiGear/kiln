@@ -291,6 +291,16 @@ std::string row_path(const View& root, const std::string& path) {
 // take the id of Kiln's table of every template, which follows the same rule). Another registry over the type has ids of its own
 // (items: clash suffixes from objectId, its own unnamed form and pins; abilities: named by their first sub-sequence; drops: by the
 // templates that use them), so one id can name different entries in the two: its rows are no entries of the view.
+// Kiln's table of every template (the registries' built-in "templates" source, model.cpp builtin()): impacts, creatures and storage
+// are keyed by it, and the build record pins its ids under "templates|<guid>"
+const map::EntrySource& templates_source() {
+    static const map::EntrySource s = [] {
+        map::EntrySource t;
+        t.kind = map::EntryKind::Resource, t.resource_type = "keen::ecs::TemplateResource", t.name = "name", t.unnamed = "template_%.8s";
+        return t;
+    }();
+    return s;
+}
 bool same_ids(const View& v, const map::EntrySource& s) {
     if (v.stable || s.kind != map::EntryKind::Resource || s.resource_type != v.type) return false;
     if (s.name != v.name_member || !s.guid.empty() || !s.name_from.empty() || !s.key_member.empty()) return false;
@@ -918,6 +928,17 @@ Catalog catalog(const Schema& schema, const std::vector<TypeDesc>& types, const 
                 f.ref = it == c.by_type.end() ? "" : it->second;
             }
         mark_writable(&v.fields, schema);
+        // review of J1d: the registry whose pins name this view's ids (one table, view_pins): Kiln's table of every template for the
+        // template view, else a registry whose ids are the view's
+        if (same_ids(v, templates_source())) {
+            v.id_registry = "templates";
+        } else if (rm) {
+            for (const auto& [name, m] : rm->registries)
+                if (m.entries.key.empty() && same_ids(v, m.entries)) {
+                    v.id_registry = name;
+                    break;
+                }
+        }
     }
     return c;
 }
@@ -1139,31 +1160,52 @@ std::optional<std::string> game_path(const View& v, const std::string& kiln_path
 namespace {
 // review of J1d: the alias table's ids rows of one view under the view's name as written: load_aliases keeps their keys in lower
 // case ("iteminfo|<guid>"), and assign_ids looks them up under "<view>|", so the rows of a view with capitals (itemInfo, npcDialog,
-// actorSequence: most advanced views) never applied
-map::Aliases view_pins(const View& v, const Aliases& aliases) {
+// actorSequence: most advanced views) never applied.
+// One table: a view whose ids are a registry's (View::id_registry: the template view's are the "templates" table that impacts,
+// creatures and storage are keyed by) takes that registry's pins and removals from the build record (rm->build.aliases, the
+// registries' own), so a template keeps one id in the view and in those registries on every game build; the alias table's ids rows
+// for such a view are not used, each named in *notes.
+map::Aliases view_pins(const View& v, const Aliases& aliases, const map::RegMap* rm, std::vector<std::string>* notes) {
     map::Aliases out;
     const std::string mine = lower_text(v.name) + "|";
-    for (const auto& [key, id] : aliases.ids.pinned)
-        if (key.compare(0, mine.size(), mine) == 0) out.pinned[v.name + "|" + key.substr(mine.size())] = id;
-    for (const auto& [key, build] : aliases.ids.removed)
-        if (key.compare(0, mine.size(), mine) == 0) out.removed[v.name + "|" + key.substr(mine.size())] = build;
+    const bool one_table = rm && !v.id_registry.empty();
+    if (one_table) {
+        const std::string theirs = v.id_registry + "|";
+        for (const auto& [key, id] : rm->build.aliases.pinned)
+            if (key.compare(0, theirs.size(), theirs) == 0) out.pinned[v.name + "|" + key.substr(theirs.size())] = id;
+        for (const auto& [key, build] : rm->build.aliases.removed)
+            if (key.compare(0, theirs.size(), theirs) == 0) out.removed[v.name + "|" + key.substr(theirs.size())] = build;
+    }
+    const auto take = [&](const char* list, const std::map<std::string, std::string>& rows, std::map<std::string, std::string>* to) {
+        for (const auto& [key, value] : rows) {
+            if (key.compare(0, mine.size(), mine) != 0) continue;
+            if (!one_table) {
+                (*to)[v.name + "|" + key.substr(mine.size())] = value;
+            } else if (notes) {
+                notes->push_back(std::string("regmap/views.json ids.") + list + "." + key + " is not used: " + v.name + "'s ids are the " +
+                                 v.id_registry + " registry's, which the build record pins");
+            }
+        }
+    };
+    take("pinned", aliases.ids.pinned, &out.pinned);
+    take("removed", aliases.ids.removed, &out.removed);
     return out;
 }
 }  // namespace
 
 std::vector<std::string> ids(const View& v, const Aliases& aliases, const std::vector<map::GameEntry>& entries,
-                             std::vector<std::string>* notes) {
+                             std::vector<std::string>* notes, const map::RegMap* rm) {
     map::EntrySource src;
     src.kind = map::EntryKind::Resource;
     src.resource_type = v.type;
     src.name = v.name_member;
     src.unnamed = id_name(v.name) + "_%.8s";
-    return map::assign_ids(v.name, src, view_pins(v, aliases), entries, nullptr, notes);
+    return map::assign_ids(v.name, src, view_pins(v, aliases, rm, notes), entries, nullptr, notes);
 }
 
 std::vector<std::string> part_ids(const View& v, const Aliases& aliases, const std::vector<map::GameEntry>& entries,
-                                  const std::vector<uint32_t>& parts, std::vector<std::string>* notes) {
-    if (std::all_of(parts.begin(), parts.end(), [](uint32_t p) { return p == 0; })) return ids(v, aliases, entries, notes);
+                                  const std::vector<uint32_t>& parts, std::vector<std::string>* notes, const map::RegMap* rm) {
+    if (std::all_of(parts.begin(), parts.end(), [](uint32_t p) { return p == 0; })) return ids(v, aliases, entries, notes, rm);
     // one game entry per resource: those listed with their part 0 in the listing's order (the ids a listing without parts gives),
     // then those listed without it, in the order of their first part
     std::map<std::string, size_t> resource;  // GUID -> its index in `named`
@@ -1177,7 +1219,7 @@ std::vector<std::string> part_ids(const View& v, const Aliases& aliases, const s
         }
     std::vector<map::GameEntry> rs;
     for (size_t i : named) rs.push_back(entries[i]);
-    const std::vector<std::string> rid = ids(v, aliases, rs, notes);
+    const std::vector<std::string> rid = ids(v, aliases, rs, notes, rm);
     std::vector<std::string> out(entries.size());
     std::set<std::string> taken(rid.begin(), rid.end());
     for (size_t i = 0; i < entries.size(); ++i) {

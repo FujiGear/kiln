@@ -746,6 +746,30 @@ int main() {
         CHECK(p.select("items", "guid:023b8911-d151-4d56-887b-40c0f09da660", &text) == KILN_ERR_INVALID_ARGUMENT);
     }
 
+    // ---- review of J1d: one id table: the template view's listing takes the build record's pins of Kiln's template table (the ids
+    // impacts, creatures and storage give), not the alias table's
+    {
+        Game h;
+        quests(h);
+        templates(h);
+        auto e = template_env(h);
+        auto plain = e.regmap;
+        e.regmap = [plain](map::RegMap* rm) {
+            if (!plain(rm)) return false;
+            rm->build.aliases.pinned["templates|" + guid(31)] = "game:stone_kept";  // a template renamed by a game update
+            return true;
+        };
+        e.aliases = [](views::Aliases* a, std::vector<std::string>*) {
+            a->ids.pinned["template|" + guid(30)] = "game:fireball_elsewhere";  // never used: the record's table names templates
+            return true;
+        };
+        views::Service p(std::move(e));
+        std::string text;
+        CHECK(p.select("template", "*", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:projectile_fireball","game:stone_kept"])"));
+        CHECK(has(h.log, "is not used"));
+    }
+
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
