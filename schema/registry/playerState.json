@@ -1,0 +1,390 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "playerState",
+  "typeName": "PlayerState",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and, as aliases, its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity while it is in game). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.",
+  "kind": "instance",
+  "key": "character",
+  "fields": {
+    "level": {
+      "type": "int",
+      "min": 1,
+      "max": 1000,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "replicates": "game",
+      "doc": "The character level. A write sets it the way the game's admin command does (experience into the level 0), with the experience the level needs.",
+      "state": "unproven",
+      "reason": "no lab proof of this field on this game build yet"
+    },
+    "experience": {
+      "type": "int",
+      "min": 0,
+      "max": 100000000,
+      "ops": "number",
+      "replicates": "game",
+      "doc": "Experience into the current level. At or above what the level needs, the game levels the character up in its next step.",
+      "state": "unproven",
+      "reason": "no lab proof of this field on this game build yet"
+    },
+    "experienceNeeded": {
+      "type": "int",
+      "min": 0,
+      "max": 100000000,
+      "readOnly": true,
+      "doc": "What the current level needs for the next one (0 until the game has set it)."
+    },
+    "skillPoints": {
+      "type": "int",
+      "min": -100000,
+      "max": 100000,
+      "readOnly": true,
+      "doc": "Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login)."
+    },
+    "skillPointsTotal": {
+      "type": "int",
+      "min": 0,
+      "max": 100000,
+      "readOnly": true,
+      "doc": "Skill points from the level and from skill-point knowledge."
+    },
+    "nodes": {
+      "type": "list",
+      "of": {
+        "type": "int",
+        "min": 0,
+        "max": 4294967295
+      },
+      "ops": "list",
+      "replicates": "game",
+      "doc": "The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back.",
+      "state": "unproven",
+      "reason": "no lab proof of this field on this game build yet"
+    },
+    "knowledge": {
+      "type": "list",
+      "of": {
+        "type": "int",
+        "min": 0,
+        "max": 4294967295
+      },
+      "ops": "list",
+      "replicates": "game",
+      "doc": "The knowledge entries the character knows (GameKnowledgeId). A write is {\"add\": [ids]} (grant through the game's knowledge path) or {\"remove\": [ids]} (revoke). A mod removed takes its own grants back.",
+      "state": "unproven",
+      "reason": "no lab proof of this field on this game build yet"
+    },
+    "rules": {
+      "type": "struct",
+      "fields": {
+        "flyAnywhere": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Building fly mode outside bases (kiln.rules FLY_ANYWHERE)."
+        },
+        "buildOutsideBases": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Build outside a base's zone (BUILD_OUTSIDE_BASES)."
+        },
+        "ignoreNoBuildZones": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Build in no-build zones (IGNORE_NO_BUILD_ZONES)."
+        },
+        "ignoreEnemies": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Build with enemies nearby (IGNORE_ENEMIES)."
+        },
+        "ignoreShroud": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Build inside the Shroud (IGNORE_SHROUD)."
+        },
+        "ignoreBasePermissions": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Build in other players' bases (IGNORE_BASE_PERMISSIONS)."
+        },
+        "shroudFreeze": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE)."
+        },
+        "glideUnlimited": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Gliding costs no stamina (GLIDE_UNLIMITED)."
+        },
+        "glideBoost": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Gliding like a plane (GLIDE_BOOST)."
+        },
+        "glideSteer": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "The glider's pitch is steered (GLIDE_STEER)."
+        },
+        "freeCrafting": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Crafting pays nothing (FREE_CRAFTING)."
+        },
+        "keepConsumables": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES)."
+        },
+        "flight": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "The character flies (CHARACTER_FLIGHT)."
+        },
+        "noclip": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "The character moves through terrain, blocks and props (NOCLIP)."
+        },
+        "buildCost": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "x what placing takes (1 = the game's; 0 = free)."
+        },
+        "buildRefund": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "x what dismantling gives back (1 = the game's)."
+        },
+        "digDamage": {
+          "type": "float",
+          "min": 0,
+          "max": 100,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max"
+          ],
+          "cadence": "change",
+          "save": "session",
+          "doc": "x the damage a player's tools deal to terrain and blocks (1 = the game's)."
+        }
+      }
+    },
+    "health": {
+      "type": "int",
+      "min": 0,
+      "max": 1000000,
+      "ops": "number",
+      "holds": [
+        "pin",
+        "min",
+        "max"
+      ],
+      "cadence": "step",
+      "holdLimit": "step",
+      "replicates": "game",
+      "doc": "Alias of creatureState.health of the character's entity while it is in game (one value, one stack; refused gate:no_key while the character is away).",
+      "state": "proven"
+    },
+    "attributes": {
+      "type": "struct",
+      "fields": {
+        "stamina": {
+          "type": "float",
+          "min": 0,
+          "max": 100000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "replicates": "game",
+          "doc": "Alias of creatureState.attributes.stamina of the character's entity.",
+          "state": "proven"
+        },
+        "mana": {
+          "type": "float",
+          "min": 0,
+          "max": 100000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "replicates": "game",
+          "doc": "Alias of creatureState.attributes.mana of the character's entity.",
+          "state": "proven"
+        },
+        "bodyHeat": {
+          "type": "float",
+          "min": 0,
+          "max": 100000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "replicates": "game",
+          "doc": "Alias of creatureState.attributes.bodyHeat of the character's entity.",
+          "state": "proven"
+        },
+        "oxygen": {
+          "type": "float",
+          "min": 0,
+          "max": 100000,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "replicates": "game",
+          "doc": "Alias of creatureState.attributes.oxygen of the character's entity.",
+          "state": "proven"
+        }
+      }
+    }
+  },
+  "actions": {
+    "addExperience": {
+      "doc": "Grants experience the way the game's quest rewards do (the game's player_level counts it in its next step and levels up).",
+      "arguments": {
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000000
+        },
+        "source": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        }
+      }
+    },
+    "giveSkillPoints": {
+      "doc": "Gives skill points as the game's own skill-point knowledge (+1 each, as many as there are).",
+      "arguments": {
+        "points": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+    "respec": {
+      "doc": "Every skill node back, free (as the game's own reset at login).",
+      "arguments": {}
+    }
+  }
+}

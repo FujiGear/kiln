@@ -1,0 +1,46 @@
+# playerState (instance registry)
+
+Generated from schema/registry/playerState.json by tools/registrygen/registrygen.py: edit the schema, never this page.
+
+One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and, as aliases, its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity while it is in game). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.
+
+- Key: `character` (one value per character); side: server; version 0.1.0, experimental (KILNX032)
+- Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `PlayerState.<Field>`; refs: `playerState[<key>].<field>`.
+
+| Field | Type | Holds | Cadence | Saved | Notes |
+|---|---|---|---|---|---|
+| `level` | int 1..1000 | pin, min, max | step | world | replicated by game; unproven: writes refused (no lab proof of this field on this game build yet); The character level. A write sets it the way the game's admin command does (experience into the level 0), with the experience the level needs. |
+| `experience` | int 0..100000000 | - | - | world | replicated by game; unproven: writes refused (no lab proof of this field on this game build yet); Experience into the current level. At or above what the level needs, the game levels the character up in its next step. |
+| `experienceNeeded` | int 0..100000000 | - | - | world | read-only; unproven: writes refused (no lab proof of this field on this game build yet); What the current level needs for the next one (0 until the game has set it). |
+| `skillPoints` | int -100000..100000 | - | - | world | read-only; unproven: writes refused (no lab proof of this field on this game build yet); Skill points available: the total less what the unlocked nodes cost (negative: over budget, the game resets the tree at the next login). |
+| `skillPointsTotal` | int 0..100000 | - | - | world | read-only; unproven: writes refused (no lab proof of this field on this game build yet); Skill points from the level and from skill-point knowledge. |
+| `nodes` | list of int 0..4294967295 | - | - | world | replicated by game; unproven: writes refused (no lab proof of this field on this game build yet); The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {"add": [ids]} or {"remove": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back. |
+| `knowledge` | list of int 0..4294967295 | - | - | world | replicated by game; unproven: writes refused (no lab proof of this field on this game build yet); The knowledge entries the character knows (GameKnowledgeId). A write is {"add": [ids]} (grant through the game's knowledge path) or {"remove": [ids]} (revoke). A mod removed takes its own grants back. |
+| `rules.flyAnywhere` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Building fly mode outside bases (kiln.rules FLY_ANYWHERE). |
+| `rules.buildOutsideBases` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Build outside a base's zone (BUILD_OUTSIDE_BASES). |
+| `rules.ignoreNoBuildZones` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Build in no-build zones (IGNORE_NO_BUILD_ZONES). |
+| `rules.ignoreEnemies` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Build with enemies nearby (IGNORE_ENEMIES). |
+| `rules.ignoreShroud` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Build inside the Shroud (IGNORE_SHROUD). |
+| `rules.ignoreBasePermissions` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Build in other players' bases (IGNORE_BASE_PERMISSIONS). |
+| `rules.shroudFreeze` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); The Shroud timer does not drain and the Shroud cannot kill (SHROUD_FREEZE). |
+| `rules.glideUnlimited` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Gliding costs no stamina (GLIDE_UNLIMITED). |
+| `rules.glideBoost` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Gliding like a plane (GLIDE_BOOST). |
+| `rules.glideSteer` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); The glider's pitch is steered (GLIDE_STEER). |
+| `rules.freeCrafting` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Crafting pays nothing (FREE_CRAFTING). |
+| `rules.keepConsumables` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); Arrows, thrown items, food and potions are not used up (KEEP_CONSUMABLES). |
+| `rules.flight` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); The character flies (CHARACTER_FLIGHT). |
+| `rules.noclip` | bool | pin | change | session | unproven: writes refused (no lab proof of this field on this game build yet); The character moves through terrain, blocks and props (NOCLIP). |
+| `rules.buildCost` | float 0..100 | pin, min, max | change | session | unproven: writes refused (no lab proof of this field on this game build yet); x what placing takes (1 = the game's; 0 = free). |
+| `rules.buildRefund` | float 0..100 | pin, min, max | change | session | unproven: writes refused (no lab proof of this field on this game build yet); x what dismantling gives back (1 = the game's). |
+| `rules.digDamage` | float 0..100 | pin, min, max | change | session | unproven: writes refused (no lab proof of this field on this game build yet); x the damage a player's tools deal to terrain and blocks (1 = the game's). |
+| `health` | int 0..1000000 | pin, min, max | step | world | the game acts on it inside one step: a min hold does not prevent what the game did meanwhile; replicated by game; Alias of creatureState.health of the character's entity while it is in game (one value, one stack; refused gate:no_key while the character is away). |
+| `attributes.stamina` | float 0..100000 | pin, min, max, range | step | world | replicated by game; Alias of creatureState.attributes.stamina of the character's entity. |
+| `attributes.mana` | float 0..100000 | pin, min, max, range | step | world | replicated by game; Alias of creatureState.attributes.mana of the character's entity. |
+| `attributes.bodyHeat` | float 0..100000 | pin, min, max, range | step | world | replicated by game; Alias of creatureState.attributes.bodyHeat of the character's entity. |
+| `attributes.oxygen` | float 0..100000 | pin, min, max, range | step | world | replicated by game; Alias of creatureState.attributes.oxygen of the character's entity. |
+
+| Action | Arguments | What it does |
+|---|---|---|
+| `addExperience` | `amount`, `source` | Grants experience the way the game's quest rewards do (the game's player_level counts it in its next step and levels up). |
+| `giveSkillPoints` | `points` | Gives skill points as the game's own skill-point knowledge (+1 each, as many as there are). |
+| `respec` | - | Every skill node back, free (as the game's own reset at login). |
