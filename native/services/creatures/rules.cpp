@@ -702,6 +702,12 @@ void ai_switch_write(KilnEntity e, bool on) {
 
 }  // namespace
 
+int64_t rules_ai_switch_offset() { return g_off_enabled; }
+bool rules_ai_off(KilnEntity e) {
+    auto it = g_ai_off.find(e);
+    return it != g_ai_off.end() && !it->second.empty();
+}
+
 void rules_lifetime_init() {
     KilnHandle h = 0;
     uintptr_t at = 0;
