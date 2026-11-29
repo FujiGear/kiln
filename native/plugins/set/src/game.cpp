@@ -610,6 +610,7 @@ bool copyGuarded(void* dst, const void* src, size_t n) {
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 }
+bool res::read(void* dst, const void* src, size_t n) { return dst && src && n && copyGuarded(dst, src, n); }
 bool res::write(void* dst, const void* src, size_t n, uint32_t& prot) {
     std::lock_guard lock(g_write_mx);
     uintptr_t at = reinterpret_cast<uintptr_t>(dst);

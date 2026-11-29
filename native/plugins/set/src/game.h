@@ -134,6 +134,8 @@ bool ready();
 enum class Scan : uint8_t { Unchecked, Found, None };
 Scan scanned();
 bool write(void* dst, const void* src, size_t n, uint32_t& prot);
+// A guarded copy out of game memory (G5b: the bytes before a mod's write, for its Gate raw entry); false when it faulted.
+bool read(void* dst, const void* src, size_t n);
 size_t count();
 uint8_t* data(const Entry& e, uint32_t* size = nullptr);
 const Entry* find(const uint8_t guid[16], uint32_t type, uint32_t part = 0);

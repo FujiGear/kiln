@@ -52,7 +52,8 @@
 #include "lua.h"
 #include "lualib.h"
 #include "lua_budget.h"
-#include "../../../services/settings/bounds.h"  // kiln.settings' storage check and SET mods' layers (admin.inl; SET-NOLIMITS)
+#include "../../../services/settings/bounds.h"
+#include "../../compat/gate_owner.h"  // kiln.settings' storage check and SET mods' layers (admin.inl; SET-NOLIMITS)
 
 namespace {
 
@@ -310,11 +311,50 @@ void push(lua_State* L, const Ref& r, uint32_t off, refl::Type t) {
     }
 }
 
+// G5b: a SET mod's write into the game's memory (a component, a game option, a resource) as the mod's raw entry in kiln.gate,
+// under its sub-owner "set:<folder>" (kiln.hooks note_owned): SET's own write stays exactly as it was (a plain copy, never a
+// lifted page protection where SET never lifted one; resources through res::write), and the Gate journals it with the bytes
+// before and after. Components and options go back with compare-before-write when the mod stops (D11); a resource write is
+// put back by kiln-set's write log, as before the Gate (KEEP). The console's writes and Lua's own bytes are no mod's.
+const KilnHooksApi* gNoteHooks = nullptr;  // rt::bindKiln
+const KilnApi* gGateApi = nullptr;         // rt::bindKiln: the core and kiln-set's own owner, the host of the mods' sub-owners
+KilnOwner gGateHost = 0;
+struct Before {
+    uint8_t small[64];
+    std::vector<uint8_t> big;
+    const uint8_t* data = nullptr;
+    bool ok = false;
+};
+KilnOwner modGateOwner() {
+    if (!gCurrentIsMod || !gNoteHooks) return 0;
+    const auto it = gSystemOwners.find(gCurrentMod);
+    return it == gSystemOwners.end() ? 0 : static_cast<KilnOwner>(it->second);
+}
+void takeBefore(Before& b, const uint8_t* p, uint32_t n) {
+    uint8_t* dst = b.small;
+    if (n > sizeof b.small) b.big.resize(n), dst = b.big.data();
+    b.ok = res::read(dst, p, n);
+    b.data = dst;
+}
+void noteWrite(KilnOwner owner, const uint8_t* p, const Before& b, uint32_t n, bool resource) {
+    if (!owner || !b.ok) return;
+    kcompat::gate::note_write(gNoteHooks, owner, reinterpret_cast<uintptr_t>(p), b.data, p, n,
+                              resource ? KILN_GATE_REMOVAL_KEEP : KILN_GATE_REMOVAL_REVERT,
+                              resource ? "set resource (undone by kiln-set's write log)" : "set");
+}
+
 // Copies n bytes into r at off. Resources go through res::write, because the game keeps their pages read-only.
 void put(lua_State* L, const Ref& r, uint32_t off, const void* src, uint32_t n) {
     uint8_t* p = addr(L, r, off, n, true);
+    // game memory: a component (no raw pointer), a game option (plain, not Lua-owned), a resource; not an event's or a post's
+    // scratch bytes, nor a value Lua owns
+    const bool game = r.resource || !r.raw || (r.plain && !r.owned);
+    const KilnOwner owner = game ? modGateOwner() : 0;
+    Before before;
+    if (owner) takeBefore(before, p, n);
     if (!r.resource && (!r.raw || r.gen || r.plain)) {
         memcpy(p, src, n);
+        noteWrite(owner, p, before, n, false);
         return;
     }
     // A mod's resource writes go into the write log first, so they are undone when the mod stops; a full log refuses
@@ -331,6 +371,7 @@ void put(lua_State* L, const Ref& r, uint32_t off, const void* src, uint32_t n) 
         gSink(line);
     }
     if (logged) wlog::wrote(r.resource, off, src, n);
+    noteWrite(owner, p, before, n, r.resource != nullptr);
 }
 
 lua_Integer enumArg(lua_State* L, int arg, refl::Type t);
@@ -2082,7 +2123,10 @@ void pushModEnv(lua_State* L, const std::string& name) {
         lua_setfield(L, -2, f.name);
     }
     lua_setfield(L, env, "Hooks");
-    uint64_t owner = sys::createOwner("kiln-set/" + name);
+    // G5b: the mod's Gate sub-owner "set:<folder>" (kiln.gate bind_foreign under kiln-set's owner; generation 0, revoked with
+    // kiln-set); its log lines, Systems switches, Admin.changeSettings (kiln.settings keeps its bounds under kiln-set/<folder>)
+    // and its game writes are filed under it. Was "kiln-set/<folder>" (an owner no rule names) before the Gate.
+    uint64_t owner = gGateApi ? kcompat::gate::sub_owner(gGateApi, gGateHost, "set", name) : sys::createOwner("kiln-set/" + name);
     gSystemOwners[name] = owner;
     lua_getglobal(L, "Systems");
     lua_newtable(L);
@@ -3128,6 +3172,9 @@ void rt::onModsReported(void (*fn)()) { gOnReports = fn; }
 void rt::bindKiln(const KilnApi* api, KilnOwner owner) {
     gKApi = api;
     gKOwner = owner;
+    gNoteHooks = kcompat::gate::hooks_with_note(api);  // G5b: SET mods' writes as their Gate raw entries
+    gGateApi = api;
+    gGateHost = owner;
     auto get = [&](const char* n, uint32_t v) { return api->service(KilnStr{n, strlen(n)}, v); };
     gKTime = static_cast<const KilnTimeApi*>(get(KILN_TIME_SERVICE, 1));
     gKWorld = static_cast<const KilnWorldApi*>(get(KILN_WORLD_SERVICE, 1));
