@@ -34,6 +34,7 @@ public sealed partial class Villager
     /// east and south, 2560 m up, with 512 m to spare), or is (0, 0, 0) (the game's "no home").</exception>
     /// <exception cref="InvalidOperationException">The entity is not a villager now, or not on the tick thread.</exception>
     /// <exception cref="KilnUnavailableException"><c>villagers.home</c> is off.</exception>
+    [TickThreadOnly]
     [RequiresCapability(Villagers.HomeCapability)]
     public Task<WorldWriteResult> SetHome(WorldPosition home) => Villagers.SetHome(this, home);
 }
