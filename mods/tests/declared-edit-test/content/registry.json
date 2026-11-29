@@ -1,0 +1,14 @@
+{
+  "registry": {
+    "add": [
+      {"registry": "workshop-sample:workshops", "entry": "add", "id": "declared-edit-test:kiln-saw", "fields": {"speed": 3, "kind": "saw"}}
+    ],
+    "alter": [
+      {"registry": "workshop-sample:workshops", "select": {"id": "workshop-sample:sawmill"}, "field": "speed", "op": {"mul": 2}},
+      {"registry": "workshop-sample:workshops", "select": {"id": "workshop-sample:*", "has": ["outdoor"]}, "field": "slots", "op": 4},
+      {"registry": "kiln:rarityRolls", "select": {"id": "workshop-sample:*"}, "field": "weights.legendary", "op": {"mul": 10}},
+      {"registry": "kiln:lootTables", "select": {"id": "workshop-sample:sample-cache"}, "field": "rolls", "op": 5},
+      {"registry": "kiln:lootTables", "select": {"id": "workshop-sample:sample-cache"}, "field": "entries[1].chance", "op": 1}
+    ]
+  }
+}

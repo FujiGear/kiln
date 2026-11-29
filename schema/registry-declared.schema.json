@@ -1,0 +1,347 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "registry-declared.schema.json",
+  "title": "Kiln declared registry (a mod folder's registries/<name>.json, Registries.Declare, schema/registry/kiln/<name>.json), registrySchema 1",
+  "description": "A registry a mod (or Kiln) declares itself (the Gate, DESIGN 6.2): the format of schema/registry/<registry>.json with \"registry\": \"<mod>:<name>\", \"declaredBy\", \"backend\" (kiln: Kiln holds the values; binder: the declaring code gives the entries' values and takes the resolved ones back), optional \"entries\", a registry-wide \"applies\" and a field's \"default\". kiln.content's run-time loader (native/services/content/registry/declared.cpp) checks it as registrygen checks a schema. Kiln names only: no game type, member or offset.",
+  "type": "object",
+  "required": [
+    "registrySchema",
+    "registry",
+    "declaredBy",
+    "version",
+    "doc",
+    "fields"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "registrySchema": {
+      "const": 1
+    },
+    "registry": {
+      "type": "string",
+      "pattern": "^([a-z0-9][a-z0-9._-]{0,63}):[a-z][A-Za-z0-9]{0,63}$",
+      "description": "<mod id>:<name> (the file is registries/<name>.json in that mod's folder); kiln:<name> for Kiln's own."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "The registry's schema version: 0.x while experimental (0.<minor> is the breaking line), from 1.0.0 frozen with API 1.0.0 (<major> is the breaking line). A breaking step ships schema/registry/migrations/<registry>-<from>-<to>.json."
+    },
+    "stability": {
+      "enum": [
+        "experimental",
+        "stable"
+      ],
+      "description": "experimental: the C# types carry [Experimental(experimentalId)] and may change in any release; stable: frozen by the API 1.0.0 contract (additive only)."
+    },
+    "experimentalId": {
+      "type": "string",
+      "pattern": "^KILNX[0-9]{3}$"
+    },
+    "editsPerCall": {
+      "type": "integer",
+      "minimum": 4096,
+      "maximum": 16384,
+      "description": "How many edits of this registry one call takes: one OnRegistry callback (one phase of one entry point), one Registries.Change draft, one code batch at the stage. A call with more is refused whole (kiln.log, registry.json). Default 4096; a registry declares more when every field of every entry of the current game data needs it."
+    },
+    "doc": {
+      "type": "string",
+      "minLength": 1
+    },
+    "ids": {
+      "type": "object",
+      "required": [
+        "game",
+        "mod",
+        "rule"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "game": {
+          "type": "string"
+        },
+        "mod": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "traits": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      }
+    },
+    "fields": {
+      "$ref": "#/$defs/fields"
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "add": {
+          "type": "boolean",
+          "description": "Mods may add entries (stage add, under their own ids); default true."
+        },
+        "remove": {
+          "enum": [
+            false,
+            "hidden"
+          ],
+          "description": "Entries may be removed; default false."
+        },
+        "removeDoc": {
+          "type": "string"
+        }
+      }
+    },
+    "raw": {
+      "const": "refused",
+      "description": "A declared registry has no game paths."
+    },
+    "typeName": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Za-z0-9]*$",
+      "description": "The C# name of an entry (ItemEntry is typeName Item + Entry); default: the registry's name in Pascal case."
+    },
+    "declaredBy": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+      "description": "The declaring mod's id (kiln for Kiln's own)."
+    },
+    "backend": {
+      "enum": [
+        "kiln",
+        "binder"
+      ],
+      "description": "kiln (default): Kiln holds the values, no game memory. binder: the declaring code gives the entries' values (kiln.registry.declared entries, Registries.SetDeclaredEntries) and takes the resolved values back."
+    },
+    "applies": {
+      "$ref": "#/$defs/applies",
+      "description": "The default applies of every leaf without its own."
+    },
+    "kind": {
+      "const": "definitions"
+    },
+    "entries": {
+      "type": "object",
+      "description": "The registry's own entries: \"<kiln id>\": {\"<field>\": value, \"<struct>\": {\"<leaf>\": value}, \"_traits\": [...]}. Fields an entry leaves out take their default.",
+      "propertyNames": {
+        "pattern": "^[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"
+      },
+      "additionalProperties": {
+        "type": "object"
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*$"
+    },
+    "fields": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/field"
+      }
+    },
+    "applies": {
+      "enum": [
+        "now",
+        "worldLoad",
+        "restart"
+      ],
+      "description": "now: takes effect at the next use; worldLoad: needs a world (re)load; restart: needs a game restart. Every leaf field has one (its own or its parent's)."
+    },
+    "field": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "int",
+            "float",
+            "bool",
+            "enum",
+            "flags",
+            "ref",
+            "time",
+            "struct",
+            "list",
+            "map"
+          ]
+        },
+        "doc": {
+          "type": "string"
+        },
+        "applies": {
+          "$ref": "#/$defs/applies"
+        },
+        "ops": {
+          "enum": [
+            "number",
+            "set",
+            "list",
+            "indexed",
+            "none"
+          ],
+          "description": "number: set and the relative ops (mul, add, min, max, raiseOnly, lowerOnly); set: a value only; list: clear, append, remove, replace; indexed: a list of fixed length, one element at a time; none: read-only."
+        },
+        "readOnly": {
+          "type": "boolean"
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "registry": {
+          "type": "string",
+          "description": "ref: the registry whose ids the field holds (one of Kiln's, or a declared one)."
+        },
+        "fields": {
+          "$ref": "#/$defs/fields"
+        },
+        "of": {
+          "$ref": "#/$defs/field"
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "side": {
+          "enum": [
+            "both",
+            "server",
+            "client"
+          ],
+          "description": "Who reads the field (default both)."
+        },
+        "since": {
+          "type": "string"
+        },
+        "typeName": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "description": "The C# name of this field's struct, list element or enum type (default: the entry's typeName + the field's name)."
+        },
+        "optional": {
+          "type": "boolean",
+          "description": "A ref that may be absent (cleared)."
+        },
+        "nullValue": {
+          "type": "string",
+          "description": "An enum: the value its C# property reads as null (the property is the nullable of an enum of the other values, which typeName may share with another field: loot.fixedRarity's none, RegistryRarity?). C# only, not the field's contract."
+        },
+        "csName": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9]*$",
+          "description": "The C# property's name when it is not the field's (default: the field's name in Pascal case), for a field with a value or a list: loot.fixedRarity is ItemLootEntry.Rarity, so that the property 0.2.0-dev.31 shipped as FixedRarity, of another type, keeps its name beside it. C# only, not the field's contract: data packs, the lock and the field catalog name the field."
+        },
+        "fixedLength": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "A list of exactly this many elements (ops indexed)."
+        },
+        "lengthField": {
+          "type": "string",
+          "description": "A list as long as this read-only whole-number field of the registry, plus lengthOffset (ops indexed)."
+        },
+        "lengthOffset": {
+          "type": "integer"
+        },
+        "joinedClient": {
+          "enum": [
+            "now",
+            "worldLoad",
+            "rejoin",
+            "restart",
+            "serverOnly",
+            "localOnly",
+            "unknown"
+          ],
+          "description": "Separate from local applies: when a joined Kiln client can consume a server edit. unknown: no proven promise; localOnly: client authors it itself; serverOnly: no client copy required."
+        },
+        "keys": {
+          "enum": [
+            "configId"
+          ],
+          "description": "A map's keys (dev.32): configId, the game's config ids (0x and 8 hex digits). A map is a registry's top-level field."
+        },
+        "tier": {
+          "enum": [
+            "raw"
+          ],
+          "description": "A map's tier (dev.32): raw. Kiln proves its read, write and revert per game build; what a key means differs per program and is not proven (its regmap row says \"meaning\": \"unproven\"). Only a map takes it."
+        },
+        "default": {
+          "description": "The value of an entry that gives none (an entry another mod adds, a binder's entry without it)."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "map"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "keys",
+              "tier"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "keys"
+                  ]
+                },
+                {
+                  "required": [
+                    "tier"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

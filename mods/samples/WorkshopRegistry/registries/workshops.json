@@ -1,0 +1,24 @@
+{
+  "$schema": "../../../../schema/registry-declared.schema.json",
+  "registrySchema": 1,
+  "registry": "workshop-sample:workshops",
+  "declaredBy": "workshop-sample",
+  "typeName": "Workshop",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "backend": "kiln",
+  "doc": "The sample's workshops: how fast each one works and how many items it holds at once.",
+  "ids": {"game": "(none)", "mod": "<mod>:<name>", "rule": "This mod's workshops, and any another mod adds under its own id."},
+  "entry": {"add": true, "remove": false},
+  "applies": "now",
+  "traits": {"outdoor": "works outside"},
+  "fields": {
+    "speed": {"type": "float", "min": 0.1, "max": 100, "ops": "number", "default": 1, "doc": "Work speed (1 = normal)."},
+    "slots": {"type": "int", "min": 1, "max": 16, "ops": "number", "default": 2, "doc": "Items it holds at once."},
+    "kind": {"type": "enum", "values": ["saw", "forge", "loom"], "ops": "set", "default": "saw", "doc": "What it works."}
+  },
+  "entries": {
+    "workshop-sample:sawmill": {"speed": 1.5, "kind": "saw", "_traits": ["outdoor"]},
+    "workshop-sample:anvil": {"speed": 0.8, "kind": "forge", "slots": 1}
+  }
+}

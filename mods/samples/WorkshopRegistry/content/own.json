@@ -1,0 +1,7 @@
+{
+  "registry": {
+    "alter": [
+      {"registry": "workshop-sample:workshops", "select": {"id": "workshop-sample:sawmill"}, "field": "speed", "op": {"add": 0.5}}
+    ]
+  }
+}
