@@ -134,9 +134,10 @@ runtime side (the language slot, `LanguageId` values).
   box's frame) was not disassembled: Kiln reads a radius as a sphere and the sizes as a box turned as the placement.
 - **The placement's turn** (`SceneEntityTransform.orientation0 | orientation1 << 16`, 32 bits) fits a "smallest three"
   quaternion: the largest component's index in bits 31-30, the other three in order as signed 10-bit values over ±1/√2
-  (bits 29-20, 19-10, 9-0). Of the 384 packings this was the one under which the most placements are a turn about the up
-  axis alone (679 of 804; `(0, 49152)` the identity, `(511, 16384)` 90°); 90 more decode as an upright 180° turn, which a
-  label may have. Not cross-checked against a rendered model.
+  (bits 29-20, 19-10, 9-0). Of the 144 packings tried (index high or low, signed or offset values, every order) this was
+  the one under which the most placements are a turn about the up axis alone (679 of 804; `(0, 49152)` the identity,
+  `(511, 16384)` 90°); 90 more (the elixir wells' labels, `(1023, 24584)`) decode as a half turn about a level axis, which
+  for their symmetric boxes changes only the sign of a 1-6 m offset. Not cross-checked against a rendered model.
 - **The kind** is the marker type (`MapMarkerTypeId` = FNV-1a of `markerType`'s GUID bytes): the client's
   `MapMarkerRegistryResource` (no server has it; it is UI data) gives its icon, `sortingCategory` and `showLabel`. The places
   use 31 types; Kiln ships their ids (`PlaceTable.Types`): no icon and `showLabel` (5 types) = Region, `sortingCategory`
