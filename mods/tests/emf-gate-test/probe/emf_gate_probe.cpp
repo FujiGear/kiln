@@ -74,10 +74,17 @@ void on_tick(EmfWorld* w, void*) {
         const bool b = A->world_setting_set("enemyHealthFactor", 1.5, 0);
         A->log(kMod, "emf-gate-probe: world_setting_set enemyDamageFactor 8 (no EMF_WS_PERSIST) %s, enemyHealthFactor 1.5 %s",
                a ? "queued" : "REFUSED", b ? "queued" : "REFUSED");
+        g_phase = 5;  // the world's entities arrive once it runs (kiln.spawn: "world is running"): look each step from now
+    }
+    if (g_phase == 5) {
         Find f{w, 0};
         A->for_each_entity(w, &find_cb, &f);
         g_entity = f.found;
-        if (!g_entity) {
+        if (g_entity) {
+            g_phase = 1;
+        } else if (g_ticks < 2000) {
+            return;
+        } else {
             g_entity = A->spawn(w, kVukah, 0.0, 300.0, 0.0);
             g_spawned = g_entity != 0;
             A->log(kMod, "emf-gate-probe: no entity with a CurrentTransform in this world: spawned a Vukah (%u) for the write", g_entity);
