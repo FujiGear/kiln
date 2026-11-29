@@ -471,6 +471,24 @@ void stations_placed() {
     g6(lower("stations", "a:bench").is_null() && why.find("no item the registry adds") != std::string::npos,
        "an older front-end's item keeps what it places: no station of the registry's: " + why);
 }
+
+// review-gate-g6 F2: an added skill node is its mod's in kiln.skills (the native slots go by mod: mods with few nodes first, then by
+// mod id, so one mod's nodes never move for another's). Before, every registry node was defined with no mod: one nameless group
+// of all mods' registry nodes, so a node of one mod moved when another mod added or dropped one (a save migration for its players).
+void skills_owned() {
+    RegistryLive in = g6_live();
+    in.mods = {g6_mod(in, "a", {{{"registry", "skills"}, {"entry", "add"}, {"id", "a:node1"}, {"like", "game:skill_4475e8dd"}}})};
+    compose_into(in);
+    prepared_ids(in);
+    std::string why;
+    json n = registry_entry_definition({"skills", "a:node1"}, in.result.definitions.at({"skills", "a:node1"}), in, &why);
+    g6(sv(n, "mod") == "a", "an added node names its mod for kiln.skills: " + n.dump() + why);
+    const json doc = registry_skills_document(n);
+    const json& nodes = at(doc, "nodes");
+    g6(sv(doc, "mod") == "a" && doc.value("cache", true) == false && nodes.is_array() && nodes.size() == 1 && sv(nodes[0], "guid") == sv(n, "guid") &&
+           !nodes[0].contains("registryId") && !nodes[0].contains("mod"),
+       "kiln.skills is given the node as its mod's, out of its cache of code definitions (the registry defines it at every start): " + doc.dump());
+}
 }  // namespace
 
 int main() {
@@ -487,6 +505,7 @@ int main() {
     following();
     world_adoption();
     stations_placed();
+    skills_owned();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }

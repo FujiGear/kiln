@@ -863,10 +863,12 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
     json j = json::parse(std::string(text.ptr ? text.ptr : "", text.len), nullptr, false, true);
     std::string mod;
     json nodes;
+    bool cache = true;  // "cache": false (the registry's nodes, defined again at every start): never in the next boot's cache
     if (j.is_array()) nodes = j;
     else if (j.is_object() && j.contains("nodes")) {
         nodes = j["nodes"];
         if (j.contains("mod") && j["mod"].is_string()) mod = j["mod"].get<std::string>();
+        if (j.contains("cache") && j["cache"].is_boolean()) cache = j["cache"].get<bool>();
     } else if (j.is_object()) nodes = json::array({j});
     if (!nodes.is_array()) {
         rep["ok"] = false;
@@ -883,7 +885,7 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
         if (live)
             for (auto& d : g_defs)
                 if (d->owner == owner && d->state == kDefined) d->state = kPending;
-        if (!mod.empty()) {
+        if (!mod.empty() && cache) {
             for (const json& e : nodes) {
                 uint8_t g[16];
                 if (e.is_object() && e.contains("guid") && e["guid"].is_string() && guid_parse(e["guid"].get<std::string>(), g))
@@ -896,7 +898,7 @@ KilnResult KILN_CALL t_define(KilnOwner owner, KilnStr text, char* report, size_
     }
     if (live && n)
         SI("%d game-tree node(s) defined after a world read its tree: in the tree at the next world load%s", n,
-           mod.empty() ? "" : " (cached for the next start)");
+           mod.empty() || !cache ? "" : " (cached for the next start)");
     rep["ok"] = n > 0;
     rep["nodes"] = nodes_rep;
     fill(report, cap, out_len, rep.dump());

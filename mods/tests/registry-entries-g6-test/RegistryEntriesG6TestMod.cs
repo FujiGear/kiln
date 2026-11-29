@@ -136,6 +136,7 @@ public sealed class RegistryEntriesG6TestMod : Mod
         var node = GameTree.Definitions.FirstOrDefault(n => n.Name == Ward.Replace(':', '.'));
         Check(node is { State: "in-tree" } n && n.Index >= 0, $"skills AddLike: the node is in the tree the world built ({node})");
         Check(Read(v => v.Skills[Ward].Cost) == 3, "the node's cost through the registry");
+        Check(node is { } owned && owned.Owner == M, $"review-gate-g6 F2: the node is its mod's in kiln.skills (owner '{node?.Owner}')");
         // an older block's clone: a registry entry of its mod, its own values, edited and reverted through the live back-end
         if (Clone(BlockStatus) is { } block)
         {

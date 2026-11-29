@@ -143,7 +143,9 @@ typedef struct KilnSkillsShadowChange {
 typedef struct KilnSkillsApi {
     KilnServiceHeader header; /* { sizeof(KilnSkillsApi), KILN_SKILLS_VERSION } */
     KilnResult(KILN_CALL* status)(KilnSkillsStatus* out);
-    /* Defines game-tree nodes as `owner`'s: `json` is one node object, an array of them, or {"nodes": [...]}. The node
+    /* Defines game-tree nodes as `owner`'s: `json` is one node object, an array of them, or {"nodes": [...]}, which may
+     * name the nodes' "mod" (the native slots go by mod; a mod's code definitions are cached for its next boot) and say
+     * "cache": false (0.2.0-dev.32: not cached; the registry's added nodes, defined again at every start). The node
      * object (docs/kiln/services/skills.md has the full list):
      *   {"guid": fixed GUID (the node id is FNV-1a of its 16 bytes), "name": debug name,
      *    "type": "PassiveSkill" | "Attribute" | "ActiveSkill", "class": "Warrior" | "Mage" | "Ranger" | "Neutral",

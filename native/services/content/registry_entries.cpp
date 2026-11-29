@@ -285,7 +285,8 @@ json skills_definition(const registry::EntryRef& ref, const registry::EntryDefin
             }
         }
     if (from.empty()) return fail("skills.links: an added node needs at least one link (a node it is unlocked from)");
-    json body = {{"guid", guid}, {"name", name}, {"like", hex_id(like->second)}, {"from", from}, {"registryId", ref.id},
+    // mod: kiln.skills keeps a node as its mod's (its native slots go by mod: mods with few nodes first, then by mod id)
+    json body = {{"guid", guid}, {"name", name}, {"like", hex_id(like->second)}, {"from", from}, {"mod", d.mod}, {"registryId", ref.id},
                  {"registryKind", ref.registry}};
     if (const Value* cost = constructor(d, "cost"); cost && cost->numeric()) {
         if (cost->as_double() < 0 || cost->as_double() > 1000 || cost->as_double() != static_cast<double>(static_cast<int64_t>(cost->as_double())))
@@ -498,6 +499,12 @@ std::string report_error(const std::string& report, const char* fallback) {
 }
 }  // namespace
 
+registry::json registry_skills_document(const registry::json& body) {
+    json node = body;
+    for (const char* k : {"registryId", "registryKind", "registryDependencies", "mod"}) node.erase(k);
+    return {{"mod", body.value("mod", "")}, {"cache", false}, {"nodes", json::array({std::move(node)})}};
+}
+
 bool registry_entry_define_native(const registry::EntryRef& ref, const registry::json& body, std::string* why) {
     uint32_t kind = 0;
     const EntryBackend backend = registry_entry_backend(ref.registry, &kind);
@@ -532,9 +539,7 @@ bool registry_entry_define_native(const registry::EntryRef& ref, const registry:
     } else {
         const KilnSkillsApi* s = skills_api();
         if (!s || !s->define) return *why = "kiln.skills is not available: an added skill node has no tree to go in", false;
-        json node = body;
-        node.erase("registryId"), node.erase("registryKind"), node.erase("registryDependencies");
-        const std::string text = node.dump();
+        const std::string text = registry_skills_document(body).dump();
         char buf[2048]{};
         size_t len = 0;
         rc = s->define(owner, KilnStr{text.data(), text.size()}, buf, sizeof buf, &len);

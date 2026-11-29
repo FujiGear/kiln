@@ -71,6 +71,11 @@ bool clones_section_available(uint32_t section, std::string* why);
 // The state kiln.gamedata gives a clone ("registered", "defined", "pending", "error", ...); empty for none.
 std::string clones_state(const uint8_t guid[16], std::string* problem);
 
+// The kiln.skills define document of an added skill node (registry_entry_define_native): {"mod", "cache": false, "nodes": [the node]}.
+// The node is its mod's (kiln.skills orders the native slots by mod, so one mod's nodes never move for another's) and stays out of
+// kiln.skills' cache of code definitions: the registry defines it again at every start, and a node its mod no longer adds is gone.
+registry::json registry_skills_document(const registry::json& body);
+
 // J3c's open point (G6): newcontent's item clones follow a replayed package's stand-ins once they are put; registry_live.cpp calls
 // it after put_stand_ins, newcontent.cpp installs nc_follow_stand_ins (unset in a build or a test without newcontent).
 inline void (*registry_live_after_stand_ins)() = nullptr;
