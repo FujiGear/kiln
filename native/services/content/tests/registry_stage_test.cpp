@@ -3419,7 +3419,8 @@ void review_declared_after_the_stage(const std::string& dir) {
     check(!refused("busy-hands:north"), "registry.json no longer refuses the edit the recompose applied");
     check(refused("busy-hands:south"), "the edit whose entry is still missing stays refused");
     bool row = false;
-    for (const json& f : json::parse(files.report)["fields"])
+    const json after = json::parse(files.report);  // kept: a range-for over a temporary's member reads freed memory (C++20)
+    for (const json& f : after["fields"])
         if (f.value("registry", "") == "busy-hands:yards" && f.value("id", "") == "busy-hands:north" && f.value("field", "") == "size")
             row = f["result"] == 6 && f["writers"].size() == 1;
     check(row, "registry.json has north's field row with its writer");
