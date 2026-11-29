@@ -16,6 +16,8 @@
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
     <!-- Villager.Follow and Stay over a fake game (VillagerFollows) -->
     <InternalsVisibleTo Include="Kiln.Creatures.Tests" />
+    <!-- villager combat's rules on the kit's fake game side (Kiln.TestKit's Fakes/VillagerCombat, since 0.2.0-dev.31.34) -->
+    <InternalsVisibleTo Include="Kiln.TestKit" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
