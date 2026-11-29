@@ -70,6 +70,7 @@ struct Game {
     std::deque<std::function<void()>> queue;  // kiln.items' program: runs at the game's step, answers in Pre
     uint64_t step = 1;
     int gear_writes = 0;
+    bool gear_done_inline = false;
     uint32_t last_move_flags = 0;
     static Game* of(void* u) { return static_cast<Game*>(u); }
     gi::Backend backend() {
@@ -118,6 +119,7 @@ struct Game {
                 d.ok = true;
                 done(ctx, d);
             });
+            if (g->gear_done_inline) g->run();
             return KILN_OK;
         };
         b.scale_set = [](void* u, const KilnItemsGearScale& s) -> KilnResult {
@@ -281,6 +283,46 @@ void test_keys() {
     check(gi::parse_holder("e:4711", &e) && e == 4711 && gi::parse_holder("e:12.5", &e) && e == 12, "e:<entity> names the holder too (GateKey.Of(EntityId))");
     const unsigned long long serial = (2ull << 60) | 7ull;  // Kiln.Items' stamp 7 as an ItemInstanceRef's serial
     check(gi::parse_item("ie:9120." + std::to_string(serial), &e, &s) && e == 9120 && s == 7, "GateKey.Of(ItemInstanceRef)'s serial is the stamp");
+}
+
+void test_coalesced_durability_completion() {
+    Fixture f;
+    const auto a = f.mod("a"), b = f.mod("b");
+    std::vector<uint64_t> a_notices, b_notices;
+    auto hear = [](const KilnGateResult* r, KilnStr, void* ctx) {
+        static_cast<std::vector<uint64_t>*>(ctx)->push_back(r->ticket);
+    };
+    KilnHandle a_sub = 0, b_sub = 0;
+    f.g->subscribe(a, 1u << KILN_GATE_DROPPED, hear, &a_notices, &a_sub);
+    f.g->subscribe(b, 1u << KILN_GATE_DROPPED, hear, &b_notices, &b_sub);
+    const auto first = f.put(a, "itemState[ie:9120.7].durability", vi(55));
+    const auto second = f.put(b, "itemState[ie:9120.7].durability", vi(50));
+    f.turn();
+    check(f.game.gear_writes == 1, "same-turn durability writes share a single backend operation");
+    for (const auto ticket : {first, second})
+        check(res(*f.g, ticket).outcome == KILN_GATE_PENDING, "each durability ticket waits for Items");
+    f.game.items.erase(9120);
+    f.game.run();
+    for (const auto ticket : {first, second}) {
+        const auto r = res(*f.g, ticket);
+        check(r.ticket == ticket && r.outcome == KILN_GATE_DROPPED && (r.flags & KILN_GATE_RESULT_SAME_TURN) &&
+                  has(r.reason, "the item is gone"), "each caller receives the backend's stale-item result");
+    }
+
+    f.turn();
+    check(a_notices == std::vector<uint64_t>{first} && b_notices == std::vector<uint64_t>{second},
+          "each owner hears exactly one completion for its ticket");
+
+    f.game.items[9120] = Item{7};
+    f.game.gear_done_inline = true;
+    const auto third = f.put(a, "itemState[ie:9120.7].durability", vi(110));
+    const auto fourth = f.put(b, "itemState[ie:9120.7].durability", vi(120));
+    f.turn();
+    for (const auto ticket : {third, fourth}) {
+        const auto r = res(*f.g, ticket);
+        check(r.ticket == ticket && r.outcome == KILN_GATE_CLAMPED && r.after.i == 100 &&
+                  (r.flags & KILN_GATE_RESULT_SAME_TURN), "a callback before submit returns completes both tickets");
+    }
 }
 
 void test_item_values() {
@@ -704,6 +746,7 @@ int main() {
     test_int3b_hold_above_max();
     test_keys();
     test_item_values();
+    test_coalesced_durability_completion();
     test_old_api_and_revert();
     test_inventory();
     test_short_legacy_requests();
