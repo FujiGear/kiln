@@ -320,6 +320,7 @@ bool publish(const KilnApi* api, uint64_t owner) {
         KilnHandle h = 0;
         hooks->subscribe_owner_retiring(owner, &on_owner_retiring, nullptr, &h);
     }
+    publish_internal(api, owner);  // kiln.internal.toolwear: the registry row's per-use back-end (lane G10, for G11)
     return api->register_service(owner, KilnStr{KILN_TOOLWEAR_SERVICE, std::strlen(KILN_TOOLWEAR_SERVICE)}, &kTable) == KILN_OK;
 }
 

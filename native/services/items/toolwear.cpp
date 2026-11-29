@@ -24,6 +24,7 @@
 #include "services/kiln_hooks.h"
 #include "services/kiln_world.h"
 #include "xfer.h"
+#include "toolwear_internal.h"
 #include "../../core/src/gate_events.h"
 
 namespace kitems {
@@ -293,6 +294,31 @@ bool set_registry_cost(uint32_t item, int32_t cost, uint64_t owner) {
 int32_t rules_cost(uint32_t item, uint64_t* owner) { return g.rules.find(item, owner); }
 int32_t effective_cost(uint32_t item, uint64_t* owner) { return toolwear::effective_cost(g, item, owner); }
 uint64_t pending_uses() { return g.uses.pending(); }
+
+// kiln.internal.toolwear v1 (toolwear_internal.h): the back-end above for G11's items registry in kiln-content
+KilnResult KILN_CALL i_set_registry_cost(uint32_t item, int32_t cost, KilnOwner owner) {
+    if (!item || cost < -1 || cost > kMaxCost) return KILN_ERR_INVALID_ARGUMENT;
+    if (g_api && !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    return set_registry_cost(item, cost, owner) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+}
+int32_t KILN_CALL i_effective_cost(uint32_t item, KilnOwner* owner) {
+    uint64_t o = 0;
+    const int32_t c = effective_cost(item, &o);
+    if (owner) *owner = o;
+    return c;
+}
+int32_t KILN_CALL i_rules_cost(uint32_t item, KilnOwner* owner) {
+    uint64_t o = 0;
+    const int32_t c = rules_cost(item, &o);
+    if (owner) *owner = o;
+    return c;
+}
+const KilnToolWearInternalApi kInternal = {
+    {sizeof(KilnToolWearInternalApi), KILN_TOOLWEAR_INTERNAL_VERSION}, &i_set_registry_cost, &i_effective_cost, &i_rules_cost};
+bool publish_internal(const KilnApi* api, uint64_t owner) {
+    return api->register_service(owner, KilnStr{KILN_TOOLWEAR_INTERNAL_SERVICE, sizeof(KILN_TOOLWEAR_INTERNAL_SERVICE) - 1},
+                                 &kInternal) == KILN_OK;
+}
 
 kiln::gate::events::Kind g_gate_wear("event:ToolWear", {{"debit", KILN_REGISTRY_TYPE_INT}});
 bool g_gate_tried = false;

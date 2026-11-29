@@ -68,6 +68,7 @@ bool set_rule(uint32_t item, int32_t cost) {
 }
 int32_t rule(uint32_t item) { return fake::rules.count(item) ? fake::rules[item] : -1; }
 void set_rule_owner(uint32_t item, uint64_t owner) { fake::owners[item] = owner; }
+bool publish_internal(const KilnApi*, uint64_t) { return true; }
 size_t drain(Change* out, size_t max) {
     size_t n = 0;
     while (n < max && !fake::queue.empty()) {
