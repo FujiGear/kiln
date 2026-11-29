@@ -441,6 +441,69 @@ void test_slow_handlers_are_named() {
     check(told == 1, "kiln.log names the slow action and its mod once");
 }
 
+// An action runs only with its kind's own key kind (review of G10, found by G15: the core checks key kinds for value
+// writes, not for actions, so a write by field handle could carry any key): another kind's key, or an entity 0, is
+// refused gate:no_key before any handler runs; a world-keyed kind takes a missing key as the world key
+void test_actions_take_their_kinds_key() {
+    Fixture f;
+    const KilnOwner m = f.mod("keyless");
+    auto call = [&](A::Table& table, uint32_t index, KilnGateKey key, const char* args) {
+        KilnGateWrite w = wr(table.field_of(index), key, KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+        w.json = ks(args);
+        uint64_t t = 0;
+        f.g->write(m, &w, &t);
+        f.turn();
+        return res(*f.g, t);
+    };
+    // an entity-keyed kind whose key_alive takes any key (as a binder of client things may): the framework checks the kind
+    Pawns lax;
+    lax.build();
+    lax.kind.registry = ks("laxPawnState");
+    lax.kind.key_alive = [](void*, const KilnGateKey*) -> int32_t { return 1; };
+    check(f.g->register_kind(f.svc, &lax.kind, &lax.kind_id, &lax.first) == KILN_OK && lax.table.attach(&kInternal, f.svc, lax.kind, lax.first) == KILN_OK,
+          "an entity kind with a lax key_alive registers");
+    const KilnGateResult world = call(lax.table, kActKick, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 1, 0}, R"({"why": "afk"})");
+    check(world.outcome == KILN_GATE_REFUSED && has(world.reason, "gate:no_key") && lax.ran.empty(),
+          "an entity kind's action with another kind's key: refused gate:no_key, no handler ran");
+    const KilnGateResult zero = call(lax.table, kActKick, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 0, 0}, R"({"why": "afk"})");
+    check(zero.outcome == KILN_GATE_REFUSED && has(zero.reason, "gate:no_key") && lax.ran.empty(), "entity 0: refused gate:no_key");
+    const KilnGateResult none = call(lax.table, kActKick, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0}, R"({"why": "afk"})");
+    check(none.outcome == KILN_GATE_REFUSED && has(none.reason, "gate:no_key") && lax.ran.empty(), "no key on an entity kind: refused gate:no_key");
+    const KilnGateResult good = call(lax.table, kActKick, Pawns::key(1), R"({"why": "afk"})");
+    check(good.outcome == KILN_GATE_APPLIED && lax.ran.size() == 1, "its own key kind runs");
+    // a world-keyed kind: a missing key is the world key, an entity key is refused
+    Pawns w;
+    w.build();
+    w.kind.registry = ks("worldPawnState");
+    w.kind.key_kind = KILN_GATE_KEY_WORLD;
+    w.kind.key_alive = [](void*, const KilnGateKey*) -> int32_t { return 1; };
+    check(f.g->register_kind(f.svc, &w.kind, &w.kind_id, &w.first) == KILN_OK && w.table.attach(&kInternal, f.svc, w.kind, w.first) == KILN_OK,
+          "a world-keyed kind registers");
+    const KilnGateResult missing = call(w.table, kActKick, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_NONE, 0, 0}, R"({"why": "afk"})");
+    check(missing.outcome == KILN_GATE_APPLIED && w.ran.size() == 1, "a world-keyed kind: a missing key is the world key (ran)");
+    const KilnGateResult other = call(w.table, kActKick, Pawns::key(1), R"({"why": "afk"})");
+    check(other.outcome == KILN_GATE_REFUSED && has(other.reason, "gate:no_key") && w.ran.size() == 1,
+          "a world-keyed kind's action with an entity key: refused gate:no_key");
+}
+
+// A pending call answered with no reason at all (an empty string_view, whose data() is null): no memcpy from null (review
+// of G10, found by G7 under UBSan; G7 passed "" as a workaround)
+void test_complete_without_a_reason() {
+    Fixture f;
+    const KilnOwner m = f.mod("spawner");
+    const uint64_t t = f.act(m, kActSpawn, 1, R"({"template": "game:wolf"})");
+    f.turn();
+    Shim::g = f.g.get();
+    KilnGateInternalApi gi{};
+    gi.header = {sizeof gi, KILN_GATE_INTERNAL_VERSION};
+    gi.complete = &Shim::complete;
+    check(f.pw.table.complete(&gi, t, kActSpawn, m, f.pw.pending_key, f.step + 1, KILN_GATE_APPLIED, R"({"entity":"e:9.1"})",
+                              std::string_view{}) == KILN_OK,
+          "complete with an empty reason (a null string_view)");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && res(*f.g, t).reason[0] == 0, "APPLIED, no reason");
+}
+
 // A pending call's answer after more than 256 other calls (the recent ring wrapped past it): still its answer, not another
 // call (review of G10)
 void test_pending_after_the_ring_wrapped() {
@@ -476,5 +539,7 @@ int main() {
     test_catalog_states();
     test_records_keep_the_source();
     test_slow_handlers_are_named();
+    test_actions_take_their_kinds_key();
+    test_complete_without_a_reason();
     return finish("gate_actions_test");
 }

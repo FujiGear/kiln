@@ -315,6 +315,7 @@ public:
                         ? internal
                         : nullptr;
         first_field_ = first_field;
+        key_kind_ = kind.key_kind;
         if (!internal_) return KILN_ERR_UNAVAILABLE;
         return internal_->register_actions(service, &kind, first_field, descs_, count_);
     }
@@ -324,9 +325,21 @@ public:
     uint32_t field_of(uint32_t index) const { return first_field_ && index < count_ ? first_field_ + descs_[index].field : 0; }
     const KilnGateActionDesc* desc(uint32_t index) const { return index < count_ ? &descs_[index] : nullptr; }
 
-    // the kind's KilnGateKindDesc.action forwards here: checks the arguments, runs the handler, records the call
-    KilnResult dispatch(const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
-        if (!key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
+    // the kind's KilnGateKindDesc.action forwards here: checks the key and the arguments, runs the handler, records the call
+    KilnResult dispatch(const KilnGateKey* key_in, const KilnGateBindWrite* w, KilnGateResult* out) {
+        if (!key_in || !w || !out) return KILN_ERR_INVALID_ARGUMENT;
+        // the key (review of G10, found by G15): the core checks key kinds for value writes, not for actions, so a write by
+        // field handle can carry any key. An action runs only with its kind's own key kind; on a world-keyed kind a missing
+        // key is the world key; an entity, character, item or pet key of 0 names nothing
+        KilnGateKey key = *key_in;
+        if (key.kind == KILN_GATE_KEY_NONE && key_kind_ == KILN_GATE_KEY_WORLD) key = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+        const bool zero = key.a == 0 && (key.kind == KILN_GATE_KEY_ENTITY || key.kind == KILN_GATE_KEY_CHARACTER ||
+                                         key.kind == KILN_GATE_KEY_ITEM || key.kind == KILN_GATE_KEY_PET);
+        if ((key_kind_ && key.kind != key_kind_) || key.kind == KILN_GATE_KEY_NONE || zero) {
+            answer(out, KILN_GATE_REFUSED, "gate:no_key: this action takes its registry's key kind " + std::to_string(key_kind_) +
+                                               " (got kind " + std::to_string(key.kind) + (zero ? ", id 0)" : ")"));
+            return KILN_OK;
+        }
         uint32_t index = count_;
         for (uint32_t i = 0; i < count_; ++i)
             if (descs_[i].field == w->field) { index = i; break; }
@@ -334,7 +347,7 @@ public:
             answer(out, KILN_GATE_REFUSED, "gate:unmapped: no such action of this registry");
             return KILN_OK;
         }
-        Call c(descs_[index], index, *key, *w);
+        Call c(descs_[index], index, key, *w);
         std::string why;
         uint64_t elapsed = 0;
         if (!parse(descs_[index], sv(w->json), &c.args, &why)) {
@@ -352,7 +365,7 @@ public:
         out->before = c.before;
         out->after = c.after;
         answer(out, c.outcome, c.reason);
-        record(index, w->ticket, w->owner, *key, w->step, c.outcome, 0, sv(w->json), c.receipt, c.reason, sv(w->source), elapsed);
+        record(index, w->ticket, w->owner, key, w->step, c.outcome, 0, sv(w->json), c.receipt, c.reason, sv(w->source), elapsed);
         return KILN_OK;
     }
 
@@ -383,7 +396,7 @@ private:
     static void answer(KilnGateResult* out, uint32_t outcome, std::string_view reason) {
         out->outcome = outcome;
         const size_t n = std::min(reason.size(), sizeof out->reason - 1);
-        std::memcpy(out->reason, reason.data(), n);
+        if (n) std::memcpy(out->reason, reason.data(), n);  // an empty string_view's data() may be null (UBSan)
         out->reason[n] = '\0';
     }
     void record(uint32_t index, uint64_t ticket, KilnOwner owner, const KilnGateKey& key, uint64_t step, uint32_t outcome,
@@ -416,6 +429,7 @@ private:
     std::vector<H> handlers_;
     const KilnGateActionsInternalApi* internal_ = nullptr;
     uint32_t first_field_ = 0;
+    uint32_t key_kind_ = 0;  // the kind's KILN_GATE_KEY_* (attach); 0 before it: no key check
 };
 
 }  // namespace kiln::gate::actions

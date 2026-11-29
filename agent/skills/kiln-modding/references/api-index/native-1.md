@@ -389,7 +389,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.gate_below` @328 `0.2.29` — The value beneath the Gate's layer: the top owner layer, else the value before the first change, else the...
 
 ## services/kiln_decisions.h — service `kiln.decisions`
-### KilnDecisionsApiV1 — 184 bytes
+### KilnDecisionsApiV1 — 192 bytes
 - kiln_decisions.h `KilnDecisionsApiV1.supported_kinds` @8 `0.2.4` — Bit n is set when kind n has a producer that is on: for a hooked kind (1, 2) its symbols resolved, and its...
 - kiln_decisions.h `KilnDecisionsApiV1.attach` @16 `0.2.4` — Makes 'dispatcher' the one consumer.
 - kiln_decisions.h `KilnDecisionsApiV1.resolve_entity` @24 `0.2.4` — Refreshes and returns the metadata row of one entity without a discovery scan. position may be null.
@@ -412,6 +412,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_decisions.h `KilnDecisionsApiV1.window_wanted` @160 `0.2.4` — Core only, after the last Pre subscriber of a step: nonzero when the step needs window_begin and...
 - kiln_decisions.h `KilnDecisionsApiV1.window_faulted` @168 `0.2.4` — Core only: a window call of this service faulted ('code' is the exception code); the core makes no further...
 - kiln_decisions.h `KilnDecisionsApiV1.is_stopped` @176 `0.2.4` — Any thread, lock-free.
+- kiln_decisions.h `KilnDecisionsApiV1.answer_by` @184 `0.2.29` — ======== appended since 0.2.0-dev.32 (the Gate, lane G10).
 
 ## services/kiln_eml.h — service `kiln.eml`
 ### KilnEmlApi — 40 bytes
