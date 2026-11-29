@@ -14,7 +14,8 @@ public sealed class GearValuesTests
         public string Name => name;
         public double? Current(string path) => Layers.TryGetValue(path, out var v) ? v : game.TryGetValue(path, out var g) ? g : null;
         public double? Original(string path) => game.TryGetValue(path, out var g) ? g : null;
-        public void Set(string path, double value) { Require(path); Layers[path] = (float)value; }   // float fields, as the game's
+        public readonly Dictionary<string, double> Raw = new();  // what Set was given, before the float field keeps it (G6b guard)
+        public void Set(string path, double value) { Require(path); Raw[path] = value; Layers[path] = (float)value; }   // float fields, as the game's
         public void SetInt(string path, long value) { Require(path); Layers[path] = value; }
         public void SetBool(string path, bool value) { Require(path); Layers[path] = value ? 1 : 0; }
         public void SetName(string path, string n) { Require(path); Names[path] = n; Layers[path] = Enum.Parse<ItemRarity>(n) is var r ? (double)(int)r : 0; }
@@ -187,5 +188,51 @@ public sealed class GearValuesTests
         Assert.Equal("armorSetup.distribution.fog", GearStats.ArmorPath(GearArmorKind.Shroud));
         Assert.All(Enum.GetValues<GearDamageKind>(), k => Assert.StartsWith("damageSetup.distribution.", GearStats.DamagePath(k)));
         Assert.All(Enum.GetValues<GearArmorKind>(), k => Assert.StartsWith("armorSetup.distribution.", GearStats.ArmorPath(k)));
+    }
+
+    // G6b (one damage solver): the numbers a mod built before the Gate writes, pinned bit for bit (the double each solver hands the
+    // field), so that Kiln.Blocks and Content.Gear on GearMath alone change none of them. Content.Gear: GearStats' power and armour
+    // members at a level and a speed. Kiln.Blocks' item blocks: weapon-full, item-ammo and armor-chest of ItemCompileGoldenTests (whose
+    // goldens pin the whole JSON). GearMath.cs and gear.cpp stay in step through GearAgreementTests and registry_formulas_test.
+    [Fact]
+    public void OldModsGearNumbersAreUnchanged()
+    {
+        static string Bits(double v) => BitConverter.DoubleToUInt64Bits(v).ToString("x16");
+        (int Level, double Speed, int Power, ulong DmgMod)[] power =
+        [
+            (5, 1.0, 30, 0x3ffcb4b4b4b4b4b5), (12, 1.25, 48, 0x3ff62be2be2be2be), (55, 0.75, 400, 0x401737a6f4de9bd3),
+            (1, 1.0, 0, 0x3fa745d1745d1746), (37, 1.5, 123, 0x3ff4444444444444),
+        ];
+        foreach (var c in power)
+        {
+            var game = Sword();
+            game["itemLevelRange.minLevel"] = game["itemLevelRange.maxLevel"] = c.Level;
+            game["damageSetup.speedMod"] = c.Speed;
+            var sword = new FakeItem("Weapon_T1_1H_Sword_Craft", game);
+            new GearStats(sword).Power = c.Power;
+            Assert.Equal(c.DmgMod.ToString("x16"), Bits(sword.Raw["damageSetup.dmgMod"]));
+        }
+        (int Level, int Armor, ulong Share)[] armor =
+        [
+            (10, 45, 0x3fd0a5bbe0000000), (25, 120, 0x3fd34be640000000), (55, 999, 0x3ff2d95bc0000000), (1, 0, 0), (40, 7, 0x3f8702e060000000),
+        ];
+        foreach (var c in armor)
+        {
+            var game = Chest();
+            game["itemLevelRange.minLevel"] = game["itemLevelRange.maxLevel"] = c.Level;
+            var chest = new FakeItem("Armor_T2_Warrior_Tank_Chest", game);
+            new GearStats(chest).SetArmor(GearArmorKind.Physical, c.Armor);
+            Assert.Equal(c.Share.ToString("x16"), Bits(chest.Raw["armorSetup.distribution.physical"]));
+        }
+        (string Block, string Field, ulong Value)[] blocks =
+        [
+            ("weapon-full", "damageSetup.dmgMod", 0x3ffbb6db6db6db6e), ("item-ammo", "damageSetup.dmgMod", 0x3fdca1af286bca1b),
+            ("armor-chest", "armorSetup.distribution.physical", 0x3fcd986a80000000), ("armor-chest", "armorSetup.distribution.magical", 0x3fb1c1d980000000),
+        ];
+        foreach (var c in blocks)
+        {
+            var fields = Kiln.BlockTests.ItemCompileGoldenTests.Lowered(c.Block)["items"]![0]!["fields"]!;
+            Assert.Equal(c.Value.ToString("x16"), Bits(fields[c.Field]!.GetValue<double>()));
+        }
     }
 }
