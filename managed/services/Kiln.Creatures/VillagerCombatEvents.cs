@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+// Villager combat's events (since 0.2.0-dev.31.34, mod API 0.2.31). Posted on the tick thread after the change. Hits and
+// kills by and on a fighting villager are kiln.combat's damage and death events, with him as the attacker or the victim.
+namespace Kiln;
+
+/// <summary>Why a villager's fight changed (<see cref="VillagerCombatChangedEvent.Reason"/>).</summary>
+public enum VillagerCombatChange
+{
+    /// <summary>His mod's order (<see cref="VillagerCombat.Fight"/>, <see cref="VillagerCombat.Order"/>).</summary>
+    Order,
+    /// <summary>His mod stood him down (<see cref="VillagerCombat.Stand"/>).</summary>
+    Stand,
+    /// <summary>A hostile came near the post he watches: he fights.</summary>
+    Alarm,
+    /// <summary>No hostile was near his post for the order's calm time: a civilian again.</summary>
+    Calm,
+    /// <summary>A lethal hit downed him.</summary>
+    Downed,
+    /// <summary>He is up again after a downing (<see cref="VillagerRecoveredEvent"/>).</summary>
+    Recovered,
+    /// <summary>The player he escorted left the world: he stands down.</summary>
+    PlayerLeft,
+    /// <summary>What he attacked is gone or dead: he stands down.</summary>
+    TargetGone,
+    /// <summary>The mod that ordered him unloaded: he stands down.</summary>
+    ModUnloaded,
+    /// <summary>He is gone from the world (his order is forgotten; no villager to stand down).</summary>
+    Gone,
+}
+
+/// <summary>A villager's fight changed: his mode, his order, or both. Posted after the change, on the tick thread.</summary>
+[ServerOnly, TickThreadOnly]
+public sealed class VillagerCombatChangedEvent : KilnEvent
+{
+    internal VillagerCombatChangedEvent(Villager villager, VillagerCombatMode from, VillagerCombatMode to, VillagerFightOrder? order,
+        VillagerCombatChange reason, ModInfo? owner)
+    {
+        Villager = villager;
+        From = from;
+        To = to;
+        Order = order;
+        Reason = reason;
+        Owner = owner;
+    }
+
+    /// <summary>The villager.</summary>
+    public Villager Villager { get; }
+    /// <summary>His mode before.</summary>
+    public VillagerCombatMode From { get; }
+    /// <summary>His mode now.</summary>
+    public VillagerCombatMode To { get; }
+    /// <summary>His order now (null: none; he is a civilian of his own).</summary>
+    public VillagerFightOrder? Order { get; }
+    /// <summary>Why.</summary>
+    public VillagerCombatChange Reason { get; }
+    /// <summary>The mod whose order it is or was.</summary>
+    public ModInfo? Owner { get; }
+    /// <summary>The villager and the change, for a log line.</summary>
+    public override string ToString() => $"{Villager}: {From} -> {To} ({Reason})";
+}
+
+/// <summary>A lethal hit downed a fighting villager (kiln.combat kept him at 1 health): his mod may choose what comes next,
+/// here, for him alone, by setting <see cref="Then"/>; it starts as his <see cref="VillagerFightOptions.Downed"/> policy's.
+/// The policy's time and recover health stay. Posted on the tick thread, a step or two after the hit.</summary>
+[ServerOnly, TickThreadOnly]
+public sealed class VillagerDowningEvent : KilnEvent
+{
+    private VillagerDownedOutcome _then;
+
+    internal VillagerDowningEvent(Villager villager, EntityId attacker, VillagerDownedPolicy policy, ModInfo? owner)
+    {
+        Villager = villager;
+        Attacker = attacker;
+        Policy = policy;
+        Owner = owner;
+        _then = policy.Then;
+    }
+
+    /// <summary>The villager.</summary>
+    public Villager Villager { get; }
+    /// <summary>Who hit him (None: unknown).</summary>
+    public EntityId Attacker { get; }
+    /// <summary>His policy.</summary>
+    public VillagerDownedPolicy Policy { get; }
+    /// <summary>The mod whose order he fought for.</summary>
+    public ModInfo? Owner { get; }
+
+    /// <summary>What he does once he is up (<see cref="VillagerDownedOutcome.StayDown"/>: he stays down until his mod stands
+    /// him up or orders him again).</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not an outcome.</exception>
+    public VillagerDownedOutcome Then
+    {
+        get => _then;
+        set => _then = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "not an outcome");
+    }
+
+    /// <summary>The villager and his outcome, for a log line.</summary>
+    public override string ToString() => $"{Villager}: downed by {Attacker}, then {Then}";
+}
+
+/// <summary>A downed villager is up again, at his recover health: a civilian going home, or fighting on.</summary>
+[ServerOnly, TickThreadOnly]
+public sealed class VillagerRecoveredEvent : KilnEvent
+{
+    internal VillagerRecoveredEvent(Villager villager, VillagerDownedOutcome outcome, int health, ModInfo? owner)
+    {
+        Villager = villager;
+        Outcome = outcome;
+        Health = health;
+        Owner = owner;
+    }
+
+    /// <summary>The villager.</summary>
+    public Villager Villager { get; }
+    /// <summary>What he does now: <see cref="VillagerDownedOutcome.GoHome"/> (a civilian) or
+    /// <see cref="VillagerDownedOutcome.Recover"/> (fighting on); <see cref="VillagerDownedOutcome.StayDown"/> when his mod
+    /// stood him up or ordered him again.</summary>
+    public VillagerDownedOutcome Outcome { get; }
+    /// <summary>His health now.</summary>
+    public int Health { get; }
+    /// <summary>The mod whose order he fought for.</summary>
+    public ModInfo? Owner { get; }
+    /// <summary>The villager and his outcome, for a log line.</summary>
+    public override string ToString() => $"{Villager}: up ({Outcome}, health {Health})";
+}

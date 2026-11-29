@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MIT
+// Villager combat over the real game (since 0.2.0-dev.31.34): kiln.routines' hold that skips the worker (VillagerHolds),
+// kiln.creatures' villager brain gate and the enemy brain's layers (Kiln's own owner, kiln.villagers:combat), kiln.combat's
+// villager guard and downing driver (vc-body: VillagerGuard, VillagerDowning), and the capability villagers.combat.
+using System.Runtime.InteropServices;
+
+namespace Kiln;
+
+/// <summary>The real game for <see cref="VillagerFights"/>.</summary>
+internal sealed unsafe class GameVillagerCombat : IVillagerCombatGame
+{
+    private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+
+    // Kiln's own owner of every layer a fight puts on a villager's enemy brain: a mod's own CreatureRef layers on him never
+    // drop it, and Stand drops only it.
+    internal static readonly Creatures.OwnerKey Owner = Creatures.OwnerKey.Named("kiln.villagers:combat");
+
+    // the order's fields on his private Enemy01BehaviorState copy (kiln.creatures' copies: him alone)
+    private const string GuardTarget = "guardSetup.targetDistance", GuardStart = "guardSetup.startDistance",
+        HomeRadius = "homeZoneSetup.radius", Aggro = "combatCommitmentSetup.gain.inRange.range",
+        HealthScale = "EnemyScaling.enemyLevelScaling.healthScaleFactor";
+
+    private static bool _downingHooked;
+
+    public GameVillagerCombat()
+    {
+        // kiln.combat's downing driver tells villager combat (VillagerDowned.cs)
+        if (_downingHooked) return;
+        _downingHooked = true;
+        VillagerDowning.Started += d => VillagerCombat.Fights.OnDowned(d.Villager, d.Attacker);
+        VillagerDowning.Ended += (d, outcome) => VillagerCombat.Fights.OnUp(d.Villager, outcome);
+    }
+
+    public long NowMs => Clock.ElapsedMilliseconds;
+    public long Session => Lifecycle.ServerSession;
+
+    public string? Unavailable() => VillagerCombatCaps.Report();
+
+    public bool HasBody(EntityId v) =>
+        !v.IsNone && World.Has(v, "DynamicActiveNpcState") && World.Has(v, "DynamicEnemy01BehaviorState");
+
+    public VillagerState StateOf(EntityId v) =>
+        World.TryRead<byte>(v, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
+
+    public bool TryGetPosition(EntityId e, out WorldPosition p) => World.TryGetPosition(e, out p);
+
+    public bool IsPlayerHere(EntityId p) => p.IsPlayer && World.TryGetPosition(p, out _);
+
+    public int? PlayerLevel(EntityId p)
+    {
+        try { return PlayerStates.Read(p)?.Level; }
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException) { return null; }
+    }
+
+    public bool Alive(EntityId e) => World.Exists(e) && (!Kiln.Combat.TryGetHealth(e, out var h) || (!h.Dead && h.Current > 0));
+
+    public IReadOnlyList<(EntityId Entity, WorldPosition At)> Hostiles()
+    {
+        var r = new List<(EntityId, WorldPosition)>();
+        foreach (var e in World.Find("DynamicEnemy01BehaviorState"))
+        {
+            if (World.Has(e, "DynamicActiveNpcState") || !World.TryGetPosition(e, out var at)) continue;  // villagers are no foes
+            Faction f;
+            try { f = Creatures.Of(e).Faction; }
+            catch (Exception ex) when (ex is NotSupportedException or KeyNotFoundException or InvalidOperationException) { continue; }
+            if (!Hostile(f) || !Alive(e)) continue;
+            r.Add((e, at));
+        }
+        return r;
+    }
+
+    // Hostile to the players' side (NpcRuntime.Hostile's rule: the environment is no one's foe)
+    internal static bool Hostile(Faction f) =>
+        f is not (Faction.Environment or Faction.Player or Faction.AutomatedPlayer or Faction.PlayerAlly or Faction.FarmAnimal or Faction.Wildlife);
+
+    public void EndKilnCommands(Villager v)
+    {
+        Villagers.StopFollow(v.Entity);  // a Follow or a Stay
+        Villagers.Holds.End(v.Entity);   // a HoldAt
+    }
+
+    public void GoTo(Villager v, WorldPosition at) => Villagers.Send(1, v.NpcId, at, 0);
+
+    public bool Worker(Villager v, bool run)
+    {
+        if (run)
+        {
+            Villagers.Holds.Drop(v.Entity, VillagerHolds.ForFight);
+            return true;
+        }
+        Villagers.Holds.Retain(v.Entity, v.NpcId, VillagerHolds.ForFight);
+        if (Villagers.Holds.SkipsWorker(v.Entity)) return true;
+        Villagers.Holds.Drop(v.Entity, VillagerHolds.ForFight);  // refused: no fight reason left behind
+        return false;
+    }
+
+    public bool Brain(EntityId v, bool on) => VillagerBrainsNative.Set(Owner.Native, v, on);
+
+    public bool Guard(EntityId v, VillagerCombatMode mode, bool targetable) =>
+        VillagerGuard.SetMode(v, (uint)mode, targetable && mode == VillagerCombatMode.Fighting) == VillagerGuard.Ok;
+
+    public void Downing(EntityId v, VillagerDownedPolicy policy, bool targetable)
+    {
+        VillagerDowning.SetPolicy(v, policy);
+        VillagerDowning.Fighting(v, targetable);
+    }
+
+    public bool ReleaseDowning(EntityId v) => VillagerDowning.Release(v);
+
+    public void ForgetDowning(EntityId v) => VillagerDowning.Forget(v);
+
+    private static CreatureRef Ref(EntityId v) => Creatures.Of(v).As(Owner);
+
+    public void Values(EntityId v, int level, double healthFactor, double damageFactor, VillagerFightStyle style)
+    {
+        var c = Ref(v);
+        c.Level = level;  // the game's enemy_scaling re-scales his health from it
+        c.DamageFactor = (float)damageFactor;
+        c.Ai.Reset(HealthScale);  // his body's own factor, then this fight's
+        if (healthFactor != 1)
+        {
+            var own = c.Ai.GetNumber(HealthScale);
+            c.Ai.Set(HealthScale, own * healthFactor);
+        }
+        if (VillagerCombat.StyleArsenal(style) is { } arsenal) c.Arsenal = arsenal;  // the moves' arsenal (lane vc-anim)
+    }
+
+    public void Combat(EntityId v, bool on)
+    {
+        var c = Ref(v);
+        if (on) c.Features.Enable(EnemyFeatures.Combat);
+        else c.ResetField(CreaturesNative.FeaturesOn, 0);
+    }
+
+    public void Escort(EntityId v, EntityId player, double distance, double catchUp)
+    {
+        var c = Ref(v);
+        c.Ai.Set(GuardTarget, distance);
+        c.Ai.Set(GuardStart, distance + 4);
+        c.Command.Guard(player, new GuardOptions { CatchUpDistance = catchUp, StuckSeconds = catchUp > 0 ? 4 : 0 });
+    }
+
+    public void Post(EntityId v, WorldPosition post, double radius, double leash)
+    {
+        var c = Ref(v);
+        c.Home = post;  // his enemy brain's home zone (never his villager home: enemy01 never writes ActiveNpcStateSaved)
+        c.Ai.Set(HomeRadius, leash);
+        c.Ai.Set(Aggro, radius);
+    }
+
+    public void Attack(EntityId v, EntityId target) => Ref(v).PreferTarget(target, 6, 5000);
+
+    public void StopOrders(EntityId v)
+    {
+        if (!World.Exists(v)) return;
+        var c = Ref(v);
+        if (Guarding.Orders.TryGetValue(v, out var g) && g.Owner == Owner) c.Command.StopGuarding(g.Target);
+        c.ReleaseTarget();
+        c.ResetField(CreaturesNative.Home, 0);
+        foreach (var path in new[] { GuardTarget, GuardStart, HomeRadius, Aggro }) c.Ai.Reset(path);
+    }
+
+    public void Clear(EntityId v)
+    {
+        if (World.Exists(v)) Ref(v).Reset();
+    }
+
+    public (int Current, int Max)? Health(EntityId v) => Kiln.Combat.TryGetHealth(v, out var h) ? (h.Current, h.Max) : null;
+
+    public void SetHealth(EntityId v, int value) => Kiln.Combat.SetHealth(v, value);
+
+    public EntityId Target(EntityId v)
+    {
+        try { return Creatures.Of(v).Target; }
+        catch (Exception ex) when (ex is NotSupportedException or KeyNotFoundException or InvalidOperationException) { return EntityId.None; }
+    }
+
+    public int Level(EntityId v)
+    {
+        try { return Creatures.Of(v).Level; }
+        catch (Exception ex) when (ex is NotSupportedException or KeyNotFoundException or InvalidOperationException) { return 0; }
+    }
+
+    public void WhenRetired(ModContext mod, Action retired) => mod.Retiring += retired;
+
+    public void Post(KilnEvent e)
+    {
+        if (Events.HasSubscribers(e.GetType())) Events.Post(e);
+    }
+
+    public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: villager combat: " + text);
+}
+
+/// <summary>kiln.creatures' villager brain members (kiln_creatures.h, since 0.2.0-dev.31.34).</summary>
+internal static unsafe class VillagerBrainsNative
+{
+    public const uint Off = 0, Waiting = 1, Pending = 2, Active = 3, Failed = 4;  // KILN_VILLAGER_BRAINS_*
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Status
+    {
+        public uint Size, State, Villagers, On;
+        public ulong Slices, VillagerSlices, UnknownSlices, StageWrites, PreWrites;
+        public fixed byte Detail[160];
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Table
+    {
+        public CreaturesNative.Table Base;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, int> VillagerBrain;
+        public delegate* unmanaged[Cdecl]<Status*, int> GetStatus;
+    }
+
+    private static Table* T
+    {
+        get
+        {
+            var t = (Table*)CreaturesNative.T;
+            return t != null && t->Base.Header.Size >= (uint)sizeof(Table) && t->VillagerBrain != null && t->GetStatus != null ? t : null;
+        }
+    }
+
+    public static bool Here => T != null;
+
+    public static bool Set(ulong owner, EntityId v, bool on)
+    {
+        var t = T;
+        return t != null && t->VillagerBrain(owner, v.Value, on ? 1u : 0u) == CreaturesNative.Ok;
+    }
+
+    public static (uint State, string Detail)? Read()
+    {
+        var t = T;
+        if (t == null) return null;
+        var s = new Status { Size = (uint)sizeof(Status) };
+        if (t->GetStatus(&s) != CreaturesNative.Ok) return null;
+        return (s.State, CreaturesNative.Text(s.Detail, 160));
+    }
+}
+
+/// <summary>The row <c>villagers.combat</c>: the villager death guard (kiln.combat), the villager brain gate
+/// (kiln.creatures) and the worker skip (kiln.routines) are here, and this start made villager combat bodies.</summary>
+internal static unsafe class VillagerCombatCaps
+{
+    private static string? _last = "";
+
+    /// <summary>Reports the row when it changed; null when it is on, else why.</summary>
+    public static string? Report()
+    {
+        var (state, reason, text) = Compute();
+        var why = state == CapabilityState.Available ? null : text;
+        if (why != _last)
+        {
+            _last = why;
+            ServiceCaps.Report(VillagerCombat.Capability, state, reason, text);
+        }
+        return why;
+    }
+
+    private static (CapabilityState, CapabilityReason, string) Compute()
+    {
+        var guard = VillagerGuard.Why();
+        if (guard.Length > 0)
+            return (CapabilityState.Unavailable, VillagerGuard.T == null ? CapabilityReason.ServiceMissing : CapabilityReason.Policy, guard);
+        if ((HoldsNative.Flags() & VillagerHolds.SkipWorker) == 0)
+            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
+                "kiln.routines cannot skip a villager's worker (0.2.0-dev.31.34 or later, with routines.decisions on)");
+        if (VillagerBrainsNative.Read() is not { } b)
+            return (CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
+                "kiln.creatures has no villager brain gate (0.2.0-dev.31.34 or later)");
+        if (b.State is VillagerBrainsNative.Failed or VillagerBrainsNative.Off && Lifecycle.ServerSession != 0)
+            return (CapabilityState.Unavailable, CapabilityReason.Faulted, "the villager brain gate is off: " + b.Detail);
+        return (CapabilityState.Available, CapabilityReason.None,
+            "villagers with a combat body fight on a mod's order (the death guard, the brain gate and the worker skip are here)");
+    }
+}

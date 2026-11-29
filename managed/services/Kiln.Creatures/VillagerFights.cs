@@ -1,0 +1,553 @@
+// SPDX-License-Identifier: MIT
+// Villager combat's rules (since 0.2.0-dev.31.34): VillagerCombat's orders over the game side (IVillagerCombatGame), so they
+// are tested over a fake (managed/tests/Kiln.Creatures.Tests/VillagerCombatTests.cs). Pumped from the creature pump.
+//
+// One brain at a time (docs/re/villager-combat.md §4.3):
+//  - civilian: his enemy brain off (kiln.creatures' villager brain gate, off by default from his first step), his worker on,
+//    the guard's Civilian (no hit lands on him, no one targets him);
+//  - fighting: his worker skipped (kiln.routines' hold with SKIP_WORKER, VillagerHolds.ForFight), his enemy brain on with
+//    the Combat feature, the guard's Fighting, the order applied on the enemy brain (the game's guard order kept by Guarding
+//    for an escort; a home zone and leash for a post; a held target for an attack);
+//  - downed: both brains off (he lies where he fell), the guard's Downed; kiln.combat's downing driver (VillagerDowning)
+//    gets him up by his policy.
+// Never the game's Reset: a catch-up is Kiln's teleport, the home and the bed are never written. Kiln never makes a villager
+// fight by itself (a Watch's alarm is the mod's order), one mod owns a villager, and nothing of a fight is saved.
+namespace Kiln;
+
+/// <summary>What villager combat needs of the game. <see cref="GameVillagerCombat"/> is the real one.</summary>
+internal interface IVillagerCombatGame
+{
+    long NowMs { get; }
+    /// <summary>The server world in this process: a fight ends with its world.</summary>
+    long Session { get; }
+    /// <summary>Why <c>villagers.combat</c> is off; null when it is on.</summary>
+    string? Unavailable();
+    /// <summary>His template got a combat body in this start (DynamicActiveNpcState and the enemy brain's state).</summary>
+    bool HasBody(EntityId villager);
+    VillagerState StateOf(EntityId villager);
+    bool TryGetPosition(EntityId entity, out WorldPosition position);
+    /// <summary>A player who is in the world now.</summary>
+    bool IsPlayerHere(EntityId player);
+    int? PlayerLevel(EntityId player);
+    /// <summary>It exists and is not dead.</summary>
+    bool Alive(EntityId entity);
+    /// <summary>The creatures hostile to the players' side that are alive, with where they stand.</summary>
+    IReadOnlyList<(EntityId Entity, WorldPosition At)> Hostiles();
+    /// <summary>Kiln's own commands on him end (Follow, Stay, HoldAt).</summary>
+    void EndKilnCommands(Villager villager);
+    /// <summary>The game's GoTo (it takes a villager out of bed or a seat).</summary>
+    void GoTo(Villager villager, WorldPosition at);
+    /// <summary>His worker: skipped (run false: kiln.routines' hold with SKIP_WORKER) or back (true). False: refused.</summary>
+    bool Worker(Villager villager, bool run);
+    /// <summary>His enemy brain on or off (kiln.creatures' villager brain gate). False: refused.</summary>
+    bool Brain(EntityId villager, bool on);
+    /// <summary>kiln.combat's villager guard: his mode and whether enemies' hits land while he fights. False: refused.</summary>
+    bool Guard(EntityId villager, VillagerCombatMode mode, bool targetable);
+    /// <summary>kiln.combat's downing driver: his policy, and that he fights (and is targetable).</summary>
+    void Downing(EntityId villager, VillagerDownedPolicy policy, bool targetable);
+    /// <summary>Ends his downing in the driver (no outcome of its own); false when he was not down there.</summary>
+    bool ReleaseDowning(EntityId villager);
+    /// <summary>The driver forgets him.</summary>
+    void ForgetDowning(EntityId villager);
+    /// <summary>His level, health and damage factors and his moves (layers of Kiln's owner on his enemy brain).</summary>
+    void Values(EntityId villager, int level, double healthFactor, double damageFactor, VillagerFightStyle style);
+    /// <summary>The Combat feature of his enemy brain (off in his body's template).</summary>
+    void Combat(EntityId villager, bool on);
+    void Escort(EntityId villager, EntityId player, double distance, double catchUp);
+    void Post(EntityId villager, WorldPosition post, double radius, double leash);
+    void Attack(EntityId villager, EntityId target);
+    /// <summary>The order's parts on his enemy brain go (the guard order, the home zone and leash, the held target).</summary>
+    void StopOrders(EntityId villager);
+    /// <summary>Every layer of Kiln's owner on him goes: his body's own values come back.</summary>
+    void Clear(EntityId villager);
+    (int Current, int Max)? Health(EntityId villager);
+    void SetHealth(EntityId villager, int value);
+    EntityId Target(EntityId villager);
+    int Level(EntityId villager);
+    /// <summary>Calls <paramref name="retired"/> once when <paramref name="mod"/> unloads.</summary>
+    void WhenRetired(ModContext mod, Action retired);
+    void Post(KilnEvent e);
+    void Warn(string text);
+}
+
+/// <summary>The fights of the running world, one per villager (tick thread).</summary>
+internal sealed class VillagerFights
+{
+    internal const long PumpMs = 250, WatchMs = 1000, AttackRefreshMs = 4000, WakeMs = 3000;
+    internal static readonly TimeSpan DefaultCalm = TimeSpan.FromSeconds(10);
+
+    internal sealed class Entry
+    {
+        public required Villager V;
+        public ModContext? Mod;
+        public required VillagerFightOrder Order;
+        public required VillagerFightOptions Options;
+        public VillagerCombatMode Mode;
+        public long Session;
+        public bool WorkerSkipped, BrainOn;  // the two halves of the switch as Kiln made them
+        public long WakeUntilMs;  // > 0: woken by a GoTo, the switch waits for him to leave bed or seat
+        public long NextMs, NextWatchMs, NextAttackMs, CalmSinceMs = -1;
+        public bool Releasing;    // VillagerCombat ended the driver's downing: its Ended is ours
+        public VillagerDownedOutcome? OwnThen;  // the downing event changed the outcome: Kiln's own timer
+        public long DownSinceMs;
+    }
+
+    private readonly Dictionary<EntityId, Entry> _all = [];
+    private readonly HashSet<ModContext> _hooked = [];
+    private readonly IVillagerCombatGame _game;
+    private long _session = -1;
+    private long _nextMs;
+    private IReadOnlyList<(EntityId Entity, WorldPosition At)>? _hostiles;
+
+    internal VillagerFights(IVillagerCombatGame game) => _game = game;
+
+    internal int Count => _all.Count;
+
+    internal string? Unavailable() => _game.Unavailable();
+
+    internal bool CanFight(Villager v) => _game.HasBody(v.Entity);
+
+    internal VillagerCombatSnapshot? Get(EntityId e)
+    {
+        Sync();
+        return _all.TryGetValue(e, out var f) ? Snapshot(f) : null;
+    }
+
+    internal IReadOnlyList<VillagerCombatSnapshot> All()
+    {
+        Sync();
+        return _all.Values.Select(Snapshot).ToList();
+    }
+
+    private VillagerCombatSnapshot Snapshot(Entry f)
+    {
+        var h = _game.Health(f.V.Entity);
+        return new VillagerCombatSnapshot(f.V, f.Mode, f.Order, _game.Target(f.V.Entity), h?.Current ?? 0, h?.Max ?? 0,
+            _game.Level(f.V.Entity), f.Options.Style, f.Mod?.Info);
+    }
+
+    private static VillagerCombatResult Ok() => new(true, VillagerCombatRefusal.None, "");
+    private static VillagerCombatResult No(VillagerCombatRefusal r, string why) => new(false, r, why);
+
+    // ---- checks ----
+
+    private static void Finite(WorldPosition p, string name)
+    {
+        if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z))
+            throw new ArgumentOutOfRangeException(name, p, "not a finite position");
+    }
+
+    private static void Within(double v, double min, double max, string name)
+    {
+        if (!double.IsFinite(v) || v < min || v > max) throw new ArgumentOutOfRangeException(name, v, $"outside {min} to {max}");
+    }
+
+    internal static void Check(VillagerFightOrder order, EntityId self)
+    {
+        switch (order)
+        {
+            case VillagerFightOrder.Escort e:
+                if (e.Player.IsNone) throw new ArgumentOutOfRangeException(nameof(order), "an escort names a player");
+                Within(e.Distance, 1, 30, "Distance");
+                if (e.CatchUp != 0) Within(e.CatchUp, 10, 500, "CatchUp");
+                break;
+            case VillagerFightOrder.Hold h:
+                Finite(h.Post, "Post");
+                Within(h.Radius, 2, 100, "Radius");
+                Within(h.Leash, h.Radius, 200, "Leash");
+                break;
+            case VillagerFightOrder.Watch w:
+                Finite(w.Post, "Post");
+                Within(w.AlertRadius, 2, 100, "AlertRadius");
+                if (w.CalmAfter < TimeSpan.Zero || w.CalmAfter > TimeSpan.FromHours(1))
+                    throw new ArgumentOutOfRangeException("CalmAfter", w.CalmAfter, "outside zero to an hour");
+                break;
+            case VillagerFightOrder.Attack a:
+                if (a.Target.IsNone || a.Target.Equals(self)) throw new ArgumentOutOfRangeException(nameof(order), "an attack names a target that is not him");
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(order), order, "not an order of this Kiln");
+        }
+    }
+
+    internal static void Check(VillagerFightOptions o)
+    {
+        if (!Enum.IsDefined(o.Style)) throw new ArgumentOutOfRangeException("Style", o.Style, "not a fight style");
+        if (o.Level is { } l && (l < 1 || l > 60)) throw new ArgumentOutOfRangeException("Level", l, "outside 1 to 60");
+        Within(o.HealthFactor, 0.1, 10, "HealthFactor");
+        Within(o.DamageFactor, 0, 10, "DamageFactor");
+        ArgumentNullException.ThrowIfNull(o.Downed, "Downed");
+        if (o.Downed.Problem() is { } p) throw new ArgumentException(p, "Downed");
+    }
+
+    // A refusal the order's target gives (the villager's own were checked)
+    private VillagerCombatResult? Refused(VillagerFightOrder order)
+    {
+        switch (order)
+        {
+            case VillagerFightOrder.Escort e when !_game.IsPlayerHere(e.Player):
+                return No(VillagerCombatRefusal.PlayerOffline, $"player {e.Player} is not in the world");
+            case VillagerFightOrder.Attack a when !_game.Alive(a.Target):
+                return No(VillagerCombatRefusal.Other, $"{a.Target} is gone or dead");
+            default:
+                return null;
+        }
+    }
+
+    // ---- orders ----
+
+    internal VillagerCombatResult Fight(Villager v, VillagerFightOrder order, VillagerFightOptions options, ModContext? mod)
+    {
+        Check(order, v.Entity);
+        Check(options);
+        Sync();
+        if (_game.Unavailable() is { } off) return No(VillagerCombatRefusal.Unavailable, off);
+        if (!_game.HasBody(v.Entity))
+            return No(VillagerCombatRefusal.NotCombatReady, $"villager {v.Entity}: his template has no combat body in this start (no villager combat block names him)");
+        _all.TryGetValue(v.Entity, out var f);
+        if (f != null && !ReferenceEquals(f.Mod, mod))
+            return No(VillagerCombatRefusal.OrderedByAnotherMod, $"villager {v.Entity}: mod {f.Mod?.Info.Id ?? "?"}'s order holds him");
+        if (f is { Mode: VillagerCombatMode.Downed } && !StaysDown(f))
+            return No(VillagerCombatRefusal.Downed, $"villager {v.Entity}: he is down and gets up on his own");
+        // (his villager state is his worker's: while it is skipped the state is the one he had)
+        if (f is not { WorkerSkipped: true } && _game.StateOf(v.Entity) == VillagerState.WaitingCloseToPlayer)
+            return No(VillagerCombatRefusal.Busy, $"villager {v.Entity}: a player is talking with him");
+        if (Refused(order) is { } r) return r;
+        if (f == null)
+        {
+            f = new Entry { V = v, Mod = mod, Order = order, Options = options, Session = _game.Session };
+            _all[v.Entity] = f;
+            Watch(mod);
+            _game.EndKilnCommands(v);  // a Follow, Stay or HoldAt ends: the fight is his order now
+        }
+        var from = f.Mode;
+        if (from == VillagerCombatMode.Downed) GetUp(f);
+        if (f.Mode == VillagerCombatMode.Fighting && !ReferenceEquals(f.Order, order)) _game.StopOrders(v.Entity);
+        f.Order = order;
+        f.Options = options;
+        _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style);
+        if (order is VillagerFightOrder.Watch && f.Mode != VillagerCombatMode.Fighting) Civilian(f);
+        else if (!Engage(f)) return Undo(f, "kiln.routines or kiln.creatures refused the brain switch");
+        if (from == VillagerCombatMode.Downed)  // his mod ordered him up
+            _game.Post(new VillagerRecoveredEvent(f.V, VillagerDownedOutcome.StayDown, _game.Health(v.Entity)?.Current ?? 0, f.Mod?.Info));
+        Changed(f, from, VillagerCombatChange.Order);
+        return Ok();
+    }
+
+    internal VillagerCombatResult Order(Villager v, VillagerFightOrder order, ModContext? mod)
+    {
+        Check(order, v.Entity);
+        Sync();
+        if (!_all.TryGetValue(v.Entity, out var f))
+            return No(VillagerCombatRefusal.Other, $"villager {v.Entity}: he has no fight order to change (VillagerCombat.Fight gives one)");
+        if (!ReferenceEquals(f.Mod, mod))
+            return No(VillagerCombatRefusal.OrderedByAnotherMod, $"villager {v.Entity}: mod {f.Mod?.Info.Id ?? "?"}'s order holds him");
+        return Fight(v, order, f.Options, mod);
+    }
+
+    internal VillagerCombatResult Stand(EntityId e, ModContext? mod)
+    {
+        Sync();
+        if (!_all.TryGetValue(e, out var f)) return Ok();  // no order: nothing to do
+        if (!ReferenceEquals(f.Mod, mod))
+            return No(VillagerCombatRefusal.OrderedByAnotherMod, $"villager {f.V.Entity}: mod {f.Mod?.Info.Id ?? "?"}'s order holds him");
+        End(f, VillagerCombatChange.Stand);
+        return Ok();
+    }
+
+    // ---- the switch ----
+
+    private int LevelFor(Entry f) => f.Options.Level ?? (f.Order is VillagerFightOrder.Escort e ? _game.PlayerLevel(e.Player) ?? 1 : 1);
+
+    private static bool Wakes(VillagerState s) =>
+        s is VillagerState.Sleep or VillagerState.FindBed or VillagerState.Sitting or VillagerState.Interacting or VillagerState.Eating;
+
+    // Fighting: his worker skipped, his enemy brain on. A villager in bed or in a seat gets the game's GoTo first (it takes
+    // him out of either); the switch follows once he is up (or after WakeMs).
+    private bool Engage(Entry f)
+    {
+        f.Mode = VillagerCombatMode.Fighting;
+        f.CalmSinceMs = -1;
+        if (!f.WorkerSkipped && f.WakeUntilMs == 0 && Wakes(_game.StateOf(f.V.Entity)) && _game.TryGetPosition(f.V.Entity, out var at))
+        {
+            _game.GoTo(f.V, at);
+            f.WakeUntilMs = _game.NowMs + WakeMs;
+            return true;
+        }
+        return Switch(f);
+    }
+
+    private bool Switch(Entry f)
+    {
+        f.WakeUntilMs = 0;
+        var e = f.V.Entity;
+        if (!f.WorkerSkipped)
+        {
+            if (!_game.Worker(f.V, run: false)) return false;
+            f.WorkerSkipped = true;
+        }
+        if (!f.BrainOn)
+        {
+            if (!_game.Brain(e, true)) return false;  // the caller undoes the worker's half (Civilian)
+            f.BrainOn = true;
+        }
+        _game.Guard(e, VillagerCombatMode.Fighting, f.Options.Targetable);
+        _game.Downing(e, f.Options.Downed, f.Options.Targetable);
+        _game.Combat(e, true);
+        Apply(f);
+        return true;
+    }
+
+    private void Apply(Entry f)
+    {
+        var e = f.V.Entity;
+        switch (f.Order)
+        {
+            case VillagerFightOrder.Escort x:
+                _game.Escort(e, x.Player, x.Distance, x.CatchUp);
+                break;
+            case VillagerFightOrder.Hold x:
+                _game.Post(e, x.Post, x.Radius, x.Leash);
+                break;
+            case VillagerFightOrder.Watch x:
+                _game.Post(e, x.Post, x.AlertRadius, Math.Min(200, x.AlertRadius + 15));
+                break;
+            case VillagerFightOrder.Attack x:
+                _game.Attack(e, x.Target);
+                f.NextAttackMs = _game.NowMs + AttackRefreshMs;
+                break;
+        }
+    }
+
+    // Civilian: his enemy brain off, his worker back; the order (a Watch) stays his.
+    private void Civilian(Entry f)
+    {
+        var e = f.V.Entity;
+        f.Mode = VillagerCombatMode.Civilian;
+        f.WakeUntilMs = 0;
+        f.CalmSinceMs = -1;
+        _game.Combat(e, false);
+        _game.StopOrders(e);
+        _game.Brain(e, false);
+        f.BrainOn = false;
+        _game.Guard(e, VillagerCombatMode.Civilian, false);
+        if (f.WorkerSkipped) _game.Worker(f.V, run: true);
+        f.WorkerSkipped = false;
+    }
+
+    private VillagerCombatResult Undo(Entry f, string why)
+    {
+        _game.Warn($"villager {f.V.Entity}: {why}; he stays a civilian");
+        Forget(f);
+        return No(VillagerCombatRefusal.Unavailable, why);
+    }
+
+    // His order ends: a civilian of his own again, his body's values back.
+    private void End(Entry f, VillagerCombatChange reason)
+    {
+        var from = f.Mode;
+        if (from == VillagerCombatMode.Downed) GetUp(f);
+        Forget(f);
+        if (from == VillagerCombatMode.Downed)  // his mod stood him up
+            _game.Post(new VillagerRecoveredEvent(f.V, VillagerDownedOutcome.StayDown, _game.Health(f.V.Entity)?.Current ?? 0, f.Mod?.Info));
+        _game.Post(new VillagerCombatChangedEvent(f.V, from, VillagerCombatMode.Civilian, null, reason, f.Mod?.Info));
+    }
+
+    private void Forget(Entry f)
+    {
+        Civilian(f);
+        _game.Clear(f.V.Entity);
+        _game.ForgetDowning(f.V.Entity);
+        _all.Remove(f.V.Entity);
+    }
+
+    private void Changed(Entry f, VillagerCombatMode from, VillagerCombatChange reason) =>
+        _game.Post(new VillagerCombatChangedEvent(f.V, from, f.Mode, f.Order, reason, f.Mod?.Info));
+
+    private void Watch(ModContext? mod)
+    {
+        if (mod != null && _hooked.Add(mod))
+            _game.WhenRetired(mod, () =>
+            {
+                _hooked.Remove(mod);
+                foreach (var f in _all.Values.Where(x => ReferenceEquals(x.Mod, mod)).ToList()) End(f, VillagerCombatChange.ModUnloaded);
+            });
+    }
+
+    // ---- downed ----
+
+    private static bool StaysDown(Entry f) => (f.OwnThen ?? f.Options.Downed.Then) == VillagerDownedOutcome.StayDown;
+
+    // Up from a downing that Kiln ends (Stand, or an order for one who stays down): out of the driver, at his recover health.
+    private void GetUp(Entry f)
+    {
+        Release(f);
+        f.OwnThen = null;
+        Heal(f);
+        f.Mode = VillagerCombatMode.Civilian;
+    }
+
+    // The driver's Release calls its Ended at once: that one is Kiln's own, not an outcome
+    private void Release(Entry f)
+    {
+        f.Releasing = true;
+        try { _game.ReleaseDowning(f.V.Entity); }
+        finally { f.Releasing = false; }
+    }
+
+    private int Heal(Entry f)
+    {
+        if (_game.Health(f.V.Entity) is not { } h) return 0;
+        var want = Math.Max(1, (int)Math.Round(h.Max * f.Options.Downed.RecoverHealth, MidpointRounding.AwayFromZero));
+        if (want <= h.Current) return h.Current;
+        _game.SetHealth(f.V.Entity, Math.Min(want, h.Max));
+        return Math.Min(want, h.Max);
+    }
+
+    /// <summary>kiln.combat's driver downed him (its Started).</summary>
+    internal void OnDowned(EntityId e, EntityId attacker)
+    {
+        if (!_all.TryGetValue(e, out var f) || f.Mode == VillagerCombatMode.Downed) return;
+        var from = f.Mode;
+        f.Mode = VillagerCombatMode.Downed;
+        f.DownSinceMs = _game.NowMs;
+        f.OwnThen = null;
+        _game.Combat(e, false);
+        _game.StopOrders(e);
+        _game.Brain(e, false);  // he lies where he fell: both brains off (his worker stays skipped)
+        f.BrainOn = false;
+        var ev = new VillagerDowningEvent(f.V, attacker, f.Options.Downed, f.Mod?.Info);
+        _game.Post(ev);
+        if (ev.Then != f.Options.Downed.Then)
+        {
+            // the mod chose another outcome for him: the driver lets go, Kiln's own timer carries it out
+            Release(f);
+            f.OwnThen = ev.Then;
+        }
+        Changed(f, from, VillagerCombatChange.Downed);
+    }
+
+    /// <summary>kiln.combat's driver got him up (its Ended): his health and the guard's mode are set already.</summary>
+    internal void OnUp(EntityId e, VillagerDownedOutcome outcome)
+    {
+        if (!_all.TryGetValue(e, out var f) || f.Releasing) return;  // Releasing: VillagerCombat ended it itself
+        if (f.Mode != VillagerCombatMode.Downed || outcome == VillagerDownedOutcome.StayDown) return;
+        Up(f, outcome, _game.Health(e)?.Current ?? 0);
+    }
+
+    private void Up(Entry f, VillagerDownedOutcome outcome, int health)
+    {
+        f.OwnThen = null;
+        _game.Post(new VillagerRecoveredEvent(f.V, outcome, health, f.Mod?.Info));
+        if (outcome == VillagerDownedOutcome.Recover)
+        {
+            f.Mode = VillagerCombatMode.Fighting;
+            if (!Switch(f))  // his worker never ran meanwhile; his brain comes back on
+            {
+                Undo(f, "kiln.creatures refused his enemy brain");
+                return;
+            }
+            Changed(f, VillagerCombatMode.Downed, VillagerCombatChange.Recovered);
+        }
+        else
+        {
+            Forget(f);
+            _game.Post(new VillagerCombatChangedEvent(f.V, VillagerCombatMode.Downed, VillagerCombatMode.Civilian, null,
+                VillagerCombatChange.Recovered, f.Mod?.Info));
+        }
+    }
+
+    // ---- the pump ----
+
+    // A new server world: the last one's fights are gone with it (entity ids repeat across worlds).
+    private void Sync()
+    {
+        var s = _game.Session;
+        if (s == _session) return;
+        if (_session != -1) _all.Clear();
+        _session = s;
+    }
+
+    internal void Pump()
+    {
+        Sync();
+        if (_all.Count == 0) return;
+        var now = _game.NowMs;
+        if (now < _nextMs) return;
+        _nextMs = now + PumpMs;
+        _hostiles = null;
+        foreach (var f in _all.Values.ToList())
+        {
+            if (!_all.ContainsKey(f.V.Entity)) continue;  // ended by another's step
+            try { Step(f, now); }
+            catch (Exception ex) { _game.Warn($"villager {f.V.Entity}: {ex.Message}"); }
+        }
+    }
+
+    private void Step(Entry f, long now)
+    {
+        var e = f.V.Entity;
+        if (!_game.TryGetPosition(e, out _))
+        {
+            _game.ForgetDowning(e);
+            _all.Remove(e);
+            _game.Post(new VillagerCombatChangedEvent(f.V, f.Mode, VillagerCombatMode.Civilian, null, VillagerCombatChange.Gone, f.Mod?.Info));
+            return;
+        }
+        switch (f.Mode)
+        {
+            case VillagerCombatMode.Downed:
+                if (f.OwnThen is { } then && then != VillagerDownedOutcome.StayDown &&
+                    now - f.DownSinceMs >= (long)f.Options.Downed.Duration.TotalMilliseconds)
+                {
+                    var health = Heal(f);
+                    if (then == VillagerDownedOutcome.Recover) _game.Guard(e, VillagerCombatMode.Fighting, f.Options.Targetable);
+                    Up(f, then, health);
+                }
+                return;
+            case VillagerCombatMode.Fighting when f.WakeUntilMs > 0:
+                if (!Wakes(_game.StateOf(e)) || now >= f.WakeUntilMs)
+                    if (!Switch(f)) Undo(f, "kiln.routines or kiln.creatures refused the brain switch");
+                return;
+        }
+        switch (f.Order)
+        {
+            case VillagerFightOrder.Escort x when !_game.IsPlayerHere(x.Player):
+                End(f, VillagerCombatChange.PlayerLeft);
+                return;
+            case VillagerFightOrder.Attack x when !_game.Alive(x.Target):
+                End(f, VillagerCombatChange.TargetGone);
+                return;
+            case VillagerFightOrder.Attack x when now >= f.NextAttackMs:
+                _game.Attack(e, x.Target);  // the held target lasts a few seconds: hold it again
+                f.NextAttackMs = now + AttackRefreshMs;
+                return;
+            case VillagerFightOrder.Watch x when now >= f.NextWatchMs:
+                f.NextWatchMs = now + WatchMs;
+                var near = HostileNear(x.Post, x.AlertRadius);
+                if (f.Mode == VillagerCombatMode.Civilian)
+                {
+                    if (!near || _game.StateOf(e) == VillagerState.WaitingCloseToPlayer) return;
+                    if (Engage(f)) Changed(f, VillagerCombatMode.Civilian, VillagerCombatChange.Alarm);
+                    else Civilian(f);
+                    return;
+                }
+                if (near) f.CalmSinceMs = -1;
+                else if (f.CalmSinceMs < 0) f.CalmSinceMs = now;
+                else if (now - f.CalmSinceMs >= (long)(x.CalmAfter > TimeSpan.Zero ? x.CalmAfter : DefaultCalm).TotalMilliseconds)
+                {
+                    Civilian(f);
+                    Changed(f, VillagerCombatMode.Fighting, VillagerCombatChange.Calm);
+                }
+                return;
+        }
+    }
+
+    private bool HostileNear(WorldPosition post, double radius)
+    {
+        _hostiles ??= _game.Hostiles();
+        foreach (var (_, at) in _hostiles)
+            if (at.DistanceTo(post) <= radius) return true;
+        return false;
+    }
+}

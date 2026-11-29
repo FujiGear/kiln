@@ -8,6 +8,9 @@
 //  - A Follow's first pump sends a GoTo toward the target when the villager is asleep, on its way to bed, sitting or at
 //    work: the game's GoTo takes it out of that state (ProcessCommands takes a GoTo in every state but Start), and the
 //    hold keeps it from going back.
+//  - Since 0.2.0-dev.31.34 (villager combat): a fight is a hold too, one that skips the villager's worker altogether
+//    (kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER) while his enemy brain moves him. The villager's one hold carries the
+//    flag while a fight holds him, and is held again without it when only a Follow or a spot is left.
 // Evidence: docs/re/creatures.md §16 (the worker, the interrupt pass, the way home). Docs: docs/kiln/services/npcs.md.
 using System.Runtime.InteropServices;
 
@@ -93,6 +96,10 @@ public static partial class Villagers
 internal sealed class VillagerHolds
 {
     public const int ForSpot = 1, ForFollow = 2;
+    /// <summary>Since 0.2.0-dev.31.34: villager combat's fight (VillagerFights): the hold skips his worker.</summary>
+    public const int ForFight = 4;
+    /// <summary>kiln.routines' KILN_ROUTINES_HOLD_SKIP_WORKER.</summary>
+    public const uint SkipWorker = 1;
     public const long PumpMs = 1000, ResendMs = 4000;
     public static readonly TimeSpan MaxHold = TimeSpan.FromDays(1);
 
@@ -103,6 +110,8 @@ internal sealed class VillagerHolds
     internal Action<uint, WorldPosition> SendGoTo = static (npc, at) => Villagers.Send(1, npc, at, 0);
     /// <summary>kiln.routines' hold and release; false when the hold did not take (no service, an older one, off).</summary>
     internal Func<uint, bool> NativeHold = static npc => HoldsNative.Hold(npc);
+    /// <summary>kiln.routines' hold with flags (since 0.2.0-dev.31.34); false when it did not take (an older one).</summary>
+    internal Func<uint, uint, bool> NativeHoldWith = static (npc, flags) => HoldsNative.Hold(npc, flags);
     internal Action<uint> NativeRelease = static npc => HoldsNative.Release(npc);
     internal Func<bool> Available = static () => HoldsNative.Report();
     internal Func<ModContext?> CurrentMod = static () => ModContext.CurrentMod;
@@ -122,6 +131,7 @@ internal sealed class VillagerHolds
         public uint NpcId;
         public int Reasons;
         public bool Native;
+        public uint Flags;  // the native hold's flags
         public Spot? Spot;
     }
 
@@ -132,6 +142,13 @@ internal sealed class VillagerHolds
 
     /// <summary>Tests: the villager's native hold is on.</summary>
     internal bool NativeOn(EntityId e) => _held.TryGetValue(e, out var h) && h.Native;
+
+    /// <summary>His native hold skips his worker now (a fight holds him).</summary>
+    internal bool SkipsWorker(EntityId e) => _held.TryGetValue(e, out var h) && h.Native && (h.Flags & SkipWorker) != 0;
+
+    private static uint FlagsFor(int reasons) => (reasons & ForFight) != 0 ? SkipWorker : 0;
+
+    private bool HoldNative(uint npc, uint flags) => flags == 0 ? NativeHold(npc) : NativeHoldWith(npc, flags);
 
     internal int Count => _held.Count;
 
@@ -179,7 +196,16 @@ internal sealed class VillagerHolds
     {
         if (!_held.TryGetValue(e, out var h)) _held[e] = h = new Held { NpcId = npcId };
         h.Reasons |= reason;
-        if (!h.Native) h.Native = NativeHold(npcId);
+        var want = FlagsFor(h.Reasons);
+        if (!h.Native)
+        {
+            h.Native = HoldNative(npcId, want);
+            if (h.Native) h.Flags = want;
+        }
+        else if (h.Flags != want && HoldNative(npcId, want))
+        {
+            h.Flags = want;  // the one hold, held again with the flags its reasons want
+        }
     }
 
     public void Drop(EntityId e, int reason)
@@ -187,7 +213,13 @@ internal sealed class VillagerHolds
         if (!_held.TryGetValue(e, out var h)) return;
         h.Reasons &= ~reason;
         if ((reason & ForSpot) != 0) h.Spot = null;
-        if (h.Reasons != 0) return;
+        if (h.Reasons != 0)
+        {
+            // a fight ended under a Follow or a spot: the hold goes on without skipping his worker
+            var want = FlagsFor(h.Reasons);
+            if (h.Native && h.Flags != want && HoldNative(h.NpcId, want)) h.Flags = want;
+            return;
+        }
         _held.Remove(e);
         if (h.Native) NativeRelease(h.NpcId);
     }
@@ -278,10 +310,28 @@ internal static unsafe class HoldsNative
 
     private static ulong Owner => _owner != 0 ? _owner : _owner = Backend.Current.OwnerCreate("kiln.creatures.holds");
 
-    public static bool Hold(uint npcId)
+    public static bool Hold(uint npcId) => Hold(npcId, 0);
+
+    /// <summary>A hold with kiln.routines' flags (since 0.2.0-dev.31.34): an older kiln.routines refuses a flag.</summary>
+    public static bool Hold(uint npcId, uint flags)
     {
         var t = T;
-        return t != null && npcId != 0 && t->Hold(Owner != 0 ? Owner : 1, npcId, 0) == Ok;
+        return t != null && npcId != 0 && t->Hold(Owner != 0 ? Owner : 1, npcId, flags) == Ok;
+    }
+
+    // since 0.2.0-dev.31.34: the member after release
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Table34
+    {
+        public Table Base;
+        public delegate* unmanaged[Cdecl]<uint> HoldFlags;
+    }
+
+    /// <summary>The hold flags kiln.routines takes (0: none, or an older one).</summary>
+    public static uint Flags()
+    {
+        var t = (Table34*)T;
+        return t != null && t->Base.Header.Size >= (uint)sizeof(Table34) && t->HoldFlags != null ? t->HoldFlags() : 0;
     }
 
     public static void Release(uint npcId)
