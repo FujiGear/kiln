@@ -39,13 +39,18 @@ host and its joined players the same way; a solo world reaches its one player on
   player's screen (the rest are counted in kiln.log).
 - A notice opens nothing and asks nothing. Windows of the server's own, with fields and buttons, are `ServerUi`
   (`kiln:server-ui`); `ServerUi.Hint` is that window's own toast. The two do not share a name or a channel.
-- Server side, tick thread (`[ServerOnly]`, `[TickThreadOnly]`). Off (`ui.notices`: no kiln.net, or no server world
-  runs here): `KilnUnavailableException`. A bad text or time: `ArgumentException` / `ArgumentOutOfRangeException`. What
+- Server side, tick thread (`[ServerOnly]`, `[TickThreadOnly]`). No server world runs here (a joined client, the
+  menu): `KilnUnavailableException` naming `ui.notices`. Without kiln.net the calls still run: the host's own player
+  sees the toast, everyone else gets chat (or nothing). A bad text or time: `ArgumentException` / `ArgumentOutOfRangeException`. What
   the world decides comes back as `NoticeResult` (`IKilnResult`): `Ok`, `Delivery`, `Reason`.
 
 ## The wire
 `kiln:notice` v1, message 1 `Notice` (server to client): `string text` (UTF-8, at most 512 bytes), `u8 kind`
 (`ToastKind`), `u16` tenths of a second. Nothing names a player: the server sends to the player's own connection.
+
+A notice looks like Kiln's own toasts and names no sender: a server's mods can put any short text in the corner of a
+joined player's screen (6 in 10 s at most), as they can say anything in chat. Players cannot turn notices off; Kiln's
+server windows (`ServerUi`) have that setting.
 
 ## Not seen in a real game
 Every path but the lab's refusals: the host's own toast in a solo and a co-op world, a joined Kiln player's toast, the
