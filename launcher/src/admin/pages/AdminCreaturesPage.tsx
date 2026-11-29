@@ -252,7 +252,8 @@ function FieldValue({ field, c, value, onChange }: { field: string; c: Creature;
           onChange={(ref, hit) => { setArsenal(ref?.name ?? null); onChange(hit?.guid ?? (ref && GUID.test(ref.name) ? ref.name : "")); }} />
       );
     default:
-      if (field.startsWith("resist:")) return <Stepper label={label} value={num} min={-10} max={10} step={0.1} start={0} onCommit={set} />;
+      // a susceptibility: 1 is normal, 0 immune, 2 double (CreatureRef.Resistance); a first press starts at normal
+      if (field.startsWith("resist:")) return <Stepper label={label} value={num} min={0} max={10} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={set} />;
       return <TextInput aria-label={label} value={value} mono placeholder={t("admin.creatures.valuePlaceholder")} onChange={(e) => onChange(e.target.value)} style={{ width: 300 }} />;
   }
 }
