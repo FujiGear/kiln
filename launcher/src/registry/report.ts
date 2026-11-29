@@ -49,6 +49,8 @@ export interface RegistryGate {
   events: { title: string; writers: string[] }[];
   raw: { text: string; covered: string; outcome: string }[];
   loaders: { text: string; ownCode: boolean; detail: string }[];
+  /** Rows left out: by the native report at its cap (gate.truncated) and past this view's own row limit. */
+  omitted: number;
 }
 export interface RegistryDeclared { text: string; refused: string[] }
 export interface RegistryAsset { text: string; layers: string[] }
@@ -417,8 +419,13 @@ function gateSection(r: ObjectRow): RegistryGate {
       ? { text: t("registry.gate.outside", { loader: text(l.loader) }), ownCode: false, detail: redactRaw(optional(l.detail)) }
       : { text: t("registry.gate.hosted", { loader: text(l.loader), packages: packages.join(", ") || "-" }), ownCode: l.ownCode === "bestEffort", detail: "" };
   });
+  // rows left out (review-gate-g14): the native report's at its cap, and the ones past this view's limit
+  const cut = g.truncated === undefined ? {} : object(g.truncated);
+  const lists: [unknown, string][] = [[r.instance, "instance"], [g.removals, "removals"], [r.events, "events"], [r.actions, "actions"],
+    [r.raw, "raw"], [r.loaders, "loaders"]];
+  const omitted = lists.reduce((n, [rows, name]) => n + num(cut[name]) + (Array.isArray(rows) ? Math.max(0, rows.length - REPORT_LIMITS.rows) : 0), 0);
   return { read: text(g.written), holdsEnabled: g.holdsEnabled !== false, holds: num(c.holds), holdMods: num(c.holdMods), once: num(c.once),
-    worlds, live, removals, events, raw, loaders };
+    worlds, live, removals, events, raw, loaders, omitted };
 }
 function declaredRows(x: unknown): RegistryDeclared[] {
   return array(x).slice(0, REPORT_LIMITS.rows).map(y => {

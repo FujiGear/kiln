@@ -45,6 +45,18 @@ fn more(lines: &mut Vec<String>, total: usize, what: &str) {
         lines.push(format!("  ... and {} more {what} ({REPORT_REL} has them all)", total - SHOWN));
     }
 }
+/// `more` for a Gate list, and the rows registry.json itself left out at its cap (gate.truncated.<list>; review-gate-g14):
+/// then the file does not have them all.
+fn more_gate(lines: &mut Vec<String>, total: usize, doc: &Value, lists: &[&str], what: &str) {
+    let cut: u64 = doc.get("gate").and_then(|g| g.get("truncated")).map(|t| lists.iter().map(|l| n(t, l)).sum()).unwrap_or(0);
+    if cut == 0 {
+        return more(lines, total, what);
+    }
+    if total > SHOWN {
+        lines.push(format!("  ... and {} more {what} ({REPORT_REL} has them)", total - SHOWN));
+    }
+    lines.push(format!("  ... and {cut} more {what} left out of {REPORT_REL} itself (its cap: 2,000 rows a list)"));
+}
 
 /// The definitions' writer rows of mods built before the Gate on fields a mod built for it also writes ("old-SDK layers lie
 /// below new-SDK layers"): Kiln's older paths and generation-0 registry edits, not the archive's base or the drift probe.
@@ -182,7 +194,7 @@ pub fn conflicts_lines(doc: &Value, which: Sections) -> Result<Vec<String>> {
         if inst.is_empty() {
             out.push("  none".into());
         }
-        more(&mut out, inst.len(), "fields");
+        more_gate(&mut out, inst.len(), doc, &["instance"], "fields");
     }
     if which.removals {
         out.push("removed mods: what became of their live values".into());
@@ -195,7 +207,7 @@ pub fn conflicts_lines(doc: &Value, which: Sections) -> Result<Vec<String>> {
         if rem.is_empty() {
             out.push("  none".into());
         }
-        more(&mut out, rem.len(), "removals");
+        more_gate(&mut out, rem.len(), doc, &["removals"], "removals");
     }
     if which.events {
         out.push("events and actions: which mods touch which kind".into());
@@ -225,7 +237,7 @@ pub fn conflicts_lines(doc: &Value, which: Sections) -> Result<Vec<String>> {
         if ev.is_empty() && acts.is_empty() {
             out.push("  none".into());
         }
-        more(&mut out, ev.len().max(acts.len()), "rows");
+        more_gate(&mut out, ev.len().max(acts.len()), doc, &["events", "actions"], "rows");
     }
     if which.raw {
         out.push("raw entries (the native tier: game paths and symbols, writes and patches)".into());
@@ -238,7 +250,7 @@ pub fn conflicts_lines(doc: &Value, which: Sections) -> Result<Vec<String>> {
         if raw.is_empty() {
             out.push("  none".into());
         }
-        more(&mut out, raw.len(), "raw entries");
+        more_gate(&mut out, raw.len(), doc, &["raw"], "raw entries");
     }
     if which.loaders {
         out.push("other loaders".into());
@@ -255,6 +267,7 @@ pub fn conflicts_lines(doc: &Value, which: Sections) -> Result<Vec<String>> {
         if ls.is_empty() {
             out.push("  none".into());
         }
+        more_gate(&mut out, ls.len(), doc, &["loaders"], "loaders");
     }
     if which.assets {
         // the asset registry (G12, kiln.assets' registry_json): who serves each asset with a layer, and its conflict lines
@@ -510,6 +523,20 @@ mod tests {
         assert!(live.contains("base 100 (before the first mod's write), last 80") && live.contains("once oldheal set 80 (old SDK; 1 write(s), last at step 7")
             && live.contains("hold min pin lo 50 hi - (new SDK, every change; on removal: keep)") && live.contains("the game's own changes: 3 (last 60 at step 9)"), "{live}");
         assert!(show_live_lines(&json!({"ref": "x[k].y", "journal": null})).join("\n").contains("no journal"));
+    }
+
+    /// review-gate-g14: rows registry.json itself left out at its cap (gate.truncated) are said, and the file is not said to
+    /// have them all then
+    #[test]
+    fn conflicts_say_the_rows_the_file_left_out() {
+        let mut d = doc();
+        d["gate"]["truncated"] = json!({"removals": 7, "raw": 2});
+        let l = conflicts_lines(&d, Sections { removals: true, raw: true, ..Default::default() }).unwrap().join("\n");
+        assert!(l.contains("7 more removals left out of kiln/state/registry.json itself"), "{l}");
+        assert!(l.contains("2 more raw entries left out of kiln/state/registry.json itself"), "{l}");
+        assert!(!l.contains("has them all"), "{l}");
+        let all = conflicts_lines(&doc(), Sections { removals: true, ..Default::default() }).unwrap().join("\n");
+        assert!(!all.contains("left out"), "nothing left out, nothing said: {all}");
     }
 
     /// review-gate-g14: without the running server (stopped, or it did not answer) `gate show` of one key says that its

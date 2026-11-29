@@ -245,6 +245,17 @@ describe("untrusted registry report", () => {
     expect(JSON.stringify(g.removals)).not.toMatch(/secretTickRate|secret_wood|m_stackSize|0x1f2e3c|sym:|addr:/);
     expect(g.removals[0].text).toBe("gone · creatureState[e:3.1].health: put back");  // a Kiln field keeps its name
   });
+  // review-gate-g14: rows the native report left out at its cap (gate.truncated) and rows past this view's own limit are
+  // counted, never dropped silently
+  test("the Gate's sections count the rows left out, the native report's and this view's", () => {
+    const f = gateRegistryFixture();
+    expect(parse(f).gate!.omitted).toBe(0);
+    f.gate.truncated = { removals: 3, raw: 1 } as typeof f.gate.truncated;
+    f.instance = Array.from({ length: REPORT_LIMITS.rows + 2 }, (_, i) => ({ ...f.instance[0], field: `f${i}` }));
+    const g = parse(f).gate!;
+    expect(g.live).toHaveLength(REPORT_LIMITS.rows);
+    expect(g.omitted).toBe(3 + 1 + 2);
+  });
   test("a definitions writer says its generation and a game-based op both values; the field says old-SDK layers lie below new ones", () => {
     const r = parse(gateRegistryFixture());
     const logs = r.fields.find(f => f.id === "game:fixture_logs")!;

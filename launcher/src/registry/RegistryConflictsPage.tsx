@@ -131,6 +131,7 @@ function GateCards({ r }: { r: RegistryReport }) {
     {g && <Card title={t("registry.gate.liveTitle")} sub={t("registry.gate.liveSub")} data-testid="registry-live">
       <p>{t("registry.gate.liveSummary", { holds: g.holds, mods: g.holdMods, once: g.once, time: g.read ? new Date(g.read).toLocaleString(language) : "-" })}</p>
       {!g.holdsEnabled && <Banner tone="warn" title={t("registry.gate.holdsOff")} />}
+      {g.omitted > 0 && <p className="k-tone-warn" data-testid="registry-gate-omitted">{t("registry.partialRows", { count: g.omitted })}</p>}
       {g.worlds.map((w, i) => <p key={i} className="k-mono registry-hint">{w}</p>)}
       <Rows rows={g.live} empty={t("registry.gate.liveNone")} render={x => <article key={x.key} className="registry-line" data-testid="registry-live-row">
         <strong>{x.place}</strong><p className="registry-hint">{x.detail}</p>
