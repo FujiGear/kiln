@@ -26,7 +26,9 @@ const LOOK = { maxDiffPixelRatio: 0.02, threshold: 0.2, animations: "disabled", 
 async function kilnwarden(page: Page, hash: string, setup: (world: MockWorld) => void = () => undefined) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => { (window as unknown as { __kilnHarnessHost: unknown }).__kilnHarnessHost = { kind: "kilnwarden" }; });
-  await kapServer(page, setup);
+  // the mock's players stand still here (they walk a little every second otherwise: their coordinates on the page
+  // change, a line wraps differently, and what is under it moves)
+  await kapServer(page, (world) => { world.tick = () => undefined; setup(world); });
   await page.goto(HARNESS(hash));
 }
 

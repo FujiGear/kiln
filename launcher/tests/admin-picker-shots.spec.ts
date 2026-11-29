@@ -256,7 +256,8 @@ test("20-24 Content > Look up", async ({ page }) => {
   await expect(list.getByRole("option").first()).toBeVisible(LOAD);
   await shot(page, "20b-content-entry-picker-copper");
   await box.fill(Q.sword);
-  await list.getByRole("group", { name: "Items" }).getByRole("option").first().click(LOAD);
+  await expect(list.getByRole("group", { name: "Items" }).getByRole("option").first()).toContainText(/sword/i, LOAD);
+  await list.getByRole("group", { name: "Items" }).getByRole("option").nth(2).click();
   await expect(page.getByRole("row", { name: /^rarity/ })).toBeVisible(LOAD);
   await page.locator(".ka-entry").scrollIntoViewIfNeeded();
   await shot(page, "21-content-item-fields");
@@ -264,12 +265,14 @@ test("20-24 Content > Look up", async ({ page }) => {
   await rarity.scrollIntoViewIfNeeded();
   await page.mouse.wheel(0, 260);
   await shot(page, "22-content-item-fields-enums");
-  await rarity.getByRole("radio", { name: "Epic", exact: true }).click();
+  await rarity.getByRole("radio", { name: (await rarity.getByRole("radio", { checked: true }).innerText()) === "Epic" ? "Legendary" : "Epic", exact: true }).click();
   await expect(rarity.getByRole("button", { name: "Reset" })).toBeVisible(LOAD);
   await shot(page, "23-content-item-field-changed");
   await page.locator(".ka-page").evaluate((el) => el.scrollTo(0, 0));
+  await page.locator(".k-toasts .k-toast").first().waitFor({ state: "detached", timeout: 15_000 }).catch(() => undefined);
   await box.fill(Q.sword);
-  await list.getByRole("group", { name: "Recipes" }).getByRole("option").first().click(LOAD);
+  await expect(list.getByRole("group", { name: "Recipes" }).getByRole("option").first()).toContainText(/sword/i, LOAD);
+  await list.getByRole("group", { name: "Recipes" }).getByRole("option").nth(2).click();
   await expect(page.getByRole("group", { name: "Needs" })).toBeVisible(LOAD);
   await page.getByRole("group", { name: "Needs" }).scrollIntoViewIfNeeded();
   await shot(page, "24-content-recipe-ingredients");
