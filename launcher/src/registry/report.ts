@@ -25,7 +25,10 @@ type ObjectRow = Record<string, unknown>;
 // certainty is the label in the current language; certain says whether Kiln observed it (the page's tone).
 /** rawMap: the raw map key the writer named this field by (since 0.2.0-dev.32: "configs.0xfe2ff8bc", one target with the named
  * field), else "". */
-export interface RegistryWriter { element: string; owner: string; kind: string; stage: string; operation: string; value: string; certainty: string; certain: boolean; rawMap: string }
+/** generation: the Gate's (since 0.2.0-dev.32): "old SDK" for a mod built before the Gate (and every older path), "new SDK"
+ * for one built for it. stacked: a "base": "game" op's two values ("Computed on the game's 250; 2000 had it stacked ..."), else "". */
+export interface RegistryWriter { element: string; owner: string; kind: string; stage: string; operation: string; value: string; certainty: string; certain: boolean; rawMap: string;
+  generation: string; stacked: string }
 export interface RegistryField {
   /** registry|id|field|n (n: earlier rows with the same place): a React key that follows the row across pages and refetches. */
   key: string;
@@ -33,7 +36,22 @@ export interface RegistryField {
   result: string; winner: string; writers: RegistryWriter[]; writersOmitted: number; formulaInputs: string;
   /** A raw map key's own row (since 0.2.0-dev.32: the raw tier, what the key means is not proven). */
   rawMap: boolean;
+  /** Old-SDK layers lie below new-SDK layers on this field (the Gate's two stacks, since 0.2.0-dev.32). */
+  mixed: boolean;
 }
+/** The Gate's live side (registry.json's Gate members, since 0.2.0-dev.32 round 3): what mods hold and write on live values,
+ * what became of a removed mod's values, events and actions, raw memory, other loaders. */
+export interface RegistryGate {
+  read: string; holdsEnabled: boolean; holds: number; holdMods: number; once: number;
+  worlds: string[];
+  live: { key: string; place: string; detail: string; writers: { who: string; text: string }[] }[];
+  removals: { text: string; who: string; detail: string }[];
+  events: { title: string; writers: string[] }[];
+  raw: { text: string; covered: string; outcome: string }[];
+  loaders: { text: string; ownCode: boolean; detail: string }[];
+}
+export interface RegistryDeclared { text: string; refused: string[] }
+export interface RegistryAsset { text: string; layers: string[] }
 /** rawMap: the raw map key a side named a named field by (since 0.2.0-dev.32: "configs.0xfe2ff8bc", one target, two names), else
  * "" (also on a conflict of a key's own chain, whose field is labelled raw map instead). */
 export interface RegistryConflict { field: string; kind: string; winner: string; loser: string; certainty: string; certain: boolean; text: string; rawMap: string }
@@ -56,6 +74,10 @@ export interface RegistryReport {
   entries: { kind: string; registry: string; id: string; state: string; owner: string; source: string; reason: string }[]; omitted: number; empty: boolean;
   /** Earlier writers left out of field chains: native's truncated.writers plus this view's own 64-writer cut. */
   writersOmitted: number;
+  /** The Gate's live side; null: a report without it (a Kiln before the Gate). gateUnreadable: it was there but did not read. */
+  gate: RegistryGate | null; gateUnreadable: boolean;
+  /** Registries Kiln and mods declared (since 0.2.0-dev.32 round 3); the asset registry's entries with a layer and its conflict lines. */
+  declared: RegistryDeclared[]; assets: RegistryAsset[]; assetConflicts: string[];
 }
 function object(x: unknown): ObjectRow {
   if (x === null || typeof x !== "object" || Array.isArray(x)) throw new Error(t("registry.error.malformed", { part: "object" }));
@@ -268,8 +290,11 @@ export function parseRegistryReport(input: string): RegistryReport {
           operation: kind === "archiveWriter" ? t(w.named === "field" ? "registry.archiveOpField" : "registry.archiveOp")
             : w.list !== undefined ? value(w.list, w.listEntriesLeftOut) : w.op !== undefined ? value(w.op, w.opEntriesLeftOut) : t("registry.referenceOp"),
           value: value(w.value, w.valueEntriesLeftOut), certainty: certainty(w.certainty, kind === "runtimeWriter"), certain: w.certainty === "certain",
-          rawMap: !raw && typeof w.rawMap === "string" && isRawMapKey(text(f.registry), w.rawMap) ? w.rawMap : "" };
+          rawMap: !raw && typeof w.rawMap === "string" && isRawMapKey(text(f.registry), w.rawMap) ? w.rawMap : "",
+          generation: generationLabel(w.generation),
+          stacked: w.base === "game" ? t("registry.stacked", { game: value(w.gameValue), stacked: value(w.stacked) }) : "" };
       }),
+      mixed: chain.some(x => object(x).generation === 1) && chain.some(x => { const w = object(x); return w.generation !== 1 && ["registry", "oldPatch", "oldPack", "code"].includes(text(w.kind)); }),
     };
   });
   const refusedRows = refused.slice(0, REPORT_LIMITS.rows).map(x => {
@@ -283,7 +308,17 @@ export function parseRegistryReport(input: string): RegistryReport {
       stage: text(f.stage), reason: raw ? `${reason.startsWith("RestartRequired:") ? "RestartRequired: " : reason.startsWith("Unproven:") ? "Unproven: " : ""}${t("registry.advancedReason")}` : reason };
   });
   const restartRows = refusedRows.filter(x => x.reason.startsWith(RESTART_TOKEN));
+  // the Gate's members: read on their own, so a member this Kiln cannot read leaves the definitions readable
+  let gate: RegistryGate | null = null, gateUnreadable = false, declared: RegistryDeclared[] = [], assets: RegistryAsset[] = [], assetConflicts: string[] = [];
+  try {
+    gate = r.gate === undefined ? null : gateSection(r);
+    declared = r.declared === undefined ? [] : declaredRows(r.declared);
+    if (r.assets !== undefined) [assets, assetConflicts] = assetRows(r.assets);
+  } catch {
+    gateUnreadable = true;
+  }
   return {
+    gate, gateUnreadable, declared, assets, assetConflicts,
     written, generation: count(r.generation), phase: text(r.phase), baseOrigin: text(base.origin), baseWriter: text(base.writer), verified: regmap.verified,
     restart: { total: Math.max(totals.restartRequired === undefined ? 0 : count(totals.restartRequired), restartRows.length), rows: restartRows },
     journal: journalLine(base),
@@ -310,6 +345,96 @@ export function parseRegistryReport(input: string): RegistryReport {
     })),
     omitted: left, empty: total === 0,
   };
+}
+
+// ---- the Gate's members (registry.json, since 0.2.0-dev.32 round 3: native report.cpp gate_members) ----
+const generationLabel = (g: unknown): string => t(g === 1 ? "registry.generationNew" : "registry.generationOld");
+const num = (x: unknown): number => x === undefined ? 0 : count(x);
+const pick = (x: unknown, known: string[], fallback: string): string => typeof x === "string" && known.includes(x) ? x : fallback;
+function writerKindText(kind: string, cadence: unknown): string {
+  const hold = /^hold:(pin|min|max|range)$/.exec(kind);
+  if (hold) return t("registry.gate.hold", { hold: t(`registry.gate.${hold[1]}`), cadence: t(`registry.gate.${pick(cadence, ["step", "change", "inline"], "step")}`) });
+  return t(`registry.gate.${pick(kind, ["once", "action", "list"], "once")}`);
+}
+function gateSection(r: ObjectRow): RegistryGate {
+  const g = object(r.gate), c = object(g.counts);
+  const worlds = Object.entries(g.worlds === undefined ? {} : object(g.worlds)).flatMap(([side, x]) => {
+    const w = object(x);
+    if (!num(w.turns) && !num(w.holds) && !num(w.queued)) return [];
+    return [t("registry.gate.world", { side: text(side), step: num(w.step), turns: num(w.turns), queued: num(w.queued), us: num(w.turnUsLast), max: num(w.turnUsMax), lag: num(w.holdLag) })];
+  });
+  const live = (r.instance === undefined ? [] : array(r.instance)).slice(0, REPORT_LIMITS.rows).map((x, i) => {
+    const row = object(x), place = `${text(row.registry)}.${text(row.field)}`;
+    return { key: `${place}|${i}`, place, detail: t("registry.gate.liveRow", { keys: num(row.keys), changes: num(row.gameChanges) }),
+      writers: array(row.writers).slice(0, REPORT_LIMITS.writers).map(y => {
+        const w = object(y);
+        return { who: text(w.who), text: t("registry.gate.writer", { kind: writerKindText(text(w.kind), w.cadence), generation: generationLabel(w.generation), keys: num(w.keys),
+          removal: t(`registry.gate.${pick(w.removal, ["revert", "keep"], "revert")}`) }) };
+      }) };
+  });
+  const outcomes = ["reverted", "kept", "drifted", "parked", "dropped", "released", "pending", "uncertain", "restored", "unpatched", "other"];
+  const removals = (g.removals === undefined ? [] : array(g.removals)).slice(0, REPORT_LIMITS.rows).map(x => {
+    const m = object(x);
+    return { text: t("registry.gate.removalRow", { mod: text(m.mod), ref: redactRaw(text(m.ref)), outcome: t(`registry.gate.outcome.${pick(m.outcome, outcomes.filter(o => o !== "other"), "unrecognized")}`) }),
+      who: m.who === undefined ? "" : t("registry.gate.changedBy", { who: text(m.who) }), detail: m.detail === undefined ? "" : redactRaw(text(m.detail)) };
+  });
+  const events = [
+    ...(r.events === undefined ? [] : array(r.events)).slice(0, REPORT_LIMITS.rows).map(x => {
+      const e = object(x);
+      return { title: t("registry.gate.event", { event: text(e.event), field: optional(e.field) }), writers: array(e.writers).slice(0, REPORT_LIMITS.writers).map(y => {
+        const w = object(y), by = w.overriddenBy === undefined ? "" : ` · ${t("registry.gate.overridden", { count: num(w.overridden), by: text(w.overriddenBy) })}`;
+        return t("registry.gate.eventWriter", { who: text(w.who), writes: num(w.writes) }) + by;
+      }) };
+    }),
+    ...(r.actions === undefined ? [] : array(r.actions)).slice(0, REPORT_LIMITS.rows).map(x => {
+      const a = object(x);
+      return { title: t("registry.gate.actionRow", { action: text(a.action) }), writers: array(a.writers).slice(0, REPORT_LIMITS.writers).map(y => {
+        const w = object(y);
+        return [t("registry.gate.actionWriter", { who: text(w.who), calls: num(w.calls) }),
+          num(w.noted) ? t("registry.gate.noted", { count: num(w.noted) }) : "", num(w.refused) ? t("registry.gate.refusedCalls", { count: num(w.refused) }) : ""].filter(Boolean).join(" · ");
+      }) };
+    }),
+  ];
+  // raw entries: who and what kind, never where (a game path, a symbol or an address is native detail)
+  const raw = (r.raw === undefined ? [] : array(r.raw)).slice(0, REPORT_LIMITS.rows).map(x => {
+    const w = object(x);
+    return { text: t("registry.gate.rawRow", { who: text(w.who), kind: t(w.kind === "patch" ? "registry.gate.rawPatch" : "registry.gate.rawWrite"),
+      generation: generationLabel(w.generation), class: optional(w.class) }),
+      covered: typeof w.covered === "string" && w.covered && isKilnField(w.covered.split(".")[0], w.covered.split(".").slice(1).join("."))
+        ? t("registry.gate.rawCovered", { field: text(w.covered) }) : "",
+      outcome: redactRaw(optional(w.outcome)) };
+  });
+  const loaders = (r.loaders === undefined ? [] : array(r.loaders)).slice(0, REPORT_LIMITS.rows).map(x => {
+    const l = object(x), packages = l.packages === undefined ? [] : array(l.packages).slice(0, 64).map(text);
+    return l.how === "outside"
+      ? { text: t("registry.gate.outside", { loader: text(l.loader) }), ownCode: false, detail: redactRaw(optional(l.detail)) }
+      : { text: t("registry.gate.hosted", { loader: text(l.loader), packages: packages.join(", ") || "-" }), ownCode: l.ownCode === "bestEffort", detail: "" };
+  });
+  return { read: text(g.written), holdsEnabled: g.holdsEnabled !== false, holds: num(c.holds), holdMods: num(c.holdMods), once: num(c.once),
+    worlds, live, removals, events, raw, loaders };
+}
+function declaredRows(x: unknown): RegistryDeclared[] {
+  return array(x).slice(0, REPORT_LIMITS.rows).map(y => {
+    const d = object(y), refused = d.refused === undefined ? [] : array(d.refused).slice(0, 16).map(z => redactRaw(text(z)));
+    return { text: d.registry === undefined ? `${text(d.declaredBy)} · ${optional(d.source)}`
+      : t("registry.gate.declaredRow", { registry: text(d.registry), version: optional(d.version), by: text(d.declaredBy), fields: num(d.fields), entries: num(d.entries) }), refused };
+  });
+}
+function assetRows(x: unknown): [RegistryAsset[], string[]] {
+  const a = object(x);
+  const entries = array(a.entries).slice(0, REPORT_LIMITS.rows).map(y => {
+    const e = object(y);
+    return { text: t("registry.gate.assetRow", { asset: text(e.id), kind: text(e.kind), winner: e.winner === null ? t("registry.baseOwner") : text(e.winner) }),
+      layers: array(e.layers).slice(0, REPORT_LIMITS.writers).map(z => {
+        const l = object(z);
+        return t("registry.gate.assetLayer", { who: text(l.who), generation: generationLabel(l.generation) }) + (l.served === true ? ` · ${t("registry.gate.assetServed")}` : "");
+      }) };
+  });
+  const conflicts = array(a.conflicts).slice(0, REPORT_LIMITS.rows).map(y => {
+    const c = object(y);
+    return t("registry.gate.assetConflict", { asset: text(c.asset), text: redactRaw(text(c.text)) });
+  });
+  return [entries, conflicts];
 }
 
 /** No PID equality: the native report has a Windows PID even under Proton. Never call a snapshot live telemetry. */

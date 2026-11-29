@@ -1320,7 +1320,7 @@
     },
     "raw": {
       "type": "array",
-      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): raw entries (the native tier: kiln.hooks writes and patches, KilnApi memory members, hosted loaders' writes Kiln saw): game paths and symbols by name, addresses only as addr:..., never shown to players.",
+      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): raw entries (the native tier: kiln.hooks writes and patches, KilnApi memory members, hosted loaders' writes Kiln saw): game paths and symbols by name, addresses only as addr:...; the launcher's Conflicts page shows who wrote and what kind, never the place.",
       "items": {
         "type": "object",
         "required": [

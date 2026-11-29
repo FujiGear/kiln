@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { emptyRegistryFixture, registryFixture } from "./fixtures/registryReport";
+import { emptyRegistryFixture, gateRegistryFixture, registryFixture } from "./fixtures/registryReport";
 
 async function report(page: Page, value: unknown, error = false) {
   await page.route("**/src/registry/mock.ts*", route => route.fulfill({
@@ -227,4 +227,34 @@ test("the effect replay card opts a package in and out", async ({ page }) => {
   await expect(toggle).toBeEnabled();
   await toggle.click({ force: true });
   await expect(toggle).not.toBeChecked();
+});
+
+test("the Gate's sections: live values and removed mods, events and actions, raw memory without its place, loaders, assets, declared registries", async ({ page }) => {
+  await report(page, gateRegistryFixture());
+  const live = page.getByTestId("registry-live");
+  await expect(live.getByRole("heading", { name: "Live values" })).toBeVisible();
+  await expect(live).toContainText("Holds: 2 (mods: 1)");
+  await expect(page.getByTestId("registry-live-row").first()).toContainText("staminapin · hold: at least, every step · new SDK · keys: 2 · when removed: kept");
+  await expect(page.getByTestId("registry-removal").nth(1)).toContainText("left as it is: the game or another writer changed it");
+  await expect(page.getByTestId("registry-events")).toContainText("e1: writes 2 · overridden 1 times by e2");
+  await expect(page.getByTestId("registry-events")).toContainText("oldcombat: calls 5 · by an older API, at once: 5");
+  const raw = page.getByTestId("registry-raw");
+  await expect(raw).toContainText("nativetick: memory write · old SDK · data");
+  await expect(raw).not.toContainText("secretTickRate");
+  await expect(raw).not.toContainText("DEADBEEF");
+  await expect(page.getByTestId("registry-loaders")).toContainText("shroudlink: installed beside Kiln · best effort");
+  await expect(page.getByTestId("registry-assets")).toContainText("retexture · new SDK · served");
+  await expect(page.getByTestId("registry-declared")).toContainText("mymod:quests 1.0.0 · declared by mymod");
+  // a definitions field with old-SDK layers below a new-SDK one shows both values of the game-based op
+  const field = page.locator(".registry-field").filter({ hasText: "game:fixture_logs" });
+  await field.locator("summary").click();
+  await expect(field.getByTestId("registry-mixed")).toBeVisible();
+  await expect(field.getByTestId("registry-stacked")).toContainText("Computed on the game's 250; 2000 had it stacked on the value beneath");
+});
+
+test("a report without the Gate shows no Gate sections", async ({ page }) => {
+  await report(page, registryFixture());
+  await expect(page.getByRole("heading", { name: "Refused edits" })).toBeVisible();
+  await expect(page.getByTestId("registry-live")).toHaveCount(0);
+  await expect(page.getByTestId("registry-raw")).toHaveCount(0);
 });

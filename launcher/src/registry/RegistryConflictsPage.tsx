@@ -4,7 +4,7 @@ import { useGame, useGameStatus, usePoll } from "../api/hooks";
 import { useLanguage, useT } from "../i18n";
 import { Banner, Button, Card, EmptyState, Page, PageHeader, Skeleton, StatusPill, Toggle, WellInput, errorText } from "../ui";
 import { readRegistryReport, registryReplayOpt, registryReplayOptIns, registryRollback, type RegistryRollback } from "./api";
-import { parseRegistryReport, reportFreshness, type RegistryField, type RegistryReplayRow } from "./report";
+import { parseRegistryReport, reportFreshness, type RegistryField, type RegistryReplayRow, type RegistryReport } from "./report";
 import "./registry.css";
 
 export default function RegistryConflictsPage() {
@@ -80,6 +80,7 @@ function RegistryFor({ gameId }: { gameId: string }) {
             {x.reason && <p>{x.reason}</p>}
           </article>} /></Card>}
         </>}
+        <GateCards r={r} />
       </>}
   </Page>;
 }
@@ -105,16 +106,68 @@ function FieldChain({ field: f }: { field: RegistryField }) {
     <summary><strong>{f.registry} · {f.id} · {f.field}</strong><span>{t("registry.summary", { winner: f.winner, result: f.result })}{f.writersOmitted > 0 && ` · ${t("registry.summaryOmitted", { count: f.writersOmitted })}`}</span></summary>
     {open && <div className="registry-chain">
       <p>{t("registry.applies", { applies: f.applies, origin: f.baseOrigin })}</p><p className="k-mono">{t("registry.baseValue", { value: f.base })}</p>
+      {f.mixed && <p className="k-tone-warn" data-testid="registry-mixed">{t("registry.mixedField")}</p>}
       {f.writersOmitted > 0 && <p className="k-tone-warn">{t("registry.writersOmitted", { count: f.writersOmitted })}</p>}
       <ol>{f.writers.map((w, i) => <li key={i}>
         <div className="registry-line-head"><strong>{w.owner}</strong><StatusPill tone={w.certain ? "ok" : "warn"}>{w.certainty}</StatusPill></div>
-        <p>{w.kind}{w.stage && ` · ${w.stage}`}</p>{w.element && <p className="k-mono">{t("registry.element", { element: w.element })}</p>}{w.rawMap && <p className="k-mono k-tone-warn">{t("registry.rawMapWriter", { key: w.rawMap })}</p>}<p className="k-mono">{t("registry.operation", { operation: w.operation })}</p><p className="k-mono">{t("registry.after", { value: w.value })}</p>
+        <p>{w.kind}{w.stage && ` · ${w.stage}`} · {w.generation}</p>{w.stacked && <p className="k-mono" data-testid="registry-stacked">{w.stacked}</p>}{w.element && <p className="k-mono">{t("registry.element", { element: w.element })}</p>}{w.rawMap && <p className="k-mono k-tone-warn">{t("registry.rawMapWriter", { key: w.rawMap })}</p>}<p className="k-mono">{t("registry.operation", { operation: w.operation })}</p><p className="k-mono">{t("registry.after", { value: w.value })}</p>
       </li>)}</ol>
       {!f.writers.length && <p>{t("registry.noWriters")}</p>}
       {f.formulaInputs && <p className="k-mono">{t("registry.formula", { inputs: f.formulaInputs })}</p>}
       <p><strong>{t("registry.winner", { winner: f.winner })}</strong> · {t("registry.result")} <span className="k-mono">{f.result}</span></p>
     </div>}
   </details>;
+}
+
+/** The Gate's sections (DESIGN 7.3, since 0.2.0-dev.32 round 3), after the definitions: live values and removed mods' values,
+ * events and actions, raw memory, other loaders, then the assets and the declared registries. */
+function GateCards({ r }: { r: RegistryReport }) {
+  const t = useT();
+  const language = useLanguage();
+  const g = r.gate;
+  const lines = (rows: string[], testid?: string) => rows.map((x, i) => <p key={i} className="registry-hint" data-testid={testid}>{x}</p>);
+  return <>
+    {r.gateUnreadable && <Banner tone="warn" title={t("registry.gate.unreadable")} />}
+    {g && <Card title={t("registry.gate.liveTitle")} sub={t("registry.gate.liveSub")} data-testid="registry-live">
+      <p>{t("registry.gate.liveSummary", { holds: g.holds, mods: g.holdMods, once: g.once, time: g.read ? new Date(g.read).toLocaleString(language) : "-" })}</p>
+      {!g.holdsEnabled && <Banner tone="warn" title={t("registry.gate.holdsOff")} />}
+      {g.worlds.map((w, i) => <p key={i} className="k-mono registry-hint">{w}</p>)}
+      <Rows rows={g.live} empty={t("registry.gate.liveNone")} render={x => <article key={x.key} className="registry-line" data-testid="registry-live-row">
+        <strong>{x.place}</strong><p className="registry-hint">{x.detail}</p>
+        {x.writers.map((w, i) => <p key={i}><strong>{w.who}</strong> · {w.text}</p>)}
+      </article>} />
+      <h3>{t("registry.gate.removalsTitle")}</h3>
+      <Rows rows={g.removals} empty={t("registry.gate.removalsNone")} render={(x, i) => <article key={i} className="registry-line" data-testid="registry-removal">
+        <p>{x.text}</p>{x.detail && <p className="registry-hint">{x.detail}</p>}{x.who && <p className="registry-hint">{x.who}</p>}
+      </article>} />
+    </Card>}
+    {g && <Card title={t("registry.gate.eventsTitle")} sub={t("registry.gate.eventsSub")} data-testid="registry-events">
+      <Rows rows={g.events} empty={t("registry.gate.eventsNone")} render={(x, i) => <article key={i} className="registry-line">
+        <strong>{x.title}</strong>{lines(x.writers)}
+      </article>} />
+    </Card>}
+    {g && <Card title={t("registry.gate.rawTitle")} sub={t("registry.gate.rawSub")} data-testid="registry-raw">
+      <Rows rows={g.raw} empty={t("registry.gate.rawNone")} render={(x, i) => <article key={i} className="registry-line">
+        <p>{x.text}</p>{x.covered && <p className="registry-hint">{x.covered}</p>}{x.outcome && <p className="registry-hint">{x.outcome}</p>}
+      </article>} />
+    </Card>}
+    {g && <Card title={t("registry.gate.loadersTitle")} sub={t("registry.gate.loadersSub")} data-testid="registry-loaders">
+      <Rows rows={g.loaders} empty={t("registry.gate.loadersNone")} render={(x, i) => <article key={i} className="registry-line">
+        <p>{x.text}</p>{x.ownCode && <p className="registry-hint">{t("registry.gate.ownCode")}</p>}{x.detail && <p className="registry-hint">{x.detail}</p>}
+      </article>} />
+    </Card>}
+    {(r.assets.length > 0 || r.assetConflicts.length > 0) && <Card title={t("registry.gate.assetsTitle")} sub={t("registry.gate.assetsSub")} data-testid="registry-assets">
+      {lines(r.assetConflicts)}
+      <Rows rows={r.assets} empty={t("registry.gate.assetsNone")} render={(x, i) => <article key={i} className="registry-line">
+        <p>{x.text}</p>{lines(x.layers)}
+      </article>} />
+    </Card>}
+    {r.declared.length > 0 && <Card title={t("registry.gate.declaredTitle")} sub={t("registry.gate.declaredSub")} data-testid="registry-declared">
+      <Rows rows={r.declared} empty={t("registry.gate.declaredTitle")} render={(x, i) => <article key={i} className="registry-line">
+        <p>{x.text}</p>{x.refused.map((why, k) => <p key={k} className="k-tone-warn">{t("registry.gate.declaredRefused", { reason: why })}</p>)}
+      </article>} />
+    </Card>}
+  </>;
 }
 
 const short = (hash: string | null | undefined) => (hash ?? "").slice(0, 12);
