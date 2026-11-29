@@ -728,6 +728,25 @@ world. The refusal line now names the payer, the descriptor byte and the mode. s
 with the real control flow (both modes, a table that covers a line, wrong caller/take site, route mismatch, foreign code
 on each route).
 
+**Free crafting (AlphaNovaLight, after 0.2.0-dev.31.31; static, client 26430625 `5d9ef2f1`, objdump).** The same exact
+dry run carries Kiln's free crafting into the menus. Every menu reads its status through `rules/client.CraftableAmount`
+(C `0xb2ddd0`; eleven direct calls: C `0xbc5191`, `0xbc8436`, `0xc10e88`, `0xc772da`, `0xc79652`, `0xc796a1`,
+`0xc7988a`, `0xcee465`, `0xd90c77`, `0xd9a25f`, `0xd9a2b1`). The crafting screen asks amount 1 (C `0xc79652`, stored at
+entry `+8`, the status both Craft handlers require to be 1) and amount 10 (C `0xc7988a`, handed to the button hints
+C `0xd21120`, which mark action `0x1b`, Craft x10, disabled unless it is 1: C `0xd2138a`). `RecipeApply` has two
+callers, this dry run (C `0x2be03a`) and the hosted server's craft (C `0x478a0d`), and passes no fifth argument to
+either payer (`[rsp+0x20]` = 0, C `0x3f8fc2`). While kiln.rules says the local player crafts free (kiln-rules.dll's
+private `kiln_rules_free_crafting_preview`: the local client rules carry FREE_CRAFTING and Creative Mode does not run),
+kiln-items scopes the dry run without a server snapshot too, installs its hooks on demand for it, and after the payer the
+descriptor names returns 4 to `RecipeApply` answers 0, with that route's code check but without the take observations or
+the snapshot (they qualify the linked complement only). Eligibility (before the payment), water and output space (after
+it) stay native; nothing is taken, the menu rolls back. The real craft's payment is kiln.rules' (`pay_free` on
+`InventoryPay`, `hk_alt` on `RecipePayAlt`: operator == owner with FREE_CRAFTING). kiln.rules' earlier hook on
+`rules/client.CraftableAmount` returned `max(status, amount)` while FREE_CRAFTING: on a computed refusal 4 at amount 1 it
+changed nothing, and it turned the ready status 1 of amount 10 into 10, which the hints treat as disabled. It is gone.
+Tests: the free-crafting block of `craft_preview_test.cpp` and `native/services/rules/creative_hook_test.cpp`. Not run in
+a game.
+
 ### 10.3 C7, the station screen's fill button
 
 The dry run is inside client `FUN_1402b8430` (Ghidra 12.1.2, `rea` 6.7.0, evidence

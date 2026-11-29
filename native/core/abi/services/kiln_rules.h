@@ -124,7 +124,7 @@ enum {
     /* since 0.2.0-dev.16 */
     KILN_RULES_HOOK_MAP = 0x80u,        /* client: the fog of war's discover call (map_reveal) */
     KILN_RULES_HOOK_CRAFT = 0x100u,     /* the recipe payments (FREE_CRAFTING) */
-    KILN_RULES_HOOK_CRAFT_UI = 0x200u,  /* client: the crafting menu's craftable amount (FREE_CRAFTING) */
+    KILN_RULES_HOOK_CRAFT_UI = 0x200u,  /* client: the crafting menus' dry run through kiln-items (FREE_CRAFTING) */
     KILN_RULES_HOOK_CONSUME = 0x400u,   /* the two ammunition consume removals (KEEP_CONSUMABLES) */
     KILN_RULES_HOOK_CONSUME_BUFF = 0x800u, /* ApplyBuffEvent's consume removal: food, drinks, potions, bandages (KEEP_CONSUMABLES) */
     KILN_RULES_HOOK_FLIGHT = 0x1000u,      /* character flight: the locomotion state, gravity and the BuildingFlying mover */
@@ -152,7 +152,7 @@ typedef struct KilnRulesCreative {
     uint32_t map_revealed;  /* whole-map sweeps finished this session */
     uint64_t map_calls;     /* discover calls widened or added */
     uint64_t crafts_free;   /* recipe payments answered "paid" */
-    uint64_t craft_ui;      /* craftable amounts raised in the client's menu */
+    uint64_t craft_ui;      /* crafting-menu dry runs answered "paid" (FREE_CRAFTING) */
     uint64_t consumes_kept; /* consume removals skipped */
     uint64_t faults;        /* creative hook bodies that faulted (the game's own path ran) */
     /* since 0.2.0-dev.16 (size 80): character flight */
