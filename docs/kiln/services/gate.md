@@ -149,13 +149,24 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   `kiln.internal.registry` v4 `gate_reload`), which keeps everything armed until END; a reload given up (the server stops while
   its unload waits) still sends END;
 - **parked**: at world load, a saved record of a mod that is in the order but failed to load is set aside for the session
-  and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`).
+  and never reverted (owner answer Q2; lane G1b, `gate_host.h` `park`);
+- **a key that is away** (`key_alive` answers AWAY: a character not in game) when its mod is removed mid-session (INT3): the
+  revert waits for it. The row reads `pending: <ref> is not here now; reverted when it is back`; the record stays in the
+  Gate (saved with the world, so a removal at the next load reverts it if the session ends first) and is reverted, with
+  compare-before-write, when the key names its thing again (looked at every 32 turns), or `dropped` when it names nothing
+  then. The last hold of such a field waits the same way, as the value beneath it (a hold that never changed the value is
+  `reverted` at once). `keep` needs no key: `kept` at once. The same mod back before the key: its value is its own again.
 
 Every outcome is a row of the report's `removed[]`: `reverted`, `kept`, `drifted`, `parked`, `dropped` (the thing is gone),
 `restored` (a patch). A revert its binder answers `PENDING` (kiln.assets puts a loaded scalar back off the world thread) gets a
 ticket of its own and reads `pending` until the binder's `complete(ticket)`: then `reverted` (APPLIED), `dropped` (DROPPED),
 `drifted` (REFUSED with a reason starting `gate:drifted`) or `kept: <reason>` (another REFUSED); `uncertain` when the binder
 never answered within the results' keep time. Until then the field keeps the mod's value in the Gate's records.
+
+A write its binder answers `PENDING` that the game keeps another value of (CLAMPED in `complete()`, its own bounds: a
+durability within the maximum) leaves that value as Kiln's in the cell (INT3): the next check sees no game change, a hold
+that asks the same value again does not send it again while the game keeps it, and a ONCE's removal compares against the
+value the field holds.
 
 ## Reads, frames, events
 

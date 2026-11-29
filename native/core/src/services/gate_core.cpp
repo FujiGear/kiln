@@ -510,6 +510,9 @@ struct Gate::Impl {
         uint64_t step = 0, wall_us = 0, writes = 0;
         uint32_t removal = KILN_GATE_REMOVAL_REVERT;
         bool orphan = false;
+        // INT3 (D11): its mod was removed while the key was away (a character not in game): orphaned with kInfTurn (one of
+        // W.waiting), reverted when the key names its thing again (expire_orphans), dropped when it names nothing then
+        bool away = false;
         uint64_t deadline = 0;
         std::string source;
         // a list row (kRowList) of a field saved with the world: the list before the owner's first op and after its last
@@ -2193,7 +2196,9 @@ struct Gate::Impl {
         const size_t lo_bytes = cfg.journal_bytes - cfg.journal_bytes / 8;
         std::vector<Cell*> cand;
         for (auto& [k, c] : W.cells)
-            if (&c != keep && c.journal && c.holds.empty()) cand.push_back(&c);
+            if (&c != keep && c.journal && c.holds.empty() &&
+                std::none_of(c.rows.begin(), c.rows.end(), [](const OwnerRow& r) { return r.away; }))  // INT3: a removal waiting for its key
+                cand.push_back(&c);
         std::sort(cand.begin(), cand.end(), [](const Cell* a, const Cell* b) {
             const bool ac = a->game_step >= a->touched, bc = b->game_step >= b->touched;
             if (ac != bc) return ac;  // closed ones first
@@ -2612,6 +2617,9 @@ struct Gate::Impl {
     // still holds what Kiln left), or, KEEP, the value stays as plain game data
     void end_hold(World& W, Cell& c, const Bind& b, HoldRec* h, uint32_t how, const std::string& ref, const char* why) {
         const std::string mod = h->mod, label = h->label;
+        const KilnOwner owner = h->owner;
+        const uint32_t gen = h->gen;
+        const bool removed = h->orphan;  // its mod's removal (expire_orphans), not a release
         remove_hold_rec(W, c, h, true, "gate:no_hold: released before it applied");
         {
             std::lock_guard l(W.tmx);
@@ -2630,6 +2638,23 @@ struct Gate::Impl {
             outcome = "released";  // the holds that stay decide the value, recomposed over the value beneath them now
             if (cfg.holds) check_cell(W, c, b, W.step);
             else c.recompose = true;
+        } else if (!live && removed && alive(b, c.gkey) == KILN_GATE_KEY_AWAY && c.has_left && c.has_unheld && c.held_made) {
+            // INT3 (D11): the last hold of a field whose key is away made its value: what it left waits as a removed ONCE
+            // row (before: the value beneath it), reverted when the key is back (wait_away)
+            {
+                std::lock_guard l(W.tmx);
+                OwnerRow row;
+                row.owner = owner, row.mod = mod, row.label = label, row.gen = gen, row.kind = KILN_GATE_ONCE;
+                row.before = c.unheld, row.after = c.left, row.step = W.step, row.wall_us = W.turn_wall, row.source = mod;
+                c.rows.push_back(std::move(row));
+                W.journal_bytes += sizeof(OwnerRow) + mod.size() + label.size();
+                c.held_made = false;
+            }
+            wait_away(W, c.rows.back(), ref);
+            sync_inline(W, c, b, c.gkey);
+            return;
+        } else if (!live && removed && alive(b, c.gkey) == KILN_GATE_KEY_AWAY) {
+            outcome = "reverted";  // away, but nothing of the hold is in the field (it never changed the value)
         } else if (!live) {
             outcome = "dropped";
         } else if (!c.has_left) {
@@ -3508,6 +3533,15 @@ struct Gate::Impl {
             for (size_t i = 0; i < c.rows.size(); ++i) {
                 OwnerRow& r = c.rows[i];
                 if (r.orphan) settle(r.mod, r.deadline, r.owner, r.orphan);
+                if (!r.orphan) r.away = false;  // the same mod came back first: its row is its own again
+                if (r.orphan && r.away) {
+                    // INT3 (D11): removed while its key was away: due when the key names its thing again (or nothing)
+                    const Bind kb = bind_of(c.key.field);
+                    if (kb.ok && alive(kb, c.gkey) == KILN_GATE_KEY_AWAY) continue;
+                    r.away = false;
+                    if (W.waiting) --W.waiting;
+                    r.deadline = W.turn_no;
+                }
                 if (!r.orphan || r.deadline > W.turn_no) continue;
                 const KilnOwner n = live_of(r.mod);
                 if (n) {  // the same mod came back: ONCE rows are not reverted on a reload
@@ -3554,9 +3588,27 @@ struct Gate::Impl {
         }
     }
 
+    // INT3 (D11): a removal whose key is away (a character not in game) waits for it: the row stays, orphaned with kInfTurn
+    // (one of W.waiting: expire_orphans looks at it every 32 turns), saved with the world meanwhile, and is reverted when
+    // the key is back (compare-before-write), or dropped when the key names nothing by then
+    void wait_away(World& W, OwnerRow& r, const std::string& ref) {
+        if (!r.orphan) ++W.orphans;
+        r.orphan = true;
+        r.deadline = kInfTurn;
+        ++W.waiting;
+        if (r.away) return;
+        r.away = true;
+        removed_row(W, r.mod, ref, "pending: " + ref + " is not here now; reverted when it is back", {});
+    }
+
     void revert_row(World& W, Cell& c, const Bind& b, OwnerRow& r, const std::string& ref) {
         std::string outcome;
         std::string who;
+        if (r.removal != KILN_GATE_REMOVAL_KEEP && (r.kind == kRowList || r.kind == KILN_GATE_ONCE) &&
+            alive(b, c.gkey) == KILN_GATE_KEY_AWAY) {
+            wait_away(W, r, ref);
+            return;
+        }
         if (r.removal == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
         } else if (r.kind == kRowList) {

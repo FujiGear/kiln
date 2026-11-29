@@ -1368,6 +1368,77 @@ void test_g5b_loaders() {
     check(!has(r, "emf:big_stacks\"]") && !has(r, R"("loader":"emf")") && has(r, R"("loader":"set")"), "a revoked host's packages leave the list");
 }
 
+// INT3 (core leftover a, D11): a mod removed mid-session while its value sits on an AWAY key (a character not in game) is
+// reverted when the key is back, compare-before-write, never "dropped"; it is saved meanwhile; a key that names nothing by
+// then is dropped
+void test_int3_away_removal() {
+    Fixture f;
+    auto row = [&](const std::string& mod, uint64_t e, const std::string& outcome) {
+        return has(report(*f.g), R"("mod":")" + mod + R"(","ref":"creatureState[e:)" + std::to_string(e) + R"(.1].health","outcome":")" + outcome);
+    };
+    // a ONCE
+    const KilnOwner a = f.mod("a");
+    f.put(a, 0, 1, vi(300));
+    f.turn();
+    f.cr.away.insert(1);  // the character leaves
+    f.core.revoke(a);
+    for (int i = 0; i < 4; ++i) f.turn();  // revoke noted, the grace, its end
+    check(!row("a", 1, "dropped"), "D11: a ONCE of a mod removed while its key is away is not dropped");
+    check(row("a", 1, "pending"), "D11: it is reported pending (reverted when the key is back)");
+    bool saved = false;
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) { saved = saved || (r.mod == "a" && !r.hold); });
+    check(saved, "D11: while it waits it is in the save (a removal at the next load reverts it)");
+    f.cr.away.erase(1);  // back
+    for (int i = 0; i < 40; ++i) f.turn();
+    check(f.cr.get(1).health == 100 && row("a", 1, "reverted"), "D11: reverted when the key is back (300 -> 100), reported reverted");
+    // a hold, the last one of its field
+    const KilnOwner h = f.mod("h");
+    f.hold(h, 0, 2, KILN_GATE_MIN, vi(900));
+    f.turn();
+    check(f.cr.get(2).health == 900, "a min hold applies (100 -> 900)");
+    f.cr.away.insert(2);
+    f.core.revoke(h);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(!has(report(*f.g), R"(creatureState[e:2.1].health","outcome":"removed: dropped)") && f.cr.get(2).health == 900,
+          "D11: a hold removed while its key is away is not dropped");
+    f.cr.away.erase(2);
+    for (int i = 0; i < 40; ++i) f.turn();
+    check(f.cr.get(2).health == 100, "D11: the value beneath the hold comes back when the key is back (900 -> 100)");
+    // the thing is gone by then: dropped
+    const KilnOwner g = f.mod("g");
+    f.put(g, 0, 3, vi(333));
+    f.turn();
+    f.cr.away.insert(3);
+    f.core.revoke(g);
+    for (int i = 0; i < 4; ++i) f.turn();
+    f.cr.away.erase(3);
+    f.cr.spawn(3, 2);  // another thing under the id: the key names nothing now
+    for (int i = 0; i < 40; ++i) f.turn();
+    check(row("g", 3, "dropped"), "D11: a key that names nothing when it is looked at again: dropped");
+    // a removal that keeps: kept at once, away or not
+    const KilnOwner k = f.mod("k");
+    f.put(k, 0, 4, vi(444), KILN_GATE_OP_SET, KILN_GATE_REMOVAL_KEEP);
+    f.turn();
+    f.cr.away.insert(4);
+    f.core.revoke(k);
+    for (int i = 0; i < 4; ++i) f.turn();
+    check(row("k", 4, "kept"), "D11: KEEP needs no key: kept at once");
+    f.cr.away.erase(4);
+    // the mod comes back before the key does: its value is its own again, never reverted
+    const KilnOwner m = f.mod("m");
+    f.put(m, 0, 5, vi(555));
+    f.turn();
+    f.cr.away.insert(5);
+    f.core.revoke(m);
+    for (int i = 0; i < 4; ++i) f.turn();
+    const KilnOwner m2 = f.mod("m");
+    f.put(m2, 1, 6, vf(2.5));  // its new instance calls the Gate (the Gate knows a live owner of "m")
+    for (int i = 0; i < 40; ++i) f.turn();
+    f.cr.away.erase(5);
+    for (int i = 0; i < 40; ++i) f.turn();
+    check(f.cr.get(5).health == 555 && !row("m", 5, "reverted"), "D11: the same mod back before its key: its value stays (its own again)");
+}
+
 // INT3 (core leftover b): a write its binder finishes later (PENDING), of which the game keeps another value (CLAMPED, its own
 // bounds): complete() puts the kept value into the cell, so a hold neither counts a game change nor sends its value again at
 // every check, and a ONCE's removal compares against the value the field holds (reverted, never drifted)
@@ -1419,6 +1490,7 @@ void test_int3_complete_kept() {
 }  // namespace
 
 int main() {
+    test_int3_away_removal();
     test_int3_complete_kept();
     test_g5b_loaders();
     test_review_hold_value_beneath();
