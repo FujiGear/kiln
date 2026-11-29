@@ -555,7 +555,8 @@ void test_entity_ref_keys() {
     namespace es = kiln::entitystamp;
     // the encodings Kiln.Players and Kiln.Spawn make (Kiln.Players.Tests pins the same value): INT3b's lab bot (slot 15,
     // handle 0x154f, joined at step 7003) carried 0x1800015400001b5b (e:16.1729383717199158107)
-    check(es::player(0x154f, 7003) == 0x1800015400001b5bull, "a player session's stamp is Kiln.Players' (INT3b's bot: 0x1800015400001b5b)");
+    check(es::player(0x154f, 7003) == 0x1800015400001b5bull && es::player(UINT32_MAX, UINT64_MAX) == UINT64_MAX >> 3,
+          "a player session's stamp is Kiln.Players' (INT3b's bot: 0x1800015400001b5b; the masks' limit: 2^61 - 1)");
     check(es::spawn(true, 0x0123456789abcdefll, 0) == 0x3123456789abcdefull && es::spawn(false, 0, 42) == 0x380000000000002aull &&
               es::spawn(false, 0, 0) == 0 && es::spawn(true, 1ll << 59, 7) == 0x3800000000000007ull,
           "a spawn stamp is Kiln.Spawn's: the SpawnTime, else the tracker serial (bit 59), else none");

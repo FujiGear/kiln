@@ -219,6 +219,24 @@ public sealed class GateTests : IDisposable
     }
 
     [Fact]
+    public void AnEntityRefKeyCarriesTheRefsWholeSerial()
+    {
+        // fix-entityref-key (INT3b): the native binders take an EntityRef's serial (a Kiln identity stamp, 64 bits) as the
+        // key's b and check it against the entity now; Kiln.Gate keeps it whole in the text and in the binary key
+        var bot = new EntityRef(new EntityId(16), 0x1800015400001b5b);
+        var k = GateKey.Of(bot);
+        Assert.Equal((GateKeyKind.Entity, 16ul, 0x1800015400001b5bul), (k.Kind, k.A, k.B));
+        Assert.Equal("creatureState[e:16.1729383717199158107].health", Health.RefOf(k));
+        Assert.Equal(GateKey.Of(new EntityId(16)), GateKey.Of(new EntityRef(new EntityId(16), 0)));  // no serial: the entity now
+        Assert.True(Gate.Write(Health, GateKey.Of(new EntityId(16)), 1).Ok);  // the field's handle is known: binary keys from here
+        var t = Gate.Write(Health, k, 120);
+        var h = Gate.Hold(Health, k, GateHoldKind.Min, 60);
+        Assert.True(t.Ok && h.Ok, t.Reason ?? h.Reason);
+        Assert.Equal(0x1800015400001b5bul, _fake.Writes[^1].Key.B);
+        Assert.Equal(16ul, _fake.Writes[^1].Key.A);
+    }
+
+    [Fact]
     public async Task AWriteIsQueuedWithItsOwnerAndItsResultArrivesAsANotice()
     {
         var t = Gate.Write(Health, GateKey.Of(new EntityRef(new EntityId(4711), 3)), 120, source: "my-mod heal");

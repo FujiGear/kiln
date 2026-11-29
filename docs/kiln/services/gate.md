@@ -26,6 +26,17 @@ Every value is a field of a space, named by one text form (the report uses it to
 | assets | `assets[game:texture/<guid>].source` | an asset id |
 | declared | `<mod>:lootTables[<id>].weight` | the declaring mod's ids |
 
+**Entity keys** (creatureState, frame, and a player's entity through playerState's claim) have three forms, and every path
+(a ref's text, Kiln.Gate's binary key) gives the same one:
+- `e:<id>` (b 0): the entity alive under the id now (`GateKey.Of(EntityId)`).
+- `e:<id>.<generation>` (b 1 to 2^32-1): kiln.world's generation of the id; `gate:stale_key` once the id names another entity.
+- `e:<id>.<serial>` (b a Kiln identity stamp, what `GateKey.Of(EntityRef)` sends: the ref's `Serial`, decimal): the entity
+  only while it carries that stamp now. A player's stamp is the session playing the slot, so the slot's next session makes the
+  old ref stale even under the same entity id and generation. A creature's stamp is kiln.spawn's SpawnTime or tracker serial,
+  checked once per generation. A stale ref's writes and holds are DROPPED `gate:stale_key`. An item's stamp, or a number no
+  identity source makes, names no entity (`gate:no_key`). The encodings are `native/core/src/entity_stamp.h`'s (since
+  dev.32 INT3b's fix).
+
 `resolve(ref)` gives the field (`KilnGateField`: its handle `id`, space, type, holds, cadence, flags, side, mapping, world and
 key kind, and `reason` when it cannot be written here) and the binary key (`KilnGateKey`). A ref without a key
 (`creatureState.health`) resolves the field alone. Hot paths keep the handle and pass binary keys. Handles are stable for the
@@ -188,7 +199,7 @@ first), and a ONCE's removal compares against the value the field holds.
 ## Per-frame state: the frame kind (lane G10)
 
 kiln.world registers the Gate's frame back-end (frame leases read its component lookup, no copies) and the `frame` kind
-(space FRAME, server world, entity keys `e:<id>` or `e:<id>.<generation>`; `world` for world-wide fields):
+(space FRAME, server world, entity keys `e:<id>`, `e:<id>.<generation>` or `e:<id>.<serial>` (see "Entity keys" above); `world` for world-wide fields):
 
 | Field | Type | What it is |
 |---|---|---|
