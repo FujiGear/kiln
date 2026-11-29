@@ -361,6 +361,8 @@ int main() {
     check(!grant_internal(6, version, why) && why.find("is not this core's") != std::string::npos &&
               api_register_service_services(6, later, &table) == KILN_ERR_INVALID_ARGUMENT,
           "a core-only rebuild over stale service DLLs: the stale DLL's owner gets no internal access");
+    check(why.find("stage kiln-core.dll and kiln/services from one build") != std::string::npos,
+          "... and kiln.log says how to fix it (G8's lab r1: one stale build of the services turned the Gate's tables off)");
     check(grant_internal(5, stamped, why) && api_register_service_services(5, later, &table) == KILN_OK &&
               api_service_services(later, 1) == &table,
           "load_one's API selection grants this build's DLL a service owner that publishes internal tables");
