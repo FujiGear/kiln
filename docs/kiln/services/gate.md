@@ -188,7 +188,8 @@ the accepting mod's owner, with source `client:<steam id> via <mod>`). Without a
 type, applies, holds mask, default cadence, flags, save, mapping, ids.lock id, schema range), its key kind, world, side, hold
 point and callbacks (`resolve_key`, `format_key`, `key_alive`, `read`, `read_json`, `write`, `action`, `persist_key`,
 `match_key`, `journal_json`). Field `i` gets handle `first_field + i`. The Gate calls `write` with one `KilnGateBindWrite`
-whose `bind` says why: ONCE (the turn's composed absolute value), HOLD, REVERT (for a list field: put back that owner's list
+whose `bind` says why: ONCE (the turn's composed absolute value of ONCE writes), HOLD (a hold's value: at a hold check, or
+the turn's when only holds changed it), REVERT (for a list field: put back that owner's list
 ops), ARM/DISARM (inline), LAYER (definitions: op, value and the owner's generation as asked), EVENT, RAW, ACTION. Rules:
 - a list field's `read_json` gives the list as a JSON array. For a field saved with the world, the Gate reads it before an
   owner's first list op and after each, and the gate/ bundles save both (kiln.saves, "The Gate's records");

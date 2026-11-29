@@ -2142,7 +2142,9 @@ struct Gate::Impl {
         KilnGateResult br{};
         if (!same(hv, current)) {
             KilnGateBindWrite bw{};
-            bw.bind = KILN_GATE_BIND_ONCE;
+            // only the holds changed the value (a hold armed, released or restored): the binder gets a hold's write, as at
+            // a hold check (Q3: a min hold of health never undoes a death; a ONCE write of a mod may revive)
+            bw.bind = any_write ? KILN_GATE_BIND_ONCE : KILN_GATE_BIND_HOLD;
             bw.value = hv;
             bw.hi = hv;
             bw.owner = changer ? changer->owner : last_owner;

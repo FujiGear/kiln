@@ -376,6 +376,34 @@ void test_min_hold_never_prevents_death() {
     check(f.game.ents[4].health == 80, "alive again, the hold restores 80 after a hit");
 }
 
+// Q3 through the turn's composition too: a min hold armed on a dead entity, or one of two holds released while it is dead,
+// writes the holds' value as a hold (never a revive); the holds hold again once it lives
+void test_min_hold_composed_never_revives() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    f.game.ents[5].health = 0;  // dead before any hold
+    const KilnHandle h = f.hold(a, "health", 5, KILN_GATE_MIN, vi(80));
+    f.turn();
+    f.turn();
+    check(h != 0 && f.game.ents[5].health == 0, "a min hold of 80 armed on a dead entity does not revive it (health " +
+          std::to_string(f.game.ents[5].health) + ")");
+    const KilnHandle h1 = f.hold(a, "health", 6, KILN_GATE_MIN, vi(80));
+    const KilnHandle h2 = f.hold(b, "health", 6, KILN_GATE_MIN, vi(60));
+    f.turn();
+    f.game.ents[6].health = 0;  // a lethal hit under both holds
+    f.turn();
+    f.g->release(a, h1, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    f.turn();
+    check(h1 && h2 && f.game.ents[6].health == 0, "one of two min holds released on a dead entity: it stays dead (health " +
+          std::to_string(f.game.ents[6].health) + ")");
+    f.game.ents[5].health = 100;  // a respawn
+    f.turn();
+    f.game.ents[5].health = 10;
+    f.turn();
+    check(f.game.ents[5].health == 80, "alive again, the hold armed while it was dead restores 80 after a hit");
+}
+
 void test_revert_and_keep_on_removal() {
     Fixture f;
     const KilnOwner a = f.mod("a"), k = f.mod("k");
@@ -642,6 +670,7 @@ int main() {
     test_once_read_back();
     test_hold_min_health_game_journaled();
     test_min_hold_never_prevents_death();
+    test_min_hold_composed_never_revives();
     test_revert_and_keep_on_removal();
     test_stale_key();
     test_invulnerable_inline();
