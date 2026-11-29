@@ -131,20 +131,16 @@ internal static class GateRecords
     internal static void Pump()
     {
         if (!_started || Core is not { } core) return;
-        Retarget();
         GateKeys.Shared.Refresh();
         core.Pump();
     }
 
-    /// <summary>Items a player carried away that InstanceData found again, as other entities (review of G8p): the Gate's holds
-    /// and journal rows of each old key move to its new one, which the Gate applies at its next turn.</summary>
-    internal static void Retarget()
+    /// <summary>An item a player carried away that InstanceData found again, as another entity (review of G8p): the Gate's
+    /// holds and journal rows of its old key move to the new one at the Gate's next turn, before it checks them.</summary>
+    internal static void Retarget(ItemInstanceRef from, ItemInstanceRef to)
     {
-        if (GateKeys.Shared.Instances is not { } items) return;
-        var back = items.TakeReturned();
-        if (back.Count == 0 || !_started || Core is not { } core) return;
-        foreach (var (from, to) in back)
-            core.Rekey(GateKeys.Item, from.Entity.Id.Value, from.Entity.Serial, to.Entity.Id.Value, to.Entity.Serial);
+        if (!_started || Core is not { } core) return;
+        core.Rekey(GateKeys.Item, from.Entity.Id.Value, from.Entity.Serial, to.Entity.Id.Value, to.Entity.Serial);
     }
 
     /// <summary>The server is stopping (Kiln.Saves' ServerStopping handler: after the mods' own handlers, before they

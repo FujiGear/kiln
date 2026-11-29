@@ -37,7 +37,7 @@ public sealed class GateItemKeysTests : IDisposable
 
         /// <summary>The core's hold check of its live item keys: one whose item is gone keeps its records only while Kiln.Saves
         /// says AWAY (the record waits for the item), else they are dropped (GONE).</summary>
-        private void Check()
+        public void Check()
         {
             if (ItemHere is not { } here) return;
             Live.RemoveAll(l => l.Kind == GateKeys.Item && !here(l.A, l.B) && GateKeys.Shared.KeyState(l.Registry, l.Kind, l.A, l.B) != GateKeys.KeyAway);
@@ -266,6 +266,22 @@ public sealed class GateItemKeysTests : IDisposable
         Assert.Equal(GateKeys.KeyGone, (int)Key(ring));  // the old key names nothing any more
         _h.Save(6);
         Assert.Equal(new[] { key }, _core.Saved);         // the same record, on the ring as it is now
+    }
+
+    [Fact]
+    public void A_hold_found_again_by_a_mods_touch_is_never_taken_for_gone_before_the_pump()
+    {
+        var p = _h.World.Join(Hero);
+        _h.Tick();
+        var ring = _h.World.Give(p, 12, Rec.Of(Rec.Ring));
+        Hold(ring);
+        _h.Save(5);
+        LeaveWith(p);
+        var back = _h.World.Join(Hero);
+        var now = _h.World.At(back, 12);
+        _h.Tag(now, 1);  // a mod touches the ring before the store's tick: its record attaches now, outside the tick
+        _core.Check();   // the Gate's next turn checks its holds before the next pump
+        Assert.Equal(("itemState", GateKeys.Item, (ulong)now.Entity.Id.Value, now.Entity.Serial), Assert.Single(_core.Live));
     }
 
     [Fact]

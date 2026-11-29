@@ -110,10 +110,10 @@ internal sealed partial class InstanceStore
     // A player's leave takes the item entities with it (the item binder answers GONE for their keys); the store keeps their
     // records waiting for the character, and the Gate asks it about such keys (gate_host.h set_away): while a record waits,
     // the key is away, its holds stay armed and are saved under the record. When the record attaches to the item's new
-    // entity (the player is back), the Gate's cells of the old key move to the new one (GateRecords.Retarget).
+    // entity (the player is back), the Gate's cells of the old key move to the new one at once (GateRecords.Retarget: the
+    // Gate's next turn moves them before it checks a hold, so the old key is never taken for gone in between).
     private readonly Dictionary<EntityRef, string> _departed = new();        // a ref the item had -> its record id
     private readonly Dictionary<string, EntityRef> _departedRefs = new(StringComparer.OrdinalIgnoreCase);  // and back
-    private readonly List<(ItemInstanceRef From, ItemInstanceRef To)> _returned = [];
 
     /// <summary>The item's going is not decided, or its record waits for its player: remembered under the ref it had.</summary>
     private void Departed(LiveItem live)
@@ -129,21 +129,13 @@ internal sealed partial class InstanceStore
     {
         if (!_departedRefs.Remove(record, out var was)) return;
         _departed.Remove(was);
-        if (was != now.Entity && values.ByMod.ContainsKey(GateOwner)) _returned.Add((new ItemInstanceRef(was, now.Item), now));
+        if (was != now.Entity && values.ByMod.ContainsKey(GateOwner)) GateRecords.Retarget(new ItemInstanceRef(was, now.Item), now);
     }
 
     /// <summary>A record's item is gone for good (destroyed, dropped): its old ref names nothing any more.</summary>
     private void Forgotten(string record)
     {
         if (_departedRefs.Remove(record, out var was)) _departed.Remove(was);
-    }
-
-    /// <summary>The refs of items back on other entities since the last call (GateRecords.Retarget).</summary>
-    internal List<(ItemInstanceRef From, ItemInstanceRef To)> TakeReturned()
-    {
-        var list = _returned.ToList();
-        _returned.Clear();
-        return list;
     }
 
     /// <summary>Asked by the Gate about an item key its binder says names nothing now: true while the store keeps the item

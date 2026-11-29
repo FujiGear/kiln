@@ -290,7 +290,6 @@ internal sealed partial class InstanceStore
         _pending.Clear();
         _departed.Clear();
         _departedRefs.Clear();
-        _returned.Clear();
         _noted.Clear();
         _loadedGeneration = 0;
         _loadedMatch = DataMatch.None;
