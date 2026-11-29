@@ -1708,6 +1708,7 @@ static Result compose_impl(const Schema& schema, const BaseModel& base, const st
     // packs' mul 2 and mul 3 give x3, not x6. Registry edits above them compose on the result.
     std::map<FieldRef, Value> below_packs;
     for (const OldWrite& given : old) {
+        if (given.batch) continue;  // G4: a mod built for the Gate's boot document, its mod's edits (the stage took them)
         OldWrite w = given;
         const RegistrySpec* reg = schema.registry(w.field.registry);
         if (!reg || !s.entry(w.field.registry, w.field.id)) continue;

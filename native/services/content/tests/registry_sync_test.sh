@@ -16,6 +16,6 @@ g++ "${flags[@]}" -Dregistry_sections=sync_pack_registry_sections -Dregistry_sch
     -c "$here/../packs.cpp" -o "$out/registry-sync-packs.o"
 g++ "${flags[@]}" -DKILN_REGMAP_DIR="\"$regmap\"" \
     "$here/registry_sync_test.cpp" "$here/../refl.cpp" "$here/../gear.cpp" "$here/../registry/ir.cpp" "$here/../registry/compose.cpp" "$here/../registry/saves.cpp" \
-    "$here/../registry/formulas.cpp" "$here/../registry/regmap.cpp" "$here/../registry/report.cpp" "$out/registry-sync-packs.o" \
+    "$here/../registry/formulas.cpp" "$here/../registry/regmap.cpp" "$here/../registry/report.cpp" "$out/registry-sync-packs.o" "$here/../pack_lowering.cpp" \
     -Wl,--gc-sections -o "$out/registry-sync-test"
 ASAN_OPTIONS=detect_leaks=0 "$out/registry-sync-test"

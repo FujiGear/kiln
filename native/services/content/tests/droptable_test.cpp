@@ -78,6 +78,17 @@ KilnApi api = [] {
 }  // namespace fake
 
 namespace kc {
+// the Gate's Content front-ends (code_frontend.cpp): no mod of these cases is built for the Gate
+namespace codefront {
+bool gate_owner(KilnOwner, std::string*) { return false; }
+bool set(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, std::string*) { return false; }
+bool reset(KilnOwner, const std::string&, const std::string&, const std::string&) { return false; }
+void apply(KilnOwner, const std::string&, const ojson& doc, ojson* rest, size_t* n, std::vector<std::string>*) { *rest = doc, *n = 0; }
+void forget(KilnOwner) {}
+void ready(KilnOwner) {}
+bool set_field(KilnOwner, const std::string&, const std::string&, const std::string&, const std::string&, const ojson&, std::string*) { return false; }
+size_t reset_fields(KilnOwner, const std::string&, const std::string&, const std::vector<std::string>&) { return 0; }
+}  // namespace codefront
 // what note_table reaches in the service's other files
 Registry& reg(uint32_t kind) {
     static Registry r[5];

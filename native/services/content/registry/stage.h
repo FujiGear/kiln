@@ -130,6 +130,9 @@ struct BootField {
     const map::Row* row = nullptr;
     FieldSpec spec;
     std::vector<ChainRow> rows;  // the registry's rows of the chain, in order
+    // G4: the entry's element in its resource's list (entries kind array: model::Place::element), whose rows' paths are the
+    // element's; -1 for a single or resource entry (the paths are the resource's own)
+    int32_t element = -1;
 };
 struct BootResource {
     KilnAssetKey key{};
@@ -138,6 +141,9 @@ struct BootResource {
     // The front-end documents ("<mod>/<key>") whose values these fields' rows carry (their front rows): the resource patch
     // writer leaves them out of the copy when the registry's write gives the same bytes (gamedata_bootpatch.cpp apply).
     std::vector<std::string> front;
+    // G4: the documents ("<mod>/<key>") of mods built for the Gate on this resource, whose values are their mods' registry edits
+    // (compose.h OldWrite::edits): the resource patch writer leaves them out (the registry writes what of them composes).
+    std::vector<std::string> edits;
 };
 // One front-end document of this start (compose.h OldWrite::front): a data pack's "gearRules" (gear.h) that the registry's boot
 // back-end writes itself. registry.json "frontEnds".
@@ -206,6 +212,9 @@ class Runner {
 
     // ---- before the stage (kiln.internal.registry, kiln.registry) ----
     KilnResult set_order(const std::string& order_json);
+    // G4: a mod's generation as this start composes it (set_order's "gate", else the folders' manifests, else the Gate's owner
+    // table): the boot back-end's documents of a mod built for the Gate are its registry edits.
+    uint8_t generation_of(const std::string& mod);
     KilnResult set_mode(uint32_t mode);
     Mode mode() const { return mode_.load(); }
     // A stage callback of mod's (one per mod): it submits its edits from inside; false: it faulted (the edits it submitted in

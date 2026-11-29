@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the gamedata sections' layers: a mod built for the Gate's itemdata, perks and arsenals rules reach here only as its registry edits, packs.cpp)
 // kiln.content gamedata: changes as layers in kiln.content's store, and the data-pack sections.
 //
 //  - A value change is one store slot per leaf (kind GD_KIND_BASE + section, id = entry id, field = an index into the

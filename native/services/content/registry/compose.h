@@ -115,6 +115,12 @@ struct OldWrite {
     // On a front-end candidate's entry mark (field.field empty): why the registry does not write that document (it stays a
     // resource patch); empty: it may.
     std::string front_why;
+    // The Gate (G4, DESIGN 3.2): a boot document of a mod built for the Gate is that mod's registry edits. batch: those edits
+    // (boot_bridge.cpp old_writes); the stage moves it into the mod's input before compose (stage.cpp take_document_edits), so
+    // such a row is never composed. edits: on the document's entry marks, which stay: the resource patch writer leaves the
+    // document out (stage.h BootResource::edits), the drift probe takes the entry for Kiln's own write.
+    std::shared_ptr<const Batch> batch;
+    bool edits = false;
 };
 
 struct ChainRow {

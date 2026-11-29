@@ -20,6 +20,7 @@
 
 #include "../../../core/src/services/boot_archive_view.h"
 #include "../content.h"
+#include "../pack_lowering.h"
 #include "../refs.h"
 #include "../registry_live.h"
 #include "../include/kiln_registry_host.h"
@@ -387,7 +388,16 @@ Env make_env() {
     };
     const std::string side = e.side, exe = e.exe_sha256;
     e.regmap = [side, exe](map::RegMap* out, std::vector<std::string>* errs) {
-        return map::load_dir(api_path(KILN_PATH_KILN) + "\\regmap", side, exe, out, errs);
+        const bool ok = map::load_dir(api_path(KILN_PATH_KILN) + "\\regmap", side, exe, out, errs);
+        // review of G4: a Gate mod's data pack buffs and skills sections are lowered to the Kiln fields their members are one to
+        // one on this map (the stage's registry_sections and each world's packs read the same); before it, they stay rules
+        if (ok) {
+            auto rm = std::make_shared<const map::RegMap>(*out);
+            packs_set_field_of([rm](const std::string& reg, const std::string& path, const json& v, std::string* field, json* kiln, std::string* why) {
+                return registry_one_to_one(*rm, registry_schema(), reg, path, v, field, kiln, why);
+            });
+        }
+        return ok;
     };
     const auto* caps = g_api && g_api->service ? static_cast<const KilnCapsApi*>(
         g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, KILN_CAPS_VERSION)) : nullptr;
@@ -881,25 +891,33 @@ void bind_service() {
             lab_proof();
             std::vector<std::pair<KilnAssetKey, std::string>> freeze;
             for (const auto& doc : docs) freeze.emplace_back(doc.res, doc.type);
-            // the front-ends (boot_hooks.h front_end_key: a data pack's gearRules): the registry's boot back-end writes them
-            // itself where both ways give the same bytes. <data>/content/registry/front-ends.off turns that off for a start (a
-            // lab's before/after, support): every one stays a resource patch, as before 0.2.0-dev.32.
+            // G4: each document's mod's generation as the stage composes it: a mod built for the Gate's documents are its
+            // registry edits (boothook::old_writes), never front-ends; they are read at the stage like a front-end's (its fields'
+            // values), so they ride with the candidates whatever front-ends.off says
+            std::vector<boothook::OldDoc> owned = docs;
+            for (auto& doc : owned) doc.generation = runner().generation_of(doc.mod);
+            // the front-ends (boot_hooks.h front_end: since G4 every document of a mod built before the Gate): the registry's boot
+            // back-end writes them itself where both ways give the same bytes. <data>/content/registry/front-ends.off turns that
+            // off for a start (a lab's before/after, support): every one stays a resource patch, as before 0.2.0-dev.32.
             std::vector<std::pair<std::string, std::string>> fronts;
-            std::set<std::string> front_ids;
-            for (const auto& doc : docs)
-                if (boothook::front_end_key(doc.key) && front_ids.insert(doc.mod + "/" + doc.key).second) fronts.emplace_back(doc.mod + "/" + doc.key, doc.type);
+            std::set<std::string> front_ids, edit_ids;
+            for (const auto& doc : owned)
+                if (boothook::front_end(doc) && front_ids.insert(doc.mod + "/" + doc.key).second) fronts.emplace_back(doc.mod + "/" + doc.key, doc.type);
             std::error_code ec;
             if (!fronts.empty() && fs::is_regular_file(data_root() / u8"front-ends.off", ec)) {
-                LOGI("registry: kiln/data/content/registry/front-ends.off: this start's %zu gearRules document(s) stay resource patches", fronts.size());
+                LOGI("registry: kiln/data/content/registry/front-ends.off: this start's %zu boot document(s) of mods built before the Gate stay resource patches",
+                     fronts.size());
                 fronts.clear();
                 front_ids.clear();
             }
+            for (const auto& doc : owned)
+                if (doc.generation && edit_ids.insert(doc.mod + "/" + doc.key).second) fronts.emplace_back(doc.mod + "/" + doc.key, doc.type);
             // An unused registry defers decoding, but old writers must still compose over their pre-write bytes.
             // Retain owned documents, never the callback's stack reference.
             Runner::OldWritesFn old;
-            if (!docs.empty()) old = [docs, front_ids](model::Model& model) { return boothook::old_writes(docs, model, &front_ids); };
+            if (!owned.empty()) old = [owned, front_ids](model::Model& model) { return boothook::old_writes(owned, model, &front_ids); };
             // the documents' identity: the plan cache (plan_cache.h) keys a start with old paths by it
-            return runner().run(old, freeze, fronts, docs.empty() ? std::string() : boothook::docs_key(docs, front_ids));
+            return runner().run(old, freeze, fronts, owned.empty() ? std::string() : boothook::docs_key(owned, front_ids));
         },
         &boothook::write,
         [](const std::vector<BootOutcome>& o) {

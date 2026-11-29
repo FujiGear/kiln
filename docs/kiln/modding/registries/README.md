@@ -798,7 +798,10 @@ At each start Kiln runs three stages, each across **all** mods (in the load orde
   one band above everything an older mod writes, code included, in load order, and each relative op stacks on the value beneath
   it: BigStacks built for the Gate gives wood logs 2000 x 4 = 8000 over a registry pack of 2000, whatever the load order. A mod
   without `"gate": 1` (every mod built before the Gate) is generation 0 and keeps the rules above, number for number (BigStacks
-  built before the Gate still gives 1000 next to registry-mixed-test). At the stage, every mod's `add` runs first, in load
+  built before the Gate still gives 1000 next to registry-mixed-test). Its data packs' rules, boot documents and `Content.*` code
+  writes of a one-to-one path are its registry edits too, in the same band and order
+  ([services/content.md](../../services/content.md#mods-built-for-the-gate-their-data-is-their-registry-edits-020-dev32-round-3)).
+  At the stage, every mod's `add` runs first, in load
   order, whatever its generation: an added entry is a definition, not a layer, so an older addon still edits the entries of a
   library rebuilt for the Gate, a `like` copy is the entry as the add stage sees it, and the values an add gives are the entry's
   own, below every edit (as the game's values are for its own entries). Then every generation-0 mod's alter and final run, then
@@ -1089,6 +1092,10 @@ inputs, a rollback request is there, effect replay records or
 replays an archive-writer package that start, an edit names raw member paths (the Advanced tier), or
 `kiln/data/content/registry/plan-cache.off` is there (support and labs: no plan is used or kept while it is). A data-only start
 (no mod's code uses the registry API) reads only the part of the game data its edits change and composes; it needs no plan.
+Older mods' boot documents beside it (More Flame Altars, XHL's world limits) add only what they name to that part (since
+0.2.0-dev.32 round 3; before, they made the stage read the whole game data, 12.8 s on a lab server). A mod built for the Gate with
+code or blocks files counts as a mod whose code uses the registry API here: its `Content.*` writes and block rules are its
+registry edits, so the stage reads the whole game data at resources-ready for them, never on the tick at their first write.
 
 **A `GameStart` callback served from the plan** (a mod built for the Gate): kiln.log says `registry: plan cache: the stage
 callbacks of <mods> (OnRegistry at GameStart) were not called: ...`. The edits the callback made at the kept plan's start are its

@@ -451,6 +451,7 @@ json old_json(const OldWrite& w) {
     put_num(j, "lo", static_cast<uint64_t>(w.list));
     if (!w.list_values.empty()) j["lv"] = values_json(w.list_values);
     put(j, "f", w.front), put(j, "frontWhy", w.front_why);
+    put(j, "edits", w.edits);  // G4: a mod built for the Gate's document's entry mark (left out when false: the text as before)
     return j;
 }
 OldWrite old_from(const json& j) {
@@ -462,6 +463,7 @@ OldWrite old_from(const json& j) {
     w.list = oenum<ListOp>(j, "lo", ListOp::None, static_cast<int>(ListOp::Replace));
     if (const json* lv = opt(j, "lv")) w.list_values = values_from(*lv);
     w.front = oflag(j, "f"), w.front_why = ostr(j, "frontWhy");
+    w.edits = oflag(j, "edits");
     return w;
 }
 
@@ -491,7 +493,14 @@ json plan_json(const Plan& p) {
     for (const auto& [k, v] : p.places) places[k] = json::array({v.first, v.second});
     json turns = json::array();
     for (const auto& [mod, b] : p.turns) turns.push_back({{"mod", mod}, {"batch", batch_json(b)}, {"migrated", b.migrated}});
-    return {{"old", old}, {"result", result_json(p.result)}, {"saveRefused", refusals_json(p.save_refused)}, {"places", places}, {"turns", turns}};
+    json out = {{"old", old}, {"result", result_json(p.result)}, {"saveRefused", refusals_json(p.save_refused)}, {"places", places}, {"turns", turns}};
+    if (!p.elements.empty()) out["elements"] = p.elements;  // G4: left out when there are none (a plan without array entries reads as before)
+    if (!p.docs.empty()) {  // G4 (review): the Gate documents' edits, left out when there are none
+        json docs = json::array();
+        for (const auto& [mod, b] : p.docs) docs.push_back({{"mod", mod}, {"batch", batch_json(b)}});
+        out["docs"] = std::move(docs);
+    }
+    return out;
 }
 
 bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
@@ -506,6 +515,14 @@ bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
             const json& v = it.value();
             if (!v.is_array() || v.size() != 2 || !v[0].is_string() || !v[1].is_string()) bad("a place is not [key, type]");
             p.places[it.key()] = {v[0].get<std::string>(), v[1].get<std::string>()};
+        }
+        if (j.contains("elements")) {  // G4: array entries' elements
+            const json& els = at(j, "elements");
+            if (!els.is_object()) bad("elements is not an object");
+            for (auto it = els.begin(); it != els.end(); ++it) {
+                if (!it.value().is_number_integer() || it.value().get<int64_t>() < 0 || it.value().get<int64_t>() > INT32_MAX) bad("an element is not a place in a list");
+                p.elements[it.key()] = static_cast<int32_t>(it.value().get<int64_t>());
+            }
         }
         // G2: the stage callbacks' turns (an entry without them is one no keyed callback reached)
         if (j.contains("turns")) {
@@ -526,6 +543,20 @@ bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
                     }
                 }
                 p.turns.emplace_back(t["mod"].get<std::string>(), std::move(b));
+            }
+        }
+        // G4 (review): the Gate documents' edits (an entry without them had none)
+        if (j.contains("docs")) {
+            const json& docs = at(j, "docs");
+            if (!docs.is_array()) bad("docs is not a list");
+            for (const json& t : docs) {
+                if (!t.is_object() || !t.contains("mod") || !t["mod"].is_string() || !t.contains("batch")) bad("a document's edits are not {mod, batch}");
+                Batch b;
+                std::vector<Refusal> refused;
+                std::string err;
+                if (!parse_batch(t["batch"], schema, &b, &refused, &err)) bad("a boot document's edits cannot be read: " + err);
+                if (!refused.empty()) bad("a boot document's edits have one this Kiln refuses: " + refused.front().reason);
+                p.docs.emplace_back(t["mod"].get<std::string>(), std::move(b));
             }
         }
         *out = std::move(p);

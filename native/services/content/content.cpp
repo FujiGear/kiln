@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (Content.* code band of mods built before the Gate, as before; a mod built for the Gate's one-to-one writes are its registry edits, code_frontend.cpp)
 // kiln.content: Forge-style registries and data packs for Enshrouded's server.
 //
 // At boot the service resolves its symbols (sigdb/symbols/server.d/content.json) and hooks the default-inventory
@@ -18,8 +19,10 @@
 #include <cstdio>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <unordered_set>
 
+#include "code_frontend.h"
 #include "content.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
 #include "registry/stage.h"
@@ -736,6 +739,42 @@ KilnResult locate(uint32_t kind, uint32_t id, const std::string& path, Entry* e,
     return *f ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
+// ---- the Gate (lane G4, code_frontend.h): a mod built for the Gate's code writes of a one-to-one path are its registry edits ----
+const char* gate_registry(uint32_t kind) {
+    return kind == KILN_CONTENT_ITEMS ? "items" : kind == KILN_CONTENT_RECIPES ? "recipes" : kind == KILN_CONTENT_LOOT ? "loot" : nullptr;
+}
+// A content value as a data pack writes it (an enum's game name; a set of flags has no registry form here: null)
+nlohmann::ordered_json gate_value(const Field& f, const KilnContentValue& v) {
+    if (f.enum_kind == KILN_CONTENT_ENUM && f.en)
+        for (const auto& [n, x] : f.en->values)
+            if (x == v.i) return n;
+    if (f.enum_kind != KILN_CONTENT_PLAIN) return nullptr;
+    if (v.type == KILN_CV_BOOL) return v.i != 0;
+    if (v.type == KILN_CV_INT) return v.i;
+    if (v.type == KILN_CV_FLOAT || v.type == KILN_CV_TIME) return v.f;
+    return nullptr;
+}
+// GearStats' typed gear keys (review of G4): "@gear.power", "@gear.socket", "@gear.armor.<kind>" as the items registry's Kiln field
+// (*field); false: no such key. A mod built before the Gate never writes through them (t_set answers NOT_FOUND, as for any path
+// with no field, and GearStats writes the members as before).
+bool gear_key_field(const std::string& key, std::string* field) {
+    static const char* const armor[] = {"physical", "magical", "cut", "pierce", "blunt", "fire", "ice", "shroud", "lightning"};
+    if (key == "power" || key == "socket") return *field = key, true;
+    if (key.rfind("armor.", 0) == 0)
+        for (const char* a : armor)
+            if (key.compare(6, std::string::npos, a) == 0) return *field = key, true;
+    return false;
+}
+const char* const kGearKeyFields[] = {"power", "socket", "armor.physical", "armor.magical", "armor.cut", "armor.pierce", "armor.blunt",
+                                      "armor.fire", "armor.ice", "armor.shroud", "armor.lightning"};
+
+// A path of a Gate mod that stays the code band: kiln.log says so once per mod and path
+void gate_kept(const std::string& mod, const std::string& what, const std::string& why) {
+    static std::set<std::string> said;  // under store_mutex
+    if (said.insert(mod + "|" + what).second)
+        LOGI("content: %s (built for the Gate): %s stays a Content code write, below its registry edits' band (%s)", mod.c_str(), what.c_str(), why.c_str());
+}
+
 KilnResult KILN_CALL t_get(uint32_t kind, uint32_t id, KilnStr path, KilnContentValue* cur, KilnContentValue* orig) {
     if (KilnResult rc = common(kind)) return rc;
     std::lock_guard lock(store_mutex());
@@ -751,13 +790,40 @@ KilnResult KILN_CALL t_get(uint32_t kind, uint32_t id, KilnStr path, KilnContent
 KilnResult KILN_CALL t_set(KilnOwner owner, uint32_t kind, uint32_t id, KilnStr path, const KilnContentValue* v) {
     if (!v) return KILN_ERR_INVALID_ARGUMENT;
     if (KilnResult rc = common(kind)) return rc;
+    if (gate_registry(kind)) codefront::ready(owner);  // the Gate: a base that waits for a first use, prepared before the lock (NS1)
     std::lock_guard lock(store_mutex());
     Entry e;
     const Field* f = nullptr;
     int32_t sub = -1;
     const std::string p = str(path);
+    // the Gate (review of G4): GearStats' typed keys are a mod built for the Gate's items registry edits of those fields (power,
+    // armor, socket: formulas or members Kiln reads another way); any other owner has no such path, as before
+    if (kind == KILN_CONTENT_ITEMS && p.rfind("@gear.", 0) == 0) {
+        std::string mod, field, gwhy;
+        const auto* en = reg(kind).get(id);
+        if (!en || !gear_key_field(p.substr(6), &field) || !codefront::gate_owner(owner, &mod)) return KILN_ERR_NOT_FOUND;
+        const nlohmann::ordered_json value = v->type == KILN_CV_BOOL ? nlohmann::ordered_json(v->i != 0)
+                                           : v->type == KILN_CV_INT  ? nlohmann::ordered_json(v->i)
+                                                                     : nlohmann::ordered_json(v->f);
+        if (codefront::set_field(owner, mod, "items", en->name, field, value, &gwhy)) {
+            g_modified_stale = true;
+            return KILN_OK;
+        }
+        gate_kept(mod, "items " + en->name + "." + field, gwhy);  // GearStats writes the members then, in the code band
+        return KILN_ERR_NOT_FOUND;
+    }
     if (KilnResult rc = locate(kind, id, p, &e, &f, &sub)) return rc;
     std::string why;
+    // the Gate: a mod built for it writes its registry edit of the Kiln field the path is one to one (else the code band, said)
+    if (std::string mod; gate_registry(kind) && sub < 0 && codefront::gate_owner(owner, &mod)) {
+        const auto value = gate_value(*f, *v);
+        std::string gwhy = "a value with no registry form here";
+        if (!value.is_null() && codefront::set(owner, mod, gate_registry(kind), e.name, p, value, &gwhy)) {
+            g_modified_stale = true;
+            return KILN_OK;
+        }
+        gate_kept(mod, std::string(gate_registry(kind)) + " " + e.name + "." + p, gwhy);
+    }
     const KilnResult rc = set_field(owner, next_code_seq(), kind, e, *f, *v,
                                     owner_label(owner) + ": " + reg(kind).label + " " + reg(kind).get(id)->name + "." + p, &why, sub);
     if (rc != KILN_OK) {
@@ -777,8 +843,20 @@ KilnResult KILN_CALL t_reset(KilnOwner owner, uint32_t kind, uint32_t id, KilnSt
     Entry e;
     const Field* f = nullptr;
     int32_t sub = -1;
+    // the Gate (review of G4): GearStats' Reset takes a Gate mod's edits of its typed keys off ("@gear": every one of them)
+    if (kind == KILN_CONTENT_ITEMS && str(path) == "@gear") {
+        std::string mod;
+        const auto* en = reg(kind).get(id);
+        if (!en || !codefront::gate_owner(owner, &mod)) return KILN_ERR_NOT_FOUND;
+        const size_t n = codefront::reset_fields(owner, "items", en->name, std::vector<std::string>(std::begin(kGearKeyFields), std::end(kGearKeyFields)));
+        g_modified_stale = true;
+        return n ? KILN_OK : KILN_ERR_NOT_FOUND;
+    }
     if (KilnResult rc = locate(kind, id, str(path), &e, &f, &sub)) return rc;
-    const bool had = store_drop(owner, e.addr + f->offset);
+    // the Gate: a mod built for it takes its registry edit of the path off (and any code-band layer it has there)
+    bool gate_had = false;
+    if (std::string mod; gate_registry(kind) && codefront::gate_owner(owner, &mod)) gate_had = codefront::reset(owner, gate_registry(kind), e.name, str(path));
+    const bool had = store_drop(owner, e.addr + f->offset) || gate_had;
     std::string err;
     store_flush(&err);
     g_modified_stale = true;
@@ -853,9 +931,28 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
     std::string src = str(source);
     if (src.empty()) src = owner_label(owner);
     bool ok;
+    codefront::ready(owner);  // the Gate: a base that waits for a first use, prepared before the lock (NS1)
     {
         std::lock_guard lock(store_mutex());
-        ok = apply_pack(owner, 0, str(text), src, &r);
+        // the Gate: a mod built for it applies its document's one-to-one values as its registry edits, the rest as Content code
+        std::string mod;
+        if (codefront::gate_owner(owner, &mod)) {
+            const auto doc = nlohmann::ordered_json::parse(str(text), nullptr, false, true);
+            nlohmann::ordered_json rest;
+            size_t edits = 0;
+            std::vector<std::string> kept;
+            if (!doc.is_discarded() && doc.is_object()) {
+                codefront::apply(owner, mod, doc, &rest, &edits, &kept);
+                for (const std::string& k : kept) gate_kept(mod, src, k);
+                if (edits) LOGI("%s: %zu value(s) are %s's registry edits (built for the Gate)", src.c_str(), edits, mod.c_str());
+                r.applied += static_cast<uint32_t>(edits);
+                ok = apply_pack(owner, 0, rest.dump(), src, &r);
+            } else {
+                ok = apply_pack(owner, 0, str(text), src, &r);
+            }
+        } else {
+            ok = apply_pack(owner, 0, str(text), src, &r);
+        }
         g_modified_stale = true;
     }
     copy_out(apply_result_json(r), report, cap, len);
@@ -869,6 +966,7 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
 }
 
 uint32_t revert_owner_locked(KilnOwner owner) {
+    codefront::forget(owner);  // the Gate: its registry change goes with its owner (registry_live_owner_gone)
     const uint32_t n = store_drop_owner(owner);
     drops_drop_owner(owner);
 #if KC_GAMEDATA

@@ -156,8 +156,10 @@ bool disagreement(const std::string& why) {
 }
 
 json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
-                 const std::string& type, const std::vector<uint8_t>& base) {
+                 const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element) {
     json s = {{"field", reg.registry + "." + field}, {"entry", id}, {"element", nullptr}};
+    // G4: an array entry (entries kind array) is one element of its resource's list: its paths are the element's
+    const std::string at = entry_element >= 0 ? reg.entries.array + "[" + std::to_string(entry_element) + "]." : std::string();
     auto missing = [&](const std::string&) -> json { return nullptr; };
     const auto rit = reg.rows.find(field);
     if (rit == reg.rows.end() || !mapped(rit->second)) return missing("the field has no mapped row");
@@ -171,7 +173,7 @@ json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std:
     const map::Row& wrow = wit->second;
     if (!list.empty()) s["element"] = 0;
     auto whole = [&](const std::vector<uint8_t>& b, std::string* why) {
-        model::MemberFn get = [&](const std::string& path, json* out, std::string* w) { return model::bytes_member(b.data(), b.size(), type, path, out, w); };
+        model::MemberFn get = [&](const std::string& path, json* out, std::string* w) { return model::bytes_member(b.data(), b.size(), type, at + path, out, w); };
         return model::decode(reg, wrow, *wspec, get, {}, {}, why);
     };
     auto value = [&](const std::optional<Value>& w, std::string* why) -> std::optional<Value> {
@@ -184,7 +186,7 @@ json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std:
     auto raw = [&](const std::vector<uint8_t>& b) {
         json a = json::array();
         for (const std::string& p : row.paths) {
-            const std::string path = list.empty() ? p : wrow.paths.at(0) + "[0]." + p;
+            const std::string path = at + (list.empty() ? p : wrow.paths.at(0) + "[0]." + p);
             json m;
             std::string w;
             const bool there = model::bytes_member(b.data(), b.size(), type, path, &m, &w);
@@ -220,7 +222,7 @@ json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std:
     set.op.value = wprobe;
     stage::BootResource rb;
     rb.key = key, rb.type = type;
-    rb.fields.push_back({FieldRef{reg.registry, id, written}, &reg, &wrow, *wspec, {set}});
+    rb.fields.push_back({FieldRef{reg.registry, id, written}, &reg, &wrow, *wspec, {set}, entry_element});
     std::vector<uint8_t> copy = base;
     std::vector<stage::BootOutcome> out;
     std::vector<std::string> notes;
@@ -336,7 +338,8 @@ std::vector<std::string> run(const Env& e) {
         std::vector<uint8_t> base;
         std::string err;
         if (!es || es->empty()) err = "no entry to sample (" + why + ")";
-        else if (reg.entries.kind == map::EntryKind::Array || reg.entries.kind == map::EntryKind::Arrays) err = "boot fields of array entries are not sampled";
+        else if (reg.entries.kind == map::EntryKind::Arrays) err = "boot fields of a kind arrays registry are not sampled";  // no restart field
+        else if (reg.entries.kind == map::EntryKind::Array && reg.entries.array.empty()) err = "the registry's array member is not named";
         else if (!e.bytes || !e.bytes((*es)[0].place.key, &base, &why)) err = "the entry's resource cannot be read (" + why + ")";
         if (!err.empty()) {
             log(1, name + ": unproven (" + err + ")");
@@ -355,7 +358,8 @@ std::vector<std::string> run(const Env& e) {
                     std::string w;
                     if (i == 0) bytes = base;
                     else if (!e.bytes(en.place.key, &bytes, &w)) continue;
-                    json s = boot_sample(reg, *rs, f, en.id, en.place.key, en.place.type, bytes);
+                    json s = boot_sample(reg, *rs, f, en.id, en.place.key, en.place.type, bytes,
+                                         reg.entries.kind == map::EntryKind::Array ? en.place.element : -1);
                     if (s.is_null() || (prefer_true && pass == 0 && s.value("read", json()) != true)) continue;
                     sample = std::move(s);
                 }

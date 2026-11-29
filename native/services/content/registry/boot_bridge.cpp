@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the registry's boot back-end: front-ends widened to every old boot document, array entries, a mod built for the Gate's documents as its registry edits)
 // kiln.content registry stage: the boot back-end's bridge (boot_hooks.h) between gamedata_bootpatch.cpp's resources-ready
 // apply and the stage: the old documents as the stage's old-path rows, and the registry's writes on a copy.
 #include "boot_hooks.h"
@@ -47,7 +48,7 @@ bool movable(const gd::TType* t, int depth = 0) {
 // gets its mapped leaves. Elements that hold data of their own cannot be moved like that: refused, never written blind.
 // Everything is computed before the copy changes: the list is written whole or not at all. *written: the elements placed.
 bool resize_list(const std::string& type_name, gd::Root root_kind, const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f,
-                 const Value& below, const Value& v, std::vector<uint8_t>* copy, size_t* written, std::string* why) {
+                 const Value& below, const Value& v, std::vector<uint8_t>* copy, size_t* written, std::string* why, const std::string& at = {}) {
     *written = 0;
     const gd::TType* type = gd::type_named(type_name);
     if (!type || !type->resolved()) return *why = "this game build has no type " + type_name, false;
@@ -55,7 +56,7 @@ bool resize_list(const std::string& type_name, gd::Root root_kind, const map::Re
     const uintptr_t lo = reinterpret_cast<uintptr_t>(copy->data()), hi = lo + copy->size();
     std::vector<gd::Resolved> found;
     std::string err;
-    if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, row.paths.at(0), &found, &err) || found.size() != 1 || !found[0].node.t)
+    if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, at + row.paths.at(0), &found, &err) || found.size() != 1 || !found[0].node.t)
         return *why = "\"" + row.paths[0] + "\": " + (err.empty() ? "no such member" : err), false;
     const gd::TType* list = found[0].node.t->resolved();
     if (!list || list->kind != gd::K_BLOBARRAY) return *why = "\"" + row.paths[0] + "\" is not a scalar member of the resource", false;
@@ -169,14 +170,207 @@ bool has_component(const gd::TType* type, gd::Root root_kind, const map::Row& ro
     return true;
 }
 
+// The entry of registry rmap a document's path is in (its resource's entry, or the element "<array>[N]" of an array registry's
+// resource), and the path below the entry, lower case. false: no entry of this build holds it.
+bool locate_entry(const OldDoc& d, const map::RegistryMap& rmap, const std::vector<model::Entry>& es, const std::string& path, size_t* idx,
+                  std::string* rest) {
+    std::string p = folded(path);
+    if (rmap.entries.kind != map::EntryKind::Array) {
+        for (size_t i = 0; i < es.size(); ++i)
+            if (std::memcmp(&es[i].place.key, &d.res, sizeof d.res) == 0) return *idx = i, *rest = p, true;
+        return false;
+    }
+    const std::string head = folded(rmap.entries.array) + "[";
+    if (p.rfind(head, 0) != 0) return false;
+    const size_t close = p.find(']');
+    if (close == std::string::npos || close + 1 >= p.size() || p[close + 1] != '.') return false;
+    const std::string n = p.substr(head.size(), close - head.size());
+    if (n.empty() || n.size() > 9 || !std::all_of(n.begin(), n.end(), [](char c) { return c >= '0' && c <= '9'; })) return false;
+    const size_t el = std::stoul(n);
+    for (size_t i = 0; i < es.size(); ++i)
+        if (es[i].place.element == static_cast<int32_t>(el) && std::memcmp(&es[i].place.key, &d.res, sizeof d.res) == 0)
+            return *idx = i, *rest = p.substr(close + 2), true;
+    return false;
+}
+
+// A document's value or op as the IR op of a Kiln field of row: the game's enum names as Kiln's, numbers and ops as they are
+// (the IR checks the rest). false + *why: a value the IR has no form for.
+bool ir_value(const map::Row& row, const nlohmann::json& v, json* out, std::string* why) {
+    if (row.conv == "enum" && v.is_string()) {
+        for (const auto& [k, g] : row.values)
+            if (folded(g) == folded(v.get<std::string>())) return *out = k, true;
+        return *why = "\"" + v.get<std::string>() + "\" is no value the registry names", false;
+    }
+    if (v.is_number() || v.is_boolean() || v.is_string()) return *out = json::parse(v.dump()), true;
+    return *why = "not a value: " + v.dump(), false;
+}
+bool ir_op(const map::Row& row, const nlohmann::json& v, json* out, std::string* why) {
+    if (!v.is_object()) return ir_value(row, v, out, why);
+    if (v.contains("set")) {
+        json x;
+        if (!ir_value(row, v["set"], &x, why)) return false;
+        return *out = json{{"set", x}}, true;
+    }
+    json o = json::object();
+    for (const auto& [k, x] : v.items()) {
+        if (k == "mul" || k == "add" || k == "min" || k == "max") {
+            if (!x.is_number()) return *why = "\"" + k + "\" is not a number", false;
+            o[k] = json::parse(x.dump());
+        } else if (k == "raiseOnly" || k == "lowerOnly") {
+            if (!x.is_boolean()) return *why = "\"" + k + "\" is not true or false", false;
+            if (x.get<bool>()) o[k] = true;
+        } else {
+            return *why = "\"" + k + "\" is not an op the registry has", false;
+        }
+    }
+    return *out = std::move(o), true;
+}
+
+// G4 (DESIGN 3.2): a boot document of a mod built for the Gate as that mod's registry edits: one IR batch (stage alter, source
+// boot:<key>, boot_hooks.h edits_source), each value it sets an edit of the Kiln field the regmap maps it to (a scalar, an element
+// or a leaf of a list's elements), else of its raw path (the Advanced tier, where the registry takes them), each list it changes
+// a list edit of its field; every op on the value beneath, in the mod's place in the load order (the stack band). Out: the batch
+// row, and the entry marks (OldWrite::edits) that tell the resource patch writer to leave the document out. false + *why: the
+// document has a value or list no registry edit says (a template's components, a resource no registry holds, a raw path where
+// the registry takes none, an IR the registry refuses): it stays a resource patch, as for a mod built before the Gate.
+bool gate_edits(const OldDoc& d, model::Model& m, std::vector<OldWrite>* out, std::string* why) {
+    if (!d.components.empty()) return *why = "it changes a template's components, which no registry edit says", false;
+    const map::RegMap& rm = m.regmap();
+    const Schema& schema = m.schema();
+    struct Reg {
+        std::string name;
+        const map::RegistryMap* map = nullptr;
+        const RegistrySpec* spec = nullptr;
+        const std::vector<model::Entry>* entries = nullptr;
+    };
+    std::vector<Reg> regs;
+    for (const auto& [name, rmap] : rm.registries) {
+        if (rmap.entries.kind == map::EntryKind::Arrays || rmap.entries.resource_type != d.type) continue;
+        std::string w;
+        const std::vector<model::Entry>* es = m.entries(name, &w);
+        const RegistrySpec* rs = schema.registry(name);
+        if (es && rs) regs.push_back({name, &rmap, rs, es});
+    }
+    if (regs.empty()) return *why = "no registry holds the resource it patches on this game build", false;
+    json edits = json::array();
+    std::set<std::pair<std::string, std::string>> entries;  // (registry, id) the document writes
+    auto edit = [&](const Reg& r, const std::string& id, json e) {
+        e["registry"] = r.name;
+        e["select"] = {{"id", id}};
+        edits.push_back(std::move(e));
+        entries.insert({r.name, id});
+    };
+    for (const auto& [spath, svalue] : d.sets) {
+        bool done = false;
+        const Reg* raw_reg = nullptr;
+        std::string raw_id, raw_rest;
+        for (const Reg& r : regs) {
+            size_t i = 0;
+            std::string rest;
+            if (!locate_entry(d, *r.map, *r.entries, spath, &i, &rest)) continue;
+            const std::string& id = (*r.entries)[i].id;
+            if (!raw_reg && r.spec->raw) raw_reg = &r, raw_id = id, raw_rest = rest;
+            for (const auto& [fname, row] : r.map->rows) {
+                if (row.paths.empty() || fname.find("[]") != std::string::npos) continue;
+                const FieldSpec* f = r.spec->field(fname);
+                if (!f) continue;
+                const std::string p0 = folded(row.paths[0]);
+                std::string field;
+                const map::Row* vrow = &row;
+                if ((row.conv == "int" || row.conv == "float" || row.conv == "bool" || row.conv == "time" || row.conv == "enum") && p0 == rest) {
+                    field = fname;
+                } else if (row.conv == "list" && rest.rfind(p0 + "[", 0) == 0) {
+                    const size_t close = rest.find(']', p0.size());
+                    if (close == std::string::npos) continue;
+                    const std::string ix = rest.substr(p0.size() + 1, close - p0.size() - 1);
+                    if (ix.empty() || (ix != "*" && !std::all_of(ix.begin(), ix.end(), [](char c) { return c >= '0' && c <= '9'; }))) continue;
+                    if (f->element != FieldType::Struct && close + 1 == rest.size()) {
+                        field = fname + "[" + ix + "]";
+                    } else if (f->element == FieldType::Struct && close + 2 < rest.size() && rest[close + 1] == '.') {
+                        const std::string leaf_path = rest.substr(close + 2);
+                        for (const auto& [lname, lr] : r.map->rows)
+                            if (lname.rfind(fname + "[].", 0) == 0 && !lr.paths.empty() && folded(lr.paths[0]) == leaf_path)
+                                field = fname + "[" + ix + "]." + lname.substr(fname.size() + 3), vrow = &lr;
+                    }
+                }
+                if (field.empty()) continue;
+                json op;
+                if (!ir_op(*vrow, svalue, &op, why)) return *why = spath + ": " + *why, false;
+                edit(r, id, {{"field", field}, {"op", op}});
+                done = true;
+                break;
+            }
+            if (done) break;
+        }
+        if (done) continue;
+        if (!raw_reg) return *why = spath + " is no registry field on this game build, and no registry of its resource takes raw paths", false;
+        if (!svalue.is_object() && !svalue.is_number() && !svalue.is_boolean() && !svalue.is_string())
+            return *why = spath + ": not a value or an op", false;
+        edit(*raw_reg, raw_id, {{"raw", {{raw_rest, json::parse(svalue.dump())}}}});
+    }
+    for (const OldDoc::List& o : d.lists) {
+        bool done = false;
+        for (const Reg& r : regs) {
+            size_t i = 0;
+            std::string rest;
+            if (!locate_entry(d, *r.map, *r.entries, o.path, &i, &rest)) continue;
+            for (const auto& [fname, row] : r.map->rows) {
+                const FieldSpec* f = r.spec->field(fname);
+                if (!f || row.conv != "list" || row.paths.empty() || folded(row.paths[0]) != rest) continue;
+                json vals = json::array();
+                for (const auto& v : o.values) {
+                    FieldSpec el = *f;
+                    el.type = f->element;
+                    Value x;
+                    std::string err;
+                    json jv;
+                    if (!ir_value(row, v, &jv, &err) || !value_of(jv, el, true, &x, &err)) return *why = o.path + ": " + err, false;
+                    vals.push_back(x.to_json());
+                }
+                json list = o.op == 'x' ? json{{"clear", true}} : o.op == 'r' ? json{{"replace", vals}} : json{{"append", vals}};
+                edit(r, (*r.entries)[i].id, {{"field", fname}, {"list", list}});
+                done = true;
+                break;
+            }
+            if (done) break;
+        }
+        if (!done) return *why = "the list " + o.path + " is no registry field on this game build", false;
+    }
+    if (edits.empty()) return *why = "it sets nothing", false;
+    auto b = std::make_shared<Batch>();
+    std::vector<Refusal> refused;
+    std::string err;
+    const json ir = {{"ir", 1}, {"mod", d.mod}, {"stage", "alter"}, {"source", edits_source(d.key)}, {"edits", edits}};
+    if (!parse_batch(ir, schema, b.get(), &refused, &err)) return *why = "the registry does not read it (" + err + ")", false;
+    if (!refused.empty()) return *why = "the registry refuses " + refused.front().reason, false;
+    OldWrite w;
+    w.kind = WriterKind::Registry;
+    w.mod = d.mod;
+    w.who = d.mod + "/" + d.key;
+    w.field = {entries.begin()->first, entries.begin()->second, ""};  // edits is not empty: neither is entries
+    w.batch = std::move(b);
+    out->push_back(std::move(w));
+    for (const auto& [reg, id] : entries) {
+        OldWrite mark;
+        mark.kind = WriterKind::OldPatch;
+        mark.mod = d.mod;
+        mark.who = d.mod + "/" + d.key;
+        mark.field = {reg, id, ""};
+        mark.edits = true;
+        out->push_back(std::move(mark));
+    }
+    return true;
+}
+
 }  // namespace
 
 // The old documents' writes on places the registries map, as the stage's old-path rows (they lie below every registry
 // edit). Only what a Kiln field's row covers: a scalar member (int, float, bool, time, enum), an element of a list of
 // scalars ([i] or [*]), and a list's clear, replace or append.
 // fronts: the documents ("<mod>/<key>") the registry's boot back-end may write itself (front-ends, compose.h OldWrite::front).
-// Such a document's rows are front rows when every value it sets is one scalar field this build maps and has proven, as a
-// boot field, by an op that means the same both ways; else none of them is, and its entry mark says why (front_why).
+// Such a document's rows are front rows when every value it sets is one field this build maps and has proven, as a boot field,
+// by an op that means the same both ways (since G4 also an element or a leaf of a list's elements, and a list's clear, replace
+// or append: More Flame Altars, EMBER, the base rules); else none of them is, and its entry mark says why (front_why).
 std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& m, const std::set<std::string>* fronts) {
     std::vector<OldWrite> out;
     const map::RegMap& rm = m.regmap();
@@ -184,13 +378,16 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
     std::map<FieldRef, Value> lists;  // a list's value as the old documents leave it so far
     for (const OldDoc& d : docs) {
         const std::string doc_id = d.mod + "/" + d.key;
-        const bool candidate = fronts && fronts->count(doc_id);
+        // G4: a mod built for the Gate: its registry edits, or (no registry form) a resource patch below every registry edit, as
+        // for an older mod; registry.json's frontEnds names it with the reason (its entry mark's front_why)
+        std::string gate_why;
+        if (d.generation && gate_edits(d, m, &out, &gate_why)) continue;
+        const bool candidate = fronts && fronts->count(doc_id) && d.generation == 0;
         const size_t first = out.size();
         std::string front_why;  // the first reason this candidate is not a front-end
         auto not_front = [&](const std::string& why) {
             if (front_why.empty()) front_why = why;
         };
-        if (candidate && !d.lists.empty()) not_front("it changes a list, which the registry's front-end does not write");
         bool matched_registry = false;
         for (const auto& [regname, rmap] : rm.registries) {
             // a kind arrays registry (randomLoot) has no restart field: the old documents are below its live rows, nothing to read back
@@ -202,6 +399,20 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
             if (!rs) continue;
             matched_registry = true;
             const bool array = rmap.entries.kind == map::EntryKind::Array;
+            // G4: what makes a field one the registry's boot back-end writes for a front-end, whatever its kind (a scalar, a list's
+            // element or leaf, a list): proven on this build, a boot field read at the start, writable; an op means the same both
+            // ways only with its min at most its max
+            auto front_field = [&](const std::string& fname, const FieldSpec& f, const map::Row& row, const Op* op) {
+                if (!candidate) return;
+                std::string reason;
+                if (rm.mapping(regname, fname, &reason) != map::Mapping::Mapped)
+                    not_front(regname + "." + fname + " is not proven on this game build" + (reason.empty() ? "" : " (" + reason + ")"));
+                else if (row.backend != map::Backend::Boot || f.applies != Applies::Restart || f.read_only)
+                    not_front(regname + "." + fname + " is not a field the registry writes at the game's start");
+                else if (op && op->min && op->max && *op->min > *op->max)
+                    // a resource patch clamps as std::clamp does, the registry min then max: they differ only here
+                    not_front(regname + "." + fname + ": an operation whose min is above its max");
+            };
             {
                 // (path as written) -> (entry index, the path below the entry)
                 auto locate = [&](const std::string& path, size_t* idx, std::string* rest) {
@@ -303,19 +514,11 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                                 continue;
                             }
                             ++scalars;
-                            if (candidate) {
-                                std::string reason;
-                                if (rm.mapping(regname, fname, &reason) != map::Mapping::Mapped)
-                                    not_front(regname + "." + fname + " is not proven on this game build" + (reason.empty() ? "" : " (" + reason + ")"));
-                                else if (row.backend != map::Backend::Boot || f->applies != Applies::Restart || f->read_only)
-                                    not_front(regname + "." + fname + " is not a field the registry writes at the game's start");
-                                else if (op.min && op.max && *op.min > *op.max)
-                                    // a resource patch clamps as std::clamp does, the registry min then max: they differ only here
-                                    not_front(regname + "." + fname + ": an operation whose min is above its max");
-                            }
+                            front_field(fname, *f, row, &op);
                             push(ref, std::move(op), ListOp::None, {});
                         } else if (row.conv == "list" && f->element != FieldType::Struct && rest.rfind(p0 + "[", 0) == 0 && rest.back() == ']') {
-                            if (candidate) not_front(regname + "." + fname + ": it sets an element of a list, which the registry's front-end does not write");
+                            // G4: an element of a list of plain values (More Flame Altars' altarsPerFlameLevel[*]) is a front-end's
+                            // value too: the list's whole value after it, written by the boot back-end
                             const std::string ix = rest.substr(p0.size() + 1, rest.size() - p0.size() - 2);
                             auto cur = lists.find(ref);
                             if (cur == lists.end()) {
@@ -326,11 +529,57 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                             Op op;
                             FieldSpec el = *f;
                             el.type = f->element;
-                            if (!op_for(row, *f, f->element, svalue, &op)) continue;
+                            if (!op_for(row, *f, f->element, svalue, &op)) {
+                                if (candidate) not_front(regname + "." + fname + ": its value is not one the registry reads the same way");
+                                continue;
+                            }
+                            ++scalars;
+                            front_field(fname, *f, row, &op);
                             Value next = cur->second;
                             for (size_t k = 0; k < next.list.size(); ++k) {
                                 if (ix != "*" && ix != std::to_string(k)) continue;
                                 next.list[k] = apply_op(op, next.list[k], el);
+                            }
+                            cur->second = next;
+                            Op whole;
+                            whole.set = true;
+                            whole.value = next;
+                            push(ref, std::move(whole), ListOp::None, {});
+                        } else if (row.conv == "list" && f->element == FieldType::Struct && rest.rfind(p0 + "[", 0) == 0) {
+                            // G4: a leaf of a list's elements ("buildzoneSizesPerAltarLevel[*].x", More Flame Altars' build area):
+                            // the list's whole value after it, as for a plain list's element
+                            const size_t close = rest.find(']', p0.size());
+                            if (close == std::string::npos || close + 1 >= rest.size() || rest[close + 1] != '.') continue;
+                            const std::string ix = rest.substr(p0.size() + 1, close - p0.size() - 1);
+                            const std::string leaf_path = rest.substr(close + 2);
+                            if (ix.empty() || (ix != "*" && !std::all_of(ix.begin(), ix.end(), [](char c) { return c >= '0' && c <= '9'; }))) continue;
+                            const map::Row* leaf_row = nullptr;
+                            std::string leaf;
+                            for (const auto& [lname, lr] : rmap.rows)
+                                if (lname.rfind(fname + "[].", 0) == 0 && !lr.paths.empty() && folded(lr.paths[0]) == leaf_path)
+                                    leaf_row = &lr, leaf = lname.substr(fname.size() + 3);
+                            const FieldSpec* lf = leaf_row ? f->element_field(leaf) : nullptr;
+                            if (!lf) continue;
+                            auto cur = lists.find(ref);
+                            if (cur == lists.end()) {
+                                auto base = m.value(regname, i, fname, &why);
+                                if (!base || base->kind != Value::List) continue;
+                                cur = lists.emplace(ref, *base).first;
+                            }
+                            Op op;
+                            if (!op_for(*leaf_row, *lf, lf->type, svalue, &op)) {
+                                if (candidate) not_front(regname + "." + fname + "[]." + leaf + ": its value is not one the registry reads the same way");
+                                continue;
+                            }
+                            ++scalars;
+                            front_field(fname, *f, row, &op);
+                            front_field(fname + "[]." + leaf, *lf, *leaf_row, nullptr);
+                            Value next = cur->second;
+                            for (size_t k = 0; k < next.list.size(); ++k) {
+                                if (ix != "*" && ix != std::to_string(k)) continue;
+                                Value& e = next.list[k];
+                                for (size_t q = 0; q < e.keys.size(); ++q)
+                                    if (e.keys[q] == leaf) e.list[q] = apply_op(op, e.list[q], *lf);
                             }
                             cur->second = next;
                             Op whole;
@@ -359,7 +608,14 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                 for (const OldDoc::List& o : d.lists) {
                     size_t i = 0;
                     std::string rest;
-                    if (!locate(o.path, &i, &rest)) continue;
+                    bool listed = false;  // a registry field takes this list op
+                    if (!locate(o.path, &i, &rest)) {
+                        if (candidate) not_front("a list it changes has no registry field on this game build");
+                        continue;
+                    }
+                    auto unlisted = [&] {
+                        if (candidate && !listed) not_front("a list it changes has no registry field on this game build");
+                    };
                     for (const auto& [fname, row] : rmap.rows) {
                         const FieldSpec* f = rs->field(fname);
                         // a list of structs takes only an old document's clear (a resource patch replaces and appends lists of plain
@@ -371,11 +627,30 @@ std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& 
                             Value x;
                             if (value_for(row, *f, f->element, v, &x)) vals.push_back(std::move(x));
                         }
+                        // G4: a list's clear, replace or append is a front-end's value too (EMBER clears the world scene's lists)
+                        if (vals.size() != o.values.size()) not_front(regname + "." + fname + ": a value of its list is not one the registry reads the same way");
+                        front_field(fname, *f, row, nullptr);
+                        listed = true;
                         lists.erase(FieldRef{regname, (*es)[i].id, fname});
                         push({regname, (*es)[i].id, fname}, Op{}, o.op == 'x' ? ListOp::Clear : o.op == 'r' ? ListOp::Replace : ListOp::Append, std::move(vals));
                     }
+                    unlisted();
                 }
             }
+        }
+        if (d.generation) {
+            bool any_mark = false;
+            for (size_t k = first; k < out.size(); ++k) any_mark = any_mark || out[k].field.field.empty();
+            if (!any_mark) {
+                OldWrite w;
+                w.kind = WriterKind::OldPatch;
+                w.mod = d.mod;
+                w.who = doc_id;
+                out.push_back(std::move(w));
+            }
+            for (size_t k = first; k < out.size(); ++k)
+                if (out[k].field.field.empty()) out[k].front_why = "a document of a mod built for the Gate that no registry edit says: " + gate_why;
+            continue;
         }
         if (!candidate) continue;
         if (!matched_registry) not_front("no registry maps the resource it patches on this game build");
@@ -423,8 +698,20 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         const stage::BootField& f = *fp;
         stage::BootOutcome o;
         o.field = f.field;
+        // An entry that is one element of its resource's list (entries kind array: the materials' configs, recipes): its rows'
+        // paths are the element's, found under "<array>[<element>]." in the copy; a single or resource entry's are the
+        // resource's own, as before.
+        std::string at;
+        if (f.reg && f.reg->entries.kind == map::EntryKind::Array) {
+            if (f.element < 0 || f.reg->entries.array.empty()) {
+                o.why = "the entry's place in its resource's list is not known here";
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            at = f.reg->entries.array + "[" + std::to_string(f.element) + "].";
+        }
         model::MemberFn get = [&](const std::string& path, json* out, std::string* why) {
-            return model::bytes_member(copy->data(), copy->size(), type_name, path, out, why);
+            return model::bytes_member(copy->data(), copy->size(), type_name, at + path, out, why);
         };
         std::string why;
         const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why);
@@ -451,7 +738,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         }
         if (f.row->conv == "list" && f.row->resize && v.kind == Value::List && below->kind == Value::List && v.list.size() != below->list.size()) {
             size_t n = 0;
-            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why)) {
+            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why, at)) {
                 o.why = why;
                 outcomes->push_back(std::move(o));
                 continue;
@@ -476,7 +763,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         for (const auto& [path, value] : writes) {
             std::vector<gd::Resolved> found;
             std::string err;
-            if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, path, &found, &err) || found.size() != 1) {
+            if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, at + path, &found, &err) || found.size() != 1) {
                 why = "\"" + path + "\": " + (err.empty() ? "no such member" : err);
                 break;
             }
@@ -525,7 +812,9 @@ std::string docs_key(const std::vector<OldDoc>& docs, const std::set<std::string
             json sets = json::array(), lists = json::array();
             for (const auto& [path, value] : d.sets) sets.push_back({path, value});
             for (const OldDoc::List& l : d.lists) lists.push_back({std::string(1, l.op), l.path, l.values});
-            a.push_back({d.mod, d.key, guid + key, d.type, sets, lists});
+            json one = {d.mod, d.key, guid + key, d.type, sets, lists};
+            if (d.generation) one.push_back({{"gate", d.generation}});  // G4: a mod built for the Gate's document composes otherwise
+            a.push_back(std::move(one));
         }
         return kiln::boot_gd::hex_of(kiln::boot_gd::sha256("kiln-old-docs 1\n" + a.dump() + "\n" + json(fronts).dump()));
     } catch (const std::exception&) {

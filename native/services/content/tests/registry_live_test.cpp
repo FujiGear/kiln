@@ -22,6 +22,7 @@
 #include "../registry/report.h"
 #include "../registry/schema_ir.h"
 #include "../registry_live.h"
+#include "../code_frontend.h"
 #include "../registry/live_table.h"
 #include "../store.cpp"
 #include "../registry_live.cpp"
@@ -1384,6 +1385,42 @@ void code_over_a_registry_value_is_reported() {
     check(line && line->text.find("sets 48 over m's 2400") != std::string::npos && line->text.find("game's value, 12,") != std::string::npos,
           "the value code computed on: " + (line ? line->text : std::string("none")));
 }
+// Review of G4 (its lab C: registry.json had wood logs 1000 with no BigStacks row while the game held 2000). The live report
+// does pick up a later code layer under a generation-1 row: the late look rebuilds it, the code row then the stack band's row
+// over it, with the game's value. Lab C's file was the one written after the stop (BigStacks reverted, the world's live rows
+// dropped at its end: the stage's own composition, no code band there), not the running world's.
+void later_code_under_a_generation_one_row_reaches_the_report() {
+    world();
+    g_registry_now_ms = [] { return g_now; };
+    g_generations = {{"gate-pack-test", 1}};
+    g_files = {{"gate-pack-test/content/a.json",
+                R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 2}}]}})"}};
+    const auto files = files_of({{"gate-pack-test", "gate-pack-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    put_pack(WOOD_AT, 50);  // an older mod's data pack (registry-compat-test's old.json in the lab)
+    store_flush(nullptr);
+    apply_registry_files(files);
+    const registry::FieldRef logs{"items", "game:material_t1_wood_logs", "maxStack"};
+    auto row = json_field(logs);
+    check(at<uint32_t>(WOOD_AT) == 100 && row["result"] == 100, "the world load: x2 over the old pack's 50: " + row.dump());
+    const int reports = g_reports;
+    // BigStacks (built before the Gate) after the world load: its Content code x4 on the game's 10 = 40, under the stack band
+    set_owner_label(45, "mod bigstacks");
+    uint8_t b[4] = {40, 0, 0, 0};
+    store_put(45, next_code_seq(), KILN_CONTENT_ITEMS, WOOD, 0, -1, A(WOOD_AT), 4, b, "bigstacks x4 max 9999: items *");
+    store_flush(nullptr);
+    check(at<uint32_t>(WOOD_AT) == 80, "the game: the generation-1 x2 over the code's 40: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    g_now += 2500;
+    registry_live_publish();
+    check(g_reports == reports + 1, "the late look rebuilt registry.json (" + std::to_string(g_reports - reports) + ")");
+    row = json_field(logs);
+    const auto& w = row["writers"];
+    check(row["result"] == 80 && row["winner"] == "gate-pack-test" && w.size() >= 3 && w[w.size() - 2]["kind"] == "code" &&
+              w[w.size() - 2]["who"] == "bigstacks x4 max 9999: items *" && w[w.size() - 1]["mod"] == "gate-pack-test" && w[w.size() - 1]["value"] == 80,
+          "the report: the old pack, the code row, then the generation-1 row over it, the game's value: " + row.dump());
+    g_generations.clear();
+}
 // Review (registry-followups 1): the later-writes look runs in the tick's publish under the store's lock, and read every bound
 // slot in one tick (a slot's bytes and its store signature): about 19 ms at 40,000 slots with four layers each (a loot or
 // stacks pack over every entry binds that many), every 10 s, and every 2 s while the store moves, also holding up the game's
@@ -1582,6 +1619,178 @@ void lazy_live_index_and_partial_base() {
     g_files["m/content/b.json"] = R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60}]}})";
     apply_registry_files(files_of({{"m", "m/content/a.json"}, {"m", "m/content/b.json"}}));
     check(prepares == 1, "a section naming a field the partial base does not hold asks for the whole base first");
+}
+
+// G4: the old code APIs as front-ends for a mod built for the Gate (code_frontend.h): its ContentEntry.Set of a one-to-one path
+// is its retained live registry change (in the stack band, above an older mod's code, replaced whole at each write, taken off by
+// reset), Content.Apply / block rules the same for every such value of the document (the rest stays the code band), and a mod
+// built before the Gate is not one (its writes are the code band as before).
+std::string fake_bound_mod(KilnOwner owner, bool* revoked);  // below (kiln.registry.live's C table cases)
+void content_front_end_for_a_gate_mod() {
+    world();
+    g_files.clear();
+    g_generations = {{"change", 1}};
+    stage({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &fake_bound_mod;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    std::string mod, field, why;
+    registry::json kv;
+    check(codefront::gate_owner(77, &mod) && mod == "change", "owner 77's mod is built for the Gate");
+    check(!codefront::gate_owner(55, &mod) && !codefront::gate_owner(99, &mod), "an owner bound to no mod, a revoked one: not");
+    check(registry_live_content_field("items", "maxStackSize", 5, &field, &kv, &why) && field == "maxStack" && kv == 5, "maxStackSize is items.maxStack one to one");
+    check(registry_live_content_field("items", "rarity", "Epic", &field, &kv, &why) && field == "rarity" && kv == "epic", "an enum: the game's name as Kiln's");
+    const bool formula = registry_live_content_field("items", "damageSetup.dmgMod", 2, &field, &kv, &why);
+    check(!formula && why.find("one to one") != std::string::npos, "a formula's member (items.power reads it with two more) is not one to one: " + why);
+    check(!registry_live_content_field("items", "noSuchMember", 2, &field, &kv, &why), "a member no Kiln field maps: no");
+    // an older mod's Content code (40 on wood logs, generation 0), then the Gate mod's ContentEntry.Set x3: 120 (the value beneath)
+    set_owner_label(45, "mod oldmod");
+    uint8_t b[4] = {40, 0, 0, 0};
+    store_put(45, next_code_seq(), KILN_CONTENT_ITEMS, WOOD, 0, -1, A(WOOD_AT), 4, b, "oldmod: items Material_T1_Wood_Logs.maxStackSize");
+    store_flush(nullptr);
+    check(codefront::set(77, "change", "items", "Material_T1_Wood_Logs", "maxStackSize", codefront::ojson{{"mul", 3}}, &why) && at<uint32_t>(WOOD_AT) == 120,
+          "the Gate mod's write is its registry edit, x3 over the older mod's code: " + std::to_string(at<uint32_t>(WOOD_AT)) + " " + why);
+    Slot slot;
+    check(store_slot_copy(A(WOOD_AT), &slot) && std::any_of(slot.layers.begin(), slot.layers.end(), [](const Layer& l) { return is_stack_seq(l.seq); }) &&
+              std::none_of(slot.layers.begin(), slot.layers.end(), [](const Layer& l) { return l.owner == 77; }),
+          "a layer in the stack band, none of the mod's owner in the code band");
+    // a second write replaces the first (its layer of the field is its last write)
+    check(codefront::set(77, "change", "items", "Material_T1_Wood_Logs", "maxStackSize", 500, &why) && at<uint32_t>(WOOD_AT) == 500, "replaced whole: 500");
+    // a document (Content.Apply, block rules): the one-to-one values are edits, the rest is returned for the code band
+    codefront::ojson rest;
+    size_t n = 0;
+    std::vector<std::string> kept;
+    const uint32_t stone0 = at<uint32_t>(STONE_AT);
+    codefront::apply(77, "change", codefront::ojson::parse(R"({"items": {"Material_Stone": {"maxStackSize": 7, "noSuchMember": 1}, "0x1234": {"maxStackSize": 2}}})"),
+                     &rest, &n, &kept);
+    check(n == 1 && at<uint32_t>(STONE_AT) == 7 && at<uint32_t>(WOOD_AT) == 500, "the document's one-to-one value is an edit (stone 7), the earlier one stays (500)");
+    check(rest["items"].contains("0x1234") && rest["items"]["Material_Stone"].contains("noSuchMember") && !rest["items"]["Material_Stone"].contains("maxStackSize") &&
+              kept.size() == 2,  // review of G4: noSuchMember, and the rule by number (named since 758f20de)
+          "the rest is the code band's: " + rest.dump());
+    // review of G4: a rule kept whole for the code band (its selector by number, "@where", a new entry) is named too, as every
+    // other value that stays (BigStacks' own document is {"*": {"@where": {"maxStackSize": ">1"}, ...}})
+    rest = {}, n = 0, kept.clear();
+    codefront::apply(77, "change", codefront::ojson::parse(R"({"items": {"*": {"@where": {"maxStackSize": ">1"}, "maxStackSize": {"mul": 4}}, "0x77": {"maxStackSize": 3}}})"),
+                     &rest, &n, &kept);
+    const auto named = [&](const std::string& part) { return std::any_of(kept.begin(), kept.end(), [&](const std::string& k) { return k.find(part) != std::string::npos; }); };
+    check(n == 0 && rest["items"].contains("*") && rest["items"].contains("0x77") && named("items *") && named("@where") && named("items 0x77"),
+          "rules kept whole are named: " + std::to_string(kept.size()) + (kept.empty() ? std::string() : " " + kept[0]));
+    // reset takes the edit off: wood back to the older mod's 40
+    check(codefront::reset(77, "items", "Material_T1_Wood_Logs", "maxStackSize") && at<uint32_t>(WOOD_AT) == 40, "reset: back to the code's 40");
+    codefront::forget(77);
+    check(at<uint32_t>(STONE_AT) == stone0, "forget (Content.RevertOwner, an unload): the owner's remaining edits come off with it");
+    g_generations.clear();
+}
+
+// Review of G4: a Gate mod's first Content front-end write at a start whose base waits for a first use (no mod uses the registry
+// API: a data-only or front-end-only start, or no registry work at all) prepares that base without the store's lock held (review4
+// NS1: seconds of archive decode with the world thread's store users and the game's drop-table hooks waiting behind it). The
+// front-end took the lock first and the preparation ran inside it; kiln.content's own entry points held it too (codefront::ready
+// is what they call before their lock).
+void content_front_end_prepares_the_base_unlocked() {
+    world();
+    g_files.clear();
+    g_generations = {{"change", 1}};
+    int prepares = 0;
+    bool locked = false;
+    const auto lazy = [&](RegistryLive& in) {
+        // the whole base as the first use reads it (this fixture's stage() names what its base holds after this hook)
+        const registry::stage::LiveData whole{in.base, in.old, in.result, in.ids, in.nums, {"items.maxStack", "items.rarity"}};
+        in.prepare = [whole, &prepares, &locked](registry::stage::LiveData* out, std::string*) {
+            ++prepares;
+            locked = locked || store_locked_here();
+            *out = whole;
+            return true;
+        };
+    };
+    g_stage_extra = lazy;
+    stage({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &fake_bound_mod;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    std::string why;
+    const bool set = codefront::set(77, "change", "items", "Material_T1_Wood_Logs", "maxStackSize", 70, &why);
+    check(set && at<uint32_t>(WOOD_AT) == 70, "the Gate mod's write is its registry edit: " + std::string(set ? "set, " : "refused, ") + why + " (" +
+                                                   std::to_string(at<uint32_t>(WOOD_AT)) + ", " + std::to_string(prepares) + " prepare(s))");
+    check(prepares == 1 && !locked, "its first write prepared the base once, without the store's lock (" + std::to_string(prepares) + (locked ? ", locked)" : ")"));
+    // kiln.content's set, apply_json and kiln.gamedata's set_json call ready before they take the store's lock
+    world();
+    g_generations = {{"change", 1}};
+    g_stage_extra = lazy;  // world() clears it
+    prepares = 0, locked = false;
+    stage({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::live_table(env);
+    codefront::ready(77);
+    check(prepares == 1 && !locked, "ready prepares it without the lock");
+    codefront::ready(55);  // an owner bound to no mod: nothing
+    check(prepares == 1, "once");
+    codefront::forget(77);
+    g_generations.clear();
+    g_stage_extra = {};
+}
+
+// Review of G4: the one-to-one rule over the committed regmap for the registries without a raw tier (a Gate mod's pack buffs and
+// skills sections are lowered through it, pack_lowering.h FieldOf): a buff's defaultLifeTime is buffs.duration, its applyType
+// buffs.stacking (the game's name as Kiln's), a skill node's costs skills.cost; a member Kiln reads only (slot, maxLevel) or
+// converts (impactValues) is not.
+void one_to_one_buffs_and_skills() {
+    const registry::Schema& sc = registry_schema();
+    std::string field, why;
+    registry::json kv;
+    check(registry_one_to_one(*g_regmap, sc, "buffs", "defaultLifeTime", registry::json{{"mul", 2}}, &field, &kv, &why) && field == "duration" &&
+              kv == registry::json{{"mul", 2}},
+          "buffs: defaultLifeTime is duration, its op as written: " + why);
+    check(registry_one_to_one(*g_regmap, sc, "buffs", "applyType", "Replace", &field, &kv, &why) && field == "stacking" && kv == "replace",
+          "applyType is stacking, the game's Replace as Kiln's replace: " + why);
+    check(!registry_one_to_one(*g_regmap, sc, "buffs", "applyType", registry::json{{"mul", 2}}, &field, &kv, &why), "an enum takes a name, not an op");
+    check(registry_one_to_one(*g_regmap, sc, "skills", "costs", 0, &field, &kv, &why) && field == "cost" && kv == 0, "skills: costs is cost: " + why);
+    const bool level = registry_one_to_one(*g_regmap, sc, "skills", "maxLevel", 3, &field, &kv, &why);
+    check(!level, "maxLevel is read only (no write back-end): not a field edit");
+    const bool configs = registry_one_to_one(*g_regmap, sc, "buffs", "impactValues", 3, &field, &kv, &why);
+    check(!configs, "impactValues is Kiln's conversion, not one to one: " + why);
+}
+
+// Review of G4 (work-69): GearStats' typed keys for a mod built for the Gate. Power and armour are formulas of the items registry
+// (dmgMod, speedMod and the level; a share and the level), so no member path GearStats writes is them one to one and they stayed
+// the code band; kiln.content's "@gear.power" / "@gear.armor.<kind>" / "@gear.socket" are the mod's edits of the Kiln fields
+// (codefront::set_field), which the registry solves into the members, and GearStats' Reset ("@gear") takes them off.
+void gear_typed_fields_of_a_gate_mod() {
+    world();
+    g_files.clear();
+    g_generations = {{"change", 1}};
+    stage({});
+    g.in->decoded.insert("items.armor.physical");  // the base holds the sword's armour (this fixture's stage() lists power only)
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &fake_bound_mod;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    const auto c = registry::formulas::constants_of({});
+    std::string why;
+    const bool power = codefront::set_field(77, "change", "items", "Sword_T2", "power", codefront::ojson(50), &why);
+    const int read = registry::formulas::power_read(at<float>(SWORD_AT + 8), at<float>(SWORD_AT + 0x0c), static_cast<int>(at<uint32_t>(SWORD_AT + 0x10)), c);
+    check(power && std::abs(read - 50) <= 1, "items.power 50 is the Gate mod's edit, solved into dmgMod: " + std::to_string(read) + " " + why);
+    const bool armor = codefront::set_field(77, "change", "items", "Sword_T2", "armor.physical", codefront::ojson(20), &why);
+    const int arm = registry::formulas::armor_read(at<float>(SWORD_AT + 0x90), static_cast<int>(at<uint32_t>(SWORD_AT + 0x10)), c);
+    check(armor && std::abs(arm - 20) <= 1, "items.armor.physical 20, solved into its share: " + std::to_string(arm) + " " + why);
+    Slot slot;
+    check(store_slot_copy(A(SWORD_AT + 8), &slot) && std::any_of(slot.layers.begin(), slot.layers.end(), [](const Layer& l) { return is_stack_seq(l.seq); }),
+          "the member's layer is in the stack band (generation 1), not the code band");
+    check(codefront::reset_fields(77, "items", "Sword_T2", {"power", "armor.physical", "socket"}) == 2 && at<float>(SWORD_AT + 8) == 1.0f &&
+              at<float>(SWORD_AT + 0x90) == 1.0f,
+          "Reset takes both edits off: the game's 1 and 1 again");
+    check(codefront::reset_fields(77, "items", "Sword_T2", {"power"}) == 0, "nothing left to take off");
+    codefront::forget(77);
+    g_generations.clear();
 }
 
 // P2: an explicit retained live change, reverted by handle, must compose over packs and never overtake code.
@@ -2278,6 +2487,10 @@ int main() {
         {"generation_one_rows_stack_above_code", generation_one_rows_stack_above_code},
         {"lazy_live_index_and_partial_base", lazy_live_index_and_partial_base},
         {"gate_definitions_binder", gate_definitions_binder},
+        {"content_front_end_for_a_gate_mod", content_front_end_for_a_gate_mod},
+        {"content_front_end_prepares_the_base_unlocked", content_front_end_prepares_the_base_unlocked},
+        {"one_to_one_buffs_and_skills", one_to_one_buffs_and_skills},
+        {"gear_typed_fields_of_a_gate_mod", gear_typed_fields_of_a_gate_mod},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},
@@ -2299,6 +2512,7 @@ int main() {
         {"drift_probe", drift_probe},
         {"drift_probe_kiln_boot_patch", drift_probe_kiln_boot_patch},
         {"later_writes_reach_the_report", later_writes_reach_the_report},
+        {"later_code_under_a_generation_one_row_reaches_the_report", later_code_under_a_generation_one_row_reaches_the_report},
         {"code_writers_are_named_in_kiln_words", code_writers_are_named_in_kiln_words},
         {"code_over_a_registry_value_is_reported", code_over_a_registry_value_is_reported},
         {"later_writes_look_a_batch_a_tick", later_writes_look_a_batch_a_tick},

@@ -730,6 +730,30 @@ public sealed unsafe class ContentEntry
         return rc == ContentNative.Ok;
     }
 
+    // Review of G4: GearStats' typed key as a Gate mod's registry edit ("@gear.<key>": kiln.content answers NOT_FOUND for every other
+    // mod, which then writes the members as before). power and armour are whole tooltip numbers; socket is on or off.
+    internal bool TryGearKey(string key, string member, double value)
+    {
+        var t = Content.Require("ContentEntry.Set");
+        var owner = Content.Owner();
+        using var p = new ContentNative.Utf8("@gear." + key);
+        var v = key == "socket"
+            ? new ContentNative.Value { Type = (uint)ContentValueType.Bool, I = value != 0 ? 1 : 0, F = value != 0 ? 1 : 0 }
+            : new ContentNative.Value { Type = (uint)ContentValueType.Int, I = (long)Math.Round(value), F = Math.Round(value) };
+        if (t->Set(owner, (uint)Kind, Id, p.Str, &v) != ContentNative.Ok) return false;
+        Content.Changed(ContentChange.Set, this, member);
+        return true;
+    }
+
+    // Review of G4: takes a Gate mod's typed gear edits of this item off ("@gear"); false for every other mod, or none.
+    internal bool TryResetGearKeys()
+    {
+        var t = Content.Require("ContentEntry.Reset");
+        var owner = Content.Owner();
+        using var p = new ContentNative.Utf8("@gear");
+        return t->Reset(owner, (uint)Kind, Id, p.Str) == ContentNative.Ok;
+    }
+
     // ---- references (kitbash) ----
 
     /// <summary>

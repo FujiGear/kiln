@@ -2542,6 +2542,10 @@ struct PlanOpt {
     bool callback = false;               // a native stage callback of mod late
     int* calls = nullptr;                // counts the callback's alter turns (G2: a kept plan serves it without calling it)
     bool old_key = true;                 // the old documents' identity is given
+    // review of G4: bigmod's code uses the registry API (its order row "registry": true), so the start reads the whole base and is
+    // keyed; without a registry user, old boot documents beside the data no longer make a whole-base start (a data-only start
+    // reads part of the base and takes no plan)
+    bool user = true;
 };
 std::string boot_text(const std::vector<stage::BootResource>& boot) {
     std::string t;
@@ -2563,7 +2567,16 @@ PlanRun plan_run(Files& files, const std::string& dir, const PlanOpt& o = {}) {
     e.prepare_live = true;  // as kiln-content.dll: the stage decodes the whole base for the live back-end
     if (o.env) o.env(e);
     stage::Runner r(std::move(e));
-    if (!o.order.empty()) r.set_order(o.order);
+    std::string order = o.order;
+    if (o.user) {
+        json rows = order.empty() ? json::array({{{"mod", "oldmod"}, {"version", "1.0.0"}}, {{"mod", "bigmod"}, {"version", "2.0.0"}},
+                                                 {{"mod", "late"}, {"version", "1.0.0"}}})
+                                  : json::parse(order);
+        for (json& row : rows)
+            if (row.value("mod", std::string()) == "bigmod") row["registry"] = true;
+        order = rows.dump();
+    }
+    if (!order.empty()) r.set_order(order);
     if (!o.queued.empty()) {
         uint32_t a = 0, b = 0;
         std::string rep;
@@ -3078,6 +3091,16 @@ void plan_cache_bypasses_what_it_cannot_key(const std::string& dir) {
               std::string(c.name) + ": the start composes and says why: " + plan_line(second));
         check(plan_files(files) == 0, std::string(c.name) + ": no plan is kept");
         check(same_part(second.report) == same_part(want.report), std::string(c.name) + ": as before");
+    }
+    {  // review of G4: data beside old boot documents with no registry user is a data-only start once the build's id table is
+       // there (the build's first start lists every registry for it): part of the base, no plan
+        Files f;
+        PlanOpt po;
+        po.user = false;
+        plan_run(f, dir, po);
+        const PlanRun s = plan_run(f, dir, po);
+        check(s.bypass && !s.hit && plan_line(s).find("read only part of the game data") != std::string::npos,
+              "no registry user beside old documents: a data-only start, it composes and says why: " + plan_line(s));
     }
     // a start whose base the stage could not read has no plan to key
     Files files;

@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: MIT
+// The registry's boot back-end (registry/boot_bridge.cpp write, lane G4), on the host with ASan/UBSan, over synthetic resources:
+//   - array entries (entries kind array: one element of a resource's list is one entry, G11's materials): a restart field of
+//     element 1 is written in element 1 only, through its element in the copy; an array entry whose element the stage did not
+//     hand over is refused, never written at the list's root; a single entry's field is written as before, byte for byte;
+//     the lab proof samples an array entry's boot field (registry/proof.cpp boot_sample) on its element; a kept plan keeps
+//     each array entry's element (plan_cache.h Plan::elements).
+#include <cstdio>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "../gamedata.h"
+#include "../registry/boot_hooks.h"
+#include "../registry/plan_cache.h"
+#include "../registry/proof.h"
+#include "../registry/stage.h"
+
+namespace kc::gd {
+std::map<std::string, const TType*>& named();  // registry_model_fakes.cpp: the build's types, by name
+}
+
+namespace {
+using namespace kc::registry;
+namespace plan = kc::registry::plan_cache;
+int checks = 0, failures = 0;
+void check(bool ok, const std::string& what) {
+    ++checks;
+    if (!ok) {
+        ++failures;
+        std::printf("FAIL %s\n", what.c_str());
+    }
+}
+
+// ---- keen::TerraformingEfficiencyRegistryResource (synthetic): {buildingConfigs BlobArray<BuildingMaterialConfig> +0,
+// terrainConfigs BlobArray<TerrainMaterialConfig> +8}; a config {material {value u8} +0, hardness enum u8 +1, healthPoints u32 +4}
+const char* kTerra = "keen::TerraformingEfficiencyRegistryResource";
+void terra_types() {
+    using namespace kc::gd;
+    static TType u8, u32, mat, hard, cfg, arr, tcfg, tarr, res;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    mat.name = "keen::BuildingMaterial", mat.brief = "BuildingMaterial", mat.kind = K_STRUCT, mat.size = 1, mat.fields = {{"value", rec(u8), 0}};
+    hard.name = "keen::Hardness", hard.brief = "Hardness", hard.kind = K_ENUM, hard.size = 1, hard.inner_rec = rec(u8);
+    hard.en = std::make_shared<kc::EnumInfo>();
+    hard.en->values = {{"Soft", 0}, {"Medium", 1}, {"Hard", 2}};
+    cfg.name = "keen::BuildingMaterialConfig", cfg.brief = "BuildingMaterialConfig", cfg.kind = K_STRUCT, cfg.size = 8;
+    cfg.fields = {{"buildingMaterial", rec(mat), 0}, {"hardness", rec(hard), 1}, {"healthPoints", rec(u32), 4}};
+    arr.name = arr.brief = "keen::BlobArray<keen::BuildingMaterialConfig>", arr.kind = K_BLOBARRAY, arr.size = 8, arr.inner_rec = rec(cfg);
+    tcfg.name = "keen::TerrainMaterialConfig", tcfg.brief = "TerrainMaterialConfig", tcfg.kind = K_STRUCT, tcfg.size = 8;
+    tcfg.fields = {{"terrainMaterial", rec(mat), 0}, {"healthPoints", rec(u32), 4}};
+    tarr.name = tarr.brief = "keen::BlobArray<keen::TerrainMaterialConfig>", tarr.kind = K_BLOBARRAY, tarr.size = 8, tarr.inner_rec = rec(tcfg);
+    res.name = kTerra, res.brief = "TerraformingEfficiencyRegistryResource", res.kind = K_STRUCT, res.size = 16;
+    res.fields = {{"buildingConfigs", rec(arr), 0}, {"terrainConfigs", rec(tarr), 8}};
+    named()[res.name] = &res;
+}
+// the resource's bytes: the header, two building configs at 16 (materials 2 and 5), one terrain config at 32 (material 7)
+std::vector<uint8_t> terra_bytes() {
+    std::vector<uint8_t> b(48, 0);
+    auto u32 = [&](size_t at, uint32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    auto s32 = [&](size_t at, int32_t v) { std::memcpy(b.data() + at, &v, 4); };
+    s32(0, 16), u32(4, 2);   // buildingConfigs: 16 bytes on, 2 elements
+    s32(8, 24), u32(12, 1);  // terrainConfigs: at 32
+    b[16] = 2, b[17] = 1, u32(20, 100);  // building 2: Medium, 100 hp
+    b[24] = 5, b[25] = 2, u32(28, 300);  // building 5: Hard, 300 hp
+    b[32] = 7, u32(36, 50);              // terrain 7: 50 hp
+    return b;
+}
+uint32_t u32_at(const std::vector<uint8_t>& b, size_t at) {
+    uint32_t v = 0;
+    std::memcpy(&v, b.data() + at, 4);
+    return v;
+}
+
+map::RegistryMap materials(const char* registry, const char* array) {
+    map::RegistryMap m;
+    m.registry = registry;
+    m.entries.kind = map::EntryKind::Array;
+    m.entries.resource_type = kTerra;
+    m.entries.array = array;
+    map::Row hp;
+    hp.field = "healthPoints", hp.paths = {"healthPoints"}, hp.conv = "int", hp.read = map::Read::Restart, hp.backend = map::Backend::Boot;
+    m.rows[hp.field] = hp;
+    map::Row hard;
+    hard.field = "hardness", hard.paths = {"hardness"}, hard.conv = "enum", hard.read = map::Read::Restart, hard.backend = map::Backend::Boot;
+    hard.values = {{"soft", "Soft"}, {"medium", "Medium"}, {"hard", "Hard"}};
+    m.rows[hard.field] = hard;
+    return m;
+}
+RegistrySpec materials_spec(const char* registry) {
+    RegistrySpec rs;
+    rs.name = registry;
+    FieldSpec hp;
+    hp.name = "healthPoints", hp.type = FieldType::Int, hp.min = 0, hp.max = 1000000, hp.applies = Applies::Restart, hp.ops = FieldOps::Number;
+    rs.fields[hp.name] = hp;
+    FieldSpec hard;
+    hard.name = "hardness", hard.type = FieldType::Enum, hard.enum_values = {"soft", "medium", "hard"}, hard.applies = Applies::Restart, hard.ops = FieldOps::Set;
+    rs.fields[hard.name] = hard;
+    return rs;
+}
+ChainRow set_row(const Value& v) {
+    ChainRow c;
+    c.kind = WriterKind::Registry;
+    c.mod = c.who = "materials-mod";
+    c.source = "content/m.json";
+    c.op.set = true;
+    c.op.value = v;
+    return c;
+}
+
+void array_entries() {
+    terra_types();
+    const map::RegistryMap reg = materials("materials", "buildingConfigs");
+    const RegistrySpec rs = materials_spec("materials");
+    KilnAssetKey key{};
+    key.guid[0] = 0x7e;
+    const std::vector<uint8_t> base = terra_bytes();
+    // element 1 (building material 5): 300 hp -> 450, Hard -> Soft; element 0 and the terrain list untouched
+    {
+        stage::BootResource rb;
+        rb.key = key, rb.type = kTerra;
+        rb.fields.push_back({FieldRef{"materials", "game:building_00000005", "healthPoints"}, &reg, &reg.rows.at("healthPoints"),
+                             rs.fields.at("healthPoints"), {set_row(Value::integer(450))}, 1});
+        rb.fields.push_back({FieldRef{"materials", "game:building_00000005", "hardness"}, &reg, &reg.rows.at("hardness"), rs.fields.at("hardness"),
+                             {set_row(Value::text("soft"))}, 1});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        const size_t n = boothook::write(key, kTerra, &copy, rb, &out, &notes);
+        check(out.size() == 2 && out[0].ok && out[1].ok, "array entry: both of element 1's fields written (" + (out.empty() ? "" : out[0].why) + ")");
+        check(n == 2 && u32_at(copy, 28) == 450 && copy[25] == 0, "array entry: element 1 holds 450 hp and Soft");
+        std::vector<uint8_t> expect = base;
+        const uint32_t hp = 450;
+        std::memcpy(expect.data() + 28, &hp, 4);
+        expect[25] = 0;
+        check(copy == expect, "array entry: no other byte changed (element 0, the headers, the terrain list)");
+        check(u32_at(copy, 20) == 100 && copy[17] == 1 && u32_at(copy, 36) == 50, "array entry: element 0 and the terrain config keep their values");
+    }
+    // the same row on element 0, and a terrain entry of the other array of the same resource
+    {
+        const map::RegistryMap treg = materials("terrainMaterials", "terrainConfigs");
+        const RegistrySpec trs = materials_spec("terrainMaterials");
+        stage::BootResource rb;
+        rb.key = key, rb.type = kTerra;
+        rb.fields.push_back({FieldRef{"materials", "game:building_00000002", "healthPoints"}, &reg, &reg.rows.at("healthPoints"),
+                             rs.fields.at("healthPoints"), {set_row(Value::integer(101))}, 0});
+        rb.fields.push_back({FieldRef{"terrainMaterials", "game:terrain_00000007", "healthPoints"}, &treg, &treg.rows.at("healthPoints"),
+                             trs.fields.at("healthPoints"), {set_row(Value::integer(51))}, 0});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        boothook::write(key, kTerra, &copy, rb, &out, &notes);
+        check(out.size() == 2 && out[0].ok && out[1].ok && u32_at(copy, 20) == 101 && u32_at(copy, 28) == 300 && u32_at(copy, 36) == 51,
+              "array entries of two lists of one resource: each written in its own list's element");
+    }
+    // an array entry without its element is refused, nothing written (never the list's root, never element 0 by default)
+    {
+        stage::BootResource rb;
+        rb.key = key, rb.type = kTerra;
+        rb.fields.push_back({FieldRef{"materials", "game:building_00000005", "healthPoints"}, &reg, &reg.rows.at("healthPoints"),
+                             rs.fields.at("healthPoints"), {set_row(Value::integer(450))}});
+        std::vector<uint8_t> copy = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        const size_t n = boothook::write(key, kTerra, &copy, rb, &out, &notes);
+        check(n == 0 && out.size() == 1 && !out[0].ok && out[0].why.find("place in its resource's list is not known") != std::string::npos && copy == base,
+              "array entry without its element: refused with the reason, the copy as it was");
+    }
+    // the lab proof samples an array entry's boot field on its element: read 300, the probe written there and read back
+    {
+        const json s = proof::boot_sample(reg, rs, "healthPoints", "game:building_00000005", key, kTerra, base, 1);
+        check(s.is_object() && s.value("read", json()) == 300 && s.contains("probe") && s["readBack"] == s["probe"] && s.value("reverted", false),
+              "proof: element 1's healthPoints sampled (read 300, probe read back): " + s.dump());
+        check(s.is_object() && s["rawBefore"] == json::array({300}), "proof: its raw member is element 1's: " + (s.is_object() ? s["rawBefore"].dump() : ""));
+    }
+    // a kept plan keeps an array entry's element (a hit has no model to ask), and a plan without one reads as before
+    {
+        plan::Plan p;
+        p.places["materials|game:building_00000005"] = {"7e000000000000000000000000000000/00000000/0", kTerra};
+        p.elements["materials|game:building_00000005"] = 1;
+        const json j = plan::plan_json(p);
+        plan::Plan back;
+        std::string why;
+        check(plan::plan_in(j, Schema{}, &back, &why) && back.elements.size() == 1 && back.elements.at("materials|game:building_00000005") == 1,
+              "plan cache: the element comes back (" + why + ")");
+        plan::Plan none;
+        none.places = p.places;
+        const json k = plan::plan_json(none);
+        check(!k.contains("elements"), "plan cache: a plan without array entries has no elements member (its text as before)");
+    }
+}
+
+// a single entry's field (a resource's own paths) is written as before: the boot back-end's bytes do not move
+void single_unchanged() {
+    using namespace kc::gd;
+    static TType u32, bal;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    bal.name = "test::Single", bal.brief = "Single", bal.kind = K_STRUCT, bal.size = 8;
+    bal.fields = {{"playerLevelCap", reinterpret_cast<uintptr_t>(&u32), 0}, {"skillPointsPerLevel", reinterpret_cast<uintptr_t>(&u32), 4}};
+    named()[bal.name] = &bal;
+    map::RegistryMap reg;
+    reg.registry = "single";
+    reg.entries.kind = map::EntryKind::Single;
+    reg.entries.resource_type = "test::Single";
+    map::Row cap;
+    cap.field = "levelCap", cap.paths = {"playerLevelCap"}, cap.conv = "int", cap.read = map::Read::Restart, cap.backend = map::Backend::Boot;
+    reg.rows[cap.field] = cap;
+    FieldSpec f;
+    f.name = "levelCap", f.type = FieldType::Int, f.min = 1, f.max = 1000, f.applies = Applies::Restart;
+    std::vector<uint8_t> base(8, 0);
+    base[0] = 50, base[4] = 3;
+    stage::BootResource rb;
+    rb.type = "test::Single";
+    rb.fields.push_back({FieldRef{"single", "game:single", "levelCap"}, &reg, &reg.rows.at("levelCap"), f, {set_row(Value::integer(60))}});
+    std::vector<uint8_t> copy = base;
+    std::vector<stage::BootOutcome> out;
+    std::vector<std::string> notes;
+    boothook::write(rb.key, rb.type, &copy, rb, &out, &notes);
+    std::vector<uint8_t> expect = base;
+    expect[0] = 60;
+    check(out.size() == 1 && out[0].ok && copy == expect, "a single entry's field: written at the resource's own path, nothing else");
+}
+}  // namespace
+
+int main() {
+    try {
+        array_entries();
+        single_unchanged();
+    } catch (const std::exception& e) {
+        std::printf("FAIL exception: %s\n", e.what());
+        ++failures;
+    }
+    std::printf("boot-writers: %d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}

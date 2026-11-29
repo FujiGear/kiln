@@ -219,5 +219,20 @@ extern uint64_t (*g_registry_now_ms)();
 extern bool (*g_registry_stack_guard)(std::string* why);
 // The owner of the registry's layers (created on first use).
 KilnOwner registry_owner();
+// G4 (the Gate's Content front-ends, code_frontend.h): the Kiln field a member path of an entry of registry is one to one on this
+// build (a regmap row of that one path, mapped, a plain number, bool or time, or an enum whose names Kiln gives: value converted
+// to Kiln's name), with value in Kiln's words (null: the field alone). false + *why: none (no row, a value Kiln converts,
+// read-only, not proven). Read only; any thread (it takes the store's lock).
+bool registry_live_content_field(const std::string& registry, const std::string& path, const registry::json& value, std::string* field,
+                                 registry::json* kiln_value, std::string* why);
+// The same over a regmap and schema given (review of G4: the data packs' buffs and skills sections, lowered at the stage and at each
+// world's packs over the stage's regmap). Pure: no lock, no state.
+bool registry_one_to_one(const registry::map::RegMap& rm, const registry::Schema& schema, const std::string& registry, const std::string& path,
+                         const registry::json& value, std::string* field, registry::json* kiln_value, std::string* why);
+// G4: a mod's generation as this start composes it (RegistryLive::generations; 0 before the stage handed over).
+uint8_t registry_live_generation(const std::string& mod);
+// Review of G4: the live back-end's base, prepared now when it waits for a first use (a start no registry user made eager). Call it
+// without the store's lock (review4 NS1: the first-use decode reads for seconds and must not hold it). false: no base (kiln.log).
+bool registry_live_ensure_base();
 
 }  // namespace kc
