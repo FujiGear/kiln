@@ -4579,7 +4579,8 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
     // game data on the job threads some 13,000 times a second; one lock per read made those threads queue on it. The strict
     // budget keeps the lock per read (it refuses the read past the budget). What a thread has not settled yet (the reads of
     // its current owner and step, at most kReadBatch) is missing from the owner's count until it does, and is lost if the
-    // thread ends first.
+    // thread ends first. Only a read that answers is counted (Codex R2-01): one the copy refused (the memory changed since its
+    // class was asked) spends no budget, soft or strict.
     struct ReadBatch {
         uint64_t gate = 0, step = 0, revokes = 0;
         KilnOwner owner = 0;
@@ -4591,20 +4592,23 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
     const bool soft = !impl_->cfg.frame_hard;
     if (soft && batch.gate == impl_->id && batch.owner == owner && batch.world == wk && batch.step == step && batch.reads < kReadBatch &&
         batch.revokes == impl_->revokes.load(std::memory_order_acquire)) {
-        ++batch.reads;
-        return rb.read(rb.user, a, out, len);
+        const KilnResult rc = rb.read(rb.user, a, out, len);
+        if (rc == KILN_OK) ++batch.reads;
+        return rc;
     }
+    bool charged = false;  // strict: counted in the owner's step `charged_step` (given back if the copy refuses the read)
+    uint64_t charged_step = 0;
     {
         std::lock_guard l(impl_->omu);
         // the batch this thread began (its Gate's: a batch of another Gate is dropped, its Gate may be gone), settled into its
-        // owner's step count with the reads past the budget
+        // owner's step count with the reads past the budget (0 reads: a batch begins, the owner's count moves to its step)
         auto settle = [&](Impl::OwnerRec& o, uint32_t w, uint64_t at, uint64_t reads) {
-            if (!reads) return;
             if (o.frame_step[w] != at) {
                 // a step that is over (another one began, or another world): its reads no longer count
                 if (at != impl_->worlds[w].step.load(std::memory_order_relaxed)) return;
                 o.frame_step[w] = at, o.frame_reads[w] = 0;
             }
+            if (!reads) return;
             const uint64_t before = o.frame_reads[w], after = before + reads, budget = impl_->cfg.frame_reads;
             o.frame_reads[w] = after;
             if (after > budget) o.frame_over += after - std::max(before, budget);
@@ -4622,13 +4626,22 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
                 ++o->frame_over;
                 return KILN_ERR_UNAVAILABLE;
             }
+            charged = true, charged_step = o->frame_step[wk];
         } else {
-            settle(*o, wk, step, 1);
+            settle(*o, wk, step, 0);
             batch.gate = impl_->id, batch.owner = owner, batch.world = wk, batch.step = step;
             batch.revokes = impl_->revokes.load(std::memory_order_acquire);
         }
     }
-    return rb.read(rb.user, a, out, len);
+    const KilnResult rc = rb.read(rb.user, a, out, len);
+    if (rc == KILN_OK) {
+        if (soft) ++batch.reads;  // this read begins the batch
+    } else if (charged) {
+        std::lock_guard l(impl_->omu);
+        Impl::OwnerRec* o = impl_->owner_locked(owner);
+        if (o && o->frame_step[wk] == charged_step && o->frame_reads[wk]) --o->frame_reads[wk];
+    }
+    return rc;
 }
 
 // Reads a Kiln service made for an owner outside a lease (kiln.queries): the same per-owner step count as a lease's reads

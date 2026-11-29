@@ -12,7 +12,8 @@
 //  - write_owned: a generation-0 owner's lands now, recorded and reverted at its removal (compare-before-write); a
 //    generation-1 owner's is the Gate's RAW_WRITE (queued off the world thread, at once on it, refused for game code);
 //  - the old read is a guarded copy as before, counted per module; read_owned is a Gate raw view (classified, budgeted,
-//    REVOKED for a gone owner);
+//    REVOKED for a gone owner); pages that turn guarded, no-access or decommitted after a read saw them are refused on the
+//    next read, PAGE_GUARD kept and the destination untouched, across a page boundary too (Codex R2-01);
 //  - patch is the owner's raw patch, closed by unpatch ("unpatched") and revoke_owner ("restored"); a RAW_PATCH through
 //    kiln.gate is restored when its owner retires;
 //  - "sym:" refs through sigdb; KilnApi's advanced members counted per module in hooks.json "nativeTier";
@@ -526,6 +527,44 @@ void test_owned(const Mod&) {
     VirtualFree(page, 0, MEM_RELEASE);
 }
 
+// Codex R2-01: read_owned asks about the pages it reads at every read (nothing remembered between reads)
+void test_read_changes() {
+    auto* two = static_cast<uint8_t*>(VirtualAlloc(nullptr, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    const auto p = reinterpret_cast<uintptr_t>(two);
+    std::memset(two, 0x5a, 8192);
+    const KilnOwner o = kiln::reg::owner_create("mod:reader");
+    constexpr uint64_t kAsWas = 0xeeeeeeeeeeeeeeeeull, kData = 0x5a5a5a5a5a5a5a5aull;
+    uint64_t v = 0;
+    auto read = [&](uintptr_t a) {
+        v = kAsWas;
+        return H->read_owned(o, a, &v, 8);
+    };
+    auto guarded = [](uintptr_t a) {
+        MEMORY_BASIC_INFORMATION m{};
+        return VirtualQuery(reinterpret_cast<const void*>(a), &m, sizeof m) && (m.Protect & PAGE_GUARD);
+    };
+    DWORD was = 0;
+    check(read(p + 8) == KILN_OK && v == kData, "read_owned of fresh data");
+    VirtualProtect(two, 4096, PAGE_READWRITE | PAGE_GUARD, &was);
+    check(read(p + 8) == KILN_ERR_NOT_FOUND && read(p + 8) == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(p),
+          "...a guard page since: refused twice, PAGE_GUARD kept, nothing copied");
+    VirtualProtect(two, 4096, PAGE_READWRITE, &was);
+    check(read(p + 8) == KILN_OK && v == kData, "...readable again: reads");
+    VirtualProtect(two, 4096, PAGE_NOACCESS, &was);
+    check(read(p + 8) == KILN_ERR_NOT_FOUND && v == kAsWas, "...no-access since: refused, nothing copied");
+    VirtualProtect(two, 4096, PAGE_READWRITE, &was);
+    check(read(p + 4092) == KILN_OK && v == kData, "a read across two pages");
+    VirtualFree(two + 4096, 4096, MEM_DECOMMIT);
+    check(read(p + 4092) == KILN_ERR_NOT_FOUND && v == kAsWas, "...its second page decommitted since: refused, nothing copied");
+    VirtualAlloc(two + 4096, 4096, MEM_COMMIT, PAGE_READWRITE);
+    std::memset(two + 4096, 0x5a, 4096);
+    check(read(p + 4092) == KILN_OK && v == kData, "...committed again: reads");
+    VirtualProtect(two + 4096, 4096, PAGE_READWRITE | PAGE_GUARD, &was);
+    check(read(p + 4092) == KILN_ERR_NOT_FOUND && v == kAsWas && guarded(p + 4096),
+          "...its second page a guard page since: refused, nothing copied, PAGE_GUARD kept");
+    VirtualFree(two, 0, MEM_RELEASE);
+}
+
 void test_patches(const Mod& mod) {
     auto* code = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READ));
     const auto p = reinterpret_cast<uintptr_t>(code);
@@ -706,6 +745,7 @@ int main() {
     test_classification(mod, own);
     test_old_members(mod, own, plug);
     test_owned(mod);
+    test_read_changes();
     test_noted();
     test_patches(mod);
     test_views_report(mod);

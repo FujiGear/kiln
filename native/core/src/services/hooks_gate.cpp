@@ -55,7 +55,7 @@
 #include "gate_host.h"
 #include "hooks_internal.h"
 #include "hooks_modules.h"
-#include "region_memo.h"
+#include "raw_read_path.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_hooks.h"
 
@@ -197,12 +197,6 @@ bool module_at(uintptr_t a, Module* out) {
     return true;
 }
 
-// The read path's region memo (region_memo.h, fix-step-perf): set while read_owned classifies its address on this thread
-// (t_read below), so game data it reads again within the memo's keep time is classified without a VirtualQuery. Writes,
-// patches and the Gate's own classification keep asking every time.
-thread_local int t_reading = 0;
-thread_local RegionMemo<16> t_regions;
-
 // the class of the region holding `a` (not the exe's, not a cached module's) from one VirtualQuery: [*lo, *hi) its region
 uint32_t classify_queried(uintptr_t a, uintptr_t* lo, uintptr_t* hi) {
     MEMORY_BASIC_INFORMATION mbi{};
@@ -233,40 +227,14 @@ uint32_t classify_one(uintptr_t a, uintptr_t* end) {
     uintptr_t lo = 0, hi = 0;
     bool kiln = false;
     if (cached_module(a, &lo, &hi, &kiln)) return *end = hi, kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
-    // one VirtualQuery (before fix-step-perf: two, module_at's and this one's), none for game data the read path saw lately
-    return classify_remembered(t_reading ? &t_regions : nullptr, a, t_reading ? GetTickCount64() : 0, end, KILN_GATE_RAW_GAME_DATA,
-                               classify_queried);
-}
-
-// the most restrictive class first
-int restrictiveness(uint32_t c) {
-    switch (c) {
-    case KILN_GATE_RAW_UNMAPPED: return 6;
-    case KILN_GATE_RAW_KILN_IMAGE: return 5;
-    case KILN_GATE_RAW_OTHER_IMAGE: return 4;
-    case KILN_GATE_RAW_GAME_CODE: return 3;
-    case KILN_GATE_RAW_GAME_RDATA: return 2;
-    case KILN_GATE_RAW_GAME_DATA: return 1;
-    default: return 7;
-    }
+    // one VirtualQuery at the time of the call (before fix-step-perf: two, module_at's and this one's). Codex R2-01: never
+    // remembered between reads (raw_read_path.h): the page may be a guard page, no-access or decommitted by the next read
+    return classify_now(a, end, classify_queried);
 }
 
 }  // namespace
 
-uint32_t raw_classify(uintptr_t a, size_t n) {
-    if (!a || !n || a + n < a) return KILN_GATE_RAW_UNMAPPED;
-    uint32_t worst = KILN_GATE_RAW_GAME_DATA;
-    bool first = true;
-    for (uintptr_t cur = a, stop = a + n; cur < stop;) {
-        uintptr_t end = 0;
-        const uint32_t c = classify_one(cur, &end);
-        if (first || restrictiveness(c) > restrictiveness(worst)) worst = c;
-        first = false;
-        if (c == KILN_GATE_RAW_UNMAPPED) break;
-        cur = end;
-    }
-    return worst;
-}
+uint32_t raw_classify(uintptr_t a, size_t n) { return classify_span(a, n, classify_one); }
 
 // "sym:<name>[+|-<offset>]:<bytes>" -> address and length
 bool raw_symbol_ref(std::string_view ref, uintptr_t* address, size_t* n) {
@@ -306,8 +274,9 @@ KilnResult KILN_CALL b_resolve(void*, KilnStr ref, uintptr_t* a, size_t* n) {
     if (!ref.ptr || !a || !n) return KILN_ERR_INVALID_ARGUMENT;
     return raw_symbol_ref(std::string_view(ref.ptr, ref.len), a, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
+// guarded, and the destination left as it was unless every byte was read (Codex R2-01: memory that changed since its class)
 KilnResult KILN_CALL b_read(void*, uintptr_t a, void* out, size_t n) {
-    return out && n && copy_bytes(out, a, n) ? KILN_OK : KILN_ERR_UNAVAILABLE;
+    return out && n && copy_whole(out, a, n, copy_bytes) ? KILN_OK : KILN_ERR_UNAVAILABLE;
 }
 KilnResult KILN_CALL b_write(void*, uintptr_t a, const void* bytes, size_t n) { return write_bytes(a, bytes, n, 0); }
 KilnResult KILN_CALL b_patch(void*, KilnOwner owner, uintptr_t a, const void* bytes, size_t n, KilnHandle* out) {
@@ -468,11 +437,6 @@ KilnResult t_read(const void* ra, KilnOwner owner, uintptr_t a, void* dst, size_
     if (n > kViewMax) return KILN_ERR_INVALID_ARGUMENT;
     if (!gate_ready()) return copy_bytes(dst, a, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
     owner_caller(owner).reads.fetch_add(1, std::memory_order_relaxed);
-    // raw_read classifies `a` through this file's back-end on this thread: the read path's region memo answers it
-    struct Reading {
-        Reading() { ++t_reading; }
-        ~Reading() { --t_reading; }
-    } reading;
     const KilnResult rc = gate::table()->raw_read(owner, KilnStr{nullptr, 0}, a, dst, n);
     return rc == KILN_OK ? KILN_OK : rc == KILN_ERR_REVOKED ? KILN_ERR_REVOKED : KILN_ERR_NOT_FOUND;
 }
