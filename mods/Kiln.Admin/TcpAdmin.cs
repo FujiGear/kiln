@@ -733,17 +733,21 @@ internal sealed class TcpAdmin : IDisposable
     /// <summary>Some connection is subscribed to this data topic (tick thread: the op module builds its data only then).</summary>
     public bool Wants(string topic) => Array.IndexOf(_wantsData, topic) >= 0;
 
+    // Reader threads of two connections may run this at once: the write stays under the lock, so the last one to
+    // run (which started after both changes) is the one whose answer stays.
     private void UpdateWantsData()
     {
         var set = new HashSet<string>(StringComparer.Ordinal);
         lock (_conns)
+        {
             foreach (var c in _conns)
             {
                 if (c.Closed) continue;
                 lock (c.Lock)
                     foreach (var k in c.SubData.Keys) set.Add(k);
             }
-        _wantsData = [.. set];
+            _wantsData = [.. set];
+        }
     }
 
     /// <summary>One push of a data topic (its JSON text, serialized once) to every subscriber.</summary>
