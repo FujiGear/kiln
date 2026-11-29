@@ -219,7 +219,8 @@ internal static unsafe class RegistryReads
             return Unavailable;
         }
         var rc = Read(b, registry, id, field, out value, out reason);
-        if (rc is Ok or NotFound) _prepared = true;
+        // only a value proves the registry's values were prepared (a field the view does not have is refused before that)
+        if (rc == Ok) _prepared = true;
         return rc;
     }
 
@@ -425,7 +426,7 @@ internal static unsafe class RegistryReads
                 // any mapped field of the one-entry registry: the first resolved read prepares the registry's values (it
                 // waits for a preparation kiln.content's worker already runs, and takes its base)
                 var rc = Read(b, "balance", "game:balance", "levelCap", out _, out var why);
-                if (rc is Ok or NotFound)
+                if (rc == Ok)
                 {
                     _prepared = true;
                     return;
