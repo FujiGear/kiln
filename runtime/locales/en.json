@@ -14,6 +14,39 @@
   "language": {
     "name": "English"
   },
+  "server_windows": {
+    "switch_all": "Server windows",
+    "switch_here": "On this server",
+    "off_all": "Server windows are off. Turn them on above to see what the servers you join offer.",
+    "none_server": "No server windows here: you are not on a server, or the server has no Kiln 0.2.0-dev.31.33 or later.",
+    "off_here": "Server windows are off for this server. Turn them on above to see what it offers.",
+    "no_masked": "This game's Kiln cannot draw server windows (its kiln-ui.dll has no masked fields). Update Kiln.",
+    "none_offered": "This server offers you no windows.",
+    "pick": "Pick a window above to open it.",
+    "opening": "Opening...",
+    "open_again": "Open again",
+    "never_password": "Never type your Steam, Discord or game password here.",
+    "sending": "Sending...",
+    "confirm_yes": "Yes",
+    "confirm_no": "No",
+    "not_sent": "Not sent: {why}",
+    "show": "Show",
+    "hide": "Hide",
+    "open_browser": "Open in browser",
+    "copy": "Copy",
+    "copied": "Copied.",
+    "copy_failed": "Could not copy the link."
+  },
+  "link": {
+    "prompt": {
+      "window": "Open a link",
+      "title": "Open this link in your browser?",
+      "check": "Only open links you expect. Check the site's name above.",
+      "open": "Open",
+      "copy": "Copy",
+      "cancel": "Cancel"
+    }
+  },
   "menu": {
     "title": "Mod Manager",
     "game_title": "MODS",
@@ -25,7 +58,8 @@
       "network": "Network",
       "keys": "Keys",
       "overlay": "Overlay",
-      "graphics": "Graphics"
+      "graphics": "Graphics",
+      "server": "Server"
     },
     "shroudlink": {
       "open": "shroudlink menus",

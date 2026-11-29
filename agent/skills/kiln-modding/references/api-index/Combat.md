@@ -283,6 +283,26 @@ enum: Pending, Applied, Dropped
 - `Target { get; } -> EntityId` — The entity whose health changes (a creature, not its weakspot).
 - `WeaponCategory { get; } -> byte` — The engine's weapon category of the hit, as the raw number the game uses.
 
+## PlayerHostility `0.2.30` — Which players' attacks can hit which players.
+- `static Available { get; } -> bool` — The wraps are in (capability `combat.pvp`).
+- `static Clear() -> void` — Withdraws every group and pair of this mod.
+- `static ClearGroup(EntityId player) -> void` — Takes a player out of this mod's group (as `SetGroup(player, 0)`).
+- `static GroupOf(EntityId player) -> int` — This mod's group of the player; 0 = none.
+- `static IsHostile(EntityId attacker, EntityId target) -> bool` — The effective answer for an attacker's root player and a target player (any mod).
+- `const MaxGroup = 4095 -> int` — The highest group number.
+- `static SetGroup(EntityId player, int group) -> void` — Puts a player in one of this mod's groups (1..`PlayerHostility.MaxGroup`), until the player leaves, the mod clears...
+- `static SetHostile(int groupA, int groupB, bool hostile = true) -> void` — Declares (or withdraws) that players of `groupA` and `groupB` can hit each other (symmetric).
+- `static Status { get; } -> PlayerHostilityStatus` — Which parts work here, each false one with its reason.
+
+## PlayerHostilityStatus `0.2.30` — Which parts of `PlayerHostility` work here (capabilities `combat.pvp`, `combat.pvp.masks`).
+- `PlayerHostilityStatus(bool Natives, bool Masks, bool AreaQueries, int HostilePairs, ulong HitsMade, string? Reason)`
+- `AreaQueries { get; init; } -> bool` — The faction-mask range queries are wrapped (false in 0.2.30: deferred, with the reason).
+- `HitsMade { get; init; } -> ulong` — Answers the wraps changed to "enemy" since start.
+- `HostilePairs { get; init; } -> int` — Group pairs declared now, all mods.
+- `Masks { get; init; } -> bool` — filterFaction and hasFaction are wrapped.
+- `Natives { get; init; } -> bool` — isEnemy, isFriend and filterFriends are wrapped (direct hits).
+- `Reason { get; init; } -> string?` — Why a part is off, or null.
+
 ## PlayerRespawnEvent — A dead player is alive again (Forge: PlayerRespawnEvent): respawned at a flame altar / bed or revived by another player.
 - `Health { get; } -> int` — The player's health after the respawn.
 - `HealthMax { get; } -> int` — The player's maximum health.

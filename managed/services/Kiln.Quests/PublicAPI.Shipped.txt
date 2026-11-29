@@ -681,6 +681,8 @@ Kiln.NativeComputed.Mod.init -> void
 Kiln.NativeComputed.NativeComputed(string! Mod, uint Id, string! Kind, string! Target, string! Node, int Index, uint Gate, uint Heard) -> void
 Kiln.NativeComputed.Node.get -> string!
 Kiln.NativeComputed.Node.init -> void
+Kiln.NativeComputed.Npc.get -> string!
+Kiln.NativeComputed.Npc.init -> void
 Kiln.NativeComputed.Target.get -> string!
 Kiln.NativeComputed.Target.init -> void
 Kiln.NativeIds
@@ -936,6 +938,9 @@ Kiln.QuestActionContext.ModId.get -> string!
 Kiln.QuestActionContext.ModId.init -> void
 Kiln.QuestActionContext.Npc.get -> Kiln.EntityId
 Kiln.QuestActionContext.Npc.init -> void
+Kiln.QuestActionContext.NpcId.get -> uint
+Kiln.QuestActionContext.NpcTemplate.get -> System.Guid
+Kiln.QuestActionContext.NpcTemplate.init -> void
 Kiln.QuestActionContext.Player.get -> Kiln.Player?
 Kiln.QuestActionContext.Quest.get -> Kiln.QuestDefinition?
 Kiln.QuestActionContext.Quest.init -> void
@@ -1007,6 +1012,9 @@ Kiln.QuestContext.ModId.get -> string!
 Kiln.QuestContext.ModId.init -> void
 Kiln.QuestContext.Npc.get -> Kiln.EntityId
 Kiln.QuestContext.Npc.init -> void
+Kiln.QuestContext.NpcId.get -> uint
+Kiln.QuestContext.NpcTemplate.get -> System.Guid
+Kiln.QuestContext.NpcTemplate.init -> void
 Kiln.QuestContext.Player.get -> Kiln.Player?
 Kiln.QuestContext.Quest.get -> Kiln.QuestDefinition?
 Kiln.QuestContext.Quest.init -> void
@@ -1671,6 +1679,7 @@ Kiln.WorldProgressStatus.WorldProgressStatus(bool Knowledge, bool World, bool Se
 [KILNX001]static Kiln.QuestInput.Talk(Kiln.QuestHolder h, string! npc, uint line = 0, string? node = null, string? modId = null) -> void
 const Kiln.NativeQuests.RosterPage = 64 -> int
 const Kiln.Survivors.AssignCapability = "survivors.assign" -> string!
+const Kiln.Survivors.MaxBedSearch = 16 -> double
 const Kiln.Survivors.ReadCapability = "survivors.read" -> string!
 const Kiln.Survivors.RecruitCapability = "survivors.recruit" -> string!
 const Kiln.Survivors.SummonCapability = "survivors.summon" -> string!
@@ -2083,6 +2092,7 @@ static Kiln.Survivors.AssignBed(Kiln.SurvivorId id, Kiln.EntityId bed, Kiln.Surv
 static Kiln.Survivors.BaseAt(Kiln.WorldPosition position) -> System.Guid?
 static Kiln.Survivors.BedOccupant(Kiln.EntityId bed) -> Kiln.SurvivorId?
 static Kiln.Survivors.Find(Kiln.SurvivorId id) -> Kiln.SurvivorInfo?
+static Kiln.Survivors.FindBedAt(Kiln.WorldPosition position, double radius = 0.5) -> Kiln.EntityId?
 static Kiln.Survivors.List() -> System.Collections.Generic.IReadOnlyList<Kiln.SurvivorInfo!>!
 static Kiln.Survivors.Of(Kiln.EntityId npc) -> Kiln.SurvivorInfo?
 static Kiln.Survivors.RecruitWorld(Kiln.SurvivorId id, Kiln.SurvivorRecruitOptions? options = null) -> System.Threading.Tasks.Task<Kiln.SurvivorResult!>!

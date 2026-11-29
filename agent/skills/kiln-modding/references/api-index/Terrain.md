@@ -1,5 +1,14 @@
 # Terrain (Kiln.Terrain)
 
+## Biome `0.2.30` — The game's biomes (`keen::Biome`), as its biome map names them.
+enum: Default, Grassland, Desert, Wetland, Steppes, Deepforest, ColdHeights, TallTrees, AncientLand
+
+## Biomes `0.2.30` — Which biome a place is in: a read of the game's biome map (1280 x 1280 cells of 8 m on this game build).
+- `static At(WorldPosition position) -> Biome?` — The biome at `position` (its X and Z; height does not matter), or null outside the map.
+- `static Available { get; } -> bool` — True when `Biomes.At` can answer here (the map is read, or can be).
+- `const Capability = "terrain.biome_map" -> string` — The capability: the game's biome map was read on this build (kiln.assets reads resources).
+- `static Extent { get; } -> (double MinX, double MinZ, int Columns, int Rows, double CellSize)?` — The map's extent: its first corner (X, Z), its cells across and down, and the metres per cell; null when it cannot...
+
 ## Terrain `0.2.3` — Bounded terrain overlays: a mod declares a patch of ground (an ore vein, a mound, a tunnel) and Kiln applies it once per world over several ticks and remembers which...
 - `static Applied { get; } -> IReadOnlyList<TerrainPlanInfo>` — The calling mod's kept plans in this world.
 - `static Apply(TerrainPatch patch, TerrainApplyOptions? options = null) -> Task<TerrainResult>` — Applies `patch`: waits for the world to run, then writes one batch per tick.

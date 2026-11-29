@@ -260,7 +260,7 @@
         },
         {
           "name": "identity.entities",
-          "members": 18
+          "members": 20
         },
         {
           "name": "items.inventory_kinds",
@@ -525,6 +525,10 @@
           "members": 3
         },
         {
+          "name": "combat.pvp",
+          "members": 2
+        },
+        {
           "name": "kiln.decisions",
           "members": 7
         }
@@ -627,8 +631,20 @@
           "members": 3
         },
         {
+          "name": "identity.entities",
+          "members": 2
+        },
+        {
           "name": "kiln.creatures",
-          "members": 69
+          "members": 71
+        },
+        {
+          "name": "villagers.hold",
+          "members": 1
+        },
+        {
+          "name": "villagers.home",
+          "members": 1
         }
       ],
       "samples": [
@@ -687,7 +703,15 @@
       ],
       "capabilities": [
         {
+          "name": "blocks.kinds",
+          "members": 1
+        },
+        {
           "name": "gameplay.emit",
+          "members": 1
+        },
+        {
+          "name": "gameplay.objects",
           "members": 1
         },
         {
@@ -763,6 +787,10 @@
       ],
       "capabilities": [
         {
+          "name": "gameplay.transfer",
+          "members": 3
+        },
+        {
           "name": "identity.entities",
           "members": 4
         },
@@ -837,10 +865,6 @@
         {
           "name": "items.tool_wear_debit",
           "members": 2
-        },
-        {
-          "name": "items.transfer",
-          "members": 3
         },
         {
           "name": "kiln.decisions",
@@ -1070,7 +1094,7 @@
         },
         {
           "name": "kiln.decisions",
-          "members": 11
+          "members": 12
         },
         {
           "name": "kiln.progression",
@@ -1181,12 +1205,16 @@
           "members": 2
         },
         {
+          "name": "queries.overlap_origins",
+          "members": 1
+        },
+        {
           "name": "stations.read",
           "members": 4
         },
         {
           "name": "survivors.assign",
-          "members": 3
+          "members": 4
         },
         {
           "name": "survivors.recruit",
@@ -1555,6 +1583,10 @@
         "docs/kiln/modding/terrain-tiles.md"
       ],
       "capabilities": [
+        {
+          "name": "identity.entities",
+          "members": 1
+        },
         {
           "name": "kiln.terrain",
           "members": 1

@@ -8,7 +8,12 @@ internal static unsafe class GameplayNative
 {
     public const uint Tick = 0, Craft = 1, Crafted = 2, Interact = 3, Interacted = 4, Loot = 5, Pickup = 6, Build = 7,
         Teleport = 8, Teleported = 9, Spawn = 10, EntityJoined = 11, EntityLeft = 12,
-        Discard = 13;
+        Discard = 13,
+        // since 0.2.0-dev.31.33 (kiln.gameplay.protect)
+        Transfer = 14, ContainerOp = 15, Altar = 16;
+
+    /// <summary>The event struct's size from 0.2.0-dev.31.33 (host_kind, object appended); an older DLL sends 0xC0.</summary>
+    public const uint EventSizeV2 = 0xC8;
 
     public const uint FCancelable = 0x01, FCanceled = 0x02, FDenied = 0x04, FRetarget = 0x08, FInjected = 0x10, FReplaced = 0x20;
     public const uint Keep = 0, Cancel = 1, Allow = 2;
@@ -41,6 +46,8 @@ internal static unsafe class GameplayNative
         public fixed byte Guid[16];
         public uint OutputCount, Phase;
         public fixed uint Outputs[16]; // 8 x {item, count}
+        // appended in 0.2.0-dev.31.33: read only when Size >= EventSizeV2
+        public uint HostKind, Object;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -144,7 +151,7 @@ internal static unsafe class GameplayNative
 
     static GameplayNative()
     {
-        if (sizeof(Event) != 0xC0) throw new InvalidOperationException($"Kiln.Gameplay: event struct is {sizeof(Event)} bytes, expected 192");
+        if (sizeof(Event) != 0xC8) throw new InvalidOperationException($"Kiln.Gameplay: event struct is {sizeof(Event)} bytes, expected 200");
         if (sizeof(Zone) != 0x80) throw new InvalidOperationException($"Kiln.Gameplay: zone struct is {sizeof(Zone)} bytes, expected 128");
     }
 }

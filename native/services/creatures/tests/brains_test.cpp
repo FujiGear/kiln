@@ -1,0 +1,565 @@
+// SPDX-License-Identifier: MIT
+// Villager brains (brains.cpp, since 0.2.0-dev.31.33): a villager with a combat body has his enemy brain off from his
+// first enemy01 update unless an owner turned it on, and the game's enemies are never touched. Over a fake kiln.world (an
+// enemy01 program whose slices the test runs, archetypes, the wrap lifecycle) and a fake kiln.caps; no game.
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <set>
+
+#include "../brains.cpp"
+
+namespace kcr {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 1;
+uint64_t g_step = 0;
+Layout L;
+Fns fn;
+Features F;
+void logf(int, const char*, ...) {}
+bool seh_read(const void* p, void* out, size_t n) {
+    if (!p) return false;
+    std::memcpy(out, p, n);
+    return true;
+}
+bool seh_write(void* p, const void* in, size_t n) {
+    if (!p) return false;
+    std::memcpy(p, in, n);
+    return true;
+}
+}  // namespace kcr
+
+namespace {
+int failures = 0, checks = 0;
+#define CHECK(c)                                                              \
+    do {                                                                      \
+        ++checks;                                                             \
+        if (!(c)) {                                                           \
+            ++failures;                                                       \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c);          \
+        }                                                                     \
+    } while (0)
+
+constexpr uint32_t kNpcHash = 0xA11CE;  // the fake world's hash of DynamicActiveNpcState
+constexpr int64_t kEnabled = 0x498;     // DynamicEnemy01BehaviorState.enabled
+constexpr uintptr_t kVillagerArchetype = 1, kEnemyArchetype = 2;
+
+struct Entity {
+    bool npc = false, brain = false;
+    uint8_t dyn[1256] = {};
+    uint8_t npc_state[136] = {};
+    uint8_t& enabled() { return dyn[kEnabled]; }
+};
+
+struct Fake {
+    std::map<KilnEntity, Entity> ents;
+    bool world = true, tick = true;
+    bool body_row = true;
+    bool directory = false;
+    bool refuse_wrap = false;
+    int wrap_state = -1;  // KILN_WRAP_*: -1 none asked
+    int32_t wrap_priority = 0, wrap_stage = -1;
+    KilnWrapStageFn stage_fn = nullptr;
+    std::set<KilnEntity> ai_off;
+    std::vector<KilnEntity> marks;
+    bool archetype_known = true;
+    int finds = 0;
+} g;
+
+}  // namespace
+
+namespace kcr {
+bool on_tick() { return g.tick; }
+uintptr_t world() { return g.world ? 0x1000 : 0; }
+void* component(KilnEntity e, uint32_t hash, uint32_t* size) {
+    if (size) *size = 0;
+    auto it = g.ents.find(e);
+    if (it == g.ents.end()) return nullptr;
+    if (hash == H::Dyn && it->second.brain) {
+        if (size) *size = sizeof it->second.dyn;
+        return it->second.dyn;
+    }
+    if (hash == kNpcHash && it->second.npc) {
+        if (size) *size = sizeof it->second.npc_state;
+        return it->second.npc_state;
+    }
+    return nullptr;
+}
+bool entity_exists(KilnEntity e) { return g.ents.count(e) != 0; }
+int64_t rules_ai_switch_offset() { return kEnabled; }
+bool rules_ai_off(KilnEntity e) { return g.ai_off.count(e) != 0; }
+}  // namespace kcr
+
+namespace {
+
+using namespace kcr;
+
+// ---- the fake kiln.world ----
+uint32_t KILN_CALL f_hash(KilnStr name) { return sv(name) == "DynamicActiveNpcState" ? kNpcHash : 0x5150; }
+KilnResult KILN_CALL f_find(uint32_t hash, KilnEntity* out, uint32_t cap, uint32_t* count) {
+    ++g.finds;
+    uint32_t n = 0;
+    for (auto& [e, x] : g.ents)
+        if (hash == kNpcHash && x.npc) {
+            if (n < cap) out[n] = e;
+            ++n;
+        }
+    *count = n;
+    return n > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+int32_t KILN_CALL f_program_find(uint32_t kind, KilnStr name) {
+    return kind == KILN_WORLD_SERVER && g.directory && sv(name) == "enemy01" ? 42 : -1;
+}
+int32_t KILN_CALL f_program_list(uint32_t, int32_t index, int32_t list, KilnStr* names, uint32_t cap) {
+    static const char* write[] = {"Actor", "ActorInput", "DynamicEnemy01BehaviorState", "DynamicFleeSensor"};
+    if (index != 42) return -1;
+    if (list != KILN_GAME_LIST_WRITE) return 0;
+    for (uint32_t i = 0; i < 4 && i < cap; ++i) names[i] = kstr(write[i]);
+    return 4;
+}
+KilnResult KILN_CALL f_wrap(KilnOwner, uint32_t kind, int32_t index, int32_t st, int32_t prio, KilnWrapStageFn fn_, void*, KilnHandle* out) {
+    if (g.refuse_wrap || kind != KILN_WORLD_SERVER || index != 42) return KILN_ERR_UNAVAILABLE;
+    g.wrap_state = KILN_WRAP_PENDING;
+    g.wrap_priority = prio;
+    g.wrap_stage = st;
+    g.stage_fn = fn_;
+    *out = 7;
+    return KILN_OK;
+}
+KilnResult KILN_CALL f_wrap_info(KilnHandle h, KilnGameWrapInfo* out) {
+    if (h != 7 || g.wrap_state < 0) return KILN_ERR_NOT_FOUND;
+    out->state = static_cast<uint32_t>(g.wrap_state);
+    out->disabled = KILN_WRAP_OK;
+    std::snprintf(out->detail, sizeof out->detail, "fake");
+    return KILN_OK;
+}
+
+bool g_no_slot = false;  // kiln.world's view of enemy01 gives no slot
+
+struct FakeSlice {
+    KilnGameSlice s{};
+    std::vector<KilnEntity> ids;
+    uintptr_t archetype = 0;
+};
+
+KilnResult KILN_CALL f_slice_archetype(KilnGameSlice* s, uintptr_t* out) {
+    auto* fs = reinterpret_cast<FakeSlice*>(s);
+    if (!g.archetype_known) return KILN_ERR_UNAVAILABLE;
+    *out = fs->archetype;
+    return KILN_OK;
+}
+int32_t KILN_CALL f_archetype_has(uint32_t, uintptr_t layout, uint32_t hash) {
+    return hash == kNpcHash ? (layout == kVillagerArchetype ? 1 : 0) : -1;
+}
+KilnResult KILN_CALL f_slice_iterate(KilnGameSlice* s, KilnSliceEntityFn each_, void* user) {
+    auto* fs = reinterpret_cast<FakeSlice*>(s);
+    for (uint32_t row = 0; row < fs->ids.size(); ++row) {
+        uint64_t iter[2] = {row, 0};
+        if (each_(iter, row, fs->ids[row], user)) break;
+    }
+    return KILN_OK;
+}
+void* KILN_CALL f_slice_slot(KilnGameSlice* s, const uint64_t* iter, int32_t list, int32_t i, uint32_t* size, uint8_t* writable) {
+    auto* fs = reinterpret_cast<FakeSlice*>(s);
+    if (g_no_slot || list != KILN_GAME_LIST_WRITE || i != 2) return nullptr;  // DynamicEnemy01BehaviorState is write[2]
+    Entity& x = g.ents[fs->ids[iter[0]]];
+    *size = sizeof x.dyn;
+    *writable = 1;
+    return x.dyn;
+}
+KilnResult KILN_CALL f_slice_mark(KilnGameSlice* s, const uint64_t* iter, int32_t list, int32_t i) {
+    auto* fs = reinterpret_cast<FakeSlice*>(s);
+    if (list != KILN_GAME_LIST_WRITE || i != 2) return KILN_ERR_INVALID_ARGUMENT;
+    g.marks.push_back(fs->ids[iter[0]]);
+    return KILN_OK;
+}
+
+KilnWorldApi g_world_api{};
+
+// ---- the fake kiln.caps ----
+KilnResult KILN_CALL c_find(KilnStr name, KilnCapRow* out) {
+    if (sv(name) != "villagers.combat.body" || !g.body_row) return KILN_ERR_NOT_FOUND;
+    out->state = KILN_CAP_AVAILABLE;
+    return KILN_OK;
+}
+KilnCapsApi g_caps_api{};
+
+// ---- the fake core ----
+const void* KILN_CALL a_service(KilnStr name, uint32_t) {
+    if (sv(name) == KILN_WORLD_SERVICE) return &g_world_api;
+    if (sv(name) == KILN_CAPS_SERVICE) return &g_caps_api;
+    return nullptr;
+}
+KilnWorldEventFn g_world_fn = nullptr;
+KilnResult KILN_CALL a_subscribe_world(KilnOwner, KilnWorldEventFn f, void*, KilnHandle* h) {
+    g_world_fn = f;
+    *h = 1;
+    return KILN_OK;
+}
+KilnApi g_core{};
+
+void boot() {
+    g_world_api.header.size = sizeof g_world_api;
+    g_world_api.component_hash = &f_hash;
+    g_world_api.find = &f_find;
+    g_world_api.game_program_find = &f_program_find;
+    g_world_api.game_program_list = &f_program_list;
+    g_world_api.game_program_wrap = &f_wrap;
+    g_world_api.game_wrap_info = &f_wrap_info;
+    g_world_api.game_slice_iterate = &f_slice_iterate;
+    g_world_api.game_slice_slot = &f_slice_slot;
+    g_world_api.game_slice_mark = &f_slice_mark;
+    g_world_api.game_slice_archetype = &f_slice_archetype;
+    g_world_api.game_archetype_has = &f_archetype_has;
+    g_caps_api.header.size = sizeof g_caps_api;
+    g_caps_api.find = &c_find;
+    g_core.size = sizeof g_core;
+    g_core.service = &a_service;
+    g_core.subscribe_world = &a_subscribe_world;
+    g_api = &g_core;
+    brains_init(&g_core);
+}
+
+void pre() {
+    ++g_step;
+    brains_pre();
+}
+
+void stop_world() {
+    const KilnWorldEvent stop{sizeof(KilnWorldEvent), KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 1, 0x1000};
+    g_world_fn(&stop, nullptr);
+}
+
+// A fresh process for each test: brains.cpp's own state (its anonymous namespace is this file's too).
+void fresh(Fake f = Fake{}) {
+    g = std::move(f);
+    kcr::g_wrap = 0;
+    kcr::g_state = KILN_VILLAGER_BRAINS_OFF;
+    kcr::s_state = KILN_VILLAGER_BRAINS_OFF;
+    kcr::g_armed = -1;
+    kcr::g_on.clear();
+    kcr::g_bodies.clear();
+    kcr::g_scanned = false;
+    kcr::g_last_scan = 0;
+    for (auto* c : {&kcr::s_slices, &kcr::s_villager_slices, &kcr::s_unknown, &kcr::s_stage_writes, &kcr::s_pre_writes, &kcr::s_slot_misses})
+        c->store(0);
+    kcr::publish();
+}
+
+// One enemy01 slice of these entities, as kiln.world runs a Before stage.
+void slice(std::vector<KilnEntity> ids, uintptr_t archetype) {
+    FakeSlice fs;
+    fs.ids = std::move(ids);
+    fs.archetype = archetype;
+    fs.s.size = sizeof fs.s;
+    fs.s.world_kind = KILN_WORLD_SERVER;
+    fs.s.count = static_cast<uint32_t>(fs.ids.size());
+    fs.s.stage = KILN_WRAP_BEFORE;
+    if (g.stage_fn && g.wrap_state == KILN_WRAP_ACTIVE) g.stage_fn(&fs.s, nullptr);
+}
+
+KilnEntity villager(KilnEntity e, uint8_t enabled = 1) {
+    Entity& x = g.ents[e];
+    x.npc = x.brain = true;
+    x.enabled() = enabled;  // the game spawns an enemy brain switched on
+    return e;
+}
+KilnEntity enemy(KilnEntity e) {
+    Entity& x = g.ents[e];
+    x.brain = true;
+    x.enabled() = 1;
+    return e;
+}
+
+KilnVillagerBrainsStatus status() {
+    KilnVillagerBrainsStatus s{};
+    s.size = sizeof s;
+    villager_brains_status_api(&s);
+    return s;
+}
+
+void test_no_bodies_no_gate() {
+    fresh();
+    g.body_row = false;
+    villager(10);
+    pre();
+    CHECK(g.ents[10].enabled() == 1);  // nothing touched in a start without bodies
+    CHECK(status().state == KILN_VILLAGER_BRAINS_OFF);
+    CHECK(villager_brain_api(5, 10, 1) == KILN_ERR_UNAVAILABLE);
+    CHECK(g.finds == 0 && g.wrap_state == -1);
+    stop_world();
+}
+
+void test_off_from_the_first_step() {
+    fresh();
+    villager(10);
+    enemy(20);
+    // the first Pre: no program directory yet; Pre writes the switch of the villagers it found
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_WAITING);
+    CHECK(g.ents[10].enabled() == 0 && g.ents[20].enabled() == 1);
+    CHECK(status().pre_writes == 1 && status().villagers == 1);
+    // the directory: the Before stage is asked for, first among the Befores
+    g.directory = true;
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_PENDING);
+    CHECK(g.wrap_stage == KILN_WRAP_BEFORE && g.wrap_priority > 0);
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_ACTIVE);
+    // a villager who appears in a step (loaded, created): his first enemy01 update has the brain off, marked
+    villager(11);
+    slice({10, 11}, kVillagerArchetype);
+    CHECK(g.ents[11].enabled() == 0 && g.ents[10].enabled() == 0);
+    CHECK(g.marks.size() == 1 && g.marks[0] == 11);
+    // the game's enemies are never touched, also one with the switch the other way
+    g.ents[20].enabled() = 1;
+    slice({20}, kEnemyArchetype);
+    CHECK(g.ents[20].enabled() == 1 && g.marks.size() == 1);
+    CHECK(status().villager_slices == 1 && status().slices == 2 && status().stage_writes == 1);
+    // the game turning a villager's switch on again: the next slice puts it back
+    g.ents[10].enabled() = 1;
+    slice({10, 11}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0);
+    stop_world();
+}
+
+void test_owners_turn_it_on() {
+    fresh();
+    g.directory = true;
+    villager(10);
+    enemy(20);
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    // bad calls
+    CHECK(villager_brain_api(0, 10, 1) == KILN_ERR_INVALID_ARGUMENT);
+    CHECK(villager_brain_api(5, 99, 1) == KILN_ERR_NOT_FOUND);
+    CHECK(villager_brain_api(5, 20, 1) == KILN_ERR_UNAVAILABLE);  // an enemy, not a villager with a body
+    g.tick = false;
+    CHECK(villager_brain_api(5, 10, 1) == KILN_ERR_WRONG_THREAD);
+    g.tick = true;
+    // on: from the next Pre (test_on_from_the_next_pre), then kept by every slice
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    pre();
+    CHECK(g.ents[10].enabled() == 0);  // the stage writes it, before enemy01 reads it
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1 && status().on == 1);
+    // two owners: on while any wants it
+    CHECK(villager_brain_api(6, 10, 1) == KILN_OK);
+    CHECK(villager_brain_api(5, 10, 0) == KILN_OK);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1);
+    // an owner's AI switch layer holds him off, also while an owner wants him on
+    g.ai_off.insert(10);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0);
+    g.ai_off.clear();
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1);
+    // the last owner released (a mod unloaded): off at once
+    brains_release_owner(6);
+    CHECK(g.ents[10].enabled() == 0 && status().on == 0);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0);
+    stop_world();
+}
+
+void test_on_from_the_next_pre() {
+    // An order comes from managed code, after every native Pre of its step: kiln.routines published that step's holds
+    // already, so the worker skip asked with the order starts at the next Pre. The brain goes on with it, never a step
+    // before (both brains would move him on that step); off is at once (a step with neither brain is safe).
+    fresh();
+    g.directory = true;
+    villager(10);
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    CHECK(g.ents[10].enabled() == 0);
+    slice({10}, kVillagerArchetype);  // the rest of this step
+    CHECK(g.ents[10].enabled() == 0 && status().on == 0);
+    pre();
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1 && status().on == 1);
+    // off: written now, and by this step's slices
+    CHECK(villager_brain_api(5, 10, 0) == KILN_OK);
+    CHECK(g.ents[10].enabled() == 0 && status().on == 0);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0);
+    // on again: off for the rest of the step; at the next Pre on, and a second owner's on keeps it on
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0);
+    pre();
+    CHECK(villager_brain_api(6, 10, 1) == KILN_OK);
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1);  // owner 5's on of the step before counts
+    // Pre writes (no stage) follow the same rule
+    stop_world();
+    fresh();
+    g.directory = true;
+    g.refuse_wrap = true;
+    villager(10);
+    pre();
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    CHECK(g.ents[10].enabled() == 0);
+    pre();
+    CHECK(g.ents[10].enabled() == 1);
+    stop_world();
+}
+
+void test_new_villagers_before_the_stage_runs() {
+    // Until the stage runs (a world's first steps: its program directory, then kiln.world's next Pre), only Pre writes the
+    // switch: it looks for villagers with a body at each Pre, so one loaded or made in those steps never starts a step
+    // with his brain on
+    fresh();
+    villager(10);
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_WAITING);
+    villager(11);
+    pre();
+    CHECK(g.ents[11].enabled() == 0);
+    g.directory = true;
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_PENDING);
+    villager(12);
+    pre();
+    CHECK(g.ents[12].enabled() == 0);
+    // the stage runs: a new one is its slices' (Kiln's own look every 250 steps)
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    const int finds = g.finds;
+    villager(13);
+    pre();
+    CHECK(g.finds == finds && g.ents[13].enabled() == 1);
+    slice({13}, kVillagerArchetype);
+    CHECK(g.ents[13].enabled() == 0);
+    stop_world();
+}
+
+void test_a_released_ai_switch_layer_leaves_the_gates_value() {
+    // rules.cpp writes the AI switch back on when a mod's AI switch layer goes (ai_switch on, the owner's release): for a
+    // villager with a body it writes his brain's value instead (an on of his would otherwise run his enemy brain, worker
+    // and all, until the next Pre or slice put it back)
+    fresh();
+    g.directory = true;
+    g.refuse_wrap = true;  // Pre writes only: nothing else would put it back in this step
+    villager(10);
+    enemy(20);
+    pre();
+    CHECK(!brains_switch_for(10));  // no owner wants his brain on
+    CHECK(brains_switch_for(20));   // the game's enemies: on, as before
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    CHECK(!brains_switch_for(10));  // his on counts from the next Pre
+    pre();
+    CHECK(brains_switch_for(10));
+    stop_world();
+    // a start without bodies: as before
+    fresh();
+    g.body_row = false;
+    villager(10);
+    pre();
+    CHECK(brains_switch_for(10));
+    stop_world();
+}
+
+void test_unknown_archetype_gates_the_known() {
+    fresh();
+    g.directory = true;
+    villager(10);
+    enemy(20);
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    g.archetype_known = false;
+    g.ents[10].enabled() = 1;
+    villager(12);  // not found by a scan yet
+    slice({10, 20, 12}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 0);  // the scan's villager
+    CHECK(g.ents[20].enabled() == 1);  // the enemy
+    CHECK(g.ents[12].enabled() == 1);  // unknown to Kiln and to kiln.world: the next scan's
+    CHECK(status().unknown_slices == 1);
+    stop_world();
+}
+
+void test_world_stop_forgets_and_the_stage_comes_back() {
+    fresh();
+    g.directory = true;
+    villager(10);
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    stop_world();  // through the subscription brains_init made
+    CHECK(status().on == 0 && status().villagers == 0);
+    // kiln.world keeps the stage and applies it again in the next world (pending until its Pre)
+    g.wrap_state = KILN_WRAP_PENDING;
+    g.ents.clear();
+    villager(10);  // the next world's entity 10: his brain is off
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_PENDING);
+    CHECK(g.ents[10].enabled() == 0);
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_ACTIVE);
+    stop_world();
+}
+
+void test_a_stage_without_a_slot_fails_closed() {
+    fresh();
+    g.directory = true;
+    villager(10);
+    pre();
+    g.wrap_state = KILN_WRAP_ACTIVE;
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_ACTIVE);
+    g_no_slot = true;  // kiln.world's view of enemy01 gives no slot
+    g.ents[10].enabled() = 1;
+    slice({10}, kVillagerArchetype);
+    CHECK(g.ents[10].enabled() == 1);  // the stage could not write
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_FAILED);
+    pre();
+    CHECK(g.ents[10].enabled() == 0);  // Pre writes again
+    g_no_slot = false;
+    stop_world();
+}
+
+void test_a_refused_stage_keeps_pre_writes() {
+    fresh();
+    g.directory = true;
+    g.refuse_wrap = true;
+    villager(10);
+    pre();
+    CHECK(status().state == KILN_VILLAGER_BRAINS_FAILED);
+    CHECK(g.ents[10].enabled() == 0);
+    g.ents[10].enabled() = 1;  // the game turned it on in a step
+    pre();
+    CHECK(g.ents[10].enabled() == 0);  // the next Pre puts it back
+    CHECK(villager_brain_api(5, 10, 1) == KILN_OK);
+    pre();
+    CHECK(g.ents[10].enabled() == 1);
+    stop_world();
+}
+
+}  // namespace
+
+int main() {
+    boot();
+    test_no_bodies_no_gate();
+    test_off_from_the_first_step();
+    test_owners_turn_it_on();
+    test_on_from_the_next_pre();
+    test_new_villagers_before_the_stage_runs();
+    test_a_released_ai_switch_layer_leaves_the_gates_value();
+    test_unknown_archetype_gates_the_known();
+    test_world_stop_forgets_and_the_stage_comes_back();
+    test_a_stage_without_a_slot_fails_closed();
+    test_a_refused_stage_keeps_pre_writes();
+    std::printf("kiln.creatures brains: %d checks, %d failed\n", checks, failures);
+    return failures ? 1 : 0;
+}

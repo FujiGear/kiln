@@ -27,6 +27,9 @@ internal static unsafe class CreaturesCaps
     private static void Report()
     {
         if (CreaturesNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
+        HoldsNative.Report();  // villagers.hold (since 0.2.0-dev.31.33): kiln.routines' holds and routines.decisions
+        VillagerCombatCaps.Report();  // villagers.combat (since 0.2.0-dev.31.33): the guard, the brain gate, the worker skip
+        HomeWrites.Report();   // villagers.home (since 0.2.0-dev.31.33): kiln.creatures' declared writes of the home
     }
 
     /// <summary>The service is here but older than the call needs: names kiln.creatures, with what is missing.</summary>

@@ -406,9 +406,14 @@ public sealed class RulesPolicy
     [Comment("A player may move through terrain, blocks and props (NoClip, also /noclip). Off until the server turns it on: a tool for admins and for debugging, not for normal play.")]
     public bool AllowNoClip { get; set; }
 
+    /// <summary>The lowest <see cref="PlayerRules.SkillCost"/> any rule set may bring a player to, 0 to 1 (default 0:
+    /// skills may be made free; 1 turns skill-cost rules off). Since mod API 0.2.30.</summary>
+    [Comment("The lowest skill unlock cost factor rules may set, 0..1 (0 free, 0.5 half, 1 = skill-cost rules off).")]
+    public double MinSkillCost { get; set; }
+
     internal RulesLimits Limits => new(AllowFlyAnywhere, AllowBuildOutsideBases, AllowIgnoreNoBuildZones, AllowIgnoreEnemiesNearby,
         AllowBuildInShroud, AllowIgnoreBasePermissions, AllowInvulnerable, MinBuildCost, MaxDigDamage, MaxStaminaFloor, MaxHealthFloor,
         MaxManaFloor, AllowWater, AllowFreezeShroudTimer, MaxShroudFloor, AllowUnlimitedGliding, AllowGlideBoost, MaxGlideSpeed,
         AllowNoFallDamage, AllowFreeCrafting, AllowKeepConsumables, AllowCharacterFlight, AllowGlideSteer, MaxGlideSteerAngle,
-        AllowNoClip);
+        AllowNoClip, MinSkillCost);
 }

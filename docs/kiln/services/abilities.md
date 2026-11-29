@@ -217,6 +217,20 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   `KilnUnavailableException`. Lab (abilities-test): `RemoveBuff: the game's removeBuff says removed ... (2 steps)`,
   `at the answer the slot still held 1; slot and buff entity gone 1 step(s) later`, `RemoveBuff of a buff the entity
   does not have: the game answers not removed`, `on a 1_Player entity: listed 1, removed buff 0x339519bd ...`.
+- `ApplyBuffById(target, buffId, duration?, source)` (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends): a buff
+  named by the game's buff id (`GameBuffs.Ids.X`, `EntityBuff.Id`; Rested is `0xcdbe9c80`), for the many game buffs whose
+  GUID no data references. The game's applyBuff hashes the reference and reads nothing else (docs/re/abilities.md, "Buff
+  references are hashes"), so Kiln passes 16 bytes with that id's FNV-1a, the same bytes `RemoveBuff(target, buffId)`
+  passes (one per id, made once). Otherwise as `ApplyBuff`: the same program, the same task (the impact entity), a bad
+  argument (id 0, no target) faults the task. An id the game has no BuffType for is not refused: the game's applyBuff
+  looks the id up (getBuffType), finds nothing, logs `[apply buff] Unknown Buff '...'` and applies nothing, and the task
+  still completes with the impact entity (static, server 26430253: the ApplyBuff native `+0x17ce7e` calls `0x933700`,
+  and a null type takes the log path `0x575890` and returns before `applyBuffCore`); check `BuffsOf` when it matters. A name of its own rather than an `ApplyBuff` overload: a method group of
+  mod API 0.2.0-dev.26 takes no new overload (Kiln.Contract.Tests' OldCallShapesTests). Server, tick thread: a dedicated
+  server, and a game that hosts its world (solo too); a joined player's game shows the buff's icon as the game sends it.
+  ```csharp
+  await Abilities.ApplyBuffById(player, GameBuffs.Ids.Rested_cdbe9c80, TimeSpan.FromMinutes(10));
+  ```
 - `BuffsOf(entity)` (dev.27): every buff on a player, creature or NPC (`EntityBuff(Id, Slot, Remaining, Level)`), read
   from the entity's BuffContainer by kiln.players (the same read as `PlayerStates.BuffsOf`, which stays). Server only:
   a joined client has no BuffContainer and gets an empty list. Capability `abilities.buff_list`.
@@ -642,6 +656,47 @@ creation times, no `impact` in tick-stats) until the file is removed or says som
 Costs: createImpactInstance's detour adds one clock read and one lock-free table write (a fixed 256 KiB table, keyed by
 the instance's slot so it never grows); each world reads five numbers every 0.5 s; the instance walk runs only at a
 warning or a dump.
+
+### Makers and orphaned instances (since 0.2.0-dev.31.33, kiln#116)
+How the game ends an instance (evidence: [docs/re/impact.md](../../re/impact.md) section 10, "How an instance ends"):
+only through its entity's `Impact` component, when that entity is destroyed or its program runs DSELF. An instance no
+live `Impact` names any more is **orphaned**: the game never ends it, and it holds impact memory until the world ends.
+Fuzen777's report on kiln#116 showed 875 such melee hits (`0c3a7176-…`) whose hit entities were long gone.
+
+- **Makers.** On the server world (dedicated or hosted) each new instance is looked at in the next step: the hit
+  entity's template, its hierarchy root and that one's template, its position, and how long after the world's load and
+  after the last teleport (kiln.gameplay) it was made. At most 32 a step; beyond that an even sample (the rest are
+  counted as not sampled). The detour itself only adds a wait-free ring write (no lock, no allocation).
+- **Orphan counts.** Once a minute each world's pool is walked (at most 8,192 instances, one component read each). While
+  there are orphans, `kiln.log` says (a warning):
+  `impact pool (server world): 875 of 1458 live impact instances are orphaned (+96 in the last minute): the game never
+  ends these (860 with their impact entity gone, 15 whose impact entity runs another instance; 3 more are on the game's
+  end list); by program and maker (the maker is known for 812 of them, 612 made within a minute of the world's load or a
+  teleport): 843 x 0c3a7176-… made by <hit template> (root <root template>), …`, then what the first look at the
+  minute's new instances found (how many had their entity already gone, or an entity that already ran another one, and
+  how many owned ones had no `ImpactInitialized` yet) and what a second look one step later found: an instance whose
+  entity now runs another instance was initialized twice (the game's command for `ImpactInitialized` was not taken;
+  docs/re/impact.md), with the programs and makers of those. That is the lead to the melee leak's cause. One line when
+  the orphans are gone again. The 50/75/90 % warnings and `dump` carry the same
+  line, and each of the 20 oldest instances says what the game can still do with it and what made it.
+- **Opt-in cleanup.** `kiln/kiln.json`: `"impacts": {"orphanCleanup": true, "orphanCleanupAfter": 60}` (off by default;
+  10 to 3600 seconds). On the server world (a dedicated server or the host), every 10 s, an orphan whose impact entity
+  has been gone for that long (no `Impact` component, and no entity of that id at all) is put on the game's own end
+  list with `impact/ScheduleEnd`, the call the game's `Impact` destroy callback makes, and only when the instance is
+  `Initialized`, as the callback asks first. The game ends it at its next
+  step: its shutdown code runs, its memory and slot go back. At most 256 per count. Instances whose entity lives (one
+  whose `Impact` runs another instance) are left alone: their shutdown code would run on that entity. The minute's line
+  says how many it ended and of which programs. Restart the game or server after changing kiln.json.
+
+### Stamina hits of Chain Lightning and Lightning Channel (since 0.2.0-dev.31.33, kiln#116)
+The game's `1704a6f1-…` program (four templates: `Base_Player_ApplyStaminaDamage_IntScaling`,
+`Player_Spell_ChainLightningT2_ApplyStaminaDamage`, `…T5_…`, `Player_Spell_LightningChannelT4_ApplyStaminaDamage`)
+destroys its entity only when its hit empties the target's stamina; every other hit halts and stays for the session
+(562 of them at Fuzen777's 50 % warning). kiln.content gives the four templates a 2 s `LifeTime` when the game's
+resources come up (before the game reads them), so the game's own lifetime program removes each one after its hit and
+the instance ends normally. The hit is done in the program's first run. On by default;
+`"impacts": {"staminaLifeTime": false}` in `kiln/kiln.json` switches it off. kiln.log: `gamedata: impacts: 4 of 4
+stamina-damage impact templates of Chain Lightning and Lightning Channel get a 2 s LifeTime …`.
 
 ## Costs and limits
 - Without subscribers the hot paths are one atomic load each (createImpactInstance, runImpact, the three wrapped

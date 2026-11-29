@@ -91,7 +91,8 @@ enum {
 
 /* KILN_ASSET_PUT_PIN (appended in dev.26; an older kiln.assets ignores the bit and puts as usual).
  *  Who: native services only, for a resource the process must not see change once a service has built it. Today one
- *   caller uses it: kiln.playeranim, for its merged player graph. Mods never pass it: no managed call passes it and
+ *   caller uses it: kiln.playeranim, for its merged player graph and (since 0.2.0-dev.31.33) its merged villager
+ *   graph. Mods never pass it: no managed call passes it and
  *   assets.json has no mode for it. kiln.assets cannot tell callers apart; the first pin of a key holds.
  *  What a pin does: the put goes through as usual, then the key is pinned until the process ends. Its item is the only
  *   one of that key and the one served from then on. A pinned key takes no further resource_put from anyone, the

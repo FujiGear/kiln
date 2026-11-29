@@ -57,7 +57,7 @@ pub fn pid(instance: &ServerInstance) -> Option<u32> {
             .next()
             .or_else(|| instance.prefix.as_deref().and_then(super::procs::find_server)),
         ServerRunner::Steam | ServerRunner::Windows => crate::proc::find_exe(dir, super::game::EXE).ok().flatten().map(|p| p.pid),
-        ServerRunner::Remote => None,
+        ServerRunner::Remote | ServerRunner::Rented => None,
     }
 }
 
@@ -74,6 +74,11 @@ fn uptime(pid: u32) -> Option<Duration> {
 }
 
 pub fn status(instance: &ServerInstance) -> Result<ServerStatus> {
+    if instance.runner == ServerRunner::Rented {
+        // a rented host's process is not visible through its file access: the launcher can't tell
+        return Ok(ServerStatus { id: instance.id.clone(), state: ServerState::Unknown, pid: None, uptime_s: None, last_start_s: None,
+            players: None, kiln: None, installed: None, boot: None, endpoint: None });
+    }
     if instance.runner == ServerRunner::Remote {
         return remote_status(instance);
     }
@@ -258,6 +263,14 @@ pub(super) fn await_start(instance: &ServerInstance, logs: StartLogs, capture: &
     Ok(status)
 }
 
+/// A rented server is started, stopped and restarted from its host's panel: its file access has no process control.
+pub fn refuse_rented(instance: &ServerInstance) -> Result<()> {
+    if instance.runner == ServerRunner::Rented {
+        return Err(Error::new(ErrorCode::Unsupported, format!("{} is a rented server: start, stop and restart it from your host's panel", instance.name)));
+    }
+    Ok(())
+}
+
 /// Returns when the world runs (or fails).
 pub fn start(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<ServerStatus> {
     // the start's preparation, then the runner
@@ -267,6 +280,7 @@ pub fn start(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<S
         ServerRunner::Steam => start_steam(instance, logs, notes, progress),
         ServerRunner::Windows => start_windows(instance, logs, notes, progress),
         ServerRunner::Remote => unreachable!("a remote start runs kilnctl there"),
+        ServerRunner::Rented => unreachable!("refused before"),
     })
 }
 
@@ -281,6 +295,7 @@ pub type Spawn<'a> = dyn FnMut(&ServerInstance, StartLogs, &[String], &mut dyn P
 pub fn start_via(dirs: Option<&crate::paths::DataDirs>, instance: &ServerInstance, progress: &mut dyn Progress,
                  spawn: &mut Spawn<'_>) -> Result<ServerStatus> {
     progress.stage("preparing");
+    refuse_rented(instance)?;
     if instance.runner == ServerRunner::Remote {
         remote_kilnctl(instance, "start")?;
         progress.stage("running");
@@ -529,6 +544,7 @@ fn players_online(instance: &ServerInstance) -> u32 {
 
 /// Graceful stop (the game saves), then waits for the process to end.
 pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<ServerStatus> {
+    refuse_rented(instance)?;
     if instance.runner == ServerRunner::Remote {
         remote_kilnctl(instance, "stop")?;
         return status(instance);
@@ -553,7 +569,7 @@ pub fn stop(instance: &ServerInstance, progress: &mut dyn Progress) -> Result<Se
         }
         ServerRunner::Kilnctl => stop_kilnctl(instance, p, timeout, progress)?,
         ServerRunner::Windows => stop_windows(instance, p, timeout, progress)?,
-        ServerRunner::Remote => unreachable!(),
+        ServerRunner::Remote | ServerRunner::Rented => unreachable!(),
     }
     let saved = save_dir(instance).ok().and_then(|d| super::game::newest_file(&d)).is_some_and(|(_, t, _)| save_before.is_none_or(|b| t > b));
     progress.report(Some(1.0), &format!("{} stopped{}", instance.id, if saved { ", world saved" } else { "" }));

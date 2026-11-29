@@ -166,6 +166,9 @@ pub mod admin;
 pub mod modpack;
 pub mod server;
 pub mod wine;
+/// A rented server reached over SFTP, FTPS or FTP (feature `rented`, 0.2.0-dev.31.33).
+#[cfg(feature = "rented")]
+pub mod rented;
 
 // game art (feature `gameart`)
 #[cfg(feature = "cooktools")]

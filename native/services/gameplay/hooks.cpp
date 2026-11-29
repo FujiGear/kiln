@@ -35,6 +35,7 @@ struct Record {
     uint32_t id, id2;
     int32_t result;
     uint32_t zone;
+    uint32_t object;  // a protected object refused it (kiln.gameplay.protect; PICK_UP_PROP)
     KilnVec3 pos;
     uint8_t guid[16];
     uint32_t nout;
@@ -136,6 +137,18 @@ uint8_t __fastcall hk_pick_up(uint8_t* op, const uint32_t* what, uint32_t item) 
     const KilnEntity prop = what[0];
     KilnVec3 p{};
     entity_position(prop, &p);  // a placed prop: static; read-only from a worker (guarded)
+    // a protected object refuses its own pick-up first (kiln.gameplay.protect: the object snapshot, lock-free)
+    if (const uint32_t obj = object_check(op_player(op), prop, KILN_GAMEPLAY_DENY_BREAK)) {
+        S.denied.fetch_add(1, std::memory_order_relaxed);
+        Record r = make(KILN_GAMEPLAY_BUILD, KILN_GAMEPLAY_BUILD_PICK_UP_PROP, op_player(op));
+        r.id = item;
+        r.target = prop;
+        r.result = -1;
+        r.object = obj;
+        r.pos = p;
+        push(r);
+        return 0;
+    }
     return build_common(h_pick, KILN_GAMEPLAY_BUILD_PICK_UP_PROP, KILN_GAMEPLAY_DENY_BREAK, op,
                         const_cast<uint32_t*>(what), item, p.x, p.y, p.z, prop);
 }
@@ -432,11 +445,12 @@ void hooks_post() {
         ev.result = r.result;
         ev.op = r.op;
         ev.zone = r.zone;
+        ev.object = r.object;
         ev.position = r.pos;
         std::memcpy(ev.guid, r.guid, 16);
         ev.output_count = r.nout;
         std::memcpy(ev.outputs, r.out, sizeof ev.outputs);
-        if (r.zone) ev.flags |= KILN_GAMEPLAY_F_DENIED | KILN_GAMEPLAY_F_CANCELED;
+        if (r.zone || r.object) ev.flags |= KILN_GAMEPLAY_F_DENIED | KILN_GAMEPLAY_F_CANCELED;
         if (r.kind == KILN_GAMEPLAY_CRAFTED) entity_position(r.target, &ev.position);
         if (r.kind == KILN_GAMEPLAY_SPAWN && !r.zone) ev.flags |= KILN_GAMEPLAY_F_CANCELABLE;
         if (r.replaced) ev.flags |= KILN_GAMEPLAY_F_REPLACED;

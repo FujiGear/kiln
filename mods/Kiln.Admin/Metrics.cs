@@ -10,10 +10,13 @@ using System.Text;
 
 namespace Kiln.Admin;
 
-/// <summary>avg, p95 and max of one window, in milliseconds; <see cref="Count"/> samples.</summary>
+/// <summary>avg, p50 (the median, since 0.2.0-dev.31.33), p95 and max of one window, in milliseconds; <see cref="Count"/> samples.</summary>
 internal readonly record struct StepStat(double Avg, double P95, double Max, int Count)
 {
     public static readonly StepStat None = new(0, 0, 0, 0);
+
+    /// <summary>The median step of the window (the lower one of two).</summary>
+    public double P50 { get; init; }
 }
 
 /// <summary>One finished 2 s window, as the tick thread saw it.</summary>
@@ -96,7 +99,8 @@ internal sealed class MetricsSampler(int windowMs = MetricsSampler.WindowMs)
         Array.Copy(samples, _scratch, a.N);
         Array.Sort(_scratch, 0, a.N);
         var p95 = _scratch[Math.Clamp((int)Math.Ceiling(a.N * 0.95) - 1, 0, a.N - 1)];
-        return new StepStat(a.Sum / a.Count, p95, a.Max, (int)Math.Min(a.Count, int.MaxValue));
+        var p50 = _scratch[Math.Clamp((int)Math.Ceiling(a.N * 0.5) - 1, 0, a.N - 1)];
+        return new StepStat(a.Sum / a.Count, p95, a.Max, (int)Math.Min(a.Count, int.MaxValue)) { P50 = p50 };
     }
 
     private static int SafeCount(Func<int> players)
@@ -154,7 +158,7 @@ internal sealed class ProcessProbe
 internal static class MetricsJson
 {
     /// <summary>The push's data object:
-    /// <c>{at, windowS, steps, stepsPerS, frameMs {avg, p95, max}, tickMs {avg, p95, max} | null, memory {workingSet,
+    /// <c>{at, windowS, steps, stepsPerS, frameMs {avg, p50, p95, max}, tickMs {avg, p50, p95, max} | null, memory {workingSet,
     /// managedHeap}, cpu {percent | null, cores}, gcPauseMs, players | null}</c>. Written by hand: one string per push.</summary>
     public static string Data(MetricsWindow w, ProcessProbe.Sample p)
     {
@@ -177,7 +181,7 @@ internal static class MetricsJson
     }
 
     private static void Stat(StringBuilder sb, StepStat s) =>
-        sb.Append("{\"avg\":").Append(N(s.Avg, 3)).Append(",\"p95\":").Append(N(s.P95, 3)).Append(",\"max\":").Append(N(s.Max, 3)).Append('}');
+        sb.Append("{\"avg\":").Append(N(s.Avg, 3)).Append(",\"p50\":").Append(N(s.P50, 3)).Append(",\"p95\":").Append(N(s.P95, 3)).Append(",\"max\":").Append(N(s.Max, 3)).Append('}');
 
     private static string N(double d, int digits) =>
         double.IsFinite(d) ? Math.Round(d, digits).ToString("0.###", CultureInfo.InvariantCulture) : "0";

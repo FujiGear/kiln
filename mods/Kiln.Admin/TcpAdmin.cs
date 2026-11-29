@@ -28,7 +28,10 @@ internal sealed class TcpAdmin : IDisposable
     public const int PingS = 15, IdleS = 45, HandshakeS = 5;
     private const long SlowClientBytes = 4L << 20;
     private const int LogLinesPerPush = 256;
-    public static readonly string[] Topics = ["state", "log", "metrics"];
+    /// <summary>Data topics: an op module pushes their data (<see cref="PushTopic"/>) while someone is subscribed
+    /// (<see cref="Wants"/>): "spawners" and "raids" (0.2.0-dev.31.33, Ops.Spawners.cs, Ops.Raids.cs) and "tally" (Ops.Tally.cs).</summary>
+    public static readonly string[] DataTopics = ["spawners", "raids", "tally"];
+    public static readonly string[] Topics = ["state", "log", "metrics", .. DataTopics];
 
     private readonly Bridge _bridge;
     private readonly Logger _log;
@@ -94,6 +97,7 @@ internal sealed class TcpAdmin : IDisposable
         public volatile bool Ready, Closed, CloseAfterFlush;
         public bool SubState, SubLog, SubMetrics;
         public long SeqState, SeqLog, SeqMetrics;
+        public readonly Dictionary<string, long> SubData = new(StringComparer.Ordinal);  // data topic -> its seq (under Lock)
         public string Session = "", Nonce = "", ClientName = "";
         public readonly long Connected = Environment.TickCount64;
         public long LastRecv = Environment.TickCount64, LastSend = Environment.TickCount64, LastPing = Environment.TickCount64;
@@ -643,14 +647,19 @@ internal sealed class TcpAdmin : IDisposable
                 bool was;
                 lock (c.Lock)
                 {
-                    was = topic switch { "state" => c.SubState, "log" => c.SubLog, _ => c.SubMetrics };
+                    was = topic switch { "state" => c.SubState, "log" => c.SubLog, "metrics" => c.SubMetrics, _ => c.SubData.ContainsKey(topic) };
                     switch (topic)
                     {
                         case "state": c.SubState = on; break;
                         case "log": c.SubLog = on; break;
-                        default: c.SubMetrics = on; break;
+                        case "metrics": c.SubMetrics = on; break;
+                        default:
+                            if (on) c.SubData.TryAdd(topic, 0);
+                            else c.SubData.Remove(topic);
+                            break;
                     }
                 }
+                if (DataTopics.Contains(topic)) UpdateWantsData();
                 if (topic == "metrics") UpdateWantsMetrics();
                 if (topic == "log" && on) EnsureTail();
                 Send(c, new JsonObject { ["t"] = "res", ["id"] = id, ["ok"] = true, ["op"] = t });
@@ -717,13 +726,64 @@ internal sealed class TcpAdmin : IDisposable
 
     // ---------------------------------------------------------------------------------------------- metrics
 
+    // ---------------------------------------------------------------------------------------------- data topics
+
+    private volatile string[] _wantsData = [];
+
+    /// <summary>Some connection is subscribed to this data topic (tick thread: the op module builds its data only then).</summary>
+    public bool Wants(string topic) => Array.IndexOf(_wantsData, topic) >= 0;
+
+    // Reader threads of two connections may run this at once: the write stays under the lock, so the last one to
+    // run (which started after both changes) is the one whose answer stays.
+    private void UpdateWantsData()
+    {
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        lock (_conns)
+        {
+            foreach (var c in _conns)
+            {
+                if (c.Closed) continue;
+                lock (c.Lock)
+                    foreach (var k in c.SubData.Keys) set.Add(k);
+            }
+            _wantsData = [.. set];
+        }
+    }
+
+    /// <summary>One push of a data topic (its JSON text, serialized once) to every subscriber.</summary>
+    public void PushTopic(string topic, string dataJson)
+    {
+        Conn[] all;
+        lock (_conns) all = [.. _conns];
+        foreach (var c in all)
+        {
+            if (!c.Ready || c.Closed) continue;
+            long seq;
+            lock (c.Lock)
+            {
+                if (!c.SubData.TryGetValue(topic, out seq)) continue;
+                c.SubData[topic] = ++seq;
+            }
+            Enqueue(c, Encoding.UTF8.GetBytes("{\"t\":\"push\",\"topic\":\"" + topic + "\",\"seq\":" + seq + ",\"data\":" + dataJson + "}"), push: true);
+        }
+    }
+
+    // The same race as UpdateWantsData's (b3-creatures' review, 0e73cb43), older than it: two connections' reader threads
+    // may run this at once, so the write stays under the connections' lock (the last run, which saw every change, is the one
+    // that stays) and each flag is read under its connection's own lock, where it is written.
     private void UpdateWantsMetrics()
     {
-        var any = false;
         lock (_conns)
+        {
+            var any = false;
             foreach (var c in _conns)
-                if (c.SubMetrics && !c.Closed) any = true;
-        _wantsMetrics = any;
+            {
+                if (c.Closed) continue;
+                lock (c.Lock)
+                    if (c.SubMetrics) any = true;
+            }
+            _wantsMetrics = any;
+        }
     }
 
     /// <summary>Tick thread, every 2 s while someone is subscribed: the window that just ended (never waits; the
@@ -936,6 +996,9 @@ internal sealed class TcpAdmin : IDisposable
         bool removed;
         lock (_conns) removed = _conns.Remove(c);
         if (c.SubMetrics) UpdateWantsMetrics();
+        bool hadData;
+        lock (c.Lock) hadData = c.SubData.Count > 0;
+        if (hadData) UpdateWantsData();
         if (removed && c.Ready) _log.Info($"KAP {c}: closed{(why is null ? "" : " (" + why + ")")}");
     }
 

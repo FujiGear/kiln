@@ -319,6 +319,8 @@ export interface PermissionsModel {
   groups: Record<string, PermGroup>;
   players?: Record<string, { name?: string | null; groups: string[]; nodes: string[] }>;
   userGroups?: Record<string, string[]>;
+  /** a game user-group id (as text) to the server user group's name, from permissions.json "userGroupIds" */
+  userGroupIds?: Record<string, string>;
   serverUserGroups?: { name: string; rights: string }[];
   nodes?: { node: string; level: string; description?: string; owner?: string }[];
   [key: string]: unknown;
@@ -534,4 +536,74 @@ export interface UpdateRollbackResult {
   to: string;
   from: string;
   note: string;
+}
+
+// Kilnwarden's deck-out (0.2.0-dev.31.33, lane B6; catalog.ts KILNWARDEN_ONLY_OPS). Ops.Stats.cs and Ops.Tally.cs.
+/** server_stats: every part but the versions and the player count may be null (the server could not read it). */
+export interface ServerStats {
+  /** ISO 8601, UTC */
+  startedAt: string | null;
+  uptimeSeconds: number;
+  kilnVersion: string;
+  /** the mod API version this Kiln serves */
+  apiVersion: string;
+  /** Steam's build id of the game the server runs */
+  gameBuild: string | null;
+  /** the server's configured player slots */
+  slots: number | null;
+  players: number;
+  entities: number | null;
+  saveBytes: number | null;
+  /** the world file's name (no folder) */
+  worldFile: string | null;
+  /** ISO 8601, UTC */
+  lastSaved: string | null;
+  autosaveSeconds: number | null;
+  saveState: string | null;
+}
+
+/** One player's row of the combat tally (combat_tally, topic "tally"); damage in health points. */
+export interface TallyRow {
+  steamId: string;
+  name: string;
+  dealtCreatures: number;
+  dealtPlayers: number;
+  taken: number;
+  /** creatures killed (the killing blow was theirs) */
+  kills: number;
+  playerKills: number;
+  deaths: number;
+  /** unix seconds the counting began (the last reset) */
+  since: number;
+}
+
+/** The "tally" topic's push. */
+export interface TallyTopic {
+  /** unix milliseconds */
+  at: number;
+  since: number;
+  rows: TallyRow[];
+}
+
+/** The "metrics" topic's push (Metrics.cs; every 2 s while somebody listens): one window's frame and tick times, the process's
+ *  memory and CPU. `p50` is there from 0.2.0-dev.31.33; an older Kiln.Admin has avg, p95 and max only. */
+export interface MetricsPush {
+  /** unix milliseconds the window ended */
+  at: number;
+  windowS: number;
+  steps: number;
+  stepsPerS: number;
+  frameMs: StepMs;
+  /** null: no tick sample in the window */
+  tickMs: StepMs | null;
+  memory: { workingSet: number; managedHeap: number };
+  cpu: { percent: number | null; cores: number };
+  gcPauseMs: number;
+  players: number | null;
+}
+export interface StepMs {
+  avg: number;
+  p50?: number;
+  p95: number;
+  max: number;
 }

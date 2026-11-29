@@ -23,6 +23,8 @@
     <InternalsVisibleTo Include="Kiln.Systems" />
     <!-- NativeContext's writes of other entities raise the same ComponentWrittenEvent (06c S5) -->
     <InternalsVisibleTo Include="Kiln.Abilities" />
+    <!-- since 0.2.0-dev.31.33: Villager.SetHome's tracked write under kiln.creatures' own declared name (WorldWrites.Submit's who) -->
+    <InternalsVisibleTo Include="Kiln.Creatures" />
     <InternalsVisibleTo Include="Kiln.Systems.Tests" />
     <!-- dev.29 07 S7: the component watches' native mirrors and consumer, tested with the decisions -->
     <InternalsVisibleTo Include="Kiln.Decisions.Tests" />

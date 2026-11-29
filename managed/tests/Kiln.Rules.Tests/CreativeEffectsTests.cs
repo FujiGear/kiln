@@ -126,7 +126,9 @@ public sealed unsafe class CreativeEffectsIntegrationTests
     [Fact]
     public void EveryOptionalRuleBelongsToExactlyOneStableEffectGroup()
     {
-        var fields = typeof(PlayerRules).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(f => f.Name).Order().ToArray();
+        // SkillCost (mod API 0.2.30) is no Creative effect: Creative never changes levels, skill points or unlocks.
+        var fields = typeof(PlayerRules).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(f => f.Name)
+            .Where(n => n != nameof(PlayerRules.SkillCost)).Order().ToArray();
         Assert.Equal(fields, CreativeEffects.All.SelectMany(e => e.Fields).Select(f => f.Name).Order().ToArray());
         Assert.Equal(Enumerable.Range(1, 22).Select(x => (byte)x), CreativeEffects.All.Select(e => e.Id));
     }

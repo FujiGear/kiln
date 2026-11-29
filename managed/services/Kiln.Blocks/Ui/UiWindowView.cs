@@ -39,6 +39,17 @@ internal interface IUiCanvas
         return false;
     }
 
+    /// <summary>The overlay's frame number (0: none).</summary>
+    ulong Frame => 0;
+
+    /// <summary>A masked one-line field (InputRow.Secret): like <see cref="TextField"/> with <see cref="UiTextFieldFlags.Password"/>.
+    /// A canvas without masked fields draws nothing (the compiler refuses such a row where it would be drawn).</summary>
+    bool SecretField(string label, ref string text, int maxBytes, bool enterCommits, out UiItemState state)
+    {
+        state = UiItemState.None;
+        return false;
+    }
+
     bool BeginTable(string id, IReadOnlyList<string> headers) => false;
     /// <summary>One table row; true when its selectable first cell was clicked.</summary>
     bool TableRow(string key, IReadOnlyList<string> cells, bool selectable, bool selected) => false;
@@ -99,6 +110,15 @@ internal sealed class UiDrawCanvas : IUiCanvas
     {
         var flags = (enterCommits ? UiTextFieldFlags.EnterReturns : 0) | (multiline ? UiTextFieldFlags.Multiline : 0);
         var r = Ui.TextField(label, ref text, maxBytes, flags, 0, multiline ? 80 * Ui.Scale : 0);
+        state = Ui.LastItemState;
+        return r;
+    }
+
+    public ulong Frame => Ui.FrameNumber;
+
+    public bool SecretField(string label, ref string text, int maxBytes, bool enterCommits, out UiItemState state)
+    {
+        var r = Ui.TextField(label, ref text, maxBytes, UiTextFieldFlags.Password | (enterCommits ? UiTextFieldFlags.EnterReturns : 0));
         state = Ui.LastItemState;
         return r;
     }
@@ -212,6 +232,8 @@ internal sealed class WindowRuntime : IDisposable
         public string? Shown;          // the tab ImGui showed last frame
         public string? Forcing;        // a tab being selected from the state, until it shows
         public int ForceFrames;
+        /// <summary>The overlay frame a masked field was drawn last.</summary>
+        public ulong DrawnFrame;
     }
 
     public WindowRuntime(WindowPlan plan)
@@ -483,8 +505,18 @@ internal sealed class WindowRuntime : IDisposable
             w.Draft = v.Committed;
             w.Session = v.Session;
         }
+        // a masked field not drawn for a frame keeps no draft (the overlay's frame number; 0: a canvas without one)
+        if (p.Secret && c.Frame != 0 && w.DrawnFrame != 0 && c.Frame != w.DrawnFrame + 1)
+        {
+            // not drawn for a frame: ImGui let the field go, and Kiln keeps no draft of it either
+            w.Draft = v.Committed;
+            w.Active = false;
+        }
+        if (p.Secret) w.DrawnFrame = c.Frame;
         var text = w.Draft;
-        var enter = c.TextField(v.Label + "###in", ref text, p.MaxBytes, enterCommits: !p.Multiline, p.Multiline, out var st);
+        var enter = p.Secret
+            ? c.SecretField(v.Label + "###in", ref text, p.MaxBytes, enterCommits: true, out var st)
+            : c.TextField(v.Label + "###in", ref text, p.MaxBytes, enterCommits: !p.Multiline, p.Multiline, out st);
         w.Draft = text;
         w.Active = (st & UiItemState.Active) != 0;
         if (w.Stale)

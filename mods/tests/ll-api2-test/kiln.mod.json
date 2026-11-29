@@ -1,0 +1,9 @@
+{
+  "id": "ll-api2-test",
+  "name": "Living Legends API test 2",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "LlApi2Test.dll",
+  "side": "server",
+  "clients": "none"
+}

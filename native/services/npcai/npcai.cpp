@@ -8,6 +8,13 @@
 // (rows) and its SenseFilter (pairs) can be told apart from everybody else's: in Pre, when no job runs, the components
 // of the entities that have any are mapped back to them in a table the hooks read. The hooks run on the game's job
 // threads: they only read that table and the faction table, published as immutable snapshots or atomic bytes. No managed callback runs in a hook.
+//
+// Villager combat bodies (since 0.2.0-dev.31.33, docs/kiln/services/villager-bodies.md): in a start where kiln.content gave
+// villagers a combat body (row villagers.combat.body), a villager with one (he has Health, which no vanilla villager has) is
+// no one's hostile target unless his mod's order says he fights and may be attacked (kiln.combat.villagers: FIGHTING with
+// TARGETABLE). That is the civilian default from the first scan after he appears (once a second); kiln.combat drops every
+// hit on a civilian from his first step either way. The shield answers the pointer form of Hostile only (the enemies'
+// target gather and sensors); friendship and the faction table stay the game's.
 #include <windows.h>
 
 #include <atomic>
@@ -22,12 +29,15 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"  // safetyhook::Context: the mid handler's register view
+#include "services/kiln_caps.h"
 #include "services/kiln_npcai.h"
+#include "services/kiln_villager_guard.h"
 #include "services/kiln_world.h"
 
 namespace {
@@ -145,8 +155,13 @@ struct Snapshot {
         uint8_t rel;
         std::shared_ptr<Life> la, lb;
     };
+    struct ShieldSlot {
+        const uint8_t* key;
+        std::shared_ptr<Life> life;
+    };
     std::vector<RowSlot> rows;    // power of two, empty key = free
     std::vector<PairSlot> pairs;  // power of two
+    std::vector<ShieldSlot> shields;  // power of two: villagers with a combat body no one fights now
     std::vector<uint8_t> row_data;
     uint32_t mapped = 0;
 };
@@ -170,6 +185,17 @@ inline const uint8_t* find_row(const Snapshot* s, const uint8_t* key) {
         if (r.key == key) return r.life->alive.load(std::memory_order_acquire) ? r.rel : nullptr;
     }
     return nullptr;
+}
+
+inline bool find_shield(const Snapshot* s, const uint8_t* key) {
+    if (s->shields.empty()) return false;
+    const size_t mask = s->shields.size() - 1;
+    for (size_t i = ptr_hash(key) & mask, n = 0; n < s->shields.size(); i = (i + 1) & mask, ++n) {
+        const auto& r = s->shields[i];
+        if (!r.key) return false;
+        if (r.key == key) return r.life->alive.load(std::memory_order_acquire);
+    }
+    return false;
 }
 
 inline uint8_t find_pair(const Snapshot* s, const uint8_t* a, const uint8_t* b) {
@@ -214,7 +240,14 @@ bool g_o_friend(const uint8_t* a, const uint8_t* b) { return orig<PtrFn>(2)(a, b
 bool g_o_friend_opt(const uint8_t* a, const uint8_t* b, const void* o) { return orig<PtrOptFn>(3)(a, b, o); }
 bool g_o_friend_value(uint8_t a, uint8_t b) { return orig<ValFn>(4)(a, b); }
 
-std::atomic<uint64_t> g_calls{0}, g_answered{0}, g_by_pair{0}, g_by_row{0}, g_by_table{0};
+std::atomic<uint64_t> g_calls{0}, g_answered{0}, g_by_pair{0}, g_by_row{0}, g_by_table{0}, g_by_shield{0};
+
+// b is a villager with a combat body no one fights now (the shield): a's Hostile check about b answers no
+bool shielded(const uint8_t* b) {
+    if (!b) return false;
+    auto s = g_live.load(std::memory_order_acquire);
+    return s && find_shield(s.get(), b);
+}
 
 // a's relation toward b, by their Faction components; 0 = the game's
 uint8_t relation_ptr(const uint8_t* a, const uint8_t* b, bool counted = true) {
@@ -253,6 +286,11 @@ inline int friend_of(uint8_t r) { return r == KILN_REL_FRIENDLY ? 1 : r ? 0 : -1
 bool hk_hostile(const uint8_t* a, const uint8_t* b) {
     if (!g_answering.load(std::memory_order_acquire)) return g_o_hostile(a, b);
     g_calls.fetch_add(1, std::memory_order_relaxed);
+    if (shielded(b)) {
+        g_answered.fetch_add(1, std::memory_order_relaxed);
+        g_by_shield.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
     if (int v = hostile_of(relation_ptr(a, b)); v >= 0) {
         g_answered.fetch_add(1, std::memory_order_relaxed);
         return v != 0;
@@ -398,6 +436,66 @@ const uint8_t* faction_of(KilnEntity e) {
     return p && size >= 1 ? p : nullptr;
 }
 
+// ------------------------------------------------------------------- villager combat bodies (tick) ----
+const KilnVillagerGuardApi* g_guard = nullptr;  // kiln.combat.villagers: the owning mods' orders (optional)
+uint32_t g_npc_hash = 0, g_health_hash = 0;
+bool g_vb_checked = false, g_vb_armed = false;
+uint64_t g_vb_pre = 0;
+constexpr uint64_t kVbScanEvery = 25;  // Pre runs between scans for new villagers (about a second on a server)
+std::unordered_map<KilnEntity, std::shared_ptr<Life>> g_bodies;  // villagers with a combat body seen by the scans
+std::unordered_set<KilnEntity> g_shielded;                        // of those, the ones no one fights now
+
+bool body_row_on() {
+    if (!g_api->service) return false;
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    static const char kRow[] = "villagers.combat.body";
+    KilnCapRow r{};
+    r.size = sizeof r;
+    return caps && caps->find && caps->find(KilnStr{kRow, sizeof kRow - 1}, &r) == KILN_OK && r.state == KILN_CAP_AVAILABLE;
+}
+
+bool fights_now(KilnEntity e) {
+    if (!g_guard || !g_guard->mode) return false;  // no orders here: every one a civilian
+    uint32_t flags = 0;
+    return g_guard->mode(e, &flags) == KILN_VILLAGER_FIGHTING && (flags & KILN_VILLAGER_TARGETABLE);
+}
+
+void villager_shields() {
+    if (!g_vb_checked) {
+        if (!g_world || !server_world_ok()) return;
+        g_vb_checked = true;
+        g_vb_armed = body_row_on() && g_world->find && g_npc_hash && g_health_hash;
+        if (!g_vb_armed) return;
+        if (!entity_support()) {
+            g_vb_armed = false;
+            NA_W("villager combat bodies are here and the entity lifetime observer is not: no villager is shielded from enemies' targeting "
+                 "(kiln.combat still drops every hit on a civilian)");
+            return;
+        }
+        NA_I("villager combat bodies are here: a villager with one is no one's hostile target unless his mod's order says he fights and may "
+             "be attacked");
+    }
+    if (!g_vb_armed || !entity_support()) return;  // entity_support: this world's storage for the lifetime observer
+    if (g_vb_pre++ % kVbScanEvery == 0) {
+        static std::vector<KilnEntity> buf(8192);
+        uint32_t n = 0;
+        if (g_world->find(g_npc_hash, buf.data(), static_cast<uint32_t>(buf.size()), &n) == KILN_OK)
+            for (uint32_t i = 0; i < n && i < buf.size(); ++i) {
+                uint32_t size = 0;
+                if (!g_bodies.count(buf[i]) && g_world->component(buf[i], g_health_hash, &size)) g_bodies[buf[i]] = life_of(buf[i]);
+            }
+    }
+    g_shielded.clear();
+    for (auto it = g_bodies.begin(); it != g_bodies.end();) {
+        if (!it->second->alive.load(std::memory_order_acquire) || !g_world->exists(it->first)) {
+            it = g_bodies.erase(it);
+            continue;
+        }
+        if (!fights_now(it->first)) g_shielded.insert(it->first);
+        ++it;
+    }
+}
+
 size_t pow2(size_t n) {
     size_t s = 16;
     while (s < n * 2) s <<= 1;
@@ -412,6 +510,7 @@ void publish() {
     Snapshot& s = *next;
     s.rows.assign(g_rows.empty() ? 0 : pow2(g_rows.size()), Snapshot::RowSlot{});
     s.pairs.assign(g_pairs.empty() ? 0 : pow2(g_pairs.size()), Snapshot::PairSlot{});
+    s.shields.assign(g_shielded.empty() ? 0 : pow2(g_shielded.size()), Snapshot::ShieldSlot{});
     s.row_data.resize(g_rows.size() * 256);
     s.mapped = 0;
     std::unordered_map<KilnEntity, const uint8_t*> cache;
@@ -460,6 +559,17 @@ void publish() {
         }
         ++it;
     }
+    for (KilnEntity e : g_shielded) {
+        const uint8_t* key = fac(e);
+        auto life = g_bodies.find(e);
+        if (!key || life == g_bodies.end()) continue;
+        const size_t mask = s.shields.size() - 1;
+        for (size_t i = ptr_hash(key) & mask;; i = (i + 1) & mask)
+            if (!s.shields[i].key) {
+                s.shields[i] = {key, life->second};
+                break;
+            }
+    }
     g_rows_n.store(static_cast<uint32_t>(g_rows.size()));
     g_pairs_n.store(static_cast<uint32_t>(g_pairs.size()));
     g_live.store(std::move(next), std::memory_order_release);
@@ -471,8 +581,9 @@ void publish() {
 
 void KILN_CALL on_pre(const KilnTickInfo*, void*) {
     if (g_dirty_table) rebuild_table();
+    if (g_world && server_world_ok()) villager_shields();
     if (g_world && server_world_ok()) publish();
-    const bool want = g_table_n.load(std::memory_order_relaxed) || !g_rows.empty() || !g_pairs.empty();
+    const bool want = g_table_n.load(std::memory_order_relaxed) || !g_rows.empty() || !g_pairs.empty() || !g_shielded.empty();
     if (want && !g_answering.load(std::memory_order_relaxed)) {
         if (!install()) {
             // keep the settings; the game answers alone
@@ -645,6 +756,8 @@ void clear_entities() {
     g_life_index.store(nullptr);
     g_rows.clear();
     g_pairs.clear();
+    g_bodies.clear();
+    g_shielded.clear();
     g_lives.clear();
     g_rows_n.store(0);
     g_pairs_n.store(0);
@@ -671,6 +784,14 @@ void KILN_CALL on_unload(void*) {
 void KILN_CALL on_ready(void*) {
     g_world = static_cast<const KilnWorldApi*>(g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, KILN_WORLD_VERSION));
     if (g_world && g_world->component_hash) g_faction_hash = g_world->component_hash(KilnStr{"Faction", 7});
+    if (g_world && g_world->component_hash) {
+        g_npc_hash = g_world->component_hash(KilnStr{"DynamicActiveNpcState", 21});
+        g_health_hash = g_world->component_hash(KilnStr{"Health", 6});
+    }
+    g_guard = g_api->service ? static_cast<const KilnVillagerGuardApi*>(g_api->service(
+                                   KilnStr{KILN_VILLAGER_GUARD_SERVICE, sizeof(KILN_VILLAGER_GUARD_SERVICE) - 1}, KILN_VILLAGER_GUARD_VERSION))
+                             : nullptr;
+    if (g_guard && g_guard->header.size < sizeof(KilnVillagerGuardApi)) g_guard = nullptr;
     // the lifetime observer's link goes in with the first creature relation (entity_support)
     if (!(g_api->constant(KilnStr{"world.storage", 13}, &g_storage_offset) == KILN_OK && g_storage_offset > 0 &&
           g_api->symbol(KilnStr{"spawn/DestroyEntity", 19}, &g_destroy_at) == KILN_OK && g_destroy_at))

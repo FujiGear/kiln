@@ -152,6 +152,9 @@ struct Ctx {
     std::map<std::string, const ojson*> dialogues;  // of this mod
     std::map<std::string, const ojson*> doc_quests;     // the quests in the game's journal
     std::map<std::string, const ojson*> doc_npcs;
+    // how many of this mod's NPCs open each dialogue (since 0.2.0-dev.31.33): a dialogue several NPCs share keeps what the
+    // engine computes for its lines per NPC, so one predicate can answer for each of them (Living Legends #27)
+    std::map<std::string, int> dialogue_users;
 
     void err(const std::string& s) { errors.push_back(mod->id + ": " + s); }
     uint32_t id(const std::string& kind, const std::string& name) const { return derive_id(mod->id, kind, name); }
@@ -239,10 +242,13 @@ struct Ctx {
         }
         return false;
     }
-    // The knowledge object the engine keeps for what a line cannot check itself.
-    Query computed(const std::string& name, const char* kind, const std::string& target, const std::string& node, int index, uint32_t gate, uint32_t heard) {
+    // The knowledge object the engine keeps for what a line cannot check itself. `npc`: the NPC (this mod's npcs key)
+    // whose line it is, in the manifest so the engine asks the condition about that NPC; empty for none.
+    Query computed(const std::string& name, const char* kind, const std::string& target, const std::string& node, int index, uint32_t gate,
+                   uint32_t heard, const std::string& npc = std::string()) {
         const uint32_t k = add_knowledge(name, kBool, false, true);
         ojson e = {{"id", hex32(k)}, {"kind", kind}, {"target", target}};
+        if (!npc.empty()) e["npc"] = npc;
         if (!node.empty()) e["node"] = node;
         if (index >= 0) e["index"] = index;
         if (gate) e["gate"] = hex32(gate);
@@ -503,6 +509,10 @@ void compile_dialogue(Ctx& c, const std::string& dlg, const ojson& d, Ctx::Tpl& 
         return;
     }
     const std::string full = c.mod->id + ":" + dlg;
+    // a dialogue several NPCs open: what the engine computes is kept per NPC (one knowledge object each); the line ids,
+    // gates and a once topic's "heard" stay the dialogue's own
+    const auto dit = c.dialogue_users.find(dlg);
+    const std::string per_npc = dit != c.dialogue_users.end() && dit->second > 1 ? "@" + npc_id : std::string();
     auto lines_add = [&](LineDef&& l, const std::string& node, int option) {
         c.m_lines.push_back({{"dialogue", full}, {"npc", npc_id}, {"node", node}, {"option", option},
                              {"line", hex32(l.id)}});
@@ -527,7 +537,7 @@ void compile_dialogue(Ctx& c, const std::string& dlg, const ojson& d, Ctx::Tpl& 
         const std::string path = dlg + ".greeting" + std::to_string(gindex);
         LineDef l = line_base(c, path);
         if (g.contains("if") && !c.direct_condition(g["if"], &l.requirement))
-            l.requirement = c.computed("cond." + path, "greeting", full, "", gindex, 0, 0);
+            l.requirement = c.computed("cond." + path + per_npc, "greeting", full, "", gindex, 0, 0, npc_id);
         l.bodies.push_back(c.text("dlg." + path + ".text", g.value("text", ojson())));
         if (!l.bodies[0]) {
             c.err(where + ": a greeting needs \"text\"");
@@ -569,7 +579,7 @@ void compile_dialogue(Ctx& c, const std::string& dlg, const ojson& d, Ctx::Tpl& 
                 (!has_if || (o["if"].is_object() && str(o["if"], "step") == handin && str(o["if"], "is", "done") == "active"));
             if (plain_handin) l.requirement = c.ready(handin);
             else if (!handin.empty() || int(gated) + int(once) + int(has_if) > 1 || (has_if && !if_direct))
-                l.requirement = c.computed("cond." + path, "if", full, node, index, gate, once ? l.id : 0);
+                l.requirement = c.computed("cond." + path + per_npc, "if", full, node, index, gate, once ? l.id : 0, npc_id);
             else if (has_if) l.requirement = direct;
             else if (gated) l.requirement = query_bool(gate);
             else if (once) l.requirement = query_unset(l.id);
@@ -987,6 +997,11 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game) {
             for (const auto& [k, q] : c.doc_quests) {
                 native = true;
                 entry("quest " + k, quest_file[k], [&] { compile_quest(c, k, *q); });
+            }
+            for (const auto& [k, np] : c.doc_npcs) {
+                std::string dlg = str(*np, "dialogue");
+                if (const size_t colon = dlg.find(':'); colon != std::string::npos && dlg.substr(0, colon) == mod.id) dlg = dlg.substr(colon + 1);
+                if (!dlg.empty()) ++c.dialogue_users[dlg];
             }
             for (const auto& [k, np] : c.doc_npcs) {
                 const ojson& v = *np;

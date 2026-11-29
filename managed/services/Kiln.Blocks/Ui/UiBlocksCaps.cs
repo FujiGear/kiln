@@ -27,5 +27,6 @@ internal static class UiBlocksCaps
                 widgets ? CapabilityReason.None : overlay ? CapabilityReason.ServiceOlder : reason,
                 widgets ? null : overlay ? "kiln.ui.blocks is not here (an older Kiln): text fields show read-only, tabs and trees cannot follow a state" : why);
         UiCommandChannel.ReportBeforeStart();  // ui.command.server, until kiln:ui-command's start reports it
+        ServerUiChannel.ReportClientRows();    // ui.server_windows.client and client.open_url (server windows, 0.2.0-dev.31.33)
     }
 }

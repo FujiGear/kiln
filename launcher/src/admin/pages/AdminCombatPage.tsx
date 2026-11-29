@@ -6,9 +6,11 @@ import { useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer 
 import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, useServerId, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
+import { useHostOp } from "../catalog";
 import { useHistory, type DeathRecord } from "../history";
+import CombatTally from "./CombatTally";
 import type { EnemiesResult, HealthResult } from "../types";
-import { Avatar, Badge, Button, Card, EmptyState, HealthBar, NumberInput, Page, PageHeader, Select, Table, Toggle, agoS, confirm, fmtPos, toastError, toastOk, whenS } from "../ui";
+import { Avatar, Badge, Button, Card, EmptyState, HealthBar, NumberInput, Page, PageHeader, Select, Table, Tabs, Toggle, agoS, confirm, fmtPos, toastError, toastOk, whenS } from "../ui";
 
 /** A death's origin as shown (unknown origins as they are). */
 function originText(o: string | undefined): string | undefined {
@@ -24,11 +26,17 @@ function CombatPage() {
   const t = useT();
   const st = useAdminState();
   const players = st.state?.players ?? [];
+  // Kilnwarden only (catalog.ts): the launcher has no Tally tab, whatever the server serves
+  const hasTally = useHostOp("combat_tally");
+  const [view, setView] = useState<"tools" | "tally">("tools");
+  const tally = hasTally && view === "tally";
   return (
     <Page>
       <PageHeader title={t("admin.combat.title")} sub={t("admin.combat.sub")} />
       <OfflineNote />
-      <NeedsOp ops={["health", "heal", "god", "kill"]} what={t("admin.combat.what")}>
+      {hasTally ? <Tabs aria-label={t("admin.combat.title")} value={view} onChange={setView} items={[{ id: "tools", label: t("kwDeck.tally.tabTools") }, { id: "tally", label: t("kwDeck.tally.tabTally") }]} /> : null}
+      {tally ? <CombatTally /> : null}
+      {tally ? null : <NeedsOp ops={["health", "heal", "god", "kill"]} what={t("admin.combat.what")}>
         <Card title={t("admin.combat.inWorld")} sub={t("admin.combat.inWorldSub")}>
           {players.length ? <div className="ka-list">{players.map((p) => <PlayerRow key={p.entity} p={p} />)}</div> : <EmptyState title={t("admin.combat.nobody")} hint={t("admin.combat.nobodyHint")} />}
         </Card>
@@ -36,9 +44,9 @@ function CombatPage() {
           <EntityCard />
           <NearCard players={players} />
         </div>
-      </NeedsOp>
-      <DeathsCard />
-      <div className="k-hint">{t("admin.combat.footHint")}</div>
+      </NeedsOp>}
+      {tally ? null : <DeathsCard />}
+      {tally ? null : <div className="k-hint">{t("admin.combat.footHint")}</div>}
     </Page>
   );
 }

@@ -30,6 +30,7 @@
 - `Label { get; init; } -> UiText` — The label shown beside the field.
 - `MaxBytes { get; init; } -> int` — At most this many UTF-8 bytes (2..4096); a longer text is cut at a character before anything is written.
 - `Multiline { get; init; } -> bool` — Several lines (Enter is a new line; the text is committed when the field loses the keyboard).
+- `Secret { get; init; } -> bool` `0.2.30` — A masked field (`UiTextFieldFlags.Password`).
 
 ## IUiBlock — A block a player's game draws or binds with Kiln.Ui: `WindowBlock`, `HudLineBlock`, `KeyBindingBlock`.
 

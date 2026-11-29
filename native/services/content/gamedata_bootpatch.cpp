@@ -41,6 +41,13 @@
 // documents are checked in prepare and composed into one raise-only pass over keen::BalancingTable, made in apply after
 // every document's sets (a table no document patches gets a copy of its own). They claim no field, so no mod's patch
 // conflicts with them. kiln.base_rules (kiln_base_rules.h) reads the game's own and the served table back.
+// Villager combat bodies (villagercombat.hpp, since 0.2.0-dev.31.33): the "villagerCombat" of blocks files and the staged
+// "villagerCombat@<name>" documents are checked in prepare and expanded into one resource patch per villager template
+// they name, owned by the first mod that names him; those patches are checked and applied as every other, with one edit
+// of their own after the copies ("$mergeColliders": kPhases 'm', gamedata_bootstruct.cpp boot_merge_colliders). They are
+// only made when kiln.combat's villager death guard (row combat.villager_guard) is on in this process: without it the
+// start keeps vanilla villagers (fail closed; a body that can die is deleted by the game) and row villagers.combat.body
+// says why.
 // Nothing here waits, and no lock is held across a call into kiln.boot or kiln.assets.
 #include <algorithm>
 #include <atomic>
@@ -57,6 +64,7 @@
 
 #include "gamedata.h"
 #include "baserules.hpp"
+#include "villagercombat.hpp"
 #include "gamedata_bootview.h"
 #include "gear.h"
 #include "kiln_blocks_json.hpp"
@@ -83,14 +91,16 @@ struct Set {
     nlohmann::json value;
 };
 struct StructOp {
-    char op = 0;                      // '-' removeComponents, '+' addComponents, 'c' copyComponents, 'x' clear, 'r' replace, 'a' append
-    std::vector<std::string> names;   // components
-    std::vector<KilnAssetKey> sources;  // copyComponents: the template each of `names` is copied from
+    char op = 0;                      // '-' removeComponents, '+' addComponents, 'c' copyComponents, 'm' $mergeColliders, 'x' clear, 'r' replace, 'a' append
+    std::vector<std::string> names;   // components ('m': ColliderResourceComponent)
+    std::vector<KilnAssetKey> sources;  // copyComponents: the template each of `names` is copied from ('m': the shapes' template)
     std::string path;                 // clear, replace, append
-    std::vector<gjson> values;
+    std::vector<gjson> values;        // replace, append ('m': the collider flags whose shapes are merged)
     bool above_last = false;
 };
-constexpr char kPhases[] = {'-', '+', 'c', 'x', 'r', 'a'};  // the order of the structural edits on one resource
+// the order of the structural edits on one resource ('m', villager combat bodies' collider merge, after the copies)
+constexpr char kPhases[] = {'-', '+', 'c', 'm', 'x', 'r', 'a'};
+bool copies_from(char op) { return op == 'c' || op == 'm'; }  // the ops that read another template's bytes
 // One document of one mod: applied whole or not at all.
 struct DocPatch {
     std::string mod, key;
@@ -133,6 +143,25 @@ const KilnAssetsApi* assets() {
 void row(uint32_t state, uint32_t reason, const std::string& text) {
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
     if (caps && caps->report) caps->report(g_owner, KilnStr{kRow, sizeof(kRow) - 1}, state, reason, KilnStr{text.data(), text.size()});
+}
+
+// Villager combat bodies are made only while kiln.combat's villager death guard is on in this process (fail closed).
+bool villager_guard_on(std::string* why) {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (!caps || !caps->find) return *why = "kiln.caps is not here", false;
+    KilnCapRow r{};
+    r.size = sizeof r;
+    if (caps->find(KilnStr{villagercombat::kGuardRow, sizeof(villagercombat::kGuardRow) - 1}, &r) != KILN_OK)
+        return *why = std::string("no row ") + villagercombat::kGuardRow + " (kiln-combat.dll is not loaded, or older than 0.2.0-dev.31.33)", false;
+    if (r.state != KILN_CAP_AVAILABLE)
+        return *why = std::string(villagercombat::kGuardRow) + " is not available" + (r.text.ptr && r.text.len ? ": " + std::string(r.text.ptr, r.text.len) : std::string()),
+               false;
+    return true;
+}
+void body_row(uint32_t state, uint32_t reason, const std::string& text) {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, sizeof(KILN_CAPS_SERVICE) - 1}, 1));
+    if (caps && caps->report)
+        caps->report(g_owner, KilnStr{villagercombat::kBodyRow, sizeof(villagercombat::kBodyRow) - 1}, state, reason, KilnStr{text.data(), text.size()});
 }
 
 bool is_op(const nlohmann::json& v) { return v.is_object(); }
@@ -405,8 +434,10 @@ void gear_rule_docs(const std::filesystem::path& dir, const std::string& id, con
     }
 }
 
-// rules (when given): the files' "baseRules" sections, one document per rule, keyed "baseRules@<name>" as a staged rule is.
-std::vector<kiln::boot::Doc> file_docs(const kiln::boot::Input* boot, std::vector<kiln::boot::Doc>* rules = nullptr) {
+// rules (when given): the files' "baseRules" sections, one document per rule, keyed "baseRules@<name>" as a staged rule is;
+// bodies (when given): their "villagerCombat" sections, keyed "villagerCombat@<name>" as a staged block is.
+std::vector<kiln::boot::Doc> file_docs(const kiln::boot::Input* boot, std::vector<kiln::boot::Doc>* rules = nullptr,
+                                       std::vector<kiln::boot::Doc>* bodies = nullptr) {
     namespace fs = std::filesystem;
     std::vector<kiln::boot::Doc> out;
     for (const fs::path& dir : mod_folder_list()) {
@@ -429,13 +460,19 @@ std::vector<kiln::boot::Doc> file_docs(const kiln::boot::Input* boot, std::vecto
                 continue;
             }
             const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-            const bool patches = text.find(kKind) != std::string::npos, base = rules && text.find(baserules::kKind) != std::string::npos;
-            if (!patches && !base) continue;
+            const bool patches = text.find(kKind) != std::string::npos, base = rules && text.find(baserules::kKind) != std::string::npos,
+                       combat = bodies && text.find(villagercombat::kKind) != std::string::npos;
+            if (!patches && !base && !combat) continue;
+            const char* named = patches ? kKind : base ? baserules::kKind : villagercombat::kKind;
             const nlohmann::json j = kiln::blocks_json::parse_relaxed(text);
             if (!j.is_object() && boot)
-                kiln::boot::entry_error(*boot, id, patches ? kKind : baserules::kKind, label,
-                                        "kiln.content: " + label + ": not valid JSON (it names " + (patches ? kKind : baserules::kKind) + ")");
+                kiln::boot::entry_error(*boot, id, named, label, "kiln.content: " + label + ": not valid JSON (it names " + named + ")");
             if (!j.is_object()) continue;
+            if (combat && j.contains(villagercombat::kKind)) {
+                if (!j[villagercombat::kKind].is_object()) bodies->push_back({id, villagercombat::kPrefix, nlohmann::json()});  // refused by its shape
+                else
+                    for (const auto& [key, doc] : j[villagercombat::kKind].items()) bodies->push_back({id, std::string(villagercombat::kPrefix) + key, doc});
+            }
             if (base && j.contains(baserules::kKind)) {
                 if (!j[baserules::kKind].is_object()) rules->push_back({id, baserules::kPrefix, nlohmann::json()});  // refused by its shape
                 else
@@ -657,7 +694,7 @@ bool check_doc(const ResPatch& rp, const DocPatch& d, ReadFn&& read, FinalFn&& f
         return false;
     // copyComponents' sources, as the game has them before any patch of this start
     for (const StructOp& o : d.ops)
-        for (size_t k = 0; o.op == 'c' && k < o.sources.size(); ++k) {
+        for (size_t k = 0; copies_from(o.op) && k < o.sources.size(); ++k) {
             const std::string g = guid_text(o.sources[k].guid);
             const bootview::Read& src = read(bootview::query_of(g, o.sources[k].type, o.sources[k].part));
             if (src.found == bootview::Found::Missing &&
@@ -836,25 +873,27 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
     // where each resource's patch is in plan->resources (the vector keeps the envelope's order)
     std::unordered_map<std::string, size_t> res_at;
     // each mod's files first, then what its OnBoot staged; a key both have stays the file's
-    std::vector<kiln::boot::Doc> docs, rule_docs;
+    std::vector<kiln::boot::Doc> docs, rule_docs, body_docs;
     try {
-        docs = file_docs(&input, &rule_docs);
+        docs = file_docs(&input, &rule_docs, &body_docs);
     } catch (const kiln::boot::Refusal& r) {
         return kiln::boot::refuse(out, issue, r.mod, r.kind, r.key, r.what());
     }
     {
-        std::set<std::string> have, have_rules;
+        std::set<std::string> have, have_rules, have_bodies;
         for (const auto& d : docs) have.insert(d.owner + "/" + d.key);
         for (const auto& d : rule_docs) have_rules.insert(d.owner + "/" + d.key);
+        for (const auto& d : body_docs) have_bodies.insert(d.owner + "/" + d.key);
         for (auto& d : input.docs("patches")) {
-            // a staged BaseRulesBlock (Kiln.Blocks' lowering keys it "baseRules@<name>"; a resource patch's name has no "@")
-            const bool rule = d.key.rfind(baserules::kPrefix, 0) == 0;
-            if (!(rule ? have_rules : have).insert(d.owner + "/" + d.key).second) {
-                LOGI("boot: %s %s/%s: the mod's blocks file has this key too: the file's stays", rule ? "base rule" : "resource patch", d.owner.c_str(),
-                     d.key.c_str());
+            // a staged BaseRulesBlock (Kiln.Blocks' lowering keys it "baseRules@<name>"), a staged VillagerCombatBlock
+            // ("villagerCombat@<name>"); a resource patch's name has no "@"
+            const bool rule = d.key.rfind(baserules::kPrefix, 0) == 0, body = d.key.rfind(villagercombat::kPrefix, 0) == 0;
+            if (!(rule ? have_rules : body ? have_bodies : have).insert(d.owner + "/" + d.key).second) {
+                LOGI("boot: %s %s/%s: the mod's blocks file has this key too: the file's stays",
+                     rule ? "base rule" : body ? "villager combat block" : "resource patch", d.owner.c_str(), d.key.c_str());
                 continue;
             }
-            (rule ? rule_docs : docs).push_back(std::move(d));
+            (rule ? rule_docs : body ? body_docs : docs).push_back(std::move(d));
         }
     }
     // Kiln's base rules (baserules.hpp): checked here, composed into one raise-only pass over the balancing table after
@@ -901,9 +940,61 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
             plan->rules.push_back(std::move(r));
         }
     }
+    // Villager combat bodies (villagercombat.hpp): every mod's blocks checked, then one resource patch per villager template,
+    // appended to the documents and checked with them. Only with kiln.combat's death guard on (fail closed).
+    const size_t first_body = docs.size();
+    {
+        std::vector<villagercombat::Body> bodies;
+        std::set<std::string> said;
+        for (const auto& d : body_docs) {
+            const std::string name = d.key.substr(sizeof(villagercombat::kPrefix) - 1);
+            if (!input.owner.count(d.owner)) {
+                if (said.insert(d.owner).second)
+                    LOGW("mod %s has \"villagerCombat\" in a blocks file and takes no part in the boot generation: its villagers get no combat body. Add "
+                         "\"boot\": true to its kiln.mod.json",
+                         d.owner.c_str());
+                continue;
+            }
+            auto refused = [&](const std::string& why) { return kiln::boot::refuse(out, issue, d.owner, villagercombat::kKind, name, why); };
+            if (g_off) return refused(std::string("villager combat bodies are not made here: ") + g_off);
+            if (missed_deadline) return refused(kMissedDeadline);
+            villagercombat::Body b;
+            b.mod = d.owner;
+            b.name = name;
+            std::string err;
+            if (!villagercombat::parse(d.document, &b, &err)) return refused(err);
+            bodies.push_back(std::move(b));
+        }
+        if (!bodies.empty()) {
+            std::string guard_off;
+            if (!villager_guard_on(&guard_off)) {
+                // fail closed: a body whose death the guard cannot stop is deleted by the game (docs/re/villager-combat.md lab 2)
+                LOGW("boot: villager combat: kiln.combat's villager death guard is off (%s): no villager gets a combat body in this start, every "
+                     "villager stays as the game made him",
+                     guard_off.c_str());
+                body_row(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SERVICE_MISSING, "no combat bodies in this start: the villager death guard is off (" + guard_off + ")");
+            } else {
+                std::vector<villagercombat::Expanded> expanded;
+                villagercombat::Refusal r;
+                if (!villagercombat::expand(bodies, &expanded, &r)) return kiln::boot::refuse(out, issue, r.mod, villagercombat::kKind, r.name, r.why);
+                std::string names;
+                for (const auto& e : expanded) {
+                    std::string styles;
+                    for (const std::string& st : e.styles) styles += (styles.empty() ? "" : ", ") + st;
+                    LOGI("boot: villager combat: %s (%s) gets a combat body from mod %s; styles %s", e.villager->id, e.villager->name, e.mod.c_str(),
+                         styles.c_str());
+                    names += (names.empty() ? "" : ", ") + std::string(e.villager->id);
+                    docs.push_back({e.mod, e.key, nlohmann::json::parse(e.doc.dump())});
+                }
+                body_row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, std::to_string(expanded.size()) + " villager template(s) get a combat body: " + names);
+            }
+        }
+    }
     std::set<std::string> not_boot;
     size_t seq = 0;
-    for (const auto& d : docs) {
+    for (size_t di = 0; di < docs.size(); ++di) {
+        const auto& d = docs[di];
+        const bool body = di >= first_body;  // a villager combat body's patch (Kiln's own expansion): "$mergeColliders" is its
         // a mod that takes no part in the generation (no "boot" in its kiln.mod.json): its patches are not applied
         if (!input.owner.count(d.owner)) {
             if (not_boot.insert(d.owner).second) {
@@ -939,7 +1030,7 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
         }
         for (const auto& [k, x] : doc.items())
             if (k != "format" && k != "resource" && k != "type" && k != "part" && k != "set" && k != "removeComponents" && k != "addComponents" &&
-                k != "copyComponents" && k != "clear" && k != "replace" && k != "append")
+                k != "copyComponents" && k != "clear" && k != "replace" && k != "append" && !(body && k == villagercombat::kMergeColliders))
                 return refused("", "unknown member \"" + k +
                                        "\" (resource, type, part, set, removeComponents, addComponents, copyComponents, clear, replace, append)");
         ResPatch rp;
@@ -1067,6 +1158,42 @@ KilnResult KILN_CALL prepare_boot(void*, const KilnBootPrepareInputV1* in, KilnB
                 return refused("", label + ": mod " + ix.front().mod + " names a component of " + res_key + " by its place in the list (\"" +
                                        ix.front().index + "\"), which this changes; the later mod is refused");
             structure[res_key].push_back({"", d.owner, "copyComponents"});
+            dp.ops.push_back(std::move(op));
+        }
+        // "$mergeColliders" (a villager combat body's, villagercombat.hpp): {"from": "<template GUID>", "isA": ["Combat", ...]}, the
+        // shapes of that template's colliders with those flags added beside the template's own. One claim on the component, as
+        // a copy's: another mod's removal, copy or path that counts on what the colliders hold refuses the later mod.
+        if (body && doc.contains(villagercombat::kMergeColliders)) {
+            const std::string label = std::string("\"") + villagercombat::kMergeColliders + "\"";
+            const nlohmann::json& m = doc[villagercombat::kMergeColliders];
+            KilnAssetKey src{};
+            if (!m.is_object() || !m.contains("from") || !m["from"].is_string() || !guid_parse(m["from"].get<std::string>(), src.guid) ||
+                !m.contains("isA") || !m["isA"].is_array() || m["isA"].empty())
+                return refused("", label + " is {\"from\": \"<template GUID>\", \"isA\": [\"<collider flag>\", ...]}");
+            if (!rp.tmpl) return refused("", label + ": only a template (keen::ecs::TemplateResource) has colliders");
+            src.type = rp.res.type;
+            src.part = 0;
+            if (!count()) return refused("", too_many);
+            StructOp op;
+            op.op = 'm';
+            op.names.push_back("ColliderResourceComponent");
+            op.sources.push_back(src);
+            for (const auto& f : m["isA"]) {
+                if (!f.is_string()) return refused("", label + ": a collider flag is a name");
+                op.values.push_back(f.get<std::string>());
+            }
+            const std::string mine = "m:" + guid_text(src.guid);
+            auto& list = components[res_key + "|" + folded("ColliderResourceComponent")];
+            for (const Claim& cl : list)
+                if (cl.mod != d.owner && (cl.value == "-" || cl.value[0] == 'c'))
+                    return refused("", "Conflict: mod " + cl.mod + (cl.value == "-" ? " removes" : " copies from another template") +
+                                           " the ColliderResourceComponent of " + res_key + ", whose shapes this villager's combat body adds to; the later mod is refused");
+            for (const Claim& u : uses[res_key + "|" + folded("ColliderResourceComponent")])
+                if (u.mod != d.owner && !u.value.empty() && u.value.back() == '!')
+                    return refused("", "Conflict: mod " + u.mod + " " + verb_of(u.value) + " \"" + u.index + "\" of " + res_key +
+                                           ", which counts on the colliders this villager's combat body adds shapes to; the later mod is refused");
+            list.push_back({"", d.owner, mine});
+            structure[res_key].push_back({"", d.owner, villagercombat::kMergeColliders});
             dp.ops.push_back(std::move(op));
         }
         // the list edits, in their order: clear (["<path>"]), replace ({"<path>": {"values": [...]}}), append ({"<path>":
@@ -1351,9 +1478,20 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
                     from.push_back({o.names[k], g, have ? it->second.bytes.data() : nullptr, have ? it->second.bytes.size() : 0,
                                     it != sources.end() ? it->second.why : std::string()});
                 }
+                gd::MergeSource merge;
+                size_t skipped = 0;
+                if (o.op == 'm' && !o.sources.empty()) {
+                    const std::string g = guid_text(o.sources[0].guid);
+                    const auto it = sources.find(g);
+                    merge.from = g;
+                    if (it != sources.end() && it->second.why.empty()) merge.data = it->second.bytes.data(), merge.len = it->second.bytes.size();
+                    else if (it != sources.end()) merge.why = it->second.why;
+                    for (const gjson& f : o.values) merge.flags.push_back(f.get<std::string>());
+                }
                 const bool ok = o.op == '-' ? gd::boot_remove_components(type->resolved(), o.names, copy, &n, &err)
                               : o.op == '+' ? gd::boot_add_components(type->resolved(), o.names, copy, &n, &err)
                               : o.op == 'c' ? gd::boot_copy_components(type->resolved(), from, copy, &n, &err, kMaxResource)
+                              : o.op == 'm' ? gd::boot_merge_colliders(type->resolved(), merge, copy, &n, &err, kMaxResource, &skipped)
                               : o.op == 'x' ? gd::boot_clear(root_kind, type->resolved(), o.path, copy, &n, &err)
                               : o.op == 'r' ? gd::boot_replace(root_kind, type->resolved(), o.path, o.values, copy, &n, &err)
                                             : gd::boot_append(root_kind, type->resolved(), o.path, o.values, o.above_last, copy, &n, &err, &first);
@@ -1370,6 +1508,8 @@ bool build(const ResPatch& rp, const gd::TType* type, const uint8_t* data, size_
                 const std::string list = " \"" + o.path + "\": ";
                 notes->push_back("boot: resource patch " + d.mod + "/" + d.key + ": " + what +
                                  (o.op == 'a'   ? list + std::to_string(n) + " value(s) appended"
+                                  : o.op == 'm' ? ": " + std::to_string(n) + " collider shape(s) of " + merge.from + " added beside its own" +
+                                                      (skipped ? " (" + std::to_string(skipped) + " collider mode(s) on another bone kept as they were)" : "")
                                   : o.op == 'x' ? list + "cleared (" + std::to_string(n) + " element(s) were there)"
                                   : o.op == 'r' ? list + "replaced by " + std::to_string(n) + " value(s)"
                                                 : ": " + std::to_string(n) + " component(s) " +
@@ -1639,7 +1779,7 @@ void KILN_CALL apply(void*) {
     for (const ResPatch& rp : plan->resources)
         for (const DocPatch& d : rp.docs)
             for (const StructOp& o : d.ops)
-                for (size_t k = 0; o.op == 'c' && k < o.sources.size(); ++k) {
+                for (size_t k = 0; copies_from(o.op) && k < o.sources.size(); ++k) {
                     const std::string g = guid_text(o.sources[k].guid);
                     const void* p = nullptr;
                     size_t n = 0;

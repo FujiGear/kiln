@@ -18,6 +18,7 @@ internal static partial class Ops
     static partial void RegisterChatTime(Bridge bridge, Logger log);
     static partial void RegisterCombat(Bridge bridge, Logger log);
     static partial void StateCombat(JsonObject state);
+    static partial void RegisterPowers(Bridge bridge, Logger log);
     static partial void RegisterSaves(Bridge bridge, Logger log);
     static partial void RegisterGameplay(Bridge bridge, Logger log);
     static partial void RegisterContent(Bridge bridge, Logger log);
@@ -38,6 +39,7 @@ internal static partial class Ops
         RegisterSettings(bridge, log);
         RegisterChatTime(bridge, log);
         RegisterCombat(bridge, log);
+        RegisterPowers(bridge, log);
         RegisterSaves(bridge, log);
         RegisterGameplay(bridge, log);
         RegisterContent(bridge, log);

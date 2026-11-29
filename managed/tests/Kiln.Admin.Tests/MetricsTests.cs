@@ -50,14 +50,34 @@ public sealed class MetricsTests
     }
 
     [Fact]
+    public void A_window_has_the_median_too()
+    {
+        var s = new MetricsSampler(1000);
+        var t = 0.0;
+        Assert.Null(s.Pre(true, 99, At(t), () => 7));
+        MetricsWindow? w = null;
+        for (var i = 1; i <= 40 && w is null; i++)
+        {
+            s.Post(At(t + (i <= 10 ? 8 : i == 20 ? 30 : 2)));  // ten steps of 8 ms, one of 30, twenty-nine of 2
+            t += 25;
+            w = s.Pre(true, 25, At(t), () => 7);
+        }
+        Assert.NotNull(w);
+        Assert.Equal(2, w!.Tick.P50, 3);        // most steps are quick: the median is not the mean (4.4)
+        Assert.Equal(25, w.Frame.P50, 3);
+        Assert.Equal(StepStat.None.P50, 0);
+    }
+
+    [Fact]
     public void The_push_data_is_one_json_object()
     {
-        var w = new MetricsWindow(123, 2.004, new StepStat(16.66666, 18, 20, 120), StepStat.None, -1);
+        var w = new MetricsWindow(123, 2.004, new StepStat(16.66666, 18, 20, 120) { P50 = 16.4 }, StepStat.None, -1);
         var probe = new ProcessProbe();
         probe.Read();
         Thread.Sleep(50);
         var d = JsonNode.Parse(MetricsJson.Data(w, probe.Read()))!.AsObject();
         Assert.Equal(16.667, d["frameMs"]!["avg"]!.GetValue<double>());
+        Assert.Equal(16.4, d["frameMs"]!["p50"]!.GetValue<double>());  // since 0.2.0-dev.31.33
         Assert.Null(d["tickMs"]);  // no Post samples
         Assert.Null(d["players"]);  // unknown
         Assert.NotNull(d["cpu"]!["percent"]);

@@ -46,6 +46,36 @@ export interface AltarShape {
   sub: string;
   /** the tooltip's last lines (position, base, abandoned) */
   more: string[];
+  /** the base's team colour ("#rrggbb"; Kilnwarden's bases_list and teams_list, baseOverlay) */
+  color?: string;
+  /** the base is protected (bases_list): the box is drawn heavier */
+  guarded?: boolean;
+}
+
+/** The part of B4's bases_list the overlay reads. */
+export interface OverlayBase {
+  present: boolean;
+  altars: { entity: number | null }[];
+  team: string | null;
+  protect: { on: boolean };
+}
+export interface OverlayTeam { id: string; name: string; color: string }
+
+const COLOR = /^#[0-9a-fA-F]{6}$/;
+
+/** The altars with their base's owner team and protection (Kilnwarden only: bases_list and teams_list are lane B4's ops):
+ *  the box takes the team's colour, the tooltip says "Team: name" and "Protected". Altars without a base record stay as they are. */
+export function baseOverlay(shapes: AltarShape[], bases: readonly OverlayBase[] | null | undefined, teams: readonly OverlayTeam[] | null | undefined): AltarShape[] {
+  if (!bases?.length) return shapes;
+  return shapes.map((a) => {
+    const base = bases.find((b) => b.present && b.altars.some((x) => x.entity === a.entity));
+    if (!base) return a;
+    const team = base.team ? teams?.find((x) => x.id === base.team) : undefined;
+    const more = [...a.more];
+    if (team) more.push(t("admin.map.baseTeam", { name: team.name }));
+    if (base.protect.on) more.push(t("admin.map.baseProtected"));
+    return { ...a, more, color: team && COLOR.test(team.color) ? team.color : a.color, guarded: base.protect.on };
+  });
 }
 
 const fin = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);

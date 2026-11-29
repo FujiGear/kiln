@@ -16,5 +16,10 @@
     <InternalsVisibleTo Include="Kiln.Api.Tests" />
     <!-- the test kit's kiln.client.crosshair fake (Fakes/Crosshair) mirrors CrosshairNative -->
     <InternalsVisibleTo Include="Kiln.TestKit" />
+    <!-- Client.OpenUrl's seams: Kiln.Ui draws its prompt (UrlOpener.Prompt); Kiln.Blocks' server windows use the same URL
+         rules (UrlRules) and opener for their links; the Blocks tests drive both on fakes -->
+    <InternalsVisibleTo Include="Kiln.Ui" />
+    <InternalsVisibleTo Include="Kiln.Blocks" />
+    <InternalsVisibleTo Include="Kiln.Blocks.Tests" />
   </ItemGroup>
 </Project>

@@ -103,6 +103,8 @@ internal sealed class RowPlan
     public int MaxBytes { get; set; }
     public UiInputCommit Commit { get; set; }
     public bool Multiline { get; set; }
+    /// <summary>An input row's text is masked (InputRow.Secret).</summary>
+    public bool Secret { get; set; }
     public UiBinding? Items { get; set; }
     public IReadOnlyList<ColumnPlan> Columns { get; set; } = [];
     public int MaxRows { get; set; }
@@ -671,9 +673,20 @@ internal static class UiCompile
                 if (i.MaxBytes is < 2 or > MaxInputBytes) throw Fail(ctx, $"{path}.maxBytes", $"{i.MaxBytes} is outside 2..{MaxInputBytes} UTF-8 bytes");
                 if (!Enum.IsDefined(i.Commit)) throw Fail(ctx, $"{path}.commit", "commit is blur or enter");
                 if (i.Multiline && i.Commit == UiInputCommit.Enter) throw Fail(ctx, $"{path}.commit", "Enter is a new line in a multiline field: it commits when it loses the keyboard (commit: blur)");
+                if (i.Secret)
+                {
+                    // a masked field holds what must not be kept: only in a window's state, which is never saved
+                    if (plan.Bind.Source != UiSource.State)
+                        throw Fail(ctx, $"{path}.secret", $"a secret field is on a string state entry (state is never saved), never on a config entry such as {plan.Bind.Name}");
+                    if (i.Multiline) throw Fail(ctx, $"{path}.secret", "a secret field is one line: not with multiline");
+                    // a game that would draw it in clear refuses it here, at load
+                    if (UiRuntime.Backend.Available && !UiRuntime.Backend.CanMaskText)
+                        throw Fail(ctx, $"{path}.secret", "this game's Kiln cannot mask a text field (kiln.ui.blocks without masked fields, or an older Kiln): the window would show it in clear, so it is refused");
+                }
                 plan.MaxBytes = i.MaxBytes;
                 plan.Commit = i.Commit;
                 plan.Multiline = i.Multiline;
+                plan.Secret = i.Secret;
                 break;
             case TableRow t:
                 CompileTable(ctx, plan, t, path);

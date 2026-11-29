@@ -197,6 +197,15 @@ void program_register(const void* api) {
     }
     uintptr_t t = 0;
     if (g_api->symbol(kstr("gameplay/ProgramTime"), &t) == KILN_OK && t) g_time = reinterpret_cast<ProgramTimeFn>(t);
+    // Villager.SetHome (since 0.2.0-dev.31.33, Living Legends #26): a villager's home is ActiveNpcStateSaved.spawnPosition,
+    // saved with the world, so Kiln.Creatures changes it with a tracked write under this service's own name. A service has
+    // no manifest: it declares here, in on_ready, before the first server world registers its programs.
+    if (W->write_declare) {
+        const KilnStr home = kstr("ActiveNpcStateSaved");
+        const KilnResult rc = W->write_declare(g_owner, kstr(KILN_CREATURES_SERVICE), &home, 1);
+        if (rc == KILN_OK) KC_I("tracked writes of ActiveNpcStateSaved declared (Villager.SetHome)");
+        else KC_W("tracked writes of ActiveNpcStateSaved not declared (%d): Villager.SetHome is off", static_cast<int>(rc));
+    }
     // commands
     if (F.commands) {
         KilnStr out[EV_COUNT];

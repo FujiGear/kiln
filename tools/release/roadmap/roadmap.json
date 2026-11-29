@@ -1,6 +1,85 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.31.33",
+      "date": "2026-11-29",
+      "title": "PvP, private bases, villagers who fight and a fuller admin panel",
+      "summary": "Kiln provides the framework for player-versus-player fights, private bases, villager companions that fight and windows a server offers its players; Kiln.Admin gains teams, protected bases, spawners and raids, powers, kept item edits, cheaper skills, server stats and a combat tally for Kilnwarden 0.2.0; the launcher links rented servers over SFTP, FTPS or FTP; and the game's Chain Lightning leak no longer fills the impact memory.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Player against player",
+          "text": "Kiln provides the framework for PvP: a server mod can put players in groups whose weapon, arrow and spell hits land on each other as normal hits; Kiln.Admin's Teams & PvP page uses it with teams, friendly fire, safe zones and arenas (thanks AlphaNovaLight and Felup).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Private bases, chests and doors",
+          "text": "Kiln provides the framework for private bases: a mod can refuse item moves the game never checks (quick stack, move all, destroy, area deposit), sorting, storage upgrades and Flame Altar actions, and lock one chest, door, station, bed or altar for its owners; Kiln.Admin protects bases and locks objects for teams (thanks AlphaNovaLight and Felup).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Spawners, raids and summons with levels",
+          "text": "Kiln.Admin keeps creatures at saved places with persistent spawners, sends enemy groups at your zones on a schedule as raids, and summons creatures with their own level, health and damage, for Kilnwarden 0.2.0's pages (thanks AlphaNovaLight and Felup).",
+          "area": "servers",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Powers, item edits and cheaper skills",
+          "text": "Kiln.Admin gives one player powers that end when they leave, keeps item edits across restarts, sets a level cap and skill points per level, and makes skill unlocks half price or free (players need Kiln on their game for that), for Kilnwarden 0.2.0 (thanks AlphaNovaLight and Felup).",
+          "area": "servers",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Server stats and a combat tally",
+          "text": "Kiln.Admin answers uptime, versions, players, the world file and save times in one call, keeps a per-player combat tally that survives restarts, and lists each player's group, rights, team and powers, for Kilnwarden 0.2.0 (thanks AlphaNovaLight and Felup).",
+          "area": "servers",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Server windows in the Kiln menu",
+          "text": "Kiln provides the framework for windows a server offers its players in the Kiln menu's new Server section, with password fields sealed end to end to the server and links that ask before they open; Kilnwarden 0.2.0's setup window is the first user (thanks AlphaNovaLight and Felup).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Villager companions that fight",
+          "text": "Kiln provides the framework for villager companions that fight: a mod can give the game's survivors a combat body with the player's own moves and order them to escort a player, hold a post or watch a base, and Kiln never lets a fighting villager die (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Held villagers, homes and shared talk topics",
+          "text": "Mods can keep a villager at a station without moving his home, set his home where he stands, find his bed again after a load, give many villagers one set of talk topics, show a player a notice on screen in single player, and greet every player once (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Chain Lightning no longer fills the impact memory",
+          "text": "Chain Lightning's and Lightning Channel's stamina hits end after 2 seconds, kiln.log names the hits the game can no longer end and what made them, and a server can switch on a cleanup of leaked hits; the melee hits' own leak is still being tracked down (kiln#116, thanks Fuzen777).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Rented servers in the launcher",
+          "text": "Link a rented server over SFTP, FTPS or FTP and install, update, switch and remove its mods and Kiln from the Servers page, each change shown as a plan with a backup first and the password in your system's keyring (thanks AlphaNovaLight).",
+          "area": "launcher",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.31.32",
       "date": "2026-11-29",
       "title": "A readable creative menu, free crafting and altars on the map",

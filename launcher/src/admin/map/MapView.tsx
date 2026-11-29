@@ -16,7 +16,10 @@ import { deleteWaypoint, saveWaypoint, useHistory } from "../history";
 import type { EnemiesResult, Zone } from "../types";
 import { Banner, Button, TextInput, confirm, toastError, toastOk, agoS } from "../ui";
 import { ACTIONS, actionLabel, DEFAULT_DENY, useMapFocus, useZoneDraft, zoneArgs } from "../zones";
-import { altarShapes, altarsCount, altarsHidden, altarsNote, type AltarShape, type AltarsResult } from "./altars";
+import type { Place } from "../api/creatures-admin";
+import type { Base, Team } from "../api/protect-admin";
+import { hostHasFeature, useHostOp } from "../catalog";
+import { altarShapes, altarsCount, altarsHidden, altarsNote, baseOverlay, type AltarShape, type AltarsResult } from "./altars";
 import { Height, KIND_COLOR, MapEngine, markerSetKey, posTxt, withLevel, type FindData, type Finder, type FinderKind, type Look, type MarkerData, type MenuTarget, type Route, type Spot } from "./engine";
 import "./map.css";
 
@@ -185,7 +188,23 @@ export function MapView({ height }: { height: number }) {
   // of an earlier answer stays once the session no longer lists it. Bases change seldom.
   const hasAltars = useHasOp("altars_list");
   const altarsQ = useAdminQuery<AltarsResult>("altars_list", {}, { refetchInterval: 15000, enabled: ui.altars });
-  const altars = useMemo(() => (hasAltars ? altarShapes(altarsQ.data) : []), [altarsQ.data, hasAltars]);
+  // Kilnwarden only (catalog.ts "protect"): each altar's base with its owner team's colour and protection (lane B4's bases_list and teams_list)
+  const hasBasesList = useHostOp("bases_list");
+  const hasTeamsList = useHostOp("teams_list");  // (two hooks, both always called)
+  const hasBases = hasBasesList && hasTeamsList;
+  const basesQ = useAdminQuery<Base[]>("bases_list", {}, { refetchInterval: 15000, enabled: hasBases && ui.altars });
+  const teamsQ = useAdminQuery<Team[]>("teams_list", {}, { refetchInterval: 15000, enabled: hasBases && ui.altars });
+  const altars = useMemo(() => {
+    const shapes = hasAltars ? altarShapes(altarsQ.data) : [];
+    return hasBases ? baseOverlay(shapes, basesQ.data, teamsQ.data) : shapes;
+  }, [altarsQ.data, hasAltars, hasBases, basesQ.data, teamsQ.data]);
+  // Kilnwarden only (catalog.ts "creatures"): named places (lane B3's places_list and places_set), saved from a spot's menu
+  // the list where the session lists places_list (a moderator's), the spot menu's "Save place here" where it has places_set
+  const hasPlaces = useHostOp("places_list");
+  const canPlace = useHostOp("places_set");
+  const placesQ = useAdminQuery<Place[]>("places_list", {}, { refetchInterval: 20000, enabled: hasPlaces });
+  const placeSet = useAdminCall<Place[], { name: string; x: number; y: number; z: number }>("places_set", { invalidates: ["places_list"] });
+  const protectOn = hostHasFeature("protect");
   const altarsRef = useRef<AltarShape[]>(altars);
   altarsRef.current = altars;
   const altarState = { ready: st.ready, hasOp: hasAltars, kiln: st.session?.kiln, error: altarsQ.error?.message };
@@ -257,7 +276,8 @@ export function MapView({ height }: { height: number }) {
   useEffect(() => { if (D && ui.vis) eng.current?.applyMarkers(ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv); }, [D, ui.vis, ui.names, ui.found, ui.hideFound, ui.chestLv]);
   useEffect(() => { if (F) eng.current?.setFinders(ui.finders, ui.surfaceOnly); }, [F, ui.finders, ui.surfaceOnly, ui.chestLv]);
   useEffect(() => { eng.current?.setLook(ui.look); }, [ui.look]);
-  useEffect(() => { eng.current?.setPlayers(players); }, [players, assets]);
+  // the team colour on a player's dot is Kilnwarden's (teams are lane B4's)
+  useEffect(() => { eng.current?.setPlayers(protectOn ? players : players.map((p) => (p.team ? { ...p, team: undefined } : p))); }, [players, assets, protectOn]);
   useEffect(() => { if (eng.current) eng.current.follow = ui.follow; }, [ui.follow, assets]);
   useEffect(() => { eng.current?.setWorld(hist.waypoints, hist.graves); }, [hist.waypoints, hist.graves, assets]);
   useEffect(() => { eng.current?.setZones(zones.data ?? []); }, [zones.data, assets]);
@@ -344,6 +364,13 @@ export function MapView({ height }: { height: number }) {
       closeMenu();
     }} /> });
   };
+  const placeForm = (pos: Spot, point: { x: number; y: number }) => {
+    setMenu({ title: t("kwDeck.map.savePlace"), sub: posTxt(pos), point, items: [], form: <WaypointForm initial="" onCancel={closeMenu} onSave={async (name) => {
+      // without the map's height data (no art) the spot's own height, else 0: a teleport to a place looks for the ground anyway
+      const y = (await heightAt(pos, 1)) ?? pos.y ?? 0;
+      placeSet.mutate({ name, x: pos.x, y, z: pos.z }, { onSuccess: () => { toastOk(t("kwDeck.map.placeSaved", { name })); closeMenu(); }, onError: (e) => toastError(e) });
+    }} /> });
+  };
   const zoneForm = (pos: Spot, point: { x: number; y: number }, name0 = "") => {
     setZoneDraft({ pos, radius: 30 });
     setMenu({ title: t("admin.map.protectHere"), sub: posTxt(pos), point, items: [], form: <ZoneMapForm initial={name0} onRadius={(r) => setZoneDraft({ pos, radius: r })} onCancel={closeMenu}
@@ -365,6 +392,7 @@ export function MapView({ height }: { height: number }) {
       const spotSub = (y: number | null | undefined) => (y != null ? t("admin.map.spotSubGround", { x: Math.round(pos.x), z: Math.round(pos.z), h: Math.round(y) }) : t("admin.map.posXZ", { x: Math.round(pos.x), z: Math.round(pos.z) }));
       setMenu({ title: t("admin.map.thisSpot"), spot: true, sub: spotSub(pos.y), point, items: [
         { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(pos, "", point) },
+        ...(canPlace ? [{ t: t("kwDeck.map.savePlaceHere"), keep: true, fn: () => placeForm(pos, point) }] : []),
         ...(hasZones ? [{ t: t("admin.map.protectHereMenu"), keep: true, fn: () => zoneForm(pos, point) }] : []),
         ...teleportItems(pos, { kind: "here" }),
         { sep: true, t: "" },
@@ -514,7 +542,7 @@ export function MapView({ height }: { height: number }) {
           {ui.tab === "find" ? <FindPanel F={F} missing={findMissing} ui={ui} findQ={findQ} setFindQ={setFindQ} toggle={toggleFinder} addAll={addFinders} dropsBy={eng.current?.dropsBy ?? {}} clear={() => setUi({ finders: [] })} setUi={setUi} /> : null}
           {ui.tab === "live" ? (
             <LivePanel players={players} connected={st.ready} reason={st.error?.message} waypoints={hist.waypoints} graves={hist.graves} zones={zones.data ?? []} ui={ui} setUi={setUi}
-              altars={altars} altarCount={hasAltars && altarsQ.data ? altarsCount(altarsQ.data) : null} altarLine={altarLine} hideAltars={altarsOff}
+              places={hasPlaces ? placesQ.data ?? [] : null} altars={altars} altarCount={hasAltars && altarsQ.data ? altarsCount(altarsQ.data) : null} altarLine={altarLine} hideAltars={altarsOff}
               enemies={enemies.length} enemyErr={enemyErr} hasEnemies={hasEnemies} routeFrom={ra?.name ?? (route?.from.kind === "point" ? route.from.name : undefined)}
               go={(x, z) => eng.current?.flyTo(x, z, 5)} follow={(e) => { const n = ui.follow === e ? null : e; setUi({ follow: n }); const pos = n != null ? players.find((p) => p.entity === n)?.pos : null; if (pos) eng.current?.flyTo(pos.x, pos.z, 5); }} />
           ) : null}
@@ -762,9 +790,9 @@ function FindPanel({ F, missing, ui, findQ, setFindQ, toggle, addAll, dropsBy, c
   );
 }
 
-function LivePanel({ players, connected, reason, waypoints, graves, zones, altars, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
+function LivePanel({ players, connected, reason, waypoints, graves, zones, places, altars, altarCount, altarLine, hideAltars, ui, setUi, enemies, enemyErr, hasEnemies, routeFrom, go, follow }: {
   players: AdminPlayer[]; connected: boolean; reason?: string; waypoints: { name: string; pos: AdminPos }[]; graves: { key: string; name: string | null; pos: AdminPos; at: number }[];
-  zones: Zone[]; altars: AltarShape[]; altarCount: string | null; altarLine: string | null; hideAltars: boolean; ui: MapUi; setUi: (p: Partial<MapUi>) => void; enemies: number; enemyErr: string; hasEnemies: boolean; routeFrom?: string;
+  zones: Zone[]; places: Place[] | null; altars: AltarShape[]; altarCount: string | null; altarLine: string | null; hideAltars: boolean; ui: MapUi; setUi: (p: Partial<MapUi>) => void; enemies: number; enemyErr: string; hasEnemies: boolean; routeFrom?: string;
   go: (x: number, z: number) => void; follow: (e: number) => void;
 }) {
   const t = useT();
@@ -775,7 +803,7 @@ function LivePanel({ players, connected, reason, waypoints, graves, zones, altar
         <h3><span>{t("admin.pages.players")}</span><small>{players.length}</small></h3>
         {players.length ? players.map((p) => (
           <div key={p.entity} className="ka-map-lrow">
-            <i className="ka-dot" style={{ background: "#7dff9b" }} /><b>{playerName(p)}</b>
+            <i className="ka-dot" style={{ background: hostHasFeature("protect") && p.team?.color && /^#[0-9a-fA-F]{6}$/.test(p.team.color) ? p.team.color : "#7dff9b" }} title={hostHasFeature("protect") ? p.team?.name : undefined} /><b>{playerName(p)}</b>
             <small className="k-mono">{t("admin.map.playerRowPos", { x: Math.round(p.pos!.x), z: Math.round(p.pos!.z), h: Math.round(p.pos!.y) })}</small>
             <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(p.pos!.x, p.pos!.z)}>{t("common.show")}</Button>
               <Button size="s" variant={ui.follow === p.entity ? "secondary" : "ghost"} onClick={() => follow(p.entity)}>{ui.follow === p.entity ? t("admin.map.following") : t("admin.map.follow")}</Button></span>
@@ -808,6 +836,13 @@ function LivePanel({ players, connected, reason, waypoints, graves, zones, altar
           </>
         ) : null}
       </section>}
+      {places ? <section className="ka-map-group" data-testid="map-places">
+        <h3><span>{t("kwDeck.map.places")}</span><small>{places.length}</small></h3>
+        {places.length ? places.map((pl) => (
+          <div key={pl.name} className="ka-map-lrow"><i className="ka-dot" style={{ background: "#e9a91c" }} /><b>{pl.name}</b><small className="k-mono">{Math.round(pl.pos.x)}, {Math.round(pl.pos.z)}</small>
+            <span className="ka-map-btns"><Button size="s" variant="ghost" onClick={() => go(pl.pos.x, pl.pos.z)}>{t("common.show")}</Button></span></div>
+        )) : <p className="ka-map-muted">{t("kwDeck.map.placesEmpty")}</p>}
+      </section> : null}
       <section className="ka-map-group">
         <h3><span>{t("admin.map.waypoints")}</span><small>{waypoints.length}</small></h3>
         {waypoints.length ? waypoints.map((w) => (

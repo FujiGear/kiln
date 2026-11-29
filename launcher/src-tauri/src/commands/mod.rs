@@ -16,6 +16,8 @@ pub mod registry;
 pub mod saves;
 pub mod editor;
 pub mod server;
+/// Rented servers over SFTP/FTPS/FTP (0.2.0-dev.31.33).
+pub mod rented;
 pub mod admin;
 pub mod modpack;
 pub mod update;

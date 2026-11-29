@@ -83,6 +83,7 @@ A mod's blocks: spells, weapons, wands, armor, items, stations, statuses, effect
 | `toolMaterialPools` | object |  |  |
 | `triggers` | object |  | What a player does or is, any of the game's states and actions, driving effects. |
 | `vfx` | `kiln-vfx.schema.json section` |  | Effects written from nothing: particles and a light. No compiler, no game data. Built by the game client at start. |
+| `villagerCombat` | object |  | Villager combat bodies (since 0.2.0-dev.31.33): which of the game's villagers can fight in this start (a mod with "boot": true, "side": "both", "clients": "mod"; docs/kiln/services/villager-bodies.md). Their templates get a combat body before the game starts; a mod's VillagerCombat order makes one fight. Kiln never lets him die (a lethal hit downs him at 1 health) and he never hits players. Without kiln.combat's villager death guard no villager gets a body. Not blocks: kiln.content applies them. |
 | `wands` | object |  | One-handed casters whose attacks are spells of their own: no spell item, no charges. |
 | `weaponClasses` | object |  | Parts: your own class of weapon, starting from a premade. |
 | `weaponStats` | object |  | Parts: a weapon's numbers. |
@@ -2187,6 +2188,7 @@ A text field (since 0.2.0-dev.31) on a text config entry or a string state entry
 | `maxBytes` | integer |  | At most this many UTF-8 bytes. Default 256. min 2 max 4096 |
 | `multiline` | boolean |  | Several lines; Enter is a new line (commit blur). |
 | `sameLine` | boolean |  | On the same line as the row before it. |
+| `secret` | boolean |  | A masked field (mod API 0.2.30): only on a string state entry (state is never saved), never with multiline. A Kiln that cannot mask refuses the row at load. |
 | `tooltip` | [uiText](#uitext) |  | Shown while the pointer rests on the row's widget. May show values like a text row does. |
 | `type` | `"input"` | yes |  |
 | `when` | [uiWhen](#uiwhen) |  |  |
@@ -2385,6 +2387,17 @@ One step of a rarity upgrade: what reaching its rarity costs and how likely it i
 A VFX and where it shows: a VFX block of this mod by name, "other-mod:name", or "game:<name>" for one of the game's (a template that carries it, a sequence that plays it, or a GUID). A new VFX needs "clients": "mod".
 
 Type: [ref](#ref) or object
+
+## villagerCombat
+
+One villager combat block: the villagers, the move sets their graph gets, the brain they fight with.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `brain` | `"companion"` \| `"vukah"` \| `"scavenger"` \| `"heavy"` |  | The tuning premade (AIs.*) of his enemy brain. Default "companion". |
+| `format` | `1` |  |  |
+| `styles` | array of `"unarmed"` \| `"swordAndShield"` \| `"greatsword"` \| `"hammer"` \| `"dualDaggers"` |  | The player's melee move sets his graph gets. Default ["swordAndShield"]. min items 1 |
+| `villagers` | array of string | yes | Creatures registry ids: "game:" and the template's name in lower case (game:townsfolk_male_villager_01_gunthergaleforth). This build takes the 39 villagers on the player's skeleton. min items 1 |
 
 ## visual
 

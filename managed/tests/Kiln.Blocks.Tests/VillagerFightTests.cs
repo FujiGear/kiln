@@ -1,0 +1,638 @@
+// SPDX-License-Identifier: MIT
+using Xunit;
+
+namespace Kiln.Blocks.Tests;
+
+/// <summary>Villager combat's rules (Kiln.Creatures' VillagerFights, since 0.2.0-dev.31.33) without a game: one brain at a
+/// time, orders, refusals, Watch's alarm and calm, the downing's outcomes, a mod's unload, a new world; and the fight's hold
+/// in VillagerHolds (kiln.routines' worker skip). What the brains do natively is kiln.routines' and kiln.creatures' host
+/// tests (native/services/routines/tests, native/services/creatures/tests/brains_test.cpp).</summary>
+public sealed class VillagerFightTests
+{
+    private sealed class Game : IVillagerCombatGame
+    {
+        public long Now = 1_000_000, World = 1;
+        public string? Off;
+        public readonly HashSet<EntityId> Bodies = [];
+        public readonly Dictionary<EntityId, VillagerState> States = [];
+        public readonly Dictionary<EntityId, WorldPosition> Positions = [];
+        public readonly HashSet<EntityId> Players = [], Dead = [];
+        public readonly Dictionary<EntityId, int> PlayerLevels = [];
+        public readonly List<(EntityId, WorldPosition)> Foes = [];
+        public readonly Dictionary<EntityId, (int Current, int Max)> Healths = [];
+        public readonly List<string> Calls = [];
+        public readonly List<KilnEvent> Events = [];
+        public readonly Dictionary<ModContext, Action> Retired = [];
+        public bool BrainTakes = true, WorkerTakes = true;
+        public bool DownedInDriver;
+        public readonly Dictionary<VillagerFightStyle, string> StylesOff = [];
+        public Func<string>? CombatThrows;  // the game refuses the Combat feature (a native refusal throws)
+        public static Guid ArsenalOf(VillagerFightStyle s) => new($"00000000-0000-0000-0000-00000000000{(int)s}");
+
+        public long NowMs => Now;
+        public long Session => World;
+        public string? Unavailable() => Off;
+        public bool HasBody(EntityId v) => Bodies.Contains(v);
+        public VillagerState StateOf(EntityId v) => States.TryGetValue(v, out var s) ? s : VillagerState.Idle;
+        public bool TryGetPosition(EntityId e, out WorldPosition p) => Positions.TryGetValue(e, out p);
+        public bool IsPlayerHere(EntityId p) => Players.Contains(p);
+        public int? PlayerLevel(EntityId p) => PlayerLevels.TryGetValue(p, out var l) ? l : null;
+        public bool Alive(EntityId e) => Positions.ContainsKey(e) && !Dead.Contains(e);
+        public IReadOnlyList<(EntityId Entity, WorldPosition At)> Hostiles() => Foes.ToList();
+        public void EndKilnCommands(Villager v) => Calls.Add("end-kiln-commands");
+        public void GoTo(Villager v, WorldPosition at) => Calls.Add($"goto {at}");
+        public bool Worker(Villager v, bool run)
+        {
+            Calls.Add(run ? "worker on" : "worker skipped");
+            return run || WorkerTakes;
+        }
+        public bool Brain(EntityId v, bool on)
+        {
+            Calls.Add(on ? "brain on" : "brain off");
+            return !on || BrainTakes;
+        }
+        public bool GuardTakesFighting = true;
+        public bool Guard(EntityId v, VillagerCombatMode mode, bool targetable)
+        {
+            Calls.Add($"guard {mode}{(targetable ? " targetable" : "")}");
+            return mode != VillagerCombatMode.Fighting || GuardTakesFighting;
+        }
+        public void Downing(EntityId v, VillagerDownedPolicy policy, bool targetable) => Calls.Add($"downing {policy.Then}");
+        public bool ReleaseDowning(EntityId v)
+        {
+            Calls.Add("release downing");
+            var was = DownedInDriver;
+            DownedInDriver = false;
+            if (was) Fights!.OnUp(v, VillagerDownedOutcome.StayDown);  // the driver's Release calls its Ended at once
+            return was;
+        }
+        public void ForgetDowning(EntityId v) => Calls.Add("forget downing");
+        public string? Moves(VillagerFightStyle style, out Guid arsenal)
+        {
+            Calls.Add($"moves {style}");
+            arsenal = StylesOff.ContainsKey(style) ? Guid.Empty : ArsenalOf(style);
+            return StylesOff.GetValueOrDefault(style);
+        }
+        public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style, Guid arsenal) =>
+            Calls.Add($"values level {level} health x{health} damage x{damage} {style}{(arsenal == ArsenalOf(style) ? "" : " arsenal " + arsenal)}");
+        public void Combat(EntityId v, bool on)
+        {
+            Calls.Add(on ? "combat on" : "combat off");
+            if (on && CombatThrows != null) throw new NotSupportedException(CombatThrows());
+        }
+        public void Escort(EntityId v, EntityId player, double distance, double catchUp) => Calls.Add($"escort {player} {distance} {catchUp}");
+        public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"post {post} {radius} {leash}");
+        public void Attack(EntityId v, EntityId target) => Calls.Add($"attack {target}");
+        public void StopOrders(EntityId v) => Calls.Add("stop orders");
+        public void Clear(EntityId v) => Calls.Add("clear");
+        public (int Current, int Max)? Health(EntityId v) => Healths.TryGetValue(v, out var h) ? h : null;
+        public void SetHealth(EntityId v, int value)
+        {
+            Calls.Add($"health {value}");
+            Healths[v] = (value, Healths.TryGetValue(v, out var h) ? h.Max : value);
+        }
+        public EntityId Target(EntityId v) => EntityId.None;
+        public int Level(EntityId v) => 1;
+        public void WhenRetired(ModContext mod, Action retired) => Retired[mod] = retired;
+        public void Post(KilnEvent e) => Events.Add(e);
+        public void Warn(string text) => Calls.Add("warn " + text);
+
+        public VillagerFights? Fights;
+        public VillagerFights Make() => Fights = new VillagerFights(this);
+        public T Last<T>() where T : KilnEvent => Events.OfType<T>().Last();
+        public bool Had(string call) => Calls.Contains(call);
+    }
+
+    private static readonly EntityId Gunther = new(2001), Hannah = new(2002), Player = new(3), Vukah = new(4001);
+    private static readonly WorldPosition Home = new(1000, 50, 1000);
+    private static Villager V(EntityId e) => new(e, 0x672da6c9u + e.Value);
+    private static ModContext NewMod(string id) => HostAccess.CreateContext(new ModInfo(id, id, "1.0.0", "no-such-folder"), 0, "no-such-folder");
+
+    private static (Game G, VillagerFights F, ModContext Mod) Setup()
+    {
+        var g = new Game();
+        g.Bodies.Add(Gunther);
+        g.Bodies.Add(Hannah);
+        g.Positions[Gunther] = Home;
+        g.Positions[Hannah] = Home with { X = 1010 };
+        g.Positions[Player] = Home with { X = 1003 };
+        g.Players.Add(Player);
+        g.PlayerLevels[Player] = 25;
+        g.Healths[Gunther] = (2000, 2000);
+        return (g, g.Make(), NewMod("living-legends"));
+    }
+
+    [Fact]
+    public void AFightSkipsHisWorkerThenTurnsHisEnemyBrainOn()
+    {
+        var (g, f, mod) = Setup();
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod);
+        Assert.True(r.Ok, r.Reason);
+        Assert.Equal(VillagerCombatRefusal.None, r.Refusal);
+        // his Follow/Stay/HoldAt end, the worker is skipped before the enemy brain is on, then the guard, the order
+        Assert.True(g.Calls.IndexOf("end-kiln-commands") < g.Calls.IndexOf("worker skipped"));
+        Assert.True(g.Calls.IndexOf("worker skipped") < g.Calls.IndexOf("brain on"));
+        Assert.Contains("guard Fighting targetable", g.Calls);
+        Assert.Contains("combat on", g.Calls);
+        Assert.Contains($"escort {Player} 4 40", g.Calls);
+        Assert.Contains("values level 25 health x1 damage x1 SwordAndShield", g.Calls);  // the escorted player's level
+        var s = f.Get(Gunther)!;
+        Assert.Equal(VillagerCombatMode.Fighting, s.Mode);
+        Assert.Equal("living-legends", s.Owner!.Id);
+        var e = g.Last<VillagerCombatChangedEvent>();
+        Assert.Equal((VillagerCombatMode.Civilian, VillagerCombatMode.Fighting, VillagerCombatChange.Order), (e.From, e.To, e.Reason));
+        Assert.DoesNotContain(g.Calls, c => c.StartsWith("goto"));  // no wake-up for a villager on his feet
+    }
+
+    [Fact]
+    public void StandGivesHisWorkerBackAndHisBodysOwnValues()
+    {
+        var (g, f, mod) = Setup();
+        f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        g.Calls.Clear();
+        Assert.True(f.Stand(Gunther, mod).Ok);
+        Assert.True(g.Calls.IndexOf("brain off") < g.Calls.IndexOf("worker on"));  // never both brains on a step
+        Assert.Contains("guard Civilian", g.Calls);
+        Assert.Contains("clear", g.Calls);
+        Assert.Null(f.Get(Gunther));
+        Assert.Equal(VillagerCombatChange.Stand, g.Last<VillagerCombatChangedEvent>().Reason);
+        // again, and for a villager no one ordered: nothing to do
+        Assert.True(f.Stand(Gunther, mod).Ok);
+        Assert.True(f.Stand(Hannah, null).Ok);
+    }
+
+    [Fact]
+    public void RefusalsSayWhy()
+    {
+        var (g, f, mod) = Setup();
+        var other = NewMod("other-mod");
+        g.Off = "the villager death guard is off";
+        Assert.Equal(VillagerCombatRefusal.Unavailable, f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Refusal);
+        g.Off = null;
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, f.Fight(V(new EntityId(9999)), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Refusal);
+        Assert.Equal(VillagerCombatRefusal.PlayerOffline, f.Fight(V(Gunther), new VillagerFightOrder.Escort(new EntityId(7)), new VillagerFightOptions(), mod).Refusal);
+        Assert.Equal(VillagerCombatRefusal.Other, f.Fight(V(Gunther), new VillagerFightOrder.Attack(new EntityId(4999)), new VillagerFightOptions(), mod).Refusal);
+        g.States[Gunther] = VillagerState.WaitingCloseToPlayer;
+        Assert.Equal(VillagerCombatRefusal.Busy, f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Refusal);
+        g.States.Remove(Gunther);
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        // one mod owns him
+        Assert.Equal(VillagerCombatRefusal.OrderedByAnotherMod, f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), other).Refusal);
+        Assert.Equal(VillagerCombatRefusal.OrderedByAnotherMod, f.Order(V(Gunther), new VillagerFightOrder.Hold(Home), other).Refusal);
+        Assert.Equal(VillagerCombatRefusal.OrderedByAnotherMod, f.Stand(Gunther, other).Refusal);
+        Assert.Equal(VillagerCombatRefusal.Other, f.Order(V(Hannah), new VillagerFightOrder.Hold(Home), mod).Refusal);  // no order to change
+        // a fighter's villager state is his worker's (frozen while it is skipped): a player's talk does not refuse an order
+        g.States[Gunther] = VillagerState.WaitingCloseToPlayer;
+        Assert.True(f.Order(V(Gunther), new VillagerFightOrder.Hold(Home, 20, 40), mod).Ok);
+    }
+
+    [Fact]
+    public void BadOrdersAndOptionsThrow()
+    {
+        var (_, f, mod) = Setup();
+        var v = V(Gunther);
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, Distance: 0), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Escort(Player, CatchUp: 5), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home, 20, 10), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(new WorldPosition(double.NaN, 0, 0)), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Watch(Home, CalmAfter: TimeSpan.FromSeconds(-1)), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Attack(Gunther), new VillagerFightOptions(), mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Level = 0 }, mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { HealthFactor = 0 }, mod));
+        Assert.Throws<ArgumentOutOfRangeException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = (VillagerFightStyle)99 }, mod));
+        Assert.Throws<ArgumentException>(() => f.Fight(v, new VillagerFightOrder.Hold(Home),
+            new VillagerFightOptions { Downed = VillagerDownedPolicy.Default with { RecoverHealth = 0 } }, mod));
+        Assert.Null(f.Get(Gunther));  // nothing of a refused order stays
+    }
+
+    [Fact]
+    public void ASleeperIsWokenBeforeHisWorkerIsSkipped()
+    {
+        var (g, f, mod) = Setup();
+        g.States[Gunther] = VillagerState.Sleep;
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        Assert.Contains($"goto {Home}", g.Calls);  // the game's GoTo takes him out of bed
+        Assert.DoesNotContain("worker skipped", g.Calls);
+        f.Pump();
+        Assert.DoesNotContain("worker skipped", g.Calls);  // still in bed
+        g.States[Gunther] = VillagerState.Roam;
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.Contains("worker skipped", g.Calls);
+        Assert.Contains("brain on", g.Calls);
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+    }
+
+    [Fact]
+    public void AWatchIsACivilianUntilAHostileComesNearThenCalmsDown()
+    {
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Watch(Home, 25, TimeSpan.FromSeconds(5)), new VillagerFightOptions(), mod).Ok);
+        Assert.Equal(VillagerCombatMode.Civilian, f.Get(Gunther)!.Mode);
+        Assert.DoesNotContain("worker skipped", g.Calls);
+        Assert.DoesNotContain("brain on", g.Calls);
+        g.Foes.Add((Vukah, Home with { X = 1040 }));  // 40 m: not near
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Civilian, f.Get(Gunther)!.Mode);
+        g.Foes[0] = (Vukah, Home with { X = 1020 });  // 20 m: the alarm
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        Assert.Equal(VillagerCombatChange.Alarm, g.Last<VillagerCombatChangedEvent>().Reason);
+        Assert.Contains($"post {Home} 25 40", g.Calls);
+        // the Vukah is gone: calm after 5 s without a hostile near
+        g.Foes.Clear();
+        for (var i = 0; i < 5; i++)
+        {
+            g.Now += VillagerFights.WatchMs;
+            f.Pump();
+        }
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Civilian, f.Get(Gunther)!.Mode);
+        Assert.Equal(VillagerCombatChange.Calm, g.Last<VillagerCombatChangedEvent>().Reason);
+        Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+        Assert.NotNull(f.Get(Gunther)!.Order);  // still his mod's watch
+    }
+
+    [Fact]
+    public void AnEscortEndsWhenThePlayerLeavesAndAnAttackWhenItsTargetIsGone()
+    {
+        var (g, f, mod) = Setup();
+        g.Positions[Vukah] = Home with { X = 1015 };
+        f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod);
+        f.Fight(V(Hannah), new VillagerFightOrder.Attack(Vukah), new VillagerFightOptions(), mod);
+        Assert.Contains($"attack {Vukah}", g.Calls);
+        g.Calls.Clear();
+        g.Now += VillagerFights.AttackRefreshMs;
+        f.Pump();
+        Assert.Contains($"attack {Vukah}", g.Calls);  // the held target is held again
+        g.Players.Remove(Player);
+        g.Dead.Add(Vukah);
+        g.Now += VillagerFights.PumpMs;
+        f.Pump();
+        Assert.Null(f.Get(Gunther));
+        Assert.Null(f.Get(Hannah));
+        var reasons = g.Events.OfType<VillagerCombatChangedEvent>().TakeLast(2).Select(e => e.Reason).ToList();
+        Assert.Contains(VillagerCombatChange.PlayerLeft, reasons);
+        Assert.Contains(VillagerCombatChange.TargetGone, reasons);
+    }
+
+    [Fact]
+    public void AModsUnloadStandsItsFightersDown()
+    {
+        var (g, f, mod) = Setup();
+        var other = NewMod("other-mod");
+        f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        f.Fight(V(Hannah), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), other);
+        g.Retired[mod]();
+        Assert.Null(f.Get(Gunther));
+        Assert.NotNull(f.Get(Hannah));
+        Assert.Equal(VillagerCombatChange.ModUnloaded, g.Last<VillagerCombatChangedEvent>().Reason);
+    }
+
+    [Fact]
+    public void ADowningTurnsTheBrainOffAndGoHomeMakesACivilian()
+    {
+        var (g, f, mod) = Setup();
+        f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod);
+        g.Calls.Clear();
+        f.OnDowned(Gunther, Vukah);
+        Assert.Equal(VillagerCombatMode.Downed, f.Get(Gunther)!.Mode);
+        Assert.Contains("brain off", g.Calls);
+        Assert.DoesNotContain("worker on", g.Calls);  // he lies where he fell
+        var down = g.Last<VillagerDowningEvent>();
+        Assert.Equal((Vukah, VillagerDownedOutcome.GoHome), (down.Attacker, down.Then));
+        Assert.Equal(VillagerCombatChange.Downed, g.Last<VillagerCombatChangedEvent>().Reason);
+        // a timed downing: an order waits for it
+        Assert.Equal(VillagerCombatRefusal.Downed, f.Order(V(Gunther), new VillagerFightOrder.Hold(Home), mod).Refusal);
+        // the driver gets him up: a civilian going home
+        g.Healths[Gunther] = (500, 2000);
+        f.OnUp(Gunther, VillagerDownedOutcome.GoHome);
+        Assert.Null(f.Get(Gunther));
+        Assert.Contains("worker on", g.Calls);
+        Assert.Equal(VillagerDownedOutcome.GoHome, g.Last<VillagerRecoveredEvent>().Outcome);
+        Assert.Equal(VillagerCombatChange.Recovered, g.Last<VillagerCombatChangedEvent>().Reason);
+    }
+
+    [Fact]
+    public void RecoverFightsOn()
+    {
+        var (g, f, mod) = Setup();
+        var policy = new VillagerDownedPolicy { Then = VillagerDownedOutcome.Recover };
+        f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Downed = policy }, mod);
+        f.OnDowned(Gunther, Vukah);
+        g.Calls.Clear();
+        f.OnUp(Gunther, VillagerDownedOutcome.Recover);
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        Assert.Contains("brain on", g.Calls);
+        Assert.DoesNotContain("worker skipped", g.Calls);  // it never ran meanwhile
+        Assert.Contains($"escort {Player} 4 40", g.Calls);
+    }
+
+    [Fact]
+    public void TheDowningEventPicksAnotherOutcomeAndAnOrderGetsHimUp()
+    {
+        var (g, _, mod) = Setup();
+        g.DownedInDriver = true;
+        var picker = new PickingGame(g, VillagerDownedOutcome.StayDown);  // the mod's handler: this one stays down
+        var f = new VillagerFights(picker);
+        picker.Fights = f;
+        f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        f.OnDowned(Gunther, Vukah);
+        Assert.Equal(VillagerDownedOutcome.StayDown, g.Last<VillagerDowningEvent>().Then);
+        Assert.Contains("release downing", g.Calls);  // the driver let go; Kiln's own outcome
+        Assert.Equal(VillagerCombatMode.Downed, f.Get(Gunther)!.Mode);
+        g.Now += 60_000;  // far past the policy's 20 s
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Downed, f.Get(Gunther)!.Mode);
+        Assert.Empty(g.Events.OfType<VillagerRecoveredEvent>());
+        // his mod orders him: he gets up at his recover health and fights
+        g.Healths[Gunther] = (1, 2000);
+        Assert.True(f.Order(V(Gunther), new VillagerFightOrder.Hold(Home), mod).Ok);
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        Assert.Contains("health 500", g.Calls);
+        Assert.Equal(VillagerDownedOutcome.StayDown, g.Last<VillagerRecoveredEvent>().Outcome);
+    }
+
+    [Fact]
+    public void AnOutcomeOfKilnsOwnTimerGetsHimUpAfterThePolicysTime()
+    {
+        var (g, _, mod) = Setup();
+        g.DownedInDriver = true;
+        var picker = new PickingGame(g, VillagerDownedOutcome.Recover);
+        var f = new VillagerFights(picker);
+        picker.Fights = f;
+        f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        f.OnDowned(Gunther, Vukah);
+        g.Healths[Gunther] = (1, 2000);
+        g.Now += 19_000;
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Downed, f.Get(Gunther)!.Mode);
+        g.Now += 2_000;
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        Assert.Contains("health 500", g.Calls);
+        Assert.Equal(VillagerDownedOutcome.Recover, g.Last<VillagerRecoveredEvent>().Outcome);
+    }
+
+    // The fake game whose Post plays a mod's handler for VillagerDowningEvent
+    private sealed class PickingGame(Game inner, VillagerDownedOutcome pick) : IVillagerCombatGame
+    {
+        public VillagerFights? Fights { get => inner.Fights; set => inner.Fights = value; }
+        public long NowMs => inner.NowMs;
+        public long Session => inner.Session;
+        public string? Unavailable() => inner.Unavailable();
+        public bool HasBody(EntityId v) => inner.HasBody(v);
+        public VillagerState StateOf(EntityId v) => inner.StateOf(v);
+        public bool TryGetPosition(EntityId e, out WorldPosition p) => inner.TryGetPosition(e, out p);
+        public bool IsPlayerHere(EntityId p) => inner.IsPlayerHere(p);
+        public int? PlayerLevel(EntityId p) => inner.PlayerLevel(p);
+        public bool Alive(EntityId e) => inner.Alive(e);
+        public IReadOnlyList<(EntityId Entity, WorldPosition At)> Hostiles() => inner.Hostiles();
+        public void EndKilnCommands(Villager v) => inner.EndKilnCommands(v);
+        public void GoTo(Villager v, WorldPosition at) => inner.GoTo(v, at);
+        public bool Worker(Villager v, bool run) => inner.Worker(v, run);
+        public bool Brain(EntityId v, bool on) => inner.Brain(v, on);
+        public bool Guard(EntityId v, VillagerCombatMode mode, bool targetable) => inner.Guard(v, mode, targetable);
+        public void Downing(EntityId v, VillagerDownedPolicy policy, bool targetable) => inner.Downing(v, policy, targetable);
+        public bool ReleaseDowning(EntityId v) => inner.ReleaseDowning(v);
+        public void ForgetDowning(EntityId v) => inner.ForgetDowning(v);
+        public string? Moves(VillagerFightStyle style, out Guid arsenal) => inner.Moves(style, out arsenal);
+        public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style, Guid arsenal) =>
+            inner.Values(v, level, health, damage, style, arsenal);
+        public void Combat(EntityId v, bool on) => inner.Combat(v, on);
+        public void Escort(EntityId v, EntityId player, double distance, double catchUp) => inner.Escort(v, player, distance, catchUp);
+        public void Post(EntityId v, WorldPosition post, double radius, double leash) => inner.Post(v, post, radius, leash);
+        public void Attack(EntityId v, EntityId target) => inner.Attack(v, target);
+        public void StopOrders(EntityId v) => inner.StopOrders(v);
+        public void Clear(EntityId v) => inner.Clear(v);
+        public (int Current, int Max)? Health(EntityId v) => inner.Health(v);
+        public void SetHealth(EntityId v, int value) => inner.SetHealth(v, value);
+        public EntityId Target(EntityId v) => inner.Target(v);
+        public int Level(EntityId v) => inner.Level(v);
+        public void WhenRetired(ModContext mod, Action retired) => inner.WhenRetired(mod, retired);
+        public void Warn(string text) => inner.Warn(text);
+        public void Post(KilnEvent e)
+        {
+            if (e is VillagerDowningEvent d) d.Then = pick;  // the mod's handler
+            inner.Post(e);
+        }
+    }
+
+    [Fact]
+    public void ANewWorldForgetsTheLastOnesFights()
+    {
+        var (g, f, mod) = Setup();
+        f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        Assert.Single(f.All());
+        g.World = 2;
+        Assert.Empty(f.All());
+        Assert.Null(f.Get(Gunther));
+    }
+
+    [Fact]
+    public void ARefusedBrainLeavesACivilian()
+    {
+        var (g, f, mod) = Setup();
+        g.BrainTakes = false;
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        Assert.Equal(VillagerCombatRefusal.Unavailable, r.Refusal);
+        Assert.Null(f.Get(Gunther));
+        Assert.Contains("worker on", g.Calls);  // the worker's half undone
+    }
+
+    [Fact]
+    public void LevelsAreTheOptionsTheEscortedPlayersOrOne()
+    {
+        var (g, f, mod) = Setup();
+        f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        Assert.Contains("values level 1 health x1 damage x1 SwordAndShield", g.Calls);
+        f.Fight(V(Hannah), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Level = 40, HealthFactor = 2, Style = VillagerFightStyle.Hammer }, mod);
+        Assert.Contains("values level 40 health x2 damage x1 Hammer", g.Calls);
+    }
+
+    [Fact]
+    public void AStyleWhoseMovesCannotPlayIsRefusedBeforeAnythingChanges()
+    {
+        // VillagerMoves.WhyNot's reason (greatsword and hammer in this build: their hits need a weapon tag): NotCombatReady,
+        // and he keeps what he had; never the body's own arsenal
+        var (g, f, mod) = Setup();
+        g.StylesOff[VillagerFightStyle.Hammer] = "hammer's moves cannot land on a villager in this build";
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = VillagerFightStyle.Hammer }, mod);
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, r.Refusal);
+        Assert.Contains("hammer's moves cannot land", r.Reason);
+        Assert.Null(f.Get(Gunther));
+        Assert.Equal(["moves Hammer"], g.Calls);  // no Follow ended, no worker, no brain, no values
+        Assert.Empty(g.Events);
+        // a fighter: a new order with such a style is refused, his fight goes on as it was
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        g.Calls.Clear();
+        g.Events.Clear();
+        r = f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Style = VillagerFightStyle.Hammer }, mod);
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, r.Refusal);
+        var s = f.Get(Gunther)!;
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerFightStyle.SwordAndShield), (s.Mode, s.Style));
+        Assert.IsType<VillagerFightOrder.Hold>(s.Order);
+        Assert.Equal(["moves Hammer"], g.Calls);
+        // Order checks his style again
+        g.StylesOff[VillagerFightStyle.SwordAndShield] = "the villager graph has no combat moves";
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, f.Order(V(Gunther), new VillagerFightOrder.Hold(Home, 20, 40), mod).Refusal);
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        Assert.Empty(g.Events);
+    }
+
+    [Fact]
+    public void HisStylesArsenalIsSetWithHisValues()
+    {
+        // the style's arsenal (VillagerMoves.Arsenal) goes on him with every order, before his brain goes on
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = VillagerFightStyle.DualDaggers }, mod).Ok);
+        Assert.Contains("values level 1 health x1 damage x1 DualDaggers", g.Calls);  // ArsenalOf(DualDaggers), the one Moves gave
+        Assert.True(g.Calls.IndexOf("moves DualDaggers") < g.Calls.IndexOf("values level 1 health x1 damage x1 DualDaggers"));
+        Assert.True(g.Calls.IndexOf("values level 1 health x1 damage x1 DualDaggers") < g.Calls.IndexOf("brain on"));
+        Assert.Equal(VillagerFightStyle.DualDaggers, f.Get(Gunther)!.Style);
+        g.Calls.Clear();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = VillagerFightStyle.Unarmed }, mod).Ok);
+        Assert.Contains("values level 1 health x1 damage x1 Unarmed", g.Calls);
+    }
+
+    [Fact]
+    public void AGameRefusalInTheSwitchLeavesACivilianNotAHalfSwitchedFighter()
+    {
+        // a native refusal throws from the game side (Creatures.Check): the order is refused, his worker runs again and his
+        // enemy brain is off, nothing of the order stays
+        var (g, f, mod) = Setup();
+        g.CombatThrows = () => "entity 2001: features: unavailable";
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod);
+        Assert.False(r.Ok);
+        Assert.Equal(VillagerCombatRefusal.Unavailable, r.Refusal);
+        Assert.Contains("features: unavailable", r.Reason);
+        Assert.Null(f.Get(Gunther));
+        Assert.True(g.Calls.IndexOf("brain on") < g.Calls.LastIndexOf("brain off"));
+        Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+        Assert.Contains("guard Civilian", g.Calls);
+        // a Watch's alarm that the game refuses: a civilian who keeps watching
+        g.CombatThrows = null;
+        Assert.True(f.Fight(V(Hannah), new VillagerFightOrder.Watch(Home), new VillagerFightOptions(), mod).Ok);
+        g.CombatThrows = () => "entity 2002: features: unavailable";
+        g.Foes.Add((Vukah, Home with { X = 1005 }));
+        g.Calls.Clear();
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Civilian, f.Get(Hannah)!.Mode);
+        Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+    }
+
+    [Fact]
+    public void AGuardThatRefusesFightingRefusesTheOrder()
+    {
+        // kiln.combat's set_mode refuses FIGHTING without its death backstop (vc-body): he must not fight as a civilian of the
+        // guard (no hit would land on him, his own hits dropped), so the order is refused and he is a civilian again
+        var (g, f, mod) = Setup();
+        g.GuardTakesFighting = false;
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        Assert.Equal(VillagerCombatRefusal.Unavailable, r.Refusal);
+        Assert.Contains("guard", r.Reason);
+        Assert.Null(f.Get(Gunther));
+        Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+        Assert.DoesNotContain("combat on", g.Calls);
+    }
+
+    // ---- the fight's hold (VillagerHolds) ----
+
+    [Fact]
+    public void AFightsHoldSkipsTheWorkerAndAFollowsHoldOutlivesIt()
+    {
+        var held = new List<(uint Npc, uint Flags)>();
+        var released = new List<uint>();
+        var h = new VillagerHolds
+        {
+            NativeHold = n => { held.Add((n, 0)); return true; },
+            NativeHoldWith = (n, flags) => { held.Add((n, flags)); return true; },
+            NativeRelease = n => released.Add(n),
+            Available = () => true,
+            CurrentMod = () => null,
+        };
+        var e = new EntityId(42);
+        const uint npc = 0x672da6c9;
+        h.Retain(e, npc, VillagerHolds.ForFollow);
+        h.Retain(e, npc, VillagerHolds.ForFight);
+        Assert.Equal([(npc, 0u), (npc, VillagerHolds.SkipWorker)], held);
+        Assert.True(h.SkipsWorker(e));
+        h.Drop(e, VillagerHolds.ForFight);  // the fight ends; the Follow's hold goes on, the worker runs again
+        Assert.Equal((npc, 0u), held[^1]);
+        Assert.False(h.SkipsWorker(e));
+        Assert.Empty(released);
+        h.Drop(e, VillagerHolds.ForFollow);
+        Assert.Equal([npc], released);
+        // a fight alone, on an older kiln.routines that refuses the flag: no skip
+        var old = new VillagerHolds { NativeHold = _ => true, NativeHoldWith = (_, _) => false, NativeRelease = _ => { }, Available = () => true };
+        old.Retain(e, npc, VillagerHolds.ForFight);
+        Assert.False(old.SkipsWorker(e));
+    }
+}
+
+/// <summary>VillagerCombat's style hooks are lane vc-anim's VillagerMoves (docs/kiln/services/villager-moves.md, "The internal
+/// contract"): GameVillagerCombat.Moves refuses with WhyNot's words and gives VillagerMoves.Arsenal's id, which Values sets on
+/// the fighter (CreatureRef.Arsenal). Through VillagerMoves' seams; no native table.</summary>
+[Collection("VillagerMoves")]
+public sealed class VillagerCombatStyleTests : IDisposable
+{
+    private readonly Func<PlayerAnimGraphState> _graph = VillagerMoves.Graph;
+    private readonly Func<uint, bool> _enters = VillagerMoves.Enters;
+    private readonly Func<string> _why = VillagerMoves.GraphWhy;
+    private readonly Func<Guid, ArsenalSpec, string, Guid> _write = VillagerMoves.Write;
+    private readonly List<(Guid Id, string Source)> _written = [];
+
+    public VillagerCombatStyleTests()
+    {
+        VillagerMoves.Reset();
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
+        VillagerMoves.Enters = _ => true;
+        VillagerMoves.Write = (id, _, source) =>
+        {
+            _written.Add((id, source));
+            return id;
+        };
+    }
+
+    public void Dispose()
+    {
+        VillagerMoves.Graph = _graph;
+        VillagerMoves.Enters = _enters;
+        VillagerMoves.GraphWhy = _why;
+        VillagerMoves.Write = _write;
+        VillagerMoves.Reset();
+    }
+
+    [Fact]
+    public void TheStylesArsenalIsVillagerMovesAndAStyleThatCannotPlayIsRefused()
+    {
+        var game = new GameVillagerCombat();
+        // the moves that land: their arsenal, written once
+        Assert.Null(game.Moves(VillagerFightStyle.SwordAndShield, out var sword));
+        Assert.Equal(VillagerMoves.Find("swordAndShield")!.Arsenal, sword);
+        Assert.Null(game.Moves(VillagerFightStyle.SwordAndShield, out _));
+        Assert.Null(game.Moves(VillagerFightStyle.Unarmed, out var fists));
+        Assert.Null(game.Moves(VillagerFightStyle.DualDaggers, out var daggers));
+        Assert.Equal([(sword, "kiln:villager-moves/swordAndShield"), (fists, "kiln:villager-moves/unarmed"),
+            (daggers, "kiln:villager-moves/dualDaggers")], _written);
+        Assert.Equal(sword, VillagerCombat.StyleArsenal(VillagerFightStyle.SwordAndShield));
+        // greatsword and hammer: refused with VillagerMoves' words, nothing written, no arsenal
+        Assert.Equal(VillagerMoves.WhyNot("greatsword"), game.Moves(VillagerFightStyle.Greatsword, out var none));
+        Assert.Equal(Guid.Empty, none);
+        Assert.NotNull(game.Moves(VillagerFightStyle.Hammer, out _));
+        Assert.Equal(3, _written.Count);
+        // the villager graph without the merge: every style is refused with the merge's reason
+        VillagerMoves.Reset();
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Untouched;
+        Assert.Equal(VillagerMoves.WhyNot("unarmed"), game.Moves(VillagerFightStyle.Unarmed, out _));
+        // the arsenal writer's refusal is the order's
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
+        VillagerMoves.Write = (_, _, _) => throw new ArgumentException("arsenal villager-dualDaggers: no such sequence");
+        Assert.Equal("arsenal villager-dualDaggers: no such sequence", game.Moves(VillagerFightStyle.DualDaggers, out _));
+    }
+}

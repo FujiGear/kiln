@@ -83,6 +83,58 @@ public static unsafe class Survivors
         return id == 0 ? null : new SurvivorId(id);
     }
 
+    /// <summary>How far <see cref="FindBedAt"/> looks at most, in metres.</summary>
+    public const double MaxBedSearch = 16;
+
+    /// <summary>The bed standing at <paramref name="position"/>: of the entities whose origin is at most
+    /// <paramref name="radius"/> metres from it, nearest first, the first that is a bed (free or not: ask
+    /// <see cref="BedOccupant"/>); null when none is. A bed's entity id changes at every load and its place does not, so
+    /// keep where a bed stood (<see cref="World.TryGetPosition"/> of <see cref="SurvivorInfo.Bed"/>) and find it again
+    /// with this, in any later session. The game keeps no id of its own for a placed bed. Since 0.2.0-dev.31.33 (Living
+    /// Legends #25).</summary>
+    /// <param name="position">Where the bed stood (its entity's origin).</param>
+    /// <param name="radius">How far from it to look, 0 to <see cref="MaxBedSearch"/> m. The default finds the bed whose
+    /// origin stood there and not one beside it; a wider radius gives the nearest bed, which may be a neighbour when the
+    /// one that stood there is gone. Each call scans the origins of the world's entities once: call it when a world or
+    /// a bed is loaded, not every tick.</param>
+    /// <exception cref="ArgumentException">A number is not finite, or <paramref name="radius"/> is outside 0 to
+    /// <see cref="MaxBedSearch"/>.</exception>
+    /// <exception cref="KilnUnavailableException"><c>survivors.assign</c> (the bed layout) or
+    /// <c>queries.overlap_origins</c> is off.</exception>
+    /// <exception cref="InvalidOperationException">The world could not be asked now (the query's reason).</exception>
+    [TickThreadOnly, RequiresCapability(AssignCapability), RequiresCapability("queries.overlap_origins")]
+    public static EntityId? FindBedAt(WorldPosition position, double radius = 0.5)
+    {
+        const string api = "Survivors.FindBedAt";
+        if (!double.IsFinite(position.X) || !double.IsFinite(position.Y) || !double.IsFinite(position.Z))
+            throw new ArgumentException($"{api}: {position} is not a place", nameof(position));
+        if (!double.IsFinite(radius) || radius < 0 || radius > MaxBedSearch)
+            throw new ArgumentException($"{api}: radius {radius} is not 0 to {MaxBedSearch} m", nameof(radius));
+        Use(api, AssignCapability);
+        // every entity within the radius, nearest first (a base's props can be more than 64 within 16 m, and the bed is
+        // the nearest one that is a bed, not one of the nearest 64); one scan of the world's origins per call either way
+        var near = Queries.EntitiesInSphere(position, radius, max: Queries.MaxEntities);
+        if (!near.Ok) throw new InvalidOperationException($"{api}: the world could not be asked: {near.Reason}");
+        return FirstBed(near.Entities, IsBed);
+
+        static bool IsBed(EntityId e)
+        {
+            uint id = 0;
+            var rc = SurvivorsNative.T->BedOccupant(e.Value, &id);
+            if (rc == SurvivorsNative.NotFound) return false;
+            Check(rc, api, AssignCapability);
+            return true;
+        }
+    }
+
+    /// <summary>The first of <paramref name="nearestFirst"/> that is a bed; null when none is.</summary>
+    internal static EntityId? FirstBed(IEnumerable<EntityId> nearestFirst, Func<EntityId, bool> isBed)
+    {
+        foreach (var e in nearestFirst)
+            if (!e.IsNone && isBed(e)) return e;
+        return null;
+    }
+
     /// <summary>The base whose build zone holds <paramref name="position"/> (the id <see cref="Summon"/> takes); null when no
     /// loaded base zone holds it. An abandoned base is returned too: Summon refuses it.</summary>
     /// <exception cref="KilnUnavailableException"><c>survivors.read</c> is off.</exception>

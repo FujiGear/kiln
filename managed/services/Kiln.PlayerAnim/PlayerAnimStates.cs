@@ -170,6 +170,48 @@ public static unsafe class PlayerAnimStates
 
     internal static bool IsHash(string h) => h.Length == 16 && h.All(Uri.IsHexDigit);
 
+    // ---- the villager graph (since 0.2.0-dev.31.33; internal: villager combat's contract, docs/kiln/services/villager-moves.md) ----
+
+    /// <summary>The capability of the villager graph's merge.</summary>
+    internal const string VillagerCapability = "anim.villager_states";
+
+    /// <summary>What the villager graph (402df515) is on this side: <see cref="PlayerAnimGraphState.Merged"/> when it holds the
+    /// player's combat machines, <see cref="PlayerAnimGraphState.Untouched"/> when no villager got a combat body in this start,
+    /// <see cref="PlayerAnimGraphState.Off"/> when the merge cannot be proven, without the service or on an older one. Any thread.</summary>
+    [AnyThread]
+    internal static PlayerAnimGraphState VillagerGraph
+    {
+        get
+        {
+            var t = T;
+            if (t == null || !PlayerAnimNative.HasVillager(t)) return PlayerAnimGraphState.Off;
+            var s = t->VillagerState();
+            return s is >= 0 and <= (int)PlayerAnimGraphState.Merged ? (PlayerAnimGraphState)s : PlayerAnimGraphState.Off;
+        }
+    }
+
+    /// <summary>Which villager graph this side serves (as <see cref="GraphHash"/>): all zero when it is the game's own. Any thread.</summary>
+    [AnyThread]
+    internal static string VillagerGraphHash
+    {
+        get
+        {
+            var t = T;
+            if (t == null || !PlayerAnimNative.HasVillager(t)) return NoHash;
+            var h = t->VillagerGraphHash().ToString();
+            return IsHash(h) ? h : NoHash;
+        }
+    }
+
+    /// <summary>Whether the served villager graph enters a state on <paramref name="stateId"/> (<see cref="IdOf"/> of the state GUID a
+    /// sequence names). False when the villager graph is the game's own. Any thread.</summary>
+    [AnyThread]
+    internal static bool VillagerEnters(uint stateId)
+    {
+        var t = T;
+        return t != null && PlayerAnimNative.HasVillager(t) && t->VillagerEnters(stateId) == 1;
+    }
+
     /// <summary>The game's own states with this name, <c>State</c> or <c>Machine/State</c>. Empty: the game's graph has
     /// no such state (or it cannot be read on this build, or the service is missing). One entry: that state. Several:
     /// the bare name is in several machines, one entry each, in the graph's order; name it as <c>Machine/State</c>.

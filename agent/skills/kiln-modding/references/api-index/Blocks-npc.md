@@ -1,6 +1,7 @@
 # Blocks (Kiln.Blocks): npc
 
 ## AIs — The game's AI tunings.
+- `static readonly Companion -> AIBlock` `0.2.30` — A companion that fights at your side: the game's own player-ally fighter (the necromancy gem's skeleton, 20 m sight...
 - `static readonly Heavy -> AIBlock` — A heavy fighter: the Vukah's AI, slower to turn away, holding its ground longer.
 - `static readonly Scavenger -> AIBlock` — The scavenger melee fighter.
 - `static readonly Still -> AIBlock` — One that stands where it is put and never starts a fight: guards, townsfolk.

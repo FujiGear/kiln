@@ -1,4 +1,15 @@
 #nullable enable
+Kiln.AltarAction
+Kiln.AltarAction.Abandon = 0 -> Kiln.AltarAction
+Kiln.AltarAction.Reclaim = 1 -> Kiln.AltarAction
+Kiln.AltarAction.RemoveWater = 2 -> Kiln.AltarAction
+Kiln.AltarAction.SetAsSpawn = 3 -> Kiln.AltarAction
+Kiln.AltarActionEvent
+Kiln.AltarActionEvent.Action.get -> Kiln.AltarAction
+Kiln.AltarActionEvent.Altar.get -> Kiln.EntityId
+Kiln.AltarActionEvent.AltarActionEvent() -> void
+Kiln.AltarActionEvent.Player.get -> Kiln.EntityId
+Kiln.AltarActionEvent.Position.get -> Kiln.WorldPosition?
 Kiln.BuildEvent
 Kiln.BuildEvent.BuildEvent() -> void
 Kiln.BuildEvent.DeniedByZone.get -> uint
@@ -19,9 +30,36 @@ Kiln.BuildKind.PlaceBlock = 1 -> Kiln.BuildKind
 Kiln.BuildKind.PlaceProp = 2 -> Kiln.BuildKind
 Kiln.BuildKind.Terraform = 5 -> Kiln.BuildKind
 Kiln.BuildOutcome
+Kiln.BuildOutcome.DeniedByObject = 3 -> Kiln.BuildOutcome
 Kiln.BuildOutcome.DeniedByZone = 2 -> Kiln.BuildOutcome
 Kiln.BuildOutcome.Done = 0 -> Kiln.BuildOutcome
 Kiln.BuildOutcome.RefusedByGame = 1 -> Kiln.BuildOutcome
+Kiln.ContainerActionEvent
+Kiln.ContainerActionEvent.Action.get -> Kiln.ContainerActionKind
+Kiln.ContainerActionEvent.Container.get -> Kiln.EntityId
+Kiln.ContainerActionEvent.ContainerActionEvent() -> void
+Kiln.ContainerActionEvent.Enable.get -> bool
+Kiln.ContainerActionEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerActionKind
+Kiln.ContainerActionKind.AreaDeposit = 1 -> Kiln.ContainerActionKind
+Kiln.ContainerActionKind.Sort = 0 -> Kiln.ContainerActionKind
+Kiln.ContainerActionKind.Upgrade = 2 -> Kiln.ContainerActionKind
+Kiln.ContainerTransferEvent
+Kiln.ContainerTransferEvent.ContainerTransferEvent() -> void
+Kiln.ContainerTransferEvent.Count.get -> int
+Kiln.ContainerTransferEvent.From.get -> Kiln.EntityId
+Kiln.ContainerTransferEvent.FromSlot.get -> int
+Kiln.ContainerTransferEvent.How.get -> Kiln.ContainerTransferHow
+Kiln.ContainerTransferEvent.ItemId.get -> uint
+Kiln.ContainerTransferEvent.Kind.get -> Kiln.InteractionKinds
+Kiln.ContainerTransferEvent.Player.get -> Kiln.EntityId
+Kiln.ContainerTransferEvent.To.get -> Kiln.EntityId
+Kiln.ContainerTransferEvent.ToSlot.get -> int
+Kiln.ContainerTransferHow
+Kiln.ContainerTransferHow.All = 2 -> Kiln.ContainerTransferHow
+Kiln.ContainerTransferHow.Amount = 3 -> Kiln.ContainerTransferHow
+Kiln.ContainerTransferHow.Half = 1 -> Kiln.ContainerTransferHow
+Kiln.ContainerTransferHow.One = 0 -> Kiln.ContainerTransferHow
 Kiln.CraftEvent
 Kiln.CraftEvent.Amount.get -> int
 Kiln.CraftEvent.ByPlayer.get -> bool
@@ -75,6 +113,7 @@ Kiln.Gameplay
 Kiln.Gameplay.Inject
 Kiln.GameplayActions
 Kiln.GameplayActions.All = Kiln.GameplayActions.Build | Kiln.GameplayActions.Break | Kiln.GameplayActions.Terraform | Kiln.GameplayActions.Interact | Kiln.GameplayActions.Loot | Kiln.GameplayActions.Craft | Kiln.GameplayActions.Spawn -> Kiln.GameplayActions
+Kiln.GameplayActions.Altar = 256 -> Kiln.GameplayActions
 Kiln.GameplayActions.Break = 2 -> Kiln.GameplayActions
 Kiln.GameplayActions.Build = 1 -> Kiln.GameplayActions
 Kiln.GameplayActions.Craft = 32 -> Kiln.GameplayActions
@@ -83,10 +122,13 @@ Kiln.GameplayActions.Loot = 16 -> Kiln.GameplayActions
 Kiln.GameplayActions.None = 0 -> Kiln.GameplayActions
 Kiln.GameplayActions.Spawn = 64 -> Kiln.GameplayActions
 Kiln.GameplayActions.Terraform = 4 -> Kiln.GameplayActions
+Kiln.GameplayActions.Transfer = 128 -> Kiln.GameplayActions
 Kiln.GameplayCancelableEvent
+Kiln.GameplayCancelableEvent.DeniedByObject.get -> uint
 Kiln.GameplayCancelableEvent.DeniedByZone.get -> uint
 Kiln.GameplayCancelableEvent.GameplayCancelableEvent() -> void
 Kiln.GameplayCancelableEvent.Injected.get -> bool
+Kiln.GameplayCancelableEvent.ObjectName.get -> string!
 Kiln.GameplayCancelableEvent.Step.get -> ulong
 Kiln.GameplayCancelableEvent.ZoneName.get -> string!
 Kiln.GameplayEvent
@@ -187,7 +229,21 @@ Kiln.InteractEvent.Guest.get -> Kiln.EntityId
 Kiln.InteractEvent.Host.get -> Kiln.EntityId
 Kiln.InteractEvent.HostPosition.get -> Kiln.WorldPosition?
 Kiln.InteractEvent.InteractEvent() -> void
+Kiln.InteractEvent.Kind.get -> Kiln.InteractionKinds
 Kiln.InteractEvent.OfferId.get -> uint
+Kiln.InteractionKinds
+Kiln.InteractionKinds.All = 4294967295 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Altar = 8 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Bed = 16 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Container = 1 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Creature = 256 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Door = 2 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.None = 0 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Npc = 128 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Other = 2147483648 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Portal = 64 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Station = 4 -> Kiln.InteractionKinds
+Kiln.InteractionKinds.Switch = 32 -> Kiln.InteractionKinds
 Kiln.InteractionResultEvent
 Kiln.InteractionResultEvent.Accepted.get -> bool
 Kiln.InteractionResultEvent.Guest.get -> Kiln.EntityId
@@ -244,6 +300,7 @@ Kiln.LootEvent.BypassInteraction.get -> bool
 Kiln.LootEvent.Guest.get -> Kiln.EntityId
 Kiln.LootEvent.Host.get -> Kiln.EntityId
 Kiln.LootEvent.HostPosition.get -> Kiln.WorldPosition?
+Kiln.LootEvent.Kind.get -> Kiln.InteractionKinds
 Kiln.LootEvent.LootAll.get -> bool
 Kiln.LootEvent.LootEvent() -> void
 Kiln.LootEvent.OfferId.get -> uint
@@ -253,6 +310,12 @@ Kiln.NaturalSpawnEvent.NaturalSpawnEvent() -> void
 Kiln.NaturalSpawnEvent.Position.get -> Kiln.WorldPosition
 Kiln.NaturalSpawnEvent.Replaced.get -> bool
 Kiln.NaturalSpawnEvent.Template.get -> System.Guid
+Kiln.ObjectProtectionHandle
+Kiln.ObjectProtectionHandle.Active.get -> bool
+Kiln.ObjectProtectionHandle.Dispose() -> void
+Kiln.ObjectProtectionHandle.Id.get -> uint
+Kiln.ObjectProtectionHandle.Object.get -> Kiln.ProtectedObject!
+Kiln.ObjectProtectionHandle.Update(Kiln.ProtectedObject! value) -> void
 Kiln.OfferAccepted
 Kiln.OfferAccepted.Deconstruct(out Kiln.EntityId Player, out Kiln.EntityId Entity) -> void
 Kiln.OfferAccepted.Entity.get -> Kiln.EntityId
@@ -282,6 +345,22 @@ Kiln.OfferStatus.Pending = 1 -> Kiln.OfferStatus
 Kiln.OfferStatus.Removing = 3 -> Kiln.OfferStatus
 Kiln.OfferVerbs
 Kiln.Offers
+Kiln.ProtectedObject
+Kiln.ProtectedObject.<Clone>$() -> Kiln.ProtectedObject!
+Kiln.ProtectedObject.AllowAdmins.get -> bool
+Kiln.ProtectedObject.AllowAdmins.init -> void
+Kiln.ProtectedObject.AllowedSteamIds.get -> System.Collections.Generic.IReadOnlyCollection<ulong>!
+Kiln.ProtectedObject.AllowedSteamIds.init -> void
+Kiln.ProtectedObject.Deny.get -> Kiln.GameplayActions
+Kiln.ProtectedObject.Deny.init -> void
+Kiln.ProtectedObject.Entity.get -> Kiln.EntityId
+Kiln.ProtectedObject.Entity.init -> void
+Kiln.ProtectedObject.Equals(Kiln.ProtectedObject? other) -> bool
+Kiln.ProtectedObject.Name.get -> string!
+Kiln.ProtectedObject.Name.init -> void
+Kiln.ProtectedObject.ProtectedObject() -> void
+Kiln.ProtectedObject.Slots.get -> System.Collections.Generic.IReadOnlyCollection<int>?
+Kiln.ProtectedObject.Slots.init -> void
 Kiln.ProtectionZone
 Kiln.ProtectionZone.<Clone>$() -> Kiln.ProtectionZone!
 Kiln.ProtectionZone.AllowAdmins.get -> bool
@@ -294,6 +373,8 @@ Kiln.ProtectionZone.Contains(Kiln.WorldPosition p) -> bool
 Kiln.ProtectionZone.Deny.get -> Kiln.GameplayActions
 Kiln.ProtectionZone.Deny.init -> void
 Kiln.ProtectionZone.Equals(Kiln.ProtectionZone? other) -> bool
+Kiln.ProtectionZone.Kinds.get -> Kiln.InteractionKinds
+Kiln.ProtectionZone.Kinds.init -> void
 Kiln.ProtectionZone.Max.get -> Kiln.WorldPosition
 Kiln.ProtectionZone.Max.init -> void
 Kiln.ProtectionZone.MaxY.get -> double
@@ -363,6 +444,9 @@ override Kiln.OfferAccepted.GetHashCode() -> int
 override Kiln.OfferOptions.Equals(object? obj) -> bool
 override Kiln.OfferOptions.GetHashCode() -> int
 override Kiln.OfferOptions.ToString() -> string!
+override Kiln.ProtectedObject.Equals(object? obj) -> bool
+override Kiln.ProtectedObject.GetHashCode() -> int
+override Kiln.ProtectedObject.ToString() -> string!
 override Kiln.ProtectionZone.Equals(object? obj) -> bool
 override Kiln.ProtectionZone.GetHashCode() -> int
 override Kiln.ProtectionZone.ToString() -> string!
@@ -373,7 +457,10 @@ static Kiln.Gameplay.Inject.Craft(Kiln.EntityId operatorEntity, Kiln.EntityId st
 static Kiln.Gameplay.Inject.Interact(Kiln.EntityId guest, Kiln.EntityId host, uint offerId) -> void
 static Kiln.Gameplay.Inject.Loot(Kiln.EntityId guest, Kiln.EntityId host, uint offerId = 0, bool lootAll = true, bool bypassInteraction = true) -> void
 static Kiln.Gameplay.IsDenied(Kiln.EntityId player, Kiln.WorldPosition position, Kiln.GameplayActions action, out uint zoneId) -> bool
+static Kiln.Gameplay.KindOf(Kiln.EntityId entity) -> Kiln.InteractionKinds
 static Kiln.Gameplay.Protect(Kiln.ProtectionZone! zone) -> Kiln.ZoneHandle!
+static Kiln.Gameplay.ProtectObject(Kiln.ProtectedObject! value) -> Kiln.ObjectProtectionHandle!
+static Kiln.Gameplay.ProtectedObjects.get -> System.Collections.Generic.IReadOnlyList<Kiln.ObjectProtectionHandle!>!
 static Kiln.Gameplay.Recipe(uint id) -> Kiln.GameplayRecipe?
 static Kiln.Gameplay.ReplaceNaturalSpawns(System.Guid from, System.Guid to, double chance = 1) -> System.IDisposable!
 static Kiln.Gameplay.Status.get -> Kiln.GameplayStatus?
@@ -400,6 +487,8 @@ static Kiln.Offers.Remove(Kiln.EntityId entity) -> bool
 static Kiln.Offers.SpawnWithOffer(string! template, Kiln.WorldPosition position, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, Kiln.OfferOptions? options = null, Kiln.SpawnOptions? spawn = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 static Kiln.Offers.Status(Kiln.EntityId entity) -> Kiln.OfferStatus
 static Kiln.Offers.TryAdd(Kiln.EntityId entity, string? text, uint verb, System.Action<Kiln.OfferAccepted>! handler, out string! reason, Kiln.OfferOptions? options = null) -> bool
+static Kiln.ProtectedObject.operator !=(Kiln.ProtectedObject? left, Kiln.ProtectedObject? right) -> bool
+static Kiln.ProtectedObject.operator ==(Kiln.ProtectedObject? left, Kiln.ProtectedObject? right) -> bool
 static Kiln.ProtectionZone.operator !=(Kiln.ProtectionZone? left, Kiln.ProtectionZone? right) -> bool
 static Kiln.ProtectionZone.operator ==(Kiln.ProtectionZone? left, Kiln.ProtectionZone? right) -> bool
 ~override Kiln.GameplayItemStack.Equals(object obj) -> bool

@@ -28,9 +28,19 @@ void fill_base(KilnGameplayEvent* ev, uint32_t kind, uint32_t flags) {
     ev->phase = KILN_GAMEPLAY_PHASE_PRE;
 }
 
-// Deny check for a Pre event whose subject is the host's position.
-void apply_zone(KilnGameplayEvent* ev, uint32_t action) {
-    const uint32_t z = zone_check(ev->actor, ev->position.x, ev->position.y, ev->position.z, action);
+// Deny checks for a Pre event whose subject is the host (ev->target, at ev->position): a protected object first
+// (kiln.gameplay.protect), then the zones (limited to the host's kind where a zone says so). `object_actions`: the
+// object denies that refuse it (a craft: CRAFT, or INTERACT on the station).
+void apply_zone(KilnGameplayEvent* ev, uint32_t action, uint32_t object_actions = 0) {
+    for (uint32_t a = object_actions ? object_actions : action; a; a &= a - 1) {
+        if (const uint32_t o = object_check_host(ev->actor, ev->target, a & (0u - a))) {
+            ev->object = o;
+            ev->flags |= KILN_GAMEPLAY_F_DENIED | KILN_GAMEPLAY_F_CANCELED;
+            return;
+        }
+    }
+    const uint32_t z = zone_check(ev->actor, ev->position.x, ev->position.y, ev->position.z, action,
+                                  ev->host_kind ? ev->host_kind : KILN_GAMEPLAY_KIND_ALL);
     if (z) {
         ev->zone = z;
         ev->flags |= KILN_GAMEPLAY_F_DENIED | KILN_GAMEPLAY_F_CANCELED;
@@ -72,7 +82,9 @@ void on_record(uint8_t* rec, uint32_t hash, uint32_t size) {
     KilnGameplayEvent ev;
     if (hash == H.craft_request) {
         if (size != kCraftSize) { ++g_walk.bad_size; return; }
-        if (!has_subscribers(KILN_GAMEPLAY_CRAFT) && !zones_any(KILN_GAMEPLAY_DENY_CRAFT)) return;
+        if (!has_subscribers(KILN_GAMEPLAY_CRAFT) && !zones_any(KILN_GAMEPLAY_DENY_CRAFT) &&
+            !objects_any(KILN_GAMEPLAY_DENY_CRAFT | KILN_GAMEPLAY_DENY_INTERACT))
+            return;
         fill_base(&ev, KILN_GAMEPLAY_CRAFT, KILN_GAMEPLAY_F_CANCELABLE | inj);
         ev.actor = rd32(d + 0x8);
         ev.target = rd32(d + 0xC);
@@ -82,22 +94,27 @@ void on_record(uint8_t* rec, uint32_t hash, uint32_t size) {
         ev.amount = amount;
         if (ev.target == 0) return;  // already neutralized (or never valid)
         entity_position(ev.target, &ev.position);
-        apply_zone(&ev, KILN_GAMEPLAY_DENY_CRAFT);
+        ev.host_kind = ev.target != ev.actor ? kind_of(ev.target) : 0;
+        // a private station: crafts at it are refused too (the base's storage pays without any transfer action)
+        apply_zone(&ev, KILN_GAMEPLAY_DENY_CRAFT, KILN_GAMEPLAY_DENY_CRAFT | KILN_GAMEPLAY_DENY_INTERACT);
         ++g_walk.handled;
         if (dispatch(&ev)) {
             wr32(d + 0xC, 0);  // station 0: handle_crafting_events finds no station for it and skips it silently
             ++g_walk.canceled;
-            KG_D("craft canceled: operator %u station %u recipe %08x x%u%s", ev.actor, ev.target, ev.id, ev.amount,
-                 ev.zone ? " (zone)" : "");
+            KG_D("craft canceled: operator %u station %u recipe %08x x%u%s%s", ev.actor, ev.target, ev.id, ev.amount,
+                 ev.zone ? " (zone)" : "", ev.object ? " (object)" : "");
         }
     } else if (hash == H.accept_offer) {
         if (size != kAcceptSize) { ++g_walk.bad_size; return; }
-        if (!has_subscribers(KILN_GAMEPLAY_INTERACT) && !zones_any(KILN_GAMEPLAY_DENY_INTERACT)) return;
+        if (!has_subscribers(KILN_GAMEPLAY_INTERACT) && !zones_any(KILN_GAMEPLAY_DENY_INTERACT) &&
+            !objects_any(KILN_GAMEPLAY_DENY_INTERACT))
+            return;
         fill_base(&ev, KILN_GAMEPLAY_INTERACT, KILN_GAMEPLAY_F_CANCELABLE | inj);
         ev.actor = rd32(d + 0x8);
         ev.target = rd32(d + 0xC);
         ev.id = rd32(d + 0x10);
         entity_position(ev.target, &ev.position);
+        ev.host_kind = kind_of(ev.target);
         apply_zone(&ev, KILN_GAMEPLAY_DENY_INTERACT);
         ++g_walk.handled;
         if (dispatch(&ev)) {
@@ -107,13 +124,15 @@ void on_record(uint8_t* rec, uint32_t hash, uint32_t size) {
         }
     } else if (hash == H.loot) {
         if (size != kLootSize) { ++g_walk.bad_size; return; }
-        if (!has_subscribers(KILN_GAMEPLAY_LOOT) && !zones_any(KILN_GAMEPLAY_DENY_LOOT)) return;
+        if (!has_subscribers(KILN_GAMEPLAY_LOOT) && !zones_any(KILN_GAMEPLAY_DENY_LOOT) && !objects_any(KILN_GAMEPLAY_DENY_LOOT))
+            return;
         fill_base(&ev, KILN_GAMEPLAY_LOOT, KILN_GAMEPLAY_F_CANCELABLE | inj);
         ev.actor = rd32(d + 0x8);
         ev.target = rd32(d + 0xC);
         ev.id = rd32(d + 0x10);
         ev.op = (d[0x14] ? 1u : 0u) | (d[0x78] ? 2u : 0u);
         entity_position(ev.target, &ev.position);
+        ev.host_kind = kind_of(ev.target);
         apply_zone(&ev, KILN_GAMEPLAY_DENY_LOOT);
         ++g_walk.handled;
         if (dispatch(&ev)) {
@@ -268,7 +287,8 @@ bool intercept_wanted() {
            (has_subscribers(KILN_GAMEPLAY_CRAFT) || has_subscribers(KILN_GAMEPLAY_INTERACT) ||
             has_subscribers(KILN_GAMEPLAY_LOOT) || has_subscribers(KILN_GAMEPLAY_PICKUP) ||
             has_subscribers(KILN_GAMEPLAY_INTERACTED) ||
-            zones_any(KILN_GAMEPLAY_DENY_CRAFT | KILN_GAMEPLAY_DENY_INTERACT | KILN_GAMEPLAY_DENY_LOOT));
+            zones_any(KILN_GAMEPLAY_DENY_CRAFT | KILN_GAMEPLAY_DENY_INTERACT | KILN_GAMEPLAY_DENY_LOOT) ||
+            objects_any(KILN_GAMEPLAY_DENY_CRAFT | KILN_GAMEPLAY_DENY_INTERACT | KILN_GAMEPLAY_DENY_LOOT));
 }
 
 void intercept_pre() {

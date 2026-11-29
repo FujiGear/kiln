@@ -29,10 +29,12 @@
     <ProjectReference Include="../../managed/services/Kiln.Network/Kiln.Network.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../managed/services/Kiln.Creatures/Kiln.Creatures.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../managed/services/Kiln.Build/Kiln.Build.csproj" Private="false" ExcludeAssets="runtime" />
-    <!-- altars_list: each Flame Altar's base and own id (Bases.All) -->
+    <!-- altars_list: each Flame Altar's base and own id (Bases.All); the protected bases follow their boxes (Ops.Bases.cs) -->
     <ProjectReference Include="../../managed/services/Kiln.Blocks/Kiln.Blocks.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../managed/services/Kiln.Quests/Kiln.Quests.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../managed/services/Kiln.Rules/Kiln.Rules.csproj" Private="false" ExcludeAssets="runtime" />
+    <!-- the item_edits_* and progression_rules_* ops (live registry changes, the field catalog); no OnRegistry -->
+    <ProjectReference Include="../../managed/services/Kiln.Registry/Kiln.Registry.csproj" Private="false" ExcludeAssets="runtime" />
     <!-- the repl_* ops (the network inspector) -->
     <ProjectReference Include="../../managed/services/Kiln.Replication/Kiln.Replication.csproj" Private="false" ExcludeAssets="runtime" />
     <!-- the mod list adds each mod's status lines (StatusLines) -->

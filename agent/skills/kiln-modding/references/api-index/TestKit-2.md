@@ -345,3 +345,19 @@ enum: Created, Starting, Running, Stopped, Disposed, Abandoned
 - `Parked { get; init; } -> bool` — Saved as parked (no mod had it registered then) rather than live.
 - `Records { get; init; } -> IReadOnlyList<TestKit.HarnessStorageRecord>` — Its stacks.
 - `Slots { get; init; } -> int` — The slots it had when it was saved.
+
+## TestKit.HarnessStorageRecord `0.2.16` — One record of a player storage in a test: a stack in a slot.
+- `HarnessStorageRecord()`
+- `HarnessStorageRecord(int Slot, ItemId Item, int Count, int Level = 0)`
+- `Count { get; init; } -> int` — How many.
+- `Deconstruct(out int Slot, out ItemId Item, out int Count, out int Level) -> void`
+- `Equals(TestKit.HarnessStorageRecord other) -> bool`
+- `Item { get; init; } -> ItemId` — The item.
+- `Level { get; init; } -> int` — Gear's level (0 for a plain stack).
+- `static operator !=(TestKit.HarnessStorageRecord left, TestKit.HarnessStorageRecord right) -> bool`
+- `static operator ==(TestKit.HarnessStorageRecord left, TestKit.HarnessStorageRecord right) -> bool`
+- `Slot { get; init; } -> int` — The slot in the storage (0 to slots - 1).
+
+## TestKit.HarnessTasks `0.2.10` — The Kiln tasks of a harness's mods (`KilnHarness.Tasks`).
+- `Live { get; } -> int` — The tasks that have not ended yet (and ended ones with a hop still to run).
+- `Settle(int maxSteps = 1000, TimeSpan? timeout = null) -> int` — Runs the mods' tasks to their end: waits while their work runs on the workers, and steps the server whenever all of...

@@ -44,6 +44,8 @@ public sealed record ProtectionZone
     public IReadOnlyCollection<ulong> AllowedSteamIds { get; init; } = [];
     /// <summary>Players with the game's admin bit are allowed too.</summary>
     public bool AllowAdmins { get; init; } = true;
+    /// <summary>Which hosts the zone's Interact, Loot and Transfer denies cover (default all). Since mod API 0.2.30.</summary>
+    public InteractionKinds Kinds { get; init; } = InteractionKinds.All;
 
     /// <summary>True when <paramref name="p"/> is inside the zone's shape.</summary>
     public bool Contains(WorldPosition p) => Shape switch
@@ -219,6 +221,7 @@ public static unsafe partial class Gameplay
         ArgumentNullException.ThrowIfNull(zone);
         var t = Require();
         Services.RequireTickThread("Gameplay.Protect");
+        CheckZoneParts(zone, "Gameplay.Protect");
         var ids = new uint[1];
         var rc = WithNative(zone, z =>
         {
@@ -227,6 +230,7 @@ public static unsafe partial class Gameplay
         var id = ids[0];
         CheckBuildProtection(rc, zone);
         if (rc != Ok) throw new ArgumentException($"Gameplay.Protect: the zone was refused (kiln error {rc})", nameof(zone));
+        if (zone.Kinds != InteractionKinds.All) ApplyZoneKinds(id, zone);
         var owner = ModContext.CurrentMod;
         var h = new ZoneHandle(id, zone, owner);
         lock (Gate)
@@ -271,9 +275,11 @@ public static unsafe partial class Gameplay
         var t = Require();
         Services.RequireTickThread("ZoneHandle.Update");
         if (!h.Active) throw new ObjectDisposedException(nameof(ZoneHandle));
+        CheckZoneParts(zone, "ZoneHandle.Update");
         var rc = WithNative(zone, z => t->ZoneUpdate(h.Id, z));
         CheckBuildProtection(rc, zone);
         if (rc != Ok) throw new ArgumentException($"ZoneHandle.Update: the zone was refused (kiln error {rc})", nameof(zone));
+        if (zone.Kinds != h.Zone.Kinds) ApplyZoneKinds(h.Id, zone);
         h.Zone = zone;
     }
 
@@ -322,6 +328,7 @@ public static unsafe partial class Gameplay
             EntityWatches.RemoveAll(w => ReferenceEquals(w.Owner, mod));
         }
         foreach (var z in drop) RemoveZone(z);
+        RetireObjects(mod);
         var clear = GameplayNative.SpawnReplaceClear(GameplayNative.T);
         if (clear != null && mod.Owner != 0)
         {
@@ -683,6 +690,9 @@ public static unsafe partial class Gameplay
         if (Events.HasSubscribers<EntityJoinLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityJoined);
         if (Events.HasSubscribers<EntityLeaveLevelEvent>()) m |= GameplayNative.Mask(GameplayNative.EntityLeft);
         if (Events.HasSubscribers<ItemTossEvent>()) m |= GameplayNative.Mask(GameplayNative.Discard);
+        if (Events.HasSubscribers<ContainerTransferEvent>()) m |= GameplayNative.Mask(GameplayNative.Transfer);
+        if (Events.HasSubscribers<ContainerActionEvent>()) m |= GameplayNative.Mask(GameplayNative.ContainerOp);
+        if (Events.HasSubscribers<AltarActionEvent>()) m |= GameplayNative.Mask(GameplayNative.Altar);
         SyncEntityFilter();
         uint groups=0;
         if((m & GameplayNative.Mask(GameplayNative.Crafted))!=0) groups|=2;
@@ -726,6 +736,10 @@ public static unsafe partial class Gameplay
     {
         var canceled = (e->Flags & GameplayNative.FCanceled) != 0;
         var injected = (e->Flags & GameplayNative.FInjected) != 0;
+        // host_kind and object exist in the struct of a 0.2.0-dev.31.33 kiln-gameplay.dll and later
+        var v2 = e->Size >= GameplayNative.EventSizeV2;
+        var kind = v2 ? (InteractionKinds)e->HostKind : InteractionKinds.None;
+        var obj = v2 ? e->Object : 0u;
         if (e->Kind == GameplayNative.Interacted && e->Op == 1) Offers.OnAccepted(e->Actor, e->Target);
         switch (e->Kind)
         {
@@ -733,7 +747,7 @@ public static unsafe partial class Gameplay
             {
                 var ev = new CraftEvent
                 {
-                    Step = e->Step, DeniedByZone = e->Zone, Injected = injected, Canceled = canceled,
+                    Step = e->Step, DeniedByZone = e->Zone, DeniedByObject = obj, Injected = injected, Canceled = canceled,
                     Operator = new EntityId(e->Actor), Station = new EntityId(e->Target), RecipeId = e->Id,
                     Amount = (int)e->Amount, StationPosition = Pos(e->Position),
                 };
@@ -756,9 +770,9 @@ public static unsafe partial class Gameplay
             {
                 var ev = new InteractEvent
                 {
-                    Step = e->Step, DeniedByZone = e->Zone, Injected = injected, Canceled = canceled,
+                    Step = e->Step, DeniedByZone = e->Zone, DeniedByObject = obj, Injected = injected, Canceled = canceled,
                     Guest = new EntityId(e->Actor), Host = new EntityId(e->Target), OfferId = e->Id,
-                    HostPosition = Pos(e->Position),
+                    HostPosition = Pos(e->Position), Kind = kind,
                 };
                 return Verdict(e, Events.Post(ev));
             }
@@ -773,9 +787,10 @@ public static unsafe partial class Gameplay
             {
                 var ev = new LootEvent
                 {
-                    Step = e->Step, DeniedByZone = e->Zone, Injected = injected, Canceled = canceled,
+                    Step = e->Step, DeniedByZone = e->Zone, DeniedByObject = obj, Injected = injected, Canceled = canceled,
                     Guest = new EntityId(e->Actor), Host = new EntityId(e->Target), OfferId = e->Id,
                     LootAll = (e->Op & 1) != 0, BypassInteraction = (e->Op & 2) != 0, HostPosition = Pos(e->Position),
+                    Kind = kind,
                 };
                 return Verdict(e, Events.Post(ev));
             }
@@ -792,7 +807,8 @@ public static unsafe partial class Gameplay
                 {
                     Step = e->Step, Kind = (BuildKind)e->Op, Player = new EntityId(e->Actor), ItemId = e->Id,
                     Position = e->Position.ToPosition(), Target = new EntityId(e->Target), TerraformType = (int)e->Id2,
-                    Outcome = e->Result > 0 ? BuildOutcome.Done : e->Result == 0 ? BuildOutcome.RefusedByGame : BuildOutcome.DeniedByZone,
+                    Outcome = e->Result > 0 ? BuildOutcome.Done : e->Result == 0 ? BuildOutcome.RefusedByGame
+                        : obj != 0 ? BuildOutcome.DeniedByObject : BuildOutcome.DeniedByZone,
                     DeniedByZone = e->Zone,
                 });
                 return GameplayNative.Keep;
@@ -856,6 +872,37 @@ public static unsafe partial class Gameplay
                     Step = e->Step, Canceled = canceled, Player = new EntityId(e->Actor), How = (DiscardKind)e->Op,
                     Inventory = new EntityId(e->Extra), SlotIndex = (int)e->Id2, ItemId = e->Id, Count = (int)e->Amount,
                     ItemEntity = new EntityId(e->Target), PlayerPosition = Pos(e->Position),
+                };
+                return Verdict(e, Events.Post(ev));
+            }
+            case GameplayNative.Transfer when Events.HasSubscribers<ContainerTransferEvent>():
+            {
+                var ev = new ContainerTransferEvent
+                {
+                    Step = e->Step, DeniedByZone = e->Zone, DeniedByObject = obj, Canceled = canceled,
+                    Player = new EntityId(e->Actor), From = new EntityId(e->Target), To = new EntityId(e->Extra),
+                    FromSlot = e->Id2 == ProtectNative.NoSlot ? -1 : (int)e->Id2, ToSlot = e->Result, ItemId = e->Id,
+                    Count = (int)e->Amount, How = e->Op <= 3 ? (ContainerTransferHow)e->Op : ContainerTransferHow.Amount, Kind = kind,
+                };
+                return Verdict(e, Events.Post(ev));
+            }
+            case GameplayNative.ContainerOp when Events.HasSubscribers<ContainerActionEvent>():
+            {
+                var ev = new ContainerActionEvent
+                {
+                    Step = e->Step, DeniedByZone = e->Zone, DeniedByObject = obj, Canceled = canceled,
+                    Player = new EntityId(e->Actor), Container = new EntityId(e->Target),
+                    Action = e->Op <= 2 ? (ContainerActionKind)e->Op : ContainerActionKind.Sort, Enable = e->Amount != 0,
+                };
+                return Verdict(e, Events.Post(ev));
+            }
+            case GameplayNative.Altar when Events.HasSubscribers<AltarActionEvent>():
+            {
+                var ev = new AltarActionEvent
+                {
+                    Step = e->Step, DeniedByZone = e->Zone, DeniedByObject = obj, Canceled = canceled,
+                    Player = new EntityId(e->Actor), Altar = new EntityId(e->Target),
+                    Action = e->Op <= 3 ? (AltarAction)e->Op : AltarAction.Abandon, Position = Pos(e->Position),
                 };
                 return Verdict(e, Events.Post(ev));
             }

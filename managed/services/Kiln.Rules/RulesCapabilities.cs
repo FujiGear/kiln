@@ -23,5 +23,35 @@ internal static unsafe class RulesCaps
     private static void Report()
     {
         if (RulesNative.T == null) ServiceCaps.LowerFeatures(Service, Features);
+        ReportSkillCost();
+    }
+
+    // PlayerRules.SkillCost (mod API 0.2.30): kiln.skills' cost members and its shadow hooks (PointsSpent among them).
+    // Level 2 is a game client with the skill screen's hook too.
+    private static void ReportSkillCost()
+    {
+        var t = RulesSkillCost.T;
+        var level = t == null ? 0u : t->ShadowOn();
+        if (t == null)
+        {
+            ServiceCaps.Report(RulesSkillCost.Capability, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
+                "kiln.skills has no skill cost members (older than 0.2.0-dev.31.33, or not loaded)");
+            ServiceCaps.Report(RulesSkillCost.ClientCapability, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
+                "kiln.skills has no skill cost members (older than 0.2.0-dev.31.33, or not loaded)");
+            return;
+        }
+        if (level == 0)
+        {
+            ServiceCaps.Report(RulesSkillCost.Capability, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
+                "kiln.skills' PointsSpent, Reachable and NodeSet hooks are off on this build (feature skills.shadow)");
+            ServiceCaps.Report(RulesSkillCost.ClientCapability, CapabilityState.Unavailable, CapabilityReason.SymbolMissing,
+                "kiln.skills' hooks are off on this build (feature skills.shadow)");
+            return;
+        }
+        ServiceCaps.Report(RulesSkillCost.Capability, CapabilityState.Available);
+        if (level >= 2) ServiceCaps.Report(RulesSkillCost.ClientCapability, CapabilityState.Available);
+        else
+            ServiceCaps.Report(RulesSkillCost.ClientCapability, CapabilityState.Unavailable, CapabilityReason.NeedsKilnClient,
+                "a player's own game counts the factor only with Kiln 0.2.0-dev.31.33 or later and its skill screen hook; a game without Kiln may show \"not enough points\"");
     }
 }

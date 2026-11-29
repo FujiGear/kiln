@@ -151,16 +151,23 @@ const iconPx = (z: number) => Math.max(12, Math.min(40, 6 + z * 5));
  *  (Kilnwarden's style-src 'self'); element.style is not subject to it. */
 class PlayerIcon extends L.DivIcon {
   private readonly hp: string | null;
-  constructor(options: L.DivIconOptions, hp: string | null) {
+  private readonly team: string | null;
+  constructor(options: L.DivIconOptions, hp: string | null, team: string | null = null) {
     super(options);
     this.hp = hp;
+    this.team = team;
   }
   override createIcon(oldIcon?: HTMLElement): HTMLElement {
     const div = super.createIcon(oldIcon);
     if (this.hp != null) div.querySelector("em")?.style.setProperty("--hp", this.hp);
+    // the player's team colour (Kilnwarden's teams): the dot and its ring (map.css .ka-player[data-team])
+    if (this.team != null) { div.style.setProperty("--tc", this.team); div.dataset.team = "1"; }
     return div;
   }
 }
+
+/** A team colour as the dot takes it: "#rrggbb" only. */
+export const teamColor = (c: unknown): string | null => (typeof c === "string" && /^#[0-9a-fA-F]{6}$/.test(c) ? c : null);
 
 // ------------------------------------------------------------------ canvas icon markers
 type Img = HTMLImageElement & { waiting: Set<L.Layer & { redraw: () => void; _map?: L.Map }> };
@@ -591,7 +598,7 @@ export class MapEngine {
     return new PlayerIcon({
       className: "ka-player", iconSize: [16, 16], iconAnchor: [8, 8],
       html: `<i></i><span>${esc(p.name || tr("admin.common.playerEntity", { entity: p.entity }))}${hp != null ? "<em></em>" : ""}</span>`,
-    }, hp == null ? null : `${Math.round(hp * 100)}%`);
+    }, hp == null ? null : `${Math.round(hp * 100)}%`, teamColor(p.team?.color));
   }
 
   setPlayers(list: AdminPlayer[]) {
@@ -612,7 +619,7 @@ export class MapEngine {
         this.players.set(p.entity, r);
       }
       r.p = p;
-      const key = `${p.name}|${p.healthMax ? Math.round(((p.health ?? 0) / p.healthMax) * 20) : ""}`;
+      const key = `${p.name}|${p.healthMax ? Math.round(((p.health ?? 0) / p.healthMax) * 20) : ""}|${teamColor(p.team?.color) ?? ""}`;
       if (key !== r.key) { r.key = key; r.mk.setIcon(this.playerIcon(p)); }
       if (p.pos!.x !== r.to.x || p.pos!.z !== r.to.z) { r.from = { ...r.cur }; r.to = { ...p.pos! }; r.t0 = now; }
     }
@@ -741,8 +748,8 @@ export class MapEngine {
     for (const a of list) {
       if (a.hx > 0 && a.hz > 0)
         L.rectangle(L.latLngBounds(this.toLL(a.cx - a.hx, a.cz - a.hz), this.toLL(a.cx + a.hx, a.cz + a.hz)), {
-          color: a.abandoned ? "#94857a" : "#7cc6ff", weight: 1.5, dashArray: a.abandoned ? "3 5" : undefined, fillColor: a.abandoned ? "#94857a" : "#7cc6ff",
-          fillOpacity: 0.06, pane: "decor", renderer: this.decor, interactive: false,
+          color: a.abandoned ? "#94857a" : a.color ?? "#7cc6ff", weight: a.guarded ? 3 : 1.5, dashArray: a.abandoned ? "3 5" : undefined, fillColor: a.abandoned ? "#94857a" : a.color ?? "#7cc6ff",
+          fillOpacity: a.guarded ? 0.1 : 0.06, pane: "decor", renderer: this.decor, interactive: false,
         }).addTo(this.altarLayer);
       const mk = L.marker(this.toLL(a.x, a.z), {
         pane: "live", zIndexOffset: 6000, keyboard: false,

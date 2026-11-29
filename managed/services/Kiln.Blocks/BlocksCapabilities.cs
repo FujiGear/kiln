@@ -36,6 +36,7 @@ internal static class BlocksRows
         VfxCaps.ReportBudgetRows();
         WorldTablesNative.ReportBudgetRows();
         SpeechNative.ReportRows();  // npcspeech.bubble / .voice: sigdb's rows on a client; said here where kiln.npcspeech is not
+        NoticeChannel.ReportRow();  // ui.notices (since 0.2.0-dev.31.33): kiln:notice, opened at the first service tick
     }
 }
 

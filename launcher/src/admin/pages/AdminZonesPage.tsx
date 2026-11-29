@@ -1,7 +1,9 @@
 // /servers/:id/admin/zones: protection zones (kiln.gameplay through zones_list/zones_add/
 // zones_remove): areas where only their owners (and admins, if allowed) may build, dig, open things, loot or craft, and
 // where enemies don't spawn. The zones table and, beside it, the form (add a zone, or change the selected one). The
-// centre comes from a player, the map or typed numbers.
+// centre comes from a player, the map or typed numbers. On Kilnwarden (lane B4, useProtectFeatures) a zone may also be a
+// safe zone or an arena for PvP, cover only some kinds of hosts, refuse item moves and Flame Altar actions, and follow a
+// base's box; the Kiln Launcher's page shows none of that (owner 2026-11-29).
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -12,9 +14,10 @@ import { OfflineNote } from "../ConnectionBar";
 import { knownPlayers, useHistory } from "../history";
 import type { GameplayStatus, PermissionsModel, Zone } from "../types";
 import { zoneHookNotices } from "../zoneHookState";
-import { ACTIONS, actionHint, actionLabel, blankZone, useMapFocus, useZoneDraft, zoneArgs, type ZoneForm } from "../zones";
+import { ACTIONS, MORE_ACTIONS, actionHint, actionLabel, blankZone, useMapFocus, useZoneDraft, zoneArgs, type ZoneForm } from "../zones";
+import { KINDS, useProtectFeatures, type Base, type ZoneExtra } from "../api/protect-admin";
 import { MoreHorizontal } from "lucide-react";
-import { Banner, Button, Field, Menu, NameId, Page, PageHeader, Select, SplitPage, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
+import { Badge, Banner, Button, Field, Menu, NameId, Page, PageHeader, Select, SplitPage, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
 
 function ZonesPage() {
   const t = useT();
@@ -30,6 +33,8 @@ function ZonesPage() {
   const [form, setForm] = useState<ZoneForm>(blankZone);
   const draft = useZoneDraft();
   const focus = useMapFocus((s) => s.set);
+  const extended = useProtectFeatures();
+  const bases = useAdminQuery<Base[]>("bases_list", {}, { enabled: extended, staleTime: 10_000 });
   useEffect(() => {
     if (!draft.draft) return;
     setForm((f) => ({ ...(f.editing ? blankZone() : f), x: String(round1(draft.draft!.x)), y: String(round1(draft.draft!.y)), z: String(round1(draft.draft!.z)) }));
@@ -45,13 +50,13 @@ function ZonesPage() {
   for (const k of knownPlayers(hist, perms.data?.players ?? {})) if (k.name) names.set(k.steamId, k.name);
   for (const p of players) if (p.steamId && p.name) names.set(p.steamId, p.name);
   const save = async () => {
-    const r = zoneArgs(form);
+    const r = zoneArgs(form, extended);
     if (r.error) return toastError({ message: r.error });
     if (!form.owners.length && !(await confirm({ title: t("admin.zones.noOwnersTitle"), body: <p>{form.allowAdmins ? t("admin.zones.noOwnersAdmins") : t("admin.zones.noOwnersBody")}</p>, ok: t("admin.zones.addAnyway") }))) return;
     add.mutate(r.args!);
   };
   const g = gp.data;
-  const edit = (z: Zone) => setForm({ name: z.name, x: String(z.pos.x), y: String(z.pos.y), z: String(z.pos.z), radius: String(z.radius), deny: [...z.deny], owners: [...z.owners], allowAdmins: z.allowAdmins, editing: true });
+  const edit = (zone: Zone) => { const z = zone as Zone & ZoneExtra; setForm({ name: z.name, x: String(z.pos.x), y: String(z.pos.y), z: String(z.pos.z), radius: String(Math.round(z.radius)), deny: [...z.deny], owners: [...z.owners], allowAdmins: z.allowAdmins, editing: true, kinds: z.kinds ?? null, pvp: z.pvp ?? null, base: z.base ?? null }); };
   const notices = zoneHookNotices(g);
   return (
     <Page fill>
@@ -60,7 +65,7 @@ function ZonesPage() {
       <NeedsOp ops={["zones_list", "zones_add", "zones_remove"]} what={t("admin.zones.title")}>
         {g && !g.available ? <Banner tone="warn" title={t("admin.zones.notAvailable")}>{t("admin.zones.noGameplay")}</Banner> : null}
         {notices.length ? <Banner tone="warn" title={t("admin.zones.status")}>{notices.join(" ")}</Banner> : null}
-        <SplitPage form aside={<ZoneFormCard form={form} setForm={setForm} players={players} names={names} onSave={save} saving={add.isPending} />}>
+        <SplitPage form aside={<ZoneFormCard form={form} setForm={setForm} players={players} names={names} onSave={save} saving={add.isPending} extended={extended} bases={bases.data ?? []} />}>
           <Table
             aria-label={t("admin.zones.tableLabel")}
             fill
@@ -69,7 +74,7 @@ function ZonesPage() {
             selectedKey={form.editing ? form.name : null}
             onRowClick={edit}
             columns={[
-              { key: "n", header: t("admin.zones.colZone"), render: (z) => <NameId name={z.name} id={z.active === false ? t("admin.zones.inactive") : fmtPos(z.pos)} />, sort: (a, b) => a.name.localeCompare(b.name) },
+              { key: "n", header: t("admin.zones.colZone"), render: (zone) => { const z = zone as Zone & ZoneExtra; return <span><NameId name={z.name} id={z.active === false ? t("admin.zones.inactive") : fmtPos(z.pos)} />{extended && z.pvp ? <Badge tone={z.pvp === "safe" ? "ok" : "warn"}>{t(`admin.zones.pvp.${z.pvp}`)}</Badge> : null}{extended && z.base ? <Badge tone="info">{t("admin.zones.followsBase")}</Badge> : null}</span>; }, sort: (a, b) => a.name.localeCompare(b.name) },
               { key: "d", header: t("admin.zones.colRefuses"), render: (z) => { const list = z.deny.map((a) => actionLabel(a)).join(", "); return <span className="k-muted" title={list} style={{ fontSize: 15.5 }}>{list}</span>; } },
               { key: "o", header: t("admin.zones.colOwners"), render: (z) => { const list = z.owners.map((o) => names.get(o) ?? o).join(", "); return <span title={z.owners.join(", ")} style={{ fontSize: 15.5 }}>{list || <span className="k-muted">{t("admin.zones.nobody")}</span>}{z.allowAdmins ? <span className="k-muted">{t("admin.zones.andAdmins")}</span> : null}</span>; } },
               { key: "r", header: t("admin.zones.colRadius"), width: "70px", align: "right", render: (z) => <span className="k-mono">{t("admin.zones.metres", { n: Math.round(z.radius) })}</span>, sort: (a, b) => a.radius - b.radius },
@@ -91,7 +96,7 @@ function ZonesPage() {
   );
 }
 
-function ZoneFormCard({ form: f, setForm, players, names, onSave, saving }: { form: ZoneForm; setForm: (f: ZoneForm) => void; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean }) {
+function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases }: { form: ZoneForm; setForm: (f: ZoneForm) => void; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean; extended: boolean; bases: Base[] }) {
   const t = useT();
   const [at, setAt] = useState("");
   const [newOwner, setNewOwner] = useState("");
@@ -106,6 +111,17 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving }: { fo
       <Field label={t("admin.zones.name")} hint={f.editing ? t("admin.zones.nameHintEdit") : t("admin.zones.nameHintAdd")} htmlFor="zone-name">
         <TextInput id="zone-name" value={f.name} maxLength={64} readOnly={f.editing} placeholder={t("admin.zones.namePlaceholder")} onChange={(e) => set({ name: e.target.value })} />
       </Field>
+      {extended ? (
+        <>
+          <Field label={t("admin.zones.pvpLabel")} hint={t("admin.zones.pvpHint")}>
+            <Select aria-label={t("admin.zones.pvpLabel")} value={f.pvp ?? ""} onChange={(v) => set({ pvp: (v || null) as ZoneForm["pvp"] })} options={[{ value: "", label: t("admin.zones.pvp.none") }, { value: "safe", label: t("admin.zones.pvp.safe") }, { value: "arena", label: t("admin.zones.pvp.arena") }]} />
+          </Field>
+          <Field label={t("admin.zones.baseLabel")} hint={t("admin.zones.baseHint")}>
+            <Select aria-label={t("admin.zones.baseLabel")} value={f.base ?? ""} onChange={(v) => set({ base: v || null })} options={[{ value: "", label: t("admin.zones.noBase") }, ...bases.filter((b) => b.present || b.key === f.base).map((b) => ({ value: b.key, label: b.name || b.key }))]} />
+          </Field>
+        </>
+      ) : null}
+      {f.base && extended ? null : <>
       <Field label={t("admin.zones.radiusLabel")} htmlFor="zone-r">
         <TextInput id="zone-r" inputMode="numeric" value={f.radius} onChange={(e) => set({ radius: e.target.value })} />
       </Field>
@@ -124,15 +140,27 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving }: { fo
           </div>
         ) : null}
       </Field>
+      </>}
       <Field label={t("admin.zones.refuseInside")}>
         <div className="ka-flags">
-          {ACTIONS.map((a) => (
+          {(extended ? [...ACTIONS, ...MORE_ACTIONS] : ACTIONS).map((a) => (
             <label key={a} title={actionHint(a)}>
               <input type="checkbox" checked={f.deny.includes(a)} onChange={(e) => set({ deny: e.target.checked ? [...f.deny, a] : f.deny.filter((x) => x !== a) })} /> {actionLabel(a)}
             </label>
           ))}
         </div>
       </Field>
+      {extended ? (
+        <Field label={t("admin.zones.kindsLabel")} hint={t("admin.zones.kindsHint")}>
+          <div className="ka-flags">
+            {KINDS.map((k) => (
+              <label key={k}>
+                <input type="checkbox" checked={!!f.kinds?.includes(k)} onChange={(e) => set({ kinds: e.target.checked ? [...(f.kinds ?? []), k] : (f.kinds ?? []).filter((x) => x !== k) })} /> {t(`admin.bases.kind.${k === "other" ? "misc" : k}`)}
+              </label>
+            ))}
+          </div>
+        </Field>
+      ) : null}
       <Field label={t("admin.zones.ownersLabel")}>
         <div className="ka-flags">
           {owners.length ? owners.map((o) => (

@@ -246,6 +246,12 @@
       "description": "Base rules (since 0.2.0-dev.31): room for more Flame Altars and larger build zones, in Kiln's own names (a mod with \"boot\": true; docs/kiln/services/build.md, Base rules and base limits). Kiln combines every mod's rules (the largest count per Flame level, the largest size per altar level and axis) and applies them after every resource patch, raising only: two mods with base rules never conflict. Not blocks: kiln.content applies them.",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_.-]{0,95}$" },
       "additionalProperties": { "$ref": "#/$defs/baseRule" }
+    },
+    "villagerCombat": {
+      "type": "object",
+      "description": "Villager combat bodies (since 0.2.0-dev.31.33): which of the game's villagers can fight in this start (a mod with \"boot\": true, \"side\": \"both\", \"clients\": \"mod\"; docs/kiln/services/villager-bodies.md). Their templates get a combat body before the game starts; a mod's VillagerCombat order makes one fight. Kiln never lets him die (a lethal hit downs him at 1 health) and he never hits players. Without kiln.combat's villager death guard no villager gets a body. Not blocks: kiln.content applies them.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_.-]{0,95}$" },
+      "additionalProperties": { "$ref": "#/$defs/villagerCombat" }
     }
   },
   "patternProperties": {
@@ -268,6 +274,18 @@
     "buildingTool": {"type": "object", "required": ["name", "brushes", "primary", "secondary"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 1024}, "description": {"type": "string", "maxLength": 16384}, "identity": {"$ref": "#/$defs/identity"}, "was": {"$ref": "#/$defs/name"}, "materialPool": {"$ref": "#/$defs/ref"}, "brushes": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": {"$ref": "#/$defs/ref"}}, "primary": {"$ref": "#/$defs/terrainToolAction"}, "secondary": {"$ref": "#/$defs/terrainToolAction"}, "icon": {"type": "string", "minLength": 1}}},
     "buildingMaterialPool": {"type": "object", "required": ["name", "materials"], "additionalProperties": false, "properties": {"name": {"type": "string", "minLength": 1}, "roof": {"type": "boolean"}, "was": {"type": "string", "minLength": 1}, "materials": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"oneOf": [{"type": "object", "required": ["material"], "additionalProperties": false, "properties": {"material": {"type": "string", "minLength": 1}}}, {"type": "object", "required": ["gameMaterial"], "additionalProperties": false, "properties": {"gameMaterial": {"type": "string", "minLength": 1}}}]}}}},
 
+    "villagerCombat": {
+      "type": "object",
+      "description": "One villager combat block: the villagers, the move sets their graph gets, the brain they fight with.",
+      "required": ["villagers"],
+      "additionalProperties": false,
+      "properties": {
+        "format": { "const": 1 },
+        "villagers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^game:[a-z0-9_]+$" }, "description": "Creatures registry ids: \"game:\" and the template's name in lower case (game:townsfolk_male_villager_01_gunthergaleforth). This build takes the 39 villagers on the player's skeleton." },
+        "styles": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["unarmed", "swordAndShield", "greatsword", "hammer", "dualDaggers"] }, "description": "The player's melee move sets his graph gets. Default [\"swordAndShield\"]." },
+        "brain": { "enum": ["companion", "vukah", "scavenger", "heavy"], "description": "The tuning premade (AIs.*) of his enemy brain. Default \"companion\"." }
+      }
+    },
     "baseRule": {
       "type": "object",
       "description": "One base rule. Every member is optional; a rule never lowers the game's numbers.",
@@ -4393,6 +4411,10 @@
         "multiline": {
           "type": "boolean",
           "description": "Several lines; Enter is a new line (commit blur)."
+        },
+        "secret": {
+          "type": "boolean",
+          "description": "A masked field (mod API 0.2.30): only on a string state entry (state is never saved), never with multiline. A Kiln that cannot mask refuses the row at load."
         }
       },
       "additionalProperties": false

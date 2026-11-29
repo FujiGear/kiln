@@ -1,0 +1,413 @@
+//! The transfer rules over a fake host: resumes, no retried login, plans in whole units, a push that leaves the
+//! server as it was when any step fails, and a journal that finishes or puts back an interrupted push.
+
+use super::fake::{Fail, Fake};
+use super::mirror::{self, Layout};
+use super::path::RPath;
+use super::plan::{self, Change, Plan};
+use super::push;
+use super::transport::Session;
+use crate::task::NoProgress;
+use crate::ErrorCode;
+use std::path::Path;
+
+fn temp(tag: &str) -> crate::library::TempDir {
+    crate::library::TempDir::new(&std::env::temp_dir(), tag).unwrap()
+}
+
+fn session(f: &Fake) -> Session {
+    Session::new(Box::new(f.clone()), 0).without_pauses()
+}
+
+fn write(root: &Path, rel: &str, data: &[u8]) {
+    let p = RPath::new(rel).unwrap().on(root);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, data).unwrap();
+}
+
+fn plan_of(base: &Path, work: &Path, f: &Fake) -> Plan {
+    let changes = plan::diff(base, work).unwrap();
+    let mut p = Plan { format: 1, id: "p1".into(), server: "s".into(), created: "now".into(), what: "add".into(), title: "t".into(),
+        changes, upload_bytes: 0, upload_files: 0, notes: vec![], base: Default::default() };
+    p.base = mirror::fingerprint(&mut session(f), &p.places()).unwrap();
+    p
+}
+
+/// A host with Night Owl 1.0 in kiln/mods, pulled into a layout; base = that mirror, work = a copy with 2.0.
+fn host_with_v1() -> (Fake, crate::library::TempDir, Layout) {
+    let f = Fake::new();
+    f.file("kiln/mods/night-owl/kiln.mod.json", b"{\"id\":\"night-owl\",\"version\":\"1.0.0\"}");
+    f.file("kiln/mods/night-owl/NightOwl.dll", b"v1 dll");
+    f.file("kiln/mods/night-owl/.kiln-source.json", b"{}");
+    f.file("kiln/mods/keep/kiln.mod.json", b"{\"id\":\"keep\"}");
+    f.file("enshrouded_server.json", b"{}");
+    let t = temp("rented-push");
+    let layout = Layout::new(t.path().join("srv"));
+    mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    (f, t, layout)
+}
+
+#[test]
+fn an_upload_that_breaks_off_goes_on_where_the_host_stopped() {
+    let f = Fake::new();
+    f.dir("kiln/mods");
+    let t = temp("rented-resume");
+    let local = t.path().join("a.bin");
+    std::fs::write(&local, b"0123456789").unwrap();
+    f.fail(Fail { op: "put", path: "a.bin".into(), times: 1, code: ErrorCode::Network, after: Some(4), skip: 0 });
+    let mut s = session(&f);
+    s.upload(&local, &RPath::new("kiln/mods/a.bin").unwrap()).unwrap();
+    assert_eq!(f.read("kiln/mods/a.bin").unwrap(), b"0123456789");
+    let ops = f.ops();
+    assert!(ops.contains(&"put kiln/mods/a.bin@0".to_string()) && ops.contains(&"reconnect".to_string()) && ops.contains(&"put kiln/mods/a.bin@4".to_string()), "{ops:?}");
+    // a download too
+    f.fail(Fail { op: "get", path: "a.bin".into(), times: 1, code: ErrorCode::Timeout, after: Some(6), skip: 0 });
+    let back = t.path().join("b.bin");
+    s.download(&RPath::new("kiln/mods/a.bin").unwrap(), &back, Some(10)).unwrap();
+    assert_eq!(std::fs::read(&back).unwrap(), b"0123456789");
+    assert!(f.ops().contains(&"get kiln/mods/a.bin@6".to_string()));
+}
+
+#[test]
+fn a_refused_login_is_not_tried_again_and_tries_are_bounded() {
+    let f = Fake::new();
+    f.file("kiln/a", b"x");
+    f.fail(Fail { op: "list", path: "kiln".into(), times: 1, code: ErrorCode::Network, after: None, skip: 0 });
+    f.fail(Fail { op: "reconnect", path: "".into(), times: 1, code: ErrorCode::AuthFailed, after: None, skip: 0 });
+    let e = session(&f).list(&RPath::new("kiln").unwrap()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::AuthFailed);
+    assert_eq!(f.0.lock().unwrap().reconnects, 1);
+    // a host that keeps failing: three tries, then the error
+    let g = Fake::new();
+    g.fail(Fail { op: "list", path: "".into(), times: 10, code: ErrorCode::Network, after: None, skip: 0 });
+    assert_eq!(session(&g).list(&RPath::root()).unwrap_err().code, ErrorCode::Network);
+    assert_eq!(g.0.lock().unwrap().reconnects, super::transport::ATTEMPTS - 1);
+}
+
+#[test]
+fn writes_and_deletes_outside_the_mod_folders_never_reach_the_host() {
+    let f = Fake::new();
+    f.file("enshrouded_server.json", b"{}");
+    f.file("kiln/mods/x/a", b"x");
+    let t = temp("rented-scope");
+    let local = t.path().join("f");
+    std::fs::write(&local, b"evil").unwrap();
+    let mut s = session(&f);
+    for p in ["enshrouded_server.json", "dinput8.dll", "savegame/x"] {
+        assert_eq!(s.upload(&local, &RPath::new(p).unwrap()).unwrap_err().code, ErrorCode::Refused, "{p}");
+    }
+    assert_eq!(s.remove_tree(&RPath::new("kiln/mods/x").unwrap()).unwrap_err().code, ErrorCode::Refused);
+    assert_eq!(s.rename(&RPath::new("kiln/mods/x").unwrap(), &RPath::new("x").unwrap()).unwrap_err().code, ErrorCode::Refused);
+    assert_eq!(f.read("enshrouded_server.json").unwrap(), b"{}");
+    assert!(f.read("kiln/mods/x/a").is_some());
+    // the loader only while Kiln is installed
+    s.allow_proxy(true);
+    s.upload(&local, &RPath::new("dinput8.dll").unwrap()).unwrap();
+}
+
+#[test]
+fn a_pull_fetches_only_what_changed_and_follows_the_host() {
+    let (f, _t, layout) = host_with_v1();
+    let m = layout.mirror();
+    assert_eq!(std::fs::read(m.join("kiln/mods/night-owl/NightOwl.dll")).unwrap(), b"v1 dll");
+    assert!(!m.join("enshrouded_server.json").exists(), "only the tracked places are pulled");
+    assert!(m.join("kiln/mods/night-owl/.kiln-source.json").is_file(), "a synced mod's marker is no temp name");
+    f.clear_ops();
+    let r = mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    assert_eq!(r.fetched, 0, "{:?}", f.ops());
+    f.file("kiln/mods/night-owl/NightOwl.dll", b"v1.1 dll");
+    f.0.lock().unwrap().files.remove("kiln/mods/keep/kiln.mod.json");
+    let r = mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    assert_eq!((r.fetched, r.removed), (1, 1));
+    assert_eq!(std::fs::read(m.join("kiln/mods/night-owl/NightOwl.dll")).unwrap(), b"v1.1 dll");
+    assert!(!m.join("kiln/mods/keep/kiln.mod.json").exists());
+    // a host that hides dot names: the marker and the switch are asked for by name
+    f.file("kiln/mods/night-owl/.disabled", b"");
+    f.0.lock().unwrap().hide_dotfiles = true;
+    mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    assert!(m.join("kiln/mods/night-owl/.disabled").exists());
+}
+
+#[test]
+fn a_plan_names_whole_folders_moves_and_switches() {
+    let t = temp("rented-diff");
+    let (b, w) = (t.path().join("b"), t.path().join("w"));
+    for root in [&b, &w] {
+        write(root, "kiln/mods/same/a.txt", b"same");
+        write(root, "kiln/mods/changed/a.txt", b"one");
+        write(root, "kiln/mods/switched/a.txt", b"s");
+    }
+    write(&b, "mods/Sprint/mod.json", b"{\"sf\":1}");
+    write(&b, "kiln/mods/gone/a.txt", b"g");
+    write(&w, "kiln/mods/changed/a.txt", b"two!");
+    write(&w, "kiln/mods/changed/b.txt", b"new");
+    write(&w, "kiln/mods/switched/.disabled", b"");
+    write(&w, "kiln/disabled/shroudforge/Sprint/mod.json", b"{\"sf\":1}");
+    write(&w, "kiln/mods/new/a.txt", b"n");
+    write(&w, "kiln/state/server-library.json", b"{}");
+    write(&w, "kiln/state/server-library.lock", b"");
+    let mut c = plan::diff(&b, &w).unwrap();
+    c.sort_by_key(|x| format!("{x:?}"));
+    assert_eq!(c, vec![
+        Change::Add { path: "kiln/mods/new".into(), files: 1, bytes: 1 },
+        Change::Add { path: "kiln/state/server-library.json".into(), files: 1, bytes: 2 },
+        Change::Move { from: "mods/Sprint".into(), to: "kiln/disabled/shroudforge/Sprint".into() },
+        Change::Remove { path: "kiln/mods/gone".into(), files: 1 },
+        Change::Replace { path: "kiln/mods/changed".into(), files: 2, bytes: 7 },
+        Change::SwitchOff { path: "kiln/mods/switched".into() },
+    ]);
+    // the receipt goes last
+    let ordered = plan::diff(&b, &w).unwrap();
+    assert_eq!(ordered.last().unwrap().places(), vec!["kiln/state/server-library.json"]);
+    // anything outside the mod folders is refused, whatever wrote it
+    write(&w, "kiln/kiln.json", b"{\"policy\":\"any\"}");
+    assert_eq!(plan::diff(&b, &w).unwrap_err().code, ErrorCode::Internal);
+}
+
+#[test]
+fn a_push_swaps_whole_folders_in_and_leaves_nothing_staged() {
+    let (f, t, layout) = host_with_v1();
+    let work = t.path().join("work");
+    plan::snapshot(&layout.mirror(), &work).unwrap();
+    write(&work, "kiln/mods/night-owl/NightOwl.dll", b"v2 dll");
+    write(&work, "kiln/mods/night-owl/extra.txt", b"x");
+    write(&work, "kiln/mods/keep/.disabled", b"");
+    let p = plan_of(&layout.mirror(), &work, &f);
+    assert_eq!(p.changes.len(), 2, "{:?}", p.changes);
+    f.clear_ops();
+    let r = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap();
+    assert_eq!(r.uploaded, 4, "marker, manifest, the new dll, extra.txt");
+    assert!(r.leftovers.is_empty());
+    assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v2 dll");
+    assert_eq!(f.read("kiln/mods/keep/.disabled").unwrap(), b"");
+    assert!(f.tree().iter().all(|p| !super::transport::TEMP_PREFIXES.iter().any(|t| p.contains(t))), "{:?}", f.tree());
+    assert!(!layout.journal().exists());
+    // the new copy was complete before the old one moved: every upload comes before the first rename
+    let ops = f.ops();
+    let last_put = ops.iter().rposition(|o| o.starts_with("put ") && !o.contains(".disabled")).unwrap();
+    let first_rename = ops.iter().position(|o| o.starts_with("rename ")).unwrap();
+    assert!(last_put < first_rename, "{ops:?}");
+}
+
+#[test]
+fn a_failed_swap_puts_every_step_back() {
+    let (f, t, layout) = host_with_v1();
+    let work = t.path().join("work");
+    plan::snapshot(&layout.mirror(), &work).unwrap();
+    write(&work, "kiln/mods/night-owl/NightOwl.dll", b"v2 dll");
+    std::fs::remove_dir_all(work.join("kiln/mods/keep")).unwrap();
+    let p = plan_of(&layout.mirror(), &work, &f);
+    // the staged copy can't take the old one's place (a Windows host with the folder in use, say)
+    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    let before = f.tree();
+    let e = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Permission);
+    assert!(e.message.contains("Nothing on the server changed"), "{}", e.message);
+    assert_eq!(f.tree(), before, "the host is as it was");
+    assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v1 dll");
+    assert!(!layout.journal().exists());
+}
+
+#[test]
+fn an_interrupted_push_is_put_back_at_the_next_connection() {
+    let (f, t, layout) = host_with_v1();
+    let work = t.path().join("work");
+    plan::snapshot(&layout.mirror(), &work).unwrap();
+    write(&work, "kiln/mods/night-owl/NightOwl.dll", b"v2 dll");
+    let p = plan_of(&layout.mirror(), &work, &f);
+    // the swap fails, and so does putting the old copy back (the connection is gone): the journal stays
+    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-old-".into(), times: 3, code: ErrorCode::Network, after: None, skip: 0 });
+    let e = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
+    assert!(e.message.contains("could not be put back yet"), "{}", e.message);
+    assert!(layout.journal().exists());
+    assert!(f.read("kiln/mods/night-owl/NightOwl.dll").is_none(), "the old copy is parked");
+    // next time: put back first
+    push::recover(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v1 dll");
+    assert!(f.tree().iter().all(|p| !super::transport::TEMP_PREFIXES.iter().any(|t| p.contains(t))), "{:?}", f.tree());
+    assert!(!layout.journal().exists());
+}
+
+#[test]
+fn a_host_that_changed_since_the_plan_is_not_written() {
+    let (f, t, layout) = host_with_v1();
+    let work = t.path().join("work");
+    plan::snapshot(&layout.mirror(), &work).unwrap();
+    write(&work, "kiln/mods/night-owl/NightOwl.dll", b"v2 dll");
+    let p = plan_of(&layout.mirror(), &work, &f);
+    f.file("kiln/mods/night-owl/NightOwl.dll", b"someone else's upload");
+    let e = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict);
+    assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"someone else's upload");
+}
+
+#[test]
+fn files_the_host_keeps_in_use_are_deleted_at_the_next_change() {
+    let (f, t, layout) = host_with_v1();
+    let work = t.path().join("work");
+    plan::snapshot(&layout.mirror(), &work).unwrap();
+    std::fs::remove_dir_all(work.join("kiln/mods/night-owl")).unwrap();
+    let p = plan_of(&layout.mirror(), &work, &f);
+    f.fail(Fail { op: "remove_file", path: "NightOwl.dll".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    let r = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap();
+    assert_eq!(r.leftovers.len(), 1, "{r:?}");
+    assert!(r.leftovers[0].starts_with("kiln/mods/.kiln-rm-"));
+    assert!(f.read("kiln/mods/night-owl/kiln.mod.json").is_none(), "the mod is gone from where the server reads it");
+    // the next change deletes it
+    mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    let work2 = t.path().join("work2");
+    plan::snapshot(&layout.mirror(), &work2).unwrap();
+    write(&work2, "kiln/mods/keep/.disabled", b"");
+    let p2 = plan_of(&layout.mirror(), &work2, &f);
+    let r2 = push::push(&mut session(&f), &layout, &p2, &work2, &mut NoProgress).unwrap();
+    assert!(r2.leftovers.is_empty());
+    assert!(f.tree().iter().all(|p| !super::transport::TEMP_PREFIXES.iter().any(|t| p.contains(t))), "{:?}", f.tree());
+}
+
+#[test]
+fn the_engine_receipt_on_the_host_names_no_path_of_this_pc() {
+    let (f, t, layout) = host_with_v1();
+    let work = layout.mirror();
+    let base = t.path().join("base");
+    plan::snapshot(&work, &base).unwrap();
+    let key = RPath::new("mods/Sprint").unwrap().on(&work).to_string_lossy().into_owned();
+    write(&work, "kiln/state/server-library.json", serde_json::to_string(&serde_json::json!({ key.clone(): { "payload": "x" } })).unwrap().as_bytes());
+    let changes = plan::diff(&base, &work).unwrap();
+    let mut p = Plan { format: 1, id: "p1".into(), server: "s".into(), created: "now".into(), what: "add".into(), title: "t".into(),
+        changes, upload_bytes: 0, upload_files: 0, notes: vec![], base: Default::default() };
+    p.base = mirror::fingerprint(&mut session(&f), &p.places()).unwrap();
+    push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap();
+    let there = String::from_utf8(f.read("kiln/state/server-library.json").unwrap()).unwrap();
+    assert!(there.contains("<rented-server>/mods/Sprint"), "{there}");
+    assert!(!there.contains(&work.to_string_lossy().into_owned()), "{there}");
+    // and back: the mod logic here reads the mirror's own path
+    std::fs::remove_file(work.join("kiln/state/server-library.json")).unwrap();
+    mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    let here: serde_json::Value = serde_json::from_slice(&std::fs::read(work.join("kiln/state/server-library.json")).unwrap()).unwrap();
+    assert!(here.get(&key).is_some(), "{here}");
+}
+
+// ---------------------------------------------------------------- review findings (rented-link review, 11-29)
+
+fn put_local(root: &Path, rel: &str, data: &[u8]) {
+    let p = root.join(rel);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, data).unwrap();
+}
+
+/// A runtime bundle with a Kiln proxy, the core, the host and a config file (as tests/rented.rs makes one).
+fn bundle(dirs: &crate::paths::DataDirs, root: &Path, tag: &str, core: &[u8]) -> String {
+    let s = root.join(format!("stage-{tag}"));
+    put_local(&s, "kiln-runtime.json", br#"{
+  "format": 1, "kiln": "0.2.0-dev", "abi": 2, "api": "0.2.28", "dotnet": "10.0.14",
+  "components": { "core": { "sides": ["server", "client"], "default": true } },
+  "config": ["kiln/kiln.json"]
+}"#);
+    put_local(&s, "core/dinput8.dll", &crate::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"], format!("KilnProxy/2 0.2.0-dev+{tag}\0").as_bytes()));
+    put_local(&s, "core/kiln/kiln-core.dll", core);
+    put_local(&s, "core/kiln/kiln.json", b"{}\n");
+    put_local(&s, "core/kiln/host/Kiln.Host.dll", b"host");
+    let zip = crate::bundle::create(&s, &root.join(format!("out-{tag}")), &crate::bundle::CreateOptions { source_date_epoch: 1_793_793_600, git: "f01d3a5".into() }).unwrap();
+    crate::bundle::import(dirs, &zip).unwrap().version
+}
+
+fn spec() -> super::RentedSpec {
+    super::RentedSpec { host: "203.0.113.9".into(), port: 21, protocol: super::Protocol::FtpsExplicit, user: "u".into(), auth: super::Auth::Password,
+        dir: "/".into(), pin: None, plain_ok: false, limit_kib: 0, panel_url: None }
+}
+
+/// A host with Kiln v1 installed through the link, and v2's bundle in the launcher.
+fn kiln_host(coarse: bool) -> (Fake, crate::library::TempDir, Layout, crate::paths::DataDirs, String) {
+    let f = Fake::new();
+    f.0.lock().unwrap().coarse_list = coarse;
+    f.file("enshrouded_server.json", b"{}");
+    let t = temp("rented-kiln");
+    let dirs = crate::paths::DataDirs::at(t.path().join("data"));
+    let layout = Layout::new(t.path().join("srv"));
+    let v1 = bundle(&dirs, t.path(), "a", b"core one");
+    let p = super::kiln::plan_at(&dirs, "gtx", layout.clone(), &mut session(&f), &v1, &mut NoProgress).unwrap();
+    super::kiln::apply_at(&dirs, "gtx", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap();
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core one");
+    let v2 = bundle(&dirs, t.path(), "b", b"core two");
+    (f, t, layout, dirs, v2)
+}
+
+fn no_temp_names(f: &Fake) {
+    assert!(f.tree().iter().all(|p| !super::transport::TEMP_PREFIXES.iter().any(|t| p.contains(t))), "{:?}", f.tree());
+}
+
+#[test]
+fn a_kiln_update_that_breaks_off_is_put_back_whole_at_the_next_connection_the_loader_too() {
+    let (f, _t, layout, dirs, v2) = kiln_host(false);
+    let before = (f.read("dinput8.dll").unwrap(), f.read("kiln/.install.json").unwrap());
+    let p = super::kiln::plan_at(&dirs, "gtx", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
+    // the receipt can't go into place; then the connection is gone while dinput8.dll is moved back
+    // (renames whose source names the receipt: the old one to the backup, then the staged one into place)
+    f.fail(Fail { op: "rename", path: "/kiln/.install.json".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 0 });
+    f.fail(Fail { op: "rename", path: "=dinput8.dll".into(), times: 3, code: ErrorCode::Network, after: None, skip: 1 });
+    let e = super::kiln::apply_at(&dirs, "gtx", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap_err();
+    assert!(e.message.contains("could not be put back yet"), "{}", e.message);
+    assert!(layout.journal().exists());
+    // the next connection puts every step back, dinput8.dll included, and leaves no empty backup behind
+    push::recover(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    assert_eq!((f.read("dinput8.dll").unwrap(), f.read("kiln/.install.json").unwrap()), before);
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core one");
+    assert!(!layout.journal().exists());
+    no_temp_names(&f);
+    let backups: Vec<String> = f.tree().into_iter().filter(|p| p.starts_with("kiln/backups/rented-") && p.matches('/').count() == 3 && p.ends_with('/')).collect();
+    assert!(backups.is_empty(), "the first install replaced nothing, the failed one keeps no empty backup: {backups:?}");
+}
+
+#[test]
+fn a_finished_kiln_install_stays_in_when_its_cleanup_breaks_off() {
+    let (f, _t, layout, dirs, v2) = kiln_host(false);
+    let p = super::kiln::plan_at(&dirs, "gtx", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
+    f.fail(Fail { op: "list", path: "=kiln/backups".into(), times: 10, code: ErrorCode::Network, after: None, skip: 0 });
+    super::kiln::apply_at(&dirs, "gtx", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap();
+    f.0.lock().unwrap().fails.clear();
+    push::recover(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core two", "the next connection keeps the install");
+    assert!(f.tree().iter().any(|p| p.starts_with("kiln/backups/rented-")), "the old files kept under the backup's own name: {:?}", f.tree());
+}
+
+#[test]
+fn a_kiln_update_on_a_host_whose_listings_show_minutes_is_written() {
+    let (f, _t, layout, dirs, v2) = kiln_host(true);
+    let p = super::kiln::plan_at(&dirs, "gtx", layout.clone(), &mut session(&f), &v2, &mut NoProgress).unwrap();
+    super::kiln::apply_at(&dirs, "gtx", &spec(), layout.clone(), &mut session(&f), &p.id, &mut NoProgress).unwrap();
+    assert_eq!(f.read("kiln/kiln-core.dll").unwrap(), b"core two");
+}
+
+#[test]
+fn steps_the_journal_names_but_that_never_ran_are_put_back_without_locking_the_server_out() {
+    let (f, _t, layout) = host_with_v1();
+    // the launcher stopped right after writing these steps to the journal, before the host saw them
+    std::fs::write(layout.journal(), serde_json::json!({
+        "format": 1, "plan": "p", "phase": "swap", "staged": [], "parked": [],
+        "done": [
+            { "step": "renamed", "from": "kiln/mods/keep", "to": "kiln/mods/.kiln-old-ab12-keep" },
+            { "step": "touched", "path": "kiln/mods/night-owl/.disabled" },
+        ],
+    }).to_string()).unwrap();
+    let before = f.tree();
+    push::recover(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    assert!(!layout.journal().exists());
+    assert_eq!(f.tree(), before);
+}
+
+#[test]
+fn a_swap_put_back_leaves_no_staged_copy_on_the_host() {
+    let (f, t, layout) = host_with_v1();
+    let work = t.path().join("work");
+    plan::snapshot(&layout.mirror(), &work).unwrap();
+    write(&work, "kiln/mods/new-one/a.txt", b"n");
+    write(&work, "kiln/mods/new-two/a.txt", b"m");
+    let p = plan_of(&layout.mirror(), &work, &f);
+    assert_eq!(p.changes.len(), 2, "{:?}", p.changes);
+    // the first new folder goes into place, the second can't: the first moves back to its staged name
+    f.fail(Fail { op: "rename", path: "kiln/mods/.kiln-up-".into(), times: 1, code: ErrorCode::Permission, after: None, skip: 1 });
+    push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap_err();
+    assert!(f.read("kiln/mods/new-one/a.txt").is_none());
+    no_temp_names(&f);
+}

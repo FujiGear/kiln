@@ -12,6 +12,8 @@ bool has_subscribers(uint32_t) { return true; }
 bool entity_position(KilnEntity,KilnVec3*) { return false; }
 bool seh_call(void(*f)(void*),void*,unsigned long*) { return false; }
 bool dispatch(KilnGameplayEvent*) { return false; }
+// kiln.gameplay.protect's object table (protect.cpp): no protected object in these cases
+uint32_t object_check(KilnEntity,KilnEntity,uint32_t,uint32_t) { return 0; }
 }
 static int installs, calls, fail_at, failures, checks; static uint32_t ready=2;
 struct Link { KilnTypedFn fn; void* user; };

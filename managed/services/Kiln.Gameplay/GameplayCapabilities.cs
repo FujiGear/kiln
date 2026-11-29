@@ -24,12 +24,33 @@ public static unsafe partial class Gameplay
         /// <summary>Kiln.Gameplay's own row: natural spawns can be replaced (<see cref="Gameplay.ReplaceNaturalSpawns"/>).</summary>
         public const string SpawnReplace = "gameplay.spawn_replace";
 
+        /// <summary>sigdb: item moves (<see cref="ContainerTransferEvent"/>). Since mod API 0.2.30.</summary>
+        public const string Transfer = "gameplay.transfer";
+
+        /// <summary>sigdb: sort, area deposit, upgrade (<see cref="ContainerActionEvent"/>).</summary>
+        public const string ContainerOps = "gameplay.container_ops";
+
+        /// <summary>sigdb: Flame Altar actions (<see cref="AltarActionEvent"/>).</summary>
+        public const string AltarActions = "gameplay.altar_actions";
+
+        /// <summary>sigdb: host kinds (<see cref="Gameplay.KindOf"/>, <see cref="ProtectionZone.Kinds"/>).</summary>
+        public const string Kinds = "gameplay.kinds";
+
+        /// <summary>Kiln.Gameplay's own row: object protections work (<see cref="Gameplay.ProtectObject"/>).</summary>
+        public const string Objects = "gameplay.objects";
+
+        /// <summary>Kiln.Gameplay's own row: a Kiln client shows a protected object's prompt as locked (not in 0.2.30).</summary>
+        public const string ObjectsClient = "gameplay.objects.client";
+
         /// <summary>The sigdb features kiln.gameplay serves.</summary>
         public static readonly string[] Features =
         [
             "gameplay.build", "gameplay.craft", "gameplay.discard", Emit, "gameplay.entities", "gameplay.intercept",
             "gameplay.queues", Recipes, "gameplay.spawn", "gameplay.terraform",
         ];
+
+        /// <summary>The sigdb features kiln.gameplay.protect serves (since mod API 0.2.30).</summary>
+        public static readonly string[] ProtectFeatures = [Transfer, ContainerOps, AltarActions, Kinds];
     }
 
     internal static readonly ServiceCapRows Rows = new(Caps.Service, ReportCapabilities);
@@ -41,6 +62,7 @@ public static unsafe partial class Gameplay
         {
             ServiceCaps.LowerFeatures(Caps.Service, Caps.Features);
         }
+        ReportProtect();
         if (GameplayNative.RequestHooks(t) != null) return; // Native owns the live group rows and legacy aliases.
         ServiceCaps.Static(Caps.EntityEvents, EntityEventsAvailable, CapabilityReason.Faulted,
             "the entity hooks are off on this build (see kiln.log), or this kiln.gameplay has no entity events", Caps.Service, "gameplay.entities");
@@ -50,6 +72,32 @@ public static unsafe partial class Gameplay
             entry ? CapabilityReason.Faulted : CapabilityReason.ServiceOlder,
             entry ? "the random spawners' hook is off on this build (see kiln.log)" : "this kiln.gameplay has no spawn replacement (update Kiln)",
             Caps.Service, "gameplay.spawn");
+    }
+}
+
+public static unsafe partial class Gameplay
+{
+    // kiln.gameplay.protect's rows (mod API 0.2.30): its sigdb features lowered when the table or a part is not here,
+    // gameplay.objects its own, gameplay.objects.client unavailable in 0.2.30 (the client prompt is a follow-up).
+    private static void ReportProtect()
+    {
+        ServiceCaps.Report(Caps.ObjectsClient, CapabilityState.Unavailable, CapabilityReason.ServiceOlder,
+            "a Kiln client does not show a protected object's prompt as locked yet (the server refuses the action)");
+        if (ProtectNative.Read() is not { } s)
+        {
+            var (reason, text) = ServiceCaps.Cause(CapabilityReason.ServiceOlder,
+                "kiln.gameplay.protect is not loaded (a kiln-gameplay.dll older than 0.2.0-dev.31.33)", Caps.Service);
+            foreach (var f in Caps.ProtectFeatures) ServiceCaps.Lower(f, reason, text);
+            ServiceCaps.Static(Caps.Objects, false, reason, text, Caps.Service);
+            return;
+        }
+        var why = ProtectNative.Reason(s);
+        if (why.Length == 0) why = "see kiln.log (protect:)";
+        if (s.Transfer == 0) ServiceCaps.LowerOff(Caps.Transfer, CapabilityReason.Faulted, why);
+        if (s.ContainerOps == 0) ServiceCaps.LowerOff(Caps.ContainerOps, CapabilityReason.Faulted, why);
+        if (s.AltarActions == 0) ServiceCaps.LowerOff(Caps.AltarActions, CapabilityReason.Faulted, why);
+        if (s.Kinds == 0) ServiceCaps.LowerOff(Caps.Kinds, CapabilityReason.Faulted, why);
+        ServiceCaps.Static(Caps.Objects, s.Objects != 0, CapabilityReason.Faulted, why, Caps.Service);
     }
 }
 

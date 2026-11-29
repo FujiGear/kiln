@@ -74,8 +74,12 @@ internal static class ServiceTick
          ("Kiln.Blocks", "Kiln.StationMenuStartup"),
          // dev.31 (09 S5): kiln:ui-command, the receiver of joined players' UI commands, also with no UI block mod
          ("Kiln.Blocks", "Kiln.UiCommandStartup"),
+         // 0.2.0-dev.31.33 (B1 pairing): kiln:server-ui, server windows, there before anyone joins (a client lists it in its hello)
+         ("Kiln.Blocks", "Kiln.ServerUiStartup"),
          // dev.31 (npc-speech, Marshall/Ryrin's request): the channel kiln:npcspeech, there before anyone joins
          ("Kiln.Blocks", "Kiln.NpcSpeechStartup"),
+         // 0.2.0-dev.31.33 (Living Legends): the channel kiln:notice, there before anyone joins
+         ("Kiln.Blocks", "Kiln.NoticeStartup"),
          // dev.32 (MAP, GitHub issue 154): the channel kiln:map (map actions) before anyone joins, and Kiln.Map's rows
          ("Kiln.Map", "Kiln.MapStartup")];
 

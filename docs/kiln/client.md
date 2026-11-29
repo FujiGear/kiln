@@ -107,6 +107,16 @@ highlight wins. `"mods-first"`: mods' outlines win over the game's highlight (ne
 Deposit's or Find's). `"off"`: mods' outlines are accepted and wait (state `Waiting`,
 reason `SwitchedOff`). Read by kiln-ui.dll at the first outline request of the game's run (top level only), so a change
 applies at the next start ([render.md](render.md#outlines-since-020-dev303)).
+`"impacts"` (0.2.0-dev.31.33, kiln#116): the game's impact memory, on the side that simulates hits (a dedicated server,
+or the PC that hosts). Read at start (top level only: a `"server"` or `"client"` section doesn't change it), so a change
+applies at the next start; a value of the wrong type keeps the default, with a warning in kiln.log.
+`"staminaLifeTime"`: `true` by default: kiln.content gives the four stamina-damage hit templates of Chain Lightning and
+Lightning Channel a 2 s `LifeTime`, so each hit ends after it lands; `false` keeps the game's data, where every such hit
+that doesn't empty the target's stamina stays for the session.
+`"orphanCleanup"`: `false` by default; `true`: kiln.abilities ends, every 10 s, hits the game can no longer end whose
+hit entity has been gone for `"orphanCleanupAfter"` seconds (default `60`, 10 to 3600; outside that, the nearer bound),
+through the game's own end of a hit.
+Details: [services/abilities.md](services/abilities.md#makers-and-orphaned-instances-since-020-dev3133-kiln116).
 
 ## Symbol database per side
 - `sigdb/symbols/client.json` is the core set. It is the server's core set unchanged (all of its patterns match the
@@ -187,6 +197,22 @@ Context.Scheduler.Post(() => { /* server tick thread: call services here */ });
   comes back to the main thread.
 - `Client.Tick` handlers belong to the subscribing mod and end when it unloads. A handler that throws five times in a
   row is removed.
+
+### Opening a link (`Client.OpenUrl`, since mod API 0.2.30)
+`await Client.OpenUrl(url)` (any thread, game client only) asks the player in a Kiln dialog that shows the full host (its
+ASCII form, so a look-alike name shows as what it is) with **Open**, **Copy** and **Cancel** (Escape), then opens the link in
+the system browser (Windows: `ShellExecuteW` "open"; under Proton that is the host's browser through winebrowser).
+- Only an absolute `https` URL (`http` only for 127.0.0.1, ::1 or localhost), at most 2048 characters, with no user name or
+  password, no spaces, backslashes or control characters.
+- The dialog, the browser and Copy all get the link's ASCII form: the scheme, the ASCII (punycode) host the dialog shows,
+  a port that is not the scheme's own, and the path, query and fragment percent-escaped. No quote, space, angle bracket
+  or other non-ASCII or splitting character ever reaches `ShellExecuteW`, which puts the link into the browser's
+  registered command line.
+- `UrlOpenResult`: `Opened`; `Declined` (Cancel, or Copy: the link went to the clipboard and was not opened); `Refused` (a
+  URL that breaks the rules, or the game window does not have the focus: a warn-once log line says why, never the URL,
+  which may be a one-time link); `Unavailable` (no overlay to ask: a dedicated server, or a game without Kiln's overlay).
+- One dialog at a time, at most 4 waiting. Capability `client.open_url`. Server windows' links use the same path
+  ([services/server-ui.md](services/server-ui.md)).
 
 ### Game input (`GameInput`, since 0.2.0-dev.31.30, mod API 0.2.28)
 The local player's game actions after the game resolved its own input (bindings, controllers, menus), read from any thread, pressed or released for one input step in an `OnSample` handler, or repeated with `Repeat`. In-core service `kiln.client.game_input` v1 (`abi/services/kiln_client_game_input.h`); it shares kiln.client's observation of the local input writer with building input. Reference: [services/client-game-input.md](services/client-game-input.md); guide: [modding/game-input.md](modding/game-input.md).

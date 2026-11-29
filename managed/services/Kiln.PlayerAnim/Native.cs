@@ -52,6 +52,10 @@ internal static unsafe class PlayerAnimNative
         // appended after v1's first table: an older table's header.size stops before these (HasAt)
         public delegate* unmanaged[Cdecl]<NativeStr, uint, GameState*, int> GameStateAt;
         public delegate* unmanaged[Cdecl]<NativeStr, uint, uint*, nuint, nuint*, int> GameStateIdsAt;
+        // appended in 0.2.0-dev.31.33, the villager graph's merge (villager combat): an older table stops before these (HasVillager)
+        public delegate* unmanaged[Cdecl]<int> VillagerState;
+        public delegate* unmanaged[Cdecl]<NativeStr> VillagerGraphHash;
+        public delegate* unmanaged[Cdecl]<uint, int> VillagerEnters;
     }
 
     /// <summary>The table up to status_json: what every v1 table has.</summary>
@@ -65,5 +69,8 @@ internal static unsafe class PlayerAnimNative
     }
 
     /// <summary>Whether the table has game_state_at and game_state_ids_at.</summary>
-    public static bool HasAt(Table* t) => t->Header.Size >= (uint)sizeof(Table);
+    public static bool HasAt(Table* t) => t->Header.Size >= FirstSize + 2 * (uint)sizeof(nint);
+
+    /// <summary>Whether the table has villager_state, villager_graph_hash and villager_enters (0.2.0-dev.31.33).</summary>
+    public static bool HasVillager(Table* t) => t->Header.Size >= (uint)sizeof(Table);
 }

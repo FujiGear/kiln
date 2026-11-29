@@ -828,6 +828,11 @@ w.Toggle();   // Show / Hide / Open = true; the X button closes it too
     `Multiline`), and `LastItemState` right after a widget (`Active`, `Edited`, `Deactivated`, `DeactivatedAfterEdit`: a
     field that lost the keyboard after an edit). `HasBlockWidgets` says whether this Kiln has them; without, they fall
     back to `BeginTab`, nothing, `InputText` and `None`;
+  - since mod API 0.2.30 (Kiln 0.2.0-dev.31.33): `UiTextFieldFlags.Password`, a masked one-line field (a mask for each
+    character, no copy or cut, no undo; not with `Multiline`: `ArgumentException`). Kiln zeroes its own text buffer after
+    each masked draw, and kiln.ui leaves no copy of the text in Dear ImGui's state once the field lost the keyboard or was
+    not drawn for a frame; the `ref string` is yours to drop. On a Kiln whose kiln-ui.dll cannot mask (an older one) the
+    field is not drawn at all, never in clear (it shows a greyed note and returns false);
   - free drawing: `DrawText`, `DrawRect`, `MeasureText`;
   - the mouse (since 0.2.0-dev.30.3): `Pointer`, `ButtonHeld(UiMouseButton)`, `DragSource(kind, payload)` /
     `DropTarget(kind)` (see "The pointer, held buttons and drag and drop" below);
@@ -1482,6 +1487,13 @@ of key hints. Tab / Shift+Tab or LB / RB switch sections; arrows or the d-pad mo
 - **Overlay**: resolution, scale, frame cost, error, a test toast.
 - **Graphics** (0.2.0-dev.29.18): Kiln's own frame cap, DLSS render preset and render scale, and a readout of frame rates
   and the upscaler in use, with what they do now and what they step aside for: [graphics.md](graphics.md).
+- **Server** (Kiln 0.2.0-dev.31.33): the windows the server this game is on offers to this player ([server windows](services/server-ui.md)):
+  pick one to open it; its page is drawn here with Kiln's own widgets. A server can never open one by itself. Switches at
+  the top: **Server windows** (all servers, on by default) and **On this server** (kept in
+  `kiln/data/kiln-ui/server-windows.json`); off, this game does not answer the server's windows at all. A page with a masked
+  field always shows "Never type your Steam, Discord or game password here". Closing the menu or picking another section
+  closes the window, and nothing it showed or that was typed stays. Tab and LB / RB do not switch sections while a field
+  there has the keyboard.
 
 Where the list comes from (`ModCatalog.cs`, internal; usable on a dedicated server, which has no menu):
 `Mods.All` for Kiln mods; `<game>/kiln/state/` for the rest: `boot.json` (chain DLLs, Kiln plugins, the profile in use),

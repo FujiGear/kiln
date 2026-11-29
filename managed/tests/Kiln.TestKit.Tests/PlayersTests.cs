@@ -70,6 +70,72 @@ public sealed class PlayersTests
         Assert.Equal(["joined: Cy"], kiln.Lines("tk-players", "joined:").Select(l => l[..10]).ToList());
     }
 
+    // Living Legends #28 (since 0.2.0-dev.31.33): JoinedOrPresent passes over the players already in game, once each, then
+    // every join; a join the pass already covered is not raised again.
+    [Fact]
+    public void JoinedOrPresentPassesOverThePlayersAlreadyThereThenEachJoin()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        kiln.Players.Join("Ada", AdaSteam);
+        var bob = kiln.Players.Join("Bob", BobSteam);
+        kiln.Step();
+        kiln.Load<TkPlayersMod>();  // a hot load: Ada and Bob are in game
+        Assert.Empty(kiln.Lines("tk-players", "arrived:"));  // raised in the mod's tick, not inside OnLoad
+        kiln.Step();
+        Assert.Equal(["arrived: Ada", "arrived: Bob"], kiln.Lines("tk-players", "arrived:"));
+        Assert.Empty(kiln.Lines("tk-players", "joined:"));  // Joined itself still raises nothing for them
+        kiln.Step(3);
+        Assert.Equal(2, kiln.Lines("tk-players", "arrived:").Count);  // once
+        kiln.Players.Join("Cy");
+        kiln.Step();
+        Assert.Equal(["arrived: Ada", "arrived: Bob", "arrived: Cy"], kiln.Lines("tk-players", "arrived:"));
+        Assert.True(bob.Leave());
+        kiln.Step();
+        kiln.Players.Join("Bob", BobSteam);  // back: a new session, a new arrival
+        kiln.Step(2);
+        Assert.Equal(["arrived: Ada", "arrived: Bob", "arrived: Cy", "arrived: Bob"], kiln.Lines("tk-players", "arrived:"));
+    }
+
+    [Fact]
+    public void JoinedOrPresentSubscribedBeforeAnyoneRaisesEachJoinOnce()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Load<TkPlayersMod>();
+        kiln.Step();
+        Assert.Empty(kiln.Lines("tk-players", "arrived:"));
+        kiln.Players.Join("Ada", AdaSteam);  // seen at the next step's scan: a join, not also a pass
+        kiln.Step();
+        kiln.Players.Join("Bob", BobSteam);
+        kiln.Step(3);
+        Assert.Equal(["arrived: Ada", "arrived: Bob"], kiln.Lines("tk-players", "arrived:"));
+        Assert.Equal(2, kiln.Lines("tk-players", "joined:").Count);
+    }
+
+    [Fact]
+    public void ALaterHandlerGetsItsOwnPassAndAnUnsubscribedOneNothing()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var ada = kiln.Players.Join("Ada", AdaSteam, isAdmin: true);
+        kiln.Load<TkPlayersMod>();
+        kiln.Step(2);
+        Assert.Equal(["arrived: Ada"], kiln.Lines("tk-players", "arrived:"));
+        var late = kiln.RunCommand(ada, "tkp-late");
+        Assert.True(late.Ok, late.Error);
+        kiln.Step();
+        Assert.Equal(["late: Ada"], kiln.Lines("tk-players", "late:"));  // the new handler's own pass
+        Assert.Equal(["arrived: Ada"], kiln.Lines("tk-players", "arrived:"));  // the first one is not passed again
+        kiln.Players.Join("Bob", BobSteam);
+        kiln.Step();
+        Assert.Equal(["late: Ada", "late: Bob"], kiln.Lines("tk-players", "late:"));
+        Assert.True(kiln.RunCommand(ada, "tkp-unlate").Ok);
+        kiln.Players.Join("Cy");
+        kiln.Step(2);
+        Assert.Equal(["late: Ada", "late: Bob"], kiln.Lines("tk-players", "late:"));
+        Assert.Equal(["arrived: Ada", "arrived: Bob", "arrived: Cy"], kiln.Lines("tk-players", "arrived:"));
+    }
+
     [Fact]
     public void AFullServerRefusesAJoinUntilASlotIsFreedAtTheNextStep()
     {
