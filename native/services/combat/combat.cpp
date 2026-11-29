@@ -17,8 +17,9 @@
 // EntityDiedEvents are read by an own SYSTEM program registered through kiln.world (events_in EntityDiedEvent).
 // The villager guard (villager_guard.h, kiln.combat.villagers, since 0.2.0-dev.31.34): in a start with villager combat
 // bodies, applyHitToEntity's hook also drops hits on civilian, downed or untargetable villagers and hits of villagers on
-// the players' side, and turns a lethal hit on a fighting villager into a downing at 1 health; Pre puts a recorded
-// villager below 1 back to 1, set_health never takes one below 1, and kiln.decisions' native death guard skips his death.
+// the players' side (and every hit of a downed one), and turns a lethal hit on a fighting villager into a downing at 1 health;
+// Pre puts every villager with a body below 1 back to 1, set_health never takes one below 1, and kiln.decisions' native
+// death guard skips his death. Without that backstop no hit lands on a villager and set_mode refuses FIGHTING.
 // The listener (managed Kiln.Combat) is called once per step in Pre, where every decision is applied.
 #include <windows.h>
 
@@ -115,7 +116,12 @@ vguard::Table g_vg;
 std::atomic<bool> g_vg_on{false};     // hit hook and health functions in: row combat.villager_guard
 std::atomic<bool> g_vg_armed{false};  // this start made combat bodies (row villagers.combat.body): the rules run
 bool g_vg_arm_checked = false;        // tick: the body row was read (at the first Pre with a server world)
-std::atomic<bool> g_vg_backstop{false};
+std::atomic<bool> g_vg_backstop{false};  // kiln.decisions' death guard holds (vguard::backstop_live): hits land on him only then
+bool g_vg_backstop_set = false;           // tick: set_death_guard took Kiln's guard
+bool g_vg_backstop_told = false;          // tick: its loss was logged
+uint64_t g_vg_pres = 0;                   // tick: Pre runs since the guard was armed (the scans below)
+constexpr uint64_t kVgScanEvery = 25;     // Pre runs between scans for villagers with a body and backstop checks (~1 s)
+std::vector<uint32_t> g_vg_bodies;        // tick: the villagers with a body the last scan found (the Pre floor's civilians)
 std::mutex g_vg_mu;                         // the backstop's skipped deaths, to put back to 1 in Pre
 std::vector<uint32_t> g_vg_skipped;         // g_vg_mu
 std::string g_vg_detail;                    // tick: why not armed / no backstop
@@ -522,8 +528,11 @@ void __fastcall hk_apply_hit(uint8_t* prop, void* handle, void* ctx, uint8_t* hi
         vf.target = target;
         vf.change = hc;
         vf.attacker_villager = vg_attacker && vg_attacker != target && villager_body(vg_attacker);
-        if (vf.attacker_villager)
+        if (vf.attacker_villager) {
             if (const void* fc = component(world(), kFactionHash, target)) vf.target_faction_known = read_u8(fc, &vf.target_faction);
+            vf.attacker_mode = static_cast<uint8_t>(g_vg.mode(vg_attacker, nullptr));
+        }
+        vf.backstop = g_vg_backstop.load(std::memory_order_acquire);
         vf.target_villager = villager_body(target);
         int32_t max = 0;
         if (vf.target_villager && read_health(world(), registry(), target, &vg_before, &max)) {
@@ -789,6 +798,7 @@ void reset_world(const char* why) {
         g_attr.clear();
     }
     g_vg.clear();
+    g_vg_bodies.clear();
     {
         std::lock_guard l(g_vg_mu);
         g_vg_skipped.clear();
@@ -863,6 +873,33 @@ uint32_t KILN_CALL vg_death_guard(uint64_t, uint32_t entity, int32_t) {
     return KILN_DEATH_GUARD_SKIP;
 }
 
+// The backstop's state, from set_death_guard's answer and kiln.decisions' rows (a fault or a refused hook lowers them later).
+// Tick. `why`: the reason when set_death_guard was not taken (empty otherwise).
+void villager_backstop_check(const std::string& why = std::string()) {
+    const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, std::strlen(KILN_CAPS_SERVICE)}, 1));
+    auto state = [&](const char* name, bool* found) {
+        KilnCapRow r{};
+        r.size = sizeof r;
+        *found = caps && caps->find && caps->find(KilnStr{name, std::strlen(name)}, &r) == KILN_OK;
+        return *found ? r.state : 0u;
+    };
+    bool gf = false, df = false;
+    const uint32_t guards = state("decisions.native_guards", &gf), death = state("events.death", &df);
+    const bool live = vguard::backstop_live(g_vg_backstop_set, gf, guards, df, death);
+    g_vg_backstop.store(live, std::memory_order_release);
+    if (live) {
+        g_vg_backstop_told = false;
+        return;
+    }
+    g_vg_detail = "no death backstop, so no villager fights (no hit lands on one): " +
+                  (!why.empty() ? why
+                   : !g_vg_backstop_set ? std::string("kiln.decisions' native death guard is not Kiln's")
+                   : !gf || guards != vguard::kCapAvailable ? std::string("decisions.native_guards is off (kiln.decisions faulted, or the death hook was refused)")
+                                                            : std::string("events.death is off (the death hook could not go in)"));
+    if (!g_vg_backstop_told) LOGW("villager guard: %s", g_vg_detail.c_str());
+    g_vg_backstop_told = true;
+}
+
 void villager_guard_arm() {
     g_vg_arm_checked = true;
     const auto* caps = static_cast<const KilnCapsApi*>(g_api->service(KilnStr{KILN_CAPS_SERVICE, std::strlen(KILN_CAPS_SERVICE)}, 1));
@@ -882,29 +919,47 @@ void villager_guard_arm() {
     g_vg_armed.store(true, std::memory_order_release);
     // the death boundary's backstop, when kiln.decisions has the native guard seam and nobody holds it
     const auto* d = static_cast<const KilnDecisionsApiV1*>(g_api->service(KilnStr{KILN_DECISIONS_SERVICE, std::strlen(KILN_DECISIONS_SERVICE)}, 1));
+    // One guard at a time (kiln_decisions.h): a refusal means another owner holds the seam (dev.32's pets take it too).
+    // Without it no villager fights: no hit lands on one (vguard::decide) and set_mode refuses FIGHTING.
+    std::string no_backstop;
     if (d && d->header.size >= offsetof(KilnDecisionsApiV1, set_death_guard) + sizeof(void*) && d->set_death_guard) {
         const KilnResult rc = d->set_death_guard(g_owner, &vg_death_guard);
-        g_vg_backstop.store(rc == KILN_OK);
-        if (rc != KILN_OK) g_vg_detail = "no death backstop: kiln.decisions refused the native death guard (" + std::to_string(rc) + ")";
+        g_vg_backstop_set = rc == KILN_OK;
+        if (rc != KILN_OK)
+            no_backstop = "kiln.decisions refused Kiln's native death guard (" + std::to_string(rc) +
+                          "): one guard at a time, so another owner holds it (dev.32's pets), or decisions.native_guards says why";
     } else {
-        g_vg_detail = "no death backstop: kiln.decisions is not here, or older than 0.2.0-dev.29";
+        no_backstop = "kiln.decisions is not here, or older than 0.2.0-dev.29";
     }
+    villager_backstop_check(no_backstop);
     LOGI("villager guard: armed (villager combat bodies in this start): lethal hits leave 1 health, civilians are not hit, villagers never hit "
          "the players' side; death backstop %s",
-         g_vg_backstop.load() ? "on (kiln.decisions' native guard)" : g_vg_detail.c_str());
+         g_vg_backstop.load() ? "on (kiln.decisions' native guard)" : "off: no villager fights in this start");
 }
 
-// Each Pre: the villagers the backstop skipped and every recorded villager below 1 health are put back to 1.
+// Each Pre: every villager with a body below 1 health (recorded, skipped by the backstop, or found by the scan) is put back to 1.
 void villager_guard_pre() {
     if (!g_vg_arm_checked) villager_guard_arm();
     if (!g_vg_armed.load(std::memory_order_acquire)) return;
-    std::vector<uint32_t> fix = g_vg.entities();
+    // about once a second: the backstop's rows, and the villagers with a body (a civilian has no record, and a game write
+    // of his health that is no hit, a burn's attribute change or an admin's kill, is put back here before the next death)
+    if (g_vg_pres++ % kVgScanEvery == 0) {
+        if (g_vg_backstop_set || g_vg_backstop.load()) villager_backstop_check();
+        if (g_world_api && g_world_api->find) {
+            static std::vector<KilnEntity> buf(4096);
+            uint32_t n = 0;
+            g_vg_bodies.clear();
+            if (g_world_api->find(kDynamicNpcHash, buf.data(), static_cast<uint32_t>(buf.size()), &n) == KILN_OK)
+                for (uint32_t i = 0; i < n && i < buf.size(); ++i)
+                    if (villager_body(buf[i])) g_vg_bodies.push_back(buf[i]);
+        }
+    }
+    std::vector<uint32_t> skipped;
     {
         std::lock_guard l(g_vg_mu);
-        fix.insert(fix.end(), g_vg_skipped.begin(), g_vg_skipped.end());
-        g_vg_skipped.clear();
+        skipped.swap(g_vg_skipped);
     }
-    for (uint32_t e : fix) {
+    for (uint32_t e : vguard::floor_targets(g_vg.entities(), skipped, g_vg_bodies)) {
         int32_t cur = 0, max = 0;
         if (!read_health(world(), registry(), e, &cur, &max)) continue;
         const int32_t want = vguard::floor_of(cur, max);
@@ -2037,6 +2092,7 @@ KilnResult KILN_CALL t_hold_filter(const KilnEntity* entities, uint32_t count, u
 KilnResult KILN_CALL vg_set_mode(KilnEntity e, uint32_t mode, uint32_t flags) {
     if (!e || mode > KILN_VILLAGER_DOWNED || (flags & ~KILN_VILLAGER_TARGETABLE)) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_vg_on.load() || !g_vg_armed.load()) return KILN_ERR_UNAVAILABLE;
+    if (!vguard::may_set(static_cast<uint8_t>(mode), g_vg_backstop.load())) return KILN_ERR_UNAVAILABLE;  // no backstop: no fight
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
     if (!villager_body(e)) return KILN_ERR_NOT_FOUND;
     return g_vg.set(e, static_cast<uint8_t>(mode), flags) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;

@@ -41,7 +41,9 @@ public override void OnBoot(BootContext boot) =>
 ```
 
 - The mod needs `"boot": true`, `"side": "both"` and `"clients": "mod"`: a body is a change of the villager's template,
-  made before the game starts, and every client needs the same one (the join check covers the block).
+  made before the game starts, and every client needs the same one. The join check covers the block and what kiln.content
+  made of it in that process (row `villagers.combat.body`: the villagers that got a body, or none): a client whose death
+  guard was off, and so kept the game's villagers, does not match a server with bodies.
 - **`villagers`**: creatures registry ids, `"game:"` and the template's name in lower case. This build takes the 39
   villagers on the player's skeleton: the ten townsfolk, the nine crafters' assistants, the fisher, Mei-Yin, Loraine,
   the Alchemist's 8k copies and the test and base templates. The crafters with skeletons of their own (Oswald, Cade,
@@ -96,20 +98,39 @@ in any start where bodies were made (`villagers.combat.body`). In any other star
 | His mode | Hits on him | His hits |
 |---|---|---|
 | Civilian (the default: no order) | none land (no damage, no reaction); no one targets him | none on the players' side |
-| Fighting, targetable | land; a lethal one leaves him at 1 health and downs him | none on the players' side |
+| Fighting, targetable (and the death backstop holds) | land; a lethal one leaves him at 1 health and downs him | none on the players' side |
 | Fighting, not targetable | none land; no one targets him | none on the players' side |
 | Downed | none land; no one targets him | none |
 
 - **The players' side** is players and everything of the Player, AutomatedPlayer and PlayerAlly factions: players, their
   summons and allies, the other villagers. A villager's hit on any of them never lands. Heals always land.
 - **Never deleted.** A lethal hit is lowered so he keeps 1 health; no hit lands while he is down. Kiln's own health writes
-  (`Combat.SetHealth`, `Heal`, `Attributes.Set` of Health) never take him below 1. In each Pre a recorded villager below 1
-  is put back to 1 before the game's death program runs again, and kiln.decisions' native death guard skips his death
-  at the death boundary (the backstop: kiln.log `villager guard: armed ... death backstop on`).
+  (`Combat.SetHealth`, `Heal`, `Attributes.Set` of Health) never take him below 1. In each Pre every villager with a body
+  below 1 is put back to 1 before the game's death program runs again: the fighting and downed ones, and every one the scan
+  of about once a second found, a civilian too (a game write that is no hit, a burn's attribute change or an admin's kill,
+  reaches him as well). kiln.decisions' native death guard skips his death at the death boundary (the backstop: kiln.log
+  `villager guard: armed ... death backstop on`).
 - **Targeting.** kiln.npcai answers "no" for every hostile check about a civilian, downed or untargetable villager (the
   enemies' target gather and sensors), from the first scan after he appears (about a second; his hits are dropped from
   his first step either way). Friendship and the faction table stay the game's.
 - **Orders.** The mode is the owning mod's order (`VillagerCombat`); Kiln never sets Fighting by itself.
+
+### The death backstop (one owner at a time)
+
+The game re-scales an enemy brain's health in `enemy_scaling` (program #37) right before its death program (#38), so a
+villager at 1 health whose maximum drops (a player leaves, his level or health factor goes back down) can reach 0 inside
+one step, before any Pre. Only kiln.decisions' native death guard stops that death. So **a villager fights only while that
+guard is Kiln's and works**: without it no hit lands on any villager with a body (as for a civilian), `set_mode` refuses
+Fighting, and `villagers.combat` is unavailable with the reason (kiln.log `villager guard: no death backstop, so no
+villager fights ...`, a warning). kiln.combat checks it at the server world's first Pre and about once a second after
+(a fault of kiln.decisions or a refused death hook lowers `decisions.native_guards` or `events.death`).
+
+kiln.decisions' `set_death_guard` takes **one native guard at a time**; a second owner is refused (`KILN_ERR_UNAVAILABLE`),
+never put in place of the first. In a start with villager combat bodies kiln.combat claims it at the server world's first
+Pre. dev.32's pets (kiln.pets) claim the same seam when a pet is guarded: whichever comes second is refused and says so in
+its log (pets: `kiln.pets: kiln.decisions refused the native death guard`; villagers: the warning above). Before villager
+bodies and guarded pets can share a start, kiln.decisions has to take several guards (each asked in turn, a skip wins):
+an item for dev.32's integration.
 - kiln.log (`combat:`): `villager guard: armed (villager combat bodies in this start): ...`, the first downing
   `villager guard: a lethal hit on villager N (by M) left him at 1 health; he is downed`.
 
@@ -134,7 +155,8 @@ civilian, walking home.
 
 `api->service("kiln.combat.villagers", 1)` (kiln-combat.dll; `kiln_villager_guard.h`): `set_mode(entity, mode, flags)`
 (tick: `KILN_VILLAGER_CIVILIAN`, `_FIGHTING`, `_DOWNED`; flag `KILN_VILLAGER_TARGETABLE`; `NOT_FOUND` for an entity that
-is no villager with a body, `UNAVAILABLE` when the guard is off or not armed), `mode(entity, &flags)` (any thread),
+is no villager with a body, `UNAVAILABLE` when the guard is off or not armed, or for `_FIGHTING` without the death
+backstop), `mode(entity, &flags)` (any thread),
 `read_downed(out, capacity)` (tick: the downings since the last read, `KilnVillagerDowned` 32 bytes), `status(out)`
 (`KilnVillagerGuardStatus` 264 bytes: on, armed, backstop, records, the counters, a detail text). Records and downings end
 with the server world.
@@ -143,7 +165,7 @@ with the server world.
 
 | Row | Reported by | On when |
 |---|---|---|
-| `combat.villager_guard` | kiln-combat.dll at its load | the hit hook and the health functions are in (`combat.hits`, `combat.health`) |
+| `combat.villager_guard` | kiln-combat.dll at its load | the hit hook and the health functions are in (`combat.hits`, `combat.health`); whether villagers may fight also needs the death backstop (status `backstop`, `villagers.combat`) |
 | `villagers.combat.body` | kiln.content's patches collector, in the boot generation's prepare | a block gave at least one villager a body in this start (the text names them); unavailable with the reason when the guard is off |
 | `kiln.combat.villagers` | core (the table is registered by kiln-combat.dll) | the table is here |
 
