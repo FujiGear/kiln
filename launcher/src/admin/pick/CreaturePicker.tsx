@@ -1,7 +1,8 @@
 // The creature picker: the server's creature catalog (Kiln.Admin's creature_catalog: every template and every variant
 // a mod registered) as a searchable list, wherever a page wants a creature: a spawner, "Summon now", a raid group's
 // lines, the Spawn page. It shows the display name, the template name in small text, the kind (the list's groups),
-// the level and whether it is a boss. Stored by template name (`by="name"`: what creature_spawn, spawners_set and
+// the level and whether it is a boss, with the creature's picture (./icons.tsx CreatureIcon: the host's portrait, else a
+// glyph of its type). Stored by template name (`by="name"`: what creature_spawn, spawners_set and
 // groups_set take) or by template GUID (`by="guid"`: the Spawn page's `spawn` op).
 // Without the catalog (an older Kiln.Admin, a role whose session does not list the op) and without a list of the
 // page's own, it is the text box it replaced, with a hint (EntityPicker `unavailable`).
@@ -10,6 +11,7 @@ import { useAdminQuery, useHasOp } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
 import { prettyTemplate } from "../catalog";
 import { EntityPicker } from "./EntityPicker";
+import { CreatureIcon } from "./icons";
 import type { PickOption, PickTag } from "./logic";
 
 /** A row of creature_catalog (Ops.Creatures.cs); a page's own list needs the GUID and the template name only. */
@@ -64,6 +66,8 @@ export interface CreaturePickerProps {
   "aria-label"?: string;
 }
 
+const creatureIcon = (o: PickOption<CreatureRow>) => <CreatureIcon creature={o.data} size={26} />;
+
 /** The picker over rows somebody else fetched. `has`: the server serves creature_catalog to this session. */
 export function CreaturePickerView({ rows, has, loading, by = "name", value, onChange, placeholder, ...rest }: Omit<CreaturePickerProps, "extra"> & { rows: readonly CreatureRow[]; has: boolean; loading?: boolean }) {
   const t = useT();
@@ -79,6 +83,7 @@ export function CreaturePickerView({ rows, has, loading, by = "name", value, onC
       unavailableHint={by === "guid" ? undefined : t("admin.pick.creature.noCatalog")}
       placeholder={placeholder ?? t("admin.pick.creature.placeholder")}
       rawPlaceholder={by === "guid" ? t("admin.spawn.pasteGuid") : t("admin.spawners.whatPlaceholder")}
+      renderIcon={creatureIcon}
     />
   );
 }

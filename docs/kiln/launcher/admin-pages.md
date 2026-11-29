@@ -173,26 +173,27 @@ Rules every picker keeps:
   `.ka-picker` (the root; `.ka-pick` is the master lists'), `.ka-pick-*`, `.ka-stepper`, `.ka-flagchip`, `.ka-swatch` in `admin.css`, on the `--k-*` tokens only, so a host's
   theme layer styles them.
 
-**Icons.** Items have icons, creatures have none. The game ships one UI texture per item (`<debug name>_icon`), and the
-launcher's own game art already has them, made from the user's installed game (`<data>/editor-assets/icons`,
-[gameart.md](gameart.md)); the host says where they are (`AdminHost.itemIconsRoot()`: the launcher gives its
-`kiln-asset` folder `editor/`, a mod's item comes through the art's `modded/items.json`). `pick/icons.tsx` is the one
-source: `ItemIcon` by debug name, the neutral tile where there is none (a host without game art, an item without art,
-art not made yet; after three misses with no hit the folder is left alone until the page is loaded again). Nothing is
-bundled, committed or fetched from elsewhere. No picture per creature is known in the game's UI textures: the
-`*_icon` textures are items (a boss's trophy is an item too), and the map's are marker icons; the other small UI
-textures of an extraction were not checked name by name (`ls <data>/editor-assets/ui` on a launcher with game art
-settles it). The pictures of creatures Kiln can make are kiln-eml's rendered portraits
-([../emf-portraits.md](../emf-portraits.md)), a GPL component that draws from the client's render models, which a
-dedicated server's archives do not have. A creature thumbnail in the picker therefore needs a Kiln lane of its own
-(below), and is left out.
+**Icons.** Items have icons; creatures have portraits where a host gives them and a type glyph everywhere else. The game
+ships one UI texture per item (`<debug name>_icon`), and the launcher's own game art already has them, made from the
+user's installed game (`<data>/editor-assets/icons`, [gameart.md](gameart.md)); the host says where they are
+(`AdminHost.itemIconsRoot()`: the launcher gives its `kiln-asset` folder `editor/`, a mod's item comes through the art's
+`modded/items.json`; Kilnwarden gives Kiln's asset API, `https://assets.kiln.nexus/v1/items/<build>/`, which answers the
+same `icons/<debug>_icon.webp` layout, `services/asset-api`). `pick/icons.tsx` is the one source: `ItemIcon` by debug
+name, the neutral tile where there is none (a host without game art, an item without art, art not made yet; after three
+misses with no hit the folder is left alone until the page is loaded again). A root on another web origin (the asset
+API) carries the game's art only, so no `modded/items.json` is asked of it. Nothing is bundled, committed or fetched from
+anywhere the host did not name.
 
-What a creature thumbnail would take: (1) a launcher task beside "Prepare game art" that asks kiln-eml's portrait
-renderer for one still per creature template of the installed client (a few hundred templates, against the
-renderer's limit of 32 pictures a start, so batches and a cache keyed by game build), written to
-`<data>/admin-assets/creatures/<template guid>.webp`; (2) `AdminHost.creatureIconsRoot()` beside `itemIconsRoot()`; (3) for Kilnwarden on a rented
-server, which has no client: a way for the owner's launcher to hand the pictures over (an upload the panel stores), or
-no pictures there. No mod API is needed for any of it; the renderer's GPL boundary and its budget are the work.
+No picture per creature is known in the game's UI textures: the `*_icon` textures are items (a boss's trophy is an item
+too), and the map's are marker icons. `AdminHost.creatureIconsRoot()` (since 0.2.0-dev.31.next) names where portraits
+are, laid out as the asset API's `creatures` kind (`<template name>@64.webp`); `CreatureIcon` shows the portrait, and
+without one (no root, no portrait, a mod's variant id) a glyph of the creature's type, drawn by us: `boss` (the catalog's
+boss flag), `undead` (factions Skeleton, Fogger), `beast` (Vukah, WildBeast, Wildlife, FarmAnimal; kinds wildlife and
+animal), `humanoid` (Scavenger, Cyclops, Drak, the players' side; kind villager), else the neutral tile (Ancients'
+constructs, HitAll and factions the game adds later). The portraits themselves are kiln-eml's rendered stills
+([../emf-portraits.md](../emf-portraits.md)) from the client's render models, which a dedicated server's archives do not
+have: the gameart-cdn lane's PORTRAITS.md has the plan (the owner's client renders a pack per game build, the asset API
+serves it to every host).
 
 Checks: `unit/admin-pick-logic.test.ts` (search, groups, keys, raw ids, steppers), `admin-entity-picker.test.tsx` (the
 combobox as drawn, the raw-id box, the fallback), `admin-creature-picker.test.tsx`, `admin-item-picker.test.tsx`,
@@ -235,7 +236,8 @@ the title; with neither, the launcher's line) the Markers tab's "No map data yet
 undefined: the launcher's words; `tests/admin-map-noart.spec.ts`), `crashReportsFromDisk(serverId)` (the launcher reads a stopped server's crash
 reports), `restartManagedServer(serverId)` (the launcher restarts a server it manages: its Tauri command
 `server_restart`), `itemIconsRoot()` (since 0.2.0-dev.31.34: where the game's item icons are, laid out as the launcher's
-game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
+game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `creatureIconsRoot()`
+(since 0.2.0-dev.31.next: where creature portraits are, `<template name>@64.webp`; without it a type glyph), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
 so the map's menus offer "Teleport me here" first; Kilnwarden 0.1.8 gives the account's linked Steam sign-in; the
 launcher gives none, and every player is listed alike). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged
 restore. Kiln.Admin's op `server_restart` is something else, a KAP request (`kapOps(call).serverRestart`), and the

@@ -289,6 +289,11 @@ export interface AdminHost {
    *  items through `modded/items.json`; docs/kiln/launcher/gameart.md). Absent or undefined: this host has no item
    *  icons, and the pickers draw a neutral tile (admin/pick/icons.tsx). */
   itemIconsRoot?: () => string | undefined;
+  /** Base URL of creature portraits, laid out as Kiln's asset API (https://assets.kiln.nexus/v1/creatures/<build>/:
+   *  `<template name>@64.webp`, services/asset-api). Absent or undefined: no portraits, and the creature pickers draw
+   *  a glyph of the creature's type (beast, humanoid, undead, boss) or the neutral tile (admin/pick/icons.tsx).
+   *  Since 0.2.0-dev.31.next; a host must not rely on it with an older @kiln/admin-ui. */
+  creatureIconsRoot?: () => string | undefined;
   /** A hook: the map art's state, to probe again when the host made it. */
   useArtStatus: () => AdminArtStatus | undefined;
   /** A hook: what the Map page says while it has no map art, given the art's state (useArtStatus); undefined: the
