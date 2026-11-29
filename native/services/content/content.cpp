@@ -776,6 +776,7 @@ KilnResult KILN_CALL t_get(uint32_t kind, uint32_t id, KilnStr path, KilnContent
 KilnResult KILN_CALL t_set(KilnOwner owner, uint32_t kind, uint32_t id, KilnStr path, const KilnContentValue* v) {
     if (!v) return KILN_ERR_INVALID_ARGUMENT;
     if (KilnResult rc = common(kind)) return rc;
+    if (gate_registry(kind)) codefront::ready(owner);  // the Gate: a base that waits for a first use, prepared before the lock (NS1)
     std::lock_guard lock(store_mutex());
     Entry e;
     const Field* f = nullptr;
@@ -891,6 +892,7 @@ KilnResult KILN_CALL t_apply_json(KilnOwner owner, KilnStr text, KilnStr source,
     std::string src = str(source);
     if (src.empty()) src = owner_label(owner);
     bool ok;
+    codefront::ready(owner);  // the Gate: a base that waits for a first use, prepared before the lock (NS1)
     {
         std::lock_guard lock(store_mutex());
         // the Gate: a mod built for it applies its document's one-to-one values as its registry edits, the rest as Content code

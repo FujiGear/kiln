@@ -300,6 +300,7 @@ KilnResult KILN_CALL t_set_json(KilnOwner owner, uint32_t section, uint32_t id, 
     uint32_t n = 0;
     if (v.is_discarded()) errs.push_back("the value is not JSON (strings need quotes)");
     else {
+        if (gate_registry(section)) codefront::ready(owner);  // the Gate: a base that waits for a first use, before the lock (NS1)
         std::lock_guard lock(store_mutex());
         const GEntry* e = greg(section).get(id);
         if (!e) return KILN_ERR_NOT_FOUND;

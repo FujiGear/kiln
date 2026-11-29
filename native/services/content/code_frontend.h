@@ -36,6 +36,10 @@ bool reset(KilnOwner owner, const std::string& registry, const std::string& entr
 // old code band applies; *edits: how many became edits; *kept: the values that stay, one line each.
 void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* rest, size_t* edits, std::vector<std::string>* kept);
 
+// Before kiln.content's or kiln.gamedata's entry point takes the store's lock: when the owner's mod is built for the Gate and the
+// registry's base waits for a first use, it is prepared here, without the lock (review4 NS1). Nothing otherwise.
+void ready(KilnOwner owner);
+
 // The owner is gone (revoke_owner, an unload): its bookkeeping goes (the live change goes with the owner).
 void forget(KilnOwner owner);
 

@@ -94,6 +94,8 @@ bool set(KilnOwner owner, const std::string& mod, const std::string& registry, c
     std::string field;
     json kiln;
     if (!registry_live_content_field(registry, path, json::parse(value.dump()), &field, &kiln, why)) return false;
+    // review of G4: a base that waits for a first use is prepared before the lock (review4 NS1), never inside it
+    if (!store_locked_here()) registry_live_ensure_base();
     std::lock_guard lock(store_mutex());
     Owner& o = g_owners[owner];
     o.mod = mod;
@@ -152,6 +154,7 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
         *rest = doc;
         return;
     }
+    if (!store_locked_here()) registry_live_ensure_base();  // review of G4: before the lock (review4 NS1)
     std::lock_guard lock(store_mutex());
     Owner& o = g_owners[owner];
     o.mod = mod;
@@ -165,6 +168,11 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
         return;
     }
     *n = add.size();
+}
+
+void ready(KilnOwner owner) {
+    if (store_locked_here()) return;  // a caller inside the lock: begin prepares it there, as before
+    if (gate_owner(owner, nullptr)) registry_live_ensure_base();
 }
 
 void forget(KilnOwner owner) {

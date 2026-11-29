@@ -227,5 +227,8 @@ bool registry_live_content_field(const std::string& registry, const std::string&
                                  registry::json* kiln_value, std::string* why);
 // G4: a mod's generation as this start composes it (RegistryLive::generations; 0 before the stage handed over).
 uint8_t registry_live_generation(const std::string& mod);
+// Review of G4: the live back-end's base, prepared now when it waits for a first use (a start no registry user made eager). Call it
+// without the store's lock (review4 NS1: the first-use decode reads for seconds and must not hold it). false: no base (kiln.log).
+bool registry_live_ensure_base();
 
 }  // namespace kc

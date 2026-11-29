@@ -1641,6 +1641,56 @@ void content_front_end_for_a_gate_mod() {
     g_generations.clear();
 }
 
+// Review of G4: a Gate mod's first Content front-end write at a start whose base waits for a first use (no mod uses the registry
+// API: a data-only or front-end-only start, or no registry work at all) prepares that base without the store's lock held (review4
+// NS1: seconds of archive decode with the world thread's store users and the game's drop-table hooks waiting behind it). The
+// front-end took the lock first and the preparation ran inside it; kiln.content's own entry points held it too (codefront::ready
+// is what they call before their lock).
+void content_front_end_prepares_the_base_unlocked() {
+    world();
+    g_files.clear();
+    g_generations = {{"change", 1}};
+    int prepares = 0;
+    bool locked = false;
+    g_stage_extra = [&](RegistryLive& in) {
+        // the whole base as the first use reads it (this fixture's stage() names what its base holds after this hook)
+        const registry::stage::LiveData whole{in.base, in.old, in.result, in.ids, in.nums, {"items.maxStack", "items.rarity"}};
+        in.prepare = [whole, &prepares, &locked](registry::stage::LiveData* out, std::string*) {
+            ++prepares;
+            locked = locked || store_locked_here();
+            *out = whole;
+            return true;
+        };
+    };
+    stage({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &fake_bound_mod;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    std::string why;
+    const bool set = codefront::set(77, "change", "items", "Material_T1_Wood_Logs", "maxStackSize", 70, &why);
+    check(set && at<uint32_t>(WOOD_AT) == 70, "the Gate mod's write is its registry edit: " + std::string(set ? "set, " : "refused, ") + why + " (" +
+                                                   std::to_string(at<uint32_t>(WOOD_AT)) + ", " + std::to_string(prepares) + " prepare(s))");
+    check(prepares == 1 && !locked, "its first write prepared the base once, without the store's lock (" + std::to_string(prepares) + (locked ? ", locked)" : ")"));
+    // kiln.content's set, apply_json and kiln.gamedata's set_json call ready before they take the store's lock
+    world();
+    g_generations = {{"change", 1}};
+    prepares = 0, locked = false;
+    stage({});
+    registry_live_world_begin();
+    apply_registry_files({});
+    registry::stage::live_table(env);
+    codefront::ready(77);
+    check(prepares == 1 && !locked, "ready prepares it without the lock");
+    codefront::ready(55);  // an owner bound to no mod: nothing
+    check(prepares == 1, "once");
+    codefront::forget(77);
+    g_generations.clear();
+    g_stage_extra = {};
+}
+
 // P2: an explicit retained live change, reverted by handle, must compose over packs and never overtake code.
 void live_transactions() {
     world();
@@ -2305,6 +2355,7 @@ int main() {
         {"lazy_live_index_and_partial_base", lazy_live_index_and_partial_base},
         {"gate_definitions_binder", gate_definitions_binder},
         {"content_front_end_for_a_gate_mod", content_front_end_for_a_gate_mod},
+        {"content_front_end_prepares_the_base_unlocked", content_front_end_prepares_the_base_unlocked},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},

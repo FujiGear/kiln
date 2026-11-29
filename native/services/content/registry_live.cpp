@@ -4884,6 +4884,8 @@ bool registry_live_content_field(const std::string& registry, const std::string&
     return *why = "no Kiln field of " + registry + " is the member " + path + " one to one on this game build", false;
 }
 
+bool registry_live_ensure_base() { return ensure_live_base(); }
+
 uint8_t registry_live_generation(const std::string& mod) {
     std::lock_guard lock(store_mutex());
     if (!g.in) return 0;
