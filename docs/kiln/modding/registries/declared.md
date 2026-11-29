@@ -59,7 +59,7 @@ them.
 
 `Registries.Declared("<mod>:<name>")` gives a snapshot of the resolved values (`Get<T>(id, field)`), `WatchDeclared` calls
 your handler on your mod's tick at the stage's end and whenever the values change. Kiln.Sdk generates a typed form from your
-`registries/*.json`: `<TypeName>Registry.Current[id].Speed` (namespace `<RootNamespace>.Registries`; warning KILN040 names a
+`registries/*.json`: a class `<TypeName>Registry` (its `Current` holds the resolved values; an entry by id has one property per field, `cost.fuel` is `CostFuel`; namespace `<RootNamespace>.Registries`; warning KILN040 names a
 file it has no typed form for). Native: `kiln.registry.declared` `resolved_json`, `read`, `subscribe`; kiln.registry's `read`
 and `select` take a declared registry's name too.
 

@@ -43,7 +43,7 @@ HINTS = "managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs"
 # The Gate's instance registries ("kind": "instance", DESIGN 2.1): their GateField<T> statics and the binders' field descriptors
 GATE_CS_DIR = "managed/services/Kiln.Gate/Generated"
 GATE_NATIVE = "native/core/src/gate_schema.g.h"
-HAND_PAGES = ("README.md", "views.md")  # pages of the registries' folder that no schema makes
+HAND_PAGES = ("README.md", "views.md", "declared.md")  # pages of the registries' folder that no schema makes (declared.md: G13)
 # A registry page ends with the hand-written part of schema/registry/<registry>.guide.md. Every guide has these sections, in this
 # order, and no other "##" section: every registry page then has the same shape (what it holds, ids and fields from the schema,
 # then these).
