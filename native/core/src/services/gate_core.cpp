@@ -749,6 +749,7 @@ struct Gate::Impl {
     bool claim_redirect(uint32_t* field, KilnGateKey* key, KilnOwner* claim_service = nullptr) {
         Claim cl;
         Kind ck;  // the claiming kind (its resolve_key reads the mapped text)
+        uint32_t ki = 0;  // its index (the fault guard marks it failed)
         {
             std::shared_lock l(kmu);
             if (claims.empty() || !key || key->kind == KILN_GATE_KEY_NONE) return false;
@@ -760,19 +761,14 @@ struct Gate::Impl {
             cl = it->second;
             Kind* tk;
             FieldInfo* tf;
-            if (!field_of(cl.field, &tk, &tf) || !tk->alive) return false;
+            // a claiming kind whose binder faulted (its key map, say) claims nothing: its keys keep their own cells
+            if (!field_of(cl.field, &tk, &tf) || !tk->alive || tk->failed) return false;
             ck.desc = tk->desc, ck.registry = tk->registry, ck.builtin_raw = tk->builtin_raw, ck.failed = tk->failed;
+            ki = tf->kind;
         }
         char text[160] = {};
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        uint32_t ki = 0;
-        {
-            std::shared_lock l(kmu);
-            Kind* tk;
-            FieldInfo* tf;
-            if (field_of(cl.field, &tk, &tf)) ki = tf->kind;
-        }
         if (!guarded(ki, [&] { rc = cl.map(cl.user, key, text, sizeof text, &len); }) || rc != KILN_OK || len >= sizeof text) return false;
         KilnGateKey out{sizeof(KilnGateKey), 0, 0, 0};
         std::string why;
@@ -1281,13 +1277,17 @@ struct Gate::Impl {
     bool target(uint32_t field_in, KilnStr ref, const KilnGateKey* key_in, uint32_t* field, KilnGateKey* key,
                 std::string* why) {
         if (field_in) {
-            std::shared_lock l(kmu);
-            Kind* k;
-            FieldInfo* f;
-            if (!field_of(field_in, &k, &f) || !k->alive) {
-                *why = "gate:unmapped: no field with handle " + std::to_string(field_in);
-                return false;
+            {
+                std::shared_lock l(kmu);
+                Kind* k;
+                FieldInfo* f;
+                if (!field_of(field_in, &k, &f) || !k->alive) {
+                    *why = "gate:unmapped: no field with handle " + std::to_string(field_in);
+                    return false;
+                }
             }
+            // the redirect takes kmu itself and calls the binders' key maps under the fault guard (whose fault path takes
+            // kmu exclusively): never under this lock (a recursive shared lock, or a self-deadlock at a map's fault)
             *field = field_in;
             *key = key_in ? *key_in : KilnGateKey{sizeof(KilnGateKey), 0, 0, 0};
             key->size = sizeof(KilnGateKey);

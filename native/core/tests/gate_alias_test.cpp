@@ -7,6 +7,8 @@
 // alias's handle with a character key is redirected like its ref. Run by test-gate-alias.sh (ASan/UBSan).
 #include "gate_test_support.h"
 
+#include <cstdlib>
+
 using namespace gt;
 using kiln::gate::Gate;
 
@@ -338,6 +340,49 @@ void test_claim() {
     g.release(a, ha, 0);
 }
 
+// a write by field handle (Kiln.Gate's GateField<T> path) whose claim's key map faults (review of G8): the handle path
+// redirected the claim while it still held the kinds' lock (shared), so the fault guard's exclusive lock (marking the
+// claiming kind failed) waited on the thread's own shared lock: the writer hung for ever (and every nested shared lock of a
+// handle write was a recursive one, a deadlock on Windows whenever a writer of the kinds waits)
+struct FaultingClaim {
+    static KilnResult KILN_CALL map(void*, const KilnGateKey*, char*, size_t, size_t*) { throw std::runtime_error("fault"); }
+};
+void test_claim_map_fault() {
+    Core core;
+    core.any_thread = true;
+    Gate g(core.env());
+    core.gate = &g;
+    const KilnOwner combat = core.make("service:kiln-combat"), players = core.make("service:kiln-players");
+    ClaimPlayers pl;
+    Creatures cr;
+    pl.cr = &cr;
+    pl.build();
+    g.register_kind(players, &pl.kind, &pl.kind_id, &pl.first);
+    cr.add(g, combat);
+    cr.spawn(1);
+    check(g.register_claim(players, ks("creatureState.stamina"), pl.first, &FaultingClaim::map, nullptr) == KILN_OK,
+          "claim fault: a claim whose key map faults");
+    const KilnOwner a = core.make("mod:a");
+    std::atomic<int> done{0};
+    std::atomic<KilnResult> rc{KILN_ERR_INTERNAL};
+    std::thread w([&] {
+        KilnGateWrite x = wr(cr.field(1), Creatures::key(1), vf(12));  // by handle, as GateField<T> writes
+        uint64_t t = 0;
+        rc = g.write(a, &x, &t);
+        done = 1;
+    });
+    for (int i = 0; i < 300 && !done; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    check(done == 1, "claim fault: a write by handle returns when the claim's key map faults (it hung: the fault guard's "
+                     "exclusive kinds lock under the handle path's own shared lock)");
+    if (!done) {  // the writer is stuck on its own lock: nothing more can run in this process
+        w.detach();
+        std::fflush(stdout);
+        std::_Exit(finish("gate_alias_test"));
+    }
+    w.join();
+    check(rc == KILN_OK && core.logged("faulted"), "claim fault: the write is taken and the claiming kind is marked failed");
+}
+
 }  // namespace
 
 int main() {
@@ -345,5 +390,6 @@ int main() {
     test_one_stack();
     test_away_and_missing();
     test_claim();
+    test_claim_map_fault();
     return finish("gate_alias_test");
 }
