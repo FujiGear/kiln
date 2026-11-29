@@ -69,11 +69,15 @@ typedef struct KilnGateRecordsApi {
     KilnResult(KILN_CALL* close)(void);
     /* what happened to the saved records of the load (adopted, parked, removed[], bundles kept) */
     KilnResult(KILN_CALL* report_json)(char* buf, size_t cap, size_t* len);
+    /* the server's session ends (a stop: Kiln.Saves' ServerStopping handler, before the mods unload; the final save comes
+     * after the unload): the Gate takes the mods' revokes from now as the session's end, not their removal, and the final
+     * save stages their records as live (review of G1b) */
+    KilnResult(KILN_CALL* session_end)(void);
 } KilnGateRecordsApi;
 
 #ifdef __cplusplus
 }
 static_assert(sizeof(void*) != 8 || sizeof(KilnGateRecordsHost) == 40, "kiln.internal.gate.records v1: KilnGateRecordsHost");
-static_assert(sizeof(void*) != 8 || sizeof(KilnGateRecordsApi) == 64, "kiln.internal.gate.records v1: KilnGateRecordsApi");
+static_assert(sizeof(void*) != 8 || sizeof(KilnGateRecordsApi) == 72, "kiln.internal.gate.records v1: KilnGateRecordsApi");
 #endif
 #endif

@@ -32,9 +32,12 @@ Registrar::Registrar(Service*) {}
 // the Gate core's seams (gate_host.h), absent: no core here (table() null), so the service keeps the null core or a test's
 namespace gate {
 const KilnGateApi* table() { return nullptr; }
+int g_session_ends = 0;
+void session_ending(uint32_t world_kind) { g_session_ends += world_kind == KILN_WORLD_SERVER; }
 void for_each_record(uint32_t, bool, const std::function<void(const Record&)>&) {}
 KilnResult persist_key(uint32_t, const KilnGateKey&, std::string*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult match_key(uint32_t, std::string_view, KilnGateKey*) { return KILN_ERR_UNAVAILABLE; }
+int32_t key_alive(uint32_t, const KilnGateKey&) { return 0; }
 uint32_t field_by_name(std::string_view, std::string_view) { return 0; }
 uint32_t field_by_lock_id(std::string_view, uint32_t) { return 0; }
 ModState mod_state(std::string_view) { return ModState::Absent; }
@@ -110,6 +113,8 @@ int main() {
     check(t->set_host(&bad) == KILN_ERR_INVALID_ARGUMENT, "set_host: a short host is refused");
     KilnGateRecordsHost host{sizeof(KilnGateRecordsHost), 0, nullptr, &c_persist, &c_match, &c_owner};
     check(t->set_host(&host) == KILN_OK, "set_host: Kiln.Saves' callbacks are taken");
+    check(t->session_end && t->session_end() == KILN_OK && kiln::gate::g_session_ends == 1,
+          "session_end: a server stop reaches the core's server world (before the mods unload)");
 
     // without the Gate core: every loaded bundle comes back unchanged
     Bundle b;

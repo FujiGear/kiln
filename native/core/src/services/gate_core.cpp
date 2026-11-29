@@ -623,6 +623,9 @@ struct Gate::Impl {
         std::atomic<uint64_t> frame_reads{0}, frame_over{0};  // the world thread's lease counters (status reads them)
         std::atomic<uint64_t> serial{0};
         std::atomic<uint64_t> seq{0};
+        // the world's session is ending (a server stop: session_ending): the mods' revokes from now are the session's end,
+        // not their removal (D11): their rows and holds wait as they are (kInfTurn) for the final save, which stages them
+        std::atomic<bool> ending{false};
         std::vector<KilnOwner> revokes;  // under vmu
         std::vector<uint64_t> finished;  // tickets this turn (notices)
         std::vector<Fin> fins;    // results to store (flush_results)
@@ -1108,7 +1111,7 @@ struct Gate::Impl {
         out->type = f.desc.type;
         out->applies = f.desc.applies ? f.desc.applies : 1;
         out->holds = (k.desc.flags & KILN_GATE_KIND_LAYERED) ? 0 : f.desc.holds;
-        out->cadence = f.desc.cadence ? f.desc.cadence : KILN_GATE_CADENCE_STEP;
+        out->cadence = f.desc.cadence ? f.desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
         out->flags = f.desc.flags | ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
@@ -1240,10 +1243,10 @@ struct Gate::Impl {
                 if (raw_key(r, &key, &why) == KILN_OK) field = raw_field;
             }
         }
-        const uint32_t wk = field ? world_index(field) : KILN_WORLD_SERVER;
+        const uint32_t wk = field ? world_index(field) : static_cast<uint32_t>(KILN_WORLD_SERVER);
         Entry e;
         e.op = Op::Write;
-        e.kind = w->kind, e.wop = w->op, e.removal = w->removal ? w->removal : KILN_GATE_REMOVAL_REVERT;
+        e.kind = w->kind, e.wop = w->op, e.removal = w->removal ? w->removal : static_cast<uint32_t>(KILN_GATE_REMOVAL_REVERT);
         e.field = field, e.flags = w->flags, e.owner = owner, e.key = key, e.value = w->value;
         e.json.assign(sv(w->json));
         e.source = src_override.empty() ? std::string(sv(w->source)) : std::string(src_override);
@@ -1469,7 +1472,7 @@ struct Gate::Impl {
                 reason = std::string("gate:no_hold: ") + f->name + " takes no " + hold_name(h->kind) + " hold";
             else if (std::string s = side_reason(*k, *f, &req); !s.empty()) reason = s;
             else {
-                const uint32_t def = f->desc.cadence ? f->desc.cadence : KILN_GATE_CADENCE_STEP;
+                const uint32_t def = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
                 const uint32_t want = h->cadence ? h->cadence : def;
                 if (want != def && want != KILN_GATE_CADENCE_STEP)
                     reason = "gate:no_hold: " + f->name + " has no such cadence (STEP, or its own)";
@@ -1531,7 +1534,7 @@ struct Gate::Impl {
         e.owner = owner;
         e.value = lo;
         e.hi = hi;
-        e.removal = h->removal ? h->removal : KILN_GATE_REMOVAL_REVERT;
+        e.removal = h->removal ? h->removal : static_cast<uint32_t>(KILN_GATE_REMOVAL_REVERT);
         e.cadence = h->cadence;
         e.flags = h->flags;
         e.handle = handle;
@@ -1586,7 +1589,7 @@ struct Gate::Impl {
         e.field = field;
         e.key = *key;
         e.key.size = sizeof(KilnGateKey);
-        e.removal = removal ? removal : KILN_GATE_REMOVAL_REVERT;
+        e.removal = removal ? removal : static_cast<uint32_t>(KILN_GATE_REMOVAL_REVERT);
         return push(world_for_field(field), std::move(e), false);
     }
 
@@ -1835,7 +1838,7 @@ struct Gate::Impl {
         b.desc = k->desc, b.kind_index = f->kind, b.local = f->index, b.type = f->desc.type, b.flags = f->desc.flags;
         b.hold_point = k->desc.hold_point, b.space = k->desc.space, b.min = f->desc.min, b.max = f->desc.max;
         b.registry_p = &k->registry, b.name_p = &f->name, b.ok = true, b.failed = k->failed, b.raw = k->builtin_raw;
-        b.holds_mask = f->desc.holds, b.cadence = f->desc.cadence ? f->desc.cadence : KILN_GATE_CADENCE_STEP;
+        b.holds_mask = f->desc.holds, b.cadence = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
         return b;
     }
     // a cell's text ref, made only when something prints it (a refusal's reason, a report row)
@@ -3040,12 +3043,14 @@ struct Gate::Impl {
                     h->orphan = true;
                     h->deadline = deadline_for(W, h->mod);
                     ++W.orphans;
+                    if (h->deadline == kInfTurn) ++W.waiting;
                 }
             for (OwnerRow& r : c.rows)
                 if (set.count(r.owner) && !r.orphan && (r.kind == KILN_GATE_ONCE || r.kind == kRowList)) {
                     r.orphan = true;
                     r.deadline = deadline_for(W, r.mod);
                     ++W.orphans;
+                    if (r.deadline == kInfTurn) ++W.waiting;
                 }
         }
         for (RawRow& r : W.raw)
@@ -3058,6 +3063,7 @@ struct Gate::Impl {
                     r.orphan = true;
                     r.deadline = deadline_for(W, r.mod);
                     ++W.orphans;
+                    if (r.deadline == kInfTurn) ++W.waiting;
                 }
             }
     }
@@ -3067,6 +3073,7 @@ struct Gate::Impl {
         return it == owners.end() ? std::string() : it->second.mod;
     }
     uint64_t deadline_for(World& W, const std::string& mod) {
+        if (W.ending.load()) return kInfTurn;  // the session ends: kept as they are for the final save, never removed now
         {
             std::lock_guard l(omu);
             if (reloading.count(mod)) return kReloadTurn;
@@ -3498,7 +3505,7 @@ KilnResult Gate::txn_commit(KilnOwner owner, uint64_t txn, uint64_t* ticket) {
         t = std::move(it->second);
         impl_->txns.erase(it);
     }
-    const uint32_t wk = t.writes.empty() ? KILN_WORLD_SERVER : impl_->world_index(t.writes.front().field);
+    const uint32_t wk = t.writes.empty() ? static_cast<uint32_t>(KILN_WORLD_SERVER) : impl_->world_index(t.writes.front().field);
     Impl::Entry e;
     e.op = Impl::Op::Txn;
     e.owner = owner;
@@ -3641,7 +3648,7 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
         if (!impl_->have_raw) return KILN_ERR_UNAVAILABLE;
         rb = impl_->raw;
     }
-    const uint32_t cls = rb.classify ? rb.classify(rb.user, a, len) : KILN_GATE_RAW_UNKNOWN;
+    const uint32_t cls = rb.classify ? rb.classify(rb.user, a, len) : static_cast<uint32_t>(KILN_GATE_RAW_UNKNOWN);
     if (cls == KILN_GATE_RAW_UNMAPPED || cls == KILN_GATE_RAW_UNKNOWN) return KILN_ERR_UNAVAILABLE;  // gate:raw_unsafe
     // counted against the owner's frame budget (world: the caller's world thread, else the server's)
     uint32_t wk = KILN_WORLD_SERVER;
@@ -4295,6 +4302,7 @@ void Gate::turn(uint32_t world_kind, uint64_t step) { impl_->turn(world_kind, st
 void Gate::world_started(uint32_t world_kind, uint64_t session) {
     if (world_kind >= KILN_WORLD_KINDS) return;
     Impl::World& W = impl_->worlds[world_kind];
+    W.ending.store(false);
     std::lock_guard tl(W.tmx);
     W.session = session;
 }
@@ -4344,6 +4352,12 @@ void Gate::world_stopping(uint32_t world_kind) {
     }
     for (KilnHandle h : handles) impl_->forget_handle(h);
     W.serial.fetch_add(1);
+}
+void Gate::session_ending(uint32_t world_kind) {
+    if (world_kind >= KILN_WORLD_KINDS) return;
+    if (!impl_->worlds[world_kind].ending.exchange(true))
+        impl_->log(KILN_LOG_INFO, "gate: the session ends (the server stops): the mods' unload keeps their live values and holds "
+                                  "for the final save; a mod uninstalled before the next start is removed at that load");
 }
 void Gate::owner_revoked(KilnOwner owner) { impl_->owner_revoked(owner); }
 
@@ -4422,6 +4436,13 @@ KilnResult Gate::match_key(uint32_t field, std::string_view persisted, KilnGateK
     if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.match_key(b.desc.user, KilnStr{persisted.data(), persisted.size()}, out); }))
         return KILN_ERR_INTERNAL;
     return rc;
+}
+int32_t Gate::key_alive(uint32_t field, const KilnGateKey& key) {
+    const Impl::Bind b = impl_->bind_of(field);
+    if (!b.ok || b.failed) return 0;
+    KilnGateKey k = key;
+    k.size = sizeof(KilnGateKey);
+    return impl_->alive(b, k) == 1 ? 1 : 0;
 }
 uint32_t Gate::field_by_name(std::string_view registry, std::string_view field) {
     std::shared_lock l(impl_->kmu);

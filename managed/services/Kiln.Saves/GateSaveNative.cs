@@ -43,6 +43,7 @@ internal sealed unsafe class GateSaveNative : GateRecords.ICore
         public delegate* unmanaged[Cdecl]<int> Pump;
         public delegate* unmanaged[Cdecl]<int> Close;
         public delegate* unmanaged[Cdecl]<byte*, nuint, nuint*, int> Report;
+        public delegate* unmanaged[Cdecl]<int> SessionEnd;
     }
 
     private readonly Api* _t;
@@ -210,6 +211,12 @@ internal sealed unsafe class GateSaveNative : GateRecords.ICore
     }
 
     public void Pump() => _t->Pump();
+
+    public void SessionEnding()
+    {
+        var rc = _t->SessionEnd();
+        if (rc != Ok) SavesRuntime.Log(LogLevel.Warn, $"Kiln.Saves: the Gate was not told the session ends (error {rc}); the mods' unload may revert their live values before the final save");
+    }
 
     public void Close() => _t->Close();
 

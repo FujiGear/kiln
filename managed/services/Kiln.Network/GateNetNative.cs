@@ -22,6 +22,10 @@ internal interface IGateNetNative
     IReadOnlyList<(uint Kind, ulong A, ulong B)> ViewKeys(out ulong serial);
     string? ViewNext(uint peer, IReadOnlyList<(uint Kind, ulong A, ulong B)> interest, int budget, bool reset);
     void ViewForget(uint peer);
+    /// <summary>Why a client may not ask the server for <paramref name="reference"/> at all (gate:client_owned: a field of
+    /// a client-owned kind), before the server's mods see the request; null when it may (also a ref the Gate does not
+    /// resolve: the mods and the core's write decide).</summary>
+    string? Refusal(string reference);
 }
 
 internal sealed unsafe class GateNetNative : IGateNetNative
@@ -45,6 +49,7 @@ internal sealed unsafe class GateNetNative : IGateNetNative
         public delegate* unmanaged[Cdecl]<ulong*, byte*, nuint, nuint*, int> ViewKeys;
         public delegate* unmanaged[Cdecl]<uint, NativeStr, uint, uint, byte*, nuint, nuint*, int> ViewNext;
         public delegate* unmanaged[Cdecl]<uint, int> ViewForget;
+        public delegate* unmanaged[Cdecl]<NativeStr, byte*, nuint, int> Check;
     }
 
     // kiln.saves (kiln_saves.h): its v1 members, stage_progress, and gate_table (appended in 0.2.0-dev.32)
@@ -187,6 +192,17 @@ internal sealed unsafe class GateNetNative : IGateNetNative
     }
 
     public void ViewForget(uint peer) => _t->ViewForget(peer);
+
+    public string? Refusal(string reference)
+    {
+        var bytes = Encoding.UTF8.GetBytes(reference);
+        var w = stackalloc byte[160];
+        int rc;
+        fixed (byte* p = bytes) rc = _t->Check(new NativeStr { Ptr = p, Len = (nuint)bytes.Length }, w, 160);
+        if (rc == Ok) return null;
+        var why = Why(w);
+        return why.Length > 0 ? why : null;
+    }
 }
 
 /// <summary>The JSON forms the channel's native half uses for key lists, and the members of a request a server needs

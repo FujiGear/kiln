@@ -40,7 +40,8 @@ public enum GateRequestOp
 /// <para>The client is another machine and may be hostile: <see cref="Mod"/> is what the client claims, and the request
 /// names any key it likes. <see cref="TargetsSender"/> says whether the key is the sender's own player or character, the
 /// usual condition of a safe policy ("players may change their own stamina"). Raw writes and writes applied at once
-/// never arrive here; requests over 32 a second from one client are refused before this event.</para>
+/// never arrive here; requests over 32 a second from one client, and requests for a client-owned field (camera, UI: each
+/// client's own, <c>gate:client_owned</c>), are refused before this event.</para>
 /// </remarks>
 /// <example><code>
 /// [Subscribe]

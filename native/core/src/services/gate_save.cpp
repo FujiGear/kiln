@@ -472,10 +472,13 @@ std::string Engine::since_key(const std::string& registry, uint32_t field, const
 }
 
 OwnerState Engine::owner_state(const std::string& mod) {
-    const OwnerState c = core_.owner_state(mod), h = host_.owner_state(mod);
-    if (c == OwnerState::Loaded || h == OwnerState::Loaded) return OwnerState::Loaded;
-    if (c == OwnerState::Installed || h == OwnerState::Installed) return OwnerState::Installed;
-    if (c == OwnerState::Absent || h == OwnerState::Absent) return OwnerState::Absent;
+    // Kiln.Saves' answer first: it knows each managed mod's state now (and kiln-core's native mods'), where the core's
+    // order rows say what Kiln.Host ordered before any mod loaded (every row "loaded": a mod that then failed to load is
+    // still "loaded" there). The rows count for the mods Kiln.Saves cannot tell about (review of G1b; G2's open point 1)
+    const OwnerState h = host_.owner_state(mod);
+    if (h != OwnerState::Unknown) return h;
+    const OwnerState c = core_.owner_state(mod);
+    if (c != OwnerState::Unknown) return c;
     // Neither list has it. A hosted loader's package ("emf:<mod>") or a Kiln service ("kiln.<service>") is gone only when
     // its host says so: never revert what nobody can account for. Any other id is in no list: it was uninstalled.
     if (mod.find(':') != std::string::npos || mod.rfind("kiln.", 0) == 0) return OwnerState::Installed;
@@ -536,7 +539,15 @@ bool Engine::after_match(Pending& p) {
         row(p, "parked", "its mod is installed but not loaded: set aside for the session, never reverted (Q2)");
         return true;
     }
-    // not in the order: removal per record (D11), compare-before-write against `last`
+    // not in the order: removal per record (D11), compare-before-write against `last`. Only on a key that names its thing
+    // now: a character not in game waits (never a miss) for its join, since the core drops a removal on a dead key and the
+    // mod's value would stay for good
+    if (!core_.alive(p.registry, p.rec.field, p.live)) {
+        p.state = State::Waiting;
+        p.away = true;
+        p.rec.parked = "away";
+        return true;
+    }
     switch (core_.remove(p.registry, p.rec, p.live, who, reason)) {
         case Applied::Reverted: row(p, "reverted", "its mod is not installed: the value before it came back"); return false;
         case Applied::Kept: row(p, "kept", "its mod is not installed and asked to keep the value: plain game data now"); return false;

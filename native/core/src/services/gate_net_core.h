@@ -78,6 +78,18 @@ public:
         return true;
     }
 
+    // A client-owned kind's field (G15: camera, UI, local visuals) lives in each client's own Gate: no server mod can make
+    // the server write it, so a client's request for it is refused before the mods see it (review of G1b)
+    std::string refusal(const std::string& ref) override {
+        const KilnGateApi* t = gate::table();
+        if (!t || !t->resolve) return {};
+        KilnGateField f{};
+        f.size = sizeof f;
+        if (t->resolve(KilnStr{ref.data(), ref.size()}, &f, nullptr) != KILN_OK) return {};  // the mods and the core decide
+        if (!(f.flags & KILN_GATE_F_CLIENT_OWNED) && f.side != KILN_SIDE_CLIENT) return {};
+        return "gate:client_owned: " + ref.substr(0, 96) + " lives in each client's own Gate (a client mod writes it there)";
+    }
+
     uint64_t serial() override { return gate::change_serial(world_); }
 
     void holds(std::vector<Entry>& out) override {
