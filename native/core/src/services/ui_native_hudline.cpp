@@ -36,7 +36,6 @@ namespace hl {
 
 constexpr const char* kLinesRow = "ui.hud.lines";
 constexpr const char* kBannerRow = "ui.hud.banner";
-constexpr const char* kTextMod = "kiln:notices";  // whose budget the texts take in ui.values' text store
 constexpr uint64_t kFnvBasis = 0xcbf29ce484222325ull;
 constexpr int64_t kEntryBytes = 0x58;
 constexpr uint32_t kBoth = KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER;
@@ -54,7 +53,10 @@ hudline::Queue* g_q = new hudline::Queue;  // never destroyed: the UI thread may
 std::mutex g_mu;                           // prepare
 std::atomic<uint32_t> g_ready{0};          // the kinds on now
 uint32_t g_tried = 0;                      // the kinds prepare looked at (g_mu)
-bool g_update_hooked = false, g_draw_hooked = false;
+// A site's hook: not in; in and Kiln's own (a 5-byte jump over the call: Kiln returns to the byte after it); in but left to
+// the game (kiln.hooks wrote a 14-byte jump, which covers the byte after the call too: the handler never moves rip there).
+enum Hooked : uint8_t { kNotIn = 0, kOurs, kLeft };
+Hooked g_update_hooked = kNotIn, g_draw_hooked = kNotIn;  // written under g_mu before g_ready's release
 
 struct Site {  // this thread's HUD frame between the two calls
     bool armed = false;  // the update call ran in this frame (the draw call pairs with it)
@@ -97,14 +99,23 @@ uintptr_t call_target(uintptr_t site) {
     return static_cast<uintptr_t>(static_cast<intptr_t>(site + 5) + rel);
 }
 
+// After kiln.hooks put its hook on `site`: true when the site starts with the 5-byte jump (E9; E8 = nothing written over
+// the call, the host tests' fake), so the byte after the call is still an instruction of the game's. Without memory near
+// the game kiln.hooks writes a 14-byte jump (FF 25 + an address) that covers the next instructions too.
+bool returns_past(uintptr_t site) {
+    uint8_t b = 0;
+    return env().read && env().read(&b, site, 1) && (b == 0xE9 || b == 0xE8);
+}
+
 bool load_sites(std::string* why) {
     uintptr_t update = 0, draw = 0, update_fn = 0, draw_fn = 0;
     if (!sig_symbol("ui/LootLogXpUpdateCall", &update) || !sig_symbol("ui/XpLineUpdate", &update_fn))
         return *why = "LootLogWindow's call of the game's experience line (ui/LootLogXpUpdateCall) did not resolve", false;
-    g_l.update_site = update;
-    g_l.update_fn = call_target(update);
-    if (!g_l.update_fn)
+    const uintptr_t target = call_target(update);
+    if (!target)  // the site stays unset: a later prepare for another kind looks again and cannot hook a call it lacks
         return *why = "ui/LootLogXpUpdateCall is not a call any more (another module patched it)", false;
+    g_l.update_site = update;
+    g_l.update_fn = target;
     if (g_l.update_fn != update_fn)
         logf(KILN_LOG_INFO, "ui.hud: LootLogWindow's call of XpLineUpdate leads to 0x%llx, not the game's 0x%llx (another "
                             "module redirected it): Kiln calls through it", static_cast<unsigned long long>(g_l.update_fn),
@@ -166,22 +177,30 @@ bool load_banner(std::string* why) {
 
 // ---- the game's UI thread ----
 
-// Room in the game's centre ring for one more message, read as CenterMessagePush reads it.
-bool ring_room() {
+// The game's centre ring as CenterMessagePush reads it: its UI data block (the ring's identity) and the ring's counters.
+struct Ring {
+    uintptr_t data = 0;
+    uint64_t head = 0, tail = 0;
+};
+bool read_ring(Ring* out) {
     uintptr_t app = 0, data = 0;
-    uint64_t valid = 0, head = 0, tail = 0;
+    uint64_t valid = 0;
     if (!game_read(g_l.ui_app, &app) || !game_read(app + static_cast<uintptr_t>(g_l.data), &data) || !game_read(data, &valid) ||
         !valid)
         return false;
     const uintptr_t ring = data + static_cast<uintptr_t>(g_l.ring);
-    if (!game_read(ring + static_cast<uintptr_t>(g_l.head), &head) || !game_read(ring + static_cast<uintptr_t>(g_l.tail), &tail))
-        return false;
-    return head >= tail && head - tail < static_cast<uint64_t>(g_l.capacity);
+    out->data = data;
+    return game_read(ring + static_cast<uintptr_t>(g_l.head), &out->head) &&
+           game_read(ring + static_cast<uintptr_t>(g_l.tail), &out->tail);
 }
 
-// One banner into the ring when it has room: the door-unlocked message's entry with Kiln's text.
+// The banners: those the game has popped let go of their texts; then one more into the ring when it has room (the
+// door-unlocked message's entry with Kiln's text). Called only while a banner waits or is in the ring.
 void push_banner() {
-    if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_HUDLINE_BANNER) || !ring_room()) return;
+    Ring ring;
+    if (!read_ring(&ring)) return;
+    g_q->ring_seen(ring.data, ring.head, ring.tail);
+    if (!(ring.head >= ring.tail && ring.head - ring.tail < static_cast<uint64_t>(g_l.capacity))) return;
     hudline::Row r;
     if (!g_q->next_banner(&r)) return;
     uintptr_t app = 0, cfg = 0;
@@ -197,9 +216,11 @@ void push_banner() {
     const text::GameText main{r.p, r.n, r.fnv}, second{kEmpty, 0, kFnvBasis};
     std::memcpy(e + 0x08, &main, sizeof main);
     std::memcpy(e + 0x20, &second, sizeof second);
+    // the game copies the entry into slot `head` and keeps the text's pointer until it pops it (its tail passes head)
+    g_q->in_ring(r, ring.data, ring.head);
     uint64_t rax = 0;
     if (!env().call_game || !env().call_game(g_l.push, reinterpret_cast<uintptr_t>(e), 0, &rax))
-        off(KILN_UI_HUDLINE_BANNER, "the game's centre message push faulted");
+        off(KILN_UI_HUDLINE_BANNER, "the game's centre message push faulted");  // its text stays: the ring may hold it
 }
 
 bool draw_row(const hudline::Row& r, uintptr_t cfg) {
@@ -231,9 +252,11 @@ void KILN_CALL on_update_call(KilnRegisters* r, void*) {
     s.armed = true;
     s.game = (rax & 0xFF) != 0;
     const double now = env().now_ms ? env().now_ms() : 0;
-    s.kiln = (ready & KILN_UI_HUDLINE_LINES) && g_draw_hooked && g_q->frame(now);
+    bool banners = false;
+    const bool on_screen = g_q->frame(now, &banners);
+    s.kiln = (ready & KILN_UI_HUDLINE_LINES) && g_draw_hooked == kOurs && on_screen;
     t_site = s;
-    if (ready & KILN_UI_HUDLINE_BANNER) push_banner();
+    if ((ready & KILN_UI_HUDLINE_BANNER) && banners) push_banner();
     r->rax = s.game || s.kiln ? 1 : 0;
     r->rip = g_l.update_site + 5;
 }
@@ -241,7 +264,8 @@ void KILN_CALL on_update_call(KilnRegisters* r, void*) {
 void KILN_CALL on_draw_call(KilnRegisters* r, void*) {
     const Site s = t_site;
     t_site = Site{};
-    if (!s.armed) return;  // no update call of Kiln's in this frame: the game's own call runs
+    // no update call of Kiln's in this frame, or a site Kiln cannot return past: the game's own call runs
+    if (!s.armed || g_draw_hooked != kOurs) return;
     if (s.game) {
         uint64_t rax = 0;
         if (!env().call_game || !env().call_game(g_l.draw_fn, r->rcx, 0, &rax)) {
@@ -262,7 +286,7 @@ void KILN_CALL on_draw_call(KilnRegisters* r, void*) {
             });
             if (failed) {
                 off(KILN_UI_HUDLINE_LINES, "drawing a line in the +XP column faulted");
-                g_q->clear();
+                g_q->clear_lines();
             }
         }
     }
@@ -305,21 +329,29 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiHudLineState* out) {
                     open &= ~KILN_UI_HUDLINE_BANNER;
                 }
                 // the draw call first: no frame may answer yes for Kiln's lines without Kiln's draw behind it
-                if ((open & KILN_UI_HUDLINE_LINES) && !g_draw_hooked) {
-                    if (env().hook_mid(g_l.draw_site, "ui.hudline/LootLogXpDrawCall", &on_draw_call) == KILN_OK) {
-                        g_draw_hooked = true;
-                    } else {
+                if ((open & KILN_UI_HUDLINE_LINES) && g_draw_hooked == kNotIn) {
+                    if (env().hook_mid(g_l.draw_site, "ui.hudline/LootLogXpDrawCall", &on_draw_call) == KILN_OK)
+                        g_draw_hooked = returns_past(g_l.draw_site) ? kOurs : kLeft;
+                    else
                         refuse(KILN_UI_HUDLINE_LINES, "kiln.hooks refused the hook on LootLogWindow's call of XpLineDraw");
-                        open &= ~KILN_UI_HUDLINE_LINES;
-                    }
                 }
-                if (open && !g_update_hooked) {
-                    if (env().hook_mid(g_l.update_site, "ui.hudline/LootLogXpUpdateCall", &on_update_call) == KILN_OK) {
-                        g_update_hooked = true;
-                    } else {
+                if ((open & KILN_UI_HUDLINE_LINES) && g_draw_hooked != kOurs) {
+                    if (g_draw_hooked == kLeft)
+                        refuse(KILN_UI_HUDLINE_LINES, "kiln.hooks wrote a 14-byte jump over LootLogWindow's call of XpLineDraw "
+                                                      "(no memory near the game): Kiln cannot return past the call");
+                    open &= ~KILN_UI_HUDLINE_LINES;
+                }
+                if (open && g_update_hooked == kNotIn) {
+                    if (env().hook_mid(g_l.update_site, "ui.hudline/LootLogXpUpdateCall", &on_update_call) == KILN_OK)
+                        g_update_hooked = returns_past(g_l.update_site) ? kOurs : kLeft;
+                    else
                         refuse(open, "kiln.hooks refused the hook on LootLogWindow's call of XpLineUpdate");
-                        open = 0;
-                    }
+                }
+                if (open && g_update_hooked != kOurs) {
+                    if (g_update_hooked == kLeft)
+                        refuse(open, "kiln.hooks wrote a 14-byte jump over LootLogWindow's call of XpLineUpdate (no memory "
+                                     "near the game): Kiln cannot return past the call");
+                    open = 0;
                 }
                 ok = open;
             }
@@ -345,15 +377,6 @@ KilnResult KILN_CALL prepare(uint32_t kinds, KilnUiHudLineState* out) {
     }
 }
 
-// A text's bytes as the store's permanent string view; false when the store refused it.
-bool intern_row(std::string_view s, hudline::Row* out) {
-    KilnUiTextId id = 0;
-    text::GameText t{};
-    if (text::intern(kTextMod, s, &id) != KILN_OK || !text::game_text(id, &t)) return false;
-    *out = hudline::Row{t.p, t.n, t.fnv};
-    return true;
-}
-
 bool text_ok(KilnStr t) {
     return t.ptr && t.len > 0 && t.len <= KILN_UI_HUDLINE_TEXT && text::valid_utf8(std::string_view(t.ptr, t.len));
 }
@@ -370,13 +393,8 @@ KilnResult KILN_CALL post_line(KilnStr t, uint32_t tenths) {
             if (i >= hudline::kRowsPerLine) texts.back() += ' ' + s;  // more rows than a line has: they join its last
             else texts.push_back(std::move(s));
         }
-        std::vector<hudline::Row> rows;
-        for (const auto& s : texts) {
-            hudline::Row r;
-            if (!intern_row(s, &r)) return KILN_ERR_BUFFER_TOO_SMALL;
-            rows.push_back(r);
-        }
-        return g_q->post(std::move(rows), tenths) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+        const std::vector<std::string_view> rows(texts.begin(), texts.end());
+        return g_q->post(rows, tenths) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
@@ -389,9 +407,7 @@ KilnResult KILN_CALL post_banner(KilnStr t) {
         std::replace(s.begin(), s.end(), '\n', ' ');
         if (s.find_first_not_of(' ') == std::string::npos) return KILN_ERR_INVALID_ARGUMENT;
         if (!(g_ready.load(std::memory_order_acquire) & KILN_UI_HUDLINE_BANNER)) return KILN_ERR_UNAVAILABLE;
-        hudline::Row r;
-        if (!intern_row(s, &r)) return KILN_ERR_BUFFER_TOO_SMALL;
-        return g_q->post_banner(r) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
+        return g_q->post_banner(s) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
@@ -405,16 +421,15 @@ const KilnUiHudLineApi* hudline_table() { return &hl::g_api; }
 
 void hudline_reset_for_tests() {
     std::lock_guard lk(hl::g_mu);
-    hl::g_q->clear();
     delete hl::g_q;
     hl::g_q = new hudline::Queue;
     hl::g_l = hl::Layout{};
     hl::g_ready.store(0);
     hl::g_tried = 0;
-    hl::g_update_hooked = hl::g_draw_hooked = false;
+    hl::g_update_hooked = hl::g_draw_hooked = hl::kNotIn;
     hl::t_site = hl::Site{};
 }
 
-size_t hudline_texts_for_tests() { return text::usage(hl::kTextMod).strings; }
+size_t hudline_texts_for_tests() { return hl::g_q->counts().texts; }
 
 }  // namespace kiln::uivalues
