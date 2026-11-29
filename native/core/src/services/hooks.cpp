@@ -224,8 +224,11 @@ const NativeTier* tier() { return g_tier.load(std::memory_order_acquire); }
 KilnResult KILN_CALL h_read(uintptr_t addr, void* dst, size_t n) {
     const void* caller = KILN_HOOKS_CALLER();
     if (!dst || n == 0) return KILN_ERR_INVALID_ARGUMENT;
-    if (const NativeTier* t = tier()) return t->read(caller, 0, addr, dst, n);
-    return copy_bytes(dst, addr, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    // the Native tier's back-end allocates (a module's first read makes its caller row): guarded like write (review of R1-04)
+    KILN_GUARD("read", KILN_ERR_INTERNAL, {
+        if (const NativeTier* t = tier()) return t->read(caller, 0, addr, dst, n);
+        return copy_bytes(dst, addr, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    });
 }
 
 KilnResult KILN_CALL h_write(uintptr_t addr, const void* src, size_t n) {
@@ -247,8 +250,10 @@ KilnResult KILN_CALL h_write_owned(KilnOwner owner, uintptr_t addr, const void* 
 }
 KilnResult KILN_CALL h_read_owned(KilnOwner owner, uintptr_t addr, void* dst, size_t n) {
     if (!owner || !dst || n == 0 || n > (size_t{1} << 20)) return KILN_ERR_INVALID_ARGUMENT;
-    if (const NativeTier* t = tier()) return t->read(nullptr, owner, addr, dst, n);
-    return copy_bytes(dst, addr, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    KILN_GUARD("read_owned", KILN_ERR_INTERNAL, {
+        if (const NativeTier* t = tier()) return t->read(nullptr, owner, addr, dst, n);
+        return copy_bytes(dst, addr, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
+    });
 }
 // note_owned (G5b): a write the caller already made, recorded as the owner's raw entry; without the Native tier (a test
 // build of kiln.hooks alone, a core without kiln.gate) nothing records it
@@ -257,8 +262,10 @@ KilnResult KILN_CALL h_note_owned(KilnOwner owner, uintptr_t addr, const void* b
     if (!owner || !before || !after || n == 0 || n > 4096 || removal > KILN_GATE_REMOVAL_KEEP ||
         (source.len && !source.ptr) || source.len > 256)
         return KILN_ERR_INVALID_ARGUMENT;
-    if (const NativeTier* t = tier()) return t->noted(owner, addr, before, after, n, removal, source);
-    return KILN_ERR_UNAVAILABLE;
+    KILN_GUARD("note_owned", KILN_ERR_INTERNAL, {
+        if (const NativeTier* t = tier()) return t->noted(owner, addr, before, after, n, removal, source);
+        return KILN_ERR_UNAVAILABLE;
+    });
 }
 
 code::Image code_image() {
@@ -289,8 +296,16 @@ KilnResult KILN_CALL h_patch(KilnOwner owner, uintptr_t addr, const void* bytes,
     const KilnResult rc = patch_bytes(owner, addr, bytes, n, &h, false, &original);
     if (rc == KILN_OK) {
         if (out) *out = h;
-        // recorded as the owner's raw entry (the patch landed now, as before the Gate)
-        if (const NativeTier* t = tier()) t->patched(owner, addr, original.data(), static_cast<const uint8_t*>(bytes), n, h);
+        // recorded as the owner's raw entry (the patch landed now, as before the Gate). The record allocates (its caller
+        // row, the note, the Gate queue): a failure keeps the landed patch's KILN_OK, as a write's after its bytes landed
+        // (review of R1-04: nothing escapes the C ABI)
+        if (const NativeTier* t = tier()) {
+            static std::atomic<bool> once{false};
+            guarded("patch record", once, static_cast<KilnResult>(KILN_OK), [&]() -> KilnResult {
+                t->patched(owner, addr, original.data(), static_cast<const uint8_t*>(bytes), n, h);
+                return KILN_OK;
+            });
+        }
     }
     return rc;
 }

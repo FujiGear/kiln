@@ -470,6 +470,31 @@ static void kiln_schemas(const char* dir) {
     CHECK(h.read(2, "kiln:gemSockets", "kiln:sockets", "rings.allowed", &out) == KILN_OK && out == "true", ("rings allowed: " + out).c_str());
     CHECK(h.read(2, "kiln:gemSockets", "kiln:sockets", "rings.rollChance", &out) == KILN_OK && out == "0.25", ("at least 0.25: " + out).c_str());
     CHECK(h.read(2, "kiln:gemSockets", "kiln:sockets", "armour.allowed", &out) == KILN_OK && out == "false", ("armour stays off: " + out).c_str());
+
+    // INT3b G11 9.4: a Gate mod's Gems.AllowSockets(Rings) after a stage that edited nothing of kiln:gemSockets is a live change
+    // (GemSocketRegistry.Allow's IR, ChangeDeclared); registry.json (the stage's result through the Host's overlay, report_json)
+    // shows its layer, and its revert takes it out again
+    Host live;
+    CHECK(live.declare_text(ss.str(), "kiln", "kiln:schema/registry/kiln/gemSockets.json", 0, true, builtin(), &errs), "gemSockets declares (live)");
+    const Result stage = compose(schema, base, {}, {});
+    live.take(stage, {});
+    int told = 0;
+    live.on_recomposed([&] { ++told; });
+    uint64_t handle = 0;
+    std::string rep;
+    CHECK(live.change(5, "g8-lab", R"({"ir": 1, "mod": "g8-lab", "stage": "alter", "source": "managed:g8-lab", "edits": [
+        {"registry": "kiln:gemSockets", "select": {"id": "kiln:sockets"}, "field": "rings.allowed", "op": true}]})", &handle, &rep) == KILN_OK && handle,
+          ("g8-lab's live change: " + rep).c_str());
+    CHECK(told == 1, "the report writer is told after the live change");
+    const Result shown = live.overlay(stage);
+    const auto row = shown.fields.find({"kiln:gemSockets", "kiln:sockets", "rings.allowed"});
+    CHECK(row != shown.fields.end() && row->second.chain.size() == 1 && row->second.chain[0].mod == "g8-lab" &&
+              row->second.chain[0].kind == WriterKind::Registry && row->second.result == Value::boolean(true),
+          "the overlay has g8-lab's layer of rings.allowed");
+    const std::string text = report_json(schema, shown, ReportMeta{}).dump();
+    CHECK(text.find("\"rings.allowed\"") != std::string::npos && text.find("g8-lab") != std::string::npos, "registry.json shows g8-lab's layer");
+    CHECK(live.revert(5, handle) == KILN_OK, "the mod's unload takes its change back");
+    CHECK(live.overlay(stage).fields.count({"kiln:gemSockets", "kiln:sockets", "rings.allowed"}) == 0, "and registry.json no longer shows it");
 }
 
 
