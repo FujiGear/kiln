@@ -299,7 +299,8 @@ export interface AdminHost {
    *  Launcher reads its game art's `names/names.json` (made from the user's installed game, 15 languages), Kilnwarden
    *  its asset API. Resolves to null where there are none for that language. The pages show these names first, before
    *  the server's (English, and fewer items), a mod's and a guess from the debug name (admin/pick/names.tsx). Absent:
-   *  this host has no game names. Asked once per language. */
+   *  this host has no game names. Read once per language; a language it had none for is asked again when a page next
+   *  wants it (game art made while the app runs). */
   gameNames?: (language: string) => Promise<AdminGameNames | null | undefined>;
   /** A hook: the map art's state, to probe again when the host made it. */
   useArtStatus: () => AdminArtStatus | undefined;

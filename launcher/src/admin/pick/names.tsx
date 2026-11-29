@@ -164,19 +164,25 @@ export function pickGameNames(file: unknown, language: string): GameNames | null
   return Object.keys(items).length ? { items } : null;
 }
 
-// one answer per host seam and language: the names of a language are asked for once
+// one answer per host seam and language: the names of a language are read once; a language with none (the launcher's
+// game art not made yet, a host that failed) is asked again by the next page that wants them, so art made while the
+// app runs shows its names without a restart
 let askedOf: unknown = null;
 const asked = new Map<string, Promise<GameNames | null>>();
 const known = new Map<string, GameNames | null>();
 
-/** The host's game names for a UI language (null: this host has none, or it failed). Asked once per language. */
+/** The host's game names for a UI language (null: this host has none, or it failed). Read once per language; none is
+ *  asked again on the next call. */
 export function loadGameNames(language: string): Promise<GameNames | null> {
   const seam = adminHost().gameNames;
   if (seam !== askedOf) { askedOf = seam; asked.clear(); known.clear(); }
   if (!seam) return Promise.resolve(null);
   let p = asked.get(language);
   if (!p) {
-    p = Promise.resolve().then(() => seam(language)).then((n) => (n && n.items ? n : null), () => null).then((n) => { if (askedOf === seam) known.set(language, n); return n; });
+    p = Promise.resolve().then(() => seam(language)).then((n) => (n && n.items ? n : null), () => null).then((n) => {
+      if (askedOf === seam) { known.set(language, n); if (!n) asked.delete(language); }
+      return n;
+    });
     asked.set(language, p);
   }
   return p;

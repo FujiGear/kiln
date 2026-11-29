@@ -185,9 +185,9 @@ The owner's words for them: "modern, sleek, animated, and clean", and "I hate sh
 - **Display names lead everywhere** (`pick/names.tsx`): a row, a chosen entry, a table cell, a recipe's ingredient, an
   entry's card and a toast show what players call the thing. A debug name is only the small second line, a search
   key, and the `#` raw view. Where a name comes from, best first:
-  1. the host's game names in the UI language (`AdminHost.gameNames(language)`, asked once per language: the Kiln
-     Launcher reads its own game art's `names/names.json`, every item in the game's 15 languages, by item number;
-     Kilnwarden is to give its asset API's);
+  1. the host's game names in the UI language (`AdminHost.gameNames(language)`, read once per language, asked again
+     while it has none: the Kiln Launcher reads its own game art's `names/names.json`, every item in the game's 15
+     languages, by item number; Kilnwarden is to give its asset API's);
   2. what the server says (`item_search`'s `name`, `content_search`'s and `content_entry`'s `display` since
      0.2.0-dev.31.35, `creature_catalog`'s `display`): the catalog Kiln ships, English;
   3. what a mod named its own item (`content_definitions`);

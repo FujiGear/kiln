@@ -112,3 +112,16 @@ test("the host seam: asked once per language, a failing host is no names", async
   configureAdmin({ transport: null, host: { gameNames: () => Promise.reject(new Error("offline")) } });
   expect(await loadGameNames("de")).toBeNull();
 });
+
+test("a language with no names yet is asked again: the launcher's game art made while the app runs shows its names", async () => {
+  // the Kiln Launcher before its game art is made (no names/names.json), then after: the names are there without a
+  // restart; a language that has names is still read once
+  let made = false;
+  let calls = 0;
+  configureAdmin({ transport: null, host: { gameNames: async () => { calls++; return made ? GAME : null; } } });
+  expect(await loadGameNames("en")).toBeNull();
+  made = true;
+  expect(await loadGameNames("en")).toEqual(GAME);
+  expect(await loadGameNames("en")).toEqual(GAME);
+  expect(calls).toBe(2);
+});
