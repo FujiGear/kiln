@@ -37,17 +37,31 @@ struct Ledger {
     bool empty() const { return nodes.empty(); }
     bool has(uint32_t node) const { return nodes.count(node) != 0; }
 
-    // A level of `node` was taken, with this discount (0 too: it keeps the levels in line for a later unlearn).
-    void taken(uint32_t node, uint16_t d) { nodes[node].push_back(d); }
+    static constexpr size_t kMaxRows = 16;  // no node has more levels (the game keeps a level in 3 bits)
 
-    // The top level of `node` was given back: its discount goes with it. Returns it (0 when the node had none here).
-    uint16_t given_back(uint32_t node) {
+    // A level of `node` was taken, with this discount (0 too: it keeps the levels in line for a later unlearn).
+    // `level`: the node's level now, this one included (>= 1). The rows are a row per level, lowest first, so they are
+    // fitted to the levels below it first: rows above them go (a reset or an unlearn the hooks never saw: another world,
+    // a solo game), and levels taken without the record (Kiln's own unlock, another world) get 0, the game's price. A
+    // level of 0 or less: not known, the row is appended.
+    void taken(uint32_t node, uint16_t d, int level = 0) {
+        auto& ds = nodes[node];
+        if (level >= 1) ds.resize(std::min(static_cast<size_t>(level - 1), kMaxRows - 1), 0);
+        if (ds.size() < kMaxRows) ds.push_back(d);
+    }
+
+    // `node` was unlearned. `level`: its level now (>= 0): the rows above it go, and their discounts are returned. A
+    // negative level: not known, the top row goes. 0 when the node had no rows here.
+    uint16_t given_back(uint32_t node, int level = -1) {
         auto it = nodes.find(node);
         if (it == nodes.end() || it->second.empty()) return 0;
-        const uint16_t d = it->second.back();
-        it->second.pop_back();
-        if (it->second.empty()) nodes.erase(it);
-        return d;
+        auto& ds = it->second;
+        const size_t keep = level >= 0 ? std::min(static_cast<size_t>(level), ds.size()) : ds.size() - 1;
+        uint32_t d = 0;
+        for (size_t i = keep; i < ds.size(); ++i) d += ds[i];
+        ds.resize(keep);
+        if (ds.empty()) nodes.erase(it);
+        return static_cast<uint16_t>(std::min<uint32_t>(d, 0xffff));
     }
 
     void clear() { nodes.clear(); }

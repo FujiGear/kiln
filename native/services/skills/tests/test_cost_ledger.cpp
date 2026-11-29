@@ -55,6 +55,36 @@ int main() {
     m.clear();
     check(m.empty() && m.total() == 0, "clear (a respec, the join check's reset)");
 
+    // Rows follow the node's levels (row i = level i + 1), so a record can't outgrow what is taken (review 31.33).
+    {
+        // A free 2-point node, then the tree was reset where the hooks did not see it (another world, a solo game): the
+        // record still has the row. Taking the node again free must leave one row, not two (4 points off a 2-point node).
+        Ledger r;
+        r.taken(0xa, 2, 1);
+        r.taken(0xa, 2, 1);  // level 1 again
+        check(r.nodes[0xa].size() == 1 && r.total() == 2, "a level taken again replaces its stale row (no doubling)");
+        check(r.counted([](uint32_t) { return 1; }) == 2, "and counts once");
+        // level 1 free, level 2 taken where the hooks did not see it (the game's price), level 3 free: rows 2, 0, 1
+        Ledger s;
+        s.taken(0xb, 2, 1);
+        s.taken(0xb, 1, 3);
+        check(s.nodes[0xb].size() == 3 && s.nodes[0xb][0] == 2 && s.nodes[0xb][1] == 0 && s.nodes[0xb][2] == 1,
+              "a level taken without the record counts at the game's price (0)");
+        // unlearn back to level 2: level 3's row goes (1); then a drop to 0 the hooks did not see, and an unlearn of
+        // the next level taken after it gives back nothing it did not record
+        check(s.given_back(0xb, 2) == 1 && s.nodes[0xb].size() == 2, "an unlearn gives back the rows above the node's level");
+        check(s.given_back(0xb, 0) == 2 && !s.has(0xb), "down to level 0: every row goes");
+        // an unknown level (-1 / 0) keeps the old behaviour: append, pop the top
+        Ledger u;
+        u.taken(0xc, 1, 0);
+        u.taken(0xc, 1, 0);
+        check(u.nodes[0xc].size() == 2 && u.given_back(0xc, -1) == 1 && u.nodes[0xc].size() == 1, "unknown levels: append and pop");
+        // levels past 16 are never kept
+        Ledger m16;
+        for (int lv = 1; lv <= 20; ++lv) m16.taken(0xd, 1, lv);
+        check(m16.nodes[0xd].size() == 16, "at most 16 rows per node");
+    }
+
     // the answer PointsSpent gives
     check(spent(10, 4, 0, 0) == 6, "game's sum less the record");
     check(spent(10, 4, 0, 2) == 4, "less a pending unlock's discount (the unlock check adds the node's full price)");
