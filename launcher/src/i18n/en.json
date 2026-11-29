@@ -779,6 +779,12 @@
       "stepClear": "Back to the game's value: {label}",
       "swatchCustom": "Another colour",
       "choose": "Choose…",
+      "removeRow": "Remove {value}",
+      "addRow": "Add a value",
+      "gameValue": "The game's: {value}",
+      "advancedJson": "Advanced: raw JSON",
+      "advancedPath": "Advanced: set a path by hand",
+      "badJson": "That isn't JSON.",
       "on": "On",
       "off": "Off",
       "unit": {

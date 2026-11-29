@@ -169,3 +169,7 @@
 .ka-item-cell > .k-name-id { min-width: 0; flex: 1; }
 .ka-item-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .ka-seg button:disabled { opacity: .55; cursor: not-allowed; }
+/* a list as rows (pick/fields.tsx ListRows): a value and its remove button per row, then the row that adds one */
+.ka-listrows { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ka-listrow { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.ka-listrow > .k-input { flex: 1; min-width: 0; max-width: 320px; }

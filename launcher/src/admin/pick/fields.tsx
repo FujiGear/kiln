@@ -1,0 +1,190 @@
+// Typed field editors: what a value is edited with, from its schema, instead of a text box that takes anything.
+//   - a field of the content registries (content_fields / content_entry: the game's own reflection): contentSpec;
+//   - a field of the game data (template_fields' type, or the value's own shape in gamedata_get's JSON): gameDataSpec;
+//   - TypedInput draws the control: a switch, a choice, chips, a slider (a small whole range) or a stepper with the
+//     type's range and unit, rows for a list (ListRows), and for what has no shape here the raw JSON box (advanced).
+// Pure parts (specs, parsing, flattening) are tested in unit/admin-pick-fields.test.tsx.
+import { X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useT } from "../../i18n";
+import type { ContentField } from "../types";
+import { Button, IconButton, NumberInput, Slider, TextInput, Toggle, toastError } from "../ui";
+import { Choice, FlagChips, Stepper } from "./controls";
+
+export type ValueSpec =
+  | { kind: "bool" }
+  | { kind: "enum"; options: string[] }
+  | { kind: "flags"; options: string[] }
+  | { kind: "int" | "float" | "time"; min?: number; max?: number; step?: number; unit?: string }
+  | { kind: "text" }
+  | { kind: "list"; of: "text" | "number" }
+  | { kind: "json" }
+  | { kind: "readonly" };
+
+/** The range of the game's whole-number types by name (`uint16`, `keen::sint8`); null for anything else. */
+export function intRange(type: string): { min: number; max: number } | null {
+  const m = /^(?:keen::)?(u|s)?int(8|16|32)$/i.exec(type.trim());
+  if (!m) return null;
+  const bits = Number(m[2]);
+  return m[1]?.toLowerCase() === "u" ? { min: 0, max: 2 ** bits - 1 } : { min: -(2 ** (bits - 1)), max: 2 ** (bits - 1) - 1 };
+}
+
+/** How a field of a content registry is edited (content_set takes a number, true/false, an enum's name or a flag
+ *  list). A field the server cannot set (a reference, a text id, read-only) is shown only. */
+export function contentSpec(f: ContentField): ValueSpec {
+  if (!f.writable) return { kind: "readonly" };
+  if (f.enumKind === "enum") return { kind: "enum", options: f.options ?? [] };
+  if (f.enumKind === "flags") return { kind: "flags", options: f.options ?? [] };
+  if (f.valueType === "bool") return { kind: "bool" };
+  if (f.valueType === "int") return { kind: "int", ...(intRange(f.type) ?? {}), step: 1 };
+  if (f.valueType === "float") return { kind: "float", step: 0.1 };
+  if (f.valueType === "time") return { kind: "time", min: 0, step: 0.25, unit: "s" };
+  return { kind: "text" };
+}
+
+/** A content value's text ("true", "500", "0.75s", "Hair, Beard", "Rare") as the value its editor holds. */
+export function parseContentValue(spec: ValueSpec, text: string | undefined): unknown {
+  const s = String(text ?? "");
+  switch (spec.kind) {
+    case "bool": return s === "true";
+    case "int": case "float": return s.trim() === "" ? null : Number(s);
+    case "time": return s.trim() === "" ? null : Number(s.replace(/s$/, ""));
+    case "flags": return s.split(",").map((x) => x.trim()).filter(Boolean);
+    default: return s;
+  }
+}
+
+/** An editor's value as content_set takes it (a flag list as its names joined by commas). */
+export function toContentValue(spec: ValueSpec, value: unknown): string | number | boolean {
+  if (spec.kind === "flags") return (Array.isArray(value) ? value : []).join(",");
+  if (spec.kind === "bool") return value === true;
+  if (spec.kind === "int" || spec.kind === "float" || spec.kind === "time") return Number(value);
+  return String(value ?? "");
+}
+
+/** How a game data value is edited (gamedata_set takes pack JSON): by the field's type where the game names one, else
+ *  by the value's own shape. What has no shape here (an object, a list of objects, nothing) is raw JSON. */
+export function gameDataSpec(type: string, value: unknown): ValueSpec {
+  const t = type.replace(/^keen::/, "").toLowerCase();
+  if (typeof value === "boolean" || t === "bool") return { kind: "bool" };
+  if (typeof value === "number") {
+    const range = intRange(type);
+    if (range) return { kind: "int", ...range, step: 1 };
+    if (/float|double/.test(t) || !Number.isInteger(value)) return { kind: "float", step: 0.1 };
+    return { kind: "int", step: 1 };
+  }
+  if (typeof value === "string") return { kind: "text" };
+  if (Array.isArray(value)) {
+    if (value.every((v) => typeof v === "number") && value.length) return { kind: "list", of: "number" };
+    if (value.every((v) => typeof v === "string")) return { kind: "list", of: "text" };
+  }
+  return { kind: "json" };
+}
+
+const plain = (v: unknown) => v === null || typeof v !== "object";
+
+/** An entry's JSON as rows, one per leaf; a list of plain values is one row (it is edited as rows of its own). */
+export function flattenJson(value: unknown, path = ""): { path: string; value: unknown }[] {
+  if (plain(value)) return [{ path, value }];
+  if (Array.isArray(value)) {
+    if (value.every(plain)) return [{ path, value }];
+    return value.flatMap((v, i) => flattenJson(v, `${path}[${i}]`));
+  }
+  const keys = Object.keys(value as object);
+  if (!keys.length) return [{ path, value }];
+  return keys.flatMap((k) => flattenJson((value as Record<string, unknown>)[k], path ? `${path}.${k}` : k));
+}
+
+export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** A value as an admin reads it: a list of plain values with commas, a text as it is, anything else as JSON. */
+export function showValue(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v) && v.every(plain)) return v.map(String).join(", ");
+  return JSON.stringify(v) ?? "";
+}
+
+/** A text box that keeps what is typed until Enter or leaving it (so a half-typed value is never sent). */
+function CommitText({ value, onCommit, mono, disabled, placeholder, width, "aria-label": aria }: { value: string; onCommit: (v: string) => void; mono?: boolean; disabled?: boolean; placeholder?: string; width?: number; "aria-label"?: string }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const commit = () => { if (text !== value) onCommit(text); };
+  return (
+    <TextInput aria-label={aria} mono={mono} value={text} disabled={disabled} placeholder={placeholder} spellCheck={false} style={width ? { width } : undefined}
+      onChange={(e) => setText(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } if (e.key === "Escape") setText(value); }} />
+  );
+}
+
+/** A list of plain values as rows: each with its remove button, and a row that adds one. */
+export function ListRows({ value, of, onChange, disabled, "aria-label": aria }: { value: readonly (string | number)[]; of: "text" | "number"; onChange: (v: (string | number)[]) => void; disabled?: boolean; "aria-label"?: string }) {
+  const t = useT();
+  const [draft, setDraft] = useState("");
+  const set = (i: number, v: string | number) => onChange(value.map((x, j) => (j === i ? v : x)));
+  const add = () => {
+    const s = draft.trim();
+    if (!s) return;
+    if (of === "number" && !Number.isFinite(Number(s))) return toastError({ message: t("admin.content.needNumber") });
+    onChange([...value, of === "number" ? Number(s) : s]);
+    setDraft("");
+  };
+  return (
+    <div className="ka-listrows" role="group" aria-label={aria}>
+      {value.map((v, i) => (
+        <span key={i} className="ka-listrow">
+          {of === "number"
+            ? <NumberInput aria-label={`${aria ?? ""} ${i + 1}`.trim()} value={Number(v)} disabled={disabled} onCommit={(n) => set(i, n)} style={{ width: 110 }} />
+            : <CommitText aria-label={`${aria ?? ""} ${i + 1}`.trim()} value={String(v)} disabled={disabled} mono onCommit={(s) => (s.trim() ? set(i, s.trim()) : onChange(value.filter((_, j) => j !== i)))} />}
+          <IconButton size="s" label={t("admin.pick.removeRow", { value: String(v) })} icon={<X aria-hidden />} disabled={disabled} onClick={() => onChange(value.filter((_, j) => j !== i))} />
+        </span>
+      ))}
+      <span className="ka-listrow">
+        <TextInput aria-label={t("admin.pick.addRow")} placeholder={t("admin.pick.addRow")} mono value={draft} disabled={disabled} inputMode={of === "number" ? "decimal" : undefined} spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
+        <Button size="s" disabled={disabled || !draft.trim()} onClick={add}>{t("common.add")}</Button>
+      </span>
+    </div>
+  );
+}
+
+export interface TypedInputProps {
+  spec: ValueSpec;
+  /** boolean, number (null: none), string, or a list, by the spec's kind */
+  value: unknown;
+  /** a new value: at once for a switch, a choice and chips; for a number or a text when it is entered */
+  onChange: (value: unknown) => void;
+  disabled?: boolean;
+  "aria-label"?: string;
+}
+
+/** The control for one value, by its spec. */
+export function TypedInput({ spec, value, onChange, disabled, "aria-label": aria }: TypedInputProps): ReactNode {
+  const t = useT();
+  const label = aria ?? "";
+  switch (spec.kind) {
+    case "bool":
+      return <Toggle aria-label={label} checked={value === true} disabled={disabled} onChange={onChange} label={value === true ? t("admin.pick.on") : t("admin.pick.off")} />;
+    case "enum":
+      return <Choice aria-label={label} value={typeof value === "string" ? value : ""} onChange={onChange} options={spec.options} disabled={disabled} />;
+    case "flags":
+      return <FlagChips aria-label={label} value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} options={spec.options} disabled={disabled} />;
+    case "int":
+    case "float":
+    case "time": {
+      const n = typeof value === "number" && Number.isFinite(value) ? value : null;
+      // a small whole range (a byte, a percentage) reads best as a slider; anything wider as a stepper
+      if (spec.kind === "int" && spec.min !== undefined && spec.max !== undefined && spec.max - spec.min <= 255 && n !== null)
+        return <Slider aria-label={label} value={n} min={spec.min} max={spec.max} step={spec.step ?? 1} integer disabled={disabled} onCommit={onChange} />;
+      return <Stepper label={label} value={n} integer={spec.kind === "int"} min={spec.min} max={spec.max} step={spec.step} unit={spec.unit} disabled={disabled}
+        onCommit={(v) => { if (v !== null) onChange(v); }} />;
+    }
+    case "list":
+      return <ListRows aria-label={label} value={Array.isArray(value) ? (value as (string | number)[]) : []} of={spec.of} onChange={onChange} disabled={disabled} />;
+    case "json":
+      return <CommitText aria-label={label} mono value={JSON.stringify(value) ?? ""} disabled={disabled} width={260}
+        onCommit={(s) => { try { onChange(JSON.parse(s)); } catch { toastError({ message: t("admin.pick.badJson") }); } }} />;
+    case "readonly":
+      return <span className="k-mono k-muted">{showValue(value)}</span>;
+    default:
+      return <CommitText aria-label={label} value={String(value ?? "")} disabled={disabled} width={200} onCommit={onChange} />;
+  }
+}
