@@ -47,7 +47,7 @@ namespace DocSnippets.docs_modding_registries_README_3
     {
         public async Task Run()
         {
-#line 416 "docs/kiln/modding/registries/README.md"
+#line 417 "docs/kiln/modding/registries/README.md"
 if (!Kiln.Registry.Registries.Available) return;                              // kiln.registry.live: the host's back-end
 var change = Kiln.Registry.Registries.Change(stage =>
     stage.Items["game:material_t1_wood_logs"].MaxStack = 500);
@@ -63,7 +63,7 @@ if (!reverted.Ok) Log.Warn(reverted.Reason ?? "registry revert not applied");
 namespace DocSnippets.docs_modding_registries_README_4
 {
     public sealed class Settings { public int Level { get; set; } = 1; }
-#line 506 "docs/kiln/modding/registries/README.md"
+#line 507 "docs/kiln/modding/registries/README.md"
 [RegistryEntryPoints(RegistryEntryPoint.WorldLoad)]
 public sealed class Leveler : Mod
 {
