@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (rules.flight: character flight)
 // kiln.rules' character flight (feature rules.flight; docs/re/creative-mode-146.md Part 4; docs/kiln/services/rules.md):
 // the character itself flies, in the game's BuildingFlying locomotion state (11), the building spark's. Three hooks, in
 // the server world and in the player's prediction (the same rules and the same replicated input on both sides):

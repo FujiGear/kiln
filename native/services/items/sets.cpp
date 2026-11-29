@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (equipment sets: a player's equipment slots in one transaction)
 // kiln.items v6: equipment sets, the service's side (sets.h). This part: the component layouts through kiln.types, the
 // Pre reader (GetComponent), the snapshot store's lifetime and the table functions set_capture, set_release_snapshot
 // and set_status. The executor inside kiln_items_equip is setexec.cpp.

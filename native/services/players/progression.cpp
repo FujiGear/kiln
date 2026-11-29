@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (level, experience, skill points and nodes; submit is a front-end that tells the Gate)
 // kiln.progression: level, experience, skill tree and skill points of the players in game (kiln_progression.h;
 // evidence docs/re/progression.md, symbols sigdb/symbols/server.d/progression.json).
 //

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder itemState (gem sockets of an item entity; the forge actions stay kiln.gemcraft's, see the lane report)
 // kiln.gemcraft (gem wave G3): a Shroud Forge's four gem actions from code, and the players' own forge actions before
 // (held for one step, cancelable) and after (what changed, what was paid). docs/re/gems-forge.md, ABI
 // native/core/abi/services/kiln_gemcraft.h, logic without game memory in gems_logic.h (host test gems_test.cpp).

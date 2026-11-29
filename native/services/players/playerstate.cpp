@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (what a player is doing, read from the game's components)
 // kiln.playerstate inside kiln-players.dll (kiln_playerstate.h): what a player is doing, read from the game's components.
 //
 //  - A "source" is one field of a component plus the game enum that names its bits or values. Both come from the game's

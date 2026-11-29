@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (player storage: a holder's slots parked and restored by kiln.items)
 // Player storage: native-only capture hooks; persistence pumps at captures-done and quiescent Post housekeeping.
 #include "storage.h"
 #include "../characters/kiln_characters.h"

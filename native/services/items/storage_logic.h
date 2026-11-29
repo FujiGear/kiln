@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (player storage's bounded state, without game memory)
 // Player storage's bounded, engine-independent state and KPS1 encoding. All callers serialize Model access.
 #pragma once
 #include "services/kiln_items_storage.h"

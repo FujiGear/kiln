@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder itemState (gear options at creation: behaviour hooks of the game's item creation)
 // kiln.items: gear options at creation (KILN_ITEMS_UNLOCK, KILN_ITEMS_GEM_SLOT; docs/re/items.md section 10,
 // docs/re/creative-mode-146.md Part 3 section 2). createPide builds a list of component overrides
 // {u32 component hash; void* data; u64 size} and spawns the item's pide template with it. A mid hook right before it

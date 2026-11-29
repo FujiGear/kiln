@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (who is in game: the character key's entity)
 // kiln.players: who is on the server (native/core/abi/services/kiln_players.h; evidence docs/re/players.md).
 //
 //  - A hook on the engine's RegisterSingleton (runs only while worlds are set up) captures the server world and the

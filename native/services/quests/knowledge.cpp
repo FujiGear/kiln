@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (knowledge; grant / revoke are front-ends that tell the Gate)
 // kiln.knowledge v1 (kiln_knowledge.h; usage docs/kiln/services/knowledge.md, evidence docs/re/quests.md and
 // docs/re/creatures.md section 7, symbols sigdb/symbols/{server,client}.d/quests.json).
 //

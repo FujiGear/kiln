@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (rules.*: per-player rules; set / set_by tell the Gate)
 // kiln.rules: per-player rules applied where the game decides them (native/core/abi/services/kiln_rules.h,
 // docs/re/rules.md). The managed Kiln.Rules works out each player's rules from every mod's rule sets and pushes them
 // here; the hooks below only read snapshots of them.
