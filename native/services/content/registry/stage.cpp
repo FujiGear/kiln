@@ -2442,7 +2442,9 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     std::lock_guard lk(d.mu);
     if (first_use) d.lazy_source = std::move(first_use);
     if (!first_use_error.empty() && d.lazy_error.empty()) d.lazy_error = first_use_error;
-    d.data_only = data_only;  // its first use composes its inputs again over the whole base (it has no old boot document)
+    // its first use composes its inputs again over the whole base; review of G4: so does a front-end-only start's whose candidates
+    // include a mod built for the Gate's documents (take_document_edits made their edits its inputs over the part it read)
+    d.data_only = data_only || (fronts_only && !doc_batches.empty());
     d.meta.migrated = std::move(migrated);
     for (replay::Outcome& row : d.replay_rows)  // the fields an old boot document's value keeps, as it kept the package's own
         if (const auto k = d.replay_kept_old.find(replay::mod_id_of(row.who)); row.state == "replayed" && k != d.replay_kept_old.end() && k->second)

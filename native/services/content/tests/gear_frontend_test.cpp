@@ -1070,6 +1070,64 @@ void gate_documents(const std::string& dir) {
     }
     std::printf("gear-frontend: boot documents of mods built for the Gate as their registry edits (%d checks so far)\n", checks);
 }
+
+// Review of G4: a start whose only registry work is a boot document of a mod built for the Gate (it rides with the candidates, so
+// the start is a front-end-only one: what the candidates need is read, the whole base waits for a first use) has that document's
+// edits as its mod's input. Its first live use (a registry view, a pack reload, a generation-1 mod's ContentEntry.Set) prepares the
+// whole base and composes those edits again over it, as a data-only start's first use does; it was refused ("the initial registry
+// base failed; a restart is required"), so every later live change of the start failed.
+void gate_document_first_use(const std::string& dir) {
+    lists_types();
+    const Game g;
+    const Lists l;
+    TreeView view;
+    view.types["keen::BalancingTable"].push_back(kBalance);
+    view.values[kBalance] = lists_tree(g, l);
+    view.types["keen::GameSettingsPresetsResource"].push_back(kPresets);
+    view.values[kPresets] = presets_tree(4.0f, 2.0f);
+    Files files;
+    {  // the build's id table, as in front_only_start
+        stage::Runner first(env_of(&view, &files, dir));
+        first.run({});
+        first.finish({});
+    }
+    view.listed.clear();
+    stage::Env e = env_of(&view, &files, dir);
+    e.prepare_live = true;
+    stage::Runner r(std::move(e));
+    stage::LiveHandoff live;
+    r.set_live([&](const stage::LiveHandoff& h) { live = h; });
+    boothook::OldDoc mul = doc_on(kBalance, "keen::BalancingTable", {{"playerLevelCap", {{"mul", 2}}}}, "gearmod", "cap");
+    mul.generation = 1;
+    const std::vector<boothook::OldDoc> docs = {mul};
+    const std::vector<stage::BootResource> boot = r.run([&](model::Model& m) { return boothook::old_writes(docs, m, nullptr); }, {{mul.res, mul.type}},
+                                                        {{"gearmod/cap", "keen::BalancingTable"}});
+    const stage::BootResource* rb = nullptr;
+    for (const auto& b : boot)
+        if (std::memcmp(&b.key, &mul.res, sizeof mul.res) == 0) rb = &b;
+    check(rb && rb->edits == std::vector<std::string>{"gearmod/cap"}, "the document is its mod's registry edits");
+    std::vector<uint8_t> copy = lists_bytes(g, l);
+    std::vector<stage::BootOutcome> out;
+    std::vector<std::string> notes;
+    if (rb) boothook::write(rb->key, rb->type, &copy, *rb, &out, &notes);
+    uint32_t cap = 0;
+    std::memcpy(&cap, copy.data() + 76, 4);
+    check(cap == 100, "the boot back-end wrote the mod's x2: 100 (" + std::to_string(cap) + ")");
+    r.finish(out, {});
+    check(bool(live.prepare), "the whole base waits for a first use");
+    stage::LiveData data;
+    std::string why;
+    const bool prepared = live.prepare(&data, &why);
+    check(prepared, "a first use prepares the whole base: " + why);
+    const auto f = data.result.fields.find({"balance", "game:balance", "levelCap"});
+    bool row = false;
+    if (f != data.result.fields.end())
+        for (const auto& c : f->second.chain) row = row || (c.kind == WriterKind::Registry && c.mod == "gearmod" && c.generation == 1 && c.source == "boot:cap");
+    check(f != data.result.fields.end() && f->second.result.as_double() == 100 && row,
+          "over the whole base: the document's x2 again, the mod's generation-1 row: " + (f == data.result.fields.end() ? std::string("no field") : f->second.result.to_json().dump()));
+    std::printf("gear-frontend: a Gate document's start: its first use composes the document's edits over the whole base (%d checks so far)\n", checks);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1094,6 +1152,18 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "FAIL %s\n", e.what());
         return 1;
     }
+    // review of G4: each case on its own, so one red does not hide the next
+    int failed = 0;
+    for (const auto& [name, fn] : std::vector<std::pair<const char*, void (*)(const std::string&)>>{
+             {"gate_document_first_use", gate_document_first_use}}) {
+        try {
+            fn(argv[1]);
+        } catch (const std::exception& e) {
+            ++failed;
+            std::fprintf(stderr, "FAIL %s: %s\n", name, e.what());
+        }
+    }
+    if (failed) return 1;
     std::printf("gear-frontend: %d checks, 0 failures\n", checks);
     return 0;
 }
