@@ -43,7 +43,7 @@ uint32_t do_spawn(Mod* m, EmfWorld* w, const uint8_t guid[16], double x, double 
     req.tag = kstr("emf");
     req.origin = kstr(origin);
     KilnEntity e = 0;
-    const KilnResult rc = S.spawn->spawn(&req, &e);
+    const KilnResult rc = spawn_as(m, &req, &e);  // G5b: under the package's emf:<mod> owner
     if (rc != KILN_OK) {
         refuse(m, fn, rc == KILN_ERR_NOT_FOUND ? "unknown template" : rc == KILN_ERR_UNAVAILABLE ? "the world is not running yet"
                                                                                                    : "the engine refused (kiln.log)");

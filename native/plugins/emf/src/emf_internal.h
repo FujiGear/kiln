@@ -214,6 +214,23 @@ struct ContextScope {
     }
 };
 
+// ---------------------------------------------------------------------------------------------- owned calls ----
+// G5b: the calls kiln-emf makes for a mod go to the services' owner-taking members with the mod's sub-owner "emf:<mod>"
+// (the Gate's records then name the package: kiln.spawn spawn_by/destroy_by, kiln.combat attribute_add_by, kiln.build
+// break_box_by); a core without them, or no mod, takes the old member (counted under the service, as before the Gate).
+// Same call, same point, same results.
+inline KilnOwner owner_for(const Mod* m) { return m && m->owner ? m->owner : 0; }
+inline KilnResult spawn_as(const Mod* m, const KilnSpawnRequest* req, KilnEntity* out) {
+    if (owner_for(m) && S.spawn->header.size >= offsetof(KilnSpawnApi, spawn_by) + sizeof(void*) && S.spawn->spawn_by)
+        return S.spawn->spawn_by(owner_for(m), req, out);
+    return S.spawn->spawn(req, out);
+}
+inline KilnResult destroy_as(const Mod* m, KilnEntity e) {
+    if (owner_for(m) && S.spawn->header.size >= offsetof(KilnSpawnApi, destroy_by) + sizeof(void*) && S.spawn->destroy_by)
+        return S.spawn->destroy_by(owner_for(m), e);
+    return S.spawn->destroy(e);
+}
+
 // ---------------------------------------------------------------------------------------------- logging ---------
 void logf(int level, const char* fmt, ...);                       // kiln-emf's own lines
 void mod_log(const Mod* m, int level, std::string_view text);     // a line under the mod's owner
@@ -254,6 +271,7 @@ void dispatch_after_step(EmfWorld* w, uint8_t kind);  // run_on_world, events, c
 void dispatch_server_pre();                            // saves events, world-setting writes, timers, commands.txt
 void install_ticks();
 void diff_on_ready();  // api_core.cpp: switches the diff attribution on when kiln.hooks has note_owned (G5b)
+void settings_bounds_on_ready();  // settings_bounds.cpp: the EMF packages' widened settings bounds as their layers (G5b)
 
 // ---------------------------------------------------------------------------------------------- the table -------
 const EmfApi* api_table();

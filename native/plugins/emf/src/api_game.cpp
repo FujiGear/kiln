@@ -243,7 +243,7 @@ bool api_destroy(EmfWorld* w, uint32_t entity) {
     }
     if (!in_server_cb(w) || !t_ctx.world_cb) return refuse(m, "destroy", "server world only, inside a world callback"), false;
     if (entity <= 1023) return refuse(m, "destroy", "players (1..1023) are never destroyed"), false;
-    return S.spawn->destroy(entity) == KILN_OK;
+    return destroy_as(m, entity) == KILN_OK;  // G5b: under the package's emf:<mod> owner
 }
 
 uint32_t api_give_item(EmfWorld* w, uint32_t player, uint32_t item, uint32_t count) {
@@ -644,6 +644,10 @@ uint64_t g_ws_revision = UINT64_MAX;
 std::vector<WsChange> g_ws_queue;
 std::vector<std::unique_ptr<WsWatch>> g_ws_watches;
 std::map<std::string, double> g_ws_persist;  // kept for the current slot: key -> EMF value
+// G5b: which package kept each value ("" when a file of an older kiln-emf did not say): the slot's file writes it after the
+// value as "@<mod id>", and the replay after a load writes the value under that package's emf:<mod> owner again, so the Gate's
+// journal and the widened settings bound (kiln.settings) stay the package's
+std::map<std::string, std::string> g_ws_persist_mod;
 uint16_t g_ws_persist_slot = 0;
 uint64_t g_ws_persist_gen = 0;  // bumped at each world load: a slot's file read that arrives late is for an older load
 
@@ -815,7 +819,10 @@ void save_persist_locked() {
         {
             std::lock_guard lock(g_ws_mutex);
             slot = g_ws_persist_slot;
-            for (const auto& [k, v] : g_ws_persist) text += k + "=" + format("%.10g", v) + "\n";
+            for (const auto& [k, v] : g_ws_persist) {
+                const auto by = g_ws_persist_mod.find(k);
+                text += k + "=" + format("%.10g", v) + (by != g_ws_persist_mod.end() && !by->second.empty() ? "@" + by->second : std::string()) + "\n";
+            }
         }
         if (!slot) return;
         const auto file = P.config / L"emf" / L"world_settings" / to_wide(ws_file(slot));
@@ -866,10 +873,10 @@ void apply_ws_queue() {
             }
             if (c.persist) {
                 std::lock_guard lock(g_ws_mutex);
-                if (c.index == UINT32_MAX) g_ws_persist.clear();
+                if (c.index == UINT32_MAX) g_ws_persist.clear(), g_ws_persist_mod.clear();
                 else
                     for (const auto& e : g_ws)
-                        if (e.index == c.index) g_ws_persist.erase(e.key);
+                        if (e.index == c.index) g_ws_persist.erase(e.key), g_ws_persist_mod.erase(e.key);
                 save_persist_locked();
             }
             continue;
@@ -897,6 +904,7 @@ void apply_ws_queue() {
         if (c.persist) {
             std::lock_guard lock(g_ws_mutex);
             g_ws_persist[key] = c.value;
+            g_ws_persist_mod[key] = c.mod ? c.mod->id : std::string();
             save_persist_locked();
         }
     }
@@ -912,6 +920,7 @@ void persisted_settings_after_load(uint16_t slot) {
         std::lock_guard lock(g_ws_mutex);
         g_ws_persist_slot = slot;
         g_ws_persist.clear();
+        g_ws_persist_mod.clear();
         gen = ++g_ws_persist_gen;
     }
     if (!slot) return;
@@ -919,6 +928,7 @@ void persisted_settings_after_load(uint16_t slot) {
         std::string text;
         if (!read_file(P.config / L"emf" / L"world_settings" / to_wide(ws_file(slot)), &text)) return;
         std::map<std::string, double> kept;
+        std::map<std::string, std::string> kept_by;
         {
             std::lock_guard lock(g_ws_mutex);
             if (gen != g_ws_persist_gen) return;  // another world loaded meanwhile
@@ -933,13 +943,27 @@ void persisted_settings_after_load(uint16_t slot) {
                 if (eq == std::string::npos) continue;
                 char* end = nullptr;
                 const double v = std::strtod(line.c_str() + eq + 1, &end);
-                if (g_ws_persist.try_emplace(line.substr(0, eq), v).second) kept[line.substr(0, eq)] = v;
+                // "@<mod id>" after the value (G5b): the package that kept it; a line without one: kiln-emf's own
+                std::string by;
+                if (end && *end == '@') {
+                    by.assign(end + 1);
+                    while (!by.empty() && (by.back() == '\r' || by.back() == ' ')) by.pop_back();
+                    if (!valid_mod_id(by)) by.clear();
+                }
+                const std::string key = line.substr(0, eq);
+                if (g_ws_persist.try_emplace(key, v).second) kept[key] = v, kept_by[key] = by, g_ws_persist_mod[key] = by;
             }
         }
         for (const auto& [k, v] : kept) {
-            logf(KILN_LOG_INFO, "world setting %s = %g kept for slot 0x%04x: applying it", k.c_str(), v, slot);
+            Mod* by = nullptr;
+            if (const std::string& id = kept_by[k]; !id.empty()) {
+                std::lock_guard mods(g_mods_mutex);
+                by = find_mod(id);
+            }
+            logf(KILN_LOG_INFO, "world setting %s = %g kept for slot 0x%04x%s%s: applying it", k.c_str(), v, slot, by ? " by " : "",
+                 by ? by->id.c_str() : "");
             std::lock_guard lock(g_ws_mutex);
-            if (const WsEntry* e = ws_find_locked(k)) g_ws_queue.push_back({e->index, false, v, false, nullptr});
+            if (const WsEntry* e = ws_find_locked(k)) g_ws_queue.push_back({e->index, false, v, false, by});
             else logf(KILN_LOG_WARN, "kept world setting %s: unknown setting, skipped", k.c_str());
         }
     });

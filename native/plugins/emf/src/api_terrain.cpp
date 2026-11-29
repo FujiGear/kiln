@@ -279,7 +279,11 @@ void terrain_server_pre() {
                 // sphere (or a replacement session); completed sphere counts are retained without replay.
                 if (world_ended(expected)) { d.result.status = EMF_BREAK_CANCELLED; break; }
                 KilnBuildBreakResult result{}; result.size = sizeof result;
-                const auto rc = S.build->break_box(&r, &result);
+                // G5b: under the package's emf:<mod> owner (kiln.build break_box_by: the same break, the Gate's terrain
+                // action record names the package); an older kiln.build: break_box as before
+                const KilnOwner by = owner_for(d.request.mod);
+                const bool owned = by && has_build(offsetof(KilnBuildApi, break_box_by) + sizeof(void*)) && S.build->break_box_by;
+                const auto rc = owned ? S.build->break_box_by(by, &r, &result) : S.build->break_box(&r, &result);
                 // EMF's unreadable/unloaded sphere and a kernel that did no work are successful no-ops.
                 // This is safe only before any damage mutator/writer ran; never hide a possibly partial edit.
                 if (rc != KILN_OK && result.refusal == KILN_BUILD_BLOCK_NOT_LOADED &&

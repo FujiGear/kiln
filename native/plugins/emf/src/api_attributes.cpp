@@ -42,7 +42,11 @@ bool add_now(Mod* m, uint32_t entity, uint32_t attr, int32_t delta) {
     }
     v = KilnAttributeValue{};
     v.size = sizeof v;
-    const KilnResult rc = S.combat->attribute_add(entity, attr, delta, &v);
+    // G5b: with the package's sub-owner the Gate's creatureState journals it under emf:<mod> (same write, same results)
+    const bool by = owner_for(m) && S.combat->header.size >= offsetof(KilnCombatApi, attribute_add_by) + sizeof(void*) &&
+                    S.combat->attribute_add_by;
+    const KilnResult rc = by ? S.combat->attribute_add_by(owner_for(m), entity, attr, delta, &v)
+                             : S.combat->attribute_add(entity, attr, delta, &v);
     switch (rc) {
         case KILN_OK: return true;
         case KILN_ERR_INVALID_ARGUMENT:

@@ -276,6 +276,7 @@ void KILN_CALL on_ready(void*) {
     commands_on_ready();  // before the mods: on_chat in emf_mod_load needs to know whether chat lines arrive
     discover_mods();
     diff_on_ready();  // EMF mods' in-place component writes attributed by diff (G5b), before any callback runs
+    settings_bounds_on_ready();  // the packages' widened settings bounds as their difficulty layers, before the stage (G5b)
     load_mods(table);
 
     size_t loaded = 0;

@@ -5,6 +5,9 @@ kiln_plugin(emf
     src/plugin.cpp
     src/mods.cpp
     src/settings.cpp
+    src/settings_bounds.cpp
+    # kiln.settings' store of the widened bounds (G5b: the EMF packages' layers): pure, no Windows
+    "${CMAKE_SOURCE_DIR}/services/settings/bounds.cpp"
     src/api_core.cpp
     src/api_game.cpp
     src/api_spawn.cpp

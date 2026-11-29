@@ -11,9 +11,12 @@
 // write_memory copies into private heap pages only (template data, item definitions), never code or image data.
 #include <intrin.h>
 
+#include <algorithm>
 #include <fstream>
 #include <map>
+#include <vector>
 
+#include "../../compat/gate_owner.h"
 #include "emf_internal.h"
 #include "kiln_hook.hpp"
 #include "safetyhook.hpp"
@@ -315,6 +318,12 @@ bool api_hook_pattern(const char* name, const EmfPattern* p, void* detour, void*
 }
 
 // ---------------------------------------------------------------------------------------------- memory --------
+constexpr uint64_t kNotedMax = 64 * 1024;  // bytes of one write_memory call recorded in kiln.gate (16 raw rows)
+const KilnHooksApi* note_hooks() {
+    static const KilnHooksApi* h = kcompat::gate::hooks_with_note(g_api);
+    return h;
+}
+
 bool api_write_memory(void* dst, const void* src, uint64_t n) {
     Mod* m = caller_mod(_ReturnAddress());
     if (!dst || !src || n == 0 || n > (64ull << 20)) return refuse(m, "write_memory", "bad arguments"), false;
@@ -328,6 +337,10 @@ bool api_write_memory(void* dst, const void* src, uint64_t n) {
             return refuse(m, "write_memory", "only private data pages (template data, item definitions) are written"), false;
         a = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
     }
+    // G5b: the bytes before, for the Gate's raw entry of the mod (its first 64 KiB; past that the write stays best effort)
+    const size_t noted = static_cast<size_t>(std::min<uint64_t>(n, kNotedMax));
+    std::vector<uint8_t> before(noted);
+    const bool have_before = noted && seh_copy(before.data(), dst, noted);
     for (uintptr_t a = lo; a < hi;) {
         MEMORY_BASIC_INFORMATION mbi{};
         VirtualQuery(reinterpret_cast<void*>(a), &mbi, sizeof mbi);
@@ -341,6 +354,12 @@ bool api_write_memory(void* dst, const void* src, uint64_t n) {
         if (!ok) return refuse(m, "write_memory", "the copy faulted"), false;
         a = end;
     }
+    // the write landed exactly as before; kiln.gate names it the package's (emf:<mod>), journals the bytes before and
+    // after, and puts them back with compare-before-write when the package goes (kiln.hooks note_owned)
+    if (m && have_before && !kcompat::gate::note_write(note_hooks(), m->owner, lo, before.data(), src, noted,
+                                                       KILN_GATE_REMOVAL_REVERT, "emf write_memory"))
+        m->diff_unrecorded.fetch_add(1, std::memory_order_relaxed);
+    if (m && n > kNotedMax) m->diff_over.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
 
