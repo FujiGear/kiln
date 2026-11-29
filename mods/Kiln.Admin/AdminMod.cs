@@ -45,6 +45,7 @@ public sealed class AdminMod : Mod
         Ops.RegisterCreaturesSafe(_bridge, Log);
         Ops.RegisterGameDataSafe(_bridge, Log);
         Ops.RegisterBuildSafe(_bridge, Log);
+        Ops.RegisterAltars(_bridge, Log);
         Ops.RegisterProgressionSafe(_bridge, Log);
         Ops.RegisterKnowledgeSafe(_bridge, Log);
         Ops.RegisterQuestsSafe(_bridge, Log);

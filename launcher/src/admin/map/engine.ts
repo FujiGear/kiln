@@ -1,12 +1,14 @@
 // The admin map's Leaflet side, built on the Enshrouded Interactive Map by Nicolas Ferreira (MIT;
 // licenses/Enshrouded-Interactive-Map-LICENSE.txt): the base tiles and the WebGL relief, marker
 // categories and place names, the item/creature finder, and the live overlays (players gliding between pushes,
-// waypoints, graves, protection zones, enemies near players, a route line). The React page (AdminMapPage) owns the
+// waypoints, graves, protection zones and a new zone's draft with its radius handle, Flame Altars and their build zones,
+// enemies near players, a route line). The React page (AdminMapPage) owns the
 // side panel and the menus; the engine calls back with what was clicked.
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { AdminPlayer, AdminPos } from "../../api/admin";
 import { formatLocale, t as tr } from "../../i18n";
+import { draggedRadius, type AltarShape } from "./altars";
 import { GameMapLayer, Height, WORLD } from "./gamemap";
 
 const NATIVE = 5;
@@ -110,7 +112,8 @@ export type MenuTarget =
   | { kind: "player"; entity: number }
   | { kind: "waypoint"; name: string; pos: AdminPos }
   | { kind: "grave"; key: string; name: string | null; pos: AdminPos; at: number }
-  | { kind: "zone"; name: string };
+  | { kind: "zone"; name: string }
+  | { kind: "altar"; entity: number };
 
 export interface EngineCallbacks {
   menu: (t: MenuTarget, point: { x: number; y: number }) => void;
@@ -120,6 +123,8 @@ export interface EngineCallbacks {
   view: (v: { x: number; z: number; zoom: number }) => void;
   stopFollow: () => void;
   error: (message: string) => void;
+  /** a zone draft's radius handle was dragged to this radius (whole metres) */
+  draftRadius?: (radius: number) => void;
 }
 
 export const KIND_COLOR: Record<FinderKind, string> = { spawns: "#e0533a", gather: "#f2c14e", ore: "#5fd3c4", chests: "#f2c14e" };
@@ -250,6 +255,12 @@ export class MapEngine {
   private live: L.LayerGroup;
   private enemyLayer: L.LayerGroup;
   private zoneLayer: L.LayerGroup;
+  private altarLayer: L.LayerGroup;
+  private draftLayer: L.LayerGroup;
+  private draftCircle: L.Circle | null = null;
+  private draftHandle: L.Marker | null = null;
+  private draftAt: Spot | null = null;
+  private draftDragging = false;
   private worldLayer: L.LayerGroup;
   private players = new Map<number, PlayerMk>();
   private raf = 0;
@@ -294,7 +305,9 @@ export class MapEngine {
     map.getPane("live")!.style.zIndex = "650";
     this.decor = L.svg({ pane: "decor" });
     this.icons = L.canvas({ padding: 0.3, tolerance: 2 });
+    this.altarLayer = L.layerGroup().addTo(map);
     this.zoneLayer = L.layerGroup().addTo(map);
+    this.draftLayer = L.layerGroup().addTo(map);
     this.worldLayer = L.layerGroup().addTo(map);
     this.live = L.layerGroup().addTo(map);
     this.enemyLayer = L.layerGroup().addTo(map);
@@ -671,7 +684,7 @@ export class MapEngine {
   }
 
   /** Kiln protection zones: dashed circles with their name, under the live markers; click one to edit. */
-  setZones(zones: ZoneShape[], draft?: { pos: Spot; radius: number } | null) {
+  setZones(zones: ZoneShape[]) {
     this.zoneLayer.clearLayers();
     for (const z of zones) {
       if (!z.pos) continue;
@@ -685,7 +698,61 @@ export class MapEngine {
       label.on("click", open);
       label.on("contextmenu", open);
     }
-    if (draft) L.circle(this.toLL(draft.pos.x, draft.pos.z), { radius: draft.radius / 2 ** NATIVE, color: "#f9c74f", weight: 2, dashArray: "2 4", fillColor: "#f9c74f", fillOpacity: 0.1, pane: "decor", renderer: this.decor, interactive: false }).addTo(this.zoneLayer);
+  }
+
+  /** A zone being made or resized (the map's zone form): its circle, and a handle on its west edge (clear of the menu,
+   *  which opens right of the spot) that sizes it when dragged: cb.draftRadius gets each new radius. The circle and handle
+   *  stay while only the radius changes, so a drag in progress is never rebuilt under the pointer. */
+  setDraft(draft: { pos: Spot; radius: number } | null) {
+    if (!draft) {
+      this.draftLayer.clearLayers();
+      this.draftCircle = this.draftHandle = this.draftAt = null;
+      this.draftDragging = false;
+      return;
+    }
+    const at = { x: draft.pos.x, z: draft.pos.z };
+    const edge = (r: number) => this.toLL(at.x - r, at.z);
+    if (this.draftCircle && this.draftHandle && this.draftAt && this.draftAt.x === at.x && this.draftAt.z === at.z) {
+      this.draftCircle.setRadius(draft.radius / 2 ** NATIVE);
+      if (!this.draftDragging) this.draftHandle.setLatLng(edge(draft.radius));
+      return;
+    }
+    this.draftLayer.clearLayers();
+    this.draftAt = at;
+    const circle = (this.draftCircle = L.circle(this.toLL(at.x, at.z), { radius: draft.radius / 2 ** NATIVE, color: "#f9c74f", weight: 2, dashArray: "2 4", fillColor: "#f9c74f", fillOpacity: 0.1, pane: "decor", renderer: this.decor, interactive: false }).addTo(this.draftLayer));
+    const handle = (this.draftHandle = L.marker(edge(draft.radius), {
+      pane: "live", zIndexOffset: 9500, keyboard: false, draggable: true, autoPan: false, bubblingMouseEvents: false,
+      icon: L.divIcon({ className: "ka-zone-handle", iconSize: [16, 16], iconAnchor: [8, 8] }),
+    }).bindTooltip(() => esc(tr("admin.map.dragRadius")), { direction: "left", offset: [-10, 0], className: "ka-tip" }).addTo(this.draftLayer));
+    handle.on("dragstart", () => { this.draftDragging = true; });
+    handle.on("drag", () => {
+      const r = draggedRadius(at, this.fromLL(handle.getLatLng()));
+      circle.setRadius(r / 2 ** NATIVE);
+      this.cb.draftRadius?.(r);
+    });
+    handle.on("dragend", () => { this.draftDragging = false; handle.setLatLng(edge(circle.getRadius() * 2 ** NATIVE)); });
+    handle.on("click contextmenu", (e) => this.stop(e));
+  }
+
+  /** Flame Altars (altars_list): each altar's build zone as a box under the zones, and the altar as a flame with its
+   *  name; abandoned ones in grey. Hover for its level and zone, click for its menu. */
+  setAltars(list: AltarShape[]) {
+    this.altarLayer.clearLayers();
+    for (const a of list) {
+      if (a.hx > 0 && a.hz > 0)
+        L.rectangle(L.latLngBounds(this.toLL(a.cx - a.hx, a.cz - a.hz), this.toLL(a.cx + a.hx, a.cz + a.hz)), {
+          color: a.abandoned ? "#94857a" : "#7cc6ff", weight: 1.5, dashArray: a.abandoned ? "3 5" : undefined, fillColor: a.abandoned ? "#94857a" : "#7cc6ff",
+          fillOpacity: 0.06, pane: "decor", renderer: this.decor, interactive: false,
+        }).addTo(this.altarLayer);
+      const mk = L.marker(this.toLL(a.x, a.z), {
+        pane: "live", zIndexOffset: 6000, keyboard: false,
+        icon: L.divIcon({ className: "ka-altar" + (a.abandoned ? " off" : ""), iconSize: [20, 20], iconAnchor: [10, 12],
+          html: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3-1-3 0-6 0-8z" /></svg><span>${esc(a.title)}</span>` }),
+      }).bindTooltip(() => tip(a.title, esc(a.sub), a.more.map((l) => `<em>${esc(l)}</em>`).join("")), { direction: "top", offset: [0, -12], className: "ka-tip" }).addTo(this.altarLayer);
+      const open = (e: L.LeafletMouseEvent) => { this.stop(e); this.cb.menu({ kind: "altar", entity: a.entity }, this.point(e)); };
+      mk.on("click", open);
+      mk.on("contextmenu", open);
+    }
   }
 
   setEnemies(list: { entity: number; pos: AdminPos; name?: string; label?: string }[]) {
