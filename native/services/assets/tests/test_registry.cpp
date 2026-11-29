@@ -82,6 +82,16 @@ int main() {
         check(b && b->form == reg::Id::Blob && b->size == 85000 && b->h0 == 0x0a0b0c0d && b->h2 == 0xa0b0c0d0, "a blob id names the hash");
         const auto f = reg::parse_id("retex-a:file/retex/Sword.png", &why);
         check(f && f->form == reg::Id::File && f->ns == "retex-a" && f->name == "retex/sword.png", "a file of the mod's assets folder");
+        // INT3: the kinds with a capital (impactProgram, uiImage) parse as written (the id text is read lower case)
+        const auto ip = reg::parse_id("game:impactProgram/22222222-3333-4444-5555-666666666666", &why);
+        check(ip && ip->form == reg::Id::Resource && ip->kind == "impactProgram" && ip->type == 0xd4922d88u,
+              "game:impactProgram/<guid>: a resource of keen::ImpactProgram (" + why + ")");
+        const auto pr = reg::parse_id("my-mod:impactProgram/code/22222222-3333-4444-5555-666666666666", &why);
+        check(pr && pr->form == reg::Id::Ref && pr->kind == "impactProgram" &&
+                  reg::canonical(*pr) == "f:my-mod:impactProgram/code/22222222-3333-4444-5555-666666666666",
+              "<mod>:impactProgram/<name>: a reference (" + why + ")");
+        const auto ui = reg::parse_id("my-mod:uiImage/menu.icon", &why);
+        check(ui && ui->form == reg::Id::Ref && ui->kind == "uiImage", "<mod>:uiImage/<name>: a reference (" + why + ")");
     }
 
     std::puts("-- 2: before the game's resources are up: layers are pending");

@@ -188,6 +188,8 @@ std::optional<Id> parse_id(const std::string& text_in, std::string* why) {
         return id;
     }
     uint32_t type = 0;
+    for (const KindOf& k : kKinds)  // INT3: the text is read lower case; a kind keeps its own spelling (impactProgram, uiImage)
+        if (lower(k.kind) == kind) kind = k.kind;
     if (kind.rfind("resource.", 0) == 0) {
         if (!hex32(kind.substr(9), &type)) return w = "a resource id is <namespace>:resource.<type hex>/<id>", std::nullopt;
         kind = "resource";
