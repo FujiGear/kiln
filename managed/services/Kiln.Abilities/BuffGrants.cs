@@ -89,16 +89,28 @@ public sealed class BuffGrant
     /// <summary>This grant gets <paramref name="duration"/> from now, with no gap (as <see cref="Abilities.RenewBuff"/>): the
     /// buff's end becomes the latest end of the shares. A grant that has ended is not renewed (the task faults with an
     /// <see cref="InvalidOperationException"/>: grant again). The task gives the short-lived impact entity when Kiln had to
-    /// write the buff, <see cref="EntityId.None"/> when a later share already covers it.</summary>
+    /// write the buff, <see cref="EntityId.None"/> when a later share already covers it. Off the tick thread the task faults
+    /// with an <see cref="InvalidOperationException"/> and nothing changes.</summary>
     [TickThreadOnly]
-    public Task<EntityId> Renew(TimeSpan duration) => _ledger.Renew(this, duration);
+    public Task<EntityId> Renew(TimeSpan duration)
+    {
+        try { _ledger.AssertTickThread(); }
+        catch (InvalidOperationException e) { return Task.FromException<EntityId>(e); }
+        return _ledger.Renew(this, duration);
+    }
 
     /// <summary>Ends this grant. The buff goes only when no other share is left (another grant of any mod, or the buff the
     /// game or a plain ApplyBuff gave); otherwise its end becomes the latest one left. Ok when nothing of this grant is left
     /// on the target (also for a grant that had ended already); not Ok only when the game's removal did not run (the
-    /// reason says why). Removing twice is harmless.</summary>
+    /// reason says why). Removing twice is harmless. Off the tick thread the task faults with an
+    /// <see cref="InvalidOperationException"/> and nothing changes.</summary>
     [TickThreadOnly]
-    public Task<BuffRemoveResult> Remove() => _ledger.Remove(this);
+    public Task<BuffRemoveResult> Remove()
+    {
+        try { _ledger.AssertTickThread(); }
+        catch (InvalidOperationException e) { return Task.FromException<BuffRemoveResult>(e); }
+        return _ledger.Remove(this);
+    }
 
     /// <summary>"buff 0x… on …, mod …".</summary>
     public override string ToString() => $"buff grant 0x{BuffId:x8} on {Target} ({Owner?.Id ?? "kiln"})";
@@ -110,6 +122,11 @@ internal sealed class BuffGrants
     /// <summary>How far apart two ends may be and still be the same end (buff times are read a step late; steps are 41 ms
     /// on a dedicated server).</summary>
     internal const long ToleranceMs = 1000;
+
+    /// <summary>How much earlier than the shares' latest end the game's end may read and still need no write: the end is read
+    /// a step late (41 ms on a dedicated server), so a few steps, never the second of <see cref="ToleranceMs"/> (the buff
+    /// would end up to a second before the grant, and a short grant renewed often would have a gap).</summary>
+    internal const long ShortMs = 250;
 
     /// <summary>How long after Kiln wrote the buff its absence is not yet read as "taken off" (the impact applies it a step
     /// or two later).</summary>
@@ -139,11 +156,10 @@ internal sealed class BuffGrants
 
     // ---- reads ----
 
-    internal bool IsActive(BuffGrant g)
-    {
-        Sync();
-        return !g.Ended && g.Session == _session && g.EndMs > _game.NowMs;
-    }
+    internal void AssertTickThread() => _game.AssertTickThread();
+
+    // A read only (Active, Remaining): it changes nothing, so a read in the wrong place cannot touch the ledger
+    internal bool IsActive(BuffGrant g) => !g.Ended && g.Session == _game.Session && g.EndMs > _game.NowMs;
 
     internal TimeSpan RemainingOf(BuffGrant g) =>
         IsActive(g) ? TimeSpan.FromMilliseconds(g.EndMs - _game.NowMs) : TimeSpan.Zero;
@@ -188,6 +204,7 @@ internal sealed class BuffGrants
     internal async Task<EntityId> Renew(BuffGrant g, TimeSpan duration)
     {
         if (Refusal(g.Target, g.BuffId, duration) is { } bad) throw bad;
+        Sync();
         if (!IsActive(g)) throw new InvalidOperationException($"{g}: the grant has ended; grant the buff again");
         var key = (g.Target, g.BuffId);
         var s = _shares[key];
@@ -270,7 +287,7 @@ internal sealed class BuffGrants
     {
         var want = Wanted(s, now);
         if (want <= now || want == Forever) return Task.FromResult(EntityId.None);
-        if (game is { } end && (end == Forever || Math.Abs(end - want) <= ToleranceMs)) return Task.FromResult(EntityId.None);
+        if (game is { } end && (end == Forever || (end >= want - ShortMs && end <= want + ToleranceMs))) return Task.FromResult(EntityId.None);
         // a foreign end above every share is in Wanted already: a write never cuts it short
         return Write(s, key.Target, key.Id, want - now, now, source);
     }
