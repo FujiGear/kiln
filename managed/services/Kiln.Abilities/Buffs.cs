@@ -158,7 +158,25 @@ public static partial class Abilities
 
         internal Task<EntityId> Renew(EntityId target, uint buffId, TimeSpan duration, EntityId source)
         {
-            return Task.FromResult(EntityId.None);  // red first
+            if (buffId == 0) return Task.FromException<EntityId>(new ArgumentException("buff id 0 names no buff", nameof(buffId)));
+            if (target.IsNone) return Task.FromException<EntityId>(new ArgumentException("no target", nameof(target)));
+            if (!(duration > TimeSpan.Zero && duration <= MaxRenewal))
+                return Task.FromException<EntityId>(new ArgumentOutOfRangeException(nameof(duration), duration,
+                    $"a renewal gives a buff more than 0 and at most {MaxRenewal.TotalDays:0} days"));
+            try
+            {
+                // The game's applyBuffCore (S 0x15e130, 26430253) for a buff the entity has in that slot reads the buff
+                // type's applyType (+5): ResetTime sets the buff entity's end to now + its lifetime (0x15e6af: [+8] =
+                // now + [+0]), not to the new duration; Replace and ReplaceAtEnd destroy it and make a new one of the new
+                // duration in the same call. So the lifetime goes first, and the game's own renewal does the rest.
+                var buff = FindBuff(target, buffId);
+                if (!buff.IsNone) SetLifeTime(buff, duration.Ticks * 100);
+                return Apply(target, buffId, duration, source);
+            }
+            catch (Exception e)
+            {
+                return Task.FromException<EntityId>(e);
+            }
         }
     }
 
