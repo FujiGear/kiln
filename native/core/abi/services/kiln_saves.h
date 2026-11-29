@@ -169,6 +169,14 @@ typedef struct KilnSavesApi {
      * does not wait again until the writer has caught up. Numbers are serial (compared by difference; skip 0 when they
      * wrap). Any thread. */
     KilnResult(KILN_CALL* stage_progress)(uint64_t issued, uint64_t done);
+    /* Appended (0.2.0-dev.32, the Gate; check header.size). Kiln's managed services' own, like set_pump: one of the
+     * core's two Kiln-internal tables of the Gate, by name: "kiln.internal.gate.records" (the Gate's instance records
+     * saved with the world in the scope gate/<registry>, for Kiln.Saves; native/core/src/services/gate_save_abi.h) and
+     * "kiln.internal.gate.net" (the channel kiln:gate, for Kiln.Network; gate_net_abi.h). No ABI promise behind the
+     * pointer: Kiln-internal, checked with its layout_size. The managed host's KilnApi resolves no kiln.internal.* name;
+     * kiln.saves, a Kiln service of the same build, can, and hands these two over (no other name). NULL: another name, no
+     * such table in this core, or its version is below min_version. Any thread. Plugins: not for you. */
+    const void*(KILN_CALL* gate_table)(KilnStr name, uint32_t min_version);
 } KilnSavesApi;
 
 #ifdef __cplusplus

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder net (the lab loopback peers: dedicated lab servers only, never a public one; DESIGN 8.1 G1b)
 #include "lab.h"
 
 #include <winsock2.h>

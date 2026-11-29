@@ -17,6 +17,8 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kiln.Network.Tests" />
+    <!-- G1b: Kiln.Saves gives kiln:gate its entity positions and characters (GateNet.Identity) -->
+    <InternalsVisibleTo Include="Kiln.Saves" />
     <InternalsVisibleTo Include="Kiln.Content" />
     <InternalsVisibleTo Include="Kiln.Ui" />
     <InternalsVisibleTo Include="NetTest" />

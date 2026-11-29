@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: MIT
+// Host test of G1b on the REAL Gate core (src/services/gate_core.cpp, G1a): the saved records' engine through its adapter
+// (gate_save_core.h) and the multiplayer table through its adapter (gate_net_core.h, gate_net_service.cpp), with
+// gate_host.h's functions routed to a real Gate as gate_service.cpp does, a fake creature binder (G1a's test support)
+// and a stand-in for Kiln.Saves' keys.
+//  - a save: a loaded mod's hold and an uninstalled mod's once write are staged as format 1 records;
+//  - a restart: the hold is re-armed in the core and holds the field again, the uninstalled mod's value is reverted at
+//    the next turn (compare-before-write), a failed mod's record is set aside, never applied (Q2), and the core's report
+//    says so;
+//  - the server: an accepted request is applied under the accepting mod's owner; the holds become view entries;
+//  - a client: a write of a server-owned field goes to the outbox (a kiln:gate request), its answer completes the
+//    ticket in the core; a server's view reaches the client's journal.
+// Run by test-gate-save.sh (ASan/UBSan).
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "gate_test_support.h"
+#include "nlohmann/json.hpp"
+#include "../src/services/gate_save.cpp"
+#include "../src/services/gate_net.cpp"
+#include "../src/services/gate_net_service.cpp"
+#include "../src/services/gate_save_core.h"
+
+namespace kiln {
+namespace svc {
+Registrar::Registrar(Service*) {}
+}  // namespace svc
+}  // namespace kiln
+
+namespace {
+kiln::gate::Gate* g_real = nullptr;
+KilnResult KILN_CALL t_result(uint64_t t, KilnGateResult* out) { return g_real->result(t, out); }
+KilnResult KILN_CALL t_owner_info(KilnOwner o, KilnGateOwnerInfo* out) { return g_real->owner_info(o, out); }
+KilnGateApi g_api{};
+KilnGateInternalApi g_internal{};
+}  // namespace
+
+// gate_host.h over the real Gate (what gate_service.cpp does in kiln-core)
+namespace kiln::gate {
+const KilnGateApi* table() { return g_real ? &g_api : nullptr; }
+const KilnGateInternalApi* table_internal() { return g_real ? &g_internal : nullptr; }
+void for_each_record(uint32_t w, bool saved_only, const std::function<void(const Record&)>& fn) { g_real->for_each_record(w, saved_only, fn); }
+KilnResult persist_key(uint32_t f, const KilnGateKey& k, std::string* out) { return g_real->persist_key(f, k, out); }
+KilnResult match_key(uint32_t f, std::string_view p, KilnGateKey* out) { return g_real->match_key(f, p, out); }
+uint32_t field_by_name(std::string_view r, std::string_view f) { return g_real->field_by_name(r, f); }
+uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_real->field_by_lock_id(r, id); }
+ModState mod_state(std::string_view mod) { return g_real->mod_state(mod); }
+KilnResult restore(const Record& r, std::string* why) { return g_real->restore(r, why); }
+KilnResult remove_absent(const Record& r) { return g_real->remove_absent(r); }
+void report_unmatched(std::string_view r, std::string_view k, std::string_view m, std::string_view why) { g_real->report_unmatched(r, k, m, why); }
+void set_request_sink(RequestSink fn, void* user) { g_real->set_request_sink(fn, user); }
+void complete_request(uint64_t t, const KilnGateResult& r) { g_real->complete_request(t, r); }
+KilnResult apply_request(KilnOwner a, const KilnGateWrite& w, std::string_view src, uint64_t* t) { return g_real->apply_request(a, w, src, t); }
+uint64_t change_serial(uint32_t w) { return g_real->change_serial(w); }
+void set_view(uint32_t f, const KilnGateKey& k, const std::vector<HoldView>& h) { g_real->set_view(f, k, h); }
+}  // namespace kiln::gate
+
+namespace {
+using namespace gt;
+namespace gs = kiln::gate_save;
+
+// Kiln.Saves' keys, standing in: a creature is "t:wolf@<id>" (its place, matched back to the same id after the restart)
+struct Keys final : gs::Host {
+    bool persist(const std::string&, const gs::Key& live, std::string& text) override {
+        if (live.kind != KILN_GATE_KEY_ENTITY) return false;
+        text = "t:wolf@" + std::to_string(live.a);
+        return true;
+    }
+    gs::Match match(const std::string&, const std::string& text, gs::Key& live, std::string&) override {
+        unsigned long long a = 0;
+        if (std::sscanf(text.c_str(), "t:wolf@%llu", &a) != 1) return gs::Match::NoMatcher;
+        live = gs::Key{KILN_GATE_KEY_ENTITY, a, 1};
+        return gs::Match::Matched;
+    }
+    gs::OwnerState owner_state(const std::string&) override { return gs::OwnerState::Unknown; }  // the core's order rows decide here
+};
+
+// a world: the core, its Gate and the creature binder with ids.lock ids on its fields (health 1, stamina 7)
+struct World {
+    Core core;
+    std::unique_ptr<kiln::gate::Gate> g;
+    Creatures cr;
+    KilnOwner svc = 0;
+    uint64_t step = 0;
+    explicit World(uint32_t side = KILN_SIDE_SERVER) {
+        core.side = side;
+        if (side == KILN_SIDE_CLIENT) {  // a joined client: its own world only (a hosting one writes the server's itself)
+            core.worlds[KILN_WORLD_SERVER] = false;
+            core.worlds[KILN_WORLD_CLIENT] = true;
+        }
+        core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
+        g = std::make_unique<kiln::gate::Gate>(core.env());
+        core.gate = g.get();
+        g_real = g.get();
+        svc = core.make("service:kiln-combat");
+        cr.build();
+        cr.descs[0].lock_id = 1;
+        cr.descs[1].lock_id = 7;
+        g->register_kind(svc, &cr.kind, &cr.kind_id, &cr.first);
+        for (uint64_t i = 1; i <= 8; ++i) cr.spawn(i);
+    }
+    void turn() { g->turn(KILN_WORLD_SERVER, ++step); }
+};
+}  // namespace
+
+int main() {
+    g_api.header = {sizeof g_api, KILN_GATE_VERSION};
+    g_api.result = &t_result;
+    g_internal.header = {sizeof g_internal, KILN_GATE_INTERNAL_VERSION};
+    g_internal.owner_info = &t_owner_info;
+
+    // ---- a save ----
+    std::vector<std::pair<std::string, std::string>> staged;
+    {
+        World w;
+        w.g->set_mod_order(ks(R"([{"mod":"keep","gate":1,"state":"loaded"},{"mod":"gone","gate":1,"state":"loaded"}])"));
+        const KilnOwner keep = w.core.make("mod:keep"), gone = w.core.make("mod:gone");
+        KilnGateHold h = hd(w.cr.field(1), Creatures::key(1), KILN_GATE_MIN, vf(80));
+        KilnHandle hh = 0;
+        check(w.g->hold(keep, &h, &hh, nullptr) == KILN_OK, "core: keep holds stamina >= 80 on creature 1");
+        KilnGateWrite wr1 = wr(w.cr.field(0), Creatures::key(2), vi(222));
+        uint64_t t = 0;
+        check(w.g->write(gone, &wr1, &t) == KILN_OK, "core: gone writes health 222 on creature 2 once");
+        w.turn();
+        check(w.cr.get(1).stamina == 80 && w.cr.get(2).health == 222, "core: both applied at the turn");
+        gs::HostCore hc;
+        Keys keys;
+        gs::Engine e(hc, keys);
+        e.set_kiln("test");
+        staged = e.stage(3011, 0);
+        const gs::Bundle b = staged.empty() ? gs::Bundle{} : gs::decode(staged[0].second).bundle;
+        bool hold = false, once = false;
+        for (const gs::Record& r : b.records) {
+            hold |= r.kind == gs::Kind::Hold && r.owner == "keep" && r.key == "t:wolf@1" && r.field == 7 && r.name == "stamina" &&
+                    r.hold == gs::kHoldMin && r.lo.f == 80 && r.base.f == 50;
+            once |= r.kind == gs::Kind::Once && r.owner == "gone" && r.key == "t:wolf@2" && r.field == 1 && r.last.i == 222 && r.base.i == 100;
+        }
+        check(staged.size() == 1 && staged[0].first == "creatureState" && hold && once,
+              "save: the core's hold and once rows staged as format 1 records (Kiln.Saves' keys, ids.lock ids, bounds, base, last)");
+    }
+
+    // ---- a restart: keep is loaded, gone is not installed, broken failed to load ----
+    {
+        World w;
+        w.g->set_mod_order(ks(R"([{"mod":"keep","gate":1,"state":"loaded"},{"mod":"broken","gate":1,"state":"failed"}])"));
+        {
+            std::lock_guard l(w.cr.mu);
+            w.cr.ents[2].health = 222;  // the game's save kept gone's value
+        }
+        gs::Bundle extra = gs::decode(staged[0].second).bundle;
+        for (gs::Record& r : extra.records)
+            if (r.owner == "keep") {
+                r.owner = "broken";
+                r.key = "t:wolf@3";
+            }
+        std::vector<gs::Record> only_broken;
+        for (gs::Record& r : extra.records)
+            if (r.owner == "broken") only_broken.push_back(r);
+        extra.records = only_broken;
+        gs::HostCore hc;
+        Keys keys;
+        gs::Engine e(hc, keys);
+        e.load({{"creatureState", staged[0].second}, {"creatureState~1", gs::encode(extra)}}, 3011, 0);
+        w.turn();
+        check(w.cr.get(1).stamina == 80, "restart: keep's hold is re-armed in the core and holds the field");
+        w.cr.ents[1].stamina = 10;  // the game lowers it
+        w.turn();
+        check(w.cr.get(1).stamina == 80, "restart: ... and the re-armed hold restores it at the next check");
+        check(w.cr.get(2).health == 100, "restart: gone is not installed: its value reverted at the turn (compare-before-write)");
+        check(w.cr.get(3).stamina == 50 && e.carried() == 1, "restart: broken failed to load: its hold set aside, never applied (Q2)");
+        const std::string rep = report(*w.g);
+        check(has(rep, R"("mod":"gone")") && has(rep, "reverted") && has(rep, "broken"),
+              "restart: the core's report has the reverted row and the set-aside one");
+        const auto again = e.stage(3012, 0);
+        bool carried = false;
+        for (const auto& [scope, text] : again)
+            for (const gs::Record& r : gs::decode(text).bundle.records) carried |= r.owner == "broken" && r.parked == "owner_failed";
+        check(carried, "restart: the next save keeps broken's record (set aside)");
+
+        // ---- the server's side of kiln:gate on the real core ----
+        const KilnOwner keep = w.core.make("mod:keep");
+        const KilnGateNetApi* net = kiln::gate_net::table();
+        const std::string req = kiln::gate_net::encode_request(
+            kiln::gate_net::Request{77, "creatureState[e:2.1].health", KILN_GATE_ONCE, KILN_GATE_OP_SET, vi(300), "", 0, 0, "client-mod", "potion"});
+        uint64_t ticket = 0;
+        char why[160] = {};
+        const std::string src = "client:76561198000000000 via keep";
+        check(net->accept(keep, ks(req), ks(src), &ticket, why, sizeof why) == KILN_OK && ticket != 0, "server: an accepted request is queued in the core");
+        w.turn();
+        uint32_t outcome = 0;
+        check(w.cr.get(2).health == 300 && net->result(ticket, &outcome, why, sizeof why) == KILN_OK && outcome == KILN_GATE_APPLIED,
+              "server: ... applied under the accepting mod's owner at the turn, its outcome APPLIED");
+        uint64_t serial = 0;
+        std::string buf(4096, '\0');
+        size_t len = 0;
+        check(net->view_keys(&serial, buf.data(), buf.size(), &len) == KILN_OK && nlohmann::json::parse(buf.substr(0, len)).size() == 1,
+              "server: the re-armed hold is the one key with a hold");
+        std::string up(65536, '\0');
+        const std::string interest = "[[1,1,1]]";
+        check(net->view_next(9, ks(interest), 65536, KILN_GATE_NET_RESET, up.data(), up.size(), &len) == KILN_OK &&
+                  has(up.substr(0, len), R"("m":"keep")") && has(up.substr(0, len), R"("f":"stamina")"),
+              "server: a peer's join snapshot carries the hold (its mod, its field)");
+    }
+
+    // ---- a client: its Gate's writes of server-owned fields become requests; the server's views reach it ----
+    {
+        World c(KILN_SIDE_CLIENT);
+        const KilnGateNetApi* net = kiln::gate_net::table();
+        check(net->client_channel(1) == KILN_OK, "client: the channel opens (the outbox becomes the core's request sink)");
+        const KilnOwner cm = c.core.make("mod:client-mod");
+        KilnGateWrite w1 = wr(c.cr.field(1), Creatures::key(1), vf(75));
+        uint64_t t = 0;
+        const KilnResult rc = c.g->write(cm, &w1, &t);
+        std::string buf(8192, '\0');
+        size_t len = 0;
+        net->take_requests(buf.data(), buf.size(), &len);
+        const auto list = nlohmann::json::parse(buf.substr(0, len));
+        kiln::gate_net::Request r;
+        std::string why;
+        const bool sent = rc == KILN_OK && list.size() == 1 && kiln::gate_net::decode_request(list[0].get<std::string>(), r, why);
+        check(sent && r.ticket == t && r.mod == "client-mod" && r.value.f == 75 && has(r.ref, "stamina"),
+              "client: a write of a server-owned field went to the outbox as a request (its ticket, mod, ref, value)");
+        check(net->request_result(t, KILN_GATE_APPLIED, ks("")) == KILN_OK && res(*c.g, t).outcome == KILN_GATE_APPLIED,
+              "client: the server's answer completes the ticket in the client's Gate");
+        kiln::gate_net::Views v;
+        kiln::gate_net::Hold h;
+        h.mod = h.label = "srvmod";
+        h.kind = KILN_GATE_PIN;
+        h.lo = vf(9);
+        v.update({kiln::gate_net::Entry{"creatureState", "stamina", kiln::gate_net::Key{KILN_GATE_KEY_ENTITY, 1, 1}, {h}}});
+        const std::string upd = v.next(1, {kiln::gate_net::Key{KILN_GATE_KEY_ENTITY, 1, 1}}, 65536, true);
+        char w2[160] = {};
+        check(net->view_apply(ks(upd), w2, sizeof w2) == KILN_OK && has(journal(*c.g, "creatureState[e:1.1].stamina"), "srvmod"),
+              "client: a view update reaches the client's Gate: the server's hold shows in its journal");
+        net->client_channel(0);
+    }
+    kiln::gate_net::set_core(nullptr);
+    g_real = nullptr;
+    return finish("gate_g1b_core_test");
+}
