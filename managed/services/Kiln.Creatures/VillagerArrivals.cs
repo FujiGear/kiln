@@ -16,7 +16,8 @@ internal sealed class VillagerArrivals
 
     internal Func<long> NowMs = static () => Environment.TickCount64;
     internal Func<long> Session = static () => Lifecycle.ServerSession;
-    internal Func<IReadOnlyList<Villager>> Scan = static () => Villagers.ScanForArrivals();
+    /// <summary>The villagers of the server world now; null when the world could not be looked at this time.</summary>
+    internal Func<IReadOnlyList<Villager>?> Scan = static () => Villagers.ScanForArrivals();
 
     /// <summary>One AppearedOrPresent handler: whom it was given in this world.</summary>
     internal sealed class Handler(Action<Villager> action)
@@ -37,7 +38,7 @@ internal sealed class VillagerArrivals
         var session = Session();
         if (fresh || session != _scannedSession || now - _scannedMs >= ScanMs)
         {
-            _roster = Scan();
+            _roster = Scan() ?? [];
             _scannedMs = now;
             _scannedSession = session;
         }
@@ -134,10 +135,11 @@ public static partial class Villagers
         Arrivals.Pump(m.Handlers.ToArray(), h => m.Handlers.Contains(h));
     }
 
-    /// <summary>The villagers of the server world now, for AppearedOrPresent; empty when the world cannot be read.</summary>
-    internal static IReadOnlyList<Villager> ScanForArrivals()
+    /// <summary>The villagers of the server world now, for AppearedOrPresent; null when the world cannot be read this time
+    /// (World.Find's "the entity count kept growing" while a world loads, kiln.creatures unavailable).</summary>
+    internal static IReadOnlyList<Villager>? ScanForArrivals()
     {
         try { return List(); }
-        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return []; }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return null; }
     }
 }

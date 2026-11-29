@@ -12,6 +12,7 @@ public sealed class VillagerArrivalTests
         public long Now = 10_000, World = 1;
         public readonly List<Villager> Here = [];
         public int Scans;
+        public bool Unreadable;  // the next look fails (World.Find while a world loads: "the entity count kept growing")
 
         public VillagerArrivals Arrivals() => new()
         {
@@ -20,7 +21,9 @@ public sealed class VillagerArrivalTests
             Scan = () =>
             {
                 Scans++;
-                return Here.ToList();
+                if (!Unreadable) return Here.ToList();
+                Unreadable = false;
+                return null;
             },
         };
 
@@ -86,6 +89,27 @@ public sealed class VillagerArrivalTests
         a.Pump([first, late], _ => true);
         Assert.Equal([31u, 32u], got2);  // a fresh look for the new handler's pass
         Assert.Equal([31u, 32u], got1);  // the same look gives the first handler the new one
+    }
+
+    // Review of ll-api3: a look that fails is not a world without villagers. Read as one, every villager seemed to go, and
+    // the next look raised them all again.
+    [Fact]
+    public void A_look_that_fails_raises_nobody_again()
+    {
+        var w = new Fake();
+        var a = w.Arrivals();
+        w.Add(71);
+        w.Add(72);
+        var (h, got) = Handler();
+        a.Pump([h], _ => true);
+        w.Unreadable = true;
+        w.Now += VillagerArrivals.ScanMs;
+        a.Pump([h], _ => true);
+        Assert.Equal([71u, 72u], got);
+        w.Add(73);
+        w.Now += VillagerArrivals.ScanMs;  // the next look, a second later
+        a.Pump([h], _ => true);
+        Assert.Equal([71u, 72u, 73u], got);  // the new one, and nobody twice
     }
 
     [Fact]
