@@ -331,7 +331,7 @@ public sealed unsafe class CreativeEffectsIntegrationTests
                 Assert.Contains("minHealth=1", unavailable.Effective); // health upkeep is not hidden with missing Combat
             if (!falls) Assert.Contains("invulnerable=on", Creative.Effects(P).Single(e => e.Name == "invulnerability").Effective);
             Assert.True(Creative.SetEffect(P, name, false).Ok);
-            Assert.False(CreativeMenu.EffectRow(Creative.Effects(P).Single(e => e.Name == name), true).Enabled);
+            Assert.False(CreativeText.Powers([Creative.Effects(P).Single(e => e.Name == name)], true).Single().CanToggle);
             CreativeEffects.ManagedProbe = () => new(true, true, true, true);
             Assert.Null(Creative.Effects(P).Single(e => e.Name == name).Locked);
             Assert.True(Creative.SetEffect(P, name, true).Ok);

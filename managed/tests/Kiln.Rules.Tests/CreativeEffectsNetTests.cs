@@ -212,16 +212,17 @@ public sealed class CreativeEffectsNetTests
     public void MenuRowsShowUnlockedLockedAndOtherOwnerStatesAndDisconnectForgetsSupport()
     {
         var state = new CreativeEffectState("stamina", "Stamina", false, "minStamina=1", "minStamina=0.5", null, true);
-        var row = CreativeMenu.EffectRow(state, true);
-        Assert.True(row.Enabled);
-        Assert.Equal("Creative: off", row.Button);
-        Assert.Contains("Effective: minStamina=1", row.Detail);
-        Assert.Contains("Other owners", row.Detail);
-        var locked = CreativeMenu.EffectRow(state with { Locked = "excluded by preset" }, true);
-        Assert.False(locked.Enabled);
-        Assert.Contains("Locked for on: excluded by preset", locked.Detail);
-        Assert.True(CreativeMenu.EffectRow(state with { Requested = true, Locked = "policy denied" }, true).Enabled); // may withdraw
-        Assert.False(CreativeMenu.EffectRow(state, false).Enabled);
+        var row = CreativeText.Powers([state], true).Single();
+        Assert.True(row.CanToggle);
+        Assert.False(row.On);
+        Assert.Equal("Keep stamina up", row.Label);
+        Assert.Equal("always full", row.Value);  // what is in force now, said with its unit
+        Assert.True(row.Shared);                 // another owner also grants it
+        var locked = CreativeText.Powers([state with { Locked = CreativeWhy.Preset + " (no granting value to restore)." }], true).Single();
+        Assert.False(locked.CanToggle);
+        Assert.Equal("This server's creative setup leaves it out.", locked.Why);
+        Assert.True(CreativeText.Powers([state with { Requested = true, Locked = "policy denied" }], true).Single().CanToggle); // may withdraw
+        Assert.False(CreativeText.Powers([state], false).Single().CanToggle);
         CreativeMenu.OnState(Legacy with { Effects = [state] });
         Assert.True(CreativeMenu.SupportsEffects);
         CreativeMenu.OnDisconnected();
