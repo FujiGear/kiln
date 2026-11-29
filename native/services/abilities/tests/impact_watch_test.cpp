@@ -397,12 +397,26 @@ static void test_suspects() {
 
 static void test_cleanup_pick() {
     // gone for long enough: ended; gone too briefly, replaced (its entity lives), ending, owned: left alone
-    check(cleanup_ends(Fate::Gone, true, 60000, 60000), "gone, no such entity, orphaned 60 s of 60: end it");
-    check(!cleanup_ends(Fate::Gone, true, 59999, 60000), "gone for less: not yet");
-    check(!cleanup_ends(Fate::Gone, false, 600000, 60000), "no Impact but the entity id names another entity (reused): left alone");
-    check(!cleanup_ends(Fate::Replaced, true, 600000, 60000), "replaced: its entity lives, its shutdown code would run on it: left alone");
-    check(!cleanup_ends(Fate::Ending, true, 600000, 60000) && !cleanup_ends(Fate::Owned, true, 600000, 60000), "owned or ending: the game's");
-    check(!cleanup_ends(Fate::Gone, true, kNever, 60000), "not tracked: left alone");
+    int asked = 0;
+    auto none = [&] { return ++asked, true; };   // kiln.spawn: no entity of that id
+    auto other = [&] { return ++asked, false; }; // kiln.spawn: the id names another entity now
+    check(cleanup_ends(Fate::Gone, kInitialized, 60000, 60000, none), "gone, no such entity, orphaned 60 s of 60: end it");
+    check(!cleanup_ends(Fate::Gone, kInitialized, 59999, 60000, none), "gone for less: not yet");
+    check(!cleanup_ends(Fate::Gone, kInitialized, 600000, 60000, other), "no Impact but the entity id names another entity (reused): left alone");
+    check(!cleanup_ends(Fate::Replaced, kInitialized, 600000, 60000, none), "replaced: its entity lives, its shutdown code would run on it: left alone");
+    check(!cleanup_ends(Fate::Ending, kInitialized | kShutdownScheduled, 600000, 60000, none) &&
+              !cleanup_ends(Fate::Owned, kInitialized, 600000, 60000, none),
+          "owned or ending: the game's");
+    check(!cleanup_ends(Fate::Gone, kInitialized, kNever, 60000, none), "not tracked: left alone");
+    // review of kiln#116: the game's Impact destroy callback ends only an Initialized instance (S 0x994bd0); so does Kiln
+    check(!cleanup_ends(Fate::Gone, 0, 600000, 60000, none), "not Initialized (a create that did not finish): left alone, as the game's callback does");
+    asked = 0;
+    cleanup_ends(Fate::Gone, kInitialized, 1000, 60000, none);
+    cleanup_ends(Fate::Replaced, kInitialized, 600000, 60000, none);
+    cleanup_ends(Fate::Gone, 0, 600000, 60000, none);
+    check(asked == 0, "kiln.spawn is asked only for an orphan that is otherwise due (not for every orphan every 10 s)");
+    cleanup_ends(Fate::Gone, kInitialized, 60000, 60000, none);
+    check(asked == 1 && kInitialized == 0x01, "and asked once for one that is due");
 }
 
 static void test_again_list() {

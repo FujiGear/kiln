@@ -588,11 +588,15 @@ struct Suspects {
         full = 0;
     }
 };
-// Whether the cleanup ends an orphan: only one whose impact entity is gone (no Impact component, and no entity of that
-// id at all: an id the world gave to another entity since is left alone) and that has been orphaned for after_ms.
-// A replaced one is left alone: its entity lives, and its shutdown code would run on that entity.
-inline bool cleanup_ends(Fate f, bool no_entity, uint32_t orphaned_ms, uint32_t after_ms) {
-    return f == Fate::Gone && no_entity && orphaned_ms != kNever && orphaned_ms >= after_ms;
+// Whether the cleanup ends an orphan: only one whose impact entity is gone (no Impact component), that the game set up
+// whole (Initialized: the game's own Impact destroy callback asks the same before it calls ScheduleEnd, S 0x994bd0 /
+// C 0x123dcf0), that has been orphaned for after_ms, and whose entity id names no entity at all (an id the world gave
+// to another entity since is left alone). no_entity() is a kiln.spawn lookup, so it is asked last: only for an orphan
+// that is otherwise due. A replaced one is left alone: its entity lives, and its shutdown code would run on that entity.
+constexpr uint8_t kInitialized = 0x01;  // keen::impact::Flags::Initialized (instance +0x1F2), set by a complete create
+template <class NoEntity>
+inline bool cleanup_ends(Fate f, uint8_t flags, uint32_t orphaned_ms, uint32_t after_ms, NoEntity&& no_entity) {
+    return f == Fate::Gone && (flags & kInitialized) && orphaned_ms != kNever && orphaned_ms >= after_ms && no_entity();
 }
 
 // ---- the Windows side (impact_watch.cpp), called by abilities.cpp ----

@@ -432,7 +432,8 @@ bool count_orphans(uint32_t kind, World& w, Scan* out, bool clean = false) {
             if (clean && f == Fate::Gone) {
                 const uint64_t key = key_of(1, id);
                 const uint32_t for_ms = g_suspects.seen(key, id, now, gen);
-                if (out->ended + out->refused < kEndsPerCount && cleanup_ends(f, !entity_exists(entity), for_ms, after)) {
+                if (out->ended + out->refused < kEndsPerCount &&
+                    cleanup_ends(f, flags, for_ms, after, [&] { return !entity_exists(entity); })) {
                     if (schedule_end(w.sys, id, reinterpret_cast<uint8_t*>(inst))) {
                         ++out->ended;
                         w.ended_by.add(program, maker);
