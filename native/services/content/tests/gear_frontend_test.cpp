@@ -1027,7 +1027,8 @@ void gate_documents(const std::string& dir) {
     bool reported = false;
     for (const auto& f : at(s.report, "fields"))
         if (at(f, "registry") == "balance" && at(f, "field") == "levelCap")
-            for (const auto& w : at(f, "writers")) reported = reported || (at(w, "who") == "more-flame-altars" && text(at(w, "source")) == "boot:altars");
+            for (const auto& w : at(f, "writers"))
+                reported = reported || (at(w, "kind") == "registry" && at(w, "mod") == "more-flame-altars" && text(at(w, "source")) == "boot:altars");
     check(reported, "registry.json: levelCap's writer is the mod, from boot:altars: " + at(s.report, "fields").dump().substr(0, 600));
     // stacking: a generation-1 document's relative op lies above an older mod's registry edit of the same field
     {
