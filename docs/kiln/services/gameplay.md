@@ -137,7 +137,9 @@ What else is covered (kiln.gameplay.protect, a review of the transfer handler S 
   transfer action with its flags set (RefillStacks, MoveAllStacks, ToActionbar, ToBackpack). They arrive as
   `ContainerTransferEvent` and are refused the same way. The game runs the flag moves whatever the action's type byte
   says, and Kiln's check follows the game's order (flags first), so a modified client cannot slip one past it with an
-  odd type. A flag move with a type other than One / Half / All / Amount reports `How = All`.
+  odd type. A flag move with a type other than One / Half / All / Amount reports `How = All`. Every container the
+  action names (an owner or a slot's owner, on either side) is checked, since the game reads the owner for some moves
+  and the slot for others: naming oneself as the source owner does not hide a chest's slot.
 - **A Destroy of another inventory's stack** (the transfer's Destroy names any slot; a modified client's) is refused like
   a move out of that container, by objects and zones, natively and with no event of its own. A Destroy of the
   player's own stack stays a discard (`ItemTossEvent`).
@@ -148,7 +150,8 @@ What else is covered (kiln.gameplay.protect, a review of the transfer handler S 
   player's own refused move in that step lets that player's quick stacks through too. Not refused: a call with no
   player on either side (a station's own inventory), and Kiln.Items' moves by mods (`Items.Move` is the mod's
   decision). Without kiln.items' transfer hooks (`items.transfer` off, or an older kiln.items) the area deposit into a
-  protected container goes through, and kiln.log says so once. The area deposit was not run in a lab.
+  protected container goes through, and kiln.log says so once. Neither the area deposit nor a flag move was run in a
+  lab (host tests over the game's code as read statically).
 
 ## Protected objects (since mod API 0.2.30)
 
