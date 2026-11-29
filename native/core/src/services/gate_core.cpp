@@ -703,7 +703,12 @@ struct Gate::Impl {
     };
     std::mutex emu;
     std::map<std::pair<uint32_t, std::string>, EventAgg> events;  // (field, mod) -> counts
-    std::unordered_map<uint32_t, std::pair<const void*, std::string>> event_last;  // field -> (context, mod)
+    struct EventLast {
+        const void* context = nullptr;
+        uint64_t dispatch = 0;  // the binder's dispatch serial (KilnGateResult.ticket of a BIND_EVENT answer; 0: none)
+        std::string mod;
+    };
+    std::unordered_map<uint32_t, EventLast> event_last;  // field -> the last write (one cast: same context, same dispatch)
 
     // ---- revokes ----
     std::mutex vmu;
@@ -3699,13 +3704,15 @@ KilnResult Gate::event_write(KilnOwner owner, const void* event_context, uint32_
     auto& agg = impl_->events[{field, o.label}];
     ++agg.writes;
     agg.last_step = impl_->worlds[KILN_WORLD_SERVER].step;
+    // one cast is one context inside one dispatch: a service that reuses its buffer for the next dispatch (a batch, a
+    // record on its stack) names the dispatch by its serial (r.ticket), so a later cast at the same address is not an override
     auto& last = impl_->event_last[field];
-    if (last.first == event_context && !last.second.empty() && last.second != o.label) {
-        auto& prev = impl_->events[{field, last.second}];
+    if (last.context == event_context && last.dispatch == r.ticket && !last.mod.empty() && last.mod != o.label) {
+        auto& prev = impl_->events[{field, last.mod}];
         ++prev.overridden;
         prev.overridden_by = o.label;
     }
-    last = {event_context, o.label};
+    last = Impl::EventLast{event_context, r.ticket, o.label};
     return KILN_OK;
 }
 

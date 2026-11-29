@@ -61,7 +61,10 @@ enum {
     KILN_GATE_BIND_ARM = 4,    /* inline cadence: enforce [value, hi] (the composed holds of the cell) from now on */
     KILN_GATE_BIND_DISARM = 5, /* inline cadence: the cell has no inline hold any more */
     KILN_GATE_BIND_LAYER = 6,  /* a LAYERED kind (definitions): one owner's write as its layer, op and value as asked */
-    KILN_GATE_BIND_EVENT = 7,  /* an event write: event_context is the dispatch's context the handler passed */
+    KILN_GATE_BIND_EVENT = 7,  /* an event write: event_context is the dispatch's context the handler passed. The binder
+                                  may answer the running dispatch's serial in out->ticket (0: none): two owners' writes of
+                                  one context count as an override only inside one dispatch (a reused buffer's next
+                                  dispatch is another cast) */
     KILN_GATE_BIND_RAW = 8,    /* the raw kind: json holds the bytes as hex, value.i the first 8 (little endian) */
     KILN_GATE_BIND_ACTION = 9  /* action(): json holds the arguments */
 };

@@ -63,9 +63,50 @@ void test_event_kind() {
     check(st.journal_fields == 0, "no journal record per cast (D4)");
 }
 
+// A service reuses its dispatch buffer (kiln.abilities' batch, kiln.repl's message on the stack): the same context in a
+// later dispatch is another cast. Only writes inside one dispatch override each other (review of G10).
+void test_reused_contexts() {
+    Core core;
+    core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
+    Gate g(core.env(), kiln::gate::Config());
+    core.gate = &g;
+    g_gate = &g;
+    KilnGateInternalApi gi{};
+    gi.header = {sizeof gi, KILN_GATE_INTERNAL_VERSION};
+    gi.kind_desc_size = sizeof(KilnGateKindDesc);
+    gi.bind_write_size = sizeof(KilnGateBindWrite);
+    gi.register_kind = [](KilnOwner s, const KilnGateKindDesc* d, uint32_t* k, uint32_t* f) { return g_gate->register_kind(s, d, k, f); };
+    KilnGateApi ga{};
+    ga.header = {sizeof ga, KILN_GATE_VERSION};
+    ga.event_write = [](KilnOwner o, const void* c, uint32_t f, const KilnContentValue* v) { return g_gate->event_write(o, c, f, v); };
+    E::Kind k("event:ReplMessage", {{"drop", KILN_REGISTRY_TYPE_BOOL}, {"rewrite", KILN_REGISTRY_TYPE_INT}});
+    check(k.attach(&gi, &ga, core.make("service:kiln-repl")), "the event kind registers");
+    const KilnOwner a = core.make("mod:filter_a"), b = core.make("mod:filter_b");
+    struct Msg {
+        int x;
+    } m{};  // one message record on the service's stack, reused for every message
+    {
+        E::Dispatch d(k, &m, sizeof m);
+        check(k.write(a, 1, vi(40), &m), "message 1: filter_a rewrites it");
+    }
+    {
+        E::Dispatch d(k, &m, sizeof m);
+        check(k.write(b, 1, vi(12), &m), "message 2 (same record, another dispatch): filter_b rewrites it");
+    }
+    {
+        E::Dispatch d(k, &m, sizeof m);
+        check(k.write(a, 1, vi(40), &m) && k.write(b, 1, vi(12), &m), "message 3: filter_a, then filter_b rewrites the same message");
+    }
+    const std::string rep = report(g);
+    check(has(rep, R"({"field":"event:ReplMessage[event].rewrite","who":"filter_a","writes":2,"overridden":1,"overriddenBy":"filter_b"})"),
+          "filter_a overridden once (message 3), not for message 2: " + rep.substr(0, 400));
+    check(has(rep, R"({"field":"event:ReplMessage[event].rewrite","who":"filter_b","writes":2,"overridden":0})"), "filter_b never overridden");
+}
+
 }  // namespace
 
 int main() {
     test_event_kind();
+    test_reused_contexts();
     return finish("gate_events_test");
 }

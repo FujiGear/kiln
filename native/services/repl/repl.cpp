@@ -323,13 +323,16 @@ const KilnReplLabApi kLabTable = {{sizeof(KilnReplLabApi), KILN_REPL_LAB_VERSION
 // one message, counted per (field, mod) by the Gate (event:ReplMessage[event].drop / .rewrite); the hook chain applies it
 // as before.
 kiln::gate::events::Kind g_gate_message("event:ReplMessage", {{"drop", KILN_REGISTRY_TYPE_BOOL}, {"rewrite", KILN_REGISTRY_TYPE_INT}});
-void on_message_answer(KilnOwner owner, int32_t answer, const KilnReplMessage& m) {
+// one message is one cast: its bytes (the same buffer for every hook of the chain, rewritten in place) inside the chain's
+// dispatch number (the next message may reuse the buffer: another number)
+void on_message_answer(KilnOwner owner, int32_t answer, const KilnReplMessage& m, uint64_t chain) {
     KilnContentValue v{};
     v.type = answer == KILN_REPL_DROP ? KILN_CV_BOOL : KILN_CV_INT;
     v.i = answer == KILN_REPL_DROP ? 1 : static_cast<int64_t>(m.length);
     v.f = static_cast<double>(v.i);
-    kiln::gate::events::Dispatch scope(g_gate_message, &m, sizeof m);
-    g_gate_message.write(owner, answer == KILN_REPL_DROP ? 0 : 1, v, &m);
+    const void* cast = m.data ? static_cast<const void*>(m.data) : static_cast<const void*>(&m);
+    kiln::gate::events::Dispatch scope(g_gate_message, cast, m.data && m.length ? m.length : 1, chain);
+    g_gate_message.write(owner, answer == KILN_REPL_DROP ? 0 : 1, v, cast);
 }
 
 void KILN_CALL on_ready(void*) {
