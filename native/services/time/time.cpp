@@ -1306,7 +1306,7 @@ KilnResult KILN_CALL part_read(void*, uint32_t id, KilnContentValue* out) {
     if (get(&st) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     switch (id) {
     case kPartTod: *out = cv_float(tod_seconds_of_hours(st.hours)); return KILN_OK;
-    case kPartScale: *out = cv_float(st.time_scale); return KILN_OK;
+    case kPartScale: *out = cv_float(kiln_worldstate_float_value(st.time_scale)); return KILN_OK;  // a float32 speed
     case kPartDayLen: *out = cv_float(st.day_length_s); return KILN_OK;
     case kPartNightLen: *out = cv_float(st.night_length_s); return KILN_OK;
     case kPartIsDay: *out = cv_bool(st.is_day != 0); return KILN_OK;

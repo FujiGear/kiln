@@ -467,6 +467,16 @@ void test_cost() {
     check(pins == 7 && held < 1500, "the per-step cost of " + std::to_string(pins) + " held settings stays inside the hold budget");
 }
 
+// A float32 game value reads back as its shortest decimal: a hold of 1.7 is not a change every step (lab hold2: 145 game
+// changes of a 1.7 pin before this)
+void test_float_values() {
+    check(kiln_worldstate_float_value(1.7f) == 1.7 && kiln_worldstate_float_value(0.25f) == 0.25 &&
+              kiln_worldstate_float_value(3.0f) == 3.0 && kiln_worldstate_float_value(1000.0f) == 1000.0,
+          "float32 factors read back as the decimals mods write (1.7, 0.25, 3, 1000)");
+    const float third = 1.0f / 3.0f;
+    check(static_cast<float>(kiln_worldstate_float_value(third)) == third, "and every float32 round-trips");
+}
+
 }  // namespace
 
 int main() {
@@ -478,5 +488,6 @@ int main() {
     test_actions();
     test_client();
     test_cost();
+    test_float_values();
     return finish("world_state_test");
 }

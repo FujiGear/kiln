@@ -935,7 +935,9 @@ std::vector<uint32_t> g_ws_field;  // kKnown index -> the hub's field index + 1 
 KilnContentValue to_gate(const Setting& s, const KilnSettingValue& v) {
     KilnContentValue c{};
     switch (s.kind) {
-        case KILN_SETTING_FLOAT: c.type = KILN_CV_FLOAT, c.f = v.number, c.i = static_cast<int64_t>(v.number); break;
+        case KILN_SETTING_FLOAT:  // a float32 factor: its shortest decimal, so a hold of 1.7 reads back 1.7
+            c.type = KILN_CV_FLOAT, c.f = kiln_worldstate_float_value(static_cast<float>(v.number)), c.i = static_cast<int64_t>(c.f);
+            break;
         case KILN_SETTING_BOOL: c.type = KILN_CV_BOOL, c.i = v.integer ? 1 : 0, c.f = static_cast<double>(c.i); break;
         case KILN_SETTING_DURATION: c.type = KILN_CV_FLOAT, c.f = static_cast<double>(v.integer) / 1e9, c.i = v.integer / 1000000000; break;
         default: c.type = KILN_CV_INT, c.i = v.integer, c.f = static_cast<double>(v.integer); break;

@@ -79,6 +79,23 @@ typedef struct KilnWorldStateApi {
 
 }  // extern "C"
 
+// A game value stored as a float32 (a settings factor, the clock's speed) as the Gate reads it: the shortest decimal that
+// gives the same float back (1.7f reads 1.7, not 1.70000004768). Without it a hold of 1.7 would read back as a change every
+// step (a game change in the journal, a write per check). Pure.
+#include <cstdio>
+#include <cstdlib>
+#include <cmath>
+inline double kiln_worldstate_float_value(float f) {
+    if (!std::isfinite(f)) return static_cast<double>(f);
+    char buf[32];
+    for (int p = 6; p <= 9; ++p) {
+        std::snprintf(buf, sizeof buf, "%.*g", p, static_cast<double>(f));
+        const double d = std::strtod(buf, nullptr);
+        if (static_cast<float>(d) == f) return d;
+    }
+    return static_cast<double>(f);
+}
+
 static_assert(sizeof(KilnWorldStatePart) == 80 && offsetof(KilnWorldStatePart, prefix) == 8 &&
                   offsetof(KilnWorldStatePart, label) == 24 && offsetof(KilnWorldStatePart, user) == 40 &&
                   offsetof(KilnWorldStatePart, bind) == 48 && offsetof(KilnWorldStatePart, action) == 72,
