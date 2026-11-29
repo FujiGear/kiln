@@ -71,6 +71,15 @@ bool clones_section_available(uint32_t section, std::string* why);
 // The state kiln.gamedata gives a clone ("registered", "defined", "pending", "error", ...); empty for none.
 std::string clones_state(const uint8_t guid[16], std::string* problem);
 
+// G6b: the links a start adds between nodes of the game's skill tree (skills.links of a game node: the nodes its composed value
+// names that its base does not), by the mod of the field's last registry row, as kiln.skills link definitions {"from": "0x<the
+// named node>", "to": "0x<the node>"} (the tree kiln.skills builds at the start has them; a link taken away is the live back-end's,
+// registry_live.cpp). Only game nodes on both ends: an added node's links are its definition's.
+std::map<std::string, registry::json> registry_skill_links(const RegistryLive& in);
+// kiln.skills: each mod's links under an owner of its own, never cached ({"mod", "cache": false, "links": [...]}); a mod no longer
+// named has its links taken back.
+void registry_skill_links_native(const std::map<std::string, registry::json>& by_mod);
+
 // The kiln.skills define document of an added skill node (registry_entry_define_native): {"mod", "cache": false, "nodes": [the node]}.
 // The node is its mod's (kiln.skills orders the native slots by mod, so one mod's nodes never move for another's) and stays out of
 // kiln.skills' cache of code definitions: the registry defines it again at every start, and a node its mod no longer adds is gone.
@@ -80,5 +89,41 @@ registry::json registry_skills_document(const registry::json& body);
 // it after put_stand_ins, newcontent.cpp installs nc_follow_stand_ins (unset in a build or a test without newcontent).
 inline void (*registry_live_after_stand_ins)() = nullptr;
 void nc_follow_stand_ins();
+
+// G6b (drop-stack add): the drops registry appends stacks to a table (entries past the game's stacks, `list.append`) through
+// kiln.content's new-content back-end, the one that gives new items' stacks to drop tables (a definition's "drops"):
+// registry_live.cpp says which items it appends (registry_live_drop_appends, in order), newcontent.cpp puts them in the table's
+// root group after the game's elements and its own new items' stacks, inert (no count, chance or weight: nothing of them drops
+// until the registry's layers give their values), records them for the walk (drop_walk.h) and says where they are
+// (nc_drop_appends). Either side unset (a build or a test without the other): nothing is appended, and the registry says so.
+struct DropAppendItem {
+    uint32_t item = 0;  // the item's 32-bit id
+    uint8_t guid[16] = {};
+};
+struct DropAppendState {
+    uint64_t sig = 0;               // drop_appends_sig of the items it was asked for
+    bool ok = false;                // built as asked
+    std::string why;                // when not
+    std::vector<uintptr_t> stacks;  // the appended stacks, in the order asked
+};
+inline uint64_t drop_appends_sig(const std::vector<DropAppendItem>& items) {
+    if (items.empty()) return 0;
+    uint64_t h = 1469598103934665603ull;
+    auto mix = [&](const uint8_t* p, size_t n) {
+        for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
+    };
+    for (const DropAppendItem& x : items) {
+        const uint8_t id[4] = {static_cast<uint8_t>(x.item), static_cast<uint8_t>(x.item >> 8), static_cast<uint8_t>(x.item >> 16), static_cast<uint8_t>(x.item >> 24)};
+        mix(id, 4), mix(x.guid, 16);
+    }
+    return h ? h : 1;
+}
+// registry_live.cpp: the items the registry appends to the table now; false: none (or none it can name). Store lock held.
+inline bool (*registry_live_drop_appends)(const Entry& table, std::vector<DropAppendItem>* out) = nullptr;
+// newcontent.cpp: what it built for the table's registry appends (false: nothing asked of it), and the table built again now
+// (the registry's appends as registry_live_drop_appends says them, the store flushed, the old drop rules and the registry's layers
+// put again over the stacks the game reads now: drops_apply_rules). Store lock held, world thread.
+inline bool (*nc_drop_appends)(uint32_t table, DropAppendState* out) = nullptr;
+inline void (*nc_drop_appends_refresh)(const Entry& table) = nullptr;
 
 }  // namespace kc

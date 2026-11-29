@@ -4,7 +4,7 @@
 
 namespace DocSnippets.docs_modding_registries_items_1
 {
-#line 150 "docs/kiln/modding/registries/items.md"
+#line 158 "docs/kiln/modding/registries/items.md"
 [RegistryEntryPoints(RegistryEntryPoint.GameStart | RegistryEntryPoint.WorldLoad)]
 public sealed class Stacks : Mod
 {

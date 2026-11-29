@@ -70,7 +70,11 @@ Since 0.2.0-dev.32 the skills registry adds nodes through this service too: a re
 ...)`, a data pack's `{"registry": "skills", "entry": "add", ...}`) is a node definition here (`like` the game node, `from` its links,
 `cost`), under the entry's stable GUID (its node id FNV-1a of it), built into the tree the next world reads like any other node.
 It is its mod's node (the native slots go by mod) and is never in the cache of code definitions: the registry defines it again at
-every start, so a node its mod no longer adds is gone (`define`'s `{"mod", "cache": false, "nodes"}`).
+every start, so a node its mod no longer adds is gone (`define`'s `{"mod", "cache": false, "nodes"}`). A link the registry adds
+between two game nodes (`skills.links` of a game node, at the start) is a link definition here (`define`'s `{"mod", "cache":
+false, "links": [{"from": "0x<id>", "to": "0x<id>"}]}`: one more link record, in `from`'s outgoing and `to`'s incoming list; a
+document's links replace its owner's earlier ones; a pair linked already stays as it is), built into the tree the next world
+reads. A link the registry takes away is no definition: the registry writes both nodes' lists in the world's tree.
 
 ### When it takes effect
 - Each world's `g38_skilltree::SkillTree` reads the resource **once**, in its loader. Kiln builds the expanded

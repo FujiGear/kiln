@@ -312,7 +312,8 @@ int ui_scale(uint8_t fmt) {
 
 }  // namespace
 
-Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_copy, bool texts_ok, bool shadow_ok) {
+Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_copy, bool texts_ok, bool shadow_ok,
+            const std::vector<LinkDef*>* link_defs) {
     Built R;
     const Parsed P = parse_header(v, len);
     if (!P.ok) {
@@ -546,12 +547,50 @@ Built build(const uint8_t* v, size_t len, std::vector<Def*>& defs, bool force_co
         for (const auto& r : d->node.to)
             if (resolve(r, &id)) mk(d->node.id, id);
     }
+    // G6b: links between nodes the tree has (LinkDef): one more link each, unless the two are linked already (either way)
+    if (link_defs) {
+        std::set<std::pair<uint32_t, uint32_t>> linked;
+        for (uint32_t i = 0; i < P.lc; ++i) {
+            const uint8_t* l = v + P.links_off + i * kLink;
+            linked.insert(std::minmax(rd32(l + 4), rd32(l + 8)));
+        }
+        for (const NewLink& l : links) linked.insert(std::minmax(l.src, l.dst));
+        for (LinkDef* d : *link_defs) {
+            if (d->state == kOrphaned) continue;
+            d->state = kDefined, d->error.clear();
+            uint32_t a = 0, b = 0;
+            if (!resolve(d->from, &a) || !resolve(d->to, &b)) {
+                d->state = kError, d->error = "unknown node \"" + (resolve(d->from, &a) ? d->to : d->from) + "\" (a game node's 0x id, a node GUID or a Kiln node's name)";
+                continue;
+            }
+            if (a == b) {
+                d->state = kError, d->error = "a node is not linked with itself";
+                continue;
+            }
+            if (shadow_ids.count(a) || shadow_ids.count(b)) {
+                d->state = kError, d->error = "a node past the game's caps (a shadow node) takes its links in its own definition";
+                continue;
+            }
+            d->state = kInTree;
+            if (!linked.insert(std::minmax(a, b)).second) continue;  // linked already: nothing to add
+            uint32_t id = 0;
+            for (int salt = 0; salt < 64; ++salt) {
+                const std::string key = "kiln-link:" + d->owner_id + ":" + hex32(a) + ":" + hex32(b) + ":" + std::to_string(salt);
+                id = fnv1a(key.data(), key.size());
+                if (id && !link_ids.count(id)) break;
+            }
+            link_ids.insert(id);
+            links.push_back({id, a, b, false});
+            add_out[a].push_back(id);
+            add_in[b].push_back(id);
+        }
+    }
     for (auto& [id, x] : sn) R.shadow.push_back(std::move(x));
     R.added_nodes = static_cast<uint32_t>(in.size());
     R.added_links = static_cast<uint32_t>(links.size());
     R.nodes = total;
     R.links = P.lc + R.added_links;
-    if (in.empty() && !force_copy) {
+    if (in.empty() && links.empty() && !force_copy) {
         R.bytes.assign(v, v + len);
         return R;
     }
@@ -858,7 +897,7 @@ json verify(const uint8_t* v, size_t vlen, const uint8_t* n, size_t nlen) {
                 bad("node " + hex32(rd32(v + ao)) + ": configValues differ");
         for (size_t f : {F::in, F::out}) {
             if (!deref(v, vlen, ao, f, 4, &x) || !deref(n, nlen, bo, f, 4, &y) || y.size() < x.size() ||
-                std::memcmp(x.data(), y.data(), x.size()) != 0)
+                (!x.empty() && std::memcmp(x.data(), y.data(), x.size()) != 0))  // an empty list: no memcmp of null
                 bad("node " + hex32(rd32(v + ao)) + ": a link list lost game links");
             for (size_t k = 0; k * 4 < y.size(); ++k)
                 if (!blinks.count(rd32(y.data() + k * 4))) bad("node " + hex32(rd32(v + ao)) + ": a link id is not in the links");

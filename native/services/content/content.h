@@ -190,7 +190,9 @@ bool read_recipe_stacks(const Entry& e, uint32_t which, std::vector<KilnContentS
 struct DropStackRef {
     uintptr_t addr;   // the ItemStackInfoResource
     uint32_t group;
+    uint8_t added = 0;  // G6b (drop_walk.h): 0 a game stack; else one Kiln added (new content's, the drops registry's appended one)
 };
+// The game's stacks in walk order, then the ones Kiln added (drop_walk.h): a game stack keeps its index whatever Kiln adds.
 bool walk_drop_table(uintptr_t resource, std::vector<DropStackRef>* out);
 void read_drop_stack(uintptr_t addr, uint32_t group, KilnContentStack* out);
 
@@ -477,6 +479,16 @@ bool gd_list_size(uint32_t section, const Entry& e, const std::string& path, uin
 // a slot named as kiln.gamedata names its own ("events[<Type>#<k>].time" of the sequence part it lists), and kiln.gamedata keeps
 // the list sorted after their writes; false + *why ("none": this entry has no event of the kind, only some have one);
 bool gd_event_slots(uint32_t section, const Entry& e, const std::string& path, std::vector<GdValueSlot>* out, std::string* why);
+// dev.32 G6b (skills.links of a game node, registry_live.cpp): the world's skill tree as kiln.gamedata's skills section holds it (the
+// resource the world's tree points into): each node's 32-bit id, whether it is a root, and where its incomingLinks and
+// outgoingLinks headers are (blob arrays of 32-bit link ids: every link is in its source's outgoing and its target's incoming
+// list). gamedata_packs.cpp installs it; unset in a build or a test without kiln.gamedata. Store lock held.
+struct SkillNodeLists {
+    uint32_t id = 0;
+    bool root = false;
+    uintptr_t in = 0, out = 0;
+};
+inline bool (*gd_skill_lists)(std::vector<SkillNodeLists>* out, std::string* why) = nullptr;
 // after every flush of the registry's slots (store_mutex held): the events lists the registry moved re-sorted, the buff mirror
 // following the game's records once there are buff clones (kiln.gamedata's after_changes, without its pack bookkeeping).
 void gd_section_written();

@@ -70,6 +70,9 @@ struct RegistryLive {
     std::function<std::string(const std::vector<uintptr_t>&)> verify_visibility;
     std::function<void()> publish_visibility;
     std::function<void(const registry::EntryRef&)> forget_entry;
+    // G6b (registry_entries.h registry_skill_links): the links added between nodes of the game's skill tree, by mod, for the tree
+    // kiln.skills builds at the start ({"mod": [{"from", "to"}, ...]}; a mod not named has none any more). Unset: none.
+    std::function<void(const std::map<std::string, registry::json>&)> define_links;
     // G6 (registry_entries.h): the older front-ends' definitions as registry entries; each world's begin calls it (after the mods'
     // OnLoad and the world's ready have defined and registered them), install_live_base when a deferred base is installed (it
     // composes again where it adopts one). Unset: none are adopted.
@@ -129,6 +132,10 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
 registry::json registry_entry_definition(const registry::EntryRef& ref, const registry::EntryDefinition& definition,
                                          const RegistryLive& in, std::string* why);
 void registry_entries_prepare(RegistryLive* in);
+// review-gate-g6b: what each start gives the definition back-ends, whatever its mods add: the added entries
+// (registry_entries_prepare, which hands over the links too) or, a start that adds no entry, the links its mods add between
+// nodes of the game's skill tree alone (RegistryLive::define_links; none: kiln.skills takes a mod's earlier ones back).
+void registry_entries_start(RegistryLive* in);
 bool registry_entry_define_native(const registry::EntryRef&, const registry::json&, std::string* why);
 void registry_entry_forget_native(const registry::EntryRef&);
 // Snapshot the installed schema for lowering pack sections outside the store lock.

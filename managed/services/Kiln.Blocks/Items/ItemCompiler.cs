@@ -3,7 +3,7 @@
 // needs its own. Which game item a block starts from is chosen here, never by the author. What it derives:
 //  - the crafted-item rule: the tooltip reads rarity and itemLevelRange.minLevel, a craft uses generateRarity and a level roll, so gear gets generateRarity off and one
 //    level, and the perk slot its rarity needs (docs/kiln/services/content.md "Rarity, level and perks of new gear"; lint KL406).
-//  - tooltip values: the game's own formulas are solved for the number written (damage: Compiler.DmgModFor; armour: below).
+//  - tooltip values: the game's own formulas are solved for the number written, by Kiln.Content's GearMath (the one C# solver, G6b).
 //  - stack sizes, and what clients it takes (Kind picks; a PNG icon or a model of the mod's own takes clients "mod").
 using System.Text.Json.Nodes;
 
@@ -12,7 +12,8 @@ namespace Kiln;
 internal static partial class Compiler
 {
     // The game's armour: round((gradient * level + offset) * distribution[kind]) (client 0xe6dfe0, keen::BalancingTable +0x2a0 armorSetup). Checked at ready (ItemChecks).
-    internal static float ArmorOffset => GearMath.ArmorOffset;  // Kiln.Content's GearMath, shared with the gear values
+    // Forwarders only (G6b): the blocks solve with GearMath itself; these names stay for the code and tests that use them.
+    internal static float ArmorOffset => GearMath.ArmorOffset;
     internal static float ArmorGradient => GearMath.ArmorGradient;
     private const uint ConfigLevel = 0x17147b63, RowDuration = 0x86a75e07, RowHealth = 0xf38b388c, RowItemLevel = 0x88fbd16d;
     // A food item's own time for the status it gives (PrimerBuffDuration, a Time in seconds). Eaten, the game gives the status for this long, not for the
@@ -364,7 +365,7 @@ internal static partial class Compiler
         if (power is { } p)
         {
             d.Fields["damageSetup.speedMod"] = 1.0;
-            d.Fields["damageSetup.dmgMod"] = DmgModFor(p, stats.Level);
+            d.Fields["damageSetup.dmgMod"] = GearMath.DmgModFor(p, stats.Level);
         }
         if (stats.Block is { } block) d.Fields["blockSetup.quality"] = block;
         if (stats.StaminaCost is { } stamina)
@@ -514,7 +515,7 @@ internal static partial class Compiler
         Gear(d, stats.Rarity, stats.Level, a.Loot, a.Recipe);
         void Armor(string field, int? n)
         {
-            if (n is { } v) d.Fields[$"armorSetup.distribution.{field}"] = ArmorShare(v, stats.Level);
+            if (n is { } v) d.Fields[$"armorSetup.distribution.{field}"] = GearMath.ArmorShare(v, stats.Level);
         }
         Armor("physical", stats.Physical);
         Armor("magical", stats.Magical);
@@ -784,7 +785,7 @@ internal static partial class Compiler
                 if (am.Power is { } p)
                 {
                     d.Fields["damageSetup.speedMod"] = 1.0;
-                    d.Fields["damageSetup.dmgMod"] = DmgModFor(p, lvl);
+                    d.Fields["damageSetup.dmgMod"] = GearMath.DmgModFor(p, lvl);
                 }
                 if (am.Delivery != null)
                 {

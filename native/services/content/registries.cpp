@@ -17,6 +17,7 @@
 #include <cstring>
 
 #include "content.h"
+#include "drop_walk.h"
 #include "registry/element_num.h"
 
 namespace kc {
@@ -516,23 +517,9 @@ bool read_recipe_stacks(const Entry& e, uint32_t which, std::vector<KilnContentS
     return true;
 }
 
-namespace {
-void walk_group(uintptr_t g, int depth, uint32_t* group_counter, std::vector<DropStackRef>* out) {
-    if (depth > 8 || out->size() > 4096) return;
-    const uint32_t me = (*group_counter)++;
-    const BlobArr st = blob_array(g + DL.group_stacks);
-    for (uint32_t i = 0; i < st.count && i < 1024; ++i)
-        out->push_back(DropStackRef{st.data + static_cast<uintptr_t>(i) * DL.stack_size, me});
-    const BlobArr gr = blob_array(g + DL.group_groups);
-    for (uint32_t i = 0; i < gr.count && i < 256; ++i)
-        walk_group(gr.data + static_cast<uintptr_t>(i) * DL.group_size, depth + 1, group_counter, out);
-}
-}  // namespace
-
+// G6b: the game's stacks first, then the ones Kiln added (drop_walk.h)
 bool walk_drop_table(uintptr_t resource, std::vector<DropStackRef>* out) {
-    out->clear();
-    uint32_t groups = 0;
-    walk_group(resource, 0, &groups, out);
+    drop_walk(resource, out);
     return true;
 }
 

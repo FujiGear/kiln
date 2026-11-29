@@ -12,8 +12,14 @@ amount; `grows`: its amount grows with its level).
   skills; six of the 65 attribute nodes) reads `null`: select `"has": ["gives"]` for `amount` and `"has": ["grows"]` for
   `amountPerLevel`, since a relative op over a selection with such a node is refused whole. A whole-number amount refuses a
   fraction (`not_exact`).
-- `links` lists the nodes a node is linked with: it can be unlocked once one of them is. Read-only for a game node; an added node
-  is given its own.
+- `links` lists the nodes a node is linked with: it can be unlocked once one of them is. An added node is given its own at its add.
+  On a game node (0.2.0-dev.32): `{"list": {"remove": ["game:skill_..."]}}` takes a link away now, on the server's tree, where
+  every node the tree reaches from a root is still reached without it; one that would cut a node off every root is refused with
+  that reason (a character with such a node unlocked would get the game's free reset of the whole tree at the next join). An
+  `append` adds a link between two game nodes in the tree Kiln's skill-tree service builds when the game starts; added after the
+  start it is refused as RestartRequired until the next start. A link is in both nodes: the other node's `links` value does not
+  list the change, the game does. A joined client's skill screen still draws a link taken away (its own tree); the server's
+  unlock check decides.
 - Raw game paths are refused here.
 - **Entry add** (0.2.0-dev.32, GameStart only): `{"registry": "skills", "entry": "add", "id": "<mod>:<name>", "like":
   "game:skill_cfa5985b", "fields": {"links": ["game:skill_cfa5985b"], "cost": 2}}` (C# `Skills.AddLike(id, like, links, ...)`) is a
@@ -75,5 +81,5 @@ fields are `serverOnly` and read-only.
 - `maxLevel` is read-only: a saved level above it would reset the tree at the next join.
 - An effect that is already running keeps the amount it started with until the next unlock or join; the skill screen's text does
   not follow the amount (these configs have no tooltip row).
-- Writable links are not offered: removing a link could go live, adding one needs a boot-time tree rebuild with kiln.skills.
+- Links between game nodes: taken away live only where nothing is cut off from a root; added only at the start (above).
 - Not yet seen in a real game: a joined client's skill screen after a server edit, a changed amount or growth on a character.

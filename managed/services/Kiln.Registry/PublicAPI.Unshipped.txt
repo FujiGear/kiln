@@ -816,7 +816,7 @@
 [KILNX031]Kiln.Registry.SkillNodeEntry.Cost.set -> void
 [KILNX031]Kiln.Registry.SkillNodeEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.SkillNodeEntry.Kind.get -> Kiln.Registry.SkillNodeKind
-[KILNX031]Kiln.Registry.SkillNodeEntry.Links.get -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryId>!
+[KILNX031]Kiln.Registry.SkillNodeEntry.Links.get -> Kiln.Registry.RegistryValueList<Kiln.Registry.RegistryId>!
 [KILNX031]Kiln.Registry.SkillNodeEntry.MaxLevel.get -> int
 [KILNX031]Kiln.Registry.SkillNodeEntry.Registry.get -> string!
 [KILNX031]Kiln.Registry.SkillNodeEntry.Unlocks.get -> Kiln.Registry.RegistryId?

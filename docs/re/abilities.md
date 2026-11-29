@@ -588,11 +588,13 @@ What schema/registry/skills.json and regmap/common/skills.json rest on.
   either way, is unlocked or is a root. So `links` is the nodes linked with a node (sources of its incoming links, targets
   of its outgoing ones): 1 to 7 per node on this build, read at every unlock check and by the join check's connectivity
   walk (`0x96f8b0`).
-  - *Why not writable.* A link edit changes three lists (both nodes' lists and the links array), so it is structural; the
-    world's link map is built once per world, so a new link id is never in it before the next world; and a removed link can
-    cut a character's unlocked nodes off every root, which the game's join check answers with the free reset of the whole
-    tree (above: "Joins, saves, unknown ids"). Links into or out of new nodes are kiln.skills' (`from` / `to`); a link
-    between two game nodes is not offered. Edits of `links` are refused (read-only).
+  - *Writable since dev.32 G6b.* A link edit changes three lists (both nodes' lists and the links array), and the world's
+    link map is built once per world, so a new link id is never in it before the next world: a link added between game nodes
+    is kiln.skills' (a link definition, built into the tree at the start). A link taken away needs no new id: the registry
+    writes both nodes' lists without it, in the resource the world's tree points into, which Reachable and the join check's
+    connectivity walk read at every check **[inf]** (from the walk above; not yet seen in a lab); the link record stays in the
+    links array (a client's screen draws it). A removal that would cut a node off every root is refused, since the join check
+    answers a cut-off unlocked node with the free reset of the whole tree (above: "Joins, saves, unknown ids").
 
 ### Perks **[data]**
 365 `Perk` resources, listed by `PerkCollectionResource`. Two kinds:

@@ -3,6 +3,7 @@
 // kiln.content: the registry's live back-end (registry P1 slice S9). What it does and why: registry_live.h.
 #include "registry_live.h"
 #include "registry_entries.h"
+#include "drop_walk.h"
 #include "registry/declared.h"
 #include "registry/saves.h"
 
@@ -85,6 +86,21 @@ struct LiveState {
     // newcontent repoints (selector stacks copied to near memory) is bound again over the stacks the game reads now
     std::map<std::string, std::vector<registry::FieldRef>> table_fields;
     std::map<std::string, std::vector<uintptr_t>> table_addrs;
+    // G6b (drop-stack add): tables (GUID, lower case) whose appended stacks kiln.content makes again at the next publish (made as the
+    // registry appends them now, or taken off), and the tables a binding appended to (put_all: one no binding appends to any more
+    // gets its appended stacks taken off)
+    std::set<std::string> drop_refresh, drop_appended;
+    // G6b (skills.links): this pass's links taken away (link ids), the ids each list header loses and the headers with a layer
+    // (put_all starts them over), and each header's last copy (near memory is never freed: the same list gives the same memory)
+    std::set<uint32_t> link_removed;
+    std::map<uintptr_t, std::set<uint32_t>> link_drops;
+    std::set<uintptr_t> link_layered;
+    struct LinkCopy {
+        bool have = false;
+        uint8_t below[8] = {}, hb[8] = {};
+        std::vector<uint32_t> kept;
+    };
+    std::map<uintptr_t, LinkCopy> link_copies;
     std::map<registry::FieldRef, LiveField> fields;  // bound world fields and their report readers
     bool tables_changed = false;
     registry::Result pending;  // the last application's report, waiting for registry_live_publish
@@ -181,6 +197,7 @@ struct LiveState {
         std::vector<Put> puts;
         bool guard = false;      // an evaluation would switch the stack guard on (a lowered max stack): the turn lands the classic way
         bool dependent = false;  // an evaluation reads other slots' values (a formula's inputs, a tooltip's value): the same
+        bool drop_appends = false;  // G6b: a drop table's appended stacks are still to be made by kiln.content: the same
     };
     Planning* planning = nullptr;
     // dev.32 LOOT-2: what a prepared turn is checked against when it lands: `epoch` moves with every composition (what a pass
@@ -982,96 +999,303 @@ void bind_recipe_list(const std::shared_ptr<Binding>& b, uint32_t which) {
         }});
 }
 
-// ---- drop tables: the leaves of each stack (entries[i].count.min, ...); a table keeps its stacks ----
-struct DropLeaf {
-    const char* leaf;   // the element's leaf name
-    const char* field;  // kiln.content's drops field
-};
-constexpr DropLeaf kDropLeaves[] = {{"chance", "spawnProbability"}, {"count.max", "countMax"}, {"count.min", "countMin"}, {"weight", "weight"}};
-
-template <class ReadLeaf>
-Value drop_value(const std::vector<DropStackRef>& refs, const std::vector<Field>& fields, ReadLeaf read_leaf) {
-    std::vector<Value> list;
-    for (size_t i = 0; i < refs.size(); ++i) {
-        uint32_t item = 0;
-        rdv(refs[i].addr + DL.s_item, item);
-        std::vector<std::pair<std::string, Value>> entry{{"item", id_value("items", item)}};
-        for (size_t k = 0; k < fields.size(); ++k) {
-            const Field& f = fields[k];
-            const KilnContentValue cv = decode(f, read_leaf(i, k).data());
-            entry.emplace_back(kDropLeaves[k].leaf, f.vt == KILN_CV_FLOAT ? Value::number(cv.f) : Value::integer(cv.i));
-        }
-        list.push_back(make_struct(std::move(entry)));
-    }
-    return Value::of_list(std::move(list));
-}
-
-void bind_drops(const std::shared_ptr<Binding>& b) {
-    const Schema& sc = reg(KILN_CONTENT_DROPS).schema;
-    std::vector<DropStackRef> refs;
-    walk_drop_table(b->entry.addr, &refs);
-    std::vector<const Field*> fields;
-    for (const DropLeaf& l : kDropLeaves) {
-        const Field* f = sc.find(l.field);
-        if (!f) return (void)fail(b, std::string("the drop-table member ") + l.field + " is missing on this game build");
-        fields.push_back(f);
-    }
-    std::vector<Field> fs;
-    for (const Field* f : fields) fs.push_back(*f);
-    // the whole list's value, the slot being evaluated taken from its own value below
-    auto list_at = [refs, fs, band = b->band](size_t mine_stack, size_t mine_leaf, const uint8_t* below) {
-        return drop_value(refs, fs, [&](size_t j, size_t k) {
-            SlotBytes bytes{};
-            if (j == mine_stack && k == mine_leaf) std::memcpy(bytes.data(), below, fs[k].bytes);
-            else below_band(band, refs[j].addr + fs[k].offset, fs[k].bytes, bytes.data());
-            return bytes;
-        });
-    };
-    const registry::RegistrySpec* drops = g.in->schema->registry("drops");
-    for (size_t i = 0; i < refs.size(); ++i)
-        for (size_t k = 0; k < fs.size(); ++k) {
-            const FieldSpec* leaf_spec = drops ? drops->field(std::string("entries[].") + kDropLeaves[k].leaf) : nullptr;
-            const FieldSpec lspec = leaf_spec ? *leaf_spec : FieldSpec{};
-            const Field fk = fs[k];
-            LayerEval ev = [b, list_at, i, k, fk, lspec](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
-                const Value before = list_at(i, k, below);
-                const Value v = registry::evaluate(b->rows, before, b->spec);
-                if (v.kind != Value::List || v.list.size() != before.list.size())
-                    return fail(b, *why = "a drop table keeps its stacks (only their counts, chances and weights change)");
-                const Value* x = v.list[i].leaf(kDropLeaves[k].leaf);
-                if (!x) return fail(b, *why = std::string("no ") + kDropLeaves[k].leaf);
-                if (!in_range(lspec, *x, why)) return fail(b, *why);
-                KilnContentValue kv{};
-                if (fk.vt == KILN_CV_FLOAT) kv.type = KILN_CV_FLOAT, kv.f = x->as_double();
-                else kv.type = KILN_CV_INT, kv.i = std::llround(x->as_double());
-                if (!encode_kiln(fk, kv, out, why, kiln_field_name(b->ref) + "[]." + kDropLeaves[k].leaf)) return fail(b, *why);
-                return true;
-            };
-            const uintptr_t at = refs[i].addr + fields[k]->offset;
-            if (!put(b, index_of(KILN_CONTENT_DROPS, fields[k]), static_cast<int32_t>(i), at, fields[k]->bytes, std::move(ev)))
-                fail(b, "a stack of the table is not readable");
-            else
-                if (!g.reading) (g.planning ? g.planning->table_addrs : g.table_addrs)[lower(guid_text(b->entry.guid))].push_back(at);
-        }
-    const std::string tg = lower(guid_text(b->entry.guid));
-    std::vector<registry::FieldRef> read_only_fields;
-    auto& tf = g.reading ? read_only_fields : (g.planning ? g.planning->table_fields : g.table_fields)[tg];
-    if (std::find(tf.begin(), tf.end(), b->ref) == tf.end()) tf.push_back(b->ref);
-    std::vector<LiveSlot> slots;
-    for (const DropStackRef& ref : refs)
-        for (const Field& f : fs) slots.push_back({ref.addr + f.offset, f.bytes});
-    fields_target().insert_or_assign(b->ref, LiveField{b->spec, std::move(slots),
-        [refs, fs](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
-            return drop_value(refs, fs, [&](size_t i, size_t k) -> const SlotBytes& { return bytes[i * fs.size() + k]; });
-        }});
-}
-
-// ---- perks (refList): five slots of a reference and an id, kept in step ----
 bool zero_bytes(const uint8_t* p, size_t n) {
     for (size_t i = 0; i < n; ++i)
         if (p[i]) return false;
     return true;
 }
+
+// ---- drop tables: the leaves of each stack (entries[i].count.min, ...); a table keeps its game stacks ----
+// G6b (drop-stack add, registry_entries.h): a list op may append stacks past the game's. kiln.content's new-content back-end makes
+// them (inert) in the table's root group; the registry's layers give their counts, chance and weight like any stack's. The list is
+// the game's stacks in walk order (drop_walk.h: Kiln's own stacks come after them; new items' stacks are code's, above the
+// registry, and no entry of its list), then the appended ones in the order they were appended.
+struct DropLeaf {
+    const char* leaf;   // the element's leaf name
+    const char* field;  // kiln.content's drops field
+};
+constexpr DropLeaf kDropLeaves[] = {{"chance", "spawnProbability"}, {"count.max", "countMax"}, {"count.min", "countMin"}, {"weight", "weight"}};
+constexpr char kDropKeeps[] = "a drop table keeps its stacks (their items and their order): an edit changes their counts, chances and "
+                              "weights, and may append new stacks at the end";
+
+bool drop_fields(std::vector<const Field*>* fields, std::string* missing) {
+    const Schema& sc = reg(KILN_CONTENT_DROPS).schema;
+    for (const DropLeaf& l : kDropLeaves) {
+        const Field* f = sc.find(l.field);
+        if (!f) return *missing = l.field, false;
+        fields->push_back(f);
+    }
+    return true;
+}
+std::vector<DropStackRef> game_stacks(uintptr_t table) {
+    std::vector<DropStackRef> all, game;
+    walk_drop_table(table, &all);
+    for (const DropStackRef& r : all)
+        if (!r.added) game.push_back(r);
+    return game;
+}
+// One stack as a list element: its item and its leaves (bytes of each field).
+template <class Leaf>
+Value drop_entry(Value item, const std::vector<Field>& fields, Leaf leaf) {
+    std::vector<std::pair<std::string, Value>> entry{{"item", std::move(item)}};
+    for (size_t k = 0; k < fields.size(); ++k) {
+        const Field& f = fields[k];
+        const KilnContentValue cv = decode(f, leaf(k).data());
+        entry.emplace_back(kDropLeaves[k].leaf, f.vt == KILN_CV_FLOAT ? Value::number(cv.f) : Value::integer(cv.i));
+    }
+    return make_struct(std::move(entry));
+}
+Value game_item(const DropStackRef& r) {
+    uint32_t item = 0;
+    rdv(r.addr + DL.s_item, item);
+    return id_value("items", item);
+}
+// The game's stacks with their leaves below `band`.
+Value game_list(const std::vector<DropStackRef>& refs, const std::vector<Field>& fs, uint8_t band) {
+    std::vector<Value> list;
+    for (const DropStackRef& r : refs)
+        list.push_back(drop_entry(game_item(r), fs, [&](size_t k) {
+            SlotBytes bytes{};
+            below_band(band, r.addr + fs[k].offset, fs[k].bytes, bytes.data());
+            return bytes;
+        }));
+    return Value::of_list(std::move(list));
+}
+// v keeps before's first `keep` elements' items in place and has `size` elements.
+bool keeps_stacks(const Value& v, const Value& before, size_t keep, size_t size, std::string* why) {
+    if (v.kind != Value::List || v.list.size() != size || before.list.size() < keep) return *why = kDropKeeps, false;
+    for (size_t i = 0; i < keep; ++i) {
+        const Value *a = v.list[i].leaf("item"), *b = before.list[i].leaf("item");
+        if (!a || !b || !(*a == *b)) return *why = kDropKeeps, false;
+    }
+    return true;
+}
+// What the registry's rows append: generation-0 rows over the game's stacks, then generation-1 rows over that (the bands' order,
+// bind()). items: the appended elements' items, in order; band0: how many the generation-0 rows append; v0: their list.
+struct DropTail {
+    std::vector<Value> items;
+    size_t band0 = 0;
+    Value v0;
+};
+bool drop_tail(const registry::FieldOutcome& fo, const FieldSpec& spec, const Value& game, DropTail* t, std::string* why) {
+    std::vector<ChainRow> rows[2];
+    for (const ChainRow* r : registry_rows(fo)) rows[r->generation ? 1 : 0].push_back(*r);
+    const size_t n = game.list.size();
+    t->v0 = rows[0].empty() ? game : registry::evaluate(rows[0], game, spec);
+    if (t->v0.kind != Value::List || t->v0.list.size() < n || !keeps_stacks(t->v0, game, n, t->v0.list.size(), why)) return *why = kDropKeeps, false;
+    const Value v1 = rows[1].empty() ? t->v0 : registry::evaluate(rows[1], t->v0, spec);
+    if (v1.kind != Value::List || !keeps_stacks(v1, t->v0, t->v0.list.size(), v1.list.size(), why)) return *why = kDropKeeps, false;
+    t->band0 = t->v0.list.size() - n;
+    t->items.clear();
+    for (size_t i = n; i < v1.list.size(); ++i) {
+        const Value* item = v1.list[i].leaf("item");
+        t->items.push_back(item ? *item : Value{});
+    }
+    return true;
+}
+bool append_items(const std::vector<Value>& items, std::vector<DropAppendItem>* out, std::string* why) {
+    out->clear();
+    for (const Value& v : items) {
+        if (v.kind != Value::Text || v.t.empty()) return *why = "an appended stack must name its item", false;
+        const Entry* e = find_entry("items", v.t, nullptr);
+        if (!e) return *why = "the item " + v.t + " of an appended stack is not in this world", false;
+        DropAppendItem x;
+        x.item = e->id;
+        std::memcpy(x.guid, e->guid, 16);
+        out->push_back(x);
+    }
+    return true;
+}
+// An appended stack's leaf its append did not give: one of the item, always (as a new item's "drops", newcontent.cpp drop_adds).
+Value appended_default(size_t k, const Value& element) {
+    if (std::string(kDropLeaves[k].leaf) == "count.max")
+        if (const Value* lo = element.leaf("count.min"); lo && lo->numeric()) return *lo;
+    return std::string(kDropLeaves[k].leaf).rfind("count.", 0) == 0 ? Value::integer(1) : Value::number(1);
+}
+// registry_live_drop_appends (newcontent.cpp asks it, store lock held): the items the registry appends to the table now.
+bool drop_appends_wanted(const Entry& table, std::vector<DropAppendItem>* out) {
+    std::lock_guard lock(store_mutex());
+    out->clear();
+    if (!g.in || !g.in->schema) return false;
+    const auto id = g.kiln_by_guid.find("drops|" + lower(guid_text(table.guid)));
+    if (id == g.kiln_by_guid.end()) return false;
+    const auto fo = g.in->result.fields.find(registry::FieldRef{"drops", id->second, "entries"});
+    const registry::RegistrySpec* rs = g.in->schema->registry("drops");
+    const FieldSpec* spec = rs ? rs->field("entries") : nullptr;
+    if (fo == g.in->result.fields.end() || !spec) return false;
+    std::vector<const Field*> fp;
+    std::string why;
+    if (!drop_fields(&fp, &why)) return false;
+    std::vector<Field> fs;
+    for (const Field* f : fp) fs.push_back(*f);
+    DropTail t;
+    if (!drop_tail(fo->second, *spec, game_list(game_stacks(table.addr), fs, 0), &t, &why) || t.items.empty()) return false;
+    return append_items(t.items, out, &why);
+}
+[[maybe_unused]] const bool g_drop_appends_wanted_hooked = (registry_live_drop_appends = &drop_appends_wanted, true);
+
+void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome& fo) {
+    std::vector<const Field*> fields;
+    std::string missing;
+    if (!drop_fields(&fields, &missing)) return (void)fail(b, std::string("the drop-table member ") + missing + " is missing on this game build");
+    std::vector<Field> fs;
+    for (const Field* f : fields) fs.push_back(*f);
+    const std::vector<DropStackRef> refs = game_stacks(b->entry.addr);
+    const size_t n = refs.size();
+    const std::string tg = lower(guid_text(b->entry.guid));
+    // G6b: what the registry appends past the game's stacks, and where kiln.content made those stacks
+    DropTail tail;
+    std::string why;
+    if (!drop_tail(fo, b->spec, game_list(refs, fs, 0), &tail, &why)) {
+        // a read binds its placeholder row (no edit) where no other mod's row is left (registry_live_read): it appends nothing,
+        // and its slots' evaluations fall back to the value below as before the drop-stack add
+        if (!g.reading) return (void)fail(b, why);
+        tail = DropTail{};
+        tail.v0 = game_list(refs, fs, 0);
+    }
+    std::vector<uintptr_t> added;
+    DropAppendState built;
+    const bool have = nc_drop_appends && nc_drop_appends(b->entry.id, &built) && built.sig;
+    bool refresh = false;  // kiln.content has to make the table's appended stacks again (or take them off)
+    if (!tail.items.empty()) {
+        if (g.standin_mode) return (void)fail(b, "a replayed drop list keeps the table's stacks");  // J3c: a package never appends
+        std::vector<DropAppendItem> items;
+        if (!append_items(tail.items, &items, &why)) return (void)fail(b, why);
+        if (!nc_drop_appends || !nc_drop_appends_refresh)
+            return (void)fail(b, "stacks are appended to drop tables by kiln.content's new content, which this build does not have");
+        if (have && built.sig == drop_appends_sig(items)) {
+            if (!built.ok) return (void)fail(b, "the appended stacks were not made: " + built.why);
+            if (built.stacks.size() != items.size()) return (void)fail(b, "the appended stacks were not made as the registry appends them");
+            added = built.stacks;
+        } else {
+            refresh = true;
+        }
+        if (!g.reading && !g.planning && !g.standin_mode) g.drop_appended.insert(tg);
+    } else {
+        refresh = have;  // appended before, no more now
+    }
+    if (refresh && !g.reading) {
+        if (g.planning) g.planning->drop_appends = true;  // the turn lands the classic way: kiln.content makes them first
+        else g.drop_refresh.insert(tg);
+    }
+    const size_t r0 = tail.band0, rall = tail.items.size();
+    const size_t m = b->band ? n + r0 : n;          // the list this band's rows are evaluated over
+    const size_t size = n + (b->band ? rall : r0);  // and what they make of it
+    std::vector<DropStackRef> all = refs;           // the stacks of the list: the game's, then the appended ones made so far
+    for (uintptr_t a : added) all.push_back(DropStackRef{a, 0, kDropAddedRegistry});
+    std::vector<Value> items = tail.items;
+    // the list below this band, the slot being evaluated taken from its own value below; an appended stack not made yet is
+    // what the generation-0 rows make of it
+    auto list_at = [all, fs, n, m, items, v0 = tail.v0, band = b->band](size_t mine_stack, size_t mine_leaf, const uint8_t* below) {
+        std::vector<Value> list;
+        for (size_t j = 0; j < m; ++j) {
+            if (j >= all.size()) {
+                list.push_back(v0.list[j]);
+                continue;
+            }
+            list.push_back(drop_entry(j < n ? game_item(all[j]) : items[j - n], fs, [&](size_t k) {
+                SlotBytes bytes{};
+                if (j == mine_stack && k == mine_leaf) std::memcpy(bytes.data(), below, fs[k].bytes);
+                else below_band(band, all[j].addr + fs[k].offset, fs[k].bytes, bytes.data());
+                return bytes;
+            }));
+        }
+        return Value::of_list(std::move(list));
+    };
+    const registry::RegistrySpec* drops = g.in->schema->registry("drops");
+    const size_t bound = std::min(all.size(), size);  // the stacks this band writes: its list's and those it appends, made so far
+    for (size_t i = 0; i < bound; ++i)
+        for (size_t k = 0; k < fs.size(); ++k) {
+            const FieldSpec* leaf_spec = drops ? drops->field(std::string("entries[].") + kDropLeaves[k].leaf) : nullptr;
+            const FieldSpec lspec = leaf_spec ? *leaf_spec : FieldSpec{};
+            const Field fk = fs[k];
+            LayerEval ev = [b, list_at, i, k, fk, lspec, n, m, size](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+                const Value before = list_at(i, k, below);
+                const Value v = registry::evaluate(b->rows, before, b->spec);
+                if (!keeps_stacks(v, before, m, size, why)) return fail(b, *why);
+                const Value* given = v.list[i].leaf(kDropLeaves[k].leaf);
+                if (!given && i < n) return fail(b, *why = std::string("no ") + kDropLeaves[k].leaf);
+                const Value x = given ? *given : appended_default(k, v.list[i]);
+                if (!in_range(lspec, x, why)) return fail(b, *why);
+                KilnContentValue kv{};
+                if (fk.vt == KILN_CV_FLOAT) kv.type = KILN_CV_FLOAT, kv.f = x.as_double();
+                else kv.type = KILN_CV_INT, kv.i = std::llround(x.as_double());
+                if (!encode_kiln(fk, kv, out, why, kiln_field_name(b->ref) + "[]." + kDropLeaves[k].leaf)) return fail(b, *why);
+                return true;
+            };
+            const uintptr_t at = all[i].addr + fields[k]->offset;
+            if (!put(b, index_of(KILN_CONTENT_DROPS, fields[k]), static_cast<int32_t>(i), at, fields[k]->bytes, std::move(ev)))
+                fail(b, "a stack of the table is not readable");
+            else
+                if (!g.reading) (g.planning ? g.planning->table_addrs : g.table_addrs)[tg].push_back(at);
+        }
+    // review-gate-g6b: a new item's stack (NewContent "drops", kiln.content's own, past the game's stacks in the walk) is no entry of
+    // the list, but an older mod's every-entry edit ("entries[*].count.max") reached it before G6b and still does (decision 5): the
+    // generation-0 rows' [*] leaf edits, one evaluated layer per leaf over the value below the registry band, as before. Index edits
+    // and list ops name the registry's entries only (before G6b an index could land on such a stack only by the walk's old order).
+    std::vector<ChainRow> every;
+    if (!b->band && !g.reading)
+        for (const ChainRow& r : b->rows)
+            if (r.element.on && r.element.all && !r.element.leaf.empty()) every.push_back(r);
+    if (!every.empty()) {
+        std::vector<DropStackRef> walk;
+        walk_drop_table(b->entry.addr, &walk);
+        for (size_t w = 0; w < walk.size(); ++w) {
+            if (walk[w].added != kDropAddedContent) continue;
+            const DropStackRef c = walk[w];
+            for (size_t k = 0; k < fs.size(); ++k) {
+                const FieldSpec* leaf_spec = drops ? drops->field(std::string("entries[].") + kDropLeaves[k].leaf) : nullptr;
+                const FieldSpec lspec = leaf_spec ? *leaf_spec : FieldSpec{};
+                const Field fk = fs[k];
+                LayerEval ev = [b, every, c, fs, k, fk, lspec](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+                    const Value element = drop_entry(game_item(c), fs, [&](size_t j) {
+                        SlotBytes bytes{};
+                        if (j == k) std::memcpy(bytes.data(), below, fs[j].bytes);
+                        else below_band(0, c.addr + fs[j].offset, fs[j].bytes, bytes.data());
+                        return bytes;
+                    });
+                    const Value v = registry::evaluate(every, Value::of_list({element}), b->spec);
+                    const Value* x = v.kind == Value::List && v.list.size() == 1 ? v.list[0].leaf(kDropLeaves[k].leaf) : nullptr;
+                    if (!x) return std::memcpy(out, below, fk.bytes), true;
+                    if (!in_range(lspec, *x, why)) return fail(b, *why);
+                    KilnContentValue kv{};
+                    if (fk.vt == KILN_CV_FLOAT) kv.type = KILN_CV_FLOAT, kv.f = x->as_double();
+                    else kv.type = KILN_CV_INT, kv.i = std::llround(x->as_double());
+                    if (!encode_kiln(fk, kv, out, why, kiln_field_name(b->ref) + "[]." + kDropLeaves[k].leaf)) return fail(b, *why);
+                    return true;
+                };
+                const uintptr_t at = c.addr + fields[k]->offset;
+                if (!put(b, index_of(KILN_CONTENT_DROPS, fields[k]), static_cast<int32_t>(w), at, fields[k]->bytes, std::move(ev)))
+                    fail(b, "a stack of the table is not readable");
+                else
+                    (g.planning ? g.planning->table_addrs : g.table_addrs)[tg].push_back(at);
+            }
+        }
+    }
+    std::vector<registry::FieldRef> read_only_fields;
+    auto& tf = g.reading ? read_only_fields : (g.planning ? g.planning->table_fields : g.table_fields)[tg];
+    if (std::find(tf.begin(), tf.end(), b->ref) == tf.end()) tf.push_back(b->ref);
+    std::vector<LiveSlot> slots;
+    for (const DropStackRef& ref : all)
+        for (const Field& f : fs) slots.push_back({ref.addr + f.offset, f.bytes});
+    // an appended stack whose leaves are all zero is not there yet (made inert, the registry's layers not on it): no element
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, std::move(slots),
+        [all, fs, n, items](const std::vector<SlotBytes>& bytes, std::vector<double>*) {
+            std::vector<Value> list;
+            for (size_t i = 0; i < all.size(); ++i) {
+                const auto leaf = [&](size_t k) -> const SlotBytes& { return bytes[i * fs.size() + k]; };
+                if (i >= n) {
+                    bool inert = true;
+                    for (size_t k = 0; k < fs.size(); ++k) inert = inert && zero_bytes(leaf(k).data(), fs[k].bytes);
+                    if (inert) continue;
+                }
+                list.push_back(drop_entry(i < n ? game_item(all[i]) : items[i - n], fs, leaf));
+            }
+            return Value::of_list(std::move(list));
+        }});
+}
+
+// ---- perks (refList): five slots of a reference and an id, kept in step ----
 Value perk_value(const uint8_t bytes[16]) {
     const std::string guid = lower(guid_text(bytes));
     auto it = g.kiln_by_guid.find("perks|" + guid);
@@ -1475,6 +1699,240 @@ void bind_event_time(const std::shared_ptr<Binding>& b, const std::vector<GdValu
 }
 
 // One field of a gamedata-section registry's entry: the entry by its GUID in this world, then the row's conversion.
+constexpr uint32_t kGdSkillsKind = 16 + KILN_GD_SKILLS;  // gamedata.h: GD_KIND_BASE + the section, a skills slot's store kind
+// ---- skills.links of a node in the world's tree (G6b): a link taken away is live, a link added waits for the start's tree ----
+// The world's tree as kiln.gamedata holds it (content.h gd_skill_lists): each node's two lists of link ids; the nodes linked with
+// a node are those that share a link id with it, one in each direction's list (the base model reads links the same way). Owner
+// decision: a link may be taken away live only where every node the world's tree reaches from a root is still reached without
+// it (a character in a save with a node cut off would get the game's free reset of the whole tree at the next join); taking it
+// away writes both nodes' lists without its id (one evaluated layer per list header, whichever binding puts it first, over the
+// ids every binding of this pass takes away). A link added between two nodes goes into the tree kiln.skills builds when the game
+// starts (registry_entries.cpp registry_skill_links): an addition this world's tree does not have yet is RestartRequired.
+struct LinkGraph {
+    std::vector<SkillNodeLists> nodes;
+    std::map<uint32_t, size_t> index;                 // node id -> nodes[]
+    std::vector<std::vector<uint32_t>> in, out;       // each node's lists below the registry band
+    std::map<uint32_t, std::vector<size_t>> sources;  // link id -> the nodes it leaves (in their outgoing lists)
+    std::map<uint32_t, std::vector<size_t>> targets;  // link id -> the nodes it enters (in their incoming lists)
+};
+bool link_list(uintptr_t header, const uint8_t* hb, std::vector<uint32_t>* out) {
+    out->clear();
+    int32_t rel = 0;
+    uint32_t n = 0;
+    std::memcpy(&rel, hb, 4), std::memcpy(&n, hb + 4, 4);
+    if (n > 4096) return false;
+    for (uint32_t k = 0; k < n; ++k) {
+        uint32_t id = 0;
+        if (!rdv(header + static_cast<intptr_t>(rel) + k * 4, id)) return false;
+        out->push_back(id);
+    }
+    return true;
+}
+bool link_graph(LinkGraph* gr, std::string* why) {
+    if (!gd_skill_lists || !gd_skill_lists(&gr->nodes, why)) {
+        if (why->empty()) *why = "the world's skill tree is not readable on this build (kiln.gamedata's skills section)";
+        return false;
+    }
+    gr->in.resize(gr->nodes.size()), gr->out.resize(gr->nodes.size());
+    for (size_t i = 0; i < gr->nodes.size(); ++i) {
+        gr->index[gr->nodes[i].id] = i;
+        for (int which = 0; which < 2; ++which) {
+            const uintptr_t h = which ? gr->nodes[i].out : gr->nodes[i].in;
+            uint8_t hb[8] = {};
+            if (!below_band(0, h, 8, hb) || !link_list(h, hb, which ? &gr->out[i] : &gr->in[i]))
+                return *why = "a skill node's links are not readable", false;
+        }
+        for (uint32_t id : gr->out[i]) gr->sources[id].push_back(i);
+        for (uint32_t id : gr->in[i]) gr->targets[id].push_back(i);
+    }
+    return true;
+}
+// The nodes linked with node i (index order), leaving out the link ids in `gone`; ids: the link ids between i and each.
+std::map<size_t, std::set<uint32_t>> link_neighbours(const LinkGraph& gr, size_t i, const std::set<uint32_t>& gone) {
+    std::map<size_t, std::set<uint32_t>> nb;
+    for (uint32_t id : gr.in[i])
+        if (!gone.count(id))
+            if (auto s = gr.sources.find(id); s != gr.sources.end())
+                for (size_t o : s->second) if (o != i) nb[o].insert(id);
+    for (uint32_t id : gr.out[i])
+        if (!gone.count(id))
+            if (auto t = gr.targets.find(id); t != gr.targets.end())
+                for (size_t o : t->second) if (o != i) nb[o].insert(id);
+    return nb;
+}
+std::set<size_t> link_reach(const LinkGraph& gr, const std::set<uint32_t>& gone) {
+    std::set<size_t> seen;
+    std::vector<size_t> todo;
+    for (size_t i = 0; i < gr.nodes.size(); ++i)
+        if (gr.nodes[i].root) seen.insert(i), todo.push_back(i);
+    while (!todo.empty()) {
+        const size_t i = todo.back();
+        todo.pop_back();
+        for (const auto& [o, ids] : link_neighbours(gr, i, gone))
+            if (seen.insert(o).second) todo.push_back(o);
+    }
+    return seen;
+}
+std::string node_names(const LinkGraph& gr, const std::set<size_t>& nodes) {
+    std::string s;
+    size_t k = 0;
+    for (size_t i : nodes) {
+        if (k++ == 3) return s + " and " + std::to_string(nodes.size() - 3) + " more";
+        s += (s.empty() ? "" : ", ") + id_value("skills", gr.nodes[i].id).t;
+    }
+    return s;
+}
+Value link_value(const LinkGraph& gr, const std::map<size_t, std::set<uint32_t>>& nb) {
+    std::vector<Value> ids;
+    for (const auto& [o, _] : nb) ids.push_back(id_value("skills", gr.nodes[o].id));
+    return Value::of_list(std::move(ids));
+}
+// One list header's layer: the list below without the ids this pass takes away (g.link_drops), a copy in near memory (cached:
+// the same list below and the same ids give the same memory, never freed)
+LayerEval link_list_eval(uintptr_t h) {
+    return [h](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        std::vector<uint32_t> ids, kept;
+        if (!link_list(h, below, &ids)) return *why = "a skill node's links are not readable", false;
+        const auto drop = g.link_drops.find(h);
+        for (uint32_t id : ids)
+            if (drop == g.link_drops.end() || !drop->second.count(id)) kept.push_back(id);
+        if (kept.size() == ids.size()) return std::memcpy(out, below, 8), true;
+        auto& c = g.link_copies[h];
+        if (c.have && std::memcmp(c.below, below, 8) == 0 && c.kept == kept) return std::memcpy(out, c.hb, 8), true;
+        uint8_t hb[8] = {};
+        const uint32_t n = static_cast<uint32_t>(kept.size());
+        if (n) {
+            auto* p = static_cast<uint8_t*>(near_alloc(h, n * 4));
+            const int64_t rel = p ? reinterpret_cast<intptr_t>(p) - static_cast<intptr_t>(h) : 0;
+            if (!p || rel < INT32_MIN || rel > INT32_MAX) return *why = "no memory near the skill tree for a node's links", false;
+            std::memcpy(p, kept.data(), n * 4);
+            const int32_t r32 = static_cast<int32_t>(rel);
+            std::memcpy(hb, &r32, 4);
+        }
+        std::memcpy(hb + 4, &n, 4);
+        c.have = true, std::memcpy(c.below, below, 8), c.kept = kept, std::memcpy(c.hb, hb, 8);
+        std::memcpy(out, hb, 8);
+        return true;
+    };
+}
+void bind_links(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr) {
+    if (g.standin_mode) return (void)fail(b, "a replayed package does not change the skill tree's links");
+    LinkGraph gr;
+    std::string why;
+    if (!link_graph(&gr, &why)) return (void)fail(b, why);
+    const auto me = gr.index.find(b->entry.id);
+    if (me == gr.index.end()) return (void)fail(b, "the node is not in this world's skill tree");
+    const size_t i = me->second;
+    const auto now = link_neighbours(gr, i, {});
+    // what the node is linked with, from its two lists' bytes (each link id's other end as the tree has it): the report's reader
+    std::map<uint32_t, std::vector<uint32_t>> ends;  // link id -> the other nodes holding it
+    for (const auto& [o, ids] : now)
+        for (uint32_t id : ids) ends[id].push_back(gr.nodes[o].id);
+    const SkillNodeLists mine = gr.nodes[i];
+    auto track = [&] {
+        fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{mine.in, 8}, {mine.out, 8}},
+            [mine, ends, order = gr.index](const std::vector<SlotBytes>& bytes, std::vector<double>*) -> std::optional<Value> {
+                std::set<std::pair<size_t, uint32_t>> nb;  // (index order, node id)
+                for (int which = 0; which < 2; ++which) {
+                    std::vector<uint32_t> ids;
+                    if (!link_list(which ? mine.out : mine.in, bytes[which].data(), &ids)) return std::nullopt;
+                    for (uint32_t id : ids)
+                        if (const auto e = ends.find(id); e != ends.end())
+                            for (uint32_t o : e->second) nb.insert({order.at(o), o});
+                }
+                std::vector<Value> list;
+                for (const auto& [_, o] : nb) list.push_back(id_value("skills", o));
+                return Value::of_list(std::move(list));
+            }});
+    };
+    // an added node's links given at its add are its definition (kiln.skills built them; a node past the caps holds them in its own
+    // lists only): nothing to write, whatever the lists show
+    const bool added_node = std::find(g.in->result.added.begin(), g.in->result.added.end(), registry::EntryRef{fr.registry, fr.id}) != g.in->result.added.end();
+    if (added_node && std::all_of(b->rows.begin(), b->rows.end(), [](const ChainRow& r) { return r.stage == registry::Stage::Add; })) return track();
+    const Value below = link_value(gr, now);
+    // What `rows` make of the node's links: the nodes they take away from it (false + *why: refused, an added link RestartRequired)
+    auto judge = [&](const std::vector<ChainRow>& rows, std::set<size_t>* removed, std::string* why) {
+        const Value v = registry::evaluate(rows, below, b->spec);
+        if (v.kind != Value::List) return *why = "skills.links is a list of nodes", false;
+        std::set<size_t> want;
+        for (const Value& x : v.list) {
+            uint32_t num = 0;
+            if (!id_num("skills", x, &num) || !gr.index.count(num)) return *why = "skills.links: " + x.text_of() + " is no node of this world's skill tree", false;
+            if (num == mine.id) return *why = "skills.links: a node is not linked with itself", false;
+            want.insert(gr.index.at(num));
+        }
+        std::set<size_t> added;
+        for (size_t o : want) if (!now.count(o)) added.insert(o);
+        if (!added.empty())
+            return *why = "RestartRequired: skills.links of " + fr.id + ": a link added between two nodes goes into the skill tree when the game starts "
+                          "(kiln.skills builds it); " + node_names(gr, added) + (added.size() == 1 ? " is" : " are") + " not linked with it in this world's tree",
+                   false;
+        removed->clear();
+        for (const auto& [o, _] : now) if (!want.count(o)) removed->insert(o);
+        return true;
+    };
+    std::set<size_t> removed;
+    std::set<uint32_t> drop;  // the link ids the kept rows take away
+    if (g.reading) {  // a read: every row at once, nothing judged against saves
+        if (registry::evaluate(b->rows, below, b->spec).kind != Value::List) return track();  // a read's placeholder row: the value as it is
+        std::string why;
+        if (!judge(b->rows, &removed, &why)) return (void)fail(b, why);
+        return track();
+    }
+    // review-gate-g6b: one row at a time, in chain order (each over the rows kept before it): a row refused (its added link waits for
+    // the start, or its removal cuts a node off every root) is refused and named alone; the others' removals apply
+    std::vector<ChainRow> kept;
+    for (const ChainRow& r : b->rows) {
+        std::vector<ChainRow> trial = kept;
+        trial.push_back(r);
+        std::set<size_t> rem;
+        std::string why;
+        if (!judge(trial, &rem, &why)) {
+            refuse_rows(b->ref, r.mod, r.source, r.stage, r.n, why);
+            continue;
+        }
+        std::set<uint32_t> d;
+        for (size_t o : rem) d.insert(now.at(o).begin(), now.at(o).end());
+        if (!g.planning && !rem.empty()) {
+            std::set<uint32_t> after = g.link_removed;
+            after.insert(d.begin(), d.end());
+            const std::set<size_t> before_reach = link_reach(gr, g.link_removed), after_reach = link_reach(gr, after);
+            std::set<size_t> cut;
+            for (size_t k : before_reach) if (!after_reach.count(k)) cut.insert(k);
+            if (!cut.empty()) {
+                std::set<size_t> its;  // what this row takes away
+                for (size_t o : rem) if (!removed.count(o)) its.insert(o);
+                refuse_rows(b->ref, r.mod, r.source, r.stage, r.n,
+                            "saves: skills.links of " + fr.id + ": taking away its link with " + node_names(gr, its.empty() ? rem : its) + " cuts " +
+                                node_names(gr, cut) + " off every root of the skill tree: a character in a save with " + (cut.size() == 1 ? "it" : "one of them") +
+                                " unlocked would get the game's free reset of the whole tree at the next join; this edit was not applied");
+                continue;
+            }
+        }
+        kept.push_back(r);
+        removed = std::move(rem), drop = std::move(d);
+    }
+    if (removed.empty()) return track();
+    b->rows = std::move(kept);  // the layers are the kept rows' (their last mod names them)
+    if (g.planning) {  // its layers read every binding's removals: the turn lands the classic way, which binds it again
+        g.planning->dependent = true;
+        return track();
+    }
+    g.link_removed.insert(drop.begin(), drop.end());
+    std::vector<size_t> lists = {i};
+    lists.insert(lists.end(), removed.begin(), removed.end());
+    for (size_t o : lists)
+        for (int which = 0; which < 2; ++which) {
+            const uintptr_t h = which ? gr.nodes[o].out : gr.nodes[o].in;
+            const auto& ids = which ? gr.out[o] : gr.in[o];
+            for (uint32_t id : ids) if (drop.count(id)) g.link_drops[h].insert(id);
+            if (!g.link_drops.count(h) || !g.link_layered.insert(h).second) continue;
+            if (!put_at(b, kGdSkillsKind, gr.nodes[o].id, -1, which, h, 8, link_list_eval(h)))
+                return (void)fail(b, "a skill node's links are not writable");
+        }
+    track();
+}
+
 void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& fr, const registry::FieldOutcome& fo,
              const std::vector<const ChainRow*>& rows, bool raw, uint32_t section) {
     // by its GUID; an element entry without one (a skill node of the skill tree's array) by its 32-bit id
@@ -1501,6 +1959,7 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
     if (rw.backend != rmap::Backend::Live) return refuse(fr, rows, "this field has no live back-end on this game build");
     const std::string member0 = rw.paths.empty() ? std::string("?") : rw.paths[0];
     if (rw.paths.empty()) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
+    if (rw.conv == "nodeLinks") return bind_links(b, fr);  // G6b: skills.links
     if (rw.conv == "configMap") {
         // dev.32 R2d (buffs.configs): one key of the raw map, by the key's kind on this entry (b->spec): its config by id below
         // the configurations, as impacts.pushBack's; a number of whole-number storage refuses a fraction (not_exact), an enum
@@ -1789,7 +2248,7 @@ void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, c
     }
     if (conv == "list" && b->kind == KILN_CONTENT_RECIPES && (fr.field == "inputs" || fr.field == "outputs"))
         return bind_recipe_list(b, fr.field == "inputs" ? KILN_CONTENT_INPUTS : KILN_CONTENT_OUTPUTS);
-    if (conv == "inventoryWalk" && b->kind == KILN_CONTENT_DROPS) return bind_drops(b);
+    if (conv == "inventoryWalk" && b->kind == KILN_CONTENT_DROPS) return bind_drops(b, fo);
     if (conv == "refList" && b->kind == KILN_CONTENT_ITEMS && fr.field == "perks") return bind_perks(b);
     if (conv == "impactConfig" && b->kind == KILN_CONTENT_ITEMS && !rw.paths.empty()) return bind_impact(b, rw.paths[0] + "." + config_path(rw.config));
     if (conv == "unlock" && b->kind == KILN_CONTENT_RECIPES) return bind_unlock(b);
@@ -1815,7 +2274,31 @@ void put_all() {
     g.table_fields.clear(), g.table_addrs.clear();
     g.fields.clear();
     g.ordinal = 0;
+    const std::set<std::string> appended = std::move(g.drop_appended);
+    g.drop_appended.clear();
+    g.link_removed.clear(), g.link_drops.clear(), g.link_layered.clear();  // G6b: every binding puts its links again
     for (const auto& [fr, fo] : g.in->result.fields) bind(fr, fo);
+    for (const std::string& t : appended)  // G6b: no binding appends to it any more: its appended stacks come off
+        if (!g.drop_appended.count(t)) g.drop_refresh.insert(t);
+}
+
+// G6b: the tables whose appended stacks kiln.content makes again (registry_entries.h nc_drop_appends_refresh: their root group
+// built again with the registry's appends now, the old rules and the registry's layers put over the stacks the game reads then,
+// registry_live_table), on the world thread at a publish
+void refresh_drop_appends() {
+    if (g.drop_refresh.empty()) return;
+    const std::set<std::string> tables = std::move(g.drop_refresh);
+    g.drop_refresh.clear();
+    if (!nc_drop_appends_refresh) return;
+    const Registry& D = reg(KILN_CONTENT_DROPS);
+    std::vector<Entry> found;
+    for (const std::string& t : tables)
+        if (const Entry* e = D.lookup(t)) found.push_back(*e);
+    for (const Entry& e : found) nc_drop_appends_refresh(e);
+    if (found.empty()) return;
+    std::string err;
+    store_flush(&err);
+    if (!err.empty()) LOGW("registry (live): drop tables' appended stacks: %s", err.c_str());
 }
 // review-j3c: a package taken out of a world keeps its restart fields as the start's boot back-end wrote them, until the next start
 // (the documented limit): whether a field is one, and the words kiln.log, the refusal row and registry.json "replay" give for a
@@ -3280,6 +3763,7 @@ void registry_live_publish() {
             }
             else compose_changes();
         }
+        if (g.in) refresh_drop_appends();  // G6b: before the report below, which then lists the appended stacks
         application = g.pending_set && g.pending_application;
         if (g.tables_changed && g.have_report) {
             if (refuse_removals(failed_drop_exclusions(true))) {
@@ -4233,6 +4717,7 @@ KilnResult registry_live_prepare(const std::vector<RegistryLiveCall>& calls, con
     if (p->classic.empty() && p->result.removed != p->removed) p->classic = "the composition's removals changed";
     if (p->classic.empty() && p->out.guard) p->classic = "a write needs the stack guard switched on first";
     if (p->classic.empty() && p->out.dependent) p->classic = "a field's evaluation reads other fields' values";
+    if (p->classic.empty() && p->out.drop_appends) p->classic = "a drop table's appended stacks are made by kiln.content first";
     if (p->classic.empty())
         for (const auto& [ref, fo] : p->result.fields)
             if (ref.registry == "drops" && std::any_of(fo.chain.begin(), fo.chain.end(), [](const ChainRow& r) {
@@ -4607,6 +5092,8 @@ void registry_live_world_stop() {
     std::erase_if(g.changes, [](const auto& item) { return item.second.world != 0; });
     g.fields.clear(); g.pending_tables.clear(); g.table_addrs.clear(); g.table_fields.clear();
     g.standin_fields.clear(); g.standin_tables.clear(); g.standin_out.clear();  // J3c: the next world's begin puts them again
+    g.drop_refresh.clear(); g.drop_appended.clear();  // G6b: kiln.content forgets the world's appended stacks too (drops_world_reset)
+    g.link_removed.clear(); g.link_drops.clear(); g.link_layered.clear(); g.link_copies.clear();
     g.standin_partial.clear(); g.standin_kept_out.clear();
     if (g.in) {
         compose_changes();

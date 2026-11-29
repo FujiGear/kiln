@@ -52,6 +52,7 @@
 #include "nlohmann/json.hpp"
 #include "recipe_water.h"
 #include "registry_entries.h"
+#include "drop_walk.h"  // G6b: the lists this back-end extends, for the walk
 #include "services/kiln_gamedata.h"  // KILN_GD_TEMPLATES: an added station's placed form is a template clone
 #include "registry_live.h"
 #include "registry/visibility.h"
@@ -2186,13 +2187,18 @@ LootSpan* __fastcall hk_lootitems(LootSpan* out, uintptr_t lreg) {
 // stacks (each rolls its own chance; the group's own stacks are untouched, so drop rules keep working on them); a
 // selector group (one stack picked by weight) gets its stack list copied with the new stacks appended (at most 64
 // entries, the game's limit). The header is a layer of kiln.content's own owner (rebuilt when definitions change).
+// G6b (drop-stack add, registry_entries.h): the drops registry's appended stacks go in the table's root group the same way, after
+// the game's elements and the new items' stacks, inert (no count, chance or weight; the registry's layers give their values). Each
+// list this extends is recorded for the walk (drop_walk.h: the game's stacks keep their places, Kiln's come after them).
 struct DropAdd {
     uint32_t id;
     uint8_t guid[16];
     std::string table;  // selector
     uint32_t cmin, cmax;
     float chance, weight;
+    bool registry = false;  // G6b: one of the drops registry's appended stacks
 };
+std::map<uint32_t, DropAppendState> g_reg_drops;  // G6b: table id -> what its registry appends got (under store_mutex)
 struct GroupLayout {
     bool ok = false, tried = false;
     uint32_t selector = 0, stacks = 4, groups = 0xC, size = 36, stack_size = 40, s_ref = 0;
@@ -2265,8 +2271,47 @@ void walk_groups(uintptr_t g, uint32_t depth, std::vector<GroupRef>* out) {
 
 std::map<uintptr_t, uint64_t> g_drop_done;  // group header -> signature of what was added (under store_mutex)
 
+// G6b: the drops registry's appends to this table now (registry_live.cpp), as inert stacks of the table's root group
+std::vector<DropAppendItem> registry_appends(const Entry& table) {
+    std::vector<DropAppendItem> items;
+    if (registry_live_drop_appends && !registry_live_drop_appends(table, &items)) items.clear();
+    return items;
+}
+void registry_drops_state(const Entry& table, uint64_t sig, bool ok, const std::string& why, std::vector<uintptr_t> stacks) {
+    std::vector<uintptr_t> gone;
+    if (auto it = g_reg_drops.find(table.id); it != g_reg_drops.end()) gone = it->second.stacks;
+    if (!sig) {
+        g_reg_drops.erase(table.id);
+        drop_registry_stacks(gone, {});
+        return;
+    }
+    if (!ok) LOGW("new content: drop table %s: the registry's %s not made: %s", table.name.c_str(), "appended stacks were", why.c_str());
+    drop_registry_stacks(gone, stacks);
+    g_reg_drops[table.id] = DropAppendState{sig, ok, why, std::move(stacks)};
+}
+
 uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
-    if (!group_layout()) return 0;
+    const std::vector<DropAppendItem> reg_items = registry_appends(table);
+    const uint64_t reg_sig = drop_appends_sig(reg_items);
+    if (!group_layout()) {
+        if (reg_sig) registry_drops_state(table, reg_sig, false, "this game build's drop groups are not known to Kiln", {});
+        return 0;
+    }
+    std::vector<DropAdd> reg_adds;
+    for (const DropAppendItem& x : reg_items) {
+        DropAdd a{};  // no count, chance or weight: the registry's layers give them
+        a.id = x.item;
+        std::memcpy(a.guid, x.guid, 16);
+        a.registry = true;
+        reg_adds.push_back(a);
+    }
+    bool reg_done = false;  // the root group's list was built (or found built) with the registry's appends, or refused
+    bool reg_left_out = false;  // review-gate-g6b: refused before the root's list was built (past 64 entries): what follows is not theirs
+    auto reg_state = [&](bool ok, const std::string& why, std::vector<uintptr_t> stacks) {
+        if (!reg_sig || reg_left_out) return;
+        reg_done = true;
+        registry_drops_state(table, reg_sig, ok, why, std::move(stacks));
+    };
     std::vector<GroupRef> groups;
     walk_groups(table.addr, 0, &groups);
     // the original groups only: a group we added has no table GUID match and holds only new ids
@@ -2289,20 +2334,78 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
             want[table.addr].push_back(&a);
         }
     }
+    for (const DropAdd& a : reg_adds) want[table.addr].push_back(&a);  // G6b: last, in the order the registry appends them
+    // review-gate-g6b: the registry's appends that would take a selector root past the game's 64 entries are refused alone; the new
+    // items' stacks an older mod's "drops" puts there are made as they are without them (an old mod keeps its numbers, decision 5)
+    if (uint8_t root_sel = 0; !reg_adds.empty() && rdv(table.addr + GL.selector, root_sel) && root_sel) {
+        std::vector<const DropAdd*>& list = want[table.addr];
+        uint8_t ob[8];
+        uint32_t ocnt = 0;
+        if (store_original(table.addr + GL.stacks, 8, ob) || rd(table.addr + GL.stacks, ob, 8)) {
+            int32_t ooff = 0;
+            std::memcpy(&ooff, ob, 4), std::memcpy(&ocnt, ob + 4, 4);
+            if (!ooff) ocnt = 0;
+        }
+        const size_t now = ocnt + blob_at(table.addr + GL.groups).count + (list.size() - reg_adds.size());
+        if (now + reg_adds.size() > 64 && now <= 64) {
+            reg_state(false, "the table picks one of its entries and holds at most 64 (" + std::to_string(now) + " now, " +
+                                 std::to_string(reg_adds.size()) + " more asked for)", {});
+            list.resize(list.size() - reg_adds.size());
+            if (list.empty()) want.erase(table.addr);  // the root's list as without the registry (an earlier one comes off below)
+            reg_left_out = true;
+        }
+    }
+    // review-gate-g6b: parents before their child groups. A plain group gets its child groups copied (one more child group holds
+    // the new stacks), and the game reads the copies after this: the jobs of those child groups (new items' stacks "like:" an item)
+    // move onto the copies, which take the game's own headers (before G6b they stayed on the groups the game no longer reads, and
+    // a registry append to a plain root made that happen to every such table)
+    std::map<uintptr_t, uint32_t> depth_of;
+    for (const GroupRef& g : groups) depth_of.emplace(g.addr, g.depth);
+    auto depth = [&](uintptr_t a) {
+        const auto it = depth_of.find(a);
+        return it == depth_of.end() ? 0u : it->second;
+    };
+    std::vector<std::pair<uintptr_t, std::vector<const DropAdd*>>> jobs(want.begin(), want.end());
+    std::stable_sort(jobs.begin(), jobs.end(), [&](const auto& x, const auto& y) { return depth(x.first) < depth(y.first); });
+    std::map<uintptr_t, uintptr_t> moved;  // a child group as walked (or as the game has it) -> its copy made now
+    // a plain group whose child groups Kiln copied before and that has no job now gets the game's list back (below): its child
+    // groups' jobs go back onto the game's groups
+    for (const GroupRef& g : groups) {
+        const uintptr_t h = g.addr + GL.groups;
+        uint8_t ob[8];
+        if (!g_drop_done.count(h) || want.count(g.addr) || !store_original(h, 8, ob)) continue;
+        int32_t ooff = 0;
+        uint32_t ocnt = 0;
+        std::memcpy(&ooff, ob, 4), std::memcpy(&ocnt, ob + 4, 4);
+        const uintptr_t odata = ooff && ocnt ? h + static_cast<intptr_t>(ooff) : 0;
+        const BlobRef cur = blob_at(h);
+        for (uint32_t i = 0; odata && cur.data && i < ocnt && i < cur.count; ++i)
+            moved[cur.data + i * static_cast<uintptr_t>(GL.size)] = odata + i * static_cast<uintptr_t>(GL.size);
+    }
     uint32_t n = 0;
-    for (auto& [gaddr, list] : want) {
+    for (auto& job : jobs) {
+        if (const auto m = moved.find(job.first); m != moved.end()) job.first = m->second;
+        const uintptr_t gaddr = job.first;
+        const std::vector<const DropAdd*>& list = job.second;
+        const bool root = gaddr == table.addr;
         uint8_t sel = 0;
         rdv(gaddr + GL.selector, sel);
         uint64_t sig = 1469598103934665603ull;
-        for (const DropAdd* a : list) sig = (sig ^ a->id ^ (uint64_t(a->cmin) << 32) ^ a->cmax ^ uint64_t(a->chance * 1e6) ^ (uint64_t(a->weight * 1e3) << 20)) * 1099511628211ull;
+        for (const DropAdd* a : list)
+            sig = (sig ^ a->id ^ (uint64_t(a->cmin) << 32) ^ a->cmax ^ uint64_t(a->chance * 1e6) ^ (uint64_t(a->weight * 1e3) << 20) ^
+                   (a->registry ? 0x5bd1e9955bd1e995ull : 0)) * 1099511628211ull;
         const uintptr_t header = gaddr + (sel ? GL.stacks : GL.groups);
         if (g_drop_done.count(header) && g_drop_done[header] == sig) {
             n += static_cast<uint32_t>(list.size());
+            if (root && reg_sig) reg_done = true;  // built before as asked: its state stays
             continue;
         }
         // the list as the game has it (the original header if we changed it before)
         uint8_t hb[8];
-        if (!store_original(header, 8, hb) && !rd(header, hb, 8)) continue;
+        if (!store_original(header, 8, hb) && !rd(header, hb, 8)) {
+            if (root) reg_state(false, "the table's root group is not readable", {});
+            continue;
+        }
         int32_t off = 0;
         uint32_t cnt = 0;
         std::memcpy(&off, hb, 4);
@@ -2320,16 +2423,22 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
         };
         uintptr_t ndata = 0;
         uint32_t ncount = 0;
+        std::vector<std::pair<uintptr_t, uintptr_t>> moves;  // the child groups this list copies, once it is in place
         if (sel) {  // selector: the stacks copied (from the game's bytes) + the new ones
             const BlobRef og = blob_at(gaddr + GL.groups);
             if (cnt + list.size() + og.count > 64) {
                 LOGW("new content: drop table %s: a selector group holds at most 64 entries; %zu new stack(s) left out",
                      table.name.c_str(), list.size());
+                if (root) reg_state(false, "the table picks one of its entries and holds at most 64 (" + std::to_string(cnt + og.count) +
+                                               " now, " + std::to_string(list.size()) + " more asked for)", {});
                 continue;
             }
             ncount = cnt + static_cast<uint32_t>(list.size());
             auto* p = static_cast<uint8_t*>(near_alloc(header, ncount * size_t(GL.stack_size)));
-            if (!p) continue;
+            if (!p) {
+                if (root) reg_state(false, "no memory near the table for its new stacks", {});
+                continue;
+            }
             for (uint32_t i = 0; i < cnt; ++i) {
                 const uintptr_t sa = odata + i * static_cast<uintptr_t>(GL.stack_size);
                 rd(sa, p + i * GL.stack_size, GL.stack_size);
@@ -2346,15 +2455,28 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
             ncount = cnt + 1;
             const size_t gbytes = ncount * size_t(GL.size), sbytes = list.size() * size_t(GL.stack_size);
             auto* p = static_cast<uint8_t*>(near_alloc(header, gbytes + sbytes));
-            if (!p) continue;
+            if (!p) {
+                if (root) reg_state(false, "no memory near the table for its new stacks", {});
+                continue;
+            }
             std::memset(p, 0, gbytes + sbytes);
             bool ok = true;
+            const BlobRef walked = blob_at(header);  // the child groups as the walk found them (an earlier copy, or the game's)
             for (uint32_t i = 0; i < cnt && ok; ++i) {
                 const uintptr_t ga = odata + i * static_cast<uintptr_t>(GL.size);
                 ok = rd(ga, p + i * GL.size, GL.size);
+                // review-gate-g6b: a header Kiln extended there before gets the game's bytes (its job moves onto the copy)
+                for (uint32_t o : GL.relocs)
+                    if (uint8_t orig[8]; store_original(ga + o, 8, orig)) std::memcpy(p + i * GL.size + o, orig, 8);
                 for (uint32_t o : GL.relocs) ok = ok && rebase(p + i * GL.size, ga, o);
+                const uintptr_t copy = reinterpret_cast<uintptr_t>(p) + i * static_cast<uintptr_t>(GL.size);
+                moves.emplace_back(ga, copy);
+                if (walked.data && i < walked.count) moves.emplace_back(walked.data + i * static_cast<uintptr_t>(GL.size), copy);
             }
-            if (!ok) continue;
+            if (!ok) {
+                if (root) reg_state(false, "the table's groups are not readable", {});
+                continue;
+            }
             uint8_t* ng = p + cnt * GL.size;  // isSelector 0, no child groups, no labels
             uint8_t* ns = p + gbytes;
             for (size_t i = 0; i < list.size(); ++i) stack_bytes(*list[i], ns + i * GL.stack_size);
@@ -2362,30 +2484,50 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
             ndata = reinterpret_cast<uintptr_t>(p);
         }
         const int64_t rel = static_cast<int64_t>(ndata) - static_cast<int64_t>(header);
-        if (rel < INT32_MIN || rel > INT32_MAX) continue;
+        if (rel < INT32_MIN || rel > INT32_MAX) {
+            if (root) reg_state(false, "no memory near the table for its new stacks", {});
+            continue;
+        }
         uint8_t nb[8];
         const int32_t o32 = static_cast<int32_t>(rel);
         std::memcpy(nb, &o32, 4);
         std::memcpy(nb + 4, &ncount, 4);
-        if (!store_put(g_owner, next_code_seq(), KILN_CONTENT_DROPS, table.id, -1, kSubBlob, header, 8, nb, "new content: drops"))
+        if (!store_put(g_owner, next_code_seq(), KILN_CONTENT_DROPS, table.id, -1, kSubBlob, header, 8, nb, "new content: drops")) {
+            if (root) reg_state(false, "the table's stack list is not writable", {});
             continue;
+        }
         g_drop_done[header] = sig;
+        drop_extended_set(header, cnt);  // G6b: the game's elements first, for the walk
+        for (const auto& [from, to] : moves) moved[from] = to;
+        if (root && reg_sig && !reg_left_out) {  // where the registry's appended stacks are: the list's last ones
+            std::vector<uintptr_t> at;
+            const size_t first = list.size() - reg_adds.size();
+            for (size_t i = first; i < list.size(); ++i)
+                at.push_back(sel ? ndata + (cnt + i) * static_cast<uintptr_t>(GL.stack_size)
+                                 : ndata + ncount * static_cast<uintptr_t>(GL.size) + i * static_cast<uintptr_t>(GL.stack_size));
+            reg_state(true, "", std::move(at));
+        }
         n += static_cast<uint32_t>(list.size());
         LOGI("new content: drop table %s: %zu new stack(s) in a %s group (depth %u)", table.name.c_str(), list.size(),
              sel ? "selector" : "plain", 0u);
     }
-    // groups that had additions and no longer do: the original header back
+    // groups that had additions and no longer do (or whose additions moved onto a copy): the original header back
+    std::set<uintptr_t> built;
+    for (const auto& job : jobs) built.insert(job.first);
     for (auto it = g_drop_done.begin(); it != g_drop_done.end();) {
         bool mine = false;
         for (const GroupRef& g : groups) mine = mine || it->first == g.addr + GL.stacks || it->first == g.addr + GL.groups;
-        const bool still = mine && (want.count(it->first - GL.stacks) || want.count(it->first - GL.groups));
+        const bool still = mine && (built.count(it->first - GL.stacks) || built.count(it->first - GL.groups));
         if (mine && !still) {
             store_drop(g_owner, it->first);
+            drop_extended_clear(it->first);
             it = g_drop_done.erase(it);
         } else {
             ++it;
         }
     }
+    if (reg_sig && !reg_done) reg_state(false, "the table's root group is not readable", {});
+    if (!reg_sig) registry_drops_state(table, 0, true, "", {});  // nothing appended (any more)
     return n;
 }
 
@@ -2395,7 +2537,7 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
 void nc_drops_table(const Entry& table) {
     if (!N.on) return;
     const std::vector<DropAdd> adds = drop_adds();
-    if (adds.empty() && g_drop_done.empty()) return;
+    if (adds.empty() && g_drop_done.empty() && registry_appends(table).empty()) return;
     if (drops_for_table(table, adds)) {
         std::string err;
         store_flush(&err);          // the new headers in memory first: the rules walk the live tree
@@ -2434,8 +2576,33 @@ void drops_sync() {
 void drops_world_reset() {
     std::lock_guard lock(store_mutex());
     g_drop_done.clear();
+    g_reg_drops.clear();
+    drop_extended_reset();
     g_drops_version = 0;
 }
+
+// G6b (registry_entries.h): what the drops registry's appends to a table got, and the table built again with them now
+bool drop_appends_state(uint32_t table, DropAppendState* out) {
+    std::lock_guard lock(store_mutex());
+    const auto it = g_reg_drops.find(table);
+    if (it == g_reg_drops.end()) return false;
+    *out = it->second;
+    return true;
+}
+void drop_appends_rebuild(const Entry& table) {
+    std::lock_guard lock(store_mutex());
+    if (!N.on) {
+        const uint64_t sig = drop_appends_sig(registry_appends(table));
+        if (sig) registry_drops_state(table, sig, false, "new content is not available on this game build", {});
+        return;
+    }
+    drops_for_table(table, drop_adds());
+    std::string err;
+    store_flush(&err);         // the new list in memory first: the old rules walk the live tree
+    drops_apply_rules(table);  // the old rules on its copies, and the registry's layers over the stacks the game reads now
+    if (!err.empty()) LOGW("new content: drops: %s", err.c_str());
+}
+[[maybe_unused]] const bool g_drop_appends_hooked = (nc_drop_appends = &drop_appends_state, nc_drop_appends_refresh = &drop_appends_rebuild, true);
 
 // ============================================================================================= owners ==========
 void KILN_CALL noop(void*) {}

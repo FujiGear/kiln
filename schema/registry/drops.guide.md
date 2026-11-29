@@ -7,8 +7,14 @@ one by its index, or every one with `*`:
 - `"field": "entries[3].chance"`, `"entries[*].count.max"`; each is a number operation. `entries[].item` is read-only.
 - Append a stack: `"field": "entries", "list": {"append": [{"item": "game:material_t1_wood_logs", "count": {"min": 1, "max": 3}, "chance": 0.25}]}`
   (an element's struct is a nested object, as its C# type is; the older dotted leaves, `"count.min": 1`, still read, and naming
-  one leaf both ways is refused; `kiln lint` checks every element); `{"clear": true}` empties the table; `{"remove": [...]}` takes
-  out the entries a condition picks, named by their values.
+  one leaf both ways is refused; `kiln lint` checks every element). A leaf the append leaves out gives one of the item, always:
+  `count` 1 to 1 (`max` is `min` when only `min` is given), `chance` 1, `weight` 1. The new stack goes into the table's root
+  group (in a table that picks one stack by weight, it is one more to pick from), and its index is the one after the game's
+  stacks: `entries[N]` for a table of N stacks, then `N + 1`, in the order the appends come, so an edit can name it like any
+  other stack. Kiln's new-content back-end makes it (the one that puts new items into drop tables); a table that picks one of at
+  most 64 entries takes no more, and the append is refused with that reason.
+- A table keeps the game's stacks: an edit that takes one away, moves one or changes its item (`{"clear": true}`, a `remove`, a
+  `replace` that is not the same stacks followed by new ones) is refused for that table, and the table keeps its values.
 - A table's GUID also selects it (the older `drops` data-pack section does the same).
 
 An item removed through the [items](items.md) or [loot](loot.md) registries has its slots here set to chance 0 and weight 0, never

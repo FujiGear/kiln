@@ -11,7 +11,7 @@ namespace DocSnippets.docs_modding_registries_drops_1
         {
             if (!Kiln.Registry.Registries.Available) return;
             var registry = Kiln.Registry.Registries.For(context);
-#line 58 "docs/kiln/modding/registries/drops.md"
+#line 64 "docs/kiln/modding/registries/drops.md"
 registry.Alter(stage =>
 {
     var table = stage.Drops["game:lootcontainer_enemy_skeleton_elite"];

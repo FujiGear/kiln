@@ -456,6 +456,7 @@ void registry_entries_prepare(RegistryLive* target) {
             }
         }
         if (failures.empty()) {
+            if (in.define_links) in.define_links(registry_skill_links(in));  // G6b: links added between game nodes, for the start's tree
             in.entry_bodies.clear();
             // Only kiln.content's own definitions keep copied effective values (placeholders, the content sync); the others'
             // values are the registry's rows on their entries.
@@ -488,6 +489,11 @@ void registry_entries_prepare(RegistryLive* target) {
             it = defined.erase(it);
         }
     }
+}
+
+void registry_entries_start(RegistryLive* in) {
+    if (!in->result.definitions.empty()) return registry_entries_prepare(in);
+    if (in->define_links) in->define_links(registry_skill_links(*in));  // G6b's links need no added entry
 }
 
 // ---- the native back-ends ------------------------------------------------------------------------------------------
@@ -557,6 +563,86 @@ bool registry_entry_define_native(const registry::EntryRef& ref, const registry:
     if (rc != KILN_OK) return *why = report_error(report, backend == EntryBackend::Content ? "content definition refused" : "the definition was refused"), false;
     return true;
 }
+std::map<std::string, registry::json> registry_skill_links(const RegistryLive& in) {
+    std::map<std::string, json> out;
+    for (const auto& [ref, fo] : in.result.fields) {
+        if (ref.registry != "skills" || ref.field != "links" || !ref.id.starts_with("game:") || fo.result.kind != Value::List) continue;
+        std::vector<registry::ChainRow> rows;  // the mods' registry rows, in chain order
+        for (const registry::ChainRow& r : fo.chain)
+            if (r.kind == registry::WriterKind::Registry && !r.stand_in && !r.mod.empty()) rows.push_back(r);
+        const auto me = in.nums.find("skills|" + ref.id);
+        if (rows.empty() || me == in.nums.end() || !me->second) continue;
+        auto names = [](const Value& v) {
+            std::set<std::string> s;
+            if (v.kind == Value::List)
+                for (const Value& x : v.list)
+                    if (x.kind == Value::Text) s.insert(x.t);
+            return s;
+        };
+        const std::set<std::string> base = names(fo.base);
+        // review-gate-g6b: each added link is the mod of the row that put it in the value (the last one to, if one took it out
+        // again), not the field's last row's: kiln.skills holds it under that mod's owner
+        std::map<std::string, std::string> by;
+        const registry::RegistrySpec* rs = in.schema ? in.schema->registry("skills") : nullptr;
+        if (const registry::FieldSpec* spec = rs ? rs->field("links") : nullptr) {
+            std::set<std::string> before = base;
+            for (size_t k = 0; k < rows.size(); ++k) {
+                const std::set<std::string> now = names(registry::evaluate(std::vector<registry::ChainRow>(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(k + 1)), fo.base, *spec));
+                for (const std::string& n : now)
+                    if (!before.count(n)) by[n] = rows[k].mod;
+                before = now;
+            }
+        }
+        for (const Value& v : fo.result.list) {
+            if (v.kind != Value::Text || base.count(v.t) || !v.t.starts_with("game:") || v.t == ref.id) continue;
+            const auto other = in.nums.find("skills|" + v.t);
+            if (other == in.nums.end() || !other->second) continue;
+            const auto who = by.find(v.t);
+            json& list = out[who != by.end() ? who->second : rows.back().mod];
+            if (list.is_null()) list = json::array();
+            list.push_back({{"from", hex_id(other->second)}, {"to", hex_id(me->second)}});
+        }
+    }
+    return out;
+}
+
+void registry_skill_links_native(const std::map<std::string, registry::json>& by_mod) {
+    static std::set<std::string> had;  // mods whose links kiln.skills has from this process (resources-ready thread)
+    const KilnSkillsApi* s = skills_api();
+    if (!s || !s->define) {
+        if (!by_mod.empty()) LOGW("registry: kiln.skills is not available: %zu mod(s)' links between game skill nodes are not in the tree", by_mod.size());
+        return;
+    }
+    auto define = [&](const std::string& mod, const json& links) {
+        const registry::EntryRef ref{"skills", "links:" + mod};
+        KilnOwner owner = 0;
+        {
+            std::lock_guard lock(store_mutex());
+            auto& o = entry_owners[ref];
+            if (!o) {
+                const std::string label = "registry:skills:links:" + mod;
+                o = g_api->owner_create(KilnStr{label.data(), label.size()});
+                if (o) set_owner_label(o, "mod " + mod);
+            }
+            owner = o;
+        }
+        if (!owner) {
+            LOGW("registry: %s: the owner of its skill-tree links could not be created", mod.c_str());
+            return;
+        }
+        const std::string text = json{{"mod", mod}, {"cache", false}, {"links", links}}.dump();
+        char buf[4096]{};
+        size_t len = 0;
+        const KilnResult rc = s->define(owner, KilnStr{text.data(), text.size()}, buf, sizeof buf, &len);
+        if (rc != KILN_OK) LOGW("registry: %s: kiln.skills refused its links between game nodes: %s", mod.c_str(), std::string(buf, std::min(len, sizeof buf)).c_str());
+        else if (!links.empty()) LOGI("registry: %s: %zu link(s) between game skill nodes go into the tree kiln.skills builds", mod.c_str(), links.size());
+    };
+    for (const std::string& mod : had)
+        if (!by_mod.count(mod)) define(mod, json::array());
+    had.clear();
+    for (const auto& [mod, links] : by_mod) define(mod, links), had.insert(mod);
+}
+
 void registry_entry_forget_native(const registry::EntryRef& ref) {
     uint32_t kind = 0;
     const EntryBackend backend = registry_entry_backend(ref.registry, &kind);

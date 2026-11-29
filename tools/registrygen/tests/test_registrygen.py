@@ -828,19 +828,19 @@ class Repository(unittest.TestCase):
         # round 2 (launch.speed, launch.lift: added fields) and 0.1.3/0.1.4 since J1c (an item's impact configs); balance 0.1.1
         # since dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1
         # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
-        # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added); difficulty 0.1.1 since OWNER-CALLS (bounds reach
+        # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added), 0.1.2 since G6b (links writable); difficulty 0.1.1 since OWNER-CALLS (bounds reach
         # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
         # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.2", "drops": "0.1.0", "items": "0.1.6", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
+                         {"balance": "0.1.2", "drops": "0.1.0", "items": "0.1.6", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.2",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
     def test_dev32_r3c_storage_and_skill_values(self):
         """dev.32 R3c: storage (crafting stock at the start, area deposits at once, water read-only), experimental 0.1.0, no entry
-        operations and each says why; skills 0.1.1 with amount, amountPerLevel (now) and links (read-only)."""
+        operations and each says why; skills 0.1.1 with amount, amountPerLevel (now) and links (writable since G6b)."""
         m = rg.load(REPO)
         st = m.registries["storage"]
         self.assertEqual(st.version, "0.1.0")
@@ -851,7 +851,9 @@ class Repository(unittest.TestCase):
         self.assertFalse(e["add"] or e["remove"])
         self.assertTrue(e.get("addDoc") and e.get("removeDoc"))
         sk = {r.path: r for r in m.registries["skills"].rows}
-        self.assertEqual((sk["amount"].applies, sk["amountPerLevel"].applies, sk["links"].spec.get("readOnly")), ("now", "now", True))
+        # dev.32 G6b: links writable (a link taken away live, one added at the start; still given at a node's add)
+        self.assertEqual((sk["amount"].applies, sk["amountPerLevel"].applies, sk["links"].spec.get("readOnly"), sk["links"].spec.get("ops")),
+                         ("now", "now", None, "list"))
         for name in ("skills", "stations", "storage"):
             self.assertTrue(m.registries[name].doc["entry"].get("addDoc"), name)
 

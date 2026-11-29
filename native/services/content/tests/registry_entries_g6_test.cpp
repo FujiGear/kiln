@@ -545,6 +545,84 @@ void loot_pin() {
 }
 }  // namespace
 
+// G6b: a link added between two game nodes is given to kiln.skills for the tree it builds at the start (registry_skill_links), by
+// the mod of the field's last row; a link the base has, one to an added node or a node's link with itself is none of them
+void skill_links_at_start() {
+    RegistryLive in = g6_live();
+    auto schema = std::make_shared<registry::Schema>(*in.schema);
+    auto& links = schema->registries["skills"].fields["links"];
+    links.read_only = false, links.ops = FieldOps::List, links.applies = Applies::Now;  // writable since G6b
+    in.schema = schema;
+    in.nums["skills|game:skill_00000002"] = 2u;
+    registry::BaseModel::Entry third;
+    third.id = "game:skill_00000002", third.fields = {{"cost", registry::Value::integer(1)}, {"kind", registry::Value::text("passive")},
+                                                      {"links", registry::Value::of_list({registry::Value::text("game:skill_00000001")})}};
+    in.base.registries["skills"].push_back(third);
+    in.mods = {g6_mod(in, "linker", {{{"registry", "skills"}, {"select", {{"id", "game:skill_4475e8dd"}}}, {"field", "links"},
+                                      {"list", {{"append", json::array({"game:skill_00000002", "game:skill_00000001"})}}}}}, "alter")};
+    compose_into(in);
+    const auto docs = registry_skill_links(in);
+    g6(docs.size() == 1 && docs.count("linker") && docs.at("linker") == json::array({{{"from", "0x00000002"}, {"to", "0x4475e8dd"}}}),
+       "the start's tree gets the one new link, from the named node to the edited one, as the mod's: " + json(docs).dump());
+    std::map<std::string, json> given;
+    in.define_links = [&](const std::map<std::string, json>& d) { given = d; };
+    in.define_entry = [](const auto&, const auto&, auto*) { return true; };
+    registry_entries_prepare(&in);
+    g6(given == docs, "the start's preparation hands them over (RegistryLive::define_links)");
+}
+
+// review-gate-g6b: a start whose mods add no entry (no definitions: the stage service used to call registry_entries_prepare only
+// with some) still hands kiln.skills the links its mods add between game nodes; a start with neither hands over none
+void skill_links_without_entries() {
+    RegistryLive in = g6_live();
+    auto schema = std::make_shared<registry::Schema>(*in.schema);
+    auto& links = schema->registries["skills"].fields["links"];
+    links.read_only = false, links.ops = FieldOps::List, links.applies = Applies::Now;
+    in.schema = schema;
+    in.nums["skills|game:skill_00000002"] = 2u;
+    registry::BaseModel::Entry third;
+    third.id = "game:skill_00000002", third.fields = {{"cost", registry::Value::integer(1)}, {"kind", registry::Value::text("passive")}};
+    in.base.registries["skills"].push_back(third);
+    in.mods = {g6_mod(in, "linker", {{{"registry", "skills"}, {"select", {{"id", "game:skill_4475e8dd"}}}, {"field", "links"},
+                                      {"list", {{"append", json::array({"game:skill_00000002"})}}}}}, "alter")};
+    compose_into(in);
+    g6(in.result.definitions.empty(), "the start adds no entry");
+    std::map<std::string, json> given;
+    int calls = 0;
+    in.define_links = [&](const std::map<std::string, json>& d) { given = d, ++calls; };
+    in.define_entry = [](const auto&, const auto&, auto*) { return true; };
+    registry_entries_start(&in);
+    g6(calls == 1 && given.count("linker") && given.at("linker") == json::array({{{"from", "0x00000002"}, {"to", "0x4475e8dd"}}}),
+       "its links between game nodes still go to kiln.skills for the start's tree: " + json(given).dump());
+    in.mods.clear();
+    compose_into(in);
+    given = {{"stale", json::array()}}, calls = 0;
+    registry_entries_start(&in);
+    g6(calls == 1 && given.empty(), "a start with neither: kiln.skills is told there are none (a mod's earlier links are taken back)");
+}
+
+// review-gate-g6b: a link a start adds is its own mod's (the row that put it in the value), not the mod of the field's last row: kiln.skills
+// holds it under that mod's owner and takes it back with that mod
+void skill_links_by_their_mod() {
+    RegistryLive in = g6_live();
+    auto schema = std::make_shared<registry::Schema>(*in.schema);
+    auto& links = schema->registries["skills"].fields["links"];
+    links.read_only = false, links.ops = FieldOps::List, links.applies = Applies::Now;
+    in.schema = schema;
+    in.nums["skills|game:skill_00000002"] = 2u;
+    registry::BaseModel::Entry third;
+    third.id = "game:skill_00000002", third.fields = {{"cost", registry::Value::integer(1)}, {"kind", registry::Value::text("passive")}};
+    in.base.registries["skills"].push_back(third);
+    in.mods = {g6_mod(in, "linker", {{{"registry", "skills"}, {"select", {{"id", "game:skill_4475e8dd"}}}, {"field", "links"},
+                                      {"list", {{"append", json::array({"game:skill_00000002"})}}}}}, "alter"),
+               g6_mod(in, "cutter", {{{"registry", "skills"}, {"select", {{"id", "game:skill_4475e8dd"}}}, {"field", "links"},
+                                      {"list", {{"remove", json::array({"game:skill_00000001"})}}}}}, "alter")};
+    compose_into(in);
+    const auto docs = registry_skill_links(in);
+    g6(docs.size() == 1 && docs.count("linker") && docs.at("linker") == json::array({{{"from", "0x00000002"}, {"to", "0x4475e8dd"}}}),
+       "the added link is linker's, though cutter's row is the field's last: " + json(docs).dump());
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     {
@@ -561,6 +639,9 @@ int main() {
     stations_placed();
     skills_owned();
     loot_pin();
+    skill_links_at_start();
+    skill_links_without_entries();
+    skill_links_by_their_mod();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }
