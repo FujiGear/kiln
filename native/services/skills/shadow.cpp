@@ -157,6 +157,7 @@ struct PendingUnlock {
     bool counted = false;  // the cost check's PointsSpent took it off (once: a later sum on this thread is not the check)
 };
 thread_local PendingUnlock t_pending;
+thread_local bool t_kiln_query = false;  // Kiln's own call of the game's functions (t_is_unlocked, t_spent) runs
 struct GivenBack {  // an unlearn's discount, kept for the game's undo (it sets the level again when the respec items lack)
     bool on = false;
     uint64_t key = 0;
@@ -325,7 +326,9 @@ bool hk_reach(uint32_t id, const uint8_t* ui, void* tree) {
     const bool r = reach_game(id, ui, tree);
     if (!g_cost_any.load(std::memory_order_relaxed)) return r;
     t_pending.on = false;
-    if (!r) return r;
+    // only the game's own unlock handler (Reachable's one call site): never Kiln's queries (t_is_unlocked) or its scoped
+    // sums on scratch copies (kiln.progression), which pay the game's price and must not reach the record
+    if (!r || t_scope_key || t_kiln_query) return r;
     const uint64_t key = owner_of(ui);
     const CostEntry* e = cost_of(key);
     const float f = factor_of(key, e);
@@ -356,7 +359,7 @@ bool set_game(uint32_t id, uint8_t* unlocked, bool unlock, void* tree);
 
 bool hk_set(uint32_t id, uint8_t* unlocked, bool unlock, void* tree) {
     const bool ok = set_game(id, unlocked, unlock, tree);
-    if (!g_cost_any.load(std::memory_order_relaxed)) return ok;
+    if (!g_cost_any.load(std::memory_order_relaxed) || t_scope_key) return ok;  // a scoped scratch copy: no record
     const PendingUnlock p = t_pending;
     const GivenBack g = t_given_back;
     t_pending.on = false;
@@ -436,7 +439,7 @@ int32_t hk_spent(const uint8_t* masks, const uint8_t* levels, void* tree) {
     const bool client = key == g_client_key.load(std::memory_order_relaxed);
     const int64_t fixed = client && !t_native_only ? g_client_fixed.load(std::memory_order_relaxed) : 0;
     int64_t pending = 0;
-    if (t_pending.on && !t_pending.counted && t_pending.key == key && !t_native_only) {
+    if (t_pending.on && !t_pending.counted && t_pending.key == key && !t_native_only && !t_kiln_query && !t_scope_key) {
         pending = t_pending.discount;
         t_pending.counted = true;
     }
@@ -915,7 +918,11 @@ KilnResult t_spent(KilnEntity e, int32_t* out) {
     const auto* ui = static_cast<const uint8_t*>(W->component(e, H_UI, &sz));
     if (!tree || !ui || sz != 136) return KILN_ERR_NOT_FOUND;
     pre_server();  // the address map of this very step
-    return call_spent(ui, tree, out) ? KILN_OK : KILN_ERR_INTERNAL;
+    t_pending.on = false;  // Kiln's own sum is no unlock's cost check
+    t_kiln_query = true;
+    const bool ok = call_spent(ui, tree, out);
+    t_kiln_query = false;
+    return ok ? KILN_OK : KILN_ERR_INTERNAL;
 }
 
 // ---- skill unlock cost ----
@@ -990,7 +997,10 @@ KilnResult t_is_unlocked(KilnEntity e, uint32_t node, int32_t* unlocked, int32_t
     if (!tree || !ui || sz != 136) return KILN_ERR_NOT_FOUND;
     pre_server();
     int32_t u = 0, r = 0;
-    if (!call_bool(a_is, node, ui, tree, &u) || !call_bool(a_reach, node, ui, tree, &r)) return KILN_ERR_INTERNAL;
+    t_kiln_query = true;  // Kiln's own Reachable: no pending unlock
+    const bool ok = call_bool(a_is, node, ui, tree, &u) && call_bool(a_reach, node, ui, tree, &r);
+    t_kiln_query = false;
+    if (!ok) return KILN_ERR_INTERNAL;
     if (unlocked) *unlocked = u;
     if (reachable) *reachable = r;
     return KILN_OK;

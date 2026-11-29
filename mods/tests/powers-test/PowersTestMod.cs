@@ -110,9 +110,13 @@ public sealed class PowersTestMod : Mod
         Check(!Unlocked(p, First), "at the game's price the game refuses the unlock (the entity has no skill points)");
 
         // free
+        Check(spent0 == 0, $"PointsSpent of a fresh tree is 0 ({spent0})");
         var free = Rules.Apply(p, new PlayerRules { SkillCost = 0 }, label: "powers-test:free");
         await Steps(3);
         Check(Rules.Of(p).SkillCost == 0, $"the effective skill cost is 0 ({Rules.Of(p)})");
+        // Kiln's own Reachable (Query) is no unlock: its discount never reaches a later sum (seen: -1 in the lab's 2nd run)
+        _ = GameTree.Query(p, First);
+        Check(GameTree.PointsSpent(p) == 0, $"a query, then PointsSpent, under a factor: still 0 ({GameTree.PointsSpent(p)})");
         await Ask(p, 0, First);
         Check(Unlocked(p, First), "free: the game's own unlock handler takes the node with 0 points");
         Check(GameTree.PointsSpent(p) == spent0, $"free: PointsSpent counts what was paid ({GameTree.PointsSpent(p)}, was {spent0})");
