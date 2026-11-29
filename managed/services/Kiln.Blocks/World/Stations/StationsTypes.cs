@@ -91,6 +91,12 @@ public sealed record IngredientCategory(uint Id, IReadOnlyList<IngredientOption>
 /// <param name="Count">How many of it.</param>
 public readonly record struct StationStack(ItemId Item, int Count)
 {
+    /// <summary>The item's name for players, as <see cref="ItemInfo.Label"/> gives it; "" for no item. Never null. Since
+    /// 0.2.0-dev.31.35.</summary>
+    public string DisplayName => Item.IsNone ? "" : ItemNames.Of(Item).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => Item.IsNone ? DisplayNameSource.Derived : ItemNames.Of(Item).Source;
+
     /// <summary>The stack as <c>count x item</c>.</summary>
     public override string ToString() => $"{Count} x {Item}";
 }
@@ -127,6 +133,14 @@ public sealed record StationRecipe(uint Id, uint Workshop, IReadOnlyList<Station
     /// names Kiln has on a dedicated server. Null when neither is known (yet: the game's names are read in the background the
     /// first time).</summary>
     public string? DisplayName { get; init; }
+
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): <see cref="DisplayName"/> when it is
+    /// known, else a name made from <see cref="Name"/> or the id. <see cref="DisplayName"/> keeps its meaning (null: not
+    /// known). <see cref="LabelSource"/> says where the name comes from.</summary>
+    public string Label => Stations.RecipeLabel(Id, DisplayName, Name, Outputs.Count > 0 ? Outputs[0].Item : ItemId.None).Name;
+
+    /// <summary>Where <see cref="Label"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource LabelSource => Stations.RecipeLabel(Id, DisplayName, Name, Outputs.Count > 0 ? Outputs[0].Item : ItemId.None).Source;
 }
 
 /// <summary>A production station now. Since 0.2.0-dev.29.14.</summary>
@@ -170,6 +184,15 @@ public sealed record StationInfo(EntityId Entity, uint Workshop, WorldPosition P
     /// workshop's name text (<see cref="Stations.WorkshopName"/>): in the game's text language on a hosting client, the English
     /// names Kiln has on a dedicated server. Null when neither is known (yet).</summary>
     public string? DisplayName { get; init; }
+
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): <see cref="DisplayName"/> when it is
+    /// known, else a name made from <see cref="Template"/> ("T1_Charcoal_Kiln_Factory": "Charcoal Kiln Factory (T1)"), else
+    /// from the workshop id. <see cref="DisplayName"/> keeps its meaning (null: not known). <see cref="LabelSource"/> says
+    /// where the name comes from.</summary>
+    public string Label => Stations.WorkshopLabel(Workshop, DisplayName, Template).Name;
+
+    /// <summary>Where <see cref="Label"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource LabelSource => Stations.WorkshopLabel(Workshop, DisplayName, Template).Source;
 
     /// <summary>The station in one line, for a log.</summary>
     public override string ToString() =>

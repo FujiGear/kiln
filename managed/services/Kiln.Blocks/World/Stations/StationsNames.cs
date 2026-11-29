@@ -41,6 +41,48 @@ public static partial class Stations
         return GameNames.Text(r.NameTag) ?? EnglishText(r.NameTag);
     }
 
+    /// <summary>A workshop's never-empty name (StationInfo.Label, ClientStationInfo.Label): <paramref name="known"/> (what
+    /// <see cref="WorkshopName"/> found), its source the station item's name's (else the game's text); else derived from the
+    /// template, else from the id.</summary>
+    internal static (string Name, DisplayNameSource Source) WorkshopLabel(uint workshop, string? known, string? template)
+    {
+        if (DisplayNames.Clean(known) is { } k)
+        {
+            var source = DisplayNameSource.Game;
+            try
+            {
+                if (GameNames.Workshop(workshop) is { Item.Value: not 0 } w && ItemNames.Known(w.Item.Value, null) is { } item && item.Name == k)
+                    source = item.Source;
+            }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException)
+            {
+                // the game's text
+            }
+            return (k, source);
+        }
+        return (DisplayNames.Derived(template, workshop == 0 ? null : $"workshop_{workshop:x8}"), DisplayNameSource.Derived);
+    }
+
+    /// <summary>A recipe's never-empty name (StationRecipe.Label): <paramref name="known"/>, its source its first output's
+    /// name's (else the game's text); else derived from the debug name, else from the id.</summary>
+    internal static (string Name, DisplayNameSource Source) RecipeLabel(uint recipe, string? known, string? debugName, ItemId firstOutput)
+    {
+        if (DisplayNames.Clean(known) is { } k)
+        {
+            var source = DisplayNameSource.Game;
+            try
+            {
+                if (!firstOutput.IsNone && ItemNames.Known(firstOutput.Value, null) is { } item && item.Name == k) source = item.Source;
+            }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException)
+            {
+                // the game's text
+            }
+            return (k, source);
+        }
+        return (DisplayNames.Derived(debugName, recipe == 0 ? null : $"recipe_{recipe:x8}"), DisplayNameSource.Derived);
+    }
+
     // a dedicated server has no texts of the game's: Kiln.Content's Texts (the catalog's en-us table, when one is built)
     private static string? EnglishText(uint tag)
     {

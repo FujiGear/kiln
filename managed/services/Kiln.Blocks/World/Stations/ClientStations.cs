@@ -339,6 +339,14 @@ public sealed record ClientStationInfo(EntityId Station, uint Workshop, uint Sel
     /// <summary>The selected recipe's name (<see cref="Stations.RecipeName"/>); null without a recipe.</summary>
     public string? RecipeName => Stations.RecipeName(SelectedRecipe);
 
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): <see cref="DisplayName"/> when it is
+    /// known, else a name made from the workshop id ("Workshop 1a2b3c4d"). <see cref="LabelSource"/> says where it comes
+    /// from.</summary>
+    public string Label => Stations.WorkshopLabel(Workshop, DisplayName, null).Name;
+
+    /// <summary>Where <see cref="Label"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource LabelSource => Stations.WorkshopLabel(Workshop, DisplayName, null).Source;
+
     /// <summary>The station's id, workshop, state and time on one line.</summary>
     public override string ToString() =>
         $"{Station} workshop 0x{Workshop:x8} {State} recipe 0x{SelectedRecipe:x8}, {CraftsLoaded} loaded" +

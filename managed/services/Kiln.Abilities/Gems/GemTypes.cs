@@ -18,7 +18,25 @@ namespace Kiln;
 /// <param name="Configs">The program's config values by config id (the gem's <c>impactValues</c>).</param>
 /// <param name="FromMod">True for a gem a mod defined: a mod's own item, or a clone of a game item.</param>
 public sealed record GemInfo(ItemId Item, string Name, string? DisplayName, ItemRarity Rarity, int LevelMin, int LevelMax,
-    Guid Program, IReadOnlyDictionary<uint, GemConfigValue> Configs, bool FromMod);
+    Guid Program, IReadOnlyDictionary<uint, GemConfigValue> Configs, bool FromMod)
+{
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): the item's name as
+    /// <see cref="ItemInfo.Label"/> gives it (the game's text in the game's text language, Kiln's shipped name), else
+    /// <see cref="DisplayName"/> (a mod's name for its gem), else a name made from <see cref="Name"/>.
+    /// <see cref="DisplayName"/> keeps its meaning (null: nobody names the gem). <see cref="LabelSource"/> says which.</summary>
+    public string Label => NameOf().Name;
+
+    /// <summary>Where <see cref="Label"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource LabelSource => NameOf().Source;
+
+    // a game gem: the item's own chain (the game's text, Kiln's shipped name); a mod's: the name its definition gives
+    private (string Name, DisplayNameSource Source) NameOf()
+    {
+        if (!FromMod && ItemNames.Known(Item.Value, null) is { } known) return known;
+        var (name, source) = DisplayNames.Pick(null, null, DisplayName, Name, $"item_{Item.Value:x8}");
+        return (name, source == DisplayNameSource.Mod && !FromMod ? DisplayNameSource.Catalog : source);
+    }
+}
 
 /// <summary>One config of a gem's impact program. <see cref="Id"/> is the config's id as kiln.gamedata writes it
 /// (<c>impactValues.0x5e34f09b</c>); <see cref="Kind"/> the config type (for example <c>ScaledSint32</c>, <c>BuffType</c>);

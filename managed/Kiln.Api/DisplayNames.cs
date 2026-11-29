@@ -344,11 +344,50 @@ public static class DisplayNames
     internal static (string Name, DisplayNameSource Source) SkillNode(uint id, string? debugName = null, string? language = null) =>
         Pick(GameText(GameNameTags.Skills.Tag(id), language), null, null, debugName, $"skill_{id:x8}");
 
+    // ---- a resource's own name (perks) -----------------------------------------------------------------------------
+
+    private static readonly Dictionary<(Guid, uint), uint> ResourceTags = new();
+
+    /// <summary>Tests: a resource's name tag; null: the game's resource.</summary>
+    internal static Func<Guid, string, uint?>? ResourceTagOverride;
+
+    /// <summary>The loca tag in field <paramref name="field"/> of the game's resource <paramref name="guid"/> of type
+    /// <paramref name="type"/> (a keen::Perk's <c>name</c>): a 16-byte LocaTag reference hashed, a 4-byte tag id as it is.
+    /// 0 when the resource, the type or the field is not there. Read once per resource (any thread; one resource read).</summary>
+    internal static uint ResourceNameTag(Guid guid, string type, string field = "name")
+    {
+        if (guid == Guid.Empty) return 0;
+        if (ResourceTagOverride is { } o) return o(guid, type) ?? 0;
+        try
+        {
+            if (!ResourceStore.Available || !GameTypes.Available || GameTypes.Find(type) is not { } t) return 0;
+            lock (ResourceTags)
+                if (ResourceTags.TryGetValue((guid, t.Hash), out var known)) return known;
+            if (t.Resolved.Field(field) is not { } f || f.Type.Size is not (16 or 4)) return 0;
+            if (ResourceStore.Read(new ResourceId(guid, t.Hash, 0)) is not { } bytes) return 0;  // not served (yet): ask again later
+            var tag = f.Offset + f.Type.Size > bytes.Length ? 0
+                : f.Type.Size == 16 ? GameTextData.Fnv16(bytes.AsSpan(f.Offset, 16))
+                : System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(f.Offset));
+            lock (ResourceTags)
+            {
+                if (ResourceTags.Count > 50_000) ResourceTags.Clear();
+                ResourceTags[(guid, t.Hash)] = tag;
+            }
+            return tag;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException or NotSupportedException or KilnUnavailableException)
+        {
+            return 0;
+        }
+    }
+
     /// <summary>Tests: forget what was read and what the tests set.</summary>
     internal static void ResetForTests()
     {
         EnglishOverride = null;
         ItemOverride = null;
+        ResourceTagOverride = null;
+        lock (ResourceTags) ResourceTags.Clear();
         GameNameTags.Buffs.ResetForTests();
         GameNameTags.Skills.ResetForTests();
     }

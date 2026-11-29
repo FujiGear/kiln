@@ -13,7 +13,8 @@ namespace Kiln;
 /// <param name="Entity">The entity's id.</param>
 /// <param name="Position">Where the entity is; null when it is not known.</param>
 /// <param name="TemplateName">The entity's template name; null for an unknown one.</param>
-/// <param name="DisplayName">The template's catalog display name; null when there is none.</param>
+/// <param name="DisplayName">The template's catalog display name; null when there is none. It keeps this meaning:
+/// <see cref="SelectedEntity.Label"/> is the name that is never null.</param>
 /// <param name="Kind">The kind of template the entity has.</param>
 /// <param name="Player">The player record for a player; null for any other entity.</param>
 public readonly record struct SelectedEntity(EntityId Entity, WorldPosition? Position, string? TemplateName,
@@ -21,6 +22,16 @@ public readonly record struct SelectedEntity(EntityId Entity, WorldPosition? Pos
 {
     /// <summary>True for a player (<see cref="Player"/> is not null).</summary>
     public bool IsPlayer => Player is not null;
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): a player's name, else
+    /// <see cref="DisplayName"/> (Kiln's catalog), else a name made from <see cref="TemplateName"/> or the entity id.
+    /// <see cref="LabelSource"/> says which.</summary>
+    public string Label => NameOf().Name;
+    /// <summary>Where <see cref="Label"/> comes from (<see cref="DisplayNameSource.Game"/> for a player's own name). Since
+    /// 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource LabelSource => NameOf().Source;
+
+    private (string Name, DisplayNameSource Source) NameOf() =>
+        DisplayNames.Pick(Player?.Name, DisplayName, null, TemplateName, Entity.IsNone ? null : $"entity_{Entity.Value:x8}");
     /// <summary>A short description: the player's name or the template name, with the entity id.</summary>
     public override string ToString() => Player is { } p ? $"{p.Name} ({Entity})" : $"{TemplateName ?? "?"} ({Entity})";
 }

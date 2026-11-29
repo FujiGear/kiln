@@ -648,6 +648,18 @@ public sealed unsafe class ContentEntry
     /// <summary>The kind, the name and the id, for logs.</summary>
     public override string ToString() => $"{Kind} {Name} (0x{Id:x8})";
 
+    /// <summary>
+    /// What players call the entry, never null or empty (since 0.2.0-dev.31.35). An item and its loot data: the item's
+    /// name (<see cref="ItemInfo.Label"/>: the game's text, Kiln's shipped name, the mod's name). A recipe: its first
+    /// result's name, else the recipe's own name text. A drop table: a name made from <see cref="Name"/>
+    /// (<see cref="DisplayNames.FromDebugName"/>), as for anything nobody names. <see cref="DisplayNameSource"/> says which.
+    /// </summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => ContentDisplayNames.Of(this).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => ContentDisplayNames.Of(this).Source;
+
     // ---- values ----
 
     /// <summary>The current value of a field (drops: <c>"[3].countMin"</c> addresses stack 3).</summary>

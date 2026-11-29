@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.SelectedEntity.Label.get -> string!
+Kiln.SelectedEntity.LabelSource.get -> Kiln.DisplayNameSource

@@ -3,3 +3,5 @@ static Kiln.Abilities.RenewBuff(Kiln.EntityId target, uint buffId, System.TimeSp
 Kiln.EntityBuff.DisplayName.get -> string!
 Kiln.EntityBuff.DisplayNameIn(string? language) -> string!
 Kiln.EntityBuff.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GemInfo.Label.get -> string!
+Kiln.GemInfo.LabelSource.get -> Kiln.DisplayNameSource

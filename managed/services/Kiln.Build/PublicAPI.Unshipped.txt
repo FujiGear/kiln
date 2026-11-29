@@ -1,1 +1,5 @@
 #nullable enable
+Kiln.PlacedProp.DisplayName.get -> string!
+Kiln.PlacedProp.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.SchematicProp.DisplayName.get -> string!
+Kiln.SchematicProp.DisplayNameSource.get -> Kiln.DisplayNameSource

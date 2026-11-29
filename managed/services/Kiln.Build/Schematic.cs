@@ -20,7 +20,16 @@ namespace Kiln;
 /// <param name="Rotation">The prop's orientation as a quaternion.</param>
 /// <param name="ItemId">The item dismantling gives back: 0 is the item that places the template, <see cref="uint.MaxValue"/>
 /// is none.</param>
-public sealed record SchematicProp(Guid Template, string Name, Vector3 Offset, Quaternion Rotation, uint ItemId);
+public sealed record SchematicProp(Guid Template, string Name, Vector3 Offset, Quaternion Rotation, uint ItemId)
+{
+    /// <summary>What players call the prop, never null or empty (since 0.2.0-dev.31.35): the name of the item it gives back
+    /// (when <see cref="ItemId"/> names one), else its template's <see cref="TemplateInfo.Label"/>, else a name made from
+    /// <see cref="Name"/>. <see cref="DisplayNameSource"/> says which.</summary>
+    public string DisplayName => PropNames.Of(ItemId, Template, Name).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => PropNames.Of(ItemId, Template, Name).Source;
+}
 
 /// <summary>How a paste writes cells.</summary>
 public enum PasteMode

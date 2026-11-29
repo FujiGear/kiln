@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Kiln.Blocks.Tests;
 
-public sealed unsafe class DisplayNameTests : IDisposable
+public sealed class DisplayNameTests : IDisposable
 {
     private static readonly ItemId Logs = new(722268629);      // Material_T1_Wood_Logs, "Wood Logs" in items.tsv
     private static readonly ItemId Copper = new(731732847);    // Material_T2_Ore_Copper, "Copper Ore"
@@ -61,7 +61,7 @@ public sealed unsafe class DisplayNameTests : IDisposable
         await GameTextStore.LoadAsync("de-de", default);
     }
 
-    private static ContentEntry Entry(ContentRegistry registry, uint id, string name)
+    private static unsafe ContentEntry Entry(ContentRegistry registry, uint id, string name)
     {
         var bytes = Encoding.UTF8.GetBytes(name);
         fixed (byte* p = bytes)
@@ -71,7 +71,7 @@ public sealed unsafe class DisplayNameTests : IDisposable
         }
     }
 
-    private static GameDataEntry Data(GameDataSection section, uint id, string name, bool clone = false, Guid guid = default)
+    private static unsafe GameDataEntry Data(GameDataSection section, uint id, string name, bool clone = false, Guid guid = default)
     {
         var bytes = Encoding.UTF8.GetBytes(name);
         fixed (byte* p = bytes)
@@ -204,7 +204,7 @@ public sealed unsafe class DisplayNameTests : IDisposable
         Assert.Equal("Chest Wood (T1)", (chest with { ItemId = 0 }).DisplayName);
         Assert.Equal(DisplayNameSource.Derived, (chest with { ItemId = 0 }).DisplayNameSource);
         var inSchematic = new SchematicProp(Guid.NewGuid(), "Prop_Torch_Wall_T2", Vector3.Zero, Quaternion.Identity, uint.MaxValue);
-        Assert.Equal("Torch Wall (T2)", inSchematic.DisplayName);
+        Assert.Equal("Wall Torch (T2)", inSchematic.DisplayName);       // a kind noun behind its qualifier
         Assert.Equal("Wood Logs", (inSchematic with { ItemId = Logs.Value }).DisplayName);
     }
 
