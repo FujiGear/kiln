@@ -156,7 +156,7 @@ bool disagreement(const std::string& why) {
 }
 
 json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
-                 const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element = -1) {
+                 const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element) {
     json s = {{"field", reg.registry + "." + field}, {"entry", id}, {"element", nullptr}};
     // G4: an array entry (entries kind array) is one element of its resource's list: its paths are the element's
     const std::string at = entry_element >= 0 ? reg.entries.array + "[" + std::to_string(entry_element) + "]." : std::string();

@@ -1607,7 +1607,8 @@ void content_front_end_for_a_gate_mod() {
     check(!codefront::gate_owner(55, &mod) && !codefront::gate_owner(99, &mod), "an owner bound to no mod, a revoked one: not");
     check(registry_live_content_field("items", "maxStackSize", 5, &field, &kv, &why) && field == "maxStack" && kv == 5, "maxStackSize is items.maxStack one to one");
     check(registry_live_content_field("items", "rarity", "Epic", &field, &kv, &why) && field == "rarity" && kv == "epic", "an enum: the game's name as Kiln's");
-    check(!registry_live_content_field("items", "damageSetup.dmgMod", 2, &field, &kv, &why) && why.find("conversion") != std::string::npos, "a formula's member is not one to one: " + why);
+    const bool formula = registry_live_content_field("items", "damageSetup.dmgMod", 2, &field, &kv, &why);
+    check(!formula && why.find("one to one") != std::string::npos, "a formula's member (items.power reads it with two more) is not one to one: " + why);
     check(!registry_live_content_field("items", "noSuchMember", 2, &field, &kv, &why), "a member no Kiln field maps: no");
     // an older mod's Content code (40 on wood logs, generation 0), then the Gate mod's ContentEntry.Set x3: 120 (the value beneath)
     set_owner_label(45, "mod oldmod");

@@ -20,10 +20,6 @@
 namespace kc::gd {
 std::map<std::string, const TType*>& named();  // registry_model_fakes.cpp: the build's types, by name
 }
-namespace kc::registry::proof {
-json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
-                 const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element);
-}
 
 namespace {
 using namespace kc::registry;

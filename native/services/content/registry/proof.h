@@ -66,8 +66,10 @@ std::optional<Value> probe_for(const FieldSpec& spec, const Value& v);
 bool disagreement(const std::string& why);
 // One boot-generation sample of field (a registry's field, or "<list>[].<leaf>" on element 0) of entry id, whose resource
 // (key, root type) has the base bytes given: a registry-roundtrip sample object, or null when the producer lacks evidence.
+// entry_element (G4): the entry's element in its resource's list when it is an array entry (its paths are the element's);
+// -1 for a single or resource entry.
 json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
-                 const std::string& type, const std::vector<uint8_t>& base);
+                 const std::string& type, const std::vector<uint8_t>& base, int32_t entry_element = -1);
 // One sample of a hooks registry's field (limits.h): the game's value from its code, the answer of the game's function with
 // the producer's probe given to Kiln's hook for a moment, and after it is taken back; null + *why: no evidence on this build.
 json hook_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, std::string* why);
