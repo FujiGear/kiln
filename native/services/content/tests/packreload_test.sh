@@ -16,7 +16,7 @@ for variant in content gamedata; do
     g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -Wno-unused-variable \
         -Wno-unused-but-set-variable -Wno-type-limits -Wno-missing-field-initializers -D__fastcall= -ffunction-sections \
         -fdata-sections -fsanitize=address,undefined -fno-sanitize-recover=undefined "${defs[@]}" -I"$here/host" -I"$here/.." \
-        -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/packreload_test.cpp" "$here/../packs.cpp" \
+        -I"$here/../../../core/abi" -I"$here/../../../third_party" "$here/packreload_test.cpp" "$here/../packs.cpp" "$here/../pack_lowering.cpp" \
         "$here/../store.cpp" "$here/../refl.cpp" "$here/../gear.cpp" -Wl,--gc-sections -pthread -o "$out/packreload-test-$variant"
     ASAN_OPTIONS=detect_leaks=0 "$out/packreload-test-$variant"
 done
