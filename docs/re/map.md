@@ -411,7 +411,10 @@ and the byte stays 0. What that rests on:
 - **Kiln's rows only.** The byte is written in Kiln's own entries beyond the game's count, with the rest of the row, at the
   client Post and after every client SimStep (MapKeep, "The list in a frame"), on the main thread outside the UI frame.
   The game's rows keep their bytes; a game row that later takes one of Kiln's old slots keeps Kiln's old byte, which its
-  (non-custom) type never reads.
+  (non-custom) type never reads. One exception, the known icon issue above: when the game's count grows by as many rows
+  as Kiln's shrinks in the same step, the layer does not rebuild, so a slot it kept with one of Kiln's custom-pin types
+  draws that pin, in Kiln's old colour, at the game row's position until the next rebuild. The byte is one of the 8
+  either way (Kiln never writes another), so no pin is ever drawn on the black base.
 - **Only the custom-pin types show it.** The draw reads the byte for a custom-pin type only, so the colour shows on the
   10 `icon_*` types and nowhere else; on the others the byte is written and ignored.
 - **No stale colour.** The colour is read from the slot every frame, so a new `Rgba` shows at the next Post. The icon

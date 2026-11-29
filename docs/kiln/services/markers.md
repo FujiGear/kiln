@@ -137,8 +137,14 @@ Markers.Set(new MarkerSpec("chest4", new WorldPosition(7460.2, 975.6, 4736.3), "
 
 - **Any other colour** becomes the nearest of the 8 by how it looks: the smallest distance in CIELAB (CIE76, sRGB with
   the D65 white); alpha is ignored, a tie takes the earlier row. The nearest by look is not the nearest by name: the game's
-  "Red" is pink and its "Blue" lavender, so pure red (`0xFF0000FF`) gives gold and pure blue (`0x0000FFFF`) purple, while
-  pink, sky blue, teal and grey give the colour of that name. The compass and the world label keep the exact `Rgba`.
+  "Red" is a pale pink and its "Blue" a pale lavender, so **a red gives gold**: pure red (`0xFF0000FF`), dark red,
+  crimson, orange and brown all give gold, and pure blue (`0x0000FFFF`), navy, royal blue and hot pink give purple. Only
+  pale pinks and blues give pink and lavender (pink `0xFFC0CBFF`, sky blue `0x87CEEBFF`), and the palest colours give
+  white (light blue `0xADD8E6FF`). Teal and grey give the colour of that name. When the colour matters, set a value from
+  the table. The compass and the world label keep the exact `Rgba`.
+- **One `Rgba` for every surface.** A marker that already set `Rgba` for its compass glyph or world label and has a
+  custom-pin map icon shows that pin in the nearest colour too (since 0.2.0-dev.31.32). For a coloured compass glyph over a
+  white map pin, use two markers: one with `MarkerSurface.Map` and the default `Rgba`, one with the other surfaces.
 - **When it works.** `markers.map_color` is on: on a game client whose `markers.map` is on, on a game build whose pin
   colours Kiln has checked (sigdb feature `markers.map_pin_color`; Steam build 26430625 has it). It never refuses: where it
   is off, map pins stay white, `Rgba` still colours the compass and the world, and kiln.log says once why.
