@@ -227,11 +227,13 @@ public static unsafe class Gate
             : Refusal("transaction", rc));
     }
 
-    internal static GateTicket CommitTxn(ulong txn)
+    internal static GateTicket CommitTxn(ulong txn, out bool queueFull)
     {
+        queueFull = false;
         var b = Backend;
         if (b == null) return new GateTicket(0, Unavailable);
         var rc = b.TxnCommit(Owner, txn, out var ticket);
+        queueFull = rc == 5;
         return rc == GateNative.Ok && ticket != 0 ? new GateTicket(ticket, null) : new GateTicket(0, Refusal("transaction", rc));
     }
 

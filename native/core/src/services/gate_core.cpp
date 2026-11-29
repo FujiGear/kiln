@@ -393,8 +393,6 @@ struct Gate::Impl {
         KilnOwner host = 0;
         bool revoked = false;
         std::vector<KilnOwner> subs;
-        uint32_t queued[KILN_WORLD_KINDS] = {};
-        uint64_t queued_turn[KILN_WORLD_KINDS] = {};
         uint32_t holds = 0;
         uint64_t frame_reads[KILN_WORLD_KINDS] = {};
         uint64_t frame_step[KILN_WORLD_KINDS] = {};
@@ -523,6 +521,7 @@ struct Gate::Impl {
         KilnHandle handle = 0;
         std::string json, source;
         std::shared_ptr<std::vector<Entry>> batch;
+        size_t queue_slots() const { return batch ? std::max<size_t>(1, batch->size()) : 1; }
         std::shared_ptr<Record> rec;
         std::shared_ptr<RawNote> rn;  // Op::RawNote (G5a)
         std::string rawref;           // a raw write's ref as the caller named it ("sym:..."; "" for the address form)
@@ -676,11 +675,11 @@ struct Gate::Impl {
         uint32_t kind = 0;
         std::mutex qmu;
         std::vector<Entry> incoming;
+        std::unordered_map<KilnOwner, uint32_t> incoming_by_owner;  // bounded submissions in this intake
         std::atomic<size_t> queued{0};
         std::recursive_mutex tmx;
         std::deque<Group> groups;  // queued work not yet run, in order (carried across turns past the budget)
         uint64_t group_base = 0;   // the id of groups.front()
-        size_t carried = 0;        // entries in groups
         std::unordered_map<CellKey, uint64_t, CellKeyHash> group_of;  // a cell's open group (its id)
         std::unordered_map<KilnOwner, OwnerSnap> snaps;         // this turn's owner snapshots
         std::mutex pmu;  // published values (any-thread read)
@@ -984,6 +983,12 @@ struct Gate::Impl {
     // ============================================================================================ results + notices ==
 
     uint64_t new_ticket(KilnOwner owner, uint32_t field, uint32_t world, uint32_t flags = 0, const KilnGateKey* key = nullptr) {
+        const uint64_t created = env.now_us(env.user);
+        std::lock_guard l(rmu);
+        return new_ticket_locked(owner, field, world, flags, key, created);
+    }
+    uint64_t new_ticket_locked(KilnOwner owner, uint32_t field, uint32_t world, uint32_t flags, const KilnGateKey* key,
+                               uint64_t created) {
         const uint64_t t = next_ticket.fetch_add(1, std::memory_order_relaxed);
         Slot s;
         if (key) s.key = *key;
@@ -993,10 +998,8 @@ struct Gate::Impl {
         s.r.field = field;
         s.r.flags = flags;
         s.owner = owner;
-        s.created = env.now_us(env.user);
+        s.created = created;
         s.world = world;
-        const uint64_t created = s.created;
-        std::lock_guard l(rmu);
         results.emplace(t, std::move(s));
         result_order.emplace_back(t, created);
         return t;
@@ -1493,21 +1496,24 @@ struct Gate::Impl {
     }
 
     // KILN_OK, or BUFFER_TOO_SMALL when a bound is reached (the entry is not taken)
-    KilnResult push(World& W, Entry&& e, bool bounded) {
+    KilnResult push(World& W, Entry&& e, bool bounded, uint64_t* txn_ticket = nullptr) {
+        const size_t slots = e.queue_slots();
+        const uint64_t created = txn_ticket ? env.now_us(env.user) : 0;
+        std::unique_lock results_lock(rmu, std::defer_lock);
+        if (txn_ticket) results_lock.lock();  // create a parent ticket only after admission, with qmu still a leaf
+        std::lock_guard qlock(W.qmu);
         if (bounded) {
-            if (W.queued.load(std::memory_order_relaxed) >= cfg.per_world_queue) return KILN_ERR_BUFFER_TOO_SMALL;
-            std::lock_guard l(omu);
-            OwnerRec* o = owner_locked(e.owner);
-            if (o) {
-                if (o->queued_turn[W.kind] != W.turn_no + 1) o->queued_turn[W.kind] = W.turn_no + 1, o->queued[W.kind] = 0;
-                if (o->queued[W.kind] >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
-                ++o->queued[W.kind];
-            }
+            if (slots > cfg.per_world_queue || W.queued.load(std::memory_order_relaxed) > cfg.per_world_queue - slots ||
+                slots > cfg.per_owner_turn)
+                return KILN_ERR_BUFFER_TOO_SMALL;
+            uint32_t& used = W.incoming_by_owner[e.owner];
+            if (used > cfg.per_owner_turn - slots) return KILN_ERR_BUFFER_TOO_SMALL;
+            used += static_cast<uint32_t>(slots);
         }
-        std::lock_guard l(W.qmu);
+        if (txn_ticket) *txn_ticket = e.ticket = new_ticket_locked(e.owner, 0, W.kind, KILN_GATE_RESULT_TXN, nullptr, created);
         e.seq = W.seq.fetch_add(1, std::memory_order_relaxed) + 1;
         W.incoming.push_back(std::move(e));
-        W.queued.fetch_add(1, std::memory_order_relaxed);
+        W.queued.fetch_add(slots, std::memory_order_relaxed);
         return KILN_OK;
     }
 
@@ -1934,7 +1940,6 @@ struct Gate::Impl {
             g.cell = cell;
             g.entries.push_back(std::move(x));
             W.groups.push_back(std::move(g));
-            ++W.carried;
             return W.group_base + W.groups.size() - 1;
         };
         if (e.op == Op::Txn) {
@@ -1970,7 +1975,6 @@ struct Gate::Impl {
             auto it = W.group_of.find(ck);
             if (it != W.group_of.end() && it->second >= W.group_base) {
                 W.groups[it->second - W.group_base].entries.push_back(std::move(e));
-                ++W.carried;
                 return;
             }
         }
@@ -1997,15 +2001,17 @@ struct Gate::Impl {
         {
             std::lock_guard l(W.qmu);
             in.swap(W.incoming);
+            W.incoming_by_owner.clear();
         }
         for (Entry& e : in) add_to_groups(W, std::move(e));
         const uint64_t budget = cfg.turn_budget_us[wk];
-        size_t done = 0;
+        size_t done = 0, consumed = 0;
         while (!W.groups.empty()) {
             if (done > 0 && env.now_us(env.user) - t0 > budget) break;
             Group g = std::move(W.groups.front());
             W.groups.pop_front();
-            W.carried -= std::min(W.carried, g.entries.size());
+            // A transaction occupies its own group. All other entries cost one slot.
+            consumed += g.entries.size() - 1 + g.entries.front().queue_slots();
             const uint64_t id = W.group_base++;
             if (g.cell && !g.entries.empty()) {
                 CellKey ck{};
@@ -2021,8 +2027,8 @@ struct Gate::Impl {
             run_group(W, g);
             ++done;
         }
-        if (W.groups.empty()) W.group_of.clear(), W.carried = 0;
-        W.queued.store(W.carried + [&] { std::lock_guard l(W.qmu); return W.incoming.size(); }(), std::memory_order_relaxed);
+        if (W.groups.empty()) W.group_of.clear();
+        W.queued.fetch_sub(consumed, std::memory_order_relaxed);
         const uint64_t t1 = env.now_us(env.user);
         hold_phase(W, step, KILN_GATE_POINT_PRE, 0);
         const uint64_t t2 = env.now_us(env.user);
@@ -4337,30 +4343,36 @@ KilnResult Gate::txn_begin(KilnOwner owner, uint64_t* txn) {
 KilnResult Gate::txn_commit(KilnOwner owner, uint64_t txn, uint64_t* ticket) {
     if (!ticket || !txn) return KILN_ERR_INVALID_ARGUMENT;
     if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
+    *ticket = 0;
     Impl::Txn t;
     {
         std::lock_guard l(impl_->xmu);
         auto it = impl_->txns.find(txn);
         if (it == impl_->txns.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
-        t = std::move(it->second);
+        Impl::Txn& open = it->second;
+        if (open.refusal.empty()) {
+            const uint32_t wk = open.writes.empty() ? static_cast<uint32_t>(KILN_WORLD_SERVER) : impl_->world_index(open.writes.front().field);
+            Impl::Entry e;
+            e.op = Impl::Op::Txn;
+            e.owner = owner;
+            e.batch = std::make_shared<std::vector<Impl::Entry>>(std::move(open.writes));
+            const KilnResult rc = impl_->push(impl_->worlds[wk], std::move(e), true, ticket);
+            if (rc != KILN_OK) {
+                open.writes = std::move(*e.batch);
+                return rc;
+            }
+            impl_->txns.erase(it);
+            return KILN_OK;
+        }
+        t = std::move(open);
         impl_->txns.erase(it);
     }
-    if (!t.refusal.empty()) {
-        // The refused member already has its final ticket. No turn or remote channel is needed.
-        for (const Impl::Entry& e : t.writes)
-            impl_->refuse_now(impl_->world_index(e.field), e.ticket, owner, t.refusal, 0);
-        *ticket = impl_->new_ticket(owner, 0, t.refusal_world, KILN_GATE_RESULT_TXN);
-        impl_->refuse_now(t.refusal_world, *ticket, owner, t.refusal, 0);
-        return KILN_OK;
-    }
-    const uint32_t wk = t.writes.empty() ? static_cast<uint32_t>(KILN_WORLD_SERVER) : impl_->world_index(t.writes.front().field);
-    Impl::Entry e;
-    e.op = Impl::Op::Txn;
-    e.owner = owner;
-    e.ticket = impl_->new_ticket(owner, 0, wk, KILN_GATE_RESULT_TXN);
-    e.batch = std::make_shared<std::vector<Impl::Entry>>(std::move(t.writes));
-    *ticket = e.ticket;
-    return impl_->push(impl_->worlds[wk], std::move(e), false);
+    // The refused member already has its final ticket. No turn or remote channel is needed.
+    for (const Impl::Entry& e : t.writes)
+        impl_->refuse_now(impl_->world_index(e.field), e.ticket, owner, t.refusal, 0);
+    *ticket = impl_->new_ticket(owner, 0, t.refusal_world, KILN_GATE_RESULT_TXN);
+    impl_->refuse_now(t.refusal_world, *ticket, owner, t.refusal, 0);
+    return KILN_OK;
 }
 KilnResult Gate::txn_abort(KilnOwner owner, uint64_t txn) {
     if (!owner || !txn) return KILN_ERR_INVALID_ARGUMENT;
@@ -5380,6 +5392,8 @@ void Gate::world_stopping(uint32_t world_kind) {
         }
         std::lock_guard l(W.qmu);
         in.swap(W.incoming);
+        W.incoming_by_owner.clear();
+        W.queued.store(0, std::memory_order_relaxed);
     }
     auto drop = [&](Impl::Entry& e) {
         if ((e.op == Impl::Op::Hold || e.op == Impl::Op::Restore) && e.handle) impl_->forget_handle(e.handle);
@@ -5392,8 +5406,6 @@ void Gate::world_stopping(uint32_t world_kind) {
         for (Impl::Entry& e : g.entries) drop(e);
     W.groups.clear();
     W.group_of.clear();
-    W.carried = 0;
-    W.queued.store(0);
     std::vector<KilnHandle> handles;
     {
         std::lock_guard l(W.tmx);

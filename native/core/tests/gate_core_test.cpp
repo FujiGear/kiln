@@ -1508,6 +1508,47 @@ void test_review_cells_published_bounded() {
 
 // Transactions are bounded: writes per transaction (one turn's per-owner bound) and open transactions per owner.
 void test_review_txn_bounded() {
+    for (bool world_bound : {false, true}) {
+        kiln::gate::Config cfg;
+        cfg.per_owner_turn = world_bound ? 4 : 1;
+        cfg.per_world_queue = world_bound ? 1 : 4;
+        Fixture q(cfg);
+        const KilnOwner first = q.mod("first"), second = world_bound ? q.mod("second") : first;
+        auto stage = [&](KilnOwner owner, int entity) {
+            KilnGateWrite w = wr(q.cr.field(0), Creatures::key(entity), vi(80));
+            uint64_t t = 0;
+            q.g->txn_begin(owner, &w.txn);
+            q.g->write(owner, &w, &t);
+            return w.txn;
+        };
+        const uint64_t one = stage(first, 1), two = stage(second, 2);
+        uint64_t ticket = 0;
+        check(q.g->txn_commit(first, one, &ticket) == KILN_OK &&
+              q.g->txn_commit(second, two, &ticket) == KILN_ERR_BUFFER_TOO_SMALL && ticket == 0,
+              "txn: the second batch observes the configured queue bound");
+        q.turn();
+        check(q.cr.get(2).health == 100 && q.g->txn_commit(second, two, &ticket) == KILN_OK,
+              "txn: admission refusal preserves the batch for retry");
+        q.turn();
+        check(q.cr.get(2).health == 80, "txn: retried batch runs");
+    }
+    kiln::gate::Config pair_cfg;
+    pair_cfg.per_owner_turn = 2;
+    pair_cfg.per_world_queue = 2;
+    Fixture pair(pair_cfg);
+    const KilnOwner owner = pair.mod("pair");
+    uint64_t batch = 0, ticket = 0;
+    pair.g->txn_begin(owner, &batch);
+    for (int entity : {1, 2}) {
+        KilnGateWrite w = wr(pair.cr.field(0), Creatures::key(entity), vi(80));
+        w.txn = batch;
+        pair.g->write(owner, &w, &ticket);
+    }
+    pair.g->txn_commit(owner, batch, &ticket);
+    check(pair.g->stats(0).queued == 2 && !pair.put(owner, 0, 3, vi(90)),
+          "txn: both members count against admission of ordinary writes");
+    pair.turn();
+    check(pair.g->stats(0).queued == 0 && pair.put(owner, 0, 3, vi(90)), "txn: the turn releases both slots");
     kiln::gate::Config c;
     c.per_owner_turn = 3;
     Fixture f(c);

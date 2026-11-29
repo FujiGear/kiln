@@ -93,7 +93,8 @@ internal sealed unsafe class FakeGate : IGateBackend
     public int Result(ulong ticket, out GateResult? result) => Results.TryGetValue(ticket, out result) ? 0 : 4;
     public int TxnBeginRc;
     public int TxnBegin(ulong owner, out ulong txn) { txn = TxnBeginRc == 0 ? 9001ul : 0; return TxnBeginRc; }
-    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { ticket = txn + 1; return 0; }
+    public int TxnCommitRc;
+    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { ticket = TxnCommitRc == 0 ? txn + 1 : 0; return TxnCommitRc; }
     public int TxnAbort(ulong owner, ulong txn) { Aborted = txn; return 0; }
     public ulong Aborted;
     public int ReportJson(out string json) { json = "{\"gate\": 1}"; return 0; }
@@ -349,6 +350,22 @@ public sealed class GateTests : IDisposable
         Assert.True(t.Ok, $"error diag: json write {t.Reason}");
         Assert.True(_fake.Writes[^1].Json == "\"rain\"" && _fake.Writes[^1].Value.Type == GateNative.CvNone,
             $"error diag: json write args {_fake.Writes[^1].Json} {_fake.Writes[^1].Value.Type}");
+    }
+
+    [Fact]
+    public void QueueFullCommitCanRetryOrAbort()
+    {
+        using var txn = Gate.Begin();
+        _fake.TxnCommitRc = 5;
+        Assert.False(txn.Commit().Ok);
+        _fake.TxnCommitRc = 0;
+        Assert.True(txn.Commit().Ok);
+        using (var second = Gate.Begin())
+        {
+            _fake.TxnCommitRc = 5;
+            Assert.False(second.Commit().Ok);
+        }
+        Assert.Equal(9001ul, _fake.Aborted);
     }
 
     [Fact]
