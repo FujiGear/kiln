@@ -16,6 +16,7 @@ import {
   agoS, confirm, dur, fmtPos, promptText, toastError, toastOk,
 } from "../ui";
 import SessionPanel from "./players/SessionPanel";
+import { PowersPanel } from "./players/PowersPanel";
 
 const RARITIES = ["", "Common", "Uncommon", "Rare", "Epic", "Legendary"];
 
@@ -116,6 +117,7 @@ function PlayerForm({ p, players, session }: { p: AdminPlayer; players: AdminPla
           : rich("admin.players.where", { pos, rights })}</div>
       </div>
       {session ? <SessionPanel p={p} perms={session.perms} activity={session.activity} /> : null}
+      {session && hostHasFeature("powers") ? <div className="ka-tool"><PowersPanel entity={p.entity} name={name} /></div> : null}
       <TeleportRow p={p} players={players} />
       <GiveRow p={p} />
       <div className="ka-tool">

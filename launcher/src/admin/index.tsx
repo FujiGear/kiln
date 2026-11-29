@@ -22,6 +22,10 @@ import AdminPermissionsPage from "./pages/AdminPermissionsPage";
 import AdminContentPage from "./pages/AdminContentPage";
 import AdminSavesPage from "./pages/AdminSavesPage";
 import AdminCrashesPage from "./pages/AdminCrashesPage";
+import AdminSpawnersPage from "./pages/AdminSpawnersPage";
+import AdminRaidsPage from "./pages/AdminRaidsPage";
+import AdminTeamsPage from "./pages/AdminTeamsPage";
+import AdminBasesPage from "./pages/AdminBasesPage";
 import "./admin.css";
 
 export { AdminProvider } from "../api/admin";
@@ -43,6 +47,11 @@ export const ADMIN_PAGES = [
   ["content", () => t("admin.pages.content"), AdminContentPage],
   ["saves", () => t("admin.pages.saves"), AdminSavesPage],
   ["crashes", () => t("admin.pages.crashes"), AdminCrashesPage],
+  // Kilnwarden only (catalog.ts KILNWARDEN_ONLY_PAGES): the launcher neither lists nor routes them
+  ["spawners", () => t("admin.pages.spawners"), AdminSpawnersPage],
+  ["raids", () => t("admin.pages.raids"), AdminRaidsPage],
+  ["teams", () => t("admin.pages.teams"), AdminTeamsPage],
+  ["bases", () => t("admin.pages.bases"), AdminBasesPage],
 ] as const;
 
 startHistory();

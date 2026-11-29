@@ -6,8 +6,11 @@ import { useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer 
 import { useT } from "../../i18n";
 import { CoordInputs, NeedsOp, PlayerSelect, coordText, itemNames, parseCoords, playerName, rarityLabel, useModItemNames, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
+import { hostHasFeature } from "../catalog";
 import type { GiveResult, ItemHit } from "../types";
-import { Button, Field, NameId, NumberInput, Page, Select, SplitPage, Table, WellInput, toastError, toastOk, useDebounced } from "../ui";
+import { Button, Card, Field, NameId, NumberInput, Page, Segmented, Select, SplitPage, Table, WellInput, toastError, toastOk, useDebounced } from "../ui";
+import { ItemEditsPanel } from "./items/ItemEditsPanel";
+import { ProgressionRulesPanel } from "./items/ProgressionRulesPanel";
 
 const RARITIES = ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
 
@@ -22,13 +25,26 @@ function ItemsPage() {
   const mod = useModItemNames();
   const rows = useMemo(() => (search.data ?? []).map((r) => ({ ...r, ...itemNames(r, mod) })), [search.data, mod]);
   const sel = rows.find((r) => r.id === selId) ?? rows[0] ?? null;
+  // Kilnwarden only (catalog.ts "itemEdits", "progression"): the kept item stat edits and the progression settings (lane B5)
+  const edits = hostHasFeature("itemEdits");
+  const progression = hostHasFeature("progression");
+  const [view, setView] = useState<"give" | "edits" | "progression">("give");
   const count = dq.length < 2 ? "" : search.isFetching ? t("admin.items.searching") : rows.length === 50 ? t("admin.items.foundMore", { n: rows.length }) : t("admin.items.found", { n: rows.length });
   return (
     <Page fill>
       {/* the page's name for screen readers and outlines: the table and its form are the page, no visible header */}
       <h1 className="k-sr-only">{t("admin.pages.items")}</h1>
       <OfflineNote />
-      <NeedsOp ops="item_search" what={t("admin.items.what")}>
+      {edits || progression ? (
+        <Segmented aria-label={t("admin.pages.items")} value={view} onChange={setView}
+          options={[{ id: "give", label: t("kwDeck.items.tabGive") }, ...(edits ? [{ id: "edits" as const, label: t("kwDeck.items.tabEdits") }] : []), ...(progression ? [{ id: "progression" as const, label: t("kwDeck.items.tabProgression") }] : [])]} />
+      ) : null}
+      {view === "edits" && edits ? (
+        <Card title={t("kwDeck.items.editsTitle")} sub={t("kwDeck.items.editsSub")}><ItemEditsPanel key={sel?.id ?? "none"} item={sel?.debug ?? undefined} /></Card>
+      ) : view === "progression" && progression ? (
+        <Card title={t("kwDeck.items.progressionTitle")} sub={t("kwDeck.items.progressionSub")}><ProgressionRulesPanel /></Card>
+      ) : null}
+      {(view === "edits" && edits) || (view === "progression" && progression) ? null : <NeedsOp ops="item_search" what={t("admin.items.what")}>
         <SplitPage form aside={sel ? <GiveForm key={sel.id} item={sel} players={players} /> : <span className="k-empty-title">{t("admin.items.pickAside")}</span>}>
           <WellInput label={t("admin.items.searchLabel")} autoFocus value={q} onChange={(e) => setQ(e.target.value)} onClear={() => setQ("")} note={count} style={{ fontSize: 16 }} />
           <Table aria-label={t("admin.pages.items")} fill rows={rows} rowKey={(r) => String(r.id)} rowHeight={44} selectedKey={sel ? String(sel.id) : null} onRowClick={(r) => setSel(r.id)}
@@ -39,7 +55,7 @@ function ItemsPage() {
             ]}
             empty={dq.length >= 2 ? (search.isFetching ? t("admin.items.searchingDot") : search.error?.message ?? t("admin.items.noMatch")) : t("admin.items.typeTwo")} />
         </SplitPage>
-      </NeedsOp>
+      </NeedsOp>}
     </Page>
   );
 }

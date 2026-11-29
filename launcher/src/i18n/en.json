@@ -3,6 +3,22 @@
     "name": "English"
   },
   "kwDeck": {
+    "map": {
+      "savePlace": "Save this place",
+      "savePlaceHere": "Save place here…",
+      "placeSaved": "Saved the place {name}.",
+      "places": "Places",
+      "placesEmpty": "No places yet. Right-click a spot and pick Save place here."
+    },
+    "items": {
+      "tabGive": "Give and drop",
+      "tabEdits": "Edits",
+      "tabProgression": "Progression",
+      "editsTitle": "Item edits",
+      "editsSub": "Stat edits the server keeps and applies at every start. Pick an item in the list first to fill in its name.",
+      "progressionTitle": "Progression settings",
+      "progressionSub": "The level cap, the skill points per level and what skill unlocks cost."
+    },
     "tally": {
       "tabTools": "Tools",
       "tabTally": "Tally",
@@ -357,7 +373,11 @@
       "permissions": "Permissions",
       "content": "Content",
       "saves": "Saves",
-      "crashes": "Crashes"
+      "crashes": "Crashes",
+      "spawners": "Spawners",
+      "raids": "Raids",
+      "teams": "Teams & PvP",
+      "bases": "Bases"
     },
     "common": {
       "whatNeedsNewer": "{what} needs a newer Kiln.Admin",
@@ -720,6 +740,8 @@
         "one": "One base with {count} altar",
         "other": "One base with {count} altars"
       },
+      "baseTeam": "Team: {name}",
+      "baseProtected": "Protected base",
       "altarAbandoned": "Abandoned",
       "altarsCount": {
         "one": "{count} Flame Altar",
