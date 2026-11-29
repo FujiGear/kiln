@@ -32,3 +32,5 @@ using Kiln's shipped names. A tag the available sources do not know returns `nil
 itself, in the language the game shows now (`Content.TextLanguage`), on the game client's main thread only;
 `Content.TextAvailable` says whether it works here (false on a dedicated server). `Content.TooltipValues(ItemId)` gives
 an item type's tooltip rows with their labels. Details: [../services/content.md](../services/content.md#the-games-own-texts).
+
+The `DisplayName` (or `Label`) of Kiln's types uses these texts first: [display-names.md](display-names.md).
