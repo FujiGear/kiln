@@ -110,6 +110,33 @@ PristineView& pristine_view() {
     return v;
 }
 
+// INT3 (review-gate-g11): the resources another Kiln service serves whole through kiln.assets in this same resources-ready, right
+// after the stage (kiln.worldtables' merged keen::TerraformingEfficiencyRegistryResource: the materials and terrainMaterials
+// registries' base) are copied now, the game's bytes, so a base read later (a deferred stage's first read, Runner::warm on its
+// worker) never decodes the merged copy (Kiln-added materials as game:building_<id> entries, tweaks as the game's values).
+void pin_whole_served_bases() {
+    const KilnAssetsApi* a = assets();
+    if (!a) return;
+    for (const uint32_t type : {0xc9ce5b84u}) {  // keen::TerraformingEfficiencyRegistryResource
+        size_t n = 0;
+        if (a->resource_list(type, nullptr, 0, &n) != KILN_OK && n == 0) continue;
+        std::vector<KilnAssetKey> keys(n);
+        size_t got = 0;
+        if (n && a->resource_list(type, keys.data(), keys.size(), &got) != KILN_OK) continue;
+        keys.resize(std::min(got, keys.size()));
+        size_t pinned = 0;
+        for (const KilnAssetKey& k : keys) {
+            size_t len = 0;
+            if (a->resource_read(&k, nullptr, 0, &len) != KILN_ERR_BUFFER_TOO_SMALL || !len || len > (size_t{64} << 20)) continue;
+            std::string bytes(len, '\0');
+            if (a->resource_read(&k, bytes.data(), bytes.size(), &len) != KILN_OK || len != bytes.size()) continue;
+            pristine_view().pin(k, std::move(bytes));
+            ++pinned;
+        }
+        if (pinned) LOGD("registry: %zu resource(s) of type 0x%08x pinned for a later base read (served whole by kiln.worldtables)", pinned, type);
+    }
+}
+
 bool write_whole(const fs::path& p, const std::string& text) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
@@ -1075,6 +1102,7 @@ void bind_service() {
             // lab only, nothing without the request file (proof.h). Before the stage: the proof opens its own read generation of
             // the view, which would invalidate the source a deferred stage keeps for first use (lazy_source).
             lab_proof();
+            pin_whole_served_bases();
             std::vector<std::pair<KilnAssetKey, std::string>> freeze;
             for (const auto& doc : docs) freeze.emplace_back(doc.res, doc.type);
             // G4: each document's mod's generation as the stage composes it: a mod built for the Gate's documents are its

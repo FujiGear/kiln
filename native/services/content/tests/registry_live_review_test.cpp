@@ -676,6 +676,29 @@ void lazy_decode_reads_pristine_bytes() {
     check(reset.bytes(key, 1 << 20, &again, &why) == KILN_OK && again == before, "no stale original outlives the store's slots");
 }
 
+// INT3 (review-gate-g11): a base read after resources-ready (a view read, Runner::warm on its worker) of a resource another Kiln
+// service serves whole through kiln.assets (kiln.worldtables' merged materials tables, put in the same resources-ready right after
+// kiln.content's stage) reads the bytes pinned at the stage: the game's, not the merged copy
+void lazy_decode_reads_pinned_bytes() {
+    world();
+    ResidentView inner; inner.at = A(0x11000); inner.len = 0x20;
+    auto resident = [&](const KilnAssetKey&, uintptr_t* at, size_t* len) { *at = inner.at, *len = inner.len; return true; };
+    auto restore = [](uintptr_t at, size_t len, uint8_t* bytes) { store_pristine(at, len, bytes); };
+    KilnAssetKey key{};
+    key.type = 0xc9ce5b84u;  // keen::TerraformingEfficiencyRegistryResource
+    registry::PristineView view(inner, resident, restore);
+    std::string game(reinterpret_cast<const char*>(inner.at), inner.len), why;
+    view.pin(key, game);  // the stage, at resources-ready
+    std::memset(reinterpret_cast<void*>(inner.at), 0x5a, inner.len);  // kiln.worldtables serves its merged copy since
+    view.restart();  // the deferred base's own read generation
+    std::string later;
+    check(view.bytes(key, 1 << 20, &later, &why) == KILN_OK && later == game, "a base read after the merge gets the pinned game bytes");
+    KilnAssetKey other = key;
+    other.type = 0x1234u;
+    std::string unpinned;
+    check(view.bytes(other, 1 << 20, &unpinned, &why) == KILN_OK && unpinned != game, "a key nobody pinned is read as served");
+}
+
 // J3c 1: effect replay vs data packs on a live field. A replayed package's value stands where its archive value stood (D1,
 // adding-a-registry.md section 1: registry edits sit above the older writers, and those above other loaders' archive values):
 // below every data pack. A pack's relative op is computed on it, as on the package's own archive value (kiln.content computes
@@ -796,6 +819,7 @@ int main() {
                                                          {"L4 report_written_outside_the_store_lock", &report_written_outside_the_store_lock},
                                                          {"L4 pack_read_outside_the_store_lock", &pack_read_outside_the_store_lock},
                                                          {"NS1 lazy_decode_reads_pristine_bytes", &lazy_decode_reads_pristine_bytes},
+                                                         {"INT3 lazy_decode_reads_pinned_bytes", &lazy_decode_reads_pinned_bytes},
                                                          {"J3c stand_in_below_data_packs", &stand_in_below_data_packs},
                                                          {"review-j3c stand_in_is_no_store_conflict", &stand_in_is_no_store_conflict}};
     for (const auto& [name, fn] : groups) {

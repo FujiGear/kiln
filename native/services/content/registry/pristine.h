@@ -52,8 +52,16 @@ class PristineView final : public kiln::boot_view::BaseView {
 
     KilnResult bytes(const KilnAssetKey& key, size_t max, std::string* out, std::string* why) override {
         std::string data;
-        const KilnResult rc = inner_.bytes(key, max, &data, why);
-        if (rc != KILN_OK) return rc;
+        bool pinned = false;
+        {
+            std::lock_guard lk(mutex_);
+            if (const auto it = pinned_.find(key_hex(key)); it != pinned_.end() && (!max || it->second.size() <= max))
+                data = it->second, pinned = true;  // the game's bytes at resources-ready (pin)
+        }
+        if (!pinned) {
+            const KilnResult rc = inner_.bytes(key, max, &data, why);
+            if (rc != KILN_OK) return rc;
+        }
         uintptr_t at = 0;
         size_t len = 0;
         if (!data.empty() && resident_ && restore_ && resident_(key, &at, &len) && at && len == data.size())
@@ -85,7 +93,23 @@ class PristineView final : public kiln::boot_view::BaseView {
         served_.clear();
     }
 
+    // INT3 (review-gate-g11): the bytes of `key` as the game had them at resources-ready, copied by the stage before another
+    // Kiln service serves the whole resource through kiln.assets (kiln.worldtables' merged materials tables, put in the same
+    // resources-ready right after the stage): a base read later serves these, never the merged copy. Kept for the process.
+    void pin(const KilnAssetKey& key, std::string bytes) {
+        std::lock_guard lk(mutex_);
+        pinned_[key_hex(key)] = std::move(bytes);
+    }
+
    private:
+    static std::string key_hex(const KilnAssetKey& key) {
+        uint8_t raw[24];
+        std::memcpy(raw, key.guid, 16);
+        for (int i = 0; i < 4; ++i) raw[16 + i] = static_cast<uint8_t>(key.type >> (8 * i));
+        for (int i = 0; i < 4; ++i) raw[20 + i] = static_cast<uint8_t>(key.part >> (8 * i));
+        return kiln::boot_view::hex_bytes(raw, sizeof raw);
+    }
+    std::map<std::string, std::string> pinned_;  // key_hex -> the game's bytes at resources-ready (pin)
     kiln::boot_view::BaseView& inner_;
     Resident resident_;
     Restore restore_;
