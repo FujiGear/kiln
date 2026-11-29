@@ -59,8 +59,19 @@ public sealed class BaseVisitsTests
         // an altar placed next to Home merged it into a base with another id: Ada did not move
         var c = BaseVisits.Diff(last, [At(Ada, Farm)], false, exists: b => b != Home);
         Assert.Equal<BaseVisits.Change>([new BaseVisits.Left(Ada, Home, Farm, BaseLeaveReason.BaseChanged), new BaseVisits.Entered(Ada, Farm, Home, P)], c);
-        // the base removed under her: she stands in no base, so she moved out of it as far as she can tell
+        // the base removed under her (its altar taken away): she stands in no base, and the base is gone
         c = BaseVisits.Diff(last, [At(Ada, BaseId.None)], false, exists: _ => false);
-        Assert.Equal<BaseVisits.Change>([new BaseVisits.Left(Ada, Farm, BaseId.None, BaseLeaveReason.Moved)], c);
+        Assert.Equal<BaseVisits.Change>([new BaseVisits.Left(Ada, Farm, BaseId.None, BaseLeaveReason.BaseChanged)], c);
+    }
+
+    [Fact]
+    public void APlayerInGameWithoutAPositionThisLookHasNotLeft()
+    {
+        // review (0.2.0-dev.31.33): loading or a fast travel can leave a player without a position for a look
+        var last = new Dictionary<EntityId, BaseId>();
+        BaseVisits.Diff(last, [At(Ada, Home)], first: true);
+        Assert.Empty(BaseVisits.Diff(last, [], false, unseen: [Ada]));
+        Assert.Equal(Home, last[Ada]);
+        Assert.Empty(BaseVisits.Diff(last, [At(Ada, Home)], false));  // back, in the same base: nothing
     }
 }

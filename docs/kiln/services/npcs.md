@@ -673,8 +673,11 @@ nearest place its path grid reaches (a point inside a wall or between floors can
 floor a step from the station); water, a player's building cursor and dialogue still interrupt it; a neighbour's call
 to chat still takes it a moment (then Kiln sends it back). **The way home:** the game teleports a villager home and lets
 it roam once it is farther from home than its template's larger radius + 1 m (`ActiveNpcStateSaved.spawnPosition`;
-51 m for the vanilla villagers, static RE: the FSM wrapper, docs/re/creatures.md §16): a spot farther from home than
-that does not hold (unlike `Stay`, `HoldAt` does not widen the leash). `SetRanges(bed: …)` widens it.
+51 m for the vanilla villagers, static RE: the FSM wrapper, docs/re/creatures.md §16). For a spot out there `HoldAt`
+widens that leash for this villager while the hold lasts, as `Follow` and `Stay` do: his bed radius, in a layer of
+Kiln's own on his private template copy (never saved; `Ranges` shows it), put back on top when a mod's `SetRanges` is
+written over it. When the hold ends there, the game takes him home, with his home and bed as they were. Kiln does not
+send the GoTo again while he walks (the game's GoTo walks in state Roam).
 
 Capability `villagers.hold` (kiln.routines 0.2.0-dev.31.33 with `routines.decisions` on): off, `HoldAt(spot, hold)`
 throws `KilnUnavailableException` and nothing is sent. Server side: a dedicated server, a co-op host and a solo world
@@ -696,11 +699,15 @@ sit or look at): its ActiveNpcState's `searchTargetSetup.bedRadius` and `.target
 256 m, null keeps one) changes them for **that villager only**: it is the calling mod's layer on the villager's private
 copy of that template component (kiln.creatures' `CreatureRef.Ai`; the engine reads template data through a slot per
 entity, and the bed upkeep, Kiln's `AssignBed` check and the game's way home all read through it). The game reads it at
-once; the way home (the larger radius + 1 m) moves with it. A Follow that takes a villager far from home widens his bed
-radius in Kiln's own layer while it runs (0.2.0-dev.31.32); the layer on top is the one read.
+once; the way home (the larger radius + 1 m) moves with it. A Follow, a Stay or a HoldAt that takes a villager far from
+home widens his bed radius in Kiln's own layer while it runs (0.2.0-dev.31.32; HoldAt since 0.2.0-dev.31.33). The layer
+written last is the one the game reads, so Kiln puts its own back on top after your `SetRanges` (it is at least 256 m,
+the most `SetRanges` takes) and reads the leash again after a `ResetRanges`: a long Follow is never cut short by a range
+you set meanwhile, and your value shows again when Kiln's layer comes off.
 
 It comes off when the mod unloads (`ResetRanges` sooner) and **is not saved**: the copy lives as long as the villager's
-entity, and a world load makes a new one. Set it again when the villager is in the world, for example from your world
+entity, and a world load makes a new one (a hosted world loaded again in the same game too: Kiln takes an older world's
+ranges off at the next world's first update, or at your first `SetRanges` there). Set it again when the villager is in the world, for example from your world
 data:
 
 ```csharp

@@ -257,6 +257,7 @@ public static unsafe partial class Villagers
     internal static void Pump()
     {
         var now = Clock.ElapsedMilliseconds;
+        RangeLayers.Pump();  // an older world's SetRanges layers come off (VillagerRanges.cs)
         Follows.Pump();
         Holds.Pump();
         if (now >= _nextPoll && Watched.Count > 0)

@@ -67,4 +67,48 @@ public sealed class VillagerFollowHoldTests
         w.Run(f, 1);
         Assert.True(looks[^1]);
     }
+
+    // Since 0.2.0-dev.31.33 (review): Villager.SetRanges / ResetRanges during a Follow. The layer written last is the one
+    // the game reads, so a mod's smaller bed radius written over Kiln's widened leash would bring a far follower home.
+    [Fact]
+    public void A_mods_smaller_range_written_during_a_long_follow_does_not_bring_him_home()
+    {
+        var (w, f, v, _, _) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        for (var i = 0; i < 60; i++)
+        {
+            w.Others[Player] = w.Others[Player] with { X = w.Others[Player].X + 6 };
+            w.Run(f, 1);
+        }
+        var n = w.Of(v);
+        var widened = n.CopyBedRadius;
+        Assert.NotNull(widened);
+        // a mod's SetRanges(bed: 120) goes on top of Kiln's layer
+        n.CopyBedRadius = 120;
+        f.RangesChanged(v.Entity);
+        Assert.Equal(widened, n.CopyBedRadius);  // Kiln's back on top
+        w.Run(f, 3);
+        Assert.True(n.Position.DistanceTo(w.Others[Player]) < 10, $"still with the player: {n.Position}");
+        Assert.Equal(Home, n.Home);
+    }
+
+    [Fact]
+    public void A_ResetRanges_during_a_follow_is_read_again_and_the_leash_widened_when_he_needs_it()
+    {
+        var (w, f, v, _, _) = Setup();
+        var n = w.Of(v);
+        n.BedRadius = 120;  // the mod's SetRanges(bed: 120) before the Follow
+        f.Follow(v, Player, 4, 40, owner: null);
+        for (var i = 0; i < 15; i++)
+        {
+            w.Others[Player] = w.Others[Player] with { X = w.Others[Player].X + 6 };
+            w.Run(f, 1);
+        }
+        Assert.Null(n.CopyBedRadius);  // within the mod's 121 m: nothing widened
+        n.BedRadius = 50;  // ResetRanges: the template's 50 m again
+        f.RangesChanged(v.Entity);
+        w.Run(f, 3);
+        Assert.NotNull(n.CopyBedRadius);
+        Assert.True(n.Position.DistanceTo(w.Others[Player]) < 10, $"still with the player: {n.Position}");
+    }
 }

@@ -17,6 +17,16 @@ public sealed class VillagerHoldTests
         public readonly List<(uint Npc, WorldPosition At)> GoTos = [];
         public readonly List<uint> Held = [], Released = [];
         public bool HoldTakes = true, Available = true;
+        // the game's leash (since review): a home, the leash the villager reads, HoldAt's layer
+        public long Session = 1;
+        public WorldPosition? Home;
+        public double TemplateLeash = 51;
+        public double? Layer;                      // HoldAt's layer (bed radius) while on
+        public double? ModOnTop;                   // a mod's SetRanges(bed) written over it
+        public bool CopiesWork = true;
+        public readonly List<double> Widens = [];
+        public int Narrows, NarrowAlls;
+        public readonly List<string> Warnings = [];
 
         public VillagerHolds Holds() => new()
         {
@@ -32,6 +42,29 @@ public sealed class VillagerHoldTests
             NativeRelease = npc => Released.Add(npc),
             Available = () => Available,
             CurrentMod = () => null,
+            Session = () => Session,
+            HomeOf = _ => Home,
+            LeashOf = _ => ModOnTop is { } m ? Math.Max(8, m) + 1 : Layer is { } l ? Math.Max(TemplateLeash, l + 1) : TemplateLeash,
+            Widen = (_, r) =>
+            {
+                Widens.Add(r);
+                if (!CopiesWork) return false;
+                Layer = r;
+                ModOnTop = null;  // Kiln's layer is the one written last now
+                return true;
+            },
+            Narrow = _ =>
+            {
+                Narrows++;
+                Layer = null;
+                return true;
+            },
+            NarrowAll = () =>
+            {
+                NarrowAlls++;
+                Layer = null;
+            },
+            Warn = Warnings.Add,
         };
     }
 
@@ -205,4 +238,130 @@ public sealed class VillagerHoldTests
     [InlineData(VillagerState.WaitingCloseToPlayer, true, false)]
     public void AFollowWakesASleeperAlwaysAndABusyVillagerAtItsFirstLook(VillagerState state, bool first, bool wakes) =>
         Assert.Equal(wakes, VillagerHolds.WantsWaking(state, first));
+
+    // ---- review (0.2.0-dev.31.33): HoldAt widens the game's leash for a far spot, as Stay does ----
+
+    private static readonly WorldPosition Home = new(0, 20, 0);
+
+    [Fact]
+    public void ASpotFartherThanTheLeashWidensHoldAtsOwnLayerAndTheEndNarrowsIt()
+    {
+        var g = new Game { Home = Home };
+        var h = g.Holds();
+        h.Start(V(), Spot, TimeSpan.FromMinutes(5));  // 141 m from home: beyond the game's 51 m
+        Assert.Equal([256.0], g.Widens);
+        Assert.Equal(256.0, h.Widened(E));
+        g.Positions[E] = Spot;
+        g.Now += VillagerHolds.PumpMs;
+        h.Pump();
+        Assert.Single(g.Widens);  // read, not written again
+        h.End(E);
+        Assert.Equal(1, g.Narrows);
+        Assert.Null(g.Layer);
+    }
+
+    [Fact]
+    public void ASpotNearHomeWidensNothing()
+    {
+        var g = new Game { Home = Spot with { X = Spot.X - 20 } };
+        var h = g.Holds();
+        h.Start(V(), Spot, TimeSpan.FromMinutes(5));
+        g.Positions[E] = Spot;
+        g.Now += VillagerHolds.PumpMs;
+        h.Pump();
+        h.End(E);
+        Assert.Empty(g.Widens);
+        Assert.Equal(0, g.Narrows);
+    }
+
+    [Fact]
+    public void AModsSetRangesWrittenOverHoldAtsLayerIsUndoneAtTheNextPump()
+    {
+        var g = new Game { Home = Home };
+        var h = g.Holds();
+        h.Start(V(), Spot, Timeout.InfiniteTimeSpan);
+        g.Positions[E] = Spot;
+        g.ModOnTop = 120;  // the layer written last is the one the game reads: 121 m, and he stands 141 m out
+        g.Now += VillagerHolds.PumpMs;
+        h.Pump();
+        Assert.Equal([256.0, 256.0], g.Widens);
+        Assert.Null(g.ModOnTop);
+    }
+
+    [Fact]
+    public void ARefusedCopyIsAskedOnceAndSaidOnce()
+    {
+        var g = new Game { Home = Home, CopiesWork = false };
+        var h = g.Holds();
+        h.Start(V(), Spot, Timeout.InfiniteTimeSpan);
+        g.Positions[E] = Spot;
+        for (var i = 0; i < 3; i++)
+        {
+            g.Now += VillagerHolds.PumpMs;
+            h.Pump();
+        }
+        Assert.Single(g.Widens);
+        Assert.Single(g.Warnings);
+        Assert.True(h.IsHeld(E));  // held anyway: the game's way home may take it, which the docs say
+    }
+
+    [Fact]
+    public void ItIsNotSentAgainWhileItWalksThere()
+    {
+        var g = new Game();
+        var h = g.Holds();
+        h.Start(V(), Spot, Timeout.InfiniteTimeSpan);
+        g.GoTos.Clear();
+        g.Positions[E] = new WorldPosition(60, 20, 60);
+        g.States[E] = VillagerState.Roam;  // the game's GoTo walks in Roam
+        for (var i = 0; i < 10; i++)
+        {
+            g.Now += VillagerHolds.PumpMs;
+            h.Pump();
+        }
+        Assert.Empty(g.GoTos);
+        g.States[E] = VillagerState.Idle;  // the walk ended short of the spot
+        g.Now += VillagerHolds.PumpMs;
+        h.Pump();
+        Assert.Equal([(Npc, Spot)], g.GoTos);
+    }
+
+    [Fact]
+    public void AnOlderWorldsHoldsAreForgottenUnreleasedAndTheirLayersGoBeforeTheNextWorldHolds()
+    {
+        var g = new Game { Home = Home };
+        var h = g.Holds();
+        h.Start(V(), Spot, Timeout.InfiniteTimeSpan);
+        Assert.NotNull(h.Widened(E));
+        // a hosted world loaded again: the same entity id names the same villager, kiln.routines forgot its holds
+        g.Session++;
+        Assert.False(h.IsHeld(E));
+        h.Retain(E, Npc, VillagerHolds.ForFollow);   // a Follow in the next world, before Kiln's first pump there
+        Assert.Equal([Npc, Npc], g.Held);            // held again in kiln.routines
+        Assert.Empty(g.Released);                    // the older world's hold was not "released" in this one
+        g.Now += VillagerHolds.PumpMs;
+        h.Pump();
+        Assert.Equal(1, g.NarrowAlls);               // the older world's layer went
+        Assert.True(h.NativeOn(E));
+        // and an older world's entry alone goes at the next world's first pump
+        var k = g.Holds();
+        k.Start(V(), Spot, Timeout.InfiniteTimeSpan);
+        g.Session++;
+        g.Now += VillagerHolds.PumpMs;
+        k.Pump();
+        Assert.Equal(0, k.Count);
+        Assert.Equal(2, g.NarrowAlls);
+        Assert.Empty(g.Released);
+    }
+
+    [Fact]
+    public void AWorldStopTakesHoldAtsLayersWithTheHolds()
+    {
+        var g = new Game { Home = Home };
+        var h = g.Holds();
+        h.Start(V(), Spot, Timeout.InfiniteTimeSpan);
+        h.Clear();
+        Assert.Equal(1, g.NarrowAlls);
+        Assert.Empty(g.Released);
+    }
 }

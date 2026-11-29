@@ -2,7 +2,8 @@
 // Villager holds (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends' "wait here" and "Follow over routines"):
 //  - Villager.HoldAt(spot, hold): the game's GoTo, then Kiln keeps the villager at the spot for a while. Kiln sends the
 //    GoTo again when the villager is off the spot and not walking (a socializing call, a dialogue, the game's arrival
-//    short of the point), and never moves its home: no Reset, no Teleport.
+//    short of the point), and never moves its home: no Reset, no Teleport. A spot beyond the game's leash gets the
+//    leash widened for that villager while the hold lasts (as Follow and Stay do; an owner of its own).
 //  - While Kiln holds a villager (such a hold, or a Follow), kiln.routines' hold (kiln_routines.h, Holds) makes it stand
 //    at each of its decisions instead of the game's choice (no roam home, no seat, no bed) and keeps it awake.
 //  - A Follow's first pump sends a GoTo toward the target when the villager is asleep, on its way to bed, sitting or at
@@ -24,15 +25,19 @@ public sealed partial class Villager
     /// around home, no seat, no workbench, no bed): it stands, and it stays awake, also at night. When it is more than
     /// <see cref="Villagers.HoldRadius"/> from the spot and not walking (a neighbour called it over, a player talked to it,
     /// the game's walk ended short), Kiln sends the GoTo again, at most every few seconds. Since mod API 0.2.30.
+    /// <para>A spot far from home: the game teleports a villager home once it is farther from home than its larger radius
+    /// + 1 m (51 m for the vanilla villagers), so for a spot out there Kiln widens that leash for this villager alone while
+    /// the hold lasts, as <see cref="Follow"/> and <see cref="Stay"/> do (its bed radius, in Kiln's own layer on its
+    /// private template copy, never saved; <see cref="Ranges"/> shows it). When the hold ends there, the game takes it
+    /// home, with its home and bed as they were.</para>
     /// <para>Ends with the time, <see cref="Release"/>, <see cref="GoTo(WorldPosition)"/>, <see cref="Teleport"/>,
     /// <see cref="Stay"/>, <see cref="Follow"/>, the villager's despawn, the world's stop or the calling mod's unload; then
     /// its normal behaviour goes on where it stands (send it back yourself if you want).</para>
     /// <para>The game's own rules stay: it arrives within about 2 to 3 m of the point (its walk's arrival radius), on the
     /// nearest place its path grid can reach (a point inside a building's wall or on another floor can end on the floor
-    /// above or below); water, a player's building cursor, a player's dialogue and a neighbour's chat still interrupt it;
-    /// and a spot farther from home than the villager's template allows (its target or bed radius + 1 m, 51 m for the
-    /// vanilla villagers) is undone by the game, which teleports it home. GoTo is ignored in state
-    /// <see cref="VillagerState.Start"/> (no player near): Kiln keeps sending it until the villager takes it.</para>
+    /// above or below); water, a player's building cursor, a player's dialogue and a neighbour's chat still interrupt it.
+    /// GoTo is ignored in state <see cref="VillagerState.Start"/> (no player near): Kiln keeps sending it until the
+    /// villager takes it.</para>
     /// <para>Server side (a dedicated server, or a game that hosts its world). A joined player's game, with or without
     /// Kiln, sees the villager as the server moves it.</para></summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="hold"/> is zero, negative (other than
@@ -49,7 +54,7 @@ public sealed partial class Villager
     /// Since mod API 0.2.30.</summary>
     public bool IsHeld => Villagers.Holds.IsHeld(Entity) || IsFollowing;
 
-    /// <summary>Ends a <see cref="HoldAt"/>'s hold and a <see cref="Follow"/>: the game (or the
+    /// <summary>Ends a <see cref="HoldAt"/>'s hold, a <see cref="Follow"/> and a <see cref="Stay"/>: the game (or the
     /// villager's routine, unless it is suspended) decides for it again from the next step, where it stands. Nothing
     /// happens when Kiln does not hold it. Since mod API 0.2.30.</summary>
     [TickThreadOnly]
@@ -103,8 +108,13 @@ internal sealed class VillagerHolds
     public const long PumpMs = 1000, ResendMs = 4000;
     public static readonly TimeSpan MaxHold = TimeSpan.FromDays(1);
 
+    // HoldAt's own leash layer (since review 0.2.0-dev.31.33): an owner of its own on the villager's private ActiveNpcState
+    // copy, apart from Follow's and Stay's ("kiln.villagers:leash"), so neither one's NarrowAll drops the other's.
+    private static readonly GameVillagers Leash = new("kiln.villagers:hold");
+
     // ---- seams (the defaults are the game) ----
     internal Func<long> Clock = static () => Environment.TickCount64;
+    internal Func<long> Session = static () => Lifecycle.ServerSession;
     internal Func<EntityId, WorldPosition?> PositionOf = static e => World.TryGetPosition(e, out var p) ? p : null;
     internal Func<EntityId, VillagerState> StateOf = static e => World.TryRead<byte>(e, "DynamicActiveNpcState", out var s) ? (VillagerState)s : VillagerState.Invalid;
     internal Action<uint, WorldPosition> SendGoTo = static (npc, at) => Villagers.Send(1, npc, at, 0);
@@ -115,15 +125,28 @@ internal sealed class VillagerHolds
     internal Action<uint> NativeRelease = static npc => HoldsNative.Release(npc);
     internal Func<bool> Available = static () => HoldsNative.Report();
     internal Func<ModContext?> CurrentMod = static () => ModContext.CurrentMod;
+    /// <summary>The villager's home (ActiveNpcStateSaved.spawnPosition); null when unreadable or none.</summary>
+    internal Func<Villager, WorldPosition?> HomeOf = static v => Leash.TryGetHome(v.Entity, out var h) ? h : null;
+    /// <summary>The game's leash as the villager reads it now: max(target radius, bed radius) + 1 m; NaN unknown.</summary>
+    internal Func<Villager, double> LeashOf = static v => Leash.LeashOf(v);
+    /// <summary>HoldAt's layer on the villager's private copy: bedRadius = the value. False when refused.</summary>
+    internal Func<Villager, double, bool> Widen = static (v, r) => Leash.Widen(v, r);
+    internal Func<Villager, bool> Narrow = static v => Leash.Narrow(v);
+    /// <summary>Drops HoldAt's layer from every villager (an older world's, or one a Narrow could not drop).</summary>
+    internal Action NarrowAll = static () => Leash.NarrowAll();
+    internal Action<string> Warn = static text => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Creatures: " + text);
     /// <summary>The game's instance ends every hold when the server world stops (Kiln's own subscription).</summary>
     internal bool HooksWorldStop;
 
     private sealed class Spot
     {
+        public required Villager V;
         public required WorldPosition At;
         public required long UntilMs;  // long.MaxValue: until released
         public long NextMs, ResendAtMs;
         public ModContext? Mod;
+        public double Radius;          // HoldAt's layer: the bed radius it writes
+        public bool Widened, NoWiden;  // the layer is on / the copy was refused (not asked again)
     }
 
     private sealed class Held
@@ -131,14 +154,16 @@ internal sealed class VillagerHolds
         public uint NpcId;
         public int Reasons;
         public bool Native;
-        public uint Flags;  // the native hold's flags
+        public uint Flags;    // the native hold's flags
+        public long Session;  // the server world it was made in
         public Spot? Spot;
     }
 
     private readonly Dictionary<EntityId, Held> _held = [];
     private readonly HashSet<ModContext> _hooked = [];
+    private bool _narrowAll, _warnedNoWiden;
 
-    public bool IsHeld(EntityId e) => _held.TryGetValue(e, out var h) && (h.Reasons & ForSpot) != 0;
+    public bool IsHeld(EntityId e) => _held.TryGetValue(e, out var h) && (h.Reasons & ForSpot) != 0 && h.Session == Session();
 
     /// <summary>Tests: the villager's native hold is on.</summary>
     internal bool NativeOn(EntityId e) => _held.TryGetValue(e, out var h) && h.Native;
@@ -149,6 +174,9 @@ internal sealed class VillagerHolds
     private static uint FlagsFor(int reasons) => (reasons & ForFight) != 0 ? SkipWorker : 0;
 
     private bool HoldNative(uint npc, uint flags) => flags == 0 ? NativeHold(npc) : NativeHoldWith(npc, flags);
+
+    /// <summary>Tests: the bed radius HoldAt's layer writes for the villager now; null without one.</summary>
+    internal double? Widened(EntityId e) => _held.TryGetValue(e, out var h) && h.Spot is { Widened: true } s ? s.Radius : null;
 
     internal int Count => _held.Count;
 
@@ -162,17 +190,18 @@ internal sealed class VillagerHolds
         if (!Available()) throw ServiceCaps.Unavailable(Villagers.HoldCapability, "kiln.routines cannot hold villagers on this build");
         // a new manual command: a Follow ends (as GoTo ends it), an older hold's spot is replaced
         Villagers.StopFollow(v.Entity);
+        End(v.Entity);
         var now = Clock();
         var mod = CurrentMod();
         var spot = new Spot
         {
-            At = target, UntilMs = hold == Timeout.InfiniteTimeSpan ? long.MaxValue : now + (long)hold.TotalMilliseconds,
+            V = v, At = target, UntilMs = hold == Timeout.InfiniteTimeSpan ? long.MaxValue : now + (long)hold.TotalMilliseconds,
             NextMs = now + PumpMs, ResendAtMs = now + ResendMs, Mod = mod,
         };
         Retain(v.Entity, v.NpcId, ForSpot);
         _held[v.Entity].Spot = spot;
         if (mod != null && _hooked.Add(mod)) mod.Retiring += () => Retire(mod);
-        HookWorldStop();
+        Reach(spot);
         SendGoTo(v.NpcId, target);
     }
 
@@ -192,9 +221,21 @@ internal sealed class VillagerHolds
     /// <summary>Ends the spot hold (a Follow's hold is the Follow's).</summary>
     public void End(EntityId e) => Drop(e, ForSpot);
 
+    /// <summary>A mod's <c>Villager.SetRanges</c> or <c>ResetRanges</c> on this villager: HoldAt's layer goes back on top
+    /// (the layer written last is the one the game reads), or is made now when the new ranges no longer reach the spot.</summary>
+    public void RangesChanged(EntityId e)
+    {
+        if (_held.TryGetValue(e, out var h) && h.Session == Session() && h.Spot is { } s) Reach(s);
+    }
+
     public void Retain(EntityId e, uint npcId, int reason)
     {
-        if (!_held.TryGetValue(e, out var h)) _held[e] = h = new Held { NpcId = npcId };
+        HookWorldStop();  // a Follow's hold too
+        var session = Session();
+        // an entry of an older server world names another entity now (or the same villager of a world loaded again):
+        // kiln.routines forgot its hold with that world, so this one starts afresh
+        if (_held.TryGetValue(e, out var h) && h.Session != session) Forget(e, h);
+        if (!_held.TryGetValue(e, out h)) _held[e] = h = new Held { NpcId = npcId, Session = session };
         h.Reasons |= reason;
         var want = FlagsFor(h.Reasons);
         if (!h.Native)
@@ -211,8 +252,17 @@ internal sealed class VillagerHolds
     public void Drop(EntityId e, int reason)
     {
         if (!_held.TryGetValue(e, out var h)) return;
+        if (h.Session != Session())
+        {
+            Forget(e, h);
+            return;
+        }
         h.Reasons &= ~reason;
-        if ((reason & ForSpot) != 0) h.Spot = null;
+        if ((reason & ForSpot) != 0 && h.Spot is { } s)
+        {
+            h.Spot = null;
+            if (s.Widened && !Narrow(s.V)) _narrowAll = true;  // dropped with all of HoldAt's at the next pump
+        }
         if (h.Reasons != 0)
         {
             // a fight ended under a Follow or a spot: the hold goes on without skipping his worker
@@ -224,8 +274,24 @@ internal sealed class VillagerHolds
         if (h.Native) NativeRelease(h.NpcId);
     }
 
-    /// <summary>The world stops: every hold goes (kiln.routines forgets its own when the world stops).</summary>
-    public void Clear() => _held.Clear();
+    // An entry of an older server world: nothing is released (kiln.routines forgets its holds when the world stops), and
+    // a layer it had goes with all of HoldAt's at the next pump (kiln.creatures keeps a copy for an entity of the same
+    // template, so it would come back on the next world's villager with that id).
+    private void Forget(EntityId e, Held h)
+    {
+        _held.Remove(e);
+        if (h.Spot is { Widened: true }) _narrowAll = true;
+    }
+
+    /// <summary>The world stops: every hold goes (kiln.routines forgets its own when the world stops), and HoldAt's
+    /// layers with them.</summary>
+    public void Clear()
+    {
+        var widened = _narrowAll || _held.Values.Any(h => h.Spot is { Widened: true });
+        _held.Clear();
+        _narrowAll = false;
+        if (widened) NarrowAll();
+    }
 
     private void Retire(ModContext mod)
     {
@@ -244,10 +310,42 @@ internal sealed class VillagerHolds
         _ => false,
     };
 
+    // The game's way home teleports a villager home once it is farther from home than max(target radius, bed radius) +
+    // 1 m. A spot beyond that (with VillagerFollows' trigger to spare) gets HoldAt's layer on the villager's private copy,
+    // as Follow and Stay widen theirs; the layer goes back on top when a mod's SetRanges was written over it since.
+    private void Reach(Spot s)
+    {
+        if (s.NoWiden || HomeOf(s.V) is not { } home) return;  // no home: the game has nothing to pull it back to
+        var leash = LeashOf(s.V);
+        if (s.Widened)
+        {
+            if (double.IsNaN(leash) || leash >= s.Radius + 1) return;  // HoldAt's layer is the one it reads
+        }
+        else
+        {
+            var need = home.DistanceTo(s.At) + Villagers.HoldRadius;  // it may stand HoldRadius off the spot
+            if (!double.IsNaN(leash) && need <= leash - VillagerFollows.LeashTrigger) return;
+            s.Radius = Math.Ceiling((need + VillagerFollows.LeashMargin) / VillagerFollows.LeashStep) * VillagerFollows.LeashStep;
+        }
+        if (Widen(s.V, s.Radius))
+        {
+            s.Widened = true;
+            return;
+        }
+        s.NoWiden = true;  // asked once per hold: a refusal is the build's
+        if (_warnedNoWiden) return;
+        _warnedNoWiden = true;
+        Warn($"villager {s.V.Entity}: HoldAt's spot is {home.DistanceTo(s.At):F0} m from its home, and the game's leash " +
+             $"({leash:F0} m) cannot be widened on this build (kiln.creatures' private ActiveNpcState copy refused): the " +
+             "game takes it home from there");
+    }
+
     // The creature pump (tick thread, Pre).
     public void Pump()
     {
-        if (_held.Count == 0) return;
+        if (_held.Count == 0 && !_narrowAll) return;
+        var session = Session();
+        if (_narrowAll || _held.Values.Any(h => h.Session != session)) DropLeftovers(session);
         var now = Clock();
         foreach (var (e, h) in _held.ToList())
         {
@@ -263,14 +361,31 @@ internal sealed class VillagerHolds
                 Drop(e, ForSpot);
                 continue;
             }
+            Reach(s);
             double dx = at.X - s.At.X, dy = at.Y - s.At.Y, dz = at.Z - s.At.Z;
             if (dx * dx + dy * dy + dz * dz <= Villagers.HoldRadius * Villagers.HoldRadius) continue;
-            // off the spot: the GoTo again, at most every ResendMs (one still being walked gets the same target again,
-            // which the game takes without a new state; one the game ignored in Start is taken once it leaves Start)
-            if (now < s.ResendAtMs) continue;
+            // off the spot and not walking (the game's GoTo walks in Roam: one still on its way is left to it), at most
+            // every ResendMs; one the game ignored in Start is taken once it leaves Start
+            if (now < s.ResendAtMs || StateOf(e) == VillagerState.Roam) continue;
             s.ResendAtMs = now + ResendMs;
             SendGoTo(h.NpcId, s.At);
         }
+    }
+
+    // Entries of an older server world go (nothing released), then HoldAt's layers left on villagers: all of them at
+    // once, and this world's holds widen again in this pump.
+    private void DropLeftovers(long session)
+    {
+        foreach (var (e, h) in _held.Where(x => x.Value.Session != session).ToList()) Forget(e, h);
+        if (!_narrowAll) return;
+        _narrowAll = false;
+        NarrowAll();
+        foreach (var h in _held.Values)
+            if (h.Spot is { Widened: true } s)
+            {
+                s.Widened = false;
+                Reach(s);
+            }
     }
 }
 
