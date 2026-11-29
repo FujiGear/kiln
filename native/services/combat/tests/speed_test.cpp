@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -63,21 +64,44 @@ static void rate_table() {
 }
 
 static void routes() {
-    CHECK(item_kind_of_slot(kSlotMelee) == KILN_ACTION_MELEE);
-    CHECK(item_kind_of_slot(kSlotTool) == KILN_ACTION_TOOL);
-    CHECK(item_kind_of_slot(kSlotRange) == KILN_ACTION_BOW && item_kind_of_slot(kSlotMidRange) == KILN_ACTION_BOW);
-    CHECK(item_kind_of_slot(0) == kNone && item_kind_of_slot(7 /* Spell */) == kNone && item_kind_of_slot(18 /* Shield */) == kNone);
+    // the game's ItemFlag bits (KilnItemInfo.item_flags; keen::ItemFlag on 26430625): HasPIDE 1, IsBlueprint 3,
+    // IsTerraformer 7, UsesFuel 13, IsSalvageable 17
+    constexpr uint32_t kPide = 1u << 1, kBlueprint = 1u << 3, kTerraformer = 1u << 7, kFuel = 1u << 13, kSalvage = 1u << 17;
+    for (uint32_t flags : {0u, kPide, kPide | kTerraformer}) {
+        CHECK(item_kind_of(kSlotMelee, flags) == KILN_ACTION_MELEE);
+        CHECK(item_kind_of(kSlotTool, flags) == KILN_ACTION_TOOL);
+        CHECK(item_kind_of(kSlotRange, flags) == KILN_ACTION_BOW && item_kind_of(kSlotMidRange, flags) == KILN_ACTION_BOW);
+        CHECK(item_kind_of(0, flags) == kNone && item_kind_of(7 /* Spell */, flags) == kNone && item_kind_of(18 /* Shield */, flags) == kNone);
+    }
+    // pickaxes: slot BuildTool (Tool_T1_Pickaxe_Scrap_Grassland, category BuildTools, flags HasPIDE, IsTerraformer,
+    // IsSalvageable): gear that digs
+    CHECK(item_kind_of(3 /* BuildTool */, kPide | kTerraformer | kSalvage) == KILN_ACTION_TOOL);
+    // the rest of that slot is no swing tool: the Construction Hammer and the blueprint shapes (no item entity), a
+    // terraformer without an item entity (a rake, a brush), and the water containers (the Watering Can, the Portable Water
+    // Pump: category BuildTools, an item entity for their fuel, UsesFuel; used through the fuel path, S 0xB8630)
+    CHECK(item_kind_of(3, 0) == kNone && item_kind_of(3, kBlueprint) == kNone && item_kind_of(3, kTerraformer) == kNone);
+    CHECK(item_kind_of(3, kPide | kFuel) == kNone && item_kind_of(3, kPide | kFuel | kSalvage) == kNone);
+    CHECK(item_kind_of(3, kPide) == kNone);  // gear alone is not enough
     // melee: light (Primary, tap, hold) and heavy; not block, parry, evade, secondary
     for (uint16_t t : {kPrimary, kPrimaryTap, kPrimaryHold, kHeavy}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown) == KILN_ACTION_MELEE);
     for (uint16_t t : {0, 5, 7, 8, 9, 10, 12, 20}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown) == kNone);
     // tools: the attack triggers and the Tool trigger
     for (uint16_t t : {kPrimary, kHeavy, kToolTrigger}) CHECK(classify(t, KILN_ACTION_TOOL, kRangedUnknown) == KILN_ACTION_TOOL);
     CHECK(classify(8, KILN_ACTION_TOOL, kRangedUnknown) == kNone);
+    // a tool's skill swing (SpecialAbility, 15: the axe's 0x1751FA18, the pickaxe's 0xFF31A3F7, both routed as tools by
+    // Combat And Attack Tweaks); a weapon's special stays the game's, as there
+    CHECK(classify(15, KILN_ACTION_TOOL, kRangedUnknown) == KILN_ACTION_TOOL);
+    CHECK(classify(15, KILN_ACTION_MELEE, kRangedUnknown) == kNone && classify(15, KILN_ACTION_BOW, kWeaponBow) == kNone);
     // ranged: a bow only while the actor's ranged weapon is a bow (0); staffs (1) and wands (2) never, unknown never
     CHECK(classify(kPrimary, KILN_ACTION_BOW, kWeaponBow) == KILN_ACTION_BOW);
     CHECK(classify(kPrimary, KILN_ACTION_BOW, 1) == kNone && classify(kPrimary, KILN_ACTION_BOW, 2) == kNone);
     CHECK(classify(kPrimary, KILN_ACTION_BOW, kRangedUnknown) == kNone);
     CHECK(classify(kHeavy, KILN_ACTION_BOW, kWeaponBow) == kNone && classify(kSecondary, KILN_ACTION_BOW, kWeaponBow) == kNone);
+    // the shot: server_player_ranged_weapon starts it with ExternalAbortAndOverride (24) and the bow as the used item
+    // (S 0xD9414 / C 0x2ED474, docs/re/actionspeed-audit.md); staffs and wands still never, melee and tools never by it
+    CHECK(classify(24, KILN_ACTION_BOW, kWeaponBow) == KILN_ACTION_BOW);
+    CHECK(classify(24, KILN_ACTION_BOW, 1) == kNone && classify(24, KILN_ACTION_BOW, kRangedUnknown) == kNone);
+    CHECK(classify(24, KILN_ACTION_MELEE, kRangedUnknown) == kNone && classify(24, KILN_ACTION_TOOL, kRangedUnknown) == kNone);
     // no item kind: the game's timing (eating, interacting, unarmed)
     CHECK(classify(kPrimary, kNone, kWeaponBow) == kNone);
     // the item list: sorted, deduplicated, bad kinds refused
@@ -101,6 +125,10 @@ static void arithmetic() {
     CHECK(scale_elapsed(0, 4.0f) == 0 && scale_elapsed(-5, 4.0f) == -5);
     CHECK(scale_elapsed(INT64_MAX, 4.0f) == INT64_MAX && scale_elapsed(INT64_MIN, 4.0f) == INT64_MIN);  // sentinels
     CHECK(scale_elapsed(1, 0.5f) == 1);  // never 0 for a running clock
+    // a step longer than 250 ms (a hitch, a save) keeps the game's time, as Combat And Attack Tweaks' ScaleStep (it scales
+    // 0 < ns <= 250,000,000 only): at 10x a 600 ms stall would otherwise put 6 s of a swing into one step
+    CHECK(scale_elapsed(250'000'000, 2.0f) == 500'000'000 && scale_elapsed(250'000'000, 10.0f) == 2'500'000'000);
+    CHECK(scale_elapsed(250'000'001, 2.0f) == 250'000'001 && scale_elapsed(600'000'000, 10.0f) == 600'000'000);
     // bow: divided, at least 1 ns
     const int64_t charge = 1'200'000'000;
     CHECK(divide_duration(charge, 2.0f) == 600'000'000 && divide_duration(charge, 0.5f) == 2'400'000'000);
@@ -109,6 +137,10 @@ static void arithmetic() {
     // graph delta
     CHECK(scale_delta(1.0f / 60, 3.0f) == (1.0f / 60) * 3.0f && scale_delta(0.0f, 3.0f) == 0.0f && scale_delta(0.02f, 1.0f) == 0.02f);
     CHECK(std::isnan(scale_delta(std::numeric_limits<float>::quiet_NaN(), 2.0f)));
+    // the same gate on the graph's prepared delta (CATT's ScalePoseDelta: 0 < s <= 0.25): a normal step at 10x is scaled
+    // in full (a 41 ms server step to 0.41 s), a longer one keeps the game's delta
+    CHECK(scale_delta(0.041f, 10.0f) == 0.041f * 10.0f && scale_delta(0.25f, 2.0f) == 0.5f);
+    CHECK(scale_delta(0.26f, 2.0f) == 0.26f && scale_delta(0.6f, 10.0f) == 0.6f);
 }
 
 // ---- the hooks over a register block ----
@@ -174,6 +206,14 @@ static void sequence_hook() {
         CHECK(w.records.recent(kAuthority, 3, 100) == 2.0f && w.records.recent(kAuthority, 3, 101) == 2.0f);
         CHECK(w.records.recent(kAuthority, 3, 102) == 1.0f);  // two steps later: gone
         CHECK(w.records.recent(kPrediction, 3, 100) == 1.0f);  // runs are kept apart
+    }
+    // a stall (a step longer than 250 ms): the game's time, not counted as scaled
+    {
+        SeqFrame f(3, kPrimary, 0xAA);
+        f.elapsed = 400'000'000;
+        const uint64_t seq = w.counters.seq.load(), melee = w.counters.scaled[KILN_ACTION_MELEE].load();
+        seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+        CHECK(f.elapsed == 400'000'000 && w.counters.seq == seq && w.counters.scaled[KILN_ACTION_MELEE] == melee);
     }
     {
         SeqFrame f(9, kToolTrigger, 0xCC);  // a tool swing
@@ -253,7 +293,78 @@ static void sequence_hook() {
         w.ranged.put(3, kWeaponBow);
         seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters);
         CHECK(f.elapsed == 99'999'999);
+        // the shot and its recovery, as server_player_ranged_weapon starts them (trigger 24, the bow as the used item),
+        // in every run: the authority, a guest's prediction and its presentation (the client copy replicates
+        // NetworkActor.triggerType and usedItemId)
+        for (uint8_t scope : {kAuthority, kPrediction, kPresentation}) {
+            SeqFrame shot(3, 24, 0xBB);
+            seq_clock(shot.r, w.L, w.env(scope, kProgSim, 100, 3), w.counters);
+            CHECK(shot.elapsed == 99'999'999);
+        }
+        // the same trigger without an item (a fall, a death: the writer clears the context) keeps the game's timing
+        SeqFrame fall(3, 24, 0);
+        seq_clock(fall.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+        CHECK(fall.elapsed == 33'333'333);
+        // and so does a staff's shot
+        w.ranged.put(3, 1);
+        SeqFrame staff(3, 24, 0xBB);
+        seq_clock(staff.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+        CHECK(staff.elapsed == 33'333'333);
     }
+}
+
+// What kiln.log reports about the clock (a player's report starts there): the steps scaled per kind, and per trigger and
+// used-item class the player steps the routes left at the game's timing while a rate was set.
+static void census() {
+    World w;
+    bool any = false;
+    CHECK(w.counters.summary().empty());  // nothing happened yet: no line
+    const float d[3] = {2.0f, 1.5f, 3.0f};
+    CHECK(w.rates.set(d, nullptr, 0, &any));
+    w.ranged.put(3, kWeaponBow);
+    // scaled: two sword swings, a bow shot, a tool swing
+    for (auto [trigger, item] : {std::pair<uint16_t, uint32_t>{kPrimary, 0xAA}, {kHeavy, 0xAA}, {24, 0xBB}, {kToolTrigger, 0xCC}}) {
+        SeqFrame f(3, trigger, item);
+        seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    }
+    // left alone: three blocks with the sword, two swings with an item the routes do not know, a fall (no item)
+    for (auto [trigger, item] : {std::pair<uint16_t, uint32_t>{8, 0xAA}, {8, 0xAA}, {8, 0xAA}, {kPrimary, 0x1234}, {kPrimary, 0x5678}, {24, 0}}) {
+        SeqFrame f(3, trigger, item);
+        seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    }
+    // an NPC and an unmarked run are not a player's action: never counted
+    SeqFrame npc(5000, 8, 0xAA), unmarked(3, 8, 0xAA);
+    seq_clock(npc.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    seq_clock(unmarked.r, w.L, w.env(kScopeNone, kProgNone), w.counters);
+    CHECK(w.counters.scaled[KILN_ACTION_MELEE] == 2 && w.counters.scaled[KILN_ACTION_BOW] == 1 && w.counters.scaled[KILN_ACTION_TOOL] == 1);
+    CHECK(w.counters.kept(8, Counters::kMeleeItem) == 3 && w.counters.kept(kPrimary, Counters::kOtherItem) == 2);
+    CHECK(w.counters.kept(24, Counters::kNoItem) == 1 && w.counters.last_item(kPrimary) == 0x5678);
+    CHECK(w.counters.kept(1000, Counters::kOtherItem) == 0 && w.counters.kept(8, 9) == 0);  // out of range: 0
+    const std::string s = w.counters.summary();
+    std::printf("speed: census line: %s\n", s.c_str());
+    CHECK(s.find("sequence steps scaled: 2 melee, 1 bow, 1 tool") != std::string::npos);
+    CHECK(s.find("Block with a melee weapon x3") != std::string::npos);
+    CHECK(s.find("Primary with an item Kiln does not classify (last 0x00005678) x2") != std::string::npos);
+    CHECK(s.find("Block") < s.find("Primary with an item"));  // the most steps first
+    CHECK(s.find("ExternalAbortAndOverride") == std::string::npos);  // a step without an item is not listed
+    // a trigger beyond the game's enum is counted as "another trigger"
+    SeqFrame odd(3, 400, 0x9999);
+    seq_clock(odd.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    CHECK(w.counters.summary().find("another trigger with an item Kiln does not classify (last 0x00009999) x1") != std::string::npos);
+    // the total moves with every counted step (kiln.log writes a line only when it moved)
+    const uint64_t before = w.counters.total();
+    SeqFrame again(3, kPrimary, 0xAA);
+    seq_clock(again.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+    CHECK(w.counters.total() == before + 1);
+    // the line's clock: at most one a minute (a client world steps once a frame, a host has two worlds calling), and only
+    // when a counter moved since the last line
+    CensusClock every;
+    CHECK(!every.due(1'000, 0));        // nothing counted yet
+    CHECK(!every.due(30'000, 5));       // moved, but within the minute
+    CHECK(every.due(61'000, 5));        // a minute on, and it moved
+    CHECK(!every.due(61'500, 9));       // the other world, the same minute
+    CensusClock idle;
+    CHECK(idle.due(5'000, 3) && !idle.due(70'000, 3) && idle.due(140'000, 4));  // a minute with no change: no line
 }
 
 static void graph_hooks() {
@@ -293,6 +404,7 @@ static void graph_hooks() {
     w.records.put(kAuthority, 3, 2.5f, 50);
     bind(kAuthority, 3, instance, 50, 0, 1000);
     CHECK(eval(instance, 0, 0.02f, 1010) == 0.02f * 2.5f && w.counters.graph == 1);
+    CHECK(eval(instance, 0, 0.3f, 1012) == 0.3f && w.counters.graph == 1);  // a stall's delta stays the game's, uncounted
     CHECK(eval(instance, 1, 0.02f, 1010) == 0.02f);  // a later pass reuses the game's cached (already scaled) delta
     CHECK(eval(other, 0, 0.02f, 1010) == 0.02f);     // another graph: untouched
     // the previous step's record still counts (the graph update may run first), not an older one
@@ -591,6 +703,7 @@ int main() {
     routes();
     arithmetic();
     sequence_hook();
+    census();
     graph_hooks();
     bindings_capacity_and_threads();
     bow_hook();

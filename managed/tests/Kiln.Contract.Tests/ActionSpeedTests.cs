@@ -49,8 +49,17 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
         return 0;
     }
 
+    private static readonly List<(uint Item, byte Kind)> SetItems = [];
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeSetItemKinds(SpeedNative.ItemKind* items, uint count)
+    {
+        for (var i = 0; i < count; i++) SetItems.Add((items[i].Item, items[i].Kind));
+        return 0;
+    }
+
     private readonly ModContext _other;
-    private bool _joined;
+    private bool _joined, _hosting;
 
     public ActionSpeedStateTests()
     {
@@ -61,9 +70,12 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
         t->Header = new ServiceHeader { Size = (uint)sizeof(SpeedNative.Table), Version = 1 };
         t->SetRates = &FakeSetRates;
         t->GetStatus = &FakeStatus;
+        t->SetItemKinds = &FakeSetItemKinds;
+        SetItems.Clear();
         Serve("kiln.combat.speed", t, typeof(SpeedNative), "_t");
         ActionSpeedState.Reset();
         Swap(typeof(ActionSpeedState), nameof(ActionSpeedState.IsJoinedClient), (Func<bool>)(() => _joined));
+        Swap(typeof(ActionSpeedState), nameof(ActionSpeedState.IsHosting), (Func<bool>)(() => _hosting));
         Swap(typeof(ActionSpeedState), nameof(ActionSpeedState.Roster), (Func<IEnumerable<uint>>)(() => [1, 2]));
         _other = HostAccess.CreateContext(new ModInfo("other", "Other", "1.0.0", "."), 78, ".");
     }
@@ -187,6 +199,71 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
     }
 
     [Fact]
+    public void What_the_server_sends_while_the_client_is_still_loading_applies_once_it_is_in_game()
+    {
+        // the server sends its rates and items when the Kiln handshake is done, and a joining client does that on its
+        // loading screen (ClientState.Menu, not Remote yet); until 0.2.0-dev.31.32 both were dropped as "a host's own
+        // copy", and the server never sent them again (p0nx77: speeds not taking effect for a joined player)
+        _joined = false;
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [3f, 2f, 1f], [(1u, [4f, 2f, 1f])]));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ItemsMsg([(42u, (byte)0), (77u, (byte)2)]));
+        Assert.Equal([(42u, (byte)0), (77u, (byte)2)], SetItems);  // native keeps it (it ignores it where a catalog is)
+        Assert.Equal(1.0, ActionSpeed.Get(P2, ActionKind.Melee));  // not in game yet: nothing applies here
+        _joined = true;
+        ActionSpeedState.CheckSide();                              // Kiln's service tick, once the client is in game
+        Assert.Equal(3.0, ActionSpeed.Get(P2, ActionKind.Melee));
+        Assert.Equal(4.0, ActionSpeed.Get(P1, ActionKind.Melee));
+        Assert.Equal([3f, 2f, 1f], Pushed[^1].Defaults);
+        Assert.Equal(1u, Pushed[^1].Players.Single().Entity);
+    }
+
+    [Fact]
+    public void A_client_logs_the_server_s_rates_when_they_change_not_on_every_message()
+    {
+        // the server sends the whole view on every change a mod makes (a mod that sets its values each tick sends one
+        // a tick), and once or twice per join; kiln.log gets a line when what arrived differs from the last
+        Swap(typeof(ActionSpeedRelay), "_lastRates", null);
+        _joined = true;
+        for (var i = 0; i < 5; i++) ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [2.5f, 1f, 1f], []));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [3.5f, 1f, 1f], []));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [3.5f, 1f, 1f], []));
+        var lines = Backend.Lines.Where(l => l.Contains("action speed: the server sent the rates")).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.Contains($"melee {2.5:0.##},", lines[0]);  // the culture the line is written in (invariant in the game)
+        Assert.Contains($"melee {3.5:0.##},", lines[1]);
+        Assert.Equal(3.5, ActionSpeedState.Current.Defaults[0]);  // every message is still applied (the view is the last)
+    }
+
+    [Fact]
+    public void A_host_drops_its_own_copies()
+    {
+        _hosting = true;
+        ActionSpeed.SetDefault(ActionKind.Bow, 1.5);
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.RatesMsg(1, [5f, 5f, 5f], []));
+        ActionSpeedRelay.Receive(new ActionSpeedRelay.ItemsMsg([(42u, (byte)0)]));
+        ActionSpeedState.CheckSide();
+        Assert.Equal(1.5, ActionSpeed.Get(P1, ActionKind.Bow));
+        Assert.Equal(1.0, ActionSpeed.Get(P1, ActionKind.Melee));
+        Assert.Empty(SetItems);
+    }
+
+    [Fact]
+    public void The_server_serves_each_kiln_client_again_once_it_has_a_player()
+    {
+        var served = new Dictionary<uint, uint>();
+        // peer 1 shares kiln:speed but is still loading (no player yet); peer 2 lacks the channel (vanilla, or an old Kiln)
+        Assert.Empty(ActionSpeedRelay.Due([(1u, 0u, true), (2u, 9u, false)], served));
+        // in game: served once
+        Assert.Equal([1u], ActionSpeedRelay.Due([(1u, 5u, true), (2u, 9u, false)], served));
+        Assert.Empty(ActionSpeedRelay.Due([(1u, 5u, true), (2u, 9u, false)], served));
+        // a client whose channel came later (announced again after its handshake) is served then
+        Assert.Equal([2u], ActionSpeedRelay.Due([(1u, 5u, true), (2u, 9u, true)], served));
+        // a peer that left is forgotten; the same peer id with another player is a new join
+        Assert.Empty(ActionSpeedRelay.Due([(2u, 9u, true)], served));
+        Assert.Equal([1u], ActionSpeedRelay.Due([(1u, 6u, true), (2u, 9u, true)], served));
+    }
+
+    [Fact]
     public void A_mod_s_unload_takes_its_values_and_handlers_and_keeps_the_others()
     {
         As(Mod);
@@ -263,6 +340,17 @@ public sealed unsafe class ActionSpeedStateTests : FakeTableTest
         _parts = SpeedNative.Sequence | SpeedNative.Graph | SpeedNative.Bow;  // no kiln.world wraps: the runs cannot be told apart
         Assert.False(ActionSpeed.Available);
         Assert.False(ActionSpeed.Status.BowTiming);
+    }
+
+    [Fact]
+    public void Status_says_when_no_item_is_classified_yet()
+    {
+        // every part resolved, but no item list: kiln.items' catalog is read when a world loads, a joined client gets the
+        // server's; until then nothing is classified and nothing scales, and the reason says so
+        Assert.Contains("no items are classified yet", ActionSpeed.Status.Reason ?? "");
+        Assert.True(ActionSpeed.Available);  // the sites work; the routes wait for the list
+        _parts |= SpeedNative.Items;
+        Assert.DoesNotContain("no items are classified", ActionSpeed.Status.Reason ?? "");
     }
 
     [Fact]

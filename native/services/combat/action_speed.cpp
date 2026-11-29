@@ -393,6 +393,16 @@ void log_sampler(uint32_t step) {
         LOGW("melee sampling: the game's shape cast faulted (0x%08lx): the sampler is off until the game restarts", code);
 }
 
+// What the clock did, about once a minute while it changes (a player's report starts here): the steps scaled per kind,
+// and the player actions the routes left at the game's timing while a rate was set (docs/re/actionspeed-audit.md).
+// By the clock, not the step: a client world steps once a frame, and a host's two worlds both call.
+void log_census(uint64_t step) {
+    static CensusClock every;
+    if ((step & 63) != 9 || !g_active.load(std::memory_order_relaxed)) return;
+    if (!every.due(GetTickCount64(), g_counters.total())) return;
+    LOGI("%s", g_counters.summary().c_str());
+}
+
 // ---- items: kiln.items' catalog where it is (a server or a host) ----
 void build_items() {
     if (g_local_catalog || !g_items_api || !g_items_api->item_count || !g_items_api->item_at) return;
@@ -403,13 +413,17 @@ void build_items() {
         KilnItemInfo info{};
         info.size = sizeof info;
         if (g_items_api->item_at(i, &info) != KILN_OK) continue;
-        const int kind = item_kind_of_slot(info.equip_slot);
+        const int kind = item_kind_of(info.equip_slot, info.item_flags);
         if (kind != kNone) list.push_back(KilnActionItemKind{info.id, static_cast<uint8_t>(kind), {}});
     }
     if (list.size() > ItemKinds::kMax) list.resize(ItemKinds::kMax);
     if (g_item_kinds.set(list.data(), static_cast<uint32_t>(list.size()))) {
         g_local_catalog = true;
-        LOGI("%zu of %u items classified (melee weapons, tools, ranged weapons) from kiln.items' catalog", list.size(), n);
+        uint32_t per[kKinds] = {};
+        for (const auto& it : list) ++per[it.kind];
+        LOGI("%zu of %u items classified from kiln.items' catalog: %u melee weapons, %u tools (pickaxes included), %u ranged "
+             "weapons",
+             list.size(), n, per[KILN_ACTION_MELEE], per[KILN_ACTION_TOOL], per[KILN_ACTION_BOW]);
     }
 }
 
@@ -425,10 +439,12 @@ void KILN_CALL on_server_pre(const KilnTickInfo* tick, void*) {
     if (!g_local_catalog && (tick->step & 63) == 1) build_items();
     if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 3) try_wraps();
     log_sampler(static_cast<uint32_t>(tick->step));
+    log_census(tick->step);
 }
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     refresh_local_player();
     if (g_active.load(std::memory_order_relaxed) && (tick->step & 15) == 5) try_wraps();
+    log_census(tick->step);
 }
 
 // ---- reflection: the ActionSequence fields the routes read ----

@@ -41,6 +41,7 @@ internal static unsafe class ActionSpeedState
 
     // ---- seams (tests) ----
     internal static Func<bool> IsJoinedClient = static () => Client.Available && Client.IsRemote;
+    internal static Func<bool> IsHosting = static () => Client.Available && Client.IsHosting;
     internal static Func<IEnumerable<uint>> Roster = DefaultRoster;
 
     private static IEnumerable<uint> DefaultRoster()
@@ -127,6 +128,9 @@ internal static unsafe class ActionSpeedState
         var reasons = new List<string>();
         var detail = SpeedNative.Detail(v);
         if (detail.Length > 0) reasons.Add(detail);
+        if (seq && (v.Parts & SpeedNative.Items) == 0)
+            reasons.Add("no items are classified yet (kiln.items' catalog is read when a world loads; a joined client gets the " +
+                        "server's list): until then every action keeps the game's timing");
         if (!client) reasons.Add("a dedicated server has no prediction: its rates go to joined clients, which apply them there");
         return new ActionSpeedStatus(seq, graph, bow, sampling, prediction, reasons.Count == 0 ? null : string.Join("; ", reasons));
     }
@@ -244,7 +248,8 @@ internal static unsafe class ActionSpeedState
         EnsureWatchers();
     }
 
-    /// <summary>A joined client: the server's view arrived (or went: <see cref="View.Empty"/>).</summary>
+    /// <summary>A client: the server's view arrived (or went: <see cref="View.Empty"/>). It applies once the client is
+    /// in game: a joining client gets it on its loading screen, so the side is watched from here on (CheckSide).</summary>
     internal static void SetRemote(View view)
     {
         View next;
@@ -255,6 +260,7 @@ internal static unsafe class ActionSpeedState
             next = _joined ? _remote : _computed;
         }
         Publish(next);
+        EnsureWatchers();
     }
 
     private static void Publish(View next)
@@ -393,7 +399,8 @@ internal static unsafe class ActionSpeedState
         }
     }
 
-    private static void CheckSide()
+    /// <summary>Kiln's service tick: a client that joined, left or hosts gets the view that applies to it now.</summary>
+    internal static void CheckSide()
     {
         bool joined;
         try
