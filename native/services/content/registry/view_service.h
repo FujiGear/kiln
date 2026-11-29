@@ -174,6 +174,8 @@ class Service {
     // the kinds the entry's list of kinds holds (by type, how many of each); false: they did not read (each kind then read as asked)
     bool kinds_held(const View& v, const Listing& es, size_t i, const std::string& list, std::unordered_map<std::string, uint32_t>* held);
     KilnResult find_entry(const View& v, const std::string& id, Listing* es, size_t* i, std::string* why);
+    // the entries of one listing a selector names, in the view's order (guid: that resource's; nullptr: an id, a glob or a name)
+    static std::vector<size_t> selected(const Entries& es, const std::string& selector, const std::string* guid);
     KilnResult read_stable(const View& v, const std::string& id, const std::string& field, std::string* out);
     void note(const std::string& line);
     std::string no_view(const std::string& view) const;  // the refusal of a name no view has

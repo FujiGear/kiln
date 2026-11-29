@@ -108,6 +108,17 @@ bool guid_text_ok(const std::string& g) {
     return true;
 }
 
+// A "guid:<GUID>" selector (the game's text, any case, braces allowed): Ok and *guid its text in lower case; Bad: malformed; None:
+// another selector
+enum class GuidSel { None, Ok, Bad };
+GuidSel guid_selector(const std::string& selector, std::string* guid) {
+    if (selector.size() < 5 || lower_ascii(selector.substr(0, 5)) != "guid:") return GuidSel::None;
+    *guid = lower_ascii(selector.substr(5));
+    if (guid->size() == 38 && guid->front() == '{' && guid->back() == '}') *guid = guid->substr(1, 36);
+    return guid_text_ok(*guid) ? GuidSel::Ok : GuidSel::Bad;
+}
+constexpr const char* kGuidForm = "a GUID selector is guid:<GUID>, its 32 hex digits as 8-4-4-4-12 (guid:023b8911-d151-4d56-887b-40c0f09da660)";
+
 }  // namespace
 
 Service::Service(ServiceEnv env) : env_(std::move(env)) {}
@@ -684,14 +695,11 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     // review of J1d (G3b): "guid:<GUID>" selects the entries of the resource with that GUID (the game's text, any case, braces
     // allowed): the Kiln id of a GUID a live API gave (Spawn's Template, an event's template); a resource in parts gives part 0
     // first, then its other parts in the view's order
-    const bool by_guid = selector.size() >= 5 && lower_ascii(selector.substr(0, 5)) == "guid:";
     std::string guid;
+    const GuidSel gs = guid_selector(selector, &guid);
+    const bool by_guid = gs != GuidSel::None;
     if (by_guid) {
-        guid = lower_ascii(selector.substr(5));
-        if (guid.size() == 38 && guid.front() == '{' && guid.back() == '}') guid = guid.substr(1, 36);
-        if (!guid_text_ok(guid))
-            return *out = "a GUID selector is guid:<GUID>, its 32 hex digits as 8-4-4-4-12 (guid:023b8911-d151-4d56-887b-40c0f09da660)",
-                   KILN_ERR_INVALID_ARGUMENT;
+        if (gs == GuidSel::Bad) return *out = kGuidForm, KILN_ERR_INVALID_ARGUMENT;
         if (v->stable)
             return *out = view + " is a registry: guid:<GUID> selects an advanced view's entries (a template's: the template view, whose ids "
                                  "are the template registries' too)",
@@ -711,18 +719,23 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     const Listing es = entries(*v, &why);
     if (!es) return *out = why, KILN_ERR_UNAVAILABLE;
     json a = json::array();
-    if (by_guid) {
-        const auto first = es->by_guid.find(guid);
-        if (first != es->by_guid.end()) a.push_back(es->ids[first->second]);
-        if (const auto more = es->other_parts.find(guid); more != es->other_parts.end())
-            for (size_t i : more->second) a.push_back(es->ids[i]);
-        *out = a.dump();
-        return KILN_OK;
-    }
-    for (size_t i = 0; i < es->ids.size(); ++i)
-        if (selects(selector, es->ids[i], es->names[i])) a.push_back(es->ids[i]);
+    for (size_t i : selected(*es, selector, by_guid ? &guid : nullptr)) a.push_back(es->ids[i]);
     *out = a.dump();
     return KILN_OK;
+}
+
+// The entries of one listing a selector names, in the view's order (guid: the resource's entry that names it, then its other parts
+// in the view's order); Codex R2-05: a batch selects in the listing it reads.
+std::vector<size_t> Service::selected(const Entries& es, const std::string& selector, const std::string* guid) {
+    std::vector<size_t> at;
+    if (guid) {
+        if (const auto first = es.by_guid.find(*guid); first != es.by_guid.end()) at.push_back(first->second);
+        if (const auto more = es.other_parts.find(*guid); more != es.other_parts.end()) at.insert(at.end(), more->second.begin(), more->second.end());
+        return at;
+    }
+    for (size_t i = 0; i < es.ids.size(); ++i)
+        if (selects(selector, es.ids[i], es.names[i])) at.push_back(i);
+    return at;
 }
 
 KilnResult Service::entry(const std::string& view, const std::string& id, std::string* out) {
@@ -845,21 +858,18 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
         es = entries(*v, &why);
         if (!es) return *out = why, KILN_ERR_UNAVAILABLE;
         if (iit->is_string()) {
-            std::string text;
             const std::string sel = iit->get<std::string>();
             if (sel.empty() || sel.size() > 4096) return *out = "a selector is an id, a glob over ids or a name", KILN_ERR_INVALID_ARGUMENT;
             if (sel == "*") {
                 if (es->ids.size() > max_entries) return too_many(es->ids.size());
                 for (size_t i = 0; i < es->ids.size(); ++i) asked.emplace_back(es->ids[i], static_cast<long>(i));
-            } else {
-                if (const KilnResult rc = select(view, sel, &text); rc != KILN_OK) return *out = text, rc;
-                const json a = json::parse(text, nullptr, false);
-                if (a.is_array())
-                    for (const json& id : a) {
-                        if (!id.is_string()) continue;
-                        const auto it = es->by_id.find(id.get<std::string>());
-                        asked.emplace_back(id.get<std::string>(), it == es->by_id.end() ? -1L : static_cast<long>(it->second));
-                    }
+            } else {  // Codex R2-05: selected in this batch's listing (select() took one of its own)
+                std::string guid;
+                const GuidSel gs = guid_selector(sel, &guid);
+                if (gs == GuidSel::Bad) return *out = kGuidForm, KILN_ERR_INVALID_ARGUMENT;
+                const std::vector<size_t> at = selected(*es, sel, gs == GuidSel::Ok ? &guid : nullptr);
+                if (at.size() > max_entries) return too_many(at.size());
+                for (size_t i : at) asked.emplace_back(es->ids[i], static_cast<long>(i));
             }
         } else {
             for (const json& id : *iit) {

@@ -1082,6 +1082,34 @@ int main(int argc, char** argv) {
         CHECK(lines == 1);
     }
 
+    // ---- Codex R2-05: a batch's selector (a glob, a name, guid:) selects in the listing the batch reads (it selected in a listing of its
+    // own: a resource replaced between the two left a selected entry missing and dropped one the batch's listing had)
+    {
+        Game h;
+        quests(h);
+        views::Service t(env(h));
+        std::string out;
+        CHECK(t.select("quest", "*", &out) == KILN_OK);
+        int n = 0;
+        h.on_list = [&](uint32_t type) {  // a mod's resource replaces another at the second listing from here
+            if (type == kQuest && ++n == 2)
+                h.res[kQuest][1] = {key(5, kQuest), json::parse(R"({"debugName": "Quest_Second", "xpReward": 9, "kind": "Main", "rewardItems": [], "events": []})")};
+        };
+        CHECK(t.read_many("quest", R"({"ids": "game:quest_s*", "fields": ["xpReward"]})", &out) == KILN_OK);
+        json a = json::parse(out, nullptr, false);
+        CHECK(a["entries"].size() == 1 && a["entries"][0]["id"] == "game:quest_side" && a["entries"][0]["values"] == json::parse("[40]"));
+        CHECK(n == 1);  // one listing for the batch
+        n = 0;
+        h.on_list = [&](uint32_t type) {
+            if (type == kQuest && ++n == 2)
+                h.res[kQuest][2] = {key(6, kQuest), json::parse(R"({"debugName": "Quest_Other", "xpReward": 8, "kind": "Main", "rewardItems": [], "events": []})")};
+        };
+        CHECK(t.read_many("quest", json{{"ids", "guid:" + guid(3)}, {"fields", {"xpReward"}}}.dump(), &out) == KILN_OK);
+        a = json::parse(out, nullptr, false);
+        CHECK(a["entries"].size() == 1 && a["entries"][0]["id"] == "game:quest_odd" && a["entries"][0]["values"] == json::parse("[7]"));
+        CHECK(t.read_many("quest", R"({"ids": "guid:023b8911", "fields": []})", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("guid:<GUID>") != std::string::npos);
+    }
+
     // ---- Codex R2-03: a batch is bounded while it is made (its entries, a selector's too, its values, its answer's bytes: a valid
     // batch of many long lists was made whole before any limit, in the game's process), and a call that cannot make its answer (an
     // allocation that fails, a value that is no JSON text) returns a Kiln result at the table, never an exception through it
