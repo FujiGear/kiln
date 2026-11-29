@@ -68,6 +68,7 @@ internal static class ServiceNames
         "kiln.queries",
         "kiln.questmark",
         "kiln.registry",
+        "kiln.registry.declared",
         "kiln.registry.live",
         "kiln.registry.view",
         "kiln.render",

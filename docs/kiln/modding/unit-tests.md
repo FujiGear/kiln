@@ -820,6 +820,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.progression | unavailable | `kiln.progression` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.questmark | unavailable | `kiln.questmark` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.registry | unavailable | `kiln.registry` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.registry.declared | unavailable | `kiln.registry.declared` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.registry.live | unavailable | `kiln.registry.live` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.registry.view | unavailable | `kiln.registry.view` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.rules | unavailable | `kiln.rules` | no fake: the service finds no native table, so its own Available is false and its row says offline |

@@ -322,11 +322,12 @@ public class ProducerTests
         for (var i = 0; i < 80; i++) templates[$"g{i}"] = $"game:scatter_loot_{i}";
         templates["b1"] = "game:foodbait_t2_dog";
         templates["b2"] = "game:foodbait_t2_cat";
-        var ids = (IReadOnlyList<string>)Call("RefIds", new JsonObject { ["templates"] = templates }, "favoriteBait")!;
+        var tables = new JsonObject { ["templates"] = templates };  // one parent: a JsonNode joins one tree only
+        var ids = (IReadOnlyList<string>)Call("RefIds", tables, "favoriteBait")!;
         Assert.Equal(new[] { "game:foodbait_t2_dog", "game:foodbait_t2_cat" }, ids);
         var probe = (JsonNode?)Call("Probe", JsonValue.Create("game:foodbait_t2_dog"), new JsonObject { ["conv"] = "ref" }, ids);
         Assert.Equal("game:foodbait_t2_cat", probe!.GetValue<string>());
-        Assert.Empty((IReadOnlyList<string>)Call("RefIds", new JsonObject { ["templates"] = templates }, "visualTemplate")!);
+        Assert.Empty((IReadOnlyList<string>)Call("RefIds", tables, "visualTemplate")!);
     }
 
     private static object? Call(string name, params object?[] args) =>
