@@ -1286,8 +1286,9 @@ fn manifest_rules(out: &mut Out, m: &LMod, _defs: &Defs, _mi: usize) {
             _ => "each client must author these values locally; use side \"both\" and matching files/settings (boot values require a restart)",
         };
         let choice = if suggested == "kiln" { " (an intentional vanilla UI/prediction difference may keep \"none\")" } else { "" };
+        let assumed = super::registry::assumed(m, out.mods).map(|n| format!(" ({n})")).unwrap_or_default();  // G13
         let d = Diagnostic::new(&mf.display, codes::REGISTRY_CLIENTS, at, &format!(
-            "this registry-only pack says {how}; its fields suggest \"clients\": \"{suggested}\": {why}{choice}"
+            "this registry-only pack says {how}; its fields suggest \"clients\": \"{suggested}\": {why}{choice}{assumed}"
         ));
         // Advice only: changing admission or a mod's side is the author/operator's choice.
         out.push(d);

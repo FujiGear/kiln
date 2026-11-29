@@ -440,6 +440,11 @@ fn registry_clients_knows_declared_registries() {
     let look = run("workshop-sample:workshops", "look");
     assert!(look.len() == 1 && look[0].contains("\"clients\": \"mod\""), "a restart field of a declared registry: {look:?}");
     assert!(run("nobody:things", "x").is_empty(), "a declared registry nobody declares here gives no advice");
+    // a declaration without joinedClient: the field counts as serverOnly, and the advice says so
+    std::fs::write(owner.join("registries/workshops.json"), r#"{"registrySchema":1,"registry":"workshop-sample:workshops","declaredBy":"workshop-sample","version":"0.1.0","doc":"x","applies":"now",
+        "fields":{"speed":{"type":"float","min":0.1,"max":100,"ops":"number"}}}"#).unwrap();
+    let plain = run("workshop-sample:workshops", "speed");
+    assert!(plain.len() == 1 && plain[0].contains("\"clients\": \"none\"") && plain[0].contains("gives speed no joinedClient: it counts as serverOnly"), "{plain:?}");
     std::fs::remove_dir_all(root).unwrap();
 }
 

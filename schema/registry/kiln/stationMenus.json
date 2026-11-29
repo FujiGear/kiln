@@ -25,14 +25,16 @@
       "min": 0,
       "max": 4294967295,
       "readOnly": true,
-      "doc": "The 32-bit id of the workshop it lays out."
+      "doc": "The 32-bit id of the workshop it lays out.",
+      "joinedClient": "now"
     },
     "baseWorkshop": {
       "type": "int",
       "min": 0,
       "max": 4294967295,
       "readOnly": true,
-      "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu)."
+      "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu).",
+      "joinedClient": "now"
     },
     "tabs": {
       "type": "list",
@@ -48,14 +50,16 @@
             "min": 0,
             "max": 14,
             "ops": "number",
-            "doc": "The tab of the base menu whose icon this tab shows."
+            "doc": "The tab of the base menu whose icon this tab shows.",
+            "joinedClient": "now"
           },
           "sets": {
             "type": "int",
             "min": 0,
             "max": 28,
             "readOnly": true,
-            "doc": "How many sets the tab holds."
+            "doc": "How many sets the tab holds.",
+            "joinedClient": "now"
           }
         }
       },
@@ -75,21 +79,24 @@
             "min": 1,
             "max": 4294967295,
             "readOnly": true,
-            "doc": "The recipe's 32-bit id (read-only: the layout's)."
+            "doc": "The recipe's 32-bit id (read-only: the layout's).",
+            "joinedClient": "now"
           },
           "tab": {
             "type": "int",
             "min": 0,
             "max": 14,
             "ops": "number",
-            "doc": "The tab, by index."
+            "doc": "The tab, by index.",
+            "joinedClient": "now"
           },
           "set": {
             "type": "int",
             "min": 0,
             "max": 27,
             "ops": "number",
-            "doc": "The set in that tab, by index."
+            "doc": "The set in that tab, by index.",
+            "joinedClient": "now"
           }
         }
       },

@@ -8,12 +8,32 @@
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "What Kiln's features charge in items, by the definition that names the cost: a pet definition's revive (<mod>:<pet>.revive). Read-only in this release: the features pay through kiln.item_costs with the definition's own cost.",
-  "ids": {"game": "(none)", "mod": "<mod>:<definition>.<cost>", "rule": "The defining mod's id, the definition's name and which of its costs (revive)."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<definition>.<cost>",
+    "rule": "The defining mod's id, the definition's name and which of its costs (revive)."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "item": {"type": "ref", "registry": "items", "readOnly": true, "doc": "The item paid."},
-    "count": {"type": "int", "min": 1, "max": 100000, "readOnly": true, "doc": "How many."}
+    "item": {
+      "type": "ref",
+      "registry": "items",
+      "readOnly": true,
+      "doc": "The item paid.",
+      "joinedClient": "serverOnly"
+    },
+    "count": {
+      "type": "int",
+      "min": 1,
+      "max": 100000,
+      "readOnly": true,
+      "doc": "How many.",
+      "joinedClient": "serverOnly"
+    }
   }
 }

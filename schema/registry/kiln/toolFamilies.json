@@ -8,15 +8,63 @@
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "The tool families mods define through kiln.tools (a terrain tool, its material pool and what its two actions do), one entry per family by its tool's 32-bit item id (kiln:tool_<id in hex>). Read-only in this release: a family is its mod's definition.",
-  "ids": {"game": "(none)", "mod": "kiln:tool_<item id, 8 hex digits>", "rule": "Named after the tool item's 32-bit id."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "kiln:tool_<item id, 8 hex digits>",
+    "rule": "Named after the tool item's 32-bit id."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "tool": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The tool item's 32-bit id."},
-    "pool": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The pool item's 32-bit id."},
-    "materials": {"type": "int", "min": 0, "max": 64, "readOnly": true, "doc": "How many terrain materials the pool holds."},
-    "primary": {"type": "enum", "values": ["none", "remove", "add"], "readOnly": true, "doc": "What the primary action does."},
-    "secondary": {"type": "enum", "values": ["none", "remove", "add"], "readOnly": true, "doc": "What the secondary action does."}
+    "tool": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The tool item's 32-bit id.",
+      "joinedClient": "serverOnly"
+    },
+    "pool": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The pool item's 32-bit id.",
+      "joinedClient": "serverOnly"
+    },
+    "materials": {
+      "type": "int",
+      "min": 0,
+      "max": 64,
+      "readOnly": true,
+      "doc": "How many terrain materials the pool holds.",
+      "joinedClient": "serverOnly"
+    },
+    "primary": {
+      "type": "enum",
+      "values": [
+        "none",
+        "remove",
+        "add"
+      ],
+      "readOnly": true,
+      "doc": "What the primary action does.",
+      "joinedClient": "serverOnly"
+    },
+    "secondary": {
+      "type": "enum",
+      "values": [
+        "none",
+        "remove",
+        "add"
+      ],
+      "readOnly": true,
+      "doc": "What the secondary action does.",
+      "joinedClient": "serverOnly"
+    }
   }
 }

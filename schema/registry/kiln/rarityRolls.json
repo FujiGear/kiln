@@ -88,7 +88,8 @@
       "min": 0,
       "max": 1024,
       "readOnly": true,
-      "doc": "How many item names or patterns the rule names (read-only: the rule's own)."
+      "doc": "How many item names or patterns the rule names (read-only: the rule's own).",
+      "joinedClient": "serverOnly"
     }
   }
 }

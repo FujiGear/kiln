@@ -31,6 +31,20 @@ def load(root):
             raise SystemExit(f"declared_gen: {p.name}: not JSON ({e})")
         if d.get("registry") != "kiln:" + p.stem or d.get("declaredBy") != "kiln":
             raise SystemExit(f"declared_gen: {p.name}: \"registry\" must be kiln:{p.stem}, declaredBy kiln")
+        missing = []
+
+        def walk(fields, prefix):
+            for k, spec in fields.items():
+                if spec.get("type") == "struct":
+                    walk(spec.get("fields", {}), prefix + k + ".")
+                    continue
+                if "joinedClient" not in spec:
+                    missing.append(prefix + k)
+                if spec.get("type") == "list" and spec.get("of", {}).get("type") == "struct":
+                    walk(spec["of"].get("fields", {}), prefix + k + "[].")
+        walk(d.get("fields", {}), "")
+        if missing:  # every field says when a joined client consumes it (registrygen's rule for Kiln's schemas)
+            raise SystemExit(f"declared_gen: {p.name}: fields without joinedClient: {', '.join(missing)}")
         out.append((p.stem, text, d))
     return out
 

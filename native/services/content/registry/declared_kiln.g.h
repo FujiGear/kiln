@@ -17,17 +17,69 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "Measured path clearance of pets: the space a pet's route asks for, one profile per calibrated creature and scale (the creature's id, \".s<scale x 100>\" when the scale is not 1) or per body. Profiles come first from the server's file, then from the defining mod's, then from Kiln's shipped calibration. Read-only: a profile is a lab calibration's result, never an estimate.",
-  "ids": {"game": "<creature id>[.s<scale x 100>]", "mod": "kiln:body_<hash>", "rule": "A creature profile by its creature's Kiln id (and scale), a body profile by a hash of its body."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "<creature id>[.s<scale x 100>]",
+    "mod": "kiln:body_<hash>",
+    "rule": "A creature profile by its creature's Kiln id (and scale), a body profile by a hash of its body."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "scale": {"type": "float", "min": 0, "max": 100, "readOnly": true, "doc": "The scale it was measured at."},
-    "build": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The game build it was measured on."},
-    "horizontalSpace": {"type": "float", "min": 0, "max": 100, "readOnly": true, "unit": "m", "doc": "The width a route asks for."},
-    "verticalSpace": {"type": "float", "min": 0, "max": 100, "readOnly": true, "unit": "m", "doc": "The height a route asks for."},
-    "byBody": {"type": "bool", "readOnly": true, "doc": "A body profile: every walking creature with this body."},
-    "source": {"type": "enum", "values": ["server", "mod", "kiln"], "readOnly": true, "doc": "Where the profile comes from."}
+    "scale": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "readOnly": true,
+      "doc": "The scale it was measured at.",
+      "joinedClient": "serverOnly"
+    },
+    "build": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The game build it was measured on.",
+      "joinedClient": "serverOnly"
+    },
+    "horizontalSpace": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "readOnly": true,
+      "unit": "m",
+      "doc": "The width a route asks for.",
+      "joinedClient": "serverOnly"
+    },
+    "verticalSpace": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "readOnly": true,
+      "unit": "m",
+      "doc": "The height a route asks for.",
+      "joinedClient": "serverOnly"
+    },
+    "byBody": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "A body profile: every walking creature with this body.",
+      "joinedClient": "serverOnly"
+    },
+    "source": {
+      "type": "enum",
+      "values": [
+        "server",
+        "mod",
+        "kiln"
+      ],
+      "readOnly": true,
+      "doc": "Where the profile comes from.",
+      "joinedClient": "serverOnly"
+    }
   }
 }
 )KILN"},
@@ -41,13 +93,33 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "What Kiln's features charge in items, by the definition that names the cost: a pet definition's revive (<mod>:<pet>.revive). Read-only in this release: the features pay through kiln.item_costs with the definition's own cost.",
-  "ids": {"game": "(none)", "mod": "<mod>:<definition>.<cost>", "rule": "The defining mod's id, the definition's name and which of its costs (revive)."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<definition>.<cost>",
+    "rule": "The defining mod's id, the definition's name and which of its costs (revive)."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "item": {"type": "ref", "registry": "items", "readOnly": true, "doc": "The item paid."},
-    "count": {"type": "int", "min": 1, "max": 100000, "readOnly": true, "doc": "How many."}
+    "item": {
+      "type": "ref",
+      "registry": "items",
+      "readOnly": true,
+      "doc": "The item paid.",
+      "joinedClient": "serverOnly"
+    },
+    "count": {
+      "type": "int",
+      "min": 1,
+      "max": 100000,
+      "readOnly": true,
+      "doc": "How many.",
+      "joinedClient": "serverOnly"
+    }
   }
 }
 )KILN"},
@@ -106,35 +178,40 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
             "type": "ref",
             "registry": "items",
             "readOnly": true,
-            "doc": "The item (read-only: the block's)."
+            "doc": "The item (read-only: the block's).",
+            "joinedClient": "serverOnly"
           },
           "countMin": {
             "type": "int",
             "min": 1,
             "max": 65535,
             "ops": "number",
-            "doc": "How many, at least."
+            "doc": "How many, at least.",
+            "joinedClient": "serverOnly"
           },
           "countMax": {
             "type": "int",
             "min": 1,
             "max": 65535,
             "ops": "number",
-            "doc": "How many, at most."
+            "doc": "How many, at most.",
+            "joinedClient": "serverOnly"
           },
           "chance": {
             "type": "float",
             "min": 0,
             "max": 1,
             "ops": "number",
-            "doc": "How often the stack gives anything when it comes up."
+            "doc": "How often the stack gives anything when it comes up.",
+            "joinedClient": "serverOnly"
           },
           "weight": {
             "type": "float",
             "min": 0,
             "max": 1000000,
             "ops": "number",
-            "doc": "With pick one: how likely the stack is to be the one picked."
+            "doc": "With pick one: how likely the stack is to be the one picked.",
+            "joinedClient": "serverOnly"
           }
         }
       },
@@ -153,19 +230,87 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "The mod values mods define (Kiln.ModValues: counters, currencies, experience), one entry per definition (<owner>:<id>). Read-only: a definition is its mod's contract with the saved values (a change needs the mod's new version); the values themselves stay in the mod-values ledger.",
-  "ids": {"game": "(none)", "mod": "<owner>:<id>", "rule": "The value's key: the defining mod's id (or a native owner's namespace) and the value's id."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<owner>:<id>",
+    "rule": "The value's key: the defining mod's id (or a native owner's namespace) and the value's id."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "kind": {"type": "enum", "values": ["counter", "currency", "experience"], "readOnly": true, "doc": "What kind of value."},
-    "min": {"type": "float", "min": -9.3e18, "max": 9.3e18, "readOnly": true, "doc": "The lowest raw value."},
-    "max": {"type": "float", "min": -9.3e18, "max": 9.3e18, "readOnly": true, "doc": "The highest raw value."},
-    "initial": {"type": "float", "min": -9.3e18, "max": 9.3e18, "readOnly": true, "doc": "A new character's raw value."},
-    "scale": {"type": "int", "min": 0, "max": 6, "readOnly": true, "doc": "Decimal places of the shown value."},
-    "persistence": {"type": "enum", "values": ["world", "carried"], "readOnly": true, "doc": "Where the value lives."},
-    "version": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The definition's version."},
-    "thresholds": {"type": "int", "min": 0, "max": 256, "readOnly": true, "doc": "Experience: how many level thresholds."}
+    "kind": {
+      "type": "enum",
+      "values": [
+        "counter",
+        "currency",
+        "experience"
+      ],
+      "readOnly": true,
+      "doc": "What kind of value.",
+      "joinedClient": "now"
+    },
+    "min": {
+      "type": "float",
+      "min": -9.3e+18,
+      "max": 9.3e+18,
+      "readOnly": true,
+      "doc": "The lowest raw value.",
+      "joinedClient": "now"
+    },
+    "max": {
+      "type": "float",
+      "min": -9.3e+18,
+      "max": 9.3e+18,
+      "readOnly": true,
+      "doc": "The highest raw value.",
+      "joinedClient": "now"
+    },
+    "initial": {
+      "type": "float",
+      "min": -9.3e+18,
+      "max": 9.3e+18,
+      "readOnly": true,
+      "doc": "A new character's raw value.",
+      "joinedClient": "now"
+    },
+    "scale": {
+      "type": "int",
+      "min": 0,
+      "max": 6,
+      "readOnly": true,
+      "doc": "Decimal places of the shown value.",
+      "joinedClient": "now"
+    },
+    "persistence": {
+      "type": "enum",
+      "values": [
+        "world",
+        "carried"
+      ],
+      "readOnly": true,
+      "doc": "Where the value lives.",
+      "joinedClient": "now"
+    },
+    "version": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The definition's version.",
+      "joinedClient": "now"
+    },
+    "thresholds": {
+      "type": "int",
+      "min": 0,
+      "max": 256,
+      "readOnly": true,
+      "doc": "Experience: how many level thresholds.",
+      "joinedClient": "now"
+    }
   }
 }
 )KILN"},
@@ -179,33 +324,166 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "Named rule sets for players (the presets /creative and Rules.Preset apply): Kiln's own (kiln:creative), those mods define (<mod>:<preset>) and the server's files (server:<name>). A data pack or code edits a preset's rules; a rule a preset does not set has no value. The server's limits (rules.json) still bound what a preset grants.",
-  "ids": {"game": "(none)", "mod": "<mod>:<preset>", "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<mod>:<preset>",
+    "rule": "kiln:<name> for Kiln's own presets, <mod>:<name> for a mod's, server:<name> for a file in the server's rules folder."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "flyAnywhere": {"type": "bool", "ops": "set", "doc": "Flight without the game's limits."},
-    "flightCarriesBody": {"type": "bool", "ops": "set", "doc": "Flight carries the body along."},
-    "buildOutsideBases": {"type": "bool", "ops": "set", "doc": "Building outside a Flame Altar's area."},
-    "ignoreNoBuildZones": {"type": "bool", "ops": "set", "doc": "Building inside the world's no-build zones."},
-    "ignoreEnemiesNearby": {"type": "bool", "ops": "set", "doc": "Building with enemies nearby."},
-    "buildInShroud": {"type": "bool", "ops": "set", "doc": "Building inside the Shroud."},
-    "ignoreBasePermissions": {"type": "bool", "ops": "set", "doc": "Building in another player's base."},
-    "keepBuildsOutsideBases": {"type": "bool", "ops": "set", "doc": "What was built outside a base stays."},
-    "buildCost": {"type": "float", "min": 0, "max": 100, "ops": "number", "doc": "x what placing takes from the inventory (0: free)."},
-    "buildRefund": {"type": "float", "min": 0, "max": 100, "ops": "number", "doc": "x what dismantling gives back."},
-    "keepConsumables": {"type": "bool", "ops": "set", "doc": "Used consumables are not removed."},
-    "digDamage": {"type": "float", "min": 0, "max": 1000, "ops": "number", "doc": "x the damage tools deal to terrain and blocks."},
-    "invulnerable": {"type": "bool", "ops": "set", "doc": "No damage from hits."},
-    "noFallDamage": {"type": "bool", "ops": "set", "doc": "No damage from falls."},
-    "minHealth": {"type": "float", "min": 0, "max": 1, "ops": "number", "doc": "Health is kept at least at this fraction of its max."},
-    "minStamina": {"type": "float", "min": 0, "max": 1, "ops": "number", "doc": "Stamina is kept at least at this fraction of its max."},
-    "minMana": {"type": "float", "min": 0, "max": 1, "ops": "number", "doc": "Mana is kept at least at this fraction of its max."},
-    "freezeShroudTimer": {"type": "bool", "ops": "set", "doc": "The Shroud timer does not go down."},
-    "minShroudTime": {"type": "float", "min": 0, "max": 1, "ops": "number", "doc": "The Shroud timer never drops below this fraction of its max."},
-    "unlimitedGliding": {"type": "bool", "ops": "set", "doc": "Gliding costs no stamina."},
-    "glideSink": {"type": "float", "min": 0, "max": 100, "ops": "number", "doc": "x how fast the glider sinks."},
-    "noClip": {"type": "bool", "ops": "set", "doc": "The character passes through walls and terrain."}
+    "flyAnywhere": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Flight without the game's limits.",
+      "joinedClient": "now"
+    },
+    "flightCarriesBody": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Flight carries the body along.",
+      "joinedClient": "now"
+    },
+    "buildOutsideBases": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building outside a Flame Altar's area.",
+      "joinedClient": "now"
+    },
+    "ignoreNoBuildZones": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building inside the world's no-build zones.",
+      "joinedClient": "now"
+    },
+    "ignoreEnemiesNearby": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building with enemies nearby.",
+      "joinedClient": "now"
+    },
+    "buildInShroud": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building inside the Shroud.",
+      "joinedClient": "now"
+    },
+    "ignoreBasePermissions": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Building in another player's base.",
+      "joinedClient": "now"
+    },
+    "keepBuildsOutsideBases": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "What was built outside a base stays.",
+      "joinedClient": "now"
+    },
+    "buildCost": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "doc": "x what placing takes from the inventory (0: free).",
+      "joinedClient": "serverOnly"
+    },
+    "buildRefund": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "doc": "x what dismantling gives back.",
+      "joinedClient": "serverOnly"
+    },
+    "keepConsumables": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Used consumables are not removed.",
+      "joinedClient": "serverOnly"
+    },
+    "digDamage": {
+      "type": "float",
+      "min": 0,
+      "max": 1000,
+      "ops": "number",
+      "doc": "x the damage tools deal to terrain and blocks.",
+      "joinedClient": "serverOnly"
+    },
+    "invulnerable": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "No damage from hits.",
+      "joinedClient": "serverOnly"
+    },
+    "noFallDamage": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "No damage from falls.",
+      "joinedClient": "serverOnly"
+    },
+    "minHealth": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "ops": "number",
+      "doc": "Health is kept at least at this fraction of its max.",
+      "joinedClient": "serverOnly"
+    },
+    "minStamina": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "ops": "number",
+      "doc": "Stamina is kept at least at this fraction of its max.",
+      "joinedClient": "serverOnly"
+    },
+    "minMana": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "ops": "number",
+      "doc": "Mana is kept at least at this fraction of its max.",
+      "joinedClient": "serverOnly"
+    },
+    "freezeShroudTimer": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The Shroud timer does not go down.",
+      "joinedClient": "serverOnly"
+    },
+    "minShroudTime": {
+      "type": "float",
+      "min": 0,
+      "max": 1,
+      "ops": "number",
+      "doc": "The Shroud timer never drops below this fraction of its max.",
+      "joinedClient": "serverOnly"
+    },
+    "unlimitedGliding": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "Gliding costs no stamina.",
+      "joinedClient": "now"
+    },
+    "glideSink": {
+      "type": "float",
+      "min": 0,
+      "max": 100,
+      "ops": "number",
+      "doc": "x how fast the glider sinks.",
+      "joinedClient": "now"
+    },
+    "noClip": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The character passes through walls and terrain.",
+      "joinedClient": "now"
+    }
   }
 }
 )KILN"},
@@ -299,7 +577,8 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "min": 0,
       "max": 1024,
       "readOnly": true,
-      "doc": "How many item names or patterns the rule names (read-only: the rule's own)."
+      "doc": "How many item names or patterns the rule names (read-only: the rule's own).",
+      "joinedClient": "serverOnly"
     }
   }
 }
@@ -331,14 +610,16 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
       "min": 0,
       "max": 4294967295,
       "readOnly": true,
-      "doc": "The 32-bit id of the workshop it lays out."
+      "doc": "The 32-bit id of the workshop it lays out.",
+      "joinedClient": "now"
     },
     "baseWorkshop": {
       "type": "int",
       "min": 0,
       "max": 4294967295,
       "readOnly": true,
-      "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu)."
+      "doc": "The 32-bit id of the menu it is like (its tabs' icons come from that menu).",
+      "joinedClient": "now"
     },
     "tabs": {
       "type": "list",
@@ -354,14 +635,16 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
             "min": 0,
             "max": 14,
             "ops": "number",
-            "doc": "The tab of the base menu whose icon this tab shows."
+            "doc": "The tab of the base menu whose icon this tab shows.",
+            "joinedClient": "now"
           },
           "sets": {
             "type": "int",
             "min": 0,
             "max": 28,
             "readOnly": true,
-            "doc": "How many sets the tab holds."
+            "doc": "How many sets the tab holds.",
+            "joinedClient": "now"
           }
         }
       },
@@ -381,21 +664,24 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
             "min": 1,
             "max": 4294967295,
             "readOnly": true,
-            "doc": "The recipe's 32-bit id (read-only: the layout's)."
+            "doc": "The recipe's 32-bit id (read-only: the layout's).",
+            "joinedClient": "now"
           },
           "tab": {
             "type": "int",
             "min": 0,
             "max": 14,
             "ops": "number",
-            "doc": "The tab, by index."
+            "doc": "The tab, by index.",
+            "joinedClient": "now"
           },
           "set": {
             "type": "int",
             "min": 0,
             "max": 27,
             "ops": "number",
-            "doc": "The set in that tab, by index."
+            "doc": "The set in that tab, by index.",
+            "joinedClient": "now"
           }
         }
       },
@@ -414,16 +700,64 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "The tool families mods define through kiln.tools (a terrain tool, its material pool and what its two actions do), one entry per family by its tool's 32-bit item id (kiln:tool_<id in hex>). Read-only in this release: a family is its mod's definition.",
-  "ids": {"game": "(none)", "mod": "kiln:tool_<item id, 8 hex digits>", "rule": "Named after the tool item's 32-bit id."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "kiln:tool_<item id, 8 hex digits>",
+    "rule": "Named after the tool item's 32-bit id."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "tool": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The tool item's 32-bit id."},
-    "pool": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The pool item's 32-bit id."},
-    "materials": {"type": "int", "min": 0, "max": 64, "readOnly": true, "doc": "How many terrain materials the pool holds."},
-    "primary": {"type": "enum", "values": ["none", "remove", "add"], "readOnly": true, "doc": "What the primary action does."},
-    "secondary": {"type": "enum", "values": ["none", "remove", "add"], "readOnly": true, "doc": "What the secondary action does."}
+    "tool": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The tool item's 32-bit id.",
+      "joinedClient": "serverOnly"
+    },
+    "pool": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The pool item's 32-bit id.",
+      "joinedClient": "serverOnly"
+    },
+    "materials": {
+      "type": "int",
+      "min": 0,
+      "max": 64,
+      "readOnly": true,
+      "doc": "How many terrain materials the pool holds.",
+      "joinedClient": "serverOnly"
+    },
+    "primary": {
+      "type": "enum",
+      "values": [
+        "none",
+        "remove",
+        "add"
+      ],
+      "readOnly": true,
+      "doc": "What the primary action does.",
+      "joinedClient": "serverOnly"
+    },
+    "secondary": {
+      "type": "enum",
+      "values": [
+        "none",
+        "remove",
+        "add"
+      ],
+      "readOnly": true,
+      "doc": "What the secondary action does.",
+      "joinedClient": "serverOnly"
+    }
   }
 }
 )KILN"},

@@ -6,6 +6,7 @@
    "fields": {
     "build": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 4294967295,
      "min": 0,
      "readOnly": true,
@@ -13,11 +14,13 @@
     },
     "byBody": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "readOnly": true,
      "type": "bool"
     },
     "horizontalSpace": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 100,
      "min": 0,
      "readOnly": true,
@@ -25,6 +28,7 @@
     },
     "scale": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 100,
      "min": 0,
      "readOnly": true,
@@ -32,6 +36,7 @@
     },
     "source": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "readOnly": true,
      "type": "enum",
      "values": [
@@ -42,6 +47,7 @@
     },
     "verticalSpace": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 100,
      "min": 0,
      "readOnly": true,
@@ -55,6 +61,7 @@
    "fields": {
     "count": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 100000,
      "min": 1,
      "readOnly": true,
@@ -62,6 +69,7 @@
     },
     "item": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "readOnly": true,
      "registry": "items",
      "type": "ref"
@@ -82,6 +90,7 @@
     },
     "entries[].chance": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1,
      "min": 0,
      "ops": "number",
@@ -90,6 +99,7 @@
     },
     "entries[].countMax": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 65535,
      "min": 1,
      "ops": "number",
@@ -98,6 +108,7 @@
     },
     "entries[].countMin": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 65535,
      "min": 1,
      "ops": "number",
@@ -106,12 +117,14 @@
     },
     "entries[].item": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "readOnly": true,
      "registry": "items",
      "type": "ref"
     },
     "entries[].weight": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1000000,
      "min": 0,
      "ops": "number",
@@ -146,6 +159,7 @@
    "fields": {
     "initial": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 9.3e+18,
      "min": -9.3e+18,
      "readOnly": true,
@@ -153,6 +167,7 @@
     },
     "kind": {
      "applies": "now",
+     "joinedClient": "now",
      "readOnly": true,
      "type": "enum",
      "values": [
@@ -163,6 +178,7 @@
     },
     "max": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 9.3e+18,
      "min": -9.3e+18,
      "readOnly": true,
@@ -170,6 +186,7 @@
     },
     "min": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 9.3e+18,
      "min": -9.3e+18,
      "readOnly": true,
@@ -177,6 +194,7 @@
     },
     "persistence": {
      "applies": "now",
+     "joinedClient": "now",
      "readOnly": true,
      "type": "enum",
      "values": [
@@ -186,6 +204,7 @@
     },
     "scale": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 6,
      "min": 0,
      "readOnly": true,
@@ -193,6 +212,7 @@
     },
     "thresholds": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 256,
      "min": 0,
      "readOnly": true,
@@ -200,6 +220,7 @@
     },
     "version": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 4294967295,
      "min": 0,
      "readOnly": true,
@@ -213,6 +234,7 @@
    "fields": {
     "buildCost": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 100,
      "min": 0,
      "ops": "number",
@@ -221,18 +243,21 @@
     },
     "buildInShroud": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "buildOutsideBases": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "buildRefund": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 100,
      "min": 0,
      "ops": "number",
@@ -241,6 +266,7 @@
     },
     "digDamage": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1000,
      "min": 0,
      "ops": "number",
@@ -249,24 +275,28 @@
     },
     "flightCarriesBody": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "flyAnywhere": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "freezeShroudTimer": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "glideSink": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 100,
      "min": 0,
      "ops": "number",
@@ -275,42 +305,49 @@
     },
     "ignoreBasePermissions": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "ignoreEnemiesNearby": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "ignoreNoBuildZones": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "invulnerable": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "keepBuildsOutsideBases": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "keepConsumables": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "minHealth": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1,
      "min": 0,
      "ops": "number",
@@ -319,6 +356,7 @@
     },
     "minMana": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1,
      "min": 0,
      "ops": "number",
@@ -327,6 +365,7 @@
     },
     "minShroudTime": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1,
      "min": 0,
      "ops": "number",
@@ -335,6 +374,7 @@
     },
     "minStamina": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1,
      "min": 0,
      "ops": "number",
@@ -343,18 +383,21 @@
     },
     "noClip": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "noFallDamage": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
     },
     "unlimitedGliding": {
      "applies": "now",
+     "joinedClient": "now",
      "ops": "set",
      "readOnly": false,
      "type": "bool"
@@ -367,6 +410,7 @@
    "fields": {
     "items": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 1024,
      "min": 0,
      "readOnly": true,
@@ -437,6 +481,7 @@
    "fields": {
     "baseWorkshop": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 4294967295,
      "min": 0,
      "readOnly": true,
@@ -452,6 +497,7 @@
     },
     "placement[].recipe": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 4294967295,
      "min": 1,
      "readOnly": true,
@@ -459,6 +505,7 @@
     },
     "placement[].set": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 27,
      "min": 0,
      "ops": "number",
@@ -467,6 +514,7 @@
     },
     "placement[].tab": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 14,
      "min": 0,
      "ops": "number",
@@ -483,6 +531,7 @@
     },
     "tabs[].icon": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 14,
      "min": 0,
      "ops": "number",
@@ -491,6 +540,7 @@
     },
     "tabs[].sets": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 28,
      "min": 0,
      "readOnly": true,
@@ -498,6 +548,7 @@
     },
     "workshop": {
      "applies": "now",
+     "joinedClient": "now",
      "max": 4294967295,
      "min": 0,
      "readOnly": true,
@@ -511,6 +562,7 @@
    "fields": {
     "materials": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 64,
      "min": 0,
      "readOnly": true,
@@ -518,6 +570,7 @@
     },
     "pool": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 4294967295,
      "min": 0,
      "readOnly": true,
@@ -525,6 +578,7 @@
     },
     "primary": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "readOnly": true,
      "type": "enum",
      "values": [
@@ -535,6 +589,7 @@
     },
     "secondary": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "readOnly": true,
      "type": "enum",
      "values": [
@@ -545,6 +600,7 @@
     },
     "tool": {
      "applies": "now",
+     "joinedClient": "serverOnly",
      "max": 4294967295,
      "min": 0,
      "readOnly": true,

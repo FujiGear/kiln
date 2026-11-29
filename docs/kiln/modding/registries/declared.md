@@ -21,6 +21,7 @@ schema (`schema/registry-declared.schema.json`): registrySchema 1, the same fiel
 | `applies` | the default `applies` of every field without its own |
 | a field's `default` | the value of an entry that gives none (an entry another mod adds, a binder's entry without it) |
 | `entry` | `{"add": true, "remove": false}` by default: other mods may add entries under their own ids, nobody removes one |
+| a field's `joinedClient` | when a joined Kiln client consumes an edit (`now`, `worldLoad`, `restart`, `serverOnly`, `localOnly`); left out it counts as `serverOnly` (kiln lint's KL213 says so in its advice). Kiln's own schemas give it on every field |
 
 `raw` is always refused (a declared registry has no game paths). Kiln names only: no game type names or offsets in docs.
 In C#, `Registries.Declare(schemaJson)` in `OnLoad` declares the same way (before the stage). Kiln checks a declaration when

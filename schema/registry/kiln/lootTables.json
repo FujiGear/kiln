@@ -53,35 +53,40 @@
             "type": "ref",
             "registry": "items",
             "readOnly": true,
-            "doc": "The item (read-only: the block's)."
+            "doc": "The item (read-only: the block's).",
+            "joinedClient": "serverOnly"
           },
           "countMin": {
             "type": "int",
             "min": 1,
             "max": 65535,
             "ops": "number",
-            "doc": "How many, at least."
+            "doc": "How many, at least.",
+            "joinedClient": "serverOnly"
           },
           "countMax": {
             "type": "int",
             "min": 1,
             "max": 65535,
             "ops": "number",
-            "doc": "How many, at most."
+            "doc": "How many, at most.",
+            "joinedClient": "serverOnly"
           },
           "chance": {
             "type": "float",
             "min": 0,
             "max": 1,
             "ops": "number",
-            "doc": "How often the stack gives anything when it comes up."
+            "doc": "How often the stack gives anything when it comes up.",
+            "joinedClient": "serverOnly"
           },
           "weight": {
             "type": "float",
             "min": 0,
             "max": 1000000,
             "ops": "number",
-            "doc": "With pick one: how likely the stack is to be the one picked."
+            "doc": "With pick one: how likely the stack is to be the one picked.",
+            "joinedClient": "serverOnly"
           }
         }
       },

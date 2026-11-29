@@ -86,7 +86,11 @@ pub(super) fn declared_fields(mods: &[LMod]) -> Fields {
                 visit(out, registry, &format!("{path}."), &spec["fields"], ro);
                 continue;
             }
-            out.insert((registry.into(), path.clone()), requirement_of(spec, ro));
+            // a mod's declaration may leave joinedClient out: its field counts as serverOnly (Kiln holds a kiln back-end's
+            // values on each side; a binder's are its code's), and assumed() says so in KL213's advice
+            let mut spec = spec.clone();
+            if spec.get("joinedClient").is_none() && let Some(o) = spec.as_object_mut() { o.insert("joinedClient".into(), "serverOnly".into()); }
+            out.insert((registry.into(), path.clone()), requirement_of(&spec, ro));
             if spec["type"] == "list" && spec["of"]["type"] == "struct" {
                 visit(out, registry, &format!("{path}[]."), &spec["of"]["fields"], ro);
             }
@@ -106,6 +110,43 @@ pub(super) fn declared_fields(mods: &[LMod]) -> Fields {
         }
     }
     out
+}
+
+/// KL213's hint for a pack that edits a declared field whose declaration gives no joinedClient (taken as serverOnly): the
+/// first such field, "<registry>.<field>".
+pub(super) fn assumed(m: &LMod, mods: &[LMod]) -> Option<String> {
+    let mut named = std::collections::BTreeSet::new();
+    for file in &m.files {
+        if file.kind != "content" { continue }
+        let Some(section) = file.root.as_ref().and_then(|r| r.get("registry")) else { continue };
+        for phase in ["add", "alter", "final"] {
+            for edit in section.get(phase).and_then(|b| b.as_array()).into_iter().flatten() {
+                let (Some(registry), Some(field)) = (edit.str_of("registry"), edit.str_of("field")) else { continue };
+                let Some(g) = generic_field(field) else { continue };
+                if registry.contains(':') && !registry.starts_with("kiln:") { named.insert((registry.to_string(), g)); }
+            }
+        }
+    }
+    if named.is_empty() { return None }
+    for d in mods {
+        let Ok(rd) = std::fs::read_dir(d.root.join("registries")) else { continue };
+        for p in rd.flatten().map(|e| e.path()) {
+            let Ok(doc) = std::fs::read_to_string(&p).map_err(|_| ()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).map_err(|_| ())) else { continue };
+            let Some(name) = doc["registry"].as_str() else { continue };
+            for (registry, field) in &named {
+                if registry != name { continue }
+                let mut spec = &doc["fields"];
+                for part in field.replace("[]", "").split('.') {
+                    spec = if spec[part].is_object() { &spec[part] } else { &spec["fields"][part] };
+                    if spec["type"] == "list" { spec = &spec["of"]; }
+                }
+                if spec.is_object() && spec.get("joinedClient").is_none() {
+                    return Some(format!("{name}'s declaration gives {field} no joinedClient: it counts as serverOnly"));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// The registries the field table holds (tests: every shipped schema is one of them).

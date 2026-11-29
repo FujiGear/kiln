@@ -8,18 +8,86 @@
   "experimentalId": "KILNX031",
   "backend": "binder",
   "doc": "The mod values mods define (Kiln.ModValues: counters, currencies, experience), one entry per definition (<owner>:<id>). Read-only: a definition is its mod's contract with the saved values (a change needs the mod's new version); the values themselves stay in the mod-values ledger.",
-  "ids": {"game": "(none)", "mod": "<owner>:<id>", "rule": "The value's key: the defining mod's id (or a native owner's namespace) and the value's id."},
-  "entry": {"add": false, "remove": false},
+  "ids": {
+    "game": "(none)",
+    "mod": "<owner>:<id>",
+    "rule": "The value's key: the defining mod's id (or a native owner's namespace) and the value's id."
+  },
+  "entry": {
+    "add": false,
+    "remove": false
+  },
   "raw": "refused",
   "applies": "now",
   "fields": {
-    "kind": {"type": "enum", "values": ["counter", "currency", "experience"], "readOnly": true, "doc": "What kind of value."},
-    "min": {"type": "float", "min": -9.3e18, "max": 9.3e18, "readOnly": true, "doc": "The lowest raw value."},
-    "max": {"type": "float", "min": -9.3e18, "max": 9.3e18, "readOnly": true, "doc": "The highest raw value."},
-    "initial": {"type": "float", "min": -9.3e18, "max": 9.3e18, "readOnly": true, "doc": "A new character's raw value."},
-    "scale": {"type": "int", "min": 0, "max": 6, "readOnly": true, "doc": "Decimal places of the shown value."},
-    "persistence": {"type": "enum", "values": ["world", "carried"], "readOnly": true, "doc": "Where the value lives."},
-    "version": {"type": "int", "min": 0, "max": 4294967295, "readOnly": true, "doc": "The definition's version."},
-    "thresholds": {"type": "int", "min": 0, "max": 256, "readOnly": true, "doc": "Experience: how many level thresholds."}
+    "kind": {
+      "type": "enum",
+      "values": [
+        "counter",
+        "currency",
+        "experience"
+      ],
+      "readOnly": true,
+      "doc": "What kind of value.",
+      "joinedClient": "now"
+    },
+    "min": {
+      "type": "float",
+      "min": -9.3e+18,
+      "max": 9.3e+18,
+      "readOnly": true,
+      "doc": "The lowest raw value.",
+      "joinedClient": "now"
+    },
+    "max": {
+      "type": "float",
+      "min": -9.3e+18,
+      "max": 9.3e+18,
+      "readOnly": true,
+      "doc": "The highest raw value.",
+      "joinedClient": "now"
+    },
+    "initial": {
+      "type": "float",
+      "min": -9.3e+18,
+      "max": 9.3e+18,
+      "readOnly": true,
+      "doc": "A new character's raw value.",
+      "joinedClient": "now"
+    },
+    "scale": {
+      "type": "int",
+      "min": 0,
+      "max": 6,
+      "readOnly": true,
+      "doc": "Decimal places of the shown value.",
+      "joinedClient": "now"
+    },
+    "persistence": {
+      "type": "enum",
+      "values": [
+        "world",
+        "carried"
+      ],
+      "readOnly": true,
+      "doc": "Where the value lives.",
+      "joinedClient": "now"
+    },
+    "version": {
+      "type": "int",
+      "min": 0,
+      "max": 4294967295,
+      "readOnly": true,
+      "doc": "The definition's version.",
+      "joinedClient": "now"
+    },
+    "thresholds": {
+      "type": "int",
+      "min": 0,
+      "max": 256,
+      "readOnly": true,
+      "doc": "Experience: how many level thresholds.",
+      "joinedClient": "now"
+    }
   }
 }
