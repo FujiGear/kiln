@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Names for players of registry entries, stations, recipes, gems, props, voxel materials and selected entities (since
-// 0.2.0-dev.31.35): ContentEntry, GameDataEntry, VoxelMaterial, StationInfo / ClientStationInfo / StationRecipe (Label),
-// StationStack, GemInfo (Label), PlacedProp, SchematicProp and SelectedEntity (Label). The chain: the game's text -> Kiln's
-// shipped names -> the mod's -> a derived name; never null. Scripted texts and tables; items.tsv's ids and names.
+// 0.2.0-dev.31.35): ContentEntry, GameDataEntry, VoxelMaterial, StationInfo / ClientStationInfo / StationRecipe, StationStack,
+// GemInfo, PlacedProp, SchematicProp and SelectedEntity. The chain: the game's text -> Kiln's shipped names -> the mod's -> a
+// derived name; never null (the types whose DisplayName could be null or "" before are never either since then).
+// Scripted texts and tables; items.tsv's ids and names.
 using System.Numerics;
 using System.Text;
 using Xunit;
@@ -158,22 +159,28 @@ public sealed class DisplayNameTests : IDisposable
     // ---- stations, recipes, gems, props, selected entities -----------------------------------------------------------
 
     [Fact]
-    public void Stations_and_recipes_keep_DisplayName_and_add_a_label_that_is_never_empty()
+    public void Stations_and_recipes_have_a_display_name_that_is_never_empty()
     {
         var station = new StationInfo(new EntityId(5), 0x1a2b3c4d, default, default, -1, default, false, false, default, 0, 0, [], 0,
             TimeSpan.Zero, 0, null, null, [], [], [], false, "T1_Charcoal_Kiln_Factory");
-        Assert.Null(station.DisplayName);                              // not known: still null
-        Assert.Equal("Charcoal Kiln Factory (T1)", station.Label);
-        Assert.Equal(DisplayNameSource.Derived, station.LabelSource);
-        Assert.Equal("Workshop 1a2b3c4d", (station with { Template = null }).Label);
-        Assert.Equal("Charcoal Kiln", (station with { DisplayName = "Charcoal Kiln" }).Label);
-        Assert.Equal(DisplayNameSource.Game, (station with { DisplayName = "Charcoal Kiln" }).LabelSource);
+        Assert.Equal("Charcoal Kiln Factory (T1)", station.DisplayName);  // not known: made from the template (null before the flip)
+        Assert.Equal(DisplayNameSource.Derived, station.DisplayNameSource);
+        Assert.Equal("Workshop 1a2b3c4d", (station with { Template = null }).DisplayName);
+        Assert.Equal("Charcoal Kiln", (station with { DisplayName = "Charcoal Kiln" }).DisplayName);
+        Assert.Equal(DisplayNameSource.Game, (station with { DisplayName = "Charcoal Kiln" }).DisplayNameSource);
+        Assert.Equal(station, station with { });                         // equality: the known name, not the made one
 
         var recipe = new StationRecipe(0x77, 0x1a2b3c4d, [], [new StationStack(Logs, 2)], TimeSpan.FromSeconds(3), 0, true) { Name = "Recipe_Wood_Logs" };
-        Assert.Equal("Recipe Wood Logs", recipe.Label);
-        Assert.Equal("Wood Logs", (recipe with { DisplayName = "Wood Logs" }).Label);
-        Assert.Equal(DisplayNameSource.Catalog, (recipe with { DisplayName = "Wood Logs" }).LabelSource);  // its output's shipped name
-        Assert.Equal("Recipe 00000077", (recipe with { Name = null }).Label);
+        Assert.Equal("Recipe Wood Logs", recipe.DisplayName);
+        Assert.Equal(DisplayNameSource.Derived, recipe.DisplayNameSource);
+        Assert.Equal("Wood Logs", (recipe with { DisplayName = "Wood Logs" }).DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, (recipe with { DisplayName = "Wood Logs" }).DisplayNameSource);  // its output's shipped name
+        Assert.Equal("Recipe 00000077", (recipe with { Name = null }).DisplayName);
+
+        var client = new ClientStationInfo(new EntityId(5), 0x1a2b3c4d, 0, default, default, default, default, [], false, 0, 0, 0, false,
+            null, null, null, null, null, 0);
+        Assert.Equal("Workshop 1a2b3c4d", client.DisplayName);          // the game's names are not read here (null before the flip)
+        Assert.Equal(DisplayNameSource.Derived, client.DisplayNameSource);
 
         Assert.Equal("Wood Logs", new StationStack(Logs, 2).DisplayName);
         Assert.Equal(DisplayNameSource.Catalog, new StationStack(Logs, 2).DisplayNameSource);
@@ -184,14 +191,14 @@ public sealed class DisplayNameTests : IDisposable
     public void A_gem_is_named_as_its_item_or_by_its_mod()
     {
         var game = new GemInfo(Copper, "Material_T2_Ore_Copper", "Copper Ore", ItemRarity.Common, 1, 1, Guid.Empty, new Dictionary<uint, GemConfigValue>(), false);
-        Assert.Equal("Copper Ore", game.Label);
-        Assert.Equal(DisplayNameSource.Catalog, game.LabelSource);
+        Assert.Equal("Copper Ore", game.DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, game.DisplayNameSource);
         var mine = new GemInfo(new ItemId(0xdead), "mymod_Gem_Frost", "Gem of Frostbite", ItemRarity.Rare, 1, 1, Guid.Empty,
             new Dictionary<uint, GemConfigValue>(), true);
-        Assert.Equal("Gem of Frostbite", mine.Label);
-        Assert.Equal(DisplayNameSource.Mod, mine.LabelSource);
-        Assert.Equal("Mymod Gem Frost", (mine with { DisplayName = null }).Label);
-        Assert.Null((mine with { DisplayName = null }).DisplayName);
+        Assert.Equal("Gem of Frostbite", mine.DisplayName);
+        Assert.Equal(DisplayNameSource.Mod, mine.DisplayNameSource);
+        Assert.Equal("Mymod Gem Frost", (mine with { DisplayName = null }).DisplayName);  // never null since 0.2.0-dev.31.35
+        Assert.Equal(DisplayNameSource.Derived, (mine with { DisplayName = null }).DisplayNameSource);
     }
 
     [Fact]
@@ -212,11 +219,12 @@ public sealed class DisplayNameTests : IDisposable
     public void A_selected_entity_is_a_players_name_the_catalogs_or_its_template_name()
     {
         var wolf = new SelectedEntity(new EntityId(0x2a), null, "Animal_Wolf_T2", null, TemplateKind.Creature, null);
-        Assert.Null(wolf.DisplayName);
-        Assert.Equal("Wolf (T2)", wolf.Label);
-        Assert.Equal(DisplayNameSource.Derived, wolf.LabelSource);
-        Assert.Equal("Wolf", (wolf with { DisplayName = "Wolf" }).Label);
-        Assert.Equal(DisplayNameSource.Catalog, (wolf with { DisplayName = "Wolf" }).LabelSource);
-        Assert.Equal("Entity 0000002a", (wolf with { TemplateName = null }).Label);
+        Assert.Equal("Wolf (T2)", wolf.DisplayName);                     // never null since 0.2.0-dev.31.35
+        Assert.Equal(DisplayNameSource.Derived, wolf.DisplayNameSource);
+        Assert.Equal("Wolf", (wolf with { DisplayName = "Wolf" }).DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, (wolf with { DisplayName = "Wolf" }).DisplayNameSource);
+        Assert.Equal("Entity 0000002a", (wolf with { TemplateName = null }).DisplayName);
+        Assert.Equal("Unnamed", default(SelectedEntity).DisplayName);
+        Assert.Equal(new SelectedEntity(new EntityId(0x2a), null, "Animal_Wolf_T2", null, TemplateKind.Creature, null), wolf);
     }
 }

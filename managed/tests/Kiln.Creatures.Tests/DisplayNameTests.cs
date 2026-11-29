@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Creature and template names for players (since 0.2.0-dev.31.35): CreatureTemplate.Label and TemplateInfo.Label are never
-// empty (Kiln's catalog name, else one made from the template name) while DisplayName keeps "" for "the catalog has none";
-// CreatureInfo, EntityInfo and TrackedEntity name their creature through its template. No game here: no catalog is loaded.
+// Creature and template names for players (since 0.2.0-dev.31.35): CreatureTemplate.DisplayName and TemplateInfo.DisplayName
+// are never empty (Kiln's catalog name, else one made from the template name), DisplayNameSource says which (Derived: the
+// catalog has none); CreatureInfo, EntityInfo and TrackedEntity name their creature through its template. No game here: no
+// catalog is loaded.
 using Kiln;
 using Xunit;
 
@@ -16,30 +17,34 @@ public sealed class DisplayNameTests
             Guid.Empty, Guid.Empty);
 
     [Fact]
-    public void A_template_label_is_the_catalog_name_else_one_made_from_its_name()
+    public void A_templates_display_name_is_the_catalog_name_else_one_made_from_its_name()
     {
         var known = Template("Enemy_Vukah_Melee", "Vukah");
-        Assert.Equal("Vukah", known.Label);
-        Assert.Equal(DisplayNameSource.Catalog, known.LabelSource);
+        Assert.Equal("Vukah", known.DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, known.DisplayNameSource);
+        Assert.Equal("Enemy_Vukah_Melee (Vukah)", known.ToString());
 
         var unknown = Template("Enemy_Scavenger_Archer", "");
-        Assert.Equal("", unknown.DisplayName);                        // "" still means "Kiln's catalog has no name"
-        Assert.Equal("Scavenger Archer", unknown.Label);
-        Assert.Equal(DisplayNameSource.Derived, unknown.LabelSource);
-        Assert.Equal("Enemy_Scavenger_Archer", unknown.ToString());   // unchanged
+        Assert.Equal("Scavenger Archer", unknown.DisplayName);         // never "" since 0.2.0-dev.31.35
+        Assert.Equal(DisplayNameSource.Derived, unknown.DisplayNameSource);  // what "" used to say: the catalog has none
+        Assert.Equal("Enemy_Scavenger_Archer", unknown.ToString());   // unchanged: the catalog's name only
+        Assert.Equal("Vukah", (unknown with { DisplayName = "Vukah" }).DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, (unknown with { DisplayName = "Vukah" }).DisplayNameSource);
+        Assert.Equal(Template("Enemy_Scavenger_Archer", ""), unknown);  // equality compares the catalog's name, not the made one
 
-        Assert.Equal(Vukah.ToString("D"), Template("", "").Label);   // never empty: the GUID when there is no name at all
+        Assert.Equal(Vukah.ToString("D"), Template("", "").DisplayName);   // never empty: the GUID when there is no name at all
     }
 
     [Fact]
-    public void A_spawn_template_label_works_the_same()
+    public void A_spawn_templates_display_name_works_the_same()
     {
         var t = new TemplateInfo(Vukah, "Enemy_Vukah_Melee", "", TemplateKind.Creature, true, true);
-        Assert.Equal("", t.DisplayName);
-        Assert.Equal("Vukah Melee", t.Label);
-        Assert.Equal(DisplayNameSource.Derived, t.LabelSource);
-        Assert.Equal("Vukah", (t with { DisplayName = "Vukah" }).Label);
-        Assert.Equal(DisplayNameSource.Catalog, (t with { DisplayName = "Vukah" }).LabelSource);
+        Assert.Equal("Vukah Melee", t.DisplayName);
+        Assert.Equal(DisplayNameSource.Derived, t.DisplayNameSource);
+        Assert.Equal("Enemy_Vukah_Melee", t.ToString());
+        Assert.Equal("Vukah", (t with { DisplayName = "Vukah" }).DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, (t with { DisplayName = "Vukah" }).DisplayNameSource);
+        Assert.Equal("Enemy_Vukah_Melee (Vukah)", (t with { DisplayName = "Vukah" }).ToString());
     }
 
     [Fact]

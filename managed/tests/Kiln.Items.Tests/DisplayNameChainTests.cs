@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The display-name chain (since 0.2.0-dev.31.35, docs/kiln/modding/display-names.md): the game's text -> Kiln's shipped
 // catalog -> the mod's own name -> a name made from the debug name; never null. Here: Kiln.Api's shared pieces
-// (DisplayNames.Pick, GameText, Item, Buff, SkillNode, GameNameTags) and Kiln.Items' members on them (ItemInfo.Label and
-// LabelSource, InventorySlot.DisplayName). Scripted texts and invented ids; the item ids and names are items.tsv's.
+// (DisplayNames.Pick, GameText, Item, Buff, SkillNode, GameNameTags) and Kiln.Items' members on them (ItemInfo.DisplayName,
+// DisplayNameSource and Label, InventorySlot.DisplayName). Scripted texts and invented ids; the item ids and names are
+// items.tsv's.
 using Xunit;
 
 namespace Kiln;
@@ -140,33 +141,64 @@ public sealed class DisplayNameChainTests : IDisposable
     // ---- items ---------------------------------------------------------------------------------------------------
 
     [Fact]
-    public async Task An_items_label_is_the_games_text_then_the_shipped_name_then_the_mods_then_derived()
+    public async Task An_items_display_name_is_the_games_text_then_the_shipped_name_then_the_mods_then_derived()
     {
         var texts = Client();
         texts.Gate = new ManualResetEventSlim(false);                  // the game's table is read only when the test says so
         GameNames.UseForTests(GameNameLayout.Measured, new() { [Logs.Value] = Guid.NewGuid() }, new(), new(), "de-de", texts: null);
         GameItemTexts.Override = i => i == Logs ? new ItemTextTags(7, 0, 0, 0) : null;
         var logs = Info(Logs, "Material_T1_Wood_Logs", "Wood Logs");
-        Assert.Equal("Wood Logs", logs.Label);                         // the game's table is not read yet: the shipped name
-        Assert.Equal(DisplayNameSource.Catalog, logs.LabelSource);
+        Assert.Equal("Wood Logs", logs.DisplayName);                   // the game's table is not read yet: the shipped name
+        Assert.Equal(DisplayNameSource.Catalog, logs.DisplayNameSource);
         texts.Gate.Set();
         await Content.LoadTextsAsync("de-de");
-        Assert.Equal("Holzscheite", logs.Label);                       // then the game's own text, in the game's language
-        Assert.Equal(DisplayNameSource.Game, logs.LabelSource);
-        Assert.Equal("Wood Logs", logs.DisplayName);                   // DisplayName keeps its meaning: the shipped name
+        Assert.Equal("Holzscheite", logs.DisplayName);                 // then the game's own text, in the game's language
+        Assert.Equal(DisplayNameSource.Game, logs.DisplayNameSource);
+        Assert.Equal(logs.DisplayName, logs.Label);                    // Label (shipped) is the same name
+        Assert.Equal("Wood Logs", logs.CatalogName);                   // Kiln's lookups by name keep the shipped one
         Assert.Equal("Holzscheite (Material_T1_Wood_Logs, 0x2b0cf1d5)", logs.ToString());
 
         var mine = new ItemId(0xdeadbeef);
         DefinedNames.Override = (id, lang) => id == mine.Value ? $"Frostklinge ({lang})" : null;
         var blade = Info(mine, "Kiln_Equipment_FrostBlade", null);
-        Assert.Null(blade.DisplayName);                                // null still means "the shipped catalog has no name"
-        Assert.Equal("Frostklinge (de-de)", blade.Label);
-        Assert.Equal(DisplayNameSource.Mod, blade.LabelSource);
+        Assert.Equal("Frostklinge (de-de)", blade.DisplayName);        // never null since 0.2.0-dev.31.35
+        Assert.Equal(DisplayNameSource.Mod, blade.DisplayNameSource);
+        Assert.Null(blade.CatalogName);                                // the shipped catalog has no name
 
         var unknown = Info(new ItemId(0x1234), "Material_T2_Ore_Copper", null);
-        Assert.Equal("Copper Ore (T2)", unknown.Label);                 // the owner's example, made readable
-        Assert.Equal(DisplayNameSource.Derived, unknown.LabelSource);
-        Assert.Equal("Item 0000002a", Info(new ItemId(0x2a), "", null).Label);  // never empty
+        Assert.Equal("Copper Ore (T2)", unknown.DisplayName);           // the owner's example, made readable
+        Assert.Equal(DisplayNameSource.Derived, unknown.DisplayNameSource);  // what null used to say: nobody names it
+        Assert.Equal("Copper Ore (T2)", unknown.Label);
+        Assert.Equal("Item 0000002a", Info(new ItemId(0x2a), "", null).DisplayName);  // never empty
+
+        // a record made with a name, or given one, keeps it as its catalog name: equal to one made the same way
+        Assert.Equal("Copper", (unknown with { DisplayName = "Copper" }).DisplayName);
+        Assert.Equal(DisplayNameSource.Catalog, (unknown with { DisplayName = "Copper" }).DisplayNameSource);
+        Assert.Equal(Info(new ItemId(0x1234), "Material_T2_Ore_Copper", null), unknown);
+        Assert.NotEqual(unknown with { DisplayName = "Copper" }, unknown);
+        unknown.Deconstruct(out _, out _, out var shown, out _, out _, out _, out _, out _, out _, out _, out _, out _);
+        Assert.Equal("Copper Ore (T2)", shown);                          // Deconstruct gives the property's name
+    }
+
+    [Fact]
+    public void Lookups_by_display_name_index_the_shipped_names_only()
+    {
+        // Items.Lookup and Items.Search find an item by its debug name or Kiln's shipped name, as before the flip: a name
+        // made from the debug name (or the game's text in a player's language) is no name to look an item up by
+        using var kiln = new Kiln.TestKit.KilnHarness();
+        var id = kiln.Items.AddItem("Material_T9_Ore_Unobtainium", 50);
+        kiln.Step();
+        kiln.Run(() =>
+        {
+            var info = Items.Get(id)!;
+            Assert.Equal("Unobtainium Ore (T9)", info.DisplayName);
+            Assert.Equal(DisplayNameSource.Derived, info.DisplayNameSource);
+            Assert.Null(info.CatalogName);
+            Assert.Null(Items.Lookup("Unobtainium Ore (T9)"));
+            Assert.Equal(id, Items.Lookup("Material_T9_Ore_Unobtainium")?.Id);
+            Assert.Equal([id], Items.Search("Unobtainium").Select(i => i.Id).ToArray());
+            Assert.Empty(Items.Search("Ore (T9)"));
+        });
     }
 
     [Fact]

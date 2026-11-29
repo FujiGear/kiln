@@ -6,10 +6,11 @@ using Xunit;
 
 namespace Kiln.Contract.Tests;
 
-/// <summary>Display names (since 0.2.0-dev.31.35, docs/kiln/modding/display-names.md) are additive: the eight
-/// <c>DisplayName</c> members that were released keep their type and their meaning ("null or "": Kiln's catalog has no
-/// name", which mods check), code written against them still compiles, and every new name member is a non-null string with
-/// its <see cref="DisplayNameSource"/> beside it.</summary>
+/// <summary>Display names (since 0.2.0-dev.31.35, docs/kiln/modding/display-names.md) keep binary and source compatibility:
+/// the eight <c>DisplayName</c> members that were released keep their declared type (a <c>string?</c> one is now
+/// <c>[NotNull]</c>: never null when read, still taking null when set), code written against them still compiles without
+/// warnings, code written for 0.2.0-dev.31.35 reads them as <c>string</c> without one, and every name member has its
+/// <see cref="DisplayNameSource"/> beside it.</summary>
 public sealed class DisplayNameContractTests
 {
     private const string WrittenFor3134 = """
@@ -35,6 +36,23 @@ public sealed class DisplayNameContractTests
                 return shown + label + maybe + copy + id + name + display;
             }
         }
+
+        static class WrittenFor3135
+        {
+            static string Shapes(ItemInfo item, CreatureTemplate creature, TemplateInfo template, GemInfo gem, StationInfo station,
+                ClientStationInfo client, StationRecipe recipe, SelectedEntity selected, Dictionary<uint, string> names)
+            {
+                // never null: read as a string, no warning; DisplayNameSource says whether a source named it
+                string a = item.DisplayName, b = gem.DisplayName, c = station.DisplayName, d = client.DisplayName;
+                string e = recipe.DisplayName, f = selected.DisplayName, g = creature.DisplayName, h = template.DisplayName;
+                var shown = item.DisplayNameSource != DisplayNameSource.Derived ? item.DisplayName : names.GetValueOrDefault(item.Id.Value, item.DisplayName);
+                var known = creature.DisplayNameSource == DisplayNameSource.Catalog && template.DisplayNameSource == DisplayNameSource.Catalog &&
+                            gem.DisplayNameSource != DisplayNameSource.Derived && station.DisplayNameSource != DisplayNameSource.Derived &&
+                            client.DisplayNameSource != DisplayNameSource.Derived && recipe.DisplayNameSource != DisplayNameSource.Derived &&
+                            selected.DisplayNameSource != DisplayNameSource.Derived;
+                return a.Length + b + c + d + e + f + g + h + shown + known;
+            }
+        }
         """;
 
     private static readonly Lazy<MetadataReference[]> References = new(() =>
@@ -42,7 +60,7 @@ public sealed class DisplayNameContractTests
             .Where(p => p.Length > 0 && File.Exists(p)).Select(p => MetadataReference.CreateFromFile(p))]);
 
     [Fact]
-    public void Code_written_against_the_old_display_names_still_compiles_without_warnings()
+    public void Code_written_against_the_old_display_names_and_for_the_new_ones_compiles_without_warnings()
     {
         var compilation = CSharpCompilation.Create("WrittenFor3134",
             [CSharpSyntaxTree.ParseText(WrittenFor3134, new CSharpParseOptions(LanguageVersion.Latest))], References.Value,
@@ -51,35 +69,48 @@ public sealed class DisplayNameContractTests
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
     }
 
-    private static NullabilityState Read(Type type, string property)
+    private static System.Reflection.NullabilityInfo Info(Type type, string property)
     {
         var p = type.GetProperty(property, BindingFlags.Public | BindingFlags.Instance) ?? throw new MissingMemberException(type.Name, property);
         Assert.Equal(typeof(string), p.PropertyType);
-        return new NullabilityInfoContext().Create(p).ReadState;
+        return new NullabilityInfoContext().Create(p);
     }
 
+    private static NullabilityState Read(Type type, string property) => Info(type, property).ReadState;
+
     [Theory]
-    [InlineData(typeof(ItemInfo))]
-    [InlineData(typeof(GemInfo))]
-    [InlineData(typeof(StationInfo))]
-    [InlineData(typeof(ClientStationInfo))]
-    [InlineData(typeof(StationRecipe))]
-    [InlineData(typeof(SelectedEntity))]
-    public void A_released_nullable_DisplayName_stays_nullable_and_Label_is_the_never_null_name(Type type)
+    [InlineData(typeof(ItemInfo), true)]
+    [InlineData(typeof(GemInfo), true)]
+    [InlineData(typeof(StationInfo), true)]
+    [InlineData(typeof(ClientStationInfo), false)]
+    [InlineData(typeof(StationRecipe), true)]
+    [InlineData(typeof(SelectedEntity), true)]
+    public void A_released_nullable_DisplayName_keeps_its_type_and_is_never_null_when_read(Type type, bool settable)
     {
-        Assert.Equal(NullabilityState.Nullable, Read(type, "DisplayName"));
-        Assert.Equal(NullabilityState.NotNull, Read(type, "Label"));
-        Assert.Equal(typeof(DisplayNameSource), type.GetProperty("LabelSource")!.PropertyType);
+        var p = type.GetProperty("DisplayName")!;
+        Assert.Equal(NullabilityState.NotNull, Read(type, "DisplayName"));        // [NotNull]: callers read a string
+        Assert.NotNull(p.GetCustomAttribute<System.Diagnostics.CodeAnalysis.NotNullAttribute>());
+        // the declared type is still string? (the record's constructor and init take null: the catalog has no name)
+        Assert.Equal(settable ? NullabilityState.Nullable : NullabilityState.Unknown, Info(type, "DisplayName").WriteState);
+        Assert.Equal(typeof(DisplayNameSource), type.GetProperty("DisplayNameSource")!.PropertyType);
+        Assert.Null(type.GetProperty("LabelSource"));                              // one name: DisplayName
     }
 
     [Theory]
     [InlineData(typeof(CreatureTemplate))]
     [InlineData(typeof(TemplateInfo))]
-    public void A_released_empty_when_unknown_DisplayName_stays_and_Label_is_never_empty(Type type)
+    public void A_released_empty_when_unknown_DisplayName_keeps_its_type_and_its_source_says_when_it_is_made(Type type)
     {
         Assert.Equal(NullabilityState.NotNull, Read(type, "DisplayName"));
-        Assert.Equal(NullabilityState.NotNull, Read(type, "Label"));
-        Assert.Equal(typeof(DisplayNameSource), type.GetProperty("LabelSource")!.PropertyType);
+        Assert.Equal(typeof(DisplayNameSource), type.GetProperty("DisplayNameSource")!.PropertyType);
+        Assert.Null(type.GetProperty("Label"));
+    }
+
+    [Fact]
+    public void ItemInfo_keeps_Label_as_the_same_name()
+    {
+        Assert.Equal(NullabilityState.NotNull, Read(typeof(ItemInfo), "Label"));
+        Assert.Null(typeof(ItemInfo).GetProperty("LabelSource"));
     }
 
     [Theory]
