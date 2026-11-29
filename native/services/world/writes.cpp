@@ -5,10 +5,12 @@
 // services (write_declare): the engine fixes a program's access when the world starts. The queue, the write over a
 // store and the results are write_queue.h (host-tested); this file is the engine side. Evidence: docs/re/world.md,
 // "Tracked writes"; the write path itself was captured and lab-checked for kiln.items (docs/re/items.md section 12).
+#include <algorithm>
 #include <chrono>
 
 #include "services/kiln_component_changes.h"
 #include "services/kiln_types.h"
+#include "transform_layout.h"
 #include "world_internal.h"
 #include "write_queue.h"
 
@@ -219,23 +221,50 @@ bool verify(ProgramCtx* ctx, const uint64_t* iter) {
     return true;
 }
 
+// The Gate's frame holds at the after-programs point (gate_frame.cpp, lane G10): this update prepares its store only when a
+// hold must be written now (writes_now); an idle step with no hold to write costs the Gate's lookup only.
+struct NowStore {
+    ProgramCtx* ctx = nullptr;
+    KilnProgramCtx* c = nullptr;
+    uint64_t* iter = nullptr;
+    EngineStore* store = nullptr;
+    bool tried = false, ready = false;
+};
+thread_local NowStore* t_now = nullptr;
+
+bool prepare(NowStore& n) {
+    if (n.tried) return n.ready;
+    n.tried = true;
+    if (iter_begin(n.c, n.iter, 128 * sizeof(uint64_t)) != KILN_OK) return broken("its iterator could not be made", 0), false;
+    const uintptr_t storage = *reinterpret_cast<const uintptr_t*>(n.ctx->job);
+    const uintptr_t world = storage - static_cast<uintptr_t>(L.world_storage);
+    if ((!g_verified.load() || g_seen_world.load() != world) && !verify(n.ctx, n.iter)) return false;
+    n.store->ctx = n.ctx;
+    n.store->iter = n.iter;
+    n.store->storage = *reinterpret_cast<void* const*>(n.ctx->job + L.job_storage);
+    return n.ready = true;
+}
+
 void KILN_CALL writes_update(KilnProgramCtx* c, void*) {
     auto* ctx = reinterpret_cast<ProgramCtx*>(c);
     g_updates.fetch_add(1, std::memory_order_relaxed);
     g_last_update_ms.store(now_ms(), std::memory_order_relaxed);
     if (g_broken.load(std::memory_order_relaxed)) return;
-    if (g_queue.waiting() == 0 && g_verified.load(std::memory_order_relaxed)) return;  // an idle step costs one lock
     alignas(16) uint64_t iter[128] = {};
-    if (iter_begin(c, iter, sizeof iter) != KILN_OK) return broken("its iterator could not be made", 0);
-    const uintptr_t storage = *reinterpret_cast<const uintptr_t*>(ctx->job);
-    const uintptr_t world = storage - static_cast<uintptr_t>(L.world_storage);
-    if ((!g_verified.load() || g_seen_world.load() != world) && !verify(ctx, iter)) return;
     EngineStore store;
-    store.ctx = ctx;
-    store.iter = iter;
-    store.storage = *reinterpret_cast<void* const*>(ctx->job + L.job_storage);
+    NowStore now{ctx, c, iter, &store};
+    if (g_queue.waiting() == 0 && g_verified.load(std::memory_order_relaxed)) {  // an idle step costs one lock
+        t_in_writes = true;
+        t_now = &now;
+        gate_frame_after_programs(g_internal_runs.load(std::memory_order_relaxed));  // the Gate's frame holds
+        t_now = nullptr;
+        t_in_writes = false;
+        return;
+    }
+    if (!prepare(now)) return;
     const uint64_t step = g_internal_runs.load(std::memory_order_relaxed);
     t_in_writes = true;
+    t_now = &now;
     // The checks first: they compare with what the game's programs of this step left.
     for (auto& job : g_queue.verify_due()) {
         WriteType type;
@@ -273,6 +302,8 @@ void KILN_CALL writes_update(KilnProgramCtx* c, void*) {
             return !store.read(job.entity, type, &data, &size) || (data && size);  // a faulting read is reported by its run
         });
     g_queue.end_update();
+    gate_frame_after_programs(step);  // the Gate's frame holds, after the game's programs and this step's writes
+    t_now = nullptr;
     t_in_writes = false;
 }
 
@@ -446,6 +477,11 @@ void read_bits(uintptr_t world) {
 }
 
 void deliver(WriteJob& job) {
+    // an old path's tracked write of CurrentTransform (World.Write*, SetTransformScale, a native write_submit): the
+    // Gate's frame fields it changed, noted under its owner (gate_frame.cpp; the Gate's own writes are kiln.world's)
+    if (job.status == KILN_WORLD_WRITE_DONE && job.read && job.component == kCurrentTransformHash)
+        gate_frame_note_write(job.owner, job.entity, job.change ? 0 : job.offset, job.before.data(), job.after.data(),
+                              static_cast<uint32_t>(std::min(job.before.size(), job.after.size())), job.mod);
     if (!job.callback) return;
     KilnWorldWriteResult r{};
     r.size = sizeof r;
@@ -560,6 +596,29 @@ void writes_after_world() {
 }
 
 uint32_t writes_capability() { return writes_available() ? KILN_WORLD_CAP_TRACKED_WRITES : 0; }
+
+// Inside this thread's write-program update (the Gate's frame holds, gate_frame.cpp): one read-modify-write of
+// `component` now, through the update's tracked path, as a queued request's run would do it. False: not inside an update.
+bool writes_now(uint32_t entity, uint32_t component, KilnWorldChangeFn change, void* user, uint32_t* status) {
+    if (!t_in_writes || !t_now || !change || !entity) return false;
+    *status = KILN_WORLD_WRITE_DROPPED;
+    if (g_broken.load(std::memory_order_relaxed) || !prepare(*t_now)) return true;
+    WriteJob job;
+    job.owner = g_owner;
+    job.entity = entity;
+    job.component = component;
+    job.change = change;
+    job.user = user;
+    job.epoch = g_epoch.load();
+    WriteType type;
+    uint32_t state = 0;
+    const bool known = g_types.lookup({}, component, &type, &state);
+    t_now->store->before_size = 0;
+    write_run(job, known ? &type : nullptr, state, *t_now->store);
+    if (job.status == KILN_WORLD_WRITE_DONE && known) tell_changes(job, type, *t_now->store);
+    *status = job.status;
+    return true;
+}
 
 KilnResult KILN_CALL write_submit(KilnOwner owner, const KilnWorldWriteRequest* r, uint64_t* out) {
     if (out) *out = 0;
