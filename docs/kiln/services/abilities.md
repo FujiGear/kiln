@@ -668,7 +668,8 @@ Fuzen777's report on kiln#116 showed 875 such melee hits (`0c3a7176-…`) whose 
 - **Opt-in cleanup.** `kiln/kiln.json`: `"impacts": {"orphanCleanup": true, "orphanCleanupAfter": 60}` (off by default;
   10 to 3600 seconds). On the server world (a dedicated server or the host), every 10 s, an orphan whose impact entity
   has been gone for that long (no `Impact` component, and no entity of that id at all) is put on the game's own end
-  list with `impact/ScheduleEnd`, the call the game's `Impact` destroy callback makes. The game ends it at its next
+  list with `impact/ScheduleEnd`, the call the game's `Impact` destroy callback makes, and only when the instance is
+  `Initialized`, as the callback asks first. The game ends it at its next
   step: its shutdown code runs, its memory and slot go back. At most 256 per count. Instances whose entity lives (one
   whose `Impact` runs another instance) are left alone: their shutdown code would run on that entity. The minute's line
   says how many it ended and of which programs. Restart the game or server after changing kiln.json.

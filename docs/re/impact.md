@@ -458,3 +458,9 @@ createDamageSetup (all zero), applyDamage with `hitReactionType` LongStun (the s
 single HALT. So the stamina hit is done in the instance's first run, a 2 s LifeTime ends a halted one with nothing left
 to do, and ending it runs no code. The melee hit `0c3a7176` by contrast loops (onEvent, forEachCollisionInStream,
 applyDamage, RVM, back to the start) until its entity is destroyed; its shutdown is also a single HALT.
+
+**On a game update** [static]. kiln.content checks each of the four templates before it adds the LifeTime: its GUID,
+that its `Impact` runs `1704a6f1` and that it has no `LifeTime` yet (`impactlife.h`); anything else leaves it as the
+game ships it, with a line in kiln.log. It does not check the program's code: a game update that changes
+`1704a6f1` in place (same GUID, for instance a wait before the hit) would be cut off at 2 s. Run
+`tools/impact dis 1704a6f1-a0a9-4c84-b31c-a95365b4d742` on the new data and compare it with the code above.
