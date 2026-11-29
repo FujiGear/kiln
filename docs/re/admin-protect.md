@@ -159,3 +159,36 @@ protection zones that already guard building inside a box).
 None of this ran. Open for a lab or a game: sections 1.2's census and collision question; what a vanilla client shows
 when the server skips a transfer it predicted (`inventory_actions` has flags `0x200`, so a client predicts its own moves
 and the server's inventory state corrects it); what it shows for a skipped Flame Altar action.
+
+## 6. The natives' arguments and the helpers Kiln calls (lane b2-protect, static) **[dis]**
+Read for Kiln.PlayerHostility's attachments (native/services/combat/hostility_core.h). Native ABI as in
+docs/re/abilities.md: `Result* fn(Result* out, Slice<u32>* args, NativeCtx* ctx)`; an argument is 0 when not connected,
+else a handle whose low word indexes the program's ImpactVariable layout (value at `data + layout[i].offset`, the u16 at
++0x0e). Every native answers `error 0` and its value (`out+8`).
+
+| Native | Arguments (args[0], args[1], ...) | What it does |
+|---|---|---|
+| `isEnemy` S `0x188d10` / C `0x3e7ab0` | entity a (not connected: the program's own entity, the iterator's current one S `0x65b870` / C `0x9bf9e0`), entity b (required) | `isEnemyFaction(factionOf(a), factionOf(b))` |
+| `isFriend` S `0x188de0` / C `0x3e7b80` | as `isEnemy` | `isFriendFaction` (values) |
+| `filterFriends` S `0x183070` / C `0x3e1eb0` | out list (optional, 8-byte list handle), byte "enemies" (required), in list (required), enabled byte (optional) | copies in to out; not enabled: value 1; else per element `i` of the list: `e = element(ctx, list, i, self)` (S `0x186b60`), keep when `enemies ? isEnemyFaction(f(self), f(e)) : isFriendFaction(f(self), f(e))`, else `remove(store, impact, list, i)` (S `0x9901f0`); count `count(store, impact, list)` (S `0x9937a0`) after each step; store = `[iterator + 0x110]`, impact = `[ctx + 0x40]` |
+| `filterFaction` S `0x182eb0` / C `0x3e1cf0` | out list (optional), mask u16 (required), in list (required), enabled (optional), mask override (optional) | the same loop, keep when `mask` (the override when connected) has bit `factionOf(e)` |
+| `hasFaction` S `0x1889b0` / C `0x3e7750` | mask u16 (required), entity (required), mask override (optional) | the entity's own `Faction` byte (no root fallback; none: value 0) tested against the mask |
+
+`factionOf(ctx, e)` (S `0x186cf0` / C `0x3e5b30`) reads `Faction` through the program's accessor `[iterator + 0x160]` and,
+when the entity has none, the `ImpactHierarchy` accessor `[iterator + 0x168]`: its root (+4)'s `Faction`. A read through an
+accessor is `Read(out16, Storage(**iterator), accessor, entity)` (S `0x64e9e0`, `0x65ba10`; C `0x9b2b50`, `0x9bfb80`), the
+component's address in `out[0]` or null. Kiln resolves an attack's root player with the same read in the same call
+(no ECS bridge needed). The leaves are pure functions of two bytes (S `0x94a160` and `0x94a6f0` read nothing else):
+`isEnemyFaction(7, f)` is true for every f but the player side {7, 8, 11}, Environment (0) included (only a first
+argument of 0 answers false); Kiln's masks leave Environment out (enemy mask 0xF67E). All of it is in
+`sigdb/symbols/server.d/combat-pvp.json`, found at the natives' registration by hash (RegisterNative in the server
+world's setup: `mov rcx,[rdi+0x3e8]; lea r8,[fn]; mov edx,hash; mov byte [rsp+0x20],argc`), on both exes.
+
+**Correction to 3.1.** `AreaDepositPermissionAction` is at `PlayerInput+0x100` with its version at +8, so the version
+compared against `+0x48` is `PlayerInput+0x108` (inventory_actions S `0x1a70dc`: `mov ecx,[r12+0x108]; cmp [rax+0x48],ecx`;
+target `+0x100`, enable `+0x104`). `UpgradeStorageAction`'s version is `+0x144` (its +0x38) against `+0x4c`, its storage
+`+0x10c`; the sort's target is `+0x74` (the sort handler S `0x19f360` reads it). The transfer handler's own fields:
+source owner `+0x0c`, target owner `+0x10`, source slot `+0x14`, target slot `+0x1c`, type `+0x24`, flags `+0x25`,
+custom amount `+0x26`; a transfer names its source by an owner or a slot and its target by an owner or a slot (both
+set: refused), and the handler resolves a slot's owner by walking OwnerRelationship (S `0x941a60`). All captured in
+`sigdb/symbols/server.d/gameplay-protect.json`; the values equal the reflection's on both exes.
