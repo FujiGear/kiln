@@ -34,6 +34,7 @@
 #include "services/kiln_playeranim.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_types.h"
+#include "villager.h"
 
 namespace kpa {
 namespace {
@@ -55,6 +56,8 @@ std::mutex g_mu;  // everything below
 struct Config {
     bool enabled = true;
     std::string test_missing_field;  // lab only: the merge takes this field name as missing from the game's types
+    bool villager = true;            // the villager graph's merge (villager combat), with "enabled"
+    std::string test_villager_missing_field;  // lab only: the same for the villager merge
 };
 Config g_cfg;
 std::string g_off_reason;
@@ -81,6 +84,18 @@ struct Times {
 Times g_times;
 std::vector<KilnPaState> g_kept;  // the states as the lookup gives them; their strings are never freed
 std::vector<std::string> g_changes;  // mods with states that went or changed after the boot merge
+
+// The villager graph's merge (villager.h): its own state, row and status; decided when the resource service comes up.
+constexpr const char* kVillagerRow = "anim.villager_states";
+constexpr const char* kBodyRow = "villagers.combat.body";  // kiln.content's patches collector: this start's villager combat bodies
+std::atomic<int32_t> g_vstate{KILN_PA_WAITING};
+std::string g_voff_reason, g_vrow_text;
+uint32_t g_voff_code = KILN_CAP_REASON_FAULTED;
+ojson g_vreport;
+std::string g_vhash = kZeroHash;
+const char* g_vhash_kept = kZeroHash;
+std::vector<uint32_t> g_ventered;  // sorted: the merged villager graph's state-input ids (villager_enters)
+double g_vms = 0, g_vput = 0;
 
 // The game's graph, for the lookup (decoded on the first question).
 Bytes g_game_raw;
@@ -279,6 +294,11 @@ Guid player_graph_guid() {
     Guid::parse(kPlayerGraph, &g);
     return g;
 }
+Guid villager_graph_guid() {
+    Guid g;
+    Guid::parse(kVillagerGraph, &g);
+    return g;
+}
 
 // ---- status ---------------------------------------------------------------------------------------------------------------
 
@@ -325,6 +345,38 @@ void report_row() {
     if (rc != KILN_OK) PA_W("playeranim: kiln.caps refused the row %s (%d)", name, rc);
 }
 
+// The row of anim.villager_states, from the villager merge's state (as capability_row for the player's).
+CapabilityRow villager_row() {
+    switch (g_vstate.load()) {
+        case KILN_PA_MERGED:
+        case KILN_PA_UNTOUCHED: return {true, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, g_vrow_text};
+        case KILN_PA_WAITING: return {false, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SESSION, "not decided yet: the game's resource service isn't up"};
+        default: return {true, KILN_CAP_UNAVAILABLE, g_voff_code, g_voff_reason.empty() ? std::string("off") : g_voff_reason};
+    }
+}
+void report_villager_row() {
+    const CapabilityRow row = villager_row();
+    if (!row.decided || !g_caps) return;
+    const KilnResult rc = g_caps->report(g_self, KilnStr{kVillagerRow, std::strlen(kVillagerRow)}, row.state, row.reason, KilnStr{row.text.c_str(), row.text.size()});
+    if (rc != KILN_OK) PA_W("playeranim: kiln.caps refused the row %s (%d)", kVillagerRow, rc);
+}
+ojson villager_status() {
+    ojson v = ojson::object();
+    v["state"] = state_name(g_vstate.load());
+    if (!g_voff_reason.empty()) v["reason"] = g_voff_reason;
+    v["hash"] = g_vhash;
+    const CapabilityRow cap = villager_row();
+    v["capability"] = {{"name", kVillagerRow},
+                       {"state", !cap.decided ? "pending" : cap.state == KILN_CAP_AVAILABLE ? "available" : "unavailable"},
+                       {"reason", reason_name(cap.reason)},
+                       {"text", cap.text},
+                       {"reported", cap.decided && g_caps != nullptr}};
+    v["merge"] = g_vreport.is_object() ? g_vreport : ojson(nullptr);
+    v["entered"] = g_ventered.size();
+    v["ms"] = {{"merge", g_vms}, {"put", g_vput}};
+    return v;
+}
+
 std::string status_text() {
     ojson o = ojson::object();
     o["state"] = state_name(g_state.load());
@@ -348,6 +400,7 @@ std::string status_text() {
                {"read", g_times.split.read}, {"accept", g_times.split.accept}, {"build", g_times.split.build}, {"validate", g_times.split.validate},
                {"encode", g_times.split.encode}};
     o["changed"] = g_changes;
+    o["villager"] = villager_status();
     return o.dump(1, ' ', false, ojson::error_handler_t::replace);
 }
 void write_status() {
@@ -451,6 +504,73 @@ void go_off(const std::string& why, uint32_t code = KILN_CAP_REASON_FAULTED) {
     g_report["states"] = std::move(states);
 }
 
+// ---- the villager graph's merge (villager.h), once ------------------------------------------------------------------------
+
+void villager_off(const std::string& why, uint32_t code = KILN_CAP_REASON_FAULTED) {
+    g_vstate.store(KILN_PA_OFF);
+    g_voff_reason = why;
+    g_voff_code = code;
+    g_vhash = kZeroHash;
+    g_ventered.clear();
+}
+
+// In a start with villager combat bodies (kiln.content's row villagers.combat.body, decided in the boot generation's prepare,
+// before the game's entry point): the game's own villager and player graphs, merged and put once, pinned. Without bodies nothing
+// is read and nothing is put. Runs before the player merge, so it reads the game's own player graph, never a merged one.
+void villager_locked() {
+    if (!g_cfg.villager) return villager_off("off by kiln/config/playeranim.json (\"villager\": false)", KILN_CAP_REASON_POLICY);
+    KilnCapRow body{};
+    body.size = sizeof body;
+    const bool bodies = g_caps && g_caps->header.size >= offsetof(KilnCapsApi, find) + sizeof(void*) &&
+                        g_caps->find(KilnStr{kBodyRow, std::strlen(kBodyRow)}, &body) == KILN_OK && body.state == KILN_CAP_AVAILABLE;
+    if (!bodies) {
+        g_vstate.store(KILN_PA_UNTOUCHED);
+        g_vrow_text = "no villager combat bodies in this start: the merge was not run; the game's villager graph is served";
+        return;
+    }
+    const Clock::time_point t0 = Clock::now();
+    std::string why;
+    uint32_t code = KILN_CAP_REASON_FAULTED;
+    if (!build_types(&why, &code)) return villager_off(why, code);
+    Bytes v, p;
+    const bool hv = read_resource(villager_graph_guid(), fnv1a(kGraphType), &v);
+    const bool hp = read_resource(player_graph_guid(), fnv1a(kGraphType), &p);
+    if (hp && g_game_raw.empty()) g_game_raw = p;  // the game's own player graph: the lookup's, too
+    VillagerMergeResult r = merge_villager(hv ? &v : nullptr, hp ? &p : nullptr, *g_db, g_cfg.test_villager_missing_field);
+    const Clock::time_point t1 = Clock::now();
+    g_vms = ms_between(t0, t1);
+    g_vreport = std::move(r.report);
+    if (!r.graph) return villager_off(g_vreport.value("reason", std::string("the villager merge is off")));
+    const KilnAssetKey k = key_of(villager_graph_guid(), fnv1a(kGraphType));
+    const KilnResult rc = g_assets->resource_put(g_self, &k, r.graph->data(), r.graph->size(), KILN_ASSET_PUT_OVERRIDE | KILN_ASSET_PUT_PIN);
+    g_vput = ms_between(t1, Clock::now());
+    if (rc != KILN_OK) {
+        g_vreport["graph"] = "off";
+        return villager_off("kiln.assets refused the merged villager graph (resource_put " + std::to_string(rc) + ")");
+    }
+    g_vstate.store(KILN_PA_MERGED);
+    g_vhash = g_vreport.value("graphHash", std::string(kZeroHash));
+    g_ventered = std::move(r.entered);
+    g_vrow_text = "the player's melee, block, hit, stun and die machines are in the villager graph (" + std::to_string(g_vreport["styles"].size()) + " styles), hash " + g_vhash;
+}
+
+void villager_publish() {
+    g_vhash_kept = keep(g_vhash);
+    report_villager_row();
+    const int32_t s = g_vstate.load();
+    if (s == KILN_PA_MERGED) {
+        const ojson& b = g_vreport["bytes"];
+        PA_I("playeranim: villager graph: %zu node(s) of the player's combat machines nested under %s (%zu entry ids), %llu -> %llu bytes, %.0f ms (merge %.1f, "
+             "put %.1f), hash %s",
+             g_vreport["nodesAdded"].get<size_t>(), g_vreport["machine"].get<std::string>().c_str(), g_vreport["entryIds"].get<size_t>(),
+             b["before"].get<unsigned long long>(), b["after"].get<unsigned long long>(), g_vms + g_vput, g_vms, g_vput, g_vhash.c_str());
+    } else if (s == KILN_PA_UNTOUCHED) {
+        PA_I("playeranim: villager graph: no villager combat bodies in this start: the game's villager graph is untouched");
+    } else if (s == KILN_PA_OFF) {
+        PA_E("playeranim: villager graph: off: %s: the game's villager graph is untouched, villagers fight with no moves of their own", g_voff_reason.c_str());
+    }
+}
+
 // ---- the merge, once ------------------------------------------------------------------------------------------------------
 
 void merge_locked() {
@@ -518,6 +638,18 @@ void KILN_CALL on_resources_ready(void*) {
     std::lock_guard lock(g_mu);
     if (g_started) return;
     g_started = true;
+    try {
+        villager_locked();
+    } catch (const std::exception& e) {
+        villager_off(std::string("the villager merge failed: ") + e.what());
+    } catch (...) {
+        villager_off("the villager merge faulted");
+    }
+    villager_publish();
+    if (g_state.load() != KILN_PA_WAITING) {  // no player state to merge (on_ready decided it): only the villager graph
+        write_status();
+        return;
+    }
     try {
         merge_locked();
     } catch (const std::exception& e) {
@@ -737,6 +869,17 @@ KilnResult KILN_CALL t_status(char* buf, size_t cap, size_t* out_len) {
     return KILN_OK;
 }
 
+int32_t KILN_CALL t_villager_state() { return g_vstate.load(); }
+KilnStr KILN_CALL t_villager_hash() {
+    std::lock_guard lock(g_mu);
+    return KilnStr{g_vhash_kept, std::strlen(g_vhash_kept)};
+}
+int32_t KILN_CALL t_villager_enters(uint32_t id) {
+    if (g_vstate.load() != KILN_PA_MERGED) return 0;
+    std::lock_guard lock(g_mu);
+    return std::binary_search(g_ventered.begin(), g_ventered.end(), id) ? 1 : 0;
+}
+
 const KilnPlayerAnimApi kTable = {
     {sizeof(KilnPlayerAnimApi), KILN_PLAYERANIM_VERSION},
     &t_state,
@@ -751,6 +894,9 @@ const KilnPlayerAnimApi kTable = {
     &t_status,
     &t_game_state_at,
     &t_game_state_ids_at,
+    &t_villager_state,
+    &t_villager_hash,
+    &t_villager_enters,
 };
 
 // kiln/config/playeranim.json. Missing or broken: the defaults.
@@ -769,6 +915,10 @@ Config read_config() {
     if (j.contains("enabled") && j["enabled"].is_boolean()) c.enabled = j["enabled"].get<bool>();
     if (j.contains("testMissingField") && j["testMissingField"].is_string()) c.test_missing_field = j["testMissingField"].get<std::string>();
     if (!c.test_missing_field.empty()) PA_W("playeranim: lab switch testMissingField: the merge takes field '%s' as missing", c.test_missing_field.c_str());
+    if (j.contains("villager") && j["villager"].is_boolean()) c.villager = j["villager"].get<bool>();
+    if (j.contains("testVillagerMissingField") && j["testVillagerMissingField"].is_string()) c.test_villager_missing_field = j["testVillagerMissingField"].get<std::string>();
+    if (!c.test_villager_missing_field.empty())
+        PA_W("playeranim: lab switch testVillagerMissingField: the villager merge takes field '%s' as missing", c.test_villager_missing_field.c_str());
     return c;
 }
 
@@ -804,6 +954,8 @@ void KILN_CALL on_ready(void*) {
         g_assets = nullptr;
         go_off("kiln.assets isn't there, or has no when_resources_ready", KILN_CAP_REASON_SERVICE_MISSING);
         publish();
+        villager_off("kiln.assets isn't there, or has no when_resources_ready", KILN_CAP_REASON_SERVICE_MISSING);
+        villager_publish();
         return;
     }
     size_t files = 0;
@@ -844,6 +996,15 @@ void KILN_CALL on_ready(void*) {
         if (files == 0) PA_I("playeranim: no mod defines a player state: the game's graph is untouched");
         else PA_I("playeranim: %zu player-states.json file(s), no state in them: the game's graph is untouched", files);
         write_status();
+        // the villager graph's merge still waits for the resource service (bodies are decided after this, in the boot generation)
+        const auto* assets = g_assets;
+        lock.unlock();
+        if (assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
+            lock.lock();
+            villager_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
+            villager_publish();
+            write_status();
+        }
         return;
     }
     g_state.store(KILN_PA_WAITING);
@@ -855,6 +1016,8 @@ void KILN_CALL on_ready(void*) {
         lock.lock();
         go_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
         publish();
+        villager_off("kiln.assets has no resource service on this build", KILN_CAP_REASON_SERVICE_MISSING);
+        villager_publish();
     }
 }
 
@@ -883,6 +1046,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         g_off_code = KILN_CAP_REASON_POLICY;
         g_state.store(KILN_PA_OFF);
         report_row();
+        villager_off(g_off_reason, KILN_CAP_REASON_POLICY);
+        report_villager_row();
         PA_I("playeranim: %s: the game's graph is untouched", g_off_reason.c_str());
         write_status();
         return KILN_OK;

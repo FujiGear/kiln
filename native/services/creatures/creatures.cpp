@@ -170,6 +170,7 @@ void KILN_CALL on_pre(const KilnTickInfo* t, void*) {
     arsenal_pre();
     rules_pre_work();
     ai_pre();
+    brains_pre();
     rules_publish();
     rules_unhook_if_idle();
 }
@@ -178,6 +179,7 @@ void KILN_CALL on_ready(void*) {
     g_spawn = static_cast<const KilnSpawnApi*>(g_api->service(kstr(KILN_SPAWN_SERVICE), 1));
     catalog_init(g_spawn);
     program_register(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
+    brains_init(g_api);
 }
 
 // ---------------------------------------------------------------------------------------------- the table ----
@@ -396,6 +398,7 @@ const KilnCreaturesApi kTable = {
     &rules_drain_api, &rules_condition_set_api, &rules_condition_clear_api, &rules_condition_stats_api, &rules_pump_api,
     &rules_phase_set_api, &rules_phase_get_api, &rules_status_api, &rules_job_handler_api,
     &attack_override_api, &attack_pick_arsenal_api, &ai_switch_api, &ai_switch_get_api, &target_prefer_api,
+    &villager_brain_api, &villager_brains_status_api,
 };
 
 }  // namespace

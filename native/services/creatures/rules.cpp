@@ -702,6 +702,12 @@ void ai_switch_write(KilnEntity e, bool on) {
 
 }  // namespace
 
+int64_t rules_ai_switch_offset() { return g_off_enabled; }
+bool rules_ai_off(KilnEntity e) {
+    auto it = g_ai_off.find(e);
+    return it != g_ai_off.end() && !it->second.empty();
+}
+
 void rules_lifetime_init() {
     KilnHandle h = 0;
     uintptr_t at = 0;
@@ -1022,8 +1028,9 @@ void rules_release_owner(KilnOwner owner) {
     for (auto it = g_ai_off.begin(); it != g_ai_off.end();) {
         std::erase(it->second, owner);
         if (it->second.empty()) {
-            ai_switch_write(it->first, true);
+            const KilnEntity e = it->first;
             it = g_ai_off.erase(it);
+            ai_switch_write(e, brains_switch_for(e));  // a villager with a body: his brain's value (brains.cpp)
         } else {
             ++it;
         }
@@ -1249,8 +1256,8 @@ KilnResult KILN_CALL ai_switch_api(KilnOwner owner, KilnEntity e, uint32_t enabl
         if (it == g_ai_off.end()) return KILN_OK;
         std::erase(it->second, owner);
         if (it->second.empty()) {
-            ai_switch_write(e, true);
             g_ai_off.erase(it);
+            ai_switch_write(e, brains_switch_for(e));  // a villager with a body: his brain's value (brains.cpp)
         }
         return KILN_OK;
     }

@@ -417,7 +417,18 @@ public static class AIs
     public static readonly AIBlock Heavy = Vukah with { Key = "heavy", Leash = 40 };
     /// <summary>One that stands where it is put and never starts a fight: guards, townsfolk.</summary>
     public static readonly AIBlock Still = Vukah with { Key = "still", Moves = false, Fights = false };
-    internal static readonly AIBlock[] All = [Vukah, Scavenger, Heavy, Still];
+    /// <summary>A companion that fights at your side: the game's own player-ally fighter (the necromancy gem's skeleton, 20 m sight,
+    /// close engaged distances), running when it has to, without roaming, investigating, fleeing home, calling for help, taunting,
+    /// prowling or idle turns. The brain of villager combat bodies (<see cref="VillagerCombatBlock.Brain"/>, since 0.2.0-dev.31.34).</summary>
+    public static readonly AIBlock Companion = new()
+    {
+        Key = "companion", Template = "Player_Companion_Skeleton_Melee_GemOfNecromancy", CallsForHelp = false,
+        Enable = EnemyFeatures.Run,
+        Disable = EnemyFeatures.Roaming | EnemyFeatures.RunAround | EnemyFeatures.Patrol | EnemyFeatures.Investigate | EnemyFeatures.FleeHome |
+                  EnemyFeatures.TriggerAlarm | EnemyFeatures.Interact | EnemyFeatures.UseTaunt | EnemyFeatures.Prowl | EnemyFeatures.IdleTurn |
+                  EnemyFeatures.SearchForCover | EnemyFeatures.MoveToMarker,
+    };
+    internal static readonly AIBlock[] All = [Vukah, Scavenger, Heavy, Still, Companion];
 }
 
 // ---------------------------------------------------------------------------------------------------- behaviour -----

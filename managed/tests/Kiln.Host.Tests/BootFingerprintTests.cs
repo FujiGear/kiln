@@ -323,6 +323,40 @@ public sealed class BootFingerprintTests : ModsFixture
     }
 
     [Fact]
+    public void A_blocks_files_villagerCombat_is_boot_content_keyed_as_a_staged_block()
+    {
+        // kiln.content reads a blocks file's "villagerCombat" in prepare (gamedata_bootpatch.cpp file_docs), keyed "villagerCombat@<name>" as a
+        // staged VillagerCombatBlock is: a client whose bodies differ has another hash (every client needs the same bodies)
+        const string bodies = """{ "format": 1, "villagerCombat": { "sidekicks": { "villagers": ["game:townsfolk_male_villager_01_gunthergaleforth"], }, }, }""";
+        var dir = Mod("legends", ("blocks/combat.json", bodies));
+        Assert.Equal("villagerCombat@sidekicks", Assert.Single(BootFingerprint.FilePatches(dir)).Key);
+        var other = Mod("legends-other", ("blocks/combat.json", bodies.Replace("male_villager_01_gunthergaleforth", "female_villager_01_hannahreed")));
+        Assert.NotEqual(BootFingerprint.Of("m", dir, new JsonObject()), BootFingerprint.Of("m", other, new JsonObject()));
+        var staged = new JsonObject
+        {
+            ["patches"] = new JsonArray(new JsonObject { ["owner"] = "m", ["key"] = "villagerCombat@sidekicks", ["document"] = new JsonObject { ["villagers"] = new JsonArray("game:base_npc") } }),
+        };
+        Assert.Equal(BootFingerprint.Of("m", dir, new JsonObject()), BootFingerprint.Of("m", dir, staged));
+    }
+
+    [Fact]
+    public void What_kiln_content_made_of_the_villager_bodies_counts_so_a_client_without_them_is_told_apart()
+    {
+        // the same block, and a process whose villager death guard was off made no bodies (fail closed): another hash, so that
+        // client does not join a server whose villagers have bodies; the same outcome, whatever order the mods were read in: one hash
+        const string bodies = """{ "villagerCombat": { "sidekicks": { "villagers": ["game:townsfolk_male_villager_01_gunthergaleforth"] } } }""";
+        var dir = Mod("legends", ("blocks/combat.json", bodies));
+        var made = BootFingerprint.Of("m", dir, new JsonObject(), BootFingerprint.BodyOutcome(true, "2 villager template(s) get a combat body: game:b, game:a"));
+        Assert.Equal(made, BootFingerprint.Of("m", dir, new JsonObject(), BootFingerprint.BodyOutcome(true, "2 villager template(s) get a combat body: game:a, game:b")));
+        var none = BootFingerprint.Of("m", dir, new JsonObject(), BootFingerprint.BodyOutcome(false, "no combat bodies in this start: the villager death guard is off (x)"));
+        Assert.NotEqual(made, none);
+        Assert.Equal(none, BootFingerprint.Of("m", dir, new JsonObject(), BootFingerprint.BodyOutcome(false, "another reason")));
+        // a mod without a villager combat block: the outcome is not its content
+        var plain = Mod("altars", ("blocks/patches.json", Patch));
+        Assert.Equal(BootFingerprint.Of("m", plain, new JsonObject()), BootFingerprint.Of("m", plain, new JsonObject(), "made game:a"));
+    }
+
+    [Fact]
     public void A_data_packs_gearRules_are_boot_content_and_change_the_hash()
     {
         // kiln.content's prepare lowers content/*.json's "gearRules" to a BalancingTable patch (gamedata_bootpatch.cpp gear_rule_docs):

@@ -46,6 +46,8 @@
     <ProjectReference Include="../services/Kiln.Content/Kiln.Content.csproj" />
     <!-- HarnessModValues: Kiln.ModValues' ledger on an in-memory store -->
     <ProjectReference Include="../services/Kiln.ModValues/Kiln.ModValues.csproj" />
+    <!-- The fake game side of villager combat (Fakes/VillagerCombat/, 0.2.0-dev.31.34): Kiln.Creatures' VillagerFights on it -->
+    <ProjectReference Include="../services/Kiln.Creatures/Kiln.Creatures.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Kiln.TestKit.Xunit: [KilnTest] methods as xunit tests (the extensibility package, not a runner). -->

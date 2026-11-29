@@ -85,10 +85,20 @@ internal sealed class VillagerFollows
         public bool Widened;             // Kiln's layer is on
         public bool NoWiden;             // the copy was refused: not asked again
         public Task? Moving;             // a catch-up in flight
+        public bool Looked;              // since 0.2.0-dev.31.33: the Follow's first look is over (Wake)
     }
 
     private readonly Dictionary<EntityId, Entry> _all = [];
     private readonly IVillagerGame _game;
+
+    /// <summary>Since 0.2.0-dev.31.33: a Follow ended (stopped, its villager or target gone, another world, a Stay in its
+    /// place): Kiln's hold on the villager goes (VillagerHolds.cs). Null in the tests.</summary>
+    internal Action<EntityId>? FollowEnded;
+
+    /// <summary>Since 0.2.0-dev.31.33: a follower's look before the walk (the villager, the target's position, whether it
+    /// is the Follow's first look); true when it sent the villager a GoTo of its own (a sleeper or a busy villager woken).
+    /// Null in the tests.</summary>
+    internal Func<Villager, WorldPosition, bool, bool>? Wake;
     private bool _warnedNoWiden;
     // the mods whose unload ends their follows and stays (Follow and Stay alike)
     private readonly HashSet<object> _owners = [];
@@ -115,6 +125,7 @@ internal sealed class VillagerFollows
         f.Distance = Math.Max(1, distance);
         f.CatchUp = catchUp;
         f.NextMs = 0;
+        f.Looked = false;
     }
 
     /// <summary>Holds the villager where he stands. False when he has no position, or already stays within reach of
@@ -133,6 +144,7 @@ internal sealed class VillagerFollows
             Watch(owner);
             return false;
         }
+        if (_all.TryGetValue(v.Entity, out var was) && was.Spot is null && was.Session == _game.Session) FollowEnded?.Invoke(v.Entity);
         var f = Take(v, owner);
         f.Target = EntityId.None;
         f.Spot = p;
@@ -179,6 +191,7 @@ internal sealed class VillagerFollows
     private void Forget(Entry f)
     {
         _all.Remove(f.V.Entity);
+        if (f.Spot is null) FollowEnded?.Invoke(f.V.Entity);
         if (f.Widened) _dropAll = true;
     }
 
@@ -193,6 +206,7 @@ internal sealed class VillagerFollows
             return;
         }
         _all.Remove(entity);
+        if (f.Spot is null) FollowEnded?.Invoke(entity);
         Release(f);
     }
 
@@ -230,6 +244,19 @@ internal sealed class VillagerFollows
         }
     }
 
+    /// <summary>Since 0.2.0-dev.31.33: a mod's <c>Villager.SetRanges</c> or <c>ResetRanges</c> changed the layers of this
+    /// villager's private copy, and the layer written last is the one the game reads. Kiln's widened leash goes back on top
+    /// (it is wider than any SetRanges: <c>Villager.MaxRange</c> is 256 m, Kiln widens in steps of LeashStep), so a mod's
+    /// smaller value written during a long Follow never brings the follower home; a leash Kiln has not widened is read
+    /// again and widened at once if the villager stands farther out than the new ranges reach.</summary>
+    internal void RangesChanged(EntityId entity)
+    {
+        if (!_all.TryGetValue(entity, out var f) || f.Session != _game.Session) return;
+        if (f.Widened && _game.Widen(f.V, f.Leash - 1)) return;
+        f.Leash = _game.LeashOf(f.V);
+        if (_game.TryGetPosition(f.V.Entity, out var me)) Reach(f, me);
+    }
+
     /// <summary>The owner (a mod) unloads: its follows and stays end.</summary>
     internal void Retire(object owner)
     {
@@ -265,6 +292,9 @@ internal sealed class VillagerFollows
                 if (Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Spot is null ? f.Target : EntityId.None)) != null) continue;
             }
             Reach(f, me);
+            var first = !f.Looked;
+            f.Looked = true;
+            if (f.Spot is null && Wake?.Invoke(f.V, to, first) == true) continue;  // asleep or busy: a GoTo at once
             if (d > f.Distance + 2) _game.GoTo(f.V, to);
         }
     }
@@ -302,7 +332,11 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
 
     // Kiln's own owner of the leash layer: a mod's Ai.Reset or CreatureRef.Reset never drops it, and it never drops a mod's.
-    private static readonly Creatures.OwnerKey Owner = Creatures.OwnerKey.Named("kiln.villagers:leash");
+    // Since 0.2.0-dev.31.33 Villager.HoldAt widens with an owner of its own ("kiln.villagers:hold", VillagerHolds.cs), so
+    // neither one's NarrowAll drops the other's layers.
+    private readonly Creatures.OwnerKey Owner;
+
+    internal GameVillagers(string owner = "kiln.villagers:leash") => Owner = Creatures.OwnerKey.Named(owner);
     private const string Npc = "ActiveNpcState", BedRadius = "searchTargetSetup.bedRadius", TargetRadius = "searchTargetSetup.targetRadius";
 
     public long NowMs => Clock.ElapsedMilliseconds;

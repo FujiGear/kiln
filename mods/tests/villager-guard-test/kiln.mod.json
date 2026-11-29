@@ -1,0 +1,11 @@
+{
+  "id": "villager-guard-test",
+  "name": "villager combat bodies and death guard lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "VillagerGuardTest.dll",
+  "side": "server",
+  "clients": "none",
+  "boot": true,
+  "description": "PASS/FAIL lines: a VillagerCombatBlock staged in OnBoot gives Base_NPC_Townfolk a combat body; kiln.combat's villager death guard drops hits on him while a civilian, clamps a lethal hit at 1 health and downs him (he is not deleted), drops his hits on the players' side, floors Combat.SetHealth at 1; kiln.npcai keeps the Vukah off a civilian; the downed policy stands him up at a quarter of his health. Server only, no player."
+}

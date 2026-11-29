@@ -39,10 +39,12 @@ available is generated from a boot's `capabilities.json`: [../status.generated.m
 | [net-steam-messages.md](net-steam-messages.md) | kiln.net / SteamMessages: Steam peer-to-peer messages on leased Steam channels, each lease its owner's (since 0.2.0-dev.30.3; C# mods opt in with `"steamMessages": true`) |
 | [npcs.md](npcs.md) | Friendly NPCs and quests in the game's own UI |
 | [npc-speech.md](npc-speech.md) | kiln.npcspeech / Kiln.Npcs: a mod's lines in the game's speech bubble over a friendly NPC (`Npcs.Say`, `Npcs.Speech` Suppress / Replace), host-decided, shown by Kiln clients (since 0.2.0-dev.31.16, mod API 0.2.23) |
+| [notices.md](notices.md) | Notices: short messages on a player's screen from the server, Kiln's toast (solo, co-op host and joined Kiln players; chat for the others; since 0.2.0-dev.31.33, mod API 0.2.30) |
 | [survivors.md](survivors.md) | kiln.survivors: recruit roster survivors, give their summon tool, summon them into a base, assign beds (since 0.2.0-dev.31) |
 | [pacing.md](pacing.md) | kiln.pacing: where the game waits, and its task pools |
 | [player-state.md](player-state.md) | Player state and actions |
 | [playeranim.md](playeranim.md) | kiln.playeranim / PlayerAnimStates: mods' states in the player's animation graph, merged at boot, the same on the server and every client |
+| [villager-moves.md](villager-moves.md) | villager combat's animation side: the player's combat machines merged into the villager graph (kiln.playeranim), the move sets per fight style (VillagerMoves) |
 | [players.md](players.md) | kiln.players: who is on the server |
 | [progression.md](progression.md) | kiln.progression: levels, experience, skill tree, skill points |
 | [quests.md](quests.md) | Kiln.Quests: the quest engine behind the game's own quest UI |
@@ -98,6 +100,7 @@ row above and grows its own page.
 | [client-game-input.md](client-game-input.md) | kiln.client.game_input / `GameInput` (Kiln.Client): the local player's game actions after the game resolved its input, pressed or released for one input step, repeated at an interval; menu, Kiln-UI and focus gates; stale presses cleared by Kiln (since mod API 0.2.28) |
 | [mod-values.md](mod-values.md) | `Kiln.ModValues` / kiln.mod-values: mods' own per-character counters, currencies and experience with levels; server ledger saved with the character, the owner's synced copy, carried progress |
 | [server-ui.md](server-ui.md) | `Kiln.ServerUi` / `kiln:server-ui` (Kiln.Blocks): windows a server mod offers its players, drawn in the Kiln menu's Server section; every message checked on the server, masked fields sealed with HPKE to the server's key, sensitive links to the client's (since mod API 0.2.30) |
+| [villager-combat.md](villager-combat.md) | `VillagerCombat` (Kiln.Creatures): a mod's orders to villagers with a combat body (escort, hold, watch, attack, stand), the two brains one at a time (kiln.routines' worker skip, kiln.creatures' enemy brain gate), downings and their events (since mod API 0.2.31) |
 | [routines.md](routines.md) | kiln.routines / `Routines`, `RoutineBlock` (Kiln.Blocks): villager day plans (windows of the game day with the game's own idle, roam, sit, inspect and sleep tasks), keep-awake, manual commands that suspend a plan until `Resume`, assignments saved with the world |
 
 ## Native rules

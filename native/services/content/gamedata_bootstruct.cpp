@@ -268,7 +268,295 @@ struct Copier {
     }
 };
 
+// ---- "$mergeColliders" (villager combat bodies, villagercombat.hpp) ----
+// The layout of keen::ecs::ColliderResourceComponent as the game's reflection names it: colliders (one entry per collider
+// mode of keen::ecs::ColliderModeSetup), each with its shapes (dataArray: variants deriving from keen::ecs::ColliderData,
+// whose flags.isA says what a shape is), its combined flags, physics setup, attachment slot and Jolt objects (each a group of
+// shapes by index). Every offset and size is read by name; a type or member that is not there, or not of the kind the
+// merge reads, refuses the merge instead of guessing.
+struct ColliderLayout {
+    const TType* comp = nullptr;
+    uint32_t colliders = 0;  // ColliderResourceComponent.colliders (BlobArray<ColliderResourceData>)
+    uint32_t entry_size = 0;
+    uint32_t data_array = 0, combined = 0, physics = 0, physics_size = 0, slot = 0, slot_size = 0, jolt = 0;
+    uint32_t jolt_size = 0, jolt_index = 0;  // JoltObjectSetup and its shapeIndexList (BlobArray<u8>)
+    uint32_t shape_flags = 0;                // ColliderData.flags
+    uint32_t is_a = 0, check = 0;            // ColliderFlagData.isA / .checkAgainst
+    uint32_t mask_size = 0;                  // bytes of one mask (1, 2 or 4)
+    Field mask;                              // the mask as a leaf (flag names parse through it)
+};
+
+bool member(const TType* t, const char* name, uint32_t* offset, const TType** type, std::string* err) {
+    const TField* f = t ? t->field(name) : nullptr;
+    const TType* ft = f && f->type() ? f->type()->resolved() : nullptr;
+    if (!f || !ft) return *err = (t ? t->name : std::string("a type")) + " has no member " + name + " on this game build", false;
+    *offset = f->offset;
+    if (type) *type = ft;
+    return true;
+}
+
+bool collider_layout(ColliderLayout* L, std::string* err) {
+    std::string why;
+    L->comp = component_type("ColliderResourceComponent", &why);
+    if (!L->comp) return *err = why, false;
+    const TType *list = nullptr, *entry = nullptr, *shapes = nullptr, *jolt = nullptr, *flags = nullptr, *mask = nullptr, *t = nullptr;
+    if (!member(L->comp, "colliders", &L->colliders, &list, err)) return false;
+    entry = list->kind == K_BLOBARRAY && list->inner() ? list->inner()->resolved() : nullptr;
+    if (!entry || entry->kind != K_STRUCT || !entry->size) return *err = "ColliderResourceComponent.colliders is not a list of structs on this game build", false;
+    L->entry_size = entry->size;
+    if (!member(entry, "dataArray", &L->data_array, &shapes, err) || !member(entry, "combinedFlags", &L->combined, &flags, err) ||
+        !member(entry, "physicsSetup", &L->physics, &t, err))
+        return false;
+    L->physics_size = t->size;
+    if (!member(entry, "attachmentSlot", &L->slot, &t, err)) return false;
+    L->slot_size = t->size;
+    if (!member(entry, "joltObjects", &L->jolt, &jolt, err)) return false;
+    const TType* var = shapes->kind == K_BLOBARRAY && shapes->inner() ? shapes->inner()->resolved() : nullptr;
+    if (!var || var->kind != K_BLOBVAR) return *err = "ColliderResourceData.dataArray is not a list of variants on this game build", false;
+    const TType* jo = jolt->kind == K_BLOBARRAY && jolt->inner() ? jolt->inner()->resolved() : nullptr;
+    if (!jo || jo->kind != K_STRUCT || !jo->size) return *err = "ColliderResourceData.joltObjects is not a list of structs on this game build", false;
+    L->jolt_size = jo->size;
+    if (!member(jo, "shapeIndexList", &L->jolt_index, &t, err)) return false;
+    const TType* ix = t->kind == K_BLOBARRAY && t->inner() ? t->inner()->resolved() : nullptr;
+    if (!ix || ix->size != 1) return *err = "JoltObjectSetup.shapeIndexList is not a list of bytes on this game build", false;
+    const TType* base = type_named("keen::ecs::ColliderData");
+    if (!base || !member(base->resolved(), "flags", &L->shape_flags, nullptr, err)) return *err = "this game build has no keen::ecs::ColliderData.flags", false;
+    if (!member(flags, "isA", &L->is_a, &mask, err) || !member(flags, "checkAgainst", &L->check, nullptr, err)) return false;
+    if (!leaf_of(mask, &L->mask) || (L->mask.bytes != 1 && L->mask.bytes != 2 && L->mask.bytes != 4))
+        return *err = "ColliderFlagData.isA is not a flag set of 1, 2 or 4 bytes on this game build", false;
+    L->mask_size = L->mask.bytes;
+    if (L->data_array + 8 > L->entry_size || L->jolt + 8 > L->entry_size || L->physics + L->physics_size > L->entry_size ||
+        L->slot + L->slot_size > L->entry_size || L->combined + std::max(L->is_a, L->check) + L->mask_size > L->entry_size ||
+        L->jolt_index + 8 > L->jolt_size)
+        return *err = "ColliderResourceData's members do not fit its size on this game build", false;
+    return true;
+}
+
+uint32_t mask_at(const uint8_t* p, uint32_t n) {
+    uint32_t v = 0;
+    std::memcpy(&v, p, n);
+    return v;
+}
+void mask_put(uint8_t* p, uint32_t n, uint32_t v) { std::memcpy(p, &v, n); }
+
+// A list {i32 rel, u32 count} at `at` of `b` (rel from `at`): where its elements are, -1 when empty. false: not readable.
+bool list_at(const uint8_t* b, size_t len, size_t at, size_t es, int64_t* data, uint32_t* count) {
+    if (at + 8 > len) return false;
+    int32_t rel = 0;
+    std::memcpy(&rel, b + at, 4);
+    std::memcpy(count, b + at + 4, 4);
+    if (!rel || !*count) return *data = -1, *count = 0, true;
+    *data = static_cast<int64_t>(at) + rel;
+    return *data >= 0 && *count <= 65536 && static_cast<uint64_t>(*data) + uint64_t{*count} * es <= len;
+}
+void list_put(std::vector<uint8_t>* b, size_t at, size_t data, uint32_t count) {
+    const int32_t rel = count ? static_cast<int32_t>(static_cast<int64_t>(data) - static_cast<int64_t>(at)) : 0;
+    std::memcpy(b->data() + at, &rel, 4);
+    std::memcpy(b->data() + at + 4, &count, 4);
+}
+// n zeroed bytes behind the copy (16-aligned), counted against the budget; *at: where they are.
+bool grow(std::vector<uint8_t>* b, size_t n, size_t* budget, size_t* at, std::string* err) {
+    const size_t start = align16(b->size()), end = align16(start + n);
+    if (end - b->size() > *budget) return *err = "the patched template would be over its size cap", false;
+    *budget -= end - b->size();
+    *at = start;
+    b->resize(end, 0);
+    return true;
+}
+
 }  // namespace
+
+bool boot_merge_colliders(const TType* type, const MergeSource& src, std::vector<uint8_t>* bytes, size_t* added, std::string* err,
+                          size_t max_bytes, size_t* skipped) {
+    *added = 0;
+    if (skipped) *skipped = 0;
+    const std::string label = "\"$mergeColliders\" from " + src.from;
+    if (!src.data) return *err = label + ": " + (src.why.empty() ? "MissingResource: this game build has no template " + src.from : src.why), false;
+    ColliderLayout L;
+    std::string why;
+    if (!collider_layout(&L, &why)) return *err = label + ": " + why, false;
+    // the flags whose shapes are added, as a mask of the game's collider flags
+    uint32_t want = 0;
+    {
+        uint8_t out[16] = {};
+        const uint8_t zero[16] = {};
+        bool reset = false;
+        gjson names = gjson::array();
+        for (const std::string& f : src.flags) names.push_back(f);
+        if (!parse_leaf(L.mask, names, zero, out, &reset, &why)) return *err = label + ": " + why, false;
+        want = mask_at(out, L.mask_size);
+        if (!want) return *err = label + ": no collider flag to merge", false;
+    }
+    size_t field_at = 0, src_field = 0;
+    std::vector<Var> vars, src_vars;
+    if (!read_components(type, *bytes, &field_at, &vars, &why)) return *err = label + ": " + why, false;
+    if (!read_components(type, src.data, src.len, &src_field, &src_vars, &why)) return *err = label + ": the template " + src.from + ": " + why, false;
+    auto find = [](const std::vector<Var>& v) { return std::find_if(v.begin(), v.end(), [](const Var& x) { return x.brief == "ColliderResourceComponent"; }); };
+    const auto mine = find(vars);
+    const auto theirs = find(src_vars);
+    if (mine == vars.end()) return *err = label + ": the template has no ColliderResourceComponent to add shapes to", false;
+    if (theirs == src_vars.end()) return *err = label + ": the template " + src.from + " has no ColliderResourceComponent", false;
+    if (mine->data < 0 || mine->size < L.comp->size || static_cast<uint64_t>(mine->data) + mine->size > bytes->size() || theirs->data < 0 ||
+        theirs->size < L.comp->size || static_cast<uint64_t>(theirs->data) + theirs->size > src.len)
+        return *err = label + ": a ColliderResourceComponent is not readable", false;
+    const size_t was = bytes->size();
+    size_t budget = max_bytes > was ? max_bytes - was : 0;
+    struct Undo {
+        std::vector<uint8_t>* b;
+        size_t n;
+        bool keep = false;
+        ~Undo() { if (!keep) b->resize(n); }
+    } undo{bytes, was};
+    int64_t dst_entries = 0, src_entries = 0;
+    uint32_t dst_n = 0, src_n = 0;
+    const size_t dst_list = static_cast<size_t>(mine->data) + L.colliders, src_list = static_cast<size_t>(theirs->data) + L.colliders;
+    if (!list_at(bytes->data(), bytes->size(), dst_list, L.entry_size, &dst_entries, &dst_n) ||
+        !list_at(src.data, src.len, src_list, L.entry_size, &src_entries, &src_n))
+        return *err = label + ": a collider list is not readable", false;
+    // an entry's old header array stays where it is (unused once replaced) and its shapes' data too: the copy only grows
+    const uint32_t n = std::min(dst_n, src_n);
+    size_t skipped_slots = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        const size_t D = static_cast<size_t>(dst_entries) + size_t{i} * L.entry_size;
+        const size_t S = static_cast<size_t>(src_entries) + size_t{i} * L.entry_size;
+        // the source entry's shapes with a wanted flag
+        int64_t s_shapes = 0, d_shapes = 0, s_jolt = 0, d_jolt = 0;
+        uint32_t s_count = 0, d_count = 0, s_jcount = 0, d_jcount = 0;
+        if (!list_at(src.data, src.len, S + L.data_array, 12, &s_shapes, &s_count) || !list_at(src.data, src.len, S + L.jolt, L.jolt_size, &s_jolt, &s_jcount) ||
+            !list_at(bytes->data(), bytes->size(), D + L.data_array, 12, &d_shapes, &d_count) ||
+            !list_at(bytes->data(), bytes->size(), D + L.jolt, L.jolt_size, &d_jolt, &d_jcount))
+            return *err = label + ": colliders[" + std::to_string(i) + "] is not readable", false;
+        struct Shape {
+            uint32_t hash = 0, size = 0;
+            int64_t data = -1;
+            uint32_t is_a = 0, check = 0;
+        };
+        auto shape_of = [&](const uint8_t* b, size_t len, int64_t headers, uint32_t k, Shape* s) {
+            const size_t h = static_cast<size_t>(headers) + size_t{k} * 12;
+            int32_t rel = 0;
+            std::memcpy(&s->hash, b + h, 4);
+            std::memcpy(&rel, b + h + 4, 4);
+            std::memcpy(&s->size, b + h + 8, 4);
+            s->data = static_cast<int64_t>(h) + 4 + rel;
+            const uint64_t need = uint64_t{L.shape_flags} + std::max(L.is_a, L.check) + L.mask_size;
+            if (!s->hash || s->data < 0 || s->size < need || static_cast<uint64_t>(s->data) + s->size > len) return false;
+            const TType* vt = type_hash(s->hash);
+            const TField* f = vt ? vt->resolved()->field("flags") : nullptr;
+            if (!vt || !f || f->offset != L.shape_flags) return false;  // not a shape deriving from ColliderData
+            s->is_a = mask_at(b + s->data + L.shape_flags + L.is_a, L.mask_size);
+            s->check = mask_at(b + s->data + L.shape_flags + L.check, L.mask_size);
+            return true;
+        };
+        std::vector<Shape> mine_shapes(d_count), picked;
+        std::vector<int> remap(s_count, -1);  // a source shape's index -> its index in the merged entry
+        for (uint32_t k = 0; k < d_count; ++k)
+            if (!shape_of(bytes->data(), bytes->size(), d_shapes, k, &mine_shapes[k]))
+                return *err = label + ": a shape of colliders[" + std::to_string(i) + "] is not a collider shape", false;
+        for (uint32_t k = 0; k < s_count; ++k) {
+            Shape s;
+            if (!shape_of(src.data, src.len, s_shapes, k, &s))
+                return *err = label + ": a shape of " + src.from + "'s colliders[" + std::to_string(i) + "] is not a collider shape", false;
+            if (!(s.is_a & want)) continue;
+            // already there (this merge made before, or the game's own): the same bytes are not added twice
+            int same = -1;
+            for (uint32_t m = 0; m < d_count && same < 0; ++m)
+                if (mine_shapes[m].hash == s.hash && mine_shapes[m].size == s.size &&
+                    std::memcmp(bytes->data() + mine_shapes[m].data, src.data + s.data, s.size) == 0)
+                    same = static_cast<int>(m);
+            if (same >= 0) {
+                remap[k] = same;
+                continue;
+            }
+            remap[k] = static_cast<int>(d_count + picked.size());
+            picked.push_back(s);
+        }
+        if (picked.empty()) continue;
+        uint32_t d_slot = 0, s_slot = 0;
+        std::memcpy(&d_slot, bytes->data() + D + L.slot, std::min<uint32_t>(L.slot_size, 4));
+        std::memcpy(&s_slot, src.data + S + L.slot, std::min<uint32_t>(L.slot_size, 4));
+        if (d_count && d_slot != s_slot) {  // shapes on another bone of this mode: not this entry's
+            ++skipped_slots;
+            continue;
+        }
+        if (d_count + picked.size() > 255) return *err = label + ": colliders[" + std::to_string(i) + "] would hold more than 255 shapes", false;
+        // the merged header array: his shapes (their data where it is), then the copies
+        size_t headers = 0;
+        if (!grow(bytes, (d_count + picked.size()) * 12, &budget, &headers, &why)) return *err = label + ": " + why, false;
+        for (uint32_t k = 0; k < d_count; ++k) {
+            const size_t h = headers + size_t{k} * 12;
+            const int32_t rel = static_cast<int32_t>(mine_shapes[k].data - static_cast<int64_t>(h + 4));
+            std::memcpy(bytes->data() + h, &mine_shapes[k].hash, 4);
+            std::memcpy(bytes->data() + h + 4, &rel, 4);
+            std::memcpy(bytes->data() + h + 8, &mine_shapes[k].size, 4);
+        }
+        uint32_t or_is_a = 0, or_check = 0;
+        for (size_t k = 0; k < picked.size(); ++k) {
+            const Shape& s = picked[k];
+            Copier cp{src.data, src.len, bytes, &why, &budget};
+            size_t at = 0;
+            if (!cp.place(s.data, s.size, &at, "a collider shape") || !cp.fix(type_hash(s.hash), s.data, at, at + s.size, 0))
+                return *err = label + ": " + why, false;
+            const size_t h = headers + (d_count + k) * 12;
+            const int32_t rel = static_cast<int32_t>(static_cast<int64_t>(at) - static_cast<int64_t>(h + 4));
+            std::memcpy(bytes->data() + h, &s.hash, 4);
+            std::memcpy(bytes->data() + h + 4, &rel, 4);
+            std::memcpy(bytes->data() + h + 8, &s.size, 4);
+            or_is_a |= s.is_a, or_check |= s.check;
+        }
+        // the Jolt objects: his (moved, their index lists where they are), then the source's whose shapes are all here
+        std::vector<std::pair<int64_t, std::vector<uint8_t>>> take;  // source object, its index list in the merged entry
+        for (uint32_t j = 0; j < s_jcount; ++j) {
+            const size_t J = static_cast<size_t>(s_jolt) + size_t{j} * L.jolt_size;
+            int64_t ix = 0;
+            uint32_t ic = 0;
+            if (!list_at(src.data, src.len, J + L.jolt_index, 1, &ix, &ic)) return *err = label + ": a Jolt object of " + src.from + " is not readable", false;
+            std::vector<uint8_t> mapped;
+            bool all = ic > 0, fresh = false;
+            for (uint32_t q = 0; q < ic && all; ++q) {
+                const uint8_t k = src.data[ix + q];
+                if (k >= s_count || remap[k] < 0) all = false;
+                else {
+                    mapped.push_back(static_cast<uint8_t>(remap[k]));
+                    fresh |= remap[k] >= static_cast<int>(d_count);
+                }
+            }
+            if (all && fresh) take.emplace_back(static_cast<int64_t>(J), std::move(mapped));
+        }
+        size_t objects = 0;
+        const uint32_t jtotal = d_jcount + static_cast<uint32_t>(take.size());
+        if (jtotal && !grow(bytes, size_t{jtotal} * L.jolt_size, &budget, &objects, &why)) return *err = label + ": " + why, false;
+        for (uint32_t j = 0; j < d_jcount; ++j) {
+            const size_t from = static_cast<size_t>(d_jolt) + size_t{j} * L.jolt_size, to = objects + size_t{j} * L.jolt_size;
+            std::memcpy(bytes->data() + to, bytes->data() + from, L.jolt_size);
+            int64_t ix = 0;
+            uint32_t ic = 0;
+            if (!list_at(bytes->data(), bytes->size(), from + L.jolt_index, 1, &ix, &ic)) return *err = label + ": a Jolt object is not readable", false;
+            list_put(bytes, to + L.jolt_index, ic ? static_cast<size_t>(ix) : 0, ic);
+        }
+        for (size_t j = 0; j < take.size(); ++j) {
+            const size_t to = objects + (d_jcount + j) * L.jolt_size;
+            std::memcpy(bytes->data() + to, src.data + take[j].first, L.jolt_size);
+            size_t list = 0;
+            if (!grow(bytes, take[j].second.size(), &budget, &list, &why)) return *err = label + ": " + why, false;
+            std::memcpy(bytes->data() + list, take[j].second.data(), take[j].second.size());
+            list_put(bytes, to + L.jolt_index, list, static_cast<uint32_t>(take[j].second.size()));
+        }
+        // the entry: its lists, its combined flags; an entry that had no shape takes the source's physics and bone
+        list_put(bytes, D + L.data_array, headers, d_count + static_cast<uint32_t>(picked.size()));
+        list_put(bytes, D + L.jolt, jtotal ? objects : 0, jtotal);
+        uint8_t* cf = bytes->data() + D + L.combined;
+        mask_put(cf + L.is_a, L.mask_size, mask_at(cf + L.is_a, L.mask_size) | or_is_a);
+        mask_put(cf + L.check, L.mask_size, mask_at(cf + L.check, L.mask_size) | or_check);
+        if (!d_count) {
+            std::memcpy(bytes->data() + D + L.physics, src.data + S + L.physics, L.physics_size);
+            std::memcpy(bytes->data() + D + L.slot, src.data + S + L.slot, L.slot_size);
+        }
+        *added += picked.size();
+    }
+    if (skipped) *skipped = skipped_slots;
+    undo.keep = true;
+    return true;
+}
 
 bool boot_remove_components(const TType* type, const std::vector<std::string>& names, std::vector<uint8_t>* bytes, size_t* removed,
                             std::string* err) {

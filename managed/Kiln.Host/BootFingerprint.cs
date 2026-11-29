@@ -73,11 +73,38 @@ internal static class BootFingerprint
 
     /// <summary>The fingerprint of mod <paramref name="modId"/> (folder <paramref name="directory"/>) over the envelope's
     /// <paramref name="collectors"/> (collector -> [{owner, key, document}]) and its blocks files' resource patches: lower-case SHA-256 hex.</summary>
-    internal static string Of(string modId, string directory, JsonObject collectors)
+    internal static string Of(string modId, string directory, JsonObject collectors, string? bodies = null)
     {
-        var text = CanonicalText(Entries(modId, directory, collectors), Roots(directory));
+        var entries = Entries(modId, directory, collectors);
+        // villager combat bodies (since 0.2.0-dev.31.34): what kiln.content made of them in this process counts too, for a mod with a
+        // villagerCombat block: a process whose villager death guard was off made none (fail closed) from the same block, and its
+        // villagers' templates differ from those of a process that made them
+        if (bodies != null && entries.Any(e => e.Collector == "patches" && e.Key.StartsWith(VillagerCombatPrefix, StringComparison.Ordinal)))
+            entries.Add(("outcome", VillagerBodyRow, JsonValue.Create(bodies)));
+        var text = CanonicalText(entries, Roots(directory));
         LabDump(modId, text);
         return Sha(text);
+    }
+
+    /// <summary>kiln.content's row of this start's villager combat bodies, and their documents' key prefix.</summary>
+    internal const string VillagerBodyRow = "villagers.combat.body", VillagerCombatPrefix = "villagerCombat@";
+
+    /// <summary>This process's villager combat bodies as <see cref="Of"/> counts them; null without the row (no block in this start).</summary>
+    internal static string? VillagerBodies()
+    {
+        var row = Capabilities.Get(VillagerBodyRow);
+        return row.Reason == CapabilityReason.Unknown ? null : BodyOutcome(row.State == CapabilityState.Available, row.ReasonText);
+    }
+
+    /// <summary>The row as it is hashed: "made" and the villager ids, sorted (mods are read in folder order, which can differ between
+    /// machines), or "none" whatever the reason (a reason differs per process and changes nothing in the game's data).</summary>
+    internal static string BodyOutcome(bool made, string? text)
+    {
+        if (!made) return "none";
+        var t = text ?? "";
+        var at = t.IndexOf(": ", StringComparison.Ordinal);
+        var ids = (at < 0 ? t : t[(at + 2)..]).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return "made " + string.Join(",", ids.Order(StringComparer.Ordinal));
     }
 
     /// <summary>Labs only: while <c>kiln/control/boot-fingerprint.dump</c> exists, each fingerprint's hashed text is written to
@@ -177,7 +204,7 @@ internal static class BootFingerprint
     }
 
     /// <summary>The "resourcePatches" and "baseRules" sections of the mod's blocks/*.json (files by name, ordinal), as kiln.content reads them
-    /// (a base rule keyed "baseRules@&lt;name&gt;"): a file that does not name a section, or is not JSON with comments and trailing commas, gives none. Then the "gearRules" of its data packs
+    /// (a base rule keyed "baseRules@&lt;name&gt;", a villager combat block "villagerCombat@&lt;name&gt;"): a file that does not name a section, or is not JSON with comments and trailing commas, gives none. Then the "gearRules" of its data packs
     /// (content/*.json, any case of .json, comments but no trailing commas), one entry "gearRules@&lt;file&gt;" each: kiln.content lowers
     /// them to a BalancingTable patch at the boot (gamedata_bootpatch.cpp gear_rule_docs); the section as written is what is hashed.</summary>
     internal static List<(string Key, JsonNode? Document)> FilePatches(string directory)
@@ -189,12 +216,16 @@ internal static class BootFingerprint
         {
             try
             {
-                if (!text.Contains("resourcePatches", StringComparison.Ordinal) && !text.Contains("baseRules", StringComparison.Ordinal)) continue;
+                if (!text.Contains("resourcePatches", StringComparison.Ordinal) && !text.Contains("baseRules", StringComparison.Ordinal) &&
+                    !text.Contains("villagerCombat", StringComparison.Ordinal)) continue;
                 using var parsed = JsonDocument.Parse(text, relaxed);
                 if (LastValues(parsed.RootElement) is not JsonObject root) continue;
                 // base rules (since 0.2.0-dev.31): keyed "baseRules@<name>", as kiln.content keys them and a staged rule
                 if (root["baseRules"] is JsonObject rules)
                     foreach (var (key, doc) in rules.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add(("baseRules@" + key, doc));
+                // villager combat bodies (since 0.2.0-dev.31.34): keyed "villagerCombat@<name>"; a client without the same bodies is told apart
+                if (root["villagerCombat"] is JsonObject bodies)
+                    foreach (var (key, doc) in bodies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add(("villagerCombat@" + key, doc));
                 if (root["resourcePatches"] is not JsonObject section) continue;
                 foreach (var (key, doc) in section.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((key, doc));
             }

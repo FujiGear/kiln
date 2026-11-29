@@ -46,3 +46,8 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined \
 g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread \
     -I"$here/../../../core/abi" "$here/hostility_test.cpp" -o "$out/hostility-test-tsan"
 "$out/hostility-test-tsan"
+# the villager guard (since 0.2.0-dev.31.34): hits on and by villagers with a combat body, the clamp, records, floors; ASan/UBSan, then TSan
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined "$here/guard_test.cpp" -o "$out/guard-test"
+"$out/guard-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=thread "$here/guard_test.cpp" -o "$out/guard-test-tsan"
+"$out/guard-test-tsan"

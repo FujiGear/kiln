@@ -27,15 +27,30 @@ echo "PASS kiln_playeranim.h compiles as C11"
 rm -rf "$out/cases"
 python3 -I "$here/gen_cases.py" --out "$out/cases" ${graph:+--graph "$graph"} ${game:+--game "$game"}
 
-src=("$here/test_playeranim.cpp" "$here/../typedb.cpp" "$here/../blob.cpp" "$here/../states.cpp" "$here/../merge.cpp")
+# The villager merge (villager.cpp) against villagergraph.py: the synthetic cases, and the game's two graphs when KILN_VILLAGER_GRAPH and
+# KILN_PLAYER_GRAPH name them (game data, read by path; the bundled layouts decode them).
+vgraph=${KILN_VILLAGER_GRAPH-}
+if [[ -z $vgraph || -z $graph ]]; then
+  printf '%s\n' 'SKIP villager real-graph case: KILN_VILLAGER_GRAPH or KILN_PLAYER_GRAPH is unset'
+fi
+rm -rf "$out/villager-cases"
+python3 -I "$here/gen_villager_cases.py" --out "$out/villager-cases" ${vgraph:+${graph:+--villager "$vgraph" --player "$graph"}}
+
+src=("$here/test_playeranim.cpp" "$here/../typedb.cpp" "$here/../blob.cpp" "$here/../states.cpp" "$here/../merge.cpp" "$here/../villager.cpp")
 inc=(-I"$here/.." -I"$here/../../../third_party")
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" "${src[@]}" -o "$out/test_playeranim"
 "$out/test_playeranim" "$out/cases" ${exe:+"$exe"}
 
-# The service lifecycle with an assets table that calls ready synchronously. A lock regression fails within 5 seconds.
+# the villager merge's cases (above), byte for byte
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" "$here/test_villager.cpp" "${src[@]:1}" \
+  -o "$out/test_villager"
+"$out/test_villager" "$out/villager-cases"
+
+# The service lifecycle with an assets table that calls ready synchronously (a lock regression fails within the timeout), and the
+# villager merge's lifecycle on the synthetic graphs.
 g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" -I"$here/platform" -I"$here/../../../core/abi" \
   "$here/test_service.cpp" "${src[@]:1}" -o "$out/test_service"
-timeout 5 "$out/test_service" "$out/service-fixtures"
+timeout 20 "$out/test_service" "$out/service-fixtures" "$out/villager-cases" "$here/../../../../tools/animcook/types/anim-types.json"
 
 # Corrupt reflected typedef chains fail closed, including through the merge. Never let a regression hang the runner.
 g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" "$here/test_typedef.cpp" "${src[@]:1}" -o "$out/test_typedef"

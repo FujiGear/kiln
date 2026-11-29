@@ -522,8 +522,10 @@ component(s) marked`. That the client then shows the change is on the client che
 ai_fields`, `release_owner`, `set_listener` (one listener, events in Pre, returns the kinds it wants; polled every 10 steps),
 `command` (`KILN_CREATURE_CMD_*`), `set_ready`, `arsenal_of`; appended, check `header.size`: `arsenal_define/remove/info/refresh/selftest`,
 `rules_drain`, `rules_condition_set/clear/stats`, `rules_pump`, `rules_phase_set/get`, `rules_status`, `rules_job_handler`, `attack_override`, `attack_pick_arsenal`,
-`ai_switch`, `ai_switch_get`, `target_prefer`. Game-state functions return `KILN_ERR_WRONG_THREAD` off the
-tick thread. Native plugins: `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
+`ai_switch`, `ai_switch_get`, `target_prefer`; since 0.2.0-dev.31.34 `villager_brain` and `villager_brains_status` (the
+enemy brain gate of villagers with a combat body: off from his first step unless an owner turned it on; a Before stage on
+the game's enemy01 program, [villager-combat.md](villager-combat.md#the-two-brains)). Game-state functions return
+`KILN_ERR_WRONG_THREAD` off the tick thread. Native plugins: `api->service({"kiln.creatures", 14}, 1)` in `on_ready`.
 
 ## Cost
 

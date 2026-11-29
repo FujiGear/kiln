@@ -70,7 +70,28 @@
  * Post the assignment becomes "ManualSuspended" at a new revision (event reason "ManualSuspended"). The game decides
  * for it until the owner's resume. A command the game ignores suspends nothing.
  *
- * Threads: assign, remove, resume, inspect, subscribe_events and unsubscribe_events on the tick thread
+ * Holds (since 0.2.0-dev.31.33; Kiln.Creatures: Villager.Follow and Villager.GoTo with a hold). While Kiln holds a
+ * villager (hold, until release), from the next Pre: at every decision it stands (the game's own Idle, through the
+ * game's setters; no roam around home, no seat, no workbench, no socializing chosen, no sleep check), and every SleepCheck
+ * outside a decision answers no through the keep-awake prefix (also before its first decision: it may still walk the GoTo
+ * that brought it, at night too). Commands it takes are the game's (Kiln's own GoTo among them) and suspend nothing. A
+ * routine on a held villager is suspended as by a manual command (event reason "ManualSuspended", lastReason
+ * "ManualCommand") and stays so after the release until its owner's resume. What a hold leaves to the game: water, the
+ * build cursor, a player's dialogue, a socializing NPC's call while it stands (the game's interrupt pass), and the game's
+ * way home beyond the template's max(target radius, bed radius) + 1 m from home (it teleports the villager home and
+ * roams: S 0x1fe7c3). A hold makes no event and no completion; a revoked owner's holds go at the next Pre, and a world
+ * that stops forgets every hold. At most KILN_ROUTINES_MAX_HOLDS villagers are held at a time.
+ *
+ * A hold that skips the worker (since 0.2.0-dev.31.34; Kiln.Creatures' villager combat: a villager with a combat body
+ * who fights). With KILN_ROUTINES_HOLD_SKIP_WORKER the game's villager worker does not run for the held villager at
+ * all, from the next Pre: no command is taken (a Reset or GoTo sent meanwhile is never his; his home stays), no interrupt
+ * pass, no state machine, no way home. His DynamicActiveNpcState, NpcCommon and saved home stay as they were; another
+ * brain moves him (his enemy brain, through kiln.creatures' villager brain switch). Holding a held villager again sets
+ * the hold's flags: without the flag his worker runs again and the hold's plan decides (a Follow's hold that outlives
+ * the fight). A release ends both. hold_flags says which flags this kiln.routines takes. A villager seen in another
+ * world's copy, or at another address than this step's Pre saw, runs the game's worker as before.
+ *
+ * Threads: assign, remove, resume, inspect, subscribe_events, unsubscribe_events, hold and release on the tick thread
  * (KILN_ERR_WRONG_THREAD otherwise); revoke_owner on any thread (it takes effect at the next Pre).
  * The table grows at its end only; check header.size before a member added later.
  */
@@ -88,6 +109,10 @@ extern "C" {
 #define KILN_ROUTINES_MAX_WINDOWS 64u
 #define KILN_ROUTINES_MAX_QUEUED 256u
 #define KILN_ROUTINES_MAX_PLAN_BYTES 16384u
+#define KILN_ROUTINES_MAX_HOLDS 4096u /* since 0.2.0-dev.31.33 */
+
+/* hold flags (since 0.2.0-dev.31.34; hold_flags says which this kiln.routines takes) */
+#define KILN_ROUTINES_HOLD_SKIP_WORKER 1u /* the game's villager worker does not run for him (see "A hold that skips") */
 
 /* KilnRoutineResult.reason_code */
 enum {
@@ -156,6 +181,24 @@ typedef struct KilnRoutinesApi {
     /* Framework only: `owner` is the owner mod `mod_id`'s calls come with (see Owners above). Tick thread;
      * KILN_ERR_INVALID_ARGUMENT for owner 0 or an empty or over-long mod id. */
     KilnResult(KILN_CALL* claim_mod)(KilnOwner owner, KilnStr mod_id);
+
+    /* ---- since 0.2.0-dev.31.33: holds (see Holds above). A reader checks header.size before these. ---- */
+
+    /* Holds the villager from the next Pre; holding one that is held already keeps the one hold (the owner becomes
+     * `owner`, the flags become `flags`). flags: 0, or KILN_ROUTINES_HOLD_SKIP_WORKER (since 0.2.0-dev.31.34; an older
+     * kiln.routines refuses it). KILN_ERR_INVALID_ARGUMENT: owner or npc_id 0, a flag this one does not take;
+     * KILN_ERR_BUFFER_TOO_SMALL: KILN_ROUTINES_MAX_HOLDS villagers are held; KILN_ERR_UNAVAILABLE: routines.decisions
+     * is off or held, or no server world runs. */
+    KilnResult(KILN_CALL* hold)(KilnOwner owner, uint32_t npc_id, uint32_t flags);
+    /* Ends the hold from the next Pre: the game decides for the villager again (or its routine, unless it is
+     * suspended). KILN_ERR_NOT_FOUND: not held. Any owner may release. */
+    KilnResult(KILN_CALL* release)(KilnOwner owner, uint32_t npc_id);
+
+    /* ---- since 0.2.0-dev.31.34. A reader checks header.size before this. ---- */
+
+    /* The hold flags this kiln.routines takes (KILN_ROUTINES_HOLD_SKIP_WORKER); 0 while routines.decisions is off. Any
+     * thread. */
+    uint32_t(KILN_CALL* hold_flags)(void);
 } KilnRoutinesApi;
 
 #if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
@@ -164,7 +207,9 @@ static_assert(offsetof(KilnRoutinesApi, assign) == sizeof(KilnServiceHeader), "k
 static_assert(offsetof(KilnRoutinesApi, unsubscribe_events) == sizeof(KilnServiceHeader) + 6 * sizeof(void*), "kiln.routines");
 static_assert(offsetof(KilnRoutinesApi, restore) == sizeof(KilnServiceHeader) + 7 * sizeof(void*), "kiln.routines framework members");
 static_assert(offsetof(KilnRoutinesApi, claim_mod) == sizeof(KilnServiceHeader) + 9 * sizeof(void*), "kiln.routines framework members");
-static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 10 * sizeof(void*), "kiln.routines");
+static_assert(offsetof(KilnRoutinesApi, hold) == sizeof(KilnServiceHeader) + 10 * sizeof(void*), "kiln.routines holds (0.2.0-dev.31.33)");
+static_assert(offsetof(KilnRoutinesApi, hold_flags) == sizeof(KilnServiceHeader) + 12 * sizeof(void*), "kiln.routines (0.2.0-dev.31.34)");
+static_assert(sizeof(KilnRoutinesApi) == sizeof(KilnServiceHeader) + 13 * sizeof(void*), "kiln.routines");
 #endif
 
 #ifdef __cplusplus

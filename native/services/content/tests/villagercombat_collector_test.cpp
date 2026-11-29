@@ -1,0 +1,238 @@
+// SPDX-License-Identifier: MIT
+// Villager combat bodies in the real resource-patch collector of gamedata_bootpatch.cpp (prepare), with fake boot and
+// caps tables: the blocks become one resource patch per villager template only while kiln.combat's villager death guard
+// row is on (fail closed), a bad block refuses its mod, "$mergeColliders" is an expansion's own edit. No game or Wine.
+#include "../gamedata_bootpatch.cpp"
+#include <cstdio>
+#include <stdexcept>
+#include <unistd.h>
+namespace kc {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 7;
+void logf(int, const char*, ...) {}
+std::vector<std::filesystem::path> g_mod_dirs;
+std::vector<std::filesystem::path> mod_folder_list() { return g_mod_dirs; }
+// GUIDs: the text's FNV-1a in the first four bytes, so different GUIDs are different resources
+uint32_t fnv1a(const void* p, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
+    return h;
+}
+std::map<std::string, std::string> g_guid_text;
+bool guid_parse(const std::string& s, uint8_t out[16]) {
+    if (s.size() != 36) return false;
+    std::memset(out, 0, 16);
+    const uint32_t h = fnv1a(s.data(), s.size());
+    std::memcpy(out, &h, 4);
+    g_guid_text[std::string(reinterpret_cast<const char*>(out), 16)] = s;
+    return true;
+}
+std::string guid_text(const uint8_t* g) {
+    auto it = g_guid_text.find(std::string(reinterpret_cast<const char*>(g), 16));
+    return it == g_guid_text.end() ? "?" : it->second;
+}
+namespace gd {
+const TType* TType::resolved() const { return this; }
+const TType* TType::inner() const { return nullptr; }
+const TField* TType::field(const std::string&) const { return nullptr; }
+const TType* TField::type() const { return nullptr; }
+const TType* type_named(const std::string&) { return nullptr; }  // no keen::ItemInfo: types are checked when the patches are written
+bool leaf_of(const TType*, Field*) { return false; }
+gjson leaf_json(const Field&, const uint8_t*, bool) { return nullptr; }
+bool resolve(Root, Node, const std::string&, std::vector<Resolved>*, std::string* err, bool*) { return *err = "no types here", false; }
+bool parse_leaf(const Field&, const gjson&, const uint8_t*, uint8_t*, bool*, std::string* err) { return *err = "no types here", false; }
+bool boot_remove_components(const TType*, const std::vector<std::string>&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }
+bool boot_add_components(const TType*, const std::vector<std::string>&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }
+bool boot_copy_components(const TType*, const std::vector<CopySource>&, std::vector<uint8_t>*, size_t* n, std::string*, size_t) { return *n = 0, true; }
+bool boot_merge_colliders(const TType*, const MergeSource&, std::vector<uint8_t>*, size_t* n, std::string*, size_t, size_t*) { return *n = 0, true; }
+bool boot_clear(Root, const TType*, const std::string&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }
+bool boot_replace(Root, const TType*, const std::string&, const std::vector<gjson>&, std::vector<uint8_t>*, size_t* n, std::string*) { return *n = 0, true; }
+bool boot_append(Root, const TType*, const std::string&, const std::vector<gjson>&, bool, std::vector<uint8_t>*, size_t* n, std::string*, size_t*) {
+    return *n = 0, true;
+}
+}  // namespace gd
+}  // namespace kc
+
+namespace {
+using namespace kc;
+using nlohmann::json;
+int checks = 0;
+KilnBootApiV1 boot{};
+KilnAssetsApi asset{};
+KilnCapsApi caps{};
+KilnApi api{};
+KilnBootIssueV1 issue{};
+bool g_guard_up = true;
+std::string guard_text;
+std::map<std::string, std::pair<uint32_t, std::string>> rows;  // reported: name -> state, text
+void check(bool ok, const std::string& why) {
+    if (!ok) throw std::runtime_error(why + " [" + issue.mod_id + "/" + issue.kind + "/" + issue.key + ": " + issue.reason + "]");
+    ++checks;
+}
+std::string str(KilnStr s) { return std::string(s.ptr, s.len); }
+bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+const void* KILN_CALL service(KilnStr name, uint32_t) {
+    if (str(name) == KILN_BOOT_SERVICE) return &boot;
+    if (str(name) == KILN_ASSETS_SERVICE) return &asset;
+    if (str(name) == KILN_CAPS_SERVICE) return &caps;
+    return nullptr;
+}
+json envelope(std::initializer_list<std::tuple<const char*, std::string, json>> docs) {
+    json list = json::array(), owners = json::array();
+    std::set<std::string> seen;
+    for (const auto& [owner, key, doc] : docs) {
+        list.push_back({{"owner", owner}, {"key", key}, {"document", doc}});
+        if (seen.insert(owner).second) owners.push_back({{"id", owner}});
+    }
+    return {{"owners", owners}, {"collectors", {{"patches", list}}}};
+}
+// prepare; the plan (or null) and whether it was accepted
+const BootPlan* plan_of = nullptr;
+bool prepared(const json& ir) {
+    const std::string text = ir.dump();
+    KilnBootPrepareInputV1 in{sizeof(in), 1, 1, {text.data(), text.size()}};
+    KilnBootPreparedV1 out{};
+    out.size = sizeof(out);
+    issue = {};
+    issue.size = sizeof(issue);
+    rows.clear();
+    check(prepare_boot(nullptr, &in, &out, &issue) == KILN_OK, "collector result");
+    static std::unique_ptr<const BootPlan, void (*)(const BootPlan*)> keep(nullptr, [](const BootPlan* p) { delete p; });
+    keep.reset(out.ok ? static_cast<const BootPlan*>(out.plan) : nullptr);
+    plan_of = keep.get();
+    return out.ok;
+}
+
+constexpr char kGunther[] = "game:townsfolk_male_villager_01_gunthergaleforth";
+constexpr char kGuntherGuid[] = "f3cc3b73-23b6-46a9-85bc-cabdfe509174";
+constexpr char kHannah[] = "game:townsfolk_female_villager_01_hannahreed";
+constexpr char kHannahGuid[] = "ac5e08e0-0bdb-4300-b7db-dad887c7f4c5";
+
+const ResPatch* patch_of(const char* guid) {
+    for (const ResPatch& rp : plan_of->resources)
+        if (rp.guid == guid) return &rp;
+    return nullptr;
+}
+
+void with_guard() {
+    g_guard_up = true;
+    check(prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {kGunther, kHannah}}, {"styles", {"swordAndShield"}}}}})),
+          "a block with the guard on");
+    const ResPatch* g = patch_of(kGuntherGuid);
+    const ResPatch* h = patch_of(kHannahGuid);
+    check(g && h && plan_of->resources.size() == 2, "one patch per villager template");
+    check(g->tmpl && g->docs.size() == 1 && g->docs[0].mod == "living-legends" && g->docs[0].key == "villagerCombat@sidekicks/townsfolk_male_villager_01_gunthergaleforth",
+          "owned by the mod, keyed by the block and the villager");
+    std::string ops;
+    size_t copied = 0;
+    for (const StructOp& o : g->docs[0].ops) {
+        ops += o.op;
+        if (o.op == 'c') copied = o.names.size();
+        if (o.op == 'm') check(o.names.size() == 1 && o.names[0] == "ColliderResourceComponent" && o.values.size() == 3, "the collider merge's op");
+    }
+    check(ops == "cm", "the copies and the collider merge (no adds or removes): " + ops);
+    check(copied == 21, "20 brain components and the player's hit reactions copied");
+    bool features = false, never_destroyed = false;
+    for (const Set& s : g->docs[0].sets) {
+        features |= s.path == "Enemy01BehaviorState.enabledFeatures";
+        never_destroyed |= s.path == "Enemy01BehaviorState.deathSetup.destroyAfterDeathSequenceDuration" && s.value == false;
+    }
+    check(features && never_destroyed, "the brain's switches are set");
+    check(rows.count(villagercombat::kBodyRow) && rows[villagercombat::kBodyRow].first == KILN_CAP_AVAILABLE &&
+              has(rows[villagercombat::kBodyRow].second, "2 villager template(s)"),
+          "villagers.combat.body says which templates got a body");
+    // two mods, the same villager, the same brain: one patch, the first mod's
+    check(prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {kGunther}}}},
+                             {"other", "villagerCombat@guards", {{"villagers", {kGunther}}, {"styles", {"hammer"}}}}})),
+          "two blocks on one villager");
+    check(plan_of->resources.size() == 1 && patch_of(kGuntherGuid)->docs.size() == 1 && patch_of(kGuntherGuid)->docs[0].mod == "living-legends",
+          "his template gets one patch (the collider merge is made once)");
+    // a second brain refuses the later mod
+    check(!prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {kGunther}}}},
+                              {"other", "villagerCombat@brutes", {{"villagers", {kGunther}}, {"brain", "vukah"}}}})) &&
+              std::string(issue.mod_id) == "other" && std::string(issue.kind) == "villagerCombat" && std::string(issue.key) == "brutes" &&
+              has(issue.reason, "living-legends"),
+          "a second brain for one villager refuses the later mod");
+    // a bad block refuses its mod, naming the block
+    check(!prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {"game:npc_workshop_blacksmith01"}}}}})) &&
+              std::string(issue.mod_id) == "living-legends" && std::string(issue.key) == "sidekicks" && has(issue.reason, "skeleton of their own"),
+          "a crafter refuses the mod");
+    // "$mergeColliders" is not a mod's own key
+    check(!prepared(envelope({{"sneaky", "colliders", {{"resource", kGuntherGuid}, {"type", "keen::ecs::TemplateResource"}, {"set", {{"Faction.faction", "Player"}}},
+                                                       {"$mergeColliders", {{"from", "c3db66d6-89a5-4a6c-a8e3-d9a1f6009812"}, {"isA", {"Combat"}}}}}}})) &&
+              std::string(issue.mod_id) == "sneaky" && has(issue.reason, "unknown member \"$mergeColliders\""),
+          "a resource patch of a mod cannot merge colliders");
+    // a mod that removes his colliders conflicts with the body (the later mod is refused)
+    check(!prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {kGunther}}}},
+                              {"other", "bare", {{"resource", kGuntherGuid}, {"type", "keen::ecs::TemplateResource"}, {"removeComponents", {"ColliderResourceComponent"}}}}})),
+          "a removal of the colliders a body adds to conflicts");
+}
+
+void without_guard() {
+    g_guard_up = false;
+    guard_text = "the hit detour did not resolve";
+    check(prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {kGunther}}}}})), "the start goes on without the guard");
+    check(plan_of->resources.empty(), "fail closed: no villager gets a combat body");
+    check(rows.count(villagercombat::kBodyRow) && rows[villagercombat::kBodyRow].first == KILN_CAP_UNAVAILABLE &&
+              has(rows[villagercombat::kBodyRow].second, "the hit detour did not resolve"),
+          "villagers.combat.body says why");
+    // the mod's own resource patches still apply
+    check(prepared(envelope({{"living-legends", "villagerCombat@sidekicks", {{"villagers", {kGunther}}}},
+                             {"living-legends", "other", {{"resource", kHannahGuid}, {"type", "keen::ecs::TemplateResource"}, {"set", {{"Faction.faction", "Player"}}}}}})) &&
+              plan_of->resources.size() == 1 && plan_of->resources[0].guid == kHannahGuid,
+          "only the bodies are left out");
+    g_guard_up = true;
+}
+
+// A blocks file's "villagerCombat" section: read as a staged block is; a name both have stays the file's.
+void block_files() {
+    namespace fs = std::filesystem;
+    const char* base = std::getenv("KILN_OUT");
+    const fs::path root = fs::path(base ? base : fs::temp_directory_path().string()) / "content-tests" / ("vc-mods-" + std::to_string(::getpid()));
+    fs::remove_all(root);
+    fs::create_directories(root / "legends" / "blocks");
+    auto put = [](const fs::path& p, const std::string& s) { std::ofstream(p, std::ios::binary) << s; };
+    put(root / "legends" / "kiln.mod.json", R"({"id": "legends", "boot": true})");
+    put(root / "legends" / "blocks" / "combat.json",
+        std::string("{ // a comment\n \"format\": 1, \"villagerCombat\": {\"sidekicks\": {\"villagers\": [\"") + kHannah + "\"],},},}");
+    g_mod_dirs = {root / "legends"};
+    std::vector<kiln::boot::Doc> rules, bodies;
+    auto patches = file_docs(nullptr, &rules, &bodies);
+    check(patches.empty() && rules.empty() && bodies.size() == 1 && bodies[0].owner == "legends" && bodies[0].key == "villagerCombat@sidekicks",
+          "the file's block, keyed as a staged one");
+    check(prepared(envelope({{"legends", "villagerCombat@sidekicks", {{"villagers", {kGunther}}}}})) && plan_of->resources.size() == 1 &&
+              plan_of->resources[0].guid == kHannahGuid,
+          "the file's block wins over the staged one of the same name");
+    g_mod_dirs.clear();
+    fs::remove_all(root);
+}
+}  // namespace
+
+int main() {
+    try {
+        boot.header.size = sizeof(boot);
+        asset.header.size = sizeof(asset);
+        asset.when_resources_ready = [](void(KILN_CALL*)(void*), void*) -> KilnResult { return KILN_OK; };
+        asset.resource_data = [](const KilnAssetKey*, const void**, size_t*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
+        asset.resource_put = [](KilnOwner, const KilnAssetKey*, const void*, size_t, uint32_t) -> KilnResult { return KILN_OK; };
+        caps.report = [](KilnOwner, KilnStr name, uint32_t state, uint32_t, KilnStr text) -> KilnResult {
+            rows[str(name)] = {state, str(text)};
+            return KILN_OK;
+        };
+        caps.find = [](KilnStr name, KilnCapRow* out) -> KilnResult {
+            if (str(name) != villagercombat::kGuardRow) return KILN_ERR_NOT_FOUND;
+            out->state = g_guard_up ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE;
+            out->text = KilnStr{guard_text.data(), guard_text.size()};
+            return KILN_OK;
+        };
+        api.service = &service;
+        g_api = &api;
+        with_guard();
+        without_guard();
+        block_files();
+    } catch (const std::exception& e) {
+        std::printf("villagercombat-collector-test: FAIL %s (after %d checks)\n", e.what(), checks);
+        return 1;
+    }
+    std::printf("villagercombat-collector-test: %d checks passed\n", checks);
+}

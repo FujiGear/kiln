@@ -76,7 +76,9 @@ internal static class ServiceTick
          // 0.2.0-dev.31.33 (B1 pairing): kiln:server-ui, server windows, there before anyone joins (a client lists it in its hello)
          ("Kiln.Blocks", "Kiln.ServerUiStartup"),
          // dev.31 (npc-speech, Marshall/Ryrin's request): the channel kiln:npcspeech, there before anyone joins
-         ("Kiln.Blocks", "Kiln.NpcSpeechStartup")];
+         ("Kiln.Blocks", "Kiln.NpcSpeechStartup"),
+         // 0.2.0-dev.31.33 (Living Legends): the channel kiln:notice, there before anyone joins
+         ("Kiln.Blocks", "Kiln.NoticeStartup")];
 
     /// <summary>Of <see cref="AutoStart"/>, the services the host starts right before the mods load (their OnLoad runs
     /// before the first service tick): rows a mod reads in OnLoad and that depend on no mod. Kiln.World's

@@ -26,7 +26,8 @@
  *
  * Sides: both (a mod's player states need "side": "both" and "clients": "mod" in its kiln.mod.json, or they are
  * refused). Threads: every function may be called from any thread. Strings stay valid for the life of the process.
- * Capability: anim.player_states (decided when the resource service comes up, before mods load).
+ * Capability: anim.player_states (decided when the resource service comes up, before mods load); the villager graph's
+ * merge (the table's end) anim.villager_states.
  */
 #ifndef KILN_PLAYERANIM_H
 #define KILN_PLAYERANIM_H
@@ -125,6 +126,22 @@ typedef struct KilnPlayerAnimApi {
     /* Every id that enters the index-th state with that name (out_count is set even when capacity is too small). Added
      * v1 (appended); check header.size before calling. */
     KilnResult(KILN_CALL* game_state_ids_at)(KilnStr name, uint32_t index, uint32_t* out, size_t capacity, size_t* out_count);
+
+    /* ---- the villager graph (appended in 0.2.0-dev.31.34, villager combat; check header.size before calling) ----
+     * The villager graph 402df515-5965-4b01-a17b-17d482a91af4 (the game's 39 villagers on the player's skeleton) gets the
+     * player's melee (unarmed, sword and shield, greatsword, hammer, dual daggers), block, hit, stun and die machines and the
+     * hit flinch overlay, nested under its Main machine (reference tools/animcook/anicook/villagergraph.py, port
+     * native/services/playeranim/villager.cpp: the same bytes), in a start where villager combat bodies are made
+     * (capability villagers.combat.body), once, when the resource service comes up, from the game's own two graphs.
+     * Capability anim.villager_states, decided then, before mods load. */
+    /* KILN_PA_*: UNTOUCHED when no villager got a combat body in this start, OFF when the merge cannot be proven (the
+     * game's villager graph is served), MERGED when the merged graph is served. */
+    int32_t(KILN_CALL* villager_state)(void);
+    /* 16 hex digits of the served villager graph (as graph_hash); "0000000000000000" when it is the game's own. */
+    KilnStr(KILN_CALL* villager_graph_hash)(void);
+    /* 1: the served villager graph enters a state on this state-input id (the FNV-1a-32 of the state GUID a sequence's
+     * SetAnimationEvent names); 0: it does not, or the villager graph is the game's own. */
+    int32_t(KILN_CALL* villager_enters)(uint32_t state_id);
 } KilnPlayerAnimApi;
 
 #ifdef __cplusplus

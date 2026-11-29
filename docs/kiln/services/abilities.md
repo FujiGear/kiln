@@ -217,6 +217,20 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   `KilnUnavailableException`. Lab (abilities-test): `RemoveBuff: the game's removeBuff says removed ... (2 steps)`,
   `at the answer the slot still held 1; slot and buff entity gone 1 step(s) later`, `RemoveBuff of a buff the entity
   does not have: the game answers not removed`, `on a 1_Player entity: listed 1, removed buff 0x339519bd ...`.
+- `ApplyBuffById(target, buffId, duration?, source)` (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends): a buff
+  named by the game's buff id (`GameBuffs.Ids.X`, `EntityBuff.Id`; Rested is `0xcdbe9c80`), for the many game buffs whose
+  GUID no data references. The game's applyBuff hashes the reference and reads nothing else (docs/re/abilities.md, "Buff
+  references are hashes"), so Kiln passes 16 bytes with that id's FNV-1a, the same bytes `RemoveBuff(target, buffId)`
+  passes (one per id, made once). Otherwise as `ApplyBuff`: the same program, the same task (the impact entity), a bad
+  argument (id 0, no target) faults the task. An id the game has no BuffType for is not refused: the game's applyBuff
+  looks the id up (getBuffType), finds nothing, logs `[apply buff] Unknown Buff '...'` and applies nothing, and the task
+  still completes with the impact entity (static, server 26430253: the ApplyBuff native `+0x17ce7e` calls `0x933700`,
+  and a null type takes the log path `0x575890` and returns before `applyBuffCore`); check `BuffsOf` when it matters. A name of its own rather than an `ApplyBuff` overload: a method group of
+  mod API 0.2.0-dev.26 takes no new overload (Kiln.Contract.Tests' OldCallShapesTests). Server, tick thread: a dedicated
+  server, and a game that hosts its world (solo too); a joined player's game shows the buff's icon as the game sends it.
+  ```csharp
+  await Abilities.ApplyBuffById(player, GameBuffs.Ids.Rested_cdbe9c80, TimeSpan.FromMinutes(10));
+  ```
 - `BuffsOf(entity)` (dev.27): every buff on a player, creature or NPC (`EntityBuff(Id, Slot, Remaining, Level)`), read
   from the entity's BuffContainer by kiln.players (the same read as `PlayerStates.BuffsOf`, which stays). Server only:
   a joined client has no BuffContainer and gets an empty list. Capability `abilities.buff_list`.

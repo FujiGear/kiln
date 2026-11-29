@@ -18,6 +18,14 @@
 //                           the game's own "no" path, no setter, no state, decision or failure count touched (chapter
 //                           16g §4.1). Inside one decision the check runs once: a second call (a Sleep the game did not
 //                           allow, then a vanilla fallback whose chooser asks again) gets the first call's answer.
+//   Holds (since 0.2.0-dev.31.33): a villager Kiln holds (Follow, GoTo with a hold) is owned like an assigned one with
+//                           hold_plan(): Idle at every decision, the keep-awake prefix at every SleepCheck outside one (also
+//                           before its first decision: it may be walking the GoTo that brought it), and no command it takes
+//                           counts as manual (Kiln's own re-sent GoTo is one of them).
+//   A hold that skips the worker (since 0.2.0-dev.31.34, KILN_ROUTINES_HOLD_SKIP_WORKER: a fighting villager whose enemy
+//                           brain moves him): Worker returns without the game's worker, so nothing of it runs for him
+//                           (commands, the interrupt pass, the state machine, the way home); none of the nested hooks
+//                           sees him. A stale or foreign copy still runs the game's worker.
 #include "engine.h"
 
 #include <cstring>
@@ -82,6 +90,20 @@ inline int64_t hours_ns(float hours) noexcept {
 }
 
 }  // namespace
+
+const std::shared_ptr<const Plan>& hold_plan() {
+    static const std::shared_ptr<const Plan> plan = [] {
+        auto p = std::make_shared<Plan>();
+        p->key = "kiln:hold";
+        p->mod = "kiln";
+        p->version = 1;
+        p->windows.push_back(Window{0, 0, true, 0, Kind::Idle});
+        p->fallback = Kind::Idle;
+        p->hash = sha256_hex(canonical(p->version, p->windows, p->fallback));
+        return std::shared_ptr<const Plan>(std::move(p));
+    }();
+    return plan;
+}
 
 const char* task_state_name(TaskState s) {
     static const char* const names[] = {"None", "Chosen", "Started", "Completed", "Refused", "Suspended"};
@@ -166,6 +188,11 @@ void Engine::on_worker(void* ctx) {
         stats.stale.fetch_add(1, std::memory_order_relaxed);
         return game.worker_next(ctx);
     }
+    if (slot->skip_worker) {
+        // another brain moves him this step: the game's worker stays out (the record is left as it was)
+        stats.skipped_workers.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     stats.owned.fetch_add(1, std::memory_order_relaxed);
     t_auth = Auth{ctx, slot, false};
     game.worker_next(ctx);
@@ -197,6 +224,7 @@ void Engine::on_decide(void* ctx, uint8_t phase) {
 void Engine::choose(void* ctx, uint8_t phase, const Bind& slot) {
     Runtime& rt = *slot.runtime;
     stats.decisions.fetch_add(1, std::memory_order_relaxed);
+    if (slot.hold) stats.held_decisions.fetch_add(1, std::memory_order_relaxed);
     ++rt.decisions;
     // What the last decision started and nothing closed: the game's own choice has no end the hooks can name, so a
     // new decision is its end; a task of the plan that was still running was taken over by something else.
@@ -265,8 +293,8 @@ void Engine::enter(void* ctx, uint8_t phase, const Bind& slot, int32_t window, K
 
 void Engine::on_set_state(void* ctx, uint8_t state) {
     const Auth a = t_auth;
-    if (t_in_command && deciding(a, ctx) && a.slot->resumed) stats.dropped_intents.fetch_add(1, std::memory_order_relaxed);
-    if (t_in_command && deciding(a, ctx) && !a.slot->resumed) {
+    if (t_in_command && deciding(a, ctx) && a.slot->resumed && !a.slot->hold) stats.dropped_intents.fetch_add(1, std::memory_order_relaxed);
+    if (t_in_command && deciding(a, ctx) && !a.slot->resumed && !a.slot->hold) {
         // The worker takes a Reset or GoTo for this villager (the game sets the state of a command it takes, also the
         // state it is in already): the routine is suspended until its owner resumes it, before the game's SetState runs
         // the new state's enter. From here on in this step the game decides; Post makes the suspension the assignment's.
@@ -327,8 +355,14 @@ bool Engine::on_sleep_check(void* ctx) {
         t_auth.sleep_answer = yes ? 1 : 0;
         return yes;
     }
-    // The interrupt pass before the state's update (and any other caller outside a decision). Not chosen yet, the
-    // game's own choice, or Sleep: the game decides. A task of the plan: it stays awake until its next decision.
+    // The interrupt pass before the state's update (and any other caller outside a decision). A hold: awake, also before
+    // its first decision. Not chosen yet, the game's own choice, or Sleep: the game decides. A task of the plan: it stays
+    // awake until its next decision.
+    if (a.slot->hold) {
+        stats.held_awake.fetch_add(1, std::memory_order_relaxed);
+        keep_awake(ctx);
+        return false;
+    }
     switch (a.slot->runtime->task) {
         case Kind::None:
         case Kind::Vanilla:

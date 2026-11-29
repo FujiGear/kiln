@@ -66,6 +66,11 @@ pub const KILN_RULE_WORK_ACTION: i32 = 1;
 pub const KILN_RULE_WORK_CONDITION: i32 = 2;
 pub const KILN_RULE_WORK_GONE: i32 = 4;
 pub const KILN_RULE_WORK_PICK: i32 = 3;
+pub const KILN_VILLAGER_BRAINS_ACTIVE: i32 = 3;
+pub const KILN_VILLAGER_BRAINS_FAILED: i32 = 4;
+pub const KILN_VILLAGER_BRAINS_OFF: i32 = 0;
+pub const KILN_VILLAGER_BRAINS_PENDING: i32 = 2;
+pub const KILN_VILLAGER_BRAINS_WAITING: i32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -257,6 +262,21 @@ pub struct KilnRulesStatus {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVillagerBrainsStatus {
+    pub size: u32,
+    pub state: u32,
+    pub villagers: u32,
+    pub on: u32,
+    pub slices: u64,
+    pub villager_slices: u64,
+    pub unknown_slices: u64,
+    pub stage_writes: u64,
+    pub pre_writes: u64,
+    pub detail: [core::ffi::c_char; 160],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCreaturesApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnCreaturesStatus) -> KilnResult>,
@@ -298,4 +318,6 @@ pub struct KilnCreaturesApi {
     pub ai_switch: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
     pub ai_switch_get: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
     pub target_prefer: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, f32) -> KilnResult>,
+    pub villager_brain: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
+    pub villager_brains_status: Option<unsafe extern "C" fn(*mut KilnVillagerBrainsStatus) -> KilnResult>,
 }

@@ -282,6 +282,41 @@ typedef struct KilnRulesStatus {
     uint64_t job_ticks, job_calls, job_tick_hz; /* job-thread cost so far (rdtsc, while timing is on) */
 } KilnRulesStatus;
 
+/* ---- villager brains (since 0.2.0-dev.31.34; Kiln.Creatures' VillagerCombat, docs/kiln/services/villager-combat.md) ----
+ * A villager with a combat body (kiln.content's villagerCombat blocks: an entity with the villager worker's
+ * DynamicActiveNpcState and the enemy brain's DynamicEnemy01BehaviorState) has two brains. One moves him at a time: his
+ * villager worker is kiln.routines' (a hold with KILN_ROUTINES_HOLD_SKIP_WORKER skips it), his enemy brain is gated here.
+ * The enemy brain is OFF from his first step unless an owner turned it on (villager_brain): kiln.creatures puts a Before
+ * stage on the game's enemy01 program in the server world (kiln.world's program wraps) that writes the AI switch
+ * (DynamicEnemy01BehaviorState.enabled) of every villager in the slice before enemy01 reads it. Until that stage is
+ * active (the first world's first steps: kiln.world knows the world's programs from its first Pre) each Pre writes the
+ * switch of every villager with a body in the world's index (looked up at each Pre; every 25 steps once kiln.world
+ * refused the stage, every 250 while it runs). A mod's AI switch layer (ai_switch off) keeps his brain off too. Nothing
+ * of this runs in a start without villager combat bodies (row villagers.combat.body). Kiln never turns a brain on by
+ * itself. */
+
+/* KilnVillagerBrainsStatus.state */
+enum {
+    KILN_VILLAGER_BRAINS_OFF = 0,     /* no villager combat bodies in this start (or no reflection offset for the switch) */
+    KILN_VILLAGER_BRAINS_WAITING = 1, /* bodies; the world or its program directory is not there yet: Pre writes only */
+    KILN_VILLAGER_BRAINS_PENDING = 2, /* the stage is asked for; kiln.world applies it in the next Pre: Pre writes meanwhile */
+    KILN_VILLAGER_BRAINS_ACTIVE = 3,  /* the stage runs before every enemy01 slice */
+    KILN_VILLAGER_BRAINS_FAILED = 4,  /* kiln.world refused or disabled the stage (detail): Pre writes only */
+};
+
+typedef struct KilnVillagerBrainsStatus {
+    uint32_t size;      /* in: sizeof(KilnVillagerBrainsStatus) */
+    uint32_t state;     /* KILN_VILLAGER_BRAINS_* */
+    uint32_t villagers; /* villagers with a combat body Kiln found in the world (the last scan) */
+    uint32_t on;        /* villagers whose enemy brain an owner turned on */
+    uint64_t slices;    /* enemy01 slices the stage saw */
+    uint64_t villager_slices; /* of them, slices of villagers */
+    uint64_t unknown_slices;  /* slices whose archetype kiln.world could not tell (the scan's villagers are gated there) */
+    uint64_t stage_writes;    /* switches the stage wrote */
+    uint64_t pre_writes;      /* switches Pre wrote */
+    char detail[160];         /* in words, NUL-terminated */
+} KilnVillagerBrainsStatus;
+
 typedef struct KilnCreaturesApi {
     KilnServiceHeader header; /* { sizeof(KilnCreaturesApi), KILN_CREATURES_VERSION } */
 
@@ -405,7 +440,24 @@ typedef struct KilnCreaturesApi {
      * lies ahead, and Kiln re-asserts both every Pre. target 0 lets go. Send a threat through `command` too, so that the AI
      * stays in Combat. Released with `owner`. Tick. */
     KilnResult(KILN_CALL* target_prefer)(KilnOwner owner, KilnEntity entity, KilnEntity target, float seconds);
+
+    /* ---- since 0.2.0-dev.31.34: villager brains (see above). A reader checks header.size before these. ---- */
+
+    /* A villager's enemy brain on (on 1) or off (0) as a layer of `owner`: on while any owner wants it on and no AI
+     * switch layer is off. An on counts from the next Pre, so it starts on the same step as a kiln.routines hold asked
+     * with it (an order comes after every native Pre of its step); an off is written now. Then every enemy01 slice
+     * writes the switch (Pre does while the stage is not active). Off is the default.
+     * Released with `owner`; ends with the entity or the world. KILN_ERR_INVALID_ARGUMENT: owner 0; KILN_ERR_NOT_FOUND:
+     * no such entity; KILN_ERR_UNAVAILABLE: he is no villager with a combat body (no DynamicActiveNpcState or no
+     * DynamicEnemy01BehaviorState), or the start has no villager combat bodies. Tick. */
+    KilnResult(KILN_CALL* villager_brain)(KilnOwner owner, KilnEntity entity, uint32_t on);
+    /* The gate's state and counters. Any thread. */
+    KilnResult(KILN_CALL* villager_brains_status)(KilnVillagerBrainsStatus* out);
 } KilnCreaturesApi;
+
+#if defined(__cplusplus) && (defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__))
+static_assert(sizeof(KilnVillagerBrainsStatus) == 216, "KilnVillagerBrainsStatus (managed mirror: Kiln.Creatures/GameVillagerCombat.cs, VillagerBrainsNative.Status)");
+#endif
 
 #ifdef __cplusplus
 }

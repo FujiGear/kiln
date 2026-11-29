@@ -83,6 +83,24 @@ internal static class BootLowering
                     definitions.Add($"{kind}/{key}");
                     continue;
                 }
+                // nor is a villager combat block: kiln.content gives the villagers it names a combat body (the patches collector, key
+                // "villagerCombat@<name>"; since 0.2.0-dev.31.34)
+                if (kind == BootDefinitions.VillagerCombat)
+                {
+                    try
+                    {
+                        var combat = JsonSerializer.Deserialize<VillagerCombatBlock>((string)s["json"]!, BlockJson.SharedOptions)!;
+                        if (combat.Problem() is { } problem)
+                            return new JsonObject { ["ok"] = false, ["reason"] = $"{kind}/{key}: {problem}" }.ToJsonString();
+                        sink.Patch(BootDefinitions.VillagerCombatKey(key), JsonNode.Parse((string)s["json"]!)!.AsObject());
+                    }
+                    catch (JsonException e)
+                    {
+                        return new JsonObject { ["ok"] = false, ["reason"] = $"{kind}/{key}: {e.Message}" }.ToJsonString();
+                    }
+                    definitions.Add($"{kind}/{key}");
+                    continue;
+                }
                 // a resource patch is not compiled: its record is the patches collector's document, which checks it in prepare
                 if (kind == BootDefinitions.ResourcePatches)
                 {
@@ -279,7 +297,7 @@ internal static class BootLowering
             {
                 var type = BootDefinitions.Kinds.FirstOrDefault(k => k.Value == s.Kind).Key;
                 if (type == null) continue;
-                if (s.Kind is BootDefinitions.ResourcePatches or BootDefinitions.BaseRules)
+                if (s.Kind is BootDefinitions.ResourcePatches or BootDefinitions.BaseRules or BootDefinitions.VillagerCombat)
                 {
                     done.Add($"{s.Kind}/{s.Key}");  // written by kiln.content when the game's resources came up: nothing to define
                     continue;

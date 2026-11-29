@@ -9,6 +9,7 @@ internal static partial class KilnApis
     internal static readonly string[] TickThread =
     {
         "M:Kiln.Abilities.ApplyBuff(Kiln.EntityId,System.Guid,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuff(EntityId, Guid, TimeSpan?, EntityId): Game.AssertTickThread
+        "M:Kiln.Abilities.ApplyBuffById(Kiln.EntityId,System.UInt32,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuffById(EntityId, uint, TimeSpan?, EntityId): via Abilities.ApplyBuff(EntityId, Guid, TimeSpan?, EntityId)
         "M:Kiln.Abilities.Attributes.Add(Kiln.EntityId,Kiln.AbilityResource,System.Int32)", // Abilities.Attributes.Add(EntityId, AbilityResource, int): Game.AssertTickThread
         "M:Kiln.Abilities.Attributes.Get(Kiln.EntityId,Kiln.AbilityResource)", // Abilities.Attributes.Get(EntityId, AbilityResource): Game.AssertTickThread
         "M:Kiln.Abilities.Attributes.Get(Kiln.EntityId,System.String,System.UInt32)", // Abilities.Attributes.Get(EntityId, string, uint): Game.AssertTickThread
@@ -533,6 +534,8 @@ internal static partial class KilnApis
         "M:Kiln.Network.Kick(Kiln.NetPeer,System.String)", // Network.Kick(NetPeer, string): Game.AssertTickThread
         "M:Kiln.NoClip.Of(Kiln.EntityId)", // NoClip.Of(EntityId): Game.AssertTickThread
         "M:Kiln.NoClip.Set(Kiln.EntityId,System.Boolean)", // NoClip.Set(EntityId, bool): Game.AssertTickThread
+        "M:Kiln.Notices.Show(Kiln.EntityId,System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.Show(EntityId, string, ToastKind, double, bool): Services.RequireTickThread
+        "M:Kiln.Notices.ShowAll(System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAll(string, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.NpcView.InPhase(System.String)", // NpcView.InPhase(string): via CreatureRef.Phase.get
         "M:Kiln.NpcView.get_Health", // NpcView.Health.get: via NpcView.Info.get
         "M:Kiln.NpcView.get_HealthFraction", // NpcView.HealthFraction.get: via NpcView.HealthMax.get
@@ -803,6 +806,10 @@ internal static partial class KilnApis
         "M:Kiln.Vfx.Set(Kiln.VfxHandle,System.String,System.Single)", // Vfx.Set(VfxHandle, string, float): via VfxCore.Set(VfxHandle, VfxParam)
         "M:Kiln.Vfx.Stop(Kiln.VfxHandle,System.Boolean)", // Vfx.Stop(VfxHandle, bool): via VfxRelay.Stop(VfxHandle, bool)
         "M:Kiln.VfxTestSeams.LoopbackStop(Kiln.VfxHandle)", // VfxTestSeams.LoopbackStop(VfxHandle): via VfxRelay.LoopbackStop(VfxHandle)
+        "M:Kiln.Villager.HoldAt(Kiln.WorldPosition,System.TimeSpan)", // Villager.HoldAt(WorldPosition, TimeSpan): via VillagerHolds.Start(Villager, WorldPosition, TimeSpan)
+        "M:Kiln.Villager.ResetRanges", // Villager.ResetRanges(): via AiAccess.Reset(string?)
+        "M:Kiln.Villager.SetRanges(System.Nullable{System.Double},System.Nullable{System.Double})", // Villager.SetRanges(double?, double?): via AiAccess.Set(string, double)
+        "M:Kiln.Villager.get_Ranges", // Villager.Ranges.get: via AiAccess.GetNumber(string)
         "M:Kiln.Voiceover.Narrate(Kiln.VoiceoverId,Kiln.UiText,System.UInt32,System.UInt32)", // Voiceover.Narrate(VoiceoverId, UiText?, uint, uint): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)
         "M:Kiln.Voiceover.NarrateFor(Kiln.EntityId,Kiln.VoiceoverId)", // Voiceover.NarrateFor(EntityId, VoiceoverId): via Voiceover.Narrate(VoiceoverId, UiText?, uint, uint)
         "M:Kiln.Voiceover.Play(Kiln.VoiceoverId,Kiln.EntityId,Kiln.UiText)", // Voiceover.Play(VoiceoverId, EntityId, UiText?): Services.RequireTickThread
@@ -893,6 +900,7 @@ internal static partial class KilnApis
     internal static readonly string[] CompletedTasks =
     {
         "M:Kiln.Abilities.ApplyBuff(Kiln.EntityId,System.Guid,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuff(EntityId, Guid, TimeSpan?, EntityId)
+        "M:Kiln.Abilities.ApplyBuffById(Kiln.EntityId,System.UInt32,System.Nullable{System.TimeSpan},Kiln.EntityId)", // Abilities.ApplyBuffById(EntityId, uint, TimeSpan?, EntityId)
         "M:Kiln.Abilities.RunImpact(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(Guid, WorldPosition, ImpactOptions?)
         "M:Kiln.Abilities.RunImpact(System.String,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(string, WorldPosition, ImpactOptions?)
         "M:Kiln.Abilities.RunProgram(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunProgram(Guid, WorldPosition, ImpactOptions?)

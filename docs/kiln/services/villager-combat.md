@@ -1,0 +1,218 @@
+# Villager combat: orders and the two brains (since 0.2.0-dev.31.34, mod API 0.2.31)
+
+Kiln provides the framework for villager companions that fight: a mod orders one of the game's survivors (Gunther
+Galeforth, Hannah Reed, a crafter's assistant) to escort a player, hold a post or watch a base, and Kiln switches him
+between his two brains. Asked for by Marshall (Living Legends: Sidekicks and Vanguards, RyrinsRealm/living-legends#1).
+
+This page is the orders (`VillagerCombat`) and the brain switch. Which villagers can fight in a start, what their body is,
+and how Kiln keeps a fighting villager alive (he goes down at 1 health instead of dying) are on
+[villager-bodies.md](villager-bodies.md); the evidence and the plan are [docs/re/villager-combat.md](../../re/villager-combat.md).
+
+| Layer | Where |
+|---|---|
+| API | Kiln.Creatures: `VillagerCombat`, `VillagerFightOrder`, `VillagerFightOptions`, the snapshot, result and events (`VillagerCombat.cs`, `VillagerCombatEvents.cs`) |
+| Rules | Kiln.Creatures: `VillagerFights` over `IVillagerCombatGame` (`VillagerFights.cs`); the real game `GameVillagerCombat.cs` |
+| Worker skip | kiln.routines: a hold with `KILN_ROUTINES_HOLD_SKIP_WORKER` (`kiln_routines.h`), Kiln.Creatures' `VillagerHolds.ForFight` |
+| Enemy brain gate | kiln.creatures: `villager_brain`, `villager_brains_status` (`kiln_creatures.h`, "villager brains"; `native/services/creatures/brains.cpp`) |
+| Moves | `VillagerMoves` (Kiln.Creatures, internal; lane vc-anim): VillagerCombat's internal style hooks (StyleWhyNot, StyleArsenal) are its `WhyNot` and `Arsenal` ([villager-moves.md](villager-moves.md#the-internal-contract-for-villagercombat)) |
+| Tests | `managed/tests/Kiln.Blocks.Tests/VillagerFightTests.cs` (and `VillagerCombatStyleTests` there); `native/services/routines/tests/routines_test.cpp` (skip-worker holds); `native/services/creatures/tests/brains_test.cpp` |
+
+## What a mod writes
+
+```csharp
+// a Sidekick joins the player (instead of Villager.Follow)
+var r = VillagerCombat.Fight(gunther, new VillagerFightOrder.Escort(player.Entity));
+if (!r.Ok) Context.Log.Info($"Gunther stays home: {r.Refusal} ({r.Reason})");
+
+// a Vanguard: a civilian at his base until a hostile comes within 25 m, then he fights; calm again after 10 s
+VillagerCombat.Fight(hannah, new VillagerFightOrder.Watch(basePost));
+
+// a Vanguard who fights from the start, at a gate
+VillagerCombat.Fight(oscar, new VillagerFightOrder.Hold(gate, Radius: 15, Leash: 30),
+    new VillagerFightOptions { Style = VillagerFightStyle.DualDaggers, Level = 30 });
+
+// they go home
+VillagerCombat.Stand(gunther);
+```
+
+| Member | |
+|---|---|
+| `VillagerCombat.Available` | capability `villagers.combat` (below) |
+| `CanFight(v)` | his template got a combat body in this start |
+| `Get(v)` | his fight now (`VillagerCombatSnapshot`: mode, order, target, health, level, style, owner); null without an order |
+| `Fighting` | every villager with an order: fighting, downed, or watching a post as a civilian |
+| `Fight(v, order, options?)` | he fights: a new order with new options (a second Fight of the same mod replaces both) |
+| `Order(v, order)` | a new order while he has one, his options as they are |
+| `Stand(v)` | back to civilian: his routine resumes where he stands, his body's own values come back, a downed villager gets up |
+
+Tick thread, server side (a dedicated server, or a game that hosts its world).
+
+### Orders
+
+| Order | He | Ends |
+|---|---|---|
+| `Escort(Player, Distance = 4, CatchUp = 40)` | follows the player (the game's own guard order on the player, kept by Kiln), fights who hurts the player and what the player hits; beyond `CatchUp` m (0: never) he is teleported next to the player with Kiln's teleport | the player leaves the world: he stands down (`PlayerLeft`) |
+| `Hold(Post, Radius = 15, Leash = 30)` | holds the post: his enemy brain's home zone is the post, he takes on hostiles within `Radius` m and goes back beyond `Leash` m | `Stand`, another order |
+| `Watch(Post, AlertRadius = 25, CalmAfter = 10 s)` | lives his own life (a civilian) until a hostile comes within `AlertRadius` m of the post; then he fights as a `Hold` of it (`Alarm`), and once no hostile was near for `CalmAfter` he is a civilian again (`Calm`) and keeps watching | `Stand`, another order |
+| `Attack(Target)` | goes for the target (the game's threat, held as his target and held again every 4 s) | the target is gone or dead: he stands down (`TargetGone`) |
+
+A Watch is the mod's order, not Kiln's: Kiln never makes a villager fight by itself. Its check runs once a second
+(the creatures hostile to the players' side within `AlertRadius` of the post); a player talking with him holds the alarm
+until the talk is over.
+
+### Options
+
+`VillagerFightOptions` (values of his fight only; none is saved, and `Stand` gives his body its own values back):
+
+| Option | Default | |
+|---|---|---|
+| `Style` | `SwordAndShield` | the moves he fights with ([Styles](#styles)) |
+| `Level` | null | 1 to 60; null: the escorted player's level for an `Escort`, else 1. His health follows his level (the game's enemy scaling) |
+| `HealthFactor` | 1 | 0.1 to 10, on his maximum health at his level (his private copy of `EnemyScaling.enemyLevelScaling.healthScaleFactor`, [below](#health)) |
+| `DamageFactor` | 1 | 0 to 10, on the damage he deals |
+| `Targetable` | true | enemies may hit him while he fights; false: no hit lands on him and no enemy targets him |
+| `Downed` | `VillagerDownedPolicy.Default` | what a lethal hit does ([villager-bodies.md](villager-bodies.md#downed)): down 20 s at 1 health, then up at a quarter of his health, a civilian walking home |
+
+A bad distance, radius, factor, level, style or policy throws (`ArgumentOutOfRangeException`, `ArgumentException`); a
+refusal of the game's state is a `VillagerCombatResult` with `Ok` false.
+
+### Styles
+
+A fighter plays the player's own attack sequences: one arsenal per style, Kiln's own ([villager-moves.md](villager-moves.md#the-move-sets)),
+set on him with every order (his body's own arsenal, a creature's attacks, does nothing on a villager's body, so Kiln never
+falls back to it). In this build:
+
+| `VillagerFightStyle` | |
+|---|---|
+| `Unarmed` | 2 punches |
+| `SwordAndShield` (the default) | the 3 slashes (the heavy blow is left out: its hit needs the player's weapon tag) |
+| `DualDaggers` | all 4 moves |
+| `Greatsword`, `Hammer` | refused: every hit needs the player's weapon tag, which a villager's body does not carry yet |
+
+`Fight` and `Order` ask first: a style whose moves cannot play here (one refused above, or a start whose villager graph did
+not get the player's combat moves: `anim.villager_states`) is `NotCombatReady` with the reason, and nothing changes (a
+fighter keeps his fight). The villager graph holds every style whenever a body was made, so this build does not check a
+style against the `Styles` of the villager's own block.
+
+### Health
+
+`HealthFactor` scales his maximum health at his level. Static evidence (capstone, server 26430253, svn 1287369): the game's
+`enemy_scaling` (`0x12fa80`) reads `EnemyScaling.enemyLevelScaling.healthScaleFactor` (`+0x1c`; times the player-count
+factor when `playerCountScaling.scaleHealth`) and passes it to `0x9363b0`, which multiplies the level's health by it last;
+enemy_scaling writes that result into his health attributes (their names were not decoded; in the level labs of
+[docs/re/creatures.md](../../re/creatures.md#15-stats-and-scaling) a creature at full health stayed at full health: 119/119, then 417/417). It reads
+`EnemyScaling` through his template slot (the program's template list), so Kiln's private copy is his alone; the order's
+level write forces that update in the next step. Not seen in a lab with a factor yet.
+
+### Refusals
+
+| `VillagerCombatRefusal` | When |
+|---|---|
+| `Unavailable` | `villagers.combat` is off (the reason says which part), or kiln.routines, kiln.creatures or kiln.combat refused a part of the switch: he stays (or is again) a civilian |
+| `NotCombatReady` | his template has no combat body in this start, or he is no villager, or his style's moves cannot play here ([Styles](#styles)) |
+| `Busy` | a player is talking with him (the game's dialogue): try again after the talk |
+| `PlayerOffline` | the escorted player is not in the world |
+| `Downed` | he is down and gets up on his own (his policy's time). A villager who stays down (`StayDown`) takes an order and gets up at his recover health |
+| `OrderedByAnotherMod` | another mod's order holds him: that mod stands him down first (or unloads) |
+| `Other` | the reason says: his attack target is gone, he has no order to change |
+
+### Events
+
+Posted on the tick thread after the change:
+
+- `VillagerCombatChangedEvent`: `Villager`, `From`, `To` (`VillagerCombatMode`: `Civilian`, `Fighting`, `Downed`), `Order`
+  (null once he has none), `Reason` (`VillagerCombatChange`: `Order`, `Stand`, `Alarm`, `Calm`, `Downed`, `Recovered`,
+  `PlayerLeft`, `TargetGone`, `ModUnloaded`, `Gone`), `Owner`.
+- `VillagerDowningEvent`: a lethal hit downed him. `Attacker`, his `Policy`, and `Then`, which a handler may set for him
+  alone (`GoHome`, `Recover`, `StayDown`); the policy's time and recover health stay.
+- `VillagerRecoveredEvent`: he is up again (`Outcome`: `GoHome` a civilian, `Recover` fighting on, `StayDown` when his
+  mod stood him up or ordered him again; `Health`).
+
+Hits and kills by and on him are kiln.combat's damage and death events, with him as the attacker or the victim.
+
+## The two brains
+
+A villager with a combat body carries the game's villager worker (`npc_active_behavior`: routines, sleep, talk, the way
+home) and the enemy brain of his body (`enemy01`). Both write his `Actor`, `ActorInput`, path walker and locomotion, so
+Kiln lets exactly one move him on a step:
+
+| His mode | Villager worker | Enemy brain | Villager guard |
+|---|---|---|---|
+| Civilian (no order, or a calm Watch) | runs | off (from his first step) | `Civilian`: no hit lands, no one targets him |
+| Fighting | skipped altogether | on, with the `Combat` feature, his order applied | `Fighting` (targetable or not) |
+| Downed | skipped (he lies where he fell) | off | `Downed` |
+
+- **The enemy brain gate (kiln.creatures).** A villager's enemy brain is off unless an order turned it on, from his first
+  enemy01 update: kiln.creatures puts a Before stage on the game's `enemy01` program in the server world (kiln.world's
+  program wraps) that writes `DynamicEnemy01BehaviorState.enabled` of each villager in the slice before the program reads
+  it (the per-entity function skips the rest at 0). Slices of the game's enemies are never touched. In the first world of
+  a process kiln.world knows the world's programs from its first Pre on, so the stage is asked for there and applied in a
+  later Pre; until then each Pre writes the switch of every villager with a body (kiln.world's index, looked up at each
+  Pre). If kiln.world refuses the stage, Pre goes on writing it and looks every 25 steps (`villagers.combat` is off then; a
+  villager who appears between two looks has the game's switch for those steps).
+  Nothing of this runs in a start without villager combat bodies (`villagers.combat.body`). A mod's own AI switch layer
+  (`CreatureRef.AiEnabled = false`) on a villager keeps his brain off too.
+- **The worker skip (kiln.routines).** While he fights, his one kiln.routines hold carries `KILN_ROUTINES_HOLD_SKIP_WORKER`:
+  the game's villager worker does not run for him at all (no command, no interrupt pass, no state machine, no way home).
+  His villager state, his `NpcCommon` and his saved home stay as they were. It reuses the holds of 0.2.0-dev.31.33
+  (`Villager.HoldAt`, a Follow's hold): a Follow's or a HoldAt's hold that outlives the fight goes on without the flag.
+- **The switch's order.** Into a fight: his worker is skipped first, then his enemy brain goes on. Both start with the next
+  step: kiln.routines takes a hold from its next Pre, and kiln.creatures counts an "on" from its next Pre too (an order comes
+  from a mod, after every native Pre of its step, so an "on" at once would give him both brains for the rest of that step).
+  Out of it: his enemy brain goes off at once, then his worker runs again from the next Pre (a step with neither brain is
+  safe). If the game refuses a part, he is a civilian again, the switch first. A villager in bed, seated, at work or eating gets the game's GoTo
+  first (it takes a villager out of any state but Start) and the switch follows once he is up (at most 3 s).
+- **Never the game's Reset.** Neither the switch nor an order writes his home (`ActiveNpcStateSaved.spawnPosition`) or
+  sends the game's Reset; the enemy brain never writes his home (its write list). An escort's catch-up is Kiln's teleport,
+  a post is his enemy brain's own home zone. So his bed stays his ([npcs.md](npcs.md#villagers-follow-stay-home-and-bed-since-020-dev3132)).
+- **Kiln's own commands.** A `Fight` ends a `Follow`, `Stay` or `HoldAt` of his. While he fights, the game's commands
+  (Kiln's `GoTo`, `Teleport`) are not taken: his worker does not run. A `Follow` or `Stay` started while he fights is not
+  refused: its GoTo is not taken, but its catch-up (Kiln's teleport) still moves him, so stand him down first.
+- **Back home.** After `Stand` (or a downing's `GoHome`) his routine resumes where he stands. Beyond his leash (bed radius
+  + 1 m from home, 51 m for the game's villagers) the game takes him home with its own teleport; nearer, his routine walks
+  him there.
+
+Every layer a fight puts on his enemy brain (level, damage, the Combat feature, his private copy's guard distances, home
+zone, leash and aggro range, the held target) belongs to Kiln's own owner `kiln.villagers:combat`: a mod's own
+`CreatureRef` layers on him are its own, and `Stand` drops only Kiln's.
+
+## Owners, worlds and saves
+
+- **One mod owns a villager** while its order lasts: another mod's `Fight`, `Order` and `Stand` are refused
+  (`OrderedByAnotherMod`). Who of the players may give an order is the mod's rule.
+- **A mod's unload** stands its fighters down (`ModUnloaded`).
+- **A world's stop** ends every fight (no event: its villagers are gone); the next world starts with none.
+- **Saves.** Nothing of a fight is saved. After a load every villager is a civilian; the mod orders him again (from its
+  world data, when he is in the world). His home and bed are as they were.
+- **Multiplayer.** The server (a dedicated server, or the host) decides; a joined player's game sees the villager as the
+  server moves him. Every client needs the same bodies, which the villager combat block's `"clients": "mod"` asks for.
+
+## Capability `villagers.combat`
+
+Reported by Kiln.Creatures with its rows and again at each order; off with the first missing part:
+
+| Part | Off when |
+|---|---|
+| the villager death guard | kiln.combat's `combat.villager_guard` is off, or no villager combat bodies in this start ([villager-bodies.md](villager-bodies.md#capabilities)) |
+| the worker skip | kiln.routines older than 0.2.0-dev.31.34 (no `hold_flags`), or `routines.decisions` off |
+| the brain gate | kiln.creatures older than 0.2.0-dev.31.34, or kiln.world refused its stage on enemy01 (`faulted`; Pre still writes the switch) |
+
+While it is off, `Fight` and `Order` answer `Unavailable` and every villager with a body keeps his enemy brain off.
+
+## Native
+
+- **kiln.routines** (since 0.2.0-dev.31.34): `hold(owner, npc_id, KILN_ROUTINES_HOLD_SKIP_WORKER)`; holding a held
+  villager again sets the hold's flags; `hold_flags()` (any thread) says which flags this kiln.routines takes. Counter
+  `skipped workers` in its `counters` log line.
+- **kiln.creatures** (since 0.2.0-dev.31.34): `villager_brain(owner, entity, on)` (tick; a layer of `owner`, released with
+  it; an on counts from the next Pre, an off at once; `UNAVAILABLE` for an entity without `DynamicActiveNpcState` and `DynamicEnemy01BehaviorState`, or a start without
+  bodies), `villager_brains_status(&status)` (any thread; `KilnVillagerBrainsStatus`, 216 bytes: `state` `OFF`, `WAITING`,
+  `PENDING`, `ACTIVE`, `FAILED`, the villagers found, the brains on, the slices seen and the switches written).
+- kiln.log: `creatures: villager brains: ...` at each state change of the gate.
+
+## Not seen in a real game yet
+
+Everything here was checked on the host (the managed rules over a fake game; kiln.routines' hooks over a stubbed villager
+worker; kiln.creatures' gate over a fake kiln.world). Not seen: a fight with a player near (both brains then run in the
+game), the enemy brain walking him, an escort's catch-up, a Watch's alarm, the moves, a hosted world, a client joined to a
+server.

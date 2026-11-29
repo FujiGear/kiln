@@ -85,6 +85,7 @@ pub mod kiln_ui_snapshot;
 pub mod kiln_ui_tints;
 pub mod kiln_ui_values;
 pub mod kiln_vfx;
+pub mod kiln_villager_guard;
 pub mod kiln_window_clock;
 pub mod kiln_world;
 pub mod kiln_world_budget;

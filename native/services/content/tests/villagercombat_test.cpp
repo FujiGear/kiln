@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+// Villager combat bodies (villagercombat.hpp): a "villagerCombat" block read, checked and expanded into the resource
+// patches of the villager templates it names. Pure: no game, no Wine.
+#include <cstdio>
+#include <stdexcept>
+#include <string>
+
+#include "nlohmann/json.hpp"
+#include "../villagercombat.hpp"
+
+namespace {
+using nlohmann::json;
+using namespace kc::villagercombat;
+int checks = 0;
+void check(bool ok, const std::string& why) {
+    if (!ok) throw std::runtime_error(why);
+    ++checks;
+}
+bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+constexpr char kGunther[] = "game:townsfolk_male_villager_01_gunthergaleforth";
+constexpr char kGuntherGuid[] = "f3cc3b73-23b6-46a9-85bc-cabdfe509174";
+constexpr char kHannah[] = "game:townsfolk_female_villager_01_hannahreed";
+constexpr char kCompanion[] = "10f892be-2374-4d31-ae27-85e0a36f3853";  // Player_Companion_Skeleton_Melee_GemOfNecromancy
+constexpr char kVukah[] = "d5d05217-52dc-467a-9192-26b4f661d8d9";      // Enemy_Vukah_Melee
+constexpr char kPlayerGuid[] = "c3db66d6-89a5-4a6c-a8e3-d9a1f6009812";  // 1_Player
+
+Body parsed(const json& doc, const std::string& mod = "living-legends", const std::string& name = "sidekicks") {
+    Body b;
+    b.mod = mod, b.name = name;
+    std::string err;
+    check(parse(doc, &b, &err), "parse refused " + doc.dump() + ": " + err);
+    return b;
+}
+std::string refused(const json& doc) {
+    Body b;
+    std::string err;
+    check(!parse(doc, &b, &err), "parse accepted " + doc.dump());
+    check(!err.empty(), "a refusal says why");
+    return err;
+}
+
+void table() {
+    size_t n = 0;
+    for (const Villager& v : kVillagers) {
+        ++n;
+        check(std::string(v.id).rfind("game:", 0) == 0, std::string(v.id) + ": ids are creatures registry ids, game:<template name>");
+        check(std::string(v.guid).size() == 36, std::string(v.id) + ": a template GUID");
+    }
+    check(n == 39, "phase 1 is the 39 villager templates on the player's skeleton (graph 402df515)");
+    check(find_villager(kGunther) && std::string(find_villager(kGunther)->guid) == kGuntherGuid, "Gunther by his id");
+    check(find_villager("game:Townsfolk_Male_villager_01_GuntherGaleforth") != nullptr, "ids are matched without case");
+    check(find_villager("game:npc_workshop_blacksmith01") == nullptr, "a crafter is not a phase-1 villager");
+}
+
+void parsing() {
+    Body b = parsed({{"villagers", {kGunther, kHannah}}, {"styles", {"swordAndShield", "greatsword"}}, {"brain", "companion"}});
+    check(b.villagers.size() == 2 && std::string(b.villagers[0]->guid) == kGuntherGuid, "two villagers, in order");
+    check(b.styles.size() == 2 && b.styles[0] == "swordAndShield" && b.styles[1] == "greatsword", "the styles, as written");
+    check(b.brain == "companion", "the brain");
+    // defaults, as VillagerCombatBlock's
+    b = parsed({{"villagers", {kGunther}}});
+    check(b.styles.size() == 1 && b.styles[0] == "swordAndShield", "the default style is sword and shield");
+    check(b.brain == "companion", "the default brain is the companion's");
+    // the managed block's enum names come camelCase; any case is read
+    b = parsed({{"villagers", {kGunther}}, {"styles", {"DualDaggers", "unarmed", "HAMMER"}}, {"format", 1}});
+    check(b.styles[0] == "dualDaggers" && b.styles[1] == "unarmed" && b.styles[2] == "hammer", "styles in their canonical names");
+    // refusals, each naming the member
+    check(has(refused(json::array()), "an object"), "not an object");
+    check(has(refused(json::object()), "villagers"), "no villagers");
+    check(has(refused({{"villagers", json::array()}}), "at least one"), "an empty list");
+    check(has(refused({{"villagers", kGunther}}), "a list"), "villagers is a list");
+    check(has(refused({{"villagers", {kGunther, kGunther}}}), "twice"), "a villager named twice");
+    check(has(refused({{"villagers", {"game:nobody"}}}), "game:nobody"), "an unknown villager is named");
+    check(has(refused({{"villagers", {"game:npc_workshop_blacksmith01"}}}), "skeleton of their own"), "a crafter: phase 2");
+    check(has(refused({{"villagers", {"legends:gunther"}}}), "Kiln NPC block"), "a Kiln NPC block: not in this build");
+    check(has(refused({{"villagers", {42}}}), "id"), "a villager is an id string");
+    check(has(refused({{"villagers", {kGunther}}, {"styles", {"bow"}}}), "bow"), "an unknown style");
+    check(has(refused({{"villagers", {kGunther}}, {"styles", json::array()}}), "styles"), "no styles");
+    check(has(refused({{"villagers", {kGunther}}, {"styles", {"hammer", "Hammer"}}}), "twice"), "a style twice");
+    check(has(refused({{"villagers", {kGunther}}, {"brain", "still"}}), "still"), "a brain that does not fight");
+    check(has(refused({{"villagers", {kGunther}}, {"brain", 3}}), "brain"), "a brain is a name");
+    check(has(refused({{"villagers", {kGunther}}, {"villager", kGunther}}), "\"villager\""), "an unknown member");
+}
+
+const json& member(const json& doc, const char* k) {
+    check(doc.contains(k), std::string("the patch has ") + k);
+    return doc[k];
+}
+
+void patching() {
+    Body b = parsed({{"villagers", {kGunther}}});
+    const json p = patch(b, *b.villagers[0]);
+    check(p["resource"] == kGuntherGuid && p["type"] == "keen::ecs::TemplateResource", "a patch of Gunther's template");
+    const json& copy = member(p, "copyComponents");
+    for (const char* c : {"Enemy01BehaviorState", "EnemyArsenalReference", "Aggro", "ClearPathToTarget", "FleeSensor", "Health", "NetworkHealth",
+                          "Stamina", "NetworkStamina", "Level", "NetworkLevel", "EnemyScaling", "NetworkEnemy", "CombatFlags", "DamageSusceptibility",
+                          "DamageMod", "Strength", "Dexterity", "Intelligence", "HealthBar"})
+        check(copy.contains(c) && copy[c] == kCompanion, std::string(c) + " comes from the companion's template");
+    check(copy.contains("HitReactionBehavior") && copy["HitReactionBehavior"] == kPlayerGuid, "the player's hit reactions");
+    for (const char* c : {"RandomLoot", "RandomLootContainer", "ExperienceSource", "FallDamage", "Oxygen", "OxygenState", "SpawnTime", "Faction",
+                          "ColliderResourceComponent", "CurrentTransform", "LifeTime", "PacifiedState"})
+        check(!copy.contains(c), std::string("no ") + c + ": no loot, no XP, no falls or drowning; his own colliders and side stay");
+    const json& merge = member(p, kMergeColliders);
+    check(merge["from"] == kPlayerGuid, "Combat and Solid shapes come from the player's colliders");
+    check(merge["isA"] == json({"Combat", "Solid", "BlockCamera"}), "only Combat, Solid and BlockCamera shapes are added beside his own");
+    const json& set = member(p, "set");
+    check(set["Enemy01BehaviorState.enabledFeatures"] == json({"UseThreatSystem", "Move", "Rotate", "ReturnHome", "Run"}),
+          "no roaming, investigate, flee, alarm, taunt, prowl or interaction; and no Combat: a mod's order turns it on for him alone");
+    check(set["Enemy01BehaviorState.deathSetup.destroyAfterDeathSequenceDuration"] == false, "the enemy brain never destroys him after a death");
+    check(set["Enemy01BehaviorState.guardSetup.canGuardPlayer"] == false, "no \"guard me\"");
+    check(set["Enemy01BehaviorState.dodgingSetup.isEnabled"] == false && set["Enemy01BehaviorState.flankingSetup.isEnabled"] == false,
+          "no dodges or flanks (their sequences are the skeleton's)");
+    check(!set.contains("Enemy01BehaviorState.homeZoneSetup.radius"), "the companion keeps its leash");
+    // heavy: the Vukah's brain with a 40 m leash
+    b = parsed({{"villagers", {kGunther}}, {"brain", "heavy"}});
+    const json h = patch(b, *b.villagers[0]);
+    check(h["copyComponents"]["Enemy01BehaviorState"] == kVukah, "heavy is the Vukah's brain");
+    check(h["set"]["Enemy01BehaviorState.homeZoneSetup.radius"] == 40, "with a 40 m leash");
+    check(h["copyComponents"]["HitReactionBehavior"] == kPlayerGuid, "the player's hit reactions whatever the brain");
+    check(key_of(b, *b.villagers[0]) == std::string(kPrefix) + "sidekicks/townsfolk_male_villager_01_gunthergaleforth", "the patch's key");
+}
+
+void expanding() {
+    std::vector<Body> bodies = {parsed({{"villagers", {kGunther, kHannah}}}, "living-legends", "sidekicks"),
+                                parsed({{"villagers", {kHannah}}, {"styles", {"hammer"}}}, "other", "guards")};
+    std::vector<Expanded> out;
+    Refusal r;
+    check(expand(bodies, &out, &r), "two bodies with the same brain: " + r.why);
+    check(out.size() == 2, "one patch per template, also when two blocks name it (the collider merge is made once)");
+    check(out[0].mod == "living-legends" && out[0].doc["resource"] == kGuntherGuid, "the first block's mod owns the patch");
+    check(out[1].mod == "living-legends" && has(out[1].key, "hannahreed"), "Hannah's patch is the first naming mod's too");
+    check(out[1].styles == std::vector<std::string>({"swordAndShield", "hammer"}), "the styles of every block naming him, in order");
+    // a different brain for one villager: the later mod is refused, naming the earlier
+    bodies.push_back(parsed({{"villagers", {kGunther}}, {"brain", "vukah"}}, "third", "brutes"));
+    out.clear();
+    check(!expand(bodies, &out, &r), "two brains for one villager");
+    check(r.mod == "third" && r.name == "brutes" && has(r.why, "living-legends") && has(r.why, "companion"), "the later mod is refused: " + r.why);
+}
+}  // namespace
+
+int main() {
+    try {
+        table();
+        parsing();
+        patching();
+        expanding();
+    } catch (const std::exception& e) {
+        std::printf("villagercombat-test: FAIL %s (after %d checks)\n", e.what(), checks);
+        return 1;
+    }
+    std::printf("villagercombat-test: %d checks passed\n", checks);
+}

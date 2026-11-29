@@ -26,6 +26,7 @@ internal static class ServiceNames
         "kiln.combat",
         "kiln.combat.hostility",
         "kiln.combat.speed",
+        "kiln.combat.villagers",
         "kiln.component_changes",
         "kiln.content",
         "kiln.craftmenu",

@@ -118,6 +118,44 @@ void Book::revoke_owner(KilnOwner owner) {
     revoked_.push_back(owner);
 }
 
+KilnResult Book::hold(KilnOwner owner, uint32_t npc_id, uint32_t flags) {
+    if (!owner || !npc_id || (flags & ~kHoldFlags)) return KILN_ERR_INVALID_ARGUMENT;
+    auto it = holds_.find(npc_id);
+    if (it != holds_.end()) {
+        // the one hold: its owner and flags are the latest call's (a fight's hold that becomes a Follow's again)
+        it->second.owner = owner;
+        it->second.flags = flags;
+        return KILN_OK;
+    }
+    if (holds_.size() >= KILN_ROUTINES_MAX_HOLDS) return KILN_ERR_BUFFER_TOO_SMALL;
+    Hold& h = holds_[npc_id];
+    h.owner = owner;
+    h.flags = flags;
+    return KILN_OK;
+}
+
+KilnResult Book::release(KilnOwner, uint32_t npc_id) {
+    // the hooks read this hold's runtime until the next Pre publishes a list without it: the runtime outlives that list
+    // (Pre publishes before anything is freed, and the engine keeps the last two lists)
+    auto it = holds_.find(npc_id);
+    if (it == holds_.end()) return KILN_ERR_NOT_FOUND;
+    retired_holds_.push_back(std::move(it->second.runtime));
+    holds_.erase(it);
+    return KILN_OK;
+}
+
+void Book::suspend_for_hold(uint32_t npc_id, Assignment& a) {
+    if (a.suspended) return;
+    const std::string before = snapshot(npc_id, a);
+    close_task(npc_id, a, Reason::ManualSuspended, false);
+    a.suspended = true;
+    a.suspend_reason = "ManualCommand";
+    a.runtime->last_reason = Reason::ManualSuspended;
+    a.runtime->manual = false;
+    a.revision = ++revision_;
+    assignment_event(before, snapshot(npc_id, a), "ManualSuspended", false);
+}
+
 void Book::complete(const Change& c, bool ok, uint32_t code, std::string reason, uint64_t revision) {
     completions_.push_back(Completion{c.owner, c.done, c.user, c.ticket, ok, code, std::move(reason), c.npc_id, revision});
 }
@@ -219,6 +257,14 @@ void Book::pre(uint64_t step, const Resolver& where) {
         for (auto& [npc, a] : assignments_)
             if (a.owner == owner) theirs.push_back(npc);
         for (uint32_t npc : theirs) drop(npc, "OwnerUnloaded");
+        for (auto it = holds_.begin(); it != holds_.end();) {
+            if (it->second.owner != owner) {
+                ++it;
+                continue;
+            }
+            retired_holds_.push_back(std::move(it->second.runtime));
+            it = holds_.erase(it);
+        }
     }
 
     // 2. the queue, in order
@@ -307,23 +353,46 @@ void Book::pre(uint64_t step, const Resolver& where) {
     }
     queue_.clear();
 
-    // 3. this step's villagers for the hooks
-    if (assignments_.empty()) {
+    // 3. this step's villagers for the hooks: a hold before a routine (since 0.2.0-dev.31.33)
+    if (assignments_.empty() && holds_.empty()) {
         if (!engine_.empty()) engine_.clear();
+        retired_holds_.clear();  // no list names them any more: the engine was cleared (or is empty)
+        retired_holds_older_.clear();
         return;
     }
     std::vector<Bind> binds;
-    binds.reserve(assignments_.size());
+    binds.reserve(assignments_.size() + holds_.size());
     for (auto& [npc, a] : assignments_) {
         const uintptr_t dynamic = where ? where(npc) : 0;
         a.present = dynamic != 0;
+        if (holds_.count(npc)) {
+            suspend_for_hold(npc, a);
+            a.resumed = false;
+            continue;
+        }
         binds.push_back(Bind{npc, dynamic, a.plan, !a.suspended, a.runtime.get(), a.resumed});
         a.resumed = false;
     }
+    for (auto& [npc, h] : holds_) {
+        Bind b{npc, where ? where(npc) : 0, hold_plan(), true, h.runtime.get()};
+        b.hold = true;
+        b.skip_worker = (h.flags & KILN_ROUTINES_HOLD_SKIP_WORKER) != 0;
+        binds.push_back(std::move(b));
+    }
     engine_.publish(std::move(binds), step);
+    // runtimes of holds released before the list that last named them: the engine keeps the last two lists (the one
+    // just retired may still be loaded by a worker of the step before), so they go two Pres after their release
+    retired_holds_older_.clear();
+    retired_holds_older_.swap(retired_holds_);
 }
 
 void Book::post() {
+    // a hold's bookkeeping is the hooks' own: never a task event, never a manual suspension
+    for (auto& [npc, h] : holds_) {
+        h.runtime->n_events = 0;
+        h.runtime->dropped = 0;
+        h.runtime->manual = false;
+    }
     for (auto& [npc, a] : assignments_) {
         Runtime& rt = *a.runtime;
         const bool manual = rt.manual;
@@ -357,6 +426,9 @@ void Book::stop() {
         assignment_event(before, snapshot(npc, a, "PendingSpawn"), "WorldStopped", true);
     }
     assignments_.clear();
+    holds_.clear();  // the engine was cleared above: no worker reads a hold's runtime any more
+    retired_holds_.clear();
+    retired_holds_older_.clear();
     revision_ = 0;
     release_revoked();
     std::lock_guard lock(revoke_mu_);

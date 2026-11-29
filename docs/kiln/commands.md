@@ -114,6 +114,12 @@ co-op host, where the folder is the only way in when chat is off), once its loca
 `Player` is the host's character, so commands that need a player (a position, `@s`, `~`) act on it, and the rights
 stay the console's. `#as console` switches back to the plain console.
 
+**A paused game.** The folder is read on Kiln's service tick, which runs with the world's steps. A single-player world
+stands still while a menu that pauses it is open (the game's pause menu, for one), so no step runs
+and the folder's commands wait: they run, and the result file is written, within a quarter of a second of the game
+going on. They are not run outside a step on purpose: a command acts on the world, which only its tick thread may
+touch, and the paused game runs none (0.2.0-dev.31.33: checked for Living Legends; nothing changed).
+
 An async command (a handler returning a Task) gets its outcome in the result when it ends: the file is written then,
 with every line it replied and its error, or after 10 s with `"running": true`.
 

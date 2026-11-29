@@ -963,6 +963,7 @@ rather than reasoning on a `StationInfo` from before it.
 | `StationCraftedEvent` | a station finished a cycle: its outputs are in its inventory. Once per cycle |
 | `StationPlayerActionEvent` | a player pressed a station button (fill, select, stop, use-all, water) or crafted at a bench (`Action == Craft`: then `Station` is a workbench), before the game runs it: `Cancel()` and the game never runs it |
 | `StationChangedEvent` | a Kiln.Stations call changed a station (not a dry run, not `Unchanged`): the record of the call itself, with the result and `ByMod`, the mod that called. For "did my own call do this", use this one |
+| `BaseEnteredEvent`, `BaseLeftEvent` (since 0.2.0-dev.31.33) | a player came into a base, or is no longer in one (`Reason`: `Moved`, `PlayerLeft`, `BaseChanged` when an altar change gave the base another id or took it away). Kiln looks where each player stands twice a second (the game's own lookup, `Bases.At`) while a handler listens; the first look (a handler's first, a new world's first) only learns; a join inside a base is an enter; a player without a position for a look (loading) has not left; a world that stops posts nothing. Players with or without Kiln alike |
 
 Every station event carries the `Base` (id) it happened in. They are posted on the tick thread in Pre. Kiln watches
 stations only while a handler of `StationStateChangedEvent`, `StationPlacedEvent`, `StationRemovedEvent` or
@@ -980,6 +981,27 @@ Events.On<StationPlayerActionEvent>(e =>
     if (e.Action == StationPlayerAction.Stop && Stations.IsStation(e.Station) && IsLockedStation(e.Station)) e.Cancel();
 });
 ```
+
+### A villager at a station
+"A station started working" is `StationStateChangedEvent` with `After == StationState.Running` and `Before` another
+state; it stopped when `Before == Running` and `After` is another (`MissingMaterials`, `MissingOutputSpace`, `Stopped`,
+`Paused`, or `NoRecipe` for a moment: the lab's kiln went `Running -> NoRecipe` at the end of its one craft, then
+`NoRecipe -> MissingMaterials` a step later). Kiln compares every station's state byte, stop flag and selected and running recipe each step while a handler
+listens, so a cycle that a player starts at the station, one the game starts by itself when materials arrive, and one a
+mod starts all post it (`ByMod` / `Player` say who, null for the game). Back-to-back cycles of the same recipe stay
+`Running` and post nothing between them: each cycle's end is `StationCraftedEvent`. Server side: a dedicated server and
+the world of a game that hosts (solo or co-op) alike; vanilla players' presses count.
+```csharp
+Events.On<StationStateChangedEvent>(e =>
+{
+    if (e.After == StationState.Running && e.Before != StationState.Running) SendWorker(e.Station);   // started
+    else if (e.Before == StationState.Running && e.After != StationState.Running) Release(e.Station);  // stopped
+});
+```
+Lab: `mods/tests/station-actions-test` posts it for its kiln's resume and stop (`the resume's state event names this
+mod`); `mods/tests/ll-api-test` (0.2.0-dev.31.33, dedicated server, no player) filled a charcoal kiln with one craft
+and saw the game start it (`MissingMaterials -> Running`, `ByMod` and `Player` null) and stop it 120 s later
+(`Running -> NoRecipe`, null again).
 
 **A stocking loop**: react to `StationStateChangedEvent` (MissingMaterials, MissingOutputSpace, a cycle starting) and
 `StationCraftedEvent` for stations; nothing fires when a player puts items into a chest, so poll `Bases.Stock` every 2 to
