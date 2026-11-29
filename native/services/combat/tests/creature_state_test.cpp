@@ -616,12 +616,15 @@ void test_clamps_and_refusals() {
     uint64_t hmt = 0;
     f.g->hold(f.mod("h"), &hm, &hmh, &hmt);
     f.turn();
-    // the turn's read before the write failed: a refusal with the binder's reason, never a silent drop (G7's seam in the core)
-    check(res(*f.g, t2).outcome == KILN_GATE_REFUSED && has(res(*f.g, t2).reason, "gate:no_key"),
-          "an entity without the component (no Mana): REFUSED gate:no_key, the field has no value on it (" +
-              std::string(res(*f.g, t2).reason) + ")");
-    check(hmt && res(*f.g, hmt).outcome == KILN_GATE_REFUSED && has(res(*f.g, hmt).reason, "gate:no_key"),
-          "a hold of it: its first application is answered REFUSED gate:no_key (outcome " + std::to_string(res(*f.g, hmt).outcome) + ")");
+    // the turn's read before the write failed: a refusal with the binder's reason, never a silent drop (G7's seam in the core).
+    // Each result is read once (TM3): the core keeps a result until it is read twice, and the argument order of check() is
+    // the compiler's (g++ built the message first, so the condition's second read was the third, and found nothing)
+    const KilnGateResult r2 = res(*f.g, t2);
+    check(r2.outcome == KILN_GATE_REFUSED && has(r2.reason, "gate:no_key"),
+          "an entity without the component (no Mana): REFUSED gate:no_key, the field has no value on it (" + std::string(r2.reason) + ")");
+    const KilnGateResult rh = hmt ? res(*f.g, hmt) : KilnGateResult{};
+    check(hmt && rh.outcome == KILN_GATE_REFUSED && has(rh.reason, "gate:no_key"),
+          "a hold of it: its first application is answered REFUSED gate:no_key (outcome " + std::to_string(rh.outcome) + ")");
     const uint64_t t3 = f.put(m, "healthMax", 1, vi(10));
     check(res(*f.g, t3).outcome == KILN_GATE_REFUSED && has(res(*f.g, t3).reason, "gate:read_only"), "healthMax is read only");
     const uint64_t t4 = f.put(m, "health", 1, vi(-5));
