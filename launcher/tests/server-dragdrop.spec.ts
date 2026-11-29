@@ -1,0 +1,102 @@
+// Drag and drop onto a server's Mods page (Genshi, 0.2.0-dev.31.31). Files dropped on the page are the server's (the
+// window's own drop, which adds to the game's profile, leaves the page alone): the veil names the server, the Add mods
+// dialog shows each mod with where it goes in the server folder or why it can't go there, what the running server does
+// with them, and offers the player's profile the mods players need (and a client-only mod instead of the server);
+// Install puts them in. A remote server's page says it has no folder here. Browser mock (src/api/mock.ts
+// server_mods_plan / server_mods_add; the lab server runs).
+//   bun x playwright test tests/server-dragdrop.spec.ts
+import { expect, test, type Page } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+
+const SHOTS = process.env.SHOTS_DIR;
+
+async function open(page: Page, route: string, query = "") {
+  await page.goto(`/${query}#${route}`);
+  await page.locator(".k-splash").waitFor({ state: "detached" });
+  if (await page.evaluate((r) => location.hash !== `#${r}`, route)) await page.evaluate((r) => { location.hash = `#${r}`; }, route);
+}
+
+/** Drags files (by name: mock mode) over the server's mods table and drops them there, as the browser does. */
+async function drop(page: Page, files: string[], opts: { hold?: boolean } = {}) {
+  const dt = await page.evaluateHandle((names) => { const d = new DataTransfer(); for (const n of names) d.items.add(new File(["x"], n)); return d; }, files);
+  const target = page.getByRole("table", { name: "Server mods" });
+  await target.dispatchEvent("dragover", { dataTransfer: dt });
+  if (opts.hold) return;
+  await target.dispatchEvent("drop", { dataTransfer: dt });
+}
+
+const toastWith = (page: Page, text: string) => page.locator(".k-toast").filter({ has: page.locator(".k-toast-title", { hasText: text }) });
+
+test("mods dropped on a server's Mods page go into that server after a plan of what goes where", async ({ page }, info) => {
+  await open(page, "/servers/lab/mods");
+  await expect(page.getByText("Drop mod archives, folders or DLLs anywhere on this page to add them to Lab server.", { exact: false })).toBeVisible();
+
+  // while files are over the page, the veil says where they go (it goes 400 ms after the last dragover)
+  const veil = page.locator(".k-dropveil");
+  await expect(async () => {
+    await drop(page, ["big-stacks-0.3.1.zip"], { hold: true });
+    await expect(veil.getByText("into Lab server's folder")).toBeVisible({ timeout: 300 });
+    await expect(veil, "the window's own veil (add to the game's profile) stays away").toHaveCount(1, { timeout: 300 });
+  }).toPass({ timeout: 8000 });
+
+  await drop(page, ["big-stacks-0.3.1.zip", "isle-icons-1.2.0.zip", "native-lamp-1.0.0.zip", "more-hotbars-2.1.0.zip", "server-modpack.zip"]);
+  const dialog = page.getByRole("dialog", { name: "Add mods to Lab server" });
+  await expect(dialog).toBeVisible();
+  const plan = dialog.getByRole("list", { name: "What goes where" });
+  await expect(plan.locator("li")).toHaveCount(4, { timeout: 8000 });
+  const row = (name: string) => plan.locator("li").filter({ hasText: name });
+  // a server mod, new; Isle Icons replaces the launcher's 1.1.0; a new native mod; More Hotbars is the game's only
+  await expect(row("Big Stacks")).toContainText("New");
+  await expect(row("Big Stacks")).toContainText("→ kiln/mods/big-stacks");
+  await expect(row("Big Stacks")).toContainText("Loads into the running server at once.");
+  await expect(row("Isle Icons")).toContainText("Update");
+  await expect(row("Isle Icons")).toContainText("Replaces 1.1.0.");
+  await expect(row("Native Lamp")).toContainText("→ kiln/native/native-lamp");
+  await expect(row("Native Lamp")).toContainText("Loads at the next start.");
+  await expect(row("More Hotbars")).toContainText("Can't go here");
+  await expect(row("More Hotbars")).toContainText("Made for the game client only");
+  await expect(row("More Hotbars")).not.toContainText("→");
+  // the server runs: the new native mod waits for a restart
+  await expect(dialog.getByText("The server is running")).toBeVisible();
+  await expect(dialog.getByText("New native mods load at its next start", { exact: false })).toBeVisible();
+  // the player's profile: the mods players need start ticked, the client-only one waits for a yes
+  await expect(dialog.getByRole("switch", { name: /Also add Isle Icons to Ember run/ })).toBeChecked();
+  await expect(dialog.getByRole("switch", { name: /Add More Hotbars to Ember run instead/ })).not.toBeChecked();
+  // the modpack is left out, with the reason
+  await dialog.getByText(/Left out and notes \(1\)/).click();
+  await expect(dialog.getByText("build this server's modpack on its Modpack page", { exact: false })).toBeVisible();
+
+  const shot = info.outputPath("server-dragdrop.png");
+  await dialog.screenshot({ path: shot });
+  if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await dialog.screenshot({ path: `${SHOTS}/server-dragdrop.png` }); }
+
+  await dialog.getByRole("button", { name: "Install (3)" }).click();
+  const added = toastWith(page, "Added to Lab server: Big Stacks, Isle Icons, Native Lamp");
+  await expect(added).toBeVisible({ timeout: 8000 });
+  await expect(added).toContainText("restart the server to load them now");
+  await expect(added.getByRole("button", { name: "Restart" })).toBeVisible();
+  await expect(toastWith(page, "Added to Ember run:")).toContainText("Isle Icons");
+  await expect(dialog).toBeHidden();
+  const table = page.getByRole("table", { name: "Server mods" });
+  await expect(table.getByText("big-stacks", { exact: true }).first()).toBeVisible();
+  await expect(table.getByText("native-lamp", { exact: true }).first()).toBeVisible();
+
+  // the same drop again: every mod is there already
+  await drop(page, ["big-stacks-0.3.1.zip"]);
+  await expect(dialog.getByRole("list", { name: "What goes where" }).locator("li").filter({ hasText: "Big Stacks" })).toContainText("There already", { timeout: 8000 });
+  await expect(dialog.getByText("Nothing to install on the server", { exact: false })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test("a remote server's Mods page says it has no folder here, and a drop there changes nothing", async ({ page }) => {
+  await open(page, "/servers/frostwood/mods", "?servers=3");
+  const note = page.locator(".k-banner").filter({ hasText: "This server is on another computer" });
+  await expect(note).toBeVisible();
+  await expect(note).toContainText("this one is on vps-01, reached over SSH");
+  await expect(note).toContainText("Kilnwarden 0.1.5 or newer on that server takes mods dropped on its web panel");
+  await expect(page.getByRole("button", { name: "Add mods" })).toBeDisabled();
+  await drop(page, ["big-stacks-0.3.1.zip"]);
+  await expect(toastWith(page, "This server is on another computer")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /Add mods to/ })).toHaveCount(0);
+});

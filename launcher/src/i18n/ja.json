@@ -2301,6 +2301,60 @@
       "from": "{description} 提供: {owner}。",
       "noDescription": "説明はありません。",
       "needs": "{node} {permission} が必要"
+    },
+    "addMods": {
+      "add": "Mod を追加",
+      "addHint": "このサーバー用の Mod アーカイブまたは DLL を選ぶ",
+      "dropHint": "Mod のアーカイブ、フォルダー、DLL をこのページのどこかにドロップすると {name} に追加されます。何かが変わる前に、それぞれの行き先を確認できます。",
+      "veilWord": "ドロップして追加",
+      "veilHint": "{name} のフォルダーへ",
+      "veilRemote": "このサーバーは別のコンピューターにあります",
+      "title": "{name} に Mod を追加",
+      "intro": "Kiln はウィンドウへのドロップと同じように各ファイルを読み取り、サーバーフォルダー内の行き先を表示します。インストールするまで何も変わりません。",
+      "reading": "ファイルを読み取っています。",
+      "cantRead": "ファイルを読み取れませんでした",
+      "planLabel": "行き先",
+      "new": "新規",
+      "update": "更新",
+      "same": "導入済み",
+      "refused": "ここには置けません",
+      "replaces": "{version} を置き換えます。",
+      "staysOff": "サーバー上のコピーと同じくオフのままです。",
+      "itemHot": "実行中のサーバーにすぐ読み込まれます。",
+      "itemRestart": "次回の起動時に読み込まれます。",
+      "itemStop": "サーバーの停止が必要です。",
+      "nothing": "サーバーにインストールするものはありません。どの Mod も導入済みか、置けないものです。",
+      "stopTitle": "先にサーバーを停止してください",
+      "stopText": "サーバーの実行中は {names} を変更できません。インストールするとサーバーを停止し、Mod を置いて再び起動します。",
+      "runningTitle": "サーバーは実行中です",
+      "restartText": "新しいネイティブ Mod は次回の起動時に読み込まれます。インストール後に再起動してください。",
+      "hotText": "Kiln は Kiln の Mod をすぐにサーバーへ読み込みます。",
+      "profileTitle": "あなたのプロファイル",
+      "profileAlso": "{name} を {profile} にも追加",
+      "profileAlsoHint": "参加するにはプレイヤー全員にこの Mod が必要です。あなたも同じです。",
+      "profileInstead": "代わりに {name} を {profile} に追加",
+      "profileInsteadHint": "この Mod はゲームでのみ動きます。",
+      "noProfile": "プレイ画面でプロファイルを読み込むと、プレイヤーに必要な Mod をここから追加できます。",
+      "profileOnly": "自分のプロファイルに追加",
+      "installCount": "インストール ({count})",
+      "stopInstall": "停止してインストールし、再び起動",
+      "leftOut": "除外とメモ ({count})",
+      "added": "{name} に追加しました: {mods}",
+      "addedHot": "実行中のサーバーに読み込みました。",
+      "addedRestart": "次回の起動時に読み込まれます。今すぐ読み込むにはサーバーを再起動してください。",
+      "addedNext": "次回の起動時に読み込まれます。",
+      "restart": "再起動",
+      "failed": "Mod を追加できませんでした",
+      "profileAdded": "{profile} に追加しました: {mods}",
+      "profileNextPlay": "ゲームが実行中です。次回のプレイ時に読み込まれます。",
+      "profileFailed": "プロファイルに追加できませんでした",
+      "remoteTitle": "このサーバーは別のコンピューターにあります",
+      "remote": "ドロップと「Mod を追加」は、このコンピューター上のサーバーフォルダーにファイルを置きます。このサーバーは {host} にあり、SSH で接続しています。",
+      "remoteKilnwarden": "Kilnwarden が動いています。ウェブパネルの Mod ページに Mod をドロップしてください (Kilnwarden 0.1.5 以降)。",
+      "remoteNoKilnwarden": "そのサーバーの Kilnwarden 0.1.5 以降は、ウェブパネルの Mod ページにドロップされた Mod を受け付けます。ない場合は、自分で kiln/mods フォルダーにコピーしてください。",
+      "flowTitle": "{name} に Mod を追加中",
+      "stepMods": "Mod をインストール",
+      "flowDone": "Mod を追加しました。サーバーは実行中です。"
     }
   },
   "play": {
@@ -2685,6 +2739,7 @@
       "defaultGame": "既定のゲーム",
       "firstFound": "最初に見つかったもの",
       "savesKeep": "保持するセーブのバックアップ数",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "ゲームごと。",
       "keepVersions": "保持する以前のバージョン数",
       "keepVersionsHint": "モッドごと、更新時に: 以前のバージョンとその設定を、メニューの「ロールバック」用に保持します。0 で保持しません。",
@@ -2769,7 +2824,12 @@
       "addFolder": "フォルダーを追加",
       "forgetAsk": "このゲームの登録を解除しますか？",
       "forgetMessage": "ランチャーの記録だけが消えます。ゲームフォルダーと Kiln は残ります。",
-      "startTip": "Kiln がこのゲームを起動する方法: Steam 経由、または直接"
+      "startTip": "Kiln がこのゲームを起動する方法: Steam 経由、または直接",
+      "steamcmdPath": "現在: PATH 上の steamcmd",
+      "steamcmdUses": "現在: {path}",
+      "steamcmdSaved": "SteamCMD の場所を保存しました。",
+      "steamcmdCleared": "ランチャーは再び PATH 上の steamcmd を使います。",
+      "steamcmdClear": "PATH を使う"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -2982,7 +3042,11 @@
       "noMarkers": "マーカーデータなし"
     },
     "typeToConfirm": "モッドを削除するときに名前を入力",
-    "typeToConfirmHint": "オフ: モッドの削除は「削除」を 1 回クリックするだけです。アンインストール、プロファイル、サーバー、バックアップは常に確認します。"
+    "typeToConfirmHint": "オフ: モッドの削除は「削除」を 1 回クリックするだけです。アンインストール、プロファイル、サーバー、バックアップは常に確認します。",
+    "rows": {
+      "steamcmd": "専用サーバーのインストールと更新に使います。",
+      "steamcmdMore": "プログラム本体、またはそれがあるフォルダー（Windows では steamcmd.exe、Linux では steamcmd.sh または steamcmd）。保存時にランチャーが確認し、それ以外は実行しません。設定できるのはランチャーだけです。サーバーの Web パネルには表示されますが、変更はできません。空欄: PATH 上の steamcmd。"
+    }
   },
   "configEditor": {
     "unavailable": "設定を利用できません",
@@ -2998,7 +3062,23 @@
     "file": "ファイル",
     "cantRead": "読み込めません",
     "saved": "保存しました",
-    "revert": "元に戻す"
+    "revert": "元に戻す",
+    "orphans": {
+      "group": "未インストール: 再び追加したときのために保管しています",
+      "badge": "未インストール",
+      "hint": "{name} はインストールされていません。再び追加したときのために、設定は保管されています。ここでは読み取り専用です。MOD が戻るまで、変更しても何も起こりません。",
+      "clear": "設定を消去",
+      "clearAll": "すべて消去",
+      "clearFor": "{name} の設定を消去",
+      "confirmOne": "{name} の設定を消去しますか？",
+      "confirmAll": "インストールされていないすべての MOD の設定を消去しますか？",
+      "confirmBody": "Kiln はまずこれらのファイルを設定のバックアップにコピーするので、手動で戻せます。インストール済み MOD の設定には一切触れません。あとでその MOD を再び追加すると、初期値から始まります。",
+      "confirmAction": "消去",
+      "cleared": "設定を消去しました",
+      "clearedDetail": "コピーは {path} にあります。",
+      "nothing": "消去するものはありません",
+      "nothingDetail": "それらのファイルはすでにありませんでした。"
+    }
   },
   "dataFolderSettings": {
     "dialogFailed": "フォルダー選択画面を開けませんでした",
@@ -4332,7 +4412,9 @@
     "launcherUses": "ランチャーが使用しているもの",
     "tagline": "Enshrouded のためのモッド。テーマとデザイン: frostdev。",
     "credits": "クレジット",
-    "creditsFrom": "CREDITS.md より"
+    "creditsFrom": "CREDITS.md より",
+    "supportKiln": "Kiln を応援する",
+    "supportText": "Kiln は無料のオープンソースです。役に立ったと思ったら、Ko-fi で開発を支援できます。"
   },
   "saves": {
     "kind": {
@@ -6268,7 +6350,10 @@
       "notJson": "レジストリのレポートが正しい JSON ではありません。",
       "format": "対応していないレジストリのレポート形式です (想定: 1)。",
       "malformed": "レジストリのレポートが不正です ({part})。"
-    }
+    },
+    "rawMapField": "{field}(未加工マップ:この設定の意味は検証されていません)",
+    "rawMapWriter": "{key} として書き込み(未加工マップ)",
+    "rawMapConflict": "1 つの対象に 2 つの名前:{key}(未加工マップ)と名前付きフィールド"
   },
   "playerStorage": {
     "tab": "保管庫",

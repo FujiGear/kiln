@@ -15,7 +15,7 @@
 - `Name { get; } -> string` — The setting (enshrouded_server.json key).
 
 ## SettingFlags — What Kiln knows about when a change takes effect.
-enum: None, Live, PlayersRead, NextEvent, DocumentedRange, Unknown, Changed, Verified
+enum: None, Live, PlayersRead, NextEvent, DocumentedRange, Unknown, Changed, Verified, OutsideGameRange `0.2.29`
 
 ## SettingInfo — One game setting with its current value.
 - `SettingInfo(int Index, string Name, string Group, SettingKind Kind, SettingFlags Flags, string Effect, object Value, object Initial, object? Default, double Min, double Max, IReadOnlyList<string> Options, int Offset)`
@@ -28,11 +28,12 @@ enum: None, Live, PlayersRead, NextEvent, DocumentedRange, Unknown, Changed, Ver
 - `Initial { get; init; } -> object` — The world's own value: what the settings held when Kiln first read them.
 - `Kind { get; init; } -> SettingKind` — How the value is stored, and so the .NET type of `Value`.
 - `Live { get; } -> bool` — True when the server uses a new value without a restart (`SettingFlags.Live`).
-- `Max { get; init; } -> double` — The highest value `Settings.Set` accepts without `anyValue`.
-- `Min { get; init; } -> double` — The lowest value `Settings.Set` accepts without `anyValue`.
+- `Max { get; init; } -> double` — The highest value of the game's own range (as `Min`).
+- `Min { get; init; } -> double` — The lowest value of the game's own range: the bound of Kiln's `difficulty` registry (with other mods' edits of it...
 - `Name { get; init; } -> string` — The `enshrouded_server.json` key, like `"enemyDamageFactor"`.
 - `Offset { get; init; } -> int` — The setting's byte offset in the game's settings block (for diagnostics).
 - `Options { get; init; } -> IReadOnlyList<string>` — The option names of an enum setting, in the game's order; empty for the other kinds.
+- `OutsideGameRange { get; } -> bool` `0.2.29` — True when the value is outside `SettingInfo.Min`..`SettingInfo.Max`, the game's own range...
 - `PlayersRead { get; } -> bool` — True when players' games read it too (`SettingFlags.PlayersRead`).
 - `Value { get; init; } -> object` — The current value, as `Settings.Get` returns it.
 
@@ -50,7 +51,7 @@ enum: Bool, Float, Int, Enum, Duration
 - `static Reset(string name, bool resend = true) -> SettingChange` — Back to the world's own value (what the server started with).
 - `static ResetAll(bool resend = true) -> int` — Every setting back to the world's own value.
 - `static Revision { get; } -> long` — +1 for every change kiln.settings saw (its own, or the game's admin menu).
-- `static Save() -> string` — Writes the live values into enshrouded_server.json with `"gameSettingsPreset": "Custom"` (the game ignores...
+- `static Save() -> string` — Makes the live values permanent and returns what was done.
 - `static Set(string name, object value, bool resend = true, bool anyValue = false) -> SettingChange` — Changes a setting now and sends the settings to every player (unless `resend` is false).
 - `static Status { get; } -> SettingsStatus` — State of kiln.settings and of the day/night clock.
 - `static TrySet(string name, object value, out SettingChange? change, out string error, bool resend = true, bool anyValue = false) -> bool` — `Settings.Set` without the argument exception: false and the reason when refused.

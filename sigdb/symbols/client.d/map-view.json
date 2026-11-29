@@ -1,0 +1,103 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "kiln.map's view of the game's world map (feature map.view, GitHub issue 154; client 26430625, enshrouded.exe 5d9ef2f1, static analysis only, nothing of it run). Evidence: docs/re/map.md \"The map screen\". MapCanvas(mapScreen*) (0xc36070) draws the map inside the scope \"MapCenteringFrame\" the map menu (0xc2e190) opens; it opens \"mouseZoomPivot\" and inside it \"mapScaled\", positions mapScaled at minus the view's pan and sizes it zoom * map size (the view block: zoom float at +map/view.zoom, the map's size in metres at +map/view.size, the cursor on the map in metres, y down, at +map/view.cursor), then calls MapCanvasDraw(scope*, view*) (0xd7c690) with the mapScaled scope. A scope keeps its layout node at +ui/scope.node; the node's laid-out rect {x, y, w, h} in UI units is at +ui/node.rect (ui-popups.json). So at MapCanvasDraw the map's whole world (0..size metres) is the previous UI frame's rect of mapScaled; MapCenteringFrame's rect (read after its UiScopeOpen, mid ui/MapCenteringOpen) is where the map shows.",
+  "symbols": {
+    "ui/UiScopeOpen": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 48 8B F9 48 8B DA 45 33 C0 48 8B 52 10 48 8B 48 18 48 89 0F 48 C7 47 08 00 00 00 00 48 C7 47 10 00 00 00 00 E8"
+        }
+      ]
+    },
+    "ui/MapCanvasDraw": {
+      "find": [
+        {
+          "pattern": "40 55 53 56 57 41 55 41 56 48 8D AC 24 ?? ?? FF FF B8 ?? ?? 00 00 E8 ?? ?? ?? ?? 48 2B E0 4C 8B 05 ?? ?? ?? ?? 45 33 ED 48 8B D9 48 8B FA 45 8B F5 49 8B 80 ?? ?? 00 00 48 8B 08 48 85 C9 74 04 4C 8B 71 38 48 8D 55 ?? 4C 89 74 24 ?? 49 8B C8 E8 ?? ?? ?? ?? 48 8B 4B {ui/scope.node:d8}"
+        }
+      ]
+    },
+    "@ui/MapCanvas.scaled": {
+      "find": [
+        {
+          "pattern": "48 B8 F3 D2 3F 7D E5 BC 11 62 48 8D 8D ?? ?? ?? ?? 48 89 44 24 ?? E8 {ui/UiScopeOpen:rel32} F3 41 0F 10 85 {map/view.pan:d32} F3 41 0F 10 8D ?? ?? ?? ?? 0F 57 05 ?? ?? ?? ?? 0F 57 0D ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 0F 14 C1 66 48 0F 7E C2 E8 ?? ?? ?? ?? 48 8B 8D ?? ?? ?? ?? 41 0F 28 C5 41 0F 14 C3 66 48 0F 7E C2 E8 ?? ?? ?? ?? 49 8B D5 48 8D 8D ?? ?? ?? ?? E8 {ui/MapCanvasDraw:rel32}"
+        }
+      ]
+    },
+    "@ui/MapCanvas.zoom": {
+      "find": [
+        {
+          "pattern": "F3 45 0F 10 5D {map/view.zoom:d8} 48 8D 8D ?? ?? ?? ?? 45 0F 28 EB 48 89 44 24 ?? F3 45 0F 59 6D {map/view.size:d8} 48 B8 9D F5 ED D2 B8 F8 85 89 48 89 44 24 ?? F3 45 0F 59 5D ?? 48 C7 44 24 ?? 0E 00 00 00 E8 {ui/UiScopeOpen:rel32}"
+        }
+      ]
+    },
+    "@ui/MapCanvas.cursor": {
+      "find": [
+        {
+          "pattern": "E8 {ui/MapCanvasDraw:rel32} B2 81 48 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 74 0E F3 41 0F 10 75 ?? F3 41 0F 10 7D ?? EB 0C F3 41 0F 10 75 {map/view.cursor:d8} F3 41 0F 10 7D"
+        }
+      ]
+    },
+    "ui/MapCenteringOpen": {
+      "find": [
+        {
+          "pattern": "48 B8 D5 5C 74 D2 47 13 1D 22 48 8D 4C 24 {map/centering.scope:d8} 48 89 44 24 ?? E8 {ui/UiScopeOpen:rel32} F3 0F 10 87",
+          "offset": 25
+        }
+      ]
+    }
+  },
+  "constants": {
+    "ui/scope.node": {
+      "min_votes": 1
+    },
+    "map/view.zoom": {
+      "min_votes": 1
+    },
+    "map/view.size": {
+      "min_votes": 1
+    },
+    "map/view.pan": {
+      "min_votes": 1
+    },
+    "map/view.cursor": {
+      "min_votes": 1
+    },
+    "map/centering.scope": {
+      "min_votes": 1
+    }
+  },
+  "features": {
+    "map.view": {
+      "symbols": [
+        "ui/GameUiFrame",
+        "ui/MapCanvasDraw",
+        "ui/UiNodeRect"
+      ],
+      "constants": [
+        "ui/scope.node",
+        "ui/node.rect",
+        "map/view.zoom",
+        "map/view.size",
+        "map/view.cursor",
+        "map/view.pan",
+        "ui/sys.frame_arg",
+        "ui/sys.viewport",
+        "ui/sys.px_per_unit",
+        "ui/sys.canvas_w",
+        "ui/sys.canvas_h"
+      ]
+    },
+    "map.view.clip": {
+      "symbols": [
+        "ui/MapCenteringOpen",
+        "ui/MapCanvasDraw"
+      ],
+      "constants": [
+        "map/centering.scope",
+        "ui/scope.node",
+        "ui/node.rect"
+      ]
+    }
+  }
+}

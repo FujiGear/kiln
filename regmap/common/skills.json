@@ -65,6 +65,38 @@
       "read": "now",
       "backend": "none",
       "evidence": "docs/re/abilities.md section 4: 5 nodes unlock an ability item"
+    },
+    "amount": {
+      "paths": [
+        "configValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x0a0c87e7",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 1 (Binding at instance start) and 4 (The skills registry: Values): the node's amount config, copied into its impact instance when the impact starts (an unlock, a join); the config's value member, Sint32, Float, ScaledFloat, ScaledSint32 or ScaledUint32 per node, inside the resource the world's tree points into (kiln.gamedata's skills section, configValues.0x0a0c87e7)"
+    },
+    "amountPerLevel": {
+      "paths": [
+        "configValues"
+      ],
+      "conv": "impactConfig",
+      "config": "0x0a0c87e7.scaleFactor",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 4 (The skills registry: Values): a scaled amount config's scaleFactor (Linear over the node impact's level), copied into the impact instance as it starts; only the 65 scaled configs have one"
+    },
+    "links": {
+      "paths": [
+        "incomingLinks",
+        "outgoingLinks"
+      ],
+      "conv": "nodeLinks",
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/abilities.md section 4 (Expanding the skill tree; The skills registry: Links): every link is in its source's outgoingLinks and its target's incomingLinks; Reachable walks both through the tree's link map at every unlock check, the join check's connectivity walk too"
     }
   }
 }

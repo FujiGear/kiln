@@ -15,7 +15,8 @@ Outputs:
   managed/services/Kiln.Registry/Generated/<R>.gen.cs      the C# entry types of each registry (Kiln.Registry)
   managed/services/Kiln.Registry/Generated/RegistrySchema.gen.cs   the field catalog (Kiln.Registry.RegistrySchema)
   schema/registry-section.schema.json                    the data section's schema (content/*.json "registry")
-  docs/kiln/modding/registries/<registry>.md             one page per registry
+  docs/kiln/modding/registries/<registry>.md             one page per registry: the reference made from the schema, then the
+                                                         hand-written sections of schema/registry/<registry>.guide.md
   managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs   the analyzers' hint table (KILN124, KILN125): the old data
                                                          paths and game functions each registry field covers, from
                                                          regmap/common (Kiln's part: the analyzers read a mod's old paths)
@@ -43,6 +44,10 @@ HINTS = "managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs"
 GATE_CS_DIR = "managed/services/Kiln.Gate/Generated"
 GATE_NATIVE = "native/core/src/gate_schema.g.h"
 HAND_PAGES = ("README.md", "views.md")  # pages of the registries' folder that no schema makes
+# A registry page ends with the hand-written part of schema/registry/<registry>.guide.md. Every guide has these sections, in this
+# order, and no other "##" section: every registry page then has the same shape (what it holds, ids and fields from the schema,
+# then these).
+GUIDE_SECTIONS = ("Edit it from a data pack", "Edit it from C#", "Views", "Worked example", "In multiplayer", "Known limits")
 # The old paths' sections and the game type their paths start from: kiln.gamedata's (native gamedata_res.cpp builds each from
 # that type; tests check the two agree) and the item data section. kiln.content's items, recipes, loot and drops sections start
 # where the registry of the same name does (regmap/common entries).
@@ -62,18 +67,27 @@ HINT_EXACT = ("int", "float", "bool", "time")
 
 APPLIES = ("now", "worldLoad", "restart")
 JOINED_CLIENT = ("now", "worldLoad", "rejoin", "restart", "serverOnly", "localOnly", "unknown")
-TYPES = ("int", "float", "bool", "enum", "flags", "ref", "time", "struct", "list")
+TYPES = ("int", "float", "bool", "enum", "flags", "ref", "time", "struct", "list", "map")
 NUMBERS = ("int", "float", "time")
 RESERVED_MODS = ("game", "kiln")
 OPS_FOR = {"int": ("number", "set"), "float": ("number", "set"), "time": ("number", "set"), "bool": ("set",),
-           "enum": ("set",), "flags": ("set",), "ref": ("set",), "list": ("list", "indexed")}
+           "enum": ("set",), "flags": ("set",), "ref": ("set",), "list": ("list", "indexed"),
+           # a raw map (dev.32 R2d): one key at a time, a value or (on a number kind) the relative operations
+           "map": ("number", "set")}
+# A raw map's keys (dev.32 R2d, buffs.configs): the game's config ids, "0x" and 8 hex digits (kiln.gamedata's names of them).
+# The only map, and the only field of the raw tier: its mechanics are proven per build like any field's; what a key means
+# differs per program and is not proven (regmap row "meaning": "unproven").
+MAP_KEYS = {"configId": r"0x[0-9a-fA-F]{8}"}
+TIERS = ("raw",)
 # One id grammar (native regmap.cpp is_kiln_id, C# RegistryId, the data section's schema): <namespace>:<name>, lower case,
 # a game entry's clash suffix "~<8 to 32 hex digits>" at the end.
 KILN_ID = re.compile(r"^[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+(~[0-9a-f]{8,32})?$")
 # Kiln.Registry's hand-written types: no generated type may take their names.
 HANDWRITTEN_TYPES = ("RegistryId", "RegistryValueList", "RegistryEntryList", "RegistryFixedList", "RegistrySchema",
                      "RegistryFieldSpec", "RegistryFieldType", "RegistryOps", "RegistryFieldAttribute", "IRegistryEntry",
-                     "IRegistryCells", "RegistryCells", "RegistryApplies", "RegistryListOp")
+                     "IRegistryCells", "RegistryCells", "RegistryApplies", "RegistryListOp",
+                     # 0.2.0-dev.31 shapes kept by hand beside the generated ones (RegistryLegacy.cs, owner 2026-11-27)
+                     "Registries", "Registry", "ItemLootRarity")
 # Registries a ref may name besides the schemas here: Kiln registries that later phases add (their ids follow the same
 # rules; until they exist, a ref to them is checked as an id's shape only).
 LATER_REGISTRIES = ("inputCategories", "templates")
@@ -123,6 +137,7 @@ class Registry:
     src: str
     doc: dict
     rows: list = dc_field(default_factory=list)
+    guide: str = ""            # the hand-written sections of <registry>.guide.md ("" when the file is not there)
 
     @property
     def leaves(self):
@@ -138,7 +153,7 @@ class Registry:
 
     @property
     def edits_per_call(self):
-        """How many edits of this registry one call (an OnRegistry callback's batch, a Registry.Change draft) takes."""
+        """How many edits of this registry one call (an OnRegistry callback's batch, a Registries.Change draft) takes."""
         return self.doc.get("editsPerCall", DEFAULT_EDITS_PER_CALL)
 
     @property
@@ -185,6 +200,9 @@ def load(root):
             continue
         docs[name] = (p.name, d)
     known = set(docs) | set(LATER_REGISTRIES)
+    for p in sorted((root / SCHEMA_DIR).glob("*.guide.md")):
+        if p.name[:-len(".guide.md")] not in docs:
+            errors.append(f"{p.name}: no schema/registry/{p.name[:-len('.guide.md')]}.json for this guide")
     for name, (src, d) in docs.items():
         reg = Registry(name, src, d)
         if reg.instance:
@@ -192,13 +210,46 @@ def load(root):
             walk(reg, d.get("fields") or {}, "", "now", None, False, errors, known)
             errors += check_instance_fields(reg)
         else:
+            reg.guide, guide_errs = read_guide(root, name)
+            errors += guide_errs
             errors += check_registry(d, name)
             walk(reg, d.get("fields") or {}, "", None, None, False, errors, known)
         regs[name] = reg
     errors += check_lengths(regs)
     errors += check_type_names(regs)
+    errors += check_kiln_names(regs, kiln_type_names(root))
     errors += check_game_words(regs, game_names(root, regs))
     return Model(regs, errors, str(root))
+
+
+def guide_sections(text):
+    """The "##" headings of a guide, outside code fences."""
+    heads, fence = [], None
+    for line in text.splitlines():
+        m = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if m:
+            fence = None if fence and line.strip().startswith(fence) else (fence or m.group(1))
+        elif fence is None and line.startswith("## "):
+            heads.append(line[3:].strip())
+    return heads
+
+
+def read_guide(root, name):
+    """(text, errors) of schema/registry/<name>.guide.md: the registry page's hand-written sections, in GUIDE_SECTIONS' order."""
+    p = Path(root) / SCHEMA_DIR / f"{name}.guide.md"
+    if not p.is_file():
+        return "", []
+    text = p.read_text(encoding="utf-8").strip()
+    heads = guide_sections(text)
+    if tuple(heads) != GUIDE_SECTIONS:
+        return text, [f"{p.name}: the sections are {heads}, a registry page has exactly {list(GUIDE_SECTIONS)} (in this order)"]
+    return text, []
+
+
+def missing_guides(model):
+    """The registries with no guide file: in a real tree every registry page has the same shape (tests may use bare trees)."""
+    return [f"{SCHEMA_DIR}/{name}.guide.md is missing: every registry page ends with the sections {', '.join(GUIDE_SECTIONS)}"
+            for name, reg in sorted(model.registries.items()) if not reg.guide and not reg.instance]
 
 
 def check_lengths(regs):
@@ -236,7 +287,7 @@ def type_names(reg):
     enums = {}
     for r in reg.rows:
         if r.enum_type and r.kind != "list":
-            vals = tuple(r.spec.get("values", []))
+            vals = enum_values(r)
             if r.enum_type in enums and enums[r.enum_type] != vals:
                 out.append((r.enum_type, "enum"))     # the same name with other values: a second type
             elif r.enum_type not in enums:
@@ -245,16 +296,72 @@ def type_names(reg):
     return out
 
 
+def enum_values(row):
+    """An enum or flags field's C# values: its schema values but the one C# reads as null (nullValue), with its kind."""
+    none = row.spec.get("nullValue")
+    return (row.kind, tuple(v for v in row.spec.get("values", []) if v != none))
+
+
+def enum_owners(model_regs, order=None):
+    """Each enum type several fields share (one name for one set of values, dev.32 api-shape: RegistryRarity for items.rarity
+    and loot.fixedRarity): the registry whose file declares it (the first in the lock's order, else by name) and the fields."""
+    owners = {}
+    for reg in (order or sorted(model_regs.values(), key=lambda r: r.name)):
+        for r in reg.rows:
+            if r.enum_type and r.kind != "list":
+                owners.setdefault(r.enum_type, (reg.name, []))[1].append(r.qualified)
+    return owners
+
+
 def check_type_names(regs):
-    errs, seen = [], {}
+    errs, seen, enums = [], {}, {}
     for reg in regs.values():
+        for r in reg.rows:
+            if r.enum_type and r.kind != "list":
+                enums.setdefault(r.enum_type, set()).add(enum_values(r))
         for n, what in type_names(reg):
+            # an enum (and its names) declared once and used by fields of several registries: the same values everywhere
+            shared = what in ("enum", "enum names") and len(enums.get(n.removesuffix("Names") if what == "enum names" else n, ())) == 1
             if n in HANDWRITTEN_TYPES:
                 errs.append(f"{reg.name}: the C# type {n} ({what}) is one of Kiln.Registry's own types")
-            elif n in seen:
+            elif n in seen and not (shared and seen[n].endswith(" " + what)):
                 errs.append(f"{reg.name}: the C# type name {n} is used twice ({seen[n]} and {reg.name} {what})")
-            else:
+            elif n not in seen:
                 seen[n] = f"{reg.name} {what}"
+    return errs
+
+
+KILN_TYPE_LINE = re.compile(r"^(?:\[\w+\])?~?Kiln\.([A-Z]\w*)(?:<[^<>]*>)?$")
+
+
+def kiln_type_names(root):
+    """{name: assembly} of the public types of namespace Kiln in every PublicAPI record but Kiln.Registry's: a generated
+    type of the same name makes the name ambiguous (CS0104) in a mod that has both `using Kiln;` and `using Kiln.Registry;`."""
+    out = {}
+    managed = Path(root) / "managed"
+    if not managed.is_dir():
+        return out
+    for p in sorted(managed.rglob("PublicAPI.*.txt")):
+        if p.name not in ("PublicAPI.Shipped.txt", "PublicAPI.Unshipped.txt") or p.parent.name == "Kiln.Registry" \
+                or {"bin", "obj"} & set(p.parts):
+            continue
+        for line in p.read_text(encoding="utf-8-sig").splitlines():
+            m = KILN_TYPE_LINE.match(line.strip())
+            if m:
+                out.setdefault(m.group(1), p.parent.name)
+    return out
+
+
+def check_kiln_names(regs, kiln):
+    """dev.32 review-beta1: a generated type never takes the name of a public Kiln type (the rule that named RegistryRarity
+    beside Kiln.Rarity): Kiln.Registry's types are used with `using Kiln;` in the same file."""
+    errs = []
+    for reg in regs.values():
+        for n, what in type_names(reg):
+            if n in kiln:
+                errs.append(f"{reg.name}: the C# type {n} ({what}) has the name of Kiln.{n} ({kiln[n]}): a mod with "
+                            f"`using Kiln;` and `using Kiln.Registry;` cannot name either (CS0104); give it a typeName "
+                            f"such as Registry{n}")
     return errs
 
 
@@ -289,6 +396,7 @@ def check_game_words(regs, words):
     for reg in regs.values():
         d = reg.doc
         texts = [("doc", d.get("doc")), ("ids.rule", (d.get("ids") or {}).get("rule")),
+                 ("entry.addDoc", (d.get("entry") or {}).get("addDoc")),
                  ("entry.removeDoc", (d.get("entry") or {}).get("removeDoc"))]
         texts += [(f"traits.{k}", v) for k, v in (d.get("traits") or {}).items()]
 
@@ -349,6 +457,9 @@ def check_registry(d, name):
     e = d.get("entry") or {}
     if not isinstance(e.get("add"), bool) or e.get("remove") not in (False, "hidden", "disabled"):
         errs.append(f"{name}: entry needs add (true/false) and remove (false, hidden, disabled)")
+    for k in ("addDoc", "removeDoc"):  # why a registry takes no add / remove (dev.32 R3c), or what its remove means
+        if k in e and (not isinstance(e[k], str) or not e[k].strip()):
+            errs.append(f"{name}: entry.{k} is a text")
     if d.get("raw") not in ("allowed", "refused"):
         errs.append(f"{name}: raw is allowed or refused")
     return errs
@@ -356,6 +467,7 @@ def check_registry(d, name):
 
 FIELD_KEYS = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "unit", "values", "registry", "fields", "of",
               "maxItems", "formula", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset", "joinedClient",
+              "nullValue", "csName", "keys", "tier",
               # instance registries (the Gate, DESIGN 2.1)
               "holds", "cadence", "holdLimit", "save", "replicates", "state", "reason"}
 
@@ -459,6 +571,14 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
     if not isinstance(fields, dict) or not fields:
         errors.append(f"{reg.name}.{prefix or '(root)'}: fields must be a non-empty object")
         return
+    # the C# properties of one type (this object's fields): a csName names no other one
+    props = {}
+    for key, spec in fields.items():
+        if NAME.match(key) and isinstance(spec, dict):
+            name = str(spec.get("csName") or pascal(key))
+            if name in props:
+                errors.append(f"{reg.name}.{prefix}{key}: csName {name} is the C# property of {reg.name}.{prefix}{props[name]} too")
+            props.setdefault(name, key)
     for key, spec in fields.items():
         path = f"{prefix}{key}"
         q = f"{reg.name}.{path}"
@@ -491,8 +611,38 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
         for k in ("fixedLength", "lengthField", "lengthOffset"):
             if k in spec and t != "list":
                 errors.append(f"{q}: {k} is for lists only")
+        # C# only (not the field's contract): the enum value its C# property reads as null, so the property is the nullable of
+        # an enum of the other values (loot.fixedRarity: none, the RegistryRarity? null)
+        if "nullValue" in spec and (t != "enum" or spec["nullValue"] not in (spec.get("values") or [])):
+            errors.append(f"{q}: nullValue is one of an enum field's values")
         if "typeName" in spec and not TYPE_NAME.match(str(spec["typeName"])):
             errors.append(f"{q}: typeName must be a C# type name")
+        # C# only (not the field's contract): the C# property's name when it is not the field's (loot.fixedRarity is
+        # ItemLootEntry.Rarity, so that dev.31's FixedRarity, another type, keeps its name beside it); a leaf's or a list's
+        if "csName" in spec:
+            if t == "struct":
+                errors.append(f"{q}: csName is for a field with a value or a list (a struct's property and type follow its name)")
+            elif not TYPE_NAME.match(str(spec["csName"])):
+                errors.append(f"{q}: csName must be a C# member name")
+        if t != "map":
+            for k in ("keys", "tier"):
+                if k in spec:
+                    errors.append(f"{q}: {k} is for a raw map only (the raw tier: a named field's meaning is proven)")
+        if t == "map":
+            # dev.32 R2d: a raw map, a registry's top-level field (never in a struct or a list's elements)
+            if prefix or list_path:
+                errors.append(f"{q}: a map is a top-level field of its registry, never in a struct or a list's elements")
+                continue
+            if spec.get("keys") not in MAP_KEYS:
+                errors.append(f"{q}: a map names its keys (keys: {', '.join(MAP_KEYS)})")
+            if spec.get("tier") not in TIERS:
+                errors.append(f"{q}: a map is the raw tier (tier: raw): what a key means is not proven")
+            for k in ("min", "max", "values", "unit", "registry", "of", "fields", "formula", "maxItems", "typeName"):
+                if k in spec:
+                    errors.append(f"{q}: {k} is not for a map (each key's value is the game's own kind, checked per entry)")
+            ops = check_ops(q, spec, t, ro, errors)
+            reg.rows.append(Row(reg.name, path, t, a, ops, ro, spec))
+            continue
         if t == "struct":
             if "ops" in spec:
                 errors.append(f"{q}: a struct has no ops (its fields have)")
@@ -656,11 +806,13 @@ def contract(row):
     for k in ("maxItems", "fixedLength", "lengthField", "lengthOffset"):
         if s.get(k) is not None:
             c[k] = s[k]
+    if row.kind == "map":  # dev.32 R2d: its keys and tier are its contract (another keys or tier is a breaking change)
+        c["keys"], c["tier"] = s.get("keys"), s.get("tier")
     return c
 
 
 CONTRACT_KEYS = ("kind", "applies", "ops", "readOnly", "element", "min", "max", "values", "optional", "maxItems",
-                 "fixedLength", "lengthField", "lengthOffset")
+                 "fixedLength", "lengthField", "lengthOffset", "keys", "tier")
 
 
 def contract_change(old, new):
@@ -842,6 +994,9 @@ def ordered(model, lock):
 # ---------------------------------------------------------------- shared helpers
 
 def num_text(v):
+    # a type's own limit (difficulty's float32 bounds, 3.4028234663852886e+38) as a float's text, not its 39 digits
+    if isinstance(v, float) and abs(v) >= 1e15:
+        return repr(v)
     return str(int(v)) if isinstance(v, (int, float)) and float(v).is_integer() else str(v)
 
 
@@ -880,6 +1035,8 @@ def type_text(row):
         return f"list of {el}" + (f", at most {s['maxItems']}" if s.get("maxItems") else "")
     if row.kind == "ref":
         return f"ref {s.get('registry')}" + (", optional" if s.get("optional") else "")
+    if row.kind == "map":
+        return "map: config id (0x and 8 hex digits) to the config's own kind, raw"
     if row.kind in ("enum", "flags"):
         return f"{row.kind} ({', '.join(s.get('values', []))})"
     unit = f" {s['unit']}" if s.get("unit") else ""
@@ -916,7 +1073,7 @@ def ident(path):
 
 # ---------------------------------------------------------------- native
 
-NATIVE_KIND = {"int": "Int", "float": "Float", "bool": "Bool", "enum": "Enum", "flags": "Flags", "ref": "Ref",
+NATIVE_KIND = {"map": "Map", "int": "Int", "float": "Float", "bool": "Bool", "enum": "Enum", "flags": "Flags", "ref": "Ref",
                "time": "Time", "list": "List", "struct": "Struct"}
 
 
@@ -949,7 +1106,7 @@ def render_native(model, lock):
            "",
            "namespace kc::registry::gen {",
            "",
-           "enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct };",
+           "enum class Kind : uint8_t { Int, Float, Bool, Enum, Flags, Ref, Time, List, Struct, Map };",
            "enum class Applies : uint8_t { Now = 1, WorldLoad = 2, Restart = 3 };  // KILN_REGISTRY_APPLIES_*",
            "enum class Ops : uint8_t { None, Set, Number, List, Indexed };  // Indexed: a list of fixed length, edited per element",
            "enum class Side : uint8_t { Both, Server, Client };",
@@ -977,6 +1134,7 @@ def render_native(model, lock):
            "    int32_t length_offset;",
            "    Side side = Side::Both;  // which game process reads the field",
            '    const char* joined_client = "unknown";  // additive schema metadata, not local applies',
+           "    bool raw = false;      // a raw map (dev.32 R2d, kind Map): the raw tier, what a key means is not proven",
            "};",
            "",
            "struct Registry {",
@@ -989,6 +1147,8 @@ def render_native(model, lock):
            "    bool raw;",
            "    size_t first, count;   // its rows in kFields",
            "    uint32_t edits_per_call;  // edits of this registry one call takes (schema editsPerCall; 4096 when not declared)",
+           "    const char* add_doc;     // why entries are not added (entry.addDoc), \"\" when the schema says nothing",
+           "    const char* remove_doc;  // why entries are not removed, or what a remove means (entry.removeDoc)",
            "};",
            "",
            "inline constexpr uint32_t kRegistrySchema = 1;",
@@ -1001,7 +1161,8 @@ def render_native(model, lock):
         regs.append(f"    {{{lock['registries'][reg.name]['id']}, {cstr(reg.name)}, {cstr(reg.version)}, "
                     f"{'true' if d.get('stability') == 'experimental' else 'false'}, "
                     f"{'true' if d['entry'].get('add') else 'false'}, {cstr(d['entry'].get('remove') or '')}, "
-                    f"{'true' if d.get('raw') == 'allowed' else 'false'}, {first}, {len(reg.rows)}, {reg.edits_per_call}u}},")
+                    f"{'true' if d.get('raw') == 'allowed' else 'false'}, {first}, {len(reg.rows)}, {reg.edits_per_call}u, "
+                    f"{cstr(d['entry'].get('addDoc') or '')}, {cstr(d['entry'].get('removeDoc') or '')}}},")
     out.append("inline constexpr Registry kRegistries[] = {")
     out += regs
     out += ["};", "", "inline constexpr Field kFields[] = {"]
@@ -1010,7 +1171,7 @@ def render_native(model, lock):
         values = "|".join(el.get("values", [])) if el.get("type") in ("enum", "flags") else ""
         ref = el.get("registry", "") if el.get("type") == "ref" else ""
         side = s.get("side", "both")
-        side_init = f", Side::{pascal(side)}, {cstr(s.get('joinedClient', 'unknown'))}"
+        side_init = f", Side::{pascal(side)}, {cstr(s.get('joinedClient', 'unknown'))}" + (", true" if s.get("tier") == "raw" else "")
         out.append(f"    {{0x{field_id(lock, r):08x}u, {cstr(r.registry)}, {cstr(r.path)}, Kind::{NATIVE_KIND[r.kind]}, "
                    f"Kind::{NATIVE_KIND[r.element or r.kind]}, "
                    f"{'true' if el.get('min') is not None else 'false'}, {'true' if el.get('max') is not None else 'false'}, "
@@ -1050,7 +1211,7 @@ def render_native(model, lock):
 CS_SCALAR = {"int": "int", "float": "double", "bool": "bool", "time": "global::System.TimeSpan", "ref": "RegistryId"}
 CS_GET = {"int": "Int", "float": "Double", "bool": "Bool", "time": "Time", "ref": "Id"}
 CS_KIND = {"int": "Int", "float": "Float", "bool": "Bool", "enum": "Enum", "flags": "Flags", "ref": "Ref", "time": "Time",
-           "list": "List"}
+           "list": "List", "map": "Map"}
 
 
 def experimental(reg):
@@ -1075,15 +1236,20 @@ class CsWriter:
         self.rows = {r.path: r for r in reg.rows}
         self.types, self.enums = [], []
         self.fields_class = f"{reg.type_name}Fields"
+        self.owners = enum_owners(model.registries, ordered(model, lock))
 
     def fid(self, row):
         return f"{self.fields_class}.{pascal(row.path.replace('[]', ' ').replace('.', ' '))}"
 
     def prop(self, row, name, indent):
         marker = f', JoinedClient = "{row.spec["joinedClient"]}"' if "joinedClient" in row.spec else ""
+        if row.spec.get("tier") == "raw":
+            marker += ", Raw = true"
         attr = f'{indent}[RegistryField("{row.qualified}", RegistryApplies.{pascal(row.applies)}{marker})]'
         doc = summary(row.spec.get("doc"), indent)
         fid = self.fid(row)
+        if row.kind == "map":  # dev.32 R2d: a raw map, by key (RegistryRawMap, hand-written)
+            return doc + [attr, f"{indent}public RegistryRawMap {name} => new(_c, {fid}, _i);"]
         if row.kind == "list":
             of = row.spec["of"]
             if of["type"] == "struct":
@@ -1102,18 +1268,30 @@ class CsWriter:
             elif row.read_only:
                 body = f"public global::System.Collections.Generic.IReadOnlyList<{t}> {name} => new RegistryValueList<{t}>(_c, {fid}, static (c, i) => {get});"
             else:
-                body = f"public RegistryValueList<{t}> {name} => new(_c, {fid}, static (c, i) => {get});"
+                body = (f"public RegistryValueList<{t}> {name} => new(_c, {fid}, static (c, i) => {get}, "
+                        f"static (c, i, v) => RegistryCells.Set(c, {fid}, i, v));")
             return doc + [attr, indent + body]
         if row.kind in ("enum", "flags"):
             t = row.enum_type
             names = f"{t}Names.All"
-            if row.kind == "enum":
+            none = row.spec.get("nullValue")
+            if none is not None:
+                getter = f"RegistryCells.OptionalEnum(_c, {fid}, _i, {names}, \"{none}\") is int k ? ({t})k : null"
+                setter = f"RegistryCells.SetOptionalEnum(_c, {fid}, _i, {names}, \"{none}\", (int?)value)"
+            elif row.kind == "enum":
                 getter = f"({t})RegistryCells.Enum(_c, {fid}, _i, {names})"
                 setter = f"RegistryCells.SetEnum(_c, {fid}, _i, {names}, (int)value)"
             else:
                 getter = f"({t})RegistryCells.Flags(_c, {fid}, _i, {names})"
                 setter = f"RegistryCells.SetFlags(_c, {fid}, _i, {names}, (uint)value)"
-            self.enum(t, row.spec.get("values", []), row.kind == "flags", row.spec.get("doc"))
+            owner, fields = self.owners.get(t, (self.reg.name, [row.qualified]))
+            if owner == self.reg.name:
+                # one registry's own enum keeps its first field's doc; one several registries share says whose values it is
+                shared = len({f.split(".", 1)[0] for f in fields}) > 1
+                enum_doc = f"The values of {' and '.join(fields)}." if shared else row.spec.get("doc")
+                self.enum(t, list(enum_values(row)[1]), row.kind == "flags", enum_doc)
+            if none is not None:
+                t += "?"
         elif row.kind == "ref" and row.spec.get("optional"):
             t = "RegistryId?"
             getter = f"RegistryCells.OptionalId(_c, {fid}, _i)"
@@ -1122,7 +1300,10 @@ class CsWriter:
             t = CS_SCALAR[row.kind]
             getter = f"RegistryCells.{CS_GET[row.kind]}(_c, {fid}, _i)"
             setter = f"RegistryCells.Set(_c, {fid}, _i, value)"
-        if row.read_only:
+        # a read-only leaf of a list's elements is the element's identity (a drop entry's item): given on an element the callback
+        # appends, read-only once it is made (the stage refuses the set then), as a data pack's append gives it
+        given = row.read_only and row.list_path and row.spec.get("readOnly") and not self.rows[row.list_path].read_only
+        if row.read_only and not given:
             return doc + [attr, f"{indent}public {t} {name} => {getter};"]
         return doc + [attr, f"{indent}public {t} {name} {{ get => {getter}; set => {setter}; }}"]
 
@@ -1166,7 +1347,7 @@ class CsWriter:
         for key, spec, row, sub in children:
             out.append("")
             if row is not None:
-                out += self.prop(row, pascal(key), indent)
+                out += self.prop(row, spec.get("csName") or pascal(key), indent)
             else:
                 tname = spec.get("typeName") or self.reg.type_name + pascal(key)
                 self.struct_class(tname, sub, spec.get("doc"), False)
@@ -1253,7 +1434,8 @@ def render_cs_catalog(model, lock):
                          f"{int(s.get('maxItems') or 0)}, {vals}, {ref}, {unit}, {json.dumps(formula) if formula else 'null'}, "
                          f"{'true' if r.read_only else 'false'}, {'true' if s.get('optional') else 'false'}, {int(s.get('fixedLength') or 0)}, "
                          f"{json.dumps(s['lengthField']) if s.get('lengthField') else 'null'}, {int(s.get('lengthOffset') or 0)}, "
-                         f"\"{lock['registries'][reg.name]['fields'][r.path]['since']}\") {{ JoinedClient = \"{s.get('joinedClient', 'unknown')}\" }},")
+                         f"\"{lock['registries'][reg.name]['fields'][r.path]['since']}\") {{ JoinedClient = \"{s.get('joinedClient', 'unknown')}\"" +
+                         (", Raw = true" if s.get("tier") == "raw" else "") + " },")
     lines += ["    };", "",
               "    private static readonly global::System.Collections.Generic.Dictionary<string, string> s_versions = new()",
               "    {"] + vers + ["    };", "",
@@ -1264,14 +1446,76 @@ def render_cs_catalog(model, lock):
 
 # ---------------------------------------------------------------- the data section's schema
 
+def value_schema(spec):
+    """A plain value of a field's spec as the parser takes it (ir.cpp scalar_of / flags_of): its JSON type, a number's range.
+    An enum's names stay plain strings (the parser reads them in any case); an id is <namespace>:<name>."""
+    t = spec.get("type")
+    out = {"int": {"type": "number"}, "float": {"type": "number"}, "time": {"type": "number"}, "bool": {"type": "boolean"},
+           "enum": {"type": "string"}, "flags": {"type": "array", "items": {"type": "string"}},
+           "ref": {"type": "string", "pattern": ":"}}.get(t, {})
+    out = dict(out)
+    if t in NUMBERS:
+        if spec.get("min") is not None:
+            out["minimum"] = spec["min"]
+        if spec.get("max") is not None:
+            out["maximum"] = spec["max"]
+    if t == "ref" and spec.get("optional"):
+        out = {"anyOf": [out, {"type": "null"}]}
+    return out
+
+
+def element_schema(of):
+    """One element of a list field as the parser takes it (ir.cpp struct_of): a plain value, or an object of the element's
+    fields where a struct inside the element is a nested object ({"count": {"min": 1}}, as the C# types and the docs show
+    it) or, the older spelling the parser still reads, dotted leaves ({"count.min": 1})."""
+    if of.get("type") != "struct":
+        return value_schema(of)
+
+    def obj(fields, dotted):
+        props = {}
+        for key, spec in (fields or {}).items():
+            if not isinstance(spec, dict):
+                continue
+            if spec.get("type") == "struct":
+                props[key] = obj(spec.get("fields"), False)
+                if dotted:
+                    for leaf, leaf_spec in leaves(spec.get("fields"), key + "."):
+                        props[leaf] = dict(value_schema(leaf_spec), description=f"The older, dotted spelling of {key}: {{...}}'s leaf.")
+            else:
+                props[key] = value_schema(spec)
+        return {"type": "object", "additionalProperties": False, "properties": props}
+
+    def leaves(fields, prefix):
+        for key, spec in (fields or {}).items():
+            if isinstance(spec, dict) and spec.get("type") == "struct":
+                yield from leaves(spec.get("fields"), prefix + key + ".")
+            elif isinstance(spec, dict):
+                yield prefix + key, spec
+
+    return dict(obj(of.get("fields"), True), description="An element: its fields by name; a struct of the element as a nested object.")
+
+
+def list_schema(element):
+    """The list operations of one list field with its elements' schema (the shared "list" def says the shape only)."""
+    arr = {"type": "array", "minItems": 1, "items": element}
+    return {"anyOf": [{"const": "clear"},
+                      {"type": "object", "additionalProperties": False, "minProperties": 1, "maxProperties": 1,
+                       "properties": {"clear": {"const": True}, "append": arr, "remove": arr,
+                                      "replace": {"type": "array", "items": element}}}]}
+
+
 def render_section(model, lock):
     defs = {
+        # the parser's two forms (ir.cpp selector_of, the IR's schema): a plain string is {"id": <it>}
         "select": {
-            "type": "object", "additionalProperties": False, "required": ["id"],
-            "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector; where: conditions on the entry's fields; has / hasNot: traits.",
-            "properties": {"id": {"type": "string", "minLength": 1}, "where": {"type": "object"},
-                           "has": {"type": "array", "items": {"type": "string"}},
-                           "hasNot": {"type": "array", "items": {"type": "string"}}},
+            "description": "Which entries: an id, a case-insensitive glob over ids (game:material_*), or an old debug-name selector, as a plain string or as {\"id\": ...}; the object form also takes where: conditions on the entry's fields; has / hasNot: traits.",
+            "anyOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "object", "additionalProperties": False, "required": ["id"],
+                 "properties": {"id": {"type": "string", "minLength": 1}, "where": {"type": "object"},
+                                "has": {"type": "array", "items": {"type": "string"}},
+                                "hasNot": {"type": "array", "items": {"type": "string"}}}},
+            ],
         },
         "op": {
             "description": "A value (set), or relative operations evaluated as data packs evaluate them: r = clamp(v * mul + add, min, max), then raiseOnly / lowerOnly against v; v is the value beneath, or the game's value with \"base\": \"game\".",
@@ -1296,7 +1540,7 @@ def render_section(model, lock):
     edits = []
     for reg in ordered(model, lock):
         name = reg.name
-        writable = [r.path for r in reg.rows if not r.read_only and r.ops != "indexed"]
+        writable = [r.path for r in reg.rows if not r.read_only and r.ops != "indexed" and r.kind != "map"]
         indexed = [re.escape(r.path).replace(r"\[\]", r"\[([0-9]+|\*)\]") for r in reg.rows if not r.read_only and "[]" in r.path]
         indexed += [re.escape(r.path) + r"\[([0-9]+|\*)\]" for r in reg.rows if r.kind == "list" and not r.read_only]
         # a field of fixed length takes only indexed edits: "xpPerLevel[2]"
@@ -1304,11 +1548,18 @@ def render_section(model, lock):
         # no valid JSON Schema for ajv, which refuses the whole document)
         rd = {"$defs": {"field": {"enum": writable} if writable else
                         {"not": {}, "description": f"Every field of the {name} registry is read-only: an edit names none."}}}
+        refs = [{"$ref": f"#/$defs/{name}/$defs/field"}]
         if indexed:
             rd["$defs"]["fieldIndexed"] = {"type": "string", "pattern": "^(" + "|".join(indexed) + ")$"}
-            field_ref = {"anyOf": [{"$ref": f"#/$defs/{name}/$defs/field"}, {"$ref": f"#/$defs/{name}/$defs/fieldIndexed"}]}
-        else:
-            field_ref = {"$ref": f"#/$defs/{name}/$defs/field"}
+            refs.append({"$ref": f"#/$defs/{name}/$defs/fieldIndexed"})
+        # dev.32 R2d: a raw map's key ("configs.0x765574f2"): one key at a time, never the whole map
+        keyed = [re.escape(r.path) + r"\." + MAP_KEYS[r.spec["keys"]] for r in reg.rows
+                 if r.kind == "map" and not r.read_only and r.spec.get("keys") in MAP_KEYS]
+        if keyed:
+            rd["$defs"]["fieldKey"] = {"type": "string", "pattern": "^(" + "|".join(keyed) + ")$",
+                                       "description": "A raw map's key (the raw tier): the game's config id. What it means differs per program and is not proven."}
+            refs.append({"$ref": f"#/$defs/{name}/$defs/fieldKey"})
+        field_ref = refs[0] if len(refs) == 1 else {"anyOf": refs}
         e = reg.doc["entry"]
         props = {"registry": {"const": name}, "select": {"$ref": "#/$defs/select"}, "field": field_ref,
                  "op": {"$ref": "#/$defs/op"}, "list": {"$ref": "#/$defs/list"}, "exclusive": {"type": "boolean"},
@@ -1318,14 +1569,27 @@ def render_section(model, lock):
         kinds = (["add"] if e.get("add") else []) + (["remove"] if e.get("remove") else [])
         if kinds:
             props["entry"] = {"enum": kinds}
+        # a list field's elements are checked by its own schema: a list op naming the field (append, remove, replace), and the
+        # list's value in an added entry's fields
+        lists = [r for r in reg.rows if r.kind == "list" and not r.read_only and r.ops == "list"]
+        checks = []
+        for r in lists:
+            key = "list." + r.path
+            rd["$defs"][key] = list_schema(element_schema(r.spec["of"]))
+            checks.append({"if": {"required": ["field"], "properties": {"field": {"const": r.path}}},
+                           "then": {"properties": {"list": {"$ref": f"#/$defs/{name}/$defs/{key}"}}}})
         if e.get("add"):
             # the one id grammar (KILN_ID) for a mod's own entry: not the reserved game: and kiln:, no clash suffix
             props["id"] = {"type": "string", "pattern": "^(?!(game|kiln):)[a-z0-9][a-z0-9_.-]*:[a-z0-9_.-]+$"}
             props["like"] = {"type": "string", "minLength": 1}
             props["fields"] = {"type": "object", "propertyNames": {"$ref": f"#/$defs/{name}/$defs/field"}}
+            if lists:
+                props["fields"]["properties"] = {r.path: {"type": "array", "items": element_schema(r.spec["of"])} for r in lists}
         rd["$defs"]["edit"] = {"type": "object", "additionalProperties": False, "required": ["registry"],
                                "description": f"An edit of the {name} registry (docs/kiln/modding/registries/{name}.md).",
                                "properties": props}
+        if checks:
+            rd["$defs"]["edit"]["allOf"] = checks
         defs[name] = rd
         edits.append({"$ref": f"#/$defs/{name}/$defs/edit"})
     defs["edit"] = {"oneOf": edits}
@@ -1388,6 +1652,8 @@ def mapping_text(rows, path):
     if row is None:
         return "not mapped yet"
     state = row.get("state", "mapped")
+    if state == "mapped" and row.get("meaning") == "unproven":  # a raw map (dev.32 R2d): its mechanics, not its meaning
+        return "mapped (raw: what a key means is not proven)"
     return state if state == "mapped" else f"{state}: {str(row.get('reason', '')).replace('|', '/')}"
 
 
@@ -1406,7 +1672,7 @@ def render_doc(model, lock, reg):
            "What registries are, the stages, the conflict rules and how ids are made: [README](README.md).",
            "",
            f"Edits per call: {reg.edits_per_call:,}. One {code('OnRegistry')} callback (one phase of one entry point) or one "
-           f"{code('Registry.Change')} takes at most this many edits of this registry; a call with more is refused whole, with "
+           f"{code('Registries.Change')} takes at most this many edits of this registry; a call with more is refused whole, with "
            "the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). "
            + ("The schema declares it (" + code("editsPerCall") + ") to fit every field of every entry of the current game data."
               if "editsPerCall" in d else f"The default for a registry whose schema declares none ({DEFAULT_EDITS_PER_CALL:,})."),
@@ -1441,6 +1707,9 @@ def render_doc(model, lock, reg):
             about = (about + " " if about else "") + f"Formula: {code(f)}."
         if r.spec.get("side") == "client":
             about = (about + " " if about else "") + "Read by game clients only."
+        if r.spec.get("tier") == "raw":
+            about = (about + " " if about else "") + (f"The raw tier: an edit names one key ({code(r.path + '.0x<8 hex digits>')}); "
+                                                     "Kiln proves its read, write and revert per game build, never what a key means.")
         ops = "read-only" if r.read_only else r.ops
         about = about.replace("|", "/")
         out.append(f"| {code(r.path)} | {type_text(r)} | {r.applies} | {ops} | {lr['fields'][r.path]['since']} | "
@@ -1454,16 +1723,20 @@ def render_doc(model, lock, reg):
         out.append("")
     e = d["entry"]
     out += ["## Entries", ""]
-    out.append(f"- Add (stage add, id {code('<your mod id>:<name>')}): {'yes' if e.get('add') else 'no'}.")
+    out.append(f"- Add (stage add, id {code('<your mod id>:<name>')}): {'yes' if e.get('add') else 'no'}." +
+               (f" {e['addDoc']}" if not e.get("add") and e.get("addDoc") else ""))
     if e.get("add"):
         out.append("- Add requires GameStart and an explicit present Kiln `like` id; clone chains end at a game entry. "
                    "Kiln retains the stable identity and pins the structural base install-wide. Use a new id for an incompatible base.")
-    out.append(f"- Remove ({e['remove']}): {e.get('removeDoc') or 'yes'}" if e.get("remove") else "- Remove: no.")
+    out.append(f"- Remove ({e['remove']}): {e.get('removeDoc') or 'yes'}" if e.get("remove") else
+               "- Remove: no." + (f" {e['removeDoc']}" if e.get("removeDoc") else ""))
     out.append(f"- Raw game paths in edits (the Advanced tier): {d.get('raw')}.")
     retired = lr.get("retired") or {}
     if retired:
         out += ["", "## Retired names", "", "Never used again.", ""]
         out += [f"- {code(k)} (since {v.get('since')}, retired in {v.get('retiredIn')})" for k, v in retired.items()]
+    if reg.guide:
+        out += ["", reg.guide]
     return "\n".join(out) + "\n"
 
 
@@ -1512,11 +1785,31 @@ def hint_path(path):
     return re.sub(r"\[(?:[A-Za-z0-9_]+::)+", "[", path).lower()
 
 
+def config_aliases(root):
+    """The config vocabulary's aliases of each config id (tools/impact/data/configs.json: the impact programs' own variable names),
+    lower case, as a data pack may name a configuration ("impactValues.Scaled_Damage_Cut"); an alias two ids share is none of
+    theirs (kiln.gamedata takes neither, gamedata_walk.cpp config_ids). Empty when the vocabulary is not in the tree."""
+    f = Path(root) / "tools" / "impact" / "data" / "configs.json"
+    if not f.is_file():
+        return {}
+    configs = json.loads(f.read_text(encoding="utf-8")).get("configs") or []
+    owners = {}
+    for c in configs:
+        for a in c.get("aliases") or []:
+            owners.setdefault(str(a).lower(), set()).add(str(c.get("id", "")).lower())
+    out = {}
+    for c in configs:
+        cid = str(c.get("id", "")).lower()
+        out[cid] = sorted({str(a).lower() for a in c.get("aliases") or [] if owners[str(a).lower()] == {cid}})
+    return out
+
+
 def render_hints(model, root):
     """RegistryHints.g.cs: every old data path a registry field covers, for KILN124 and its fix, and every game function a
     hooks registry's field covers, for KILN125. Made from the schemas and regmap/common, so a new registry is in it once its
     files are; nothing here is kept by hand."""
     docs = regmap_docs(root)
+    aliases = config_aliases(root)
     paths, hooks, sections = [], [], dict(GAMEDATA_SECTIONS)
     for name in sorted(model.registries):
         reg = model.registries[name]
@@ -1530,7 +1823,8 @@ def render_hints(model, root):
         # the roots its rows start at: one, or one per source of an "arrays" registry (randomLoot's label and chest tables)
         bases = [b for b in (entry_root({**s, "kind": "array"}) for s in entries.get("sources") or [] if isinstance(s, dict)) if b] \
             if entries.get("kind") == "arrays" else [base] if base else []
-        fields = {r.path for r in reg.rows}
+        # KILN124 points at the stable tier: a raw map (dev.32 R2d) is no such field, so no old path is hinted at it
+        fields = {r.path for r in reg.rows if r.kind != "map"}
         for field, row in sorted((m.get("rows") or {}).items()):
             if field not in fields or "[]" in field or not isinstance(row, dict) or row.get("state") == "unmapped":
                 continue
@@ -1545,8 +1839,15 @@ def render_hints(model, root):
             # rank: 0 one to one, 1 the field's own member (its first path), 2 an input its formula only reads
             ranked = [(p, 0 if exact else 1 if k == 0 else 2) for k, p in enumerate(ps)]
             if row.get("conv") == "impactConfig" and isinstance(row.get("config"), str):
-                # one configuration of the list, as a data pack names it ("impactValues.ManaCost"): that field's own member
-                ranked += [(f"{p}.{row['config']}", 1) for p in ps]
+                # one configuration of the list, as a data pack names it ("impactValues.ManaCost"): that field's own member. Only
+                # the configurations are (dev.32 round 2: a "program" row's second path, the entry's program, is no member of the
+                # field); "program" names its configs by id per program (a pack's "impactValues.0x765574f2"), "shown" none
+                ranked = ranked[:1]
+                config = row["config"]
+                names = sorted(set(row.get("programs", {}).values())) if config == "program" else [] if config == "shown" else [config]
+                # dev.32 J1c: a config id's aliases too (SpellTweaks' "configValues.PushBackStrength" is impacts.pushBack)
+                names += [a for n in list(names) for a in aliases.get(n.lower(), []) if a not in (x.lower() for x in names)]
+                ranked += [(f"{ps[0]}.{n}", 1) for n in names] if ps else []
             for p, rank in ranked:
                 q = hint_path(p)
                 for root_ in bases:
@@ -1828,7 +2129,7 @@ def main(argv=None):
         return 1
     model = load(root)
     lock = read_lock(root)
-    errs = lock_errors(model, lock)
+    errs = lock_errors(model, lock) + missing_guides(model)
     if errs:
         for e in errs:
             print(f"registrygen: {e}", file=sys.stderr)

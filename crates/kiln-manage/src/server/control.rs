@@ -20,7 +20,7 @@ pub const DISABLED: &str = ".disabled";
 // Ownership is recorded outside mod folders: a downloaded package can forge its own marker.
 const ENGINE_RECEIPT: &str = "kiln/state/server-library.json";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct EngineCopy {
+pub(super) struct EngineCopy {
     library: LibraryRef,
     payload: String,
     /// The synced files (relative path to hash, as [`payload_files`]): the copy stays the launcher's while these are
@@ -29,9 +29,9 @@ struct EngineCopy {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     files: Option<BTreeMap<String, String>>,
 }
-type EngineCopies = BTreeMap<PathBuf, EngineCopy>;
+pub(super) type EngineCopies = BTreeMap<PathBuf, EngineCopy>;
 
-fn engine_copies(server: &Path) -> Result<EngineCopies> {
+pub(super) fn engine_copies(server: &Path) -> Result<EngineCopies> {
     let file = server.join(ENGINE_RECEIPT);
     crate::engine_mods::refuse_symlink_path(server, &file)?;
     Ok(crate::util::read_json(&file)?.unwrap_or_default())
@@ -101,7 +101,7 @@ fn payload_files(dir: &Path, kind: ModKind) -> Result<BTreeMap<String, String>> 
 }
 
 /// `server` is the managed root `dir` lies under.
-fn owned_engine(server: &Path, dir: &Path, kind: ModKind, copies: &EngineCopies) -> Result<bool> {
+pub(super) fn owned_engine(server: &Path, dir: &Path, kind: ModKind, copies: &EngineCopies) -> Result<bool> {
     Ok(engine_player_files(server, dir, kind, copies, None)?.is_some())
 }
 
@@ -146,11 +146,11 @@ fn engine_running_with(mut find: impl FnMut(&str) -> Result<bool>) -> Result<boo
     Ok(false)
 }
 
-fn engine_running(server: &Path) -> Result<bool> {
+pub(super) fn engine_running(server: &Path) -> Result<bool> {
     engine_running_with(|exe| crate::proc::find_exe(server, exe).map(|p| p.is_some()))
 }
 
-fn root(server: &Path, kind: ModKind) -> Result<PathBuf> {
+pub(super) fn root(server: &Path, kind: ModKind) -> Result<PathBuf> {
     match kind {
         ModKind::Kiln => Ok(server.join("kiln/mods")),
         ModKind::Native => Ok(server.join("kiln/native")),
@@ -164,14 +164,14 @@ fn root(server: &Path, kind: ModKind) -> Result<PathBuf> {
 
 // The loader lives beside several engines' mods. Neither a forged marker nor a manually constructed
 // library reference grants permission to move, replace or remove it (including Win32 trailing-dot aliases).
-fn loader_folder(server: &Path, path: &Path) -> bool {
+pub(super) fn loader_folder(server: &Path, path: &Path) -> bool {
     path.parent() == Some(server.join("mods").as_path())
         && path.file_name().and_then(|n| n.to_str()).is_some_and(|n|
             n.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(crate::engine_mods::ENSHWICK_LOADER_FOLDER))
 }
 
 /// The kinds a server takes: Kiln's managed and native mods, then every engine kind with a server folder.
-fn server_kinds() -> impl Iterator<Item = ModKind> {
+pub(super) fn server_kinds() -> impl Iterator<Item = ModKind> {
     // External-host companions are placed by profile activation, not this legacy plugin-root sync path.
     // Packages for Enshrouded ModLoader are made for the game client only (kiln-dllmod starts none on a server): no
     // server folder, not synced.
@@ -193,11 +193,11 @@ fn kind_dirs(server: &Path, dir: &Path, kind: ModKind) -> Vec<PathBuf> {
     dirs
 }
 
-fn read_marker(dir: &Path) -> Option<SourceMarker> {
+pub(super) fn read_marker(dir: &Path) -> Option<SourceMarker> {
     crate::util::read_json(&dir.join(MARKER)).ok().flatten()
 }
 
-fn folder_ok(f: &str) -> bool {
+pub(super) fn folder_ok(f: &str) -> bool {
     !f.is_empty() && f.len() <= 80 && !f.starts_with('.') && f.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
@@ -286,6 +286,18 @@ fn op(c: &Option<crate::admin::client::AdminClient>, name: &str, key: &str, valu
 /// Makes `kiln/mods` + `kiln/native` hold exactly these library mods among the launcher-synced ones (folders with a
 /// marker); hand-placed folders stay. A folder of the same id without a marker is a conflict (left alone, reported).
 pub fn sync(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], progress: &mut dyn Progress) -> Result<Vec<ServerMod>> {
+    sync_impl(dirs, instance, mods, true, progress).map(|(mods, _)| mods)
+}
+
+/// Installs or updates exactly these library mods and leaves every other folder of the server as it is (the drop on
+/// the server's Mods page, [`super::add`]): the same copy, checks, markers and live ops as [`sync`], without its
+/// removals. True with the list when Kiln.Admin answered (a Kiln mod went in with `mod_load` or `mod_reload`).
+pub fn sync_add(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], progress: &mut dyn Progress) -> Result<(Vec<ServerMod>, bool)> {
+    sync_impl(dirs, instance, mods, false, progress)
+}
+
+/// `exact`: the list is the whole set of launcher-synced mods (synced folders not in it go); else only an addition.
+fn sync_impl(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], exact: bool, progress: &mut dyn Progress) -> Result<(Vec<ServerMod>, bool)> {
     // Kiln entries an older Kiln recorded with their cook outputs in the hash move to their identity first; a caller
     // that still names one by its old hash means the entry it became, whichever call moved it (library::moved_to)
     crate::library::migrate_identities(dirs)?;
@@ -295,7 +307,7 @@ pub fn sync(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], pro
     let _lock = server_library_lock(&server)?;
     let mut copies = engine_copies(&server)?;
     // Engine plugins read files directly and have no safe managed hot-reload protocol.
-    if mods.iter().any(|r| r.kind.is_engine()) || !copies.is_empty() {
+    if mods.iter().any(|r| r.kind.is_engine()) || (exact && !copies.is_empty()) {
         refuse_running_engine(super::run::pid(instance).is_some() || engine_running(&server)?)?;
     }
     for r in mods {
@@ -307,8 +319,8 @@ pub fn sync(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], pro
     }
     let live = admin(instance);
     let mut conflicts = Vec::new();
-    // 1. removals: synced folders no longer wanted (engine kinds: also their switched-off copies)
-    for kind in server_kinds() {
+    // 1. removals: synced folders no longer wanted (engine kinds: also their switched-off copies); an addition has none
+    for kind in server_kinds().filter(|_| exact) {
         let r = root(&server, kind)?;
         let mut places = vec![r];
         if kind.is_engine() {
@@ -482,6 +494,7 @@ pub fn sync(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], pro
             if existed { op(&live, "mod_reload", "id", &r.id, progress) } else { op(&live, "mod_load", "folder", &r.id, progress) }
         }
     }
+    let answered = live.is_some();
     if let Some(c) = live {
         c.shutdown();
     }
@@ -489,7 +502,7 @@ pub fn sync(dirs: &DataDirs, instance: &ServerInstance, mods: &[LibraryRef], pro
         return Err(Error::new(ErrorCode::Conflict, format!("{} mod(s) were left alone: {}", conflicts.len(), conflicts.join("; "))).with_detail(serde_json::json!(conflicts)));
     }
     progress.report(Some(1.0), "synced");
-    mods_of(instance)
+    Ok((mods_of(instance)?, answered))
 }
 
 /// An engine mod: moved between the engine's folder and `kiln/disabled/<kind>/` (a folder the launcher synced, or

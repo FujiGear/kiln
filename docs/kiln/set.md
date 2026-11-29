@@ -126,8 +126,31 @@ matching Kiln C# API and how each was tested, is in
   services (kiln.types, kiln.world, kiln.assets, kiln.hooks).
 - **Admin**: on Kiln's typed services: `setTime` (kiln.time), `teleport` (kiln.world), `spawn` (kiln.spawn), `give`
   (kiln.items; by GUID, debug name or English item name), `setLevel` (kiln.progression),
-  `setFlameLevel` (kiln.knowledge), `settings` / `changeSettings` (kiln.settings, checked against its ranges). They
+  `setFlameLevel` (kiln.knowledge), `settings` / `changeSettings` (kiln.settings; no range for a SET mod, below). They
   act on the host player in a hosted game and on the first player on a dedicated server.
+
+### Admin.changeSettings: no limits for a SET mod
+Since Kiln 0.2.0-dev.32 a SET mod's `Admin.changeSettings` has no range (owner 2026-11-27, "Yes, no limits"). Kiln and EMF
+mods have none either ([kiln.settings](services/settings.md#no-limits-for-mods-since-020-dev32)).
+- **Refused at once** (the Lua call raises, nothing of the call is queued), only what kiln.settings could not store:
+  - a factor that is not a finite number, or beyond a float32 (`enemyDamageFactor = 0/0`, `math.huge`, `1e39`);
+  - a whole number or a duration with a fraction, or past the game's 64-bit count (`dayTimeDuration = 2^63`);
+  - a switch given as anything but `true` or `false`;
+  - an option that is not in the list, by name or by value;
+  - a setting Kiln does not know on this game build.
+
+  A whole number may be given as a float (`dayTimeDuration = 30 * 60 * 1e9`).
+- **Refused when the change runs:** a whole number that does not fit its field (`flameLevelFogRemoval` is a byte, so
+  300). Only kiln.settings knows the field's width, and kiln.log names the reason after
+  `admin command adminChangeGameSettingsAction was not run by the game:`.
+- **Kept past a restart:** the change runs under the mod's own owner, `kiln-set/<folder>`. A value outside the game's
+  own range is therefore kept for that mod, the way a Kiln mod's is. At the next start kiln-set submits the widened
+  bound, before the registry's stage, as the registry mod `kiln-set.<folder>`. It does so for each SET mod that is
+  still installed (a folder with an `init.lua`). The value itself is kept where any setting is: in the hosted world's
+  save, or in `enshrouded_server.json` once something calls `Save()`.
+- **The console keeps the game's range.** Code typed into SET tools' Console, or run from `kiln/control/set/*.lua`, is
+  an operator's change, as is the game's admin menu or the launcher's live settings. Outside Min..Max it is refused
+  (`enemyDamageFactor is 0.25 to 2.5 from the console (the game's own range; a SET mod's value has no limit)`).
 - **Texts**: `Res.text` resolves shipped item/template names. Other English localisation tags need the locally
   generated client text catalog (`Texts` in `Kiln.Content`); a server without that catalog returns nil. The first
   such lookup reads the catalog (about 0.1 s for the client's 16,740 texts, once); that time does not count against
@@ -265,6 +288,10 @@ startup/late-load coexistence checks (a failed module inventory included), mocke
 (`tests/rules_review_test.cpp`); `KILN_SET_POWRPROF=<a SET powrprof.dll>` also checks the branding scan on a real
 file. `tests/set020_cases.inl` runs `Features()`, key names, `Settings.define`,
 `Hooks.rule` and the write log through the Lua bridge, including malformed-array and nonfinite-value rejection.
+`tests/admin_settings_cases.inl` runs `Admin.changeSettings` on a fake kiln.settings: no range for a SET mod, the mod's own
+owner, every storage refusal, a write-time refusal with kiln.settings' reason, and the console's range.
+`tests/settings_layers_cases.inl` hands the SET mods' widened bounds to a fake kiln.registry at start: installed mods only,
+the owner `settings:kiln-set.<folder>`, a refused batch, a stage that already ran, no registry, an unreadable store.
 `tests/overlay_cases.inl` drives the production SET tools through a mocked drawing table: all five setting types,
 large-int/double precision, next-tick/coalesced callbacks, reload revisions, exact feature reasons, sandboxed/redacted
 reports, current/previous log payloads, crash notice/dismissal/clean markers, console queuing and remap/Escape/capture

@@ -1194,6 +1194,16 @@ bool value_slot(uint32_t section, uint32_t id, const std::string& name, Root roo
         // a template lacking the component the path starts at: this entry has none (only some templates have it). A plain
         // root's entries share one type, so a first member it lacks is a mapping this build broke, not an absent value.
         out->absent = first_missing && root == Root::Template;
+        // dev.32 J1c (impacts.radius): a template whose list holds no element of the variant a path selects
+        // ("colliders[0].dataArray[keen::ecs::SphereColliderData#0]": an impact shaped as a box) has none of the value either,
+        // while the list itself is there; a list that is not there stays a broken mapping
+        if (!out->absent && root == Root::Template)
+            if (const size_t sel = path.rfind('#'); sel != std::string::npos)
+                if (const size_t open = path.rfind('[', sel); open != std::string::npos && open > 0) {
+                    std::vector<Resolved> ls;
+                    std::string lerr;
+                    out->absent = resolve(root, at, path.substr(0, open), &ls, &lerr) && !ls.empty() && ls[0].node.t;
+                }
         return *why = err.empty() ? std::string(what) + " has no " + path : err, false;
     }
     Resolved r = rs[0];

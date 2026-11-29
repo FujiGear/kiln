@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <functional>
 #include <iterator>
+#include <thread>
 
 #include "services/kiln_caps.h"
 #include "../../../core/src/services/boot_gamedata.h"
@@ -117,6 +118,7 @@ json base_out(const BaseModel& b) {
             if (!e.traits.empty()) row["traits"] = e.traits;
             if (!e.removed_in.empty()) row["removedIn"] = e.removed_in;
             if (!e.drop_groups.empty()) row["dropGroups"] = e.drop_groups;
+            if (!e.covers.empty()) row["covers"] = e.covers;  // dev.32 R2d: raw map keys that are a named field's place
             a.push_back(std::move(row));
         }
         regs[reg] = std::move(a);
@@ -142,6 +144,13 @@ bool base_in(const json& j, BaseModel* b) {
             if (row.contains("traits")) e.traits = row["traits"].get<std::set<std::string>>();
             if (row.contains("removedIn")) e.removed_in = row["removedIn"].get<std::string>();
             if (row.contains("dropGroups")) e.drop_groups = row["dropGroups"].get<std::vector<std::pair<size_t, size_t>>>();
+            if (row.contains("covers")) {
+                if (!row["covers"].is_object()) return false;
+                for (auto c = row["covers"].begin(); c != row["covers"].end(); ++c) {
+                    if (!c.value().is_string()) return false;
+                    e.covers[c.key()] = c.value().get<std::string>();
+                }
+            }
             dst.push_back(std::move(e));
         }
     }
@@ -239,9 +248,15 @@ std::string regmap_digest(const map::RegMap& rm) {
     for (const auto& [n, r] : rm.registries) {
         const map::EntrySource& e = r.entries;
         json rows = json::object();
-        for (const auto& [f, row] : r.rows)
+        for (const auto& [f, row] : r.rows) {
             rows[f] = {row.paths, row.conv, row.values, row.formula, row.config, static_cast<int>(row.read), static_cast<int>(row.backend),
                        static_cast<int>(row.state), row.client_needs};
+            if (!row.needs.empty()) rows[f].push_back(row.needs);  // dev.32 R3c (a hasComponent row): other rows' digests stay as they were
+            // TM2 (P3x x R2c): a row's programs decide which config the base reads per buff program, a list row's resize what the
+            // boot back-end writes; each only where set, so other rows' digests stay as they were
+            if (!row.programs.empty()) rows[f].push_back({{"programs", row.programs}});
+            if (row.resize) rows[f].push_back({{"resize", true}});
+        }
         json sources = json::array();
         for (const map::EntrySource& s : e.sources) {
             json one = {s.resource_type, s.array, s.id, s.unnamed};
@@ -255,6 +270,7 @@ std::string regmap_digest(const map::RegMap& rm) {
         // the member naming its item), each only where it is set, as sources
         if (!e.with_component.empty()) j["registries"][n]["withComponent"] = e.with_component;
         if (!e.key_member.empty()) j["registries"][n]["keyMember"] = e.key_member;
+        if (!e.trait_components.empty()) j["registries"][n]["traits"] = e.trait_components;  // dev.32 R3c: storage only
     }
     // review-p3x: regmap/common's own digest also without a record of this build (with one it is the record's commonDigest below)
     if (!rm.has_build && !rm.common_digest.empty()) j["common"] = rm.common_digest;
@@ -396,6 +412,7 @@ struct Runner::Impl {
     // fingerprint (bootSync) leaves out fields a one-side mod writes: the other side never runs it (kiln.boot skips such mods too).
     std::map<std::string, std::string> sides;
     bool registry_users = false;  // set_order named a mod whose code uses the registry API (review4 NS1)
+    bool view_readers = false;    // ... a mod whose code reads registry views (dev.32 J1b): finish() warms a deferred base
     bool order_set = false;
     // The Gate (DESIGN 3.3): mod -> 1 for a mod built for the Gate (set_order's "gate": 1, else the folders' manifests); a mod
     // not here is generation 0. A composition input (P3x's plan cache keys it).
@@ -445,6 +462,9 @@ struct Runner::Impl {
     Result result, live_result;
     bool full_live = false, installing_live = false;
     bool data_only = false;  // the base holds what the start's data edits change; its first use composes them over the whole one
+    // One deferred-base preparation at a time, held without mu while it decodes (dev.32 J1b); lock order prep_mu, then mu.
+    std::mutex prep_mu;
+    bool warm_posted = false;  // warm() posted this start's preparation to env.post_work
     std::unique_ptr<model::Source> lazy_source;
     OldWritesFn lazy_old;
     std::string lazy_error;
@@ -1163,6 +1183,8 @@ struct Runner::Impl {
             for (size_t i = reg.first; i < reg.first + reg.count; ++i) {
                 const auto& f = gen::kFields[i];
                 std::string detail = std::string("applies: ") + applies_word(schema_detail::applies_of(f.applies));
+                // a raw map (dev.32 R2d, the raw tier): its mapping is proven like any field's, never what a key means (review)
+                if (f.raw) detail += "; raw: what a key means is not proven";
                 CapCoverage coverage = CapCoverage::WrongSide;
                 const char* side = only_side(f.side);
                 if (side && env.side != side) {
@@ -1213,7 +1235,8 @@ KilnResult Runner::set_order(const std::string& order_json) {
     std::map<std::string, uint8_t> generations;
     std::map<std::string, std::string> code_inputs;
     std::set<std::string> seen;
-    bool users = false;
+    bool users = false, readers = false;
+    std::vector<std::string> advanced;  // "views": "advanced": the mod reads only advanced views (TM2, owner): nothing to prepare
     for (const auto& row : j) {
         if (!row.is_object() || !row.contains("mod") || !row["mod"].is_string()) return KILN_ERR_INVALID_ARGUMENT;
         const std::string mod = row["mod"].get<std::string>();
@@ -1227,6 +1250,8 @@ KilnResult Runner::set_order(const std::string& order_json) {
         if (const auto f = row.find("inputs"); f != row.end() && f->is_string() && f->get<std::string>().size() == 64 &&
                                                 f->get<std::string>().find_first_not_of("0123456789abcdef") == std::string::npos)
             code_inputs[mod] = f->get<std::string>();
+        readers |= row.contains("views") && row["views"].is_boolean() && row["views"].get<bool>();
+        if (row.contains("views") && row["views"] == "advanced") advanced.push_back(mod);
     }
     std::lock_guard lk(d_->mu);
     if (phase_.load() != Phase::None) return KILN_ERR_UNAVAILABLE;
@@ -1236,7 +1261,43 @@ KilnResult Runner::set_order(const std::string& order_json) {
     d_->code_inputs = std::move(code_inputs);
     d_->order_set = true;
     d_->registry_users = users;
+    d_->view_readers = readers;
+    if (!advanced.empty()) {
+        std::string names;
+        for (const std::string& m : advanced) names += (names.empty() ? "" : ", ") + m;
+        d_->log(0, "registry: " + names + " read" + (advanced.size() == 1 ? "s" : "") +
+                       " advanced registry views only (kiln.mod.json \"views\": \"advanced\"): the start prepares no registry values for " +
+                       (advanced.size() == 1 ? "it" : "them"));
+    }
     return KILN_OK;
+}
+
+void Runner::warm() {
+    Impl& d = *d_;
+    if (!d.env.post_work || !d.env.prepare_live) return;
+    {
+        std::lock_guard lk(d.mu);
+        // review of J1b: a warm asked for during the live handoff is posted too, its job waiting for the handoff to end; the view
+        // service asks once, right after phase start, which is where the handoff runs
+        if (phase_.load() < Phase::Start || d.full_live || d.warm_posted || !d.inputs.empty() || !d.lazy_error.empty()) return;
+        d.warm_posted = true;
+    }
+    // the runner outlives the job: kiln-content.dll's runner is never destroyed (a test joins its worker first)
+    d.env.post_work([this] {
+        for (;;) {  // the installer copies the runner's maps outside its lock (finish): a preparation then is refused, so wait
+            {
+                std::lock_guard lk(d_->mu);
+                if (!d_->installing_live) break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        std::string why;
+        const bool ok = prepare_live(nullptr, &why);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        if (ok) d_->log(0, "registry: the base was prepared on Kiln's worker for the first registry read (" + std::to_string(ms) + " ms)");
+        else d_->log(1, "registry: the base could not be prepared ahead of the first registry read (" + why + "); the first read prepares it");
+    });
 }
 
 KilnResult Runner::set_mode(uint32_t mode) {
@@ -1670,12 +1731,14 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     const bool replay_record = !d.replay_record.empty();
     // a front-end candidate needs its fields' values and the composition of its rows (OldWrite::front), registry content or not
     const bool want_base = !inputs.empty() || !fallback.empty() || then_stacks || !d.front_candidates.empty() || replay_record;
-    // A mod whose code uses the registry API (Kiln.Host's set_order flag): decode the stable base here, at resources-ready,
-    // before kiln.content writes packs into resident resource pages, rather than at first use (review4 NS1).
+    // A mod whose code uses the registry API or reads registry views (Kiln.Host's set_order flags): decode the stable base here,
+    // at resources-ready, before kiln.content writes packs into resident resource pages, rather than at first use (review4 NS1),
+    // so no first read decodes on its caller's thread (dev.32 J1b: 7.2 s on the tick in the lab; a worker started at the end of
+    // the start decoded during the game's load and the read at content ready still waited 12.2 s for it).
     bool users = false;
     {
         std::lock_guard lk(d.mu);
-        users = d.registry_users;
+        users = d.registry_users || d.view_readers;
     }
     const bool eager = want_base || (users && d.env.prepare_live);
     // review-j2: a start whose only registry work is a front-end (no registry content, no stack record, no registry user) reads
@@ -2324,51 +2387,87 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
 }
 
 bool Runner::prepare_live(LiveData* out, std::string* why) {
-    std::lock_guard lock(d_->mu);
     auto& d = *d_;
-    if (phase_.load() < Phase::Start || !d.env.prepare_live) { *why = "the registry stage is not ready"; return false; }
-    try {
-        if (!d.full_live) {
-            if (d.installing_live) { *why = "the registry live handoff is still in progress"; return false; }
-            if (!d.inputs.empty() && !d.data_only) { *why = "the initial registry base failed; a restart is required"; return false; }
-            if (!d.lazy_error.empty()) { *why = d.lazy_error; return false; }
-            if (!d.lazy_source && d.env.source) d.lazy_source = d.env.source(why);
-            if (!d.lazy_source) return false;
-            std::unique_ptr<model::Source> consumed; // destroyed after the model and inventory below
-            {
-                auto& source = *d.lazy_source;
-                const std::string origin = source.name();
-                Inventory inventory(source);
-                model::Model model(inventory, d.rm, d.schema);
-                model::Need need; need.all = true;
-                const auto family = cache_family(d.env, d.rm, need);
-                LiveData data;
-                if (!read_base_cache(d.env, family, source, &data)) {
-                    model.fill(need, &data.base);
-                    model.id_table(&data.ids, &data.nums);
-                    data.decoded = model.decoded();
-                    write_base_cache(d.env, family, source, inventory, data.base, data.ids, data.nums, data.decoded);
-                }
-                d.name_archive(&data.base, data.ids, &model);
-                data.old = d.lazy_old ? d.lazy_old(model) : d.old;
-                data.result = compose(d.schema, data.base, data.old, d.inputs);
-                data.result.refused.insert(data.result.refused.begin(), d.outside.begin(), d.outside.end());
-                // Stable live data must not carry the model's raw resolver beyond this owned read session.
-                data.base.raw = {};
-                d.log_notes(model);
-                d.base = std::move(data.base); d.old = std::move(data.old);
-                d.live_result = std::move(data.result); d.result = d.live_result;
-                d.ids = std::move(data.ids); d.nums = std::move(data.nums); d.decoded = std::move(data.decoded);
-                d.meta.base.origin = origin;
-                model.release();
-                d.full_live = true; d.lazy_old = {};
-                consumed = std::move(d.lazy_source);
-            }
+    // One preparation at a time (prep_mu), decoded outside the runner's lock (dev.32 J1b): a first preparation reads the whole
+    // base for seconds, and every other member (registry.json, a field's mapping, the counts, the hooks tick, a live report)
+    // answers meanwhile; a second first user waits here, then takes the first one's base. Lock order: prep_mu, then mu.
+    std::lock_guard prep(d.prep_mu);
+    std::unique_ptr<model::Source> source;
+    OldWritesFn lazy_old;
+    std::vector<OldWrite> old;
+    std::vector<Refusal> outside;
+    std::vector<ModInput> inputs;  // a data-only start's (G2): its edits, composed again over the whole base
+    {
+        std::lock_guard lock(d.mu);
+        if (phase_.load() < Phase::Start || !d.env.prepare_live) { *why = "the registry stage is not ready"; return false; }
+        if (d.full_live) {
+            if (out) *out = {d.base, d.old, d.live_result, d.ids, d.nums, d.decoded};
+            return true;
         }
-        if (out) *out = {d.base, d.old, d.live_result, d.ids, d.nums, d.decoded};
+        if (d.installing_live) { *why = "the registry live handoff is still in progress"; return false; }
+        if (!d.inputs.empty() && !d.data_only) { *why = "the initial registry base failed; a restart is required"; return false; }
+        if (!d.lazy_error.empty()) { *why = d.lazy_error; return false; }
+        // what the preparation reads is taken here: nothing else touches the kept source, and the rest is fixed after the start
+        source = std::move(d.lazy_source);
+        lazy_old = d.lazy_old, old = d.old, outside = d.outside;
+        if (d.data_only) inputs = d.inputs;
+    }
+    // a failed preparation leaves the kept source for the next first use, as before
+    auto keep = [&] {
+        if (!source) return;
+        std::lock_guard lock(d.mu);
+        if (!d.lazy_source) d.lazy_source = std::move(source);
+    };
+    try {
+        if (!source && d.env.source) source = d.env.source(why);
+        if (!source) return false;
+        const std::string origin = source->name();
+        LiveData data;
+        {
+            Inventory inventory(*source);
+            model::Model model(inventory, d.rm, d.schema);  // rm and schema do not change after the stage
+            model::Need need; need.all = true;
+            const auto family = cache_family(d.env, d.rm, need);
+            if (!read_base_cache(d.env, family, *source, &data)) {
+                model.fill(need, &data.base);
+                model.id_table(&data.ids, &data.nums);
+                data.decoded = model.decoded();
+                write_base_cache(d.env, family, *source, inventory, data.base, data.ids, data.nums, data.decoded);
+            }
+            {
+                std::lock_guard lock(d.mu);  // the archive journal and registry.json's base meta are the runner's
+                d.name_archive(&data.base, data.ids, &model);
+            }
+            data.old = lazy_old ? lazy_old(model) : old;
+            // no inputs (above), or a data-only start's (G2): its edits over the whole base, as the start composed them over the part
+            data.result = compose(d.schema, data.base, data.old, inputs);
+            data.result.refused.insert(data.result.refused.begin(), outside.begin(), outside.end());
+            // Stable live data must not carry the model's raw resolver beyond this owned read session.
+            data.base.raw = {};
+            d.log_notes(model);
+            model.release();
+        }
+        for (;;) {
+            {
+                std::lock_guard lock(d.mu);
+                // a live handoff copies the runner's maps outside its lock: install only once it is done
+                if (!d.installing_live) {
+                    d.base = std::move(data.base); d.old = std::move(data.old);
+                    d.live_result = std::move(data.result); d.result = d.live_result;
+                    d.ids = std::move(data.ids); d.nums = std::move(data.nums); d.decoded = std::move(data.decoded);
+                    d.meta.base.origin = origin;
+                    d.full_live = true; d.lazy_old = {};
+                    if (out) *out = {d.base, d.old, d.live_result, d.ids, d.nums, d.decoded};
+                    break;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        source.reset();  // after the model and inventory above
         return true;
     } catch (const std::exception& error) {
         *why = std::string("the copied registry base could not be prepared: ") + error.what();
+        keep();
         return false;
     }
 }
@@ -2466,6 +2565,12 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
             auto it = d.sides.find(mod);
             return it != d.sides.end() && !it->second.empty() && it->second != "both";
         };
+        // TM2 (P3x review, SET review): a settings-bounds layer (source kiln.settings: Kiln.Host's for a Kiln mod, kiln-set's
+        // kiln-set.<folder> for a SET mod) comes from this process's own settings store, which the other side does not share:
+        // it is kept out of the join part as a one-side mod's writes are, keyed on the row's source (a SET mod is in no load order,
+        // and Kiln.Host's layer shares its mod id with the mod's own edits, so neither the side nor the mod could tell it)
+        auto own_bound = [](const ChainRow& c) { return c.source == "kiln.settings"; };
+        auto side_both_edit = [&](const ChainRow& c) { return c.kind == WriterKind::Registry && !c.mod.empty() && !one_side(c.mod) && !own_bound(c); };
         auto client_held = [&](const std::string& registry, const std::string& field) {
             auto reg = d.rm.registries.find(registry);
             if (reg == d.rm.registries.end()) return false;
@@ -2486,7 +2591,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         if (d.counts.failed) not_compared = "the stage could not read the game's base";
         for (const Refusal& x : d.result.refused) {
             if (!not_compared.empty()) break;
-            if (x.mod.empty() || one_side(x.mod) || !ran.count(x.mod)) continue;
+            if (x.mod.empty() || one_side(x.mod) || !ran.count(x.mod) || x.source == "kiln.settings") continue;
             if (x.registry.empty()) not_compared = "mod " + x.mod + " has a registry refusal that names no field (" + x.source + ")";
             else if (!x.raw && !x.field.empty() && client_held(x.registry, x.field))
                 not_compared = "mod " + x.mod + "'s edit of " + x.registry + " " + x.field + " was refused on this game";
@@ -2494,9 +2599,7 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         for (const auto& [ref, fo] : d.boot_fields) {
             if (!written.count(ref)) {
                 // a refused write left d.result (the refusal scan above names it); this one no write reached at all
-                if (not_compared.empty() && client_held(ref.registry, ref.field) &&
-                    std::any_of(fo.chain.begin(), fo.chain.end(),
-                                [&](const ChainRow& c) { return c.kind == WriterKind::Registry && !c.mod.empty() && !one_side(c.mod); }))
+                if (not_compared.empty() && client_held(ref.registry, ref.field) && std::any_of(fo.chain.begin(), fo.chain.end(), side_both_edit))
                     not_compared = ref.text() + " has a side-both mod's edit that no boot write reached";
                 continue;
             }
@@ -2508,12 +2611,15 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
                 continue;
             // a field a side server/client mod writes (any writer kind) differs by design: the other side never runs that mod. It
             // stays out on both sides only while no side-both mod edits it too (the other side keeps such a field).
-            const auto foreign = std::find_if(fo.chain.begin(), fo.chain.end(), [&](const ChainRow& c) { return !c.mod.empty() && one_side(c.mod); });
+            const auto foreign = std::find_if(fo.chain.begin(), fo.chain.end(),
+                                              [&](const ChainRow& c) { return own_bound(c) || (!c.mod.empty() && one_side(c.mod)); });
             if (foreign != fo.chain.end()) {
-                const bool shared = std::any_of(fo.chain.begin(), fo.chain.end(),
-                                                [&](const ChainRow& c) { return c.kind == WriterKind::Registry && !c.mod.empty() && !one_side(c.mod); });
+                const bool shared = std::any_of(fo.chain.begin(), fo.chain.end(), side_both_edit);
                 if (shared && not_compared.empty())
-                    not_compared = ref.text() + " is written by mod " + foreign->mod + " (side " + d.sides[foreign->mod] + ") and edited by a side-both mod";
+                    not_compared = own_bound(*foreign)
+                                       ? ref.text() + " holds this process's own settings bound (kiln.settings, mod " + foreign->mod +
+                                             ") and is edited by a side-both mod"
+                                       : ref.text() + " is written by mod " + foreign->mod + " (side " + d.sides[foreign->mod] + ") and edited by a side-both mod";
                 continue;
             }
             bool edited = false;
@@ -2742,6 +2848,13 @@ void Runner::finish(const std::vector<BootOutcome>& outcomes, const std::vector<
         std::lock_guard lk(d.mu);
         if (gen) d.log(0, d.times_line(t_handoff - t_finish, t_end - t_handoff));
     }
+    // a mod that reads registry views whose base the stage could not read: prepared on Kiln's worker now (dev.32 J1b)
+    bool readers = false;
+    {
+        std::lock_guard lock(d.mu);
+        readers = d.view_readers;
+    }
+    if (readers) warm();
     notify_ready(ready, Phase::Start, gen);
     // the end of a successful start: plans no start needs any more go (never on an error path: a start without a base, an
     // index that could not be read, a refused rollback, a plan that was not written; an exception above never gets here)
@@ -2882,6 +2995,31 @@ KilnResult Runner::read(uint32_t view, const std::string& registry, const std::s
     const Phase ph = phase_.load();
     if (view == 2 && ph != Phase::Start && ph != Phase::WorldLoad) return KILN_ERR_UNAVAILABLE;
     if (view == 0 && ph == Phase::None) return KILN_ERR_UNAVAILABLE;
+    // dev.32 R2d: a raw map, or one of its keys: the entry's map as the base holds it (view 0), with the composed keys over it
+    // (view 2: a key's own chain, or the named field's whose place the key is); a key the entry does not carry reads null
+    if (const FieldSpec* fs = rs->field(field); fs && fs->type == FieldType::Map) {
+        std::string map_field = field, key;
+        const bool keyed = map_key_of(field, &map_field, &key);
+        if (view == 2)
+            for (const EntryRef& e : d_->result.removed)
+                if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;
+        const auto reg = d_->base.registries.find(registry);
+        if (reg != d_->base.registries.end())
+            for (const BaseModel::Entry& e : reg->second) {
+                if (e.id != ref.id || !e.removed_in.empty()) continue;
+                const auto f = e.fields.find(map_field);
+                if (f == e.fields.end()) return KILN_ERR_UNAVAILABLE;  // not read in this start
+                const Value m = map_overlay(f->second, map_field, e.covers, [&](const std::string& place) -> const Value* {
+                    if (view != 2) return nullptr;
+                    const auto it = d_->result.fields.find({registry, ref.id, place});
+                    return it == d_->result.fields.end() ? nullptr : &it->second.result;
+                });
+                Value v;
+                if (!keyed) return *out = m.to_json().dump(), KILN_OK;
+                return *out = map_cell(m, key, nullptr, &v) ? v.to_json().dump() : "null", KILN_OK;
+            }
+        return KILN_ERR_NOT_FOUND;
+    }
     if (view == 2) {
         for (const EntryRef& e : d_->result.removed)
             if (e.registry == registry && e.id == ref.id) return KILN_ERR_NOT_FOUND;

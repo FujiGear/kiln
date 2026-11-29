@@ -50,6 +50,18 @@ is `AlreadyRefunded`. A refund that gave nothing (`NoRoom`, `StaleSession`) may 
 (`Partial`) leaves only the rest to give. A refund runs only in the server world the cost was paid in
 (`CostReceipt.WorldEpoch`); in another one it is `WrongWorld`, nothing submitted.
 
+**A refund into a later session** (since 0.2.0-dev.32, TAME-2): `ItemCosts.Refund(receipt, requestId, holder)` gives a
+paid take back into `holder`'s inventories: the same person after they left and came back, with their entity of now (who
+that is is the caller's to know; Kiln.Taming's held refunds check the Steam id and the character). The rules above hold
+whichever holder asks: once per paid receipt, in the world it was paid in. **The slot of a stack refund:** the cost's slot
+while it is one of the holder's slots now (its inventory tree, Virtual links expanded), otherwise the game's own choice,
+as for any give (a later session's inventories, a bag that went away). Before, such a refund was refused
+(`GameRefused`: the game's give refuses a slot that is not the holder's) although the holder had room. The cost's slot
+is only the game's first choice (lab, review of TAME-2, [docs/re/taming.md](../../re/taming.md) 9.5): when it holds
+another item now, or is full, the game puts the items into other slots, a stack split included, and the receipt is
+committed for all that fit (a partial fit is `Partial`, and the rest is not given again: once per paid receipt). A gear restore
+names the same stamped item, which a later session does not have: `StaleSelection`.
+
 **Kiln's services** (Kiln.Taming's attempts, Kiln.Pets' revives) submit their costs as their own: the receipt reaches them
 even when the mod whose request they pay unloads meanwhile (its events still name that mod). A mod's own call's task is
 left incomplete when the mod unloads (its continuations must not run); the cost still settles and is reported.

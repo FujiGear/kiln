@@ -12,4 +12,8 @@
     <ProjectReference Include="../../services/Kiln.Pets/Kiln.Pets.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- PetsSample's revive cooldown (ReviveCooldownTests): only the sample's own pets -->
+    <Compile Include="../../../mods/samples/PetsSample/ReviveCooldown.cs" Link="PetsSampleReviveCooldown.cs" />
+  </ItemGroup>
 </Project>

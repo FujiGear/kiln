@@ -70,10 +70,10 @@ public sealed class GateGenerationTests
     public void AModBuiltForTheGateCarriesGateInTheOrder()
     {
         var json = RegistryHost.OrderJson([("bigstacks", "1.5.0"), ("registry-mixed-test", "1.0.0")], null, null,
-            new HashSet<string>(StringComparer.Ordinal) { "bigstacks" });
+            gate: new HashSet<string>(StringComparer.Ordinal) { "bigstacks" });
         Assert.Equal("""[{"mod":"bigstacks","version":"1.5.0","gate":1},{"mod":"registry-mixed-test","version":"1.0.0"}]""", json);
         // an old set: the same text as before the Gate
-        Assert.Equal("""[{"mod":"a","version":"1"}]""", RegistryHost.OrderJson([("a", "1")], null, null, new HashSet<string>(StringComparer.Ordinal)));
+        Assert.Equal("""[{"mod":"a","version":"1"}]""", RegistryHost.OrderJson([("a", "1")], null, null, gate: new HashSet<string>(StringComparer.Ordinal)));
     }
 
     // start speed (dev.32 round 3): a registry user's code and inputs fingerprint, which lets the stage serve its GameStart OnRegistry
@@ -120,8 +120,8 @@ public sealed class GateGenerationTests
             var g = Fp();
             File.WriteAllText(Path.Combine(config, "levelerx.json"), """{"x": 1}""");  // another mod's id that only starts the same
             Assert.Equal(g, Fp());
-            var json = RegistryHost.OrderJson([("leveler", "1.0.0")], new HashSet<string>(StringComparer.Ordinal) { "leveler" }, null, null,
-                new Dictionary<string, string>(StringComparer.Ordinal) { ["leveler"] = a });
+            var json = RegistryHost.OrderJson([("leveler", "1.0.0")], new HashSet<string>(StringComparer.Ordinal) { "leveler" }, null,
+                inputs: new Dictionary<string, string>(StringComparer.Ordinal) { ["leveler"] = a });
             Assert.Equal($$"""[{"mod":"leveler","version":"1.0.0","registry":true,"inputs":"{{a}}"}]""", json);
         }
         finally

@@ -26,6 +26,14 @@ public sealed record ItemSelection(EntityRef InventoryOwner, SlotId Slot, ItemId
 
     /// <summary>The selection of <paramref name="slot"/> as it was read from <paramref name="owner"/>'s inventory
     /// (<see cref="Items.Read"/>).</summary>
+    /// <param name="owner">Whose inventory the slot was read from.</param>
+    /// <param name="slot">The slot as read: it must not be empty, and gear must carry its stamped ref.</param>
+    /// <returns>The selection: the slot, its item and count as they were when read. The cost checks them again when it runs.</returns>
+    /// <example><code>
+    /// var inventory = Items.Read(player.Entity);
+    /// var slot = inventory!.Slots.First(s => s.Item == baitId &amp;&amp; !s.IsEmpty);
+    /// ItemSelection pick = ItemSelection.Of(EntityRef.Of(player.Entity), slot);
+    /// </code></example>
     /// <exception cref="ArgumentException">The slot is empty, or holds gear without a stamped ref (item instances off).</exception>
     public static ItemSelection Of(EntityRef owner, InventorySlot slot)
     {
@@ -44,9 +52,9 @@ public enum CostKind
     StackTake = 1,
     /// <summary>Durability taken off the selected gear item (<see cref="ItemCosts.Wear"/>).</summary>
     GearWear = 2,
-    /// <summary>Items given back for a stack take (<see cref="ItemCosts.Refund"/>).</summary>
+    /// <summary>Items given back for a stack take (<see cref="ItemCosts.Refund(CostReceipt, Guid)"/>).</summary>
     StackRefund = 3,
-    /// <summary>Durability given back for a gear wear (<see cref="ItemCosts.Refund"/>).</summary>
+    /// <summary>Durability given back for a gear wear (<see cref="ItemCosts.Refund(CostReceipt, Guid)"/>).</summary>
     GearRestore = 4,
 }
 
@@ -194,6 +202,24 @@ public sealed class ItemCostSettledEvent : KilnEvent
 /// the same receipt (after); another cost under it is refused (<see cref="CostRefusal.RequestConflict"/>). A network
 /// retry sends the same id; a new intended payment takes a new one. Nothing here is atomic with anything else (a pet
 /// record, a save): a committed receipt says the inventory changed in the running world. Since 0.2.0-dev.32.</summary>
+/// <remarks>Server only, tick thread. Pick the slot first (<see cref="Choose"/>, or the one a player selected from
+/// <see cref="Items.Read"/> through <see cref="ItemSelection.Of"/>), optionally ask <see cref="Check"/>, then pay with
+/// <see cref="Take"/> or <see cref="Wear"/> and read the <see cref="CostReceipt"/>. A refusal is a receipt, not an exception: check
+/// <see cref="CostReceipt.Committed"/>. A receipt that is <see cref="CostState.Uncertain"/> may have moved items: never pay again
+/// as if nothing happened, and never refund it automatically. Kiln.Pets' revives and Kiln.Taming's steps pay through it.</remarks>
+/// <example><code>
+/// var slot = ItemCosts.Choose(player.Entity, baitId, 2);                   // the first slot with 2 or more
+/// if (slot is null) return;
+/// CostReceipt paid = await ItemCosts.Take(slot, 2, Guid.NewGuid());
+/// if (!paid.Committed) { Log.Info($"not paid: {paid.Refusal}: {paid.Reason}"); return; }
+/// // the action fails later: give it back, under a request id of its own
+/// CostReceipt back = await ItemCosts.Refund(paid, Guid.NewGuid());
+/// </code></example>
+/// <seealso cref="CostReceipt"/>
+/// <seealso cref="ItemSelection"/>
+/// <seealso cref="ItemCostSettledEvent"/>
+/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/item-costs.md">Item costs: the modder's guide</seealso>
+/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/services/item-costs.md">Item costs service</seealso>
 [ServerOnly]
 public static unsafe class ItemCosts
 {
@@ -215,6 +241,10 @@ public static unsafe class ItemCosts
     /// <summary>The first slot of <paramref name="owner"/>'s inventories (in their link order) holding a plain stack of
     /// at least <paramref name="count"/> of <paramref name="item"/>, as a selection; null when none does. A server-side
     /// choice for a cost the player did not pick a slot for.</summary>
+    /// <param name="owner">Whose inventories to look in (a player's session entity, a chest).</param>
+    /// <param name="item">The item to find, as a plain stack (gear is skipped).</param>
+    /// <param name="count">At least this many in one stack: 1 to 100000. A cost split over two stacks is not found.</param>
+    /// <returns>The selection of the first matching slot, or null when none holds enough.</returns>
     /// <exception cref="ArgumentException"><paramref name="owner"/> or <paramref name="item"/> is none.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is outside 1..100000.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
@@ -235,6 +265,11 @@ public static unsafe class ItemCosts
     /// <summary>Whether <paramref name="selection"/> could pay <paramref name="amount"/> now (items for a stack, durability
     /// units for gear): null when it could; else why not, starting with the <see cref="CostRefusal"/> name. A read only:
     /// nothing moves, and the cost is checked again when it runs.</summary>
+    /// <param name="selection">The slot that would pay.</param>
+    /// <param name="amount">Items for a plain stack, durability units for gear.</param>
+    /// <param name="allowBreak">Gear only: let the wear leave the item below 1 durability.</param>
+    /// <returns>Null when it could pay; else a reason that starts with the <see cref="CostRefusal"/> name
+    /// (<c>StaleSelection</c>, <c>NotAStack</c>, <c>NotGear</c>, <c>Broken</c>, <c>WouldBreak</c>).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="selection"/> is null.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
     [TickThreadOnly]
@@ -292,9 +327,10 @@ public static unsafe class ItemCosts
     /// sends no break notice for Kiln's cost). In a world with durability off the use costs 0
     /// (<see cref="CostDisposition.WearWaivedByWorld"/>).</summary>
     /// <param name="selection">A gear item's selection (its stamped ref).</param>
-    /// <param name="units">0 to 32767 (0: a use that costs nothing, still checked and receipted).</param>
+    /// <param name="units">Durability units to take: 0 to 32767 (0: a use that costs nothing, still checked and receipted).</param>
     /// <param name="requestId">As <see cref="Take"/>'s.</param>
-    /// <param name="allowBreak">Let the wear reach 0.</param>
+    /// <param name="allowBreak">Let the wear reach 0 (the tool may break). False: a wear that would leave less than 1 is refused
+    /// (<see cref="CostRefusal.WouldBreak"/>).</param>
     /// <returns>As <see cref="Take"/>'s; <see cref="CostReceipt.Taken"/> is what the game applied.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="selection"/> is null.</exception>
     /// <exception cref="ArgumentException">An empty request id, a stack selection, no owner, slot or item.</exception>
@@ -321,16 +357,39 @@ public static unsafe class ItemCosts
     /// <see cref="CostDisposition.Partial"/> or <see cref="CostRefusal.NoRoom"/>.</summary>
     /// <param name="receipt">A take's or a wear's receipt.</param>
     /// <param name="requestId">The refund's own id.</param>
+    /// <returns>The refund's receipt (<see cref="CostReceipt.RefundOf"/> names the cost it gives back for), completing on the tick
+    /// thread in the step after the refund ran. A refusal is a receipt with <see cref="CostReceipt.Committed"/> false.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="receipt"/> is null.</exception>
     /// <exception cref="ArgumentException">An empty request id, or a refund's receipt.</exception>
     /// <exception cref="InvalidOperationException">Not on the tick thread, or the calling mod is unloading.</exception>
     /// <exception cref="KilnUnavailableException">The receipt kind's capability is off.</exception>
     [TickThreadOnly]
     [RequiresCapability(StacksCapability)]
-    public static Task<CostReceipt> Refund(CostReceipt receipt, Guid requestId)
+    public static Task<CostReceipt> Refund(CostReceipt receipt, Guid requestId) => RefundCore(receipt, requestId, null, "ItemCosts.Refund");
+
+    /// <summary>As <see cref="Refund(CostReceipt, Guid)"/>, into <paramref name="holder"/>'s inventories: the same person in
+    /// a later session (a player who left after paying and is in game again, with an entity of now). The cost's slot is
+    /// preferred when it is one of <paramref name="holder"/>'s slots; otherwise the game picks the slot, as for any give
+    /// (stacks are fungible). The rules are <see cref="Refund(CostReceipt, Guid)"/>'s: at most once per paid receipt,
+    /// whichever holder or request id asks, and only in the server world it was paid in. Who the holder is the caller's
+    /// to know (Kiln.Taming's held refunds check the person and the character). A gear restore names the same stamped item,
+    /// which a later session no longer has: it is refused (<see cref="CostRefusal.StaleSelection"/>). Since 0.2.0-dev.32.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="receipt"/> is null.</exception>
+    /// <exception cref="ArgumentException">An empty request id, a refund's receipt, or no holder.</exception>
+    /// <exception cref="InvalidOperationException">Not on the tick thread, or the calling mod is unloading.</exception>
+    /// <exception cref="KilnUnavailableException">The receipt kind's capability is off.</exception>
+    [TickThreadOnly]
+    [RequiresCapability(StacksCapability)]
+    public static Task<CostReceipt> Refund(CostReceipt receipt, Guid requestId, EntityRef holder)
+    {
+        if (holder.IsNone) throw new ArgumentException("no holder to refund to", nameof(holder));
+        return RefundCore(receipt, requestId, holder, "ItemCosts.Refund");
+    }
+
+    private static Task<CostReceipt> RefundCore(CostReceipt receipt, Guid requestId, EntityRef? holder, string api)
     {
         ArgumentNullException.ThrowIfNull(receipt);
-        Services.RequireTickThread("ItemCosts.Refund");
+        Services.RequireTickThread(api);
         if (requestId == Guid.Empty) throw new ArgumentException("an empty request id", nameof(requestId));
         if (receipt.Kind is CostKind.StackRefund or CostKind.GearRestore) throw new ArgumentException("a refund is not refunded", nameof(receipt));
         var kind = receipt.Kind == CostKind.StackTake ? CostKind.StackRefund : CostKind.GearRestore;
@@ -346,8 +405,10 @@ public static unsafe class ItemCosts
             if (Settled.TryGetValue(requestId, out var done))
                 return done.Receipt.RefundOf == receipt.RequestId ? Task.FromResult(done.Receipt) : Nothing(CostRefusal.RequestConflict, "the request id was used by another cost", receipt.Taken);
         }
-        if (!receipt.Committed || receipt.Uncertain || receipt.Taken <= 0 || receipt.Selection is not { } sel)
+        if (!receipt.Committed || receipt.Uncertain || receipt.Taken <= 0 || receipt.Selection is not { } paidFrom)
             return Nothing(CostRefusal.NothingToRefund, receipt.Uncertain ? "an uncertain cost is never refunded automatically" : "the receipt took nothing", receipt.Taken);
+        // the holder of now (a later session's entity), else the receipt's own; the cost's slot stays the preferred one
+        var sel = holder is { } to ? paidFrom with { InventoryOwner = to } : paidFrom;
         int amount;
         ulong world;
         lock (Gate)
@@ -366,7 +427,7 @@ public static unsafe class ItemCosts
         var c = kind == CostKind.StackRefund
             ? Native(ItemCostsNative.StackRefund, sel, receipt.Item, 0, (uint)Math.Min(amount, MaxCount), false, requestId)
             : Native(ItemCostsNative.GearRestore, sel, receipt.Item, 0, (uint)Math.Min(amount, MaxWear), false, requestId);
-        return Submit(c, new Ask(kind, sel, receipt.Item, amount, requestId, receipt.RequestId), "ItemCosts.Refund", world);
+        return Submit(c, new Ask(kind, sel, receipt.Item, amount, requestId, receipt.RequestId), api, world);
     }
 
     /// <summary>Runs <paramref name="submit"/> as a Kiln service's own cost (Kiln.Taming's attempts, Kiln.Pets' revives):

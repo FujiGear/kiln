@@ -47,11 +47,13 @@ public class RegistryHintTests
           // BigStacks-style
           "items": { "Material_T1_Wood_Logs": { "maxStackSize": 500, "damageSetup.dmgMod": { "mul": 1.5 }, "weight": 2 },
                      "Material_*": { "maxStackSize": { "mul": 4 } } },
-          "templates": { "Enemy_Vukah_Melee": { "LifeTime.lifeTime": 5 } } }
+          "templates": { "Projectile_Player_Staff_Fireball_1": { "LifeTime.lifeTime": 5, "VfxComponentResource.vfx": "none" } } }
         """;
         var diags = await Run(Empty, ("/mod/content/stacks.json", pack));
         var hints = diags.Where(d => d.Id == "KILN124").ToList();
-        Assert.Equal(3, hints.Count);
+        // dev.32 round 2: a template's lifetime is impacts.lifetime (a projectile's or an area's); its effect is no field
+        Assert.Equal(4, hints.Count);
+        Assert.Contains("impacts.lifetime", hints[3].GetMessage());
         Assert.All(hints, d => Assert.Equal(DiagnosticSeverity.Info, d.Severity));
         Assert.Contains("items.maxStack", hints[0].GetMessage());
         Assert.Equal("true", hints[0].Properties[RegistryHintAnalyzer.FixableKey]);

@@ -27,6 +27,18 @@ public static class Descriptors
         "'await ...ConfigureAwait(false)' runs elsewhere. Use Context.Scheduler.Post(() => ...) or " +
         "'await Context.Scheduler.NextTick()' to get back.");
 
+    /// <summary>KILN101 in a Mod.OnRegistry pass that may run off the tick (owner 2026-11-27): the mod declares the GameStart
+    /// point (or no [RegistryEntryPoints] on its override) or calls Registries.Reauthor.</summary>
+    public static readonly DiagnosticDescriptor TickThreadInRegistryPass = Rule("KILN101",
+        "Tick-thread API called off the tick thread",
+        "'{0}' must be called on the tick thread, but this OnRegistry pass may run off it: {1}; {2}",
+        Threading, DiagnosticSeverity.Warning,
+        "Mod.OnRegistry runs at the mod's entry points. At GameStart (the default) Kiln runs it on the game's data-stage " +
+        "thread, before any world tick: a tick-thread API throws there and Kiln drops the mod's GameStart edits. A WorldLoad " +
+        "pass re-authored on request (Registries.Reauthor) runs on a worker thread of Kiln's: Kiln notices the refusal, never lands " +
+        "that pass, and from then on runs the mod's re-authored passes on the world tick (slower). Read game state outside the " +
+        "pass (in OnLoad, a tick or event handler, before Registries.Reauthor) and keep it in the mod, or check context.EntryPoint.");
+
     public static readonly DiagnosticDescriptor ClientWorldOffMainThread = Rule("KILN109",
         "Client-world API called off the game's main thread",
         "'{0}' for the client world must be called on the game's main thread, but this code runs {1}; call it in OnLoad or post it with Client.Post",

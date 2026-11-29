@@ -68,6 +68,54 @@ int main(int argc, char** argv) {
         CHECK(has(errs, "items.maxStack") && has(errs, "items.rarity") && has(errs, "items.rolled"));
         CHECK(has(errs, "items.nonsense") && has(errs, "items.socket"));
     }
+    // ---- dev.32 round 2: an impactConfig row whose config id comes from the entry's Impact program (buffs.tick.interval)
+    {
+        std::vector<std::string> errs;
+        auto m = common(R"({"regmap": 1, "registry": "buffs", "entries": {"kind": "array", "resourceType": "keen::BuffTypeCollectionResource", "array": "buffs", "id": "buffTypeId"},
+            "rows": {"tick.interval": {"paths": ["impactValues", "impact"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live",
+                                       "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2", "11dc1506-843b-4034-8d54-6a17dfc9682a": "0xe21b4b72"}}}})", &errs);
+        CHECK(errs.empty() && m.rows.count("tick.interval"));
+        CHECK(m.rows.count("tick.interval") && m.rows.at("tick.interval").programs.size() == 2 &&
+              m.rows.at("tick.interval").programs.at("51a10f44-8a11-46e4-90a1-ff5abd0b8b9b") == "0x765574f2");
+        for (const char* bad : {
+                 R"("paths": ["impactValues", "impact"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live")",                       // no programs
+                 R"("paths": ["impactValues"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live", "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2"})",  // no program path
+                 R"("paths": ["impactValues", "impact"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live", "programs": {"51A10F44-8A11-46E4-90A1-FF5ABD0B8B9B": "0x765574f2"})",
+                 R"("paths": ["impactValues", "impact"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live", "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "WaitTime"})",
+                 R"("paths": ["impactValues"], "conv": "impactConfig", "config": "0x765574f2", "read": "now", "backend": "live", "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2"})"}) {
+            std::vector<std::string> e2;
+            auto m2 = common((std::string(R"({"regmap": 1, "registry": "buffs", "entries": {"kind": "array", "resourceType": "keen::BuffTypeCollectionResource", "array": "buffs", "id": "buffTypeId"},
+                "rows": {"tick.interval": {)") + bad + "}}}").c_str(), &e2);
+            CHECK(has(e2, "buffs.tick.interval") && !m2.rows.count("tick.interval"));
+        }
+    }
+    // ---- dev.32 R2d: a raw map row (buffs.configs, conv configMap): the configurations, its meaning unproven with the reason; no
+    // other row says meaning, and a raw map row without it, or with another path, does not load
+    {
+        std::vector<std::string> errs;
+        const char* head = R"({"regmap": 1, "registry": "buffs", "entries": {"kind": "array", "resourceType": "keen::BuffTypeCollectionResource", "array": "buffs", "id": "buffTypeId"},
+            "rows": {)";
+        auto m = common((std::string(head) + R"("configs": {"paths": ["impactValues"], "conv": "configMap", "read": "now", "backend": "live", "meaning": "unproven",
+                                                           "meaningReason": "what a config does is its program's"}}})").c_str(), &errs);
+        CHECK(errs.empty() && m.rows.count("configs") && m.rows.at("configs").conv == "configMap" && m.rows.at("configs").meaning == "unproven" &&
+              m.rows.at("configs").meaning_reason == "what a config does is its program's");
+        for (const char* bad : {
+                 R"("configs": {"paths": ["impactValues"], "conv": "configMap", "read": "now", "backend": "live"})",                                 // no meaning
+                 R"("configs": {"paths": ["impactValues"], "conv": "configMap", "read": "now", "backend": "live", "meaning": "proven", "meaningReason": "x"})",
+                 R"("configs": {"paths": ["impactValues"], "conv": "configMap", "read": "now", "backend": "live", "meaning": "unproven"})",          // no reason
+                 R"("configs": {"paths": ["impactValues", "impact"], "conv": "configMap", "read": "now", "backend": "live", "meaning": "unproven", "meaningReason": "x"})",
+                 R"("duration": {"paths": ["defaultLifeTime"], "conv": "time", "read": "now", "backend": "live", "meaning": "unproven", "meaningReason": "x"})"}) {
+            std::vector<std::string> e2;
+            auto m2 = common((std::string(head) + bad + "}}").c_str(), &e2);
+            CHECK(!e2.empty() && m2.rows.empty());
+        }
+        map::BuildRecord rec;
+        std::vector<std::string> e3;
+        map::load_record(map::json::parse(R"({"regmap": 1, "side": "server", "exeSha256": "ab", "verified": true, "rows": {"buffs.configs": "ok"},
+                                               "meaning": {"buffs.configs": "unproven: what a config does is its program's"}})"), &rec, &e3);
+        CHECK(rec.rows.count("buffs.configs") && rec.rows.at("buffs.configs") == map::BuildRow::Ok &&
+              rec.meaning.count("buffs.configs") && rec.meaning.at("buffs.configs").rfind("unproven: ", 0) == 0);
+    }
     // ---- routing: what the schema promises (applies) and what the game does (read, back-end) must agree
     {
         std::vector<std::string> errs;

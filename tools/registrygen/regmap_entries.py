@@ -34,11 +34,28 @@ def find(value, kind):
             stack.extend(v)
 
 
-def creature_components(root=HERE.parent.parent):
-    """The behaviour components that make a template a creature: the mapping's own list (regmap/common/creatures.json
-    entries.withComponent, of the tree this script is in: the one kilnctl regproof proves), by short type name."""
-    doc = json.loads((root / "regmap" / "common" / "creatures.json").read_text(encoding="utf-8"))
+def creature_components(root=HERE.parent.parent, registry="creatures"):
+    """The components that make a template an entry of a template registry: the mapping's own list (regmap/common/<registry>.json
+    entries.withComponent, of the tree this script is in: the one kilnctl regproof proves), by short type name. creatures: an
+    enemy's, a wild or farm animal's, a villager's behaviour; impacts (dev.32 round 2): an impact program."""
+    doc = json.loads((root / "regmap" / "common" / f"{registry}.json").read_text(encoding="utf-8"))
     return tuple(str(c).rsplit("::", 1)[-1] for c in doc["entries"]["withComponent"])
+
+
+def template_registries(root=HERE.parent.parent):
+    """dev.32 R3c: every registry whose entries are the templates holding one of its components (creatures, storage): name ->
+    its mapping's entries.withComponent by short type name, from the regmap/common of the tree this script is in."""
+    out = {}
+    for p in sorted((root / "regmap" / "common").glob("*.json")):
+        e = (json.loads(p.read_text(encoding="utf-8")).get("entries") or {})
+        if e.get("resourceType") == "keen::ecs::TemplateResource" and e.get("withComponent"):
+            out[p.stem] = tuple(str(c).rsplit("::", 1)[-1] for c in e["withComponent"])
+    return out
+
+
+def holding(rows, components):
+    """The names (rows' first items, in order) whose component types (second items) hold one of `components`."""
+    return [name for name, types in rows if any(c in types for c in components)]
 
 
 def element_num(guid, key):
@@ -144,8 +161,8 @@ def main(argv=None):
         tids, _ = regmap_ids.derive("templates", {"unnamed": "template_%.8s"}, {}, [{"guid": r.key.guid, "name": r.name, "id": 0} for r in trows])
         # one decode of each template: the drop tables and arsenals it names (they are named after it), and whether it is a
         # creature (regmap/common/creatures.json entries.withComponent: an enemy's, a wild or farm animal's, a villager's behaviour)
-        creature_kinds = creature_components()
-        users, arsenal_users, creatures = {}, {}, []
+        template_regs = template_registries()  # creatures, storage: the templates holding one of each registry's components
+        users, arsenal_users, held = {}, {}, {name: [] for name in template_regs}
         for r, tid in zip(trows, tids):
             v = r.value()
             for comp in find(v, "DefaultInventory"):
@@ -158,10 +175,12 @@ def main(argv=None):
                     arsenal_users.setdefault(ref, []).append(tid.split(":", 1)[1])
             comps = v.get("components") if isinstance(v, dict) else None
             types = {c.get("$type") for c in comps if isinstance(c, dict)} if isinstance(comps, list) else set()
-            if any(k in types for k in creature_kinds):
-                creatures.append({"guid": r.key.guid, "name": r.name, "id": 0})
+            for name, kinds in template_regs.items():
+                if holding([(r, types)], kinds):
+                    held[name].append({"guid": r.key.guid, "name": r.name, "id": 0})
         out["registries"]["templates"] = [{"guid": r.key.guid, "name": r.name, "id": 0} for r in trows]
-        out["registries"]["creatures"] = creatures
+        for name, rows in held.items():
+            out["registries"][name] = rows
         out["registries"]["drops"] = [{"guid": k.guid, "name": "", "id": 0, "namedBy": sorted(users.get(k.guid.lower(), []))}
                                       for k in src.keys("keen::ecs::DefaultInventoryResource")]
         out["registries"]["balance"] = [{"guid": k.guid, "name": "", "id": 0} for k in src.keys("keen::BalancingTable")]
