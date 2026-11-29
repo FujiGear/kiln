@@ -26,6 +26,8 @@ uint32_t installs=0, eligibility=0, after_payment=0, native_payment=4, payment_c
 uint8_t storage[32]={}, recipe[0xb0]={};
 std::string last_warn, last_info;
 uintptr_t report_conflict_at=0;
+// kiln-rules.dll's kiln_rules_free_crafting_preview: the local player's FREE_CRAFTING, and the dry runs it was asked to count
+int free_on=0, free_counted=0;
 }
 namespace kitems {
 Engine E{};
@@ -126,6 +128,7 @@ KilnResult KILN_CALL code_state(uintptr_t at,size_t n,uint32_t* out,uint64_t* ge
     for(auto [point,state]:fixture::code_states)if(point>=at && point-at<n) {*out=state;break;}
     return KILN_OK;
 }
+int KILN_CALL rules_free(int answered) {if(answered && fixture::free_on)++fixture::free_counted;return fixture::free_on;}
 KilnResult KILN_CALL revoke(KilnHandle) {return KILN_OK;}
 uintptr_t KILN_CALL caller(KilnHandle h) {
     if(h==reinterpret_cast<uintptr_t>(&fetch))return fixture::fetch_ret;
@@ -331,5 +334,63 @@ int main() {
     CHECK(t_set_craft_stock(stock,2)==KILN_OK);preview_hook_on_demand();CHECK(fixture::installs==3 && g_preview_hooked.load());
     t_set_craft_stock(nullptr,0);CHECK(run()==4); // missing/cleared snapshot is unknown, not free
     t_set_craft_stock(stock,2);tx[0xb0]=0;
+    // ---- free crafting (AlphaNovaLight, 0.2.0-dev.31.31: Craft needed the materials with Kiln's free crafting on) ----
+    // The same exact dry run answers the material payment "paid" while kiln.rules says the local player crafts free.
+    h_preview_apply={};h_preview_take={};h_preview_alt={};g_preview_hooked.store(false);g_preview_failed=false;fixture::installs=0;
+    fixture::code_states.clear();fixture::table.clear();tx[0xb0]=0x40;tx[0xb1]=2;
+    g_client_recipes.store(reinterpret_cast<void*>(1));         // the world stop above cleared it (client_pre reads it again)
+    t_set_craft_stock(nullptr,0);                               // no linked stock at all
+    preview_hook_on_demand();CHECK(fixture::installs==0);       // nothing asks for the dry run yet
+    g_rules_free.store(&rules_free);
+    preview_hook_on_demand();CHECK(fixture::installs==0 && !g_preview_hooked.load()); // kiln.rules: no free crafting
+    fixture::free_on=1;
+    preview_hook_on_demand();CHECK(fixture::installs==3 && g_preview_hooked.load());   // free crafting alone hooks it
+    // zero materials (the bag and the client table hold nothing): payable on both routes, for one and for ten
+    {const auto takes=fixture::alt_takes;fixture::free_counted=0;fixture::last_info.clear();g_log_preview_free.budget.store(4);
+     CHECK(run()==0 && fixture::alt_takes==takes+1 && fixture::free_counted==1);
+     CHECK(fixture::last_info.find("free crafting (the local player's FreeCrafting) answers the materials paid")!=std::string::npos);}
+    CHECK(hk_preview_apply(tx,fixture::recipe,&costs,0,nullptr,nullptr,1,10)==0);
+    tx[0xb1]=0;CHECK(run()==0);tx[0xb1]=2;                      // the owner alone (stock mode 0)
+    tx[0xb0]=0x48;CHECK(run()==0);tx[0xb0]=0x40;                // a workshop's inputs-only bit
+    tx[0xb0]=0;CHECK(run()==0);tx[0xb0]=0x40;                   // the InventoryPay route (kiln.rules' payment hook)
+    CHECK(!t_preview.tx && !t_preview_diag);
+    // the native takes and the server stock do not matter to free crafting
+    fixture::native_error=0x0b;CHECK(run()==0);fixture::native_error=0;
+    fixture::alt_skip_take=true;CHECK(run()==0);fixture::alt_skip_take=false;
+    stock[1].count=1;t_set_craft_stock(stock,2);CHECK(run()==0);stock[1].count=2;t_set_craft_stock(nullptr,0);
+    // what free crafting never changes: the game's eligibility before the payment, its water and output space after it,
+    // a payment the game already made, other codes, another caller, another payer, foreign code on the route
+    {const auto counted=fixture::free_counted;
+     fixture::eligibility=4;CHECK(run()==4);fixture::eligibility=5;CHECK(run()==5);fixture::eligibility=0;
+     fixture::table[7]=5;fixture::table[8]=2;CHECK(run()==0);fixture::table.clear(); // the table pays: the game's own 0
+     CHECK(fixture::free_counted==counted);}
+    for(uint32_t code : {2u,4u,5u}) {fixture::after_payment=code;CHECK(run()==code);}
+    fixture::after_payment=0;
+    tx[0xb0]=0;for(uint32_t code : {2u,3u,5u}) {fixture::native_payment=code;CHECK(run()==code);}fixture::native_payment=4;tx[0xb0]=0x40;
+    fixture::ret=0x9999;CHECK(run()==4);fixture::ret=g_preview_ret; // the hosted server's RecipeApply: kiln.rules' own payment
+    fixture::alt_ret=g_preview_paid;CHECK(run()==4);fixture::alt_ret=g_preview_alt_ret;
+    fixture::pay_route_override=true;CHECK(run()==4);fixture::pay_route_override=false;
+    for(uintptr_t at : {g_preview_alt+0x10,g_preview_apply+0x10,uintptr_t{0x1404709a0}}) {
+        fixture::code_states[at]=KILN_CODE_FOREIGN;CHECK(run()==4);fixture::code_states.clear();
+        fixture::late_foreign=at;CHECK(run()==4);fixture::late_foreign=0;fixture::code_states.clear();
+    }
+    g_off.store(true);CHECK(run()==4);g_off.store(false);
+    for(uint8_t flags : {uint8_t{0x10},uint8_t{0x50}}) {tx[0xb0]=flags;CHECK(run()==4);}tx[0xb0]=0x40; // unknown descriptors
+    // without the flag nothing changes: no linked stock refuses, linked stock still counts, and still needs the takes
+    fixture::free_on=0;
+    {const auto counted=fixture::free_counted;fixture::last_info.clear();
+     CHECK(run()==4 && fixture::last_info.empty());             // no snapshot, no free crafting: not even scoped
+     CHECK(t_set_craft_stock(stock,2)==KILN_OK);preview_hook_on_demand(); // linked crafting alone keeps the dry run hooked
+     CHECK(g_preview_hooked.load() && run()==0);                // the linked chests' stock covers it
+     stock[1].count=1;t_set_craft_stock(stock,2);fixture::last_info.clear();CHECK(run()==4);
+     CHECK(fixture::last_info.find("snapshot-insufficient (payment 4 via RecipePayAlt")!=std::string::npos);
+     stock[1].count=2;t_set_craft_stock(stock,2);
+     fixture::native_error=0x0b;CHECK(run()==4);fixture::native_error=0;
+     fixture::alt_skip_take=true;CHECK(run()==4);fixture::alt_skip_take=false;
+     CHECK(fixture::free_counted==counted);}
+    fixture::free_on=1;stock[1].count=1;t_set_craft_stock(stock,2);CHECK(run()==0); // free crafting wins over a short snapshot
+    fixture::free_on=0;CHECK(run()==4);stock[1].count=2;t_set_craft_stock(stock,2); // and revoking it is immediate
+    g_rules_free.store(nullptr);t_set_craft_stock(nullptr,0);fixture::free_on=1;CHECK(run()==4); // no kiln-rules.dll: the game's
+    fixture::free_on=0;t_set_craft_stock(stock,2);tx[0xb0]=0;
     std::printf("craft preview: %d checks, %d failed\n",checks,failed);return failed?1:0;
 }
