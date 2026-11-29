@@ -1194,8 +1194,12 @@ inside this radius or suppress this branch (0.2.0-dev.31.32, lane ll-home-fix: n
 
 **The biome map** `keen::BiomeMapResource` (type `0x6287e034`, `509feadb…`): `keen::Biome` values from the client's
 reflection: Default 0, Grassland 1, Desert 2, Wetland 3, Steppes 4, Deepforest 5, ColdHeights 6, TallTrees 7,
-AncientLand 8 (nine; the map has eight). Kiln's `Biomes.At` reads cells row by row along Z, each row along X, from the
-header's origin (lab: `mods/tests/ll-api-test` writes the map and the biome at the lab base).
+AncientLand 8 (nine; the map has eight). The resource as kiln.assets reads it on the server (lab, 0.2.0-dev.31.33):
+1,638,428 bytes; header `00000000 00000000 00050000 00050000 08000000 08000000 00001900`: origin (0, 0), 1280 x 1280
+cells, **8 as a u32** (whole metres per cell; read as a float it is a denormal that the game's FPU mode turns into 0),
+then the BlobArray (offset 8 from its own field, so the cells start at 28; 1,638,400 of them). Kiln's `Biomes.At` reads
+cells row by row along Z, each row along X, from the origin (`mods/tests/ll-api-test` writes the map and the biome at
+the lab base).
 
 **The HUD's experience line** (client 26430625): `keen::ds::FbUiLocaHudXpSources` has a text for `xpSourceQuest`,
 `xpSourceCombat`, `xpSourceLore`, `xpSourceExploration`, `xpSourceMining` and `xpSourceItemSet`, and none for None: a
