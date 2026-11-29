@@ -9,7 +9,7 @@ public static class CreatureState
 {
     /// <summary>The registry's name: <c>creatureState</c>.</summary>
     public const string Name = "creatureState";
-    /// <summary>Health points now (the engine's integers; the HUD shows these). A write is the game's own attribute add, clamped to 0..healthMax; 0 kills at the next step without a killer. Invulnerability keeps it at 1 or more. (holds pin, min, max (step); the game acts on it inside one step: a hold restores it after the step)</summary>
+    /// <summary>Health points now (the engine's integers; the HUD shows these). A write is the game's own attribute add, clamped to 0..healthMax; 0 kills at the next step without a killer. Invulnerability keeps it at 1 or more. A hold is re-applied after the step (holdLimit step): a hit to 0 kills, the hold never raises a dead entity's health and holds again once it lives. (holds pin, min, max (step); the game acts on it inside one step: a hold restores it after the step)</summary>
     public static readonly global::Kiln.GateField<int> Health = new("creatureState", "health");
     /// <summary>The computed maximum health (level, gear, buffs). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> HealthMax = new("creatureState", "healthMax");

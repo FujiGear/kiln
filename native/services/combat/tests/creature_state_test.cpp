@@ -5,6 +5,7 @@
 // key; plus the old APIs' notes (journaled under the caller, reverted on its removal), invulnerability's inline hold over the
 // old holders, kiln.creatures' Gate layer above the old owner layers, the game's clamps, refusals and the key forms.
 // Run by test-creature-state.sh (ASan/UBSan). CSTATE_RED=1 runs it without registering the binder (the red run).
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <map>
@@ -356,6 +357,25 @@ void test_hold_min_health_game_journaled() {
     check(f.game.ents[2].health == 30, "released: the game's change stays");
 }
 
+// Q3: a min hold is re-applied after the tick; it never undoes a death (only invulnerability prevents one)
+void test_min_hold_never_prevents_death() {
+    Fixture f;
+    const KilnOwner m = f.mod("guard");
+    const KilnHandle h = f.hold(m, "health", 4, KILN_GATE_MIN, vi(80));
+    f.turn();
+    f.game.ents[4].health = 0;  // a lethal hit in the step: the game's death check ran before the Gate's turn
+    f.turn();
+    f.turn();
+    check(h != 0 && f.game.ents[4].health == 0, "a lethal hit under a min hold of 80: the entity stays dead (health " +
+          std::to_string(f.game.ents[4].health) + ")");
+    check(has(journal(*f.g, "creatureState[e:4.1].health"), "\"game\""), "the death is the game's change in the journal");
+    f.game.ents[4].health = 100;  // a respawn: alive again, the hold is still armed
+    f.turn();
+    f.game.ents[4].health = 50;
+    f.turn();
+    check(f.game.ents[4].health == 80, "alive again, the hold restores 80 after a hit");
+}
+
 void test_revert_and_keep_on_removal() {
     Fixture f;
     const KilnOwner a = f.mod("a"), k = f.mod("k");
@@ -569,32 +589,50 @@ void test_actions() {
 // the per-step cost of creatureState's holds and the old APIs' notes (DESIGN 9.1): 2,000 entities held (min health, step
 // cadence), the game changing a quarter of them each step, and 2,000 notes of old-API writes per step; reported, not asserted
 // (a loaded host under ASan: the lane report quotes an -O2 run of the same)
-void perf() {
+#ifdef NDEBUG
+constexpr const char* kBuild = "-O2";
+#else
+constexpr const char* kBuild = "ASan";
+#endif
+// one load: <holds> min holds (two mods, the core's budget is 1,024 holds per mod), a quarter of them hit by the game each
+// step, and <notes> old-API writes (a third mod's Combat.SetHealth) noted each step; the turn's cost per step
+void perf_load(uint32_t holds, uint32_t notes, const char* what) {
     Fixture f;
-    const KilnOwner m = f.mod("perf");
-    for (uint32_t e = 10; e < 2010; ++e) f.game.ents[e];
-    for (uint32_t e = 10; e < 2010; ++e) f.hold(m, "health", e, KILN_GATE_MIN, vi(60));
+    const KilnOwner m = f.mod("perf"), m2 = f.mod("perf2"), writer = f.mod("perf-writer");
+    const uint32_t n = std::max(holds, notes);
+    for (uint32_t e = 10; e < 10 + n; ++e) f.game.ents[e];
+    bool all = true;
+    for (uint32_t e = 10; e < 10 + holds; ++e) all = f.hold(e < 10 + holds / 2 ? m : m2, "health", e, KILN_GATE_MIN, vi(60)) != 0 && all;
+    check(all, std::string(what) + ": the min holds are placed");
     f.turn();
     const uint32_t hf = f.b->index_of("health");
     auto t0 = std::chrono::steady_clock::now();
     constexpr int kSteps = 20;
     for (int step = 0; step < kSteps; ++step) {
-        for (uint32_t e = 10 + (step % 4); e < 2010; e += 4) f.game.ents[e].health = 30;  // the game's hits
-        for (uint32_t e = 10; e < 2010; ++e) {  // the old API's writes, noted
+        for (uint32_t e = 10 + (step % 4); e < 10 + holds; e += 4) f.game.ents[e].health = 30;  // the game's hits
+        for (uint32_t e = 10; e < 10 + notes; ++e) {  // the old API's writes, noted
             KilnGateKey k{};
             KilnContentValue b{}, a{};
             f.j.value(e, hf, &k, &b);
             a = b;
             a.i += 1;
-            f.j.note(m, hf, k, b, a, KILN_GATE_ONCE, "Combat.SetHealth");
+            f.j.note(writer, hf, k, b, a, KILN_GATE_ONCE, "Combat.SetHealth");
         }
         f.turn();
     }
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / kSteps;
     bool held = true;
-    for (uint32_t e = 10; e < 2010; ++e) held = held && f.game.ents[e].health >= 60;
-    std::printf("INFO creatureState per step: 2,000 min holds (500 restored) + 2,000 old-API notes: %.0f us per turn (ASan build)\n", us);
-    check(held, "every held entity is at or above its min after the steps");
+    for (uint32_t e = 10; e < 10 + holds; ++e) held = held && f.game.ents[e].health >= 60;
+    std::printf("INFO creatureState per step, %s: %u min holds (%u hit by the game) + %u old-API notes: %.0f us per turn (%s build)\n", what,
+                holds, holds / 4, notes, us, kBuild);
+    check(held, std::string(what) + ": every held entity is at or above its min after the steps (the game's hits and the old API's writes under the holds)");
+}
+
+void perf() {
+    perf_load(200, 50, "a busy server");
+    perf_load(2000, 0, "holds only");
+    perf_load(0, 2000, "notes only");
+    perf_load(2000, 2000, "the extreme");
 }
 
 }  // namespace
@@ -603,6 +641,7 @@ int main() {
     test_register_and_resolve();
     test_once_read_back();
     test_hold_min_health_game_journaled();
+    test_min_hold_never_prevents_death();
     test_revert_and_keep_on_removal();
     test_stale_key();
     test_invulnerable_inline();
