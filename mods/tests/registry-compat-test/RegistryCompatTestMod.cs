@@ -32,6 +32,8 @@ public sealed class RegistryCompatTestMod : Mod
         "keen::ecs::TemplateResource", "keen::enemy::EnemyArsenalRegistryResource", "keen::Perk", "keen::SkillTreeResource", "keen::WorkshopRegistryResource",
         // dev.32 round 2: buffs (the one collection) and abilities (sequence resources)
         "keen::BuffTypeCollectionResource", "keen::actor::ActorSequenceResource",
+        // dev.32 round 3 (G4): the difficulty registry's presets (XHL's world limits are a boot patch of them)
+        "keen::GameSettingsPresetsResource",
     };
     // the kiln.gamedata sections the dev.32 registries live in, with the resource an entry is in (null: its own, by its GUID)
     private static readonly (GameDataRegistry Section, string Name, string? Shared)[] Sections =

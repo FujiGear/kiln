@@ -1570,6 +1570,17 @@ void KILN_CALL apply(void*) {
         }
         reg = H->run(below);
     }
+    // G4 (DESIGN 3.2): the documents of mods built for the Gate the stage took as their mods' registry edits (BootResource::edits):
+    // left out of every copy below, their values are the registry's rows; a base rule among them leaves the composed pass, which
+    // composes the others as before
+    std::set<std::string> edit_docs;
+    for (const auto& rb : reg) edit_docs.insert(rb.edits.begin(), rb.edits.end());
+    std::vector<baserules::Rule> pass_rules = plan ? plan->rules : std::vector<baserules::Rule>{};
+    std::erase_if(pass_rules, [&](const baserules::Rule& r) { return edit_docs.count(r.mod + "/" + baserules::kKind + "/" + r.name) != 0; });
+    if (rules_here && pass_rules.size() != plan->rules.size()) {
+        record.composed = baserules::compose(pass_rules);
+        LOGI("boot: %zu base rule(s) of mods built for the Gate are their mods' registry edits, not Kiln's composed pass", plan->rules.size() - pass_rules.size());
+    }
     std::vector<registry::stage::BootOutcome> outcomes;
     std::vector<registry::stage::FrontEnd> fronts;  // what became of each front-end document the stage handed over
     std::vector<char> reg_done(reg.size(), 0);
@@ -1660,9 +1671,22 @@ void KILN_CALL apply(void*) {
         if (rb && H && H->write)
             for (size_t i = 0; i < rp.docs.size(); ++i)
                 if (std::find(rb->front.begin(), rb->front.end(), rp.docs[i].mod + "/" + rp.docs[i].key) != rb->front.end()) front[i] = 1, any_front = true;
+        // G4: Kiln's base rules as a front-end: when the stage handed over every rule of this table (rule_docs' "baseRules/<name>"
+        // documents), the registry's boot back-end writes their values instead of the composed pass, where that gives the same
+        // bytes; one rule it did not take keeps the whole pass, as before
+        bool rules_front = false;
+        if (rules && rb && H && H->write) {
+            rules_front = !pass_rules.empty();
+            for (const baserules::Rule& r : pass_rules)
+                rules_front = rules_front && std::find(rb->front.begin(), rb->front.end(), r.mod + "/" + baserules::kKind + "/" + r.name) != rb->front.end();
+            any_front = any_front || rules_front;
+        }
         auto verdict = [&](const std::string& why) {
             for (size_t i = 0; i < rp.docs.size(); ++i)
                 if (front[i]) fronts.push_back({rp.docs[i].mod, rp.docs[i].key, why.empty() ? "registry" : "resourcePatch", why, 0});
+            if (rules_front)
+                for (const baserules::Rule& r : pass_rules)
+                    fronts.push_back({r.mod, std::string(baserules::kKind) + "/" + r.name, why.empty() ? "registry" : "resourcePatch", why, 0});
         };
         if (!whole.empty()) {
             for (const DocPatch& d : rp.docs) fault(d, whole);
@@ -1681,6 +1705,11 @@ void KILN_CALL apply(void*) {
         // the other documents make it (each failure leaves one more out, so this ends). Kiln's base-rules pass fails as a
         // whole: the copy is built again without it.
         std::vector<char> left_out(rp.docs.size(), 0);
+        for (size_t i = 0; i < rp.docs.size(); ++i)
+            if (edit_docs.count(rp.docs[i].mod + "/" + rp.docs[i].key)) {
+                left_out[i] = 1;  // G4: its mod's registry edits (the registry's rows below write what of it composes)
+                LOGI("boot: %s/%s is its mod's registry edits (a mod built for the Gate), not a resource patch", rp.docs[i].mod.c_str(), rp.docs[i].key.c_str());
+            }
         std::vector<uint8_t> copy;
         std::vector<std::string> notes;
         size_t here = 0;
@@ -1723,7 +1752,8 @@ void KILN_CALL apply(void*) {
                 for (size_t i = 0; i < rp.docs.size(); ++i) without[i] = without[i] || front[i];
                 size_t bad = 0;
                 std::string e;
-                if (!build(rp, type, static_cast<const uint8_t*>(data), len, without, sources, rules, &copy_front, &here_front, &notes_front, &bad, &e))
+                if (!build(rp, type, static_cast<const uint8_t*>(data), len, without, sources, rules_front ? nullptr : rules, &copy_front, &here_front,
+                           &notes_front, &bad, &e))
                     why = "the resource could not be built without it (" + e + ")";
                 else
                     here_front += H->write(rp.res, rp.type, &copy_front, *rb, &out_front, &notes_front);

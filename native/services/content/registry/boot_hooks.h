@@ -35,6 +35,10 @@ struct OldDoc {
     // dev.32 R3c: a template's component edits ('+' addComponents, 'c' copyComponents, '-' removeComponents) and the
     // component each names: the older writers below a hasComponent field (storage.craftingStock: EMBER's copy)
     std::vector<std::pair<char, std::string>> components;
+    // The Gate (G4, DESIGN 3.2): the generation of the document's mod as the stage has it (stage.h Runner::generation_of). 0: built
+    // before the Gate, an old path below every registry edit (a front-end candidate); 1: built for the Gate, its values are its
+    // mod's registry edits (old_writes gives them as one batch, stage.cpp takes them into the mod's input).
+    uint8_t generation = 0;
 };
 
 struct Hooks {
@@ -58,9 +62,15 @@ inline std::atomic<const Hooks*>& slot() {
 inline void set(const Hooks* h) { slot().store(h, std::memory_order_release); }
 inline const Hooks* get() { return slot().load(std::memory_order_acquire); }
 
-// The documents the registry's boot back-end may write itself (front-ends): a data pack's "gearRules" (gear.h), keyed
-// "gearRules@<file>" by gamedata_bootpatch.cpp.
-inline bool front_end_key(const std::string& key) { return key.rfind("gearRules@", 0) == 0; }
+// The documents the registry's boot back-end may write itself (front-ends): since the Gate's front-ends were widened (G4) every
+// boot document of a mod built before the Gate: a data pack's "gearRules" (gear.h, "gearRules@<file>"), an OnBoot or blocks
+// file resource patch (its name), Kiln's base rules ("baseRules/<name>", gamedata_bootpatch.cpp rule_docs). Whether the
+// registry writes one is decided per document (old_writes: every value one proven boot field, else it stays a resource
+// patch, named) and by its bytes at each start (gamedata_bootpatch.cpp apply: the same bytes both ways, or the old path).
+inline bool front_end_key(const std::string&) { return true; }
+inline bool front_end(const OldDoc& d) { return d.generation == 0 && front_end_key(d.key); }
+// The source of a mod built for the Gate's boot document as its registry edits (registry.json's rows): "boot:<key>".
+inline std::string edits_source(const std::string& key) { return "boot:" + key; }
 
 // The old documents' identity for the plan cache (plan_cache.h; stage.h Runner::run old_key): a SHA-256 over every document's mod,
 // key, resource, type, sets and list ops, and the front-end candidates. Empty: a value Kiln cannot write as JSON (then the start

@@ -366,6 +366,61 @@ void write_base_cache(const Env& env, const std::string& family, model::Source& 
 }
 
 // ---- inputs ----
+
+// G4 (DESIGN 3.2): the boot documents of mods built for the Gate are those mods' registry edits. boot_bridge.cpp old_writes gives
+// each such document as one batch row (OldWrite::batch); here each batch joins its mod's input, before the mod's own batches (a
+// document is staged at boot, before its data files and code edit), the mod placed by the load order when it had no input yet,
+// and the rows go (the documents' entry marks stay, OldWrite::edits). The base gets what the new edits read that the inputs'
+// needs did not hold (merged in, entry by entry, never replacing what is there). *batches: each (mod, batch), for the kept plan
+// (a start that takes it composes nothing: they are the live back-end's batches then, as a callback's turns are). A start
+// whose documents have no such row is as before. Returns how many documents were taken.
+size_t take_document_edits(std::vector<OldWrite>* old, std::vector<ModInput>* inputs, const std::vector<std::pair<std::string, std::string>>& order,
+                           const Schema& schema, model::Model* m, BaseModel* base, std::vector<std::pair<std::string, Batch>>* batches) {
+    std::vector<ModInput> taken;
+    size_t n = 0;
+    for (const OldWrite& w : *old) {
+        if (!w.batch) continue;
+        ++n;
+        auto it = std::find_if(inputs->begin(), inputs->end(), [&](const ModInput& in) { return in.id == w.mod; });
+        if (it == inputs->end()) {
+            auto rank = [&](const std::string& mod) {
+                for (size_t i = 0; i < order.size(); ++i)
+                    if (order[i].first == mod) return i;
+                return order.size();
+            };
+            const size_t r = rank(w.mod);
+            it = std::find_if(inputs->begin(), inputs->end(), [&](const ModInput& in) { return rank(in.id) > r; });
+            ModInput in;
+            in.id = w.mod;
+            in.generation = 1;
+            it = inputs->insert(it, std::move(in));
+        }
+        it->generation = 1;
+        it->batches.insert(it->batches.begin(), *w.batch);
+        if (batches) batches->emplace_back(w.mod, *w.batch);
+        ModInput one;
+        one.id = w.mod, one.batches = {*w.batch};
+        taken.push_back(std::move(one));
+    }
+    std::erase_if(*old, [](const OldWrite& w) { return bool(w.batch); });
+    if (!n || !m || !base) return n;
+    BaseModel more;
+    m->fill(model::needs_of(schema, taken), &more);
+    for (auto& [reg, entries] : more.registries) {
+        auto& dst = base->registries[reg];
+        for (BaseModel::Entry& e : entries) {
+            auto at = std::find_if(dst.begin(), dst.end(), [&](const BaseModel::Entry& x) { return x.id == e.id; });
+            if (at == dst.end()) {
+                dst.push_back(std::move(e));
+                continue;
+            }
+            for (auto& [f, v] : e.fields) at->fields.try_emplace(f, std::move(v));
+            at->traits.insert(e.traits.begin(), e.traits.end());
+        }
+    }
+    for (auto& [reg, covers] : more.raw_cover) base->raw_cover[reg].insert(covers.begin(), covers.end());
+    return n;
+}
 void refuse_unmapped(const map::RegMap& rm, const Schema& schema, Batch* b, std::vector<Refusal>* refused,
                      const std::function<bool(const std::string&, bool, std::string*)>& support = {}) {
     refuse_unmapped_edits(rm, schema, b, refused, bool(support));
@@ -1227,6 +1282,12 @@ Runner::Runner(Env env) : d_(std::make_unique<Impl>()) {
 }
 Runner::~Runner() = default;
 
+uint8_t Runner::generation_of(const std::string& mod) {
+    std::lock_guard lk(d_->mu);
+    if (!d_->order_set && d_->env.folder_generations && d_->generations.empty()) d_->generations = d_->env.folder_generations();
+    return d_->generation_of(mod);
+}
+
 KilnResult Runner::set_order(const std::string& order_json) {
     const json j = json::parse(order_json, nullptr, false);
     if (!j.is_array()) return KILN_ERR_INVALID_ARGUMENT;
@@ -1806,6 +1867,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     std::string plan_key, plan_off;
     json plan_parts;
     std::vector<OldWrite> plan_old;  // a miss: the old paths' rows as resolved, kept with the plan
+    std::vector<std::pair<std::string, Batch>> doc_batches;  // G4: the boot documents of mods built for the Gate, as their edits
     std::unique_ptr<Inventory> inventory;  // before m: the model reads through it
     std::unique_ptr<model::Model> m;
     std::vector<ModInput> named_inputs = inputs;  // the plan's and the mods' current inputs: either may be composed below
@@ -1813,14 +1875,15 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     model::Need need = model::needs_of(d.schema, named_inputs);
     named_inputs.clear();
     if (then_stacks) need.fields["items"].insert("maxStack"), need.registries.insert("items");
-    // a front-end candidate's resource: every scalar boot field of the registries it is an entry of (its rows' base values)
+    // a front-end candidate's resource: every scalar boot field of the registries it is an entry of (its rows' base values), and
+    // since G4 every list boot field (a front-end's element, leaf and list writes: More Flame Altars, the base rules, EMBER)
     for (const auto& [id, type] : d.front_candidates)
         for (const auto& [name, rmap] : d.rm.registries) {
             if (rmap.entries.resource_type != type) continue;
             const RegistrySpec* rs = d.schema.registry(name);
             for (const auto& [fname, row] : rmap.rows)
                 if (rs && rs->field(fname) && row.backend == map::Backend::Boot && fname.find("[]") == std::string::npos &&
-                    (row.conv == "int" || row.conv == "float" || row.conv == "bool" || row.conv == "time" || row.conv == "enum"))
+                    (row.conv == "int" || row.conv == "float" || row.conv == "bool" || row.conv == "time" || row.conv == "enum" || row.conv == "list"))
                     need.fields[name].insert(fname), need.registries.insert(name);
         }
     if (replay_record) need.all = true;  // an opted-in package's effect is read from every field it changed
@@ -1893,7 +1956,11 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             d.log(0, "registry: plan cache: this start composes its edits (" + plan_off + ")");
         }
         if (cached) old = cached->old;
-        else if (old_fn) old = old_fn(*m);
+        else if (old_fn) {
+            old = old_fn(*m);
+            if (const size_t docs = take_document_edits(&old, &inputs, order, d.schema, m.get(), &base, &doc_batches))
+                d.log(0, "registry: " + std::to_string(docs) + " boot document(s) of mods built for the Gate are their mods' registry edits");
+        }
         if (!plan_key.empty() && !cached) plan_old = old;
         lap(&d.times.old);
         d.log_notes(*m);
@@ -2211,6 +2278,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         for (const ModInput& in : inputs)
             if (const auto it = d.recorded.find(in.id); it != d.recorded.end())
                 for (const Batch& b : it->second) to_keep->turns.emplace_back(in.id, b);
+        // G4: the Gate documents' edits too: a start that takes this plan composes nothing, they are the live back-end's then
+        for (const auto& t : doc_batches) to_keep->turns.push_back(t);
     }
     r.refused.insert(r.refused.begin(), pre.begin(), pre.end());
     {
@@ -2315,7 +2384,24 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         for (const std::string& who : carries)
             if (std::find(it->front.begin(), it->front.end(), who) == it->front.end()) it->front.push_back(who);
     }
+    // G4: the documents of mods built for the Gate on each resource (their entry marks, OldWrite::edits): the resource patch writer
+    // leaves them out, their values are their mods' registry edits; they are never front-ends (no frontEnds row)
+    std::set<std::string> edit_docs;
+    for (const OldWrite& w : old) {
+        if (!w.edits || !w.field.field.empty()) continue;
+        edit_docs.insert(w.who);
+        const auto* e = place_of(w.field);
+        if (!e) continue;
+        const auto& [ekey, etype] = *e;
+        auto it = std::find_if(boot.begin(), boot.end(), [&](const BootResource& b) { return std::memcmp(&b.key, &ekey, sizeof b.key) == 0; });
+        if (it == boot.end()) {
+            boot.push_back({ekey, etype, {}, {}});
+            it = boot.end() - 1;
+        }
+        if (std::find(it->edits.begin(), it->edits.end(), w.who) == it->edits.end()) it->edits.push_back(w.who);
+    }
     for (const auto& [id, type] : d.front_candidates) {
+        if (edit_docs.count(id)) continue;
         FrontEnd x;
         if (const size_t slash = id.find('/'); slash != std::string::npos) x.mod = id.substr(0, slash), x.key = id.substr(slash + 1);
         else x.key = id;

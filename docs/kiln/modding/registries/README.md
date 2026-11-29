@@ -798,7 +798,10 @@ At each start Kiln runs three stages, each across **all** mods (in the load orde
   one band above everything an older mod writes, code included, in load order, and each relative op stacks on the value beneath
   it: BigStacks built for the Gate gives wood logs 2000 x 4 = 8000 over a registry pack of 2000, whatever the load order. A mod
   without `"gate": 1` (every mod built before the Gate) is generation 0 and keeps the rules above, number for number (BigStacks
-  built before the Gate still gives 1000 next to registry-mixed-test). At the stage, every mod's `add` runs first, in load
+  built before the Gate still gives 1000 next to registry-mixed-test). Its data packs' rules, boot documents and `Content.*` code
+  writes of a one-to-one path are its registry edits too, in the same band and order
+  ([services/content.md](../../services/content.md#mods-built-for-the-gate-their-data-is-their-registry-edits-020-dev32-round-3)).
+  At the stage, every mod's `add` runs first, in load
   order, whatever its generation: an added entry is a definition, not a layer, so an older addon still edits the entries of a
   library rebuilt for the Gate, a `like` copy is the entry as the add stage sees it, and the values an add gives are the entry's
   own, below every edit (as the game's values are for its own entries). Then every generation-0 mod's alter and final run, then

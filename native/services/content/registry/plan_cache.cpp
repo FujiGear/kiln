@@ -410,6 +410,7 @@ json old_json(const OldWrite& w) {
     put_num(j, "lo", static_cast<uint64_t>(w.list));
     if (!w.list_values.empty()) j["lv"] = values_json(w.list_values);
     put(j, "f", w.front), put(j, "frontWhy", w.front_why);
+    put(j, "edits", w.edits);  // G4: a mod built for the Gate's document's entry mark (left out when false: the text as before)
     return j;
 }
 OldWrite old_from(const json& j) {
@@ -421,6 +422,7 @@ OldWrite old_from(const json& j) {
     w.list = oenum<ListOp>(j, "lo", ListOp::None, static_cast<int>(ListOp::Replace));
     if (const json* lv = opt(j, "lv")) w.list_values = values_from(*lv);
     w.front = oflag(j, "f"), w.front_why = ostr(j, "frontWhy");
+    w.edits = oflag(j, "edits");
     return w;
 }
 
