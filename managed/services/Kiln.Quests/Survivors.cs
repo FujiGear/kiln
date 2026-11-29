@@ -93,8 +93,10 @@ public static unsafe class Survivors
     /// with this, in any later session. The game keeps no id of its own for a placed bed. Since 0.2.0-dev.31.33 (Living
     /// Legends #25).</summary>
     /// <param name="position">Where the bed stood (its entity's origin).</param>
-    /// <param name="radius">How far from it to look, 0 to <see cref="MaxBedSearch"/> m. Beds stand at least a bed's
-    /// width apart, so the default finds the one that stood there and no neighbour.</param>
+    /// <param name="radius">How far from it to look, 0 to <see cref="MaxBedSearch"/> m. The default finds the bed whose
+    /// origin stood there and not one beside it; a wider radius gives the nearest bed, which may be a neighbour when the
+    /// one that stood there is gone. Each call scans the origins of the world's entities once: call it when a world or
+    /// a bed is loaded, not every tick.</param>
     /// <exception cref="ArgumentException">A number is not finite, or <paramref name="radius"/> is outside 0 to
     /// <see cref="MaxBedSearch"/>.</exception>
     /// <exception cref="KilnUnavailableException"><c>survivors.assign</c> (the bed layout) or
@@ -109,7 +111,9 @@ public static unsafe class Survivors
         if (!double.IsFinite(radius) || radius < 0 || radius > MaxBedSearch)
             throw new ArgumentException($"{api}: radius {radius} is not 0 to {MaxBedSearch} m", nameof(radius));
         Use(api, AssignCapability);
-        var near = Queries.EntitiesInSphere(position, radius, max: 64);
+        // every entity within the radius, nearest first (a base's props can be more than 64 within 16 m, and the bed is
+        // the nearest one that is a bed, not one of the nearest 64); one scan of the world's origins per call either way
+        var near = Queries.EntitiesInSphere(position, radius, max: Queries.MaxEntities);
         if (!near.Ok) throw new InvalidOperationException($"{api}: the world could not be asked: {near.Reason}");
         return FirstBed(near.Entities, IsBed);
 

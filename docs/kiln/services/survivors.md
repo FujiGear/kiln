@@ -50,7 +50,9 @@ if (Survivors.FindBedAt(saved.BedAt) is { } again && Survivors.BedOccupant(again
     await Survivors.AssignBed(id, again, SurvivorAssignmentOptions.Trusted);
 ```
 
-A bed a player moved or rebuilt elsewhere is not found there (null): that is a new bed.
+A bed a player moved or rebuilt elsewhere is not found there (null): that is a new bed. A wider `radius` gives the
+nearest bed, which can be its neighbour when the one that stood there is gone. Each call scans the origins of the
+world's entities once (as `Queries.EntitiesInSphere` does): call it at a load, not every tick.
 
 ### Results: one rule for every request
 
