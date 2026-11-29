@@ -80,12 +80,20 @@ std::atomic<KilnHandle> g_next_handle{1};  // patch handles: small numbers; link
 // logs once per site and returns `fallback`.
 template <class R, class F>
 R guarded(const char* what, std::atomic<bool>& once, R fallback, F&& f) noexcept {
+    const auto report = [&](const char* detail) noexcept {
+        if (once.exchange(true)) return;
+        try {
+            KLOG_E("hooks: %s failed: %s", what, detail);
+        } catch (...) {
+            // Logging an allocation failure can itself require memory.
+        }
+    };
     try {
         return f();
     } catch (const std::exception& e) {
-        if (!once.exchange(true)) KLOG_E("hooks: %s failed: %s", what, e.what());
+        report(e.what());
     } catch (...) {
-        if (!once.exchange(true)) KLOG_E("hooks: %s failed (unknown exception)", what);
+        report("unknown exception");
     }
     return fallback;
 }
@@ -223,15 +231,19 @@ KilnResult KILN_CALL h_read(uintptr_t addr, void* dst, size_t n) {
 KilnResult KILN_CALL h_write(uintptr_t addr, const void* src, size_t n) {
     const void* caller = KILN_HOOKS_CALLER();
     if (!src || n == 0) return KILN_ERR_INVALID_ARGUMENT;
-    if (const NativeTier* t = tier()) return t->write(caller, 0, addr, src, n);
-    return write_bytes(addr, src, n, 0);
+    KILN_GUARD("write", KILN_ERR_INTERNAL, {
+        if (const NativeTier* t = tier()) return t->write(caller, 0, addr, src, n);
+        return write_bytes(addr, src, n, 0);
+    });
 }
 
 // the Native tier through the Gate (0.2.0-dev.32 round 3): the owner's own read and write
 KilnResult KILN_CALL h_write_owned(KilnOwner owner, uintptr_t addr, const void* src, size_t n) {
     if (!owner || !src || n == 0) return KILN_ERR_INVALID_ARGUMENT;
-    if (const NativeTier* t = tier()) return t->write(nullptr, owner, addr, src, n);
-    return write_bytes(addr, src, n, owner);
+    KILN_GUARD("write_owned", KILN_ERR_INTERNAL, {
+        if (const NativeTier* t = tier()) return t->write(nullptr, owner, addr, src, n);
+        return write_bytes(addr, src, n, owner);
+    });
 }
 KilnResult KILN_CALL h_read_owned(KilnOwner owner, uintptr_t addr, void* dst, size_t n) {
     if (!owner || !dst || n == 0 || n > (size_t{1} << 20)) return KILN_ERR_INVALID_ARGUMENT;
@@ -290,11 +302,13 @@ void set_native_tier(const NativeTier* t) { g_tier.store(t, std::memory_order_re
 
 bool copy_bytes(void* dst, uintptr_t src, size_t n) { return seh::copy(dst, reinterpret_cast<const void*>(src), n); }
 
-KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester) {
+KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester, std::string* before) {
     if (!src || n == 0) return KILN_ERR_INVALID_ARGUMENT;
     KILN_GUARD("write", KILN_ERR_INTERNAL, {
+        if (before) before->resize(n);
         auto code_guard = code::registry().lock();
         if (protected_refusal("write", requester ? requester : kNoOwner, addr, n)) return KILN_ERR_UNAVAILABLE;
+        if (before && !copy_bytes(before->data(), addr, n)) before->clear();
         const bool ok = poke(addr, src, n);
         code::registry().touch_locked();  // not a patch: its bytes stay unowned (FOREIGN); a failed copy may have changed some
         return ok ? KILN_OK : KILN_ERR_NOT_FOUND;

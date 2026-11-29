@@ -405,8 +405,8 @@ public sealed class GateTransaction : IDisposable
     public GateTicket Commit()
     {
         if (Txn == 0) return new GateTicket(0, Reason ?? "gate:txn: the transaction is over");
-        var t = Gate.CommitTxn(Txn);
-        Txn = 0;
+        var t = Gate.CommitTxn(Txn, out var queueFull);
+        if (!queueFull) Txn = 0;
         return t;
     }
 

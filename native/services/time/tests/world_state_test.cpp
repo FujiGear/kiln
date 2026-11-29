@@ -277,6 +277,68 @@ void test_unserved() {
     check(ra.outcome == KILN_GATE_REFUSED && has(ra.reason, "kiln.spawn"), "an action no part serves: gate:no_binder naming kiln.spawn");
 }
 
+void test_clock_transaction() {
+    Fixture f;
+    struct HeldClock {
+        int64_t absolute = 2 * 86400 + 7200;
+        double scale = 2;
+        bool legacy_hold = true;
+        int forward_writes = 0;
+    } clock;
+    auto p = clock_part(nullptr, "timeOfDay");
+    p.user = &clock;
+    p.read = [](void* u, uint32_t id, KilnContentValue* v) -> KilnResult {
+        const auto& c = *static_cast<HeldClock*>(u);
+        *v = cvf(id == 1 ? static_cast<double>(c.absolute % 86400) : c.scale);
+        return KILN_OK;
+    };
+    p.write = [](void* u, uint32_t id, const KilnGateBindWrite* w, KilnGateResult* out) -> KilnResult {
+        auto& c = *static_cast<HeldClock*>(u);
+        if (id == 1) {
+            out->before = vi(c.absolute);  // the time binder's exact undo value
+            if (w->bind == KILN_GATE_BIND_REVERT && w->value.type == KILN_CV_INT) {
+                c.absolute = w->value.i;
+            } else {
+                const auto seconds = static_cast<int64_t>(val(w->value));
+                c.absolute += (seconds - c.absolute % 86400 + 86400) % 86400;
+                ++c.forward_writes;
+            }
+        } else if (w->bind == KILN_GATE_BIND_REVERT) {
+            c.legacy_hold = false;
+        } else if (c.legacy_hold) {
+            out->outcome = KILN_GATE_CLAMPED;
+            out->after = cvf(c.scale);
+        }
+        return KILN_OK;
+    };
+    KilnHandle part = 0;
+    check(f.hub->attach(f.time_svc, &p, &part) == KILN_OK, "time of day is attached");
+    p.prefix = ks("timeScale");
+    check(f.hub->attach(f.time_svc, &p, &part) == KILN_OK, "time scale is attached");
+    Creatures cr;
+    cr.add(*f.g, f.time_svc);
+    cr.spawn(1);
+    cr.refuse_key = 1;
+    const KilnOwner mod = f.core.make("mod:clock");
+    const int64_t original = clock.absolute;
+    for (double speed : {2.0, 3.0}) {
+        uint64_t txn = 0, t = 0;
+        f.g->txn_begin(mod, &txn);
+        for (KilnGateWrite w : {wr(f.handle("timeScale"), kWorldKey, vf(speed)),
+                                wr(f.handle("timeOfDay"), kWorldKey, vf(21600)),
+                                wr(cr.field(0), Creatures::key(1), vi(101))}) {
+            w.txn = txn;
+            f.g->write(mod, &w, &t);
+        }
+        f.g->txn_commit(mod, txn, &t);
+        f.turn();
+        check(res(*f.g, t).outcome == KILN_GATE_REFUSED, "clock transaction refuses its failed member");
+        check(clock.legacy_hold, "clock rollback preserves an older mod's speed hold");
+        check(clock.absolute == original, "clock rollback preserves absolute time across a forward hour change");
+    }
+    check(clock.forward_writes == 2, "both clock writes went through the binder before the later refusal");
+}
+
 void test_once_and_read() {
     Fixture f;
     Clock c;
@@ -543,6 +605,7 @@ void test_spawn_level_range() {
 int main() {
     test_kind();
     test_unserved();
+    test_clock_transaction();
     test_once_and_read();
     test_holds();
     test_note_and_removal();

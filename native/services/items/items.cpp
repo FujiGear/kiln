@@ -26,6 +26,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "callbacks.h"
 #include "engine.h"
 #include "completed_results.h"
 #include "equip.h"
@@ -212,6 +213,7 @@ struct Callback {
     KilnItemsDoneFn fn;
     void* user;
     KilnOwner owner;
+    bool* caller_pending = nullptr;
     KilnItemsFuelDoneFn fuel_fn = nullptr;  // fuel requests
     KilnItemsMoveDoneFn move_fn = nullptr;  // move requests
 };
@@ -1219,7 +1221,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
 // ============================================================================================= table ===========
 
 KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnItemsDoneFn done, void* user,
-                  uint64_t* out_ticket) {
+                  uint64_t* out_ticket, bool* caller_pending) {
     if (!r || r->size < sizeof(KilnItemsRequest) || r->entity == 0 || r->item == 0 || r->count == 0 ||
         r->count > kMaxCount)
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1267,7 +1269,7 @@ KilnResult submit(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnIte
         std::lock_guard lock(g_mu);
         if (g_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_pending.push_back(q);
-        if (done) g_callbacks.emplace(q.ticket, Callback{done, user, owner});
+        if (done) g_callbacks.emplace(q.ticket, Callback{done, user, owner, caller_pending});
     }
     if (out_ticket) *out_ticket = q.ticket;
     return KILN_OK;
@@ -1298,7 +1300,7 @@ bool fuel_usable() {
 }
 
 KilnResult fuel_submit(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItemsFuelDoneFn done, void* user,
-                       uint64_t* out_ticket) {
+                       uint64_t* out_ticket, bool* caller_pending) {
     if (!r || r->size < sizeof(KilnItemsFuelRequest) || r->entity == 0 || r->limit < 0 ||
         !fuel_flags_ok(r->flags, false))
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1317,6 +1319,7 @@ KilnResult fuel_submit(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItems
             Callback cb{};
             cb.user = user;
             cb.owner = owner;
+            cb.caller_pending = caller_pending;
             cb.fuel_fn = done;
             g_callbacks.emplace(q.ticket, cb);
         }
@@ -1393,7 +1396,7 @@ KilnResult KILN_CALL t_fuel_keep_end(uint64_t handle) {
 }
 
 KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user,
-                       uint64_t* out_ticket) {
+                       uint64_t* out_ticket, bool* caller_pending) {
     constexpr uint32_t kAllowed = KILN_ITEMS_MOVE_DRY_RUN | KILN_ITEMS_MOVE_EQUIPPED | KILN_ITEMS_MOVE_ACTIONBAR |
                                   KILN_ITEMS_MOVE_SILENT | KILN_ITEMS_MOVE_CHECKED;
     if (!r || r->size < sizeof(KilnItemsMoveRequest) || r->from == 0 || r->to == 0 || r->from == r->to ||
@@ -1441,6 +1444,7 @@ KilnResult move_submit(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItems
             Callback cb{};
             cb.user = user;
             cb.owner = owner;
+            cb.caller_pending = caller_pending;
             cb.move_fn = done;
             g_callbacks.emplace(q.ticket, cb);
         }
@@ -1493,25 +1497,18 @@ KilnResult KILN_CALL t_status2(KilnItemsStatus2* out) {
     return KILN_OK;
 }
 
-KilnResult cancel_ticket(uint64_t ticket) {
+KilnResult KILN_CALL t_cancel(uint64_t ticket) {
     if (equip_cancel(ticket)) return KILN_OK;
     if (gear_cancel(ticket)) return KILN_OK;  // v8
     if (rename_cancel(ticket)) return KILN_OK;  // v9
     std::lock_guard lock(g_mu);
-    return g_callbacks.erase(ticket) ? KILN_OK : KILN_ERR_NOT_FOUND;
-}
-KilnResult KILN_CALL t_cancel(uint64_t ticket) {
-    const KilnResult rc = cancel_ticket(ticket);
-    if (rc == KILN_OK) kiln::gate_items_front::cancelled(ticket);  // its callback never runs: the front-end's shim goes
-    return rc;
+    return callbacks::cancel(g_callbacks, ticket) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
 void KILN_CALL t_cancel_owner(KilnOwner owner) {
-    kiln::gate_items_front::cancelled_owner(owner);
     {
         std::lock_guard lock(g_mu);
-        for (auto it = g_callbacks.begin(); it != g_callbacks.end();)
-            it = it->second.owner == owner ? g_callbacks.erase(it) : std::next(it);
+        callbacks::cancel_owner(g_callbacks, owner);
         const size_t before = g_keeps.size();
         g_keeps.erase(std::remove_if(g_keeps.begin(), g_keeps.end(), [owner](const Keep& k) { return k.owner == owner; }),
                       g_keeps.end());

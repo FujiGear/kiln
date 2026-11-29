@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "content.h"
+#include "drop_walk.h"
 #if KC_GAMEDATA
 #include "gamedata.h"
 #endif
@@ -1271,7 +1272,7 @@ KilnResult set_recipe_stacks(KilnOwner owner, uint64_t seq, const Entry& e, uint
 KilnResult set_drop_stacks(KilnOwner owner, uint64_t seq, const Entry& e, const std::vector<KilnContentStack>& stacks,
                            const std::string& source, std::string* why) {
     std::vector<DropStackRef> refs;
-    walk_drop_table(e.addr, &refs);
+    drop_walk_legacy(e.addr, &refs);
     if (refs.size() != stacks.size()) {
         *why = "drop tables keep their stacks: give as many as stacks() returns";
         return KILN_ERR_INVALID_ARGUMENT;

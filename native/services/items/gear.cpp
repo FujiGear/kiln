@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "costs.h"
+#include "callbacks.h"
 #include "engine.h"
 #include "gear_logic.h"
 #include "upgrade_logic.h"
@@ -110,6 +111,7 @@ struct Callback {
     KilnItemsGearDoneFn fn;
     void* user;
     KilnOwner owner;
+    bool* caller_pending = nullptr;
 };
 std::deque<Req> g_pending;
 std::vector<KilnItemsGearResult> g_done;
@@ -414,6 +416,7 @@ struct UpCallback {
     KilnItemsUpgradeDoneFn fn;
     void* user;
     KilnOwner owner;
+    bool* caller_pending = nullptr;
 };
 std::deque<UpReq> g_up_pending;                          // g_mu
 std::vector<KilnItemsUpgradeResult> g_up_done;           // g_mu
@@ -1583,23 +1586,17 @@ void gear_world_closed() {
 
 bool gear_cancel(uint64_t ticket) {
     std::lock_guard lock(g_mu);
-    return g_callbacks.erase(ticket) != 0 || g_up_callbacks.erase(ticket) != 0;
+    return callbacks::cancel(g_callbacks, ticket) || callbacks::cancel(g_up_callbacks, ticket);
 }
 
 void gear_cancel_owner(KilnOwner owner) {
     std::lock_guard lock(g_mu);
-    for (auto it = g_callbacks.begin(); it != g_callbacks.end();) {
-        if (it->second.owner == owner) it = g_callbacks.erase(it);
-        else ++it;
-    }
-    for (auto it = g_up_callbacks.begin(); it != g_up_callbacks.end();) {
-        if (it->second.owner == owner) it = g_up_callbacks.erase(it);
-        else ++it;
-    }
+    callbacks::cancel_owner(g_callbacks, owner);
+    callbacks::cancel_owner(g_up_callbacks, owner);
 }
 
 KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* request, KilnItemsGearDoneFn done, void* user,
-                      uint64_t* out_ticket) {
+                      uint64_t* out_ticket, bool* caller_pending) {
     if (!request || !gear::request_valid(*request)) return KILN_ERR_INVALID_ARGUMENT;
     if (!usable()) return KILN_ERR_UNAVAILABLE;
     Req q{};
@@ -1612,7 +1609,7 @@ KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* request, Kiln
         std::lock_guard lock(g_mu);
         if (g_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_pending.push_back(q);
-        if (done) g_callbacks[q.ticket] = Callback{done, user, owner};
+        if (done) g_callbacks[q.ticket] = Callback{done, user, owner, caller_pending};
         count_pending();
     }
     if (out_ticket) *out_ticket = q.ticket;
@@ -1620,7 +1617,7 @@ KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest* request, Kiln
 }
 
 KilnResult gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* request, KilnItemsUpgradeDoneFn done, void* user,
-                        uint64_t* out_ticket) {
+                        uint64_t* out_ticket, bool* caller_pending) {
     if (!request || !upgrade::request_valid(*request)) return KILN_ERR_INVALID_ARGUMENT;
     if (!usable() || !E.tx_ok || !g_tx) return KILN_ERR_UNAVAILABLE;
     UpReq q{};
@@ -1634,7 +1631,7 @@ KilnResult gear_upgrade(KilnOwner owner, const KilnItemsUpgradeRequest* request,
         std::lock_guard lock(g_mu);
         if (g_pending.size() + g_up_pending.size() >= kMaxPending) return KILN_ERR_UNAVAILABLE;
         g_up_pending.push_back(q);
-        if (done) g_up_callbacks[q.ticket] = UpCallback{done, user, owner};
+        if (done) g_up_callbacks[q.ticket] = UpCallback{done, user, owner, caller_pending};
         count_pending();
     }
     if (out_ticket) *out_ticket = q.ticket;

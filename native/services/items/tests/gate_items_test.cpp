@@ -8,9 +8,11 @@
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../../../core/src/services/gate_save.cpp"
 #include "../../../core/src/services/gate_save_core.h"
+#include "../callbacks.h"
 #include "../gate_items.h"
 #include "../gate_items_front.h"
 #include "../instances.h"
+#include "nlohmann/json.hpp"
 #include "services/kiln_registry.h"
 
 #include <deque>
@@ -22,17 +24,62 @@ using kiln::gate::ActionStore;
 using kiln::gate::Gate;
 namespace gi = kiln::gate_items;
 
-// kiln.items' own members the front-ends call (gate_items_front.cpp; their real ones need the game): never reached here
+// The native submitters need the game. The stubs observe whether a short request
+// reaches legacy validation with the caller's original arguments.
 namespace kitems {
-KilnResult equip_submit(KilnOwner, const KilnItemsEquipRequest*, KilnItemsEquipDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult give_equip_submit(KilnOwner, const KilnItemsGiveEquipRequest*, KilnItemsEquipDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult rename_submit(KilnOwner, const KilnItemsRenameRequest*, KilnItemsRenameDoneFn, void*, uint64_t*, KilnItemsRenameResult*) {
+template<class Request, class Callback>
+KilnResult validate_prefix(const Request* r, Callback done) {
+    if (r && r->size < sizeof *r) {
+        check(!done, "short request reached the legacy validator with its original (empty) callback");
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
     return KILN_ERR_UNAVAILABLE;
 }
-KilnResult gear_write(KilnOwner, const KilnItemsGearRequest*, KilnItemsGearDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult gear_upgrade(KilnOwner, const KilnItemsUpgradeRequest*, KilnItemsUpgradeDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult scale_set(const KilnItemsGearScale*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult scale_read(KilnEntity, uint32_t, KilnItemsGearScale*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult equip_submit(KilnOwner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void*, uint64_t* ticket, bool*) {
+    if (ticket) *ticket = 0;
+    if (r && r->size >= sizeof *r && !r->player) return KILN_ERR_INVALID_ARGUMENT;
+    return validate_prefix(r, done);
+}
+KilnResult give_equip_submit(KilnOwner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void*, uint64_t* ticket, bool*) {
+    if (ticket) *ticket = 0;
+    if (r && r->size >= sizeof *r && !r->player) return KILN_ERR_INVALID_ARGUMENT;
+    return validate_prefix(r, done);
+}
+KilnResult rename_submit(KilnOwner, const KilnItemsRenameRequest* r, KilnItemsRenameDoneFn done, void*, uint64_t*, KilnItemsRenameResult*, bool*) {
+    return validate_prefix(r, done);
+}
+template<class Fn>
+struct PendingCallback {
+    Fn done;
+    void* user;
+    KilnOwner owner;
+    bool* caller_pending;
+};
+std::map<uint64_t, PendingCallback<KilnItemsGearDoneFn>> gear_callbacks;
+std::map<uint64_t, PendingCallback<KilnItemsDoneFn>> give_callbacks;
+KilnResult gear_write(KilnOwner owner, const KilnItemsGearRequest*, KilnItemsGearDoneFn done, void* user, uint64_t* out, bool* caller_pending) {
+    if (done) gear_callbacks[11] = {done, user, owner, caller_pending};
+    if (out) *out = 11;
+    return KILN_OK;
+}
+KilnResult submit_give(bool, KilnOwner owner, const KilnItemsRequest*, KilnItemsDoneFn done, void* user, uint64_t* out, bool* caller_pending) {
+    if (done) give_callbacks[12] = {done, user, owner, caller_pending};
+    if (out) *out = 12;
+    return KILN_OK;
+}
+template<class Map>
+KilnResult cancel(Map& callbacks, uint64_t ticket) {
+    return callbacks::cancel(callbacks, ticket) ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+template<class Map, class Result>
+void deliver(Map& callbacks, const Result& r) {
+    auto cb = callbacks.extract(r.ticket);
+    if (cb) cb.mapped().done(&r, cb.mapped().user);
+}
+KilnResult gear_upgrade(KilnOwner, const KilnItemsUpgradeRequest*, KilnItemsUpgradeDoneFn, void*, uint64_t*, bool*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult scale_set(const KilnItemsGearScale* s) { return s && s->size < sizeof *s ? KILN_ERR_INVALID_ARGUMENT : KILN_ERR_UNAVAILABLE; }
+int scale_reads = 0;
+KilnResult scale_read(KilnEntity, uint32_t, KilnItemsGearScale*) { ++scale_reads; return KILN_ERR_UNAVAILABLE; }
 StampTable& stamps() {
     static StampTable t;
     return t;
@@ -56,6 +103,7 @@ struct Game {
     std::deque<std::function<void()>> queue;  // kiln.items' program: runs at the game's step, answers in Pre
     uint64_t step = 1;
     int gear_writes = 0;
+    bool gear_done_inline = false;
     uint32_t last_move_flags = 0;
     static Game* of(void* u) { return static_cast<Game*>(u); }
     gi::Backend backend() {
@@ -104,6 +152,7 @@ struct Game {
                 d.ok = true;
                 done(ctx, d);
             });
+            if (g->gear_done_inline) g->run();
             return KILN_OK;
         };
         b.scale_set = [](void* u, const KilnItemsGearScale& s) -> KilnResult {
@@ -269,6 +318,74 @@ void test_keys() {
     check(gi::parse_item("ie:9120." + std::to_string(serial), &e, &s) && e == 9120 && s == 7, "GateKey.Of(ItemInstanceRef)'s serial is the stamp");
 }
 
+void test_coalesced_durability_completion() {
+    Fixture f;
+    const auto a = f.mod("a"), b = f.mod("b");
+    std::vector<uint64_t> a_notices, b_notices;
+    auto hear = [](const KilnGateResult* r, KilnStr, void* ctx) {
+        static_cast<std::vector<uint64_t>*>(ctx)->push_back(r->ticket);
+    };
+    KilnHandle a_sub = 0, b_sub = 0;
+    f.g->subscribe(a, 1u << KILN_GATE_DROPPED, hear, &a_notices, &a_sub);
+    f.g->subscribe(b, 1u << KILN_GATE_DROPPED, hear, &b_notices, &b_sub);
+    const auto first = f.put(a, "itemState[ie:9120.7].durability", vi(55));
+    const auto second = f.put(b, "itemState[ie:9120.7].durability", vi(50));
+    f.turn();
+    check(f.game.gear_writes == 1, "same-turn durability writes share a single backend operation");
+    for (const auto ticket : {first, second})
+        check(res(*f.g, ticket).outcome == KILN_GATE_PENDING, "each durability ticket waits for Items");
+    f.game.items.erase(9120);
+    f.game.run();
+    for (const auto ticket : {first, second}) {
+        const auto r = res(*f.g, ticket);
+        check(r.ticket == ticket && r.outcome == KILN_GATE_DROPPED && (r.flags & KILN_GATE_RESULT_SAME_TURN) &&
+                  has(r.reason, "the item is gone"), "each caller receives the backend's stale-item result");
+    }
+
+    f.turn();
+    check(a_notices == std::vector<uint64_t>{first} && b_notices == std::vector<uint64_t>{second},
+          "each owner hears exactly one completion for its ticket");
+
+    f.game.items[9120] = Item{7};
+    f.game.gear_done_inline = true;
+    const auto third = f.put(a, "itemState[ie:9120.7].durability", vi(110));
+    const auto fourth = f.put(b, "itemState[ie:9120.7].durability", vi(120));
+    f.turn();
+    for (const auto ticket : {third, fourth}) {
+        const auto r = res(*f.g, ticket);
+        check(r.ticket == ticket && r.outcome == KILN_GATE_CLAMPED && r.after.i == 100 &&
+                  (r.flags & KILN_GATE_RESULT_SAME_TURN), "a callback before submit returns completes both tickets");
+    }
+}
+
+void test_item_transaction() {
+    Fixture f;
+    const KilnOwner mod = f.mod("gear");
+    KilnGateWrite scale = wr(0, {}, vf(2)), durability = wr(0, {}, vi(20));
+    scale.ref = ks("itemState[ie:9120.7].powerScale");
+    durability.ref = ks("itemState[ie:9120.7].durability");
+    uint64_t p = 0, d = 0, batch = 0;
+    f.g->txn_begin(mod, &scale.txn);
+    durability.txn = scale.txn;
+    f.g->write(mod, &scale, &p);
+    f.g->write(mod, &durability, &d);
+    f.g->txn_commit(mod, scale.txn, &batch);
+    f.turn();
+    check(f.game.queue.empty() && f.game.gear_writes == 0, "txn: no deferred gear work submitted");
+    ++f.game.items[9120].stamp;  // any submitted gear write would be dropped
+    f.game.run();
+    check(f.game.items[9120].power == 1 && f.game.items[9120].durability == 80 &&
+          res(*f.g, batch).outcome == KILN_GATE_REFUSED && res(*f.g, p).outcome == KILN_GATE_REFUSED &&
+          res(*f.g, d).outcome == KILN_GATE_REFUSED, "txn: deferred refusal leaves both values unchanged");
+    --f.game.items[9120].stamp;
+    f.g->txn_begin(mod, &scale.txn);
+    f.g->write(mod, &scale, &p);
+    f.g->txn_commit(mod, scale.txn, &batch);
+    f.turn();
+    check(res(*f.g, batch).outcome == KILN_GATE_APPLIED && f.game.items[9120].power == 2,
+          "txn: the synchronous item scale can still commit");
+}
+
 void test_item_values() {
     Fixture f;
     const KilnOwner m = f.mod("m");
@@ -328,6 +445,45 @@ void test_item_values() {
     check(rg.outcome == KILN_GATE_DROPPED && has(rg.reason, "gate:stale_key"), std::string("a stale stamp: DROPPED gate:stale_key (") + rg.reason + ")");
 }
 
+void test_cancelled_legacy_callbacks(bool by_owner) {
+    namespace front = kiln::gate_items_front;
+    Fixture f;
+    const KilnOwner owner = f.mod("old");
+    KilnItemsGearRequest gear{};
+    gear.size = sizeof gear;
+    gear.flags = KILN_ITEMS_GEAR_DURABILITY_REPAIR;
+    gear.entity = 9120;
+    gear.stamp = 7;
+    int calls = 0;
+    auto caller = [](const KilnItemsGearResult*, void* user) { ++*static_cast<int*>(user); };
+    uint64_t ticket = 0;
+    check(front::gear_write(owner, &gear, caller, &calls, &ticket) == KILN_OK && ticket, "gear write queued");
+    if (by_owner) kitems::callbacks::cancel_owner(kitems::gear_callbacks, owner);
+    else check(kitems::cancel(kitems::gear_callbacks, ticket) == KILN_OK, "gear callback cancelled");
+    check(kitems::cancel(kitems::gear_callbacks, ticket) == KILN_ERR_NOT_FOUND, "a second cancel finds no caller");
+    KilnItemsGearResult r{};
+    r.ticket = ticket, r.size = sizeof r, r.status = KILN_ITEMS_GEAR_DONE, r.entity = 9120, r.stamp = 7;
+    r.changed = KILN_ITEMS_GEAR_CHANGED_DURABILITY;
+    r.before.durability = 80, r.after.durability = 100, r.before.durability_max = r.after.durability_max = 100;
+    f.game.items[9120].durability = 100;
+    kitems::deliver(kitems::gear_callbacks, r);
+    f.turn();
+    check(calls == 0, "cancelled gear callback stayed silent");
+    const auto cell = nlohmann::json::parse(journal(*f.g, "itemState[ie:9120.7].durability"));
+    const auto writers = cell.value("writers", nlohmann::json::array());
+    check(writers.size() == 1 && writers[0]["who"] == "old" && writers[0]["writes"] == 1, "one owner row for the gear write");
+    KilnItemsRequest give{};
+    give.size = sizeof give, give.entity = 1, give.item = 0x2222, give.count = 3;
+    check(front::give(false, owner, &give, nullptr, nullptr, &ticket, &kitems::submit_give) == KILN_OK, "callback-free give queued");
+    check(kitems::cancel(kitems::give_callbacks, ticket) == KILN_ERR_NOT_FOUND, "callback-free give has nothing to cancel");
+    KilnItemsResult result{};
+    result.size = sizeof result, result.ticket = ticket, result.entity = 1, result.status = KILN_ITEMS_DONE, result.done = result.requested = 3;
+    kitems::deliver(kitems::give_callbacks, result);
+    check(has(f.records(), "\"action\":\"inventoryState.give\""), "the callback-free give was recorded");
+    f.core.revoke(owner);
+    for (int i = 0; i < 3; ++i) f.tick();
+    check(f.game.items[9120].durability == 80, "owner removal restored durability after callback cancellation");
+}
 void test_old_api_and_revert() {
     Fixture f;
     const KilnOwner old = f.mod("old");
@@ -380,18 +536,63 @@ void test_inventory() {
     check(rs.outcome == KILN_GATE_REFUSED, std::string("the slots view is not written: ") + rs.reason);
 }
 
-// review of G8: an old give whose callback the tick thread runs before submit returned to its caller (a submit from another
-// thread, the tick thread's Pre in between; modelled here by a submit that answers at once): the front-end's shim is freed
-// by its callback, so the front-end must not touch it after the submit (it wrote the ticket into it: a use after free) nor
-// track it (a dangling entry that cancel would free again)
+// A submit from another thread can overlap the tick's result delivery.
 int g_caller_done = 0;
 void KILN_CALL caller_done(const KilnItemsResult*, void*) { ++g_caller_done; }
-KilnResult submit_answers_at_once(bool, KilnOwner, const KilnItemsRequest* r, KilnItemsDoneFn done, void* user, uint64_t* out) {
+KilnResult submit_answers_at_once(bool, KilnOwner owner, const KilnItemsRequest* r, KilnItemsDoneFn done, void* user, uint64_t* out, bool* caller_pending) {
     KilnItemsResult res{};
     res.size = sizeof res, res.ticket = 4242, res.entity = r->entity, res.status = KILN_ITEMS_DONE, res.done = r->count, res.requested = r->count;
-    done(&res, user);  // the tick thread delivered it already
+    kitems::give_callbacks[res.ticket] = {done, user, owner, caller_pending};
+    kitems::deliver(kitems::give_callbacks, res);
     if (out) *out = 4242;
     return KILN_OK;
+}
+void test_refused_equip_tickets() {
+    namespace front = kiln::gate_items_front;
+    Fixture f;
+    const KilnOwner owner = f.mod("old");
+    KilnItemsEquipRequest equip{};
+    equip.size = sizeof equip;
+    uint64_t ticket = 17;
+    check(front::equip(owner, &equip, nullptr, nullptr, &ticket) == KILN_ERR_INVALID_ARGUMENT && ticket == 0,
+          "refused equip clears the caller's ticket");
+    KilnItemsGiveEquipRequest both{};
+    both.size = sizeof both;
+    ticket = 17;
+    check(front::give_equip(owner, &both, nullptr, nullptr, &ticket) == KILN_ERR_INVALID_ARGUMENT && ticket == 0,
+          "refused give-equip clears the caller's ticket");
+}
+void test_short_legacy_requests() {
+    namespace front = kiln::gate_items_front;
+    Fixture f;
+    const KilnOwner owner = f.mod("old");
+    // All objects have full backing storage. Only the size word belongs to the declared prefix.
+    KilnItemsRequest give{};
+    give.size = sizeof give.size;
+    auto submit = [](bool, KilnOwner, const KilnItemsRequest* r, KilnItemsDoneFn done, void*, uint64_t*, bool*) {
+        return kitems::validate_prefix(r, done);
+    };
+    for (bool take : {false, true})
+        check(front::give(take, owner, &give, nullptr, nullptr, nullptr, submit) == KILN_ERR_INVALID_ARGUMENT, "short give/take");
+    KilnItemsMoveRequest move{};
+    move.size = sizeof move.size;
+    auto move_submit = [](KilnOwner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void*, uint64_t*, bool*) {
+        return kitems::validate_prefix(r, done);
+    };
+    check(front::move(owner, &move, nullptr, nullptr, nullptr, move_submit) == KILN_ERR_INVALID_ARGUMENT, "short move");
+    KilnItemsEquipRequest equip{};
+    equip.size = sizeof equip.size;
+    check(front::equip(owner, &equip, nullptr, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT, "short equip");
+    KilnItemsGiveEquipRequest both{};
+    both.size = sizeof both.size;
+    check(front::give_equip(owner, &both, nullptr, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT, "short give-equip");
+    KilnItemsRenameRequest rename{};
+    rename.size = sizeof rename.size;
+    check(front::rename(owner, &rename, nullptr, nullptr, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT, "short rename");
+    KilnItemsGearScale scale{};
+    scale.size = sizeof scale.size;
+    const int reads = kitems::scale_reads;
+    check(front::gear_scale(owner, &scale) == KILN_ERR_INVALID_ARGUMENT && kitems::scale_reads == reads, "short scale skips the before read");
 }
 void test_front_callback_before_return() {
     Fixture f;
@@ -401,7 +602,7 @@ void test_front_callback_before_return() {
     uint64_t t = 0;
     const KilnResult rc = kiln::gate_items_front::give(false, old, &r, &caller_done, nullptr, &t, &submit_answers_at_once);
     check(rc == KILN_OK && t == 4242 && g_caller_done == 1, "a give answered before submit returned: the caller's callback ran once");
-    kiln::gate_items_front::cancelled(4242);  // a cancel after the callback: nothing of the shim is freed again
+    check(kitems::cancel(kitems::give_callbacks, t) == KILN_ERR_NOT_FOUND, "a delivered give has no callback to cancel");
     check(has(f.records(), "\"action\":\"inventoryState.give\""), "and the give is a noted action");
 }
 
@@ -657,9 +858,15 @@ void test_item_by_record() {
 int main() {
     test_int3b_hold_above_max();
     test_keys();
+    test_item_transaction();
     test_item_values();
+    test_coalesced_durability_completion();
+    test_cancelled_legacy_callbacks(false);
+    test_cancelled_legacy_callbacks(true);
     test_old_api_and_revert();
     test_inventory();
+    test_refused_equip_tickets();
+    test_short_legacy_requests();
     test_front_callback_before_return();
     test_saved_with_the_world();
     test_leave_and_back();

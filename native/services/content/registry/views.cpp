@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstdio>
 #include <functional>
+#include <unordered_map>
 
 namespace kc::registry::views {
 
@@ -776,6 +777,8 @@ std::string kind_generic(const std::string& kiln_path) {
     return join_brackets(texts, brackets);
 }
 
+bool kind_selector_of(const std::string& selector, std::string* name, uint32_t* nth) { return kind_selector(selector, name, nth); }
+
 bool last_kind(const std::string& generic, std::string* variant, std::string* kind, std::string* rest) {
     std::vector<std::string> texts, brackets;
     if (!split_brackets(generic, &texts, &brackets)) return false;
@@ -959,10 +962,62 @@ void mark_writable(std::vector<ViewField>* fields, const Schema& schema) {
     }
 }
 
+// fix-views-perf: what one read's conversions find once (Conv, views.h)
+struct Conv::Impl {
+    struct Member {
+        const ViewField* f = nullptr;
+        std::string key;                // the member's Kiln key in the element's object ("transform.positionX0")
+        std::vector<std::string> segs;  // its member path below the element, by segment
+    };
+    // (the rows, the element's Kiln prefix) -> the element's member rows, in row order
+    std::map<std::pair<const std::vector<ViewField>*, std::string>, std::vector<Member>> rows;
+    std::unordered_map<const ViewField*, std::unordered_map<std::string, const Kind*>> kinds;  // a variant field's kinds by type
+    std::map<const Kind*, const KindView*> catalogs;                                     // ... and their catalogs
+
+    // the rows below kiln_prefix / game_prefix that an element's object holds: a member the view can read, no element rows of
+    // its own (a list's elements are their own rows)
+    const std::vector<Member>& members(const std::vector<ViewField>& fields, const std::string& kiln_prefix, const std::string& game_prefix) {
+        auto [it, fresh] = rows.try_emplace({&fields, kiln_prefix});
+        if (!fresh) return it->second;
+        for (const ViewField& f : fields) {
+            if (f.path.compare(0, kiln_prefix.size(), kiln_prefix) != 0 || f.game.compare(0, game_prefix.size(), game_prefix) != 0) continue;
+            std::string krest = f.path.substr(kiln_prefix.size()), grest = f.game.substr(game_prefix.size());
+            if (krest.find('[') != std::string::npos || grest.find('[') != std::string::npos) continue;  // an element's own rows
+            if (f.removed || f.kind == FieldKind::Unread || (f.kind == FieldKind::List && f.element == FieldKind::Unread)) continue;
+            Member m;
+            m.f = &f, m.key = std::move(krest);
+            for (size_t start = 0;;) {
+                const size_t dot = grest.find('.', start);
+                m.segs.push_back(grest.substr(start, dot == std::string::npos ? std::string::npos : dot - start));
+                if (dot == std::string::npos) break;
+                start = dot + 1;
+            }
+            it->second.push_back(std::move(m));
+        }
+        return it->second;
+    }
+    const Kind* kind_typed(const ViewField& f, const std::string& type) {
+        auto [it, fresh] = kinds.try_emplace(&f);
+        if (fresh) {
+            it->second.reserve(f.kinds.size());
+            for (const Kind& k : f.kinds) it->second.emplace(k.type, &k);  // the first of a type, as ViewField::kind_typed
+        }
+        const auto k = it->second.find(type);
+        return k == it->second.end() ? nullptr : k->second;
+    }
+};
+
+Conv::Conv() : impl_(std::make_unique<Impl>()) {}
+Conv::~Conv() = default;
+
+const Kind* kind_typed(Conv* conv, const ViewField& f, const std::string& type) { return conv->impl()->kind_typed(f, type); }
+
 namespace {
 
+using CI = Conv::Impl;
+
 std::optional<json> scalar(const std::string& view, const ViewField& f, FieldKind k, const json& g, const RefFn& refs, std::string* why) {
-    const std::string place = view + "." + f.path;
+    const auto place = [&] { return view + "." + f.path; };  // named only when the value is refused
     switch (k) {
         case FieldKind::Int:
             if (g.is_number_integer() || g.is_number_unsigned()) return g;
@@ -978,11 +1033,12 @@ std::optional<json> scalar(const std::string& view, const ViewField& f, FieldKin
             break;
         case FieldKind::Enum:
             if (g.is_string()) {
+                const std::string& s = g.get_ref<const std::string&>();
                 for (size_t i = 0; i < f.game_values.size() && i < f.values.size(); ++i)
-                    if (f.game_values[i] == g.get<std::string>()) return json(f.values[i]);
-                return *why = place + ": the game holds a value Kiln has no name for on this build", std::nullopt;
+                    if (f.game_values[i] == s) return json(f.values[i]);
+                return *why = place() + ": the game holds a value Kiln has no name for on this build", std::nullopt;
             }
-            if (g.is_number()) return *why = place + ": the game holds a value Kiln has no name for on this build", std::nullopt;
+            if (g.is_number()) return *why = place() + ": the game holds a value Kiln has no name for on this build", std::nullopt;
             break;
         case FieldKind::Flags: {
             json a = json::array();
@@ -991,18 +1047,19 @@ std::optional<json> scalar(const std::string& view, const ViewField& f, FieldKin
                 bool found = false;
                 if (x.is_string())
                     for (size_t i = 0; i < f.game_values.size() && i < f.values.size(); ++i)
-                        if (f.game_values[i] == x.get<std::string>()) a.push_back(f.values[i]), found = true;
-                if (!found) return *why = place + ": the game holds a flag Kiln has no name for on this build", std::nullopt;
+                        if (f.game_values[i] == x.get_ref<const std::string&>()) a.push_back(f.values[i]), found = true;
+                if (!found) return *why = place() + ": the game holds a flag Kiln has no name for on this build", std::nullopt;
             }
             return a;
         }
         case FieldKind::Id:
             if (g.is_string()) {
-                const std::string s = g.get<std::string>();
+                const std::string& s = g.get_ref<const std::string&>();
                 if (s == "none" || s.empty()) return json(nullptr);
+                std::string l = lower_text(s);
                 if (refs && !f.ref.empty())
-                    if (auto id = refs(f.ref, lower_text(s))) return json(*id);
-                return json(lower_text(s));
+                    if (auto id = refs(f.ref, l)) return json(std::move(*id));
+                return json(std::move(l));
             }
             if (g.is_null()) return json(nullptr);
             break;
@@ -1011,9 +1068,9 @@ std::optional<json> scalar(const std::string& view, const ViewField& f, FieldKin
             if (g.is_null()) return json(nullptr);
             break;
         default:
-            return *why = place + ": " + (f.reason.empty() ? std::string("the generic view does not read it") : f.reason), std::nullopt;
+            return *why = place() + ": " + (f.reason.empty() ? std::string("the generic view does not read it") : f.reason), std::nullopt;
     }
-    return *why = place + ": the game's value is not a " + kind_name(k) + " on this build", std::nullopt;
+    return *why = place() + ": the game's value is not a " + kind_name(k) + " on this build", std::nullopt;
 }
 
 // The fields one element's members are read through: the view's own, or a kind's catalog (dev.32 J1d).
@@ -1023,41 +1080,47 @@ struct Rows {
 };
 
 std::optional<json> element(const Rows& rows, const std::string& kiln_prefix, const std::string& game_prefix, const json& g,
-                            const RefFn& refs, std::string* why, const KindFn& kinds);
+                            const RefFn& refs, std::string* why, const KindFn& kinds, CI* cv);
 
 // One variant's value (dev.32 J1d): the member JSON is {"$type": <qualified type>, members...} (null: an empty variant); the view
 // gives the kind's fields as an object with "$kind", its Kiln name.
 std::optional<json> variant(const std::string& view, const ViewField& f, const json& g, const RefFn& refs, std::string* why,
-                            const KindFn& kinds) {
-    const std::string place = view + "." + f.path;
+                            const KindFn& kinds, CI* cv) {
     if (g.is_null()) return json(nullptr);
-    if (!g.is_object() || !g.contains("$type") || !g["$type"].is_string())
-        return *why = place + ": the game's value is not one of its kinds on this build", std::nullopt;
-    const Kind* k = f.kind_typed(g["$type"].get<std::string>());
-    if (!k) return *why = place + ": the game holds a kind of value Kiln has no name for on this build", std::nullopt;
-    const KindView* kv = kinds ? kinds(f, *k, why) : nullptr;
+    const auto type = g.is_object() ? g.find("$type") : g.end();
+    if (!g.is_object() || type == g.end() || !type->is_string())
+        return *why = view + "." + f.path + ": the game's value is not one of its kinds on this build", std::nullopt;
+    const Kind* k = cv->kind_typed(f, type->get_ref<const std::string&>());
+    if (!k) return *why = view + "." + f.path + ": the game holds a kind of value Kiln has no name for on this build", std::nullopt;
+    const KindView* kv = nullptr;
+    if (const auto it = cv->catalogs.find(k); it != cv->catalogs.end()) kv = it->second;
+    else if ((kv = kinds ? kinds(f, *k, why) : nullptr)) cv->catalogs.emplace(k, kv);
     if (!kv) {
-        if (why->empty()) *why = place + "[" + k->name + "]: its fields cannot be listed here";
+        if (why->empty()) *why = view + "." + f.path + "[" + k->name + "]: its fields cannot be listed here";
         return std::nullopt;
     }
-    auto o = element(Rows{view, kv->fields}, kv->prefix + ".", kv->game_prefix + ".", g, refs, why, kinds);
+    auto o = element(Rows{view, kv->fields}, kv->prefix + ".", kv->game_prefix + ".", g, refs, why, kinds, cv);
     if (!o) return std::nullopt;
     (*o)["$kind"] = k->name;
     return o;
 }
 
 // One value of a field: a leaf, a variant, or a list of either (a list of structs: element objects).
-std::optional<json> value_of(const Rows& rows, const ViewField& f, const json& g, const RefFn& refs, std::string* why, const KindFn& kinds) {
-    if (f.kind == FieldKind::Variant) return variant(rows.view, f, g, refs, why, kinds);
+std::optional<json> value_of(const Rows& rows, const ViewField& f, const json& g, const RefFn& refs, std::string* why, const KindFn& kinds,
+                             CI* cv) {
+    if (f.kind == FieldKind::Variant) return variant(rows.view, f, g, refs, why, kinds, cv);
     if (f.kind != FieldKind::List) return scalar(rows.view, f, f.kind, g, refs, why);
     if (!g.is_array()) return *why = rows.view + "." + f.path + ": the game's value is not a list on this build", std::nullopt;
     json a = json::array();
+    a.get_ref<json::array_t&>().reserve(g.size());
+    const std::string kp = f.element == FieldKind::Struct ? f.path + "[]." : std::string();
+    const std::string gp = f.element == FieldKind::Struct ? f.game + "[]." : std::string();
     for (const json& x : g) {
-        auto e = f.element == FieldKind::Struct    ? element(rows, f.path + "[].", f.game + "[].", x, refs, why, kinds)
-                 : f.element == FieldKind::Variant ? variant(rows.view, f, x, refs, why, kinds)
+        auto e = f.element == FieldKind::Struct    ? element(rows, kp, gp, x, refs, why, kinds, cv)
+                 : f.element == FieldKind::Variant ? variant(rows.view, f, x, refs, why, kinds, cv)
                                                    : scalar(rows.view, f, f.element, x, refs, why);
         if (!e) return std::nullopt;
-        a.push_back(*e);
+        a.push_back(std::move(*e));
     }
     return a;
 }
@@ -1065,50 +1128,53 @@ std::optional<json> value_of(const Rows& rows, const ViewField& f, const json& g
 // A struct element (game member names) as an object with flat dotted Kiln keys, through the rows below prefix. A member the view
 // cannot read (an optional, a configuration list, a list of lists) is left out of the object; the other members read.
 std::optional<json> element(const Rows& rows, const std::string& kiln_prefix, const std::string& game_prefix, const json& g,
-                            const RefFn& refs, std::string* why, const KindFn& kinds) {
+                            const RefFn& refs, std::string* why, const KindFn& kinds, CI* cv) {
     json o = json::object();
-    for (const ViewField& f : rows.fields) {
-        if (f.path.compare(0, kiln_prefix.size(), kiln_prefix) != 0 || f.game.compare(0, game_prefix.size(), game_prefix) != 0) continue;
-        const std::string krest = f.path.substr(kiln_prefix.size()), grest = f.game.substr(game_prefix.size());
-        if (krest.find('[') != std::string::npos || grest.find('[') != std::string::npos) continue;  // an element's own rows
+    for (const CI::Member& m : cv->members(rows.fields, kiln_prefix, game_prefix)) {
         // walk the element's members
         const json* cur = &g;
-        size_t start = 0;
         bool ok = true;
-        while (ok) {
-            const size_t dot = grest.find('.', start);
-            const std::string seg = grest.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
-            if (!cur->is_object() || !cur->contains(seg)) ok = false;
-            else cur = &(*cur)[seg];
-            if (dot == std::string::npos) break;
-            start = dot + 1;
+        for (const std::string& seg : m.segs) {
+            const auto it = cur->is_object() ? cur->find(seg) : cur->end();
+            if (!cur->is_object() || it == cur->end()) {
+                ok = false;
+                break;
+            }
+            cur = &*it;
         }
-        if (!ok || f.removed || f.kind == FieldKind::Unread || (f.kind == FieldKind::List && f.element == FieldKind::Unread)) continue;
-        auto val = value_of(rows, f, *cur, refs, why, kinds);
+        if (!ok) continue;
+        auto val = value_of(rows, *m.f, *cur, refs, why, kinds, cv);
         if (!val) return std::nullopt;
-        o[krest] = *val;
+        o[m.key] = std::move(*val);
     }
     return o;
 }
 
 }  // namespace
 
-std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds) {
+std::optional<json> kiln_value(const View& v, const ViewField& f, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds,
+                               Conv* conv) {
     if (f.removed || f.kind == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
     if (f.kind == FieldKind::List && f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
-    return value_of(Rows{v.name, v.fields}, f, game, refs, why, kinds);
+    if (conv) return value_of(Rows{v.name, v.fields}, f, game, refs, why, kinds, conv->impl());
+    Conv own;
+    return value_of(Rows{v.name, v.fields}, f, game, refs, why, kinds, own.impl());
 }
 
 std::optional<json> kind_value(const View& v, const KindView& kv, const ViewField& f, const json& game, const RefFn& refs,
-                               std::string* why, const KindFn& kinds) {
+                               std::string* why, const KindFn& kinds, Conv* conv) {
     if (f.removed || f.kind == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
     if (f.kind == FieldKind::List && f.element == FieldKind::Unread) return *why = v.name + "." + f.path + ": " + f.reason, std::nullopt;
-    return value_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds);
+    if (conv) return value_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds, conv->impl());
+    Conv own;
+    return value_of(Rows{v.name, kv.fields}, f, game, refs, why, kinds, own.impl());
 }
 
-std::optional<json> kind_object(const View& v, const KindView& kv, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds) {
+std::optional<json> kind_object(const View& v, const KindView& kv, const json& game, const RefFn& refs, std::string* why, const KindFn& kinds,
+                                Conv* conv) {
     if (!game.is_object()) return *why = v.name + "." + kv.prefix + ": the game's value is not one of its kinds on this build", std::nullopt;
-    auto o = element(Rows{v.name, kv.fields}, kv.prefix + ".", kv.game_prefix + ".", game, refs, why, kinds);
+    std::optional<Conv> own;
+    auto o = element(Rows{v.name, kv.fields}, kv.prefix + ".", kv.game_prefix + ".", game, refs, why, kinds, (conv ? conv : &own.emplace())->impl());
     if (!o) return std::nullopt;
     (*o)["$kind"] = kv.kind.name;
     return o;

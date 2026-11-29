@@ -29,11 +29,14 @@
  * whatever its kind); a kind read whole is an object of its fields with "$kind", its Kiln name. A field a registry row maps at
  * one element (an index, a kind's k-th: "components[level].dataStorage[0]" is creatures.level) lists it in "covers".
  * Read-only here: an edit is a registry edit of the field that covers it (Kiln.Registry's RegistryStage.View), with the mod's
- * owner. A 48-byte table (dev.32 beta) has no kind_fields_json: check header.size before calling it.
+ * owner. A 48-byte table (dev.32 beta) has no kind_fields_json, a 56-byte one no read_many_json: check header.size before calling
+ * them.
  *
  * Conventions: strings in are UTF-8 KilnStr (ptr may be NULL only when len is 0), at most 1024 bytes (a selector 4096); text
  * out is copied into buf, NUL-terminated, cut at cap, *out_len (may be NULL) = the whole length without the NUL; buf may be
- * NULL only when cap is 0. KILN_OK: buf holds the JSON below; KILN_ERR_BUFFER_TOO_SMALL: call again with cap >= *out_len + 1.
+ * NULL only when cap is 0. KILN_OK: buf holds the JSON below; KILN_ERR_BUFFER_TOO_SMALL: call again with cap >= *out_len + 1 (since
+ * 0.2.0-dev.32 the same call made next on the same thread, within 2 s, copies the answer the first one made instead of making it
+ * again).
  * A refusal returns its code AND copies the reason (plain text, Kiln words) into buf the same way:
  *  - KILN_ERR_UNAVAILABLE: not now or not here (before the registry stage ran, when the game's resources are resident; a field
  *    a kind of member the view cannot read; a field this entry has no value of; a stable field not mapped on this build);
@@ -92,6 +95,20 @@ typedef struct KilnRegistryViewApi {
      * of views_json may name "entryView": a registry whose entries are an advanced view's (impacts, creatures and storage:
      * templates). KILN_ERR_INVALID_ARGUMENT: not a kind selector. */
     KilnResult(KILN_CALL* kind_fields_json)(KilnStr view, KilnStr kind, char* buf, size_t cap, size_t* out_len);
+    /* (since 0.2.0-dev.32; header.size >= 64) Many fields of many entries in one call, each value and each refusal as read gives
+     * it: one preparation, one listing and one resolution of each field for the whole call (a world's every template or chunk part
+     * read one field a call costs a call each). request: UTF-8 JSON, at most 4 MiB:
+     *   {"ids": ["<id>" | "guid:<GUID>", ...] (at most 65536, in the answer's order) | "<selector>" (as select: "*" every entry
+     *    in the view's order), "fields": ["<field>", ...] (at most 256 paths, as read takes them), "reasons"?: true (default) |
+     *    false (no per-entry reasons)}
+     * answer: {"view", "fields": [the paths asked], "refused"?: {"<k>": "<reason>"} (a field no entry reads on this build: no such
+     *   field, a malformed path, a kind the view cannot read), "entries": [{"id", "guid"? (advanced views: the resource's GUID
+     *   text), "values": [one per field, null where refused], "refused"?: [<k>, ...] (fields this entry has no value of),
+     *   "reasons"?: {"<k>": "<reason>"}} | {"id": <as asked>, "missing": "<reason>"} (no such entry)]}.
+     * A field path with "[]" and no index (here and in read, advanced views) reads one member of every element of one list, in
+     * the list's order: "entities[].templateIndex" is a list of every entity's template index, without reading the elements'
+     * other members ([] once in a path, no index or kind below it). KILN_ERR_INVALID_ARGUMENT: a request not of that form. */
+    KilnResult(KILN_CALL* read_many_json)(KilnStr view, KilnStr request, char* buf, size_t cap, size_t* out_len);
 } KilnRegistryViewApi;
 
 #ifdef __cplusplus
@@ -100,9 +117,10 @@ typedef struct KilnRegistryViewApi {
 #else
 #define KILN_REG_VIEW_ASSERT _Static_assert
 #endif
-KILN_REG_VIEW_ASSERT(sizeof(KilnRegistryViewApi) == 56 && offsetof(KilnRegistryViewApi, views_json) == 8 &&
+KILN_REG_VIEW_ASSERT(sizeof(KilnRegistryViewApi) == 64 && offsetof(KilnRegistryViewApi, views_json) == 8 &&
     offsetof(KilnRegistryViewApi, fields_json) == 16 && offsetof(KilnRegistryViewApi, read) == 24 &&
     offsetof(KilnRegistryViewApi, select) == 32 && offsetof(KilnRegistryViewApi, entry_json) == 40 &&
-    offsetof(KilnRegistryViewApi, kind_fields_json) == 48, "KilnRegistryViewApi v1 (dev.32 J1d tail: kind_fields_json)");
+    offsetof(KilnRegistryViewApi, kind_fields_json) == 48 && offsetof(KilnRegistryViewApi, read_many_json) == 56,
+    "KilnRegistryViewApi v1 (dev.32 tail: kind_fields_json, read_many_json)");
 #undef KILN_REG_VIEW_ASSERT
 #endif

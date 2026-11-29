@@ -130,10 +130,15 @@ public static unsafe class Gate
     {
         ArgumentNullException.ThrowIfNull(field);
         if (Owner == 0) return new GateTicket(0, "gate:revoked: a write needs a mod (it is called outside mod code)");
-        if (!Bind(field, key, out var handle, out var binary, out var why)) return new GateTicket(0, why);
+        string? reference = null;
+        if (!Bind(field, key, out var handle, out var binary, out var why))
+        {
+            if (txn == 0) return new GateTicket(0, why);
+            reference = field.RefOf(key);  // native admission must see this member even when resolution fails
+        }
         var json = value is string s ? s : null;
         var v = json == null ? GateValues.To(value) : default;
-        var args = new GateWriteArgs(GateNative.Once, handle, (uint)op, null, binary, v, json, (uint)removal, 0, txn, source ?? field.ToString());
+        var args = new GateWriteArgs(GateNative.Once, handle, (uint)op, reference, binary, v, json, (uint)removal, 0, txn, source ?? field.ToString());
         return Queue(args);
     }
 
@@ -222,11 +227,13 @@ public static unsafe class Gate
             : Refusal("transaction", rc));
     }
 
-    internal static GateTicket CommitTxn(ulong txn)
+    internal static GateTicket CommitTxn(ulong txn, out bool queueFull)
     {
+        queueFull = false;
         var b = Backend;
         if (b == null) return new GateTicket(0, Unavailable);
         var rc = b.TxnCommit(Owner, txn, out var ticket);
+        queueFull = rc == 5;
         return rc == GateNative.Ok && ticket != 0 ? new GateTicket(ticket, null) : new GateTicket(0, Refusal("transaction", rc));
     }
 

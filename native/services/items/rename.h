@@ -21,7 +21,7 @@ bool rename_cancel(uint64_t ticket);
 void rename_cancel_owner(KilnOwner owner);
 
 KilnResult rename_submit(KilnOwner owner, const KilnItemsRenameRequest* request, KilnItemsRenameDoneFn done, void* user,
-                         uint64_t* out_ticket, KilnItemsRenameResult* out_refusal);
+                         uint64_t* out_ticket, KilnItemsRenameResult* out_refusal, bool* caller_pending = nullptr);
 KilnResult rename_status(KilnItemsRenameStatus* out);
 
 }  // namespace kitems

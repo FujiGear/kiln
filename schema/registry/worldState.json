@@ -13,6 +13,7 @@
   "worldKind": "server",
   "fields": {
     "timeOfDay": {
+      "transactional": true,
       "type": "time",
       "unit": "s",
       "min": -1000000000.0,
@@ -27,6 +28,7 @@
       "joinedClient": "now"
     },
     "timeScale": {
+      "transactional": true,
       "type": "float",
       "min": 0,
       "max": 1000,

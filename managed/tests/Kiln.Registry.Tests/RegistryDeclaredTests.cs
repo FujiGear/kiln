@@ -145,6 +145,21 @@ public sealed class RegistryDeclaredTests : IDisposable
         Assert.Equal(("faster-saws", "alter"), (ir["mod"]!.GetValue<string>(), ir["stage"]!.GetValue<string>()));
     }
 
+    [Theory]
+    [InlineData(9007199254740993L)]
+    [InlineData(long.MaxValue)]
+    public void ResolvedInt64ValuesReadBackExactly(long value)
+    {
+        const string id = "busy-hands:sawmill";
+        _fake.Values = FormattableString.Invariant($$"""
+            {
+              "registry": "busy-hands:workshops",
+              "entries": { "{{id}}": { "count": {{value}} } }
+            }
+            """);
+        Assert.Equal(value, DataRegistry.Declared("busy-hands:workshops")!.Get<long>(id, "count"));
+    }
+
     // review-gate-g13 R11: a live change runs once though its report is longer than the managed buffer. A changing member's
     // report is never BUFFER_TOO_SMALL (kiln_registry_declared.h): the buffer loop called change again, so the change was made
     // twice (a second layer, a relative op applied twice, the first handle lost to RevertDeclared).

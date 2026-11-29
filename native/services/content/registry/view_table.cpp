@@ -114,6 +114,18 @@ ServiceEnv make_env() {
         if (!rbytes::root(p, n, type, &root, why)) return false;
         return rbytes::member_typed(root, path, out, why, true);
     };
+    // fix-views-perf: one member of every element of a list, each as the list read whole holds it (rbytes::column)
+    e.column = [](const KilnAssetKey& key, const std::string& type, const std::string& list, const std::string& rest, json* out, std::string* why) {
+        const KilnAssetsApi* a = assets();
+        if (!a) return *why = "kiln.assets is not available", false;
+        std::lock_guard lock(store_mutex());
+        const void* p = nullptr;
+        size_t n = 0;
+        if (a->resource_data(&key, &p, &n) != KILN_OK || !p) return *why = "the resource is not resident", false;
+        rbytes::Node root;
+        if (!rbytes::root(p, n, type, &root, why)) return false;
+        return rbytes::column(root, list, rest, out, why);
+    };
     e.regmap = [](map::RegMap* out) {
         KilnBuildInfo bi{};
         bi.size = sizeof bi;

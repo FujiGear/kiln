@@ -5,6 +5,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -79,12 +80,13 @@ void set_native_tier(const NativeTier* tier);
 //  - copy_bytes: an SEH-guarded copy of game memory;
 //  - write_bytes: write's (the code lock, a protected range refused with KILN_ERR_UNAVAILABLE, the page unprotected for
 //    the copy; KILN_ERR_NOT_FOUND when it faulted). requester: the owner refusals are counted for (0: none);
+//    before, if provided, receives the bytes under the same code lock (empty if unreadable);
 //  - patch_bytes: patch's (its handle in *out, the bytes it replaced in *original); via_gate: made by kiln.gate's raw tier,
 //    restored by restore_gate_patches when its owner retires;
 //  - unpatch_bytes: unpatch's; outcome ("unpatched", "restored") is told to the Native tier (nullptr: nothing told);
 //  - restore_gate_patches: restores every via_gate patch of the owner (its retire), tells the Native tier; how many.
 bool copy_bytes(void* dst, uintptr_t src, size_t n);
-KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester);
+KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester, std::string* before = nullptr);
 KilnResult patch_bytes(KilnOwner owner, uintptr_t addr, const void* bytes, size_t n, KilnHandle* out, bool via_gate,
                        std::vector<uint8_t>* original);
 KilnResult unpatch_bytes(KilnHandle h, const char* outcome);

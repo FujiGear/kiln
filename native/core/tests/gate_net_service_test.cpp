@@ -162,6 +162,39 @@ int main() {
               std::string(g_completed[2].second.reason).rfind("gate:uncertain", 0) == 0,
           "client: what was sent and not answered is uncertain (the server may have applied it)");
 
+    // The label limit falls inside a UTF-8 code point. Only an unencodable request is refused locally.
+    t->client_channel(1);
+    const std::string prefix = std::string(kMaxSourceBytes - 3, 'a') + "é";
+    const std::string localized = prefix + "猫";
+    const std::string latin1 = "caf\xe9";
+    w.source = S(localized);
+    g_sink(42, w, "test[world].field", 601, g_sink_user);
+    w.source = S(latin1);
+    g_sink(42, w, "test[world].field", 602, g_sink_user);
+    w.source = S(kPotion);
+    g_sink(42, w, "test[world].field", 603, g_sink_user);
+    const auto before_batch = g_completed.size();
+    bool batch_ok = false;
+    try {
+        if (t->take_requests(nullptr, 0, &len) == KILN_ERR_BUFFER_TOO_SMALL) {
+            buf.resize(len);
+            if (t->take_requests(buf.data(), buf.size(), &len) == KILN_OK) {
+                auto batch = json::parse(buf);
+                Request first, second;
+                batch_ok = batch.size() == 2 && decode_request(batch[0].get<std::string>(), first, why) &&
+                           first.ticket == 601 && first.source == prefix && decode_request(batch[1].get<std::string>(), second, why) &&
+                           second.ticket == 603 && t->request_result(601, KILN_GATE_APPLIED, S("")) == KILN_OK &&
+                           t->request_result(603, KILN_GATE_APPLIED, S("")) == KILN_OK;
+            }
+        }
+    } catch (const json::exception&) {
+        // An encoding error must stay within the request that caused it.
+    }
+    check(batch_ok && g_completed.size() == before_batch + 3 && g_completed[before_batch].first == 602 &&
+              g_completed[before_batch].second.outcome == KILN_GATE_REFUSED,
+          "client: localized and ordinary requests complete; a non-UTF-8 label only refuses its own ticket");
+    t->client_channel(0);
+
     // ---- the server ----
     char reason[160];
     uint64_t ticket = 0;

@@ -48,9 +48,17 @@ internal static class GateNet
 
     private sealed class Transport(Func<NetChannel?> channel) : IGateNetSend
     {
-        public void Result(NetPeer peer, ulong ticket, uint outcome, string reason) => channel()?.SendTo(peer, new ResultMsg(ticket, outcome, reason));
-        public void View(NetPeer peer, string update) => channel()?.SendTo(peer, new ViewMsg(update));
-        public void Request(string request) => channel()?.SendToServer(new RequestMsg(request));
+        public bool Result(NetPeer peer, ulong ticket, uint outcome, string reason)
+        {
+            // Native reasons have 159 UTF-8 bytes. A server mod may supply Unicode text.
+            Span<byte> bytes = stackalloc byte[159];
+            System.Text.Encoding.UTF8.GetEncoder().Convert(reason, bytes, true, out var chars, out _, out _);
+            return channel()?.SendTo(peer, new ResultMsg(ticket, outcome, reason[..chars])) == true;
+        }
+        public bool View(NetPeer peer, string update) => System.Text.Encoding.UTF8.GetByteCount(update) <= MaxUpdateBytes &&
+            channel()?.SendTo(peer, new ViewMsg(update)) == true;
+        public bool Request(string request) => System.Text.Encoding.UTF8.GetByteCount(request) <= MaxRequestBytes &&
+            channel()?.SendToServer(new RequestMsg(request)) == true;
         public void Resync() => channel()?.SendToServer(new ResyncMsg());
     }
 

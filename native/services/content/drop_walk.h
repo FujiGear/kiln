@@ -3,13 +3,13 @@
 // kiln.content: the walk of a drop table (keen::ecs::DefaultInventoryResource, docs/re/content.md 8.4) and what Kiln added to it
 // (dev.32 G6b, drop-stack add).
 //
-// A table is a tree of groups: a group's own stacks, then its child groups, depth first ("walk order"; the drops registry's
-// entries[i] and Content's "[i].field" are that order). kiln.content's new-content back-end (newcontent.cpp) adds stacks to a
-// group by giving it a new list: a selector group (one stack picked by weight) gets its stacks copied with the new ones appended,
-// a plain group one more child group holding them. Both lists start with the game's own elements, in the game's order.
+// A table is a tree of groups. Legacy Content indexes each group's stacks followed by its child groups, depth first.
+// The new-content back-end (newcontent.cpp) adds stacks to a group by giving it a new list: a selector group (one stack picked
+// by weight) gets its stacks copied with the new ones appended, a plain group one more child group holding them. Both lists start
+// with the game's own elements, in the game's order.
 //
-// The walk lists the game's stacks first, in the game's order, and every stack Kiln added after all of them (a selector group's
-// appended stacks would otherwise come before its child groups' stacks and move every one of those by as many places). So a game
+// The drops registry lists the game's stacks first, in the game's order, and every stack Kiln added after all of them. A selector's
+// appended stacks would otherwise come before its child groups' stacks and move every one of those by as many places. So a game
 // stack keeps its index, and its group its number, whatever Kiln adds; the drops registry's appended entries are the ones past the
 // game's stacks. newcontent.cpp records each list it extends (drop_extended_set) and takes the record off when the game's list is
 // back (drop_extended_clear); a world's end forgets them all.
@@ -82,6 +82,7 @@ inline uint8_t added_kind(uintptr_t stack) {
 struct Walk {
     uint32_t groups = 0;
     std::vector<DropStackRef>* out = nullptr;
+    bool defer_added = true;
     std::vector<DropStackRef> added;                    // Kiln's stacks, listed after the game's
     std::vector<std::pair<uintptr_t, int>> kiln_groups;  // groups Kiln added, walked after every game group
     size_t total() const { return out->size() + added.size(); }
@@ -93,15 +94,17 @@ inline void group(uintptr_t g, int depth, Walk& w, bool kiln) {
     const uint32_t gs = kiln ? 0 : game_count(g + DL.group_stacks, st.count);
     for (uint32_t i = 0; i < st.count && i < 1024; ++i) {
         const uintptr_t a = st.data + static_cast<uintptr_t>(i) * DL.stack_size;
-        if (i < gs) w.out->push_back(DropStackRef{a, me, kDropGame});
-        else w.added.push_back(DropStackRef{a, me, added_kind(a)});
+        const bool added = i >= gs;
+        auto& stacks = added && w.defer_added ? w.added : *w.out;
+        stacks.push_back(DropStackRef{a, me, added ? added_kind(a) : kDropGame});
     }
     const List gr = list_at(g + DL.group_groups);
     const uint32_t gg = kiln ? gr.count : game_count(g + DL.group_groups, gr.count);
     for (uint32_t i = 0; i < gr.count && i < 256; ++i) {
         const uintptr_t c = gr.data + static_cast<uintptr_t>(i) * DL.group_size;
-        if (!kiln && i >= gg) w.kiln_groups.emplace_back(c, depth + 1);
-        else group(c, depth + 1, w, kiln);
+        const bool added = !kiln && i >= gg;
+        if (added && w.defer_added) w.kiln_groups.emplace_back(c, depth + 1);
+        else group(c, depth + 1, w, kiln || added);
     }
 }
 }  // namespace drop_walk_detail
@@ -115,6 +118,15 @@ inline void drop_walk(uintptr_t resource, std::vector<DropStackRef>* out) {
     drop_walk_detail::group(resource, 0, w, false);
     for (size_t k = 0; k < w.kiln_groups.size(); ++k) drop_walk_detail::group(w.kiln_groups[k].first, w.kiln_groups[k].second, w, true);
     out->insert(out->end(), w.added.begin(), w.added.end());
+}
+
+// Legacy Content's indices follow the physical table, including added stacks where their group stores them.
+inline void drop_walk_legacy(uintptr_t resource, std::vector<DropStackRef>* out) {
+    out->clear();
+    drop_walk_detail::Walk w;
+    w.out = out;
+    w.defer_added = false;
+    drop_walk_detail::group(resource, 0, w, false);
 }
 
 }  // namespace kc

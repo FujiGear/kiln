@@ -43,9 +43,12 @@ inline size_t VirtualQuery(const void*, MEMORY_BASIC_INFORMATION*, size_t) { ret
 
 #include "services/kiln_gamedata.h"
 #include "../content.cpp"
+#include "../drop_walk.h"
 
 // ============================================================================================= the fake game =====
 namespace fake {
+alignas(8) uint8_t table_data[256];
+const uintptr_t table_address = reinterpret_cast<uintptr_t>(table_data);
 std::atomic<int> patches{0};           // nc_drops_table calls: the table was patched
 std::atomic<bool> hold_patch{false};   // the patch waits for `release` (a slow first patch on one job thread)
 std::atomic<bool> in_patch{false};
@@ -139,6 +142,13 @@ uint32_t fnv1a(const void* p, size_t n) {
 std::string guid_text(const uint8_t*) { return "a20e8eae-7833-462e-9ea9-59d1e17a1b98"; }
 // Reached from content.cpp's C table and its other paths (the table is kept with the plugin's entry); never called here.
 Engine E;
+DropLayout DL;
+bool rd(uintptr_t addr, void* out, size_t n) {
+    if (n > sizeof fake::table_data || addr < fake::table_address || addr - fake::table_address > sizeof fake::table_data - n)
+        return false;
+    std::memcpy(out, reinterpret_cast<const void*>(addr), n);
+    return true;
+}
 PacksReport apply_all_packs(const std::vector<PackFile>&) { return {}; }
 bool apply_pack(KilnOwner, uint64_t, const std::string&, const std::string&, ApplyResult*) { return false; }
 std::string apply_result_json(const ApplyResult&) { return {}; }
@@ -162,19 +172,32 @@ uint64_t next_code_seq() { return 1; }
 std::vector<PackFile> order_packs(const std::vector<PackFile>&, const std::vector<std::string>&, std::vector<std::string>*) { return {}; }
 std::string owner_label(KilnOwner) { return {}; }
 void set_owner_label(KilnOwner, const std::string&) {}
-void read_drop_stack(uintptr_t, uint32_t, KilnContentStack*) {}
+void read_drop_stack(uintptr_t addr, uint32_t group, KilnContentStack* out) {
+    rdv(addr + DL.s_item, out->item);
+    rdv(addr + DL.s_max, out->count_max);
+    out->group = group;
+}
 bool read_recipe_stacks(const Entry&, uint32_t, std::vector<KilnContentStack>*) { return false; }
 std::string refs_info_json(const Schema&, const std::vector<uintptr_t>&) { return {}; }
 std::vector<uintptr_t> registry_items() { return {}; }
 const Entry* Registry::lookup(const std::string&) const { return nullptr; }
 std::string report_json(const PacksReport&) { return {}; }
-const Field* Schema::find(const std::string&) const { return nullptr; }
+const Field* Schema::find(const std::string& path) const {
+    for (const auto& field : fields)
+        if (field.path == path) return &field;
+    return nullptr;
+}
 KilnResult set_drop_stacks(KilnOwner, uint64_t, const Entry&, const std::vector<KilnContentStack>&, const std::string&, std::string*) {
     return KILN_ERR_UNAVAILABLE;
 }
-KilnResult set_field(KilnOwner, uint64_t, uint32_t, const Entry&, const Field&, const KilnContentValue&, const std::string&, std::string*,
-                     int32_t) {
-    return KILN_ERR_UNAVAILABLE;
+KilnResult set_field(KilnOwner, uint64_t, uint32_t, const Entry& entry, const Field& field, const KilnContentValue& value,
+                     const std::string&, std::string*, int32_t) {
+    const uintptr_t addr = entry.addr + field.offset;
+    uint32_t count;
+    if (field.path != "countMax" || !rdv(addr, count)) return KILN_ERR_UNAVAILABLE;
+    count = static_cast<uint32_t>(value.i);
+    std::memcpy(reinterpret_cast<void*>(addr), &count, sizeof count);
+    return KILN_OK;
 }
 KilnResult set_recipe_stacks(KilnOwner, uint64_t, const Entry&, uint32_t, const std::vector<KilnContentStack>&, const std::string&,
                              std::string*) {
@@ -190,7 +213,10 @@ bool store_txn_begin(KilnOwner, uint64_t*) { return false; }
 bool store_txn_commit(uint64_t) { return false; }
 TxnOutcome store_txn_rollback(uint64_t, const std::function<void()>&, KilnOwner*, uint32_t*, std::string*) { return TxnOutcome::Cancelled; }
 bool valid_kind(uint32_t k) { return k >= 1 && k <= 4; }
-bool walk_drop_table(uintptr_t, std::vector<DropStackRef>*) { return false; }
+bool walk_drop_table(uintptr_t resource, std::vector<DropStackRef>* out) {
+    drop_walk(resource, out);
+    return true;
+}
 WriteStats write_stats() { return {}; }
 KilnResult apply_kitbash(KilnOwner, uint64_t, const Entry&, const std::string&, const nlohmann::ordered_json&, bool, const std::string&,
                          std::vector<std::string>*) {
@@ -210,8 +236,7 @@ void check(bool ok, const std::string& what) {
 }
 
 const uint8_t kTableGuid[16] = {0xa2, 0x0e, 0x8e, 0xae, 0x78, 0x33, 0x46, 0x2e, 0x9e, 0xa9, 0x59, 0xd1, 0xe1, 0x7a, 0x1b, 0x98};
-uint8_t table_data[64];  // the loaded DefaultInventoryResource
-const uintptr_t kData = reinterpret_cast<uintptr_t>(table_data);
+const uintptr_t kData = fake::table_address;  // the loaded DefaultInventoryResource
 
 void ready(uint32_t owning_kind) {
     kc::g_api = &fake::api;
@@ -324,6 +349,59 @@ void case_joined() {
     check(fake::patches == 1, "a join: the main thread patches the table as before");
 }
 
+void case_content_stack_order() {
+    ready(KILN_WORLD_SERVER);
+    fake::t_world = KILN_WORLD_SERVER;
+    auto& drops = kc::reg(KILN_CONTENT_DROPS);
+    drops.available = true;
+    kc::Field max;
+    max.path = "countMax";
+    max.offset = kc::DL.s_max;
+    drops.schema.fields.push_back(max);
+    kc::Entry table{};
+    table.id = 1;
+    table.addr = kData;
+    drops.add(table);
+
+    const auto& layout = kc::DL;
+    const uintptr_t root_stacks = kData + 40;
+    const uintptr_t child = kData + 160;
+    const uintptr_t stone = kData + 200;
+    const uintptr_t sword = root_stacks + 2 * layout.stack_size;
+    const auto put = [](uintptr_t addr, auto value) {
+        std::memcpy(reinterpret_cast<void*>(addr), &value, sizeof value);
+    };
+    const auto list = [&](uintptr_t header, uintptr_t data, uint32_t count) {
+        put(header, static_cast<int32_t>(data - header));
+        put(header + 4, count);
+    };
+    list(kData + layout.group_stacks, root_stacks, 3);
+    list(kData + layout.group_groups, child, 1);
+    list(child + layout.group_stacks, stone, 1);
+    put(root_stacks + layout.s_item, 1u);
+    put(root_stacks + layout.stack_size + layout.s_item, 2u);
+    put(sword + layout.s_item, 3u);
+    put(sword + layout.s_max, 4u);
+    put(stone + layout.s_item, 4u);
+    put(stone + layout.s_max, 5u);
+    kc::drop_extended_set(kData + layout.group_stacks, 2);
+
+    KilnContentStack stacks[4]{};
+    uint32_t count = 0;
+    auto rc = t_stacks(KILN_CONTENT_DROPS, table.id, KILN_CONTENT_DROP_STACKS, stacks, 4, &count);
+    check(rc == KILN_OK && count == 4 && stacks[2].item == 3 && stacks[2].group == 0 && stacks[3].item == 4,
+          "Content Stacks[2] is the root's sword, before the child group's stone");
+    constexpr char count_max[] = "[2].countMax";
+    KilnContentValue value{};
+    value.type = KILN_CV_INT;
+    value.i = 9;
+    rc = t_set(1, KILN_CONTENT_DROPS, table.id, {count_max, sizeof count_max - 1}, &value);
+    uint32_t sword_count = 0, stone_count = 0;
+    kc::rdv(sword + layout.s_max, sword_count);
+    kc::rdv(stone + layout.s_max, stone_count);
+    check(rc == KILN_OK && sword_count == 9 && stone_count == 5, "Content Set changes only the root sword's countMax");
+}
+
 }  // namespace
 
 int main() {
@@ -333,6 +411,7 @@ int main() {
         {"hosted: the main thread first", &case_hosted_main_first},
         {"the world goes away while a caller waits", &case_reset_while_waiting},
         {"joined", &case_joined},
+        {"legacy Content drop stack indices", &case_content_stack_order},
     };
     std::string failed;
     for (const auto& [name, fn] : cases) {

@@ -188,6 +188,11 @@ struct Creatures {
             fd("heal", 1, 0, KILN_GATE_CADENCE_STEP, KILN_GATE_F_ACTION),
             fd("secret", 1, ALL, KILN_GATE_CADENCE_STEP, 0, 1, 0, 2),
         };
+        if (!pending) {
+            for (auto& d : descs)
+                if (!(d.flags & (KILN_GATE_F_ACTION | KILN_GATE_F_READ_ONLY | KILN_GATE_F_LIST)))
+                    d.flags |= KILN_GATE_FIELD_TRANSACTIONAL;
+        }
         kind = KilnGateKindDesc{};
         kind.size = sizeof kind;
         kind.space = KILN_GATE_SPACE_INST;
@@ -392,7 +397,7 @@ struct WorldState {
     uint32_t kind_id = 0, first = 0;
     std::atomic<double> time_of_day{0.0};
     void build() {
-        descs = {Creatures::fd("timeOfDay", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, 0, 0, 86400)};
+        descs = {Creatures::fd("timeOfDay", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, KILN_GATE_FIELD_TRANSACTIONAL, 0, 86400)};
         kind = KilnGateKindDesc{};
         kind.size = sizeof kind;
         kind.space = KILN_GATE_SPACE_INST;
@@ -425,7 +430,7 @@ struct Camera {
     uint32_t kind_id = 0, first = 0;
     double fov = 70;
     void build() {
-        descs = {Creatures::fd("fov", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, KILN_GATE_F_CLIENT_OWNED)};
+        descs = {Creatures::fd("fov", 2, Creatures::ALL, KILN_GATE_CADENCE_STEP, KILN_GATE_F_CLIENT_OWNED | KILN_GATE_FIELD_TRANSACTIONAL)};
         kind = KilnGateKindDesc{};
         kind.size = sizeof kind;
         kind.space = KILN_GATE_SPACE_INST;

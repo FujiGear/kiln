@@ -158,7 +158,7 @@ the field's schema type first.
 |---|---|---|
 | view | the registry's name | the type's name without its namespaces and a `Resource` suffix, lower camel case (`npcDialog`); a name a registry holds, or that two or more types derive, is none of theirs: each gets its namespaced form (`ecsTemplate`) where only it derives that, else `<name>_<8 hex>` (below) |
 | entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>`; a resource in several parts is one entry per part (below). A GUID's text is the game's (`023b8911-d151-4d56-887b-40c0f09da660`, as the registries, the game's data and `Guid.ToString()` write it; before 0.2.0-dev.32 final the views wrote the first three groups' bytes the other way round). A view whose entries are a registry's (`template`: the impacts, creatures and storage registries are keyed by the templates; `perk`) keeps its ids with that registry's pins from Kiln's build record, so an entry has one id in both on every game build; the alias table's `ids` rows pin the other advanced views' |
-| fields | the schema's | each member's name in lower camel case, dotted through structs (`setup.radius`); a list is a field of its own and its elements' fields are `<list>[].<field>`; read one with an index (`rewardItems[2].count`) |
+| fields | the schema's | each member's name in lower camel case, dotted through structs (`setup.radius`); a list is a field of its own and its elements' fields are `<list>[].<field>`; read one with an index (`rewardItems[2].count`), or every element's at once with `[]` (a column, below) |
 | values | the schema's | numbers, `true`/`false`, an enum's or flags' values in lower camel case, ids, text, lists |
 
 **The Kiln id of a GUID a live API gave you.** Live APIs name game data by GUID (a spawned entity's `Template`, a boss kill's
@@ -213,6 +213,14 @@ data, a name the new build refuses or a registry took; warnings: a name or kind 
 now), and without arguments it checks the alias table (tools/check.sh; an `ids` row that names a part, `<id>.p<k>`, is an
 error: pin the resource).
 
+**A column: one member of every element of a list.** A path with `[]` and no index reads that member of each element, in the
+list's order, as the list read whole holds it, without reading the elements' other members: `rewardItems[].count` is `[1, 2, 3]`,
+`entities[].templateIndex` every entity of a chunk's template index (a world scene's chunk has hundreds). `<list>[]` is the list
+itself; `<list>[].$kind` is each element's kind of a list of kinds of value (`components[].$kind`: `["lifeTime", "level", ...]`, an
+empty element `null`). One `[]` a path, a member below it (no index or kind below the `[]`); a member of a list of kinds is read
+by element (`components[2]`) or by kind (`components[lifeTime].lifeTime`). Refused in Kiln words: `[]` twice, a member of a list
+of kinds (it names `<list>[].$kind`), a field that is not a list. Advanced views; since 0.2.0-dev.32.
+
 ## Refusals
 
 Per entry and per field, in Kiln words, each distinct one logged once in kiln.log (`registry view: ...`, at most 256 lines a
@@ -234,16 +242,30 @@ start):
 
 ## Native: kiln.registry.view v1
 
-`native/core/abi/services/kiln_registry_view.h` (56 bytes since 0.2.0-dev.32 J1d, 48 before; served by kiln-content.dll on both
-sides): `views_json`, `fields_json(view)`, `read(view, id, field)`, `select(view, selector)`, `entry_json(view, id)`, and at the
-tail `kind_fields_json(view, "<field>[<kind>]")` (check `header.size >= 56`; Kiln.Registry does, and an older table refuses
-kinds while its other members answer). A view of `views_json` may name `entryView` (the advanced view whose entries are that
-registry's). On a refusal the call returns
+`native/core/abi/services/kiln_registry_view.h` (64 bytes since 0.2.0-dev.32, 56 with J1d's `kind_fields_json`, 48 before; served
+by kiln-content.dll on both sides): `views_json`, `fields_json(view)`, `read(view, id, field)`, `select(view, selector)`,
+`entry_json(view, id)`, and at the tail `kind_fields_json(view, "<field>[<kind>]")` (check `header.size >= 56`; Kiln.Registry
+does, and an older table refuses kinds while its other members answer) and `read_many_json(view, request)` (`header.size >= 64`).
+A view of `views_json` may name `entryView` (the advanced view whose entries are that registry's). On a refusal the call returns
 its code and copies the reason into the buffer the same way it copies an answer. Any thread; an advanced read decodes the
 resident resource bytes under kiln.content's store lock, so it never sees a half-written value (and waits for a data-pack
 application in progress). The catalog is built once per process at the first call after the stage; an advanced view's
 entries are listed at the first call that needs them (about 0.2 s for thousands of entries, above) and again when its type's
 resources change, and a call keeps the listing it started on.
+
+**Many fields of many entries in one call** (`read_many_json`, since 0.2.0-dev.32): the request
+`{"ids": ["<id>" or "guid:<GUID>", ...] or "<selector>", "fields": ["<field>", ...], "reasons": true}` (at most 65,536 ids and
+256 fields; `"*"` every entry in the view's order) answers
+`{"view", "fields", "refused"?: {"<k>": "<reason>"}, "entries": [{"id", "guid"?, "values": [...], "refused"?: [<k>, ...],
+"reasons"?: {"<k>": "<reason>"}} or {"id", "missing"}]}`: each value and each refusal as `read` gives it, in the order asked; a
+field no entry reads (no such field on this build) is named once in the top `refused`, a field an entry has no value of is `null`
+in its `values` and named in its `refused`. The view is prepared, listed and each field resolved once for the whole call, and
+for a kind of a list of kinds that is the root's member (`components[bossHealthBar].displayName`) each entry's kinds are read
+once and a kind it does not hold is refused without a walk to it. Kiln's world progress index reads the world scene this way: the
+GUID map in one call, the templates 2,048 a call, a chunk part in one or two (INT3b: one field a call, ~110k calls, 31.6 s for
+the bosses where the game's bytes take 0.33 s). A call whose answer does not fit the buffer (`KILN_ERR_BUFFER_TOO_SMALL`) keeps
+it: the same call next on the same thread, within 2 s, copies it instead of making it again (every member of the table, since
+0.2.0-dev.32).
 
 ## Not in this release
 

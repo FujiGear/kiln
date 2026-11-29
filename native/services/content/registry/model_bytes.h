@@ -33,6 +33,10 @@ bool member(const Node& at, const std::string& path, nlohmann::json* out, std::s
 // qualified type (Kiln's part), and its members (a struct of one scalar too). object: a struct the path names (a variant's kind
 // it selects, a list's element) is such an object too, never the one scalar it may hold. Every other value is member's.
 bool member_typed(const Node& at, const std::string& path, nlohmann::json* out, std::string* why, bool object = false);
+// fix-views-perf: one member of every element of the list at path list below at (a column), as member_typed gives that member inside
+// the list read whole: *out an array, one value per element (null where an element has no such member). rest: a dotted member
+// path below each element ("" the element itself; "$type" each variant element's qualified type, null for an empty one).
+bool column(const Node& at, const std::string& list, const std::string& rest, nlohmann::json* out, std::string* why);
 // A member name that identifies things (ids, GUIDs): read-only (gd::identity_field).
 bool identity(const std::string& name);
 

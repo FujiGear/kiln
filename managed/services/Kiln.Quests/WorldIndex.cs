@@ -2,7 +2,8 @@
 // World progress's index of the game's own data on this machine (server or client), built once per process on a
 // background thread:
 //   1. places: the knowledge query db and the world scene's global chunk -> spires, shrines, roots, obelisks (well under a second);
-//   2. bosses: every template and every chunk of the world scene -> bosses and root positions (a few seconds).
+//   2. bosses: every template and every chunk of the world scene -> bosses and root positions (a few seconds); the templates are
+//      read in batches first (IWorldData.Templates; fix-views-perf).
 // Chests are looked up on demand, one chunk at a time. Nothing is written to disk.
 // Where the data comes from (dev.32 round 3 G3b, WorldViews.cs): the registry views (the Gate's one reader) wherever they are
 // open: on a server always (it waits for them while the registry stage runs, never reads the bytes); on a game client where
@@ -182,6 +183,7 @@ internal static class WorldIndex
             var scene = data.Scene() ?? throw new InvalidDataException("no world scene (keen::SceneEntityChunkResource) in the game's data");
             _scene = scene;
             var global = Chunk(scene.Global, all: false, want: null).Placements;
+            Prefetch(global.Select(p => p.Template));
             var catalog = WorldCatalogBuilder.Places(queries, global, TemplateOf, ScopeOf, SkillPointsOf, new ProblemSink());
             _places = catalog;
             _placesSeconds = sw.Elapsed.TotalSeconds;
@@ -210,7 +212,9 @@ internal static class WorldIndex
     {
         var sw = Stopwatch.StartNew();
         var all = new List<TemplateData>();
-        foreach (var g in _data!.Templates())
+        var guids = _data!.Templates().ToList();
+        Prefetch(guids);
+        foreach (var g in guids)
             if (TemplateOf(g) is { } t)
                 all.Add(t);
         var placers = WorldCatalogBuilder.BossPlacers(all);
@@ -272,6 +276,23 @@ internal static class WorldIndex
                 return null;
             }
         });
+    }
+
+    /// <summary>The templates not looked up yet, read in batches (fix-views-perf: the views route read each template's fields one call
+    /// each); a batch that fails leaves its templates to <see cref="TemplateOf"/>, one at a time.</summary>
+    private static void Prefetch(IEnumerable<Guid> guids)
+    {
+        if (_data is not { } data) return;
+        var missing = guids.Where(g => g != Guid.Empty && !Templates.ContainsKey(g)).Distinct().ToList();
+        if (missing.Count == 0) return;
+        try
+        {
+            foreach (var (g, t) in data.Templates(missing)) Templates.TryAdd(g, t);
+        }
+        catch (InvalidDataException e)
+        {
+            Problem($"templates: {e.Message}");
+        }
     }
 
     private static (Guid[] Templates, List<ScenePlacement> Placements) Chunk(int part, bool all, Func<Guid, bool>? want, bool withLoot = false)

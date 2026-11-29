@@ -12,7 +12,7 @@ internal interface IGateNetNative
 {
     // client
     void ClientChannel(bool open);
-    IReadOnlyList<string> TakeRequests();
+    IReadOnlyList<(ulong Ticket, string Body)> TakeRequests();
     void RequestResult(ulong ticket, uint outcome, string reason);
     bool ViewApply(string update, out string why);
     void ViewClear();
@@ -111,12 +111,19 @@ internal sealed unsafe class GateNetNative : IGateNetNative
 
     public void ClientChannel(bool open) => _t->ClientChannel(open ? 1u : 0u);
 
-    public IReadOnlyList<string> TakeRequests()
+    public IReadOnlyList<(ulong Ticket, string Body)> TakeRequests()
     {
         var json = Read((b, c, l) => _t->TakeRequests(b, c, l));
         if (json is null) return [];
         using var doc = System.Text.Json.JsonDocument.Parse(json);
-        return doc.RootElement.EnumerateArray().Select(e => e.GetString() ?? "").Where(s => s.Length > 0).ToList();
+        var requests = new List<(ulong, string)>(doc.RootElement.GetArrayLength());
+        foreach (var entry in doc.RootElement.EnumerateArray())
+        {
+            var body = entry.GetString()!; // the native v1 batch contains encoded request strings
+            using var request = System.Text.Json.JsonDocument.Parse(body);
+            requests.Add((request.RootElement.GetProperty("ticket").GetUInt64(), body));
+        }
+        return requests;
     }
 
     public void RequestResult(ulong ticket, uint outcome, string reason)

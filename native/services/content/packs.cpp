@@ -38,6 +38,7 @@
 #include <unordered_map>
 
 #include "content.h"
+#include "drop_walk.h"
 #include "gear.h"
 #include "nlohmann/json.hpp"
 #include "pack_lowering.h"
@@ -354,7 +355,7 @@ void apply_rule(const DropRule& r, const Entry& table, std::vector<std::string>*
     const Field* fch = D.schema.find("spawnProbability");
     if (!fmin || !fmax || !fch) return;
     std::vector<DropStackRef> refs;
-    walk_drop_table(table.addr, &refs);
+    drop_walk_legacy(table.addr, &refs);
     for (size_t i = 0; i < refs.size(); ++i) {
         Entry st{};
         st.id = table.id;
@@ -1449,7 +1450,7 @@ json registry_json(uint32_t kind) {
         }
         if (kind == KILN_CONTENT_DROPS) {
             std::vector<DropStackRef> refs;
-            walk_drop_table(e.addr, &refs);
+            drop_walk_legacy(e.addr, &refs);
             std::vector<KilnContentStack> st(refs.size());
             for (size_t i = 0; i < refs.size(); ++i) read_drop_stack(refs[i].addr, refs[i].group, &st[i]);
             ej["stacks"] = stacks_json(st, true);
