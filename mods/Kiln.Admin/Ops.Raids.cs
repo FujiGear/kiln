@@ -239,14 +239,14 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
         foreach (var r in _active.ToList()) End(r, "unload");
     }
 
-    public void Step(IReadOnlyList<Activator> activators)
+    public void Step(IReadOnlyList<PlayerSpot> activators)
     {
         var now = host.NowMs;
         RunSchedules(activators, now);
         foreach (var run in _active.ToList()) StepRun(run, activators, now);
     }
 
-    private void RunSchedules(IReadOnlyList<Activator> activators, long now)
+    private void RunSchedules(IReadOnlyList<PlayerSpot> activators, long now)
     {
         foreach (var id in _order)
         {
@@ -283,13 +283,13 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
         }
     }
 
-    private static bool Inside(RaidTarget t, IReadOnlyList<Activator> activators, double margin)
+    private static bool Inside(RaidTarget t, IReadOnlyList<PlayerSpot> activators, double margin)
     {
         var r2 = (t.Radius + margin) * (t.Radius + margin);
         return activators.Any(a => CreatureOrders.Distance2(a.Position, t.Center) <= r2);
     }
 
-    private void StepRun(RunState run, IReadOnlyList<Activator> activators, long now)
+    private void StepRun(RunState run, IReadOnlyList<PlayerSpot> activators, long now)
     {
         // spawns that landed
         for (var i = run.Pending.Count - 1; i >= 0; i--)
@@ -370,7 +370,7 @@ internal sealed class RaidEngine(ICreatureHost host, CreatureBudget budget, Func
         else if (run.Phase != Phase.Warning && now - run.StartAt >= MaxRunMs) End(run, "time");
     }
 
-    private static Activator Nearest(List<Activator> near, WorldPosition center) =>
+    private static PlayerSpot Nearest(List<PlayerSpot> near, WorldPosition center) =>
         near.MinBy(a => CreatureOrders.Distance2(a.Position, center));
 
     private bool AliveSafe(EntityRef e)

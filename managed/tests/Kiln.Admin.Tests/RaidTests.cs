@@ -70,9 +70,9 @@ public sealed class RaidTests : AdminTest
     [Fact]
     public void A_launch_now_spawns_the_group_sends_it_at_the_nearest_player_and_ends_when_all_are_dead()
     {
-        _host.Players.Add(new Activator(new EntityId(7), new WorldPosition(520, 40, 500)));
-        _host.Players.Add(new Activator(new EntityId(8), new WorldPosition(505, 40, 500)));  // the nearest to the centre
-        _host.Players.Add(new Activator(new EntityId(9), new WorldPosition(900, 40, 900)));  // far away: not a target
+        _host.Players.Add(new PlayerSpot(new EntityId(7), new WorldPosition(520, 40, 500)));
+        _host.Players.Add(new PlayerSpot(new EntityId(8), new WorldPosition(505, 40, 500)));  // the nearest to the centre
+        _host.Players.Add(new PlayerSpot(new EntityId(9), new WorldPosition(900, 40, 900)));  // far away: not a target
         var run = _engine.Launch("night", "Night", "Pack", "Base", null, 0);
         Assert.Empty(_host.Said);
         Pass();

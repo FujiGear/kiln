@@ -8,7 +8,7 @@ internal sealed class CreatureHostFake : ICreatureHost
     public long Now = 1_000_000;
     public long NowMs => Now;
     public long UnixMs => 1_700_000_000_000 + Now;
-    public readonly List<Activator> Players = [];
+    public readonly List<PlayerSpot> Players = [];
     public readonly List<CreatureOrder> Orders = [];
     public readonly HashSet<EntityRef> Living = [];
     public readonly List<EntityRef> Destroyed = [];
@@ -21,7 +21,7 @@ internal sealed class CreatureHostFake : ICreatureHost
     public readonly List<TaskCompletionSource<EntityRef>> Held = [];
     private uint _next = 5000;
 
-    public IReadOnlyList<Activator> Activators() => [.. Players];
+    public IReadOnlyList<PlayerSpot> Activators() => [.. Players];
 
     public Task<EntityRef> SpawnCreature(CreatureOrder order)
     {
@@ -55,7 +55,7 @@ internal sealed class CreatureHostFake : ICreatureHost
     public void At(double x, double y, double z, uint entity = 1)
     {
         Players.Clear();
-        Players.Add(new Activator(new EntityId(entity), new WorldPosition(x, y, z)));
+        Players.Add(new PlayerSpot(new EntityId(entity), new WorldPosition(x, y, z)));
     }
 
     public void Nobody() => Players.Clear();

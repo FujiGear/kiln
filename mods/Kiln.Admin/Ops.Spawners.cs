@@ -12,7 +12,7 @@ namespace Kiln.Admin;
 
 /// <summary>Something whose nearness wakes spawners and raids: a player in game (and, with the lab switch, a spawned
 /// player character).</summary>
-internal readonly record struct Activator(EntityId Entity, WorldPosition Position);
+internal readonly record struct PlayerSpot(EntityId Entity, WorldPosition Position);
 
 /// <summary>One creature to spawn: what (a variant id or a template), where, the level / health / damage factors and
 /// the loot (<c>game</c>, <c>none</c> or a loot label collection's GUID).</summary>
@@ -29,7 +29,7 @@ internal interface ICreatureHost
     /// <summary>Unix milliseconds now (for the times the ops answer).</summary>
     long UnixMs { get; }
 
-    IReadOnlyList<Activator> Activators();
+    IReadOnlyList<PlayerSpot> Activators();
 
     /// <summary>Spawns one creature; the task may already be complete. A refusal is an exception with the reason.</summary>
     Task<EntityRef> SpawnCreature(CreatureOrder order);
@@ -303,7 +303,7 @@ internal sealed class SpawnerEngine(ICreatureHost host, CreatureBudget budget, F
 
     public WorldPosition? Where(SpawnerSpec s) => s.Place is { } p ? placeAt(p) : s.Position;
 
-    public void Step(IReadOnlyList<Activator> activators)
+    public void Step(IReadOnlyList<PlayerSpot> activators)
     {
         var now = host.NowMs;
         HarvestOrphans();

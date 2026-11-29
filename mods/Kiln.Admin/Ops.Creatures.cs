@@ -314,19 +314,19 @@ internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : I
         return Spawn.Templates.Count == 0 ? null : $"no creature variant or template '{what}'";
     }
 
-    public IReadOnlyList<Activator> Activators()
+    public IReadOnlyList<PlayerSpot> Activators()
     {
-        var list = new List<Activator>();
+        var list = new List<PlayerSpot>();
         if (Players.Available)
             foreach (var p in Players.All)
-                if (p.InGame && p.Position is { } pos) list.Add(new Activator(p.Entity, pos));
+                if (p.InGame && p.Position is { } pos) list.Add(new PlayerSpot(p.Entity, pos));
         if (labPlayerCharacters && Spawn.Available)
         {
             // the lab switch: spawned player characters (no connection) count as players
             _playerTemplate ??= Spawn.Lookup("1_Player")?.Id ?? Guid.Empty;
             if (_playerTemplate != Guid.Empty)
                 foreach (var e in Spawn.Find(_playerTemplate.Value, max: 64))
-                    if (list.All(a => a.Entity != e) && Spawn.Inspect(e) is { } info) list.Add(new Activator(e, info.Position));
+                    if (list.All(a => a.Entity != e) && Spawn.Inspect(e) is { } info) list.Add(new PlayerSpot(e, info.Position));
         }
         return list;
     }
