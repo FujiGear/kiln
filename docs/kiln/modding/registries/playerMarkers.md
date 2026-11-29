@@ -9,7 +9,7 @@ Markers the server sends to one player (kiln.markers' server layers; e:0 is not 
 
 | Field | Type | Holds | Cadence | Saved | Notes |
 |---|---|---|---|---|---|
-| `sent` | int 0..1000000 | - | - | session | read-only; Records the server's mods sent to this recipient. |
+| `sent` | int 0..1000000 | - | - | session | read-only; Marker sends to this recipient that kiln.markers accepted in this session (every mod; a count Kiln keeps). |
 
 | Action | Arguments | What it does |
 |---|---|---|

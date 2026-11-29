@@ -25,7 +25,7 @@ public static class LocalUi
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "gemForge", a);
     }
-    /// <summary>Closes Kiln's tooltip details window if the calling mod opened it.</summary>
+    /// <summary>Closes Kiln's tooltip details window (kiln.ui.values close_tooltip_details).</summary>
     public static global::Kiln.GateAction CloseDetails(global::Kiln.GateKey key)
     {
         var a = new global::Kiln.GateArgs();

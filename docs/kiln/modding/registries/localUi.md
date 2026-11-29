@@ -16,4 +16,4 @@ The game's own UI on this client as Kiln's mods change it (kiln.ui.values and it
 |---|---|---|
 | `provider` | - | A mod's provider of the game's UI (a value, a scale, tooltip lines, a tint, a chest button): code, registered through Kiln.Ui. Old calls are recorded here with their mod. Unproven: refused (performed through Kiln.Ui (its calls are recorded here with their mod); not a Gate action yet). |
 | `gemForge` | - | The Gem Forge's grid as a mod sets it (sockets, sources). Old calls are recorded here with their mod. Unproven: refused (performed through Kiln.Ui's GemForge (its calls are recorded here with their mod); not a Gate action yet). |
-| `closeDetails` | - | Closes Kiln's tooltip details window if the calling mod opened it. Receipt: `closed` (bool). |
+| `closeDetails` | - | Closes Kiln's tooltip details window (kiln.ui.values close_tooltip_details). Receipt: `closed` (bool). |

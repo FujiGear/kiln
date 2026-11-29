@@ -336,6 +336,12 @@ KilnResult tooltip_close(KilnOwner owner) {
     return KILN_OK;
 }
 
+bool details_open() {
+    Details& d = details();
+    std::lock_guard lk(d.mu);
+    return d.open != nullptr;
+}
+
 KilnResult tooltip_refresh(KilnOwner owner, KilnUiTooltipOpen* out) {
     if (const KilnResult rc = check_caller(owner)) return rc;
     ClientNow now{};

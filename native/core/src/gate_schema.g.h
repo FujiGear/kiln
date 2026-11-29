@@ -393,7 +393,7 @@ inline constexpr KilnGateActionDesc kLocalUiActions[] = {
      KILN_GATE_ACTION_F_CLIENT},
     {sizeof(KilnGateActionDesc), 3, {"gemForge", 8}, {"The Gem Forge's grid as a mod sets it (sockets, sources). Old calls are recorded here with their mod.", 101}, {nullptr, 0}, nullptr, 0u,
      KILN_GATE_ACTION_F_CLIENT},
-    {sizeof(KilnGateActionDesc), 4, {"closeDetails", 12}, {"Closes Kiln's tooltip details window if the calling mod opened it.", 66}, {"{\"closed\":\"bool\"}", 17}, nullptr, 0u,
+    {sizeof(KilnGateActionDesc), 4, {"closeDetails", 12}, {"Closes Kiln's tooltip details window (kiln.ui.values close_tooltip_details).", 76}, {"{\"closed\":\"bool\"}", 17}, nullptr, 0u,
      KILN_GATE_ACTION_F_RECEIPT | KILN_GATE_ACTION_F_CLIENT},
 };
 inline constexpr uint32_t kLocalUiActionCount = sizeof(kLocalUiActions) / sizeof(kLocalUiActions[0]);
@@ -512,5 +512,28 @@ inline constexpr KilnGateActionDesc kPlayerMarkersActions[] = {
      0u},
 };
 inline constexpr uint32_t kPlayerMarkersActionCount = sizeof(kPlayerMarkersActions) / sizeof(kPlayerMarkersActions[0]);
+
+// localMap 0.1.0: key world, side client
+inline constexpr const char kLocalMapRegistry[] = "localMap";
+inline constexpr uint32_t kLocalMapKey = KILN_GATE_KEY_WORLD;
+inline constexpr uint32_t kLocalMapSide = KILN_SIDE_CLIENT;
+inline constexpr KilnGateFieldDesc kLocalMapFields[] = {
+    {{"open", 4}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162689u,
+     1.0, 0.0, {"", 0}},
+    {{"zoom", 4}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162690u,
+     0.0, 1000000.0, {"", 0}},
+    {{"cursor.x", 8}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162691u,
+     -10000000.0, 10000000.0, {"", 0}},
+    {{"cursor.z", 8}, KILN_REGISTRY_TYPE_FLOAT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162692u,
+     -10000000.0, 10000000.0, {"", 0}},
+    {{"screen", 6}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 2162693u,
+     0.0, 64.0, {"", 0}},
+};
+inline constexpr uint32_t kLocalMapFieldCount = sizeof(kLocalMapFields) / sizeof(kLocalMapFields[0]);
 
 }  // namespace kiln::gate::schema

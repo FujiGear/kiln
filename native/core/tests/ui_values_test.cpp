@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "../src/services/ui_values.cpp"
@@ -3003,6 +3004,7 @@ void write_layout_validation() {
 #include "ui_native_tints_test.inc"
 #include "ui_native_chest_test.inc"
 #include "ui_slot_subscription_compat_test.inc"
+#include "ui_values_gate_test.inc"
 }  // namespace
 
 int main() {
@@ -3060,6 +3062,7 @@ int main() {
     native_tints_tests();
     native_chest_tests();
     slot_subscription_compat_tests();
+    gate_noted_tests();
     std::printf(g_fail ? "%d FAILED\n" : "all passed\n", g_fail);
     return g_fail ? 1 : 0;
 }

@@ -9,7 +9,7 @@ public static class PlayerMarkers
 {
     /// <summary>The registry's name: <c>playerMarkers</c>.</summary>
     public const string Name = "playerMarkers";
-    /// <summary>Records the server's mods sent to this recipient. (read-only)</summary>
+    /// <summary>Marker sends to this recipient that kiln.markers accepted in this session (every mod; a count Kiln keeps). (read-only)</summary>
     public static readonly global::Kiln.GateField<int> Sent = new("playerMarkers", "sent");
     /// <summary>A marker sent to the player (kiln.markers send). Old calls are recorded here with their mod.</summary>
     public static global::Kiln.GateAction Send(global::Kiln.GateKey key)

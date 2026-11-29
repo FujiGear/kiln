@@ -16,7 +16,7 @@
       "readOnly": true,
       "min": 0,
       "max": 1000000,
-      "doc": "Records the server's mods sent to this recipient.",
+      "doc": "Marker sends to this recipient that kiln.markers accepted in this session (every mod; a count Kiln keeps).",
       "state": "proven",
       "save": "session"
     }

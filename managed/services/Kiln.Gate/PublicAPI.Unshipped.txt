@@ -322,6 +322,14 @@
 [KILNX032]static readonly Kiln.LocalCamera.Leases -> Kiln.GateField<int>!
 [KILNX032]static Kiln.LocalCamera.Apply(Kiln.GateKey key, long durationMs, double? fov = null, double? shakeAmplitude = null, double? shakeFrequency = null, long? shakeFalloffMs = null, long? priority = null, long? blendInMs = null, long? blendOutMs = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.LocalCamera.End(Kiln.GateKey key, long lease) -> Kiln.GateAction!
+[KILNX032]Kiln.LocalMap
+[KILNX032]const Kiln.LocalMap.Name = "localMap" -> string!
+[KILNX032]static readonly Kiln.LocalMap.Open -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.LocalMap.Zoom -> Kiln.GateField<double>!
+[KILNX032]Kiln.LocalMap.Cursor
+[KILNX032]static readonly Kiln.LocalMap.Cursor.X -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalMap.Cursor.Z -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.LocalMap.Screen -> Kiln.GateField<int>!
 [KILNX032]Kiln.LocalMarkers
 [KILNX032]const Kiln.LocalMarkers.Name = "localMarkers" -> string!
 [KILNX032]static readonly Kiln.LocalMarkers.Count -> Kiln.GateField<int>!
