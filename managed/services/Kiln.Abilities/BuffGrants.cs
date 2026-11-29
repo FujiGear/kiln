@@ -36,6 +36,8 @@ internal interface IBuffGrantGame
     /// <summary>Calls <paramref name="retired"/> once when <paramref name="mod"/> unloads.</summary>
     void WhenRetired(ModContext mod, Action retired);
     void Warn(string text);
+    /// <summary>Throws <see cref="InvalidOperationException"/> off the tick thread (Game.AssertTickThread).</summary>
+    void AssertTickThread();
 }
 
 /// <summary>One mod's share of a buff on an entity (<see cref="Abilities.GrantBuff"/>): ending it ends only this share. The
@@ -387,6 +389,8 @@ internal sealed class GameBuffGrants : IBuffGrantGame
     public void WhenRetired(ModContext mod, Action retired) => mod.Retiring += retired;
 
     public void Warn(string text) => Backend.Current.Log(0, LogLevel.Warn, "Kiln.Abilities: buff grants: " + text);
+
+    public void AssertTickThread() => Game.AssertTickThread();
 
     /// <summary>Kiln's own tick and stop handler (not the calling mod's, which would end with it), at the first grant.</summary>
     internal void Start(BuffGrants ledger)

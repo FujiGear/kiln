@@ -17,6 +17,7 @@ public sealed class BuffGrantTests
         public readonly List<string> Calls = [];
         public readonly Dictionary<ModContext, Action> Retired = [];
         public bool Pending;  // Renew's impact has not applied the buff yet
+        public bool Tick = true;  // on the tick thread
 
         public long NowMs => Now;
         public long Session => World;
@@ -39,6 +40,10 @@ public sealed class BuffGrantTests
         }
         public void WhenRetired(ModContext mod, Action retired) => Retired[mod] = retired;
         public void Warn(string text) => Calls.Add("warn " + text);
+        public void AssertTickThread()
+        {
+            if (!Tick) throw new InvalidOperationException("This must run on the tick thread; use Scheduler.Post.");
+        }
         public long? EndOf(EntityId t, uint id) => Ends.TryGetValue((t, id), out var e) ? e : null;
     }
 
@@ -154,6 +159,47 @@ public sealed class BuffGrantTests
         Assert.True(t.IsFaulted);
         Assert.IsType<InvalidOperationException>(t.Exception!.GetBaseException());
         Assert.True(Done(ours.Remove()).Ok);  // harmless
+    }
+
+    // A renewal that moves the end by less than a second is written too: the buff never ends before the grant does, and a
+    // short grant renewed often has no gap (the buff is read a step late, so only a quarter second is let go)
+    [Fact]
+    public void ARenewalThatMovesTheEndALittleIsWrittenToo()
+    {
+        var (g, l, a, _) = Setup();
+        var ours = Done(l.Grant(Player, Aura, S(10), Player, a));
+        g.Now += 5000;
+        g.Calls.Clear();
+        Done(ours.Renew(S(5.6)));
+        Assert.Equal(["renew 5 s"], g.Calls);
+        Assert.Equal(g.Now + 5600, g.EndOf(Player, Aura));
+        // the game's end a step later than Kiln's is the same end: nothing is written
+        g.Ends[(Player, Aura)] = g.Now + 5600 + 80;
+        g.Calls.Clear();
+        g.Now += 100;
+        Done(ours.Renew(S(5.5)));
+        Assert.Empty(g.Calls);
+    }
+
+    // [TickThreadOnly]: off the tick thread a grant's Renew and Remove fault and change nothing (the ledger and the game's
+    // buff are the tick thread's)
+    [Fact]
+    public void RenewAndRemoveOffTheTickThreadFaultAndChangeNothing()
+    {
+        var (g, l, a, _) = Setup();
+        var ours = Done(l.Grant(Player, Aura, S(60), Player, a));
+        var end = g.EndOf(Player, Aura);
+        g.Calls.Clear();
+        g.Tick = false;
+        var remove = ours.Remove();
+        var renew = ours.Renew(S(600));
+        Assert.IsType<InvalidOperationException>(remove.Exception!.GetBaseException());
+        Assert.IsType<InvalidOperationException>(renew.Exception!.GetBaseException());
+        g.Tick = true;
+        Assert.True(ours.Active);
+        Assert.Empty(g.Calls);
+        Assert.Equal(end, g.EndOf(Player, Aura));
+        Assert.Single(l.Of(Player));
     }
 
     [Fact]
