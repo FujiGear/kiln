@@ -267,7 +267,7 @@ item entity that sits in no holder's slot at the save.
 records" below) carries one value of Kiln's own owner `kiln:gate`, key `key` (`{}`; no mod id can contain `:`), so its
 record is written as `instances/kiln:gate` or `character-instances/<character key>/kiln:gate` beside the mods' bundles,
 never inside them, and is matched by the same rules. A mark goes at the first save after no Gate record names its item
-(not staged, not asked for at the load). InstanceData's events never name `kiln:gate`; `/instances` lists it. A build
+(not staged now, not named by the load's `gate/` bundles, in whatever format they are). InstanceData's events never name `kiln:gate`; `/instances` lists it. A build
 without the Gate (beta 2) reads it as one more owner's data: kept with its item and written back.
 
 **Slot numbers.** A record's `slot` is kiln.items' flat slot, kept as an opaque number unique in its holder. 0 to 255
