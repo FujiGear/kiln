@@ -25,6 +25,7 @@
  */
 #pragma once
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -57,7 +58,7 @@ typedef struct KilnGateActionDesc { /* one action of a binder kind (generated: g
 } KilnGateActionDesc;
 
 typedef struct KilnGateActionRecord { /* one call (record()) */
-    uint32_t size;          /* sizeof(KilnGateActionRecord) (128) */
+    uint32_t size;          /* sizeof(KilnGateActionRecord) (136; 128 before elapsed_ns) */
     uint32_t field;         /* the action's field handle */
     uint64_t ticket;        /* the call's ticket; 0 for a noted call (the binder performed it itself) */
     KilnOwner owner;        /* who asked */
@@ -69,6 +70,9 @@ typedef struct KilnGateActionRecord { /* one call (record()) */
     KilnStr receipt;        /* what the game did (JSON object), "" for none */
     KilnStr reason;         /* a gate: token first when refused or dropped */
     KilnStr source;         /* the report label */
+    /* since the review of G10 (records versioned by size: a record of 128 bytes has none): how long the handler ran
+     * inside the Gate's turn, in nanoseconds (0: not timed, a noted call or an answer) */
+    uint64_t elapsed_ns;
 } KilnGateActionRecord;
 
 typedef struct KilnGateActionsInternalApi {
@@ -93,7 +97,8 @@ static_assert(sizeof(KilnGateActionDesc) == 72 && offsetof(KilnGateActionDesc, f
                   offsetof(KilnGateActionDesc, receipt) == 40 && offsetof(KilnGateActionDesc, args) == 56 &&
                   offsetof(KilnGateActionDesc, arg_count) == 64 && offsetof(KilnGateActionDesc, flags) == 68,
               "KilnGateActionDesc v1 (Kiln-internal)");
-static_assert(sizeof(KilnGateActionRecord) == 128 && offsetof(KilnGateActionRecord, field) == 4 &&
+static_assert(sizeof(KilnGateActionRecord) == 136 && offsetof(KilnGateActionRecord, elapsed_ns) == 128 &&
+                  offsetof(KilnGateActionRecord, field) == 4 &&
                   offsetof(KilnGateActionRecord, ticket) == 8 && offsetof(KilnGateActionRecord, owner) == 16 &&
                   offsetof(KilnGateActionRecord, key) == 24 && offsetof(KilnGateActionRecord, step) == 48 &&
                   offsetof(KilnGateActionRecord, outcome) == 56 && offsetof(KilnGateActionRecord, flags) == 60 &&
@@ -331,18 +336,23 @@ public:
         }
         Call c(descs_[index], index, *key, *w);
         std::string why;
+        uint64_t elapsed = 0;
         if (!parse(descs_[index], sv(w->json), &c.args, &why)) {
             c.refuse(why);
         } else if (!handlers_[index].fn) {
             c.refuse("gate:unmapped: " + std::string(sv(descs_[index].name)) + " has no handler on this build");
         } else {
+            // timed: a handler runs inside the Gate's turn (the store names one that takes more than the turn's budget)
+            const auto t0 = std::chrono::steady_clock::now();
             handlers_[index].fn(handlers_[index].user, c);
+            elapsed = static_cast<uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
         }
         if (c.receipt.size() > kMaxReceipt) c.receipt = "{\"cut\":true}";
         out->before = c.before;
         out->after = c.after;
         answer(out, c.outcome, c.reason);
-        record(index, w->ticket, w->owner, *key, w->step, c.outcome, 0, sv(w->json), c.receipt, c.reason, sv(w->source));
+        record(index, w->ticket, w->owner, *key, w->step, c.outcome, 0, sv(w->json), c.receipt, c.reason, sv(w->source), elapsed);
         return KILN_OK;
     }
 
@@ -378,7 +388,7 @@ private:
     }
     void record(uint32_t index, uint64_t ticket, KilnOwner owner, const KilnGateKey& key, uint64_t step, uint32_t outcome,
                 uint32_t flags, std::string_view args, std::string_view receipt, std::string_view reason,
-                std::string_view source) {
+                std::string_view source, uint64_t elapsed_ns = 0) {
         if (!internal_ || !first_field_) return;
         KilnGateActionRecord r{};
         r.size = sizeof r;
@@ -393,6 +403,7 @@ private:
         r.receipt = ks(receipt);
         r.reason = ks(reason);
         r.source = ks(source);
+        r.elapsed_ns = elapsed_ns;
         internal_->record(&r);
     }
 

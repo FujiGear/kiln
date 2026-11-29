@@ -104,9 +104,11 @@ typedef struct KilnGateActionsApi {
      * twice). KILN_ERR_NOT_FOUND: no such ticket, no receipt yet (QUEUED, PENDING) or none (a refusal, an action without
      * one) */
     KilnResult(KILN_CALL* receipt_json)(uint64_t ticket, char* buf, size_t cap, size_t* out_len);
-    /* the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"}], "recent":
+    /* the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep", "slow" (calls
+     * whose handler ran longer than the turn's 1.0 ms budget; kiln.log names the first), "maxUs" (the longest)}], "recent":
      * [the last 256 calls: {"ticket", "action", "key", "who", "outcome", "arguments", "receipt", "reason", "step",
-     * "noted"}]}: per (action, mod), which mods touch which actions (Conflicts) */
+     * "noted", "source" (the label: an old API's name for a noted call, "Combat.Damage")}]}: per (action, mod), which mods
+     * touch which actions (Conflicts) */
     KilnResult(KILN_CALL* records_json)(char* buf, size_t cap, size_t* out_len);
 } KilnGateActionsApi;
 
