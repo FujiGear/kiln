@@ -450,7 +450,9 @@ json plan_json(const Plan& p) {
     for (const auto& [k, v] : p.places) places[k] = json::array({v.first, v.second});
     json turns = json::array();
     for (const auto& [mod, b] : p.turns) turns.push_back({{"mod", mod}, {"batch", batch_json(b)}, {"migrated", b.migrated}});
-    return {{"old", old}, {"result", result_json(p.result)}, {"saveRefused", refusals_json(p.save_refused)}, {"places", places}, {"turns", turns}};
+    json out = {{"old", old}, {"result", result_json(p.result)}, {"saveRefused", refusals_json(p.save_refused)}, {"places", places}, {"turns", turns}};
+    if (!p.elements.empty()) out["elements"] = p.elements;  // G4: left out when there are none (a plan without array entries reads as before)
+    return out;
 }
 
 bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
@@ -465,6 +467,14 @@ bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
             const json& v = it.value();
             if (!v.is_array() || v.size() != 2 || !v[0].is_string() || !v[1].is_string()) bad("a place is not [key, type]");
             p.places[it.key()] = {v[0].get<std::string>(), v[1].get<std::string>()};
+        }
+        if (j.contains("elements")) {  // G4: array entries' elements
+            const json& els = at(j, "elements");
+            if (!els.is_object()) bad("elements is not an object");
+            for (auto it = els.begin(); it != els.end(); ++it) {
+                if (!it.value().is_number_integer() || it.value().get<int64_t>() < 0 || it.value().get<int64_t>() > INT32_MAX) bad("an element is not a place in a list");
+                p.elements[it.key()] = static_cast<int32_t>(it.value().get<int64_t>());
+            }
         }
         // G2: the stage callbacks' turns (an entry without them is one no keyed callback reached)
         if (j.contains("turns")) {

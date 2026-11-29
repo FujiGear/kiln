@@ -2245,6 +2245,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
     std::set<FieldRef> boot_refs;
     // where a boot field's entry lives: the model's entry, or the kept plan's place (a hit lists no entries)
     std::map<std::string, std::pair<KilnAssetKey, std::string>> places;
+    std::map<std::string, int32_t> elements;  // G4: an array entry's element in its resource's list (boot_element)
     auto place_of = [&](const FieldRef& ref) -> const std::pair<KilnAssetKey, std::string>* {
         const std::string k = ref.registry + "|" + ref.id;
         if (const auto it = places.find(k); it != places.end()) return &it->second;
@@ -2252,12 +2253,21 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             const auto p = cached->places.find(k);
             KilnAssetKey key{};
             if (p == cached->places.end() || !key_parse(p->second.first, &key)) return nullptr;
+            if (const auto el = cached->elements.find(k); el != cached->elements.end()) elements[k] = el->second;
             return &(places[k] = {key, p->second.second});
         }
         const model::Entry* e = m ? m->find(ref.registry, ref.id) : nullptr;
         if (!e) return nullptr;
         if (to_keep) to_keep->places[k] = {key_text(e->place.key), e->place.type};
+        if (e->place.element >= 0) {
+            elements[k] = e->place.element;
+            if (to_keep) to_keep->elements[k] = e->place.element;
+        }
         return &(places[k] = {e->place.key, e->place.type});
+    };
+    auto element_of = [&](const FieldRef& ref) {
+        const auto it = elements.find(ref.registry + "|" + ref.id);
+        return it == elements.end() ? -1 : it->second;
     };
     for (const auto& [ref, fo] : r.fields) {
         const auto reg = d.rm.registries.find(ref.registry);
@@ -2301,7 +2311,7 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
             boot.push_back({ekey, etype, {}, {}});
             it = boot.end() - 1;
         }
-        it->fields.push_back({ref, &reg->second, &row->second, *f, std::move(rows)});
+        it->fields.push_back({ref, &reg->second, &row->second, *f, std::move(rows), element_of(ref)});
         for (const std::string& who : carries)
             if (std::find(it->front.begin(), it->front.end(), who) == it->front.end()) it->front.push_back(who);
     }

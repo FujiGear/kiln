@@ -47,7 +47,7 @@ bool movable(const gd::TType* t, int depth = 0) {
 // gets its mapped leaves. Elements that hold data of their own cannot be moved like that: refused, never written blind.
 // Everything is computed before the copy changes: the list is written whole or not at all. *written: the elements placed.
 bool resize_list(const std::string& type_name, gd::Root root_kind, const map::RegistryMap& reg, const map::Row& row, const FieldSpec& f,
-                 const Value& below, const Value& v, std::vector<uint8_t>* copy, size_t* written, std::string* why) {
+                 const Value& below, const Value& v, std::vector<uint8_t>* copy, size_t* written, std::string* why, const std::string& at = {}) {
     *written = 0;
     const gd::TType* type = gd::type_named(type_name);
     if (!type || !type->resolved()) return *why = "this game build has no type " + type_name, false;
@@ -55,7 +55,7 @@ bool resize_list(const std::string& type_name, gd::Root root_kind, const map::Re
     const uintptr_t lo = reinterpret_cast<uintptr_t>(copy->data()), hi = lo + copy->size();
     std::vector<gd::Resolved> found;
     std::string err;
-    if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, row.paths.at(0), &found, &err) || found.size() != 1 || !found[0].node.t)
+    if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, at + row.paths.at(0), &found, &err) || found.size() != 1 || !found[0].node.t)
         return *why = "\"" + row.paths[0] + "\": " + (err.empty() ? "no such member" : err), false;
     const gd::TType* list = found[0].node.t->resolved();
     if (!list || list->kind != gd::K_BLOBARRAY) return *why = "\"" + row.paths[0] + "\" is not a scalar member of the resource", false;
@@ -423,8 +423,20 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         const stage::BootField& f = *fp;
         stage::BootOutcome o;
         o.field = f.field;
+        // An entry that is one element of its resource's list (entries kind array: the materials' configs, recipes): its rows'
+        // paths are the element's, found under "<array>[<element>]." in the copy; a single or resource entry's are the
+        // resource's own, as before.
+        std::string at;
+        if (f.reg && f.reg->entries.kind == map::EntryKind::Array) {
+            if (f.element < 0 || f.reg->entries.array.empty()) {
+                o.why = "the entry's place in its resource's list is not known here";
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            at = f.reg->entries.array + "[" + std::to_string(f.element) + "].";
+        }
         model::MemberFn get = [&](const std::string& path, json* out, std::string* why) {
-            return model::bytes_member(copy->data(), copy->size(), type_name, path, out, why);
+            return model::bytes_member(copy->data(), copy->size(), type_name, at + path, out, why);
         };
         std::string why;
         const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why);
@@ -451,7 +463,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         }
         if (f.row->conv == "list" && f.row->resize && v.kind == Value::List && below->kind == Value::List && v.list.size() != below->list.size()) {
             size_t n = 0;
-            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why)) {
+            if (!resize_list(type_name, root_kind, *f.reg, *f.row, f.spec, *below, v, copy, &n, &why, at)) {
                 o.why = why;
                 outcomes->push_back(std::move(o));
                 continue;
@@ -476,7 +488,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         for (const auto& [path, value] : writes) {
             std::vector<gd::Resolved> found;
             std::string err;
-            if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, path, &found, &err) || found.size() != 1) {
+            if (!gd::resolve(root_kind, gd::Node{type->resolved(), lo}, at + path, &found, &err) || found.size() != 1) {
                 why = "\"" + path + "\": " + (err.empty() ? "no such member" : err);
                 break;
             }

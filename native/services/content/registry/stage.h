@@ -130,6 +130,9 @@ struct BootField {
     const map::Row* row = nullptr;
     FieldSpec spec;
     std::vector<ChainRow> rows;  // the registry's rows of the chain, in order
+    // G4: the entry's element in its resource's list (entries kind array: model::Place::element), whose rows' paths are the
+    // element's; -1 for a single or resource entry (the paths are the resource's own)
+    int32_t element = -1;
 };
 struct BootResource {
     KilnAssetKey key{};
