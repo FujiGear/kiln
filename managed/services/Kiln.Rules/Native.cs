@@ -172,7 +172,7 @@ internal static unsafe class RulesNative
 /// <summary>The part of a player's rules the native hooks apply (and a Kiln client gets).</summary>
 internal readonly record struct RulesNativePart(uint Flags, float BuildCost, float BuildRefund, float DigDamage,
     float ShroudFloor = 0f, float GlideSink = 1f, float GlideThrust = 0f, float GlideMaxSpeed = 0f, float GlideLift = 0f,
-    float GlideCoast = 0f, float GlideClimb = 0f, float GlideSteerLimit = 0f)
+    float GlideCoast = 0f, float GlideClimb = 0f, float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0)
 {
     public static readonly RulesNativePart Default = new(0, 1f, 1f, 1f);
     public bool IsDefault => this == Default;

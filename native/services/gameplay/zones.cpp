@@ -71,7 +71,7 @@ bool contains(const Zone& z, double x, double y, double z_) {
 
 KilnResult copy_in(const KilnGameplayZone* in, Zone* z) {
     if (!in || in->size < sizeof(KilnGameplayZone)) return KILN_ERR_INVALID_ARGUMENT;
-    if (in->shape > KILN_GAMEPLAY_ZONE_BOX || (in->deny & ~KILN_GAMEPLAY_DENY_ALL) || in->deny == 0)
+    if (in->shape > KILN_GAMEPLAY_ZONE_BOX || (in->deny & ~KILN_GAMEPLAY_DENY_ALL2) || in->deny == 0)
         return KILN_ERR_INVALID_ARGUMENT;
     if (in->shape != KILN_GAMEPLAY_ZONE_BOX && !(in->radius > 0 && in->radius < 1e6)) return KILN_ERR_INVALID_ARGUMENT;
     if (in->shape != KILN_GAMEPLAY_ZONE_SPHERE && !(in->max.y >= in->min.y)) return KILN_ERR_INVALID_ARGUMENT;
@@ -94,13 +94,17 @@ KilnResult copy_in(const KilnGameplayZone* in, Zone* z) {
 
 void zones_set_players_service(const void* p) { g_players = static_cast<const KilnPlayersApi*>(p); }
 
-uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t action) {
+uint32_t zone_check(KilnEntity player, double x, double y, double z, uint32_t action, uint32_t kind) {
     const ZoneSet* s = g_current.load(std::memory_order_acquire);
     if (!s || !(s->deny_union & action)) return 0;
     const bool is_player = player >= 1 && player <= 1023;
     if (action != KILN_GAMEPLAY_DENY_SPAWN && !is_player) return 0;  // zones restrict players only
     for (auto& zn : s->zones) {
         if (!(zn.deny & action)) continue;
+        // a zone limited to some kinds of hosts (kiln.gameplay.protect zone_kinds) denies these three on those only
+        if (zn.kinds != KILN_GAMEPLAY_KIND_ALL && kind != KILN_GAMEPLAY_KIND_ALL && !(zn.kinds & kind) &&
+            (action & (KILN_GAMEPLAY_DENY_INTERACT | KILN_GAMEPLAY_DENY_LOOT | KILN_GAMEPLAY_DENY_TRANSFER)))
+            continue;
         if (!contains(zn, x, y, z)) continue;
         if (action != KILN_GAMEPLAY_DENY_SPAWN && player <= 64 && (zn.allowed_mask & (1ull << (player - 1)))) continue;
         return zn.id;
@@ -200,6 +204,19 @@ KilnResult zone_remove(uint32_t id) {
     g_dirty = true;
     publish();
     return KILN_OK;
+}
+
+KilnResult zone_set_kinds(uint32_t id, uint32_t kinds) {
+    for (auto& z : g_zones) {
+        if (z.id != id) continue;
+        if (z.kinds == kinds) return KILN_OK;
+        z.kinds = kinds;
+        g_dirty = true;
+        publish();
+        KG_I("zone %u '%s': its interact, loot and transfer denies cover host kinds 0x%x", z.id, z.name.c_str(), kinds);
+        return KILN_OK;
+    }
+    return KILN_ERR_NOT_FOUND;
 }
 
 bool zone_denies(KilnEntity player, KilnVec3 p, uint32_t action, uint32_t* out_zone) {

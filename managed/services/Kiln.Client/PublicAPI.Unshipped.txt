@@ -1,1 +1,7 @@
 #nullable enable
+Kiln.UrlOpenResult
+Kiln.UrlOpenResult.Declined = 1 -> Kiln.UrlOpenResult
+Kiln.UrlOpenResult.Opened = 0 -> Kiln.UrlOpenResult
+Kiln.UrlOpenResult.Refused = 2 -> Kiln.UrlOpenResult
+Kiln.UrlOpenResult.Unavailable = 3 -> Kiln.UrlOpenResult
+static Kiln.Client.OpenUrl(string! url) -> System.Threading.Tasks.Task<Kiln.UrlOpenResult>!

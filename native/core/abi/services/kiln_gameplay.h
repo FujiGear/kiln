@@ -102,6 +102,68 @@ enum {
      * entity, id2 = slot index, id = item id in that slot, amount = count, target = the stack's item entity (gear),
      * op = KILN_GAMEPLAY_DISCARD_*. Cancel: the action is marked consumed, so the game never runs it; the item stays. */
     KILN_GAMEPLAY_DISCARD = 13,
+    /* --- since 0.2.0-dev.31.33 (mod API 0.2.30): the actions that need no interaction (kiln.gameplay.protect,
+     * kiln_gameplay_protect.h). Read from the player's PlayerInput against ServerConsumedPlayerInput in Pre, like
+     * DISCARD; cancel = the action is marked consumed, so the game never runs it. host_kind and object (appended) are
+     * set for these and for INTERACT, LOOT and CRAFT. --- */
+    /* Pre, cancelable. A player moves items between two inventories (InventoryTransferAction One / Half / All /
+     * CustomAmount, and the quick stack, move all and action bar / backpack moves its flags make, which the game runs
+     * whatever the type byte says; a Destroy of the player's own stack is DISCARD, of another inventory's stack it is
+     * refused like a move out of it, with no event). actor = player, target = the source's owner (the player, a chest,
+     * a station), extra = the destination's owner, id = item id in the source slot, amount = the count asked for (1,
+     * half the stack rounded up, the stack, or the custom amount), op = KILN_GAMEPLAY_TRANSFER_* (ALL for a flag move
+     * with another type byte), id2 = the source slot (0-based over the owner's InventorySetup links, 0xFFFFFFFF = not a
+     * slot), result = the destination slot (-1 = the game picks), position = the container side's position, host_kind =
+     * its kind. The game does not check that the container was opened (distance and "alive" only for a gift). */
+    KILN_GAMEPLAY_TRANSFER = 14,
+    /* Pre, cancelable. A player sorts a container, switches its area deposit, or upgrades it to a bigger storage.
+     * actor = player, target = the container, op = KILN_GAMEPLAY_CONTAINER_*, amount = AREA_DEPOSIT: 1 on / 0 off,
+     * id = UPGRADE: the recipe id, position = the container, host_kind = its kind. */
+    KILN_GAMEPLAY_CONTAINER_OP = 15,
+    /* Pre, cancelable. A Flame Altar action (the altar menu): actor = player, target = the altar (base entity),
+     * op = KILN_GAMEPLAY_ALTAR_* (the game's FlameAltarActionType), position = the altar. The game asks only for the
+     * user group's CanExtendBase. */
+    KILN_GAMEPLAY_ALTAR = 16,
+};
+
+/* KilnGameplayEvent.op for KILN_GAMEPLAY_TRANSFER (the game's InventoryActionType) */
+enum {
+    KILN_GAMEPLAY_TRANSFER_ONE = 0,
+    KILN_GAMEPLAY_TRANSFER_HALF = 1,
+    KILN_GAMEPLAY_TRANSFER_ALL = 2,
+    KILN_GAMEPLAY_TRANSFER_AMOUNT = 3,
+};
+
+/* KilnGameplayEvent.op for KILN_GAMEPLAY_CONTAINER_OP */
+enum {
+    KILN_GAMEPLAY_CONTAINER_SORT = 0,
+    KILN_GAMEPLAY_CONTAINER_AREA_DEPOSIT = 1,
+    KILN_GAMEPLAY_CONTAINER_UPGRADE = 2,
+};
+
+/* KilnGameplayEvent.op for KILN_GAMEPLAY_ALTAR (the game's FlameAltarActionType) */
+enum {
+    KILN_GAMEPLAY_ALTAR_ABANDON = 0,
+    KILN_GAMEPLAY_ALTAR_RECLAIM = 1,
+    KILN_GAMEPLAY_ALTAR_REMOVE_WATER = 2,
+    KILN_GAMEPLAY_ALTAR_SET_SPAWN = 3,
+};
+
+/* KilnGameplayEvent.host_kind, KilnGameplayZone kinds (kiln.gameplay.protect zone_kinds): what an interaction's host is,
+ * by Kiln's rules over its components (one bit). */
+enum {
+    KILN_GAMEPLAY_KIND_NONE = 0u,
+    KILN_GAMEPLAY_KIND_CONTAINER = 0x001u, /* an inventory that is neither a player's nor an NPC's, and no station */
+    KILN_GAMEPLAY_KIND_DOOR = 0x002u,      /* InteractionToggle with PathGridInteraction (NPCs path through it) */
+    KILN_GAMEPLAY_KIND_STATION = 0x004u,   /* FactoryStation or Crafting (workbenches, forges, kilns) */
+    KILN_GAMEPLAY_KIND_ALTAR = 0x008u,     /* a Flame Altar (BaseIdComponent) */
+    KILN_GAMEPLAY_KIND_BED = 0x010u,       /* InteractionAttachment with ComfortProvider category Bed */
+    KILN_GAMEPLAY_KIND_SWITCH = 0x020u,    /* InteractionToggle without PathGridInteraction (levers, torches...) */
+    KILN_GAMEPLAY_KIND_PORTAL = 0x040u,    /* TeleportZone / TeleportZoneConnection, or a spawn point that is no altar */
+    KILN_GAMEPLAY_KIND_NPC = 0x080u,       /* villagers (NpcCommon / NpcSetup / NpcDialog) */
+    KILN_GAMEPLAY_KIND_CREATURE = 0x100u,  /* animals and wildlife (Animal / Wildlife) */
+    KILN_GAMEPLAY_KIND_OTHER = 0x80000000u,/* has an interaction offer, none of the above */
+    KILN_GAMEPLAY_KIND_ALL = 0xFFFFFFFFu,
 };
 
 /* KilnGameplayEvent.op for KILN_GAMEPLAY_DISCARD */
@@ -174,6 +236,11 @@ typedef struct KilnGameplayEvent {
     uint32_t output_count;
     uint32_t phase;             /* KILN_GAMEPLAY_PHASE_* */
     KilnGameplayItem outputs[KILN_GAMEPLAY_MAX_OUTPUTS];
+    /* --- appended in 0.2.0-dev.31.33 (size >= 0xC8; an older kiln.gameplay sends 0xC0) --- */
+    uint32_t host_kind;         /* KILN_GAMEPLAY_KIND_* of the host (INTERACT, LOOT, CRAFT: the station; TRANSFER,
+                                   CONTAINER_OP: the container side; ALTAR: ALTAR) */
+    uint32_t object;            /* the protected object that denied it (kiln.gameplay.protect; 0 = none); BUILD: the
+                                   object that refused a PICK_UP_PROP (result -1, F_DENIED) */
 } KilnGameplayEvent;
 
 enum {
@@ -196,7 +263,11 @@ enum {
     KILN_GAMEPLAY_DENY_LOOT = 0x10u,      /* loot / harvest / pick up hosts inside */
     KILN_GAMEPLAY_DENY_CRAFT = 0x20u,     /* craft at stations inside */
     KILN_GAMEPLAY_DENY_SPAWN = 0x40u,     /* natural spawns (random spawners) inside: for everyone */
-    KILN_GAMEPLAY_DENY_ALL = 0x7Fu,
+    KILN_GAMEPLAY_DENY_ALL = 0x7Fu,       /* every action of v1's first release (kept: mod API's GameplayActions.All) */
+    /* since 0.2.0-dev.31.33 (kiln.gameplay.protect present): */
+    KILN_GAMEPLAY_DENY_TRANSFER = 0x80u,  /* move items into / out of containers inside, sort, area deposit, upgrade them */
+    KILN_GAMEPLAY_DENY_ALTAR = 0x100u,    /* Flame Altar actions on altars inside */
+    KILN_GAMEPLAY_DENY_ALL2 = 0x1FFu,     /* every action a zone or a protected object can deny */
 };
 
 enum {
@@ -370,6 +441,7 @@ typedef struct KilnGameplayApi {
     KilnResult(KILN_CALL* request_hooks)(KilnOwner owner, uint32_t groups);
 } KilnGameplayApi;
 #ifdef __cplusplus
+static_assert(sizeof(KilnGameplayEvent) == 0xC8 && offsetof(KilnGameplayEvent, host_kind) == 0xC0);
 static_assert(KILN_GAMEPLAY_HOOK_HOST_READY==0u);
 static_assert(offsetof(KilnGameplayApi, request_build)==128);
 static_assert(offsetof(KilnGameplayApi, request_hooks)==136);

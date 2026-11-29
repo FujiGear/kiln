@@ -1,1 +1,278 @@
 #nullable enable
+Kiln.InputRow.Secret.get -> bool
+Kiln.InputRow.Secret.init -> void
+Kiln.ServerButtonRow
+Kiln.ServerButtonRow.Confirm.get -> string?
+Kiln.ServerButtonRow.Confirm.init -> void
+Kiln.ServerButtonRow.Danger.get -> bool
+Kiln.ServerButtonRow.Danger.init -> void
+Kiln.ServerButtonRow.Equals(Kiln.ServerButtonRow? other) -> bool
+Kiln.ServerButtonRow.Label.get -> string!
+Kiln.ServerButtonRow.Label.init -> void
+Kiln.ServerButtonRow.Sends.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.ServerButtonRow.Sends.init -> void
+Kiln.ServerButtonRow.ServerButtonRow() -> void
+Kiln.ServerCheck
+Kiln.ServerCheck.<Clone>$() -> Kiln.ServerCheck!
+Kiln.ServerCheck.Deconstruct(out string! Label, out Kiln.ServerCheckState State, out string? Detail) -> void
+Kiln.ServerCheck.Detail.get -> string?
+Kiln.ServerCheck.Detail.init -> void
+Kiln.ServerCheck.Equals(Kiln.ServerCheck? other) -> bool
+Kiln.ServerCheck.Label.get -> string!
+Kiln.ServerCheck.Label.init -> void
+Kiln.ServerCheck.ServerCheck(string! Label, Kiln.ServerCheckState State, string? Detail = null) -> void
+Kiln.ServerCheck.State.get -> Kiln.ServerCheckState
+Kiln.ServerCheck.State.init -> void
+Kiln.ServerCheckState
+Kiln.ServerCheckState.Done = 0 -> Kiln.ServerCheckState
+Kiln.ServerCheckState.Failed = 3 -> Kiln.ServerCheckState
+Kiln.ServerCheckState.Waiting = 2 -> Kiln.ServerCheckState
+Kiln.ServerCheckState.Working = 1 -> Kiln.ServerCheckState
+Kiln.ServerChecklistRow
+Kiln.ServerChecklistRow.Equals(Kiln.ServerChecklistRow? other) -> bool
+Kiln.ServerChecklistRow.Items.get -> System.Collections.Generic.IReadOnlyList<Kiln.ServerCheck!>!
+Kiln.ServerChecklistRow.Items.init -> void
+Kiln.ServerChecklistRow.ServerChecklistRow() -> void
+Kiln.ServerChoice
+Kiln.ServerChoice.<Clone>$() -> Kiln.ServerChoice!
+Kiln.ServerChoice.Deconstruct(out string! Value, out string! Label) -> void
+Kiln.ServerChoice.Equals(Kiln.ServerChoice? other) -> bool
+Kiln.ServerChoice.Label.get -> string!
+Kiln.ServerChoice.Label.init -> void
+Kiln.ServerChoice.ServerChoice(string! Value, string! Label) -> void
+Kiln.ServerChoice.Value.get -> string!
+Kiln.ServerChoice.Value.init -> void
+Kiln.ServerChoiceRow
+Kiln.ServerChoiceRow.Equals(Kiln.ServerChoiceRow? other) -> bool
+Kiln.ServerChoiceRow.Label.get -> string!
+Kiln.ServerChoiceRow.Label.init -> void
+Kiln.ServerChoiceRow.Options.get -> System.Collections.Generic.IReadOnlyList<Kiln.ServerChoice!>!
+Kiln.ServerChoiceRow.Options.init -> void
+Kiln.ServerChoiceRow.ServerChoiceRow() -> void
+Kiln.ServerChoiceRow.Value.get -> string?
+Kiln.ServerChoiceRow.Value.init -> void
+Kiln.ServerFieldKind
+Kiln.ServerFieldKind.Number = 2 -> Kiln.ServerFieldKind
+Kiln.ServerFieldKind.Secret = 1 -> Kiln.ServerFieldKind
+Kiln.ServerFieldKind.Text = 0 -> Kiln.ServerFieldKind
+Kiln.ServerFieldRow
+Kiln.ServerFieldRow.Equals(Kiln.ServerFieldRow? other) -> bool
+Kiln.ServerFieldRow.Hint.get -> string?
+Kiln.ServerFieldRow.Hint.init -> void
+Kiln.ServerFieldRow.Kind.get -> Kiln.ServerFieldKind
+Kiln.ServerFieldRow.Kind.init -> void
+Kiln.ServerFieldRow.Label.get -> string!
+Kiln.ServerFieldRow.Label.init -> void
+Kiln.ServerFieldRow.MaxBytes.get -> int
+Kiln.ServerFieldRow.MaxBytes.init -> void
+Kiln.ServerFieldRow.ServerFieldRow() -> void
+Kiln.ServerFieldRow.Value.get -> string?
+Kiln.ServerFieldRow.Value.init -> void
+Kiln.ServerLinkRow
+Kiln.ServerLinkRow.Equals(Kiln.ServerLinkRow? other) -> bool
+Kiln.ServerLinkRow.Label.get -> string!
+Kiln.ServerLinkRow.Label.init -> void
+Kiln.ServerLinkRow.Sensitive.get -> bool
+Kiln.ServerLinkRow.Sensitive.init -> void
+Kiln.ServerLinkRow.ServerLinkRow() -> void
+Kiln.ServerLinkRow.Url.get -> string!
+Kiln.ServerLinkRow.Url.init -> void
+Kiln.ServerPage
+Kiln.ServerPage.<Clone>$() -> Kiln.ServerPage!
+Kiln.ServerPage.Deconstruct(out System.Collections.Generic.IReadOnlyList<Kiln.ServerRow!>! Rows) -> void
+Kiln.ServerPage.Equals(Kiln.ServerPage? other) -> bool
+Kiln.ServerPage.Notice.get -> string?
+Kiln.ServerPage.Notice.init -> void
+Kiln.ServerPage.Rows.get -> System.Collections.Generic.IReadOnlyList<Kiln.ServerRow!>!
+Kiln.ServerPage.Rows.init -> void
+Kiln.ServerPage.ServerPage(System.Collections.Generic.IReadOnlyList<Kiln.ServerRow!>! Rows) -> void
+Kiln.ServerRow
+Kiln.ServerRow.Id.get -> string!
+Kiln.ServerRow.Id.init -> void
+Kiln.ServerRow.ServerRow() -> void
+Kiln.ServerRow.ServerRow(Kiln.ServerRow! original) -> void
+Kiln.ServerTableRow
+Kiln.ServerTableRow.Columns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.ServerTableRow.Columns.init -> void
+Kiln.ServerTableRow.Equals(Kiln.ServerTableRow? other) -> bool
+Kiln.ServerTableRow.Rows.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!
+Kiln.ServerTableRow.Rows.init -> void
+Kiln.ServerTableRow.ServerTableRow() -> void
+Kiln.ServerTextRow
+Kiln.ServerTextRow.Equals(Kiln.ServerTextRow? other) -> bool
+Kiln.ServerTextRow.ServerTextRow() -> void
+Kiln.ServerTextRow.Style.get -> Kiln.ServerTextStyle
+Kiln.ServerTextRow.Style.init -> void
+Kiln.ServerTextRow.Text.get -> string!
+Kiln.ServerTextRow.Text.init -> void
+Kiln.ServerTextStyle
+Kiln.ServerTextStyle.Error = 5 -> Kiln.ServerTextStyle
+Kiln.ServerTextStyle.Heading = 1 -> Kiln.ServerTextStyle
+Kiln.ServerTextStyle.Muted = 2 -> Kiln.ServerTextStyle
+Kiln.ServerTextStyle.Normal = 0 -> Kiln.ServerTextStyle
+Kiln.ServerTextStyle.Success = 3 -> Kiln.ServerTextStyle
+Kiln.ServerTextStyle.Warning = 4 -> Kiln.ServerTextStyle
+Kiln.ServerToggleRow
+Kiln.ServerToggleRow.Equals(Kiln.ServerToggleRow? other) -> bool
+Kiln.ServerToggleRow.Label.get -> string!
+Kiln.ServerToggleRow.Label.init -> void
+Kiln.ServerToggleRow.ServerToggleRow() -> void
+Kiln.ServerToggleRow.Value.get -> bool
+Kiln.ServerToggleRow.Value.init -> void
+Kiln.ServerUi
+Kiln.ServerUiReply
+Kiln.ServerUiReply.<Clone>$() -> Kiln.ServerUiReply!
+Kiln.ServerUiReply.Deconstruct(out bool Ok, out string? Message) -> void
+Kiln.ServerUiReply.Equals(Kiln.ServerUiReply? other) -> bool
+Kiln.ServerUiReply.Message.get -> string?
+Kiln.ServerUiReply.Message.init -> void
+Kiln.ServerUiReply.Ok.get -> bool
+Kiln.ServerUiReply.Ok.init -> void
+Kiln.ServerUiReply.Page.get -> Kiln.ServerPage?
+Kiln.ServerUiReply.Page.init -> void
+Kiln.ServerUiReply.ServerUiReply(bool Ok, string? Message) -> void
+Kiln.ServerUiSecret
+Kiln.ServerUiSecret.ByteLength.get -> int
+Kiln.ServerUiSecret.CopyUtf8To(System.Span<byte> destination) -> void
+Kiln.ServerUiSecret.Dispose() -> void
+Kiln.ServerUiSubmit
+Kiln.ServerUiSubmit.Button.get -> string!
+Kiln.ServerUiSubmit.Secret(string! rowId) -> Kiln.ServerUiSecret?
+Kiln.ServerUiSubmit.Text(string! rowId) -> string?
+Kiln.ServerUiSubmit.Toggle(string! rowId) -> bool?
+Kiln.ServerUiSubmit.Viewer.get -> Kiln.ServerUiViewer!
+Kiln.ServerUiSubmit.Window.get -> string!
+Kiln.ServerUiViewer
+Kiln.ServerUiViewer.<Clone>$() -> Kiln.ServerUiViewer!
+Kiln.ServerUiViewer.AccountId.get -> ulong
+Kiln.ServerUiViewer.AccountId.init -> void
+Kiln.ServerUiViewer.Deconstruct(out Kiln.EntityId Player, out string! Name, out ulong SteamId, out ulong AccountId, out bool Hosted) -> void
+Kiln.ServerUiViewer.Equals(Kiln.ServerUiViewer? other) -> bool
+Kiln.ServerUiViewer.Hosted.get -> bool
+Kiln.ServerUiViewer.Hosted.init -> void
+Kiln.ServerUiViewer.Name.get -> string!
+Kiln.ServerUiViewer.Name.init -> void
+Kiln.ServerUiViewer.Player.get -> Kiln.EntityId
+Kiln.ServerUiViewer.Player.init -> void
+Kiln.ServerUiViewer.ServerUiViewer(Kiln.EntityId Player, string! Name, ulong SteamId, ulong AccountId, bool Hosted) -> void
+Kiln.ServerUiViewer.SteamId.get -> ulong
+Kiln.ServerUiViewer.SteamId.init -> void
+Kiln.ServerWindow
+Kiln.ServerWindow.<Clone>$() -> Kiln.ServerWindow!
+Kiln.ServerWindow.Equals(Kiln.ServerWindow? other) -> bool
+Kiln.ServerWindow.Id.get -> string!
+Kiln.ServerWindow.Id.init -> void
+Kiln.ServerWindow.Page.get -> System.Func<Kiln.ServerUiViewer!, Kiln.ServerPage!>!
+Kiln.ServerWindow.Page.init -> void
+Kiln.ServerWindow.RefreshEvery.get -> System.TimeSpan?
+Kiln.ServerWindow.RefreshEvery.init -> void
+Kiln.ServerWindow.ServerWindow() -> void
+Kiln.ServerWindow.Submit.get -> System.Func<Kiln.ServerUiSubmit!, System.Threading.Tasks.ValueTask<Kiln.ServerUiReply!>>!
+Kiln.ServerWindow.Submit.init -> void
+Kiln.ServerWindow.Title.get -> string!
+Kiln.ServerWindow.Title.init -> void
+Kiln.ServerWindow.Visible.get -> System.Func<Kiln.ServerUiViewer!, bool>!
+Kiln.ServerWindow.Visible.init -> void
+abstract Kiln.ServerRow.<Clone>$() -> Kiln.ServerRow!
+override Kiln.ServerButtonRow.<Clone>$() -> Kiln.ServerButtonRow!
+override Kiln.ServerButtonRow.Equals(object? obj) -> bool
+override Kiln.ServerButtonRow.GetHashCode() -> int
+override Kiln.ServerButtonRow.ToString() -> string!
+override Kiln.ServerCheck.Equals(object? obj) -> bool
+override Kiln.ServerCheck.GetHashCode() -> int
+override Kiln.ServerCheck.ToString() -> string!
+override Kiln.ServerChecklistRow.<Clone>$() -> Kiln.ServerChecklistRow!
+override Kiln.ServerChecklistRow.Equals(object? obj) -> bool
+override Kiln.ServerChecklistRow.GetHashCode() -> int
+override Kiln.ServerChecklistRow.ToString() -> string!
+override Kiln.ServerChoice.Equals(object? obj) -> bool
+override Kiln.ServerChoice.GetHashCode() -> int
+override Kiln.ServerChoice.ToString() -> string!
+override Kiln.ServerChoiceRow.<Clone>$() -> Kiln.ServerChoiceRow!
+override Kiln.ServerChoiceRow.Equals(object? obj) -> bool
+override Kiln.ServerChoiceRow.GetHashCode() -> int
+override Kiln.ServerChoiceRow.ToString() -> string!
+override Kiln.ServerFieldRow.<Clone>$() -> Kiln.ServerFieldRow!
+override Kiln.ServerFieldRow.Equals(object? obj) -> bool
+override Kiln.ServerFieldRow.GetHashCode() -> int
+override Kiln.ServerFieldRow.ToString() -> string!
+override Kiln.ServerLinkRow.<Clone>$() -> Kiln.ServerLinkRow!
+override Kiln.ServerLinkRow.Equals(object? obj) -> bool
+override Kiln.ServerLinkRow.GetHashCode() -> int
+override Kiln.ServerLinkRow.ToString() -> string!
+override Kiln.ServerPage.Equals(object? obj) -> bool
+override Kiln.ServerPage.GetHashCode() -> int
+override Kiln.ServerPage.ToString() -> string!
+override Kiln.ServerRow.Equals(object? obj) -> bool
+override Kiln.ServerRow.GetHashCode() -> int
+override Kiln.ServerRow.ToString() -> string!
+override Kiln.ServerTableRow.<Clone>$() -> Kiln.ServerTableRow!
+override Kiln.ServerTableRow.Equals(object? obj) -> bool
+override Kiln.ServerTableRow.GetHashCode() -> int
+override Kiln.ServerTableRow.ToString() -> string!
+override Kiln.ServerTextRow.<Clone>$() -> Kiln.ServerTextRow!
+override Kiln.ServerTextRow.Equals(object? obj) -> bool
+override Kiln.ServerTextRow.GetHashCode() -> int
+override Kiln.ServerTextRow.ToString() -> string!
+override Kiln.ServerToggleRow.<Clone>$() -> Kiln.ServerToggleRow!
+override Kiln.ServerToggleRow.Equals(object? obj) -> bool
+override Kiln.ServerToggleRow.GetHashCode() -> int
+override Kiln.ServerToggleRow.ToString() -> string!
+override Kiln.ServerUiReply.Equals(object? obj) -> bool
+override Kiln.ServerUiReply.GetHashCode() -> int
+override Kiln.ServerUiReply.ToString() -> string!
+override Kiln.ServerUiSecret.ToString() -> string!
+override Kiln.ServerUiViewer.Equals(object? obj) -> bool
+override Kiln.ServerUiViewer.GetHashCode() -> int
+override Kiln.ServerUiViewer.ToString() -> string!
+override Kiln.ServerWindow.Equals(object? obj) -> bool
+override Kiln.ServerWindow.GetHashCode() -> int
+override Kiln.ServerWindow.ToString() -> string!
+override sealed Kiln.ServerButtonRow.Equals(Kiln.ServerRow? other) -> bool
+override sealed Kiln.ServerChecklistRow.Equals(Kiln.ServerRow? other) -> bool
+override sealed Kiln.ServerChoiceRow.Equals(Kiln.ServerRow? other) -> bool
+override sealed Kiln.ServerFieldRow.Equals(Kiln.ServerRow? other) -> bool
+override sealed Kiln.ServerLinkRow.Equals(Kiln.ServerRow? other) -> bool
+override sealed Kiln.ServerTableRow.Equals(Kiln.ServerRow? other) -> bool
+override sealed Kiln.ServerTextRow.Equals(Kiln.ServerRow? other) -> bool
+override sealed Kiln.ServerToggleRow.Equals(Kiln.ServerRow? other) -> bool
+static Kiln.ServerButtonRow.operator !=(Kiln.ServerButtonRow? left, Kiln.ServerButtonRow? right) -> bool
+static Kiln.ServerButtonRow.operator ==(Kiln.ServerButtonRow? left, Kiln.ServerButtonRow? right) -> bool
+static Kiln.ServerCheck.operator !=(Kiln.ServerCheck? left, Kiln.ServerCheck? right) -> bool
+static Kiln.ServerCheck.operator ==(Kiln.ServerCheck? left, Kiln.ServerCheck? right) -> bool
+static Kiln.ServerChecklistRow.operator !=(Kiln.ServerChecklistRow? left, Kiln.ServerChecklistRow? right) -> bool
+static Kiln.ServerChecklistRow.operator ==(Kiln.ServerChecklistRow? left, Kiln.ServerChecklistRow? right) -> bool
+static Kiln.ServerChoice.operator !=(Kiln.ServerChoice? left, Kiln.ServerChoice? right) -> bool
+static Kiln.ServerChoice.operator ==(Kiln.ServerChoice? left, Kiln.ServerChoice? right) -> bool
+static Kiln.ServerChoiceRow.operator !=(Kiln.ServerChoiceRow? left, Kiln.ServerChoiceRow? right) -> bool
+static Kiln.ServerChoiceRow.operator ==(Kiln.ServerChoiceRow? left, Kiln.ServerChoiceRow? right) -> bool
+static Kiln.ServerFieldRow.operator !=(Kiln.ServerFieldRow? left, Kiln.ServerFieldRow? right) -> bool
+static Kiln.ServerFieldRow.operator ==(Kiln.ServerFieldRow? left, Kiln.ServerFieldRow? right) -> bool
+static Kiln.ServerLinkRow.operator !=(Kiln.ServerLinkRow? left, Kiln.ServerLinkRow? right) -> bool
+static Kiln.ServerLinkRow.operator ==(Kiln.ServerLinkRow? left, Kiln.ServerLinkRow? right) -> bool
+static Kiln.ServerPage.operator !=(Kiln.ServerPage? left, Kiln.ServerPage? right) -> bool
+static Kiln.ServerPage.operator ==(Kiln.ServerPage? left, Kiln.ServerPage? right) -> bool
+static Kiln.ServerRow.operator !=(Kiln.ServerRow? left, Kiln.ServerRow? right) -> bool
+static Kiln.ServerRow.operator ==(Kiln.ServerRow? left, Kiln.ServerRow? right) -> bool
+static Kiln.ServerTableRow.operator !=(Kiln.ServerTableRow? left, Kiln.ServerTableRow? right) -> bool
+static Kiln.ServerTableRow.operator ==(Kiln.ServerTableRow? left, Kiln.ServerTableRow? right) -> bool
+static Kiln.ServerTextRow.operator !=(Kiln.ServerTextRow? left, Kiln.ServerTextRow? right) -> bool
+static Kiln.ServerTextRow.operator ==(Kiln.ServerTextRow? left, Kiln.ServerTextRow? right) -> bool
+static Kiln.ServerToggleRow.operator !=(Kiln.ServerToggleRow? left, Kiln.ServerToggleRow? right) -> bool
+static Kiln.ServerToggleRow.operator ==(Kiln.ServerToggleRow? left, Kiln.ServerToggleRow? right) -> bool
+static Kiln.ServerUi.Available.get -> bool
+static Kiln.ServerUi.CanShow(Kiln.EntityId player) -> bool
+static Kiln.ServerUi.Hint(Kiln.EntityId player, string! windowId, string! text) -> bool
+static Kiln.ServerUi.Refresh(string! windowId, Kiln.EntityId? player = null) -> void
+static Kiln.ServerUi.Register(Kiln.ServerWindow! window) -> System.IDisposable!
+static Kiln.ServerUiReply.Done(string? message = null) -> Kiln.ServerUiReply!
+static Kiln.ServerUiReply.Refuse(string! message) -> Kiln.ServerUiReply!
+static Kiln.ServerUiReply.operator !=(Kiln.ServerUiReply? left, Kiln.ServerUiReply? right) -> bool
+static Kiln.ServerUiReply.operator ==(Kiln.ServerUiReply? left, Kiln.ServerUiReply? right) -> bool
+static Kiln.ServerUiViewer.operator !=(Kiln.ServerUiViewer? left, Kiln.ServerUiViewer? right) -> bool
+static Kiln.ServerUiViewer.operator ==(Kiln.ServerUiViewer? left, Kiln.ServerUiViewer? right) -> bool
+static Kiln.ServerWindow.operator !=(Kiln.ServerWindow? left, Kiln.ServerWindow? right) -> bool
+static Kiln.ServerWindow.operator ==(Kiln.ServerWindow? left, Kiln.ServerWindow? right) -> bool
+virtual Kiln.ServerRow.EqualityContract.get -> System.Type!
+virtual Kiln.ServerRow.Equals(Kiln.ServerRow? other) -> bool
+virtual Kiln.ServerRow.PrintMembers(System.Text.StringBuilder! builder) -> bool

@@ -160,7 +160,15 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<byte, uint, void> SetNextItemOpen;
         public delegate* unmanaged[Cdecl]<uint> ItemState;
         public delegate* unmanaged[Cdecl]<NativeStr, byte*, nuint, uint, float, float, byte> InputTextEx;
+        /// <summary>Appended in 0.2.0-dev.31.33 (header.size >= 48): the KUI_INPUT_* flags the table understands.</summary>
+        public delegate* unmanaged[Cdecl]<uint> InputFlags;
     }
+
+    /// <summary>kiln.ui.blocks v1's first slots (0.2.0-dev.31): a table at least this big has them.</summary>
+    internal const uint BlocksV1Size = 40;
+
+    /// <summary>The table has the appended input_flags slot.</summary>
+    internal static bool BlocksHasInputFlags => _blocks != null && _blocks->Header.Size >= (uint)sizeof(BlocksTable);
 
     /// <summary>KilnUiOwnedInput (kiln_ui_input.h, kiln.ui.input v1, 0.2.0-dev.31.13): one owned-input callback's record.</summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -1078,7 +1086,7 @@ internal static unsafe class UiNative
             {
                 _blocksTried = true;
                 var t = Services.Get<BlocksTable>("kiln.ui.blocks", 1);
-                if (t != null && t->Header.Size >= (uint)sizeof(BlocksTable)) _blocks = t;
+                if (t != null && t->Header.Size >= BlocksV1Size) _blocks = t;
             }
             return _blocks;
         }

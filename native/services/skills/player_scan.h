@@ -80,6 +80,8 @@ public:
     uint64_t walks() const { return walks_; }
     uint64_t steps() const { return steps_; }
     uint64_t record_steps() const { return record_steps_; }  // steps that had the players' records
+    // The players' records' entities of the last step (any state; empty when they could not be read).
+    const std::vector<KilnEntity>& recorded() const { return rec_; }
 
 private:
     std::vector<KilnEntity> cache_, rec_, out_;

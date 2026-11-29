@@ -99,17 +99,19 @@ either -> {"t":"bye","reason":"unload"}                  then close
 ```
 - Topics: `state` (the same object as the bridge's `state.json`: clock, kiln, ready, players, deaths, spawned, combat,
   mods; about every 1 s, i.e. every 25 steps), `log` (new `kiln.log` lines: `{"lines": [...]}`, batched per step, at
-  most 256 lines per push), `metrics` (since 0.2.0-dev.30.9, see below). `ready.topics` lists what this server offers;
+  most 256 lines per push), `metrics` (since 0.2.0-dev.30.9, see below), `spawners` and `raids` (since
+  0.2.0-dev.31.33, see "Places, spawners, groups and raids" in section 8). `ready.topics` lists what this server offers;
   others get `res{ok:false, code:"unknown_topic"}`. `seq` counts pushes per topic from 1.
 - `metrics`: every 2 s, to its subscribers only. While nobody is subscribed Kiln.Admin measures nothing and has no Post
   tick handler (a Post listener costs the server some parallelism). The first push comes about 2 s after `sub`.
   ```
   {"at": 1763913600000, "windowS": 2.003, "steps": 120, "stepsPerS": 59.91,
-   "frameMs": {"avg": 16.7, "p95": 18.1, "max": 20.3}, "tickMs": {"avg": 0.71, "p95": 2.88, "max": 8.1},
+   "frameMs": {"avg": 16.7, "p50": 16.5, "p95": 18.1, "max": 20.3}, "tickMs": {"avg": 0.71, "p50": 0.55, "p95": 2.88, "max": 8.1},
    "memory": {"workingSet": 1060000000, "managedHeap": 21000000}, "cpu": {"percent": 41.2, "cores": 16},
    "gcPauseMs": 4.0, "players": 3}
   ```
-  `at`: Unix milliseconds at the window's end. `frameMs`: from one server step's start to the next (25 steps/s idle,
+  `at`: Unix milliseconds at the window's end. `p50` is there since 0.2.0-dev.31.33 (the median step of the window).
+  `frameMs`: from one server step's start to the next (25 steps/s idle,
   about 60 with players). `tickMs`: one step itself, Kiln's Pre to Post (the world's sim and jobs); null when no step
   finished in the window. `memory`: the process's working set and the managed heap Kiln and every mod share, in
   bytes. `cpu.percent`: process CPU over the window, 100 = one core (null on the first push). `gcPauseMs`: garbage
@@ -186,7 +188,7 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `weather_reset` | - |
 | combat (Ops.Combat.cs) | `health` | entity (any entity) |
 | | `heal` | entity, amount? |
-| | `god` | entity, on? |
+| | `god` | entity, on? (toggles without it). Since 0.2.0-dev.31.32 god mode is the player's: it ends when they leave, also when the next player gets their entity id; since 0.2.0-dev.31.33 it is the God switch of the player's powers (below) |
 | | `kill` (async) | entity (any entity) |
 | | `damage` (async) | entity, amount, attacker? |
 | rules (Ops.Rules.cs) | `creative` | entity, on? (toggles whole mode without it); or entity, effect (modular Creative effect name), on (explicit boolean required). Effect mutations require active Creative and preserve other owners/preset exclusions/server policy. Returns effects status; no new privilege or operation name. Refused for a player whose game has no Kiln with the rules channel |
@@ -202,7 +204,7 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `backup_delete` (0.2.0-dev.31.31) | name (a backup's `folder` from `backup_list`) -> `{deleted, bytes}`. Only a folder `backup_list` lists, by name (A-Z a-z 0-9 - _ ., no separators, no `..`, nothing absolute), directly in Kiln.Saves' backup folder, never one staged for restore and never one that is or holds a link; kiln.log says who deleted what. Kilnwarden's backup schedules use it for their own backups only (keep-K) |
 | gameplay (Ops.Gameplay.cs) | `gameplay_status` | - |
 | | `zones_list` | - |
-| | `zones_add` | name, x, y, z, radius, deny?, owners?, allowAdmins? |
+| | `zones_add` | name, x, y, z, radius, deny?, owners?, allowAdmins?; since 0.2.0-dev.31.33 also kinds?, pvp?, base? (below) |
 | | `zones_remove` | name |
 | content (Ops.Content.cs) | `content_status` | - (also definitions, placeholders, missing[]) |
 | | `content_get` | kind, entry, field |
@@ -245,9 +247,24 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `creature_set` | entity, field (level, faction, scale, xp, speed, damage, home, loot-labels, loot-slots, loot-off, feature-on, feature-off, arsenal, resist:&lt;kind&gt;), value (number, text, true/false, {x,y,z}, [min,max]) |
 | | `creature_ai` | entity, path (component.field), value? (sets) |
 | | `creature_reset` | entity |
-| | `creature_spawn` (async) | what (variant id or template), x, y, z, count? (1-50); tag "admin", kept when Kiln.Admin unloads |
+| | `creature_spawn` (async) | what (variant id or template), x, y, z \| place (0.2.0-dev.31.33), count? (1-50), level? (1-100), health? (0.25-10), damage? (0.1-10) (0.2.0-dev.31.33) -> {what, entities, level, health, damage}; tag "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's). See "Places, spawners, groups and raids" below |
 | | `creature_variants` | - |
 | | `creature_command` | entity, action (attack, guard, stopguard, stay, heal, moveto), target? \| x, y, z |
+| places (Ops.Places.cs, 0.2.0-dev.31.33; always) | `places_list` | - -> [{name, pos, note}] |
+| | `places_set` | name, x, y, z, note? (adds, or replaces the place of that name) -> the list |
+| | `places_remove` | name (refused while a spawner or raid uses it) -> the list |
+| spawners (Ops.Spawners.cs, 0.2.0-dev.31.33) | `spawners_list` | - -> [{id, name, what, place, x?, y?, z?, count, level, health, damage, respawnSeconds, radius, spread, enabled, pos, status: {id, alive, active, nextRespawnAt, error}}] |
+| | `spawners_set` | id?, name, what, place? \| x, y, z, count (1-20), level?, health?, damage?, respawnSeconds (10-86400, 300), radius (32-512, 128), spread? (0-64, 4), enabled (true) -> the list |
+| | `spawners_remove` | id -> the list |
+| | `spawners_reset` | id? (none: every spawner) -> the list |
+| groups, raids (Ops.Raids.cs, 0.2.0-dev.31.33) | `groups_list` | - -> [{name, lines: [{what, count, level, health, damage, loot}], size}] |
+| | `groups_set` | name, lines (1-16): [{what, count (1-20), level?, health?, damage?, loot?: "game" \| "none" \| a loot label collection's GUID}] -> the list |
+| | `groups_remove` | name (refused while a raid uses it) -> the list |
+| | `raids_list` | - -> {raids: [{id, name, group, zone, place, everyMinutes, onlyWhenOccupied, warnSeconds, enabled, nextAt, waiting, running}], active: [run], recent: [run]} |
+| | `raids_set` | id?, name, group, zone \| place, everyMinutes? (15-1440; none: no schedule), onlyWhenOccupied (true), warnSeconds (0-300, 30), enabled (true) -> as raids_list |
+| | `raids_remove` | id (a running raid ends) -> as raids_list |
+| | `raid_launch` | id, warnSeconds? \| group, zone \| place, name?, warnSeconds? (0) -> the run |
+| | `raid_stop` | id? (a run id or a raid id; none: every running raid) -> as raids_list |
 | game data (Ops.GameData.cs; when kiln.gamedata is loaded) | `gamedata_status`, `gamedata_configs` | - |
 | | `gamedata_definitions` | - (the clone entries of every section) |
 | | `gamedata_search` | section, q?, limit? (default 200, max 2000) |
@@ -298,6 +315,36 @@ More ops (both transports serve them):
 | `world_chests` | x, y, z, radius? (default 8, max 64) | `{chests: [{lootId, template, position, loaded, entity, opened, looted}]}` |
 | `admin_token_rotate` | - | writes a new `admin-token`, returns `{rotated: true}`; every other connection gets `bye{reason: "token"}`, the calling one stays open |
 
+### Powers, item edits and progression rules (0.2.0-dev.31.33)
+For Kilnwarden's pages (the Kiln Launcher's admin pages do not show them). Every change logs one `kiln-admin:` line.
+
+| Op | Arguments | Result |
+|---|---|---|
+| `powers_get` (Ops.Powers.cs) | entity | `{entity, name, god, stamina, mana, noFall, aura}` |
+| `powers_set` | entity, god?, stamina?, mana?, noFall?, aura? (true/false; a switch not sent keeps its value) | as `powers_get`. God, stamina, mana and no fall damage are one Kiln.Rules rule set per player (`kiln-admin:powers`: `Invulnerable`, `MinStamina` 1, `MinMana` 1, `NoFallDamage`); `god` answers the effective god mode (false when rules.json denies `invulnerable`). The heal aura: players within 12 m of the player regain 4 % of their maximum health every 2 s. Every power ends when the player leaves (a new entity id user starts with none) and when Kiln.Admin unloads; nothing is saved |
+| `item_edit_fields` (Ops.ItemEdits.cs) | - | the items registry's single-value fields that can be edited: `[{field, type: int\|float\|bool\|enum\|time, applies: now\|worldLoad\|restart, min, max, unit, joinedClient, values?}]` |
+| `item_edits_list` | - | `[{item, field, value, applies}]` |
+| `item_edits_set` | item (a Kiln id; a bare name means `game:<name>`), field (an items field: `maxStack`, `damage.cut`, `rarity`, ...), value (as a data pack writes it: a number, true/false, an enum's Kiln name, seconds) | `{item, field, value, applies, live, edits}`. Checked against the registry schema (type, whole numbers, min/max, enum names); at most 512 edits; a second edit of the same item and field replaces the first. `live`: a field that applies now or at world load is applied at once as a live registry change (`{applied, outcome, reason}`), null for a restart field |
+| `item_edits_remove` | item, field | `{removed, item, field, applies, live, untilRestart, edits}`; the live change is reverted; a value the start applied stays until the next start (`untilRestart`: a restart field, or an edit this start's registry stage read: a live revert goes back to that value) |
+| `progression_rules_get` | - | `{levelCap, skillPointsPerLevel, skillCost, applies: {levelCap: "restart", skillPointsPerLevel: "restart", skillCost: "now"}, running: {levelCap, skillPointsPerLevel} \| null, skillCostNote}` (null: the game's value; `running`: what this start reads, when the registry is up) |
+| `progression_rules_set` | levelCap? (1..1000, null: the game's), skillPointsPerLevel? (0..100 and the schema's range, null: the game's), skillCost? (1, 0.5 or 0) | as `progression_rules_get`. The level cap and the skill points apply at the next restart; the skill cost at once, as a Kiln.Rules rule set for everyone (`kiln-admin:progression`, `PlayerRules.SkillCost`; a player's game needs Kiln for its skill screen to allow the cheaper unlocks) |
+
+**Where they are kept.** `kiln/data/kiln-admin/registry-edits.json` (`format: 1`, written atomically): the item edits, the
+level cap, the skill points per level and the skill cost. Kiln.Admin writes the item edits, the level cap and the skill
+points as a data pack's registry section in its own folder (`kiln/mods/kiln-admin/content/registry-edits.json`, a
+comment says not to edit it), which the registry stage reads at every start, restart fields included. The edits are in
+the section's `final` stage: they win over every mod's `alter` of the same field whatever the load order; a later mod's
+own `final` and `Content.*` code still sit above them (registry.json and the Conflicts view name the winner). With no edits
+there is no file, and the registry start stays lazy. Kiln.Admin has no `OnRegistry`. At load, a pack that differs from
+the kept edits (a Kiln update replaced the folder) is written again and its now and world-load fields are applied live;
+its restart fields wait for the next start (kiln.log says so). The pack is a side-`server` mod's, so its client-held
+balance values never take part in the join's registry comparison: players' games keep their own level cap on their
+screens, the server decides. What players' games show of an item edit is the field's `joinedClient` (`item_edit_fields`
+answers it): `now` and `worldLoad` fields reach Kiln clients with ContentSync on (a world-load field at their next world
+load), `serverOnly` fields need no copy, and `restart` fields and games without Kiln keep their own values (a stack size
+or a tooltip may show the game's number while the server uses the edit). The skill cost rule is applied again at every
+load.
+
 Staged updates (0.2.0-dev.30.9, `Ops.Updates.cs` and `Staging.cs`; [staged-updates.md](../staged-updates.md)). A mod or
 Kiln update is staged while the server runs and applied at its next start, before anything loads it. The previous
 version is kept for a rollback. Kiln.Admin only stages from files that are already on the server: downloading and
@@ -312,6 +359,148 @@ and `kiln.log`. Dedicated servers only: on a game client `update_stage`, `update
 | `update_remove` (async, 0.2.0-dev.31.31) | folder (a folder under `kiln/mods`), id? (must match its `kiln.mod.json`), label?, by? | `{unit, staged: {version: "", from, staged, by, label, files: 0, bytes: 0, remove: null, removal: true}, note}`. The folder goes at the next start, before anything loads it, into the kept version, so one `update_rollback` puts it back; nothing is removed while the server runs. `update_cancel` takes it back as it does an update. Refused: a folder that is not there, a file, a link or a junction, a folder named by another one's Windows short name, a folder Kiln's receipt lists (it goes with Kiln), an id that is not its `kiln.mod.json`'s, an update, removal or rollback of that unit already waiting, a change still open, a file path the kept copy would make longer than Windows allows |
 | `update_cancel` | unit | `{unit, canceled: ["update"?, "rollback"?]}` (`"update"` also for a staged removal); fails when nothing waits |
 | `update_rollback` | unit | `{unit, requested: true, to, from, note}` (`to` = the kept version; `""` when it was not installed before, so the rollback removes it); fails without a kept version, while an update of that unit is staged, or (Kiln) once kilnctl or the launcher installed Kiln since the change (a rollback would mix two versions) |
+
+### Places, spawners, groups and raids (0.2.0-dev.31.33)
+
+Kilnwarden only: the Kiln Launcher does not show these (owner, 2026-11-29); its `@kiln/admin-ui` pages are
+`AdminSpawnersPage` and `AdminRaidsPage`, and `launcher/src/admin/api/creatures-admin.ts` has the typed calls.
+- **Files.** `kiln/data/kiln-admin/places.json`, `spawners.json`, `groups.json`, `raids.json`: `{"format": 1, "<kind>":
+  [...]}`, written atomically at every change. Each change logs one `kiln-admin:` line. Names are 1 to 48 characters;
+  at most 128 places, 64 spawners, 32 groups (16 lines each), 64 raids. Every write op answers the new list.
+- **Spawners.** Once a second Kiln.Admin looks at the players in game. A spawner is *active* while one is within its
+  radius: it spawns its missing creatures, and a dead one comes back `respawnSeconds` after it died (only while active;
+  a delay that ends while nobody is near waits for the next player). Two minutes after the last player went further
+  than the radius + 25 %, its creatures are taken away (the dead keep their timers). A spawner at a place follows the
+  place. Editing what its creatures are (what, where, count, level, health, damage, spread) replaces them; switching it
+  off, resetting or removing it takes them away. A refused spawn shows in `status.error` and is tried again after 30 s
+  at the earliest.
+- **Raids.** A raid sends a group at one of Kiln.Admin's zones (by name; its radius is "inside") or a place (64 m).
+  `raid_launch` starts one now; a schedule (`everyMinutes`) starts it every so often, and with `onlyWhenOccupied` a due
+  raid waits until a player is inside. `warnSeconds` broadcasts a warning to everyone first. Its creatures spawn within
+  8 m of the target's centre and are sent at the nearest player inside or within 48 m of it (the game's threat event,
+  again every 10 s). It ends when they are all dead, after 15 minutes (the rest is taken away), on `raid_stop`, or
+  when its raid is removed. One run per saved raid at a time, 16 runs at most.
+  A run: `{run, raid, name, group, target, pos, phase: warning|spawning|fighting|over, startsAt, endsAt, alive, pending,
+  total, killed, failed, error, endReason, endedAt}` (times in Unix milliseconds).
+- **Budget.** Spawners and raids together keep at most 256 creatures up and spawn at most 16 a second. Their creatures
+  are Transient (never written to the save) and go when Kiln.Admin unloads (a reload leaves none behind).
+- **Level, health, damage** (spawners, group lines, `creature_spawn`). Level and damage (and a line's loot) go into a
+  private creature variant Kiln.Admin registers for each distinct setting (at most 256 a session). Health, which the
+  game derives and does not let anyone write, is a factor on the damage of every hit the creature takes: health ×2 takes
+  half of each hit (the fraction carries to the next hit), ×0.5 twice as much. It applies in Kiln.Combat's
+  `EntityHurtEvent`, after the game's armour, susceptibilities, block and crit, so weapons, spells, weak spots, AI
+  attacks and Kiln.Combat hits all count; `kill` stays a kill. Kiln.Admin's handler names only these creatures, so
+  kiln.combat holds only their hits (and their own attacks) for one step (about 41 ms); the creature's health bar
+  shows the game's maximum. A server without Kiln.Combat's hits refuses a health factor (level and damage still
+  work); at most 1024 creatures have one at a time. Health and damage 1 mean the game's. The factors end when
+  Kiln.Admin unloads (creatures `creature_spawn` keeps then take full damage).
+- **Topics.** `spawners`: `{at, alive, spawners: [{id, alive, active, nextRespawnAt, error}]}`; `raids`: `{at, alive,
+  active: [run]}`. Pushed at most once a second, and only when something but `at` changed.
+- **Lab switch.** `kiln/data/kiln-admin/config.json` `"creatures": {"labPlayerCharacters": true}` (off by default):
+  spawned player characters (lab servers have no players) count as players. For labs only: only the file sets it (no
+  op writes `config.json`), it is read when Kiln.Admin loads, and when on it is logged as a warning.
+- **Unreadable files.** A file Kiln.Admin cannot read (broken JSON, another `format`) is moved aside to
+  `<file>.unreadable-<UTC time>` with a warning, and Kiln.Admin starts without it; the next change writes a new file.
+  Entries over a limit (128 places, 32 groups, 64 spawners or raids) are skipped at load with a warning.
+
+### Teams, PvP, bases and protected objects (0.2.0-dev.31.33)
+
+Kilnwarden only: the Kiln Launcher does not show these (owner, 2026-11-29); its `@kiln/admin-ui` pages are
+`AdminTeamsPage` and `AdminBasesPage` (and the Zones page's new fields, shown only where the host calls
+`setProtectFeaturesShown(true)`), and `launcher/src/admin/api/protect-admin.ts` has the typed calls. Kiln provides the
+mechanism (Kiln.PlayerHostility, Kiln.Gameplay's zones, kinds and object protections, Kiln.Bases); who owns what and
+who may hit whom is Kiln.Admin's policy, kept in its own files (the game keeps no owner for a base,
+docs/re/admin-protect.md 4).
+
+| Op | Request → answer |
+|---|---|
+| `teams_list` | `{}` → `[{id, name, color, friendlyFire, members[], leaders[], names{steamId: name}, online[], createdBy}]` |
+| `teams_set` | `{id?, name, color?, friendlyFire?, members?[], leaders?[]}` (no id: a new team; with one, that team replaced) → the list |
+| `teams_remove` | `{id}` → the list |
+| `teams_member` | `{team (id or name), steamId, action: add \| remove \| lead \| unlead}` → the list. The field is `action`, not `op`: `op` is the request's own op name in KAP and the file bridge |
+| `pvp_get` | `{}` → `{mode: off\|everywhere\|arenas, playersMayCreateTeams, available, reason, hostilePairs, players: [{entity, steamId, name, team, group, where: open\|safe\|arena}], status?}` |
+| `pvp_set` | `{mode?, playersMayCreateTeams?}` → as `pvp_get`; a mode other than off is refused where Kiln.PlayerHostility is not available |
+| `zones_add` (extended) | adds `kinds?: [container, door, station, altar, bed, switch, portal, npc, creature, other]` (what the zone's interact, loot and transfer denies cover; none = all), the deny actions `transfer` and `altar`, `pvp?: "safe" \| "arena" \| null`, `base?` (a Flame Altar's id: the zone is that base's box and follows it; x, y, z and radius are then not needed). On a zone that is there already, a `kinds`, `pvp` or `base` the request leaves out keeps what the zone had (`null` clears it), so a client that sends only the older fields (the Kiln Launcher's Zones page, the map's radius edit) never turns a safe zone into a plain one or a base's zone into a sphere. `zones_list` shows `kinds`, `pvp`, `base`, `baseFound`, `shape` (sphere or box), `min`, `max` |
+| `bases_list` | `{}` → `[{id, present, key, altars: [{entity, id}], min, max, name, team, players[], founder, protect: {on, build, kinds[], transfer, altar, allowAdmins}, zone: {id, active}, storage, stations}]` (`key`: the altar id the record is kept by; records whose base is not there now are listed with `present: false`) |
+| `bases_set` | `{altar, team? (null clears), players?[], founder? ("" clears), protect?: {on?, build?, kinds?[], transfer?, altar?, allowAdmins?}}` → as `bases_list`; a missing key keeps what the base had |
+| `objects_list` | `{}` → `[{id, template, templateName, pos, entity, protection, deny[], team, players[], slots, label, allowAdmins, missingSince}]` |
+| `objects_protect` | `{id?, entity \| template + x, y, z, deny?: [interact, loot, transfer, break, altar, craft], team? \| players?[], slots?[], label?, allowAdmins?}` → the list |
+| `objects_remove` | `{id}` → the list |
+| `chest_label` (async) | `{entity, label}` → `{entity, label}`: the game's own rename (`Items.SetContainerName`: replicated, saved, shown in the game's Rename screen); `""` clears |
+
+- **Files.** `kiln/data/kiln-admin/teams.json`, `bases.json`, `objects.json`: `{"format": 1, "<kind>": [...]}`;
+  `pvp.json`: `{"format": 1, "pvp": {mode, playersMayCreateTeams}}`; `zones.json` keeps its older array form (new fields
+  are added only when set, so an older Kiln.Admin still reads it). An older `zones.json` loads whole: the deny spellings
+  Kiln.Admin took before (any case, `All`, a number, `"Build, Loot"`) are read as the names they meant (`All` and numbers:
+  the seven actions of then, never `transfer` or `altar`), and `zones_add` takes only the names. A zone that cannot be
+  read is skipped after the file as it was is copied aside (`zones.json.unreadable-<UTC time>`; a file that is not JSON is
+  moved aside), so the next change loses nothing. Written atomically at every change; each change logs
+  one `kiln-admin:` line; an unreadable file is moved aside as for the creature files. Names are 1 to 48 characters; at
+  most 32 teams of 64 members, 256 protected objects, 256 bases with an owner or protection.
+- **Teams.** A player (SteamID64) is in one team at most: `teams_set` refuses a member of another team, `teams_member
+  add` moves them. When a team's last leader leaves, its longest member leads; a team that had no leader (run from the
+  page) gets none. A team a player made with `/team create` goes when its last member leaves; a team made on the page stays. A removed team's bases and locks lose their
+  owner (admins only).
+- **PvP.** Off by default: nothing reaches Kiln.PlayerHostility. Every 10 steps (and at once after a change) Kiln.Admin
+  gives each player in game a hostility group: their team's (1 to 64), or one of their own (1000 + entity) without a
+  team, or none inside a safe zone, without a position, or (mode `arenas`) outside every arena zone. Every pair of groups
+  in use is hostile; a team with friendly fire is hostile to itself. Only differences are sent, and mode off withdraws
+  everything. What it covers is Kiln.PlayerHostility's v1: weapon, projectile and direct spell hits (not area spells or
+  summons).
+- **`/team` chat commands** (Kiln level Everyone, nodes `kiln-admin.command.team.*`; answers are private lines):
+  `/team`, `/team create <name>` (when `playersMayCreateTeams`), `/team invite <player>`, `/team join <team>`, `/team
+  decline <team>`, `/team leave`, `/team remove <player>`, `/team lead <player>`, `/team list`. Invites, remove and lead
+  are for leaders; an invite lasts 5 minutes and is told to the invited player. Player names are not unique: a name two
+  online players share (any case) is refused for an invite, and a name two members share for remove and lead, with "ask
+  for their SteamID64" (nobody's SteamID64 is shown to another player). `/team` only: lines starting with
+  `!team` are not taken (owner, 2026-11-29; `TeamRules.AcceptBangTeam` is the one switch).
+- **Protected bases.** Off until an admin turns protection on for a base (owner, 2026-11-29). A base's record is kept by
+  one of its Flame Altars' own ids (`BaseAltar.Id`, saved with the altar; a base's id changes when an overlapping altar
+  comes or goes). Protection is a Kiln.Gameplay box zone on the base's box, refusing strangers (not the team's members
+  now, not the listed players, not admins unless `allowAdmins` is off): building, dismantling and digging when `build`;
+  opening and looting the private `kinds` (default doors, stations, Flame Altars, chests, beds); moving items into or out
+  of private chests when `transfer`; the Flame Altar's actions when `altar`; crafting when stations or chests are private
+  (a craft takes from the base's storage without any move). The zone follows the base (`BasesChangedEvent`, and a check
+  every 125 steps, since the first rebuild after a start posts nothing), changes with the team, and goes with the base
+  or when protection is turned off; the record stays. A locked chest in a base whose stations are open still feeds
+  their crafts.
+- **Founders.** When a new Flame Altar appears, the prop placement (`BuildEvent`) nearest it, within 4 m and the last
+  minute, names its founder: the altar's own placement (earliest on a tie), not a prop someone sets beside it before the
+  bases are read again. A founder is shown and kept, and grants nothing: owners and protection are what `bases_set` says. Altars there before the server started have none unless an admin sets
+  one (`bases_set founder`).
+- **Base zones.** A `zones_add` zone with `base` covers that base's box and moves with it; its `pos` and `radius` (and so
+  a raid aimed at it) are the box's centre and half the diagonal of its floor, kept current. A base that is not there
+  keeps the box it had (`baseFound: false`).
+- **Protected objects and rebinding.** A lock is a Kiln.Gameplay object protection on one entity, refused natively
+  before any zone. It is kept by template and position: after a restart (a prop comes back with a new entity id) the
+  entity of that template within 0.5 m of where it stood is protected again, at load and every 125 steps while unbound
+  (the world may load after Kiln.Admin). When its entity leaves the level (destroyed, picked up, the world ending) the
+  protection is dropped at once, as the entity id may soon be another's (`missingSince`), and it comes back if that
+  template stands at that spot again. The save does not tell two props of one template apart, so whatever prop of that
+  template stands there then is locked: by design after a restart. For that reason a pick-up (`BuildEvent` PickUpProp,
+  done, by whoever the lock lets) ends the lock: the record goes, logged, so a chest someone else puts on the spot later
+  is not locked for the old owners. A prop destroyed another way leaves the lock waiting at its spot until an admin
+  removes it. `objects_protect` by template and position takes the nearest such entity within
+  2 m. A team's lock allows its members as they are now.
+- **Kilnwarden's policy** (lane B6, KapPolicy): views (`teams_list`, `pvp_get`, `bases_list`, `objects_list`) Moderator,
+  writes Admin; `pvp_set`, `bases_set`, `objects_protect` and `objects_remove` sensitive (`objects_remove` lowers a
+  protection). `PROTECT_SENSITIVE_OPS` in `protect-admin.ts` lists them.
+- **Kinds** are Kiln.Gameplay's (`Gameplay.KindOf`, docs/kiln/services/gameplay.md): a zone's `kinds` limit only its
+  interact, loot and transfer denies.
+
+- **Lab switch.** `kiln/data/kiln-admin/config.json` `"teams": {"labAccounts": true}` (off by default): a player with no
+  SteamID64 (a lab bot) is keyed by their account id for teams, PvP and `/team`. Only the file sets it, read at load,
+  logged as a warning. Zones and locks still allow by SteamID64, so such a player is never an allowed owner there.
+- **Lab results** (mods/tests/teams-test, lab 26430253, two lab bots, run 3: 32 of 33 in the first session). `/team`,
+  `create` (refused, then allowed by the switch), `invite`, `join`, `list`, `lead`, `leave` answered as above; leaders'
+  rights refused for non-leaders. PvP everywhere: one team was one group with no pair, its sword hits on the teammate 0;
+  with friendly fire 8 hits; after `/team leave` a group of its own and 6 hits; in a safe zone group 0 and 0 hits; arena
+  mode: inside the arena 6 hits, outside it group 0; off withdrew every group and pair. A spawned
+  `Home_Base_FlameAltar` made a base: `bases_set` put a box zone on it; `zones_add` with `base` made a box zone. A lock
+  (admins refused) refused a bot's move out of a chest; with admins allowed the move went through. Not shown: the
+  invite's private line (the lab's told inbox keeps one line per step; Kiln.Admin now logs "told"); a lock found again
+  after a restart (a mod's spawned props are not in the game's save, so the lock stayed unbound, as it should); a zone
+  following a base that grows (one altar only); a founder (no building input).
 
 ## 9. Remote servers: the SSH tunnel recipe
 The launcher never stores SSH keys or passwords: it uses the user's ssh config and agent, non-interactively.
@@ -498,3 +687,27 @@ ops and topics a user may have.
 - **Restart:** the op `server_restart` (section 11, Kiln.Admin stops the server it runs in) is a `req` like any other.
   The launcher's own restart of a server it manages is a launcher command, never a KAP op, and a web page cannot reach
   it.
+
+## 13. Server stats, the combat tally and the players' session fields (0.2.0-dev.31.33)
+Additions for Kilnwarden's admin deck-out, all within kap/1 (new ops, a new topic, new optional fields). They are
+Kilnwarden's: the Kiln Launcher's own admin pages do not list or show them (owner, 2026-11-29;
+`launcher/src/admin/catalog.ts` has the gate). Typed calls: `launcher/src/admin/api/stats-admin.ts`; the code is in
+`mods/Kiln.Admin/Ops.Stats.cs`, `Ops.Tally.cs` and `Ops.Players.cs`.
+
+| Op | Arguments | Result |
+|---|---|---|
+| `server_stats` | - | `{startedAt, uptimeSeconds, kilnVersion, apiVersion, gameBuild, slots, players, entities, saveBytes, worldFile, lastSaved, autosaveSeconds, saveState}`: `startedAt` and `lastSaved` are ISO 8601 UTC; `uptimeSeconds` since the process started; `apiVersion` the mod API this Kiln serves; `gameBuild` Steam's build id of the game (from the server's `appmanifest_2278520.acf`, beside `common/` or inside the install folder; null when there is none, as in a container); `slots` from `enshrouded_server.json` `slotCount` (else the game's slot count); `players` in game; `entities` `World.EntityCount`; `saveBytes` and `worldFile` (the file's name, no folder) of the world file; `autosaveSeconds` and `saveState` from Kiln.Saves. Every part but the versions and `players` is null when the server cannot read it. The frame and tick times, CPU, memory and GC are the `metrics` topic's |
+| `combat_tally` | reset? (true) | `[{steamId, name, dealtCreatures, dealtPlayers, taken, kills, playerKills, deaths, since}]`, most damage dealt first. With `reset: true` the table is emptied, counting begins at that moment (`since`, unix seconds) and the empty table is the answer; `kiln.log` says who asked (`by`, else the KAP client's name) |
+| `players` (extended) | - | each player also has `userGroupId` (the server user group's id) and `rights` (what that group gives: `kickBan`, `accessInventories`, `editBase`, `editWorld`, `extendBase`; `ReceiveExp` is in every group and not listed), both left out when only the game log is read (it has neither), and `rights` alone left out when the group's rights are unknown, `team` ({id, name, color, leader}) when Kiln.Admin's teams have the player in one, and `powers` ({god, stamina, mana, noFall, aura}, only the switches that are on) when they have any |
+
+- **The tally** counts what kiln.combat sees, observe only (nothing is held, cancelled or changed): `EntityDamagedEvent`
+  gives damage dealt to creatures (a player attacker, a target that is not a player) and to players, and damage taken
+  (a player target, whoever hit); healing, hits that took nothing, and a player's damage to themselves are not counted,
+  and a blow past the health left counts what was left. `EntityDeathEvent` gives deaths (a player victim), kills (the
+  killing blow's root attacker was a player and the victim not) and player kills (the victim a player; never a suicide).
+  A player is a row from their first hit or death; at most 1000 rows. `kills` is the killing blows.
+- **Keeping it:** in memory, written every 5 minutes (when it changed) and at unload to `kiln/data/kiln-admin/tally.json`
+  (`{format: 1, since, rows}`; atomic, never on the tick thread), read at the next start; a file that is not a tally is
+  left alone and a new one starts, with a warning in `kiln.log`.
+- **Topic `tally`** (listed in `ready.topics`; one of the data topics op modules push, see `TcpAdmin.DataTopics`): `{at (unix ms), since (unix s), rows: [...]}` with the op's rows, at most every 2 s and only
+  when the table changed since the last push, to its subscribers only. Nothing is built while nobody is subscribed.

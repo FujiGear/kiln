@@ -28,7 +28,7 @@ export async function kapServer(page: Page, setup: (world: MockWorld) => void = 
     let timer: ReturnType<typeof setInterval> | null = null;
     const push = () => send({ t: "push", topic: "state", seq: ++seq, data: world.state() as unknown as Frame });
     send({ t: "hello", proto: "kap/1", kiln: world.kiln, admin: "0.2.0", server: FIXTURE.server as unknown as Frame });
-    send({ t: "ready", session: "k1", ops: world.ops, topics: ["state", "log"], limits: FIXTURE.limits as unknown as Frame });
+    send({ t: "ready", session: "k1", ops: world.ops, topics: ["state", "log", ...world.topics], limits: FIXTURE.limits as unknown as Frame });
     ws.onMessage((m) => {
       const f = JSON.parse(String(m)) as Frame;
       frames.push(f);
@@ -37,6 +37,9 @@ export async function kapServer(page: Page, setup: (world: MockWorld) => void = 
         if (!world.ops.includes(op)) return send({ t: "res", id: f.id, ok: false, op, error: `unknown op ${op}`, code: "unknown_op" });
         try {
           send({ t: "res", id: f.id, ok: true, op, ms: 1, data: world.run(op, { ...(f.args as object), op }) as unknown as Frame });
+          // a reset of the tally: the server pushes the new table to its subscribers (Kiln.Admin: within 2 s)
+          if (op === "combat_tally" && (f.args as { reset?: unknown } | undefined)?.reset === true)
+            send({ t: "push", topic: "tally", seq: 2, data: (world as unknown as { tallyTopic(): unknown }).tallyTopic() as Frame });
         } catch (e) {
           send({ t: "res", id: f.id, ok: false, op, ms: 0, error: e instanceof Error ? e.message : String(e), code: e instanceof OpError ? "op_failed" : "internal" });
         }
@@ -46,6 +49,8 @@ export async function kapServer(page: Page, setup: (world: MockWorld) => void = 
           push();
           timer = setInterval(() => { world.tick(); push(); }, 1000);
         }
+        // the mock's data topics (tally): the current table at once; the page's own ops follow it
+        if (f.topic === "tally") send({ t: "push", topic: "tally", seq: 1, data: (world as unknown as { tallyTopic(): unknown }).tallyTopic() as Frame });
       } else if (f.t === "unsub") send({ t: "res", id: f.id, ok: true, op: "unsub" });
       else if (f.t === "ping") send({ t: "pong", id: f.id, ts: f.ts });
     });

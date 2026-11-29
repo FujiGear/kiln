@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Unit tests of Kiln.Admin's own parts (mods/Kiln.Admin, internals visible): the file bridge's I/O thread (no disk
        access on the tick thread), the metrics topic, the one-time login mint, the restart countdown and its exit,
-       command sources with a level cap. KAP itself is spoken over a real loopback socket. The protocol against a lab
+       command sources with a level cap, the per-player powers (god mode ends with the player). KAP itself is spoken over a real loopback socket. The protocol against a lab
        server: tools/nettest/kaptest.py. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
@@ -22,9 +22,16 @@
     <ProjectReference Include="../../services/Kiln.Saves/Kiln.Saves.csproj" />
     <!-- altars_list (AltarsTests): the zones and sizes it reads are Kiln.Build's records -->
     <ProjectReference Include="../../services/Kiln.Build/Kiln.Build.csproj" />
-    <ProjectReference Include="../../../mods/Kiln.Admin/Kiln.Admin.csproj" />
-    <!-- GodReleaseTests: Kiln.Admin loaded in a KilnHarness (fake players, fake kiln.combat), driven over KAP -->
+    <!-- lane B4's rules use these services' types (zones, object protections, bases, hostility) with fakes for the calls -->
+    <ProjectReference Include="../../services/Kiln.Gameplay/Kiln.Gameplay.csproj" />
+    <ProjectReference Include="../../services/Kiln.Blocks/Kiln.Blocks.csproj" />
     <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
+    <ProjectReference Include="../../../mods/Kiln.Admin/Kiln.Admin.csproj" />
+    <!-- GodReleaseTests, PowersTests: Kiln.Admin loaded in a KilnHarness (fake players, fake kiln.combat), driven over KAP -->
+    <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
+    <ProjectReference Include="../../services/Kiln.Rules/Kiln.Rules.csproj" />
+    <!-- ItemEditsTests: the registry schema Kiln.Admin checks edits against -->
+    <ProjectReference Include="../../services/Kiln.Registry/Kiln.Registry.csproj" />
     <ProjectReference Include="../../Kiln.TestKit/Kiln.TestKit.csproj" />
   </ItemGroup>
 </Project>

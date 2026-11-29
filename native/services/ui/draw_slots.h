@@ -12,6 +12,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "kiln_api.h"
+#include "password_fields.h"
 #include "services/kiln_ui.h"
 #include "services/kiln_ui_blocks.h"
 #include "slider.h"

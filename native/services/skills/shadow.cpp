@@ -29,6 +29,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "cost_ledger.h"
 #include "kiln_hook.hpp"
 #include "player_scan.h"
 #include "services/kiln_client.h"
@@ -129,6 +130,51 @@ uint64_t g_seq = 0;
 thread_local uint64_t t_scope_key = 0;    // shadow_scope: this thread's scratch copies are this player's
 thread_local bool t_native_only = false;  // inside the game's join check
 
+// ---- skill unlock cost (PlayerRules.SkillCost; cost_ledger.h) ----
+// Per player: the factor Kiln.Rules gives (1 = the game's price) and the record of what each level taken under it was
+// paid. Lock-free snapshots like the levels; writers take g_mu.
+struct CostEntry {
+    float factor = 1.0f;
+    cost::Ledger ledger;
+};
+struct CostSnap {
+    std::unordered_map<uint64_t, CostEntry> m;
+};
+using NativeNodeFn = bool (*)(uint32_t id, void* tree, NativeNode* out);
+NativeNodeFn g_native_node = nullptr;     // skills.cpp: price and levels of a node of the game's tree (SEH-guarded)
+std::atomic<bool> g_cost_any{false};      // a factor or a record exists (one load on the vanilla path)
+// The game's join check waits for a player's record (login_waits): Kiln.Rules turns it on (cost_wait), and so does any
+// factor or saved record given. Keys whose record was given since their player joined; join checks waiting, by list.
+std::atomic<bool> g_cost_wait{false};
+std::mutex g_wait_mu;
+std::unordered_set<uint64_t> g_given;
+std::unordered_set<uint64_t> g_recorded;            // the players' records' entities (pre_server): joined players
+std::unordered_map<uintptr_t, uint64_t> g_waiting;  // UnlockedSkillNodes address -> since (GetTickCount64)
+constexpr uint64_t kWaitMs = 10000;                 // a joined player's record (Kiln.Rules gives it a step or two after)
+constexpr uint64_t kUnmappedMs = 1000;              // a list no player is mapped to yet (the next Pre maps it)
+std::atomic<uint64_t> g_cost_seq{0};      // every change of a record
+std::atomic<float> g_client_factor{1.0f}; // a game client's own player, as the server said (rules channel)
+std::atomic<int32_t> g_client_fixed{0};   // the server's count of that player's record
+// The game's unlock handler asks Reachable (the link check), then PointsSpent + the node's price <= total (the cost
+// check), then NodeSet, on one thread: Reachable notes the node and its discount, PointsSpent takes the discount off,
+// NodeSet records the level as paid. docs/re/progression.md section 3; S 0xbbc60.
+struct PendingUnlock {
+    bool on = false;
+    uint64_t key = 0;
+    uint32_t node = 0;
+    uint16_t discount = 0;
+    bool counted = false;  // the cost check's PointsSpent took it off (once: a later sum on this thread is not the check)
+};
+thread_local PendingUnlock t_pending;
+thread_local bool t_kiln_query = false;  // Kiln's own call of the game's functions (t_is_unlocked, t_spent) runs
+struct GivenBack {  // an unlearn's discount, kept for the game's undo (it sets the level again when the respec items lack)
+    bool on = false;
+    uint64_t key = 0;
+    uint32_t node = 0;
+    uint16_t discount = 0;
+};
+thread_local GivenBack t_given_back;
+
 uint64_t key_of(uint32_t world, KilnEntity e) { return (static_cast<uint64_t>(world) << 32) | e; }
 
 uint64_t owner_of(const void* addr) {
@@ -147,6 +193,45 @@ uint8_t level_of(uint64_t key, uint32_t id) {
     if (it == s->m.end()) return 0;
     auto j = it->second.find(id);
     return j == it->second.end() ? 0 : j->second;
+}
+
+std::atomic<uint64_t> g_client_key{0};
+Pub<CostSnap> g_cost;
+
+const CostEntry* cost_of(uint64_t key) {
+    if (!key) return nullptr;
+    const CostSnap* s = g_cost.get();
+    if (!s) return nullptr;
+    auto it = s->m.find(key);
+    return it == s->m.end() ? nullptr : &it->second;
+}
+
+// A game client's own player in its client world: the server's factor and count (the rules channel) stand in for a
+// record this game doesn't keep. Never a server-world key: a hosting game's own player has the server world's id (one
+// table entry), whose record and factor are the authoritative ones (review 31.33: the host's record was cleared by
+// cost_client and counted twice).
+bool client_side(uint64_t key) {
+    return key && (key >> 32) != KILN_WORLD_SERVER && key == g_client_key.load(std::memory_order_relaxed);
+}
+
+float factor_of(uint64_t key, const CostEntry* e) {
+    if (client_side(key)) return g_client_factor.load(std::memory_order_relaxed);
+    return e ? e->factor : 1.0f;
+}
+
+// Changes one player's cost entry (caller holds g_mu). f(entry&) returns whether anything changed.
+template <class F>
+bool cost_edit_locked(uint64_t key, F&& f) {
+    const CostSnap* cur = g_cost.get();
+    auto next = std::make_unique<CostSnap>(cur ? *cur : CostSnap{});
+    CostEntry& e = next->m[key];
+    if (!f(e)) return false;
+    if (!(e.factor < 1.0f) && e.ledger.empty()) next->m.erase(key);
+    const bool any = !next->m.empty() || g_client_factor.load() < 1.0f || g_client_fixed.load() != 0;
+    g_cost.publish(std::move(next));
+    g_cost_any.store(any);
+    g_cost_seq.fetch_add(1);
+    return true;
 }
 
 void record_locked(uint64_t key, uint32_t node, uint8_t old_level, uint8_t new_level, uint8_t reason) {
@@ -242,7 +327,64 @@ bool unlocked_any(uint32_t id, const uint8_t* ui, void* tree, const NodesSnap* n
     return h_is.call<bool>(id, ui, tree);  // the game's own bit test (a native node: index < 256)
 }
 
+bool reach_game(uint32_t id, const uint8_t* ui, void* tree);
+
+// The node's price: a shadow node's from the table, a game node's from the tree (0 when it cannot be read).
+uint16_t price_of(uint32_t id, void* tree) {
+    if (const NodesSnap* ns = g_nodes.get(); ns) {
+        auto it = ns->m.find(id);
+        if (it != ns->m.end()) return it->second.cost;
+    }
+    NativeNode n{};
+    return g_native_node && g_native_node(id, tree, &n) ? n.cost : 0;
+}
+
+// A game node's level as PointsSpent sees it (S 0x9222f0): 0 not taken, 1 a node without levels, else the level byte at
+// its levelIndex >> 5. -1: it can't be told (the record then counts all its rows, as before).
+int ui_level(uint32_t id, const uint8_t* masks, const uint8_t* levels, void* tree) {
+    if (!h_is.call<bool>(id, masks, tree)) return 0;
+    NativeNode n{};
+    if (!g_native_node || !g_native_node(id, tree, &n)) return -1;
+    if (!n.max) return 1;
+    if (!levels || n.level_index >= 100) return -1;
+    return levels[n.level_index] >> 5;  // the game's own pointer of this very call
+}
+
+// A game node's level in an UnlockedSkillNodes list (ids at +4, level bytes at +0x804, the level in the top 3 bits;
+// SkillNodeSet S 0x91fe90 writes a node without levels as level 1 and takes its id out on an unlearn). 0: not there,
+// -1: unreadable.
+int list_level(uint32_t id, const uint8_t* unlocked) {
+    __try {
+        for (int i = 0; i < 256; ++i) {
+            uint32_t v;
+            std::memcpy(&v, unlocked + 4 + i * 4, 4);
+            if (v == id) return unlocked[0x804 + i] >> 5;
+        }
+        return 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
 bool hk_reach(uint32_t id, const uint8_t* ui, void* tree) {
+    // an unlearn's discount waits for the game's undo inside that same unlearn (no Reachable in it, S 0xbbab0): a new
+    // unlock through the game's handler starts here, so a discount given back earlier can never ride on it
+    t_given_back.on = false;
+    const bool r = reach_game(id, ui, tree);
+    if (!g_cost_any.load(std::memory_order_relaxed)) return r;
+    t_pending.on = false;
+    // only the game's own unlock handler (Reachable's one call site): never Kiln's queries (t_is_unlocked) or its scoped
+    // sums on scratch copies (kiln.progression), which pay the game's price and must not reach the record
+    if (!r || t_scope_key || t_kiln_query) return r;
+    const uint64_t key = owner_of(ui);
+    const CostEntry* e = cost_of(key);
+    const float f = factor_of(key, e);
+    if (!(f < 1.0f) && !(e && e->ledger.has(id))) return r;  // the game's price and no record of this node
+    t_pending = PendingUnlock{true, key, id, cost::discount(price_of(id, tree), f), false};
+    return r;
+}
+
+bool reach_game(uint32_t id, const uint8_t* ui, void* tree) {
     if (g_any.load(std::memory_order_relaxed)) {
         const NodesSnap* ns = g_nodes.get();
         auto it = ns ? ns->m.find(id) : decltype(ns->m.end()){};
@@ -260,7 +402,47 @@ bool hk_reach(uint32_t id, const uint8_t* ui, void* tree) {
     return h_reach.call<bool>(id, ui, tree);
 }
 
+bool set_game(uint32_t id, uint8_t* unlocked, bool unlock, void* tree);
+
 bool hk_set(uint32_t id, uint8_t* unlocked, bool unlock, void* tree) {
+    // what this thread noted is for this NodeSet only, whatever happens to it
+    const PendingUnlock p = t_pending;
+    const GivenBack g = t_given_back;
+    t_pending.on = false;
+    t_given_back.on = false;
+    const bool ok = set_game(id, unlocked, unlock, tree);
+    if (!ok || !g_cost_any.load(std::memory_order_relaxed) || t_scope_key) return ok;  // a scoped scratch copy: no record
+    const uint64_t key = owner_of(unlocked);
+    if (!key) return ok;
+    // the node's level now: the record's rows follow it (a row per level), so rows left by a reset or an unlearn the
+    // hooks never saw (another world, a solo game) are replaced, never added to
+    const NodesSnap* ns = g_nodes.get();
+    const int level = ns && ns->m.count(id) ? level_of(key, id) : list_level(id, unlocked);
+    std::lock_guard lock(g_mu);
+    if (unlock) {
+        uint16_t d = 0;
+        bool noted = false;
+        if (p.on && p.key == key && p.node == id) d = p.discount, noted = true;        // the unlock the cost check let through
+        else if (g.on && g.key == key && g.node == id) d = g.discount, noted = true;   // the game undoing an unlearn
+        cost_edit_locked(key, [&](CostEntry& e) {
+            // Kiln's own NodeSet (no Reachable before it) pays the game's price: kept as 0 for a node in the record only
+            if (!noted && !e.ledger.has(id)) return false;
+            e.ledger.taken(id, d, level);
+            return true;
+        });
+    } else {
+        uint16_t d = 0;
+        if (cost_edit_locked(key, [&](CostEntry& e) {
+                if (!e.ledger.has(id)) return false;
+                d = e.ledger.given_back(id, level);
+                return true;
+            }))
+            t_given_back = GivenBack{true, key, id, d};
+    }
+    return ok;
+}
+
+bool set_game(uint32_t id, uint8_t* unlocked, bool unlock, void* tree) {
     if (g_any.load(std::memory_order_relaxed)) {
         const NodesSnap* ns = g_nodes.get();
         auto it = ns ? ns->m.find(id) : decltype(ns->m.end()){};
@@ -295,7 +477,36 @@ bool hk_set(uint32_t id, uint8_t* unlocked, bool unlock, void* tree) {
     return h_set.call<bool>(id, unlocked, unlock, tree);
 }
 
+int32_t spent_game(const uint8_t* masks, const uint8_t* levels, void* tree);
+
+// The record's discounts of the levels a player has taken now (masks and levels: their PlayerSkillsUi); inside the
+// game's join check, game nodes only (it judges the native tree).
+int64_t counted_for(uint64_t key, const CostEntry* e, const uint8_t* masks, const uint8_t* levels, void* tree) {
+    if (!e) return 0;
+    const NodesSnap* ns = g_nodes.get();
+    return e->ledger.counted([&](uint32_t id) -> int64_t {
+        if (ns && ns->m.count(id)) return t_native_only ? -1 : level_of(key, id);
+        const int l = ui_level(id, masks, levels, tree);
+        return l < 0 ? 255 : l;
+    });
+}
+
 int32_t hk_spent(const uint8_t* masks, const uint8_t* levels, void* tree) {
+    const int32_t r = spent_game(masks, levels, tree);
+    if (!g_cost_any.load(std::memory_order_relaxed)) return r;
+    const uint64_t key = owner_of(masks);
+    if (!key) return r;
+    const int64_t counted = counted_for(key, cost_of(key), masks, levels, tree);
+    const int64_t fixed = client_side(key) && !t_native_only ? g_client_fixed.load(std::memory_order_relaxed) : 0;
+    int64_t pending = 0;
+    if (t_pending.on && !t_pending.counted && t_pending.key == key && !t_native_only && !t_kiln_query && !t_scope_key) {
+        pending = t_pending.discount;
+        t_pending.counted = true;
+    }
+    return cost::spent(r, counted, fixed, pending);
+}
+
+int32_t spent_game(const uint8_t* masks, const uint8_t* levels, void* tree) {
     int32_t r = h_spent.call<int32_t>(masks, levels, tree);
     if (!g_any.load(std::memory_order_relaxed)) return r;
     if (t_native_only) return r;
@@ -327,7 +538,31 @@ bool copy_list(uint8_t* iter, uint8_t* out, uint8_t** unlocked) {
     }
 }
 
+void reset_game(uint8_t* iter, char paid);
+
 void hk_reset(uint8_t* iter, char paid) {
+    // a pending unlock's discount belongs to the unlock's cost check only, never to a respec's price
+    t_pending.on = false;
+    if (!g_cost_any.load(std::memory_order_relaxed)) return reset_game(iter, paid);
+    alignas(8) uint8_t before[0x500], after[0x500];
+    uint8_t* u = nullptr;
+    const bool have = copy_list(iter, before, &u);
+    reset_game(iter, paid);
+    uint8_t* u2 = nullptr;
+    if (!have || !copy_list(iter, after, &u2) || u2 != u) return;
+    if (std::memcmp(before, after, sizeof before) == 0) return;  // refused (a paid respec without the items): nothing reset
+    const uint64_t key = owner_of(u);
+    if (!key) return;
+    // a respec, or the join check's free reset: nothing is taken any more, so nothing was paid either
+    std::lock_guard lock(g_mu);
+    cost_edit_locked(key, [](CostEntry& e) {
+        if (e.ledger.empty()) return false;
+        e.ledger.clear();
+        return true;
+    });
+}
+
+void reset_game(uint8_t* iter, char paid) {
     if (!g_any.load(std::memory_order_relaxed)) return h_reset.call<void>(iter, paid);
     alignas(8) uint8_t before[0x500], after[0x500];
     uint8_t* u = nullptr;
@@ -386,7 +621,6 @@ bool write_records(uintptr_t play, const uint32_t* order, size_t count, uint64_t
     }
 }
 
-std::atomic<uint64_t> g_client_key{0};
 std::atomic<bool> g_ui_fault{false};
 
 void hk_ui(void* ctx) {
@@ -469,7 +703,10 @@ void ready() {
 
 uint32_t level() { return g_level.load(); }
 std::string why_off() { return g_why; }
-void native_costs_only(bool on) { t_native_only = on; }
+void native_costs_only(bool on) {
+    t_native_only = on;
+    t_pending.on = false;  // the join check is no unlock
+}
 
 void set_tree(const std::vector<ShadowNode>& nodes) {
     auto ns = std::make_unique<NodesSnap>();
@@ -519,10 +756,16 @@ struct WorldOps {
 void pre_server() {
     if (!g_level || !W) return;
     WorldOps ops;
-    std::vector<KilnEntity> players;
+    std::vector<KilnEntity> players, recorded;
     {
         std::lock_guard scan(g_scan_mu);
         players = g_scan.step(ops);
+        if (g_cost_wait.load(std::memory_order_relaxed)) recorded = g_scan.recorded();
+    }
+    if (g_cost_wait.load(std::memory_order_relaxed)) {
+        std::lock_guard wait(g_wait_mu);
+        g_recorded.clear();
+        for (KilnEntity e : recorded) g_recorded.insert(key_of(KILN_WORLD_SERVER, e));
     }
     std::vector<std::pair<uintptr_t, uint64_t>> addrs;
     for (KilnEntity e : players) {
@@ -546,6 +789,48 @@ void server_world_stopping() {
              static_cast<unsigned long long>(g_scan.walks()), static_cast<unsigned long long>(g_scan.steps()),
              static_cast<unsigned long long>(g_scan.record_steps()));
     g_scan.reset();
+    // the next world's players are other entities: each join check waits for its own record again
+    std::lock_guard wait(g_wait_mu);
+    g_given.clear();
+    g_recorded.clear();
+    g_waiting.clear();
+}
+
+bool login_waits(const void* unlocked) {
+    // without the shadow hooks there is no record to wait for (cost_paid_set answers UNAVAILABLE)
+    if (!g_cost_wait.load(std::memory_order_relaxed) || !g_level.load(std::memory_order_relaxed) || !unlocked) return false;
+    constexpr uint64_t kGaveUp = ~0ull;
+    const uint64_t key = owner_of(unlocked);
+    const auto a = reinterpret_cast<uintptr_t>(unlocked);
+    const uint64_t now = GetTickCount64();
+    std::lock_guard lock(g_wait_mu);
+    auto it = g_waiting.find(a);
+    if (key && g_given.count(key)) {
+        if (it != g_waiting.end()) {
+            if (it->second != kGaveUp)
+                logf(KILN_LOG_INFO, "skill cost: the game's join check of entity %u waited %llu ms for the player's paid record (Kiln.Rules)",
+                     static_cast<unsigned>(key & 0xffffffffu), static_cast<unsigned long long>(now - it->second));
+            g_waiting.erase(it);
+        }
+        return false;
+    }
+    if (it != g_waiting.end() && it->second == kGaveUp) return false;  // waited once already: the game's own way from now on
+    // only a joined player gets a record: a player-template entity (a lab's or a mod's 1_Player, no player record) is
+    // judged at once, as before; a list not mapped to anyone yet waits for the next Pre to say whose it is
+    if (key && !g_recorded.count(key)) {
+        if (it != g_waiting.end()) g_waiting.erase(it);
+        return false;
+    }
+    if (it == g_waiting.end()) {
+        if (g_waiting.size() >= 64) g_waiting.clear();  // lists that never came back (a player who left while waiting)
+        it = g_waiting.emplace(a, now).first;
+    }
+    if (now - it->second < (key ? kWaitMs : kUnmappedMs)) return true;
+    it->second = kGaveUp;  // a check that keeps saying "not ready" by itself (its knowledge) is not held again
+    logf(KILN_LOG_WARN, "skill cost: the game's join check of %s waited %llu s for the player's paid record (Kiln.Rules) and now "
+         "judges the tree without it: levels taken under a skill cost rule count at the game's price there",
+         key ? "a player" : "a player not mapped yet", static_cast<unsigned long long>(kWaitMs / 1000));
+    return false;
 }
 
 namespace {
@@ -741,8 +1026,115 @@ KilnResult t_spent(KilnEntity e, int32_t* out) {
     const auto* ui = static_cast<const uint8_t*>(W->component(e, H_UI, &sz));
     if (!tree || !ui || sz != 136) return KILN_ERR_NOT_FOUND;
     pre_server();  // the address map of this very step
-    return call_spent(ui, tree, out) ? KILN_OK : KILN_ERR_INTERNAL;
+    t_pending.on = false;  // Kiln's own sum is no unlock's cost check
+    t_kiln_query = true;
+    const bool ok = call_spent(ui, tree, out);
+    t_kiln_query = false;
+    return ok ? KILN_OK : KILN_ERR_INTERNAL;
 }
+
+// ---- skill unlock cost ----
+void set_native_cost(bool (*fn)(uint32_t id, void* tree, NativeNode* out)) { g_native_node = fn; }
+
+KilnResult t_cost_wait(int32_t on) {
+    g_cost_wait.store(on != 0);  // login_waits also needs the shadow hooks (g_level)
+    return KILN_OK;
+}
+
+KilnResult t_cost_forget(uint32_t world, KilnEntity e) {
+    if (!e) return KILN_ERR_INVALID_ARGUMENT;
+    const uint64_t key = key_of(world, e);
+    {
+        std::lock_guard lock(g_mu);
+        cost_edit_locked(key, [](CostEntry& c) {
+            if (c.ledger.empty() && !(c.factor < 1.0f)) return false;
+            c.ledger.clear();
+            c.factor = 1.0f;
+            return true;
+        });
+    }
+    std::lock_guard wait(g_wait_mu);
+    g_given.erase(key);
+    return KILN_OK;
+}
+
+KilnResult t_cost_set(uint32_t world, KilnEntity e, float factor) {
+    if (!e || !std::isfinite(factor) || factor < 0.0f || factor > 1.0f) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_level) return KILN_ERR_UNAVAILABLE;
+    if (factor < 1.0f) g_cost_wait.store(true);  // records will exist: every later join check waits for its player's
+    std::lock_guard lock(g_mu);
+    cost_edit_locked(key_of(world, e), [&](CostEntry& c) {
+        if (c.factor == factor) return false;
+        c.factor = factor;
+        return true;
+    });
+    return KILN_OK;
+}
+
+KilnResult t_cost_paid(uint32_t world, KilnEntity e, KilnSkillsPaid* out, uint32_t cap, uint32_t* n) {
+    const CostEntry* c = cost_of(key_of(world, e));
+    const auto rows = c ? c->ledger.rows() : std::vector<std::pair<uint32_t, uint16_t>>{};
+    if (n) *n = static_cast<uint32_t>(rows.size());
+    for (uint32_t i = 0; i < rows.size() && i < cap && out; ++i) out[i] = KilnSkillsPaid{rows[i].first, rows[i].second, 0};
+    return out && rows.size() > cap ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
+}
+
+KilnResult t_cost_paid_set(uint32_t world, KilnEntity e, const KilnSkillsPaid* in, uint32_t n) {
+    if (!e || (n && !in) || n > 4096) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_level) return KILN_ERR_UNAVAILABLE;
+    std::vector<std::pair<uint32_t, uint16_t>> rows;
+    rows.reserve(n);
+    for (uint32_t i = 0; i < n; ++i) rows.emplace_back(in[i].node, in[i].discount);
+    if (n) g_cost_wait.store(true);
+    {
+        std::lock_guard lock(g_mu);
+        cost_edit_locked(key_of(world, e), [&](CostEntry& c) {
+            c.ledger.assign(rows.data(), rows.size());
+            return true;
+        });
+    }
+    // the player's record is in: their join check may judge the tree (login_waits)
+    std::lock_guard wait(g_wait_mu);
+    g_given.insert(key_of(world, e));
+    return KILN_OK;
+}
+
+KilnResult t_cost_discount(uint32_t world, KilnEntity e, int32_t* out) {
+    if (!out) return KILN_ERR_INVALID_ARGUMENT;
+    const uint64_t key = key_of(world, e);
+    const CostEntry* c = cost_of(key);
+    int64_t t = c ? c->ledger.total() : 0;
+    // on the server's tick: only what the player has taken now counts, as the server's own PointsSpent counts it (rows of
+    // levels they no longer have would make their screen promise points the server won't give)
+    if (c && world == KILN_WORLD_SERVER && W && g_api->on_tick_thread()) {
+        uint32_t sz = 0;
+        void* tree = server_tree();
+        const auto* ui = static_cast<const uint8_t*>(W->component(e, H_UI, &sz));
+        if (tree && ui && sz == 136) t = counted_for(key, c, ui, ui + 0x20, tree);
+    }
+    *out = t > INT32_MAX ? INT32_MAX : static_cast<int32_t>(t);
+    return KILN_OK;
+}
+
+KilnResult t_cost_client(float factor, int32_t discount) {
+    if (!std::isfinite(factor) || factor < 0.0f || factor > 1.0f || discount < 0) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_mu);
+    g_client_factor.store(factor);
+    g_client_fixed.store(discount);
+    // the server's count includes what this game predicted: its own record of the local player starts again (a client
+    // world's key only: a hosting game's own player is the server world's, whose record is the server's)
+    const uint64_t ck = g_client_key.load();
+    if (client_side(ck)) cost_edit_locked(ck, [](CostEntry& c) {
+        if (c.ledger.empty()) return false;
+        c.ledger.clear();
+        return true;
+    });
+    const CostSnap* s = g_cost.get();
+    g_cost_any.store((s && !s->m.empty()) || factor < 1.0f || discount != 0);
+    return KILN_OK;
+}
+
+uint64_t t_cost_seq() { return g_cost_seq.load(); }
 
 KilnResult t_is_unlocked(KilnEntity e, uint32_t node, int32_t* unlocked, int32_t* reachable) {
     if (!g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
@@ -753,7 +1145,10 @@ KilnResult t_is_unlocked(KilnEntity e, uint32_t node, int32_t* unlocked, int32_t
     if (!tree || !ui || sz != 136) return KILN_ERR_NOT_FOUND;
     pre_server();
     int32_t u = 0, r = 0;
-    if (!call_bool(a_is, node, ui, tree, &u) || !call_bool(a_reach, node, ui, tree, &r)) return KILN_ERR_INTERNAL;
+    t_kiln_query = true;  // Kiln's own Reachable: no pending unlock
+    const bool ok = call_bool(a_is, node, ui, tree, &u) && call_bool(a_reach, node, ui, tree, &r);
+    t_kiln_query = false;
+    if (!ok) return KILN_ERR_INTERNAL;
     if (unlocked) *unlocked = u;
     if (reachable) *reachable = r;
     return KILN_OK;

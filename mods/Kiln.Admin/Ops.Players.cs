@@ -5,7 +5,11 @@ namespace Kiln.Admin;
 
 internal static partial class Ops
 {
-    /// <summary>Same shape as the Lua mod: [{entity, pos{x,y,z}, ...}] plus name/steamId/admin/permissions.</summary>
+    /// <summary>Same shape as the Lua mod: [{entity, pos{x,y,z}, ...}] plus name/steamId/admin/permissions. Since
+    /// 0.2.0-dev.31.33 (lane B6) each player also has <c>userGroupId</c> and <c>rights[]</c> (the server user group's
+    /// rights by name, see <see cref="RightNames"/>; both absent when only the game log is read: it has neither),
+    /// <c>team</c> (Kiln.Admin's teams: <see cref="AddTeam"/>) and <c>powers</c> (the admin powers switched on for the
+    /// player: <see cref="AddPowers"/>).</summary>
     internal static JsonArray PlayerList()
     {
         var list = new JsonArray();
@@ -21,6 +25,9 @@ internal static partial class Ops
                 ["permissions"] = p.Permissions.ToString(),
             };
             if (p.Position is { } pos) o["pos"] = Pos(pos);
+            AddRights(p, Players.Source == PlayerSource.Records, o);
+            AddTeam(p, o);
+            AddPowers(p, o);
             HealthOf(p.Entity, o);
             CombatOf(p.Entity, o);
             // without kiln.combat: the replicated vitals (NetworkPlayerAttributes, one step old)
@@ -32,6 +39,58 @@ internal static partial class Ops
             list.Add(o);
         }
         return list;
+    }
+
+    /// <summary>The rights a user group can give, in the game's bit order, by the names the web pages show. ReceiveExp is not
+    /// here: the game gives it to every group (Kiln.Permissions masks it out too).</summary>
+    internal static readonly (PlayerPermissions Bit, string Name)[] RightNames =
+    [
+        (PlayerPermissions.KickBan, "kickBan"), (PlayerPermissions.AccessInventories, "accessInventories"),
+        (PlayerPermissions.EditBase, "editBase"), (PlayerPermissions.EditWorld, "editWorld"),
+        (PlayerPermissions.ExtendBase, "extendBase"),
+    ];
+
+    /// <summary>The rights of <paramref name="rights"/> by name.</summary>
+    internal static JsonArray RightsJson(PlayerPermissions rights) =>
+        new([.. RightNames.Where(r => (rights & r.Bit) != 0).Select(r => (JsonNode)r.Name)]);
+
+    /// <summary>Adds userGroupId and rights[] where the player's record has them (<paramref name="fromRecords"/>: not when the
+    /// game log is all that is read, it knows neither).</summary>
+    internal static void AddRights(Player p, bool fromRecords, JsonObject o)
+    {
+        if (!fromRecords) return;
+        o["userGroupId"] = p.UserGroupId;
+        if (p.PermissionsKnown) o["rights"] = RightsJson(p.Permissions);
+    }
+
+    /// <summary>A player's team as the players op lists it: <c>{id, name, color, leader}</c>.</summary>
+    internal static JsonObject TeamJson(Team team, ulong steamId) =>
+        new() { ["id"] = team.Id, ["name"] = team.Name, ["color"] = team.Color, ["leader"] = team.Leads(steamId) };
+
+    /// <summary>Adds <c>team</c> when Kiln.Admin's teams (Ops.Teams.cs) have the player in one.</summary>
+    private static void AddTeam(Player player, JsonObject o)
+    {
+        if (player.SteamId != 0 && Teams?.TeamOf(player.SteamId) is { } team) o["team"] = TeamJson(team, player.SteamId);
+    }
+
+    /// <summary>The admin powers that are on, as <c>{god, stamina, mana, noFall, aura}</c> with only those switches; null when
+    /// none is. <paramref name="godInEffect"/>: god mode holds (rules.json may deny invulnerability: then the switch is not shown).</summary>
+    internal static JsonObject? PowersListJson(PowerFlags flags, bool godInEffect)
+    {
+        var o = new JsonObject();
+        if (flags.God && godInEffect) o["god"] = true;
+        if (flags.Stamina) o["stamina"] = true;
+        if (flags.Mana) o["mana"] = true;
+        if (flags.NoFall) o["noFall"] = true;
+        if (flags.Aura) o["aura"] = true;
+        return o.Count == 0 ? null : o;
+    }
+
+    /// <summary>Adds <c>powers</c> (Ops.Powers.cs) for a player who has any on.</summary>
+    private static void AddPowers(Player player, JsonObject o)
+    {
+        if (CurrentPowers(player) is not { } cur) return;
+        if (PowersListJson(cur.Flags, !Combat.Available || Combat.IsInvulnerable(player.Entity)) is { } powers) o["powers"] = powers;
     }
 
     /// <summary>Adds health/healthMax from the NetworkHealth component when kiln.world is available (creatures have

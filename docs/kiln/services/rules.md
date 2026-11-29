@@ -82,6 +82,7 @@ Every member is optional (null: no opinion).
 | `Water` | `WaterRule` | the player's water containers refilled: `WaterRule.KeepFull(items)`, `WaterRule.Rate(chargesPerSecond, items)`; no items = every container | server |
 | `CharacterFlight` | `Off`, `Unlimited`, `BuildingArea` | the character itself flies (see "Character flight"); only when the server's rules.json allows it | server + client |
 | `NoClip` | switch | the character flies through terrain, blocks and props (see "NoClip"); only when the server's rules.json allows it, and only for a player whose game confirmed the hook | server + client |
+| `SkillCost` | factor 0..1 | what unlocking a skill node costs, as a factor of the game's points: 0 free, 0.5 half (rounded up: a 1-point node still costs 1), null the game's; out of range throws `ArgumentOutOfRangeException` (since mod API 0.2.30; see "Skill unlock cost") | server + client |
 
 **How rule sets combine** (several mods, scopes and times at once):
 - switches: `true` from any rule set grants, an explicit `false` from any rule set denies, and a denial wins (an arena
@@ -95,6 +96,7 @@ Every member is optional (null: no opinion).
   that asked then. Such a set asks anew when it is updated (`Update`, also with the rules it already has) or applied
   again; an explicit `false` is never used up;
 - water takes the fastest rate and the items of every rule set (one rule set without items means every container);
+- `SkillCost` takes the smallest factor (the server's `minSkillCost` is its floor);
 - then the server's limits (`<configDir>/rules.json`) hold: a switch it denies is off for everyone (`EffectiveRules.Denied`
   names it), multipliers and floors are clamped.
 
@@ -150,8 +152,34 @@ could name a preset too (an item that applies one while held, a quest reward of 
 `allowFreezeShroudTimer`, `maxShroudFloor`, `allowUnlimitedGliding`, `allowGlideBoost`, `maxGlideSpeed` (60 m/s),
 `allowGlideSteer` (true), `maxGlideSteerAngle` (0..85 degrees, 85),
 `allowNoFallDamage`, `allowFreeCrafting`, `allowKeepConsumables`, `allowCharacterFlight` (**false** by default),
-`allowNoClip` (**false** by default: a tool for admins and for debugging).
+`allowNoClip` (**false** by default: a tool for admins and for debugging), `minSkillCost` (0..1, default 0: the lowest
+`SkillCost` any rule set may give; 1 turns skill-cost rules off; since mod API 0.2.30).
 Edits apply within a second.
+
+### Skill unlock cost (`SkillCost`, mod API 0.2.30)
+The game derives the points a character has spent from what is unlocked (its PointsSpent sum). With a factor, kiln.skills'
+hooks on the game's own skill functions (docs/kiln/services/skills.md "Skill unlock cost") make the unlock's cost check
+take the node's discount off, and record each level taken that way with what it was paid. Every later PointsSpent of
+that player (the unlock check, the join check's budget, the respec's price, a Kiln client's skill screen) counts what
+was paid, not the game's prices.
+- **What was paid is kept.** The record (a row per level of a node taken while a factor applied: the node and its
+  discount) is saved per character in the world (Kiln.Saves player data, owner `kiln-rules`, key
+  `skillCostPaid:<character id>`, or `skillCostPaid` on a build without the character id), at every change and before
+  every world save, given to kiln.skills when the player joins and taken off their entity when they leave. The game's
+  join check waits for it (a step or two; at most 10 s, then kiln.log warns), so a tree taken under a factor is never
+  judged at the game's prices. Ending the rule later never leaves anyone over budget, and a respec (which charges the
+  spent sum in runes) refunds what was paid. Unlearning one node gives back that level's discount; the game's own
+  unlearn charges that node's full price in runes, as without the rule.
+- **Who it covers.** Unlocks through the game's skill screen (its unlock action). Kiln's own unlocks
+  (`Progression.Unlock`, the admin `skill_unlock` op) pay the game's price and are not recorded.
+- **Clients.** A Kiln 0.2.0-dev.31.33 (or later) client gets the factor and the record's sum through the `kiln:rules`
+  channel, so its skill screen shows the same points and lets the cheaper unlock through. A game without Kiln counts
+  the game's prices on its screen and may show "not enough points" and never send the unlock.
+- **Another server, a solo world.** The record is this world's. The same character on a server without the rule (or a
+  solo world) is judged at the game's prices: a tree that costs more than the character has is reset there by the
+  game's join check, for free.
+- Capabilities `rules.skill_cost` (the server half: kiln.skills' cost members and its PointsSpent, Reachable and
+  NodeSet hooks) and `rules.skill_cost.client` (a game client with the skill screen's hook).
 
 ## Modular Creative effects
 

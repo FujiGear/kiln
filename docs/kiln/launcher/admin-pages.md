@@ -34,6 +34,24 @@ default export also works on its own route (`withAdmin` adds a provider from `us
 | `saves` | save status, save now, Kiln backups (name rules), restore staged for the next start (typed `restore`), cancel, restart | save_status, save_now, backup_list, backup_create, backup_restore, backup_cancel_restore |
 | `crashes` | Kiln's crash reports, newest first, the text with a filter; from the folder (`logs_crash_reports`) while the server is stopped | crash_reports |
 
+**Kilnwarden-only pages (0.2.0-dev.31.33).** These are in `@kiln/admin-ui` for Kilnwarden's panel and are listed
+nowhere in the Kiln Launcher (owner, 2026-11-29; the host decides which pages it lists):
+
+| Page (route) | What | Ops |
+|---|---|---|
+| `spawners` (`AdminSpawnersPage`) | persistent spawners (what, where: a place or a position, count, level/health/damage, respawn delay, activation radius, spread, on/off) with live status (alive, player near, next respawn, refusals); places (save at a player or coordinates, note, teleport a player there, remove); Summon now with level, health and damage; `PlacesCard` and `SummonCard` are exported for other pages | spawners_list, spawners_set, spawners_remove, spawners_reset, places_list, places_set, places_remove, creature_spawn, creature_catalog, teleport; topic `spawners` |
+| `raids` (`AdminRaidsPage`) | running raids (phase, alive/total, time left, stop), raids (group, target zone or place, schedule, only while a player is there, warning, launch now), group templates (lines: what, count, level/health/damage, loot) with launch now at a target | groups_list, groups_set, groups_remove, raids_list, raids_set, raids_remove, raid_launch, raid_stop, zones_list, places_list; topic `raids` |
+| `teams` (`AdminTeamsPage`) | teams (name, colour, members, leaders, friendly fire, who made it), PvP (off / everywhere / only in arenas, players may make teams, the players now: safe, arena or open, can be hit), the `/team` chat commands | teams_list, teams_set, teams_remove, teams_member, pvp_get, pvp_set |
+| `bases` (`AdminBasesPage`) | bases (name, altars, owner team or players, founder, protection: build, private kinds, item moves, altar actions, admins), locked objects (by entity or template and position, what they refuse, owner, slots, label, found or missing), chest labels; `LockObjectCard` and `ChestLabelCard` are exported for the world chests view and the map | bases_list, bases_set, teams_list, objects_list, objects_protect, objects_remove, chest_label |
+
+On Kilnwarden the Zones page also shows (only after the host calls `setProtectFeaturesShown(true)` from
+`src/admin/api/protect-admin.ts`): safe and arena zones, zones that follow a base, the kinds a zone's open/loot/move
+denies cover, and the `transfer` and `altar` actions. The Kiln Launcher's Zones page is unchanged.
+
+Their typed calls, limits and the topic hook (`useAdminTopic`) are in `src/admin/api/creatures-admin.ts`
+(`CREATURES_ADMIN_PAGES`, `CREATURES_ADMIN_OPS`, `CREATURES_ADMIN_TOPICS`, for `catalog.ts`'s host gate) and in
+`src/admin/api/protect-admin.ts` (`PROTECT_ADMIN_PAGES`, `PROTECT_ADMIN_OPS`, `setProtectFeaturesShown`).
+
 Input is validated before anything reaches the game (SteamID64s, nodes, group names,
 backup names, field paths, amounts 1..10000, spawn counts 1..20, radius 1..2000 m, coordinates ±1e6, waypoint names
 1..40, config paths and list sizes); Kiln.Admin validates again and its message is shown as is.
@@ -202,3 +220,46 @@ console's CSP messages, page errors) and on a page without exactly one `h1`, and
 width; a second test proves the probe sees an inline style attribute. `unit-tests/admin-ui-package.test.ts` also scans
 every module the entry reaches for a style attribute in an HTML string, `setAttribute("style")`, `<style>`, raw HTML
 and `eval`.
+
+## Kilnwarden-only features (0.2.0-dev.31.33)
+The admin deck-out is for Kilnwarden's panel alone (owner, 2026-11-29): the ops may live in Kiln.Admin and the pages and
+panels in this package, which Kilnwarden vendors, but the Kiln Launcher's own host does not list or show any of them.
+The gate is `src/admin/catalog.ts`; nothing else decides it.
+
+- **Which host is it.** `AdminHost.kind` is `"kilnwarden"` for Kilnwarden's panel (its `main.tsx` says so) and absent
+  (or `"launcher"`) for the launcher. A host that says nothing is the launcher: the gate is closed by default.
+- **What the gate has.** `KILNWARDEN_ONLY_OPS` (op to feature), `KILNWARDEN_ONLY_TOPICS`, `KILNWARDEN_ONLY_PAGES`
+  (route segments the launcher neither lists nor routes: `AdminRoutes` mounts a page only where `pageListed(segment)`);
+  `hostIsKilnwarden()`, `hostHasFeature(feature)`, `hostAllowsOp(op)`, `hostAllowsTopic(topic)`, and the hook
+  `useHostOp(op)`, which is `useHasOp(op)` for an op the host may use (false in the launcher for a Kilnwarden-only op,
+  whatever the server serves). A page asks one of these before it shows or calls anything of the deck-out;
+  `unit-tests/admin-kilnwarden-only.test.ts` scans the sources so that no file names such an op past the gate, and
+  `tests/admin-kilnwarden-only.spec.ts` opens the same server in both hosts.
+- **What a role may do.** Kilnwarden's session lists only the ops the user's role may call (its KapPolicy: the lists are a
+  moderator's, the changes an admin's). A deck-out page or panel shows itself on its list ops (`NeedsOp` never names a
+  change) and shows a change's controls (add, edit, remove, a switch, a launch) only where `useHostOp(<that op>)`, so a
+  moderator gets the page read-only, with one line saying so, instead of "needs a newer Kiln.Admin". The Items page's
+  Edits and Progression tabs and the Players page's Powers panel are there where the session lists their view op. The
+  test above checks both rules on every deck-out page. The tally's Reset is the exception: it is the read op with
+  `reset`, so the button is there and Kilnwarden refuses it, naming its permission, for a role without it.
+- **Not in this list.** The kw-altars work of 0.2.0-dev.31.32 (the map's Flame Altars, zones placed by a click on the map)
+  is a separate request and stays in the launcher too.
+
+What the first part of the deck-out adds (lane B6):
+
+| Where | What | Needs |
+|---|---|---|
+| Combat page, "Tally" tab (`CombatTally`) | per player since the last reset: damage dealt to creatures and to players, damage taken, kills, player kills, deaths, kills per death; every column sorts; the totals above it; Reset (asks first) starts counting again. Reads `combat_tally` once and follows the `tally` topic | `combat_tally`, topic `tally` |
+| Players page, the selected player's "Session" (`players/SessionPanel`) | the server user group (its name where `permissions_get` gives the ids, else the only group with the same rights) and the rights it gives, the Kiln permission groups, the team (colour, leader), the admin powers that are on, and from the host's log how long they have been on, their last seen, time played (Kilnwarden: the last 30 days), joins and first seen | the players op's `userGroupId`, `rights`, `team`, `powers`; `host.usePlayerActivity` |
+| Players page, the table | a "Team" column (the team's colour and name) where a player is in a team | the players op's `team` |
+| Players page, "Everyone seen" | the players the host's log knows but who are not on now join the list, with joins and time played (`sessions.ts seenRows`) | `host.usePlayerActivity` |
+| Players page, the selected player's Powers (lane B5's `PowersPanel`) | God, Stamina, Mana, No fall damage and the Heal aura, each a switch, and Heal now; they end when the player leaves | `powers_get`, `powers_set` |
+| Items page, "Edits" and "Progression" (lane B5's `ItemEditsPanel`, `ProgressionRulesPanel`) | the kept item stat edits (pick an item first to fill its name) and the level cap, skill points per level and skill unlock cost | `item_edit_fields`, `item_edits_*`, `progression_rules_*` |
+| Map, Live tab and altars (`map/altars.ts` `baseOverlay`, `MapView.tsx`) | a team's colour on its players' dots (and the Live tab's rows), each altar's base with its owner team and protection (box in the team's colour, heavier when protected), named places listed in the Live tab and saved from a spot's menu | `teams_list`, `bases_list`, `places_list`, `places_set`; `players[].team` |
+| Spawners, Raids, Teams & PvP, Bases pages (lanes B3 and B4) | routed only where the host lists them (`KILNWARDEN_ONLY_PAGES`) | their own ops |
+| (Kilnwarden's overview, not this package) | the "Server stats" card: uptime, Kiln and mod API, game build, players and slots, frame and tick time (p50, p95, max), CPU, memory, GC, entities, the world save and its last save | `server_stats`, topic `metrics` |
+
+`AdminHost.usePlayerActivity()` (a hook; Kilnwarden only) answers `AdminPlayerActivity[]`: per player `steamId`, `name`,
+`online`, `joins`, `playedSeconds` and `playedDays` (the window they cover), `sessionSeconds` (while online),
+`firstSeen` and `lastSeen` (ISO 8601); `undefined` while loading, `null` where the host has no log or the user may not read
+it (the page then shows no log columns). Kilnwarden's comes from its activity log.

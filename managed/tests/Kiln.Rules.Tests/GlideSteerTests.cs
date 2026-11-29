@@ -132,8 +132,8 @@ public sealed unsafe class GlideSteerTests
     public void AnOlderClientDecodesTheNewRulesMessage()
     {
         var body = Body(w => RulesNet.WriteRules(RulesNet.MessageOf(Creative), w));
-        Assert.Equal(48, body.Length);
-        var old = OldRead(body);  // the trailing limit is left unread, as NetChannel's decoder does with any body
+        Assert.Equal(56, body.Length);  // 48 + the skill cost factor and the paid count (0.2.0-dev.31.33)
+        var old = OldRead(body);  // the trailing fields are left unread, as NetChannel's decoder does with any body
         Assert.Equal(Creative with { GlideSteerLimit = 0 }, old);
     }
 

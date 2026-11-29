@@ -30,10 +30,10 @@ internal static partial class Ops
             var healed = Combat.Heal(p.Entity, amount);
             return new JsonObject { ["entity"] = p.Entity.Value, ["healed"] = healed, ["health"] = Combat.GetHealth(p.Entity)?.Current };
         });
-        // {entity, on} -> god mode for a player: held by Kiln.Admin for that player only. It ends when they leave (or
-        // their entity is gone, or the entity id belongs to someone else now) and when Kiln.Admin unloads. Kiln.Combat's
-        // hold is per entity, and entity ids are reused: a hold nobody released passed god mode to the next player who
-        // got the slot.
+        // {entity, on?} -> god mode for a player: the God switch of the player's powers (Ops.Powers.cs), a Kiln.Rules rule
+        // set for that player that ends when they leave. Without Kiln.Rules it is Kiln.Combat's hold, kept in GodHeld
+        // below and released when the player leaves (or their entity is gone, or the entity id belongs to someone else
+        // now) and when Kiln.Admin unloads: Kiln.Combat's hold is per entity, and entity ids are reused.
         GodHeld.Clear();
         if (Players.Available)
         {
@@ -43,10 +43,12 @@ internal static partial class Ops
         bridge.Register("god", req =>
         {
             var p = RequirePlayer(req);
-            var on = req["on"]?.GetValue<bool>() ?? !Combat.IsInvulnerable(p.Entity);
-            Combat.SetInvulnerable(p.Entity, on);
-            if (on) GodHeld[p.Entity.Value] = p.SteamId;
-            else GodHeld.Remove(p.Entity.Value);
+            if (req["on"] is not null && (req["on"] is not JsonValue ov || !ov.TryGetValue<bool>(out _)))
+                throw new AdminError("on must be true or false");
+            var on = req["on"] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : !Combat.IsInvulnerable(p.Entity);
+            if (!Players.Available) throw new AdminError("god mode needs Kiln.Players, which this server does not have");
+            var flags = CurrentPowers(p)?.Flags ?? default;
+            SetPowers(p, flags with { God = on });
             return new JsonObject { ["entity"] = p.Entity.Value, ["god"] = Combat.IsInvulnerable(p.Entity) };
         });
         // {entity} -> kill a player or an enemy (a killing blow, no credit: no XP for anyone who hit it before)

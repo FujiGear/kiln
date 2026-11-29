@@ -105,6 +105,8 @@ internal interface IUiBackend
     ulong WorldSession => 0;
     /// <summary>Hands a checked PNG to the overlay's image loader (tick thread); null when it cannot.</summary>
     UiImage? LoadImage(byte[] png) => null;
+    /// <summary>The overlay masks a text field (kiln.ui.blocks' KUI_INPUT_PASSWORD): an InputRow.Secret can be drawn.</summary>
+    bool CanMaskText => true;
 }
 
 internal static class UiRuntime
@@ -453,6 +455,15 @@ internal static class UiRuntime
 internal sealed class KilnUiBackend : IUiBackend
 {
     public bool Available => Probe();
+
+    public bool CanMaskText => MaskProbe();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool MaskProbe()
+    {
+        try { return UiDraw.PasswordFieldsSupported; }
+        catch (Exception e) when (e is TypeLoadException or FileNotFoundException or MissingMethodException) { return false; }
+    }
 
     // Kiln.Ui is in every host folder, a dedicated server's too; the call is kept apart so that a host without it never loads the type
     [MethodImpl(MethodImplOptions.NoInlining)]

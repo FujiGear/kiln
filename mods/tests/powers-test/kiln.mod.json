@@ -1,0 +1,10 @@
+{
+  "id": "powers-test",
+  "name": "B5 lab test: skill unlock cost, admin powers' rules",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "PowersTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "PASS/FAIL lines: PlayerRules.SkillCost through the game's own unlock input on a player-template entity (free, half, the record after the rule ends, the unlearn's undo, the respec), and the powers' rule set (invulnerable, stamina, mana) on it. Player-free."
+}

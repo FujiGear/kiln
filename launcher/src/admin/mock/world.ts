@@ -6,6 +6,7 @@ import type { Json } from "../../api/commands";
 import type { AdminState } from "../../api/admin";
 import { installCreatures } from "./creatures";
 import { installGameData } from "./gamedata";
+import { installStats } from "./stats";
 
 type Obj = Record<string, unknown>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -56,6 +57,8 @@ export class MockWorld {
   nextEntity = 90000;
   combatDeaths: Any[];
   log: string[] = [];
+  /** the data topics this server offers besides state and log (installStats: "tally") */
+  topics: string[] = [];
 
   constructor(fx: Fixture) {
     this.fx = fx;
@@ -83,6 +86,7 @@ export class MockWorld {
     this.combatDeaths = clone(seed.combatDeaths ?? []);
     installCreatures(this);
     installGameData(this);
+    installStats(this);
     this.tick();
   }
 

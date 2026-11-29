@@ -29,8 +29,23 @@ export { default as AdminContentPage } from "./pages/AdminContentPage";
 export { default as AdminSavesPage } from "./pages/AdminSavesPage";
 export { default as AdminCrashesPage } from "./pages/AdminCrashesPage";
 export { default as AdminConfigsPage } from "./pages/AdminConfigsPage";
+// Kilnwarden only (catalog.ts): the launcher's own host does not list or route these
+export { default as AdminSpawnersPage } from "./pages/AdminSpawnersPage";
+export { default as AdminRaidsPage } from "./pages/AdminRaidsPage";
+export { default as AdminTeamsPage } from "./pages/AdminTeamsPage";
+export { default as AdminBasesPage } from "./pages/AdminBasesPage";
 export { OfflineNote } from "./ConnectionBar";
-export { assetsRoot } from "./catalog";
+export { assetsRoot, hostIsKilnwarden, hostHasFeature, hostAllowsOp, hostAllowsTopic, pageListed, useHostOp, KILNWARDEN_ONLY_OPS, KILNWARDEN_ONLY_PAGES, KILNWARDEN_ONLY_TOPICS } from "./catalog";
+export type { KilnwardenFeature } from "./catalog";
+// Kilnwarden's deck-out: server stats and the combat tally (src/admin/api/stats-admin.ts; the launcher's own host never shows them)
+export { STATS_ADMIN_OPS, STATS_ADMIN_TOPICS, dealt, killsPerDeath, statsOps, tallyRows, tallyTotals, useKapTopic, useMetricsTopic, useStatsOps, useTallyTopic } from "./api/stats-admin";
+// lane B3 (places, spawners, groups, raids) and lane B4 (teams, PvP, bases, protected objects): typed calls, limits and the lists
+// Kilnwarden's KapPolicy and navigation follow; `Problem`, `LIMITS` and the like stay in their modules (they share names)
+export { CREATURES_ADMIN_OPS, CREATURES_ADMIN_PAGES, CREATURES_ADMIN_TOPICS, creaturesAdmin, useCreaturesAdmin, useAdminTopic } from "./api/creatures-admin";
+export type * as CreaturesAdminTypes from "./api/creatures-admin";
+export { PROTECT_ADMIN_OPS, PROTECT_ADMIN_PAGES, PROTECT_SENSITIVE_OPS, protectAdmin, setProtectFeaturesShown, useProtectAdmin, useProtectFeatures } from "./api/protect-admin";
+export type * as ProtectAdminTypes from "./api/protect-admin";
+export { POWERS_ADMIN_OPS, ITEM_EDITS_ADMIN_OPS, PROGRESSION_RULES_ADMIN_OPS } from "./catalog";
 
 // the hub, its hooks, the KAP types, the transport seam and the typed newer ops
 export * from "../api/admin";

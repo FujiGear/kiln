@@ -34,6 +34,7 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
         Fields.Clear();
         _state = 0;
         _type = null;
+        _inputFlags = 0;
     }
 
     public void Dispose()
@@ -69,6 +70,11 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static uint ItemState() => _state;
 
+    private static uint _inputFlags;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static uint InputFlags() => _inputFlags;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static byte InputTextEx(NativeStr label, byte* buf, nuint cap, uint flags, float w, float h)
     {
@@ -87,7 +93,9 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
     [Fact]
     public void The_table_is_the_headers_layout()
     {
-        Assert.Equal(40, sizeof(UiNative.BlocksTable));
+        Assert.Equal(48, sizeof(UiNative.BlocksTable));  // input_flags appended (0.2.0-dev.31.33); a 40-byte v1 table still loads
+        Assert.Equal(40u, UiNative.BlocksV1Size);
+        Assert.Equal(40, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.InputFlags)));
         Assert.Equal(8, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.BeginTabItemEx)));
         Assert.Equal(16, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.SetNextItemOpen)));
         Assert.Equal(24, (int)Marshal.OffsetOf<UiNative.BlocksTable>(nameof(UiNative.BlocksTable.ItemState)));
@@ -146,6 +154,39 @@ public sealed unsafe class UiDrawBlocksTests : IDisposable
         Assert.False(_ui.TextField("##n", ref nul, 64));
         Assert.Equal("before\0after", nul);
         Assert.Equal(2u, Fields[^1].Flags & 2u);
+    }
+
+    [Fact]
+    public void A_masked_field_needs_the_tables_password_flag_and_is_never_drawn_in_clear()
+    {
+        // mod API 0.2.30 (UiTextFieldFlags.Password): a kiln-ui.dll without input_flags, or without its password bit,
+        // gets no field at all (an older one would draw the text in clear)
+        InstallBlocks();
+        _inputFlags = 0;
+        var pw = "hunter2";
+        Assert.False(UiDraw.PasswordFieldsSupported);
+        Assert.False(_ui.TextField("PIN##pw", ref pw, 32, UiTextFieldFlags.Password));
+        Assert.Empty(Fields);
+        Assert.Equal("hunter2", pw);
+        _table->InputFlags = &InputFlags;
+        _inputFlags = 1 | 2 | 4;  // no password bit
+        Assert.False(UiDraw.PasswordFieldsSupported);
+        Assert.False(_ui.TextField("PIN##pw", ref pw, 32, UiTextFieldFlags.Password));
+        Assert.Empty(Fields);
+        _inputFlags = 1 | 2 | 4 | 8;
+        Assert.True(UiDraw.PasswordFieldsSupported);
+        _type = t => t + "!";
+        Assert.True(_ui.TextField("PIN##pw", ref pw, 32, UiTextFieldFlags.Password | UiTextFieldFlags.EnterReturns));
+        Assert.Equal(9u, Fields[^1].Flags);  // KUI_INPUT_PASSWORD | KUI_INPUT_ENTER_RETURNS
+        Assert.Equal("hunter2!", pw);
+        Assert.Throws<ArgumentException>(() => _ui.TextField("x", ref pw, 32, UiTextFieldFlags.Password | UiTextFieldFlags.Multiline));
+        // the secret field over a caller's buffer (Kiln's server windows): the bytes stay the caller's, never a string
+        var buf = new byte[33];
+        _type = t => t + "x";
+        Assert.True(_ui.SecretField("Secret##s", buf, 0, out _));
+        Assert.Equal((byte)'x', buf[0]);
+        Assert.Equal(8u, Fields[^1].Flags);
+        Assert.Equal((nuint)33, Fields[^1].Capacity);
     }
 
     [Fact]

@@ -7,7 +7,8 @@
 // (dev.24 appends the glider steering limit; an older client reads the fields it knows, NetChannel ignores the rest),
 // 1 FlightCapability to the server, 2 ClientHooks to the server (since dev.24: the predicted hooks this game has; an
 // older server has no handler for it and drops it unread; dev.27 adds the NoClip hook's bit, which an older server
-// ignores and an older game never sets).
+// ignores and an older game never sets). 0.2.0-dev.31.33 appends the skill cost factor and the server's count of the
+// player's paid record to message 0 (an older server's message ends before them: the game's price, nothing paid).
 namespace Kiln;
 
 internal static unsafe class RulesNet
@@ -100,22 +101,25 @@ internal static unsafe class RulesNet
     // fields, and since dev.24 the glider steering limit at the end (an older server's message ends before it: 0)
     internal readonly record struct RulesMsg(uint Flags, float BuildCost, float BuildRefund, float DigDamage, float ShroudFloor,
         float GlideSink, float GlideThrust, float GlideMaxSpeed, float GlideLift, float GlideCoast, float GlideClimb,
-        float GlideSteerLimit = 0f);
+        float GlideSteerLimit = 0f, float SkillCost = 1f, int SkillDiscount = 0);
 
     internal static void WriteRules(RulesMsg m, NetWriter w) => w.UInt32(m.Flags).Single(m.BuildCost).Single(m.BuildRefund)
         .Single(m.DigDamage).Single(m.ShroudFloor).Single(m.GlideSink).Single(m.GlideThrust).Single(m.GlideMaxSpeed).Single(m.GlideLift)
-        .Single(m.GlideCoast).Single(m.GlideClimb).Single(m.GlideSteerLimit);
+        .Single(m.GlideCoast).Single(m.GlideClimb).Single(m.GlideSteerLimit).Single(m.SkillCost).Int32(m.SkillDiscount);
 
     // kiln.net may pad a frame by up to 3 zero bytes: a field is read only when all 4 of its bytes are there
     internal static RulesMsg ReadRules(ref NetReader r) => new(r.UInt32(), r.Single(), r.Single(), r.Single(), r.Single(), r.Single(),
-        r.Single(), r.Single(), r.Single(), r.Single(), r.Single(), r.Remaining >= 4 ? r.Single() : 0f);
+        r.Single(), r.Single(), r.Single(), r.Single(), r.Single(), r.Remaining >= 4 ? r.Single() : 0f,
+        r.Remaining >= 4 ? r.Single() : 1f, r.Remaining >= 4 ? r.Int32() : 0);
 
     internal static RulesMsg MessageOf(RulesNativePart p) => new(p.Flags, p.BuildCost, p.BuildRefund, p.DigDamage, p.ShroudFloor,
-        p.GlideSink, p.GlideThrust, p.GlideMaxSpeed, p.GlideLift, p.GlideCoast, p.GlideClimb, p.GlideSteerLimit);
+        p.GlideSink, p.GlideThrust, p.GlideMaxSpeed, p.GlideLift, p.GlideCoast, p.GlideClimb, p.GlideSteerLimit, p.SkillCost,
+        p.SkillDiscount);
 
     internal static RulesNativePart PartOf(RulesMsg m) => new(m.Flags, Clean(m.BuildCost), Clean(m.BuildRefund), Clean(m.DigDamage),
         Clean(m.ShroudFloor, 0f), Clean(m.GlideSink), Clean(m.GlideThrust, 0f), Clean(m.GlideMaxSpeed, 0f), Clean(m.GlideLift, 0f),
-        Clean(m.GlideCoast, 0f), Clean(m.GlideClimb, 0f), Clean(m.GlideSteerLimit, 0f));
+        Clean(m.GlideCoast, 0f), Clean(m.GlideClimb, 0f), Clean(m.GlideSteerLimit, 0f),
+        m.SkillCost is >= 0f and <= 1f ? m.SkillCost : 1f, Math.Max(0, m.SkillDiscount));
 
     public static bool Open => _channel is not null;
 
@@ -143,7 +147,13 @@ internal static unsafe class RulesNet
                     .Register<ClientHooks>(MsgClientHooks, static (m, w) => WriteClientHooks(m, w),
                         static (ref NetReader r) => ReadClientHooks(ref r),
                         static (m, c) => ClientHooksOf(c.Sender, m.Hooks), NetDirection.ToServer);
-                Network.Disconnected += _ => { _flightSent = null; _hooksSent = null; SetLocal(RulesNativePart.Default); };
+                Network.Disconnected += _ =>
+                {
+                    _flightSent = null;
+                    _hooksSent = null;
+                    SetLocal(RulesNativePart.Default);
+                    RulesSkillCost.Client(1f, 0);
+                };
                 Network.ServerReady += _ => { _flightSent = null; _hooksSent = null; };
                 Events.On<NetPeerLeftEvent>(e => { FlightCapabilityOf(e.Peer, false); ClientHooksOf(e.Peer, 0); });
                 Events.On<ServerStoppingEvent>(_ => { lock (Lock) { FlightPeers.Clear(); SteerPeers.Clear(); NoClipPeers.Clear(); } });
@@ -172,7 +182,9 @@ internal static unsafe class RulesNet
         {
             // no kiln.client
         }
-        SetLocal(PartOf(m));
+        var part = PartOf(m);
+        SetLocal(part);
+        RulesSkillCost.Client(part.SkillCost, part.SkillDiscount);
     }
 
     private static float Clean(float v, float fallback = 1f) => float.IsFinite(v) && v >= 0 ? v : fallback;
@@ -224,6 +236,7 @@ internal static class RulesStartup
         try
         {
             RulesNet.Start();
+            RulesSkillCost.Start();
         }
         catch (Exception e)
         {

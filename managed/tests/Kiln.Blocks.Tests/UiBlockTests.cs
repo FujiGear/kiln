@@ -238,6 +238,15 @@ public sealed class UiBlockTests : IDisposable
         Assert.Throws<BlockError>(() => Lower(mod ?? NewMod(), name, block));
 
     private static WindowBlock Window(params UiRow[] rows) => new() { Title = "Clock", Rows = rows };
+
+    [Fact]
+    public void A_secret_input_is_never_on_a_config_entry()
+    {
+        // mod API 0.2.30: a masked field holds what must not be kept, and a config is saved
+        var e = Refused(Window(new InputRow { Id = "pw", Label = "P", Bind = "config.clock.label", Secret = true }));
+        Assert.Equal("rows[0].secret", e.Field);
+        Assert.Contains("never on a config entry", e.Problem);
+    }
     private static UiRow Text(string text) => new TextRow { Text = text };
     private static UiRow Button(string label, UiAction does) => new ButtonRow { Label = label, Does = does };
 
