@@ -68,7 +68,13 @@ test("a spot's menu: Teleport me here first, then each other player; an altar's:
   await page.locator(".ka-altar", { hasText: "Brannoc's hall" }).click({ button: "right" });
   await expect(menu.locator(".ka-map-mh")).toContainText("Brannoc's hall");
   await expect(menu.getByRole("menuitem", { name: "Teleport me to Brannoc's hall" })).toBeVisible();
-  await expect(menu.getByRole("menuitem", { name: "New zone here…" })).toBeVisible();
+  await menu.getByRole("menuitem", { name: "New zone here…" }).click();
+  await expect(menu.getByPlaceholder("Zone name")).toHaveValue("Brannoc's hall");
+  await expect(page.locator(".ka-zone-handle")).toBeVisible();
+  // another menu: the zone drawn for this one goes
+  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5, { button: "right" });
+  await expect(menu.locator(".ka-map-mh")).toContainText("This spot");
+  await expect(page.locator(".ka-zone-handle")).toHaveCount(0);
 });
 
 test("New zone here: the centre is the clicked spot, the radius handle sizes it, zones_add saves it", async ({ page }) => {
