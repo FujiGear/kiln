@@ -20,6 +20,10 @@
     <ProjectReference Include="../../services/Kiln.Permissions/Kiln.Permissions.csproj" />
     <ProjectReference Include="../../services/Kiln.Players/Kiln.Players.csproj" />
     <ProjectReference Include="../../services/Kiln.Saves/Kiln.Saves.csproj" />
+    <!-- lane B4's rules use these services' types (zones, object protections, bases, hostility) with fakes for the calls -->
+    <ProjectReference Include="../../services/Kiln.Gameplay/Kiln.Gameplay.csproj" />
+    <ProjectReference Include="../../services/Kiln.Blocks/Kiln.Blocks.csproj" />
+    <ProjectReference Include="../../services/Kiln.Combat/Kiln.Combat.csproj" />
     <ProjectReference Include="../../../mods/Kiln.Admin/Kiln.Admin.csproj" />
   </ItemGroup>
 </Project>
