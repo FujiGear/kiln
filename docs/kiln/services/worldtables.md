@@ -72,7 +72,8 @@ hardness, health, breaks and blocksPerLoot per material, and the loot item read-
   The tweak's other fields apply, and its `surface` always does (a look is no registry field), also when the registry has every
   strength field the tweak sets. With no registry edit of a material nothing here changes.
 - The service reads which fields a registry edit wrote from kiln.registry's report (`report_json`); without kiln.registry (or before
-  its stage ends) every tweak applies as written.
+  its stage ends) every tweak applies as written. A replayed package's stand-in (effect replay) is no such edit: like the
+  package's own archive value it lies below a tweak.
 - A relative registry edit (`mul`, `add`) computes on the game's value (or a resource patch's), not on a tweak's: the tweak lies
   below and is replaced, never stacked on.
 - Materials mods add (`BuildingMaterialBlock`, `TerrainMaterialBlock`) are not registry entries: the registries name the game's.

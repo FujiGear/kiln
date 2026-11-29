@@ -1796,8 +1796,10 @@ std::vector<RegistryWrite> registry_material_writes(const std::string& report, s
         if (std::none_of(std::begin(kMaterialRegistries), std::end(kMaterialRegistries), [&](const char* r) { return reg == r; })) continue;
         const auto writers = f.find("writers");
         if (writers == f.end() || !writers->is_array()) continue;
+        // a mod's edit; a replayed package's stand-in ("standIn") lies below Kiln's older paths, as the package's archive value did
         const bool by_registry = std::any_of(writers->begin(), writers->end(), [](const ojson& w) {
-            return w.is_object() && w.contains("kind") && w["kind"].is_string() && w["kind"].get<std::string>() == "registry";
+            return w.is_object() && w.contains("kind") && w["kind"].is_string() && w["kind"].get<std::string>() == "registry" &&
+                   !(w.contains("standIn") && w["standIn"].is_boolean() && w["standIn"].get<bool>());
         });
         if (!by_registry) continue;
         RegistryWrite w;

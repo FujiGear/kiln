@@ -193,6 +193,17 @@ void registry_yield_test() {
     const auto cut = registry_material_writes(R"({"fields": [{"registry": "materials", "id": "game:building_0000000f", "field": "health",
         "writers": [{"kind": "registry", "mod": "m"}], "winner": "m"}], "truncated": {"fields": 3, "conflicts": 0, "refused": 0, "added": 0, "removed": 0}})", &why);
     check("yield.a-cut-report-says-so", cut.size() == 1 && why.find("3 field row(s) out") != std::string::npos, why);
+    // review of G11: a replayed package's stand-in (a registry writer with "standIn") lies below Kiln's older paths, as the
+    // package's own archive value did (registries README, effect replay): a tweak never yields to it, only to a mod's edit
+    why.clear();
+    const auto replayed = registry_material_writes(R"({"fields": [
+      {"registry": "materials", "id": "game:building_0000000f", "field": "health",
+       "writers": [{"kind": "registry", "mod": "replay.sf.digfast", "stage": "alter", "standIn": true, "op": 50}], "winner": "replay.sf.digfast"},
+      {"registry": "materials", "id": "game:building_0000001b", "field": "health",
+       "writers": [{"kind": "registry", "mod": "replay.sf.digfast", "standIn": true, "op": 50}, {"kind": "registry", "mod": "rocks", "op": 900}],
+       "winner": "rocks"}]})", &why);
+    check("yield.never-to-a-replayed-stand-in", replayed.size() == 1 && replayed[0].id == "game:building_0000001b" && replayed[0].mod == "rocks",
+          std::to_string(replayed.size()) + " " + why);
 
     Tweak a;  // a tweak of the same material: hardness is the registry's, health stays the tweak's
     a.mod = "old", a.block = "harder", a.material = "StoneRough", a.cell = 155;
