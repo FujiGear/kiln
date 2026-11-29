@@ -187,9 +187,9 @@ Clients: a mod whose nodes end up as shadow nodes, or that adds game-tree nodes 
 (the client must build the same tree from the same files). Kiln.Network refuses players without it.
 
 ### Skill unlock cost (`PlayerRules.SkillCost`, 0.2.0-dev.31.33)
-kiln.skills' table gains six members, appended (check `header.size`): `cost_set`, `cost_paid`, `cost_paid_set`,
-`cost_discount`, `cost_client`, `cost_seq` (`kiln_skills.h`; pure part `cost_ledger.h`, host test
-`tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRules.SkillCost` ([rules.md](rules.md)).
+kiln.skills' table gains eight members, appended (check `header.size`): `cost_set`, `cost_paid`, `cost_paid_set`,
+`cost_discount`, `cost_client`, `cost_seq`, `cost_wait`, `cost_forget` (`kiln_skills.h`; pure part `cost_ledger.h`, host
+test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRules.SkillCost` ([rules.md](rules.md)).
 - **How the game's unlock goes** (static, S `0xbbc60`; docs/re/progression.md section 3): Reachable (the link check),
   then `PointsSpent + the node's price (SkillNodeById + 0x84, a u16) <= the player's points` (skipped for a price of 0
   or the world's free-skills flag), then NodeSet. All three run on one thread, and all three are hooked already (the
@@ -198,20 +198,38 @@ kiln.skills' table gains six members, appended (check `header.size`): `cost_set`
   that thread's next PointsSpent of the same player takes it off once, so the cost check sees the cheaper price; a
   NodeSet that succeeds records the level with its discount in the player's record. Each PointsSpent of the player
   afterwards answers the game's sum less the discounts of what is still taken (the game's own unlocked test per node; a
-  shadow node by its level). The join check judges game nodes only, with their discounts. Unlearning gives back the top
-  level's discount (kept for the game's undo, which sets the level again when the respec items lack); a respec or the
-  join check's reset clears the record. Kiln's own NodeSet calls (no Reachable before them) pay the game's price.
+  shadow node by its level). The join check judges game nodes only, with their discounts. Unlearning gives back the
+  discount of the level that went (kept for the game's undo, which sets the level again when the respec items lack; a
+  new unlock's Reachable drops it); a respec or the join check's reset clears the record. Kiln's own NodeSet calls (no
+  Reachable before them) pay the game's price.
+- **A row per level.** The record keeps one row per level of a node, lowest first, and fits them to the node's level at
+  every unlock and unlearn (the level the game's list holds, S `0x91fe90`; a shadow node's from the table): a level
+  taken without the record (Kiln's own unlock, another world) is a 0 row, and rows above the node's level (a reset or an
+  unlearn on another world or in a solo game) are replaced, never added to. PointsSpent counts a node's rows up to its
+  level now (PlayerSkillsUi's level byte at the node's levelIndex, as the game's own sum, S `0x9222f0`), and
+  `cost_discount` tells a client the same count.
+- **The join check waits for the record.** The game judges a joining player's tree once (S `0xd4780` calls `0xe00b0`):
+  if it ran before Kiln.Rules gave the player's record, levels taken under a factor would count at the game's price,
+  and a tree over budget is reset whole. With `cost_wait` on (Kiln.Rules turns it on at its start; any factor or saved
+  record does too), the login guard answers the game's own "not ready yet" (`out[0] = 1`, as while the player's knowledge
+  loads, S `0xe01e8`) until `cost_paid_set` gave the player's record, for up to 10 s; the caller (S `0xd4886`, C
+  `0x2e88e6`) skips that player for the step, keeps `initialized` at 0 and asks again. kiln.log: `the game's join check of
+  entity N waited M ms for the player's paid record`, or after 10 s a warning that it judges without it. `cost_forget` at
+  the leave (and a world stop) makes the next player with that entity wait for theirs.
+- **A hosting game's own player** has the server world's id (one table entry): its server record and factor count on its
+  own screen too, and `cost_client` leaves them alone.
 - **The record outlives the factor:** a level taken under a factor keeps its discount after the factor ends; a node in
   the record counts its later levels too (at their price then), so an unlearn takes back the right one.
 - **A Kiln client** gets the factor and the server's sum (`cost_discount`) through the rules channel (`cost_client`): its
   screen's PointsSpent subtracts the sum, its own prediction of an unlock the pending discount.
 - Keys are per world and entity, as the shadow table's: Kiln.Rules sets a player's record at the join from the saved
-  one and clears it at the leave (entity ids are reused).
+  one (`cost_paid_set`) and forgets it at the leave (`cost_forget`; entity ids are reused).
 - **Lab** (`mods/tests/powers-test`, a spawned player character with 0 points asking through the game's own unlock input):
   a 2-point node refused at the game's price and at half, taken when free, still free after the rule ended and after an
   unlearn the game undid, cleared by a respec; a query between them changes no sum (20 PASS, 0 FAIL).
-- **Unverified in a real game:** a real player's unlock, a Kiln client's screen, and what a vanilla client's screen does
-  under a factor.
+- **Unverified in a real game:** a real player's unlock, a Kiln client's screen, what a vanilla client's screen does
+  under a factor, and the join check's wait for the record at a real join (a lab's spawned character never runs the join
+  check: it has no skill-point total). The row-per-level fit and the wait came with the review after the lab run.
 
 ### Saved unlocks of nodes that are gone (login guard)
 - The game's character save stores unlocked nodes by id and level (the `player_character` block: count, then

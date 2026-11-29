@@ -162,11 +162,14 @@ hooks on the game's own skill functions (docs/kiln/services/skills.md "Skill unl
 take the node's discount off, and record each level taken that way with what it was paid. Every later PointsSpent of
 that player (the unlock check, the join check's budget, the respec's price, a Kiln client's skill screen) counts what
 was paid, not the game's prices.
-- **What was paid is kept.** The record (one row per level taken under a factor: the node and its discount) is saved
-  per player in the world (Kiln.Saves player data, owner `kiln-rules`, key `skillCostPaid`), loaded when the player
-  joins and taken off their entity when they leave. Ending the rule later never leaves anyone over budget, and a respec
-  (which charges the spent sum in runes) refunds what was paid. Unlearning one node gives back its top level's discount;
-  the game's own unlearn charges that node's full price in runes, as without the rule.
+- **What was paid is kept.** The record (a row per level of a node taken while a factor applied: the node and its
+  discount) is saved per character in the world (Kiln.Saves player data, owner `kiln-rules`, key
+  `skillCostPaid:<character id>`, or `skillCostPaid` on a build without the character id), at every change and before
+  every world save, given to kiln.skills when the player joins and taken off their entity when they leave. The game's
+  join check waits for it (a step or two; at most 10 s, then kiln.log warns), so a tree taken under a factor is never
+  judged at the game's prices. Ending the rule later never leaves anyone over budget, and a respec (which charges the
+  spent sum in runes) refunds what was paid. Unlearning one node gives back that level's discount; the game's own
+  unlearn charges that node's full price in runes, as without the rule.
 - **Who it covers.** Unlocks through the game's skill screen (its unlock action). Kiln's own unlocks
   (`Progression.Unlock`, the admin `skill_unlock` op) pay the game's price and are not recorded.
 - **Clients.** A Kiln 0.2.0-dev.31.33 (or later) client gets the factor and the record's sum through the `kiln:rules`

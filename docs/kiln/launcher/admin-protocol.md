@@ -314,12 +314,18 @@ For Kilnwarden's pages (the Kiln Launcher's admin pages do not show them). Every
 **Where they are kept.** `kiln/data/kiln-admin/registry-edits.json` (`format: 1`, written atomically): the item edits, the
 level cap, the skill points per level and the skill cost. Kiln.Admin writes the item edits, the level cap and the skill
 points as a data pack's registry section in its own folder (`kiln/mods/kiln-admin/content/registry-edits.json`, a
-comment says not to edit it), which the registry stage reads at every start, restart fields included; with no edits
+comment says not to edit it), which the registry stage reads at every start, restart fields included. The edits are in
+the section's `final` stage: they win over every mod's `alter` of the same field whatever the load order; a later mod's
+own `final` and `Content.*` code still sit above them (registry.json and the Conflicts view name the winner). With no edits
 there is no file, and the registry start stays lazy. Kiln.Admin has no `OnRegistry`. At load, a pack that differs from
 the kept edits (a Kiln update replaced the folder) is written again and its now and world-load fields are applied live;
 its restart fields wait for the next start (kiln.log says so). The pack is a side-`server` mod's, so its client-held
 balance values never take part in the join's registry comparison: players' games keep their own level cap on their
-screens, the server decides. The skill cost rule is applied again at every load.
+screens, the server decides. What players' games show of an item edit is the field's `joinedClient` (`item_edit_fields`
+answers it): `now` and `worldLoad` fields reach Kiln clients with ContentSync on (a world-load field at their next world
+load), `serverOnly` fields need no copy, and `restart` fields and games without Kiln keep their own values (a stack size
+or a tooltip may show the game's number while the server uses the edit). The skill cost rule is applied again at every
+load.
 
 Staged updates (0.2.0-dev.30.9, `Ops.Updates.cs` and `Staging.cs`; [staged-updates.md](../staged-updates.md)). A mod or
 Kiln update is staged while the server runs and applied at its next start, before anything loads it. The previous
