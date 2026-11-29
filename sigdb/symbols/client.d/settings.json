@@ -2,7 +2,7 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/settings.json",
-  "comment": "Client build 26430625 (enshrouded.exe 5d9ef2f1...): a hosted or single-player world's own settings, the world save slot record of the game's save system (Save2), so Settings.Save() on a client-hosted world writes them through the game's own store (the function the difficulty menu's message reaches) and the game writes the slot. Client only: the dedicated server keeps its settings in enshrouded_server.json. Evidence: docs/re/world-settings.md.",
+  "comment": "Client build 26430625 (enshrouded.exe 5d9ef2f1...): a hosted or single-player world's own settings, the world save slot record of the game's save system (Save2), so Settings.Save() on a client-hosted world writes them through the game's own store (the function the difficulty menu's message reaches) and the game writes the slot; and into the save system's copy of the running world (its loaded slot, preset and settings), which the world's own saves (WorldSave 0xE1B550: autosave, a player leaving, the shutdown save) write to the slot, while the save thread is not working on the world (save2.world_job, which the game's save request checks). Client only: the dedicated server keeps its settings in enshrouded_server.json. Evidence: docs/re/world-settings.md.",
   "symbols": {
     "settings/WorldSettingsStore": {
       "find": [
@@ -32,6 +32,18 @@
         {"pattern": "4C 8B 07 48 8D 4B {settings/slot.name:d8} 4C 8B 4F 08 48 8D 54 24 ?? 4D 03 C8 48 C7 41 08 00 00 00 00 E8 ?? ?? ?? ?? C6 03 {settings/slot.dirty:d8}"}
       ]
     },
+    "@settings/WorldSave.fields": {
+      "find": [
+        {"pattern": "B1 0B 0F B7 9E {settings/save2.loaded_slot:d32} 4C 89 6D ?? E8 ?? ?? ?? ?? 45 33 E4 66 89 85"},
+        {"pattern": "80 BE {settings/save2.loaded_preset:d32} {settings/preset.custom:d8} 0F 85 ?? ?? ?? ?? 45 33 C9 48 8D 4C 24 ?? 41 B0 0C 49 8B D5 E8"},
+        {"pattern": "48 8B 7C 24 ?? 4C 8D 86 {settings/save2.loaded_settings:d32} 48 8B D7 48 8D 8D ?? ?? ?? ?? E8"}
+      ]
+    },
+    "@settings/WorldSaveRequest.fields": {
+      "find": [
+        {"pattern": "8B 82 {settings/save2.world_job:d32} 48 8B D9 0F B6 C8 48 8B EA 84 C0 74 ?? 83 F9 01 0F 85 ?? ?? ?? ?? 33 FF 88 0B EB ?? 48 8D 8A ?? ?? ?? ?? 48 89 74 24 30 E8 ?? ?? ?? ?? 33 FF C6 44 24 38 03 89 7C 24 3C 48 8D B5 ?? ?? ?? ?? 48 8B 44 24 38 48 8B CE 48 89 85 ?? ?? ?? ?? C6 85 ?? ?? ?? ?? 02"}
+      ]
+    },
     "@settings/InstanceInit.fields": {
       "find": [
         {"pattern": "41 0F B7 84 24 ?? ?? ?? ?? 66 89 87 {settings/instance.slot:d32} 41 0F B6 84 24 ?? ?? ?? ?? 88 87 ?? ?? ?? ?? 49 8B 84 24 ?? ?? ?? ?? 0F 11 45 ?? 48 89 87 {settings/instance.settings:d32}"},
@@ -56,11 +68,15 @@
     "settings/slot.dirty": {"min_votes": 1},
     "settings/slot.loaded_min": {"value": 2},
     "settings/slot.loaded_max": {"value": 6},
-    "settings/preset.custom": {"min_votes": 1}
+    "settings/preset.custom": {"min_votes": 1},
+    "settings/save2.loaded_slot": {"min_votes": 1},
+    "settings/save2.loaded_preset": {"min_votes": 1},
+    "settings/save2.loaded_settings": {"min_votes": 1},
+    "settings/save2.world_job": {"min_votes": 1}
   },
   "features": {
     "settings.world_save": {
-      "constants": ["settings/instance.save2", "settings/instance.slot", "settings/save2.world_slot", "settings/save2.world_slot_set", "settings/save2.slots", "settings/save2.storage_stride", "settings/save2.slot_count", "settings/save2.storage_count", "settings/slot.stride", "settings/slot.name", "settings/slot.preset", "settings/slot.settings", "settings/slot.settings_size", "settings/slot.dirty", "settings/slot.loaded_min", "settings/slot.loaded_max", "settings/preset.custom"]
+      "constants": ["settings/instance.save2", "settings/instance.slot", "settings/save2.world_slot", "settings/save2.world_slot_set", "settings/save2.slots", "settings/save2.storage_stride", "settings/save2.slot_count", "settings/save2.storage_count", "settings/slot.stride", "settings/slot.name", "settings/slot.preset", "settings/slot.settings", "settings/slot.settings_size", "settings/slot.dirty", "settings/slot.loaded_min", "settings/slot.loaded_max", "settings/preset.custom", "settings/save2.loaded_slot", "settings/save2.loaded_preset", "settings/save2.loaded_settings", "settings/save2.world_job"]
     }
   }
 }
