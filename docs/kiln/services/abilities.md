@@ -235,19 +235,24 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   buff's time left to `duration` from now with no gap (a `RemoveBuff` and a new `ApplyBuffById` left the player without
   it for about 2 s). Why a plain second `ApplyBuff` does not do it, from the game's applyBuffCore (static, server
   26430253: `0x15e130`, called from the ApplyBuff native at `0x17cf19`): a new buff entity gets `LifeTime {lifeTime =
-  the duration asked for, endOfLife = 0}` (lifetime_init sets the end) and a `BuffNetworkData` (`0x15f3e0`,
-  `0x15f477`). For a buff the entity already has in that slot (`0x15e45b`) it reads the buff type's `applyType` (+5):
-  `Invalid` refuses (the buff keeps its end; no game buff of that kind was looked for), `ResetTime` (1) sets the end of the one buff entity to now + **its own** lifetime (`0x15e6af`:
-  `[+8] = now + [+0]`, then the `AppliedBuffEvent`), so the new duration is ignored (the "6 s buff renewed by a 60 s
-  ApplyBuff showed 5.7 s" above), and `ReplaceAtEnd` (2) and `Replace` (3), or another buff type in the slot, destroy the
-  old buff entity and make a new one of the new duration in the same call (`0x15e49d`; whether the slot lookup before it,
-  `0x161540`, holds a `ReplaceAtEnd` buff back by the type's `buffReapplyPercentage` was not traced). So `RenewBuff` finds the buff
-  entity in the target's BuffContainer (kiln.players), stores the new lifetime at `+0` of its `LifeTime` and
-  `BuffNetworkData` (both `{lifeTime +0, endOfLife +8}`), and then runs the game's own applyBuff with that duration:
-  the game's renewal sets the end, and what the game sends a joined player for its own renewals is sent for this one.
-  A buff the entity does not have is applied, as `ApplyBuffById`. Same task as `ApplyBuffById` (the impact entity);
-  read `BuffsOf` a step or two later for the new `Remaining`. Faults the task for buff id 0, no target, a duration of 0
-  or less or over 7 days (it stays finite). Server, tick thread; capability `abilities.buffs`.
+  the duration asked for, endOfLife = 0}` (lifetime_init sets the end; `0x15f3e0`) and a zeroed `BuffNetworkData`
+  (`0x15f477`). The slot lookup (`0x161540`) takes the slot of the buff type's slot kind that holds this buff id, else a
+  free one; it holds nothing back. For a buff the entity already has (`0x15e45b`) it reads the buff type's `applyType`
+  (+5): `Invalid` refuses (the buff keeps its end; no game buff of that kind was looked for; Kiln's own buffs are
+  `ResetTime` or `Replace`), `ResetTime` (1) sets the end of the one buff entity's `LifeTime` to now + **its own**
+  lifetime (`0x15e6af`: `[+8] = now + [+0]`, then the `AppliedBuffEvent`), so the new duration is ignored (the "6 s buff
+  renewed by a 60 s ApplyBuff showed 5.7 s" above), and `ReplaceAtEnd` (2) and `Replace` (3), or another buff type in
+  the slot, destroy the old buff entity and make a new one of the new duration in the same call (`0x15e49d`). So
+  `RenewBuff` finds the buff entity in the target's BuffContainer (kiln.players), stores the new lifetime at `+0` of its
+  `LifeTime` (`{lifeTime +0, endOfLife +8}`), and then runs the game's own applyBuff with that duration: the game's
+  renewal sets the end. What a joined player sees comes from `BuffNetworkData {lifeTime, endOfLife, buffTypeId, level}`,
+  whose one writer on both exes is the game's `buff_network` program, every step, from `BuffComponent`, `Level` and
+  `LifeTime` (sigdb/programs; `impact_simulation` and `actor_apply_buff` may write `LifeTime`, never it), so the new time
+  reaches the client the way the game's own renewals do. A food buff gets `duration` as it is: the game scales a new
+  food buff's time by the player's food skills (`0x15e395`), not a renewal. A buff the entity does not have is applied, as `ApplyBuffById`. Same task as
+  `ApplyBuffById` (the impact entity); read `BuffsOf` a step or two later for the new `Remaining`. Faults the task for
+  buff id 0, no target, a duration of 0 or less or over 7 days (it stays finite). Server, tick thread; capability
+  `abilities.buffs`.
   ```csharp
   await Abilities.RenewBuff(player, aura, TimeSpan.FromMinutes(10), player);   // the aura stays on, 10 min from now
   ```
