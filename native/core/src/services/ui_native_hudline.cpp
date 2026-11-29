@@ -415,4 +415,6 @@ void hudline_reset_for_tests() {
     hl::t_site = hl::Site{};
 }
 
+size_t hudline_texts_for_tests() { return text::usage(hl::kTextMod).strings; }
+
 }  // namespace kiln::uivalues

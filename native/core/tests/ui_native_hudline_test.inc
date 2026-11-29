@@ -21,6 +21,18 @@ std::vector<std::vector<uint8_t>> pushed;
 std::vector<uintptr_t> pauses;
 std::set<std::string> open;
 
+// kiln.hooks without memory near the game writes a 14-byte jump (FF 25 + an address) over a site, not a 5-byte E9:
+// the byte after the call is then inside the jump.
+std::set<uintptr_t> far_sites;
+KilnResult far_hook_mid(uintptr_t t, const char* label, KilnMidFn fn) {
+    fake::mids.push_back({t, label, fn});
+    if (far_sites.count(t)) {
+        reinterpret_cast<uint8_t*>(t)[0] = 0xFF;
+        reinterpret_cast<uint8_t*>(t)[1] = 0x25;
+    }
+    return KILN_OK;
+}
+
 void make_call(uint8_t* site, uintptr_t* target) {
     std::memset(site, 0x90, 16);
     site[0] = 0xE8;
@@ -325,6 +337,84 @@ void run() {
         CHECK(r.rip == addr(update_site) + 5 && (r.rax & 0xFF) == 0 && !(state_now().ready & KILN_UI_HUDLINE_LINES),
               "hudline: the game's function faulting inside Kiln's call: answer no, past the call (it ran already), Kiln's kinds off");
     }
+
+    // ---- a 14-byte jump over a call: Kiln cannot return to the byte after the call (it is inside the jump) ----
+    {
+        const auto was = env().hook_mid;
+        setup();
+        env().hook_mid = &far_hook_mid;
+        far_sites = {addr(update_site)};
+        s = state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
+        KilnRegisters r{};
+        r.rcx = addr(state);
+        r.rip = 0xDEAD;
+        if (KilnMidFn up = mid_at("ui.hudline/LootLogXpUpdateCall")) up(&r, nullptr);
+        CHECK(s.ready == 0 && r.rip == 0xDEAD && fake::logged("14-byte") >= 1,
+              "hudline: a 14-byte jump over the update call: both kinds off (logged), the hook leaves the game's call to run");
+        setup();
+        env().hook_mid = &far_hook_mid;
+        far_sites = {addr(draw_site)};
+        s = state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
+        game_visible = true;
+        KilnRegisters u{};
+        u.rcx = addr(state);
+        if (KilnMidFn up = mid_at("ui.hudline/LootLogXpUpdateCall")) up(&u, nullptr);
+        KilnRegisters d{};
+        d.rcx = addr(state);
+        d.rip = 0xBEEF;
+        const int before = game_draws;
+        if (KilnMidFn dr = mid_at("ui.hudline/LootLogXpDrawCall")) dr(&d, nullptr);
+        CHECK(s.ready == KILN_UI_HUDLINE_BANNER && (u.rax & 0xFF) == 1 && d.rip == 0xBEEF && game_draws == before,
+              "hudline: a 14-byte jump over the draw call: no lines (banners still go), the game's draw call runs as it is");
+        far_sites.clear();
+        env().hook_mid = was;
+    }
+
+    // ---- texts: Kiln's own copies, held by the lines and banners that use them, then let go ----
+    // A mod that posts a new text every second (a timer) must not fill a store that lives for the process: kiln.ui.values'
+    // store is shared by every provider (65,536 strings in all) and frees nothing.
+    setup();
+    state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
+    bool every = true;
+    for (int i = 0; i < 2000 && every; ++i) {
+        char t[48];
+        std::snprintf(t, sizeof t, "Next wave in %d s", i);
+        every = line(t, 10) == KILN_OK;
+        for (int f = 0; f < 12; ++f) frame();  // a second on screen, then gone
+    }
+    CHECK(every && hudline_texts_for_tests() <= 16 && text::usage("kiln:notices").strings == 0,
+          "hudline: a new text every second keeps a bounded number of texts, none in the process-lifetime store (%zu kept)",
+          hudline_texts_for_tests());
+    setup();
+    state_now(KILN_UI_HUDLINE_LINES);
+    line("Quest\nXP +50", 10);
+    line("Quest\nXP +30", 10);
+    CHECK(hudline_texts_for_tests() == 3, "hudline: one copy of a text however many lines hold it (%zu)", hudline_texts_for_tests());
+    for (int f = 0; f < 12; ++f) frame();  // both on screen for a second, then gone
+    CHECK(hudline_texts_for_tests() == 3, "hudline: a text stays a while after its line went (the game may read the last frame's)");
+    for (int f = 0; f < 12; ++f) frame();
+    CHECK(hudline_texts_for_tests() == 0, "hudline: then it goes (%zu kept)", hudline_texts_for_tests());
+
+    // a banner's text: the game keeps the pointer in its ring until it pops the message, possibly minutes later
+    setup();
+    state_now(KILN_UI_HUDLINE_LINES | KILN_UI_HUDLINE_BANNER);
+    ring(5, 3);
+    T()->post_banner(KilnStr{"The caravan arrives", 19});
+    frame();
+    text::GameText held{};
+    if (!pushed.empty()) std::memcpy(&held, pushed[0].data() + 8, sizeof held);
+    ring(6, 3);  // the game holds it at 5, its head before the push
+    for (int f = 0; f < 600; ++f) frame();  // a minute: the messages before it still show
+    CHECK(pushed.size() == 1 && held.p && std::string(held.p, held.n) == "The caravan arrives" && hudline_texts_for_tests() == 1,
+          "hudline: a banner's text lives while the game's ring holds the banner");
+    ring(6, 6);  // the game popped it
+    for (int f = 0; f < 20; ++f) frame();
+    CHECK(hudline_texts_for_tests() == 0, "hudline: the game popped the banner: its text goes (%zu kept)", hudline_texts_for_tests());
+    T()->post_banner(KilnStr{"Again", 5});
+    frame();  // pushed at 6
+    ring(1, 0);  // another world: the game's centre ring started again
+    for (int f = 0; f < 20; ++f) frame();
+    CHECK(pushed.size() == 2 && hudline_texts_for_tests() == 0, "hudline: a ring that started again holds none of Kiln's banners");
 }
 
 }  // namespace hltest
