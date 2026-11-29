@@ -54,7 +54,10 @@ public sealed class GateReadsTestMod : Mod
     {
         if (_phase == 1)
         {
-            if (_tick < 60) return;  // the registry's rows are read on a worker: a few ticks after the world load
+            // kiln.items has its catalog once the server world runs (before that Items.All is empty, as before dev.32); the
+            // registry's rows are read on a worker at each published generation
+            if (_tick < 60 || (Items.All.Count == 0 && _tick < 3000)) return;
+            Log.Info($"gate-reads-test: {Items.All.Count} items in the catalog at tick {_tick}");
             if (_edits) Edits();
             else Old();
             if (_phase != 9) _phase = 2;
