@@ -12,7 +12,10 @@
 //     own resource, the recipe and loot registries' one resource each, a drop table's);
 //   - "registry": state/registry.json as it is then.
 // dev.32: the resources of templates, the arsenal registry, perks, the skill tree and the workshop registry too, kiln.gamedata's
-// changed leaves of the templates, arsenals and perks sections, and the skill nodes' changed costs.
+// changed leaves of the templates, arsenals and perks sections, and the skill nodes' changed costs; since round 2 also the buff
+// collection and the action sequences, with the changed leaves of the buffs and sequences sections (buffs, abilities registries);
+// since dev.32 J1c also the changed leaves of kiln.gamedata's item section ("itemdata": the items' impact configs and their tooltip
+// rows, items.gem, buff, bonus and restore).
 // Writes nothing else and changes nothing. "registry-compat-test: DUMP <n> <file> resources=<k>" in kiln.log.
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
@@ -27,11 +30,16 @@ public sealed class RegistryCompatTestMod : Mod
         "keen::ItemInfo", "keen::RecipeRegistryResource", "keen::LootableItemsResource", "keen::ecs::DefaultInventoryResource", "keen::BalancingTable",
         // dev.32: creatures (templates), arsenals, perks; skills (its cost: kiln.gamedata's skills slots) and stations
         "keen::ecs::TemplateResource", "keen::enemy::EnemyArsenalRegistryResource", "keen::Perk", "keen::SkillTreeResource", "keen::WorkshopRegistryResource",
+        // dev.32 round 2: buffs (the one collection) and abilities (sequence resources)
+        "keen::BuffTypeCollectionResource", "keen::actor::ActorSequenceResource",
     };
     // the kiln.gamedata sections the dev.32 registries live in, with the resource an entry is in (null: its own, by its GUID)
     private static readonly (GameDataRegistry Section, string Name, string? Shared)[] Sections =
     {
         (Content.Templates, "templates", null), (Content.Arsenals, "arsenals", "keen::enemy::EnemyArsenalRegistryResource"), (Content.Perks, "perks", null),
+        (Content.Buffs, "buffs", "keen::BuffTypeCollectionResource"), (Content.Sequences, "sequences", null),
+        // dev.32 J1c: the items' impact configs (items.gem, buff, bonus, restore: kiln.gamedata's item section, the item's own resource)
+        (Content.ItemData, "itemdata", null),
     };
     private int _n;
 
@@ -69,7 +77,14 @@ public sealed class RegistryCompatTestMod : Mod
         File.Delete(store);
         // dev.32: the skill nodes kiln.gamedata's store changed (an old skills section, the registry's skills.cost): their cost
         foreach (var node in Content.Skills.Where(e => e.Modified))
+        {
             changed.Add(new JsonObject { ["registry"] = "skills", ["entry"] = node.Name.Replace("skill_", "0x"), ["field"] = "costs", ["value"] = node.GetNumber("costs") });
+            // dev.32 R3c: a node's amount (an old skills section's configValues, the registry's skills.amount) when it changed
+            double? now = null, was = null;
+            try { now = node.GetNumber("configValues.0x0a0c87e7"); was = node.Original("configValues.0x0a0c87e7").AsDouble; } catch (Exception) { }
+            if (now is { } a && was is { } b && a != b)
+                changed.Add(new JsonObject { ["registry"] = "skills", ["entry"] = node.Name.Replace("skill_", "0x"), ["field"] = "amount", ["value"] = a });
+        }
         var touched = new SortedSet<string>(StringComparer.Ordinal);
         string? Single(string type) => Assets.ListResources(Assets.TypeHash(type)).Select(k => k.Guid.ToString()).FirstOrDefault();
         foreach (var c in changed)

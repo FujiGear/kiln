@@ -24,7 +24,7 @@ namespace kc::registry::gate {
 
 // The mod API version of the release that ships the Gate (work-f4 sets it at release: this, GateGeneration.SwitchApi,
 // manifest.rs GATE_SWITCH_API and gate_generation_cases.json in one change).
-inline constexpr const char* kSwitchApi = "0.2.29";
+inline constexpr const char* kSwitchApi = "0.2.31";
 
 // A version as the rules compare it: major.minor.patch, a pre-release below its release (S has none, so its order beyond that
 // does not matter). Wildcards (x, X, *) read 0.

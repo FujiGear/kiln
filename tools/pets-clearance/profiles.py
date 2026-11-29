@@ -12,7 +12,7 @@ For each creature, scale and game build, every route pair (HorizontalSpace/Verti
                 a stall, a push through a wall or off the floor, or a teleport;
   fail          the route was accepted and the walk was not a pass: the pet would take a route its body cannot walk;
   inconclusive  the answer is not known (unloaded/unknown query, an accepted route not walked, a route beside or over the
-                opening, a teleported crossing).
+                opening, a teleported crossing, a fixture whose start the body did not stand at).
 A pair passes the gate when no fixture failed or stayed inconclusive and the wide/high control passed. A passing pair
 vouches for the body only where the fixtures measured it: a passage in the world is a whole number of 0.5 m cells, so
 when one cell narrower (or lower) than the body lies between the widest gap (highest headroom) the pair refused and the
@@ -21,16 +21,31 @@ chosen. The chosen pair is the passing, vouching pair that walks the most fixtur
 the larger horizontal requirement (the one that refuses more of what the fixtures did not measure). A body wider than
 the widest measured gap or taller than the highest measured headroom gets no profile: every pair it passes walks the
 control only, which says nothing about the gaps between the two (calibrate it with wider or higher fixtures). Nor does a
-body whose walker and collider Kiln.Pets did not read in the lab (its profile could never be checked).
+body whose walker and collider Kiln.Pets did not read in the lab (its profile could never be checked), nor one the lab
+asked no route for: one that never stood at a fixture's start (PlaceFailed at every fixture: it did not stand grounded
+where the lab put it), or whose PetFollow lease never got ready, or whose session ended after its body line. Nothing of
+it was measured: it is not calibrated.
 Every session's evidence counts: one fail anywhere fails the pair. The profile is keyed by the game build the session
 ran on: a game update invalidates it (Kiln.Pets checks the build and the body it was measured on).
 
 Body profiles ("match": "body"): the routes kiln.queries finds do not depend on the creature, and the walk is the
 movement collider's, so creatures with the same body (walker radius and height, collider width and height, the
 template's own scale) walk the same. When at least 1 + SPOT walking creatures of one body were calibrated at a scale on
-a build and every one of them chose the same pair, the file also gets a body profile with that pair: Kiln.Pets applies
-it to every walking creature with that body that has no creature profile. One creature of the body without a profile,
-or with another pair, and the body gets none.
+a build, the file also gets a body profile with the best pair that passes and vouches for every one of them (ranked as a
+creature's, by the fewest fixtures any of them walked with it; when they all chose the same pair, that pair): Kiln.Pets
+applies it to every walking creature with that body that has no creature profile. One creature of the body without a
+profile, or no pair every one of them passes, and the body gets none. With --merge, a body the run calibrated replaces
+the merged file's body profile, unless its creatures were too few for a body profile of their own and every one passes
+and vouches for the merged pair. A creature that was not calibrated (its body not read, or no route asked for it)
+neither counts toward nor against a body profile; the profile names it ("notCalibrated"). Nor does it replace a profile
+of an existing file merged in (--merge): a run that measured nothing of a creature is no new evidence.
+
+A game creature's id names one creature whatever its case, as Kiln.Pets matches it (written lowercase); a mod's creature
+block's id only exactly.
+
+--against old.json (the shipped file): existing profiles never get worse. Every profile of the old file the new one drops
+(gone) or gives a larger HorizontalSpace or VerticalSpace (worse: it refuses a route the old one walked) is named, and
+the exit status is 1, after both files are written.
 """
 import argparse
 import datetime
@@ -242,10 +257,18 @@ class Session:
     walks: dict = field(default_factory=dict)
     natives: dict = field(default_factory=dict)
     refused: dict = field(default_factory=dict)
+    unplaced: dict = field(default_factory=dict)   # (creature, scale) -> fixtures where the body did not stand at the start
 
 
 def pair_of(r):
     return (num(r["horizontalSpace"]), num(r["verticalSpace"]))
+
+
+def creature_id(c):
+    """A creature's id as Kiln.Pets matches it (PetClearance.SameCreature): a game creature's whatever its case (lowercased
+    here: the lab writes the id as the plan typed it, and a template name copied from the game is mixed case), a mod's
+    creature block exactly."""
+    return c.lower() if isinstance(c, str) and c.startswith("game:") else c
 
 
 def num(v):
@@ -264,7 +287,7 @@ def load_records(records):
             sessions.append(cur)
             if k == "session":
                 continue
-        key = (r.get("creature"), float(r.get("scale") or 1))
+        key = (creature_id(r.get("creature")), float(r.get("scale") or 1))
         if k == "fixture":
             cur.fixtures[r["name"]] = r
         elif k == "body":
@@ -273,6 +296,8 @@ def load_records(records):
             cur.refused[key] = r["refused"]
         elif k == "query" and "horizontalSpace" in r:
             cur.queries.append(r)
+        elif k == "query" and r.get("error") == "PlaceFailed":
+            cur.unplaced.setdefault(key, set()).add(r.get("fixture"))
         elif k == "walk":
             cur.walks.setdefault((*key, r["fixture"], pair_of(r)), []).append(r)
         elif k == "native":
@@ -305,16 +330,20 @@ def decide(sessions):
     for s in sessions:
         for (creature, scale), b in s.bodies.items():
             key = (creature, scale, s.game)
-            d = found.setdefault(key, {"body": Body.of(b), "verdicts": {}, "native": {}, "fixtures": {}, "control": set(), "sessions": 0})
+            d = found.setdefault(key, {"body": Body.of(b), "verdicts": {}, "native": {}, "fixtures": {}, "control": set(), "sessions": 0,
+                                       "placed": set(), "unplaced": set(), "lease": None})
             d["sessions"] += 1
+            d["lease"] = b.get("control") or d["lease"]
+            d["unplaced"] |= {(id(s), f) for f in s.unplaced.get((creature, scale), ())}
             for name, f in s.fixtures.items():
                 d["fixtures"][name] = f
                 if f.get("fixtureKind") == "control":
                     d["control"].add(name)
             for q in s.queries:
-                if (q.get("creature"), float(q.get("scale") or 1)) != (creature, scale) or q["fixture"] not in s.fixtures:
+                if (creature_id(q.get("creature")), float(q.get("scale") or 1)) != (creature, scale) or q["fixture"] not in s.fixtures:
                     continue
                 f = s.fixtures[q["fixture"]]
+                d["placed"].add((id(s), q["fixture"]))
                 pair = pair_of(q)
                 if q.get("accepted"):
                     ok, why = route_crossing(f, q.get("points") or [])
@@ -340,6 +369,12 @@ def decide(sessions):
                                        "walker": (n.get("walker") or [[None, None]])[-1][1]}
     result = {}
     for key, d in found.items():
+        # a fixture whose start the body did not stand at (PlaceFailed) was not measured: inconclusive for every pair
+        names = {f for _, f in d["unplaced"]}
+        for pair in {p for _, p in d["verdicts"]}:
+            for name in names:
+                d["verdicts"].setdefault((name, pair), []).append(
+                    ("inconclusive", "not measured: the body did not stand at its start (PlaceFailed)"))
         cells = {k: merge_verdicts(vs) for k, vs in d["verdicts"].items()}
         pairs = {}
         for pair in sorted({p for _, p in cells}):
@@ -371,6 +406,12 @@ def decide(sessions):
             chosen, why = None, "no game build: the session did not know the running game build"
         elif not d["body"].read:
             chosen, why = None, "Kiln.Pets did not read this body's walker and collider in the lab, so a profile could never be checked against it"
+        elif not d["placed"] and d["unplaced"]:
+            chosen, why = None, (f"not calibrated: the body never stood at a fixture's start in the lab (PlaceFailed at all "
+                                 f"{len(d['unplaced'])}: it did not stand grounded where it was put), so nothing of it was measured")
+        elif not d["placed"]:
+            chosen, why = None, (f"not calibrated: no route was asked for this body in the lab (its PetFollow lease was "
+                                 f"{d['lease'] or 'not reported'}, or the session ended after its body line), so nothing of it was measured")
         elif not good:
             why = "no pair passes"
         elif unjudged:
@@ -379,8 +420,15 @@ def decide(sessions):
             best = max(good, key=rank)
             why = f"no passing pair vouches for this body: {fmt(best)} {pairs[best]['unmeasured']}"
         result[key] = {"body": d["body"], "pairs": pairs, "chosen": chosen, "why": why, "native": d["native"],
-                       "fixtures": d["fixtures"], "sessions": d["sessions"]}
+                       "fixtures": d["fixtures"], "sessions": d["sessions"], "calibrated": calibrated(d)}
     return result
+
+
+def calibrated(d):
+    """Whether the lab measured the creature at all: Kiln.Pets read its body, and a route was asked for it at a fixture at
+    least once (it stood at that fixture's start). A body that never stood (PlaceFailed at every fixture), whose lease
+    never got ready, or whose session ended after its body line, was asked for no route and walked nothing."""
+    return d["body"].read and bool(d["placed"])
 
 
 def beyond(body, fixtures):
@@ -433,32 +481,49 @@ def unmeasured(body, fixtures, row):
 
 # ---- body profiles ----
 
+def vouching(d):
+    """The pairs that pass the gate and vouch for the creature's body."""
+    return {p for p, r in d["pairs"].items() if r["passes"] and not r.get("unmeasured")}
+
+
 def body_profiles(result):
-    """{(signature, scale, game): {"body", "chosen", "creatures", "why"}}: per body (Body.signature) at a scale on a build,
-    a pair when at least 1 + SPOT walking creatures with that body were calibrated and every one chose it."""
-    groups = {}
+    """{(signature, scale, game): {"body", "chosen", "creatures", "why", "common"}}: per body (Body.signature) at a scale on a
+    build, the best pair that passes and vouches for every one of its calibrated walking creatures, when there are at least
+    1 + SPOT of them (common: every such pair, for --merge)."""
+    groups, left = {}, {}
     for (creature, scale, game), d in result.items():
         b = d["body"]
         if game is None or not b.read:
+            continue
+        if not d.get("calibrated", True):
+            left.setdefault((b.signature, scale, game), []).append(creature)
             continue
         groups.setdefault((b.signature, scale, game), []).append((creature, d))
     out = {}
     for key, members in sorted(groups.items()):
         creatures = sorted(c for c, _ in members)
         chosen = {d["chosen"] for _, d in members}
-        why = None
+        why = best = None
+        common = set()
         if not all(d["body"].walker for _, d in members):
             why = "a calibrated creature of this body does not walk (no path finding, or it flies): " + \
                   ", ".join(c for c, d in members if not d["body"].walker)
         elif None in chosen:
             why = "a calibrated creature of this body has no profile: " + ", ".join(c for c, d in members if d["chosen"] is None)
-        elif len(chosen) > 1:
-            why = "the calibrated creatures of this body chose different pairs: " + \
-                  ", ".join(f"{c} {fmt(d['chosen'])}" for c, d in sorted(members))
-        elif len(members) < 1 + SPOT:
-            why = f"{len(members)} creature(s) of this body calibrated; a body profile needs {1 + SPOT}"
-        out[key] = {"body": members[0][1]["body"], "chosen": None if why else next(iter(chosen)), "creatures": creatures,
-                    "why": why}
+        else:
+            common = set.intersection(*(vouching(d) for _, d in members))
+            if not common:
+                why = "no pair passes and vouches for every calibrated creature of this body: " + \
+                      ", ".join(f"{c} {fmt(d['chosen'])}" for c, d in sorted(members))
+            else:
+                # ranked as a creature's pairs (decide), by the fewest fixtures any of them walked with it: when they all
+                # chose one pair, that pair ranks first
+                best = max(common, key=lambda p: (min(len(d["pairs"][p]["passed"]) for _, d in members), p[1], p[0]))
+                if len(members) < 1 + SPOT:
+                    why = f"{len(members)} creature(s) of this body calibrated; a body profile needs {1 + SPOT}"
+        out[key] = {"body": members[0][1]["body"], "chosen": None if why else best, "creatures": creatures,
+                    "why": why, "notCalibrated": sorted(left.get(key, [])), "common": common,
+                    "own": {c: d["chosen"] for c, d in sorted(members)}}
     return out
 
 
@@ -474,7 +539,7 @@ def _merge_key(p):
         sig = tuple(round(float(b.get(n, 1 if n == "templateScale" else 0)), 3)
                     for n in ("walkerRadius", "walkerHeight", "colliderWidth", "colliderHeight", "templateScale"))
         return ("body", sig, float(p.get("scale") or 1), p.get("game"))
-    return (p.get("creature"), float(p.get("scale") or 1), p.get("game"))
+    return (creature_id(p.get("creature")), float(p.get("scale") or 1), p.get("game"))
 
 
 def clearance(result, lab="lab", merge=None, date=None):
@@ -500,21 +565,73 @@ def clearance(result, lab="lab", merge=None, date=None):
         if g["chosen"] is None:
             continue
         h, v = g["chosen"]
+        n = len(g["creatures"])
+        own = g.get("own") or {}
+        rule = (f"every one of the {n} walking creatures of this body calibrated at this scale on this build chose this pair"
+                if all(p == g["chosen"] for p in own.values()) else
+                f"the best pair every one of the {n} walking creatures of this body calibrated at this scale on this build passes "
+                f"and vouches for (they chose: " + ", ".join(f"{c} {fmt(p)}" for c, p in own.items()) + ")")
         profiles.append({
             "match": "body", "scale": scale, "game": game, "horizontalSpace": h, "verticalSpace": v, "body": g["body"].kiln,
             "calibration": {
                 "lab": lab, "date": date, "gate": "19d C6, by body", "creatures": g["creatures"],
-                "rule": f"every one of the {len(g['creatures'])} walking creatures of this body calibrated at this scale on this build chose this pair",
+                "rule": rule,
+                **({"notCalibrated": g["notCalibrated"]} if g.get("notCalibrated") else {}),
             },
         })
-    done = {_merge_key({"creature": c, "scale": sc, "game": gm}) for c, sc, gm in result}
-    done |= {("body", sig, sc, gm) for sig, sc, gm in bodies}
+    # a creature the run measured nothing of is no new evidence: a merged profile of its own stays
+    done = {_merge_key({"creature": c, "scale": sc, "game": gm}) for (c, sc, gm), d in result.items() if d.get("calibrated", True)}
+    # a body the run calibrated replaces the merged body profile, unless its creatures were too few for one of their own
+    # and every one passes and vouches for the merged profile's pair (agreeing evidence: the merged profile stays)
+    merged = {_merge_key(p): p for p in (merge or {}).get("profiles", [])}
+    for (sig, sc, gm), g in bodies.items():
+        old = merged.get(("body", sig, sc, gm))
+        pair = old and (old.get("horizontalSpace"), old.get("verticalSpace"))
+        if (pair and len(g["creatures"]) < 1 + SPOT and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in pair)
+                and tuple(num(x) for x in pair) in g.get("common", ())):
+            continue
+        done.add(("body", sig, sc, gm))
     for old in (merge or {}).get("profiles", []):
         if _merge_key(old) not in done:
             profiles.append(old)
     profiles.sort(key=lambda p: (p.get("match") == "body", p.get("creature") or "", _merge_key(p)[1] if p.get("match") == "body" else (),
                                  float(p.get("scale") or 1), p.get("game") or 0))
     return {"format": 1, "generator": "tools/pets-clearance/profiles.py (dossier 19d, gate C6)", "profiles": profiles}
+
+
+def _pair(p):
+    h, v = p.get("horizontalSpace"), p.get("verticalSpace")
+    ok = all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in (h, v))
+    return (num(h), num(v)) if ok else None
+
+
+def against(old, new):
+    """{"better", "worse", "gone": [(key, old pair, new pair)], "same": n}: every profile of the old file (a creature's or a
+    body's, at a scale on a build) against the new file's. Worse: a larger HorizontalSpace or VerticalSpace (the new pair
+    refuses a route the old one walked); better: neither larger and one smaller; gone: no profile of that key."""
+    have = {_merge_key(p): p for p in (new or {}).get("profiles", [])}
+    out = {"better": [], "worse": [], "gone": [], "same": 0}
+    for p in (old or {}).get("profiles", []):
+        k = _merge_key(p)
+        a = _pair(p)
+        q = have.get(k)
+        if q is None:
+            out["gone"].append((k, a, None))
+            continue
+        b = _pair(q)
+        if a is None or b is None or b[0] > a[0] or b[1] > a[1]:
+            out["worse"].append((k, a, b))
+        elif b != a:
+            out["better"].append((k, a, b))
+        else:
+            out["same"] += 1
+    return out
+
+
+def _key_text(k):
+    if k[0] == "body":
+        return f"body {'/'.join(format(x, 'g') for x in k[1])} x{k[2]:g} build {k[3]}"
+    return f"{k[0]} x{k[1]:g} build {k[2]}"
 
 
 SYM = {"pass": "walks", "fail": "FAIL", "inconclusive": "?", "refused": "-"}
@@ -560,10 +677,13 @@ def report(result):
     if bodies:
         out += ["## Body profiles", "",
                 f"A body profile needs {1 + SPOT} or more walking creatures of one body (walker radius/height, collider "
-                "width/height, template scale) calibrated at the scale on the build, every one with the same pair.", "",
+                "width/height, template scale) calibrated at the scale on the build, each with a profile of its own; its pair is "
+                "the best one that every one of them passes and vouches for (when they all chose one pair, that pair).", "",
                 "| body (walker r/h, collider w/h, template scale) | scale | build | creatures | profile |", "|---|---|---|---|---|"]
         for (sig, scale, game), g in bodies.items():
-            out.append(f"| {' / '.join(format(x, 'g') for x in sig)} | {scale:g} | {game} | {', '.join(g['creatures'])} | "
+            left = (f" (not calibrated, left out: {', '.join(g['notCalibrated'])}: no route was asked for it, as it never stood "
+                    f"or its lease never got ready)") if g.get("notCalibrated") else ""
+            out.append(f"| {' / '.join(format(x, 'g') for x in sig)} | {scale:g} | {game} | {', '.join(g['creatures'])}{left} | "
                        f"{fmt(g['chosen']) if g['chosen'] else 'none: ' + g['why']} |")
         out.append("")
     return "\n".join(out) + "\n"
@@ -576,11 +696,13 @@ def main(argv=None):
     ap.add_argument("--report")
     ap.add_argument("--merge", help="an existing clearance.json whose profiles of other creatures, scales or builds are kept")
     ap.add_argument("--lab", default="lab")
+    ap.add_argument("--against", help="an existing clearance.json (the shipped one): exit 1 when a profile of it is gone or worse")
     a = ap.parse_args(argv)
     result = decide(load_records(read(a.runs)))
     merge = json.load(open(a.merge)) if a.merge else None
+    doc = clearance(result, a.lab, merge)
     with open(a.out, "w") as fh:
-        json.dump(clearance(result, a.lab, merge), fh, indent=2)
+        json.dump(doc, fh, indent=2)
         fh.write("\n")
     if a.report:
         with open(a.report, "w") as fh:
@@ -590,6 +712,14 @@ def main(argv=None):
     for (sig, scale, game), g in body_profiles(result).items():
         print(f"body {'/'.join(format(x, 'g') for x in sig)} x{scale:g} build {game} ({len(g['creatures'])} creatures): " +
               (fmt(g["chosen"]) if g["chosen"] else f"none ({g['why']})"))
+    if a.against:
+        c = against(json.load(open(a.against)), doc)
+        for word in ("better", "worse", "gone"):
+            for k, x, y in c[word]:
+                print(f"against: {word}: {_key_text(k)}: {fmt(x) if x else '?'} -> {fmt(y) if y else 'none'}")
+        print(f"against {a.against}: {len(c['better'])} better, {c['same']} the same, {len(c['worse'])} worse, {len(c['gone'])} gone")
+        if c["worse"] or c["gone"]:
+            return 1
     return 0
 
 

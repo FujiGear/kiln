@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "schemas": [
+    {
+      "schema": "kiln.mod.schema.json",
+      "name": "Kiln mod manifest",
+      "kind": "manifest",
+      "fileMatch": [
+        "**/kiln.mod.json"
+      ],
+      "dialect": {
+        "comments": true,
+        "trailingCommas": true
+      },
+      "reader": "managed/Kiln.Host/Manifest.cs (System.Text.Json, comments skipped, trailing commas allowed)",
+      "docs": "docs/kiln/modding/manifest.md"
+    },
+    {
+      "schema": "content-pack.schema.json",
+      "name": "Kiln data pack",
+      "kind": "content",
+      "fileMatch": [
+        "**/content/*.json"
+      ],
+      "dialect": {
+        "comments": true,
+        "trailingCommas": false
+      },
+      "reader": "native/services/content/packs.cpp apply_pack (nlohmann::json, ignore_comments); its \"registry\" section (registry-section.schema.json): packs.cpp registry_sections and the registry stage",
+      "docs": "docs/kiln/services/content.md#data-packs"
+    }
+  ]
+}

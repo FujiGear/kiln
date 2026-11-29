@@ -1489,6 +1489,8 @@ std::vector<registry::boothook::OldDoc> old_docs(const BootPlan* plan) {
             o.mod = d.mod, o.key = d.key, o.res = rp.res, o.type = rp.type;
             for (const Set& s : d.sets) o.sets.emplace_back(s.path, s.value);
             for (const StructOp& op : d.ops) {
+                if (op.op == '+' || op.op == 'c' || op.op == '-')
+                    for (const std::string& n : op.names) o.components.emplace_back(op.op, n);
                 if (op.op != 'x' && op.op != 'r' && op.op != 'a') continue;
                 registry::boothook::OldDoc::List l;
                 l.op = op.op, l.path = op.path;

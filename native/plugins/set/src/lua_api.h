@@ -50,6 +50,10 @@ struct ModReport {
 };
 std::vector<ModReport> modReports();
 void onModsReported(void (*fn)());  // after every load (start and reload()), on the thread that loaded them
+// At a start, before the registry's stage (on_ready, after configure): each installed SET mod's widened settings bounds
+// (storeFile: kiln/state/settings-bounds.json, its "set" rows, which kiln.settings keeps for the values the mod set outside the
+// game's range) as that mod's layer in the difficulty registry (SET-NOLIMITS; docs/kiln/set.md).
+void keepSettingsBounds(const KilnApi* api, const std::string& storeFile);
 void bindKiln(const KilnApi* api, KilnOwner owner);  // Admin.* services                                   // a Lua state with the mods exists
 int keyFromName(const char* name);                   // virtual-key code, or 0 for an unknown name
 void setSystemsAvailable(bool ok);                   // the program runner is hooked; Systems.enable errors until then

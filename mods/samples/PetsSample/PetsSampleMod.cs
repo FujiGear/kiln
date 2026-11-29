@@ -5,7 +5,8 @@
 //   duelist   (blocks/pets.json) fights other players' duelists when both owners agreed (/pet duel), vanishes when downed,
 //             costs 3 twigs to revive.
 //   A hound downed while its owner stands next to it stays as an anchor; one downed far away is released (PetDowningEvent).
-//   A revive within 30 s of the last one of the same owner is refused (PetRevivingEvent).
+//   A revive of one of this mod's pets within 30 s of the owner's last revive of one is refused (PetRevivingEvent); other
+//   mods' pets keep their own rules.
 // Commands: /pet give [hound|duelist], /pet list, /pet summon|dismiss|stay|follow|revive|release <n>,
 // /pet duel <player name>, /pet peace.
 using Kiln;
@@ -14,7 +15,7 @@ namespace PetsSample;
 
 public sealed class PetsSampleMod : Mod
 {
-    private readonly Dictionary<CharacterKey, DateTime> _lastRevive = [];
+    private readonly ReviveCooldown _cooldown = new(TimeSpan.FromSeconds(30), () => DateTime.UtcNow);
     private readonly HashSet<(CharacterKey, CharacterKey)> _duelAsks = [];
 
     public override void OnLoad()
@@ -32,9 +33,9 @@ public sealed class PetsSampleMod : Mod
         });
         Events.On<PetRevivingEvent>(e =>
         {
-            if (_lastRevive.TryGetValue(e.Owner, out var last) && DateTime.UtcNow - last < TimeSpan.FromSeconds(30)) e.Cancel();
+            if (_cooldown.Refuses(e.Owner, e.Pet.Definition)) e.Cancel();
         });
-        Events.On<PetRevivedEvent>(e => _lastRevive[e.Owner] = DateTime.UtcNow);
+        Events.On<PetRevivedEvent>(e => _cooldown.Revived(e.Owner, e.Change.After.Definition));
         Events.On<PetDownedEvent>(e => Log.Info($"{e.Change.After.Label} of {e.Owner} went down ({e.Change.Cause}): {e.Change.After.Life}, {e.Change.After.Presence}"));
     }
 

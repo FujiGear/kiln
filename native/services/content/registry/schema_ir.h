@@ -4,9 +4,10 @@
 // "inputs"), a leaf of a list's elements ("inputs[].count"); then link_elements() joins the leaves to their list (element
 // Struct). Kinds map as: int -> Int, float and time (seconds) -> Float, bool -> Bool, enum -> Enum, flags -> Flags,
 // ref -> Id (its registry in FieldSpec::ref, so references are checked), list -> List (its element's kind; Struct for
-// elements with fields). Each field's ops (none, set, number, list, indexed), the schema's optional refs, the lengths of
-// indexed lists (fixed, or another field's value plus an offset), each registry's version and raw flag, the id migrations of
-// its breaking steps (kRenames) and the schema format are carried over.
+// elements with fields), map -> Map (dev.32 R2d: a raw map, keys configId, the raw tier). Each field's ops (none, set,
+// number, list, indexed), the schema's optional refs, the lengths of indexed lists (fixed, or another field's value plus an
+// offset), each registry's version and raw flag, the id migrations of its breaking steps (kRenames) and the schema format
+// are carried over.
 #pragma once
 #include <string>
 #include <vector>
@@ -40,6 +41,7 @@ inline FieldType type_of(gen::Kind k) {
         case gen::Kind::Ref: return FieldType::Id;
         case gen::Kind::List: return FieldType::List;
         case gen::Kind::Struct: return FieldType::Struct;
+        case gen::Kind::Map: return FieldType::Map;
     }
     return FieldType::Int;
 }
@@ -73,6 +75,8 @@ inline Schema generated_schema() {
         reg.remove = r.remove[0] != 0;
         reg.raw = r.raw;
         reg.edits_per_call = r.edits_per_call;
+        reg.add_doc = r.add_doc ? r.add_doc : "";
+        reg.remove_doc = r.remove_doc ? r.remove_doc : "";
         for (size_t i = r.first; i < r.first + r.count; ++i) {
             const gen::Field& f = gen::kFields[i];
             FieldSpec x;
@@ -92,6 +96,7 @@ inline Schema generated_schema() {
             x.length_field = f.length_field;
             x.length_offset = f.length_offset;
             if (f.kind == gen::Kind::Flags) x.max_items = x.enum_values.size();
+            if (f.kind == gen::Kind::Map) x.keys = "configId", x.raw_tier = f.raw;  // registrygen MAP_KEYS: the only keys
             reg.fields[x.name] = std::move(x);
         }
     }

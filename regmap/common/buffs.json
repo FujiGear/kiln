@@ -57,6 +57,48 @@
       "read": "now",
       "backend": "none",
       "evidence": "docs/re/gamedata.md section 5 (buff capacity recheck): the save path's isSaved check (+0x4a); read-only"
+    },
+    "magnitude": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "impactConfig",
+      "config": "shown",
+      "read": "now",
+      "backend": "live",
+      "clientNeeds": true,
+      "evidence": "docs/re/abilities.md section 11: impact_initialize 0x197250 (server f0d824be) copies the BuffType's impactValues (+0x60, through getBuffType 0x933710) into the buff entity's impact instance as it starts, before the used item's configs (which override an id they share); the buff's program reads its variable from the instance, so the next application takes a change; 56 of 274 buffs hold exactly one Sint32 or float config (19 Sint32, 37 float), the amount their program applies; the tooltip row follows by locaId"
+    },
+    "tick.interval": {
+      "paths": [
+        "impactValues",
+        "impact"
+      ],
+      "conv": "impactConfig",
+      "config": "program",
+      "programs": {
+        "51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2",
+        "11dc1506-843b-4034-8d54-6a17dfc9682a": "0xe21b4b72",
+        "659c5f91-872e-4f89-b276-57c223160684": "0xe21b4b72",
+        "e96e628e-e785-4f4e-82e2-e978cca41034": "0xe21b4b72",
+        "c89da6d4-182a-4f49-9d4e-c1184f9d7017": "0xe21b4b72",
+        "8131057d-d6fa-45d4-ab7b-4bbfa93b95a6": "0xe21b4b72",
+        "38094cc1-8bd1-4050-b38e-58344314f6e5": "0xaa1f9d8c"
+      },
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/abilities.md section 11: each listed program (tools/impact dis on server f0d824be) waits on the named Time config between two of its ticks (gload; ltime; iadd; a wait loop of rvm) and loops: the burn waits InitialWaitTime before each fire damage (its WaitTime is 0), the shock-like and spawn-on-tick debuffs wait WaitTime or PostWaitTime after each hit; impact_initialize copies the buff's configs into the instance as it starts, so the next application takes a change; 16 of 274 buffs carry the time"
+    },
+    "configs": {
+      "paths": [
+        "impactValues"
+      ],
+      "conv": "configMap",
+      "read": "now",
+      "backend": "live",
+      "meaning": "unproven",
+      "meaningReason": "what a config does is the buff's program's, and one config id means different things in different programs; Kiln proves an edit's read, write and revert on this game build, never what a key means",
+      "evidence": "docs/re/abilities.md section 12: impact_initialize 0x197250 (server f0d824be) copies every config of the BuffType's impactValues (+0x60, through getBuffType 0x933710) into the buff entity's impact instance as it starts, so each key is read at every application; 274 records carry 485 configs, all simple, over 75 ids: Sint32 184, Float 161, Time 43, Buff 37, Template 20, MaterialId 13, Uint32 11, AttributeReference 10, HitReactionType 3, PushBackForce 3; a config's type is the record's (0xc24ecbbb and 0x0a0c87e7 are Sint32 in some records and float in others), never the id's"
     }
   }
 }

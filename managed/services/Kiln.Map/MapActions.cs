@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: MIT
+// MapActions (GitHub issue 154): the server half of a map menu entry. A mod declares an action on the server world (a
+// dedicated server, or the hosting client's own) with a permission check it chooses; a client runs it with a click's
+// context, and gets ok, refused (with the reason) or failed back. Kiln carries it: Kiln.Network's channel kiln:map from a
+// joined client (the server sees the sender's identity from its connection, never from the message), or a direct call
+// on the hosting client's server world (the same process). No mod writes networking for it.
+using System.Text;
+
+namespace Kiln;
+
+/// <summary>How a map action ended. Since mod API 0.2.29 (dev.32).</summary>
+public enum MapActionStatus
+{
+    /// <summary>It ran and did what it does.</summary>
+    Ok = 0,
+
+    /// <summary>Not done: the permission check or the action said no (<see cref="MapActionResult.Reason"/>).</summary>
+    Refused = 1,
+
+    /// <summary>Not done: it could not run (no server with Kiln, no such action, no answer, an error).</summary>
+    Failed = 2,
+}
+
+/// <summary>A map action's answer. Since mod API 0.2.29 (dev.32).</summary>
+/// <param name="Status">Ok, refused or failed.</param>
+/// <param name="Reason">Why it was refused or failed, in words for the player; null when ok.</param>
+public sealed record MapActionResult(MapActionStatus Status, string? Reason) : IKilnResult
+{
+    /// <summary>It ran (<see cref="MapActionStatus.Ok"/>).</summary>
+    public bool Ok => Status == MapActionStatus.Ok;
+
+    /// <summary>A line the action sends back with an ok (shown by the mod's <see cref="MapMenuEntry.OnResult"/>), or
+    /// null. A joined client gets at most 512 UTF-8 bytes of it (cut at a whole character), and at most 128 characters of a
+    /// <see cref="Reason"/>.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>Done, with an optional message for the player.</summary>
+    public static MapActionResult Done(string? message = null) => new(MapActionStatus.Ok, null) { Message = message };
+
+    /// <summary>Refused, with the reason the player sees.</summary>
+    public static MapActionResult Refuse(string reason) => new(MapActionStatus.Refused, reason);
+
+    /// <summary>Failed, with the reason.</summary>
+    public static MapActionResult Fail(string reason) => new(MapActionStatus.Failed, reason);
+}
+
+/// <summary>A map action as the server got it: who asked, and the click's context. Since mod API 0.2.29 (dev.32).</summary>
+/// <param name="Action">The action's id.</param>
+/// <param name="Mod">The mod the action is of (the one that registered it, and whose entry asked).</param>
+/// <param name="Player">The player who asked: the sender's own player entity on the server world (from its connection,
+/// never from the message).</param>
+/// <param name="PlayerName">The player's name.</param>
+/// <param name="AccountId">The game's account id of the player (0 when unknown).</param>
+/// <param name="Position">The clicked world position (height 0 unless <see cref="Height"/> is known).</param>
+/// <param name="Marker">The Kiln marker that was under the cursor, or null. Its id and owner are what the client sent: a
+/// mod that keeps its own records checks them there.</param>
+/// <param name="Argument">The entry's <see cref="MapMenuEntry.Argument"/>, or null.</param>
+public sealed record MapActionRequest(string Action, string Mod, EntityId Player, string PlayerName, ulong AccountId,
+    WorldPosition Position, MapMarkerRef? Marker, string? Argument)
+{
+    /// <summary>The height the client knew there (a marker's), or null.</summary>
+    public double? Height { get; init; }
+
+    /// <summary>The game is hosted by the player who asked: client and server are this process.</summary>
+    public bool Hosted { get; init; }
+
+    /// <summary>How long the client still waits for the answer (its limit is 10 seconds from the request, less a second's
+    /// margin for the network here); zero once it has given up, and then an answer only reaches nobody while the action's
+    /// effects still happen. Budget a handler that waits (loads, teleports) with it. Since mod API 0.2.29 (dev.32).</summary>
+    public TimeSpan TimeLeft => DeadlineMs == 0
+        ? TimeSpan.FromMilliseconds(MapActionClient.TimeoutMs)
+        : TimeSpan.FromMilliseconds(Math.Max(0, DeadlineMs - MapRuntime.Transport.NowMs));
+
+    /// <summary>The transport's clock when the client stops waiting (0: not served by Kiln).</summary>
+    internal long DeadlineMs { get; init; }
+
+    /// <summary>The ground at <see cref="Position"/> on the server world as far as it is loaded now: the first voxel surface
+    /// below <paramref name="fromHeight"/> (rays of <c>Queries.MaxRayLength</c> metres, one below the other, down to 200 m
+    /// under the sea; a segment that is not loaded, high air for one, is skipped), or null (no surface found in what is
+    /// loaded, or <c>queries.ground</c> is off). Tick thread (where the handler runs). <see cref="FindGroundAsync"/> loads
+    /// the spot first.</summary>
+    public WorldPosition? FindGround(double fromHeight = 1500)
+    {
+        try
+        {
+            var step = Queries.MaxRayLength;
+            for (var top = fromHeight; top > -200; top -= step - 1)
+            {
+                var hit = Queries.GroundBelow(new WorldPosition(Position.X, top, Position.Z), step);
+                if (hit.Ok && hit.Hit is { } h) return h.Position;
+            }
+            return null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary><see cref="FindGround"/>, after asking the server to load the column under <see cref="Position"/>
+    /// (<c>Build.Load</c>) when nothing is found there yet: a spot far from every player is not loaded on a server. Null
+    /// when it did not load within <paramref name="timeout"/> (default <see cref="TimeLeft"/>, the time the client still
+    /// waits) or has no surface. Tick thread, from a mod's handler (it waits on that mod's steps).</summary>
+    public async Task<WorldPosition?> FindGroundAsync(double fromHeight = 1500, TimeSpan? timeout = null)
+    {
+        if (FindGround(fromHeight) is { } now) return now;
+        var mod = ModContext.CurrentMod;
+        if (mod is null) return null;
+        var budget = timeout ?? TimeLeft;
+        if (budget <= TimeSpan.Zero) return null;
+        var until = Environment.TickCount64 + (long)budget.TotalMilliseconds;
+        try
+        {
+            var box = Build.BoxBetween(new WorldPosition(Position.X - 1, -200, Position.Z - 1),
+                new WorldPosition(Position.X + 1, fromHeight, Position.Z + 1));
+            if (!await Build.Load(box, budget)) return null;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException or BuildException)
+        {
+            return null;
+        }
+        // the rays' own cell cache follows some steps after the tiles are there (docs/kiln/services/queries.md)
+        for (var i = 0; i < 50 && Environment.TickCount64 < until; i++)
+        {
+            if (FindGround(fromHeight) is { } g) return g;
+            await mod.Scheduler.NextTick();
+        }
+        return FindGround(fromHeight);
+    }
+}
+
+/// <summary>Who may run a map action: the check runs on the server before the handler, on the tick thread. Kiln provides
+/// these; it never picks one for a mod (<see cref="MapActions.Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>
+/// takes one, without a default). Since mod API 0.2.29 (dev.32).</summary>
+public abstract record MapPermission
+{
+    private protected MapPermission() { }
+
+    /// <summary>Null when <paramref name="request"/> may run, else the reason the player sees.</summary>
+    public abstract string? Check(MapActionRequest request);
+
+    /// <summary>Every player.</summary>
+    public static MapPermission AnyPlayer { get; } = new Fn(_ => null, "any player");
+
+    /// <summary>Server admins only (Kiln.Permissions: <c>Permissions.IsAdmin</c> of the player).</summary>
+    public static MapPermission Admin { get; } = new Fn(r =>
+        Permissions.IsAdmin(PermissionSubject.ForPlayer(r.Player)) ? null : "only an admin may do this", "admin");
+
+    /// <summary>Players who hold the permission node <paramref name="node"/> (Kiln.Permissions; register it with
+    /// <c>Permissions.Register</c>).</summary>
+    public static MapPermission Node(string node)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(node);
+        return new Fn(r => Permissions.Has(r.Player, node) ? null : $"you need the permission {node}", $"node {node}");
+    }
+
+    /// <summary>The owner of the marker the click was on: <paramref name="ownerOf"/> says who owns it (the mod knows: a
+    /// base's owner, its own records), or null for nobody. Refused off a marker, for a marker without an owner, and for
+    /// everyone else.</summary>
+    public static MapPermission MarkerOwner(Func<MapActionRequest, EntityId?> ownerOf)
+    {
+        ArgumentNullException.ThrowIfNull(ownerOf);
+        return new Fn(r =>
+        {
+            if (r.Marker is null) return "this needs a marker";
+            var owner = ownerOf(r);
+            return owner is { } o && o == r.Player ? null : "only its owner may do this";
+        }, "marker owner");
+    }
+
+    /// <summary>The mod's own check: <paramref name="check"/> returns null to allow, else the reason.</summary>
+    public static MapPermission Custom(Func<MapActionRequest, string?> check)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        return new Fn(check, "custom");
+    }
+
+    /// <summary>Allowed when every one of <paramref name="all"/> allows (the first refusal's reason).</summary>
+    /// <exception cref="ArgumentException">No check: an empty AllOf would allow everyone.</exception>
+    /// <exception cref="ArgumentNullException">A check is null.</exception>
+    public static MapPermission AllOf(params MapPermission[] all)
+    {
+        var list = Checks(all, nameof(all), "AllOf");
+        return new Fn(r => list.Select(p => p.Check(r)).FirstOrDefault(x => x is not null), "all of");
+    }
+
+    /// <summary>Allowed when any one of <paramref name="any"/> allows (else the first refusal's reason).</summary>
+    /// <exception cref="ArgumentException">No check.</exception>
+    /// <exception cref="ArgumentNullException">A check is null.</exception>
+    public static MapPermission AnyOf(params MapPermission[] any)
+    {
+        var list = Checks(any, nameof(any), "AnyOf");
+        return new Fn(r =>
+        {
+            string? first = null;
+            foreach (var p in list)
+            {
+                var why = p.Check(r);
+                if (why is null) return null;
+                first ??= why;
+            }
+            return first ?? "not allowed";
+        }, "any of");
+    }
+
+    private static MapPermission[] Checks(MapPermission[] checks, string param, string what)
+    {
+        ArgumentNullException.ThrowIfNull(checks, param);
+        if (checks.Length == 0) throw new ArgumentException($"MapPermission.{what} needs at least one check (Kiln picks none)", param);
+        foreach (var c in checks) ArgumentNullException.ThrowIfNull(c, param);
+        return checks.ToArray();
+    }
+
+    private sealed record Fn(Func<MapActionRequest, string?> F, string Name) : MapPermission
+    {
+        public override string? Check(MapActionRequest request) => F(request);
+        public override string ToString() => Name;
+    }
+}
+
+/// <summary>Map actions: the server half of a map menu entry. The server declares an action with its permission check
+/// (<see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/>); a client runs it with a click
+/// (<see cref="Run"/>, or <see cref="MapMenuEntry.Action"/>). The same mod registers both halves (a mod with side
+/// <c>both</c>). Kiln carries the request and the answer: from a joined client over the channel <c>kiln:map</c>, in a
+/// hosted game directly. Since mod API 0.2.29 (dev.32).</summary>
+/// <remarks>
+/// <para>The server knows the sender from its connection: <see cref="MapActionRequest.Player"/> is never taken from the
+/// message. The marker, position and argument are what the client sent: check what matters (the mod's own records, the
+/// distance) in the handler.</para>
+/// <para>Limits (Kiln's policy): ids of 1 to 48 of <c>A-Z a-z 0-9 _ . - :</c>, 64 actions per mod, arguments up to 512 UTF-8
+/// bytes, 20 requests a player per 10 seconds (more are refused), 10 seconds for an answer (then failed).</para>
+/// <para>Threads: the permission check and the handler run on the server world's tick thread. <see cref="Run"/> any thread;
+/// its task completes on the client's main thread.</para>
+/// </remarks>
+public static class MapActions
+{
+    /// <summary>The most UTF-8 bytes of <see cref="MapMenuEntry.Argument"/>.</summary>
+    public const int MaxArgumentBytes = 512;
+
+    /// <summary>The most actions one mod declares.</summary>
+    public const int MaxActionsPerMod = 64;
+
+    /// <summary>Declares the map action <paramref name="id"/> of the calling mod on the server: <paramref name="permission"/>
+    /// is checked first, then <paramref name="handler"/> runs (tick thread). A handler that throws answers failed. Removed
+    /// when the mod unloads or the returned handle is disposed. A dedicated server, or the hosting client's server
+    /// world.</summary>
+    /// <exception cref="ArgumentException">A bad id, or the mod already declared it.</exception>
+    /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    [ServerOnly, AnyThread]
+    public static IDisposable Handle(string id, MapPermission permission, Func<MapActionRequest, MapActionResult> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return MapActionServer.Add(id, permission, r => Task.FromResult(handler(r)));
+    }
+
+    /// <summary>Like <see cref="Handle(string, MapPermission, Func{MapActionRequest, MapActionResult})"/> for a handler
+    /// that waits (a teleport): its task's result is the answer (the 10-second limit still applies on the client).</summary>
+    [ServerOnly, AnyThread]
+    public static IDisposable Handle(string id, MapPermission permission, Func<MapActionRequest, Task<MapActionResult>> handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        return MapActionServer.Add(id, permission, handler);
+    }
+
+    /// <summary>Runs the calling mod's map action <paramref name="id"/> on the server with <paramref name="click"/>'s
+    /// context. Game client only. The task always completes (never throws for the server's answers): ok, refused or
+    /// failed.</summary>
+    /// <exception cref="ArgumentException">A bad id, or an argument longer than <see cref="MaxArgumentBytes"/>.</exception>
+    /// <exception cref="InvalidOperationException">Not called from a mod's code.</exception>
+    [ClientOnly, AnyThread]
+    public static Task<MapActionResult> Run(string id, MapClick click, string? argument = null)
+    {
+        ValidateId(id, nameof(id));
+        ArgumentNullException.ThrowIfNull(click);
+        if (argument is not null && Encoding.UTF8.GetByteCount(argument) > MaxArgumentBytes)
+            throw new ArgumentException($"a map action's argument is at most {MaxArgumentBytes} UTF-8 bytes", nameof(argument));
+        var mod = MapActionServer.CallerId(nameof(Run));
+        return MapActionClient.Run(mod, id, click, argument);
+    }
+
+    internal static void ValidateId(string id, string param)
+    {
+        ArgumentNullException.ThrowIfNull(id, param);
+        if (id.Length is 0 or > 48 || !id.All(c => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '_' or '.' or '-' or ':'))
+            throw new ArgumentException($"a map action id is 1 to 48 of A-Z a-z 0-9 _ . - : ('{MapMenuModel.Clip(id)}')", param);
+    }
+}

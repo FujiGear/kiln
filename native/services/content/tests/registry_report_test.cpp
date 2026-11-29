@@ -271,9 +271,62 @@ int main(int argc, char** argv) {
         CHECK(ir_typo, "a misspelled field is refused as itself, not raw, with a reason naming it");
     }
 
+    // ---- dev.32 R2d: a raw map's rows (buffs.configs): a key's own chain is marked, a key that is a named field's place is that
+    // field's row with the writer's key, its conflict line and a refused key edit say rawMap ----
+    json rawmap_doc;
+    {
+        Schema ms;
+        RegistrySpec buffs;
+        buffs.name = "buffs", buffs.version = "0.1.2", buffs.add = buffs.remove = false;
+        FieldSpec mag;
+        mag.name = "magnitude", mag.type = FieldType::Float, mag.min = -1e6, mag.max = 1e6, mag.applies = Applies::Now, mag.ops = FieldOps::Number;
+        FieldSpec cfg;
+        cfg.name = "configs", cfg.type = FieldType::Map, cfg.keys = "configId", cfg.raw_tier = true, cfg.applies = Applies::Now, cfg.ops = FieldOps::Number;
+        buffs.fields[mag.name] = mag;
+        buffs.fields[cfg.name] = cfg;
+        ms.registries["buffs"] = buffs;
+        auto cell = [](const char* kind, Value v) {
+            Value c;
+            c.kind = Value::Struct, c.keys = {"kind", "value"}, c.list = {Value::text(kind), std::move(v)};
+            return c;
+        };
+        BaseModel mb;
+        BaseModel::Entry burn;
+        burn.id = "game:buff_burn";
+        burn.fields["magnitude"] = Value::number(3);
+        Value m;
+        m.kind = Value::Struct, m.keys = {"0x33333333", "0xfe2ff8bc"}, m.list = {cell("float", Value::number(0.5)), cell("sint32", Value::integer(3))};
+        burn.fields["configs"] = m;
+        burn.covers = {{"configs.0xfe2ff8bc", "magnitude"}};
+        mb.registries["buffs"] = {burn};
+        const Result rr = compose(ms, mb, {},
+            {mod("named", {batch(ms, "named", "alter", R"([{"registry": "buffs", "select": {"id": "game:buff_burn"}, "field": "magnitude", "op": 5}])")}),
+             mod("raw", {batch(ms, "raw", "alter", R"([{"registry": "buffs", "select": {"id": "game:buff_burn"}, "field": "configs.0xfe2ff8bc", "op": 6},
+                                                      {"registry": "buffs", "select": {"id": "game:buff_burn"}, "field": "configs.0x33333333", "op": {"mul": 2}},
+                                                      {"registry": "buffs", "select": {"id": "game:buff_burn"}, "field": "configs.0x44444444", "op": 1}])")})});
+        rawmap_doc = report_json(ms, rr, meta);
+        const json* own = row(rawmap_doc, "buffs", "game:buff_burn", "configs.0x33333333");
+        CHECK(own && own->value("rawMap", false) && own->value("result", 0.0) == 1.0 && own->value("applies", "") == "now",
+              "a raw map key's own chain: its row says rawMap, its result, the map's applies");
+        const json* named = row(rawmap_doc, "buffs", "game:buff_burn", "magnitude");
+        CHECK(named && !named->contains("rawMap") && (*named)["writers"].size() == 2 && !(*named)["writers"][0].contains("rawMap") &&
+                  (*named)["writers"][1].value("rawMap", "") == "configs.0xfe2ff8bc" && named->value("winner", "") == "raw" &&
+                  !row(rawmap_doc, "buffs", "game:buff_burn", "configs.0xfe2ff8bc"),
+              "a key that is the named field's place: one row, the named field's, its raw writer names the key; no row of the key");
+        bool line = false, refused = false;
+        for (const json& c : rawmap_doc["conflicts"])
+            line = line || (c.value("field", "") == "buffs[game:buff_burn].magnitude" && c.value("rawMap", "") == "configs.0xfe2ff8bc" && c.value("winner", "") == "raw");
+        for (const json& x : rawmap_doc["refused"])
+            refused = refused || (x.value("field", "") == "configs.0x44444444" && x.value("rawMap", false) && x.value("mod", "") == "raw");
+        CHECK(line, "the conflict between the two names of one place says rawMap and names its key");
+        CHECK(refused, "a refused key edit (a config the buff does not carry) says rawMap");
+    }
+
     if (argc > 1) {
         std::ofstream out(argv[1]);
         out << doc.dump(2) << "\n";
+        std::ofstream raw_out(std::string(argv[1]) + ".rawmap.json");
+        raw_out << rawmap_doc.dump(2) << "\n";
     }
     std::printf("registry-report-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

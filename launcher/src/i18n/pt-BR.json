@@ -2342,6 +2342,60 @@
       "from": "{description} De {owner}.",
       "noDescription": "Sem descrição.",
       "needs": "Precisa de {node} {permission}"
+    },
+    "addMods": {
+      "add": "Adicionar mods",
+      "addHint": "Escolha arquivos de mods ou DLLs para este servidor",
+      "dropHint": "Solte arquivos de mods, pastas ou DLLs em qualquer parte desta página para adicioná-los a {name}. Você vê para onde vai cada um antes de qualquer mudança.",
+      "veilWord": "Solte para adicionar",
+      "veilHint": "na pasta de {name}",
+      "veilRemote": "Este servidor está em outro computador",
+      "title": "Adicionar mods a {name}",
+      "intro": "O Kiln lê cada arquivo como ao soltar na janela e mostra para onde vai na pasta do servidor. Nada muda até você instalar.",
+      "reading": "Lendo os arquivos.",
+      "cantRead": "Não foi possível ler os arquivos",
+      "planLabel": "O que vai para onde",
+      "new": "Novo",
+      "update": "Atualização",
+      "same": "Já está lá",
+      "refused": "Não pode ir aqui",
+      "replaces": "Substitui {version}.",
+      "staysOff": "Continua desligado, como a cópia do servidor.",
+      "itemHot": "Carrega no servidor em execução na hora.",
+      "itemRestart": "Carrega no próximo início.",
+      "itemStop": "Precisa do servidor parado.",
+      "nothing": "Nada para instalar no servidor: cada mod já está lá ou não pode ir nele.",
+      "stopTitle": "Pare o servidor primeiro",
+      "stopText": "{names} não pode mudar enquanto o servidor roda. Instalar o para, coloca os mods e o inicia de novo.",
+      "runningTitle": "O servidor está rodando",
+      "restartText": "Mods nativos novos carregam no próximo início: reinicie-o depois da instalação.",
+      "hotText": "O Kiln carrega os mods Kiln nele na hora.",
+      "profileTitle": "Seu perfil",
+      "profileAlso": "Adicionar {name} também a {profile}",
+      "profileAlsoHint": "Os jogadores precisam deste mod para entrar, você também.",
+      "profileInstead": "Adicionar {name} a {profile} em vez disso",
+      "profileInsteadHint": "Só o jogo executa este mod.",
+      "noProfile": "Carregue um perfil em Jogar para adicionar daqui os mods de que os jogadores precisam.",
+      "profileOnly": "Adicionar ao meu perfil",
+      "installCount": "Instalar ({count})",
+      "stopInstall": "Parar, instalar, iniciar de novo",
+      "leftOut": "Deixados de fora e notas ({count})",
+      "added": "Adicionados a {name}: {mods}",
+      "addedHot": "Carregados no servidor em execução.",
+      "addedRestart": "Eles carregam no próximo início: reinicie o servidor para carregá-los agora.",
+      "addedNext": "Eles carregam no próximo início.",
+      "restart": "Reiniciar",
+      "failed": "Mods não adicionados",
+      "profileAdded": "Adicionados a {profile}: {mods}",
+      "profileNextPlay": "O jogo está rodando: eles carregam na próxima partida.",
+      "profileFailed": "Não adicionados ao seu perfil",
+      "remoteTitle": "Este servidor está em outro computador",
+      "remote": "Soltar e Adicionar mods colocam arquivos numa pasta de servidor deste computador; este está em {host}, acessado por SSH.",
+      "remoteKilnwarden": "O Kilnwarden roda nele: solte os mods na página Mods do painel web dele (Kilnwarden 0.1.5 ou mais recente).",
+      "remoteNoKilnwarden": "O Kilnwarden 0.1.5 ou mais recente nesse servidor aceita mods soltos na página Mods do painel web dele; sem ele, copie-os você mesmo para a pasta kiln/mods dele.",
+      "flowTitle": "Adicionando mods a {name}",
+      "stepMods": "Instalar os mods",
+      "flowDone": "Mods adicionados, servidor rodando."
     }
   },
   "play": {
@@ -2741,6 +2795,7 @@
       "defaultGame": "Jogo padrão",
       "firstFound": "O primeiro encontrado",
       "savesKeep": "Backups de saves a manter",
+      "steamcmd": "SteamCMD",
       "savesKeepHint": "Por jogo.",
       "keepVersions": "Versões anteriores a manter",
       "keepVersionsHint": "Por mod, numa atualização: a versão anterior dele e as configurações que tinha, para Voltar versão no menu dele. 0 não mantém nenhuma.",
@@ -2825,7 +2880,12 @@
       "addFolder": "Adicionar uma pasta",
       "forgetAsk": "Esquecer este jogo?",
       "forgetMessage": "Só o registro do launcher some. A pasta do jogo e o Kiln ficam.",
-      "startTip": "Como o Kiln inicia este jogo: pela Steam ou diretamente"
+      "startTip": "Como o Kiln inicia este jogo: pela Steam ou diretamente",
+      "steamcmdPath": "Agora: steamcmd do PATH.",
+      "steamcmdUses": "Agora: {path}",
+      "steamcmdSaved": "Local do SteamCMD salvo.",
+      "steamcmdCleared": "O launcher volta a usar o steamcmd do PATH.",
+      "steamcmdClear": "Usar PATH"
     },
     "kilnJson": {
       "title": "Kiln",
@@ -3039,7 +3099,11 @@
       "noMarkers": "sem dados de marcadores"
     },
     "typeToConfirm": "Digitar o nome de um mod para removê-lo",
-    "typeToConfirmHint": "Desativado: remover um mod é um clique em Remover. Desinstalar, perfis, servidores e backups sempre perguntam."
+    "typeToConfirmHint": "Desativado: remover um mod é um clique em Remover. Desinstalar, perfis, servidores e backups sempre perguntam.",
+    "rows": {
+      "steamcmd": "Instala e atualiza seus servidores dedicados.",
+      "steamcmdMore": "O programa, ou a pasta onde ele está: steamcmd.exe no Windows, steamcmd.sh ou steamcmd no Linux. O launcher verifica ao salvar e não executa mais nada. Só o launcher define isso: o painel web de um servidor mostra, mas não pode mudar. Vazio: steamcmd do PATH."
+    }
   },
   "configEditor": {
     "unavailable": "Configurações indisponíveis",
@@ -3055,7 +3119,23 @@
     "file": "Arquivo",
     "cantRead": "Não dá para ler",
     "saved": "Salvo",
-    "revert": "Reverter"
+    "revert": "Reverter",
+    "orphans": {
+      "group": "Não instalados: guardados para quando você adicionar de volta",
+      "badge": "Não instalado",
+      "hint": "{name} não está instalado. As configurações dele são guardadas para quando você adicioná-lo de volta. Aqui ficam somente leitura: mudar algo não faz nada até o mod voltar.",
+      "clear": "Limpar configurações",
+      "clearAll": "Limpar tudo",
+      "clearFor": "Limpar as configurações de {name}",
+      "confirmOne": "Limpar as configurações de {name}?",
+      "confirmAll": "Limpar as configurações de todos os mods não instalados?",
+      "confirmBody": "O Kiln copia antes esses arquivos para os backups de configurações, para você poder devolvê-los à mão. As configurações dos mods instalados nunca são tocadas. Se você adicionar o mod de novo mais tarde, ele começa com os valores padrão.",
+      "confirmAction": "Limpar",
+      "cleared": "Configurações limpas",
+      "clearedDetail": "Há uma cópia em {path}.",
+      "nothing": "Nada para limpar",
+      "nothingDetail": "Esses arquivos já tinham sumido."
+    }
   },
   "dataFolderSettings": {
     "dialogFailed": "Não foi possível abrir a janela de pastas",
@@ -4423,7 +4503,9 @@
     "launcherUses": "O launcher usa",
     "tagline": "Mods para Enshrouded. Tema e design: frostdev.",
     "credits": "Créditos",
-    "creditsFrom": "De CREDITS.md"
+    "creditsFrom": "De CREDITS.md",
+    "supportKiln": "Apoie o Kiln",
+    "supportText": "O Kiln é gratuito e de código aberto. Se ele ajuda você, pode apoiar o desenvolvimento dele no Ko-fi."
   },
   "saves": {
     "kind": {
@@ -6423,7 +6505,10 @@
       "notJson": "O relatório do registro não é um JSON válido.",
       "format": "Formato de relatório do registro não suportado (esperado 1).",
       "malformed": "Relatório do registro inválido ({part})."
-    }
+    },
+    "rawMapField": "{field} (mapa bruto: o significado desta configuração não foi comprovado)",
+    "rawMapWriter": "Escrito como {key} (mapa bruto)",
+    "rawMapConflict": "Um alvo com dois nomes: {key} (mapa bruto) e seu campo nomeado"
   },
   "playerStorage": {
     "tab": "Armazenamento",

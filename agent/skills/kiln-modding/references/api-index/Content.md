@@ -567,7 +567,7 @@ enum: None, Bool, Int, Float, Time, Guid
 - `Event(string type, int k = 0) -> GameDataEvent` — Sequences: the k-th event of a type (`SpawnEntityEvent`, `PayUsageCost`, ...).
 - `Fields(string? prefix = null, int limit = 0) -> IReadOnlyList<GameDataField>` — Every leaf below `prefix` (null: the whole entry), from the game's reflection.
 - `Get(string path) -> ContentValue` — The current value of a leaf.
-- `GetJson(string path = "") -> Json.Nodes.JsonNode?` — Any node as JSON: `{path, type, value, original, writable, address}` (an array when the path fans out with `[*]`...
+- `GetJson(string path = "") -> Json.Nodes.JsonNode?` — Any node as JSON: `{path, type, value, original, writable, address}`, and for a config named by its alias or id...
 - `GetNumber(string path) -> double` — The current value of a leaf as a number: `GameDataEntry.Get` read as `ContentValue.AsDouble`.
 - `Guid { get; } -> Guid` — The entry's GUID.
 - `Id { get; } -> uint` — The entry's id.
