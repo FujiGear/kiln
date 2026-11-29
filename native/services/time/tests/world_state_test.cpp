@@ -441,6 +441,32 @@ void test_client() {
           "a joined client's write: refused gate:server_owned (no request channel, no accepting mod), nothing written");
 }
 
+// The per-step cost through the hub (DESIGN 9.1): the seven number settings of the fake part pinned (step holds; the bool takes a pin of true or false only), and an idle turn.
+void test_cost() {
+    Fixture f;
+    Settings s;
+    for (const char* n : {"settings.playerHealthFactor", "settings.playerManaFactor", "settings.playerStaminaFactor",
+                          "settings.enemyHealthFactor", "settings.bossDamageFactor", "settings.threatBonus"})
+        s.v[n] = 1;
+    KilnWorldStatePart st = settings_part(&s);
+    KilnHandle h = 0;
+    f.hub->attach(f.settings_svc, &st, &h);
+    KilnOwner mod = f.core.make("mod:hard-mode");
+    using clk = std::chrono::steady_clock;
+    auto t0 = clk::now();
+    for (int i = 0; i < 2000; ++i) f.turn();
+    const double idle = std::chrono::duration<double, std::micro>(clk::now() - t0).count() / 2000;
+    int pins = 0;
+    for (const auto& kv : s.v) pins += f.pin(mod, kv.first, vf(1.5)) ? 1 : 0;
+    f.turn();
+    t0 = clk::now();
+    for (int i = 0; i < 2000; ++i) f.turn();
+    const double held = std::chrono::duration<double, std::micro>(clk::now() - t0).count() / 2000;
+    std::printf("  cost: idle turn %.2f us; %d settings pinned (step holds through the hub) %.2f us per turn (ASan build)\n", idle,
+                pins, held);
+    check(pins == 7 && held < 1500, "the per-step cost of " + std::to_string(pins) + " held settings stays inside the hold budget");
+}
+
 }  // namespace
 
 int main() {
@@ -451,5 +477,6 @@ int main() {
     test_note_and_removal();
     test_actions();
     test_client();
+    test_cost();
     return finish("world_state_test");
 }
