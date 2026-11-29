@@ -153,7 +153,8 @@ void gate_noted(KilnOwner owner, const char* action, const nlohmann::json& args,
     const uint32_t f = h->field(KilnStr{action, std::strlen(action)});
     if (!f) return;
     const std::string a = args.dump(), r = receipt.dump();
-    h->noted(owner, f, KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()}, KilnStr{source, std::strlen(source)});
+    // inject names no owner, a zone's may be gone: kiln.gameplay's own (no part serves these fields)
+    h->noted(owner ? owner : g_owner, f, KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()}, KilnStr{source, std::strlen(source)});
 }
 
 bool dispatch(KilnGameplayEvent* ev) {

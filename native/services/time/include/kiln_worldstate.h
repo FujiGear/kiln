@@ -18,6 +18,8 @@
  *    holding its own lock (gate_internal.h's rule).
  *  - note/foreign: a part's own writes (an old API's write for its caller: KILN_GATE_ONCE, KILN_GATE_ACTION) and another
  *    writer's change of a field (the game: who "game"), forwarded to kiln.internal.gate with the world's key. Any thread.
+ *    note/noted with owner 0 (an old member's caller that names none) count under the service whose part serves the
+ *    field (kiln-time's own when none does); a part passes its own service owner for such a caller.
  *  - complete: a PENDING write's answer (kiln.internal.gate complete). Any thread.
  *  - actions (worldState's spawn, destroy, build, terrain: KILN_GATE_F_ACTION fields, lane G10's framework): the hub keeps
  *    the kind's kiln::gate::actions::Table; a part that serves an action field answers action() with the arguments already

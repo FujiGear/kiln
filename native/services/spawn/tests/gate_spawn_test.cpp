@@ -308,6 +308,24 @@ void test_turn_never_reads_the_engine() {
     check(g_done.empty() && g_engine_reads == 0, "and nothing was left waiting");
 }
 
+// An old member's call without an owner counts under kiln.spawn itself (kiln_spawn.h), not under the hub's kiln-time.
+void test_ownerless_old_calls() {
+    g_noted.clear();
+    KilnSpawnRequest req{};
+    req.size = sizeof req;
+    const std::string name = "Animal_Wildlife_00007";
+    req.template_name = KilnStr{name.data(), name.size()};
+    req.position = KilnVec3{1, 2, 3};
+    KilnEntity e = 0;
+    check(t_spawn(&req, &e) == KILN_OK && e, "the v1 spawn runs at once");
+    check(t_destroy(e) == KILN_OK, "and the v1 destroy");
+    check(g_noted.size() == 2 && g_noted[0].owner == 42 && g_noted[1].owner == 42 && g_noted[0].field == 61 && g_noted[1].field == 62,
+          "both are noted under kiln.spawn's own owner (42), not 0: " + std::to_string(g_noted.empty() ? 0 : g_noted[0].owner));
+    g_noted.clear();
+    check(t_spawn_by(77, &req, &e) == KILN_OK && g_noted.size() == 1 && g_noted[0].owner == 77 && g_noted[0].source == "Spawn.Spawn",
+          "spawn_by names its caller");
+}
+
 }  // namespace gst
 
 int main() {
@@ -322,6 +340,7 @@ int main() {
     g_started = true;
     g_world_running = true;
     test_turn_never_reads_the_engine();
+    test_ownerless_old_calls();
     tracker::flush(2000);
     std::error_code ec;
     std::filesystem::remove_all(g_data_dir, ec);

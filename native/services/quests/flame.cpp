@@ -502,7 +502,7 @@ void gate_applied(const Pending& p, const KilnFlameResult& r) {
     if (!ws || !field) return;
     if (!p.gate) {  // flame_set: the old path wrote it; the journal names its caller (kiln.knowledge's own when 0)
         const KilnContentValue before = cv_level(r.before), after = cv_level(r.after);
-        ws->note(p.owner, field, &before, &after, KILN_GATE_ONCE, KilnStr{"flame_set", 9});
+        ws->note(p.owner ? p.owner : g_owner, field, &before, &after, KILN_GATE_ONCE, KilnStr{"flame_set", 9});
         return;
     }
     if (!p.gate_ticket) return;

@@ -119,7 +119,7 @@ int main() {
     assert(g_pending.empty() && !g_await.active);
 
     // The Gate's worldState.flameLevel (lane G9, review of G9): a Gate write the game's formula limits answers CLAMPED
-    // with the formula's words.
+    // with the formula's words, and flame_set's change by a caller without an owner is noted under kiln.knowledge's own.
     static std::vector<KilnGateResult> completes;
     static std::vector<KilnOwner> notes;
     static KilnWorldStateApi hub{};
@@ -144,6 +144,9 @@ int main() {
     std::cout << "flame host: the Gate's CLAMPED reason: " << completes[0].reason << "\n";
     assert(std::strstr(completes[0].reason, "gate:range") && std::strstr(completes[0].reason, "limited 250 to 20"));
     assert(notes.empty());  // the Gate journals its own write
+    finish_await(true, 1, nullptr);
+    apply_one(nullptr, iter, &level, &registry, Pending{31, 4}, 31);  // flame_set by a caller without an owner
+    assert(notes.size() == 1 && notes[0] == 5);
     finish_await(true, 1, nullptr);
     g_ws = nullptr;
     std::cout << "flame host: PASS tracker refusal, marked/clamped write, mirror, world cancellation, verified rollback, explicit rollback failure, serialized queue bound\n";

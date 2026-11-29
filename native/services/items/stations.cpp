@@ -231,7 +231,7 @@ void gate_noted(KilnOwner owner, const char* action, const nlohmann::json& args,
     const uint32_t f = h->field(KilnStr{action, std::strlen(action)});
     if (!f) return;
     const std::string a = args.dump(), r = receipt.dump();
-    h->noted(owner, f, KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()}, KilnStr{source, std::strlen(source)});
+    h->noted(owner ? owner : g_owner, f, KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()}, KilnStr{source, std::strlen(source)});
 }
 const KilnWorldApi* g_w = nullptr;
 const KilnPlayersApi* g_players = nullptr;

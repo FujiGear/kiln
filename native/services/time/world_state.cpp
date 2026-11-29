@@ -190,11 +190,21 @@ bool Hub::part_of(uint32_t field, KilnWorldStatePart* out, uint32_t* id, std::st
     return true;
 }
 
+// An old member's call whose caller named no owner (kiln.spawn's spawn, kiln.build's write, kiln.settings' set for a
+// native caller: "counted under kiln.spawn itself", kiln_spawn.h) counts under the service whose part serves the field;
+// a field no part serves, under kiln-time's own owner.
+KilnOwner Hub::caller_or_service(KilnOwner owner, uint32_t index) const {
+    if (owner) return owner;
+    std::shared_lock l(mu_);
+    if (index < slots_.size() && slots_[index].part && parts_[slots_[index].part - 1].alive) return parts_[slots_[index].part - 1].service;
+    return service_;
+}
+
 KilnResult Hub::note(KilnOwner owner, uint32_t field, const KilnContentValue* before, const KilnContentValue* after,
                      uint32_t kind, KilnStr source) {
     if (!field || field > fields_.size() || !before || !after) return KILN_ERR_INVALID_ARGUMENT;
     if (!kind_ || !gate_->note) return KILN_ERR_UNAVAILABLE;
-    return gate_->note(owner ? owner : service_, gate_field(field - 1), &kWorld, before, after, kind, source);
+    return gate_->note(caller_or_service(owner, field - 1), gate_field(field - 1), &kWorld, before, after, kind, source);
 }
 
 KilnResult Hub::foreign(uint32_t field, const KilnContentValue* now, KilnStr who) {
@@ -218,7 +228,7 @@ uint32_t Hub::action_index(uint32_t field) const {
 KilnResult Hub::noted(KilnOwner owner, uint32_t field, KilnStr arguments, KilnStr receipt, KilnStr source) {
     const uint32_t i = action_index(field);
     if (i == UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;
-    actions_.noted(owner ? owner : service_, i, kWorld, 0, sv(arguments), sv(receipt), sv(source));
+    actions_.noted(caller_or_service(owner, field - 1), i, kWorld, 0, sv(arguments), sv(receipt), sv(source));
     return KILN_OK;
 }
 

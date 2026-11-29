@@ -1068,7 +1068,8 @@ void noted(KilnOwner owner, const std::atomic<uint32_t>& field, const nlohmann::
     const KilnWorldStateApi* ws = g_ws.load();
     if (!ws || !field.load()) return;
     const std::string a = args.dump(), r = receipt.dump();
-    ws->noted(owner, field.load(), KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()},
+    // a caller without an owner counts under kiln.spawn itself (kiln_spawn.h)
+    ws->noted(owner ? owner : g_owner, field.load(), KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()},
               KilnStr{source, std::strlen(source)});
 }
 

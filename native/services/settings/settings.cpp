@@ -981,7 +981,7 @@ void gate_note(KilnOwner owner, const Setting& s, const KilnSettingValue& before
     const uint32_t f = field_of(s);
     if (!ws || !f) return;
     const KilnContentValue b = to_gate(s, before), a = to_gate(s, after);
-    ws->note(owner, f, &b, &a, KILN_GATE_ONCE, KilnStr{source, std::strlen(source)});
+    ws->note(owner ? owner : g_owner, f, &b, &a, KILN_GATE_ONCE, KilnStr{source, std::strlen(source)});
 }
 void gate_foreign(const Setting& s, const KilnSettingValue& now) {
     const KilnWorldStateApi* ws = g_ws.load();

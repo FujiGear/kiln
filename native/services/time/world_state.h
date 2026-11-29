@@ -78,6 +78,7 @@ private:
     void serve(uint32_t index, bool served);
     static void on_action(void* user, kiln::gate::actions::Call& c);
     uint32_t action_index(uint32_t field) const;  // field: index + 1; the action's table index, or UINT32_MAX
+    KilnOwner caller_or_service(KilnOwner owner, uint32_t index) const;  // owner 0: the serving part's service
 
     mutable std::shared_mutex mu_;  // slots_ and parts_; never held across a part's or the Gate's call
     std::vector<KilnGateFieldDesc> fields_;

@@ -166,7 +166,9 @@ void noted(KilnOwner owner, const std::atomic<uint32_t>& field, const nlohmann::
     const KilnWorldStateApi* ws = g_ws.load();
     if (!ws || !field.load()) return;
     const std::string a = args.dump(), r = receipt.dump();
-    ws->noted(owner, field.load(), KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()}, KilnStr{source, std::strlen(source)});
+    // a caller without an owner counts under kiln.build itself (kiln_build.h), also for destroy (kiln.spawn's part)
+    ws->noted(owner ? owner : g_owner, field.load(), KilnStr{a.data(), a.size()}, KilnStr{r.data(), r.size()},
+              KilnStr{source, std::strlen(source)});
 }
 nlohmann::json v3(const KilnVec3& v) { return {v.x, v.y, v.z}; }
 nlohmann::json cells(const int32_t o[3], const uint32_t d[3]) {

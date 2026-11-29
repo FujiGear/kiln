@@ -494,6 +494,32 @@ void test_action_nulls() {
           "the part gets the arguments without the null ones (" + (sp.ran.empty() ? std::string() : sp.ran[0]) + ")");
 }
 
+// An old member's call without an owner (kiln.spawn's spawn, kiln.build's write: "the members above count under kiln.spawn
+// itself", kiln_spawn.h) counts under the service whose part serves the field, not under kiln-time (the hub's own owner).
+void test_ownerless_calls() {
+    Fixture f;
+    Spawner sp;
+    Settings s;
+    KilnWorldStatePart a = spawn_part(&sp, "spawn"), st = settings_part(&s);
+    KilnHandle h = 0;
+    f.hub->attach(f.spawn_svc, &a, &h);
+    f.hub->attach(f.settings_svc, &st, &h);
+    check(f.hub->noted(0, f.hub->field("spawn"), ks(R"({"template":"Enemy_Wolf"})"), ks(R"({"entity":"e:12"})"),
+                       ks("kiln.spawn spawn (a caller without an owner)")) == KILN_OK,
+          "an ownerless old spawn is noted");
+    f.turn();
+    std::string rec(8192, '\0');
+    size_t len = 0;
+    f.store->records_json(rec.data(), rec.size(), &len);
+    rec.resize(len);
+    check(has(rec, "kiln-spawn") && !has(rec, "kiln-time"), "it counts under kiln.spawn, whose part serves spawn: " + rec.substr(0, 160));
+    const KilnContentValue before = vf(1), after = vf(2);
+    f.hub->note(0, f.hub->field("settings.enemyDamageFactor"), &before, &after, KILN_GATE_ONCE, ks("Settings.Set"));
+    f.turn();
+    const std::string j = journal(*f.g, "worldState[world].settings.enemyDamageFactor");
+    check(has(j, "kiln-settings") && !has(j, "kiln-time"), "an ownerless setting's note is kiln.settings': " + j.substr(0, 160));
+}
+
 // A spawn's level is checked where the Gate checks arguments: kiln.spawn refuses a level over 1000 (do_spawn), so the schema
 // says 0..1000 and a level over it never reaches the part (it was 0..65535: refused later as "the spawn failed").
 void test_spawn_level_range() {
@@ -525,6 +551,7 @@ int main() {
     test_cost();
     test_float_values();
     test_action_nulls();
+    test_ownerless_calls();
     test_spawn_level_range();
     return finish("world_state_test");
 }
