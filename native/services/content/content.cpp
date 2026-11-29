@@ -21,6 +21,7 @@
 #include <unordered_set>
 
 #include "content.h"
+#include "localtexts.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
 #include "registry/stage.h"
 #include "registry_live.h"
@@ -1348,6 +1349,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     resolve();
     if (E.items && E.reflection) nc_boot();
     nc_text_boot();  // the row content.text (also where nc_boot did not run: unavailable, with why)
+    localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA
     gd_boot();  // registers kiln.gamedata (available or not)
 #endif

@@ -1,0 +1,72 @@
+{
+  "registrySchema": 1,
+  "registry": "localTexts",
+  "typeName": "LocalTexts",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "The game's own texts on a game client, per language, as its loca tables hold them (with the game's markup): a read-only view, kiln.content's binder. Client-owned (owner decision 12): it lives only in the game client's own Gate and answers in the main menu and on a joined client too; a dedicated server's data has no texts (every read there is refused, a write gate:client_owned). The key is a language and a page of its table: localTexts[de-de].count, localTexts[de-de:3].texts (a table is read in pages of at most 60 KiB of JSON). Kiln's text readers (Content.TextIn, Content.TryGetTexts, Items.Description, the game's names) read it; a mod reads them there.",
+  "kind": "instance",
+  "key": "language",
+  "side": "client",
+  "worldKind": "client",
+  "fields": {
+    "languages": {
+      "type": "list",
+      "of": {"type": "text"},
+      "readOnly": true,
+      "doc": "The languages the game ships (\"en-us\", \"de-de\", ...), in the game's order; the same under every key.",
+      "state": "unproven",
+      "reason": "no game client runs in a lab: shown by host tests only",
+      "save": "session",
+      "joinedClient": "localOnly"
+    },
+    "shipped": {
+      "type": "bool",
+      "readOnly": true,
+      "doc": "The game ships the key's language.",
+      "state": "unproven",
+      "reason": "no game client runs in a lab: shown by host tests only",
+      "save": "session",
+      "joinedClient": "localOnly"
+    },
+    "count": {
+      "type": "int",
+      "readOnly": true,
+      "min": 0,
+      "max": 2000000,
+      "doc": "Texts in the language's table (its first read reads the table: a few MB, tens of milliseconds, off the game's threads). A text longer than 64 KiB is left out.",
+      "state": "unproven",
+      "reason": "no game client runs in a lab: shown by host tests only",
+      "save": "session",
+      "joinedClient": "localOnly"
+    },
+    "pages": {
+      "type": "int",
+      "readOnly": true,
+      "min": 1,
+      "max": 2000000,
+      "doc": "Pages of the language's table: texts reads page 0 .. pages - 1.",
+      "state": "unproven",
+      "reason": "no game client runs in a lab: shown by host tests only",
+      "save": "session",
+      "joinedClient": "localOnly"
+    },
+    "texts": {
+      "type": "list",
+      "readOnly": true,
+      "doc": "The key's page of the table: whole texts in the table's order, at most 60 KiB of JSON (a text larger than that is a page of its own). A later text of the same tag replaces an earlier one.",
+      "state": "unproven",
+      "reason": "no game client runs in a lab: shown by host tests only",
+      "save": "session",
+      "joinedClient": "localOnly",
+      "of": {
+        "type": "struct",
+        "fields": {
+          "tag": {"type": "int", "min": 0, "max": 4294967295, "doc": "The text's loca tag id (FNV-1a-32 of its LocaTag GUID).", "joinedClient": "localOnly"},
+          "text": {"type": "text", "doc": "The text, UTF-8 with the game's markup.", "joinedClient": "localOnly"}
+        }
+      }
+    }
+  }
+}
