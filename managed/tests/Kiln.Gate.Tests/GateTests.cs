@@ -189,6 +189,15 @@ public sealed class GateTests : IDisposable
         Assert.Equal("creatureState[e:4711.3].health", Health.RefOf(GateKey.Of(new EntityRef(new EntityId(4711), 3))));
         Assert.Equal("e:12", GateKey.Of(new EntityId(12)).ToString());
         Assert.Equal("c:0110000100abcdef.2", GateKey.Character(0x0110000100abcdef, 2).ToString());
+        // lane G8: a character by its id (a, b = the GUID's two little-endian halves, G1b), an account, a holder
+        var id = new Guid(new byte[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 });
+        var ck = GateKey.Character(id);
+        Assert.Equal(GateKeyKind.Character, ck.Kind);
+        Assert.Equal(0x0706050403020100ul, ck.A);
+        Assert.Equal(0x0f0e0d0c0b0a0908ul, ck.B);
+        Assert.Equal("c:00000000deadbeef.account", GateKey.Account(0xdeadbeef).ToString());
+        Assert.Equal("h:4711", GateKey.Holder(new EntityId(4711)).ToString());
+        Assert.Throws<ArgumentException>(() => GateKey.Character(Guid.Empty));
         Assert.Equal("world", GateKey.World.ToString());
         Assert.Equal("i:5f1c09aa31d2e0b4", GateKey.ItemRecord(0x5f1c09aa31d2e0b4).ToString());
         Assert.Equal("game:material_t1_wood_logs", GateKey.Id("Game:Material_T1_Wood_Logs").ToString());
