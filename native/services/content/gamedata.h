@@ -126,6 +126,9 @@ struct Resolved {
 bool identity_field(const std::string& name);  // ids, GUIDs of things: read-only
 bool resolve(Root kind, Node root, const std::string& path, std::vector<Resolved>* out, std::string* err,
              bool* first_missing = nullptr);
+// fix-views-perf: one member of a struct node, as resolve steps through a field (through typedefs, a variant's value, an optional's):
+// *out the member's node, not yet dereferenced. false: the node holds no struct, or the struct has no such member.
+bool member_node(const Node& at, const std::string& name, Node* out);
 // Every leaf below a node, as (path, node) pairs, depth- and count-limited; `prefix` is prepended.
 void enumerate(Root kind, Node root, const std::string& prefix, size_t limit,
                const std::function<void(const std::string&, const Node&, const Field&)>& fn);
