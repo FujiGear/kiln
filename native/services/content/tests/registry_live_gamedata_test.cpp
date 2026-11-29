@@ -9,20 +9,39 @@
 //   - abilities.timing.release: the first spawn and every spawn at the same moment move together, a later spawn stays; a
 //     relative edit; revert; kiln.gamedata is told after each flush (gd_section_written);
 //   - an ability without the moment refuses that entry alone at an entry point, the whole change in a Manual transaction;
-//   - without kiln.gamedata's entries in this world the registries refuse, named.
+//   - without kiln.gamedata's entries in this world the registries refuse, named;
+//   - dev.32 round 2: buffs.magnitude (the buff's one whole or fractional config, as perks.value), buffs.tick.interval (the time
+//     config by the buff's Impact program, regmap "programs"), abilities.length (the first part's length).
 #define main registry_live_baseline_main
 #include "registry_live_test.cpp"
 #undef main
 #include "services/kiln_registry_live.h"
 
 namespace {
-constexpr uint32_t BUFF = 0xcdbe9c80u, CAST = 0xabc0001u, TURN = 0xabc0002u;
-constexpr size_t BUFF_AT = 0x50000, CAST_AT = 0x51000, TURN_AT = 0x52000;
+constexpr uint32_t BUFF = 0xcdbe9c80u, CAST = 0xabc0001u, TURN = 0xabc0002u, BURN = 0x748645cdu;
+constexpr size_t BUFF_AT = 0x50000, CAST_AT = 0x51000, TURN_AT = 0x52000, BURN_AT = 0x53000;
+// dev.32 round 2: a burn's record (its program the burn's, mapped in regmap/common/buffs.json "programs"): its fire damage per
+// tick, a Sint32 config (its magnitude), and the time it waits before each tick (its tick interval); the rested buff's program
+// is one Kiln does not map, and it holds no amount
+constexpr size_t BURN_PROG = BURN_AT + 0x4c, BURN_DAMAGE = BURN_AT + 0x80, BURN_WAIT = BURN_AT + 0x90, BUFF_PROG = BUFF_AT + 0x4c;
+// dev.32 R2d: two more of the burn's configs for its raw map (buffs.configs): a Sint32 no named field names, an enum config, and a
+// buff reference (read, never written)
+constexpr size_t BURN_EXTRA = BURN_AT + 0xa0, BURN_PUSH = BURN_AT + 0xa8, BURN_REF = BURN_AT + 0xb0;
+// review of R2d: a second time config the burn carries, 0xe21b4b72 (the wait of the shock-like programs), 0.2 s; and the program of one
+// of those (11dc1506-843b-4034-8d54-6a17dfc9682a, mapped to 0xe21b4b72), as a data pack may switch the burn to it
+constexpr size_t BURN_SHOCK_WAIT = BURN_AT + 0xc0;
+const uint8_t SHOCK_PROGRAM[16] = {0x11, 0xdc, 0x15, 0x06, 0x84, 0x3b, 0x40, 0x34, 0x8d, 0x54, 0x6a, 0x17, 0xdf, 0xc9, 0x68, 0x2a};
+constexpr size_t CAST_LENGTH = CAST_AT + 0x100;
+// 51a10f44-8a11-46e4-90a1-ff5abd0b8b9b as registry_live_test.cpp's guid_text prints it (the bytes in memory order; kiln.content's
+// game.cpp prints the game's keen::Guid layout, u32 u16 u16 little-endian, which tools/kfc's decode and regmap/common use)
+const uint8_t BURN_PROGRAM[16] = {0x51, 0xa1, 0x0f, 0x44, 0x8a, 0x11, 0x46, 0xe4, 0x90, 0xa1, 0xff, 0x5a, 0xbd, 0x0b, 0x8b, 0x9b};
 constexpr uint32_t GD_BUFFS = 16 + 4, GD_SEQUENCES = 16 + 3;
 const uint8_t G5[16] = {5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5}, G6[16] = {6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6};
 // the cast's events (each a keen::Time at its address): the first spawn at 0.65 s with a payment at the same moment (another kind),
 // a second spawn at 0.65 s (moves with the first), a third at 0.9 s (stays)
 constexpr size_t SPAWN0 = CAST_AT + 0x00, PAY0 = CAST_AT + 0x20, SPAWN1 = CAST_AT + 0x40, SPAWN2 = CAST_AT + 0x60, TURN_SPAWN = TURN_AT;
+// dev.32 J1b: the cast's first sound, visual effect, camera shake and noise (SpellTweaks' sequences edits)
+constexpr size_t SFX0 = CAST_AT + 0x80, VFX0 = CAST_AT + 0xa0, SHAKE0 = CAST_AT + 0xc0, NOISE0 = CAST_AT + 0xe0;
 int& g_written = g_gd_written;  // gd_section_written calls (registry_live_test.cpp's fake)
 bool g_hooks = true;            // kiln.gamedata has the buff and the abilities in this world
 bool g_no_replace_at_end = false;  // a game build whose buffs have no ReplaceAtEnd
@@ -57,7 +76,12 @@ void gd_world() {
     mem<uint8_t>(BUFF_AT + 4, 3), mem<uint8_t>(BUFF_AT + 5, 1), mem<int64_t>(BUFF_AT + 8, 10'000'000'000ll), mem<uint8_t>(BUFF_AT + 0x4a, 1);
     for (size_t at : {SPAWN0, PAY0, SPAWN1}) mem<int64_t>(at, 650'000'000ll);
     mem<int64_t>(SPAWN2, 900'000'000ll);
+    for (size_t at : {SFX0, SHAKE0, NOISE0}) mem<int64_t>(at, 650'000'000ll);
+    mem<int64_t>(VFX0, 630'000'000ll);
     mem<int64_t>(TURN_SPAWN, 200'000'000ll);
+    for (int i = 0; i < 16; ++i) mem<uint8_t>(BURN_PROG + i, BURN_PROGRAM[i]), mem<uint8_t>(BUFF_PROG + i, G5[i]);
+    mem<int32_t>(BURN_DAMAGE, 3), mem<int64_t>(BURN_WAIT, 900'000'000ll), mem<int64_t>(CAST_LENGTH, 2'083'000'000ll);
+    mem<int32_t>(BURN_EXTRA, 7), mem<uint8_t>(BURN_PUSH, 1), mem<int64_t>(BURN_SHOCK_WAIT, 200'000'000ll);
 }
 
 // kiln.gamedata's buffs and sequences sections in this world, as gamedata_packs.cpp gives them to the one writer (the
@@ -77,21 +101,48 @@ void gd_sections() {
     Field kind;
     kind.bytes = 1, kind.vt = KILN_CV_INT, kind.enum_kind = KILN_CONTENT_ENUM, kind.en = slot_types(), kind.writable = true;
     B.slots[{BUFF, "slot"}] = slot(A(BUFF_AT + 4), kind, GD_BUFFS, BUFF, 3);
+    Field prog;
+    prog.bytes = 16, prog.vt = KILN_CV_GUID, prog.ref = true, prog.writable = true, prog.type_name = "keen::ImpactProgramReference";
+    B.slots[{BUFF, "impact"}] = slot(A(BUFF_PROG), prog, GD_BUFFS, BUFF, 4);
+    B.shown[BUFF] = "none";  // the rested buff holds no amount
+    Entry burn;
+    burn.id = BURN, burn.addr = A(BURN_AT), burn.name = "buff_748645cd";
+    B.entries["buff:748645cd"] = burn;
+    B.slots[{BURN, "impact"}] = slot(A(BURN_PROG), prog, GD_BUFFS, BURN, 4);
+    Field dmg;
+    dmg.bytes = 4, dmg.vt = KILN_CV_INT, dmg.is_signed = true, dmg.writable = true, dmg.type_name = "keen::sint32";
+    B.slots[{BURN, "impactValues.0xfe2ff8bc"}] = slot(A(BURN_DAMAGE), dmg, GD_BUFFS, BURN, 5);
+    B.shown[BURN] = "impactValues.0xfe2ff8bc";
+    B.slots[{BURN, "impactValues.0x765574f2"}] = slot(A(BURN_WAIT), time_field(), GD_BUFFS, BURN, 6);
+    B.slots[{BURN, "impactValues.0x33333333"}] = slot(A(BURN_EXTRA), dmg, GD_BUFFS, BURN, 8);
+    Field push;
+    push.bytes = 1, push.vt = KILN_CV_INT, push.enum_kind = KILN_CONTENT_ENUM, push.writable = true;
+    push.en = std::make_shared<EnumInfo>(), push.en->values = {{"None", 0}, {"Small", 1}, {"Big", 2}};
+    B.slots[{BURN, "impactValues.0xe5254945"}] = slot(A(BURN_PUSH), push, GD_BUFFS, BURN, 9);
+    B.slots[{BURN, "impactValues.0x5adb2644"}] = slot(A(BURN_REF), prog, GD_BUFFS, BURN, 10);
+    B.slots[{BURN, "impactValues.0xe21b4b72"}] = slot(A(BURN_SHOCK_WAIT), time_field(), GD_BUFFS, BURN, 11);
     Entry cast, turn;
     cast.id = CAST, cast.addr = A(CAST_AT), cast.name = "Fire_Cast";
     turn.id = TURN, turn.addr = A(TURN_AT), turn.name = "Turn";
     S.entries[guid_text(G5)] = cast, S.entries[guid_text(G6)] = turn;
+    S.slots[{CAST, "subSequences[0].length"}] = slot(A(CAST_LENGTH), time_field(), GD_SEQUENCES, CAST, 11);  // its own field index (J1b's events take 7-10)
     S.events[{CAST, "keen::actor::SpawnEntityEvent"}] = {slot(A(SPAWN0), time_field(), GD_SEQUENCES, CAST, 4),
                                                          slot(A(SPAWN1), time_field(), GD_SEQUENCES, CAST, 5)};
     S.events[{TURN, "keen::actor::SpawnEntityEvent"}] = {slot(A(TURN_SPAWN), time_field(), GD_SEQUENCES, TURN, 4)};
     S.events[{CAST, "keen::actor::PayUsageCost"}] = {slot(A(PAY0), time_field(), GD_SEQUENCES, CAST, 6)};
+    S.events[{CAST, "keen::SfxNotifierEvent"}] = {slot(A(SFX0), time_field(), GD_SEQUENCES, CAST, 7)};
+    S.events[{CAST, "keen::VfxNotifierEvent"}] = {slot(A(VFX0), time_field(), GD_SEQUENCES, CAST, 8)};
+    S.events[{CAST, "keen::actor::CameraShakeEvent"}] = {slot(A(SHAKE0), time_field(), GD_SEQUENCES, CAST, 9)};
+    S.events[{CAST, "keen::actor::TriggerNoiseEvent"}] = {slot(A(NOISE0), time_field(), GD_SEQUENCES, CAST, 10)};
 }
 
 void install_hooks(RegistryLive& in) {
     g_no_replace_at_end = false;
     in.ids["abilities|game:fire_cast"] = guid_text(G5), in.ids["abilities|game:turn"] = guid_text(G6);
-    in.nums["buffs|game:buff_cdbe9c80"] = BUFF;
-    for (const char* f : {"buffs.duration", "buffs.stacking", "buffs.kind", "abilities.timing.release", "abilities.timing.cost", "abilities.timing.hit"})
+    in.nums["buffs|game:buff_cdbe9c80"] = BUFF, in.nums["buffs|game:buff_748645cd"] = BURN;
+    for (const char* f : {"buffs.duration", "buffs.stacking", "buffs.kind", "abilities.timing.release", "abilities.timing.cost", "abilities.timing.hit",
+                          "abilities.timing.sound", "abilities.timing.effect", "abilities.timing.shake", "abilities.timing.noise",
+                          "buffs.magnitude", "buffs.tick.interval", "abilities.length", "buffs.configs"})
         in.decoded.insert(f);
 }
 
@@ -102,8 +153,37 @@ registry::BaseModel gd_base() {
     buff.fields["duration"] = registry::Value::number(10), buff.fields["stacking"] = registry::Value::text("refresh");
     buff.fields["kind"] = registry::Value::text("rested"), buff.fields["saved"] = registry::Value::boolean(true);
     b.registries["buffs"].push_back(buff);
+    registry::BaseModel::Entry burn;
+    burn.id = "game:buff_748645cd";
+    burn.fields["duration"] = registry::Value::number(1), burn.fields["stacking"] = registry::Value::text("refresh");
+    burn.fields["magnitude"] = registry::Value::number(3), burn.fields["tick.interval"] = registry::Value::number(0.9);
+    // dev.32 R2d: the raw map as the model gives it ({kind, value[, values]} per key) and its keys that are a named field's place
+    auto cell = [](const char* kind, registry::Value v, std::vector<std::string> names = {}) {
+        registry::Value c;
+        c.kind = registry::Value::Struct, c.keys = {"kind", "value"}, c.list = {registry::Value::text(kind), std::move(v)};
+        if (!names.empty()) {
+            std::vector<registry::Value> vs;
+            for (const auto& n : names) vs.push_back(registry::Value::text(n));
+            c.keys.push_back("values"), c.list.push_back(registry::Value::of_list(std::move(vs)));
+        }
+        return c;
+    };
+    registry::Value configs;
+    configs.kind = registry::Value::Struct;
+    configs.keys = {"0x33333333", "0x5adb2644", "0x765574f2", "0xe21b4b72", "0xe5254945", "0xfe2ff8bc"};
+    configs.list = {cell("sint32", registry::Value::integer(7)), cell("reference", registry::Value::text("11ba3313-8166-481a-933f-000000000001")),
+                    cell("time", registry::Value::number(0.9)), cell("time", registry::Value::number(0.2)),
+                    cell("enum", registry::Value::text("Small"), {"None", "Small", "Big"}), cell("sint32", registry::Value::integer(3))};
+    burn.fields["configs"] = configs;
+    burn.covers = {{"configs.0xfe2ff8bc", "magnitude"}, {"configs.0x765574f2", "tick.interval"}};
+    b.registries["buffs"].push_back(burn);
+    b.registries["buffs"][0].fields["configs"] = registry::Value{};  // the rested buff (first): a map without keys
+    b.registries["buffs"][0].fields["configs"].kind = registry::Value::Struct;
     cast.id = "game:fire_cast";
     cast.fields["timing.release"] = registry::Value::number(0.65), cast.fields["timing.cost"] = registry::Value::number(0.65);
+    for (const char* f : {"timing.sound", "timing.shake", "timing.noise"}) cast.fields[f] = registry::Value::number(0.65);
+    cast.fields["timing.effect"] = registry::Value::number(0.63);
+    cast.fields["length"] = registry::Value::number(2.083);
     b.registries["abilities"].push_back(cast);
     turn.id = "game:turn";
     turn.fields["timing.release"] = registry::Value::number(0.2);
@@ -235,6 +315,31 @@ void ability_release_moves_the_moment() {
     check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(PAY0) == 500'000'000ll && at<int64_t>(SPAWN0) == 650'000'000ll,
           "timing.cost moves the payment alone");
     registry_live_revert(73, c, &reply);
+}
+
+// dev.32 J1b (review-j1's write-first list): the notifier and noise moments SpellTweaks edits by kiln.gamedata paths are registry
+// fields: each moves its own event alone, reads back and reverts; the other kinds stay
+void ability_sound_effect_shake_and_noise_moments() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    const std::pair<const char*, size_t> moments[] = {{"timing.sound", SFX0}, {"timing.effect", VFX0}, {"timing.shake", SHAKE0}, {"timing.noise", NOISE0}};
+    int n = 80;
+    for (const auto& [field, addr] : moments) {
+        const std::string was = read("abilities", "game:fire_cast", field);
+        check(was == (addr == VFX0 ? "0.63" : "0.65"), std::string(field) + " reads its first event's time: " + was);
+        const auto h = begin_change(n, "a", "[{" + cast + R"("field":")" + field + R"(","op":0.4}])");
+        registry_live_commit(n, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(addr) == 400'000'000ll, std::string(field) + " moves its event to 0.4 s");
+        for (const auto& [other, oaddr] : moments)
+            if (oaddr != addr) check(at<int64_t>(oaddr) == (oaddr == VFX0 ? 630'000'000ll : 650'000'000ll), std::string(field) + " leaves " + other + " alone");
+        check(at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(PAY0) == 650'000'000ll, std::string(field) + " leaves the spawn and the payment alone");
+        check(read("abilities", "game:fire_cast", field) == "0.4", std::string(field) + " reads back");
+        registry_live_revert(n, h, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(addr) == (addr == VFX0 ? 630'000'000ll : 650'000'000ll), std::string(field) + " reverts");
+        ++n;
+    }
+    // the turn has none of them: refused for that entry alone at an entry point, read as null
+    check(read("abilities", "game:turn", "timing.sound") == "null", "an ability without a sound reads null: " + read("abilities", "game:turn", "timing.sound"));
 }
 
 void ability_without_the_moment_refuses_that_entry() {
@@ -381,6 +486,219 @@ void a_reauthored_turn_tells_gamedata_after_its_flush() {
     check(at<int64_t>(SPAWN0) == 650'000'000ll && at<int64_t>(BUFF_AT + 8) == 10'000'000'000ll, "its revert puts the game's values back");
 }
 
+// dev.32 round 2: buffs.magnitude is the buff's one whole or fractional config (as perks.value): the burn's fire damage per tick, a
+// Sint32 (whole numbers only: a fraction is refused with not_exact, never rounded); the rested buff holds none: null, refused alone
+const std::string burn = R"("registry":"buffs","select":"game:buff_748645cd",)";
+double num(const std::string& v) {
+    try { return std::stod(v); } catch (...) { return -12345; }
+}
+void buff_magnitude_read_write_revert() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    check(num(read("buffs", "game:buff_748645cd", "magnitude")) == 3, "the burn's magnitude reads its fire damage: " + read("buffs", "game:buff_748645cd", "magnitude"));
+    const auto h = begin_change(71, "a", "[{" + burn + R"("field":"magnitude","op":{"mul":2}}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int32_t>(BURN_DAMAGE) == 6, "a relative edit writes 6 into the Sint32 config: " + reply.reason);
+    check(num(read("buffs", "game:buff_748645cd", "magnitude")) == 6, "read back");
+    check(at<int64_t>(BURN_WAIT) == 900'000'000ll, "the burn's other configs are untouched");
+    registry_live_revert(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Reverted && at<int32_t>(BURN_DAMAGE) == 3, "revert puts the game's 3 back");
+    const auto f = begin_change(72, "b", "[{" + burn + R"("field":"magnitude","op":2.5}])");
+    registry_live_commit(72, f, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Refused && at<int32_t>(BURN_DAMAGE) == 3 && reply.reason.find("not_exact: ") != std::string::npos,
+          "a fraction on a whole-number amount is refused, never rounded: " + reply.reason);
+    registry_live_revert(72, f, &reply);
+    std::string v;
+    check(registry_live_read("buffs", "game:buff_cdbe9c80", "magnitude", &v) == KILN_OK && v == "null", "the rested buff holds no amount: null (" + v + ")");
+    const auto r = begin_change(73, "c", "[{" + buff + R"("field":"magnitude","op":5}])");
+    registry_live_commit(73, r, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Refused && reply.reason.find("has no value") != std::string::npos, "an edit of it is refused, said so: " + reply.reason);
+    registry_live_revert(73, r, &reply);
+}
+
+// dev.32 round 2: buffs.tick.interval is the time config the buff's Impact program waits on between ticks (regmap "programs", by the
+// program's GUID the record holds): the burn's; a buff whose program Kiln does not map, or whose record does not carry the time,
+// has none (null; refused for that buff alone at an entry point)
+void buff_tick_interval_by_program() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    check(read("buffs", "game:buff_748645cd", "tick.interval") == "0.9", "the burn's tick interval reads its wait: " + read("buffs", "game:buff_748645cd", "tick.interval"));
+    const auto h = begin_change(71, "a", "[{" + burn + R"("field":"tick.interval","op":0.5}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(BURN_WAIT) == 500'000'000ll, "0.5 s in the game's nanoseconds: " + reply.reason);
+    check(at<int32_t>(BURN_DAMAGE) == 3, "the damage stays");
+    registry_live_revert(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(BURN_WAIT) == 900'000'000ll, "revert");
+    std::string v;
+    check(registry_live_read("buffs", "game:buff_cdbe9c80", "tick.interval", &v) == KILN_OK && v == "null", "a program Kiln does not map: null (" + v + ")");
+    const std::string all = R"([{"registry":"buffs","select":"game:*","field":"tick.interval","op":{"mul":2}}])";
+    const auto e = begin_change(72, "b", all, 2);
+    check(registry_live_commit(72, e, &reply) == KILN_OK && reply.outcome == RegistryLiveOutcome::Applied && reply.accepted == 1 && reply.refused == 1,
+          "an entry point doubles the burn's interval and refuses the other buff alone");
+    check(at<int64_t>(BURN_WAIT) == 1'800'000'000ll && reply.reason.find("has no number to change here") != std::string::npos,
+          "a relative edit has no number to change on the other buff (as on a creature without a value): " + reply.reason);
+    registry_live_revert(72, e, &reply);
+    const auto a = begin_change(73, "c", R"([{"registry":"buffs","select":"game:*","field":"tick.interval","op":0.4}])", 2);
+    check(registry_live_commit(73, a, &reply) == KILN_OK && reply.accepted == 1 && reply.refused == 1 && at<int64_t>(BURN_WAIT) == 400'000'000ll &&
+              reply.reason.find("this buff has no value of this field") != std::string::npos,
+          "an absolute edit: the binder refuses the other buff alone, in Kiln words: " + reply.reason);
+    registry_live_revert(73, a, &reply);
+    g_gd_sections[KILN_GD_BUFFS].absent.insert({BURN, "impactValues.0x765574f2"});  // a burn record without its own wait
+    check(registry_live_read("buffs", "game:buff_748645cd", "tick.interval", &v) == KILN_OK && v == "null", "a record without the time: null (" + v + ")");
+}
+
+// dev.32 R2d: buffs.configs, the raw map, on the one gamedata-section writer: a key's own config written, read back, reverted; a
+// fraction on a whole-number config refused (not_exact); an enum config by its game name; a reference read, never written; a key
+// the buff does not carry refused (that buff alone at an entry point); the whole map read with the live values
+void buff_raw_map_key_read_write_revert() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    check(num(read("buffs", "game:buff_748645cd", "configs.0x33333333")) == 7, "a key reads its config: " + read("buffs", "game:buff_748645cd", "configs.0x33333333"));
+    const auto h = begin_change(71, "a", "[{" + burn + R"("field":"configs.0x33333333","op":{"add":2}}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int32_t>(BURN_EXTRA) == 9, "a relative edit of a Sint32 config writes 9: " + reply.reason);
+    check(num(read("buffs", "game:buff_748645cd", "configs.0x33333333")) == 9, "read back");
+    const auto whole = registry::json::parse(read("buffs", "game:buff_748645cd", "configs"), nullptr, false);
+    check(whole.is_object() && whole["0x33333333"]["value"] == 9 && whole["0x33333333"]["kind"] == "sint32" && whole["0xfe2ff8bc"]["value"] == 3 &&
+              whole["0xe5254945"]["value"] == "Small" && whole["0xe5254945"]["values"].size() == 3,
+          "the whole map reads each key's live value with its kind: " + whole.dump());
+    check(whole["0xfe2ff8bc"].value("field", "") == "magnitude" && whole["0x765574f2"].value("field", "") == "tick.interval" &&
+              !whole["0x33333333"].contains("field"),
+          "review: a key that is a named field's place says which (\"field\"); a key of its own says none: " + whole.dump());
+    check(at<int32_t>(BURN_DAMAGE) == 3 && at<int64_t>(BURN_WAIT) == 900'000'000ll && at<uint8_t>(BURN_PUSH) == 1, "the buff's other configs are untouched");
+    registry_live_revert(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Reverted && at<int32_t>(BURN_EXTRA) == 7, "revert puts the game's 7 back");
+    const auto f = begin_change(72, "b", "[{" + burn + R"("field":"configs.0x33333333","op":7.5}])");
+    registry_live_commit(72, f, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Refused && at<int32_t>(BURN_EXTRA) == 7 && reply.reason.find("not_exact: ") != std::string::npos,
+          "a fraction on a whole-number config is refused, never rounded: " + reply.reason);
+    registry_live_revert(72, f, &reply);
+    const auto e = begin_change(73, "c", "[{" + burn + R"("field":"configs.0xe5254945","op":"Big"}])");
+    registry_live_commit(73, e, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<uint8_t>(BURN_PUSH) == 2 && read("buffs", "game:buff_748645cd", "configs.0xe5254945") == "\"Big\"",
+          "an enum config takes the game's value name: " + reply.reason);
+    registry_live_revert(73, e, &reply);
+    check(at<uint8_t>(BURN_PUSH) == 1, "and reverts");
+    for (const auto& [edit, word] : {std::pair{R"("field":"configs.0x5adb2644","op":"x"})", "read, not written"},
+                                     std::pair{R"("field":"configs.0xe5254945","op":"Huge"})", "configs.0xe5254945"},
+                                     std::pair{R"("field":"configs.0x44444444","op":1})", "carries no config 0x44444444"}}) {
+        uint64_t x = 0;
+        RegistryLiveReply r2;
+        check(registry_live_begin(74, "d", 4, &x) == KILN_OK, "begin");
+        registry_live_submit(74, x, doc_of("d", "[{" + burn + edit + "]"), &r2, nullptr);
+        registry_live_commit(74, x, &r2);
+        check(r2.outcome != RegistryLiveOutcome::Applied && r2.reason.find(word) != std::string::npos, std::string("refused, said so: ") + r2.reason);
+        registry_live_revert(74, x, &r2);
+    }
+    check(at<uint8_t>(BURN_PUSH) == 1, "nothing of the refused edits was written");
+    const auto all = begin_change(75, "e", R"([{"registry":"buffs","select":"game:*","field":"configs.0x33333333","op":8}])", 2);
+    check(registry_live_commit(75, all, &reply) == KILN_OK && reply.accepted == 1 && reply.refused == 1 && at<int32_t>(BURN_EXTRA) == 8 &&
+              reply.reason.find("carries no config") != std::string::npos,
+          "an entry point sets the burn's key and refuses the buff without it alone: " + reply.reason);
+    registry_live_revert(75, all, &reply);
+    std::string v;
+    check(registry_live_read("buffs", "game:buff_cdbe9c80", "configs.0x33333333", &v) == KILN_OK && v == "null", "a key the buff does not carry reads null (" + v + ")");
+    check(registry_live_read("buffs", "game:buff_cdbe9c80", "configs", &v) == KILN_OK && v == "{}", "a buff without configs: an empty map (" + v + ")");
+}
+
+// dev.32 R2d: a key that is the buff's magnitude is that field: one slot, one chain, both orders; later wins, the report names both
+void buff_raw_map_key_is_its_named_field() {
+    for (const bool raw_first : {false, true}) {
+        gd_fresh();
+        RegistryLiveReply reply;
+        const std::string named = "[{" + burn + R"("field":"magnitude","op":5}])", raw = "[{" + burn + R"("field":"configs.0xfe2ff8bc","op":6}])";
+        const auto first = begin_change(71, raw_first ? "r" : "n", raw_first ? raw : named);
+        registry_live_commit(71, first, &reply);
+        check(reply.outcome == RegistryLiveOutcome::Applied, "the first edit: " + reply.reason);
+        const auto second = begin_change(72, raw_first ? "n" : "r", raw_first ? named : raw);
+        registry_live_commit(72, second, &reply);
+        const int32_t later = raw_first ? 5 : 6, earlier = raw_first ? 6 : 5;
+        check(reply.outcome == RegistryLiveOutcome::Applied && at<int32_t>(BURN_DAMAGE) == later, "the later edit wins on the one config: " + std::to_string(at<int32_t>(BURN_DAMAGE)));
+        check(num(read("buffs", "game:buff_748645cd", "magnitude")) == later && num(read("buffs", "game:buff_748645cd", "configs.0xfe2ff8bc")) == later,
+              "both names read the one value");
+        registry_live_publish();  // the landed change's registry.json (built off the world tick otherwise)
+        const auto row = json_field({"buffs", "game:buff_748645cd", "magnitude"});
+        size_t regs = 0, raws = 0;
+        for (const auto& w : row["writers"])
+            if (w["kind"] == "registry") ++regs, raws += w.value("rawMap", "") == "configs.0xfe2ff8bc";
+        bool key_row = false;
+        const auto doc = registry::report_json(registry_schema(), g_last_report, {});
+        for (const auto& r : doc.at("fields"))
+            key_row = key_row || r.at("field") == "configs.0xfe2ff8bc";
+        check(regs == 2 && raws == 1 && !key_row,
+              "registry.json: the magnitude's one row holds both writers, the raw one with its key; no row of the key: " + row.dump());
+        registry_live_revert(72, second, &reply);
+        check(at<int32_t>(BURN_DAMAGE) == earlier, "reverting the later edit leaves the earlier one's value");
+        registry_live_revert(71, first, &reply);
+        check(at<int32_t>(BURN_DAMAGE) == 3, "and then the game's");
+    }
+}
+
+// review of R2d: the base says which raw keys are a named field's place from the game's own records (the burn's program waits on
+// 0x765574f2, its one amount is 0xfe2ff8bc); a data pack can switch a buff's program (kiln.gamedata "impact") or give it another
+// amount, so in a world the named field can sit at another key. A raw key's edit is never written into another config, a key and a
+// named field never both write one config, and a key reads its own config.
+void buff_raw_map_key_after_a_pack_moved_the_named_field() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    for (int i = 0; i < 16; ++i) mem<uint8_t>(BURN_PROG + i, SHOCK_PROGRAM[i]);  // a pack switched the burn to a shock-like program
+    const auto a = begin_change(71, "r", "[{" + burn + R"("field":"configs.0x765574f2","op":0.5}])");
+    registry_live_commit(71, a, &reply);
+    check(at<int64_t>(BURN_SHOCK_WAIT) == 200'000'000ll, "a raw edit of 0x765574f2 is never written into 0xe21b4b72 (the moved tick interval): " +
+                                                         std::to_string(at<int64_t>(BURN_SHOCK_WAIT)));
+    check(reply.outcome == RegistryLiveOutcome::Refused && at<int64_t>(BURN_WAIT) == 900'000'000ll && reply.reason.find("configs.0x765574f2") != std::string::npos,
+          "...it is refused for this buff, named (loud, never a guess): " + reply.reason);
+    registry_live_revert(71, a, &reply);
+    check(read("buffs", "game:buff_748645cd", "tick.interval") == "0.2", "the tick interval follows the record's program: " + read("buffs", "game:buff_748645cd", "tick.interval"));
+    check(read("buffs", "game:buff_748645cd", "configs.0x765574f2") == "0.9", "a key the base calls the tick interval reads its own config, not the moved field's: " +
+                                                                                  read("buffs", "game:buff_748645cd", "configs.0x765574f2"));
+    const auto whole = registry::json::parse(read("buffs", "game:buff_748645cd", "configs"), nullptr, false);
+    check(whole.is_object() && whole["0x765574f2"]["value"] == 0.9 && whole["0xe21b4b72"]["value"] == 0.2 && !whole["0x765574f2"].contains("field"),
+          "the whole map reads each config as it is, the moved field's old key no longer marked as it: " + whole.dump());
+    for (const bool named_first : {true, false}) {
+        gd_fresh();
+        for (int i = 0; i < 16; ++i) mem<uint8_t>(BURN_PROG + i, SHOCK_PROGRAM[i]);
+        const std::string named = "[{" + burn + R"("field":"tick.interval","op":0.5}])", raw = "[{" + burn + R"("field":"configs.0xe21b4b72","op":0.3}])";
+        const auto first = begin_change(72, named_first ? "n" : "r", named_first ? named : raw);
+        registry_live_commit(72, first, &reply);
+        const auto second = begin_change(73, named_first ? "r" : "n", named_first ? raw : named);
+        registry_live_commit(73, second, &reply);
+        // one config, one writer: the named field's (the stable tier); the raw key at its place is refused, named
+        check(at<int64_t>(BURN_SHOCK_WAIT) == 500'000'000ll, std::string(named_first ? "named first" : "raw first") +
+                                                             ": the named field writes its config, the raw key at its place does not: " + std::to_string(at<int64_t>(BURN_SHOCK_WAIT)));
+        check(read("buffs", "game:buff_748645cd", "configs.0xe21b4b72") == "0.5" && read("buffs", "game:buff_748645cd", "tick.interval") == "0.5",
+              "both names read the one value");
+        registry_live_publish();
+        const auto doc = registry::report_json(registry_schema(), g_last_report, {});
+        bool refused_key = false;
+        for (const auto& r : doc.at("refused"))
+            refused_key = refused_key || (r.value("reason", "").find("configs.0xe21b4b72 is buffs.tick.interval") != std::string::npos);
+        check(refused_key, "registry.json refuses the raw key, naming the field whose place it is in this world: " + doc.at("refused").dump());
+        registry_live_revert(73, second, &reply);
+        registry_live_revert(72, first, &reply);
+        check(at<int64_t>(BURN_SHOCK_WAIT) == 200'000'000ll && at<int64_t>(BURN_WAIT) == 900'000'000ll, "and the game's values come back");
+    }
+    gd_fresh();
+    g_gd_sections[KILN_GD_BUFFS].shown[BURN] = "several";  // a pack gave the burn a second amount: no one magnitude in this world
+    check(num(read("buffs", "game:buff_748645cd", "configs.0xfe2ff8bc")) == 3, "the key the base calls the magnitude reads its own config: " +
+                                                                              read("buffs", "game:buff_748645cd", "configs.0xfe2ff8bc"));
+    check(registry::json::parse(read("buffs", "game:buff_748645cd", "configs"), nullptr, false).is_object(), "and the whole map reads");
+    g_gd_sections[KILN_GD_BUFFS].shown[BURN] = "impactValues.0xfe2ff8bc";
+}
+
+// dev.32 round 2: abilities.length is the first part's length, read at each start
+void ability_length_read_write_revert() {
+    gd_fresh();
+    RegistryLiveReply reply;
+    check(read("abilities", "game:fire_cast", "length") == "2.083", "the cast's length: " + read("abilities", "game:fire_cast", "length"));
+    const auto h = begin_change(71, "a", "[{" + cast + R"("field":"length","op":1.5}])");
+    registry_live_commit(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Applied && at<int64_t>(CAST_LENGTH) == 1'500'000'000ll, "1.5 s: " + reply.reason);
+    check(at<int64_t>(SPAWN0) == 650'000'000ll, "the events stay");
+    registry_live_revert(71, h, &reply);
+    check(reply.outcome == RegistryLiveOutcome::Reverted && at<int64_t>(CAST_LENGTH) == 2'083'000'000ll, "revert");
+}
+
 // (R2b's "without the hooks": on the one writer kiln.gamedata is always linked; what it can lack is this world's entries)
 void without_gamedata_entries_refused() {
     g_hooks = false;
@@ -405,6 +723,7 @@ int main() {
         {"buff_stacking_enum", buff_stacking_enum},
         {"buff_pack_below_and_foreign_writer", buff_pack_below_and_foreign_writer},
         {"ability_release_moves_the_moment", ability_release_moves_the_moment},
+        {"ability_sound_effect_shake_and_noise_moments", ability_sound_effect_shake_and_noise_moments},
         {"ability_without_the_moment_refuses_that_entry", ability_without_the_moment_refuses_that_entry},
         {"ability_without_the_moment_reads_null", ability_without_the_moment_reads_null},
         {"data_section_binds_at_world_load", data_section_binds_at_world_load},
@@ -413,6 +732,12 @@ int main() {
         {"buff_stacking_value_missing_names_the_kiln_field", buff_stacking_value_missing_names_the_kiln_field},
         {"ability_moment_is_written_whole", ability_moment_is_written_whole},
         {"a_reauthored_turn_tells_gamedata_after_its_flush", a_reauthored_turn_tells_gamedata_after_its_flush},
+        {"buff_magnitude_read_write_revert", buff_magnitude_read_write_revert},
+        {"buff_tick_interval_by_program", buff_tick_interval_by_program},
+        {"ability_length_read_write_revert", ability_length_read_write_revert},
+        {"buff_raw_map_key_read_write_revert", buff_raw_map_key_read_write_revert},
+        {"buff_raw_map_key_is_its_named_field", buff_raw_map_key_is_its_named_field},
+        {"buff_raw_map_key_after_a_pack_moved_the_named_field", buff_raw_map_key_after_a_pack_moved_the_named_field},
     };
     for (const auto& [name, fn] : tests) {
         try {

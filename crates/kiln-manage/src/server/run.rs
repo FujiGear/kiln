@@ -169,6 +169,12 @@ pub(super) fn world_runs(instance: &ServerInstance, dir: &Path, started: Option<
     started.zip(written).is_some_and(|(s, w)| w >= s) && super::game::read_log(&kiln).is_some_and(|t| kiln_world_started(&t))
 }
 
+/// The world of a running local server runs (the status' `running`, without its A2S query): the supervisor's look.
+pub fn world_up(instance: &ServerInstance) -> bool {
+    let (Some(p), Some(dir)) = (pid(instance), instance.dir.as_deref()) else { return false };
+    world_runs(instance, dir, crate::proc::start_time(p))
+}
+
 fn remote_status(instance: &ServerInstance) -> Result<ServerStatus> {
     let r = instance.remote.as_ref().ok_or_else(|| Error::invalid("remote server without ssh details"))?;
     let ep = crate::admin::discover::remote_endpoint(r).ok().flatten();
@@ -348,6 +354,8 @@ fn start_kilnctl(instance: &ServerInstance, logs: StartLogs, pre: &[String], pro
     std::fs::create_dir_all(inst.dir.join("logs")).ok();
     let mut cmd = runner.command(&inst);
     headless(&mut cmd);
+    // a supervised start (the launcher): this run's id and who brings a requested restart back (supervise.rs)
+    cmd.envs(super::supervise::launch_env(&inst.dir));
     cmd.arg(format!("./{}", super::game::EXE)).current_dir(&inst.dir);
     let mut child = spawn_detached(&mut cmd, log).map_err(|e| Error::new(ErrorCode::Io, format!("starting {}: {e}", runner.wine.display())))?;
     let spawned = Instant::now();
@@ -429,6 +437,7 @@ fn start_steam(instance: &ServerInstance, logs: StartLogs, pre: &[String], progr
     }
     cmd.envs(plan.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     headless(&mut cmd);
+    cmd.envs(super::supervise::launch_env(&dir));
     cmd.arg(format!("./{}", super::game::EXE)).args(&plan.args).current_dir(&dir);
     let mut child = spawn_detached(&mut cmd, out).map_err(|e| Error::new(ErrorCode::Io, format!("starting {}: {e}", plan.wine.display())))?;
     let spawned = Instant::now();
@@ -470,6 +479,8 @@ pub fn spawn_windowless(exe: &Path, dir: &Path, args: &[String], output: std::fs
     use std::os::windows::process::CommandExt;
     let mut cmd = crate::hostenv::command(exe);
     cmd.current_dir(dir).args(args).stdin(std::process::Stdio::null()).stdout(output.try_clone()?).stderr(output);
+    // a supervised start (the launcher, kilnctl supervise): this run's id and who brings a requested restart back
+    cmd.envs(super::supervise::launch_env(dir));
     match cmd.creation_flags(WINDOWS_START_FLAGS | CREATE_BREAKAWAY_FROM_JOB).spawn() {
         Ok(c) => Ok(c),
         Err(_) => cmd.creation_flags(WINDOWS_START_FLAGS).spawn(),
@@ -682,6 +693,13 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// A Ctrl-C this process sends to a server's console is on its way (it reaches this process too): a console
+/// program's own Ctrl-C handler (kilnctl supervise) ignores it.
+#[cfg(windows)]
+pub(super) fn swallowing_ctrl_c() -> bool {
+    now_ms() < SWALLOW_UNTIL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 #[cfg(windows)]
 unsafe extern "system" fn swallow_ctrl_c(event: u32) -> i32 {
     (event == 0 && now_ms() < SWALLOW_UNTIL.load(std::sync::atomic::Ordering::SeqCst)) as i32
@@ -877,6 +895,19 @@ pub fn restart_marker(server_dir: &Path) -> PathBuf {
 /// only when its `runId` is this run's and the file was written after the run started. A marker of another run (an
 /// earlier server, a copied folder) is stale: a later normal stop must never turn into a restart.
 pub fn take_restart(server_dir: &Path, run_id: &str, started: SystemTime) -> Option<String> {
+    take_restart_request(server_dir, run_id, started).map(|r| r.by)
+}
+
+/// A restart this run's marker asked for: who asked, and (0.2.0-dev.31.31) whether the game is to be updated with
+/// SteamCMD before the start (`"update": true`, server_restart's `update`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestartRequest {
+    pub by: String,
+    pub update: bool,
+}
+
+/// [`take_restart`] with the whole request.
+pub fn take_restart_request(server_dir: &Path, run_id: &str, started: SystemTime) -> Option<RestartRequest> {
     let p = restart_marker(server_dir);
     let bytes = std::fs::read(&p).ok()?;
     let written = std::fs::metadata(&p).and_then(|m| m.modified()).ok();
@@ -885,7 +916,10 @@ pub fn take_restart(server_dir: &Path, run_id: &str, started: SystemTime) -> Opt
     let ours = v.get("runId").and_then(|r| r.as_str()) == Some(run_id);
     // a second of slack for file systems that keep coarse times
     let fresh = written.is_some_and(|w| w + Duration::from_secs(1) >= started);
-    (ours && fresh).then(|| v.get("by").and_then(|b| b.as_str()).unwrap_or("Kiln.Admin").to_string())
+    (ours && fresh).then(|| RestartRequest {
+        by: v.get("by").and_then(|b| b.as_str()).unwrap_or("Kiln.Admin").to_string(),
+        update: v.get("update").and_then(|u| u.as_bool()).unwrap_or(false),
+    })
 }
 
 /// True when this process is a systemd unit's main process (kiln@.service's `kilnctl run`): `SYSTEMD_EXEC_PID` is our
@@ -1042,6 +1076,9 @@ mod unix_runner {
         launched.env.insert("KILN_RUN_ID".into(), run_id.clone());
         if unit {
             launched.env.insert("KILN_RESTART".into(), "kilnctl".into());
+            // (0.2.0-dev.31.31) for admin tools: systemd and kilnctl run supervise this run (supervisor-state.json)
+            let (cfg, cfg_err) = super::super::supervise::SupervisorConfig::read(&inst.dir);
+            super::super::supervise::write_kilnctl_started(&inst.dir, &run_id, &cfg, cfg_err.as_deref());
         }
         install_handlers();
         log(format!(
@@ -1127,18 +1164,38 @@ mod unix_runner {
             status,
             stop_at.map(|t| format!(", {:.1} s after the stop request", t.elapsed().as_secs_f64())).unwrap_or_default()
         ));
-        Ok(match super::take_restart(&inst.dir, &run_id, started) {
-            Some(by) if code == 0 => {
-                log(format!("{} stopped for a restart ({by} asked through Kiln.Admin): exit {} so its unit starts it again",
-                    inst.name, super::RESTART_EXIT_CODE));
+        let request = super::take_restart_request(&inst.dir, &run_id, started);
+        let (cfg, cfg_err) = super::super::supervise::SupervisorConfig::read(&inst.dir);
+        let mut last_update = None;
+        let out = match request {
+            Some(r) if code == 0 => {
+                // (0.2.0-dev.31.31) the update before the restart: asked by the request or by supervisor.json
+                if r.update || cfg.update_on_restart {
+                    log("SteamCMD update before the restart (app_update, no validate)".to_string());
+                    let res = super::super::steamcmd::update_quick(&inst.dir, &mut |l: &str| {
+                        if !l.trim().is_empty() {
+                            log(format!("  {}", l.trim()));
+                        }
+                    });
+                    let o = super::super::supervise::update_outcome(util::now_unix(), &res);
+                    log(format!("SteamCMD: {}", o.message));
+                    last_update = Some(o);
+                }
+                log(format!("{} stopped for a restart ({} asked through Kiln.Admin): exit {} so its unit starts it again",
+                    inst.name, r.by, super::RESTART_EXIT_CODE));
                 super::RESTART_EXIT_CODE
             }
-            Some(by) => {
-                log(format!("{by} asked for a restart, but the server exited {code}: passing that on"));
+            Some(r) => {
+                log(format!("{} asked for a restart, but the server exited {code}: passing that on", r.by));
                 code
             }
             None => code,
-        })
+        };
+        if unit {
+            super::super::supervise::write_kilnctl_state(&inst.dir, &run_id, out == super::RESTART_EXIT_CODE, code, &cfg,
+                cfg_err.as_deref(), last_update);
+        }
+        Ok(out)
     }
 }
 
@@ -1266,6 +1323,7 @@ mod restart_tests {
                 samples: false,
             },
             env: Default::default(),
+            steamcmd: None,
         };
         // the server asks for a restart with this run's id, then exits 0 (the Ctrl-C stop)
         let run = |unit: bool, marker: Option<&str>, exit: i32| {
@@ -1299,6 +1357,33 @@ mod restart_tests {
         mark(&dir, "old");
         assert_eq!(run(true, None, 0).0, 0);
         assert!(!restart_marker(&dir).exists());
+        // (0.2.0-dev.31.31) a restart that asks for the update: SteamCMD (a stand-in that writes its arguments) runs
+        // without validate before kilnctl exits 75, and the state file says so; without the request it does not run
+        let _one = crate::server::steamcmd::PROGRAM_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let fake = root.join("steamcmd.sh");
+        let args = root.join("steamcmd-args.txt");
+        std::fs::write(&fake, format!("#!/bin/sh\necho \"$@\" > {}\necho \"Success! App '2278520' already up to date.\"\n", args.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::server::steamcmd::set_program(Some(crate::server::steamcmd::check_program(fake.to_str().unwrap()).unwrap()));
+        let run_update = |update: bool| {
+            unix_runner::run_foreground_with(None, &inst, &mut |_, launched| {
+                let id = launched.env.get("KILN_RUN_ID").cloned().unwrap_or_default();
+                let p = restart_marker(&launched.dir);
+                std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+                std::fs::write(&p, format!(r#"{{"format":1,"runId":"{id}","by":"Kilnwarden","update":{update}}}"#)).unwrap();
+                Ok(std::process::Command::new("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap())
+            }, true).unwrap()
+        };
+        assert_eq!(run_update(true), RESTART_EXIT_CODE);
+        let a = std::fs::read_to_string(&args).expect("SteamCMD ran");
+        assert!(a.contains("+app_update 2278520 +quit") && !a.contains("validate"), "{a}");
+        let st = crate::server::supervise::read_state(&dir).unwrap();
+        assert_eq!((st.via.as_str(), st.phase.as_str()), ("kilnctl", "restarting"));
+        assert_eq!(st.last_update.map(|o| (o.ok, o.message)), Some((true, "already up to date".to_string())));
+        std::fs::remove_file(&args).unwrap();
+        assert_eq!(run_update(false), RESTART_EXIT_CODE);
+        assert!(!args.exists(), "no update asked: no SteamCMD");
+        crate::server::steamcmd::set_program(None);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

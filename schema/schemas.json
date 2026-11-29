@@ -236,6 +236,20 @@
       "docs": "docs/kiln/modding/publishing.md"
     },
     {
+      "schema": "kiln-taming.schema.json",
+      "name": "Kiln tamings",
+      "kind": "tamings",
+      "fileMatch": [
+        "**/tamings/*.json"
+      ],
+      "dialect": {
+        "comments": true,
+        "trailingCommas": true
+      },
+      "reader": "managed/services/Kiln.Taming/TamingJson.cs, Taming.DefineJson (System.Text.Json, comments skipped, trailing commas allowed; a field it does not know is refused with its path)",
+      "docs": "docs/kiln/modding/taming.md"
+    },
+    {
       "schema": "kiln-mod-values.schema.json",
       "name": "Kiln mod values",
       "kind": "mod-values",

@@ -22,11 +22,14 @@
 
 namespace kc {
 bool guid_parse(const std::string& s, uint8_t out[16]);
+std::string guid_text(const uint8_t g[16]);
 namespace rbtest {
 void balance_type();  // keen::BalancingTable {playerLevelCap u32 +0, skillPointsPerLevel u32 +4}, 8 bytes
 void byte_blob_type(uintptr_t unreadable);
 void byte_table_type();  // keen::ByteTable {altarsPerFlameLevel u8[21] +0, playerLevelCap u32 +24}, 28 bytes
 void timed_type();       // test::Timed {t keen::Time +0}, 8 bytes
+void template_types();   // keen::ecs::TemplateResource with InventorySetup, InventoryCraftingStock, FuelCraftingStock, Health
+std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps);
 }
 }  // namespace kc
 
@@ -327,6 +330,66 @@ void with_the_request() {
 
 }
 
+// dev.32 R3c: the storage registry's boot samples: craftingStock (a hasComponent row the boot back-end writes) on the first
+// entry that takes the probe (a well, without an inventory, refuses it: the next entry), its raw value whether the template
+// holds the component; water (read-only) on an entry that reads true
+void storage_boot_samples() {
+    kc::rbtest::template_types();
+    const Schema schema = generated_schema();
+    constexpr uint32_t SETUP = 0xc24df82au, STOCK = 0xe41a0d1fu, FUEL = 0x560461c1u;
+    TreeView view;
+    std::map<std::string, std::vector<uint8_t>> bytes;
+    auto tmpl = [&](int n, const std::string& name, json comps, std::vector<std::tuple<uint32_t, uint32_t, uint8_t>> raw) {
+        view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+        bytes[g(n)] = kc::rbtest::template_bytes(raw);
+    };
+    tmpl(701, "Prop_NPC_Water_Well_a", json::array({{{"$type", "FuelCraftingStock"}}}), {{FUEL, 1, 0}});
+    tmpl(702, "Prop_Decoration_T1_Storage_24", json::array({{{"$type", "InventorySetup"}, {"genericSlotCount", 24}}}), {{SETUP, 4, 24}});
+    tmpl(703, "Prop_Decoration_T1_Storage_24_Magic", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", true}}, {{"$type", "InventorySetup"}}}),
+         {{STOCK, 1, 1}, {SETUP, 4, 24}});
+    std::map<std::string, std::string> files;
+    proof::Env e;
+    e.read_data = [&](const std::string& rel) -> std::optional<std::string> { return rel == proof::kRequest ? std::optional<std::string>("{}") : std::nullopt; };
+    e.write_data = [&](const std::string& rel, const std::string& text) { return files[rel] = text, true; };
+    e.source = [&](std::string*) {
+        return model::tree_source(view, [&](const std::string& type, std::vector<KilnAssetKey>* out, std::string*) {
+            for (const std::string& gu : view.types[type]) out->push_back(key_of(gu, type));
+            return true;
+        });
+    };
+    e.bytes = [&](const KilnAssetKey& k, std::vector<uint8_t>* out, std::string* why) {
+        const auto it = bytes.find(kc::guid_text(k.guid));
+        if (it == bytes.end()) return *why = "no such template here", false;
+        return *out = it->second, true;
+    };
+    e.regmap = [](map::RegMap* out, std::vector<std::string>* errs) {
+        map::load_common(json::parse(R"({"regmap": 1, "registry": "storage",
+            "entries": {"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name", "unnamed": "template_%.8s",
+                        "withComponent": ["InventorySetup", "FuelCraftingStock"]},
+            "rows": {"craftingStock": {"paths": ["InventoryCraftingStock"], "conv": "hasComponent", "needs": ["InventorySetup"], "read": "restart", "backend": "boot"},
+                     "areaDeposit": {"state": "unmapped", "reason": "the live suite's"},
+                     "water": {"paths": ["FuelCraftingStock"], "conv": "hasComponent", "read": "restart", "backend": "none"}}})"),
+                         &out->registries["storage"], errs);
+        out->side = "server", out->exe_sha256 = kExe;
+        return errs->empty();
+    };
+    e.common_files = [] { return std::vector<std::pair<std::string, std::string>>{{"storage.json", "{}"}}; };
+    e.schema = &schema;
+    e.side = "server", e.exe_sha256 = kExe, e.writer = "none";
+    proof::run(e);
+    check(files.count("proof/roundtrip-server-boot.json"), "the boot suite is written");
+    const json rt = json::parse(files.at("proof/roundtrip-server-boot.json"));
+    std::map<std::string, json> by;
+    for (const json& s : rt["samples"]) by[s["field"]] = s;
+    const json& cs = by["storage.craftingStock"];
+    check(cs["entry"] == "game:prop_decoration_t1_storage_24" && cs["read"] == false && cs["probe"] == true && cs["readBack"] == true &&
+              cs["rawBefore"] == json::array({false}) && cs["rawAfter"] == json::array({true}) && cs["reverted"] == true && !cs.contains("error"),
+          "craftingStock: the well refuses the probe, the ordinary chest takes it; raw: whether it holds the component: " + cs.dump());
+    const json& wa = by["storage.water"];
+    check(wa["entry"] == "game:prop_npc_water_well_a" && wa["read"] == true && wa["rawBefore"] == json::array({true}) && !wa.contains("probe"),
+          "water: read-only, on an entry that reads true: " + wa.dump());
+}
+
 }  // namespace
 
 // R3b: a hooks registry's sample (limits.h): the game's value from its code, the hooked function's answer with the probe given
@@ -405,7 +468,8 @@ int main() {
                                                        {"structural_refusals_are_disagreements", structural_refusals_are_disagreements},
                                                        {"with_the_request", with_the_request},
                                                        {"hooks_registry_samples", hooks_registry_samples},
-                                                       {"boot_time_raw_is_nanoseconds", boot_time_raw_is_nanoseconds}};
+                                                       {"boot_time_raw_is_nanoseconds", boot_time_raw_is_nanoseconds},
+                                                       {"storage_boot_samples", storage_boot_samples}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();

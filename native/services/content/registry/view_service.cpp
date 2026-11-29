@@ -5,6 +5,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
 #include "live_table.h"
 #include "schema_ir.h"
@@ -38,6 +40,10 @@ void Service::note(const std::string& line) {
 KilnResult Service::prepare(std::string* why) {
     std::lock_guard lock(mu_);
     if (env_.ready && !env_.ready(why)) return KILN_ERR_UNAVAILABLE;
+    if (!warmed_) {
+        warmed_ = true;
+        if (env_.warm) env_.warm();  // posts only: the preparation runs on the registry's worker
+    }
     if (built_) return KILN_OK;
     const Schema schema = env_.schema ? *env_.schema : generated_schema();
     map::RegMap rm;
@@ -58,6 +64,9 @@ KilnResult Service::prepare(std::string* why) {
     }
     if (types.empty() && !no_types.empty()) unbuilt_ = no_types;
     catalog_ = catalog(schema, types, aliases_, have_rm ? &rm : nullptr);
+    for (const std::string& n : catalog_.notes) note(n);
+    for (const auto& [name, why] : catalog_.refused) note(why + " (a maintainer pins it in the alias table, regmap/views.json)");
+    if (env_.exported) env_.exported(views_json(catalog_, {}));
     built_ = true;  // catalog_, aliases_ and unbuilt_ never change from here on: read without the lock
     return KILN_OK;
 }
@@ -167,6 +176,12 @@ KilnResult Service::read_one(const View& v, const Listing& es, size_t i, const s
     return KILN_OK;
 }
 
+// dev.32 J1b: a name the catalog refuses (two kinds of game data derive it, or its pinned type is gone) says why
+std::string Service::no_view(const std::string& view) const {
+    const std::string why = catalog_.why_not(view);
+    return why.empty() ? "there is no view " + view + " on this game build" : why;
+}
+
 KilnResult Service::views(std::string* out) {
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
@@ -185,7 +200,7 @@ KilnResult Service::fields(const std::string& view, std::string* out) {
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
     const View* v = catalog_.find(view);
-    if (!v) return *out = "there is no view " + view + " on this game build", KILN_ERR_NOT_FOUND;
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     json j = fields_json(*v);
     if (v->stable && env_.registry_mapping)
         for (json& f : j["fields"]) {
@@ -215,7 +230,7 @@ KilnResult Service::read(const std::string& view, const std::string& id, const s
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
     const View* v = catalog_.find(view);
-    if (!v) return *out = "there is no view " + view + " on this game build", KILN_ERR_NOT_FOUND;
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     if (v->stable) return read_stable(*v, id, field, out);
     Listing es;
     size_t i = 0;
@@ -237,7 +252,7 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
     const View* v = catalog_.find(view);
-    if (!v) return *out = "there is no view " + view + " on this game build", KILN_ERR_NOT_FOUND;
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     if (selector.empty()) return *out = "a selector is an id, a glob over ids or a name", KILN_ERR_INVALID_ARGUMENT;
     if (v->stable) {
         if (!env_.registry_select) return *out = "the registry is not available here", KILN_ERR_UNAVAILABLE;
@@ -263,7 +278,7 @@ KilnResult Service::entry(const std::string& view, const std::string& id, std::s
     std::string why;
     if (const KilnResult rc = prepare(&why); rc != KILN_OK) return *out = why, rc;
     const View* v = catalog_.find(view);
-    if (!v) return *out = "there is no view " + view + " on this game build", KILN_ERR_NOT_FOUND;
+    if (!v) return *out = no_view(view), KILN_ERR_NOT_FOUND;
     json fields = json::object(), refused = json::object();
     if (v->stable) {
         for (const ViewField& f : v->fields) {
@@ -347,6 +362,39 @@ const KilnRegistryViewApi kTable = {{sizeof(KilnRegistryViewApi), KILN_REGISTRY_
 const KilnRegistryViewApi* view_table(Service* service) {
     g_service = service;
     return &kTable;
+}
+
+// review of J1b: the file follows the catalog, not just the build. The catalog also holds what this Kiln makes of the build (the
+// registries, the alias table's pins, the collisions), so a Kiln update on the same game build changes it; and a file a start
+// left cut (written in place, then the process ended) was kept for good, the maintainer's check failing to read it. The same text
+// is not written again (every start of the build gives the same catalog); a new one goes to a temporary file renamed over it.
+bool write_catalog_file(const std::filesystem::path& file, const std::string& text) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    {
+        std::ifstream in(file, std::ios::binary);
+        if (in) {
+            const std::string was((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (was == text) return true;
+        }
+    }
+    fs::create_directories(file.parent_path(), ec);
+    fs::path tmp = file;
+    tmp += ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return false;
+        f << text;
+        f.flush();
+        if (!f) {
+            f.close();
+            fs::remove(tmp, ec);
+            return false;
+        }
+    }
+    fs::rename(tmp, file, ec);  // replaces the older file
+    if (ec) fs::remove(tmp, ec);
+    return !ec;
 }
 
 }  // namespace kc::registry::views

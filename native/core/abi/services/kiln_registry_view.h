@@ -35,8 +35,9 @@
  * The catalog is built once per process at the first call after the stage; an advanced view's entries are listed when first
  * needed and again when its type's resources change (it reads every entry's name: about 0.2 s for the server's 4,268 item
  * infos or 12,269 templates on the lab). entry_json of a resource with long lists decodes all of them (up to about 1.2 s on
- * the lab), and a stable view's first read is the registry's first resolved read, which prepares the registry's values (4 to
- * 11 s on the lab's server). Make first calls off the game's thread (a worker, a load screen). A call holds back no other
+ * the lab). A stable view reads the registry's resolved values, prepared once per start: at the game's load when Kiln.Host sees
+ * a mod that uses RegistryViews or the registry API, else on Kiln's worker from this table's first call (a stable read meanwhile
+ * waits for it: seconds). Make first calls off the game's thread (a worker, a load screen). A call holds back no other
  * call of this table: only a call that needs the same view's listing waits for it, and a call keeps the listing it started on.
  */
 #ifndef KILN_REGISTRY_VIEW_H

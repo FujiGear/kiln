@@ -20,10 +20,11 @@ per language). Evidence and layouts: `docs/re/gamedata.md`; research:
 | Samples | `mods/samples/SpellTweaks/` (Fireball I and the double jump), `mods/samples/CreatureTweaks/` (every Vukah, an Elite Vukah clone), `mods/samples/NewItems/` (`content/frostbite.json`: a perk and a buff clone with texts, on Glacier) |
 
 ## Data packs
-Since dev.32 the registries [`buffs`](../modding/registries/buffs.md) (duration, stacking) and
-[`abilities`](../modding/registries/abilities.md) (timing.release, hit, cost, buff) give the most edited of these values Kiln
-names that survive game updates; the sections below keep working unchanged, and a registry edit of the same value is the later
-layer (it wins, reported).
+Since dev.32 the registries [`buffs`](../modding/registries/buffs.md) (duration, stacking, magnitude, tick.interval),
+[`abilities`](../modding/registries/abilities.md) (timing.release, hit, cost, buff, length) and
+[`impacts`](../modding/registries/impacts.md) (a projectile's or an area's template: lifetime, pushBack), and `items.launch.*` (an
+item's `equipment.placedEntityLocalSpawnVelocity`), give the most edited of these values Kiln names that survive game updates; the
+sections below keep working unchanged, and a registry edit of the same value is the later layer (it wins, reported).
 
 The sections sit in the same `content/*.json` files as kiln.content's `items` / `recipes` (same discovery, load
 order, conflicts, reload and revert rules: docs/kiln/services/content.md):
@@ -68,7 +69,10 @@ of other services".
 
 A skill node's cost is also a registry field since 0.2.0-dev.32 (`skills.cost`, Kiln ids `game:skill_<id>`:
 [registries/skills.md](../modding/registries/skills.md)): the registry writes the same `costs` member as this section, as a
-layer above it (a registry edit wins over the section's and is reported with it; a relative edit composes on it).
+layer above it (a registry edit wins over the section's and is reported with it; a relative edit composes on it). So are its
+amount (`skills.amount`: `configValues.0x0a0c87e7`, its value) and a scaled amount's growth (`skills.amountPerLevel`:
+`configValues.0x0a0c87e7.scaleFactor`). A template's `InventoryCraftingStock.canReceiveAreaDeposit` is `storage.areaDeposit`
+([registries/storage.md](../modding/registries/storage.md)), the same way.
 An enemy's sight is `combatCommitmentSetup.view.range` (the example's 1.5 makes a Vukah's 18 m by day 27 m), not `aggroSetup.viewRange`,
 which only sizes the search for candidates; see [creatures.md](creatures.md), "Sight and aggro".
 
@@ -93,6 +97,9 @@ which only sizes the search for candidates; see [creatures.md](creatures.md), "S
     `configs()` list them; programs kiln.assets serves later (tools/impact) are picked up when their count changes.
   - a config a program declares by string (tools/impact `config "mymod.Radius"`): its id is FNV-1a-32 of the string,
     and names with dots go in brackets: `"impactValues[impactsample.HealPerTick]": 4`.
+  - **The registry's raw map** (since 0.2.0-dev.32, the raw tier): `buffs.configs` names a buff's configs by the same `0x` ids
+    as a registry field ([registries README](../modding/registries/README.md), "Raw configs"), with Conflicts and rollback; it edits
+    the configs a buff carries and adds none (this section adds them).
   - **Adding a config**: a config the struct does not have yet (the Fireball explosion has no `PushBackStrength`, so
     its program uses its default Small) is added: the list is re-pointed at a longer copy with an element built from
     an existing config of that id elsewhere in the game data (for an id no game data sets: one of the same program
@@ -359,7 +366,8 @@ Content.OnReady(_ =>
   ```
 - `GameDataEntry`: `Id`, `Name`, `Guid`, `Modified`, `IsClone`, `Address`; `Get(path)` / `Original(path)` →
   `ContentValue`; `GetNumber`; `GetJson(path)` (any node: `{path, type, value, original, writable, address}`, an array
-  for `[*]`, `{"absent": true}` for a config not there yet); `Set(path, double | long | int | bool | TimeSpan | string |
+  for `[*]`, `{"absent": true}` for a config not there yet; a config named by its alias or id reads as its value, with
+  `config: true` and `configType`, the config's own type: since 0.2.0-dev.32); `Set(path, double | long | int | bool | TimeSpan | string |
   Guid)`; `SetJson(path, json)` (any pack value; returns the leaves changed); `Reset(path)`; `Fields(prefix?, limit?)`;
   `Config(alias)` (`GameDataConfig`: `Exists`, `Get`, `Original`, `Set`, `Reset`); `Event(type, k)` (`GameDataEvent`:
   `Time`, `Duration`, `Get`, `SetJson`).

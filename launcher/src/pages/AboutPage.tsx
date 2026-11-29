@@ -1,6 +1,7 @@
-// /about: the lockup, versions, the credits (CREDITS.md) and the launcher's own third-party pieces.
+// /about: the lockup, a quiet Support Kiln line (Ko-fi), versions, the credits (CREDITS.md) and the launcher's own third-party pieces.
 import * as api from "../api/commands";
 import { useAppInfo, useDistribution } from "../api/hooks";
+import { SupportKiln } from "../components/SupportKiln";
 import { NexusVersionsLink, UpdateAboutLine } from "../components/UpdateSettings";
 import { useT, type TFunction } from "../i18n";
 import { KeyValue, Lockup, Page, SplitPage } from "../ui";
@@ -58,6 +59,7 @@ export default function AboutPage() {
           <div>
             <h1 className="k-page-title" style={{ lineHeight: 0, padding: "6px 0 10px" }}><Lockup height={56} title="Kiln" /></h1>
             <p className="k-page-sub">{t("about.tagline")}</p>
+            <SupportKiln />
           </div>
         </header>
         <section className="k-card" style={{ flex: 1, minHeight: 0 }}>

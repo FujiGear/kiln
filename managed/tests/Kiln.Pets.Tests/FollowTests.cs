@@ -330,6 +330,34 @@ public sealed class FollowTests : IDisposable
         var anchor = PetPlacement.Candidates(new WorldPosition(5, 0, 5), 0, 3).First();
         Assert.Equal(new WorldPosition(5, 0, 5), anchor);
     }
+
+    // PETS-2 item 3: a brain pet's creature block brain moves it; Kiln writes nothing and only catches a far one up
+    [Fact]
+    public void A_brain_pet_gets_no_input_from_Kiln_and_is_only_caught_up_when_far_and_not_staying()
+    {
+        _def = _def with { Movement = new PetMovementPolicy { Mode = PetMovementMode.Brain } };
+        Step(30);   // 20 m: a QueryInput pet would walk
+        Assert.Empty(_m.Writes);
+        Assert.Empty(_m.Requests);
+        Assert.Empty(_m.Teleports);
+        _owner = _owner with { Position = new WorldPosition(100, 0, 0) };
+        _pet.Order = PetOrder.Stay;
+        Step(5);
+        Assert.Empty(_m.Teleports);   // staying: never moved by Kiln
+        _pet.Order = PetOrder.Follow;
+        Step();
+        Assert.Single(_m.Teleports);
+        _m.Writes.Clear();
+        Step(60);
+        Assert.Single(_m.Teleports);
+        Assert.All(_m.Writes, w => Assert.Equal(PetFollower.Stop, w.Speed));   // only the settle's halt after the catch-up
+        _pet.Order = PetOrder.Attack;
+        _pet.Target = new EntityRef(new EntityId(5000), 1);
+        _m.TargetAlive = false;
+        Step();
+        Assert.True(_f.TargetEnded);
+        Assert.Empty(_m.Attacks);
+    }
 }
 
 public sealed class RosterFollowTests : IDisposable

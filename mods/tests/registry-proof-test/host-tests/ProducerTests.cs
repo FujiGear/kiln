@@ -13,21 +13,148 @@ public class ProducerTests
     // Coordinator ruling (2026-11-23): evidence only for the config kinds the build has, so the producer counts them; an
     // entry that holds the value but whose kind cannot be read counts as "unknown", never as absent. review3 S1: an entry
     // of the id table the lab's world does not hold (nothing reads it) is "notInWorld", never "no config".
+    // dev.32 J1c: the kind is the config's own (its type's kind, kilnctl's CONFIG_KIND_TABLE), so a scaled config is counted as
+    // its scaled kind; a kind kilnctl does not know is "unknown"
     [Theory]
-    [InlineData(ContentValueType.Int, true, true, "sint32")]
-    [InlineData(ContentValueType.Float, true, true, "float")]
-    [InlineData(ContentValueType.Int, false, true, "sint32")]
-    [InlineData(ContentValueType.Bool, true, true, "unknown")]
+    [InlineData("sint32", true, true, "sint32")]
+    [InlineData("float", true, true, "float")]
+    [InlineData("sint32", false, true, "sint32")]
+    [InlineData("scaledSint32", true, true, "scaledSint32")]
+    [InlineData("scaledTime", false, false, "scaledTime")]
     [InlineData(null, true, true, "unknown")]
     [InlineData(null, false, true, null)]
     [InlineData(null, false, false, "notInWorld")]
-    [InlineData(ContentValueType.Int, false, false, "sint32")]
+    [InlineData("sint32", false, false, "sint32")]
     [InlineData(null, true, false, "unknown")]
-    public void Config_kinds_are_counted_and_unreadable_ones_are_unknown(ContentValueType? type, bool holds, bool inWorld, string? expected)
+    public void Config_kinds_are_counted_and_unreadable_ones_are_unknown(string? kind, bool holds, bool inWorld, string? expected)
     {
         var method = typeof(RegistryProofTestMod).GetMethod("ConfigKind", BindingFlags.Static | BindingFlags.NonPublic)!;
-        Assert.Equal(expected, (string?)method.Invoke(null, new object?[] { type, holds, inWorld }));
+        Assert.Equal(expected, (string?)method.Invoke(null, new object?[] { kind, holds, inWorld }));
     }
+
+    // dev.32 J1c: a config's kind from its type as kiln.gamedata names it (GetJson's "type", with or without namespaces): the
+    // scaled ones (a gem's damage, its debuff duration) are kinds of their own; an enum config (its value has a name) is "enum";
+    // a type of no kind kilnctl knows gives none (counted unknown, never guessed from the value)
+    [Theory]
+    [InlineData("keen::impact::Sint32ImpactConfig", false, "sint32")]
+    [InlineData("FloatImpactConfig", false, "float")]
+    [InlineData("keen::impact::TimeImpactConfig", false, "time")]
+    [InlineData("keen::impact::Uint32ImpactConfig", false, "uint32")]
+    [InlineData("keen::impact::ScaledSint32ImpactConfig", false, "scaledSint32")]
+    [InlineData("ScaledFloatImpactConfig", false, "scaledFloat")]
+    [InlineData("keen::impact::ScaledTimeImpactConfig", false, "scaledTime")]
+    [InlineData("keen::impact::ScaledUint32ImpactConfig", false, "scaledUint32")]
+    [InlineData("keen::impact::PushBackForceConfig", true, "enum")]
+    [InlineData("keen::impact::Float3ImpactConfig", false, null)]
+    [InlineData(null, false, null)]
+    public void A_config_kind_is_its_types(string? type, bool named, string? expected) =>
+        Assert.Equal(expected, (string?)Call("KindOfConfigType", type, named));
+
+    // dev.32 J1c (lab f0d824be: every item config counted "unknown"): kiln.gamedata gives a config named by its id as its value,
+    // whose "type" is the value's (keen::sint32); the config's own type is "configType"
+    [Theory]
+    [InlineData("""{"path":"impactValues.0x5e34f09b","type":"keen::sint32","value":8,"config":true,"configType":"keen::impact::ScaledSint32ImpactConfig"}""", "keen::impact::ScaledSint32ImpactConfig")]
+    [InlineData("""{"path":"impactValues.0xaf236ece","type":"keen::sint32","value":53}""", null)]
+    [InlineData("""{"path":"impactValues.0x5e34f09b","absent":true}""", null)]
+    public void A_configs_own_type_is_its_config_type(string json, string? expected) =>
+        Assert.Equal(expected, (string?)Call("ConfigTypeIn", JsonNode.Parse(json)));
+
+    // review of J1c: a gamedata entry's config kind is its configType's, as kiln.content's items take it (ConfigOf); a core
+    // without configType (before 0.2.0-dev.32) gives none, so the entry counts unknown and its row stays unproven: never a guess
+    // from the value's storage, which counts a scaled config as a plain one (P115: kilnctl would prove it by the plain kind)
+    [Theory]
+    [InlineData("""{"type":"keen::sint32","value":8,"config":true,"configType":"keen::impact::ScaledSint32ImpactConfig"}""", ContentValueType.Int, null, "scaledSint32")]
+    [InlineData("""{"type":"keen::impact::PushBackForce","value":"Big","config":true,"configType":"keen::impact::PushBackForceConfig"}""", ContentValueType.Int, "Big", "enum")]
+    [InlineData("""{"type":"keen::Time","value":0.9,"config":true,"configType":"keen::impact::TimeImpactConfig"}""", ContentValueType.Time, null, "time")]
+    [InlineData("""{"type":"keen::sint32","value":8,"config":true}""", ContentValueType.Int, null, null)]
+    [InlineData("""{"type":"keen::Time","value":6,"config":true}""", ContentValueType.Time, null, null)]
+    [InlineData("""{"type":"keen::impact::PushBackForce","value":"Big","config":true}""", ContentValueType.Int, "Big", null)]
+    public void A_gamedata_configs_kind_is_its_config_type_never_its_values_storage(string json, ContentValueType type, string? name, string? expected) =>
+        Assert.Equal(expected, (string?)Call("GameDataKindOf", JsonNode.Parse(json), new ContentValue(type, 8, 0.9, Guid.Empty, name)));
+
+    // dev.32 J1c: every kind is sampled: a whole-number kind as a whole round trip and its fractional refusal, the others as one
+    // round trip; a mode's kind is the mode without "-refusal"
+    [Fact]
+    public void Every_config_kind_has_its_sampling_modes()
+    {
+        var modes = (string[])Call("ConfigModes")!;
+        foreach (var m in new[] { "sint32", "sint32-refusal", "float", "time", "enum", "uint32", "uint32-refusal", "scaledSint32",
+                                  "scaledSint32-refusal", "scaledFloat", "scaledTime", "scaledUint32", "scaledUint32-refusal" })
+            Assert.Contains(m, modes);
+        Assert.DoesNotContain("float-refusal", modes);
+        Assert.DoesNotContain("scaledTime-refusal", modes);
+        Assert.Equal("scaledSint32", (string?)Call("KindOfMode", "scaledSint32-refusal"));
+        Assert.Equal("scaledTime", (string?)Call("KindOfMode", "scaledTime"));
+        Assert.True((bool)Call("IsWholeKind", "scaledUint32")!);
+        Assert.False((bool)Call("IsWholeKind", "scaledFloat")!);
+    }
+
+    // TM2's config-kind design (J1c's table plus R3c's rule, owner 11-27): the unsigned kinds (uint32, scaledUint32) also sample a
+    // negative probe, -1 whatever the value, which the binder must refuse for the game's storage (never wrap); a whole kind's
+    // refusal probe is half a step up from the value (a value of 0, as the ScaledUint32 skill amount, has no fractional 1.25 x)
+    [Fact]
+    public void The_unsigned_kinds_sample_a_negative_probe_too()
+    {
+        var modes = (string[])Call("ConfigModes")!;
+        Assert.Contains("uint32-negative", modes);
+        Assert.Contains("scaledUint32-negative", modes);
+        Assert.DoesNotContain("sint32-negative", modes);
+        Assert.DoesNotContain("scaledSint32-negative", modes);
+        Assert.Equal("scaledUint32", (string?)Call("KindOfMode", "scaledUint32-negative"));
+        Assert.Equal("uint32", (string?)Call("KindOfMode", "uint32-negative"));
+        Assert.True((bool)Call("IsRefusalMode", "scaledUint32-negative")!);
+        Assert.True((bool)Call("IsRefusalMode", "sint32-refusal")!);
+        Assert.False((bool)Call("IsRefusalMode", "uint32")!);
+    }
+
+    [Theory]
+    [InlineData("uint32", 0.0, 1.0)]
+    [InlineData("scaledUint32", 0.0, 1.0)]
+    [InlineData("uint32-refusal", 0.0, 0.5)]
+    [InlineData("scaledUint32-refusal", 3.0, 3.5)]
+    [InlineData("sint32-refusal", 3.0, 3.5)]
+    [InlineData("uint32-negative", 0.0, -1.0)]
+    [InlineData("scaledUint32-negative", 7.0, -1.0)]
+    [InlineData("sint32", 5.0, 6.0)]
+    public void Config_modes_probe_a_whole_step_a_fraction_and_a_negative(string mode, double read, double expected) =>
+        Assert.Equal(expected, ((JsonNode)Call("ConfigModeProbe", mode, JsonValue.Create(read))!).GetValue<double>());
+
+    // a negative probe is refused for the game's storage (kiln.registry.live's encode: never wrapped), or by the field's schema
+    // range before it (nothing negative reaches the binder); each told apart in Kiln words
+    [Theory]
+    [InlineData("commit outcome=2: skills[game:skill_x].amount: -1 does not fit the game's storage of this field (32-bit: 0..4294967295)", "not_fit")]
+    [InlineData("commit outcome=2: items.gem.damage: -1 is outside the field's range", "not_in_range")]
+    [InlineData("commit outcome=2: not_exact: skills.amount of game:skill_x is a whole number on this build; 0.5 was not written", "")]
+    [InlineData("", "")]
+    public void A_negative_refusal_is_told_apart(string why, string code) => Assert.Equal(code, (string?)Call("NegativeRefusalCode", why));
+
+    // TM2 (R3c's skills.amountPerLevel on J1c's ids): a config named by its id, or a member of it ("0x0a0c87e7.scaleFactor");
+    // the raw read is the config's value, or that member; the member's kind is its own storage
+    [Theory]
+    [InlineData("0x0a0c87e7", "0x0a0c87e7")]
+    [InlineData("0x0a0c87e7.scaleFactor", "0x0a0c87e7.scaleFactor")]
+    [InlineData("0xzz", null)]
+    [InlineData("0x0a0c87e7.", null)]
+    [InlineData("0x0A0C87E7", null)]
+    public void Config_ids_are_hex_ids_with_an_optional_member(string config, string? expected) =>
+        Assert.Equal(expected, (string?)Call("ConfigId", config));
+
+    [Theory]
+    [InlineData("0x0a0c87e7", "configValues.0x0a0c87e7.value")]
+    [InlineData("0x0a0c87e7.scaleFactor", "configValues.0x0a0c87e7.scaleFactor")]
+    [InlineData("ManaCost", "configValues.0xaf236ece.value")]
+    public void A_named_configs_raw_path_is_its_value_or_its_member(string config, string expected) =>
+        Assert.Equal(expected, (string?)Call("ConfigMemberPath", "configValues", config));
+
+    [Theory]
+    [InlineData("keen::float32", "float")]
+    [InlineData("float32", "float")]
+    [InlineData("keen::sint32", "sint32")]
+    [InlineData("keen::uint32", "uint32")]
+    [InlineData("keen::uint16", null)]
+    [InlineData(null, null)]
+    public void A_config_member_is_the_kind_of_its_own_storage(string? valueType, string? kind) =>
+        Assert.Equal(kind, (string?)Call("MemberKindOf", valueType));
 
     // review2 S6: refusals that show a mapping disagreeing with the build are an error sample (changed); guard, range and
     // entry-specific refusals are missing evidence.
@@ -74,6 +201,11 @@ public class ProducerTests
     [InlineData("StaminaCost", "0x727d7f78")]
     [InlineData("HealthCost", null)]
     [InlineData(null, null)]
+    // dev.32 J1c: a row that names its config by id (a gem's 0x5e34f09b) is sampled by that id; an alias or another spelling never
+    [InlineData("0x5e34f09b", "0x5e34f09b")]
+    [InlineData("0x5E34F09B", null)]
+    [InlineData("Scaled_Damage_Cut", null)]
+    [InlineData("shown", null)]
     public void Config_ids_refuse_unknown_names(string? config, string? expected)
     {
         var method = typeof(RegistryProofTestMod).GetMethod("ConfigId", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -336,4 +468,68 @@ public class ProducerTests
         Assert.Equal(expected, probe is null ? null : probe.GetValue<double>());
         if (probe is not null) Assert.True(probe.GetValue<double>() < read);
     }
+
+    // dev.32 round 2: an impactConfig row of a gamedata registry is sampled per config kind: a Sint32 whole round trip, its
+    // fractional refusal, an enum config (impacts.pushBack) by another of its Kiln names
+    [Fact]
+    public void Config_kind_probes_fit_their_kind()
+    {
+        var row = JsonNode.Parse("""{"conv": "impactConfig", "config": "0xe5254945", "values": {"none": "None", "small": "Small", "big": "Big"}}""")!.AsObject();
+        // reads as the producer gets them: parsed from kiln.registry.live's JSON
+        Assert.Equal(4.0, ((JsonNode?)Call("ConfigKindProbe", "sint32", JsonNode.Parse("3"), row))!.GetValue<double>());
+        Assert.Equal(3.5, ((JsonNode?)Call("ConfigKindProbe", "sint32-refusal", JsonNode.Parse("3"), row))!.GetValue<double>());
+        Assert.Equal("none", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonNode.Parse("\"small\""), row))!.GetValue<string>());
+        Assert.Equal("small", ((JsonNode?)Call("ConfigKindProbe", "enum", JsonNode.Parse("\"none\""), row))!.GetValue<string>());
+        Assert.Null(Call("ConfigKindProbe", "float", JsonNode.Parse("0.5"), row));
+    }
+    // dev.32 R2d: a raw map row (buffs.configs) is sampled per key kind: a whole number one more and its fractional refusal, a float
+    // a fractional step, a time a quarter second more, a bool the other one, an enum another of the key's own names (the game's);
+    // the registry's kind of a key must agree with the raw config's coarse kind
+    [Fact]
+    public void Raw_map_probes_fit_their_key_kind()
+    {
+        var values = JsonNode.Parse("""["None", "Small", "Big"]""")!.AsArray();
+        Assert.Equal(8.0, ((JsonNode?)Call("MapKindProbe", "sint32", JsonNode.Parse("7"), null))!.GetValue<double>());
+        Assert.Equal(7.5, ((JsonNode?)Call("MapKindProbe", "sint32-refusal", JsonNode.Parse("7"), null))!.GetValue<double>());
+        Assert.Equal(4294967294.0, ((JsonNode?)Call("MapKindProbe", "uint32", JsonNode.Parse("4294967295"), null))!.GetValue<double>());
+        var f = ((JsonNode?)Call("MapKindProbe", "float", JsonNode.Parse("0.75"), null))!.GetValue<double>();
+        Assert.True(f != Math.Floor(f) && f != 0.75, $"a float probe is fractional and another value: {f}");
+        Assert.Equal(1.15, ((JsonNode?)Call("MapKindProbe", "time", JsonNode.Parse("0.9"), null))!.GetValue<double>(), 6);
+        Assert.True(((JsonNode?)Call("MapKindProbe", "bool", JsonNode.Parse("false"), null))!.GetValue<bool>());
+        Assert.Equal("None", ((JsonNode?)Call("MapKindProbe", "enum", JsonNode.Parse("\"Small\""), values))!.GetValue<string>());
+        Assert.Null(Call("MapKindProbe", "enum", JsonNode.Parse("\"Small\""), null));
+        Assert.Null(Call("MapKindProbe", "sint32", JsonNode.Parse("\"x\""), null));
+        Assert.True((bool)Call("KindsAgree", "uint32", "whole")!);
+        Assert.True((bool)Call("KindsAgree", "enum", "enum")!);
+        Assert.False((bool)Call("KindsAgree", "float", "whole")!);
+        Assert.False((bool)Call("KindsAgree", "sint32", "float")!);
+        Assert.True((bool)Call("KindsAgree", "scaled", null)!);
+        Assert.Equal("enum", Call("RawKindOf", new ContentValue(ContentValueType.Int, 1, 1, Guid.Empty, "Small")));
+        Assert.Equal("whole", Call("RawKindOf", new ContentValue(ContentValueType.Int, 3, 3, Guid.Empty, null)));
+        Assert.Equal("time", Call("RawKindOf", new ContentValue(ContentValueType.Time, 0, 0.9, Guid.Empty, null)));
+    }
+    [Theory]
+    [InlineData("skills", "keen::SkillTreeResource", true)]
+    [InlineData("storage", "keen::ecs::TemplateResource", false)]
+    public void The_r3c_registries_name_their_resource(string registry, string type, bool shared) =>
+        Assert.Equal((type, shared), ((string, bool))Call("ResourceTypeOf", registry)!);
+
+    // kilnctl takes a fractional probe as the float evidence and as the Sint32 refusal: a whole probe (a scaled config's base 0
+    // probed 1) is passed over for another entry, never written as evidence that proves nothing
+    [Theory]
+    [InlineData(1.0, true)]
+    [InlineData(1.25, false)]
+    [InlineData(-3.0, true)]
+    public void A_whole_probe_is_no_fractional_evidence(double probe, bool whole) =>
+        Assert.Equal(whole, (bool)Call("IsWhole", JsonValue.Create(probe))!);
+
+    // a registry with boot rows (storage) has its boot and read-only rows sampled in the boot generation (registry/proof.cpp);
+    // the live suite takes its live rows only
+    [Theory]
+    [InlineData("live", true, true)]
+    [InlineData("boot", true, false)]
+    [InlineData("none", true, false)]
+    [InlineData("none", false, true)]
+    public void The_live_suite_samples_the_rows_of_its_generation(string backend, bool registryHasBoot, bool sampled) =>
+        Assert.Equal(sampled, (bool)Call("LiveSuiteRow", backend, registryHasBoot)!);
 }

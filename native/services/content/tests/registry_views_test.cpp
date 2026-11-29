@@ -245,6 +245,43 @@ int main() {
         CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "fields": {"quest": {"Bad Name": "x"}}})"), &b, &errs) || !errs.empty());
     }
 
+    // ---- dev.32 J1b: the alias table's "values": an enum's or flags' value the game renamed keeps its Kiln name
+    {
+        views::Aliases a;
+        std::vector<std::string> errs;
+        CHECK(views::load_aliases(views::json::parse(R"({"views": 1,
+            "values": {"quest": {"kind": {"sideQuest": "Side_Mission", "main": "Main_Story", "gone": "Old_Kind"},
+                                 "tags": {"combat": "Fighting"}, "kinds": {"sideQuest": "Side_Mission"}}}})"),
+                                  &a, &errs));
+        CHECK(errs.empty());
+        // a later build renamed Side_Quest to Side_Mission, Main to Main_Story and Combat to Fighting, added Weekly and a value
+        // whose derived name is a pinned one's (Gone), and dropped Old_Kind
+        const TypeDesc t = root("keen::QuestResource", {{"debugName", leaf(TypeKind::Text)},
+                                                        {"kind", en({"Main_Story", "Side_Mission", "Daily", "Weekly", "Gone"})},
+                                                        {"tags", en({"Fighting", "Gather"}, TypeKind::Flags)},
+                                                        {"kinds", list(en({"Main_Story", "Side_Mission"}))}});
+        const views::View v = views::derive(t, "quest", a, nullptr);
+        CHECK((at(&v, "kind").values == std::vector<std::string>{"main", "sideQuest", "daily", "weekly", "gone2"}));
+        CHECK((at(&v, "tags").values == std::vector<std::string>{"combat", "gather"}));
+        CHECK((at(&v, "kinds").values == std::vector<std::string>{"mainStory", "sideQuest"}));
+        std::string why;
+        const auto side = views::kiln_value(v, at(&v, "kind"), views::json("Side_Mission"), nullptr, &why);
+        CHECK(side && *side == "sideQuest");
+        const auto gone = views::kiln_value(v, at(&v, "kind"), views::json("Gone"), nullptr, &why);
+        CHECK(gone && *gone == "gone2");  // "gone" stays the pinned value's, though this build does not hold it
+        const auto tags = views::kiln_value(v, at(&v, "tags"), views::json::array({"Fighting", "Gather"}), nullptr, &why);
+        CHECK(tags && *tags == views::json::array({"combat", "gather"}));
+        CHECK(no_game_words(views::fields_json(v).dump()) && views::fields_json(v).dump().find("Side_Mission") == std::string::npos);
+        // a row that is not a Kiln value name, or two Kiln names for one game value, is refused loudly
+        views::Aliases b;
+        errs.clear();
+        CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "values": {"quest": {"kind": {"Bad Name": "X"}}}})"), &b, &errs) && !errs.empty());
+        errs.clear();
+        CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "values": {"quest": {"kind": {"one": "X", "two": "X"}}}})"), &b, &errs) && !errs.empty());
+        errs.clear();
+        CHECK(!views::load_aliases(views::json::parse(R"({"views": 1, "values": {"quest": {"kind": "X"}}})"), &b, &errs) && !errs.empty());
+    }
+
     // ---- registry rows that cover a member: one to one, or through a formula; array entries
     {
         const map::RegMap rm = items_regmap();
@@ -348,13 +385,18 @@ int main() {
         CHECK(at(c.find("items"), "maxStack").path == "maxStack" && !at(c.find("items"), "maxStack").read_only);
         CHECK(c.find("itemInfo") && !view(c, "itemInfo").stable);
         CHECK(view(c, "drops").stable && c.find("keen") == nullptr);
-        // keen::Drops cannot be "drops" (the registry's) and has no namespace of its own, so it gets a hash suffix; types in name
-        // order: keen::QuestResource keeps "quest", keen::story::Quest takes its namespaced form "storyQuest", and
-        // keen::story::QuestResource finds both taken
+        // keen::Drops cannot be "drops" (the registry's) and has no namespace of its own, so it gets a hash suffix. dev.32 J1b: three
+        // types derive "quest", so none of them takes it (a later build that adds a type of the same short name never moves the
+        // name to another type silently): "quest" is refused, naming the three; keen::QuestResource has no namespace, and the two
+        // story types share their namespaced form "storyQuest", so each gets the hash form
         CHECK(type_of(c, "keen::Drops") == "drops_00000002" && c.find("drops_00000002") && !view(c, "drops_00000002").stable);
-        CHECK(type_of(c, "keen::QuestResource") == "quest");
-        CHECK(type_of(c, "keen::story::Quest") == "storyQuest");
+        CHECK(type_of(c, "keen::QuestResource") == "quest_00000003");
+        CHECK(type_of(c, "keen::story::Quest") == "quest_abcdef01");
         CHECK(type_of(c, "keen::story::QuestResource") == "quest_00000004");
+        CHECK(!c.find("quest") && !c.find("storyQuest"));
+        CHECK(c.why_not("quest").find("more than one kind of game data") != std::string::npos &&
+              c.why_not("quest").find("quest_00000003") != std::string::npos && c.why_not("quest").find("quest_abcdef01") != std::string::npos);
+        CHECK(no_game_words(c.why_not("quest")) && c.why_not("itemInfo").empty() && c.why_not("nothing").empty());
         CHECK(type_of(c, "keen::ItemInfo") == "itemInfo");
         // an id field's view, by its target type
         const TypeDesc giver = root("keen::GiftResource", {{"item", ref("keen::ItemInfo")}, {"other", ref("keen::NotAResource")}}, 5);
@@ -366,6 +408,40 @@ int main() {
         CHECK(no_game_words(text));
         CHECK(text.find("\"creatures\"") != std::string::npos && text.find("\"stable\"") != std::string::npos &&
               text.find("\"advanced\"") != std::string::npos);
+    }
+
+    // ---- dev.32 J1b: name collisions: the alias table settles a contested name; a pinned name whose type is gone stays held
+    {
+        const Schema schema = generated_schema();
+        const TypeDesc q1 = root("keen::QuestResource", {{"x", leaf(TypeKind::Int)}}, 3);
+        const TypeDesc q2 = root("keen::story::QuestResource", {{"y", leaf(TypeKind::Int)}}, 4);
+        const TypeDesc journal = root("keen::ui::Journal", {{"z", leaf(TypeKind::Int)}}, 6);
+        const TypeDesc item = root("keen::ItemInfo", {{"maxStackSize", leaf(TypeKind::Int)}}, 1);
+        views::Aliases a;
+        a.types["quest"] = "keen::QuestResource";       // the name stays with the type that held it first
+        a.types["journal"] = "keen::JournalResource";   // a type this build no longer has
+        a.types["items"] = "keen::ItemInfo";            // a registry's name: never an advanced view's
+        const views::Catalog c = views::catalog(schema, {q2, journal, item, q1}, a, nullptr);
+        CHECK(type_of(c, "keen::QuestResource") == "quest" && c.why_not("quest").empty());
+        CHECK(type_of(c, "keen::story::QuestResource") == "storyQuest");
+        CHECK(!c.find("journal") && c.why_not("journal").find("not on this game build") != std::string::npos);
+        CHECK(type_of(c, "keen::ui::Journal") == "uiJournal");  // "journal" is held for the type the table pins it to
+        CHECK(view(c, "items").stable && type_of(c, "keen::ItemInfo") == "itemInfo");
+        bool noted = false;
+        for (const std::string& n : c.notes) noted = noted || (n.find("items") != std::string::npos && n.find("registry") != std::string::npos);
+        CHECK(noted);  // the alias row that names a registry is not used, and says so
+        // the catalog as JSON says, in Kiln words, which names collide and why (a maintainer's check reads it)
+        const std::string text = views::views_json(c, {}).dump();
+        CHECK(no_game_words(text) && text.find("\"collisions\"") != std::string::npos && text.find("\"journal\"") != std::string::npos);
+        const views::Catalog d = views::catalog(schema, {q2, q1}, {}, nullptr);
+        const views::json dj = views::views_json(d, {});
+        bool quest_listed = false;
+        for (const views::json& x : dj.value("collisions", views::json::array())) quest_listed = quest_listed || x["name"] == "quest";
+        CHECK(quest_listed);
+        // every advanced view carries its type's hash (an identifier, never a name), so two builds' catalogs compare
+        bool hashed = false;
+        for (const views::json& x : dj.value("views", views::json::array())) hashed = hashed || (x["tier"] == "advanced" && x.value("type", "") == "00000003");
+        CHECK(hashed);
     }
 
     // ---- values in Kiln form

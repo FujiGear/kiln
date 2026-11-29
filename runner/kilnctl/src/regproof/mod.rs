@@ -360,6 +360,14 @@ fn unproven_reason(missing: &[String]) -> String {
         (roundtrip::MISSING_UNKNOWN, "the lab could not tell how this build stores some of these values"),
         (roundtrip::MISSING_SINT32, "whole-number values and the refusal of fractions are not proven on this build yet"),
         (roundtrip::MISSING_FLOAT, "fractional values are not proven on this build yet: no lab round trip of a fractional cost"),
+        (roundtrip::MISSING_TIME, "times are not proven on this build yet: no lab round trip of one"),
+        (roundtrip::MISSING_ENUM, "named values are not proven on this build yet: no lab round trip of one"),
+        // dev.32 J1c: the values that grow with a gem's level (scaled) and the unsigned whole numbers
+        (roundtrip::MISSING_UINT32, "whole numbers without a sign, and the refusal of fractions and negative numbers, are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_SINT32, "values that grow with the item's level and the refusal of fractions are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_UINT32, "values without a sign that grow with the item's level, and the refusal of fractions and negative numbers, are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_FLOAT, "fractional values that grow with the item's level are not proven on this build yet"),
+        (roundtrip::MISSING_SCALED_TIME, "times that grow with the item's level are not proven on this build yet"),
         (roundtrip::MISSING_KINDS, "the lab did not count how this build stores these values yet"),
     ];
     if let Some((_, why)) = config.iter().find(|(m, _)| has(m)).filter(|_| !no_sample) {
@@ -675,6 +683,10 @@ pub fn roots(map: &regmap::RegMap) -> Vec<String> {
         }
         if f.entries.resource_type == refl::TEMPLATE {
             v.extend(f.entries.with_component.iter().map(|c| refl::component_type(c)));
+            // dev.32 R3c: the components a trait is read from (storage's container, station)
+            v.extend(f.entries.traits.values().flatten().map(|c| refl::component_type(c)));
+            // review of R3c: the components a hasComponent row needs a template to hold (storage.craftingStock: an inventory)
+            v.extend(f.rows.values().flat_map(|r| r.needs.iter()).map(|c| refl::component_type(c)));
             for row in f.rows.values() {
                 for p in &row.paths {
                     let first = p.split(['.', '[']).next().unwrap_or_default();
@@ -683,6 +695,10 @@ pub fn roots(map: &regmap::RegMap) -> Vec<String> {
                     }
                 }
             }
+        }
+        // dev.32 J1c: an impactConfig row's config kinds (the variants its value is in; refl.rs walks each to its value)
+        if f.rows.values().any(|r| r.conv == "impactConfig") {
+            v.extend(roundtrip::CONFIG_KIND_TABLE.iter().filter_map(|k| k.game_type).map(str::to_string));
         }
         let paths = f.rows.values().flat_map(|r| r.paths.iter()).chain([&f.entries.name, &f.entries.guid, &f.entries.id]);
         for p in paths {

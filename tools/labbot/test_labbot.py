@@ -18,6 +18,7 @@ import labbot  # noqa: E402
 import nettest as nt  # noqa: E402
 
 CID = 7
+PETS = 9  # kiln:pets v1, a player channel (test_15)
 
 
 class FakeLab(threading.Thread):
@@ -37,6 +38,7 @@ class FakeLab(threading.Thread):
         self.idle, self.heard, self.peers, self.forgotten = idle, {}, set(), 0
         self.hellos, self.requests, self.bots = [], [], {}
         self.props = []  # each HELLO's handshake properties
+        self.player_messages = []
         self.stop = False
         self.start()
 
@@ -66,15 +68,16 @@ class FakeLab(threading.Thread):
                 self.peers.add(addr)
                 r.u16(); r.string(); r.u32()
                 mods = [(r.string(), r.string(), r.u8()) for _ in range(r.varu())]
+                declared = [(r.u16(), r.string(), r.string(), r.boolean())[1:3] for _ in range(r.varu())]
                 self.hellos.append(mods)
-                for _ in range(r.varu()):
-                    r.u16(); r.string(); r.string(); r.boolean()
                 self.props.append(dict((r.string(), r.string()) for _ in range(r.varu())))
                 if self.required and not any(m[0] == self.required[0] for m in mods):
                     w = nt.frame(nt.T_REJECT).string("missing mods").varu(1).string(f"{self.required[0]} {self.required[1]} (missing)").varu(0)
                     self.send(addr, w)
                     continue
                 table = [(CID, "labbot:control", "1", False)] if self.channel else []
+                if ("kiln:pets", "1") in declared:  # a player channel the lab peer declared (a stand-in's)
+                    table.append((PETS, "kiln:pets", "1", False))
                 w = nt.frame(nt.T_WELCOME).u16(1).string("0.2.0-fake").u32(1).string("refuse").u32(8000).varu(0).varu(len(table))
                 for i, n, v, q in table:
                     w.u16(i).string(n).string(v).boolean(q)
@@ -84,6 +87,10 @@ class FakeLab(threading.Thread):
                 if addr not in self.peers:
                     continue
                 cid, msg = r.u16(), r.u16()
+                if cid == PETS and msg == 2:  # a stand-in's message: answered as message 3 with the same body
+                    self.player_messages.append(r.rest())
+                    self.send(addr, nt.frame(nt.T_DATA).u16(PETS).u16(3).raw(self.player_messages[-1]))
+                    continue
                 if cid != CID or msg != labbot.M_REQUEST:
                     continue
                 rq = json.loads(nt.R(r.rest()).string())
@@ -119,6 +126,8 @@ class FakeLab(threading.Thread):
             self.bots[i] = {"name": rq["name"], "phase": "Connecting", "reason": "joining", "group": rq["group"]}
             return {"id": i}
         i = rq.get("id")
+        if op == "standin" and rq.get("end"):
+            return {"peer": 0x80000001, "entity": 0}
         if i not in self.bots:
             return {"ok": False, "error": f"no bot {i}"}
         b = self.bots[i]
@@ -137,6 +146,8 @@ class FakeLab(threading.Thread):
             return {"id": i}
         if op == "teleport":
             return {"id": i, "position": [rq["x"], rq["y"], rq["z"]]}
+        if op == "standin":
+            return {"id": i, "entity": 16, "peer": 0x80000001}
         if op in ("give", "inventory", "look", "ready", "use", "buffs"):  # dev.32 labbot-2: using items
             if op == "inventory":
                 return {"id": i, "slots": [{"slot": "1a2b0003", "item": 3047029804, "name": "Food_T2_Dog_Bait", "count": 3, "category": "Generic"},
@@ -327,6 +338,27 @@ class LabBotTests(unittest.TestCase):
         self.assertEqual(lab.component(4243, "DynamicWildlife"), bytes([0x0e, 0, 1, 2]))
         self.assertIsNone(self.fake_component_missing(f, lab))
         self.assertTrue(lab.destroy(4242))
+
+    def test_15_a_lab_peer_stands_in_for_a_bot_on_a_player_channel(self):
+        f = self.fake()
+        lab = labbot.Lab(f.port, timeout=3)
+        b = lab.spawn("Bot Alder", timeout=10)
+        game = labbot.Lab(f.port, name="bot-game", timeout=3, channels=[("kiln:pets", "1")])
+        self.assertIn("kiln:pets", game.peer.channels)
+        self.assertNotIn("kiln:pets", lab.peer.channels)
+        self.assertEqual(game.stand_in(b)["entity"], 16)
+        self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"}, {"op": "standin", "id": 1})
+        game.send("kiln:pets", 2, b"\x01abc")
+        self.assertEqual(game.take("kiln:pets", 3, seconds=2), b"\x01abc")
+        self.assertEqual(f.player_messages, [b"\x01abc"])
+        self.assertIsNone(game.take("kiln:pets", 3, seconds=0.2))
+        game.send("kiln:pets", 2, b"\x02")
+        time.sleep(0.2)
+        self.assertEqual(game.drain("kiln:pets"), [(3, b"\x02")])
+        with self.assertRaisesRegex(labbot.LabBotError, "kiln:pets"):
+            lab.send("kiln:pets", 2, b"x")  # that peer did not declare it
+        game.stand_down()
+        self.assertEqual({k: v for k, v in f.requests[-1].items() if k != "seq"}, {"op": "standin", "end": True})
 
     def test_14_use_waits_for_the_servers_own_wait(self):
         # labbot-test's use waits up to `wait` s (30 by default) for the game to take the use: the client must wait for

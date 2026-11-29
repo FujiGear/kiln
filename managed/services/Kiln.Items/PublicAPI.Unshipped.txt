@@ -1,4 +1,3 @@
-#nullable enable
 const Kiln.ItemCosts.MaxCount = 100000 -> int
 const Kiln.ItemCosts.MaxWear = 32767 -> int
 const Kiln.ItemCosts.StacksCapability = "items.costs.exact" -> string!
@@ -109,6 +108,7 @@ static Kiln.CostReceipt.operator ==(Kiln.CostReceipt? left, Kiln.CostReceipt? ri
 static Kiln.ItemCosts.Check(Kiln.ItemSelection! selection, int amount, bool allowBreak = false) -> string?
 static Kiln.ItemCosts.Choose(Kiln.EntityRef owner, Kiln.ItemId item, int count = 1) -> Kiln.ItemSelection?
 static Kiln.ItemCosts.Refund(Kiln.CostReceipt! receipt, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
+static Kiln.ItemCosts.Refund(Kiln.CostReceipt! receipt, System.Guid requestId, Kiln.EntityRef holder) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
 static Kiln.ItemCosts.StacksAvailable.get -> bool
 static Kiln.ItemCosts.Take(Kiln.ItemSelection! selection, int count, System.Guid requestId) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
 static Kiln.ItemCosts.Wear(Kiln.ItemSelection! selection, int units, System.Guid requestId, bool allowBreak = false) -> System.Threading.Tasks.Task<Kiln.CostReceipt!>!
@@ -116,3 +116,5 @@ static Kiln.ItemCosts.WearAvailable.get -> bool
 static Kiln.ItemSelection.Of(Kiln.EntityRef owner, Kiln.InventorySlot! slot) -> Kiln.ItemSelection!
 static Kiln.ItemSelection.operator !=(Kiln.ItemSelection? left, Kiln.ItemSelection? right) -> bool
 static Kiln.ItemSelection.operator ==(Kiln.ItemSelection? left, Kiln.ItemSelection? right) -> bool
+Kiln.ItemsResult.Ok.get -> bool
+Kiln.ItemsResult.Reason.get -> string?

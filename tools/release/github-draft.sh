@@ -78,6 +78,8 @@ if [[ -z $beta && -d $dir/sdk ]]; then
   # kiln debug's Windows helper for a kiln downloaded on its own: unpacked into the Kiln data folder (lib/debug-inspect.sh)
   [[ -f $dir/sdk/kiln-debug-inspect-$version.zip ]] && put "$dir/sdk/kiln-debug-inspect-$version.zip" "kiln-debug-inspect-$version.zip"
   for f in "$dir"/sdk/*.nupkg "$dir"/sdk/*.vsix; do put "$f" "$(basename "$f")"; done
+  # the Kiln MCP server's data (docs/kiln/modding/mcp.md), for a kiln downloaded on its own
+  [[ -f $dir/sdk/kiln-mcp-data-$version.zip ]] && put "$dir/sdk/kiln-mcp-data-$version.zip" "kiln-mcp-data-$version.zip"
   reserve_asset "kiln-samples-$version.zip"
   (cd "$dir" && zip -qr -X "$stage/kiln-samples-$version.zip" samples)
 fi

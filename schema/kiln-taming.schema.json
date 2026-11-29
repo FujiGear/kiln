@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kiln-taming.schema.json",
+  "title": "Kiln tamings (tamings/*.json): Kiln.Taming definitions in JSON",
+  "description": "Kiln's taming steps as data (Kiln.Taming's Taming.DefineJson; docs/kiln/modding/taming.md): one taming, or a list of them. Each names the creatures it tames by their creatures registry ids, its steps in order (feed, weaken, use a tool, the game's own step; the last one tames), how close the player must be, its timeouts, what happens to paid steps when it ends without a tame, and the Kiln.Pets definition a tame makes. Items are the items registry's game ids (game:food_t2_dog_bait) or item ids (0xb59dfc2c); a mod's own items, creatures and pets are named in a blocks/*.json tamings section instead (kiln-blocks.schema.json). Comments and trailing commas are allowed; a field this schema does not list is refused by Kiln with its path. Beyond the schema, Kiln checks that the id starts with the defining mod's id, that maxAttemptSeconds is at least inactivitySeconds, and that every item and creature exists on the running build.",
+  "x-kiln-docs": "docs/kiln/modding/schemas/kiln-taming.md",
+  "oneOf": [
+    { "$ref": "#/$defs/taming" },
+    { "type": "array", "items": { "$ref": "#/$defs/taming" } }
+  ],
+  "$defs": {
+    "taming": {
+      "type": "object",
+      "description": "A taming: the same TamingDefinition C# makes (Taming.Define).",
+      "required": ["id", "creatures", "steps"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$",
+          "description": "<mod id>:<name>, lower case; unique per mod. Taming.Begin takes it."
+        },
+        "creatures": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.-]*:[a-z0-9_.~-]+\\*?$" },
+          "description": "Creatures registry ids (game:enemy_wildbeast_wolf_earlygame, a creature block's my-mod:wolf); a trailing * matches a prefix."
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/step" },
+          "description": "The steps, in order; the last one tames."
+        },
+        "rangeMeters": { "type": "number", "minimum": 1, "maximum": 8, "description": "How close the player must be (default 3)." },
+        "requireThresholdUntilCommit": { "type": "boolean", "description": "The latest weaken threshold holds until the tame (default true)." },
+        "inactivitySeconds": { "type": "number", "minimum": 1, "maximum": 300, "description": "Seconds of simulation without an applied step before the attempt expires (default 30)." },
+        "maxAttemptSeconds": { "type": "number", "minimum": 1, "maximum": 3600, "description": "The longest an attempt lasts, at least inactivitySeconds (default 300)." },
+        "refund": {
+          "enum": ["nonRefundable", "refundOnFail", "escrow"],
+          "description": "What happens to paid steps when the attempt ends without a tame: nonRefundable (the default), refundOnFail (given back when it fails for a reason that is not the player's), escrow (given back on any end but a tame)."
+        },
+        "holdRefundsSeconds": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 86400,
+          "description": "With refundOnFail or escrow: seconds Kiln holds a refund for an owner who left, and gives it when the same character is in game again in this world (default 0: no hold, the mod opts in)."
+        },
+        "pet": {
+          "type": ["string", "null"],
+          "maxLength": 128,
+          "pattern": "^[a-z0-9][a-z0-9_.-]*:[a-z0-9][a-z0-9_.-]*$",
+          "description": "The Kiln.Pets definition a tame makes (my-mod:wolf-pet). None: no pet; the tame is the attempt's own result."
+        },
+        "removeTarget": { "type": "boolean", "description": "With a pet: the tamed wild body is removed once the pet record is made (default true)." },
+        "summonPet": { "type": "boolean", "description": "With a pet: the new pet is summoned at once (default true)." }
+      }
+    },
+    "step": {
+      "type": "object",
+      "description": "One step: feed (item, count), weaken (maxHealthFraction), tool (item, wear, allowBreak) or native (steps). Each kind takes only its own fields.",
+      "required": ["kind"],
+      "properties": { "kind": { "enum": ["feed", "weaken", "tool", "native"] } },
+      "oneOf": [
+        { "$ref": "#/$defs/feed" },
+        { "$ref": "#/$defs/weaken" },
+        { "$ref": "#/$defs/tool" },
+        { "$ref": "#/$defs/native" }
+      ]
+    },
+    "feed": {
+      "type": "object",
+      "description": "Feed: count of a plain-stack item, taken exactly from the slot the player selected.",
+      "required": ["kind", "item"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "feed" },
+        "item": { "$ref": "#/$defs/item" },
+        "count": { "type": "integer", "minimum": 1, "maximum": 999, "description": "How many (default 1)." }
+      }
+    },
+    "weaken": {
+      "type": "object",
+      "description": "Weaken: the target's health is at most this share of its maximum. No cost.",
+      "required": ["kind", "maxHealthFraction"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "weaken" },
+        "maxHealthFraction": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "In (0, 1]." }
+      }
+    },
+    "tool": {
+      "type": "object",
+      "description": "Use a tool: durability off the exact gear item the player selected, through the game's own durability debit.",
+      "required": ["kind", "item"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "tool" },
+        "item": { "$ref": "#/$defs/item" },
+        "wear": { "type": "integer", "minimum": 0, "maximum": 32767, "description": "Durability one use takes (default 1; 0: a use that costs nothing)." },
+        "allowBreak": { "type": "boolean", "description": "The wear may break the tool (default false)." }
+      }
+    },
+    "native": {
+      "type": "object",
+      "description": "The game's own step(s): applies once the game counted this many of its taming steps (a petting while the animal eats its favourite bait) since the previous step. Only for a tameable wild animal.",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "native" },
+        "steps": { "type": "integer", "minimum": 1, "maximum": 255, "description": "How many of the game's steps (default 1)." }
+      }
+    },
+    "item": {
+      "type": "string",
+      "pattern": "^(game:[a-z0-9_.~-]+|0[xX][0-9a-fA-F]{1,8})$",
+      "description": "An items registry id of the game (game:food_t2_dog_bait, game:<name>~<8 hex> for a shared name, game:item_<8 hex>) or an item id (0xb59dfc2c)."
+    }
+  }
+}
