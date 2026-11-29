@@ -186,7 +186,7 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `weather_reset` | - |
 | combat (Ops.Combat.cs) | `health` | entity (any entity) |
 | | `heal` | entity, amount? |
-| | `god` | entity, on? |
+| | `god` | entity, on? (toggles without it). Since 0.2.0-dev.31.32 god mode is the player's: it ends when they leave, also when the next player gets their entity id; since 0.2.0-dev.31.33 it is the God switch of the player's powers (below) |
 | | `kill` (async) | entity (any entity) |
 | | `damage` (async) | entity, amount, attacker? |
 | rules (Ops.Rules.cs) | `creative` | entity, on? (toggles whole mode without it); or entity, effect (modular Creative effect name), on (explicit boolean required). Effect mutations require active Creative and preserve other owners/preset exclusions/server policy. Returns effects status; no new privilege or operation name. Refused for a player whose game has no Kiln with the rules channel |
@@ -296,6 +296,30 @@ More ops (both transports serve them):
 | `world_status_player` | target (entity or name) | one player's progress: counts, every spire, shrine, root, obelisk and tracked boss with that player's value, started quests |
 | `world_chests` | x, y, z, radius? (default 8, max 64) | `{chests: [{lootId, template, position, loaded, entity, opened, looted}]}` |
 | `admin_token_rotate` | - | writes a new `admin-token`, returns `{rotated: true}`; every other connection gets `bye{reason: "token"}`, the calling one stays open |
+
+### Powers, item edits and progression rules (0.2.0-dev.31.33)
+For Kilnwarden's pages (the Kiln Launcher's admin pages do not show them). Every change logs one `kiln-admin:` line.
+
+| Op | Arguments | Result |
+|---|---|---|
+| `powers_get` (Ops.Powers.cs) | entity | `{entity, name, god, stamina, mana, noFall, aura}` |
+| `powers_set` | entity, god?, stamina?, mana?, noFall?, aura? (true/false; a switch not sent keeps its value) | as `powers_get`. God, stamina, mana and no fall damage are one Kiln.Rules rule set per player (`kiln-admin:powers`: `Invulnerable`, `MinStamina` 1, `MinMana` 1, `NoFallDamage`); `god` answers the effective god mode (false when rules.json denies `invulnerable`). The heal aura: players within 12 m of the player regain 4 % of their maximum health every 2 s. Every power ends when the player leaves (a new entity id user starts with none) and when Kiln.Admin unloads; nothing is saved |
+| `item_edit_fields` (Ops.ItemEdits.cs) | - | the items registry's single-value fields that can be edited: `[{field, type: int\|float\|bool\|enum\|time, applies: now\|worldLoad\|restart, min, max, unit, joinedClient, values?}]` |
+| `item_edits_list` | - | `[{item, field, value, applies}]` |
+| `item_edits_set` | item (a Kiln id; a bare name means `game:<name>`), field (an items field: `maxStack`, `damage.cut`, `rarity`, ...), value (as a data pack writes it: a number, true/false, an enum's Kiln name, seconds) | `{item, field, value, applies, live, edits}`. Checked against the registry schema (type, whole numbers, min/max, enum names); at most 512 edits; a second edit of the same item and field replaces the first. `live`: a field that applies now or at world load is applied at once as a live registry change (`{applied, outcome, reason}`), null for a restart field |
+| `item_edits_remove` | item, field | `{removed, item, field, applies, live, edits}`; the live change is reverted; a value the start applied stays until the next start |
+| `progression_rules_get` | - | `{levelCap, skillPointsPerLevel, skillCost, applies: {levelCap: "restart", skillPointsPerLevel: "restart", skillCost: "now"}, running: {levelCap, skillPointsPerLevel} \| null, skillCostNote}` (null: the game's value; `running`: what this start reads, when the registry is up) |
+| `progression_rules_set` | levelCap? (1..1000, null: the game's), skillPointsPerLevel? (0..100 and the schema's range, null: the game's), skillCost? (1, 0.5 or 0) | as `progression_rules_get`. The level cap and the skill points apply at the next restart; the skill cost at once, as a Kiln.Rules rule set for everyone (`kiln-admin:progression`, `PlayerRules.SkillCost`; a player's game needs Kiln for its skill screen to allow the cheaper unlocks) |
+
+**Where they are kept.** `kiln/data/kiln-admin/registry-edits.json` (`format: 1`, written atomically): the item edits, the
+level cap, the skill points per level and the skill cost. Kiln.Admin writes the item edits, the level cap and the skill
+points as a data pack's registry section in its own folder (`kiln/mods/kiln-admin/content/registry-edits.json`, a
+comment says not to edit it), which the registry stage reads at every start, restart fields included; with no edits
+there is no file, and the registry start stays lazy. Kiln.Admin has no `OnRegistry`. At load, a pack that differs from
+the kept edits (a Kiln update replaced the folder) is written again and its now and world-load fields are applied live;
+its restart fields wait for the next start (kiln.log says so). The pack is a side-`server` mod's, so its client-held
+balance values never take part in the join's registry comparison: players' games keep their own level cap on their
+screens, the server decides. The skill cost rule is applied again at every load.
 
 Staged updates (0.2.0-dev.30.9, `Ops.Updates.cs` and `Staging.cs`; [staged-updates.md](../staged-updates.md)). A mod or
 Kiln update is staged while the server runs and applied at its next start, before anything loads it. The previous
