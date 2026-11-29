@@ -53,6 +53,15 @@ KilnAbilityEvent new_event(uint32_t kind) { KilnAbilityEvent ev{}; ev.kind = kin
 uint32_t seh_listener(KilnAbilityListenerFn fn, KilnAbilityEvent* ev, uint32_t n, void* user, bool*) {
     return fn(ev, n, user);
 }
+// G10: delivery runs inside the Gate's event dispatch (core/src/gate_events.h); a stand-in that does nothing (INT3: the
+// suite did not compile since G10 put the dispatch into the delivery it extracts)
+namespace kiln::gate::events {
+struct Kind {};
+struct Dispatch {
+    Dispatch(Kind&, const void*, size_t) {}
+};
+}  // namespace kiln::gate::events
+kiln::gate::events::Kind g_gate_starting;
 #include "events_under_test.h"
 
 int failed = 0;
