@@ -263,6 +263,15 @@ describe("untrusted registry report", () => {
     expect(bad.gate).toBeNull();
     expect(bad.gateUnreadable).toBe(true);
     expect(bad.fields).toHaveLength(2);
+    // review-gate-g14: each member on its own: an unreadable Gate member leaves the declared registries and the assets readable
+    const one = parse({ ...gateRegistryFixture(), gate: { format: 1, written: "x" } });
+    expect([one.gate, one.gateUnreadable]).toEqual([null, true]);
+    expect(one.declared.map(d => d.text)).toEqual(["mymod:quests 1.0.0 · declared by mymod · fields: 3 · entries: 2"]);
+    expect(one.assets.map(a => a.text)).toEqual(["game:fixture_texture · texture · served: retexture"]);
+    const assetsBad = parse({ ...gateRegistryFixture(), assets: { entries: "x" } });
+    expect(assetsBad.gate?.holds).toBe(2);
+    expect(assetsBad.declared).toHaveLength(1);
+    expect([assetsBad.assets, assetsBad.gateUnreadable]).toEqual([[], true]);
   });
   test("rejects oversized input before JSON parsing", () => expect(() => parseRegistryReport(" ".repeat(REPORT_LIMITS.bytes + 1))).toThrow("8 MiB"));
   test("an oversized report says where to read it in full", () => expect(() => parseRegistryReport(" ".repeat(REPORT_LIMITS.bytes + 1))).toThrow("kiln/state/registry.json"));

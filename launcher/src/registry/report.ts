@@ -308,15 +308,19 @@ export function parseRegistryReport(input: string): RegistryReport {
       stage: text(f.stage), reason: raw ? `${reason.startsWith("RestartRequired:") ? "RestartRequired: " : reason.startsWith("Unproven:") ? "Unproven: " : ""}${t("registry.advancedReason")}` : reason };
   });
   const restartRows = refusedRows.filter(x => x.reason.startsWith(RESTART_TOKEN));
-  // the Gate's members: read on their own, so a member this Kiln cannot read leaves the definitions readable
+  // the Gate's members: each read on its own, so a member this launcher cannot read leaves the definitions and the other
+  // members readable
   let gate: RegistryGate | null = null, gateUnreadable = false, declared: RegistryDeclared[] = [], assets: RegistryAsset[] = [], assetConflicts: string[] = [];
-  try {
-    gate = r.gate === undefined ? null : gateSection(r);
-    declared = r.declared === undefined ? [] : declaredRows(r.declared);
-    if (r.assets !== undefined) [assets, assetConflicts] = assetRows(r.assets);
-  } catch {
-    gateUnreadable = true;
-  }
+  const member = (read: () => void) => {
+    try {
+      read();
+    } catch {
+      gateUnreadable = true;
+    }
+  };
+  member(() => { gate = r.gate === undefined ? null : gateSection(r); });
+  member(() => { declared = r.declared === undefined ? [] : declaredRows(r.declared); });
+  member(() => { if (r.assets !== undefined) [assets, assetConflicts] = assetRows(r.assets); });
   return {
     gate, gateUnreadable, declared, assets, assetConflicts,
     written, generation: count(r.generation), phase: text(r.phase), baseOrigin: text(base.origin), baseWriter: text(base.writer), verified: regmap.verified,
