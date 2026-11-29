@@ -15,7 +15,7 @@
  *     ... k.write(owner, 0, value, &events[i]) ... }    // or the managed side's event_write with the same context
  *
  * Refs: "event:<Kind>[event].<field>" (the core's key form of KILN_GATE_KEY_EVENT). Threads: attach on any thread;
- * Dispatch and write on the thread that dispatches (the world's thread).
+ * Dispatch and write on the thread that dispatches (each thread has its own running dispatch).
  */
 #pragma once
 #include <atomic>
@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 
+#include "gate_counter.h"
 #include "gate_internal.h"
 #include "services/kiln_registry.h"
 
@@ -91,17 +92,38 @@ public:
         if (!gate_ || !owner || !field(i) || !context) return false;
         return gate_->event_write(owner, context, field(i), &v) == KILN_OK;
     }
+    // The per-use counts of a hot path (UseCounter, any thread) as event writes of field i, under each owner, from the
+    // flushing thread (the world's, at the turn): at most `max` writes per flush, the rest at the next. Returns the writes.
+    size_t flush(UseCounter& uses, uint32_t i, size_t max = 4096) {
+        if (!gate_ || !field(i)) return 0;
+        size_t left = max, done = 0;
+        Frame saved = current();
+        current() = Frame{this, uses.base(), uses.bytes()};
+        KilnContentValue one{};
+        one.type = KILN_CV_INT, one.i = 1, one.f = 1;
+        uses.take([&](uint64_t owner, uint64_t n, const void* slot) -> uint64_t {
+            uint64_t k = 0;
+            for (; k < n && left; ++k, --left)
+                if (gate_->event_write(owner, slot, field(i), &one) == KILN_OK) ++done;
+            return k;
+        });
+        current() = saved;
+        return done;
+    }
+
     uint64_t accepted() const { return accepted_.load(std::memory_order_relaxed); }
     uint64_t refused() const { return refused_.load(std::memory_order_relaxed); }
 
-    // the running dispatch: event contexts inside [base, base + bytes) are its casts
-    void begin(const void* base, size_t bytes) {
-        bytes_.store(bytes, std::memory_order_relaxed);
-        base_.store(base, std::memory_order_release);
-    }
-    void end() {
-        base_.store(nullptr, std::memory_order_release);
-        bytes_.store(0, std::memory_order_relaxed);
+    // the running dispatch of this thread: event contexts inside [base, base + bytes) are its casts (per thread: a
+    // service may dispatch on several, the binder's check runs on the thread that called event_write)
+    struct Frame {
+        const Kind* kind;
+        const void* base;
+        size_t bytes;
+    };
+    static Frame& current() {
+        static thread_local Frame f{nullptr, nullptr, 0};
+        return f;
     }
 
 private:
@@ -114,9 +136,10 @@ private:
             }
             return KILN_OK;
         }
-        const auto* base = static_cast<const uint8_t*>(k->base_.load(std::memory_order_acquire));
+        const Frame& f = current();
+        const auto* base = f.kind == k ? static_cast<const uint8_t*>(f.base) : nullptr;
         const auto* at = static_cast<const uint8_t*>(w->event_context);
-        if (!base || at < base || at >= base + k->bytes_.load(std::memory_order_relaxed)) {
+        if (!base || at < base || at >= base + f.bytes) {
             k->refused_.fetch_add(1, std::memory_order_relaxed);
             return KILN_ERR_WRONG_THREAD;  // not inside this event's dispatch
         }
@@ -129,21 +152,19 @@ private:
     KilnGateKindDesc desc_{};
     const KilnGateApi* gate_ = nullptr;
     uint32_t kind_ = 0, first_ = 0;
-    std::atomic<const void*> base_{nullptr};
-    std::atomic<size_t> bytes_{0};
     std::atomic<uint64_t> accepted_{0}, refused_{0};
 };
 
-// RAII: the running dispatch of a kind
+// RAII: the running dispatch of a kind on this thread (nested dispatches put the outer one back)
 class Dispatch {
 public:
-    Dispatch(Kind& k, const void* base, size_t bytes) : k_(k) { k_.begin(base, bytes); }
-    ~Dispatch() { k_.end(); }
+    Dispatch(Kind& k, const void* base, size_t bytes) : saved_(Kind::current()) { Kind::current() = Kind::Frame{&k, base, bytes}; }
+    ~Dispatch() { Kind::current() = saved_; }
     Dispatch(const Dispatch&) = delete;
     Dispatch& operator=(const Dispatch&) = delete;
 
 private:
-    Kind& k_;
+    Kind::Frame saved_;
 };
 
 }  // namespace kiln::gate::events
