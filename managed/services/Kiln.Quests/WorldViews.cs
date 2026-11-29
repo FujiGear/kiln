@@ -28,7 +28,8 @@
 //    (one member of every element of a list: "entities[].templateIndex"), the indices and each spawn component's kind
 //    ("spawnData.components[].$kind"); then, when it has any, one call for the spawn components the index reads (knowledge
 //    triggers and queries, loot ids), each by its index. A component the view cannot read is left out on its own (the whole list
-//    read failed with one).
+//    read failed with one); when the kind column does not read (one kind the view has no name for refuses it), every component an
+//    entity has is read by its index (Codex R2-06).
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -340,7 +341,11 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
         for (var x = 0; x < 6; x++) axes[x] = Elements(row, 2 + x);
         var starts = Elements(row, 8);
         var indices = Elements(row, 9).Select(I32).ToArray();
+        // Codex R2-06: the view refuses the whole kind column when one element is a kind it has no Kiln name for; then every spawn
+        // component an entity has is read by its index (one the view cannot read is left out on its own, as below)
+        var byKind = row.TryGet(10, out _);
         var kinds = Elements(row, 10);
+        var known = byKind ? kinds.Length : int.MaxValue;
         // the spawn components each entity has (indices[start] of them from indices[start + 1] | indices[start + 2] << 8), and of
         // those the ones the index reads: knowledge triggers and queries, loot ids
         (int First, int Count) Range(int i)
@@ -356,8 +361,8 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
         for (var i = 0; i < tis.Length; i++)
         {
             var (first, count) = Range(i);
-            for (var k = first; k < first + count && k < kinds.Length; k++)
-                if (Str(kinds[k]) is "sceneKnowledgeTrigger" or "knowledgeQuery" or "sceneLootNodeId" && named.Add(k)) read.Add(k);
+            for (var k = first; k < first + count && k < known; k++)
+                if ((!byKind || Str(kinds[k]) is "sceneKnowledgeTrigger" or "knowledgeQuery" or "sceneLootNodeId") && named.Add(k)) read.Add(k);
         }
         var comps = new Dictionary<int, JsonObject>();
         for (var at = 0; at < read.Count; at += RegistryReads.MaxManyFields)
@@ -378,7 +383,7 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
             QueryData? query = null;
             uint loot = 0;
             var (first, count) = Range(i);
-            for (var k = first; k < first + count && k < kinds.Length; k++)
+            for (var k = first; k < first + count && k < known; k++)
             {
                 if (!comps.TryGetValue(k, out var c)) continue;
                 switch (Str(c["$kind"]))

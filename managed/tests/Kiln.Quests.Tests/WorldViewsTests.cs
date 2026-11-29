@@ -306,6 +306,27 @@ public sealed class WorldViewsTests : IDisposable
     }
 
     [Fact]
+    public void A_spawn_kind_the_view_has_no_name_for_leaves_the_chunks_other_spawn_components_readable()
+    {
+        // Codex R2-06: the view refuses the whole kind column ("spawnData.components[].$kind") when one element is a kind it has no
+        // Kiln name for, and the index then read none of the chunk's spawn components (the query beside it was lost); without the
+        // column each component is read by its index, one the view cannot read left out on its own
+        var plain = new T("Props_Lone", Guid.NewGuid());
+        _ids[plain.Guid] = plain.Id;
+        AddTemplate(plain);
+        AddChunk(0, [plain.Guid], new(0, 1, 2, 3, Ops: [(2, 0x9100, 0)]), new(0, 4, 5, 6, QueryId: 0x9200));
+        _views.Entries(ViewWorldData.ChunkView, Scene);
+        const string unnamed = "sceneEntityChunk[game:x].spawnData.components: the game holds a kind of value Kiln has no name for on this build";
+        _views.Refuse(ViewWorldData.ChunkView, Scene, "spawnData.components[].$kind", RegistryReads.Unavailable, unnamed)
+              .Refuse(ViewWorldData.ChunkView, Scene, "spawnData.components[0]", RegistryReads.Unavailable, unnamed);
+        var views = new ViewWorldData(_bytes);
+        var query = Assert.Single(views.Chunk(views.Scene()!, 0, false, null, false).Placements);   // the trigger did not read; the query did
+        Assert.Equal(1, query.Index);
+        Assert.Equal(0x9200u, query.Query!.Value.Id);
+        Assert.Equal(Text(new RawWorldData(_bytes).Chunk(new RawWorldData(_bytes).Scene()!, 0, false, null, false).Placements[1]), Text(query));
+    }
+
+    [Fact]
     public void Without_a_registry_the_index_takes_the_labelled_byte_route_and_a_server_with_open_views_the_views()
     {
         Assert.True(ViewWorldData.Open(out _, out var registry) is false && registry);   // a registry whose views have no query db yet
