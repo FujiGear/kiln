@@ -53,8 +53,8 @@ Exactly as a game registry: name it in a data pack's `"registry"` section, or re
 Relative edits stack in load order, a later absolute edit wins and is reported, `exclusive` refuses a later edit of the same
 field, and registry.json's field rows and conflict lines name every writer. After the stage, a live change of a declared
 registry goes through `Registries.ChangeDeclared` (it stays your layer until `RevertDeclared` or your mod's unload);
-`Registries.Change` and the later entry points of `OnRegistry` refuse declared registries. kiln.registry.live does not apply
-them.
+`Registries.Change` and the later entry points of `OnRegistry` refuse declared registries, and so does kiln.registry.live
+(its refusal names kiln.registry.declared `change`). `RevertDeclared` takes back only your own change.
 
 ## Reading one
 

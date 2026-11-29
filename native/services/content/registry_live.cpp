@@ -3311,7 +3311,12 @@ Submission parse_submission(const SubmitContext& c, const std::string& ir) {
         std::string reason;
         const auto* reg = in.schema->registry(edit.registry);
         const auto* field = reg ? reg->field(edit.element.on ? edit.element.list : edit.field) : nullptr;
-        if (left_out) {
+        if (registry::declared::is_declared_name(edit.registry)) {
+            // G13 (review-gate-g13 R10): Kiln holds a declared registry's values; this back-end binds none of it (it was taken here
+            // and refused as a restart: "the base did not read ... at start")
+            reason = edit.registry + " is a declared registry (Kiln holds its values): its live changes go through kiln.registry.declared "
+                     "change (C#: Registries.ChangeDeclared)";
+        } else if (left_out) {
             // review: a mod the rolled-back plan leaves out has none of its registry edits applied, live ones neither
             s.restart = true;
             reason = "RestartRequired: this start runs on the rolled-back registry plan " + in.rollback.substr(0, 12) + ", which leaves mod " + c.mod +

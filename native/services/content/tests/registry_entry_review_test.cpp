@@ -222,6 +222,14 @@ void declared_case() {
     expect(result && std::find(result->added.begin(), result->added.end(), ref) != result->added.end() &&
                std::none_of(result->refused.begin(), result->refused.end(), [](const registry::Refusal& x) { return x.registry == "busy-hands:workshops"; }),
            "R9: the world's load keeps it (the content store is asked of game entries only)");
+    // review-gate-g13 R10 (G13 INT3): a live change of a declared registry through kiln.registry.live is refused with where it
+    // goes (kiln.registry.declared change), not as a restart ("the base did not read busy-hands:workshops.speed at start")
+    uint64_t handle = 0; RegistryLiveReply reply; std::string text;
+    expect(registry_live_begin(95, "faster-saws", 4, &handle) == KILN_OK, "setup: a live change");
+    registry_live_submit(95, handle, R"({"ir":1,"mod":"faster-saws","stage":"alter","edits":[{"registry":"busy-hands:workshops","select":"faster-saws:kiln-saw","field":"speed","op":5}]})", &reply, &text);
+    expect(reply.refused == 1 && text.find("kiln.registry.declared") != std::string::npos, ("R10: a declared registry's live edit is refused with where it goes: " + text).c_str());
+    expect(text.find("RestartRequired") == std::string::npos, "R10: not as a restart");
+    registry_live_revert(95, handle, &reply);
 }
 }
 int main(int argc, char** argv) {
@@ -233,7 +241,7 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "recipe") recipe_baseline_case();
     if (which == "all" || which == "lazy") lazy_case();
     if (which == "all" || which == "drop") drop_case();
-    if (which == "all" || which == "declared") declared_case();  // review-gate-g13 R9
+    if (which == "all" || which == "declared") declared_case();  // review-gate-g13 R9, R10
     std::printf("registry-entry-review: %d checks, %d failed\n", review_checks, review_failures);
     return review_failures ? 1 : 0;
 }
