@@ -6198,13 +6198,14 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_ui_ammo::KilnUiAmmoApi, publish) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_ammo::KilnUiAmmoApi, context) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_ammo::KilnUiAmmoApi, take_picks) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_ui_blocks::KilnUiBlocksApi>() == 40);
+    assert!(core::mem::size_of::<crate::services::kiln_ui_blocks::KilnUiBlocksApi>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_ui_blocks::KilnUiBlocksApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_blocks::KilnUiBlocksApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_blocks::KilnUiBlocksApi, begin_tab_item_ex) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_blocks::KilnUiBlocksApi, set_next_item_open) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_blocks::KilnUiBlocksApi, item_state) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_blocks::KilnUiBlocksApi, input_text_ex) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_ui_blocks::KilnUiBlocksApi, input_flags) == 40);
     assert!(core::mem::size_of::<crate::services::kiln_ui_chest::KilnUiChestPress>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_ui_chest::KilnUiChestPress>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui_chest::KilnUiChestPress, size) == 0);

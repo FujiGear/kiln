@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.InputRow.Secret.get -> bool
+Kiln.InputRow.Secret.init -> void

@@ -8700,14 +8700,15 @@
           "fields": {
             "begin_tab_item_ex": 8,
             "header": 0,
+            "input_flags": 40,
             "input_text_ex": 32,
             "item_state": 24,
             "set_next_item_open": 16
           },
-          "size": 40
+          "size": 48
         }
       },
-      "sha256": "bb0d8325b75a3e72991683ee57db77918bcc2f339e4e4090f60069ec8cc48942"
+      "sha256": "945c8bf2d96125327fc1a8370236b5deee2d814f23f1c6558afbaa4b54bd1bd6"
     },
     "native/core/abi/services/kiln_ui_chest.h": {
       "function_macros": [],
@@ -10478,7 +10479,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "0e275a3084409ee37585df6fe626affe138a8e53274c2ceab01c7622a68fd1a6",
+    "src/layout.rs": "7376deae35f913053cf8d7ec943441cc81098768d1f58b97d21bde6c815c5888",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "e7fe4eb1c4d53ad31eeaf05be06f41c551a49362ad5bd4174465ec18a03effe0",
@@ -10552,7 +10553,7 @@
     "src/services/kiln_types.rs": "e6eaf5e97d0c284ec9fb98e78e9b2d3c1fb129d0cac1a899009730e2641942eb",
     "src/services/kiln_ui.rs": "a164afeb9718d2dcd4ae87a5e87aadf9cc3133297d286d6d75b9a7a5d634299d",
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
-    "src/services/kiln_ui_blocks.rs": "cf0d0e1760465229c8b1c2f2e0c6a0a9764476feffa231677c78f87c5921d011",
+    "src/services/kiln_ui_blocks.rs": "886a3ccd56b4b1be5b939e4360aa74993fcfac0422389fcc9ccb8e6d0c428cae",
     "src/services/kiln_ui_chest.rs": "9f1aaa1a9f8e9f0fb65f3f6e3339f325cec6f92a743bfba5211110b802567315",
     "src/services/kiln_ui_input.rs": "ca41ea703688fae4155a7c8e051b5eaf3ba1ea69954f6c2dd4415025497529bf",
     "src/services/kiln_ui_inventory.rs": "0d926c07d14e7a23eb2fd6a29ee444804087d41d9290db17d3bdd4ad192e0d49",
