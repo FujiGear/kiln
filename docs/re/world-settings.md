@@ -160,11 +160,12 @@ The record store and the slot pump worked; two later steps of the game put the o
    a read-back (block, preset 4, state 4). Without the symbol (a later build) Kiln writes the same three fields itself
    (warned once). The pump writes the slot as for the menu's own change.
 3. Since 0.2.0-dev.31.34, then posted to the server world (`post_world(KILN_WORLD_SERVER)`, the tick thread: on a hosted
-   client the GameServer thread, which commits the world's own saves): when the save system's loaded world is still this
-   slot and the current world, the running world's copy gets the same bytes (`+0xB7370`) and the Custom preset
-   (`+0xB7358`), read back, so the world's own saves (section 3b) write the saved values, and the slots read back when
-   the world is left hold them. While the world flag (`+0xB7290`) is 1 nothing is written and the job runs again at the
-   next server step (up to 600 steps, 10 s). A job still waiting when a later Save() is posted is dropped (the later one
+   client the GameServer thread, which commits the world's own saves): while the world flag (`+0xB7290`) is 1 (a save,
+   or the world's load, which resets the copy and its slot id first) nothing is written and the job runs again at the
+   next server step (up to 600 steps, 10 s); then, when the save system's loaded world is still this slot and the
+   current world, the running world's copy gets the same bytes (`+0xB7370`) and the Custom preset (`+0xB7358`), read
+   back, so the world's own saves (section 3b) write the saved values, and the slots read back when the world is left
+   hold them. A job still waiting when a later Save() is posted is dropped (the later one
    holds every value); one whose world closed (the server world stopped) is dropped with an error line.
 4. Not changed: the live block (it already holds the values), the session copy, the running server.
 

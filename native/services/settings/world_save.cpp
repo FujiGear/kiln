@@ -219,11 +219,8 @@ bool store_running(const Layout& L, const Memory& m, const Target& expect, const
         return msg = "the world (" + slot_words(expect.slot) +
                      ") is no longer the save system's current world; the running world's copy not written",
                false;
-    if (!rd(m, expect.save2 + L.s2_loaded_slot, loaded_slot))
-        return msg = "the save system's copy of the running world is unreadable; not written", false;
-    if (loaded_slot != expect.slot)
-        return msg = "the save system runs no copy of this world (nothing else to update)", true;
-    // The save thread reads the copy while it loads or saves the world (the flag is 1 from the commit until it is done).
+    // The save thread reads the copy while it saves the world, and its load resets the copy and its slot id first and
+    // fills them at the end (the flag is 1 from a job's commit until it is done): wait for it before looking at the copy.
     // The world's saves are committed on this thread, so a save cannot start between this check and the writes below.
     uint32_t world_job = 0;
     if (!rd(m, expect.save2 + L.s2_world_job, world_job))
@@ -231,6 +228,10 @@ bool store_running(const Layout& L, const Memory& m, const Target& expect, const
     if ((world_job & 0xFF) == 1)
         return retry = true, msg = "the game is loading or saving the world right now; the running world's copy not written yet",
                false;
+    if (!rd(m, expect.save2 + L.s2_loaded_slot, loaded_slot))
+        return msg = "the save system's copy of the running world is unreadable; not written", false;
+    if (loaded_slot != expect.slot)
+        return msg = "the save system runs no copy of this world (nothing else to update)", true;
     // The copy the world's own saves write: the same block and the Custom preset (without it they write no settings).
     const uint8_t custom = static_cast<uint8_t>(L.preset_custom);
     if (!m.write(expect.save2 + static_cast<uintptr_t>(L.s2_loaded_settings), image.data(), image.size()) ||
