@@ -5,6 +5,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 
 #include "../../core/src/gate_schema.g.h"
@@ -239,8 +240,14 @@ void Hub::on_action(void* user, kiln::gate::actions::Call& c) {
                  ", which is not loaded (or is off on this game build)");
         return;
     }
+    // The part gets the checked arguments with an optional one sent as null left out, as parse() took it: the parts read
+    // them with nlohmann's value(), which throws on a null member, and a throw here would mark the whole kind failed.
+    nlohmann::json args = c.args.all();
+    for (auto it = args.begin(); it != args.end();) it = it->is_null() ? args.erase(it) : std::next(it);
+    const std::string args_text = args.dump();
     KilnGateBindWrite pw = c.w;
     pw.field = id;
+    pw.json = KilnStr{args_text.data(), args_text.size()};
     KilnGateResult r{};
     r.size = sizeof r;
     r.ticket = c.w.ticket;

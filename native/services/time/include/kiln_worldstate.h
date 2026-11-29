@@ -21,8 +21,9 @@
  *  - complete: a PENDING write's answer (kiln.internal.gate complete). Any thread.
  *  - actions (worldState's spawn, destroy, build, terrain: KILN_GATE_F_ACTION fields, lane G10's framework): the hub keeps
  *    the kind's kiln::gate::actions::Table; a part that serves an action field answers action() with the arguments already
- *    checked against the schema (w->json), a receipt (a JSON object text) in `receipt`, and out->outcome APPLIED, REFUSED,
- *    DROPPED (out->reason, a gate: token first) or PENDING (later: action_done). noted(): an old API performed the action
+ *    checked against the schema (w->json; an optional one sent as null is left out), a receipt (a JSON object text) in
+ *    `receipt`, and out->outcome APPLIED, REFUSED, DROPPED (out->reason, a gate: token first) or PENDING (later:
+ *    action_done). noted(): an old API performed the action
  *    itself for its caller (Spawn.Spawn, Build.PlaceProp, ...): counted per (action, mod) in the Gate's records and
  *    Conflicts, nothing queued, nothing journaled (lane G10's freeze rule). */
 #pragma once

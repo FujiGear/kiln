@@ -477,6 +477,23 @@ void test_float_values() {
     check(static_cast<float>(kiln_worldstate_float_value(third)) == third, "and every float32 round-trips");
 }
 
+// An optional argument sent as null is left out (G10's parse() takes null as "not given", GateActions.Of may send it):
+// the part gets the checked arguments without it. The parts read them with nlohmann's value(), which throws on a null
+// member, and a throw inside the Gate turn marks the whole worldState kind failed (every field gate:no_binder).
+void test_action_nulls() {
+    Fixture f;
+    Spawner sp;
+    KilnWorldStatePart a = spawn_part(&sp, "spawn");
+    KilnHandle h = 0;
+    f.hub->attach(f.spawn_svc, &a, &h);
+    KilnOwner mod = f.core.make("mod:raids");
+    const uint64_t t = f.act(mod, "spawn", R"({"template":"Enemy_Wolf","position":[1,2,3],"yaw":null,"level":null,"tag":null})");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && sp.ran.size() == 1, "a spawn with null optional arguments runs");
+    check(sp.ran.size() == 1 && !has(sp.ran[0], "null") && !has(sp.ran[0], "level") && has(sp.ran[0], "Enemy_Wolf"),
+          "the part gets the arguments without the null ones (" + (sp.ran.empty() ? std::string() : sp.ran[0]) + ")");
+}
+
 }  // namespace
 
 int main() {
@@ -489,5 +506,6 @@ int main() {
     test_client();
     test_cost();
     test_float_values();
+    test_action_nulls();
     return finish("world_state_test");
 }
