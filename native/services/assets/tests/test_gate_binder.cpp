@@ -37,15 +37,20 @@ bool loaded_scalar_now(const KilnAssetKey& key, size_t offset, uint32_t, uint64_
     *bits = it->second;
     return true;
 }
+// The compare-exchange runs on a thread of its own in a game: here the test runs it when it says so (run_reverts), as the
+// thread would some milliseconds after the Gate's turn, and answers the Gate with the revert's ticket (complete).
 struct Revert {
     std::string at;
-    uint64_t expect, bits;
+    uint64_t expect, bits, ticket;
 };
 std::vector<Revert> g_reverts;
-void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t, uint64_t expect, uint64_t bits, std::string) {
-    g_reverts.push_back({scalar_key(key, offset), expect, bits});
-    if (g_scalar[scalar_key(key, offset)] == expect) g_scalar[scalar_key(key, offset)] = bits;
+void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t, uint64_t expect, uint64_t bits, std::string, uint64_t ticket) {
+    g_reverts.push_back({scalar_key(key, offset), expect, bits, ticket});
 }
+void loaded_revert_async(const KilnAssetKey& key, size_t offset, uint32_t width, uint64_t expect, uint64_t bits, std::string label) {
+    loaded_revert_async(key, offset, width, expect, bits, std::move(label), 0);  // a binder that hands no ticket on
+}
+size_t g_reverts_run = 0;
 }  // namespace ka
 
 namespace {
@@ -82,6 +87,32 @@ const void* KILN_CALL services(KilnStr name, uint32_t version) {
 
 uint64_t step = 0;
 void turn() { g_gate->turn(KILN_WORLD_SERVER, ++step); }
+// the revert threads: put the scalar back when it still holds what the writer left, and tell the Gate what became of it
+void run_reverts() {
+    for (; ka::g_reverts_run < ka::g_reverts.size(); ++ka::g_reverts_run) {
+        const ka::Revert& r = ka::g_reverts[ka::g_reverts_run];
+        KilnGateResult res{};
+        res.size = sizeof res;
+        res.ticket = r.ticket;
+        if (ka::g_scalar[r.at] == r.expect) {
+            ka::g_scalar[r.at] = r.bits;
+            res.outcome = KILN_GATE_APPLIED;
+        } else {
+            res.outcome = KILN_GATE_REFUSED;
+            std::snprintf(res.reason, sizeof res.reason, "gate:drifted: another writer changed it since");
+        }
+        if (r.ticket) g_gate->complete(r.ticket, &res);
+    }
+}
+// the outcome of the Gate report's removed row of a ref ("" when there is none)
+std::string removed_outcome(const std::string& ref) {
+    const json rep = json::parse(gt::report(*g_gate), nullptr, false);
+    std::string out;
+    if (rep.is_object() && rep.contains("removed"))
+        for (const json& r : rep["removed"])
+            if (r.value("ref", std::string()) == ref) out = r.value("outcome", std::string());
+    return out;
+}
 uint64_t gate_write(KilnOwner o, const std::string& ref, const std::string& value_json) {
     KilnGateWrite w{};
     w.size = sizeof w;
@@ -219,8 +250,29 @@ int main() {
     gt::check(grep.find("sfi-pack") != std::string::npos, "the Gate's report names the writer");
     g_core.revoke(pkg);
     for (int i = 0; i < 4; ++i) turn();
-    gt::check(g_reverts.size() == 1 && g_reverts[0].bits == 7 && g_reverts[0].expect == 9 && g_scalar[scalar_key(ik, 24)] == 7,
-              "removed: the scalar put back to 7 by the binder's compare-exchange (off the world thread)");
+    const std::string place_ref = "assets[" + item_id + "@24:4].loaded";
+    gt::check(g_reverts.size() == 1 && g_reverts[0].bits == 7 && g_reverts[0].expect == 9 && g_scalar[scalar_key(ik, 24)] == 9,
+              "removed: the binder's compare-exchange back to 7 is started off the world thread (not done yet)");
+    // review-gate-g12: the report is honest: not "reverted" before the thread put it back
+    gt::check(removed_outcome(place_ref) == "pending", "the Gate's removed row says pending until then: " + removed_outcome(place_ref));
+    run_reverts();
+    turn();
+    gt::check(g_scalar[scalar_key(ik, 24)] == 7 && removed_outcome(place_ref) == "reverted",
+              "the thread put it back (7) and answered: the row says reverted: " + removed_outcome(place_ref));
+    // the thread finds another writer's value (the game changed it between the Gate's check and the compare-exchange)
+    g_scalar[scalar_key(ik, 32)] = 11;
+    const KilnOwner pkg3 = g_core.make("mod:sfi-pack-3");
+    gate_note_loaded(pkg3, ik, 32, 4, 10, 11, "shroudforge:pack3");
+    turn();
+    g_core.revoke(pkg3);
+    for (int i = 0; i < 4; ++i) turn();
+    const std::string place3 = "assets[" + item_id + "@32:4].loaded";
+    gt::check(g_reverts.size() == 2 && removed_outcome(place3) == "pending", "a second revert started: pending: " + removed_outcome(place3));
+    g_scalar[scalar_key(ik, 32)] = 12;  // another writer, before the thread's compare-exchange
+    run_reverts();
+    turn();
+    gt::check(g_scalar[scalar_key(ik, 32)] == 12 && removed_outcome(place3) == "drifted",
+              "its compare-exchange found another value: kept, the row says drifted: " + removed_outcome(place3));
     g_scalar[scalar_key(ik, 40)] = 5;
     const KilnOwner pkg2 = g_core.make("mod:sfi-pack-2");
     gate_note_loaded(pkg2, ik, 40, 4, 3, 5, "shroudforge:pack2");
@@ -228,7 +280,9 @@ int main() {
     g_scalar[scalar_key(ik, 40)] = 6;  // the game (or another writer) changed it since
     g_core.revoke(pkg2);
     for (int i = 0; i < 4; ++i) turn();
-    gt::check(g_reverts.size() == 1 && g_scalar[scalar_key(ik, 40)] == 6, "changed since: drifted, kept (no revert attempted)");
+    gt::check(g_reverts.size() == 2 && g_scalar[scalar_key(ik, 40)] == 6 &&
+                  removed_outcome("assets[" + item_id + "@40:4].loaded") == "drifted",
+              "changed since the Gate's own check: drifted, kept (no revert attempted)");
 
     std::printf("gate-binder: %d passed, %d failed\n", gt::g_pass, gt::g_fail);
     g_gate.reset();
