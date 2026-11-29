@@ -9,10 +9,15 @@
 //   - while he is a civilian (no record, the default from his first step), or fights but is not targetable, no hit lands
 //     on him at all (DropOnVillager);
 //   - his own hits never land on a player (entity 1..1023) or on anything of the players' side (factions Player,
-//     AutomatedPlayer, PlayerAlly: players, their summons and allies, the other villagers) (DropByVillager);
+//     AutomatedPlayer, PlayerAlly: players, their summons and allies, the other villagers), and none at all while he is
+//     downed (DropByVillager);
+//   - no hit lands on him either while kiln.decisions' death guard (the backstop at the death boundary) does not hold:
+//     a game write of his health just before the death program (enemy_scaling, #37, re-scales it right before death,
+//     #38) is caught by nothing else, so he only fights while it holds (DropOnVillager; set_mode refuses Fighting);
 //   - heals always land.
 // Kiln never makes him fight by itself: the record is the owning mod's order (VillagerCombat, through set_mode).
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <mutex>
 #include <unordered_map>
@@ -38,16 +43,19 @@ struct Facts {
     int32_t change = 0;              // the hit's health change: < 0 damage, > 0 a heal
     uint8_t mode = kCivilian;        // the target's record (civilian without one)
     uint32_t flags = 0;
+    uint8_t attacker_mode = kCivilian;  // the attacker's record (an attacker that is a villager with a combat body)
+    bool backstop = true;               // kiln.decisions' death guard holds (backstop_live)
 };
 
 enum class Verdict : uint8_t { Pass, DropByVillager, DropOnVillager, Clamp };
 
 // The rule for one hit. Clamp: *clamped is the change that leaves him at 1 health (0 when he has 1 or less).
 inline Verdict decide(const Facts& f, int32_t* clamped) {
-    if (f.attacker_villager && f.change <= 0 && (player_id(f.target) || (f.target_faction_known && player_side(f.target_faction))))
+    if (f.attacker_villager && f.change <= 0 &&
+        (f.attacker_mode == kDowned || player_id(f.target) || (f.target_faction_known && player_side(f.target_faction))))
         return Verdict::DropByVillager;
     if (!f.target_villager || f.change > 0) return Verdict::Pass;
-    if (f.mode != kFighting || !(f.flags & kTargetable)) return Verdict::DropOnVillager;
+    if (!f.backstop || f.mode != kFighting || !(f.flags & kTargetable)) return Verdict::DropOnVillager;
     if (f.change < 0 && static_cast<int64_t>(f.health) + f.change < 1) {
         *clamped = f.health > 1 ? -(f.health - 1) : 0;
         return Verdict::Clamp;
@@ -131,5 +139,28 @@ inline int32_t floor_of(int32_t current, int32_t max) { return current < 1 && ma
 
 // set_health's floor for him: never below 1 (a 0 would be the game's death of him in the next step).
 inline int32_t set_floor(int32_t want, int32_t max) { return want < 1 && max >= 1 ? 1 : want; }
+
+// The villagers the Pre floor looks at: the records, the deaths the backstop skipped and every villager with a body the
+// scan found (a civilian too: a game write of his health that is no hit, such as a burn's attribute change, is caught
+// there before the next death program), each once.
+inline std::vector<uint32_t> floor_targets(std::vector<uint32_t> records, const std::vector<uint32_t>& skipped,
+                                           const std::vector<uint32_t>& bodies) {
+    records.insert(records.end(), skipped.begin(), skipped.end());
+    records.insert(records.end(), bodies.begin(), bodies.end());
+    std::sort(records.begin(), records.end());
+    records.erase(std::unique(records.begin(), records.end()), records.end());
+    return records;
+}
+
+// kiln.decisions' death guard holds for the villagers: set_death_guard took Kiln's (one guard at a time: dev.32's pets
+// take the same seam), decisions.native_guards is available (not lowered by a fault or a refused hook) and events.death
+// is not unavailable (pending: the hook goes in at the next safe Pre). States are KILN_CAP_*'s.
+constexpr uint32_t kCapUnavailable = 0, kCapAvailable = 1, kCapPending = 2;
+inline bool backstop_live(bool set, bool guards_found, uint32_t guards, bool death_found, uint32_t death) {
+    return set && guards_found && guards == kCapAvailable && (!death_found || death != kCapUnavailable);
+}
+
+// set_mode's rule: a villager fights (hits land on him) only while the backstop holds; any other mode always.
+inline bool may_set(uint8_t mode, bool backstop) { return mode != kFighting || backstop; }
 
 }  // namespace kc::vguard

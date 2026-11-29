@@ -10,17 +10,24 @@
  *  - a lethal hit leaves him at 1 health and he is Downed: no hit lands on him while he is downed; the downing is
  *    reported (read_downed) for the owning mod's choice (VillagerDowningEvent, VillagerDownedPolicy);
  *  - while he is a civilian (no record: the default) or fights without KILN_VILLAGER_TARGETABLE, no hit lands on him;
- *  - his own hits never land on a player or on the players' side (Player, AutomatedPlayer and PlayerAlly factions);
+ *  - his own hits never land on a player or on the players' side (Player, AutomatedPlayer and PlayerAlly factions), and
+ *    none at all while he is downed;
  *  - Kiln's own health writes (kiln.combat set_health, heal, the attribute set of Health) never take him below 1, and in
- *    each Pre a villager with a record who has less than 1 is put back to 1, before the game's death program runs again;
- *  - the death boundary's backstop: kiln.decisions' native guard skips his death visit there (when kiln.decisions is here
- *    and no other native guard holds it; status.backstop).
+ *    each Pre every villager with a body who has less than 1 (a recorded one, or any the scan of about once a second
+ *    found: a game write that is no hit, such as a burn's attribute change, reaches a civilian too) is put back to 1,
+ *    before the game's death program runs again;
+ *  - the death boundary's backstop: kiln.decisions' native guard skips his death visit there (status.backstop). It is
+ *    the only stop for a game write just before the death program (enemy_scaling re-scales his health right before it),
+ *    so without it no villager fights: no hit lands on one and set_mode refuses FIGHTING. kiln.decisions takes ONE native
+ *    guard at a time and refuses a second owner (it does not replace the first): in a start with villager bodies
+ *    kiln.combat claims it at the server world's first Pre, so a later claim (dev.32's pets) is refused and says so, and
+ *    an earlier one leaves the villagers without fights, with the reason in status.detail and villagers.combat.
  * The guard is armed only in a start where kiln.content made combat bodies (row villagers.combat.body): in any other
  * start nothing of this runs. Row combat.villager_guard is on when the hit hook and the health functions are in; without
  * it kiln.content makes no combat body (fail closed). Kiln never makes a villager fight by itself: a record is a mod's
  * order, through set_mode.
  *
- * Threads: set_mode, forget and read_downed on the server tick thread (KILN_ERR_WRONG_THREAD otherwise); mode and status
+ * Threads: set_mode and read_downed on the server tick thread (KILN_ERR_WRONG_THREAD otherwise); mode and status
  * on any thread. Records and downings end with the server world.
  */
 #ifndef KILN_VILLAGER_GUARD_H
@@ -59,7 +66,7 @@ typedef struct KilnVillagerGuardStatus {
     uint32_t size;      /* in: sizeof(KilnVillagerGuardStatus) */
     uint32_t on;        /* the hit hook and the health functions are in (row combat.villager_guard) */
     uint32_t armed;     /* this start made combat bodies (row villagers.combat.body): the guard runs */
-    uint32_t backstop;  /* kiln.decisions' death guard is Kiln's villager guard in this process */
+    uint32_t backstop;  /* kiln.decisions' death guard is Kiln's villager guard and its rows say it works: villagers fight only then */
     uint32_t records;   /* villagers with a record (fighting or downed) */
     uint32_t reserved;
     uint64_t dropped_on;   /* hits on a civilian, downed or untargetable villager that did not land */
@@ -74,8 +81,9 @@ typedef struct KilnVillagerGuardStatus {
 typedef struct KilnVillagerGuardApi {
     KilnServiceHeader header; /* { sizeof(KilnVillagerGuardApi), KILN_VILLAGER_GUARD_VERSION } */
     /* tick. A villager's mode and flags (KILN_VILLAGER_*). CIVILIAN with flags 0 drops his record. INVALID_ARGUMENT: no
-     * entity, a mode past DOWNED; NOT_FOUND: not a villager with a combat body; UNAVAILABLE: the guard is off or not armed;
-     * BUFFER_TOO_SMALL: 4096 records already (a civilian needs none). */
+     * entity, a mode past DOWNED; NOT_FOUND: not a villager with a combat body; UNAVAILABLE: the guard is off or not armed,
+     * or FIGHTING without the death backstop (status.backstop 0); BUFFER_TOO_SMALL: 4096 records already (a civilian needs
+     * none). */
     KilnResult(KILN_CALL* set_mode)(KilnEntity entity, uint32_t mode, uint32_t flags);
     /* any thread. His mode now (CIVILIAN without a record); *flags (optional) his flags. */
     uint32_t(KILN_CALL* mode)(KilnEntity entity, uint32_t* flags);

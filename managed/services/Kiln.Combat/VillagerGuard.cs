@@ -62,13 +62,26 @@ internal static unsafe class VillagerGuard
     /// <summary>The guard runs in this start: its hooks are in and kiln.content made villager combat bodies.</summary>
     public static bool Armed => Read() is { On: not 0, Armed: not 0 };
 
-    /// <summary>Why the guard does not run here; empty when it does.</summary>
-    public static string Why()
+    /// <summary>kiln.content's row of this start's villager combat bodies.</summary>
+    public const string BodyRow = "villagers.combat.body";
+
+    /// <summary>Why no villager can fight here; empty when one can (villagers.combat's first condition). Any thread.</summary>
+    public static string Why() => Why(T != null, Read(), Capabilities.Get(BodyRow).State == CapabilityState.Available);
+
+    /// <summary>The rule of <see cref="Why()"/>: <paramref name="table"/> the native table is here, <paramref name="status"/> its status,
+    /// <paramref name="bodies"/> kiln.content made bodies in this start. Bodies made and the server world's first Pre not run yet: no
+    /// reason (the guard arms there, before any hit). Armed without kiln.decisions' death guard (the backstop: one guard at a time, so
+    /// another owner such as dev.32's pets may hold it, or a fault lowered it): no villager fights, because nothing else stops a game
+    /// write of his health just before the death program.</summary>
+    internal static string Why(bool table, Status? status, bool bodies)
     {
-        if (T == null) return "kiln.combat.villagers is not loaded (an older kiln-combat.dll, or none)";
-        if (Read() is not { } s) return "kiln.combat.villagers gave no status";
+        if (!table) return "kiln.combat.villagers is not loaded (an older kiln-combat.dll, or none)";
+        if (status is not { } s) return "kiln.combat.villagers gave no status";
         if (s.On == 0) return "the villager death guard is off: " + Detail(s);
-        return s.Armed == 0 ? "no villager combat bodies in this start" : "";
+        if (s.Armed == 0) return bodies ? "" : "no villager combat bodies in this start";
+        if (s.Backstop != 0) return "";
+        var detail = Detail(s);
+        return detail.Length > 0 ? detail : "no death backstop (kiln.decisions' native death guard does not hold), so no villager fights";
     }
 
     public static string Detail(Status s)

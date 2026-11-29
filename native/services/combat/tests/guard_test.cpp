@@ -51,6 +51,12 @@ static void hits_on_him() {
     // heals always land
     CHECK(decide(on_villager(30, 40, kCivilian, 0), &c) == Verdict::Pass);
     CHECK(decide(on_villager(1, 40, kDowned, 0), &c) == Verdict::Pass);
+    // without kiln.decisions' death guard (the backstop) nothing lands on him, not even while he fights and is targetable
+    Facts unguarded = on_villager(119, -30, kFighting, kTargetable);
+    unguarded.backstop = false;
+    CHECK(decide(unguarded, &c) == Verdict::DropOnVillager);
+    unguarded.change = 40;
+    CHECK(decide(unguarded, &c) == Verdict::Pass);  // a heal still does
     // not a villager: the guard has nothing to say
     Facts vukah;
     vukah.target = kVukah, vukah.target_faction_known = true, vukah.target_faction = kVukahFaction, vukah.health = 10, vukah.change = -500;
@@ -84,6 +90,32 @@ static void hits_by_him() {
     // the faction unknown and not a player id: the hit lands (the target is not shown to be of the players' side)
     f.target = kVukah, f.target_faction_known = false, f.change = -40;
     CHECK(decide(f, &c) == Verdict::Pass);
+    // a downed villager's hits land nowhere, on a Vukah neither; up again (fighting), they do
+    f.target_faction_known = true, f.target_faction = kVukahFaction, f.attacker_mode = kDowned;
+    CHECK(decide(f, &c) == Verdict::DropByVillager);
+    f.change = 0;
+    CHECK(decide(f, &c) == Verdict::DropByVillager);
+    f.change = -40, f.attacker_mode = kFighting;
+    CHECK(decide(f, &c) == Verdict::Pass);
+}
+
+static void backstop() {
+    // set and both rows fine; events.death pending while its hook goes in at the next safe Pre
+    CHECK(backstop_live(true, true, kCapAvailable, true, kCapAvailable));
+    CHECK(backstop_live(true, true, kCapAvailable, true, kCapPending));
+    CHECK(backstop_live(true, true, kCapAvailable, false, 0));
+    // refused (another owner holds the seam, dev.32's pets), lowered by a fault or a refused hook, or no row: not
+    CHECK(!backstop_live(false, true, kCapAvailable, true, kCapAvailable));
+    CHECK(!backstop_live(true, true, kCapUnavailable, true, kCapAvailable));
+    CHECK(!backstop_live(true, true, kCapAvailable, true, kCapUnavailable));
+    CHECK(!backstop_live(true, false, 0, true, kCapAvailable));
+    // set_mode: Fighting only with it; civilian and downed always
+    CHECK(may_set(kFighting, true) && !may_set(kFighting, false));
+    CHECK(may_set(kCivilian, false) && may_set(kDowned, false));
+    // the Pre floor's villagers: records, skipped deaths and every body found, once each
+    const std::vector<uint32_t> all = floor_targets({kGunther, kHannah}, {kHannah, 9}, {kGunther, 7, 7});
+    CHECK((all == std::vector<uint32_t>{7, 9, kGunther, kHannah}));
+    CHECK(floor_targets({}, {}, {}).empty());
 }
 
 static void records() {
@@ -149,6 +181,7 @@ int main() {
     hits_by_him();
     records();
     floors();
+    backstop();
     threads();
     if (g_fail) {
         std::printf("guard-test: %d of %d checks FAILED\n", g_fail, g_checks);

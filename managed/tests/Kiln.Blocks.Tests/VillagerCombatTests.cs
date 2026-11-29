@@ -90,6 +90,20 @@ public sealed class VillagerCombatTests
 
     // ---- downed villagers (VillagerDowned.cs) over a fake guard ----
 
+    [Fact]
+    public void The_guard_says_why_no_villager_fights_and_names_a_missing_death_backstop()
+    {
+        var armed = new VillagerGuard.Status { On = 1, Armed = 1, Backstop = 1 };
+        Assert.Equal("", VillagerGuard.Why(true, armed, bodies: true));
+        // bodies made in this start, the server world's first Pre not yet run: no reason (the guard arms there)
+        Assert.Equal("", VillagerGuard.Why(true, armed with { Armed = 0, Backstop = 0 }, bodies: true));
+        Assert.Contains("no villager combat bodies", VillagerGuard.Why(true, armed with { Armed = 0 }, bodies: false));
+        // kiln.decisions' death guard not Kiln's (one guard at a time: dev.32's pets), or lowered: no villager fights
+        Assert.Contains("death backstop", VillagerGuard.Why(true, armed with { Backstop = 0 }, bodies: true));
+        Assert.Contains("is off", VillagerGuard.Why(true, armed with { On = 0 }, bodies: true));
+        Assert.Contains("not loaded", VillagerGuard.Why(false, null, bodies: true));
+    }
+
     private sealed class FakePort : VillagerDowning.IPort
     {
         public bool Armed { get; set; } = true;
