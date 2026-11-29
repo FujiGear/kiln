@@ -21,6 +21,7 @@ public sealed partial class CreativeMenuTextTests
     public void EveryEffectIsUnderExactlyOneHeading_AndEveryHeadingHasOne()
     {
         var groups = CreativeEffects.All.Select(e => CreativeText.GroupOf(e.Name)).ToArray();
+        Assert.Equal(CreativeEffects.All.Select(e => e.Name).Order(), CreativeText.Grouped.Order());  // none left to the default heading
         Assert.Equal(CreativeText.GroupOrder.Order(), groups.Distinct().Order());
         Assert.Equal(Enum.GetValues<CreativeGroup>().Order(), CreativeText.GroupOrder.Order());
         Assert.Equal(["Building and mining", "Crafting and items", "Player", "Flying and gliding"], CreativeText.GroupOrder.Select(CreativeText.GroupName));
@@ -163,7 +164,7 @@ public sealed partial class CreativeMenuTextTests
         Assert.True(CreativeText.Powers([Effect("free-crafting", requested: true)], true, asked, now: 1200).Single().On);
         Assert.False(CreativeText.Powers(off, false, asked, now: 1200).Single().On);                       // creative mode is off
         Assert.True(CreativeText.Shown(false, (true, 10), 20));
-        Assert.False(CreativeText.Shown(true, (false, 10), 10 + CreativeText.PendingMs));
+        Assert.True(CreativeText.Shown(true, (false, 10), 10 + CreativeText.PendingMs));  // an answer that never agrees does not stick
         Assert.True(CreativeText.Shown(true, null, 20));
     }
 

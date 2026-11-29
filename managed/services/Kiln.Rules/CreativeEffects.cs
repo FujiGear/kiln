@@ -65,19 +65,19 @@ internal sealed class CreativeEffect(byte id, string name, string label, params 
 
     public string? Denial(PlayerRules restore, EffectiveRules preview)
     {
-        if (!Requested(restore)) return "Excluded by the Creative preset (no granting value to restore).";
+        if (!Requested(restore)) return CreativeWhy.Preset + " (no granting value to restore).";
         foreach (var f in Fields)
         {
             var asked = f.GetValue(restore);
             if (!Grants(f, asked)) continue;
             var key = char.ToLowerInvariant(f.Name[0]) + f.Name[1..];
             if (preview.Denied.Contains(key + "Unavailable"))
-                return $"Required execution support is unavailable for {key}.";
-            if (preview.Denied.Contains(key)) return $"Server policy denies {key}.";
+                return $"{CreativeWhy.Support} {key}.";
+            if (preview.Denied.Contains(key)) return $"{CreativeWhy.Policy} {key}.";
             var effective = typeof(EffectiveRules).GetProperty(f.Name)!.GetValue(preview);
             if (asked is true && effective is false || asked is CharacterFlightMode && effective is CharacterFlightMode.Off ||
                 asked is not null && effective is null)
-                return $"Server limits or another rule deny {key}.";
+                return $"{CreativeWhy.Limits} {key}.";
         }
         return null;
     }
@@ -92,7 +92,7 @@ internal sealed class CreativeEffect(byte id, string name, string label, params 
         var baseline = RulesMath.Combine(player, [], limits);
         return asked.All(f => Equals(typeof(EffectiveRules).GetProperty(f.Name)!.GetValue(held),
                 typeof(EffectiveRules).GetProperty(f.Name)!.GetValue(baseline)))
-            ? "Server numeric limits remove this entire Creative effect." : null;
+            ? CreativeWhy.Numeric + "." : null;
     }
 }
 

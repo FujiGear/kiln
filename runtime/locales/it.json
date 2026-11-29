@@ -675,13 +675,142 @@
     "needs_creative": "Serve la modalità creativa.",
     "tab": {
       "items": "Oggetti",
-      "world": "Mondo",
-      "rules": "Regole"
+      "powers": "Poteri",
+      "world": "Mondo"
     },
-    "rules": {
-      "yours": "Le tue regole: {rules}",
-      "game": "Le tue regole: quelle del gioco",
-      "key": "Tasto: {key} (menu Kiln > Tasti per cambiarlo)."
+    "group": {
+      "building": "Costruzione ed estrazione",
+      "crafting": "Creazione e oggetti",
+      "player": "Giocatore",
+      "movement": "Volo e planata"
+    },
+    "powers": {
+      "summary": "{on} poteri su {total} attivi",
+      "needs_creative": "Attiva la modalità creativa per cambiarli.",
+      "unavailable": "non disponibile",
+      "why": "Non disponibile: {reason}",
+      "shared": "Anche un'altra mod o regola lo concede, quindi può restare attivo dopo averlo disattivato.",
+      "turns_on_as": "si attiva come: {value}",
+      "old": "Il Kiln di questo server non può attivare i poteri uno alla volta.",
+      "yours": "Cosa hai adesso: {rules}",
+      "none": "Niente: valgono le regole del gioco.",
+      "key": "Tasto: {key} (menu Kiln > Tasti per cambiarlo).",
+      "server": "Informazioni su questo server"
+    },
+    "power": {
+      "building_flight": {
+        "label": "Volare mentre costruisci",
+        "help": "Usa la modalità di volo del costruttore ovunque, non solo in una base. Atterri al sicuro dove finisce il volo."
+      },
+      "build_outside": {
+        "label": "Costruire fuori dalle basi",
+        "help": "Piazza blocchi lontano da un Flame Altar. Ciò che costruisci fuori dalle basi resta nel salvataggio."
+      },
+      "no_build_zones": {
+        "label": "Costruire nelle zone vietate",
+        "help": "Costruisci vicino a punti di interesse, dungeon e altari, dove il gioco di solito lo vieta."
+      },
+      "near_enemies": {
+        "label": "Costruire vicino ai nemici",
+        "help": "Piazza blocchi anche quando ci sono nemici vicini."
+      },
+      "build_in_shroud": {
+        "label": "Costruire nello Shroud",
+        "help": "Piazza blocchi dentro lo Shroud."
+      },
+      "base_permissions": {
+        "label": "Costruire nelle basi altrui",
+        "help": "Ignora i permessi delle basi. Deve consentirlo anche il server."
+      },
+      "building_costs": {
+        "label": "Costi e rimborsi di costruzione",
+        "help": "Quanto costa piazzare blocchi e quanto restituisce smontarli."
+      },
+      "free_crafting": {
+        "label": "Creazione gratuita",
+        "help": "Creare non richiede ingredienti."
+      },
+      "no_consume": {
+        "label": "Conservare i consumabili",
+        "help": "Frecce, oggetti lanciabili, munizioni dei bastoni, cibo, pozioni e bende non si consumano."
+      },
+      "mining": {
+        "label": "Danno di estrazione",
+        "help": "I tuoi strumenti rompono terreno e blocchi molto più in fretta."
+      },
+      "invulnerability": {
+        "label": "Invulnerabilità",
+        "help": "I colpi non fanno danno e la tua salute resta alta."
+      },
+      "no_fall": {
+        "label": "Nessun danno da caduta",
+        "help": "Le cadute non fanno mai male, da qualsiasi altezza."
+      },
+      "stamina": {
+        "label": "Mantenere la stamina",
+        "help": "La tua stamina non si esaurisce."
+      },
+      "mana": {
+        "label": "Mantenere il mana",
+        "help": "Il tuo mana non si esaurisce."
+      },
+      "shroud_timer": {
+        "label": "Congelare il timer dello Shroud",
+        "help": "Il timer smette di scendere, quindi lo Shroud non può ucciderti."
+      },
+      "unlimited_gliding": {
+        "label": "Planata illimitata",
+        "help": "Planare non costa stamina e non finisce quando la stamina si esaurirebbe."
+      },
+      "glider_sink": {
+        "label": "Velocità di caduta dell'aliante",
+        "help": "Quanto velocemente scende l'aliante. A zero mantiene la quota."
+      },
+      "glider_boost": {
+        "label": "Spinta dell'aliante",
+        "help": "Tieni premuto scatto per accelerare l'aliante lungo la sua traiettoria."
+      },
+      "glider_steering": {
+        "label": "Sterzo dell'aliante",
+        "help": "Il muso dell'aliante segue i tasti di movimento: S lo alza, W picchia."
+      },
+      "water": {
+        "label": "Acqua che si riempie",
+        "help": "Annaffiatoi e altri contenitori d'acqua si riempiono da soli."
+      },
+      "character_flight": {
+        "label": "Volo del personaggio",
+        "help": "Vola liberamente: salta per decollare, tieni premuto salto per salire, accovacciati per scendere."
+      },
+      "no_clip": {
+        "label": "Senza collisioni",
+        "help": "Attraversa blocchi e terreno senza essere fermato. Richiede il volo del personaggio."
+      }
+    },
+    "why": {
+      "preset": "La configurazione creativa di questo server lo esclude.",
+      "build": "Questa versione del gioco non può ancora farlo.",
+      "policy": "Questo server non lo permette.",
+      "limits": "Un limite del server o un'altra regola lo blocca.",
+      "numeric": "I limiti del server lo annullano.",
+      "unknown": "Non disponibile qui."
+    },
+    "value": {
+      "free": "gratis",
+      "none": "nessuno",
+      "cost": "costo: {value}",
+      "refund": "rimborsi: {value}",
+      "percent": "{percent}%",
+      "instant": "istantaneo",
+      "times": "danno x{value}",
+      "health_full": "salute sempre piena",
+      "health_least": "salute almeno {percent}%",
+      "full": "sempre pieno",
+      "least": "almeno {percent}%",
+      "holds": "mantiene la quota",
+      "sinks": "scende al {percent}%",
+      "anywhere": "ovunque",
+      "building_areas": "solo aree di costruzione"
     },
     "items": {
       "cannot_give": "La build del gioco di questo server non può dare oggetti.",
@@ -725,7 +854,8 @@
       "holding": "Hai in mano {item} x{count}: clicca uno slot vuoto (o uno con lo stesso oggetto).",
       "put_back": "Rimetti a posto",
       "hint": "Prendi un oggetto con \"Posiziona...\", poi clicca uno slot.",
-      "reading": "Lettura del tuo zaino..."
+      "reading": "Lettura del tuo zaino...",
+      "unknown": "Oggetto sconosciuto"
     },
     "item": {
       "stacks": "{category}, si impila fino a {count}",
@@ -739,7 +869,8 @@
       "count": "Quantità",
       "take": "Prendi {count}",
       "place": "Posiziona...",
-      "place_tip": "Prendilo, poi clicca uno slot nella griglia dello zaino qui sotto per metterlo lì."
+      "place_tip": "Prendilo, poi clicca uno slot nella griglia dello zaino qui sotto per metterlo lì.",
+      "technical": "Nome interno: {name} ({id})"
     },
     "rarity": {
       "common": "Comune",
@@ -750,9 +881,9 @@
     },
     "map": {
       "caption": "Rivela mappa",
-      "unavailable": "Questa build del gioco non ha la rivelazione della mappa (Kiln qui non ha trovato la nebbia di guerra).",
+      "unavailable": "La rivelazione della mappa non è disponibile in questa versione del gioco.",
       "radius": "Raggio rivelato",
-      "game": "Quello del gioco",
+      "game": "Normale",
       "r200": "200 m",
       "r400": "400 m",
       "whole": "Mappa intera",
@@ -760,7 +891,7 @@
     },
     "flight": {
       "caption": "Volo del personaggio",
-      "unavailable": "Il volo del personaggio richiede allowCharacterFlight in rules.json e gli hook di volo corrispondenti in entrambi i giochi.",
+      "unavailable": "Non disponibile: il server deve consentire il volo del personaggio (allowCharacterFlight nel suo rules.json) ed entrambi i giochi richiedono un Kiln che lo supporti.",
       "flight": "Volo",
       "off": "Spento",
       "unlimited": "Illimitato",
@@ -775,7 +906,7 @@
       "admin_only": "Solo un admin cambia l'ora del giorno.",
       "help": "Salta in avanti all'ora che scegli.",
       "hour": "Ora",
-      "set": "Imposta"
+      "set_to": "Imposta alle {time}"
     },
     "cycle": {
       "caption": "Ciclo giorno e notte",

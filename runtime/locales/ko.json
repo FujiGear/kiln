@@ -669,13 +669,142 @@
     "needs_creative": "크리에이티브 모드가 필요합니다.",
     "tab": {
       "items": "아이템",
-      "world": "월드",
-      "rules": "규칙"
+      "powers": "능력",
+      "world": "월드"
     },
-    "rules": {
-      "yours": "내 규칙: {rules}",
-      "game": "내 규칙: 게임 기본",
-      "key": "키: {key} (바꾸려면 Kiln 메뉴 > 키)."
+    "group": {
+      "building": "건축과 채굴",
+      "crafting": "제작과 아이템",
+      "player": "플레이어",
+      "movement": "비행과 활공"
+    },
+    "powers": {
+      "summary": "능력 {total}개 중 {on}개 켜짐",
+      "needs_creative": "바꾸려면 크리에이티브 모드를 켜세요.",
+      "unavailable": "사용할 수 없음",
+      "why": "사용할 수 없음: {reason}",
+      "shared": "다른 모드나 규칙도 이것을 부여하므로, 꺼도 계속 켜져 있을 수 있습니다.",
+      "turns_on_as": "켜면: {value}",
+      "old": "이 서버의 Kiln은 능력을 하나씩 켜고 끌 수 없습니다.",
+      "yours": "지금 가진 것: {rules}",
+      "none": "없음: 게임 기본 규칙이 적용됩니다.",
+      "key": "키: {key} (바꾸려면 Kiln 메뉴 > 키).",
+      "server": "이 서버에 대해"
+    },
+    "power": {
+      "building_flight": {
+        "label": "건축하며 비행",
+        "help": "기지 안뿐 아니라 어디서나 건축용 비행 모드를 쓸 수 있습니다. 비행이 끝난 곳에 안전하게 착지합니다."
+      },
+      "build_outside": {
+        "label": "기지 밖에서 건축",
+        "help": "Flame Altar에서 떨어진 곳에도 블록을 놓을 수 있습니다. 기지 밖에 지은 것은 저장 파일에 남습니다."
+      },
+      "no_build_zones": {
+        "label": "건축 금지 구역에서 건축",
+        "help": "관심 지점, 던전, 제단 근처처럼 게임이 보통 막는 곳에도 건축할 수 있습니다."
+      },
+      "near_enemies": {
+        "label": "적 근처에서 건축",
+        "help": "적이 가까이 있어도 블록을 놓을 수 있습니다."
+      },
+      "build_in_shroud": {
+        "label": "Shroud 안에서 건축",
+        "help": "Shroud 안에도 블록을 놓을 수 있습니다."
+      },
+      "base_permissions": {
+        "label": "다른 플레이어의 기지에서 건축",
+        "help": "기지 권한을 무시합니다. 서버에서도 허용해야 합니다."
+      },
+      "building_costs": {
+        "label": "건축 비용과 환급",
+        "help": "블록을 놓는 데 드는 비용과, 해체할 때 돌려받는 양입니다."
+      },
+      "free_crafting": {
+        "label": "무료 제작",
+        "help": "제작에 재료가 들지 않습니다."
+      },
+      "no_consume": {
+        "label": "소모품 유지",
+        "help": "화살, 투척 아이템, 지팡이 탄약, 음식, 물약, 붕대가 소모되지 않습니다."
+      },
+      "mining": {
+        "label": "채굴 피해",
+        "help": "도구로 지형과 블록을 훨씬 빠르게 부숩니다."
+      },
+      "invulnerability": {
+        "label": "무적",
+        "help": "공격을 받아도 피해가 없고, 체력이 유지됩니다."
+      },
+      "no_fall": {
+        "label": "낙하 피해 없음",
+        "help": "어떤 높이에서 떨어져도 아프지 않습니다."
+      },
+      "stamina": {
+        "label": "스태미나 유지",
+        "help": "스태미나가 바닥나지 않습니다."
+      },
+      "mana": {
+        "label": "마나 유지",
+        "help": "마나가 바닥나지 않습니다."
+      },
+      "shroud_timer": {
+        "label": "Shroud 타이머 정지",
+        "help": "타이머가 줄어들지 않아서 Shroud 때문에 죽지 않습니다."
+      },
+      "unlimited_gliding": {
+        "label": "무제한 활공",
+        "help": "활공에 스태미나가 들지 않고, 스태미나가 바닥나도 끝나지 않습니다."
+      },
+      "glider_sink": {
+        "label": "글라이더 하강 속도",
+        "help": "글라이더가 하강하는 속도입니다. 0이면 고도를 유지합니다."
+      },
+      "glider_boost": {
+        "label": "글라이더 가속",
+        "help": "달리기를 누르고 있으면 글라이더가 나아가는 방향으로 가속합니다."
+      },
+      "glider_steering": {
+        "label": "글라이더 조종",
+        "help": "글라이더의 앞부분이 이동 키를 따릅니다: S는 들어 올리고, W는 급강하합니다."
+      },
+      "water": {
+        "label": "물 자동 보충",
+        "help": "물뿌리개 같은 물 용기가 저절로 채워집니다."
+      },
+      "character_flight": {
+        "label": "캐릭터 비행",
+        "help": "자유롭게 날 수 있습니다: 점프로 이륙, 점프를 누르고 있으면 상승, 웅크리기로 하강합니다."
+      },
+      "no_clip": {
+        "label": "노클립",
+        "help": "블록과 지형을 막힘없이 통과해 날 수 있습니다. 캐릭터 비행이 필요합니다."
+      }
+    },
+    "why": {
+      "preset": "이 서버의 크리에이티브 설정에서 제외되어 있습니다.",
+      "build": "이 게임 버전에서는 아직 할 수 없습니다.",
+      "policy": "이 서버에서 허용하지 않습니다.",
+      "limits": "서버 제한이나 다른 규칙이 막고 있습니다.",
+      "numeric": "서버 제한 때문에 효과가 없어집니다.",
+      "unknown": "여기서는 사용할 수 없습니다."
+    },
+    "value": {
+      "free": "무료",
+      "none": "없음",
+      "cost": "비용: {value}",
+      "refund": "환급: {value}",
+      "percent": "{percent}%",
+      "instant": "즉시",
+      "times": "피해 {value}배",
+      "health_full": "체력 항상 가득",
+      "health_least": "체력 최소 {percent}%",
+      "full": "항상 가득",
+      "least": "최소 {percent}%",
+      "holds": "고도 유지",
+      "sinks": "{percent}% 속도로 하강",
+      "anywhere": "어디서나",
+      "building_areas": "건축 구역에서만"
     },
     "items": {
       "cannot_give": "이 서버의 게임 빌드는 아이템을 줄 수 없습니다.",
@@ -719,7 +848,8 @@
       "holding": "{item} x{count} 들고 있음: 빈 칸(또는 같은 아이템이 있는 칸)을 클릭하세요.",
       "put_back": "되돌려 놓기",
       "hint": "\"놓기...\"로 아이템을 집은 뒤 칸을 클릭하세요.",
-      "reading": "배낭을 읽는 중..."
+      "reading": "배낭을 읽는 중...",
+      "unknown": "알 수 없는 아이템"
     },
     "item": {
       "stacks": "{category}, 최대 {count}개 겹침",
@@ -733,7 +863,8 @@
       "count": "수량",
       "take": "{count}개 가져가기",
       "place": "놓기...",
-      "place_tip": "집은 뒤 아래 배낭 칸을 클릭해서 그곳에 넣으세요."
+      "place_tip": "집은 뒤 아래 배낭 칸을 클릭해서 그곳에 넣으세요.",
+      "technical": "내부 이름: {name} ({id})"
     },
     "rarity": {
       "common": "일반",
@@ -744,9 +875,9 @@
     },
     "map": {
       "caption": "지도 밝히기",
-      "unavailable": "이 게임 빌드에는 지도 밝히기가 없습니다 (Kiln이 여기서 전장의 안개를 찾지 못했습니다).",
+      "unavailable": "이 게임 버전에서는 지도 밝히기를 쓸 수 없습니다.",
       "radius": "밝힐 반경",
-      "game": "게임 기본",
+      "game": "보통",
       "r200": "200 m",
       "r400": "400 m",
       "whole": "지도 전체",
@@ -754,7 +885,7 @@
     },
     "flight": {
       "caption": "캐릭터 비행",
-      "unavailable": "캐릭터 비행에는 rules.json의 allowCharacterFlight와 양쪽 게임에 맞는 비행 후크가 필요합니다.",
+      "unavailable": "사용할 수 없음: 서버가 캐릭터 비행을 허용해야 하며 (rules.json의 allowCharacterFlight), 양쪽 게임 모두 이를 지원하는 Kiln이 필요합니다.",
       "flight": "비행",
       "off": "꺼짐",
       "unlimited": "무제한",
@@ -769,7 +900,7 @@
       "admin_only": "관리자만 시각을 바꿀 수 있습니다.",
       "help": "고른 시각으로 건너뜁니다.",
       "hour": "시",
-      "set": "설정"
+      "set_to": "{time}(으)로 설정"
     },
     "cycle": {
       "caption": "낮과 밤 주기",
