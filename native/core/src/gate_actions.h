@@ -396,7 +396,7 @@ private:
     static void answer(KilnGateResult* out, uint32_t outcome, std::string_view reason) {
         out->outcome = outcome;
         const size_t n = std::min(reason.size(), sizeof out->reason - 1);
-        std::memcpy(out->reason, reason.data(), n);
+        if (n) std::memcpy(out->reason, reason.data(), n);  // an empty string_view's data() may be null (UBSan)
         out->reason[n] = '\0';
     }
     void record(uint32_t index, uint64_t ticket, KilnOwner owner, const KilnGateKey& key, uint64_t step, uint32_t outcome,

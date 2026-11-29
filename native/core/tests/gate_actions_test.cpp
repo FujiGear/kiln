@@ -486,6 +486,24 @@ void test_actions_take_their_kinds_key() {
           "a world-keyed kind's action with an entity key: refused gate:no_key");
 }
 
+// A pending call answered with no reason at all (an empty string_view, whose data() is null): no memcpy from null (review
+// of G10, found by G7 under UBSan; G7 passed "" as a workaround)
+void test_complete_without_a_reason() {
+    Fixture f;
+    const KilnOwner m = f.mod("spawner");
+    const uint64_t t = f.act(m, kActSpawn, 1, R"({"template": "game:wolf"})");
+    f.turn();
+    Shim::g = f.g.get();
+    KilnGateInternalApi gi{};
+    gi.header = {sizeof gi, KILN_GATE_INTERNAL_VERSION};
+    gi.complete = &Shim::complete;
+    check(f.pw.table.complete(&gi, t, kActSpawn, m, f.pw.pending_key, f.step + 1, KILN_GATE_APPLIED, R"({"entity":"e:9.1"})",
+                              std::string_view{}) == KILN_OK,
+          "complete with an empty reason (a null string_view)");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && res(*f.g, t).reason[0] == 0, "APPLIED, no reason");
+}
+
 // A pending call's answer after more than 256 other calls (the recent ring wrapped past it): still its answer, not another
 // call (review of G10)
 void test_pending_after_the_ring_wrapped() {
@@ -522,5 +540,6 @@ int main() {
     test_records_keep_the_source();
     test_slow_handlers_are_named();
     test_actions_take_their_kinds_key();
+    test_complete_without_a_reason();
     return finish("gate_actions_test");
 }
