@@ -915,13 +915,20 @@ pub struct TakenSettings {
 
 /// Copies the settings files of an installed copy of the pack ([PackCopy]) into the pack's own profile, with their
 /// .schema snapshots (the mods' defaults), so Capture offers what the creator set while playing the copy. A file of the
-/// pack's profile that differs is moved to `<data>/backups/studio-settings-<pack>-<time>/` first; nothing is deleted.
+/// pack's profile that differs is copied to `<data>/backups/studio-settings-<pack>-<time>/` first; nothing is deleted.
+/// Every file is read before anything is written: a file of the pack's profile that cannot be read (so not kept) stops
+/// it, and so does a pack's profile that is gone.
 pub fn take_settings(dirs: &DataDirs, dir: &Path, from: &str) -> Result<TakenSettings> {
     let s = read_source(dir)?;
     let copy = from != s.profile && pack::instance(dirs, from).ok().flatten().is_some_and(|i| i.pack == s.id);
     if !copy {
         return Err(Error::not_found(format!("{from} is no installed copy of the pack {}", s.name)));
     }
+    // never a config folder for a profile that is not there
+    crate::profile::get(dirs, &s.profile).map_err(|mut e| {
+        e.message = format!("the pack's profile {} cannot take the settings: {}", s.profile, e.message);
+        e
+    })?;
     let (src, dst) = (config_dir(dirs, from), config_dir(dirs, &s.profile));
     let mut files = Vec::new();
     settings_walk(&src, "", 0, &mut files);
@@ -929,28 +936,54 @@ pub fn take_settings(dirs: &DataDirs, dir: &Path, from: &str) -> Result<TakenSet
     if files.is_empty() {
         return Err(Error::not_found(format!("the copy {from} has no settings files yet")));
     }
-    let base = dirs.backups().join(format!("studio-settings-{}-{}", s.id, crate::util::ts_compact(crate::util::now_unix())));
-    let mut kept: Option<PathBuf> = None;
+    // read everything first: (file, its new bytes, what the pack's profile has there now)
+    let mut plan = Vec::with_capacity(files.len());
     for rel in &files {
         let (a, b) = (src.join(rel), dst.join(rel));
         let data = std::fs::read(&a).map_err(crate::util::io_at(&a, "reading"))?;
-        if let Ok(old) = std::fs::read(&b) {
-            if old == data {
-                continue;
-            }
-            // a folder of its own per take (two in one second do not share one)
-            let kept_dir = kept.get_or_insert_with(|| (1..).map(|n| if n == 1 { base.clone() } else { crate::util::with_suffix(&base, &format!("-{n}")) })
-                .find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name"));
-            let aside = kept_dir.join(rel);
-            std::fs::create_dir_all(aside.parent().expect("parent")).map_err(crate::util::io_at(&aside, "creating"))?;
-            std::fs::write(&aside, &old).map_err(crate::util::io_at(&aside, "writing"))?;
-        }
-        crate::util::write_atomic(&b, &data)?;
-        let snap = crate::config::snapshot_path(&src, rel);
-        if let Ok(bytes) = std::fs::read(&snap) {
-            crate::util::write_atomic(&crate::config::snapshot_path(&dst, rel), &bytes)?;
-        }
+        let old = match std::fs::read(&b) {
+            Ok(old) => Some(old),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            // a file that cannot be read cannot be kept: it is never replaced
+            Err(e) => return Err(crate::util::io_at(&b, "reading")(e)),
+        };
+        plan.push((rel, b, data, old));
     }
+    let base = dirs.backups().join(format!("studio-settings-{}-{}", s.id, crate::util::ts_compact(crate::util::now_unix())));
+    let mut kept: Option<PathBuf> = None;
+    let write = |kept: &mut Option<PathBuf>| -> Result<()> {
+        for (rel, b, data, old) in &plan {
+            match old {
+                Some(old) if old == data => {}
+                Some(old) => {
+                    // a folder of its own per take (two in one second do not share one)
+                    let kept_dir = kept.get_or_insert_with(|| (1..).map(|n| if n == 1 { base.clone() } else { crate::util::with_suffix(&base, &format!("-{n}")) })
+                        .find(|p| std::fs::symlink_metadata(p).is_err()).expect("a free name"));
+                    let aside = kept_dir.join(rel);
+                    std::fs::create_dir_all(aside.parent().expect("parent")).map_err(crate::util::io_at(&aside, "creating"))?;
+                    std::fs::write(&aside, old).map_err(crate::util::io_at(&aside, "writing"))?;
+                    crate::util::write_atomic(b, data)?;
+                }
+                None => crate::util::write_atomic(b, data)?,
+            }
+            // its .schema snapshot (the mod's defaults) comes along, also to a file that was already the same
+            let snap = crate::config::snapshot_path(&src, rel);
+            if let Ok(bytes) = std::fs::read(&snap) {
+                let to = crate::config::snapshot_path(&dst, rel);
+                if std::fs::read(&to).ok().as_deref() != Some(bytes.as_slice()) {
+                    crate::util::write_atomic(&to, &bytes)?;
+                }
+            }
+        }
+        Ok(())
+    };
+    // a write that fails part way says where the files it already replaced are kept
+    write(&mut kept).map_err(|mut e| {
+        if let Some(k) = &kept {
+            e.message = format!("{}; the files it replaced so far are kept in {}", e.message, k.display());
+        }
+        e
+    })?;
     Ok(TakenSettings { from: from.to_string(), files, kept })
 }
 
