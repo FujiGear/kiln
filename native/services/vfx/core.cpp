@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder vfx (VFX plays: per-call actions with their owner, stop_owner on revoke, D4; the client Gate's local-play kind is G15's)
 // kiln.vfx: the queue. Requests from any thread become a handle in PENDING. The game is only called from core_update, which
 // runs inside the game's own FxController update: the code that makes the game's VFX calls, with its access rights. Nothing
 // in the VFX path takes a lock, so a call from anywhere else could corrupt its free lists (docs/re/vfx.md 4.1).

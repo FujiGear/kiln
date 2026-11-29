@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder assets (VFX definitions: kiln.vfx's built resources are asset registry layers, each block a reference, declare_vfx_ref)
 // kiln.vfx's builder in the game. The VFX system enumerates VFX, mesh and curve resources once, through the resource service kiln.assets
 // answers, so everything has to be in place before that: this runs in on_ready, before the game's entry point. cook/ does the building and
 // is the same code kiln-vfxcook runs offline; this file only finds the mods, checks this game and hands the result over.
@@ -712,6 +713,33 @@ uint32_t reskin_release_locked(const std::string& mod) {
     return released;
 }
 
+// The asset registry (kiln.assets ref_declare, DESIGN 6.1): a mod's VFX block is an asset of its own, <mod>:vfx/<block>, served as
+// the VFX resource kiln.vfx registered for it (which lists the block in usedBy). An older kiln.assets: nothing to tell.
+void declare_vfx_ref(KilnOwner owner, const std::string& mod, const std::string& block, const kvb::Guid& guid, const char* state) {
+    if (!g_assets || g_assets->header.size < offsetof(KilnAssetsApi, ref_remove) + sizeof(void*) || !g_assets->ref_declare || mod.empty())
+        return;
+    std::string name;
+    for (const char c : block) {  // a reference's name is lower case: letters, digits, _ . -
+        const char l = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+        name += (l >= 'a' && l <= 'z') || (l >= '0' && l <= '9') || l == '_' || l == '.' || l == '-' ? l : '_';
+    }
+    const uint8_t* g = guid.b;
+    char gt[40];
+    std::snprintf(gt, sizeof gt, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", g[3], g[2], g[1], g[0], g[5], g[4],
+                  g[7], g[6], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
+    ojson j = ojson::object();
+    j["id"] = mod + ":vfx/" + name;
+    j["kind"] = "vfx";
+    j["asset"] = mod + ":vfx/" + gt;
+    j["mod"] = mod;
+    j["label"] = mod + ":" + block;
+    j["source"] = "kiln";
+    j["state"] = state;
+    const std::string text = j.dump();
+    if (g_assets->ref_declare(owner ? owner : g_self, KilnStr{text.data(), text.size()}) != KILN_OK)
+        KV_D("vfx: %s: the asset registry did not take the reference of %s", mod.c_str(), block.c_str());
+}
+
 // Serves the result. false: something can't be served, and then no VFX is registered, since a VFX with a missing blob is fatal.
 bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, std::vector<BuildFailure>* failures = nullptr) {
     const auto* vfx = g_api->service ? static_cast<const KilnAssetsVfxApi*>(
@@ -778,6 +806,8 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             if (failures && !s.mod.empty())
                 failures->push_back({s.mod, "vfx", s.what, "kiln.assets refused the VFX resource " + s.what + "; see kiln.log"});
             if (boot) return false;  // ordinary on_ready keeps its per-VFX fallback
+        } else if (!s.mod.empty() && s.what.rfind(s.mod + ":", 0) == 0) {
+            declare_vfx_ref(g_self, s.mod, s.what.substr(s.mod.size() + 1), s.guid, "registered");
         }
     }
     return true;
@@ -1723,6 +1753,9 @@ KilnResult build_define_vfx_result(KilnOwner owner, KilnStr name, KilnStr json, 
                 q.owner_live = owner != 0 && g_api && g_api->post(owner, &reskin_noop, nullptr) != KILN_ERR_REVOKED;
                 q.warnings = r.warnings;
                 rc = ledger::define(q, out, &rep);
+                if (rc == KILN_OK && (out->disposition == KILN_DEFINITION_REGISTERED || out->disposition == KILN_DEFINITION_ACCEPTED_NEXT_START))
+                    declare_vfx_ref(owner, m.id, block_name, built->guid,
+                                    out->disposition == KILN_DEFINITION_REGISTERED ? "registered" : "pending: registered from the next start");
                 if (rc == KILN_OK)
                     KV_I("vfx: %s: vfx %s defined with an answer: %s", m.id.c_str(), block_name.c_str(),
                          out->disposition == KILN_DEFINITION_REGISTERED          ? "registered"
