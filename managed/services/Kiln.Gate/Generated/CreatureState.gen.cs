@@ -121,4 +121,80 @@ public static class CreatureState
         /// <summary>A mod holds a control lease of its body now (Kiln.CreatureControl, pets). (read-only)</summary>
         public static readonly global::Kiln.GateField<bool> Leased = new("creatureState", "control.leased");
     }
+    /// <summary>Deals damage as a real hit of the game's (health change, killing blow, hit reaction, damage numbers, kill credit to the attacker), as Combat.Damage. The hit applies in the game's next hit conclusion. The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Damage(global::Kiln.GateKey key, long amount, global::Kiln.GateKey? attacker = null, string? reaction = null, long? pushBack = null, double? aggro = null, bool? silent = null, bool? noCredit = null, bool? forceInterrupt = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("amount", amount);
+        if (attacker != null) a.Set("attacker", attacker.Value);
+        if (reaction != null) a.Set("reaction", reaction);
+        if (pushBack != null) a.Set("pushBack", pushBack.Value);
+        if (aggro != null) a.Set("aggro", aggro.Value);
+        if (silent != null) a.Set("silent", silent.Value);
+        if (noCredit != null) a.Set("noCredit", noCredit.Value);
+        if (forceInterrupt != null) a.Set("forceInterrupt", forceInterrupt.Value);
+        return global::Kiln.GateActions.Of(Name, key, "damage", a);
+    }
+    /// <summary>Kills with a hit of exactly its health (a killing blow; kill credit for the attacker), as Combat.Kill. The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Kill(global::Kiln.GateKey key, global::Kiln.GateKey? attacker = null, bool? noCredit = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        if (attacker != null) a.Set("attacker", attacker.Value);
+        if (noCredit != null) a.Set("noCredit", noCredit.Value);
+        return global::Kiln.GateActions.Of(Name, key, "kill", a);
+    }
+    /// <summary>Heals up to its maximum, silently (no hit event), as Combat.Heal.</summary>
+    public static global::Kiln.GateAction Heal(global::Kiln.GateKey key, long amount)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("amount", amount);
+        return global::Kiln.GateActions.Of(Name, key, "heal", a);
+    }
+    /// <summary>Says one of Kiln's lines in the game's own speech bubble over a friendly NPC (kiln.npcspeech). The old API performs it at once, as before; the Gate counts each call per mod.</summary>
+    public static global::Kiln.GateAction Say(global::Kiln.GateKey key, long tag, long? ms = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("tag", tag);
+        if (ms != null) a.Set("ms", ms.Value);
+        return global::Kiln.GateActions.Of(Name, key, "say", a);
+    }
+    /// <summary>Gives a villager a routine plan (kiln.routines, wire format 1). The old API performs it at once, as before; the Gate counts each call per mod.</summary>
+    public static global::Kiln.GateAction AssignRoutine(global::Kiln.GateKey key, string plan)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.SetJson("plan", plan);
+        return global::Kiln.GateActions.Of(Name, key, "assignRoutine", a);
+    }
+    /// <summary>Takes a villager's routine away (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.</summary>
+    public static global::Kiln.GateAction RemoveRoutine(global::Kiln.GateKey key)
+    {
+        var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "removeRoutine", a);
+    }
+    /// <summary>Lets a villager go on with its routine (kiln.routines). The old API performs it at once, as before; the Gate counts each call per mod.</summary>
+    public static global::Kiln.GateAction ResumeRoutine(global::Kiln.GateKey key)
+    {
+        var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "resumeRoutine", a);
+    }
+    /// <summary>Asks the game's roster for a survivor change: a bed, a base (kiln.survivors). The old API performs it at once, as before; the Gate counts each call per mod.</summary>
+    public static global::Kiln.GateAction SurvivorRequest(global::Kiln.GateKey key, string request)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.SetJson("request", request);
+        return global::Kiln.GateActions.Of(Name, key, "survivorRequest", a);
+    }
+    /// <summary>Takes a control lease of its body (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.</summary>
+    public static global::Kiln.GateAction AcquireControl(global::Kiln.GateKey key, string? request = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        if (request != null) a.SetJson("request", request);
+        return global::Kiln.GateActions.Of(Name, key, "acquireControl", a);
+    }
+    /// <summary>Gives a control lease of its body back (kiln.creature_control). The old API performs it at once, as before; the Gate counts each call per mod.</summary>
+    public static global::Kiln.GateAction ReleaseControl(global::Kiln.GateKey key)
+    {
+        var a = new global::Kiln.GateArgs();
+        return global::Kiln.GateActions.Of(Name, key, "releaseControl", a);
+    }
 }
