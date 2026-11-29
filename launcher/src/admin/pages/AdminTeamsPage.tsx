@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useAdminCall, useAdminQuery } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
 import { NeedsOp, playerName, steamIdError, usePlayers, withAdmin } from "../common";
+import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Badge, Banner, Button, Card, EmptyState, Field, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
 import { LIMITS, PVP_MODES, nameOf, teamProblem, type PvpMode, type PvpState, type Problem, type Team, type TeamInput } from "../api/protect-admin";
@@ -28,19 +29,23 @@ function TeamsPage() {
   const teams = useAdminQuery<Team[]>("teams_list", {}, { refetchInterval: 8000 });
   const pvp = useAdminQuery<PvpState>("pvp_get", {}, { refetchInterval: 4000 });
   const [editing, setEditing] = useState<Team | "new" | null>(null);
+  // a moderator's session lists teams_list and pvp_get only: the page is then read-only (Kilnwarden's KapPolicy)
+  const canSet = useHostOp("teams_set");
+  const canPvp = useHostOp("pvp_set");
   const list = teams.data ?? [];
   return (
     <Page>
       <PageHeader title={t("admin.teams.title")} sub={t("admin.teams.sub", { n: list.length, max: LIMITS.teams })} />
       <OfflineNote />
-      <NeedsOp ops={["teams_list", "teams_set", "pvp_get", "pvp_set"]} what={t("admin.teams.title")}>
+      <NeedsOp ops={["teams_list", "pvp_get"]} what={t("admin.teams.title")}>
+        {!canSet && !canPvp ? <p className="k-hint">{t("kwDeck.readOnly")}</p> : null}
         <div className="ka-split">
           <div className="k-stack" style={{ gap: 22, minWidth: 0 }}>
             <TeamList teams={list} error={teams.error?.message} onEdit={setEditing} />
             <PvpPlayersCard state={pvp.data} teams={list} />
           </div>
           <div className="k-stack" style={{ gap: 22, minWidth: 0 }}>
-            {editing ? <TeamForm key={editing === "new" ? "new" : editing.id} team={editing === "new" ? null : editing} teams={list} onDone={() => setEditing(null)} /> : null}
+            {editing && canSet ? <TeamForm key={editing === "new" ? "new" : editing.id} team={editing === "new" ? null : editing} teams={list} onDone={() => setEditing(null)} /> : null}
             <PvpCard state={pvp.data} />
             <CommandsCard />
           </div>
@@ -52,9 +57,11 @@ function TeamsPage() {
 
 function TeamList({ teams, error, onEdit }: { teams: Team[]; error?: string; onEdit: (t: Team | "new") => void }) {
   const t = useT();
+  const canSet = useHostOp("teams_set");
+  const canRemove = useHostOp("teams_remove");
   const remove = useAdminCall<Team[]>("teams_remove", { invalidates: ["teams_list", "pvp_get", "bases_list"], onSuccess: () => toastOk(t("admin.teams.removed")), onError: (e) => toastError(e) });
   return (
-    <Card title={t("admin.teams.listTitle")} sub={t("admin.teams.listSub")} actions={<Button size="s" disabled={teams.length >= LIMITS.teams} onClick={() => onEdit("new")}>{t("admin.teams.add")}</Button>}>
+    <Card title={t("admin.teams.listTitle")} sub={t("admin.teams.listSub")} actions={canSet ? <Button size="s" disabled={teams.length >= LIMITS.teams} onClick={() => onEdit("new")}>{t("admin.teams.add")}</Button> : null}>
       {error ? <div className="k-error-text">{error}</div> : null}
       <Table aria-label={t("admin.teams.listTitle")} rows={teams} rowKey={(x) => x.id} maxHeight={480}
         empty={<EmptyState title={t("admin.teams.noneTitle")} hint={t("admin.teams.noneHint")} />}
@@ -63,16 +70,16 @@ function TeamList({ teams, error, onEdit }: { teams: Team[]; error?: string; onE
           { key: "m", header: t("admin.teams.members"), render: (x) => <span style={{ fontSize: 15 }}>{x.members.map((m) => nameOf(m, [x]) + (x.leaders.includes(m) ? " ★" : "")).join(", ") || <span className="k-muted">{t("admin.teams.nobody")}</span>}</span> },
           { key: "o", header: t("admin.teams.online"), width: "80px", align: "right", render: (x) => `${x.online?.length ?? 0} / ${x.members.length}` },
           { key: "f", header: t("admin.teams.friendlyFire"), width: "110px", render: (x) => (x.friendlyFire ? <Badge tone="warn">{t("admin.teams.on")}</Badge> : <Badge>{t("admin.teams.off")}</Badge>) },
-          {
-            key: "x", header: "", width: "150px", render: (x) => (
+          ...(canSet || canRemove ? [{
+            key: "x", header: "", width: "150px", render: (x: Team) => (
               <span className="ka-inline" style={{ gap: 4 }}>
-                <Button size="s" variant="ghost" onClick={() => onEdit(x)}>{t("admin.teams.edit")}</Button>
-                <Button size="s" variant="ghost" onClick={async () => {
+                {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(x)}>{t("admin.teams.edit")}</Button> : null}
+                {canRemove ? <Button size="s" variant="ghost" onClick={async () => {
                   if (await confirm({ title: t("admin.teams.removeTitle", { name: x.name }), body: <p>{t("admin.teams.removeBody")}</p>, ok: t("common.remove"), danger: true })) remove.mutate({ id: x.id });
-                }}>{t("common.remove")}</Button>
+                }}>{t("common.remove")}</Button> : null}
               </span>
             ),
-          },
+          }] : []),
         ]} />
     </Card>
   );
@@ -141,6 +148,7 @@ function TeamForm({ team, teams, onDone }: { team: Team | null; teams: Team[]; o
 
 function PvpCard({ state }: { state: PvpState | undefined }) {
   const t = useT();
+  const canSet = useHostOp("pvp_set");
   const set = useAdminCall<PvpState>("pvp_set", { invalidates: ["pvp_get"], onSuccess: (r) => toastOk(t("admin.teams.pvpSaved", { mode: modeLabel(r.mode) })), onError: (e) => toastError(e) });
   if (!state) return null;
   return (
@@ -148,13 +156,13 @@ function PvpCard({ state }: { state: PvpState | undefined }) {
       <div className="k-stack">
         {!state.available ? <Banner tone="warn" title={t("admin.teams.pvpUnavailable")}>{state.reason ?? ""}</Banner> : state.reason ? <Banner tone="warn" title={t("admin.teams.pvpProblem")}>{state.reason}</Banner> : null}
         <Field label={t("admin.teams.mode.label")} hint={t(`admin.teams.modeHint.${state.mode}`)}>
-          <Select aria-label={t("admin.teams.mode.label")} value={state.mode} onChange={async (v) => {
+          <Select aria-label={t("admin.teams.mode.label")} value={state.mode} disabled={!canSet} onChange={async (v) => {
             const mode = v as PvpMode;
             if (mode !== "off" && !(await confirm({ title: t("admin.teams.pvpOnTitle", { mode: modeLabel(mode) }), body: <p>{t("admin.teams.pvpOnBody")}</p>, ok: t("admin.teams.turnOn") }))) return;
             set.mutate({ mode });
           }} options={PVP_MODES.map((m) => ({ value: m, label: modeLabel(m) }))} />
         </Field>
-        <Toggle label={t("admin.teams.playersMayCreate")} checked={state.playersMayCreateTeams} onChange={(playersMayCreateTeams) => set.mutate({ playersMayCreateTeams })} />
+        <Toggle label={t("admin.teams.playersMayCreate")} checked={state.playersMayCreateTeams} disabled={!canSet} onChange={(playersMayCreateTeams) => set.mutate({ playersMayCreateTeams })} />
         <p className="k-hint">{t("admin.teams.pvpHint")}</p>
         {state.status ? <p className="k-hint">{t("admin.teams.pvpStatus", { pairs: state.hostilePairs, hits: state.status.hitsMade })}</p> : null}
       </div>

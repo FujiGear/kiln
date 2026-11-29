@@ -235,6 +235,13 @@ The gate is `src/admin/catalog.ts`; nothing else decides it.
   whatever the server serves). A page asks one of these before it shows or calls anything of the deck-out;
   `unit-tests/admin-kilnwarden-only.test.ts` scans the sources so that no file names such an op past the gate, and
   `tests/admin-kilnwarden-only.spec.ts` opens the same server in both hosts.
+- **What a role may do.** Kilnwarden's session lists only the ops the user's role may call (its KapPolicy: the lists are a
+  moderator's, the changes an admin's). A deck-out page or panel shows itself on its list ops (`NeedsOp` never names a
+  change) and shows a change's controls (add, edit, remove, a switch, a launch) only where `useHostOp(<that op>)`, so a
+  moderator gets the page read-only, with one line saying so, instead of "needs a newer Kiln.Admin". The Items page's
+  Edits and Progression tabs and the Players page's Powers panel are there where the session lists their view op. The
+  test above checks both rules on every deck-out page. The tally's Reset is the exception: it is the read op with
+  `reset`, so the button is there and Kilnwarden refuses it, naming its permission, for a role without it.
 - **Not in this list.** The kw-altars work of 0.2.0-dev.31.32 (the map's Flame Altars, zones placed by a click on the map)
   is a separate request and stays in the launcher too.
 

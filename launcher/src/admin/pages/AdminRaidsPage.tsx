@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useAdminCall, useAdminQuery, useHasOp } from "../../api/admin";
 import { useT } from "../../i18n";
 import { NeedsOp, withAdmin } from "../common";
+import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Badge, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, dur, toastError, toastOk, useNow } from "../ui";
 import { LIMITS, groupProblem, raidProblem, useAdminTopic, type Group, type GroupLine, type Raid, type RaidInput, type RaidRun, type RaidsList, type RaidsTopic } from "../api/creatures-admin";
@@ -21,11 +22,16 @@ function RaidsPage() {
   const active = live?.active ?? raids.data?.active ?? [];
   const [editGroup, setEditGroup] = useState<Group | "new" | null>(null);
   const [editRaid, setEditRaid] = useState<Raid | "new" | null>(null);
+  // a moderator's session lists groups_list and raids_list only: the page is then read-only (Kilnwarden's KapPolicy)
+  const canRaid = useHostOp("raids_set");
+  const canGroup = useHostOp("groups_set");
+  const canLaunch = useHostOp("raid_launch");
   return (
     <Page>
       <PageHeader title={t("admin.raids.title")} sub={t("admin.raids.sub", { groups: groups.data?.length ?? 0, raids: raids.data?.raids.length ?? 0, running: active.length })} />
       <OfflineNote />
-      <NeedsOp ops={["groups_list", "groups_set", "raids_list", "raids_set", "raid_launch", "raid_stop"]} what={t("admin.raids.what_")}>
+      <NeedsOp ops={["groups_list", "raids_list"]} what={t("admin.raids.what_")}>
+        {!canRaid && !canGroup && !canLaunch ? <p className="k-hint">{t("kwDeck.readOnly")}</p> : null}
         <div className="ka-split">
           <div className="k-stack" style={{ gap: 22, minWidth: 0 }}>
             <ActiveCard active={active} recent={raids.data?.recent ?? []} />
@@ -33,8 +39,8 @@ function RaidsPage() {
             <GroupList groups={groups.data ?? []} onEdit={setEditGroup} />
           </div>
           <div className="k-stack" style={{ gap: 22, minWidth: 0 }}>
-            {editRaid ? <RaidForm key={editRaid === "new" ? "new" : editRaid.id} raid={editRaid === "new" ? null : editRaid} groups={groups.data ?? []} onDone={() => setEditRaid(null)} /> : null}
-            {editGroup ? <GroupForm key={editGroup === "new" ? "new" : editGroup.name} group={editGroup === "new" ? null : editGroup} onDone={() => setEditGroup(null)} /> : null}
+            {editRaid && canRaid ? <RaidForm key={editRaid === "new" ? "new" : editRaid.id} raid={editRaid === "new" ? null : editRaid} groups={groups.data ?? []} onDone={() => setEditRaid(null)} /> : null}
+            {editGroup && canGroup ? <GroupForm key={editGroup === "new" ? "new" : editGroup.name} group={editGroup === "new" ? null : editGroup} onDone={() => setEditGroup(null)} /> : null}
             <p className="k-hint">{t("admin.raids.footHint", { minutes: LIMITS.raidMinutes })}</p>
           </div>
         </div>
@@ -76,11 +82,12 @@ function phaseBadge(r: RaidRun, t: ReturnType<typeof useT>) {
 function ActiveCard({ active, recent }: { active: RaidRun[]; recent: RaidRun[] }) {
   const t = useT();
   const now = useNow(1000);
+  const canStop = useHostOp("raid_stop");
   const stop = useAdminCall<RaidsList>("raid_stop", { invalidates: ["raids_list"], onSuccess: () => toastOk(t("admin.raids.stopped")), onError: (e) => toastError(e) });
   const rows = [...active, ...recent.slice(0, 5)];
   return (
     <Card title={t("admin.raids.activeTitle")} sub={t("admin.raids.activeSub", { n: active.length })}
-      actions={active.length ? <Button size="s" variant="ghost" onClick={async () => {
+      actions={active.length && canStop ? <Button size="s" variant="ghost" onClick={async () => {
         if (await confirm({ title: t("admin.raids.stopAllTitle"), body: <p>{t("admin.raids.stopBody")}</p>, ok: t("admin.raids.stop") })) stop.mutate({});
       }}>{t("admin.raids.stopAll")}</Button> : null}>
       <Table aria-label={t("admin.raids.activeTitle")} rows={rows} rowKey={(r) => r.run} maxHeight={300}
@@ -94,7 +101,7 @@ function ActiveCard({ active, recent }: { active: RaidRun[]; recent: RaidRun[] }
               r.phase === "over" ? "-" : r.phase === "warning" ? t("admin.spawners.inDur", { dur: dur((r.startsAt - now) / 1000) }) : t("admin.raids.endsIn", { dur: dur((r.endsAt - now) / 1000) }),
           },
           { key: "e", header: "", width: "100px", render: (r) => (r.error ? <Badge tone="err">{r.error}</Badge> : null) },
-          { key: "x", header: "", width: "80px", render: (r) => (r.phase !== "over" ? <Button size="s" variant="ghost" onClick={() => stop.mutate({ id: r.run })}>{t("admin.raids.stop")}</Button> : null) },
+          ...(canStop ? [{ key: "x", header: "", width: "80px", render: (r: RaidRun) => (r.phase !== "over" ? <Button size="s" variant="ghost" onClick={() => stop.mutate({ id: r.run })}>{t("admin.raids.stop")}</Button> : null) }] : []),
         ]} />
     </Card>
   );
@@ -103,10 +110,13 @@ function ActiveCard({ active, recent }: { active: RaidRun[]; recent: RaidRun[] }
 function RaidList({ raids, groups, onEdit }: { raids: Raid[]; groups: Group[]; onEdit: (r: Raid | "new") => void }) {
   const t = useT();
   const now = useNow(5000);
+  const canSet = useHostOp("raids_set");
+  const canRemove = useHostOp("raids_remove");
+  const canLaunch = useHostOp("raid_launch");
   const launch = useAdminCall<RaidRun>("raid_launch", { invalidates: ["raids_list"], onSuccess: (r) => toastOk(t("admin.raids.launched", { name: r.name, n: r.total })), onError: (e) => toastError(e) });
   const remove = useAdminCall<RaidsList>("raids_remove", { invalidates: ["raids_list", "groups_list", "places_list"], onError: (e) => toastError(e) });
   return (
-    <Card title={t("admin.raids.raidsTitle")} sub={t("admin.raids.raidsSub")} actions={<Button size="s" disabled={!groups.length || raids.length >= LIMITS.raids} onClick={() => onEdit("new")}>{t("admin.raids.addRaid")}</Button>}>
+    <Card title={t("admin.raids.raidsTitle")} sub={t("admin.raids.raidsSub")} actions={canSet ? <Button size="s" disabled={!groups.length || raids.length >= LIMITS.raids} onClick={() => onEdit("new")}>{t("admin.raids.addRaid")}</Button> : null}>
       <Table aria-label={t("admin.raids.raidsTitle")} rows={raids} rowKey={(r) => r.id} maxHeight={360}
         empty={<EmptyState title={t("admin.raids.noRaids")} hint={groups.length ? t("admin.raids.noRaidsHint") : t("admin.raids.groupsFirst")} />}
         columns={[
@@ -118,19 +128,19 @@ function RaidList({ raids, groups, onEdit }: { raids: Raid[]; groups: Group[]; o
                   : r.waiting ? <Badge tone="info">{t("admin.raids.waiting")}</Badge>
                     : <span>{t("admin.raids.everyN", { dur: dur(r.everyMinutes * 60) })} · {r.nextAt ? t("admin.spawners.inDur", { dur: dur((r.nextAt - now) / 1000) }) : "-"}</span>,
           },
-          {
-            key: "x", header: "", width: "230px", render: (r) => (
+          ...(canLaunch || canSet || canRemove ? [{
+            key: "x", header: "", width: "230px", render: (r: Raid) => (
               <span className="ka-inline" style={{ gap: 4 }}>
-                <Button size="s" disabled={!!r.running} loading={launch.isPending} onClick={async () => {
+                {canLaunch ? <Button size="s" disabled={!!r.running} loading={launch.isPending} onClick={async () => {
                   if (await confirm({ title: t("admin.raids.launchTitle", { name: r.name }), body: <p>{t("admin.raids.launchBody", { warn: r.warnSeconds })}</p>, ok: t("admin.raids.launch") })) launch.mutate({ id: r.id });
-                }}>{t("admin.raids.launch")}</Button>
-                <Button size="s" variant="ghost" onClick={() => onEdit(r)}>{t("admin.spawners.edit")}</Button>
-                <Button size="s" variant="ghost" onClick={async () => {
+                }}>{t("admin.raids.launch")}</Button> : null}
+                {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(r)}>{t("admin.spawners.edit")}</Button> : null}
+                {canRemove ? <Button size="s" variant="ghost" onClick={async () => {
                   if (await confirm({ title: t("admin.raids.removeRaidTitle", { name: r.name }), body: <p>{t("admin.raids.removeRaidBody")}</p>, ok: t("common.remove") })) remove.mutate({ id: r.id });
-                }}>{t("common.remove")}</Button>
+                }}>{t("common.remove")}</Button> : null}
               </span>
             ),
-          },
+          }] : []),
         ]} />
     </Card>
   );
@@ -178,6 +188,9 @@ function RaidForm({ raid, groups, onDone }: { raid: Raid | null; groups: Group[]
 
 function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "new") => void }) {
   const t = useT();
+  const canSet = useHostOp("groups_set");
+  const canRemove = useHostOp("groups_remove");
+  const canLaunch = useHostOp("raid_launch");
   const remove = useAdminCall<Group[]>("groups_remove", { invalidates: ["groups_list"], onError: (e) => toastError(e) });
   const launch = useAdminCall<RaidRun>("raid_launch", { invalidates: ["raids_list"], onSuccess: (r) => toastOk(t("admin.raids.launched", { name: r.name, n: r.total })), onError: (e) => toastError(e) });
   const [target, setTarget] = useState<{ zone: string | null; place: string | null }>({ zone: null, place: null });
@@ -186,24 +199,24 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
     launch.mutate({ group: g.name, ...(target.zone ? { zone: target.zone } : { place: target.place! }) });
   };
   return (
-    <Card title={t("admin.raids.groupsTitle")} sub={t("admin.raids.groupsSub", { n: groups.length, max: LIMITS.groups })} actions={<Button size="s" disabled={groups.length >= LIMITS.groups} onClick={() => onEdit("new")}>{t("admin.raids.addGroup")}</Button>}>
+    <Card title={t("admin.raids.groupsTitle")} sub={t("admin.raids.groupsSub", { n: groups.length, max: LIMITS.groups })} actions={canSet ? <Button size="s" disabled={groups.length >= LIMITS.groups} onClick={() => onEdit("new")}>{t("admin.raids.addGroup")}</Button> : null}>
       <div className="k-stack">
-        {groups.length ? <div className="ka-inline"><span className="k-hint">{t("admin.raids.launchAt")}</span><TargetSelect {...target} onChange={setTarget} /></div> : null}
+        {groups.length && canLaunch ? <div className="ka-inline"><span className="k-hint">{t("admin.raids.launchAt")}</span><TargetSelect {...target} onChange={setTarget} /></div> : null}
         <Table aria-label={t("admin.raids.groupsTitle")} rows={groups} rowKey={(g) => g.name} maxHeight={320}
           empty={<EmptyState title={t("admin.raids.noGroups")} hint={t("admin.raids.noGroupsHint")} />}
           columns={[
             { key: "n", header: t("admin.raids.name"), render: (g) => <b>{g.name}</b>, sort: (a, b) => a.name.localeCompare(b.name) },
             { key: "l", header: t("admin.raids.lines"), render: (g) => <span className="k-hint">{g.lines.map((l) => `${l.count}× ${l.what}${l.level ? ` L${l.level}` : ""}`).join(", ")}</span> },
             { key: "s", header: t("admin.spawners.count"), width: "70px", align: "right", render: (g) => g.size ?? 0 },
-            {
-              key: "x", header: "", width: "230px", render: (g) => (
+            ...(canLaunch || canSet || canRemove ? [{
+              key: "x", header: "", width: "230px", render: (g: Group) => (
                 <span className="ka-inline" style={{ gap: 4 }}>
-                  <Button size="s" loading={launch.isPending} onClick={() => now(g)}>{t("admin.raids.launchNow")}</Button>
-                  <Button size="s" variant="ghost" onClick={() => onEdit(g)}>{t("admin.spawners.edit")}</Button>
-                  <Button size="s" variant="ghost" onClick={() => remove.mutate({ name: g.name })}>{t("common.remove")}</Button>
+                  {canLaunch ? <Button size="s" loading={launch.isPending} onClick={() => now(g)}>{t("admin.raids.launchNow")}</Button> : null}
+                  {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(g)}>{t("admin.spawners.edit")}</Button> : null}
+                  {canRemove ? <Button size="s" variant="ghost" onClick={() => remove.mutate({ name: g.name })}>{t("common.remove")}</Button> : null}
                 </span>
               ),
-            },
+            }] : []),
           ]} />
       </div>
     </Card>

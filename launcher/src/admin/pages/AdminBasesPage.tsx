@@ -3,9 +3,10 @@
 // doors, any prop) and chest labels. Kiln.Admin's bases_*, objects_* and chest_label ops. A base is protected only when
 // an admin turns it on here (owner 2026-11-29).
 import { useState } from "react";
-import { useAdminCall, useAdminQuery, useHasOp } from "../../api/admin";
+import { useAdminCall, useAdminQuery } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
 import { NeedsOp, playerName, steamIdError, usePlayers, withAdmin } from "../common";
+import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
 import {
@@ -46,7 +47,10 @@ function BasesPage() {
   const t = useT();
   const bases = useAdminQuery<Base[]>("bases_list", {}, { refetchInterval: 10_000 });
   const teams = useAdminQuery<Team[]>("teams_list", {}, { staleTime: 10_000 });
-  const objects = useAdminQuery<LockedObject[]>("objects_list", {}, { refetchInterval: 10_000, enabled: useHasOp("objects_list") });
+  const objects = useAdminQuery<LockedObject[]>("objects_list", {}, { refetchInterval: 10_000, enabled: useHostOp("objects_list") });
+  // a moderator's session lists bases_list and objects_list only: the page is then read-only (Kilnwarden's KapPolicy)
+  const canSet = useHostOp("bases_set");
+  const canLock = useHostOp("objects_protect");
   const [editing, setEditing] = useState<Base | null>(null);
   const [locking, setLocking] = useState<LockedObject | "new" | null>(null);
   const list = bases.data ?? [];
@@ -55,15 +59,16 @@ function BasesPage() {
     <Page>
       <PageHeader title={t("admin.bases.title")} sub={t("admin.bases.sub", { n: list.filter((b) => b.present).length, on: list.filter((b) => b.protect.on).length })} />
       <OfflineNote />
-      <NeedsOp ops={["bases_list", "bases_set"]} what={t("admin.bases.title")}>
+      <NeedsOp ops={["bases_list"]} what={t("admin.bases.title")}>
+        {!canSet && !canLock ? <p className="k-hint">{t("kwDeck.readOnly")}</p> : null}
         <div className="ka-split">
           <div className="k-stack" style={{ gap: 22, minWidth: 0 }}>
             <BaseList bases={list} teams={tl} error={bases.error?.message} onEdit={setEditing} />
             {objects.data ? <ObjectList objects={objects.data} teams={tl} onEdit={setLocking} /> : null}
           </div>
           <div className="k-stack" style={{ gap: 22, minWidth: 0 }}>
-            {editing ? <BaseForm key={editing.key} base={editing} teams={tl} onDone={() => setEditing(null)} /> : null}
-            {locking ? <LockObjectCard key={locking === "new" ? "new" : locking.id} lock={locking === "new" ? null : locking} teams={tl} onDone={() => setLocking(null)} /> : null}
+            {editing && canSet ? <BaseForm key={editing.key} base={editing} teams={tl} onDone={() => setEditing(null)} /> : null}
+            {locking && canLock ? <LockObjectCard key={locking === "new" ? "new" : locking.id} lock={locking === "new" ? null : locking} teams={tl} onDone={() => setLocking(null)} /> : null}
             <ChestLabelCard />
             <p className="k-hint">{t("admin.bases.footHint")}</p>
           </div>
@@ -76,6 +81,7 @@ function BasesPage() {
 function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[]; error?: string; onEdit: (b: Base) => void }) {
   const t = useT();
   const names = useNames();
+  const canSet = useHostOp("bases_set");
   return (
     <Card title={t("admin.bases.listTitle")} sub={t("admin.bases.listSub")}>
       {error ? <div className="k-error-text">{error}</div> : null}
@@ -87,7 +93,7 @@ function BaseList({ bases, teams, error, onEdit }: { bases: Base[]; teams: Team[
           { key: "o", header: t("admin.bases.owner"), render: (b) => ownerText(b.team, b.players, teams, names) },
           { key: "f", header: t("admin.bases.founder"), width: "130px", render: (b) => (b.founder ? nameOf(b.founder, teams, names) : <span className="k-muted">{t("admin.bases.unknown")}</span>) },
           { key: "p", header: t("admin.bases.protection"), width: "120px", render: (b) => (b.protect.on ? <Badge tone={b.zone?.active === false ? "warn" : "ok"}>{t("admin.bases.protected")}</Badge> : <Badge>{t("admin.bases.open")}</Badge>) },
-          { key: "x", header: "", width: "80px", render: (b) => <Button size="s" variant="ghost" onClick={() => onEdit(b)}>{t("admin.bases.edit")}</Button> },
+          ...(canSet ? [{ key: "x", header: "", width: "80px", render: (b: Base) => <Button size="s" variant="ghost" onClick={() => onEdit(b)}>{t("admin.bases.edit")}</Button> }] : []),
         ]} />
     </Card>
   );
@@ -161,9 +167,11 @@ function BaseForm({ base, teams, onDone }: { base: Base; teams: Team[]; onDone: 
 function ObjectList({ objects, teams, onEdit }: { objects: LockedObject[]; teams: Team[]; onEdit: (o: LockedObject | "new") => void }) {
   const t = useT();
   const names = useNames();
+  const canLock = useHostOp("objects_protect");
+  const canUnlock = useHostOp("objects_remove");
   const remove = useAdminCall<LockedObject[]>("objects_remove", { invalidates: ["objects_list"], onSuccess: () => toastOk(t("admin.bases.unlocked")), onError: (e) => toastError(e) });
   return (
-    <Card title={t("admin.bases.locksTitle")} sub={t("admin.bases.locksSub", { n: objects.length, max: LIMITS.objects })} actions={<Button size="s" disabled={objects.length >= LIMITS.objects} onClick={() => onEdit("new")}>{t("admin.bases.lockNew")}</Button>}>
+    <Card title={t("admin.bases.locksTitle")} sub={t("admin.bases.locksSub", { n: objects.length, max: LIMITS.objects })} actions={canLock ? <Button size="s" disabled={objects.length >= LIMITS.objects} onClick={() => onEdit("new")}>{t("admin.bases.lockNew")}</Button> : null}>
       <Table aria-label={t("admin.bases.locksTitle")} rows={objects} rowKey={(o) => o.id} maxHeight={420}
         empty={<EmptyState title={t("admin.bases.noLocks")} hint={t("admin.bases.noLocksHint")} />}
         columns={[
@@ -172,16 +180,16 @@ function ObjectList({ objects, teams, onEdit }: { objects: LockedObject[]; teams
           { key: "o", header: t("admin.bases.owner"), render: (o) => ownerText(o.team, o.players, teams, names) },
           { key: "d", header: t("admin.bases.refuses"), render: (o) => <span className="k-muted" style={{ fontSize: 15 }}>{o.deny.map(denyLabel).join(", ")}{o.slots ? ` (${t("admin.bases.slotsShort", { list: slotsText(o.slots) })})` : ""}</span> },
           { key: "s", header: t("admin.bases.state"), width: "130px", render: (o) => (o.entity != null ? <Badge tone="ok">{t("admin.bases.locked")}</Badge> : <Badge tone="warn" title={o.missingSince ? fmtAgo(o.missingSince) : undefined}>{t("admin.bases.missing")}</Badge>) },
-          {
-            key: "x", header: "", width: "150px", render: (o) => (
+          ...(canLock || canUnlock ? [{
+            key: "x", header: "", width: "150px", render: (o: LockedObject) => (
               <span className="ka-inline" style={{ gap: 4 }}>
-                <Button size="s" variant="ghost" onClick={() => onEdit(o)}>{t("admin.bases.edit")}</Button>
-                <Button size="s" variant="ghost" onClick={async () => {
+                {canLock ? <Button size="s" variant="ghost" onClick={() => onEdit(o)}>{t("admin.bases.edit")}</Button> : null}
+                {canUnlock ? <Button size="s" variant="ghost" onClick={async () => {
                   if (await confirm({ title: t("admin.bases.unlockTitle", { name: o.label || o.templateName || o.id }), body: <p>{t("admin.bases.unlockBody")}</p>, ok: t("admin.bases.unlock") })) remove.mutate({ id: o.id });
-                }}>{t("admin.bases.unlock")}</Button>
+                }}>{t("admin.bases.unlock")}</Button> : null}
               </span>
             ),
-          },
+          }] : []),
         ]} />
     </Card>
   );
@@ -200,7 +208,9 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
   const [slots, setSlots] = useState(slotsText(lock?.slots));
   const [label, setLabel] = useState(lock?.label ?? "");
   const [admins, setAdmins] = useState(lock?.allowAdmins ?? true);
+  const can = useHostOp("objects_protect");
   const save = useAdminCall<LockedObject[]>("objects_protect", { invalidates: ["objects_list"], onSuccess: () => { toastOk(t("admin.bases.lockSaved")); onDone?.(); }, onError: (e) => toastError(e) });
+  if (!can) return null;
   const submit = () => {
     const sl = parseSlots(slots);
     if (sl === undefined) return toastError({ message: problemText({ field: "slots" }) });
@@ -255,7 +265,7 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
 /** Rename a chest through the game's own rename (shown in the game's Rename screen; "" clears). */
 export function ChestLabelCard({ entity }: { entity?: number }) {
   const t = useT();
-  const has = useHasOp("chest_label");
+  const has = useHostOp("chest_label");
   const [ent, setEnt] = useState<number | null>(entity ?? null);
   const [label, setLabel] = useState("");
   const save = useAdminCall<{ entity: number; label: string }>("chest_label", { invalidates: ["world_chests", "bases_list"], onSuccess: (r) => toastOk(r.label ? t("admin.bases.labelled", { label: r.label }) : t("admin.bases.labelCleared")), onError: (e) => toastError(e) });

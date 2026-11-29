@@ -7,7 +7,7 @@ import { adminHost, useAdminCall, useAdminQuery, useAdminState, useHasOp, type A
 import { rich, useT } from "../../i18n";
 import { CoordInputs, ItemPicker, NeedsOp, coordText, parseCoords, playerName, rarityLabel, useServerId, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
-import { hostHasFeature } from "../catalog";
+import { hostHasFeature, useHostOp } from "../catalog";
 import { knownPlayers, saveWaypoint, useHistory } from "../history";
 import { activityOf, seenRows } from "../sessions";
 import type { GiveResult, HealthResult, InventoryResult, ItemHit, PermissionsModel } from "../types";
@@ -92,6 +92,7 @@ function PlayerForm({ p, players, session }: { p: AdminPlayer; players: AdminPla
   const god = useAdminCall<{ god: boolean }>("god");
   const kill = useAdminCall<{ killed: boolean; state: string }>("kill");
   const hasCombat = useHasOp("heal");
+  const hasPowers = useHostOp("powers_get");  // the Powers panel where the session lists it (a viewer's does not)
   const [inv, setInv] = useState(false);
   const askKill = async () => {
     if (!(await confirm({ title: t("admin.players.killTitle", { name }), body: <p>{t("admin.players.killBody", { name })}</p>, typed: name, ok: t("admin.players.kill") }))) return;
@@ -117,7 +118,7 @@ function PlayerForm({ p, players, session }: { p: AdminPlayer; players: AdminPla
           : rich("admin.players.where", { pos, rights })}</div>
       </div>
       {session ? <SessionPanel p={p} perms={session.perms} activity={session.activity} /> : null}
-      {session && hostHasFeature("powers") ? <div className="ka-tool"><PowersPanel entity={p.entity} name={name} /></div> : null}
+      {session && hostHasFeature("powers") && hasPowers ? <div className="ka-tool"><PowersPanel entity={p.entity} name={name} /></div> : null}
       <TeleportRow p={p} players={players} />
       <GiveRow p={p} />
       <div className="ka-tool">

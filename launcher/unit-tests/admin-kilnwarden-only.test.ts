@@ -72,6 +72,8 @@ const MAY_NAME: Record<string, string> = {
   "admin/pages/AdminBasesPage.tsx": "a Kilnwarden-only page: routed only where pageListed(\"bases\")",
   "admin/map/MapView.tsx": "the map's places, base overlay and team dots: each asks useHostOp / hostHasFeature first",
   "admin/pages/AdminZonesPage.tsx": "its new fields come only from useProtectFeatures (the host's setProtectFeaturesShown)",
+  "admin/pages/AdminPlayersPage.tsx": "useHostOp(\"powers_get\") with hostHasFeature(\"powers\") mounts the Powers panel",
+  "admin/pages/AdminItemsPage.tsx": "useHostOp(\"item_edits_list\") / (\"progression_rules_get\") with hostHasFeature decide the Edits and Progression tabs",
   "admin/pages/players/PowersPanel.tsx": "mounted by the Players page only for hostHasFeature(\"powers\")",
   "admin/pages/items/ItemEditsPanel.tsx": "mounted by the Items page only for hostHasFeature(\"itemEdits\")",
   "admin/pages/items/ProgressionRulesPanel.tsx": "mounted by the Items page only for hostHasFeature(\"progression\")",
@@ -114,7 +116,7 @@ describe("no page reaches a Kilnwarden-only op around the gate", () => {
     const items = source("admin/pages/AdminItemsPage.tsx");
     expect(items).toContain('hostHasFeature("itemEdits")');
     expect(items).toContain('hostHasFeature("progression")');
-    // and the pages that name no op themselves call no panel of the lane without it
+    // and they call no panel of the lane without it (each tab also needs its view op in the session: useHostOp)
     expect(items).toMatch(/view === "edits" && edits/);
     expect(items).toMatch(/view === "progression" && progression/);
   });
@@ -123,6 +125,38 @@ describe("no page reaches a Kilnwarden-only op around the gate", () => {
     expect(source("admin/pages/AdminZonesPage.tsx")).toContain("useProtectFeatures()");
     expect(source("admin/api/protect-admin.ts")).toContain("let featuresShown = false;");
     expect(source("admin/api/protect-admin.ts")).toMatch(/return featuresShown && has;/);
+  });
+
+  // A moderator's session lists the deck-out's lists and none of its changes (Kilnwarden's KapPolicy: views Moderator, writes
+  // Admin; ready.ops is what the gate allows). The pages must then show what they list, read-only: a page that waits for a
+  // write op tells a moderator "needs a newer Kiln.Admin" instead (lane B6's review).
+  const VIEWS = new Set(["server_stats", "combat_tally", "places_list", "spawners_list", "groups_list", "raids_list", "teams_list", "pvp_get",
+    "bases_list", "objects_list", "powers_get", "item_edit_fields", "item_edits_list", "progression_rules_get"]);
+  const UI_FILES = Object.keys(MAY_NAME).filter((p) => p.endsWith(".tsx"));
+
+  test("the views and the changes split the gate's whole op list", () => {
+    for (const op of VIEWS) expect(KILNWARDEN_ONLY_OPS).toHaveProperty(op);
+    expect(OPS.filter((op) => !VIEWS.has(op)).length).toBe(OPS.length - VIEWS.size);
+  });
+
+  test("a Kilnwarden-only page waits only for the ops it lists (NeedsOp never names a change)", () => {
+    for (const path of UI_FILES) {
+      for (const m of source(path).matchAll(/<NeedsOp\s+ops=\{?(\[[^\]]*\]|"[^"]*")/g)) {
+        const named = [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]);
+        for (const op of named.filter((o) => o in KILNWARDEN_ONLY_OPS)) expect(`${path}: ${op}`).toBe(`${path}: ${VIEWS.has(op) ? op : "a list op, not " + op}`);
+      }
+    }
+  });
+
+  test("every change a page or panel can send, it asks the session for first (useHostOp): without it the control is not there", () => {
+    for (const path of UI_FILES) {
+      const text = source(path);
+      for (const m of text.matchAll(/useAdminCall(?:<[^"]*?>)?\(\s*"([a-z_]+)"/g)) {
+        const op = m[1];
+        if (!(op in KILNWARDEN_ONLY_OPS) || VIEWS.has(op)) continue;
+        expect(`${path}: ${text.includes(`useHostOp("${op}")`) ? "asks" : "does not ask"} for ${op}`).toBe(`${path}: asks for ${op}`);
+      }
+    }
   });
 
   test("a Kilnwarden-only page is a page of the package, and the routes mount only the pages the host lists", () => {

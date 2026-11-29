@@ -6,7 +6,7 @@ import { useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer 
 import { useT } from "../../i18n";
 import { CoordInputs, NeedsOp, PlayerSelect, coordText, itemNames, parseCoords, playerName, rarityLabel, useModItemNames, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
-import { hostHasFeature } from "../catalog";
+import { hostHasFeature, useHostOp } from "../catalog";
 import type { GiveResult, ItemHit } from "../types";
 import { Button, Card, Field, NameId, NumberInput, Page, Segmented, Select, SplitPage, Table, WellInput, toastError, toastOk, useDebounced } from "../ui";
 import { ItemEditsPanel } from "./items/ItemEditsPanel";
@@ -26,8 +26,11 @@ function ItemsPage() {
   const rows = useMemo(() => (search.data ?? []).map((r) => ({ ...r, ...itemNames(r, mod) })), [search.data, mod]);
   const sel = rows.find((r) => r.id === selId) ?? rows[0] ?? null;
   // Kilnwarden only (catalog.ts "itemEdits", "progression"): the kept item stat edits and the progression settings (lane B5)
-  const edits = hostHasFeature("itemEdits");
-  const progression = hostHasFeature("progression");
+  // each tab where the session lists its view (a moderator's has both; a viewer's neither)
+  const editsOp = useHostOp("item_edits_list");
+  const progressionOp = useHostOp("progression_rules_get");
+  const edits = hostHasFeature("itemEdits") && editsOp;
+  const progression = hostHasFeature("progression") && progressionOp;
   const [view, setView] = useState<"give" | "edits" | "progression">("give");
   const count = dq.length < 2 ? "" : search.isFetching ? t("admin.items.searching") : rows.length === 50 ? t("admin.items.foundMore", { n: rows.length }) : t("admin.items.found", { n: rows.length });
   return (

@@ -3,6 +3,7 @@
     "name": "English"
   },
   "kwDeck": {
+    "readOnly": "Your role may look at these but not change them.",
     "map": {
       "savePlace": "Save this place",
       "savePlaceHere": "Save place here…",

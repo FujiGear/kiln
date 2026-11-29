@@ -199,7 +199,9 @@ export function MapView({ height }: { height: number }) {
     return hasBases ? baseOverlay(shapes, basesQ.data, teamsQ.data) : shapes;
   }, [altarsQ.data, hasAltars, hasBases, basesQ.data, teamsQ.data]);
   // Kilnwarden only (catalog.ts "creatures"): named places (lane B3's places_list and places_set), saved from a spot's menu
-  const hasPlaces = useHostOp("places_set");
+  // the list where the session lists places_list (a moderator's), the spot menu's "Save place here" where it has places_set
+  const hasPlaces = useHostOp("places_list");
+  const canPlace = useHostOp("places_set");
   const placesQ = useAdminQuery<Place[]>("places_list", {}, { refetchInterval: 20000, enabled: hasPlaces });
   const placeSet = useAdminCall<Place[], { name: string; x: number; y: number; z: number }>("places_set", { invalidates: ["places_list"] });
   const protectOn = hostHasFeature("protect");
@@ -390,7 +392,7 @@ export function MapView({ height }: { height: number }) {
       const spotSub = (y: number | null | undefined) => (y != null ? t("admin.map.spotSubGround", { x: Math.round(pos.x), z: Math.round(pos.z), h: Math.round(y) }) : t("admin.map.posXZ", { x: Math.round(pos.x), z: Math.round(pos.z) }));
       setMenu({ title: t("admin.map.thisSpot"), spot: true, sub: spotSub(pos.y), point, items: [
         { t: t("admin.map.saveWaypointHere"), keep: true, fn: () => waypointForm(pos, "", point) },
-        ...(hasPlaces ? [{ t: t("kwDeck.map.savePlaceHere"), keep: true, fn: () => placeForm(pos, point) }] : []),
+        ...(canPlace ? [{ t: t("kwDeck.map.savePlaceHere"), keep: true, fn: () => placeForm(pos, point) }] : []),
         ...(hasZones ? [{ t: t("admin.map.protectHereMenu"), keep: true, fn: () => zoneForm(pos, point) }] : []),
         ...teleportItems(pos, { kind: "here" }),
         { sep: true, t: "" },

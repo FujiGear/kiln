@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { useAdminCall, useAdminQuery, useHasOp, type AdminPlayer } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, PlayerSelect, usePlayers, withAdmin, type CoordText } from "../common";
+import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
 import { Badge, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, SuggestInput, Table, TextInput, Toggle, confirm, dur, fmtPos, toastError, toastOk, useDebounced, useNow, type Suggestion } from "../ui";
 import {
@@ -129,7 +130,7 @@ export function FactorInputs({ level, health, damage, onChange }: { level: numbe
 }
 
 export function usePlaces() {
-  const has = useHasOp("places_list");
+  const has = useHostOp("places_list");
   return useAdminQuery<Place[]>("places_list", {}, { enabled: has, staleTime: 10_000 });
 }
 
@@ -146,18 +147,22 @@ function SpawnersPage() {
   const rows = withLive(list.data, live);
   const [editing, setEditing] = useState<Spawner | "new" | null>(null);
   const alive = live?.alive ?? rows.reduce((n, s) => n + s.status.alive, 0);
+  // a moderator's session lists spawners_list and places_list only: the page is then read-only (Kilnwarden's KapPolicy)
+  const canSet = useHostOp("spawners_set");
+  const canPlace = useHostOp("places_set");
   return (
     <Page>
       <PageHeader title={t("admin.spawners.title")} sub={list.data ? t("admin.spawners.sub", { n: rows.length, max: LIMITS.spawners, alive, cap: LIMITS.aliveInAll }) : t("admin.spawners.subNone")} />
       <OfflineNote />
-      <NeedsOp ops={["spawners_list", "spawners_set", "places_list"]} what={t("admin.spawners.what_")}>
+      <NeedsOp ops={["spawners_list", "places_list"]} what={t("admin.spawners.what_")}>
+        {!canSet && !canPlace ? <p className="k-hint">{t("kwDeck.readOnly")}</p> : null}
         <div className="ka-split">
           <div className="k-stack" style={{ gap: 22, minWidth: 0 }}>
             <SpawnerList rows={rows} error={list.error?.message} onEdit={setEditing} />
             <PlacesCard players={players} places={places.data ?? []} />
           </div>
           <div className="k-stack" style={{ gap: 22, minWidth: 0 }}>
-            {editing ? <SpawnerForm key={editing === "new" ? "new" : editing.id} spawner={editing === "new" ? null : editing} players={players} places={places.data ?? []} onDone={() => setEditing(null)} /> : null}
+            {editing && canSet ? <SpawnerForm key={editing === "new" ? "new" : editing.id} spawner={editing === "new" ? null : editing} players={players} places={places.data ?? []} onDone={() => setEditing(null)} /> : null}
             <SummonCard players={players} places={places.data ?? []} />
             <p className="k-hint">{t("admin.spawners.footHint")}</p>
           </div>
@@ -170,6 +175,9 @@ function SpawnersPage() {
 function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string; onEdit: (s: Spawner | "new") => void }) {
   const t = useT();
   const now = useNow(1000);
+  const canSet = useHostOp("spawners_set");
+  const canReset = useHostOp("spawners_reset");
+  const canRemove = useHostOp("spawners_remove");
   const set = useAdminCall<Spawner[]>("spawners_set", { invalidates: ["spawners_list"], onError: (e) => toastError(e) });
   const reset = useAdminCall<Spawner[]>("spawners_reset", { invalidates: ["spawners_list"], onSuccess: () => toastOk(t("admin.spawners.resetDone")), onError: (e) => toastError(e) });
   const remove = useAdminCall<Spawner[]>("spawners_remove", { invalidates: ["spawners_list", "places_list"], onSuccess: () => toastOk(t("admin.spawners.removed")), onError: (e) => toastError(e) });
@@ -178,7 +186,7 @@ function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string;
     set.mutate({ ...spec, enabled: on } as unknown as Record<string, never>);
   };
   return (
-    <Card title={t("admin.spawners.listTitle")} sub={t("admin.spawners.listSub")} actions={<Button size="s" disabled={rows.length >= LIMITS.spawners} onClick={() => onEdit("new")}>{t("admin.spawners.add")}</Button>}>
+    <Card title={t("admin.spawners.listTitle")} sub={t("admin.spawners.listSub")} actions={canSet ? <Button size="s" disabled={rows.length >= LIMITS.spawners} onClick={() => onEdit("new")}>{t("admin.spawners.add")}</Button> : null}>
       {error ? <div className="k-error-text">{error}</div> : null}
       <Table aria-label={t("admin.spawners.listTitle")} rows={rows} rowKey={(s) => s.id} maxHeight={460}
         empty={<EmptyState title={t("admin.spawners.noneTitle")} hint={t("admin.spawners.noneHint")} />}
@@ -194,18 +202,18 @@ function SpawnerList({ rows, error, onEdit }: { rows: Spawner[]; error?: string;
                     : <Badge tone="info">{t("admin.spawners.asleep")}</Badge>,
           },
           { key: "r", header: t("admin.spawners.nextRespawn"), width: "110px", render: (s) => when(s.status.nextRespawnAt, now) },
-          { key: "on", header: "", width: "60px", render: (s) => <Toggle aria-label={t("admin.spawners.enabled")} checked={s.enabled} onChange={(on) => toggle(s, on)} /> },
-          {
-            key: "x", header: "", width: "210px", render: (s) => (
+          ...(canSet ? [{ key: "on", header: "", width: "60px", render: (s: Spawner) => <Toggle aria-label={t("admin.spawners.enabled")} checked={s.enabled} onChange={(on) => toggle(s, on)} /> }] : []),
+          ...(canSet || canReset || canRemove ? [{
+            key: "x", header: "", width: "210px", render: (s: Spawner) => (
               <span className="ka-inline" style={{ gap: 4 }}>
-                <Button size="s" variant="ghost" onClick={() => onEdit(s)}>{t("admin.spawners.edit")}</Button>
-                <Button size="s" variant="ghost" onClick={() => reset.mutate({ id: s.id })}>{t("common.reset")}</Button>
-                <Button size="s" variant="ghost" onClick={async () => {
+                {canSet ? <Button size="s" variant="ghost" onClick={() => onEdit(s)}>{t("admin.spawners.edit")}</Button> : null}
+                {canReset ? <Button size="s" variant="ghost" onClick={() => reset.mutate({ id: s.id })}>{t("common.reset")}</Button> : null}
+                {canRemove ? <Button size="s" variant="ghost" onClick={async () => {
                   if (await confirm({ title: t("admin.spawners.removeTitle", { name: s.name }), body: <p>{t("admin.spawners.removeBody")}</p>, ok: t("common.remove") })) remove.mutate({ id: s.id });
-                }}>{t("common.remove")}</Button>
+                }}>{t("common.remove")}</Button> : null}
               </span>
             ),
-          },
+          }] : []),
         ]} />
     </Card>
   );
@@ -265,6 +273,8 @@ export function PlacesCard({ players, places, at }: { players: AdminPlayer[]; pl
   const [who, setWho] = useState<number | null>(null);
   const where = useWhereChoice(players, [], {});
   const hasTp = useHasOp("teleport");
+  const canSet = useHostOp("places_set");
+  const canRemove = useHostOp("places_remove");
   const save = useAdminCall<Place[]>("places_set", { invalidates: ["places_list"], onSuccess: () => { toastOk(t("admin.spawners.placeSaved", { name })); setName(""); setNote(""); }, onError: (e) => toastError(e) });
   const remove = useAdminCall<Place[]>("places_remove", { invalidates: ["places_list"], onError: (e) => toastError(e) });
   const tp = useAdminCall("teleport", { onSuccess: () => toastOk(t("admin.spawners.teleported")), onError: (e) => toastError(e) });
@@ -279,12 +289,12 @@ export function PlacesCard({ players, places, at }: { players: AdminPlayer[]; pl
   return (
     <Card title={t("admin.spawners.placesTitle")} sub={t("admin.spawners.placesSub", { n: places.length, max: LIMITS.places })}>
       <div className="k-stack">
-        <div className="ka-inline">
+        {canSet ? <div className="ka-inline">
           <TextInput aria-label={t("admin.spawners.placeName")} placeholder={t("admin.spawners.placeName")} value={name} maxLength={LIMITS.nameMax} onChange={(e) => setName(e.target.value)} style={{ width: 160 }} />
           <TextInput aria-label={t("admin.spawners.note")} placeholder={t("admin.spawners.note")} value={note} maxLength={LIMITS.noteMax} onChange={(e) => setNote(e.target.value)} style={{ width: 180 }} />
           {at ? <span className="k-mono">{fmtPos(at)}</span> : where.ui}
           <Button size="s" loading={save.isPending} disabled={places.length >= LIMITS.places} onClick={add}>{t("admin.spawners.savePlace")}</Button>
-        </div>
+        </div> : null}
         {hasTp && places.length ? (
           <div className="ka-inline"><span className="k-hint">{t("admin.spawners.teleportWho")}</span><PlayerSelect value={who} onChange={setWho} players={players} /></div>
         ) : null}
@@ -297,9 +307,9 @@ export function PlacesCard({ players, places, at }: { players: AdminPlayer[]; pl
               key: "x", header: "", width: "190px", render: (p) => (
                 <span className="ka-inline" style={{ gap: 4 }}>
                   {hasTp ? <Button size="s" variant="ghost" disabled={who == null} onClick={() => who != null && tp.mutate({ entity: who, ...p.pos })}>{t("admin.spawners.teleport")}</Button> : null}
-                  <Button size="s" variant="ghost" onClick={async () => {
+                  {canRemove ? <Button size="s" variant="ghost" onClick={async () => {
                     if (await confirm({ title: t("admin.spawners.removePlaceTitle", { name: p.name }), body: <p>{t("admin.spawners.removePlaceBody")}</p>, ok: t("common.remove") })) remove.mutate({ name: p.name });
-                  }}>{t("common.remove")}</Button>
+                  }}>{t("common.remove")}</Button> : null}
                 </span>
               ),
             },
@@ -317,7 +327,9 @@ export function SummonCard({ players, places }: { players: AdminPlayer[]; places
   const [count, setCount] = useState(1);
   const [fx, setFx] = useState<{ level: number | null; health: number | null; damage: number | null }>({ level: null, health: null, damage: null });
   const where = useWhereChoice(players, places);
+  const can = useHostOp("creature_spawn");
   const spawn = useAdminCall<CreatureSpawnResult>("creature_spawn", { onSuccess: (r) => toastOk(t("admin.creatures.spawned", { n: r.entities.length, list: r.entities.join(", ") })), onError: (e) => toastError(e) });
+  if (!can) return null;
   const go = () => {
     if (!what.trim()) return toastError({ message: problemText({ field: "what" }) });
     if (count < LIMITS.summonCount.min || count > LIMITS.summonCount.max) return toastError({ message: problemText({ field: "count", ...LIMITS.summonCount }) });

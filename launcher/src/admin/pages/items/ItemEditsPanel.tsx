@@ -4,7 +4,8 @@
 // the next restart); every edit is applied again at every start. Kilnwarden only (owner 11-29): B6 mounts it on the
 // Items page for the Kilnwarden host.
 import { useMemo, useState } from "react";
-import { useAdminCall, useAdminQuery, useHasOp } from "../../../api/admin";
+import { useAdminCall, useAdminQuery } from "../../../api/admin";
+import { useHostOp } from "../../catalog";
 import { useT } from "../../../i18n";
 import { Badge, Button, Field, NumberInput, Select, Table, TextInput, toastError, toastOk } from "../../ui";
 
@@ -49,7 +50,10 @@ export function AppliesBadge({ applies }: { applies: ItemEditField["applies"] })
 
 export function ItemEditsPanel({ item }: { item?: string }) {
   const t = useT();
-  const has = useHasOp("item_edits_list");
+  const has = useHostOp("item_edits_list");
+  // a moderator's session lists item_edits_list, not item_edits_set or item_edits_remove: the edits are listed, not changed
+  const canSet = useHostOp("item_edits_set");
+  const canRemove = useHostOp("item_edits_remove");
   const fields = useAdminQuery<ItemEditField[]>("item_edit_fields", {}, { enabled: has, staleTime: 600_000 });
   const list = useAdminQuery<ItemEdit[]>("item_edits_list", {}, { enabled: has });
   const set = useAdminCall<SetResult, { item: string; field: string; value: number | boolean | string }>("item_edits_set", { invalidates: ["item_edits_list"] });
@@ -69,6 +73,7 @@ export function ItemEditsPanel({ item }: { item?: string }) {
   };
   return (
     <div className="ka-item-edits">
+      {canSet ? <>
       <Field label={t("admin.itemEdits.item")} hint={t("admin.itemEdits.itemHint")}>
         <TextInput value={id} onChange={(e) => setId(e.target.value)} placeholder="game:material_t1_wood_logs" spellCheck={false} />
       </Field>
@@ -90,18 +95,19 @@ export function ItemEditsPanel({ item }: { item?: string }) {
         </Field>
       )}
       <Button disabled={!spec || value === null || !id.trim() || set.isPending} onClick={save}>{t("admin.itemEdits.save")}</Button>
+      </> : null}
       <Table aria-label={t("admin.itemEdits.saved")} rows={list.data ?? []} rowKey={(r) => `${r.item}|${r.field}`}
         columns={[
           { key: "i", header: t("admin.itemEdits.item"), render: (r) => <span className="k-mono">{r.item}</span> },
           { key: "f", header: t("admin.itemEdits.field"), render: (r) => <span className="k-mono">{r.field}</span> },
           { key: "v", header: t("admin.itemEdits.value"), render: (r) => String(r.value) },
           { key: "a", header: t("admin.itemEdits.when"), render: (r) => <AppliesBadge applies={r.applies} /> },
-          { key: "x", header: "", width: "96px", render: (r) => (
+          ...(canRemove ? [{ key: "x", header: "", width: "96px", render: (r: ItemEdit) => (
             <Button size="s" variant="ghost" disabled={remove.isPending}
               onClick={() => remove.mutate({ item: r.item, field: r.field }, { onSuccess: (res) => toastOk(t("admin.itemEdits.reverted"), res.live?.reverted && !res.untilRestart ? undefined : t("admin.itemEdits.revertRestart")), onError: (e) => toastError(e) })}>
               {t("admin.itemEdits.revert")}
             </Button>
-          ) },
+          ) }] : []),
         ]}
         empty={t("admin.itemEdits.none")} />
     </div>
