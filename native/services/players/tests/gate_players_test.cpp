@@ -10,6 +10,7 @@
 #include "services/kiln_registry.h"
 #include "services/kiln_combat.h"
 
+#include <algorithm>
 #include <deque>
 #include <set>
 
@@ -129,7 +130,8 @@ struct Game {
         b.combat_set = [](void* u, KilnEntity e, uint32_t attr, int32_t v) -> KilnResult {
             if (!of(u)->cr || attr != KILN_ATTR_HEALTH) return KILN_ERR_UNAVAILABLE;
             std::lock_guard l(of(u)->cr->mu);
-            of(u)->cr->ents[e].health = v;
+            auto& ent = of(u)->cr->ents[e];
+            ent.health = std::clamp<int64_t>(v, 0, ent.health_max);  // kiln.combat keeps health within 0..max
             return KILN_OK;
         };
         return b;
@@ -190,12 +192,18 @@ const KilnGateActionsInternalApi kActions = {
 
 // the in-core table over the test's Gate (what kiln-players gets from kiln.internal.gate)
 Gate* g_gate = nullptr;
+KilnGateKindDesc g_players{};  // the playerState kind as the binder registered it (its answers, asked directly)
+uint32_t g_players_first = 0;
 KilnGateInternalApi internal_table() {
     KilnGateInternalApi t{};
     t.header = {sizeof(KilnGateInternalApi), KILN_GATE_INTERNAL_VERSION};
     t.kind_desc_size = sizeof(KilnGateKindDesc);
     t.bind_write_size = sizeof(KilnGateBindWrite);
-    t.register_kind = [](KilnOwner s, const KilnGateKindDesc* d, uint32_t* k, uint32_t* f) { return g_gate->register_kind(s, d, k, f); };
+    t.register_kind = [](KilnOwner s, const KilnGateKindDesc* d, uint32_t* k, uint32_t* f) {
+        const KilnResult rc = g_gate->register_kind(s, d, k, f);
+        if (rc == KILN_OK && std::string_view(d->registry.ptr, d->registry.len) == "playerState") g_players = *d, g_players_first = *f;
+        return rc;
+    };
     t.unregister_kind = [](KilnOwner s, uint32_t k) { return g_gate->unregister_kind(s, k); };
     t.note = [](KilnOwner o, uint32_t f, const KilnGateKey* k, const KilnContentValue* b, const KilnContentValue* a, uint32_t kind, KilnStr s) {
         return g_gate->note(o, f, k, b, a, kind, s);
@@ -526,6 +534,41 @@ void test_claim() {
     check(r2.outcome != KILN_GATE_APPLIED, std::string("a character not in game: not written (") + r2.reason + ")");
 }
 
+// review of G8: playerState's creature values are creatureState's of the character's entity (the claim), so they answer as
+// creatureState's binder does: a value the game keeps within its bounds is CLAMPED with the kept value (kiln.combat keeps
+// health within 0..max), and a hold never revives a dead character (Q3: gate:dead; a mod's ONCE write may)
+void test_creature_values_like_creature_state() {
+    Fixture f;
+    const KilnOwner a = f.mod("a");
+    f.g->set_mapping(gp::field("health"), KILN_REGISTRY_MAPPED, ks(""));
+    const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_CHARACTER, f.game.players[1].a, f.game.players[1].b};
+    KilnGateBindWrite bw{};
+    bw.size = sizeof bw, bw.bind = KILN_GATE_BIND_ONCE, bw.field = gp::field("health") - g_players_first, bw.op = KILN_GATE_OP_SET;
+    bw.value = bw.hi = vi(900);
+    KilnGateResult out{};
+    out.size = sizeof out;
+    g_players.write(g_players.user, &key, &bw, &out);
+    check(out.outcome == KILN_GATE_CLAMPED && out.after.i == 500 && f.cr.get(1).health == 500,
+          "health 900 past its maximum (500): CLAMPED with the kept value 500 (outcome " + std::to_string(out.outcome) + ", after " +
+              std::to_string(out.after.i) + ")");
+    KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_MIN, vi(400));
+    const std::string r = ref("health");
+    h.ref = ks(r);
+    KilnHandle hh = 0;
+    f.g->hold(a, &h, &hh, nullptr);
+    f.cr.set_health(1, 100);
+    f.turn();
+    check(f.cr.get(1).health == 400, "a min hold of the character's health (400)");
+    f.cr.set_health(1, 0);  // the character died
+    f.turn();
+    f.turn();
+    check(f.cr.get(1).health == 0, "Q3: the min hold does not revive the dead character (health " + std::to_string(f.cr.get(1).health) + ")");
+    const uint64_t t = f.put(a, r, vi(300));
+    f.turn();
+    check(res(*f.g, t).outcome != KILN_GATE_REFUSED && f.cr.get(1).health == 400, "a mod's ONCE write may revive it (300, held at min 400)");
+    f.g->release(a, hh, 0);
+}
+
 }  // namespace
 
 int main() {
@@ -534,5 +577,6 @@ int main() {
     test_lists_and_revert();
     test_rules_and_actions();
     test_claim();
+    test_creature_values_like_creature_state();
     return finish("gate_players_test");
 }

@@ -496,11 +496,27 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
         return KILN_OK;
     }
     if (const uint32_t attr = attr_of(w->field)) {
+        // the character's creature values are creatureState's of its entity (the claim): they answer as creatureState's
+        // binder does (review of G8)
         const double d = w->value.type == KILN_CV_FLOAT || w->value.type == KILN_CV_TIME ? w->value.f : static_cast<double>(w->value.i);
         const int32_t v = static_cast<int32_t>(d < -2147483648.0 ? -2147483648.0 : d > 2147483647.0 ? 2147483647.0 : d);
+        const auto get = [&](int32_t* now) { return S->be.combat_get && S->be.combat_get(S->be.user, e, attr, now) == KILN_OK; };
+        // Q3: a hold is re-applied after the tick and never undoes a death (only invulnerability prevents one): a held health
+        // is not raised on a character the game's death check found at 0 (a mod's ONCE write may still revive it)
+        int32_t cur = 0;
+        if (attr == KILN_ATTR_HEALTH && w->bind == KILN_GATE_BIND_HOLD && get(&cur) && cur < 1 && v > cur)
+            return refuse(out, "gate:dead: the character is dead: a min hold restores health after a step, it never undoes a death"), KILN_OK;
         if (!S->be.combat_set || S->be.combat_set(S->be.user, e, attr, v) != KILN_OK)
             return refuse(out, "gate:refused: kiln.combat took no value for the character's entity"), KILN_OK;
         out->after = attr == KILN_ATTR_HEALTH ? vint(v) : vflt(v);
+        // a clamp of the game's own (health within 0..max, an attribute within its pair's bounds) is the game's answer: CLAMPED
+        // with the value it kept, which the Gate reports and compares with
+        int32_t now = 0;
+        if (w->bind != KILN_GATE_BIND_ARM && w->bind != KILN_GATE_BIND_DISARM && get(&now) && now != v) {
+            out->outcome = KILN_GATE_CLAMPED;
+            out->after = attr == KILN_ATTR_HEALTH ? vint(now) : vflt(now);
+            std::snprintf(out->reason, sizeof out->reason, "gate:range: the game keeps the character's value within its bounds (%d)", now);
+        }
         return KILN_OK;
     }
     if (w->field != S->level && w->field != S->experience)
