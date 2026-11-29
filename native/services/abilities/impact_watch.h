@@ -291,8 +291,12 @@ inline const char* fate_text(Fate f) {
 }
 
 // ---- the creation ring: what createImpactInstance's detour saw, for the world's thread to look at in its next Pre ----
-// Writers: the game's job threads, wait-free (one fetch_add, five stores; no lock, no allocation). One reader per ring.
-// seq of slot t % N: 2t+1 while ticket t is written, 2t+2 when it is done; a reader N behind loses the oldest.
+// Writers: the game's job threads, wait-free (one fetch_add, one compare-exchange, five stores; no lock, no
+// allocation). One reader per ring. seq of slot t % N: 2t+1 while ticket t is written, 2t+2 when it is done; a reader N
+// behind loses the oldest. A writer claims its slot only from a finished, older ticket's seq, so one writer at a time
+// writes a slot: a ticket whose slot another lap's writer holds is dropped (the reader counts it lost) rather than
+// written over that one's fields, which a reader would then take as one creation made of two (review of kiln#116: with
+// a plain store a lap in flight tore entries; tests/impact_watch_test.cpp test_made_ring_laps).
 struct Made {
     uint32_t id, program, entity, ms;
 };
@@ -308,7 +312,9 @@ struct MadeRing {
     void push(uint32_t id, uint32_t program, uint32_t entity, uint32_t ms) {
         const uint64_t t = head.fetch_add(1, std::memory_order_relaxed);
         Slot& x = s[t & (N - 1)];
-        x.seq.store(2 * t + 1, std::memory_order_relaxed);
+        uint64_t was = x.seq.load(std::memory_order_relaxed);
+        if ((was & 1) || was > 2 * t || !x.seq.compare_exchange_strong(was, 2 * t + 1, std::memory_order_relaxed))
+            return;  // another lap's writer has the slot (or a later ticket wrote it): this one is lost
         std::atomic_thread_fence(std::memory_order_release);
         x.id.store(id, std::memory_order_relaxed);
         x.program.store(program, std::memory_order_relaxed);

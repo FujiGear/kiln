@@ -256,6 +256,53 @@ static void test_made_ring_threads() {
     check(popped == 8000 && bad == 0 && rd.lost == 0, "four writers, one reader: 8000 whole entries, each writer's in its order");
 }
 
+// Review of kiln#116: one writer at a time per slot, so a lap in flight never leaves an entry made of two creations.
+static void test_made_ring_laps() {
+    static MadeRing<2> r;
+    r.head.store(2);       // tickets 0 and 1 taken
+    r.s[0].seq.store(1);   // ticket 0's writer is between its stores
+    r.s[0].id.store(0xA), r.s[0].program.store(0xA);
+    r.push(0xB, 0xB, 0xB, 0xB);  // ticket 2: the same slot
+    check(r.s[0].seq.load() == 1 && r.s[0].id.load() == 0xA && r.s[0].program.load() == 0xA && r.s[0].entity.load() == 0 &&
+              r.s[0].ms.load() == 0,
+          "a writer whose slot another lap's writer holds leaves it to that one (ticket 2 lost, ticket 0 whole)");
+    static MadeRing<2> late;
+    late.s[0].seq.store(2 * 2 + 2);  // ticket 2 is done in slot 0 ...
+    late.s[0].id.store(0xC);
+    late.push(0xD, 0xD, 0xD, 0xD);   // ... when ticket 0's writer comes: a straggler
+    check(late.s[0].seq.load() == 6 && late.s[0].id.load() == 0xC, "a straggler leaves a later ticket's entry as it is");
+    late.push(0xE, 0xE, 0xE, 0xE);   // ticket 1, slot 1: free, written as usual
+    MadeReader<2> lr;
+    lr.tail = 1;
+    Made m{};
+    check(lr.pop(late, &m) && m.id == 0xE && m.ms == 0xE, "a free slot is written as before");
+    // many writers lapping a two-slot ring while one reader reads: every entry it takes is one push's, whole
+    static MadeRing<2> tiny;
+    MadeReader<2> rd;
+    std::atomic<uint32_t> running{8};
+    std::vector<std::thread> th;
+    for (uint32_t w = 0; w < 8; ++w)
+        th.emplace_back([w, &running] {
+            for (uint32_t i = 1; i <= 300000; ++i) {
+                const uint32_t v = (w << 24) | i;
+                tiny.push(v, v, v, v);
+            }
+            running.fetch_sub(1);
+        });
+    uint64_t popped = 0, torn = 0;
+    auto drain = [&] {
+        while (rd.pop(tiny, &m)) {
+            ++popped;
+            torn += m.id != m.program || m.id != m.entity || m.id != m.ms;
+        }
+    };
+    while (running.load()) drain();
+    for (auto& x : th) x.join();
+    drain();
+    check(popped > 0 && torn == 0, "eight writers lapping a two-slot ring: no entry made of two pushes");
+    if (torn) std::printf("  (%llu of %llu entries torn)\n", static_cast<unsigned long long>(torn), static_cast<unsigned long long>(popped));
+}
+
 static void test_sampling() {
     uint32_t picked = 0;
     for (uint64_t i = 0; i < 20; ++i) picked += sample(i, 20, 32);
@@ -392,6 +439,7 @@ int main() {
     test_fate();
     test_made_ring();
     test_made_ring_threads();
+    test_made_ring_laps();
     test_sampling();
     test_makers();
     test_info_table();
