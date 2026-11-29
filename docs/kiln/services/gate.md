@@ -134,6 +134,9 @@ When an owner is revoked (mod unload, hot reload, failed start), its queued writ
   put back instead (`BIND_REVERT` with `KILN_GATE_BIND_F_SAVED`, json the whole list), if the list still is the mod's
   (compared as JSON);
 - **keep** (`removal` `KEEP`, or `set_removal` later): the value stays as plain game data, reported `kept`;
+- **a server stop** is the session's end, not a removal: Kiln.Saves tells the Gate (`session_ending`) before the mods
+  unload, and from then on their revokes revert and release nothing; the holds stay armed, and the final save stages every
+  record as live. The next start re-arms them (the mod loads) or removes them at that load (the mod was uninstalled: D11);
 - **reload grace**: when a new owner of the same mod appears within a turn of the revoke (a hot reload), ONCE and list
   rows are re-owned and not reverted. Holds the new instance takes again replace the old ones with no flicker. The rest are
   released one turn after the new instance appeared. A reload slower than a turn would look like an unload, so Kiln.Host

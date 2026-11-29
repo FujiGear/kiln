@@ -623,6 +623,9 @@ struct Gate::Impl {
         std::atomic<uint64_t> frame_reads{0}, frame_over{0};  // the world thread's lease counters (status reads them)
         std::atomic<uint64_t> serial{0};
         std::atomic<uint64_t> seq{0};
+        // the world's session is ending (a server stop: session_ending): the mods' revokes from now are the session's end,
+        // not their removal (D11): their rows and holds wait as they are (kInfTurn) for the final save, which stages them
+        std::atomic<bool> ending{false};
         std::vector<KilnOwner> revokes;  // under vmu
         std::vector<uint64_t> finished;  // tickets this turn (notices)
         std::vector<Fin> fins;    // results to store (flush_results)
@@ -3040,12 +3043,14 @@ struct Gate::Impl {
                     h->orphan = true;
                     h->deadline = deadline_for(W, h->mod);
                     ++W.orphans;
+                    if (h->deadline == kInfTurn) ++W.waiting;
                 }
             for (OwnerRow& r : c.rows)
                 if (set.count(r.owner) && !r.orphan && (r.kind == KILN_GATE_ONCE || r.kind == kRowList)) {
                     r.orphan = true;
                     r.deadline = deadline_for(W, r.mod);
                     ++W.orphans;
+                    if (r.deadline == kInfTurn) ++W.waiting;
                 }
         }
         for (RawRow& r : W.raw)
@@ -3058,6 +3063,7 @@ struct Gate::Impl {
                     r.orphan = true;
                     r.deadline = deadline_for(W, r.mod);
                     ++W.orphans;
+                    if (r.deadline == kInfTurn) ++W.waiting;
                 }
             }
     }
@@ -3067,6 +3073,7 @@ struct Gate::Impl {
         return it == owners.end() ? std::string() : it->second.mod;
     }
     uint64_t deadline_for(World& W, const std::string& mod) {
+        if (W.ending.load()) return kInfTurn;  // the session ends: kept as they are for the final save, never removed now
         {
             std::lock_guard l(omu);
             if (reloading.count(mod)) return kReloadTurn;
@@ -4295,6 +4302,7 @@ void Gate::turn(uint32_t world_kind, uint64_t step) { impl_->turn(world_kind, st
 void Gate::world_started(uint32_t world_kind, uint64_t session) {
     if (world_kind >= KILN_WORLD_KINDS) return;
     Impl::World& W = impl_->worlds[world_kind];
+    W.ending.store(false);
     std::lock_guard tl(W.tmx);
     W.session = session;
 }
@@ -4344,6 +4352,12 @@ void Gate::world_stopping(uint32_t world_kind) {
     }
     for (KilnHandle h : handles) impl_->forget_handle(h);
     W.serial.fetch_add(1);
+}
+void Gate::session_ending(uint32_t world_kind) {
+    if (world_kind >= KILN_WORLD_KINDS) return;
+    if (!impl_->worlds[world_kind].ending.exchange(true))
+        impl_->log(KILN_LOG_INFO, "gate: the session ends (the server stops): the mods' unload keeps their live values and holds "
+                                  "for the final save; a mod uninstalled before the next start is removed at that load");
 }
 void Gate::owner_revoked(KilnOwner owner) { impl_->owner_revoked(owner); }
 

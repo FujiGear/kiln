@@ -23,6 +23,9 @@ internal static class GateRecords
         void Pump();
         void Close();
         string? Report();
+
+        /// <summary>The server's session ends (a stop: the mods unload before the final save): their revokes are no removal.</summary>
+        void SessionEnding();
     }
 
     /// <summary>Tests: a fake core (null: the native one).</summary>
@@ -127,6 +130,12 @@ internal static class GateRecords
         GateKeys.Shared.Refresh();
         core.Pump();
     }
+
+    /// <summary>The server is stopping (Kiln.Saves' ServerStopping handler: after the mods' own handlers, before they
+    /// unload; the final save comes after the unload). The Gate takes the mods' revokes from now on as the session's end,
+    /// not their removal (D11): nothing is reverted or released, and the final save stages their records as live, so the
+    /// next start re-arms them (their mod loads) or removes them then (it was uninstalled). Review of G1b (G9's lab1).</summary>
+    internal static void ServerStopping() => Core?.SessionEnding();
 
     /// <summary>What happened to the loaded records (for /kiln gate and reports); null without the core.</summary>
     internal static string? Report() => _started ? Core?.Report() : null;
