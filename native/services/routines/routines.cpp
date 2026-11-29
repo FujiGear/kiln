@@ -339,7 +339,7 @@ void deliver() {
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!g_off.empty() || !W) return;
-    if (!g_book.queued() && !g_book.assigned() && g_engine.empty()) return;  // nobody uses routines: nothing to do
+    if (!g_book.queued() && !g_book.assigned() && !g_book.holding() && g_engine.empty()) return;  // nobody uses routines: nothing to do
     // Look for villagers again when one that has a plan was not found (at most once a second), and now and then anyway:
     // a second entity with the NpcId of an assigned villager shows only in a scan.
     if (!g_scanned || (g_missing && tick->step - g_scanned >= 25) || tick->step - g_scanned >= 250) scan(tick->step);
@@ -354,16 +354,19 @@ uint64_t g_logged_sum = 0, g_logged_step = 0;
 void log_counters(const char* when) {
     const Stats& s = g_engine.stats;
     RT_I("counters (%s): workers %llu, owned %llu, stale %llu, decisions %llu, paused %llu, resumed %llu, nested %llu, "
-         "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu",
+         "sleep checks %llu, kept awake %llu, repeated sleep checks %llu, marks %llu, commands %llu, manual %llu, dropped intents %llu, "
+         "held decisions %llu, held awake %llu",
          when, (unsigned long long)s.workers.load(), (unsigned long long)s.owned.load(), (unsigned long long)s.stale.load(),
          (unsigned long long)s.decisions.load(), (unsigned long long)s.paused.load(), (unsigned long long)s.resumes.load(),
          (unsigned long long)s.nested.load(), (unsigned long long)s.sleep_checks.load(), (unsigned long long)s.kept_awake.load(),
          (unsigned long long)s.sleep_repeats.load(), (unsigned long long)s.marks.load(), (unsigned long long)s.commands.load(),
-         (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load());
+         (unsigned long long)s.manual.load(), (unsigned long long)s.dropped_intents.load(), (unsigned long long)s.held_decisions.load(),
+         (unsigned long long)s.held_awake.load());
 }
 uint64_t counters_sum() {
     const Stats& s = g_engine.stats;
-    return s.owned.load() + s.decisions.load() + s.paused.load() + s.resumes.load() + s.kept_awake.load() + s.marks.load() + s.manual.load();
+    return s.owned.load() + s.decisions.load() + s.paused.load() + s.resumes.load() + s.kept_awake.load() + s.marks.load() + s.manual.load() +
+           s.held_awake.load();
 }
 
 void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
@@ -469,6 +472,23 @@ KilnResult KILN_CALL set_revision_floor(uint64_t floor) {
     return KILN_OK;
 }
 
+// since 0.2.0-dev.31.33
+KilnResult KILN_CALL hold(KilnOwner owner, uint32_t npc_id, uint32_t flags) {
+    if (KilnResult rc = ready(); rc != KILN_OK) return rc;
+    const KilnResult rc = g_book.hold(owner, npc_id, flags);
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL) {
+        static bool told = false;
+        if (!told) RT_W("hold for villager 0x%08x refused: %u villagers are held already", npc_id, KILN_ROUTINES_MAX_HOLDS), told = true;
+    }
+    return rc;
+}
+
+KilnResult KILN_CALL release(KilnOwner owner, uint32_t npc_id) {
+    if (!on_tick()) return KILN_ERR_WRONG_THREAD;
+    if (!npc_id) return KILN_ERR_INVALID_ARGUMENT;
+    return g_book.release(owner, npc_id);
+}
+
 KilnResult KILN_CALL subscribe_events(KilnOwner owner, KilnRoutineEventFn fn, void* user, KilnHandle* out) {
     if (!owner || !fn || !out) return KILN_ERR_INVALID_ARGUMENT;
     *out = 0;
@@ -486,7 +506,7 @@ KilnResult KILN_CALL unsubscribe_events(KilnHandle handle) {
 }
 
 const KilnRoutinesApi kTable = {{sizeof(KilnRoutinesApi), KILN_ROUTINES_VERSION}, &assign, &remove, &resume, &inspect, &revoke_owner,
-                                &subscribe_events, &unsubscribe_events, &restore, &set_revision_floor, &claim_mod};
+                                &subscribe_events, &unsubscribe_events, &restore, &set_revision_floor, &claim_mod, &hold, &release};
 
 // --------------------------------------------------------------------------------------------------- start ----
 
