@@ -512,12 +512,12 @@ void test_ownerless_calls() {
     size_t len = 0;
     f.store->records_json(rec.data(), rec.size(), &len);
     rec.resize(len);
-    check(has(rec, "kiln-spawn") && !has(rec, "kiln-time"), "it counts under kiln.spawn, whose part serves spawn: " + rec.substr(0, 160));
+    check(has(rec, R"("who":"kiln.spawn")") && !has(rec, R"("who":"kiln.time")"), "it counts under kiln.spawn, whose part serves spawn: " + rec.substr(0, 160));
     const KilnContentValue before = vf(1), after = vf(2);
     f.hub->note(0, f.hub->field("settings.enemyDamageFactor"), &before, &after, KILN_GATE_ONCE, ks("Settings.Set"));
     f.turn();
     const std::string j = journal(*f.g, "worldState[world].settings.enemyDamageFactor");
-    check(has(j, "kiln-settings") && !has(j, "kiln-time"), "an ownerless setting's note is kiln.settings': " + j.substr(0, 160));
+    check(has(j, R"("who":"kiln.settings")") && !has(j, R"("who":"kiln.time")"), "an ownerless setting's note is kiln.settings': " + j.substr(0, 160));
 }
 
 // A spawn's level is checked where the Gate checks arguments: kiln.spawn refuses a level over 1000 (do_spawn), so the schema
