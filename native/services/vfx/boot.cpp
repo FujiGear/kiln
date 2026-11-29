@@ -1528,6 +1528,13 @@ kvb::CookResult cook_code(kvb::ModInput m, bool lookup) {
 KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t cap, size_t* out_len) {
     KilnResult rc = KILN_OK;
     std::string text;
+    // the asset registry's references of the blocks (declared after kiln.vfx's lock is let go: kiln.assets takes its own)
+    struct Ref {
+        std::string mod, name;
+        kvb::Guid guid;
+        const char* state;
+    };
+    std::vector<Ref> refs;
     try {
         const ojson doc = kvb::parse_relaxed(std::string(json.ptr, json.len));
         ojson result = ojson::object();
@@ -1608,10 +1615,12 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
                 const auto it = g_built.find(b.guid);
                 if (it != g_built.end() && it->second.definition == b.definition) {
                     result["blocks"][i]["status"] = "registered";
+                    refs.push_back({m.id, b.name, b.guid, "registered"});
                     continue;
                 }
                 // The game enumerates VFX once: this one is there from the next start.
                 result["blocks"][i]["status"] = "pending";
+                refs.push_back({m.id, b.name, b.guid, "pending: registered from the next start"});
                 keep("vfx", b.name, b.name + ".json", b.definition);
             }
             for (size_t i = 0; i < r.materials.size(); ++i) {
@@ -1634,6 +1643,7 @@ KilnResult build_define_json(KilnOwner owner, KilnStr json, char* report, size_t
             }
         }
         text = result.dump();
+        for (const Ref& r : refs) declare_vfx_ref(owner, r.mod, r.name, r.guid, r.state);
     } catch (const std::exception& e) {
         rc = KILN_ERR_INTERNAL;
         text = std::string("{\"ok\":false,\"errors\":[\"") + e.what() + "\"]}";
