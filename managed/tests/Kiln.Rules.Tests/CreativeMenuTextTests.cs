@@ -137,10 +137,42 @@ public sealed partial class CreativeMenuTextTests
         Assert.True(rows["free-crafting"] is { On: true, CanToggle: true, Why: null, Shared: false, Group: CreativeGroup.Crafting });
         Assert.True(rows["stamina"] is { On: false, CanToggle: true, Value: "turns on as: at least 50%" });
         Assert.True(rows["invulnerability"] is { On: false, CanToggle: false, Why: "This server doesn't allow it." });
-        Assert.True(rows["no-fall"] is { On: true, CanToggle: true, Why: null });  // on: it can still be withdrawn, and says why only once it cannot be put back
+        // on, so it can still be withdrawn, but blocked: a ticked box alone would say it works
+        Assert.True(rows["no-fall"] is { On: true, CanToggle: true, Why: "This server doesn't allow it." });
         Assert.True(rows["mana"] is { On: true, Shared: true, Value: "always full" });
         Assert.Equal("Free crafting", rows["free-crafting"].Label);
         Assert.Equal("Crafting takes no ingredients.", rows["free-crafting"].Help);
+    }
+
+    [Fact]
+    public void APowerThatIsOnButDoesNothingSaysWhy()
+    {
+        // a game update the hooks no longer match, a service this server lacks: Creative still asks for it, nothing grants it
+        var rows = CreativeText.Powers(
+        [
+            Effect("building-costs", requested: true, effective: "buildCost=game, buildRefund=game", restore: "buildCost=0, buildRefund=0",
+                locked: "Required execution support is unavailable for buildCost."),
+            Effect("mining", requested: true, effective: "digDamage=game", restore: "digDamage=1000",
+                locked: "Server numeric limits remove this entire Creative effect."),
+            Effect("free-crafting", requested: true, effective: "freeCrafting=on", restore: "freeCrafting=on"),
+        ], active: true).ToDictionary(r => r.Name);
+        Assert.True(rows["building-costs"] is { On: true, CanToggle: true, Value: null, Why: "This version of the game can't do it yet." });
+        Assert.True(rows["mining"] is { On: true, CanToggle: true, Why: "The server's limits cancel it out." });
+        Assert.True(rows["free-crafting"] is { On: true, Why: null });
+    }
+
+    [Fact]
+    public void CharacterFlightLeftOutOfThePresetIsNotCalledUnavailable_ItsModePickerSwitchesItOn()
+    {
+        // the built-in preset has no flight mode until one is picked (rules.md: "absent/locked until selected"), and the
+        // picker under this row picks one: "This server's creative setup leaves it out" above it would be wrong
+        const string Preset = "Excluded by the Creative preset (no granting value to restore).";
+        var row = CreativeText.Powers([Effect("character-flight", effective: "characterFlight=Off", restore: "characterFlight=game", locked: Preset)], true).Single();
+        Assert.True(row is { On: false, CanToggle: false, Why: null, Value: null });
+        // a real reason still shows, and every other power left out of the preset still says so
+        Assert.Equal("This server doesn't allow it.",
+            CreativeText.Powers([Effect("character-flight", locked: "Server policy denies characterFlight.")], true).Single().Why);
+        Assert.Equal("This server's creative setup leaves it out.", CreativeText.Powers([Effect("no-clip", locked: Preset)], true).Single().Why);
     }
 
     [Fact]
