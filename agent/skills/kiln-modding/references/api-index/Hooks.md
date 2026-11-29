@@ -80,7 +80,7 @@ enum: Pending, Installed, Refused, Removed
 - `static Read<T>(nuint address) -> T` — Reads `T` from `address`.
 - `static ReadBytes(nuint address, int count) -> byte[]` — Copies `count` bytes from `address`.
 - `static TryRead<T>(nuint address, out T value) -> bool` — Reads `T` from `address` like `Memory.Read` but returns false instead of throwing when the memory is unreadable.
-- `static Write<T>(nuint address, T value) -> void` — Writes `T` to `address` (not restored on unload; use `Memory.Patch` for reversible code edits).
+- `static Write<T>(nuint address, T value) -> void` — Writes `T` to `address`, as the mod's raw entry of the Gate.
 
 ## MidHandler — A mid-hook handler: reads and writes the registers in place.
 - `Invoke(ref Registers regs) -> void`

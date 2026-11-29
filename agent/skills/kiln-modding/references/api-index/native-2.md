@@ -20,7 +20,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gemcraft.h `KilnGemcraftApi.forge_material` @112 `0.2.7` — The forge's own upgrade material (ShroudForge.upgradeMaterial), what payers other than the player pay in.
 
 ## services/kiln_hooks.h — service `kiln.hooks`
-### KilnHooksApi — 328 bytes
+### KilnHooksApi — 344 bytes
 - kiln_hooks.h `KilnHooksApi.image_base` @8
 - kiln_hooks.h `KilnHooksApi.image_size` @16
 - kiln_hooks.h `KilnHooksApi.symbol` @24
@@ -29,7 +29,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_hooks.h `KilnHooksApi.scan_hole` @48 — Reads a named hole from a pattern matched at 'match' (rel32 holes give the absolute target).
 - kiln_hooks.h `KilnHooksApi.load_symbols` @56 — mod-shipped symbol fragments ---- Loads a JSON sigdb file (same format as sigdb/server.json) as fragment...
 - kiln_hooks.h `KilnHooksApi.unload_symbols` @64
-- kiln_hooks.h `KilnHooksApi.read` @72 — memory (SEH-guarded) ----
+- kiln_hooks.h `KilnHooksApi.read` @72 — memory (SEH-guarded; through kiln.gate's raw tier since 0.2.0-dev.32, see the top of this file) ---- read...
 - kiln_hooks.h `KilnHooksApi.write` @80
 - kiln_hooks.h `KilnHooksApi.patch` @88 — Overwrites n bytes at addr, remembering the originals; restored on unpatch, revoke or revoke_owner.
 - kiln_hooks.h `KilnHooksApi.unpatch` @96
@@ -61,6 +61,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_hooks.h `KilnHooksApi.code_state` @304 `0.2.11`
 - kiln_hooks.h `KilnHooksApi.open_module` @312 `0.2.11` — ======== hooks inside other modules (since 0.2.0-dev.29.19): check header.size covers each member ========...
 - kiln_hooks.h `KilnHooksApi.module_scan` @320 `0.2.11`
+- kiln_hooks.h `KilnHooksApi.write_owned` @328 `0.2.29` — ======== the Native tier through the Gate (since 0.2.0-dev.32): check header.size covers each member...
+- kiln_hooks.h `KilnHooksApi.read_owned` @336 `0.2.29`
 
 ## services/kiln_item_costs.h — service `kiln.item_costs`
 ### KilnItemCostsApi — 40 bytes
