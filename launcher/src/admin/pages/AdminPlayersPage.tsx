@@ -8,6 +8,7 @@ import { rich, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, useServerId, withAdmin, type CoordText } from "../common";
 import { Stepper } from "../pick/controls";
 import { ItemPicker, RarityChoice } from "../pick/ItemPicker";
+import { Name, itemLabel, useGameNames } from "../pick/names";
 import { OfflineNote } from "../ConnectionBar";
 import { hostHasFeature, useHostOp } from "../catalog";
 import { knownPlayers, saveWaypoint, useHistory } from "../history";
@@ -213,16 +214,27 @@ function GiveRow({ p }: { p: AdminPlayer }) {
       onError: (e) => toastError(e),
     });
   };
+  // what is given: the amount and, for gear, its level and rarity, each under its label; then Give on a row of its
+  // own, the form's one filled button, saying what it gives
   return (
-    <div className="ka-tool">
+    <div className="ka-tool ka-give">
       <label className="k-label" htmlFor={`give-${p.entity}`}>{t("admin.players.giveItem")}</label>
       <ItemPicker id={`give-${p.entity}`} value={item} onPick={setItem} placeholder={t("admin.players.searchItems")} />
-      <div className="ka-inline">
-        <Stepper label={t("admin.players.amount")} value={count} integer min={1} max={10000} onCommit={(v) => setCount(v ?? 1)} />
-        {item?.gear ? <Stepper label={t("admin.players.level")} placeholder={t("admin.players.levelPlaceholder")} value={level} nullable integer min={1} max={100} start={item.levelMin || 1} onCommit={setLevel} /> : null}
-        <Button size="s" disabled={!has || !item} loading={give.isPending} onClick={send}>{t("admin.players.give")}</Button>
+      <div className="ka-give-rows">
+        <label className="k-label" htmlFor={`give-n-${p.entity}`}>{t("admin.players.amount")}</label>
+        <Stepper id={`give-n-${p.entity}`} label={t("admin.players.amount")} value={count} integer min={1} max={10000} onCommit={(v) => setCount(v ?? 1)} />
+        {item?.gear ? (
+          <>
+            <label className="k-label" htmlFor={`give-l-${p.entity}`}>{t("admin.players.level")}</label>
+            <Stepper id={`give-l-${p.entity}`} label={t("admin.players.level")} placeholder={t("admin.players.levelOwn")} value={level} nullable integer min={1} max={100} start={item.levelMin || 1} onCommit={setLevel} />
+            <span className="k-label">{t("admin.players.rarity")}</span>
+            <RarityChoice value={rarity} onChange={setRarity} own={t("admin.items.rarityOwn")} />
+          </>
+        ) : null}
       </div>
-      {item?.gear ? <RarityChoice value={rarity} onChange={setRarity} own={t("admin.items.rarityOwn")} /> : null}
+      <Button className="ka-give-go" variant="primary" disabled={!has || !item} loading={give.isPending} onClick={send}>
+        {item ? t("admin.players.giveWhat", { count, item: item.name }) : t("admin.players.give")}
+      </Button>
     </div>
   );
 }
@@ -321,6 +333,7 @@ function TellRow({ p }: { p: AdminPlayer }) {
 
 function Inventory({ entity }: { entity: number }) {
   const t = useT();
+  const game = useGameNames();
   const q = useAdminQuery<InventoryResult>("inventory", { entity }, { refetchInterval: 10_000 });
   if (q.error) return <div className="k-error-text">{q.error.message}</div>;
   if (!q.data) return <div className="k-muted">{t("admin.players.readingInventory")}</div>;
@@ -333,7 +346,7 @@ function Inventory({ entity }: { entity: number }) {
           <div className="ka-list">
             {inv.slots.map((s, i) => (
               <div key={i} className="ka-row-item">
-                <span>{s.name ?? `#${s.item}`}</span>
+                <span><Name label={itemLabel({ id: s.item, name: s.name }, { game })} /></span>
                 {s.level ? <Badge tone="info">{t("admin.players.levelBadge", { level: s.level })}</Badge> : null}
                 {s.rarity ? <Badge tone="ember">{s.rarity}</Badge> : null}
                 {s.equipped ? <Badge tone="ok">{t("admin.players.equipped")}</Badge> : null}

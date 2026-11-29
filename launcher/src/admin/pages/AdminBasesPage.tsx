@@ -2,14 +2,19 @@
 // every base with its Flame Altars, owner (a team or players), founder and protection; locked single objects (chests,
 // doors, any prop) and chest labels. Kiln.Admin's bases_*, objects_* and chest_label ops. A base is protected only when
 // an admin turns it on here (owner 2026-11-29).
+import { MapPin } from "lucide-react";
 import { useState } from "react";
-import { useAdminCall, useAdminQuery } from "../../api/admin";
+import { useAdminCall, useAdminQuery, useHasOp, type AdminPos } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, steamIdError, usePlayers, withAdmin, type CoordText } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
-import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
+import { Badge, Banner, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Table, TextInput, Toggle, confirm, fmtAgo, fmtPos, toastError, toastOk } from "../ui";
+import { Tile } from "../pick/icons";
+import { Name, prettyDebugName } from "../pick/names";
+import { PlayerHere, TeamPicker } from "../pick/OptionPicker";
 import { SteamIdPicker } from "../pick/PlayerPicker";
+import { pickSpot, useSpotPick } from "../pick/spot";
 import {
   BASE_DEFAULT_KINDS, BASE_KINDS, LIMITS, OBJECT_DEFAULT_DENY, OBJECT_DENY, nameOf, objectProblem, parseSlots, slotsText,
   type Base, type BaseProtect, type Kind, type LockedObject, type ObjectDeny, type ObjectProtectArgs, type Problem, type Team,
@@ -36,6 +41,10 @@ function ownerText(team: string | null, players: string[], teams: Team[], names:
   if (players.length) return players.map((p) => nameOf(p, teams, names)).join(", ");
   return tr("admin.bases.noOwner");
 }
+
+/** What a locked object is called where it has no label of its own: a readable guess from its template's name (a
+ *  template GUID is never a name). */
+const objectLabel = (o: LockedObject) => (o.templateName ? { name: prettyDebugName(o.templateName), guess: true } : { name: tr("admin.bases.object"), guess: false });
 
 function useNames() {
   const players = usePlayers();
@@ -118,7 +127,7 @@ function BaseForm({ base, teams, onDone }: { base: Base; teams: Team[]; onDone: 
     <Card title={t("admin.bases.editTitle", { name: base.name || t("admin.bases.unnamed") })} sub={t("admin.bases.formSub")}>
       <div className="k-stack">
         <Field label={t("admin.bases.ownerTeam")}>
-          <Select aria-label={t("admin.bases.ownerTeam")} value={team ?? ""} onChange={(v) => setTeam(v || null)} options={[{ value: "", label: t("admin.bases.noTeam") }, ...teams.map((x) => ({ value: x.id, label: x.name }))]} />
+          <TeamPicker aria-label={t("admin.bases.ownerTeam")} teams={teams} value={team} onChange={setTeam} none={t("admin.bases.noTeam")} />
         </Field>
         {!team ? (
           <Field label={t("admin.bases.ownerPlayers")}>
@@ -173,17 +182,17 @@ function ObjectList({ objects, teams, onEdit }: { objects: LockedObject[]; teams
       <Table aria-label={t("admin.bases.locksTitle")} rows={objects} rowKey={(o) => o.id} maxHeight={420}
         empty={<EmptyState title={t("admin.bases.noLocks")} hint={t("admin.bases.noLocksHint")} />}
         columns={[
-          { key: "n", header: t("admin.bases.object"), render: (o) => <span><b>{o.label || o.templateName || o.template}</b> {o.label && o.templateName ? <span className="k-hint">{o.templateName}</span> : null}</span> },
+          { key: "n", header: t("admin.bases.object"), render: (o) => <span><b>{o.label || <Name label={objectLabel(o)} />}</b> {o.label ? <span className="k-hint"><Name label={objectLabel(o)} /></span> : null}</span> },
           { key: "p", header: t("admin.bases.where"), width: "150px", render: (o) => <span className="k-mono">{fmtPos(o.pos)}</span> },
           { key: "o", header: t("admin.bases.owner"), render: (o) => ownerText(o.team, o.players, teams, names) },
           { key: "d", header: t("admin.bases.refuses"), render: (o) => <span className="k-muted" style={{ fontSize: 15 }}>{o.deny.map(denyLabel).join(", ")}{o.slots ? ` (${t("admin.bases.slotsShort", { list: slotsText(o.slots) })})` : ""}</span> },
           { key: "s", header: t("admin.bases.state"), width: "130px", render: (o) => (o.entity != null ? <Badge tone="ok">{t("admin.bases.locked")}</Badge> : <Badge tone="warn" title={o.missingSince ? fmtAgo(o.missingSince) : undefined}>{t("admin.bases.missing")}</Badge>) },
           ...(canLock || canUnlock ? [{
             key: "x", header: "", width: "150px", render: (o: LockedObject) => (
-              <span className="ka-inline" style={{ gap: 4 }}>
+              <span className="ka-row-actions">
                 {canLock ? <Button size="s" variant="ghost" onClick={() => onEdit(o)}>{t("admin.bases.edit")}</Button> : null}
                 {canUnlock ? <Button size="s" variant="ghost" onClick={async () => {
-                  if (await confirm({ title: t("admin.bases.unlockTitle", { name: o.label || o.templateName || o.id }), body: <p>{t("admin.bases.unlockBody")}</p>, ok: t("admin.bases.unlock") })) remove.mutate({ id: o.id });
+                  if (await confirm({ title: t("admin.bases.unlockTitle", { name: o.label || objectLabel(o).name }), body: <p>{t("admin.bases.unlockBody")}</p>, ok: t("admin.bases.unlock") })) remove.mutate({ id: o.id });
                 }}>{t("admin.bases.unlock")}</Button> : null}
               </span>
             ),
@@ -209,6 +218,9 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
   const [label, setLabel] = useState(lock?.label ?? "");
   const [admins, setAdmins] = useState(lock?.allowAdmins ?? true);
   const can = useHostOp("objects_protect");
+  // the one op that lists objects by where they stand (Kiln.Quests' chests): where the session has it, a chest is
+  // picked from the ones near a player or a spot on the map; where not, the entity id is typed, and the form says why
+  const hasNearby = useHasOp("world_chests");
   const save = useAdminCall<LockedObject[]>("objects_protect", { invalidates: ["objects_list"], onSuccess: () => { toastOk(t("admin.bases.lockSaved")); onDone?.(); }, onError: (e) => toastError(e) });
   if (!can) return null;
   const submit = () => {
@@ -230,11 +242,16 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
     save.mutate(a as unknown as Record<string, never>);
   };
   return (
-    <Card title={lock ? t("admin.bases.lockEditTitle", { name: lock.label || lock.templateName || lock.id }) : t("admin.bases.lockNewTitle")} sub={t("admin.bases.lockSub")}>
+    <Card title={lock ? t("admin.bases.lockEditTitle", { name: lock.label || objectLabel(lock).name }) : t("admin.bases.lockNewTitle")} sub={t("admin.bases.lockSub")}>
       <div className="k-stack">
         <Toggle label={t("admin.bases.byEntity")} checked={byEntity} onChange={setByEntity} />
         {byEntity
-          ? <Field label={t("admin.bases.entity")} hint={t("admin.bases.entityHint")}><NumberInput value={ent} integer min={1} max={4294967295} onCommit={(v) => setEnt(Number.isFinite(v) ? v : null)} style={{ width: 120 }} /></Field>
+          ? (
+            <>
+              <Field label={t("admin.bases.entity")} hint={hasNearby ? t("admin.bases.entityHint") : t("admin.bases.entityWhy")}><NumberInput aria-label={t("admin.bases.entity")} value={ent} integer min={1} max={4294967295} onCommit={(v) => setEnt(Number.isFinite(v) ? v : null)} style={{ width: 120 }} /></Field>
+              {hasNearby && !lock ? <NearbyChests picked={ent} onPick={setEnt} /> : null}
+            </>
+          )
           : (
             <div className="ka-inline">
               <Field label={t("admin.bases.template")}><TextInput value={tmpl} onChange={(e) => setTmpl(e.target.value)} mono style={{ width: 300 }} /></Field>
@@ -247,7 +264,7 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
           </div>
         </Field>
         <Field label={t("admin.bases.ownerTeam")}>
-          <Select aria-label={t("admin.bases.ownerTeam")} value={team ?? ""} onChange={(v) => setTeam(v || null)} options={[{ value: "", label: t("admin.bases.noTeam") }, ...teams.map((x) => ({ value: x.id, label: x.name }))]} />
+          <TeamPicker aria-label={t("admin.bases.ownerTeam")} teams={teams} value={team} onChange={setTeam} none={t("admin.bases.noTeam")} />
         </Field>
         {!team ? (
           <Field label={t("admin.bases.ownerPlayers")}>
@@ -272,6 +289,55 @@ export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedOb
         </div>
       </div>
     </Card>
+  );
+}
+
+interface NearChest { lootId: string; template: string; position: AdminPos; loaded: boolean; entity: number | null; opened?: boolean; looted?: boolean }
+
+/** The chests near a player or a spot on the map (world_chests: at most 64 m around), each a row: one click takes its
+ *  entity. A chest nobody is near is not loaded and has no entity now: listed, but not to pick. */
+function NearbyChests({ picked, onPick }: { picked: number | null; onPick: (entity: number) => void }) {
+  const t = useT();
+  const players = usePlayers();
+  const canMap = useSpotPick((s) => s.hosted > 0);
+  const [near, setNear] = useState<AdminPos | null>(null);
+  const q = useAdminQuery<{ chests: NearChest[] }>("world_chests", near ? { x: near.x, y: near.y, z: near.z, radius: 64 } : {}, { enabled: !!near, staleTime: 5_000 });
+  const fromMap = async () => {
+    const p = await pickSpot(t("admin.pick.spot.titleFor", { what: t("admin.bases.nearTitle") }));
+    if (p) setNear({ x: p.x, y: p.y ?? 0, z: p.z });
+  };
+  const far = (c: NearChest) => (near ? Math.round(Math.hypot(c.position.x - near.x, c.position.z - near.z)) : 0);
+  const chests = q.data?.chests ?? [];
+  return (
+    <div className="ka-nearby" role="group" aria-label={t("admin.bases.nearTitle")}>
+      <span className="k-label">{t("admin.bases.nearTitle")}</span>
+      <div className="ka-inline">
+        <PlayerHere players={players} label={(name) => t("admin.bases.nearPlayer", { name })} onPick={(p) => (p.pos ? setNear(p.pos) : toastError({ message: t("admin.zones.noPlayerPos") }))} />
+        {canMap ? <Button size="s" className="ka-mapbtn" onClick={() => void fromMap()}><MapPin aria-hidden />{t("admin.pick.spot.button")}</Button> : null}
+      </div>
+      {!near ? <span className="k-hint">{players.length || canMap ? t("admin.bases.nearHint") : t("admin.bases.nearNobody")}</span>
+        : q.error ? <span className="k-error-text">{q.error.message}</span>
+          : !q.data ? <span className="k-hint">{t("admin.bases.nearLooking")}</span>
+            : !chests.length ? <span className="k-hint">{t("admin.bases.nearNone")}</span>
+              : (
+                <div className="ka-nearby-list">
+                  {chests.map((c) => (
+                    <button key={c.lootId} type="button" className={"ka-pick-row" + (c.entity != null && c.entity === picked ? " sel cur" : "")} disabled={c.entity == null} aria-pressed={c.entity != null && c.entity === picked}
+                      title={c.entity == null ? t("admin.bases.nearNotLoadedTip") : undefined} onClick={() => { if (c.entity != null) onPick(c.entity); }}>
+                      <span className="ka-pick-icon"><Tile size={34} kind="loot" /></span>
+                      <span className="ka-pick-text">
+                        <span className="ka-pick-name"><Name label={{ name: prettyDebugName(c.template) || t("admin.bases.nearChest"), guess: !!c.template }} /></span>
+                        <span className="ka-pick-meta">
+                          <span className="k-badge k-tone-idle">{t("admin.zones.metres", { n: far(c) })}</span>
+                          {c.entity == null ? <span className="k-badge k-tone-warn">{t("admin.bases.nearNotLoaded")}</span> : c.looted ? <span className="k-badge k-tone-idle">{t("admin.bases.nearLooted")}</span> : c.opened ? <span className="k-badge k-tone-idle">{t("admin.bases.nearOpened")}</span> : null}
+                          <small className="k-mono">{c.entity != null ? `#${c.entity}` : c.lootId}</small>
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+    </div>
   );
 }
 

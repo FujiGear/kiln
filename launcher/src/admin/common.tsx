@@ -1,11 +1,11 @@
 // Shared admin pieces: op gating, player picker, item names, coordinate inputs,
 // validation helpers (so bad input never reaches the game). The pickers (creatures, items, entries) are ./pick.
+import { MapPin } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { AdminProvider, useAdminQuery, useAdminServerId, useAdminState, useHasOp, useInAdminProvider, type AdminPlayer, type AdminPos, type KnownOp } from "../api/admin";
 import type { ServerId } from "../api/shared";
 import { t as tr, useT } from "../i18n";
-import type { ItemHit } from "./types";
 import { pickSpot, useSpotPick } from "./pick/spot";
 import { Banner, Button, Select, TextInput, toastError } from "./ui";
 
@@ -106,13 +106,6 @@ export function useModItemNames(): ReadonlyMap<string, string> {
   }, [defs.data]);
 }
 
-/** An item_search hit's name as players see it, and its debug name when that differs. */
-export function itemNames(i: ItemHit, mod: ReadonlyMap<string, string>): { name: string; debug: string | null } {
-  const debug = i.debug ?? (mod.has(i.name) ? i.name : null);
-  const name = (debug ? mod.get(debug) : undefined) ?? i.name;
-  return { name, debug: debug && debug !== name ? debug : null };
-}
-
 // ---------------------------------------------------------------- coordinates
 
 export interface CoordText {
@@ -153,7 +146,7 @@ export function CoordInputs({ value, onChange, idPrefix, what }: { value: CoordT
             onChange={(e) => onChange({ ...value, [k]: e.target.value })} className="ka-coord" />
         ))}
       </div>
-      {canPick ? <Button size="s" variant="ghost" onClick={fromMap}>{t("admin.pick.spot.button")}</Button> : null}
+      {canPick ? <Button size="s" className="ka-mapbtn" onClick={fromMap}><MapPin aria-hidden />{t("admin.pick.spot.button")}</Button> : null}
     </div>
   );
 }
