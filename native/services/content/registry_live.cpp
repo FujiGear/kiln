@@ -1229,6 +1229,49 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
             else
                 if (!g.reading) (g.planning ? g.planning->table_addrs : g.table_addrs)[tg].push_back(at);
         }
+    // review-gate-g6b: a new item's stack (NewContent "drops", kiln.content's own, past the game's stacks in the walk) is no entry of
+    // the list, but an older mod's every-entry edit ("entries[*].count.max") reached it before G6b and still does (decision 5): the
+    // generation-0 rows' [*] leaf edits, one evaluated layer per leaf over the value below the registry band, as before. Index edits
+    // and list ops name the registry's entries only (before G6b an index could land on such a stack only by the walk's old order).
+    std::vector<ChainRow> every;
+    if (!b->band && !g.reading)
+        for (const ChainRow& r : b->rows)
+            if (r.element.on && r.element.all && !r.element.leaf.empty()) every.push_back(r);
+    if (!every.empty()) {
+        std::vector<DropStackRef> walk;
+        walk_drop_table(b->entry.addr, &walk);
+        for (size_t w = 0; w < walk.size(); ++w) {
+            if (walk[w].added != kDropAddedContent) continue;
+            const DropStackRef c = walk[w];
+            for (size_t k = 0; k < fs.size(); ++k) {
+                const FieldSpec* leaf_spec = drops ? drops->field(std::string("entries[].") + kDropLeaves[k].leaf) : nullptr;
+                const FieldSpec lspec = leaf_spec ? *leaf_spec : FieldSpec{};
+                const Field fk = fs[k];
+                LayerEval ev = [b, every, c, fs, k, fk, lspec](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+                    const Value element = drop_entry(game_item(c), fs, [&](size_t j) {
+                        SlotBytes bytes{};
+                        if (j == k) std::memcpy(bytes.data(), below, fs[j].bytes);
+                        else below_band(0, c.addr + fs[j].offset, fs[j].bytes, bytes.data());
+                        return bytes;
+                    });
+                    const Value v = registry::evaluate(every, Value::of_list({element}), b->spec);
+                    const Value* x = v.kind == Value::List && v.list.size() == 1 ? v.list[0].leaf(kDropLeaves[k].leaf) : nullptr;
+                    if (!x) return std::memcpy(out, below, fk.bytes), true;
+                    if (!in_range(lspec, *x, why)) return fail(b, *why);
+                    KilnContentValue kv{};
+                    if (fk.vt == KILN_CV_FLOAT) kv.type = KILN_CV_FLOAT, kv.f = x->as_double();
+                    else kv.type = KILN_CV_INT, kv.i = std::llround(x->as_double());
+                    if (!encode_kiln(fk, kv, out, why, kiln_field_name(b->ref) + "[]." + kDropLeaves[k].leaf)) return fail(b, *why);
+                    return true;
+                };
+                const uintptr_t at = c.addr + fields[k]->offset;
+                if (!put(b, index_of(KILN_CONTENT_DROPS, fields[k]), static_cast<int32_t>(w), at, fields[k]->bytes, std::move(ev)))
+                    fail(b, "a stack of the table is not readable");
+                else
+                    (g.planning ? g.planning->table_addrs : g.table_addrs)[tg].push_back(at);
+            }
+        }
+    }
     std::vector<registry::FieldRef> read_only_fields;
     auto& tf = g.reading ? read_only_fields : (g.planning ? g.planning->table_fields : g.table_fields)[tg];
     if (std::find(tf.begin(), tf.end(), b->ref) == tf.end()) tf.push_back(b->ref);

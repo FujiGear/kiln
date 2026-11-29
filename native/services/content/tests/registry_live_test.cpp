@@ -2617,6 +2617,59 @@ void drop_stacks_appended() {
     check(at<uint32_t>(BOAR_AT + 8) == 2 && at<float>(BOAR_S0 + 0x1C) == 0.5f, "and nothing of it is written");
 }
 
+// review-gate-g6b: a new item's stack in a drop table (NewContent "drops": kiln.content's own, past the game's stacks in the walk)
+// is no entry of the drops registry since G6b, but an older mod's (generation 0) every-entry edit ("entries[*].count.max") reached
+// it before G6b and must still: an old mod keeps its numbers (decision 5). A generation-1 mod's edits are the game's entries and
+// its own appends only. The table: boar's selector root as newcontent.cpp extends it (the root's two stacks copied, a new sword
+// stack after them, the copy's first two the game's).
+constexpr size_t BOAR_COPY = 0x34400;
+void boar_with_new_item_stack() {
+    boar_table();
+    for (int i = 0; i < 2; ++i) std::memcpy(g_arena + BOAR_COPY + i * DL.stack_size, g_arena + (i ? BOAR_S1 : BOAR_S0), DL.stack_size);
+    const size_t sw = BOAR_COPY + 2 * DL.stack_size;
+    mem<uint32_t>(sw + 0x10, SWORD), mem<uint32_t>(sw + 0x14, 1), mem<uint32_t>(sw + 0x18, 2), mem<float>(sw + 0x1C, 1.0f), mem<float>(sw + 0x20, 1.0f);
+    mem<int32_t>(BOAR_AT + 4, static_cast<int32_t>(BOAR_COPY - (BOAR_AT + 4))), mem<uint32_t>(BOAR_AT + 8, 3);
+    drop_extended_set(A(BOAR_AT + DL.group_stacks), 2);
+}
+void old_wildcards_reach_new_item_stacks() {
+    world();
+    drop_extended_reset();
+    struct Unhook { ~Unhook() { drop_extended_reset(); } } unhook;
+    boar_with_new_item_stack();
+    add_entry(g_regs[KILN_CONTENT_DROPS], BOAR, "DT_Boar", BOAR_AT, G5);
+    const size_t sw = BOAR_COPY + 2 * DL.stack_size;
+    std::vector<DropStackRef> walk;
+    walk_drop_table(A(BOAR_AT), &walk);
+    check(walk.size() == 4 && walk[3].addr == A(sw) && walk[3].added == kDropAddedContent, "the walk: the game's three, then the new item's stack");
+    g_files = {{"old/content/a.json", R"({"registry": {"alter": [
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[*].count.max", "op": {"mul": 2}},
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[1].chance", "op": 0.75}]}})"}};
+    auto files = files_of({{"old", "old/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+    std::string reasons;
+    for (const registry::Refusal& r : g_last_report.refused) reasons += r.reason + " | ";
+    check(g_last_report.refused.empty(), "no refusal: " + reasons);
+    check(at<uint32_t>(BOAR_COPY + 0x18) == 6 && at<uint32_t>(BOAR_COPY + DL.stack_size + 0x18) == 8 && at<uint32_t>(BOAR_C0 + 0x18) == 4,
+          "the game's stacks doubled");
+    check(at<uint32_t>(sw + 0x18) == 4, "an old mod's every-entry edit doubles the new item's stack too, as before G6b: " + std::to_string(at<uint32_t>(sw + 0x18)));
+    check(at<float>(sw + 0x1C) == 1.0f && at<float>(BOAR_COPY + DL.stack_size + 0x1C) == 0.75f, "an index edit is the game's stack's only");
+    const registry::FieldOutcome& fo = g_last_report.fields.at({"drops", "game:dt_boar", "entries"});
+    check(fo.result.list.size() == 3, "registry.json lists the game's three entries (the new item's stack is no entry): " + fo.result.text_of());
+    // the mod goes: the new item's stack has its own numbers again
+    g_files.clear();
+    apply_registry_files({});
+    check(at<uint32_t>(sw + 0x18) == 2 && at<uint32_t>(BOAR_C0 + 0x18) == 2, "the mod gone: the new item's stack and the game's are back");
+    // a generation-1 mod's every-entry edit is over the registry's entries only
+    g_generations = {{"newer", 1}};
+    g_files = {{"newer/content/a.json", R"({"registry": {"alter": [
+        {"registry": "drops", "select": {"id": "game:dt_boar"}, "field": "entries[*].count.max", "op": {"mul": 3}}]}})"}};
+    files = files_of({{"newer", "newer/content/a.json"}});
+    stage(files);
+    apply_registry_files(files);
+    check(at<uint32_t>(BOAR_C0 + 0x18) == 6 && at<uint32_t>(sw + 0x18) == 2, "a generation-1 mod's every-entry edit leaves the new item's stack alone");
+}
+
 // G6b: skills.links of the game's nodes. The made-up tree: the root ROOT_NODE, SKILL_NODE (ROOT -L1-> SKILL -L2-> X), X (ROOT -L3->
 // X) and Y (ROOT -L4-> Y), each node's incomingLinks / outgoingLinks headers in the made-up memory (kiln.gamedata's gd_skill_lists,
 // faked). cutter takes X's link with SKILL away: live, X stays reached from the root; cutter2 takes Y's only link away: refused with
@@ -2763,6 +2816,7 @@ int main() {
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},
         {"G6b drop_stacks_appended", drop_stacks_appended},
         {"G6b skills_links_live", skills_links_live},
+        {"review-gate-g6b old_wildcards_reach_new_item_stacks", old_wildcards_reach_new_item_stacks},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {
