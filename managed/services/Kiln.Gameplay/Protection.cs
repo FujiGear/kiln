@@ -62,12 +62,15 @@ public enum ContainerTransferHow
 /// <summary>A player moves items between two inventories: a container's and theirs, or two containers (the game's
 /// transfer action; a discard is <see cref="ItemTossEvent"/>). Pre, before the game acts; cancel = the action is marked
 /// consumed and the game never runs it (a client that predicted the move is corrected by the server's inventory). The
-/// game itself checks only distance (50 m) and that the player is alive, not that the container was opened.
+/// game itself does not check that the container was opened (distance and "alive" only for a gift).
 /// Since mod API 0.2.30.</summary>
 /// <remarks>A protected object (<see cref="GameplayActions.Transfer"/>) or a zone may have refused it before any
 /// handler ran: both directions, putting into a protected container and taking out. A move between the player's own
-/// inventories (bag, hotbar, equipment) is never refused by zones or objects (it is still posted). Capability
-/// <c>gameplay.transfer</c>.</remarks>
+/// inventories (bag, hotbar, equipment) is never refused by zones or objects (it is still posted). Quick stack and move
+/// all from a container's window, and moves to the action bar or backpack, are this action too (its flags); a flag
+/// move whose type byte is none of the four reports <see cref="ContainerTransferHow.All"/>. Not posted, refused natively
+/// by objects and zones: a Destroy of another inventory's stack, and the game's area deposit (a Quick Stack Station)
+/// into a protected container (docs/kiln/services/gameplay.md). Capability <c>gameplay.transfer</c>.</remarks>
 public sealed class ContainerTransferEvent : GameplayCancelableEvent
 {
     static ContainerTransferEvent() => EventProducers.Register(typeof(ContainerTransferEvent), Gameplay.Caps.Transfer,
@@ -198,7 +201,19 @@ public sealed class ObjectProtectionHandle : IDisposable
     internal bool Removed { get; private set; }
 
     /// <summary>False once the entity is gone (destroyed, or the world ended); the handle stays until disposed.</summary>
-    public bool Active => !Removed && Gameplay.ObjectActive(Id);
+    /// <remarks>Checked every 25 steps: an entity destroyed and its id taken again by another object of the same template
+    /// within that time is not noticed (entity ids carry no generation); a mod that knows the object went (a
+    /// <see cref="EntityLeaveLevelEvent"/>) disposes the handle itself.</remarks>
+    /// <exception cref="InvalidOperationException">Not on the tick thread.</exception>
+    [TickThreadOnly]
+    public bool Active
+    {
+        get
+        {
+            Services.RequireTickThread("ObjectProtectionHandle.Active");
+            return !Removed && Gameplay.ObjectActive(Id);
+        }
+    }
 
     /// <summary>Replaces the protection (the same entity rules as <see cref="Gameplay.ProtectObject"/>); an inactive
     /// protection becomes active again if its entity exists. Tick thread.</summary>

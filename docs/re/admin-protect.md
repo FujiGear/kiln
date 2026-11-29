@@ -225,3 +225,28 @@ Logs: `/mnt/Dongus/kiln-wave/dev31/out/b2-protect/runs/run1`, `run2`.
 - **Not seen:** a refused move's look on a vanilla client (the prediction's snap-back); a real Flame Altar's action
   refused (the lab used a chest as the base entity); a protected prop's pick-up refused (Break: no building input in
   the lab); hits between two real clients; the census of bows, staffs and spells.
+
+## 8. The transfer handler's order, the Destroy of another inventory's stack, the area deposit (review, static) **[dis] [refl]**
+Read while reviewing lane b2-protect (server 26430253, `f0d824be…`; the client's copy composes the same patterns).
+The transfer handler S `0x19e860` (InventoryTransferAction at `PlayerInput+0x08`; `rsi` = PlayerInput) stores the
+version into `ServerConsumedPlayerInput+0x20` first (S `0x19e8d9`), then branches on the **flags byte before the type**
+(`TransferItemToInventoryFlag` **[refl]**: Gifting 0, RefillStacks 1, MoveAllStacks 2, ToActionbar 3, ToBackpack 4, so
+bits 0x01, 0x02, 0x04, 0x08, 0x10):
+- `test byte [rsi+0x25],1` (S `0x19e8dc`): only a **gift** runs the checks 3.1 lists: the source owner and the target
+  player within 50 m (S `0x19e9fe`) and the target not dead (S `0x19ea30`). Correction to 3.1: an ordinary move does
+  not pass them.
+- `test dil,2` (S `0x19ea41`): **quick stack**, `QuickStack(to = +0x10, from = +0x0c)` at S `0x19ec04`, whatever the type.
+- `test dil,8` / `test dil,0x10` (S `0x19ec0e`, `0x19ec18`): the source slot `+0x14` moved into the target `+0x10`'s
+  action bar or backpack through S `0x1b33f0` (S `0x19f2c6`), whatever the type.
+- only then the type (S `0x19ec22`): One / Half / All / CustomAmount go on to the slot transfer or, with MoveAllStacks,
+  move all (S `0x19ef76`); Destroy (4) destroys the source slot `+0x14` through S `0x1b27a0` (S `0x19ecfb`), with no owner
+  test before the call; any other type ends in a failure note (S `0x19f09f`) and moves nothing.
+So a client that sets a flag with the type byte at 4 or above still moves items, and a Destroy can name a chest's slot.
+kiln.gameplay.protect follows this order (`transfer_path`, `pi.transfer.flags` captured from `movzx edi,byte [rsi+0x25];
+test dil,2`), and refuses a Destroy of another inventory's stack like a move out of it.
+
+The **area deposit** (a Quick Stack Station: program `area_deposit_trigger`, AreaDeposit S `0x1b2a70` from S `0x88ea1`)
+puts a player's items into the nearby chests through the same quick stack, once per chest (S `0x1b305f`), with no input
+action of its own (docs/re/items.md 13). kiln.items hooks that quick stack (`items.transfer`); kiln.gameplay.protect
+registers a handler there while an object or a zone denies Transfer and cancels a call into or out of a protected
+container for a player not allowed. Not run in a lab.

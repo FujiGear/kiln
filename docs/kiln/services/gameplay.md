@@ -120,8 +120,9 @@ parent's kind. Capability `gameplay.kinds`.
 
 ## The actions that need no interaction (since mod API 0.2.30)
 
-The game moves items without asking whether the container was opened: `inventory_actions` checks only that both
-inventory owners are within 50 m and that the player is alive, so a modified client can empty any chest within 50 m.
+The game moves items without asking whether the container was opened: the transfer handler of `inventory_actions`
+checks distance (50 m) and that the target is alive only on its gift branch, so a modified client can empty a chest it
+never opened (docs/re/admin-protect.md 3.1 and 8).
 Sorting, area deposit and storage upgrades are the same kind of input, and a Flame Altar action asks only for the user
 group's CanExtendBase (docs/re/admin-protect.md 3). kiln.gameplay reads each from the player's `PlayerInput` against
 `ServerConsumedPlayerInput` in Pre (as for discards) and posts `ContainerTransferEvent`, `ContainerActionEvent` or
@@ -131,8 +132,23 @@ inside, sort, area deposit, upgrade) and `GameplayActions.Altar`. A move between
 refused by zones or objects (it is still posted). Capabilities `gameplay.transfer`, `gameplay.container_ops`,
 `gameplay.altar_actions` (sigdb features of `server.d/gameplay-protect.json`).
 
-Not covered: the game's quick stack (the R key, a Quick Stack Station) and Move All run through kiln.items' transfer
-hooks, not this input: refuse them with Kiln.Items' transfer rules (`KILN_TRANSFER_DENY` on the container).
+What else is covered (kiln.gameplay.protect, a review of the transfer handler S `0x19e860`):
+- **Quick stack and move all** from a container's window, and moves to the action bar or the backpack, are the same
+  transfer action with its flags set (RefillStacks, MoveAllStacks, ToActionbar, ToBackpack). They arrive as
+  `ContainerTransferEvent` and are refused the same way. The game runs the flag moves whatever the action's type byte
+  says, and Kiln's check follows the game's order (flags first), so a modified client cannot slip one past it with an
+  odd type. A flag move with a type other than One / Half / All / Amount reports `How = All`.
+- **A Destroy of another inventory's stack** (the transfer's Destroy names any slot; a modified client's) is refused like
+  a move out of that container, by objects and zones, natively and with no event of its own. A Destroy of the
+  player's own stack stays a discard (`ItemTossEvent`).
+- **The game's area deposit** (a Quick Stack Station puts a player's items into the nearby chests whose area deposit is
+  on, through the game's quick stack, with no input action of its own) is refused through kiln.items' quick-stack hook
+  while an object or a zone denies Transfer: natively, with no event (kiln.log counts them), objects first, then
+  zones (the container counts as a `Container` for a zone's `Kinds`). A ContainerTransferEvent handler that allowed a
+  player's own refused move in that step lets that player's quick stacks through too. Not refused: a call with no
+  player on either side (a station's own inventory), and Kiln.Items' moves by mods (`Items.Move` is the mod's
+  decision). Without kiln.items' transfer hooks (`items.transfer` off, or an older kiln.items) the area deposit into a
+  protected container goes through, and kiln.log says so once. The area deposit was not run in a lab.
 
 ## Protected objects (since mod API 0.2.30)
 
@@ -156,7 +172,10 @@ var lockHandle = Gameplay.ProtectObject(new ProtectedObject
 - A chest's slots are numbered 0-based over its inventory pages, 8 per page in the order of its InventorySetup links
   (as `ContainerTransferEvent.FromSlot` reports them).
 - `Active` is false once the entity is gone (destroyed, or its id now holds another template; checked every 25 steps)
-  or the world ended; the handle stays until disposed. A prop comes back with a new entity id after a restart: find
+  or the server world ended (a hosted game closing); the handle stays until disposed. Entity ids carry no generation:
+  an object destroyed and its id taken by another of the same template between two checks is not noticed, so a mod
+  that sees the object go (`EntityLeaveLevelEvent`) disposes the handle itself. An interaction whose host is a
+  sub-entity of a protected object (a bed's lie point) is refused as the object's. A prop comes back with a new entity id after a restart: find
   it again (`Spawn.Find` by template near its position) and protect it again.
 - `Gameplay.ProtectedObjects` lists every mod's protections. Capability `gameplay.objects`; `gameplay.objects.client`
   (a Kiln client showing the prompt as locked) is not in 0.2.30: the server's refusal is the authority.
