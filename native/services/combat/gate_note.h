@@ -32,7 +32,9 @@ public:
 
     // the entity's creatureState key now (a = id, b = its generation); false: no entity, or no kiln.world to ask
     bool key(KilnEntity e, KilnGateKey* out) {
-        if (!e || !resolve() || !world_) return false;
+        if (!e || !resolve()) return false;
+        if (!world_) world_table();  // kiln.world may load after this service: asked again until it is there
+        if (!world_) return false;
         KilnObjectRef ref{};
         ref.size = sizeof ref;
         if (world_->entity_open(self_, 1, KILN_WORLD_SERVER, 0, e, &ref) != KILN_OK) return false;
@@ -98,7 +100,6 @@ private:
         const auto* g = static_cast<const KilnGateApi*>(svc(KILN_GATE_SERVICE, KILN_GATE_VERSION));
         const auto* in = static_cast<const KilnGateInternalApi*>(svc(KILN_GATE_INTERNAL_SERVICE, KILN_GATE_INTERNAL_VERSION));
         const auto* ac = static_cast<const KilnGateActionsInternalApi*>(svc(KILN_GATE_ACTIONS_INTERNAL_SERVICE, KILN_GATE_ACTIONS_INTERNAL_VERSION));
-        const auto* w = static_cast<const KilnWorldApi*>(svc(KILN_WORLD_SERVICE, 4));
         if (!g || g->header.size < offsetof(KilnGateApi, set_removal) + sizeof(void*)) return false;
         internal_ = in && in->header.version == KILN_GATE_INTERNAL_VERSION &&
                             in->header.size >= offsetof(KilnGateInternalApi, note) + sizeof(void*)
@@ -107,9 +108,13 @@ private:
         actions_ = ac && ac->header.version == KILN_GATE_ACTIONS_INTERNAL_VERSION && ac->record_size == sizeof(KilnGateActionRecord)
                        ? ac
                        : nullptr;
-        world_ = w && w->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(void*) && w->entity_open ? w : nullptr;
+        world_table();
         gate_ = g;
         return true;
+    }
+    void world_table() {
+        const auto* w = api_ ? static_cast<const KilnWorldApi*>(api_->service(KilnStr{KILN_WORLD_SERVICE, std::strlen(KILN_WORLD_SERVICE)}, 4)) : nullptr;
+        world_ = w && w->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(void*) && w->entity_open ? w : nullptr;
     }
 
     const KilnApi* api_ = nullptr;

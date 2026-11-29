@@ -62,10 +62,16 @@ const KilnNpcAiApi* npcai() {
     return g_npcai;
 }
 
+void world_table() {
+    const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
+    g_world = w && w->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(void*) && w->entity_open ? w : nullptr;
+}
+
 cstate::Ops make_ops() {
     cstate::Ops o;
     o.user = nullptr;
     o.generation = [](void*, uint32_t e, uint32_t* gen) {
+        if (!g_world) world_table();  // kiln.world may load after kiln.combat: asked again until it is there
         if (!g_world) return false;
         KilnObjectRef ref{};
         ref.size = sizeof ref;
@@ -140,8 +146,7 @@ void boot(const KilnApi* api, KilnOwner owner, const CombatSide& side) {
     g_side = side;
     g_gate = svc<KilnGateApi>(KILN_GATE_SERVICE, KILN_GATE_VERSION);
     g_internal = svc<KilnGateInternalApi>(KILN_GATE_INTERNAL_SERVICE, KILN_GATE_INTERNAL_VERSION);
-    const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
-    g_world = w && w->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(void*) && w->entity_open ? w : nullptr;
+    world_table();
     g_binder = std::make_unique<cstate::Binder>(make_ops());
     if (!g_internal || g_internal->header.version != KILN_GATE_INTERNAL_VERSION ||
         g_internal->kind_desc_size != sizeof(KilnGateKindDesc) || g_internal->bind_write_size != sizeof(KilnGateBindWrite) ||
@@ -163,8 +168,7 @@ void boot(const KilnApi* api, KilnOwner owner, const CombatSide& side) {
     g_journal.note_fn = [](void*, KilnOwner o, uint32_t f, const KilnGateKey* k, const KilnContentValue* b, const KilnContentValue* a,
                            uint32_t kd, KilnStr src) { return g_internal->note(o, f, k, b, a, kd, src); };
     char line[160];
-    const int n = std::snprintf(line, sizeof line, "creatureState is a kind of the Gate (%u fields from %u%s)",
-                                g_binder->desc().field_count, first, g_world ? "" : "; no kiln.world: no entity keys");
+    const int n = std::snprintf(line, sizeof line, "creatureState is a kind of the Gate (%u fields from %u)", g_binder->desc().field_count, first);
     g_api->log(g_owner, KILN_LOG_INFO, KilnStr{line, static_cast<size_t>(n)});
 }
 

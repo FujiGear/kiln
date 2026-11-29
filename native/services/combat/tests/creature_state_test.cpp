@@ -5,6 +5,7 @@
 // key; plus the old APIs' notes (journaled under the caller, reverted on its removal), invulnerability's inline hold over the
 // old holders, kiln.creatures' Gate layer above the old owner layers, the game's clamps, refusals and the key forms.
 // Run by test-creature-state.sh (ASan/UBSan). CSTATE_RED=1 runs it without registering the binder (the red run).
+#include <chrono>
 #include <cstdlib>
 #include <map>
 #include <set>
@@ -565,6 +566,37 @@ void test_actions() {
     check(f.game.ents[3].health == 500, "actions are never reverted on removal");
 }
 
+// the per-step cost of creatureState's holds and the old APIs' notes (DESIGN 9.1): 2,000 entities held (min health, step
+// cadence), the game changing a quarter of them each step, and 2,000 notes of old-API writes per step; reported, not asserted
+// (a loaded host under ASan: the lane report quotes an -O2 run of the same)
+void perf() {
+    Fixture f;
+    const KilnOwner m = f.mod("perf");
+    for (uint32_t e = 10; e < 2010; ++e) f.game.ents[e];
+    for (uint32_t e = 10; e < 2010; ++e) f.hold(m, "health", e, KILN_GATE_MIN, vi(60));
+    f.turn();
+    const uint32_t hf = f.b->index_of("health");
+    auto t0 = std::chrono::steady_clock::now();
+    constexpr int kSteps = 20;
+    for (int step = 0; step < kSteps; ++step) {
+        for (uint32_t e = 10 + (step % 4); e < 2010; e += 4) f.game.ents[e].health = 30;  // the game's hits
+        for (uint32_t e = 10; e < 2010; ++e) {  // the old API's writes, noted
+            KilnGateKey k{};
+            KilnContentValue b{}, a{};
+            f.j.value(e, hf, &k, &b);
+            a = b;
+            a.i += 1;
+            f.j.note(m, hf, k, b, a, KILN_GATE_ONCE, "Combat.SetHealth");
+        }
+        f.turn();
+    }
+    const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count() / kSteps;
+    bool held = true;
+    for (uint32_t e = 10; e < 2010; ++e) held = held && f.game.ents[e].health >= 60;
+    std::printf("INFO creatureState per step: 2,000 min holds (500 restored) + 2,000 old-API notes: %.0f us per turn (ASan build)\n", us);
+    check(held, "every held entity is at or above its min after the steps");
+}
+
 }  // namespace
 
 int main() {
@@ -579,5 +611,6 @@ int main() {
     test_clamps_and_refusals();
     test_old_api_notes();
     test_actions();
+    perf();
     return finish("creature_state_test");
 }
