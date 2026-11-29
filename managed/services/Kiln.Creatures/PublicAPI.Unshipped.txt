@@ -1,1 +1,7 @@
 #nullable enable
+Kiln.VillagerFightStyle
+Kiln.VillagerFightStyle.DualDaggers = 4 -> Kiln.VillagerFightStyle
+Kiln.VillagerFightStyle.Greatsword = 2 -> Kiln.VillagerFightStyle
+Kiln.VillagerFightStyle.Hammer = 3 -> Kiln.VillagerFightStyle
+Kiln.VillagerFightStyle.SwordAndShield = 1 -> Kiln.VillagerFightStyle
+Kiln.VillagerFightStyle.Unarmed = 0 -> Kiln.VillagerFightStyle

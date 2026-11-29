@@ -177,7 +177,7 @@ internal static class BootFingerprint
     }
 
     /// <summary>The "resourcePatches" and "baseRules" sections of the mod's blocks/*.json (files by name, ordinal), as kiln.content reads them
-    /// (a base rule keyed "baseRules@&lt;name&gt;"): a file that does not name a section, or is not JSON with comments and trailing commas, gives none. Then the "gearRules" of its data packs
+    /// (a base rule keyed "baseRules@&lt;name&gt;", a villager combat block "villagerCombat@&lt;name&gt;"): a file that does not name a section, or is not JSON with comments and trailing commas, gives none. Then the "gearRules" of its data packs
     /// (content/*.json, any case of .json, comments but no trailing commas), one entry "gearRules@&lt;file&gt;" each: kiln.content lowers
     /// them to a BalancingTable patch at the boot (gamedata_bootpatch.cpp gear_rule_docs); the section as written is what is hashed.</summary>
     internal static List<(string Key, JsonNode? Document)> FilePatches(string directory)
@@ -189,12 +189,16 @@ internal static class BootFingerprint
         {
             try
             {
-                if (!text.Contains("resourcePatches", StringComparison.Ordinal) && !text.Contains("baseRules", StringComparison.Ordinal)) continue;
+                if (!text.Contains("resourcePatches", StringComparison.Ordinal) && !text.Contains("baseRules", StringComparison.Ordinal) &&
+                    !text.Contains("villagerCombat", StringComparison.Ordinal)) continue;
                 using var parsed = JsonDocument.Parse(text, relaxed);
                 if (LastValues(parsed.RootElement) is not JsonObject root) continue;
                 // base rules (since 0.2.0-dev.31): keyed "baseRules@<name>", as kiln.content keys them and a staged rule
                 if (root["baseRules"] is JsonObject rules)
                     foreach (var (key, doc) in rules.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add(("baseRules@" + key, doc));
+                // villager combat bodies (since 0.2.0-dev.31.34): keyed "villagerCombat@<name>"; a client without the same bodies is told apart
+                if (root["villagerCombat"] is JsonObject bodies)
+                    foreach (var (key, doc) in bodies.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add(("villagerCombat@" + key, doc));
                 if (root["resourcePatches"] is not JsonObject section) continue;
                 foreach (var (key, doc) in section.OrderBy(p => p.Key, StringComparer.Ordinal)) list.Add((key, doc));
             }

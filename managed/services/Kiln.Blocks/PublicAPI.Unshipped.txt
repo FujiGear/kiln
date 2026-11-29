@@ -1,1 +1,17 @@
 #nullable enable
+Kiln.VillagerCombatBlock
+Kiln.VillagerCombatBlock.<Clone>$() -> Kiln.VillagerCombatBlock!
+Kiln.VillagerCombatBlock.Brain.get -> string!
+Kiln.VillagerCombatBlock.Brain.init -> void
+Kiln.VillagerCombatBlock.Equals(Kiln.VillagerCombatBlock? other) -> bool
+Kiln.VillagerCombatBlock.Styles.get -> System.Collections.Generic.IReadOnlyList<Kiln.VillagerFightStyle>!
+Kiln.VillagerCombatBlock.Styles.init -> void
+Kiln.VillagerCombatBlock.VillagerCombatBlock() -> void
+Kiln.VillagerCombatBlock.Villagers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.VillagerCombatBlock.Villagers.init -> void
+override Kiln.VillagerCombatBlock.Equals(object? obj) -> bool
+override Kiln.VillagerCombatBlock.GetHashCode() -> int
+override Kiln.VillagerCombatBlock.ToString() -> string!
+static Kiln.VillagerCombatBlock.operator !=(Kiln.VillagerCombatBlock? left, Kiln.VillagerCombatBlock? right) -> bool
+static Kiln.VillagerCombatBlock.operator ==(Kiln.VillagerCombatBlock? left, Kiln.VillagerCombatBlock? right) -> bool
+static readonly Kiln.AIs.Companion -> Kiln.AIBlock!

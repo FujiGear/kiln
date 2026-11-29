@@ -85,6 +85,8 @@ public sealed class BootDefinitions
         [typeof(ResourcePatchBlock)] = ResourcePatches,
         // not compiled either: kiln.content composes every mod's base rules into one change of the balancing table (since 0.2.0-dev.31)
         [typeof(BaseRulesBlock)] = BaseRules,
+        // not compiled either: kiln.content gives the villagers it names a combat body (since 0.2.0-dev.31.34)
+        [typeof(VillagerCombatBlock)] = VillagerCombat,
     };
 
     /// <summary>The kind of <see cref="ResourcePatchBlock"/>: fields of a game resource, set before the game reads it.</summary>
@@ -92,6 +94,13 @@ public sealed class BootDefinitions
 
     /// <summary>The kind of <see cref="BaseRulesBlock"/>: Kiln's base rules, composed by kiln.content (since 0.2.0-dev.31).</summary>
     internal const string BaseRules = "baseRules";
+
+    /// <summary>The kind of <see cref="VillagerCombatBlock"/>: villagers with a combat body, made by kiln.content (since 0.2.0-dev.31.34).</summary>
+    internal const string VillagerCombat = "villagerCombat";
+
+    /// <summary>A staged villager combat block's document key in the patches collector: <c>villagerCombat@&lt;name&gt;</c> (a blocks
+    /// file's gets the same key from kiln.content, so a name both have stays the file's).</summary>
+    internal static string VillagerCombatKey(string name) => VillagerCombat + "@" + name;
 
     /// <summary>A staged base rule's document key in the patches collector: <c>baseRules@&lt;name&gt;</c> (a blocks file's rule
     /// gets the same key from kiln.content, so a name both have stays the file's).</summary>
@@ -136,6 +145,8 @@ public sealed class BootDefinitions
             throw new ArgumentException($"{kind}/{name}: {problem}", nameof(definition));
         if (definition is BaseRulesBlock { } rules && rules.Problem() is { } rulesProblem)
             throw new ArgumentException($"{kind}/{name}: {rulesProblem}", nameof(definition));
+        if (definition is VillagerCombatBlock { } combat && combat.Problem() is { } combatProblem)
+            throw new ArgumentException($"{kind}/{name}: {combatProblem}", nameof(definition));
         var json = Canonical(JsonSerializer.SerializeToNode(definition, definition.GetType(), BlockJson.SharedOptions));
         var (ok, reason) = Stage(kind, name, json);
         return new BootDefinitionResult<T>(ok, reason, ok ? new BootBlockId<T>(_boot.ModId, kind, name) : null);
@@ -164,6 +175,8 @@ public sealed class BootDefinitions
             throw new ArgumentException($"{kind}/{name}: {problem}", nameof(json));
         if (block is BaseRulesBlock { } rules && rules.Problem() is { } rulesProblem)
             throw new ArgumentException($"{kind}/{name}: {rulesProblem}", nameof(json));
+        if (block is VillagerCombatBlock { } combat && combat.Problem() is { } combatProblem)
+            throw new ArgumentException($"{kind}/{name}: {combatProblem}", nameof(json));
         var canonical = Canonical(JsonSerializer.SerializeToNode(block, type, BlockJson.SharedOptions));
         var (ok, reason) = Stage(kind, name, canonical);
         return new BootJsonDefinitionResult(ok, reason, kind, name);
