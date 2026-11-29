@@ -1589,6 +1589,7 @@ void lazy_live_index_and_partial_base() {
 // is its retained live registry change (in the stack band, above an older mod's code, replaced whole at each write, taken off by
 // reset), Content.Apply / block rules the same for every such value of the document (the rest stays the code band), and a mod
 // built before the Gate is not one (its writes are the code band as before).
+std::string fake_bound_mod(KilnOwner owner, bool* revoked);  // below (kiln.registry.live's C table cases)
 void content_front_end_for_a_gate_mod() {
     world();
     g_files.clear();
