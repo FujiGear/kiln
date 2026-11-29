@@ -56,6 +56,7 @@ registry has a breaking step yet: every schema is 0.1.x (balance 0.1.1 widened a
 | `limits` | limits the game's code holds as fixed numbers: the most Flame Altars, the gifting distance; Kiln's own hooks answer the game's checks (since 0.2.0-dev.32) | [limits.md](limits.md) |
 | `lootRules` | the world-wide random-loot rules: the rarity weights of rolls whose table sets none (one entry, `game:loot`; 0.2.0-dev.32) | [lootRules.md](lootRules.md) |
 | `randomLoot` | every random loot table: its level rules (level, offset, random range) and its own rarity weights; `game:labels_*` serve enemies and generic containers, `game:world_*` the chests placed in the world (0.2.0-dev.32) | [randomLoot.md](randomLoot.md) |
+| `assets` | the Gate's asset registry (0.2.0-dev.32 round 3, KILNX032): references to the game's and the mods' models, textures, materials, sounds, VFX, animations, Impact programs, icons and blobs, each with its layers (every mod or Kiln service that serves bytes for it) and the served one; kiln.assets is its binder, so it is written through Kiln.Gate (`AssetRegistry.Override`) or the older Kiln.Assets calls and assets.json, not through a data pack's `registry` section. registry.json's `assets` member lists it | [assets.md](assets.md) |
 
 `buffs` and `abilities` (dev.32) are kiln.gamedata's data under Kiln names: the same buffs and sequences a data pack's
 `buffs` / `sequences` sections change by the game's paths ([gamedata.md](../../services/gamedata.md)), which keep working as
