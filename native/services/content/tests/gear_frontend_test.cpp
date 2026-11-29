@@ -537,10 +537,15 @@ void composition(const std::string& dir, size_t table) {
     const Start eon = start(dir, g, {d}, true, excl), eoff = start(dir, g, {d}, false, excl);
     check(at(eon.report, "refused") == at(eoff.report, "refused") && at(eon.report, "conflicts") == at(eoff.report, "conflicts"),
           "an exclusive edit meets the front-end as it meets the resource patch: " + at(eon.report, "refused").dump() + " " + at(eoff.report, "refused").dump());
-    // a front-end document and another mod's resource patch of another member: only the front-end's rows are carried
+    // a front-end document and another mod's resource patch of another member: since G4 both are front-ends, each document's
+    // rows its own (the capmod document carries levelCap, the gearRules file durability.start)
     const boothook::OldDoc cap = doc_of({{"set", {{"playerLevelCap", 60}}}}, "capmod", "cap");
     const Start mixed = start(dir, g, {cap, d}, true);
-    check(mixed.boot.size() == 1 && mixed.boot[0].fields.size() == 1 && mixed.boot[0].fields[0].field.field == "durability.start", "the other document stays the resource patch's");
+    bool own_rows = mixed.boot.size() == 1 && mixed.boot[0].fields.size() == 2 && mixed.boot[0].front.size() == 2;
+    for (const auto& f : mixed.boot.empty() ? std::vector<stage::BootField>{} : mixed.boot[0].fields)
+        for (const auto& c : f.rows)
+            own_rows = own_rows && c.front && c.who == (f.field.field == "levelCap" ? std::string("capmod/cap") : kDoc);
+    check(own_rows, "both documents are front-ends now, each one's rows its own");
 }
 // The gear section's vocabulary is the items registry's (registry BRIEF P5, "gear lowered to item fields"): each gear key writes
 // the member Kiln's mapping (regmap/common/items.json) holds for the items field of the same meaning, and the power and armour it

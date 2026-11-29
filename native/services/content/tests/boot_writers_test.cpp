@@ -48,7 +48,7 @@ void terra_types() {
     u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
     mat.name = "keen::BuildingMaterial", mat.brief = "BuildingMaterial", mat.kind = K_STRUCT, mat.size = 1, mat.fields = {{"value", rec(u8), 0}};
     hard.name = "keen::Hardness", hard.brief = "Hardness", hard.kind = K_ENUM, hard.size = 1, hard.inner_rec = rec(u8);
-    hard.en = std::make_shared<EnumInfo>();
+    hard.en = std::make_shared<kc::EnumInfo>();
     hard.en->values = {{"Soft", 0}, {"Medium", 1}, {"Hard", 2}};
     cfg.name = "keen::BuildingMaterialConfig", cfg.brief = "BuildingMaterialConfig", cfg.kind = K_STRUCT, cfg.size = 8;
     cfg.fields = {{"buildingMaterial", rec(mat), 0}, {"hardness", rec(hard), 1}, {"healthPoints", rec(u32), 4}};
