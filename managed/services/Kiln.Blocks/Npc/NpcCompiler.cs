@@ -27,7 +27,6 @@ internal static class NpcCompiler
     internal const string AttackBase = "Enemy_Vukah_Melee_Attack_ThrowStone";
     private const double AttackBaseLength = 1.55;
     private const string AiDefault = "Enemy_Vukah_Melee";
-    private const string GraphType = "keen::anim_graph::runtime_graph::AnimationGraphResource2_0";
     // The game's motions a base creature plays as its own sequences, in states a graph of yours doesn't have: off on a creature with its own animation.
     private const EnemyFeatures OwnStatesOff = EnemyFeatures.UseTaunt | EnemyFeatures.UseBlocking | EnemyFeatures.ShowSpawnSequence | EnemyFeatures.CallForHelp | EnemyFeatures.IdleTurn | EnemyFeatures.Sleep;
 
@@ -340,29 +339,21 @@ internal static class NpcCompiler
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>
     internal static Func<string, CreatureTemplate?> GameTemplate = name => Creatures.Available ? Creatures.Template(name) : null;
 
-    /// <summary>A game creature's graph: its GUID from the creature catalog, the state ids it compares against read from the resource (<c>usedInputIds</c>, a
-    /// superset of its states). States unknown when the resource isn't readable here.</summary>
+    /// <summary>A game creature's graph: its GUID from the creature catalog, the state ids it compares against (<c>usedInputIds</c>, a
+    /// superset of its states) through the registry views (NpcGameGraph, the Gate's one reader since dev.32 G3b; before, the
+    /// graph resource's bytes at +0x28). States unknown when the views do not read them here (kiln.log says why, once).</summary>
     internal static Graph? GameGraph(string template)
     {
         if (GameTemplate(template) is not { } t || t.AnimationGraph == Guid.Empty) return null;
         var states = new Dictionary<string, (uint, Guid?, string?)>(StringComparer.Ordinal);
-        try
-        {
-            if (Assets.Available && Assets.ReadResource(new AssetKey(t.AnimationGraph, Assets.TypeHash(GraphType), 0)) is { Length: >= 0x30 } raw)
+        if (NpcGameGraph.InputIds(t, out var why) is { } ids)
+            foreach (var h in ids)
             {
-                // usedInputIds: a BlobArray<u32> at +0x28 (relative offset from the field, count)
-                var rel = BitConverter.ToInt32(raw, 0x28);
-                var count = BitConverter.ToInt32(raw, 0x2c);
-                var at = 0x28 + rel;
-                for (var i = 0; i < count && at + 4 * i + 4 <= raw.Length; i++)
-                {
-                    var h = BitConverter.ToUInt32(raw, at + 4 * i);
-                    var engine = AnimState.Engine.FirstOrDefault(e => e.Hash == h).Name;
-                    states[engine ?? $"0x{h:x8}"] = (h, null, engine);
-                }
+                var engine = AnimState.Engine.FirstOrDefault(e => e.Hash == h).Name;
+                states[engine ?? $"0x{h:x8}"] = (h, null, engine);
             }
-        }
-        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException) { }
+        else
+            RegistryReads.LogOnce(LogLevel.Info, $"blocks: {template}'s animation states are not readable here ({why}): a sequence that names one of its states is taken as written");
         return new Graph(template, t.AnimationGraph, Guid.Empty, states, [], true);
     }
 
