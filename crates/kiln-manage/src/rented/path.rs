@@ -77,6 +77,15 @@ impl RPath {
         }
     }
 
+    /// One entry of this folder by a name a host listed: a single segment (a name with `/` in it is refused, so a hostile
+    /// listing can't point into another folder).
+    pub fn child(&self, name: &str) -> Result<RPath> {
+        if name.contains('/') {
+            return Err(Error::invalid(format!("{name:?} is not one name")));
+        }
+        self.join(name)
+    }
+
     /// The folder it is in (None for the game folder).
     pub fn parent(&self) -> Option<RPath> {
         if self.0.is_empty() {
@@ -204,6 +213,10 @@ mod tests {
         assert!(!p.within(&RPath::new("kiln/mod").unwrap()));
         assert_eq!(p.strip(&RPath::new("kiln").unwrap()).unwrap().as_str(), "mods/x/kiln.mod.json");
         assert_eq!(RPath::new("dinput8.dll").unwrap().parent().unwrap(), RPath::root());
+        // a listed name is one segment
+        assert!(RPath::new("kiln/mods").unwrap().child("x/../../etc").is_err());
+        assert!(RPath::new("kiln/mods").unwrap().child("night-owl/kiln.mod.json").is_err());
+        assert_eq!(RPath::new("kiln/mods").unwrap().child("night-owl").unwrap().as_str(), "kiln/mods/night-owl");
     }
 
     #[test]

@@ -212,7 +212,18 @@ pub fn push(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, progress
                 j.staged.push(up.as_str().to_string());
                 save(layout, &j)?;
                 s.mkdir_all(&p.parent().unwrap_or_default())?;
-                uploaded += upload_tree(s, &p.on(work), &up, progress)?;
+                if p.as_str() == super::mirror::ENGINE_RECEIPT {
+                    // the host gets no path of this PC
+                    let src = p.on(work);
+                    let neutral = super::mirror::receipt_to_host(&std::fs::read(&src).map_err(crate::util::io_at(&src, "reading"))?, work)?;
+                    let tmp = layout.root.join("engine-receipt.up.json");
+                    crate::util::write_atomic(&tmp, &neutral)?;
+                    let r = upload_tree(s, &tmp, &up, progress);
+                    let _ = std::fs::remove_file(&tmp);
+                    uploaded += r?;
+                } else {
+                    uploaded += upload_tree(s, &p.on(work), &up, progress)?;
+                }
                 out.push((p, up));
             }
         }

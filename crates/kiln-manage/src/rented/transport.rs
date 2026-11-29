@@ -359,7 +359,7 @@ impl Session {
             None => Ok(()),
             Some(e) if e.kind == Kind::Dir => {
                 for c in self.list(p)?.unwrap_or_default() {
-                    let cp = p.join(&c.name)?;
+                    let cp = p.child(&c.name)?;
                     if c.kind == Kind::Dir { self.remove_tree(&cp)? } else { self.remove_file(&cp)? }
                 }
                 if !self.lists_dotfiles() {

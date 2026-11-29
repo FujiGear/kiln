@@ -264,3 +264,26 @@ fn files_the_host_keeps_in_use_are_deleted_at_the_next_change() {
     assert!(r2.leftovers.is_empty());
     assert!(f.tree().iter().all(|p| !super::transport::TEMP_PREFIXES.iter().any(|t| p.contains(t))), "{:?}", f.tree());
 }
+
+#[test]
+fn the_engine_receipt_on_the_host_names_no_path_of_this_pc() {
+    let (f, t, layout) = host_with_v1();
+    let work = layout.mirror();
+    let base = t.path().join("base");
+    plan::snapshot(&work, &base).unwrap();
+    let key = RPath::new("mods/Sprint").unwrap().on(&work).to_string_lossy().into_owned();
+    write(&work, "kiln/state/server-library.json", serde_json::to_string(&serde_json::json!({ key.clone(): { "payload": "x" } })).unwrap().as_bytes());
+    let changes = plan::diff(&base, &work).unwrap();
+    let mut p = Plan { format: 1, id: "p1".into(), server: "s".into(), created: "now".into(), what: "add".into(), title: "t".into(),
+        changes, upload_bytes: 0, upload_files: 0, notes: vec![], base: Default::default() };
+    p.base = mirror::fingerprint(&mut session(&f), &p.places()).unwrap();
+    push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap();
+    let there = String::from_utf8(f.read("kiln/state/server-library.json").unwrap()).unwrap();
+    assert!(there.contains("<rented-server>/mods/Sprint"), "{there}");
+    assert!(!there.contains(&work.to_string_lossy().into_owned()), "{there}");
+    // and back: the mod logic here reads the mirror's own path
+    std::fs::remove_file(work.join("kiln/state/server-library.json")).unwrap();
+    mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
+    let here: serde_json::Value = serde_json::from_slice(&std::fs::read(work.join("kiln/state/server-library.json")).unwrap()).unwrap();
+    assert!(here.get(&key).is_some(), "{here}");
+}

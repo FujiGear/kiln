@@ -23,6 +23,46 @@ pub const DOT_NAMES: [&str; 2] = [".kiln-source.json", ".disabled"];
 /// Folders nested deeper than this are not followed (a mod is a few levels deep).
 const MAX_DEPTH: usize = 24;
 
+/// The launcher's receipt of synced engine mods. Its keys are the folders' paths on this PC (the mirror's), which
+/// say nothing on the host and would show this PC's folders there: on the host they are kept under [`NEUTRAL`].
+pub const ENGINE_RECEIPT: &str = "kiln/state/server-library.json";
+/// What stands for the mirror's folder in the engine receipt on the host.
+pub const NEUTRAL: &str = "<rented-server>/";
+
+fn mirror_prefix(mirror: &Path) -> String {
+    mirror.to_string_lossy().trim_end_matches(['/', '\\']).to_string()
+}
+
+/// The engine receipt as the host keeps it: this PC's mirror paths in its keys replaced by [`NEUTRAL`].
+pub fn receipt_to_host(text: &[u8], mirror: &Path) -> Result<Vec<u8>> {
+    let v: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(text).map_err(|e| Error::new(ErrorCode::Parse, format!("{ENGINE_RECEIPT}: {e}")))?;
+    let pre = mirror_prefix(mirror);
+    let out: serde_json::Map<String, serde_json::Value> = v.into_iter().map(|(k, val)| {
+        let key = match k.strip_prefix(&pre) {
+            Some(rest) if rest.starts_with(['/', '\\']) => format!("{NEUTRAL}{}", rest.trim_start_matches(['/', '\\']).replace('\\', "/")),
+            _ => k,
+        };
+        (key, val)
+    }).collect();
+    Ok(serde_json::to_vec_pretty(&out)?)
+}
+
+/// The engine receipt as the mod logic on this PC reads it: [`NEUTRAL`] keys as the mirror's folders.
+pub fn receipt_from_host(text: &[u8], mirror: &Path) -> Result<Vec<u8>> {
+    let v: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(text).map_err(|e| Error::new(ErrorCode::Parse, format!("{ENGINE_RECEIPT}: {e}")))?;
+    let out: serde_json::Map<String, serde_json::Value> = v.into_iter().map(|(k, val)| {
+        let key = match k.strip_prefix(NEUTRAL) {
+            Some(rest) => match RPath::new(rest) {
+                Ok(p) => p.on(mirror).to_string_lossy().into_owned(),
+                Err(_) => k,
+            },
+            None => k,
+        };
+        (key, val)
+    }).collect();
+    Ok(serde_json::to_vec_pretty(&out)?)
+}
+
 /// A rented server's local folder.
 #[derive(Debug, Clone)]
 pub struct Layout {
@@ -108,7 +148,7 @@ fn walk(s: &mut Session, dir: &RPath, depth: usize, out: &mut Listing) -> Result
         if super::transport::is_temp_name(&e.name) || e.name == "." || e.name == ".." {
             continue; // the launcher's own staged or parked trees
         }
-        let p = match dir.join(&e.name) {
+        let p = match dir.child(&e.name) {
             Ok(p) => p,
             Err(_) => {
                 out.skipped.push(format!("{}/{}: a name a Windows host can't have", dir, e.name));
@@ -237,8 +277,9 @@ pub fn pull(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) -> Re
         let p = RPath::new(rel)?;
         let local = p.on(&mirror);
         let want = Seen { size: e.size, mtime: e.mtime };
+        // (the engine receipt's size differs here: its keys are this PC's paths)
         let fresh = precise && e.mtime.is_some() && index.files.get(rel) == Some(&want)
-            && std::fs::metadata(&local).is_ok_and(|m| m.is_file() && m.len() == e.size);
+            && std::fs::metadata(&local).is_ok_and(|m| m.is_file() && (m.len() == e.size || rel == ENGINE_RECEIPT));
         if fresh {
             continue;
         }
@@ -249,6 +290,10 @@ pub fn pull(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) -> Re
         }
         report.bytes += s.download(&p, &local, Some(e.size))?;
         report.fetched += 1;
+        if rel == ENGINE_RECEIPT {
+            let here = receipt_from_host(&std::fs::read(&local).map_err(crate::util::io_at(&local, "reading"))?, &mirror)?;
+            crate::util::write_atomic(&local, &here)?;
+        }
         index.files.insert(rel.clone(), want);
     }
     // what the host no longer has, and anything else in the mirror (a discarded plan's files)

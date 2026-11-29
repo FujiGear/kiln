@@ -122,12 +122,16 @@ test("a password that is not kept is asked for, and a changed key shows the one 
   await d.getByTestId("rented-trust").click();
   await d.getByTestId("rented-link").click();
   await expect(page.getByTestId("rented-server")).toBeVisible();
+  // the page's first read has ended (else it may meet the forgotten password itself)
+  await expect(page.locator("li[data-folder=by-hand]")).toBeVisible();
+  await expect(page.getByTestId("rented-refresh")).toBeEnabled();
   await mock(page, "forgetSecret", "gtx-ember");
   await page.getByTestId("rented-refresh").click();
   const ask = page.getByRole("dialog", { name: "The server's password" });
   await ask.getByTestId("rented-secret").fill("hunter2");
   await ask.getByTestId("rented-secret-save").click();
   await expect(page.locator("li[data-folder=by-hand]")).toBeVisible();
+  await expect(page.getByTestId("rented-refresh")).toBeEnabled();
   // the host's key changes: refused, both fingerprints shown, trusted only on the player's yes
   await mock(page, "changeKey", true);
   await page.getByTestId("rented-refresh").click();
