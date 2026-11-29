@@ -345,3 +345,61 @@ fn a_loaded_test_instance_goes_back_to_the_packs_profile_before_it_is_replaced()
     assert_eq!(profile::active(&dirs, &inst).unwrap().map(|a| a.profile_id), Some(st.source.profile.clone()), "the pack's own profile is loaded again");
     assert!(profile::list(&dirs).unwrap().iter().all(|p| !p.name.ends_with("(test)")));
 }
+
+/// AlphaNovaLight 11-29: he made a pack from his profile, installed it from Crucible ("<pack> (AlphaNovaLight's
+/// pack)", a profile of its own) and played that copy, so his settings changes landed in the copy. Capture read only
+/// the pack's own profile and found nothing ("This profile has no settings files yet"). The report names the profile it
+/// reads and lists the installed copies of the pack with their settings files; the creator can take a copy's settings
+/// into the pack's profile (files that differ there are kept in backups), and Capture then offers them.
+#[test]
+fn capture_names_its_profile_and_takes_settings_from_an_installed_copy_of_the_pack() {
+    let t = tmp("copy");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let st = studio_of(&dirs, &t.0);
+    let own = st.source.profile.clone();
+    let built = studio::build(&dirs, &st.dir, None, &mut NoProgress).unwrap();
+    let req = pack::InstallRequest {
+        source: kiln_manage::modpack::ModpackSource::Path { path: built.file.clone(), sha256: Some(built.sha256.clone()) },
+        consent: true,
+        allow_http: false,
+        name: Some("Ember run (Alpha's pack)".into()),
+        optional: BTreeMap::new(),
+        activate: Some(false),
+    };
+    let copy = pack::install(&dirs, None, &req, &mut NoProgress).unwrap().profile.id;
+    // the pack's own profile has no settings; the copy he plays has them
+    std::fs::remove_dir_all(dirs.profile(&own).join("config")).unwrap();
+    let cfg = dirs.profile(&copy).join("config");
+    put(&cfg, "alpha.json", br#"{ "range": 30, "smash": true }"#);
+    put(&cfg, ".schema/alpha.json", br#"{ "format": 1, "source": "kiln", "file": "alpha.json", "id": "alpha", "mod": "alpha",
+        "entries": [ { "path": "range", "type": "int", "default": 12 }, { "path": "smash", "type": "bool", "default": true } ] }"#);
+
+    let r = studio::capture_report(&dirs, &st.dir, Some(&copy)).unwrap();
+    assert_eq!(r.profile, own);
+    assert_eq!(r.profile_name.as_deref(), Some("Ember run"));
+    assert!(r.files.is_empty());
+    assert_eq!(r.copies, [studio::PackCopy { profile: copy.clone(), name: "Ember run (Alpha's pack)".into(), settings: 1, test: false, active: true }]);
+    // the copy is not the loaded profile: still listed, not active
+    assert!(!studio::capture_report(&dirs, &st.dir, Some(&own)).unwrap().copies[0].active);
+
+    // only an installed copy of this pack is taken from
+    assert_eq!(studio::take_settings(&dirs, &st.dir, &own).unwrap_err().code, ErrorCode::NotFound);
+    let taken = studio::take_settings(&dirs, &st.dir, &copy).unwrap();
+    assert_eq!(taken.files, ["alpha.json"]);
+    assert!(taken.kept.is_none(), "nothing of the pack's profile was replaced");
+    let r = studio::capture_report(&dirs, &st.dir, None).unwrap();
+    let alpha = r.files.iter().find(|f| f.path == "alpha.json").unwrap();
+    assert!(alpha.defaults, "the copy's .schema snapshot came along");
+    assert_eq!(alpha.keys.iter().map(|k| (k.key.as_str(), k.value.clone())).collect::<Vec<_>>(), [("range", serde_json::json!(30))]);
+
+    // a file of the pack's profile that differs is kept aside, not lost
+    put(&dirs.profile(&own).join("config"), "alpha.json", br#"{ "range": 99 }"#);
+    let again = studio::take_settings(&dirs, &st.dir, &copy).unwrap();
+    let kept = again.kept.expect("the replaced file is kept");
+    assert_eq!(std::fs::read_to_string(kept.join("alpha.json")).unwrap(), r#"{ "range": 99 }"#);
+    assert!(std::fs::read_to_string(dirs.profile(&own).join("config/alpha.json")).unwrap().contains("30"));
+
+    // a copy without settings files: nothing to take
+    std::fs::remove_dir_all(&cfg).unwrap();
+    assert_eq!(studio::take_settings(&dirs, &st.dir, &copy).unwrap_err().code, ErrorCode::NotFound);
+}
