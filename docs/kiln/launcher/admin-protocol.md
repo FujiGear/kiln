@@ -171,7 +171,7 @@ truth for each op's arguments and result: its `Ops.*.cs` file.
 | | `teleport_to_player` (async) | entity, target |
 | items (Ops.Items.cs) | `inventory` | entity |
 | | `give_item` (async) | entity, item, count?, level?, rarity? |
-| | `item_search` | q |
+| | `item_search` | q (answers at most 50 of `{id, name, debug, gear, category, rarity, maxStack, levelMin, levelMax, blueprint}`; `category` and `rarity` are the game's names, e.g. `Weapons`, `Rare`, or a number as text for a value Kiln has no name for; the fields after `gear` since 0.2.0-dev.31.34) |
 | spawn (Ops.Spawn.cs) | `spawn` (async) | guid, count?, x?, y?, z?, spread? |
 | | `spawn_item` (async) | item, amount?, x, y, z |
 | | `despawn_spawned` | - |
