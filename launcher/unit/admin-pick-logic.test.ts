@@ -1,7 +1,7 @@
 // The admin pickers' pure parts (src/admin/pick/logic.ts): how typing narrows a list, the list's keys, what counts as a
 // pasted raw id, and the steppers' arithmetic.   bun test unit/admin-pick-logic.test.ts
 import { expect, test } from "bun:test";
-import { Settle, fold, groupOptions, keyStep, looksLikeId, optionFor, pickOnBlur, rankOptions, stepValue, type PickOption } from "../src/admin/pick/logic";
+import { Settle, exactPick, fold, groupOptions, keyStep, looksLikeId, optionFor, pickOnBlur, rankOptions, stepValue, type PickOption } from "../src/admin/pick/logic";
 
 const o = (id: string, name: string, more: Partial<PickOption> = {}): PickOption => ({ id, name, ...more });
 const CREATURES = [
@@ -86,6 +86,13 @@ test("leaving the box: an exact name or id picks that entry, a raw id stays as t
   expect(pickOnBlur(CREATURES, "", "")).toEqual({ kind: "revert" });
   // unchanged text (the stored entry's own name) changes nothing
   expect(pickOnBlur(CREATURES, "Wolf", "Enemy_Wildlife_Wolf_T2")).toEqual({ kind: "revert" });
+});
+
+test("a shared player name requires choosing a row, while either SteamID selects that player", () => {
+  const players = [{ id: "76561198000000001", name: "Maren" }, { id: "76561198000000002", name: "Maren" }];
+  expect(exactPick(players, "maren")).toBe("ambiguous");
+  expect(exactPick(players, players[1].id)).toBe(players[1]);
+  expect(pickOnBlur(players, "maren", "")).toEqual({ kind: "revert" });
 });
 
 test("a stepper's buttons: one step inside the range, whole numbers kept whole, no float dust", () => {

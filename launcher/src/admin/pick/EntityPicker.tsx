@@ -14,7 +14,7 @@ import { Hash, List as ListIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import { IconButton, TextInput, cx } from "../ui";
-import { fold, groupOptions, keyStep, optionFor, pickOnBlur, rankOptions, type ListState, type PickOption, type PickTag } from "./logic";
+import { exactPick, fold, groupOptions, keyStep, optionFor, pickOnBlur, rankOptions, type ListState, type PickOption, type PickTag } from "./logic";
 
 export interface EntityPickerProps<T = unknown> {
   /** the stored id ("": nothing chosen) */
@@ -128,7 +128,8 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
     if (r.action === "typed") {
       if (text === null) return setSt(r.state);
       // Enter on an exact name or id is that entry; else the text as typed
-      const hit = flat.find((o) => o.id.toLowerCase() === typed.toLowerCase()) ?? flat.find((o) => fold(o.name) === fold(typed));
+      const hit = exactPick(p.options, typed);
+      if (hit === "ambiguous") return;
       if (hit) return pick(hit);
       if (!typed) { if (p.value) p.onChange(""); return done(); }
       return takeRaw(typed);

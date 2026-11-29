@@ -88,6 +88,15 @@ export function optionFor<O extends PickOption>(options: readonly O[], id: strin
   return options.find((o) => o.id.toLowerCase() === want) ?? null;
 }
 
+/** Exact ids take precedence. A shared display name needs an explicit choice from the list. */
+export function exactPick<O extends PickOption>(options: readonly O[], text: string): O | "ambiguous" | null {
+  const id = optionFor(options, text);
+  if (id) return id;
+  const name = fold(text);
+  const matches = options.filter((o) => fold(o.name) === name);
+  return matches.length > 1 ? "ambiguous" : matches[0] ?? null;
+}
+
 // ---------------------------------------------------------------- the list's keys (the ARIA combobox pattern)
 
 export interface ListState {
@@ -146,12 +155,9 @@ export function pickOnBlur<O extends PickOption>(options: readonly O[], text: st
   const s = text.trim();
   if (!s) return value ? { kind: "clear" } : { kind: "revert" };
   const same = (o: O) => o.id.toLowerCase() === value.trim().toLowerCase();
-  const byId = optionFor(options, s);
-  if (byId) return same(byId) ? { kind: "revert" } : { kind: "pick", option: byId };
-  const named = options.filter((o) => fold(o.name) === fold(s));
-  if (named.some(same)) return { kind: "revert" };
-  if (named.length === 1) return { kind: "pick", option: named[0] };
-  if (named.length > 1) return { kind: "revert" };
+  const match = exactPick(options, s);
+  if (match === "ambiguous") return { kind: "revert" };
+  if (match) return same(match) ? { kind: "revert" } : { kind: "pick", option: match };
   if (looksLikeId(s)) return s === value ? { kind: "revert" } : { kind: "raw", id: s };
   return { kind: "revert" };
 }
