@@ -118,6 +118,7 @@ public sealed unsafe class GameplayProtectTests : FakeTableTest
     {
         Calls.Clear();
         _addRc = 0;
+        _nextId = 40;  // since 0.2.0-dev.31.34: the handle ids start over (the other tests' objects came first: 43, not 40)
         _kind = 4;
         _active = 1;
         _parts = 1;
