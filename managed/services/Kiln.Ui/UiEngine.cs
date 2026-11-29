@@ -682,7 +682,7 @@ internal static unsafe class UiEngine
         if (changed) Recount();
         if (list.Count == 0) return;
         var s = ui.Scale;
-        // each place its own stack: the newest nearest the edge at the bottom, the oldest nearest it at the top
+        // each place its own stack, the newest nearest its edge (newest first): a bottom stack grows up, a top one down
         var ys = new Dictionary<HudAnchor, float>();
         foreach (var t in Enumerable.Reverse(list))
         {

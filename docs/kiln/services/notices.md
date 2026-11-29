@@ -26,8 +26,8 @@ Notices.ShowAllAt("Raid on the north wall!", NoticePlace.TopLeft, ToastKind.Warn
 
 `Notices.ShowAt(player, text, place, kind, seconds, chatFallback)` and `ShowAllAt(text, place, ...)` take a
 `NoticePlace` (Living Legends #33; names of their own: a method group of mod API 0.2.0-dev.26 takes no new overload): `BottomRight` (Kiln's toast corner, and what a notice given no place uses), `BottomLeft`,
-`TopRight`, `TopLeft` or `TopCenter`. Each place stacks its own notices: at the bottom the newest is nearest the edge,
-at the top the oldest. A joined player whose game has Kiln 0.2.0-dev.31.33 shows it in the bottom right corner (see the
+`TopRight`, `TopLeft` or `TopCenter`. Each place stacks its own notices, the newest nearest its edge: a new one pushes the
+older ones up at the bottom and down at the top. A joined player whose game has Kiln 0.2.0-dev.31.33 shows it in the bottom right corner (see the
 wire below); chat has no place.
 
 Not the game's own spot: Marshall asked for the place where the game shows its +XP and reward lines. Kiln draws notices
