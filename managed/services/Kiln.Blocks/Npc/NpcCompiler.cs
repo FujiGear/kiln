@@ -337,11 +337,14 @@ internal static class NpcCompiler
         return new Graph(graph, Guid.Parse(j["guid"]!.GetValue<string>()), Guid.Parse(j["skeleton"]!.GetValue<string>()), states, slots, false);
     }
 
+    /// <summary>The creature catalog's template of a name (tests replace it).</summary>
+    internal static Func<string, CreatureTemplate?> GameTemplate = name => Creatures.Available ? Creatures.Template(name) : null;
+
     /// <summary>A game creature's graph: its GUID from the creature catalog, the state ids it compares against read from the resource (<c>usedInputIds</c>, a
     /// superset of its states). States unknown when the resource isn't readable here.</summary>
-    private static Graph? GameGraph(string template)
+    internal static Graph? GameGraph(string template)
     {
-        if (!Creatures.Available || Creatures.Template(template) is not { } t || t.AnimationGraph == Guid.Empty) return null;
+        if (GameTemplate(template) is not { } t || t.AnimationGraph == Guid.Empty) return null;
         var states = new Dictionary<string, (uint, Guid?, string?)>(StringComparer.Ordinal);
         try
         {
