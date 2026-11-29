@@ -169,7 +169,8 @@ public sealed class VillagerFollowTests
         w.Others[Player] = new WorldPosition(3100, 60, 3000);
         var sent = w.Commands.Count;
         w.Run(f, 3);
-        Assert.Equal(sent, w.Commands.Count);
+        // nothing for the new 2001; Kiln's layers of the old world go (kiln.creatures' copies outlive a world)
+        Assert.Equal(["narrow-all"], w.Commands.Skip(sent));
         Assert.Equal(0, f.Count);
         Assert.Equal(new WorldPosition(3000, 60, 3000), w.Of(other).Home);
     }
@@ -212,6 +213,95 @@ public sealed class VillagerFollowTests
         Assert.False(f.IsFollowing(v.Entity));
         Assert.Null(w.Of(v).CopyBedRadius);
         Assert.Equal(1, f.Count);
+    }
+
+    [Fact]
+    public void A_stay_alone_ends_when_its_mod_unloads()
+    {
+        // Living Legends' job loop: Stay at a station, no Follow before it
+        var (w, f, v) = Setup();
+        object mod = new();
+        w.Of(v).Position = Home with { X = Home.X + 40 };  // a station 40 m out: his leash is widened while he works
+        Assert.True(f.Stay(v, mod));
+        w.Run(f, 2);
+        Assert.NotNull(w.Of(v).CopyBedRadius);
+        w.Unload(mod);
+        Assert.Equal(0, f.Count);
+        Assert.Null(w.Of(v).CopyBedRadius);
+        // nobody holds him any more: his routine walks him off and Kiln sends nothing
+        var sent = w.Commands.Count;
+        w.Of(v).Position = Home with { X = Home.X + 31 };
+        w.Run(f, 3);
+        Assert.Equal(sent, w.Commands.Count);
+    }
+
+    [Fact]
+    public void A_follow_ends_when_its_mod_unloads()
+    {
+        var (w, f, v) = Setup();
+        object mod = new();
+        f.Follow(v, Player, 4, 40, mod);
+        Walk(w, f, Home with { X = Home.X + 300 });
+        w.Unload(mod);
+        Assert.False(f.IsFollowing(v.Entity));
+        Assert.Null(w.Of(v).CopyBedRadius);
+    }
+
+    [Fact]
+    public void A_hosted_world_closing_off_the_tick_leaves_no_layer_for_the_next_world()
+    {
+        var (w, f, v) = Setup();
+        object mod = new();
+        f.Follow(v, Player, 4, 40, mod);
+        Walk(w, f, Home with { X = Home.X + 300 });
+        Assert.NotNull(w.Of(v).CopyBedRadius);
+        // the hosted world closes: the mod unloads on the destroying thread, where kiln.creatures refuses the narrow
+        w.NarrowWorks = false;
+        w.Unload(mod);
+        Assert.Equal(0, f.Count);
+        // the same world is loaded again: the same villager gets the same entity id, and reads the layer left behind
+        w.NextWorld();
+        w.NarrowWorks = true;
+        var again = w.AddInNextWorld(2001, Home, Bed);
+        Assert.NotNull(w.Of(again).CopyBedRadius);
+        w.Run(f, 1);
+        Assert.Contains("narrow-all", w.Commands);
+        Assert.Null(w.Of(again).CopyBedRadius);
+    }
+
+    [Fact]
+    public void A_follow_still_running_when_the_world_closes_leaves_no_layer_for_the_next_world()
+    {
+        // a mod that stays loaded across hosted worlds (side "both"), or a follow without a mod: nothing ends it
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        Walk(w, f, Home with { X = Home.X + 300 });
+        w.NextWorld();
+        var again = w.AddInNextWorld(2001, Home, Bed);
+        Assert.NotNull(w.Of(again).CopyBedRadius);
+        w.Run(f, 1);
+        Assert.Equal(0, f.Count);
+        Assert.Null(w.Of(again).CopyBedRadius);
+    }
+
+    [Fact]
+    public void A_refused_narrow_in_a_running_world_is_done_on_the_tick_and_spares_the_other_followers()
+    {
+        var (w, f, v) = Setup();
+        var u = w.Add(2002, Home with { Z = Home.Z + 5 });
+        f.Follow(v, Player, 4, 40, owner: null);
+        f.Follow(u, Player, 4, 40, owner: null);
+        Walk(w, f, Home with { X = Home.X + 300 });
+        Assert.NotNull(w.Of(u).CopyBedRadius);
+        w.NarrowWorks = false;
+        f.Stop(v.Entity);
+        Assert.NotNull(w.Of(v).CopyBedRadius);
+        w.NarrowWorks = true;
+        w.Run(f, 1);
+        Assert.Null(w.Of(v).CopyBedRadius);
+        Assert.NotNull(w.Of(u).CopyBedRadius);
+        Assert.DoesNotContain("narrow-all", w.Commands);
+        Assert.True(f.IsFollowing(u.Entity));
     }
 
     [Fact]

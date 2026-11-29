@@ -159,7 +159,6 @@ public static unsafe partial class Villagers
 
     /// <summary>The follows and stays Kiln runs (tests give it a fake game).</summary>
     internal static VillagerFollows Follows = new(new GameVillagers()) { FollowEnded = EndFollowHold, Wake = WakeForFollow };
-    private static readonly HashSet<ModContext> RetireWatched = [];
 
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> Watched = [];
     private static readonly Dictionary<EntityId, (uint Npc, VillagerState State)> All = [];
@@ -233,14 +232,8 @@ public static unsafe partial class Villagers
 
     internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp)
     {
-        var mod = ModContext.CurrentMod;
         Holds.End(v.Entity);  // a Follow is a new manual command: a HoldAt ends
-        if (mod != null && RetireWatched.Add(mod)) mod.Retiring += () =>
-        {
-            RetireWatched.Remove(mod);
-            Follows.Retire(mod);
-        };
-        Follows.Follow(v, target, distance, catchUp, mod);
+        Follows.Follow(v, target, distance, catchUp, ModContext.CurrentMod);  // the mod's unload ends it (VillagerFollows)
         HoldForFollow(v);     // kiln.routines' hold: it stands at its decisions and stays awake (VillagerHolds.cs)
         Watched[v.Entity] = (v.NpcId, v.State);
     }
