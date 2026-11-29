@@ -82,7 +82,9 @@ player picks it there: a server can never pop one up (`Hint` is a toast). Kiln d
   button is pressed and cleared right after, when the window closes or another is picked, and when the section is not
   drawn for a frame. Kiln's overlay leaves no copy of it in Dear ImGui's own state ([ui.md](../ui.md#the-kiln-menu-the-mod-manager)).
 - **Open in browser** goes through `Client.OpenUrl` ([client.md](../client.md#opening-a-link-clientopenurl-since-mod-api-0230)):
-  Kiln asks first, showing the full host. **Copy** puts the link on the clipboard.
+  Kiln asks first, showing the full host. **Copy** puts the link on the clipboard (its ASCII form, as `Client.OpenUrl`
+  gives the browser). A Sensitive link's host is read from its scheme and authority alone when the page arrives; a
+  Sensitive link that `Client.OpenUrl` would refuse is not shown at all.
 - Closing the Kiln menu, or picking another section, closes the window (on the server too): nothing it showed stays.
 - The switches at the top: **Server windows** (all servers; on by default) and **On this server**. Off means this game does
   not answer the server at all (`CanShow` is false there and it lists nothing); a window open when it is turned off closes.
@@ -110,8 +112,11 @@ window on the wire is `<mod id>/<window id>`. Nothing names a player, an account
 - The window exists and `Visible(viewer)` is true now; the revision is the latest sent to this player (an older page's
   submit is refused "the page changed" and the new page is sent); the button is a button of that revision and the values
   are exactly the rows it sends; each value fits its row (kind, `MaxBytes`, one line, a whole number, one of the options).
-- Limits per player: 2 submits a second, 8 queued, 1 running per window, 4 windows open; a submit that waited 5 s is
-  dropped unrun. Before the mod's `Submit` runs, the association, `Visible` and the revision are checked again.
+- Limits per player: 2 submits a second, 8 queued, 1 running per window (closing the window and opening it again does not
+  start a second one beside it), 4 windows open; a submit that waited 5 s is dropped unrun. Opens, and the list a hello
+  answer asks for, 2 a second (burst 4): each open builds, seals and sends a page, so a flood of opens gets a short
+  "too many windows opened" answer instead. Before the mod's `Submit` runs, the association, `Visible` and the revision
+  are checked again.
 
 ### Secrets
 
@@ -130,14 +135,20 @@ A `Sensitive` link's URL is sealed the same way to the client's per-connection k
 `"kiln server-ui link v1"` 0x00 mod 0x00 window 0x00 row, `aad` = nonce ‖ revision (u64 BE) ‖ the client key's id.
 
 The crypto is Kiln's own managed code in Kiln.Blocks (constant-time X25519, ChaCha20-Poly1305, HKDF over .NET's
-`HMACSHA256`), the same on the client and the server with no platform dependency, tested with the RFC 7748 §5.2/§6.1,
-RFC 8439 §2.8.2 and RFC 9180 A.2.1 vectors. It is not mod API.
+`HMACSHA256`), the same on the client and the server with no platform dependency (.NET has no X25519, and its
+ChaCha20-Poly1305 is missing where the platform lacks it, such as under Wine). It is tested with the RFC 7748 §5.2/§6.1,
+RFC 8439 §2.3.2/§2.5.2/§2.8.2, RFC 5869 A.1 and RFC 9180 A.2.1 vectors, and against .NET's own ChaCha20-Poly1305 and
+HKDF for random inputs where the platform has them. It is not mod API.
 
 ### Keys
 
-The server key is Kiln's, one per server: `kiln/data/kiln-network/server-ui-key` (32 random bytes, written once,
-owner-only file mode where the OS has one), made at the first window or connection. Deleting the file makes a new one at
-the next start; clients take the key fresh at every connection. A client's key lives in memory for its connection only.
+The server key is Kiln's, one per server: `kiln/data/kiln-network/server-ui-key` (32 random bytes, written once), made
+at the first window or connection. It is owner-only from the moment it exists: file mode 0600 on Linux and macOS; on
+Windows (and in a server under Wine) a protected ACL made together with the file, letting in the server's user, SYSTEM
+and Administrators only, nothing inherited (Wine maps that ACL onto the file's mode: the user and its group, never
+others). Where the ACL cannot be made, the file has its folder's permissions and kiln.log says so once. Deleting the
+file makes a new one at the next start; clients take the key fresh at every connection. A client's key lives in memory
+for its connection only.
 
 ### Nothing in logs
 
