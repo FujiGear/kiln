@@ -1,7 +1,27 @@
 #nullable enable
+Kiln.VillagerDownedOutcome
+Kiln.VillagerDownedOutcome.GoHome = 0 -> Kiln.VillagerDownedOutcome
+Kiln.VillagerDownedOutcome.Recover = 1 -> Kiln.VillagerDownedOutcome
+Kiln.VillagerDownedOutcome.StayDown = 2 -> Kiln.VillagerDownedOutcome
+Kiln.VillagerDownedPolicy
+Kiln.VillagerDownedPolicy.<Clone>$() -> Kiln.VillagerDownedPolicy!
+Kiln.VillagerDownedPolicy.Duration.get -> System.TimeSpan
+Kiln.VillagerDownedPolicy.Duration.init -> void
+Kiln.VillagerDownedPolicy.Equals(Kiln.VillagerDownedPolicy? other) -> bool
+Kiln.VillagerDownedPolicy.RecoverHealth.get -> double
+Kiln.VillagerDownedPolicy.RecoverHealth.init -> void
+Kiln.VillagerDownedPolicy.Then.get -> Kiln.VillagerDownedOutcome
+Kiln.VillagerDownedPolicy.Then.init -> void
+Kiln.VillagerDownedPolicy.VillagerDownedPolicy() -> void
 Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.DualDaggers = 4 -> Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.Greatsword = 2 -> Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.Hammer = 3 -> Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.SwordAndShield = 1 -> Kiln.VillagerFightStyle
 Kiln.VillagerFightStyle.Unarmed = 0 -> Kiln.VillagerFightStyle
+override Kiln.VillagerDownedPolicy.Equals(object? obj) -> bool
+override Kiln.VillagerDownedPolicy.GetHashCode() -> int
+override Kiln.VillagerDownedPolicy.ToString() -> string!
+static Kiln.VillagerDownedPolicy.Default.get -> Kiln.VillagerDownedPolicy!
+static Kiln.VillagerDownedPolicy.operator !=(Kiln.VillagerDownedPolicy? left, Kiln.VillagerDownedPolicy? right) -> bool
+static Kiln.VillagerDownedPolicy.operator ==(Kiln.VillagerDownedPolicy? left, Kiln.VillagerDownedPolicy? right) -> bool
