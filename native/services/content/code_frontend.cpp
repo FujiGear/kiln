@@ -149,6 +149,12 @@ void apply(KilnOwner owner, const std::string& mod, const ojson& doc, ojson* res
         ojson left = ojson::object();
         for (const auto& [sel, body] : doc[section].items()) {
             if (sel == "add" || !body.is_object() || numeric_selector(sel) || body.contains("@where")) {
+                // review of G4: named as every other value that stays (BigStacks' own rule has "@where")
+                if (kept && (body.is_object() || sel == "add"))
+                    kept->push_back(std::string(section) + " " + sel + ": stays the code band (" +
+                                    (sel == "add"               ? "a new entry is a definition: the registry's add with \"like\""
+                                     : numeric_selector(sel)    ? "it names the entry by the game's number; a registry edit names it by its Kiln id or debug name"
+                                                                : "@where names the game's members; a registry edit's select.where takes Kiln fields") + ")");
                 left[sel] = body;
                 continue;
             }

@@ -1670,6 +1670,14 @@ void content_front_end_for_a_gate_mod() {
     check(rest["items"].contains("0x1234") && rest["items"]["Material_Stone"].contains("noSuchMember") && !rest["items"]["Material_Stone"].contains("maxStackSize") &&
               kept.size() == 1,
           "the rest is the code band's: " + rest.dump());
+    // review of G4: a rule kept whole for the code band (its selector by number, "@where", a new entry) is named too, as every
+    // other value that stays (BigStacks' own document is {"*": {"@where": {"maxStackSize": ">1"}, ...}})
+    rest = {}, n = 0, kept.clear();
+    codefront::apply(77, "change", codefront::ojson::parse(R"({"items": {"*": {"@where": {"maxStackSize": ">1"}, "maxStackSize": {"mul": 4}}, "0x77": {"maxStackSize": 3}}})"),
+                     &rest, &n, &kept);
+    const auto named = [&](const std::string& part) { return std::any_of(kept.begin(), kept.end(), [&](const std::string& k) { return k.find(part) != std::string::npos; }); };
+    check(n == 0 && rest["items"].contains("*") && rest["items"].contains("0x77") && named("items *") && named("@where") && named("items 0x77"),
+          "rules kept whole are named: " + std::to_string(kept.size()) + (kept.empty() ? std::string() : " " + kept[0]));
     // reset takes the edit off: wood back to the older mod's 40
     check(codefront::reset(77, "items", "Material_T1_Wood_Logs", "maxStackSize") && at<uint32_t>(WOOD_AT) == 40, "reset: back to the code's 40");
     codefront::forget(77);
