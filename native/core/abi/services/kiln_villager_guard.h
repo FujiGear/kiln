@@ -18,10 +18,10 @@
  *    before the game's death program runs again;
  *  - the death boundary's backstop: kiln.decisions' native guard skips his death visit there (status.backstop). It is
  *    the only stop for a game write just before the death program (enemy_scaling re-scales his health right before it),
- *    so without it no villager fights: no hit lands on one and set_mode refuses FIGHTING. kiln.decisions takes ONE native
- *    guard at a time and refuses a second owner (it does not replace the first): in a start with villager bodies
- *    kiln.combat claims it at the server world's first Pre, so a later claim (dev.32's pets) is refused and says so, and
- *    an earlier one leaves the villagers without fights, with the reason in status.detail and villagers.combat.
+ *    so without it no villager fights: no hit lands on one and set_mode refuses FIGHTING. kiln.decisions takes one native
+ *    guard per owner from any number of owners (since 0.2.0-dev.32; in 0.2.0-dev.31.33 one at a time): in a start with
+ *    villager bodies kiln.combat sets its guard at the server world's first Pre, beside the others (dev.32's pets); when
+ *    it is not taken or a fault lowers it, no villager fights, with the reason in status.detail and villagers.combat.
  * The guard is armed only in a start where kiln.content made combat bodies (row villagers.combat.body): in any other
  * start nothing of this runs. Row combat.villager_guard is on when the hit hook and the health functions are in; without
  * it kiln.content makes no combat body (fail closed). Kiln never makes a villager fight by itself: a record is a mod's

@@ -119,8 +119,8 @@ in any start where bodies were made (`villagers.combat.body`). In any other star
 
 The game re-scales an enemy brain's health in `enemy_scaling` (program #37) right before its death program (#38), so a
 villager at 1 health whose maximum drops (a player leaves, his level or health factor goes back down) can reach 0 inside
-one step, before any Pre. Only kiln.decisions' native death guard stops that death. So **a villager fights only while that
-guard is Kiln's and works**: without it no hit lands on any villager with a body (as for a civilian), `set_mode` refuses
+one step, before any Pre. Only kiln.decisions' native death guard stops that death. So **a villager fights only while Kiln's
+guard is set and works**: without it no hit lands on any villager with a body (as for a civilian), `set_mode` refuses
 Fighting, and `villagers.combat` is unavailable with the reason (kiln.log `villager guard: no death backstop, so no
 villager fights ...`, a warning). kiln.combat checks it at the server world's first Pre and about once a second after
 (a fault of kiln.decisions or a refused death hook lowers `decisions.native_guards` or `events.death`).

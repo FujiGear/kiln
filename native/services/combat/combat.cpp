@@ -977,7 +977,7 @@ void villager_backstop_check(const std::string& why = std::string()) {
     }
     g_vg_detail = "no death backstop, so no villager fights (no hit lands on one): " +
                   (!why.empty() ? why
-                   : !g_vg_backstop_set ? std::string("kiln.decisions' native death guard is not Kiln's")
+                   : !g_vg_backstop_set ? std::string("kiln.decisions did not take Kiln's native death guard")
                    : !gf || guards != vguard::kCapAvailable ? std::string("decisions.native_guards is off (kiln.decisions faulted, or the death hook was refused)")
                                                             : std::string("events.death is off (the death hook could not go in)"));
     if (!g_vg_backstop_told) LOGW("villager guard: %s", g_vg_detail.c_str());
@@ -1001,7 +1001,7 @@ void villager_guard_arm() {
         return;
     }
     g_vg_armed.store(true, std::memory_order_release);
-    // the death boundary's backstop, when kiln.decisions has the native guard seam and nobody holds it
+    // the death boundary's backstop, when kiln.decisions has the native guard seam (Kiln's guard is set beside the others)
     const auto* d = static_cast<const KilnDecisionsApiV1*>(g_api->service(KilnStr{KILN_DECISIONS_SERVICE, std::strlen(KILN_DECISIONS_SERVICE)}, 1));
     // Several owners' guards since dev.32's integration (kiln_decisions.h: each asked in order, any skip wins; dev.32's
     // pets set theirs beside this one). Without it no villager fights: no hit lands on one (vguard::decide) and set_mode
