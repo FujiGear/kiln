@@ -12,6 +12,7 @@
 //  - the binders' argument mappers (screen/gate_kind.h, camera/gate_kind.h, audio/gate_kind.h, client_gate_build.h):
 //    the schema's checked arguments to the services' own records; what the schema cannot say is refused gate:range.
 // Run by test-client-gate.sh (ASan/UBSan).
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -426,6 +427,26 @@ void build_mapper() {
           "build: undo needs nothing more");
 }
 
+// the cost of an old front-end's record (DESIGN 9.1): printed, and bounded loosely so a regression shows
+void cost() {
+    Screen screen;
+    g_screen = &screen;
+    Side c(KILN_SIDE_CLIENT);
+    auto kind = make_screen_kind();
+    kind->attach(&c.t, &kActionsInternal, c.svc);
+    constexpr int n = 20000;
+    auto t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < n; ++i) kind->noted(c.mod, gs::kLocalScreenActPlay, cg::world_key(), "kiln.screen play", {}, R"({"handle":7})");
+    auto t1 = std::chrono::steady_clock::now();
+    for (int i = 0; i < n; ++i) kind->noted_coalesced(c.mod, gs::kLocalScreenActStop, cg::world_key(), "per frame");
+    auto t2 = std::chrono::steady_clock::now();
+    const double noted = std::chrono::duration<double, std::micro>(t1 - t0).count() / n;
+    const double coalesced = std::chrono::duration<double, std::micro>(t2 - t1).count() / n;
+    std::printf("COST noted %.2f us per call, noted_coalesced %.3f us per call (ASan/UBSan build), %d calls each\n", noted, coalesced, n);
+    check(noted < 200 && coalesced < 50, "cost: an old call's record stays in microseconds");
+    check(c.queued(KILN_WORLD_CLIENT) == 0, "cost: and queues nothing for the turn");
+}
+
 }  // namespace
 
 int main() {
@@ -436,5 +457,6 @@ int main() {
     camera_mapper();
     audio_mapper();
     build_mapper();
+    cost();
     return finish("client_gate_test");
 }
