@@ -122,6 +122,24 @@ test("a stepper's buttons: one step inside the range, whole numbers kept whole, 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+test("reverting an in-flight edit still sends the last value before the query refetches", async () => {
+  const sent: number[] = [];
+  let release!: () => void;
+  const s = new Settle<number>({
+    ms: 450, current: () => 5, same: (a, b) => a === b,
+    send: (v) => { sent.push(v); return new Promise<void>((resolve) => { release = resolve; }); },
+  });
+  s.change(6);
+  s.flush();
+  s.change(5);
+  s.flush();
+  expect(sent).toEqual([6]);
+  release();
+  await sleep(0);
+  expect(sent).toEqual([6, 5]);
+  release();
+});
+
 test("a value applied as it is changed (Content, Game data): one call once the changes stop, one call at a time", async () => {
   let server = 5;
   const sent: number[] = [];

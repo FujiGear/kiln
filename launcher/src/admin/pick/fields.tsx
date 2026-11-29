@@ -215,7 +215,7 @@ export function LiveInput({ value, send, ...rest }: Omit<TypedInputProps, "onCha
   // (or, where nothing comes back, a failed call, a moment later)
   const [draft, setDraft] = useState<{ v: unknown; done?: boolean } | null>(null);
   const cur = useRef(value);
-  cur.current = value;
+  cur.current = draft ? draft.v : value;
   const out = useRef(send);
   out.current = send;
   const settle = useMemo(() => new Settle<unknown>({ ms: SETTLE_MS, send: (v) => out.current(v), current: () => cur.current, same: sameValue, idle: () => setDraft((d) => (d ? { ...d, done: true } : d)) }), []);

@@ -203,14 +203,15 @@ export const SETTLE_MS = 450;
  *  at a time: a change made while one is on its way goes after it, and only the newest. `idle` runs when nothing waits
  *  or is on its way any more (the control then shows the server's value again). */
 export class Settle<V> {
-  private want: { v: V } | null = null;
+  private want: { v: V; before: V; followsWrite: boolean } | null = null;
   private busy = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly o: { ms: number; send: (v: V) => Promise<unknown>; current: () => V; same: (a: V, b: V) => boolean; idle?: () => void }) {}
 
   change(v: V): void {
-    this.want = { v };
+    if (this.want) this.want.v = v;
+    else this.want = { v, before: this.o.current(), followsWrite: this.busy };
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => { this.timer = null; this.go(); }, this.o.ms);
   }
@@ -222,9 +223,10 @@ export class Settle<V> {
 
   private go(): void {
     if (this.busy || !this.want) return;
-    const { v } = this.want;
+    const { v, before, followsWrite } = this.want;
     this.want = null;
-    if (this.o.same(v, this.o.current())) { this.o.idle?.(); return; }
+    // A refetch can still show the value from before an in-flight write. A queued reversal must reach the server.
+    if (!followsWrite && this.o.same(v, before)) { this.o.idle?.(); return; }
     this.busy = true;
     this.o.send(v).catch(() => undefined).finally(() => {
       this.busy = false;
