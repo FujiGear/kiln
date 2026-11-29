@@ -13,8 +13,8 @@ what they require, except the .exe files: rented hosts (GTXGaming, G-Portal, ...
 A server runs none of them: kiln-core hosts .NET through hostfxr (kiln/dotnet/dotnet.exe is never started), the
 runtime's createdump.exe only writes a managed crash dump when the operator asks for one (DOTNET_DbgEnableMiniDump,
 which Kiln never sets), and kiln-eml-inspect.exe is the launcher's and kilnctl's archive check, never the server's.
-Any other .exe in a server component stops the build (LEFT_OUT_EXES): someone decides first. Each file keeps its game-relative path from the manifest and is checked against the manifest's size and
-sha256 while it is copied. KILN-SERVER-README.txt (the template with @VERSION@, @RULE@, @RUNTIME_VERSION@,
+Any other .exe in a server component stops the build (LEFT_OUT_EXES): someone decides first. Each file keeps its
+game-relative path from the manifest and is checked against the manifest's size and sha256 while it is copied. KILN-SERVER-README.txt (the template with @VERSION@, @RULE@, @RUNTIME_VERSION@,
 @COMPONENTS@, @FILE_COUNT@, @BUILDS@ filled in) sits at the zip's root. kiln-runtime.json itself stays out: unzipped, it would only
 be a stray file in the server folder.
 
