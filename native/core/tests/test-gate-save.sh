@@ -4,6 +4,7 @@
 #   gate_save_test          the engine (src/services/gate_save.cpp): format 1, migration, load rules, staging
 #   gate_save_core_test     the engine on the Gate core's frozen seams (src/services/gate_save_core.h over gate_host.h)
 #   gate_save_service_test  kiln.internal.gate.records v1 (src/services/gate_save_service.cpp, gate_save_abi.h)
+#   gate_g1b_core_test      G1b on the real Gate core (gate_core.cpp): saves, a restart, requests and views
 #   native/core/tests/test-gate-save.sh
 # Build output: $KILN_OUT/core-tests (KILN_OUT default native/build).
 set -euo pipefail
@@ -24,3 +25,6 @@ for t in gate_save_test gate_save_core_test gate_save_service_test; do
   "$cxx" "${flags[@]}" -o "$out/$t" "$here/$t.cpp"
   "$out/$t"
 done
+# G1b on the real Gate core (src/services/gate_core.cpp, G1a): the engine and both adapters over gate_host.h
+"$cxx" "${flags[@]}" -o "$out/gate_g1b_core_test" "$here/gate_g1b_core_test.cpp" "$here/../src/services/gate_core.cpp"
+"$out/gate_g1b_core_test"
