@@ -30,6 +30,7 @@
 #include "kiln_progression.h"
 #include "../skills/kiln_skills.h"
 #include "progression.h"
+#include "gate_players.h"  // the Gate's playerState binder (lane G8)
 #include "services/kiln_world.h"
 
 namespace kiln::progression {
@@ -630,6 +631,7 @@ KilnProgression read(KilnEntity e, const Comps& c, const Ctx& x, uint64_t step) 
 struct Pending {
     uint64_t id = 0;
     KilnOwner owner = 0;
+    bool gate = false;  // the Gate's playerState binder asked (gate_players.cpp): not told to the Gate again
     KilnProgressionRequest req{};
     uint64_t submitted_step = 0, applied_step = 0;
     KilnProgressionResult res{};
@@ -1254,7 +1256,7 @@ KilnResult KILN_CALL t_tree(KilnSkillNode* out, uint32_t capacity, uint32_t* out
     return n > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
 }
 
-KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnProgressionRequest* rq, uint64_t* out_request) {
+KilnResult submit_impl(KilnOwner owner, const KilnProgressionRequest* rq, uint64_t* out_request, bool gate) {
     if (!rq || rq->size < sizeof(KilnProgressionRequest) || rq->entity == 0) return KILN_ERR_INVALID_ARGUMENT;
     switch (rq->op) {
     case KILN_PROG_OP_SET_LEVEL:
@@ -1290,6 +1292,7 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnProgressionRequest* rq,
     Pending p;
     p.id = g_next_id++;
     p.owner = owner;
+    p.gate = gate;
     p.req = *rq;
     p.submitted_step = g_step.load();
     p.res.size = sizeof p.res;
@@ -1300,6 +1303,10 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnProgressionRequest* rq,
     g_submitted.fetch_add(1);
     if (out_request) *out_request = p.id;
     return KILN_OK;
+}
+
+KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnProgressionRequest* rq, uint64_t* out_request) {
+    return submit_impl(owner, rq, out_request, false);
 }
 
 KilnResult KILN_CALL t_result(uint64_t request, KilnProgressionResult* out) {
@@ -1465,6 +1472,8 @@ void finish(Pending& q) {
          r.status == KILN_OK ? "ok" : "refused", r.applied, r.before.level, r.after.level, r.before.experience,
          r.after.experience, r.after.experience_pending, r.before.points_available, r.after.points_available,
          r.after.points_total, r.before.nodes, r.after.nodes, r.reason[0] ? ": " : "", r.reason);
+    // an old API's request (a mod's Progression.SetLevel, Unlock, ...): the Gate's playerState is told (lane G8)
+    if (!q.gate) kiln::gate_players::progression_done(q.owner, q.req, r);
     if (q.req.callback) q.req.callback(&r, q.req.user);
 }
 
@@ -1528,6 +1537,14 @@ void ready() {
     if (!available()) return;
     W = static_cast<const KilnWorldApi*>(g_api->service(kstr(KILN_WORLD_SERVICE), 1));
     register_program();
+}
+
+KilnResult get(KilnEntity e, KilnProgression* out) { return t_get(e, out); }
+KilnResult nodes(KilnEntity e, KilnSkillNodeState* out, uint32_t capacity, uint32_t* out_count) {
+    return t_nodes(e, out, capacity, out_count);
+}
+KilnResult submit_gate(KilnOwner owner, const KilnProgressionRequest& rq, uint64_t* out_request) {
+    return submit_impl(owner, &rq, out_request, true);
 }
 
 void pre(uint64_t step) {

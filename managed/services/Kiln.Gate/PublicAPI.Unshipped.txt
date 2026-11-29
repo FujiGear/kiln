@@ -332,6 +332,10 @@
 [KILNX032]static Kiln.PlayerState.AddExperience(Kiln.GateKey key, long amount, long? source = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerState.GiveSkillPoints(Kiln.GateKey key, long points) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerState.Respec(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerState.Unlock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerState.Lock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerState.GrantKnowledge(Kiln.GateKey key, long id, long? value = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.PlayerState.RevokeKnowledge(Kiln.GateKey key, long id) -> Kiln.GateAction!
 [KILNX032]Kiln.ItemState
 [KILNX032]const Kiln.ItemState.Name = "itemState" -> string!
 [KILNX032]static readonly Kiln.ItemState.Durability -> Kiln.GateField<int>!
@@ -352,7 +356,7 @@
 [KILNX032]static readonly Kiln.InventoryState.Slots -> Kiln.GateField<string!>!
 [KILNX032]static Kiln.InventoryState.Give(Kiln.GateKey key, string! item, long? count = null, long? level = null, long? rarity = null, long? slot = null, bool? allOrNothing = null, bool? notify = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Take(Kiln.GateKey key, string! item, long? count = null, long? slot = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.InventoryState.Move(Kiln.GateKey key, long from, long? to = null, long? toSlot = null, long? count = null, string? item = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.InventoryState.Move(Kiln.GateKey key, long from, long to, long? toSlot = null, long? count = null, string? item = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Equip(Kiln.GateKey key, long slot, long? equipmentSlot = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Unequip(Kiln.GateKey key, long equipmentSlot) -> Kiln.GateAction!
 [KILNX032]static Kiln.InventoryState.Rename(Kiln.GateKey key, string! text) -> Kiln.GateAction!

@@ -140,8 +140,8 @@
           "type": "int",
           "min": 1,
           "max": 4294967295,
-          "doc": "The holder that receives it (an entity; default: this holder).",
-          "required": false
+          "doc": "The holder that receives it (an entity; not this holder).",
+          "required": true
         },
         "toSlot": {
           "type": "int",

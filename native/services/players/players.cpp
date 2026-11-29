@@ -26,6 +26,7 @@
 #include "log_tracker.h"
 #include "playerstate.h"
 #include "progression.h"
+#include "gate_players_live.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_players.h"
 
@@ -560,6 +561,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
 
     deliver(fired);
     kiln::progression::pre(step);
+    kiln::gate_players_live::pre(step);
 }
 
 void deliver(const std::vector<KilnPlayerEvent>& fired) {
@@ -629,12 +631,14 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->event == KILN_WORLD_STOPPING) {
         end_session("the game is closing the world", false);
         kiln::progression::session_end();
+        kiln::gate_players_live::session_end();
         g_session_open = false;
     } else if (ev->event == KILN_WORLD_STARTED) {
         // Without the world-destroy hook a new session arrives without a STOPPING: close the old one here.
         if (ev->session > 1 && g_session_open) {
             end_session("a new server world started", true);
             kiln::progression::session_end();
+            kiln::gate_players_live::session_end();
         }
         g_session_open = true;
         if (ev->session > 1) g_validated = false;  // validate the new world's singletons at its first scan
@@ -900,9 +904,26 @@ void KILN_CALL on_ready(void*) {
     // registers its program with it.
     kiln::progression::ready();
     kiln::playerstate::ready();
+    kiln::gate_players_live::ready();  // playerState, a kind of the Gate (lane G8)
 }
 
 }  // namespace
+
+bool kiln::players::get(KilnEntity entity, KilnPlayer* out) {
+    if (entity == 0 || !out) return false;
+    std::lock_guard lock(g_snap_mutex);
+    for (const KilnPlayer& p : g_snapshot)
+        if (p.entity == entity) return *out = p, true;
+    return false;
+}
+
+bool kiln::players::by_slot(uint32_t slot, KilnPlayer* out) {
+    if (!out) return false;
+    std::lock_guard lock(g_snap_mutex);
+    for (const KilnPlayer& p : g_snapshot)
+        if (p.slot == slot && p.entity != 0) return *out = p, true;
+    return false;
+}
 
 bool kiln::players::in_game(KilnEntity entity) {
     if (entity == 0) return false;
@@ -965,6 +986,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     logf(KILN_LOG_INFO, "players: layout %s, admin bit %s, singleton map %s, GetEntityTransform %s, log mirror %s",
          L.records ? "resolved" : "unresolved", L.admin ? "resolved" : "unresolved", L.map ? "resolved" : "unresolved",
          g_get_transform ? "resolved" : "unresolved", g_log_ok ? "subscribed" : "unavailable");
+    kiln::gate_players_live::main(api, owner);  // kiln.internal.players.gate (the Gate's playerState, lane G8)
     kiln::progression::main(api, owner);  // kiln.progression (docs/kiln/services/progression.md)
     kiln::playerstate::main(api, owner);  // kiln.playerstate (docs/kiln/services/player-state.md)
     return api->register_service(owner, KilnStr{KILN_PLAYERS_SERVICE, sizeof(KILN_PLAYERS_SERVICE) - 1}, &kTable);

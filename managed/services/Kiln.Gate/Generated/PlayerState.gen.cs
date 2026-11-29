@@ -19,9 +19,9 @@ public static class PlayerState
     public static readonly global::Kiln.GateField<int> SkillPoints = new("playerState", "skillPoints");
     /// <summary>Skill points from the level and from skill-point knowledge. (read-only)</summary>
     public static readonly global::Kiln.GateField<int> SkillPointsTotal = new("playerState", "skillPointsTotal");
-    /// <summary>The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {"add": [ids]} or {"remove": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back. (read and written as JSON)</summary>
+    /// <summary>The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {"add": [ids]} or {"remove": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Nodes = new("playerState", "nodes");
-    /// <summary>The knowledge entries the character knows (GameKnowledgeId). A write is {"add": [ids]} (grant through the game's knowledge path) or {"remove": [ids]} (revoke). A mod removed takes its own grants back. (read and written as JSON)</summary>
+    /// <summary>The knowledge entries the character knows (GameKnowledgeId). A write is {"add": [ids]} (grant through the game's knowledge path) or {"remove": [ids]} (revoke). A mod removed takes its own grants back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's). (read and written as JSON)</summary>
     public static readonly global::Kiln.GateField<string> Knowledge = new("playerState", "knowledge");
     /// <summary>The <c>rules</c> fields.</summary>
     public static class Rules
@@ -95,5 +95,36 @@ public static class PlayerState
     {
         var a = new global::Kiln.GateArgs();
         return global::Kiln.GateActions.Of(Name, key, "respec", a);
+    }
+    /// <summary>Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks. The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Unlock(global::Kiln.GateKey key, long node, bool? force = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("node", node);
+        if (force != null) a.Set("force", force.Value);
+        return global::Kiln.GateActions.Of(Name, key, "unlock", a);
+    }
+    /// <summary>Locks a skill node (or one level of it). The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction Lock(global::Kiln.GateKey key, long node, bool? force = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("node", node);
+        if (force != null) a.Set("force", force.Value);
+        return global::Kiln.GateActions.Of(Name, key, "lock", a);
+    }
+    /// <summary>Grants a knowledge entry through the game's knowledge path. The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction GrantKnowledge(global::Kiln.GateKey key, long id, long? value = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("id", id);
+        if (value != null) a.Set("value", value.Value);
+        return global::Kiln.GateActions.Of(Name, key, "grantKnowledge", a);
+    }
+    /// <summary>Takes a knowledge entry back. The game finishes it in a later step (its result is pending first).</summary>
+    public static global::Kiln.GateAction RevokeKnowledge(global::Kiln.GateKey key, long id)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("id", id);
+        return global::Kiln.GateActions.Of(Name, key, "revokeKnowledge", a);
     }
 }

@@ -4848,7 +4848,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, skipped) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, total) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, faults) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesApi>() == 72);
+    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesApi>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, set) == 8);
@@ -4859,6 +4859,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, map_reveal) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, creative) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, noclip) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, set_by) == 72);
     assert!(core::mem::size_of::<crate::services::kiln_saves::KilnSaveEvent>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_saves::KilnSaveEvent>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSaveEvent, size) == 0);

@@ -66,9 +66,10 @@
       },
       "ops": "list",
       "replicates": "game",
-      "doc": "The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back.",
+      "doc": "The unlocked skill nodes (SkillNodeId, a node with levels once per level). A write is a list op: a list (unlock what is missing, lock what is not in it), {\"add\": [ids]} or {\"remove\": [ids]}; each id is one unlock or lock through the game's own skill functions. A mod removed takes its own unlocks back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
       "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet"
+      "reason": "no lab proof of this field on this game build yet",
+      "save": "session"
     },
     "knowledge": {
       "type": "list",
@@ -79,9 +80,10 @@
       },
       "ops": "list",
       "replicates": "game",
-      "doc": "The knowledge entries the character knows (GameKnowledgeId). A write is {\"add\": [ids]} (grant through the game's knowledge path) or {\"remove\": [ids]} (revoke). A mod removed takes its own grants back.",
+      "doc": "The knowledge entries the character knows (GameKnowledgeId). A write is {\"add\": [ids]} (grant through the game's knowledge path) or {\"remove\": [ids]} (revoke). A mod removed takes its own grants back. The game saves the nodes and knowledge themselves; a mod's own list changes are its layer for this session (a mod removed while the server runs takes them back; after a restart they are the character's).",
       "state": "unproven",
-      "reason": "no lab proof of this field on this game build yet"
+      "reason": "no lab proof of this field on this game build yet",
+      "save": "session"
     },
     "rules": {
       "type": "struct",
@@ -406,6 +408,97 @@
       "arguments": {},
       "receipt": {
         "nodes": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
+    },
+    "unlock": {
+      "doc": "Unlocks a skill node (or one more level of a node with levels) through the game's own unlock, with its link and cost checks.",
+      "arguments": {
+        "node": {
+          "type": "int",
+          "min": 1,
+          "max": 4294967295,
+          "doc": "The SkillNodeId.",
+          "required": true
+        },
+        "force": {
+          "type": "bool",
+          "doc": "Skip the link and cost checks.",
+          "required": false
+        }
+      },
+      "receipt": {
+        "nodes": "int",
+        "skillPoints": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
+    },
+    "lock": {
+      "doc": "Locks a skill node (or one level of it).",
+      "arguments": {
+        "node": {
+          "type": "int",
+          "min": 1,
+          "max": 4294967295,
+          "doc": "The SkillNodeId.",
+          "required": true
+        },
+        "force": {
+          "type": "bool",
+          "doc": "Skip the check that the rest stays connected.",
+          "required": false
+        }
+      },
+      "receipt": {
+        "nodes": "int",
+        "skillPoints": "int"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
+    },
+    "grantKnowledge": {
+      "doc": "Grants a knowledge entry through the game's knowledge path.",
+      "arguments": {
+        "id": {
+          "type": "int",
+          "min": 1,
+          "max": 4294967295,
+          "doc": "The GameKnowledgeId.",
+          "required": true
+        },
+        "value": {
+          "type": "int",
+          "min": 0,
+          "max": 4294967295,
+          "doc": "The entry's value (default 1).",
+          "required": false
+        }
+      },
+      "receipt": {
+        "status": "string"
+      },
+      "pending": true,
+      "state": "unproven",
+      "reason": "no lab proof of this action on this game build yet"
+    },
+    "revokeKnowledge": {
+      "doc": "Takes a knowledge entry back.",
+      "arguments": {
+        "id": {
+          "type": "int",
+          "min": 1,
+          "max": 4294967295,
+          "doc": "The GameKnowledgeId.",
+          "required": true
+        }
+      },
+      "receipt": {
+        "status": "string"
       },
       "pending": true,
       "state": "unproven",

@@ -118,4 +118,5 @@ pub struct KilnRulesApi {
     pub map_reveal: Option<unsafe extern "C" fn(u32, f32) -> KilnResult>,
     pub creative: Option<unsafe extern "C" fn(*mut KilnRulesCreative) -> KilnResult>,
     pub noclip: Option<unsafe extern "C" fn(KilnEntity, *mut KilnRulesNoClip) -> KilnResult>,
+    pub set_by: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, *const KilnRulesPlayer) -> KilnResult>,
 }
