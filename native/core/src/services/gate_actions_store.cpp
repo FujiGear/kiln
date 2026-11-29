@@ -77,6 +77,17 @@ const char* outcome_name(uint32_t o) {
     return o < 7 ? n[o] : "?";
 }
 
+// an action's state on this build, as registries say it (a call of one that is not proven is refused with its reason)
+const char* state_name(uint32_t m) {
+    switch (m) {
+        case KILN_REGISTRY_MAPPED: return "proven";
+        case KILN_REGISTRY_UNMAPPED: return "unmapped";
+        case KILN_REGISTRY_UNPROVEN: return "unproven";
+        case KILN_REGISTRY_REMOVED: return "removed";
+        default: return "unknown";
+    }
+}
+
 bool is_name(std::string_view s) {
     if (s.empty() || s.size() > 64 || s[0] < 'a' || s[0] > 'z') return false;
     for (char c : s)
@@ -160,6 +171,8 @@ KilnResult ActionStore::register_actions(KilnOwner service, const KilnGateKindDe
         e->side = kind->side;
         e->world_kind = kind->world_kind;
         e->flags = d.flags;
+        e->mapping = kind->fields[d.field].mapping;
+        e->why.assign(sv(kind->fields[d.field].reason));
         e->service = service;
         for (uint32_t a = 0; a < d.arg_count; ++a) {
             const KilnGateActionArg& s = d.args[a];
@@ -290,7 +303,10 @@ KilnResult ActionStore::catalog_json(char* buf, size_t cap, size_t* out_len) {
                  ",\"field\":" + std::to_string(e.field) + ",\"key\":\"" + key_name(e.key_kind) + "\",\"side\":\"" +
                  (e.side == KILN_SIDE_CLIENT || (e.flags & KILN_GATE_ACTION_F_CLIENT) ? "client" : "server") +
                  "\",\"world\":\"" + world_name(e.world_kind) + "\",\"pending\":" +
-                 ((e.flags & KILN_GATE_ACTION_F_PENDING) ? "true" : "false") + ",\"receipt\":" + jobj(e.receipt) + ",\"arguments\":{";
+                 ((e.flags & KILN_GATE_ACTION_F_PENDING) ? "true" : "false") + ",\"receipt\":" + jobj(e.receipt) +
+                 ",\"state\":\"" + state_name(e.mapping) + "\"" +
+                 (e.mapping != KILN_REGISTRY_MAPPED && !e.why.empty() ? ",\"reason\":" + jesc(e.why) : std::string()) +
+                 ",\"arguments\":{";
             bool fa = true;
             for (const Arg& a : e.args) {
                 if (!fa) j += ',';

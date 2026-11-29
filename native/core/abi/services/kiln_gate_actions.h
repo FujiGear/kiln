@@ -95,7 +95,8 @@ typedef struct KilnGateActionsApi {
     KilnServiceHeader header; /* { sizeof(KilnGateActionsApi), KILN_GATE_ACTIONS_VERSION } */
     /* every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref":
      * "creatureState[<key>].damage", "key": "entity", "side": "server", "world": "server", "pending": false, "receipt":
-     * {...}, "arguments": {"amount": {"type": "number", "required": true, "min": 0, "doc": "..."}}, "doc": "..."}] */
+     * {...}, "state": "proven" (else "unmapped" / "unproven" / "removed" with its "reason": a call is refused with it),
+     * "arguments": {"amount": {"type": "number", "required": true, "min": 0, "doc": "..."}}, "doc": "..."}] */
     KilnResult(KILN_CALL* catalog_json)(char* buf, size_t cap, size_t* out_len);
     /* one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
      * KILN_ERR_NOT_FOUND: no such action registered now */

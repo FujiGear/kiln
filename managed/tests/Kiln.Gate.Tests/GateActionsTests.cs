@@ -53,8 +53,8 @@ public sealed class GateActionsTests : IDisposable
             "amount":{"type":"number","required":true,"min":0,"max":1000000,"doc":"health points"},
             "kind":{"type":"enum","required":false,"values":["fire","frost"]}},"doc":"Damages the creature."},
          {"action":"worldState.spawn","ref":"worldState[<world>].spawn","field":77,"key":"world","side":"server","world":"server",
-          "pending":true,"receipt":{"entity":"key"},"arguments":{"template":{"type":"id","required":true},
-            "at":{"type":"vec3","required":false}},"doc":"Spawns."}]
+          "pending":true,"receipt":{"entity":"key"},"state":"unproven","reason":"gate:unproven: no lab proof of spawn",
+          "arguments":{"template":{"type":"id","required":true},"at":{"type":"vec3","required":false}},"doc":"Spawns."}]
         """;
 
     public GateActionsTests()
@@ -126,6 +126,10 @@ public sealed class GateActionsTests : IDisposable
         Assert.Equal("creatureState[e:5].damage", d.RefOf(GateKey.Of(new EntityId(5))));
         var s = GateActions.Find("worldState.spawn")!;
         Assert.True(s.Pending);
+        // review of G10: the catalog says which actions this build refuses, and why (a catalog without the state: proven)
+        Assert.True(d.Proven);
+        Assert.Null(d.Reason);
+        Assert.Equal(("unproven", false, "gate:unproven: no lab proof of spawn"), (s.State, s.Proven, s.Reason));
         Assert.Equal(GateKeyKind.World, s.Key);
         Assert.Equal(GateArgType.Vec3, s.Arguments.Single(a => a.Name == "at").Type);
         Assert.Null(GateActions.Find("creatureState.nothing"));

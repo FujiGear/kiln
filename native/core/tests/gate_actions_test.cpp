@@ -358,6 +358,34 @@ void test_bounds() {
     check(has(rec, R"({"action":"pawnState.kick","who":"big","calls":300,)"), "counts keep every call");
 }
 
+// The catalog says which actions this build refuses (review of G10): an unproven action is listed with its state and
+// reason, and a call of it is refused gate:unproven before any handler runs
+void test_catalog_states() {
+    Fixture f;
+    Pawns locked;
+    locked.build();
+    locked.descs[3].mapping = KILN_REGISTRY_UNPROVEN;  // kick: no lab proof on this build
+    locked.descs[3].reason = ks("gate:unproven: no lab proof of kick on this build");
+    locked.kind.registry = ks("lockedPawnState");
+    locked.kind.fields = locked.descs.data();
+    locked.hp[1] = 50;
+    check(f.g->register_kind(f.svc, &locked.kind, &locked.kind_id, &locked.first) == KILN_OK &&
+              locked.table.attach(&kInternal, f.svc, locked.kind, locked.first) == KILN_OK,
+          "a second kind with an unproven action registers");
+    const std::string cat = f.text(&ActionStore::catalog_json);
+    check(has(cat, R"("action":"pawnState.kick")") && has(cat, R"("receipt":{},"state":"proven","arguments")"),
+          "catalog: a proven action says so");
+    check(has(cat, R"("state":"unproven","reason":"gate:unproven: no lab proof of kick on this build")"),
+          "catalog: an unproven action has its state and reason");
+    KilnGateWrite w = wr(locked.table.field_of(kActKick), Pawns::key(1), KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    w.json = ks(R"({"why": "afk"})");
+    uint64_t t = 0;
+    f.g->write(f.mod("bouncer"), &w, &t);
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:unproven") && locked.ran.empty(),
+          "calling it: refused gate:unproven, no handler ran");
+}
+
 // The records keep each call's source label (review of G10, found by G9): an old API's noted call names the API it came
 // through ("Combat.Heal"), a Gate call the label its mod gave
 void test_records_keep_the_source() {
@@ -445,6 +473,7 @@ int main() {
     test_pending_and_noted();
     test_bounds();
     test_pending_after_the_ring_wrapped();
+    test_catalog_states();
     test_records_keep_the_source();
     test_slow_handlers_are_named();
     return finish("gate_actions_test");

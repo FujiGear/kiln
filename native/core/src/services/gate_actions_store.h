@@ -60,6 +60,8 @@ private:
     struct Entry {  // one action (stable storage: find()'s strings point here while it is registered)
         std::string registry, name, doc, receipt, full;  // full: "creatureState.damage"
         uint32_t field = 0, key_kind = 0, side = 0, world_kind = 0, flags = 0;
+        uint32_t mapping = 0;     // its field's KILN_REGISTRY_MAPPED .. REMOVED as registered (not MAPPED: calls are refused)
+        std::string why;          // its field's reason when not mapped
         KilnOwner service = 0;
         std::vector<Arg> args;
         std::vector<KilnGateActionArg> view;  // args as KilnGateActionArg (pointing into args)

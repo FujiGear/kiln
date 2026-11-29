@@ -51,11 +51,16 @@
 [KILNX032]Kiln.GateActionInfo.Name.init -> void
 [KILNX032]Kiln.GateActionInfo.Pending.get -> bool
 [KILNX032]Kiln.GateActionInfo.Pending.init -> void
+[KILNX032]Kiln.GateActionInfo.Proven.get -> bool
+[KILNX032]Kiln.GateActionInfo.Reason.get -> string?
+[KILNX032]Kiln.GateActionInfo.Reason.init -> void
 [KILNX032]Kiln.GateActionInfo.Receipt.get -> string!
 [KILNX032]Kiln.GateActionInfo.Receipt.init -> void
 [KILNX032]Kiln.GateActionInfo.RefOf(Kiln.GateKey key) -> string!
 [KILNX032]Kiln.GateActionInfo.Registry.get -> string!
 [KILNX032]Kiln.GateActionInfo.Registry.init -> void
+[KILNX032]Kiln.GateActionInfo.State.get -> string!
+[KILNX032]Kiln.GateActionInfo.State.init -> void
 [KILNX032]Kiln.GateActionResult
 [KILNX032]Kiln.GateActionResult.<Clone>$() -> Kiln.GateActionResult!
 [KILNX032]Kiln.GateActionResult.Deconstruct(out Kiln.GateResult! Result, out string? Receipt) -> void
