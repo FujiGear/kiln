@@ -467,7 +467,7 @@ public sealed unsafe class NativeBackendTests
     public void ARetireTakesOnlyThatOwnersDefinitions()
     {
         // the registry's contract the native facade relies on: a native owner's token is its boxed handle
-        var registry = new Registry();
+        var registry = new ModValueDefinitions();
         var ns = "native.0123456789abcdef0123456789abcdef";
         Def D(string id) => Def.FromOptions(ns, id, new ModValueOptions(ModValueKind.Counter, id));
         Assert.Null(registry.Activate(D("a"), ModValuesNative.TokenOf(1), out _));

@@ -14,7 +14,7 @@ internal static class ModValuesService
     private static bool _wasServer;
 
     /// <summary>Definitions of every owner (both sides).</summary>
-    internal static readonly Registry Registry = new();
+    internal static readonly ModValueDefinitions Registry = new();
 
     private static Ledger? _ledger;
 

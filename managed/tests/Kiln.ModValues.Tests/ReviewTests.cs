@@ -46,7 +46,7 @@ public sealed class ReviewTests
     [Fact]
     public void ARetireTakesOnlyThatOwnersDefinitions()
     {
-        var reg = new Registry();
+        var reg = new ModValueDefinitions();
         var a = new object();
         var b = 7UL;  // a native owner's handle, boxed: equal by value
         Assert.Null(reg.Activate(Def.FromOptions("ns", "one", new ModValueOptions(ModValueKind.Counter, "1")), a, out _));
@@ -98,7 +98,7 @@ public sealed class ReviewTests
     [Fact]
     public void ASecondOwnersDescriptionOfAnIdIsRefusedAndReported()
     {
-        var reg = new Registry();
+        var reg = new ModValueDefinitions();
         var reports = new List<string>();
         reg.Report = reports.Add;
         var first = 11UL;   // native owner handles, boxed
@@ -123,7 +123,7 @@ public sealed class ReviewTests
     [Fact]
     public void KilnsOwnReadOfAModsFilesAndTheModsOwnCodeShareAnId()
     {
-        var reg = new Registry();
+        var reg = new ModValueDefinitions();
         var d = Def.FromOptions("fish", "coins", new ModValueOptions(ModValueKind.Currency, "Coins"));
         var generation = new object();
         Assert.Null(reg.Describe(d, null, out _));           // mod-values/*.json read without a live context
