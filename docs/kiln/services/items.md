@@ -1038,6 +1038,11 @@ kiln-items.dll; capability `items.tool_wear_debit`.
   `UnknownItem`, `PendingContent` or `TooManyRules`; `Reason` is `""` (not null) when `Ok`. A cost outside 0..32767 or
   no item throws `ArgumentException`; the capability off throws `KilnUnavailableException` naming
   `items.tool_wear_debit`. `Items.ToolWearStatus(tool)` says the cost in effect, whose rule it is, and why not.
+- **The registry field `items.toolWear`** (since 0.2.0-dev.32, [items.md](../modding/registries/items.md)): a data pack's or a
+  registry edit's value per tool sits above these rules (the cost in effect, what `ToolWearStatus` reports, under the edit's
+  mod; a data pack's value reports no mod). A relative edit of a mod built for the Gate computes on a rule's cost, an older
+  mod's on the game's 1. Its uses are counted under the edit's owner (the Gate's `event:ToolWear`). A registry value does not
+  raise `ToolWearRuleChangedEvent` (the rules' history is the rules').
 - **Events** on the server tick: `ToolWearRuleChangedEvent` once per change of the cost in effect or of whose rule it
   is (an identical replay raises none), in the order the changes were made, whoever made them: a mod (raised before its
   call returns), a native plugin through `kiln.toolwear` or a plugin's owner going away (raised on the next tick). Its
