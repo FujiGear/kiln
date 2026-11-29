@@ -71,9 +71,12 @@ public sealed class ModProjectAnalyzer : DiagnosticAnalyzer
     }
 
     // KilnServices "Stations" (0.2.0-dev.29.15): the production stations and bases, which live in Kiln.Blocks' assembly. Its
-    // types and members are these (World/Stations/*.cs, World/StationRuntime.cs); the rest of Kiln.Blocks still asks for Blocks.
+    // types and members are these (World/Stations/*.cs, World/StationRuntime.cs), plus Kiln.ServerUi's (ServerUi/*.cs: the
+    // server windows, which the SDK also resolves to Kiln.Blocks under Stations; 0.2.0-dev.31.34); the rest of Kiln.Blocks
+    // still asks for Blocks.
     private static readonly System.Text.RegularExpressions.Regex StationsTypes = new(
-        "^(Stations|Bases|BaseId|BaseIdChange|BaseInfo|BaseAltar|Station[A-Za-z]*|Ingredient(Category|Option)|CategoryChoice|Fill(Options|Mode|Plan|Input|Limit)|StopWhen|CollectWhat|BasesChangedEvent)$",
+        "^(Stations|Bases|BaseId|BaseIdChange|BaseInfo|BaseAltar|Station[A-Za-z]*|Ingredient(Category|Option)|CategoryChoice|Fill(Options|Mode|Plan|Input|Limit)|StopWhen|CollectWhat|BasesChangedEvent"
+        + "|ServerUi[A-Za-z]*|Server(Window|Page|Row|TextStyle|CheckState|Check|FieldKind|Choice)|Server[A-Za-z]+Row)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     internal static bool IsStationsApi(ISymbol sym)
