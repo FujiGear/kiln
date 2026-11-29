@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl's receive side on a Kiln game client (KILN_REPL_RECEIVE watches, capability bit KILN_REPL_CAP_CLIENT; the
 // dossier's chapter 11 §4.1 "Client watch", §1 "Client").
 //

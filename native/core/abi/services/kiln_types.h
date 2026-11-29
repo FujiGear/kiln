@@ -196,6 +196,11 @@ typedef struct KilnTypesApi {
      * exact engine profile that has not validated them leaves it clear, never guessed. Any thread. */
     KilnResult(KILN_CALL* ecs_registry)(uint32_t world_kind, KilnEcsRegistryInfo* info, KilnEcsRegistryRow* rows,
                                         uint32_t capacity, uint32_t* required);
+    /* Since 0.2.0-dev.32 (the Gate, lane G10): event_post owned by the caller's KilnOwner. system_set_enabled and an event
+     * post are actions of the Gate's "ecs" kind (ecs[world].systemEnabled {system, enabled}, ecs[world].postEvent {hash,
+     * bytes}), recorded per (action, mod) in the action records; event_post above is recorded for kiln.types itself.
+     * Same rules as event_post. Check header.size first. */
+    KilnResult(KILN_CALL* event_post_by)(KilnOwner owner, uintptr_t world, uint32_t hash, const void* data, uint32_t size);
 } KilnTypesApi;
 
 #ifdef __cplusplus
@@ -206,5 +211,7 @@ static_assert(sizeof(KilnEcsRegistryRow) == 32 && offsetof(KilnEcsRegistryRow, t
               "KilnEcsRegistryRow layout");
 static_assert(offsetof(KilnTypesApi, ecs_registry) == offsetof(KilnTypesApi, in_system_callback) + 8,
               "kiln.types ecs_registry appends after in_system_callback");
+static_assert(offsetof(KilnTypesApi, event_post_by) == offsetof(KilnTypesApi, ecs_registry) + 8,
+              "kiln.types event_post_by appends after ecs_registry");
 #endif
 #endif

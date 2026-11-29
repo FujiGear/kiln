@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.decisions: event:Decision answers through the Gate's event writer; the producers' hooks are the binder's)
 // kiln.decisions: the SEH guard around a hook's body (death.cpp, pickup.cpp). Its own translation unit: a function with
 // __try may hold no C++ object with a destructor. A fault (or anything thrown) in the body is caught here, on the
 // hook's thread, before the core's hook chain disables the link: the producer then shuts the service down (shutdown.h)

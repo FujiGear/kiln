@@ -8573,6 +8573,7 @@
             "ecs_registry": 208,
             "event_each": 144,
             "event_post": 152,
+            "event_post_by": 216,
             "event_type_at": 96,
             "event_type_count": 88,
             "external_runner": 184,
@@ -8596,7 +8597,7 @@
             "type_impact_name": 192,
             "type_info": 48
           },
-          "size": 216
+          "size": 224
         },
         "KilnTypesStatus": {
           "align": 8,
@@ -8617,7 +8618,7 @@
           "size": 56
         }
       },
-      "sha256": "d2185a598b6f26346a9c191e10dc2df7a7d38ad42030b57108dcdae32412f03e"
+      "sha256": "50eb900824202f2ccfb1e4e55321bf9fe36b12397e5fe1d28bcc89e33aa14e02"
     },
     "native/core/abi/services/kiln_ui.h": {
       "function_macros": [],
@@ -11104,7 +11105,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "7216dafaa66d5dd1f1e7569936aeaa35819f21a96bc391465ef191682fc5621f",
+    "src/layout.rs": "45c498dd68125028fec8d9d75bf51391d3337b382366c68ff93f5ae085746dbd",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
@@ -11183,7 +11184,7 @@
     "src/services/kiln_time.rs": "879eaed84cd42ab057cc5c6aa452aef7e0d6636205431e9ef54d1daf8dd4bf93",
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
-    "src/services/kiln_types.rs": "e6eaf5e97d0c284ec9fb98e78e9b2d3c1fb129d0cac1a899009730e2641942eb",
+    "src/services/kiln_types.rs": "4dda1a6acb58bd5565e109428606b078b64db5e92da993cdbd438a1d0419e55d",
     "src/services/kiln_ui.rs": "a164afeb9718d2dcd4ae87a5e87aadf9cc3133297d286d6d75b9a7a5d634299d",
     "src/services/kiln_ui_ammo.rs": "6533ca816d68b06c9cd461564a7a15fa56df804e22e0f26dc6d590e93171ffa7",
     "src/services/kiln_ui_blocks.rs": "cf0d0e1760465229c8b1c2f2e0c6a0a9764476feffa231677c78f87c5921d011",

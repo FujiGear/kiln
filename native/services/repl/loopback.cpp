@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl's loopback harness (kiln_repl.h, "lab"; the dossier's chapter 11 §4.2, §2.7). Lab servers only: kiln.json's
 // policy "any" and a kiln.net lab port, else every lab function answers KILN_ERR_UNAVAILABLE.
 //
