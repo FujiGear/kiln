@@ -254,7 +254,7 @@ inline constexpr Field kFields[] = {
     {0x00070023u, "creatures", "arsenal", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "arsenals", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00070024u, "creatures", "sight.range", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00070025u, "creatures", "sight.engageRange", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
-    {0x00070029u, "creatures", "sight.coneAngle", Kind::Float, Kind::Float, true, true, 0.0, 180.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00070029u, "creatures", "sight.coneAngle", Kind::Float, Kind::Float, true, true, 0.0, 360.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0007002au, "creatures", "sight.nightFactor", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0007002bu, "creatures", "sight.waterFactor", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x0007002cu, "creatures", "sight.knownTargetFactor", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},

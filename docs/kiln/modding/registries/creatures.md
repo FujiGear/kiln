@@ -66,7 +66,7 @@ Groups of fields:
 | `arsenal` | ref arsenals, optional | now | read-only | 0.1.0 | mapped | serverOnly | The enemy's arsenal: the attacks it chooses from (arsenals registry). Creatures of the same kind share one. |
 | `sight.range` | float m 0..10000 | now | number | 0.1.0 | mapped | serverOnly | How far the enemy sees a target by day, in metres (night shortens it by the game's night factor). |
 | `sight.engageRange` | float m 0..10000 | now | number | 0.1.0 | mapped | serverOnly | Within this distance, in metres, the enemy engages a target it sees at once. |
-| `sight.coneAngle` | float degrees 0..180 | now | number | 0.1.2 | mapped | serverOnly | Half the angle of the enemy's view cone, in degrees, to either side of where it looks. |
+| `sight.coneAngle` | float degrees 0..360 | now | number | 0.1.2 | mapped | serverOnly | Half the angle of the enemy's view cone, in degrees, to either side of where it looks (the game's own enemies go up to 360). |
 | `sight.nightFactor` | float 0..10 | now | number | 0.1.2 | mapped | serverOnly | How far the enemy sees at night, as a factor of its range. |
 | `sight.waterFactor` | float 0..10 | now | number | 0.1.2 | mapped | serverOnly | How far the enemy sees a target in water, as a factor of its range. |
 | `sight.knownTargetFactor` | float 0..100 | now | number | 0.1.2 | mapped | serverOnly | How far the enemy keeps seeing a target it already knows, as a factor of its range. |

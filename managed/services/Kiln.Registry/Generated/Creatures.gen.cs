@@ -267,7 +267,7 @@ public sealed partial class CreatureSight
     [RegistryField("creatures.sight.engageRange", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public double EngageRange { get => RegistryCells.Double(_c, CreatureFields.SightEngageRange, _i); set => RegistryCells.Set(_c, CreatureFields.SightEngageRange, _i, value); }
 
-    /// <summary>Half the angle of the enemy's view cone, in degrees, to either side of where it looks.</summary>
+    /// <summary>Half the angle of the enemy's view cone, in degrees, to either side of where it looks (the game's own enemies go up to 360).</summary>
     [RegistryField("creatures.sight.coneAngle", RegistryApplies.Now, JoinedClient = "serverOnly")]
     public double ConeAngle { get => RegistryCells.Double(_c, CreatureFields.SightConeAngle, _i); set => RegistryCells.Set(_c, CreatureFields.SightConeAngle, _i, value); }
 

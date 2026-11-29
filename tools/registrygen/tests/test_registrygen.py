@@ -975,6 +975,11 @@ class Repository(unittest.TestCase):
         self.assertEqual(rows["items.placedTemplate"].spec["registry"], "templates")
         for f in ("coneAngle", "nightFactor", "waterFactor", "knownTargetFactor", "engageRangeMoving"):
             self.assertEqual((rows["creatures.sight." + f].applies, rows["creatures.sight." + f].read_only), ("now", False), f)
+        # review of G11 (TM3): the game's own data has 360 on 28 creatures (180 on 50, of 538), so a 180 cap refused setting
+        # what the game ships and refused relative edits above 180 per creature
+        cone = rows["creatures.sight.coneAngle"].spec
+        self.assertEqual((cone["min"], cone["max"], cone["unit"]), (0, 360, "degrees"))
+        self.assertIn("the game's own enemies go up to 360", cone["doc"])
         # the spawns registry: the natural spawners (templates with a RandomSpawner), every field now, server-only, experimental 0.1.0
         sp = m.registries["spawns"]
         self.assertEqual((sp.version, sp.doc["experimentalId"], sp.doc["entry"]["add"], sp.doc["entry"]["remove"]), ("0.1.0", "KILNX031", False, False))

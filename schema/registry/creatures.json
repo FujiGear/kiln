@@ -407,10 +407,10 @@
         "coneAngle": {
           "type": "float",
           "min": 0,
-          "max": 180,
+          "max": 360,
           "ops": "number",
           "unit": "degrees",
-          "doc": "Half the angle of the enemy's view cone, in degrees, to either side of where it looks.",
+          "doc": "Half the angle of the enemy's view cone, in degrees, to either side of where it looks (the game's own enemies go up to 360).",
           "joinedClient": "serverOnly"
         },
         "nightFactor": {

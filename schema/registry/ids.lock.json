@@ -1953,7 +1953,7 @@
           "ops": "number",
           "readOnly": false,
           "min": 0,
-          "max": 180
+          "max": 360
         },
         "sight.nightFactor": {
           "id": 42,
