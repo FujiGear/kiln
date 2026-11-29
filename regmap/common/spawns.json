@@ -1,0 +1,106 @@
+{
+  "regmap": 1,
+  "registry": "spawns",
+  "entries": {
+    "kind": "resource",
+    "resourceType": "keen::ecs::TemplateResource",
+    "name": "name",
+    "unnamed": "template_%.8s",
+    "key": "templates",
+    "withComponent": [
+      "RandomSpawner"
+    ]
+  },
+  "rows": {
+    "amount.min": {
+      "paths": [
+        "RandomSpawner.minSpawnAmount"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "amount.max": {
+      "paths": [
+        "RandomSpawner.maxSpawnAmount"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "maxAlive": {
+      "paths": [
+        "RandomSpawner.maxEntitiesAlive"
+      ],
+      "conv": "int",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "range.min": {
+      "paths": [
+        "RandomSpawner.minSpawnRange"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "range.max": {
+      "paths": [
+        "RandomSpawner.maxSpawnRange"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "timeout.initial": {
+      "paths": [
+        "RandomSpawner.initialSpawnTimeout"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "timeout.min": {
+      "paths": [
+        "RandomSpawner.minSpawnTimeout"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "timeout.max": {
+      "paths": [
+        "RandomSpawner.maxSpawnTimeout"
+      ],
+      "conv": "time",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "respawn": {
+      "paths": [
+        "RandomSpawner.allowRespawn"
+      ],
+      "conv": "bool",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    },
+    "despawnRange": {
+      "paths": [
+        "RandomSpawner.defaultDespawnMinRange"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/re/creatures.md section 17 (G11): random_spawner (server program #654, update 0x103bb0, every step, only near players) declares tpl RandomSpawner (sigdb/programs/server: the template's own bytes through the entity's template slot, docs/re/world.md Template data), so every spawner reads its template's RandomSpawner at each update; a scene node's RandomSpawnerSettings overrides only the up and down scaling and the minimum spawner amount; static analysis only: a playerless lab never runs random_spawner (docs/re/gameplay.md 6)"
+    }
+  }
+}

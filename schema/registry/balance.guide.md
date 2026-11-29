@@ -9,6 +9,8 @@ table once. Edits use the same shape as every registry ([items](items.md#edit-it
 - `buildzoneSizesPerAltarLevel` is a list of entries: edit one with `"buildzoneSizesPerAltarLevel[3].x"`. It is edited in place:
   an edit that changes its length is refused at start.
 - `flameLevelMax` and `gear.*` are read-only (Kiln's gear formulas follow them).
+- `salvage.start` and `salvage.end` (since round 3): what a salvage (an item's Trash) gives back per unlocked upgrade, as a multiple
+  of the upgrade's cost, at level 0 and at level 100. `unlockCost.item` (the rune an upgrade costs and a salvage gives) is read-only.
 - An older data pack's `gearRules` (durability, rarity durability, socket chance, unlock cost) is a **front-end** of this registry
   since 0.2.0-dev.32: Kiln writes its values through this registry's mapping when that gives the game the same bytes
   ([older paths as front-ends](README.md#older-paths-as-front-ends-020-dev32);

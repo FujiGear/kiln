@@ -1,0 +1,136 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "spawns",
+  "typeName": "Spawner",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX031",
+  "doc": "The game's natural spawners: the spawn points in the world that bring enemies and wildlife near players (a wolf pack's den, a scattering of critters). How many each brings, how far from itself, how often and how many may live at once. Read at each spawner's update, also by spawners already in the world.",
+  "ids": {
+    "game": "game:<the spawner's stable name>",
+    "mod": "(none: a mod adds spawners as templates)",
+    "rule": "A spawner has the id of its template, as creatures have (Spawnpoints_Enemy_Scattering_Wildbeast_Wolf_Above_1-3_Enemies is game:spawnpoints_enemy_scattering_wildbeast_wolf_above_1-3_enemies); the same id names the template in every registry. The entries are the templates with a natural spawner."
+  },
+  "traits": {},
+  "fields": {
+    "amount": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "SpawnerAmount",
+      "doc": "How many creatures one spawn brings.",
+      "fields": {
+        "min": {
+          "type": "int",
+          "ops": "number",
+          "doc": "The fewest a spawn brings.",
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 255
+        },
+        "max": {
+          "type": "int",
+          "ops": "number",
+          "doc": "The most a spawn brings.",
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 255
+        }
+      }
+    },
+    "maxAlive": {
+      "type": "int",
+      "ops": "number",
+      "doc": "How many of the spawner's creatures may live at once (0: no limit, the game's own value for most spawners).",
+      "joinedClient": "serverOnly",
+      "min": 0,
+      "max": 255,
+      "applies": "now"
+    },
+    "range": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "SpawnerRange",
+      "doc": "How far from the spawner, in metres, its creatures appear.",
+      "fields": {
+        "min": {
+          "type": "float",
+          "ops": "number",
+          "doc": "The nearest, in metres.",
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 10000,
+          "unit": "m"
+        },
+        "max": {
+          "type": "float",
+          "ops": "number",
+          "doc": "The farthest, in metres.",
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 10000,
+          "unit": "m"
+        }
+      }
+    },
+    "timeout": {
+      "type": "struct",
+      "applies": "now",
+      "typeName": "SpawnerTimeout",
+      "doc": "How long the spawner waits between spawns, in seconds (a random time between min and max), and before its first.",
+      "fields": {
+        "initial": {
+          "type": "time",
+          "ops": "number",
+          "doc": "Before its first spawn.",
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 86400,
+          "unit": "s"
+        },
+        "min": {
+          "type": "time",
+          "ops": "number",
+          "doc": "The shortest wait.",
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 86400,
+          "unit": "s"
+        },
+        "max": {
+          "type": "time",
+          "ops": "number",
+          "doc": "The longest wait.",
+          "joinedClient": "serverOnly",
+          "min": 0,
+          "max": 86400,
+          "unit": "s"
+        }
+      }
+    },
+    "respawn": {
+      "type": "bool",
+      "ops": "set",
+      "doc": "The spawner spawns again after its creatures are gone.",
+      "joinedClient": "serverOnly",
+      "applies": "now"
+    },
+    "despawnRange": {
+      "type": "float",
+      "ops": "number",
+      "doc": "How far, in metres, players must be before the spawner's creatures may be despawned.",
+      "joinedClient": "serverOnly",
+      "min": 0,
+      "max": 10000,
+      "unit": "m",
+      "applies": "now"
+    }
+  },
+  "entry": {
+    "add": false,
+    "addDoc": "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.",
+    "remove": false,
+    "removeDoc": "A spawner is never removed: the world's scene places it."
+  },
+  "raw": "allowed"
+}

@@ -692,3 +692,23 @@ Written through the same code, with a new material in slot 85 copied from slot 4
   dispatcher's crafting switch; PlayStateUi draws it with the chest-style transfer screen `0xb9d0f0` (mode 2): docs/re/game-ui.md
   section 5, "Factory screens".
 - Why a placed rack on open ground without `UsedItem` wasn't saved (section 5).
+
+## 8. Read times of the materials registries (0.2.0-dev.32, the Gate's lane G11; server f0d824be, build 26430253) **[dis] [data]**
+`materials` and `terrainMaterials` (schema/registry/) are Kiln's names for the terraforming registry's configs:
+`TerraformingEfficiencyRegistryResource {terrainConfigs BlobArray<TerrainTerraformingConfig> (184 B) +0, buildingConfigs
+BlobArray<BuildingTerraformingConfig> (180 B) +8}`, the resource the registry singleton's `+0x38` points at (docs/re/terrain-edit.md 1).
+An entry is a config, named by its id (`buildingMaterial.value` = cell − 128, `terrainMaterial.value` = cell): 85 building
+configs (six without an item: 129, 131, 134, 137, 139, 156) and 116 terrain ones. Every reader finds a config by its id with a
+linear scan over the resident resource on each call; nothing is copied or cached (section 1.3).
+
+| Fields | Members (building / terrain) | Read | Where |
+|---|---|---|---|
+| hardness, health, breaks | `hardness` +0x14, `healthPoints` +0x1c, `damageSusceptibility` +0x50 / +0x54 | each dig | the coefficient builders after BuildingConfigFind `0x933af0` (callers `0x227c45`, `0x229362`, `0x22d720`) and the terrain finder `0x9464b0` (`0x2285cb`, `0x22946a`, `0x22d6ab`; `0x22d6b5` / `0x22d74f` compare hardness with Unbreakable), then `0x22c970` |
+| blocksPerLoot | `blocksPerLootItemExchangeRate` / `terrainPerLootItemExchangeRate` +0x18 | each dig's result | building `0x2298e2` → `0x933300` (1 without a config), `0x229900` → `0x23f830`, the per-material counter that gives an item per rate; terrain `0x228eb1` → `0x946450` |
+| loot (read-only) | `materialItem` / `terrainItem` +0x4 | each dig's result | building `0x2298c6`, `0x22a165`, `0x22c8cf` → `0x933a90`; terrain `0x228ee0`, `0x22a00f` → `0x9463f0` |
+
+So every row's `read` is `now` (the server world; a hosting client's server world runs the same code). Round 3 binds them
+through the boot back-end (applies `restart`: written into the bytes before the game reads them); a live back-end over the
+resident resource would make them `now`. kiln.worldtables' own writers run after kiln.content's apply (kiln-content.dll loads and
+registers for resources-ready first), so a MaterialTweakBlock leaves out the fields a registry edit wrote
+(docs/kiln/services/worldtables.md "The materials registries"). The loot item is read-only: the boot back-end writes no references.

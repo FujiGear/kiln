@@ -4,7 +4,7 @@
 
 Every creature the game defines: enemies, wildlife, farm animals and villagers: their level, faction, size, health and damage scaling, resistances, speeds, random loot, the enemy's sight, and a wild animal's taming (tameable, steps, favourite bait). An edit is global: every creature of the entry, now or later, as the field says.
 
-Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.CreatureEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.2, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.CreatureEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -66,6 +66,11 @@ Groups of fields:
 | `arsenal` | ref arsenals, optional | now | read-only | 0.1.0 | mapped | serverOnly | The enemy's arsenal: the attacks it chooses from (arsenals registry). Creatures of the same kind share one. |
 | `sight.range` | float m 0..10000 | now | number | 0.1.0 | mapped | serverOnly | How far the enemy sees a target by day, in metres (night shortens it by the game's night factor). |
 | `sight.engageRange` | float m 0..10000 | now | number | 0.1.0 | mapped | serverOnly | Within this distance, in metres, the enemy engages a target it sees at once. |
+| `sight.coneAngle` | float degrees 0..180 | now | number | 0.1.2 | mapped | serverOnly | Half the angle of the enemy's view cone, in degrees, to either side of where it looks. |
+| `sight.nightFactor` | float 0..10 | now | number | 0.1.2 | mapped | serverOnly | How far the enemy sees at night, as a factor of its range. |
+| `sight.waterFactor` | float 0..10 | now | number | 0.1.2 | mapped | serverOnly | How far the enemy sees a target in water, as a factor of its range. |
+| `sight.knownTargetFactor` | float 0..100 | now | number | 0.1.2 | mapped | serverOnly | How far the enemy keeps seeing a target it already knows, as a factor of its range. |
+| `sight.engageRangeMoving` | float m 0..10000 | now | number | 0.1.2 | mapped | serverOnly | Within this distance, in metres, the enemy engages a moving target it sees at once (0: its combat distances and half a metre). |
 | `tameable` | bool | now | read-only | 0.1.1 | mapped | serverOnly | Whether the game lets the creature be tamed its own way: a wild animal whose template allows taming (a dog, a cat, a goat, a bunny, a catdeer, a turkey, a yak, a capybara, a sanddigger). Null for a creature that is no wild animal. Read only in this release. |
 | `tamingSteps` | int 1..255 | now | number | 0.1.1 | mapped | serverOnly | How many of the game's taming steps (a petting while the animal eats its favourite bait) tame a tameable wild animal into a farm animal. Read at once by every animal of the entry, also those already in the world (the game keeps it in the template only); an animal whose progress already reaches the new number is tamed at its next update. Null for a creature that is no wild animal. |
 | `favoriteBait` | ref templates, optional | now | read-only | 0.1.1 | mapped | serverOnly | The bait a tameable wild animal eats (the template its bait item places, game:foodbait_t2_dog for a dog); none for an animal with no favourite bait. Read only in this release. |
@@ -148,6 +153,8 @@ the white wild dog takes 3 pettings to tame:
 This is [`mods/samples/RegistryEdits`](../../../../mods/samples/RegistryEdits/content/creatures.json)'s pack. `level`,
 `levelMax`, `faction`, `scale`, `xp`, `damage.multiplier`, `resist.*`, `speed.*` and `loot.*` reach creatures that **spawn after**
 the edit; `health.*`, `damage.perPlayer`, `sight.*` and `tamingSteps` are read at once by every creature of the entry.
+`sight.*` (since round 3 also `coneAngle`, `nightFactor`, `waterFactor`, `knownTargetFactor` and `engageRangeMoving`) are the
+AI's sight check: how far and how wide an enemy sees, by night and in water, and when it engages at once.
 
 ## In multiplayer
 

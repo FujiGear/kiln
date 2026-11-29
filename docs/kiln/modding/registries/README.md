@@ -47,17 +47,20 @@ pack edits it, how C# edits it, its views, a worked example, what multiplayer do
 
 | Registry | What it holds | Edit | Page |
 |---|---|---|---|
-| `items` | every item: stacks, rarity, levels, power, speed, damage, armour, costs, perks, sockets; what it launches: speed and lift; a gem's damage and debuff, a food's buff time and bonuses, a potion's or bandage's restore | fields; add, hide | [items.md](items.md) |
+| `items` | every item: stacks, rarity, levels, power, speed, damage, armour, costs, perks, sockets; what it launches: speed and lift; a gem's damage and debuff, a food's buff time and bonuses, a potion's or bandage's restore; its category, equipment slot and placed and visual templates read-only | fields; add, hide | [items.md](items.md) |
 | `recipes` | every crafting recipe: inputs, outputs, duration, unlock; its station read-only | fields; add, hide | [recipes.md](recipes.md) |
 | `loot` | random loot per item: stack sizes, rarities | fields; hide | [loot.md](loot.md) |
 | `drops` | the game's drop tables (default inventories): counts, chances, weights | fields, stacks | [drops.md](drops.md) |
-| `balance` | the balance table: experience, levels, flame, durability, sockets, perk costs (one entry, restart) | fields | [balance.md](balance.md) |
+| `balance` | the balance table: experience, levels, flame, durability, sockets, perk costs, what a salvage gives back (one entry, restart) | fields | [balance.md](balance.md) |
 | `creatures` | every creature (enemies, wildlife, farm animals, villagers): level, faction, size, health and damage scaling, resistances, speeds, loot, sight, taming steps | fields | [creatures.md](creatures.md) |
 | `arsenals` | the enemies' arsenals: each attack's chance, threat and ranges | fields | [arsenals.md](arsenals.md) |
-| `perks` | every perk: its value, the armour bonus of the simple perks | fields | [perks.md](perks.md) |
+| `perks` | every perk: its value, the armour and damage bonuses of the simple perks | fields | [perks.md](perks.md) |
 | `skills` | the skill tree's nodes: cost in skill points, how much each gives and how that grows with its level (levels, kind, class, linked nodes and unlocked ability read-only) | `cost`, `amount`, `amountPerLevel` | [skills.md](skills.md) |
 | `stations` | the crafting stations (workbench, production stations, villagers' stations) | read-only | [stations.md](stations.md) |
 | `storage` | what a base's containers give its crafting: which are its crafting stock (its linked storage, from the next start), which take area deposits (at once); its water sources read-only | fields | [storage.md](storage.md) |
+| `materials` | the game's building materials: what digging each one takes (hardness, health, the class of tool that breaks it best) and gives back (restart; a MaterialTweakBlock lies below) | fields | [materials.md](materials.md) |
+| `terrainMaterials` | the game's terrain materials (soil, stone, ores, sand): the same, per terrain material | fields | [terrainMaterials.md](terrainMaterials.md) |
+| `spawns` | the game's natural spawners (the spawn points that bring enemies and wildlife near players): how many each brings, how far, how often, how many may live at once (read at each spawner's update) | fields | [spawns.md](spawns.md) |
 | `buffs` | every buff and debuff: duration, what applying it again does, its magnitude and tick interval; raw, every config it carries by id | fields, raw map | [buffs.md](buffs.md) |
 | `abilities` | every timed action (spell casts, attacks, abilities, item uses): when it releases, hits, pays, applies a buff, sounds, shows its effect, shakes the camera and makes noise; how long it lasts | fields | [abilities.md](abilities.md) |
 | `impacts` | every projectile and area an ability or a creature spawns (a spell's bolt, an arrow, an explosion, a zone): its lifetime, push-back, size and gravity; its kind read-only | fields | [impacts.md](impacts.md) |
@@ -335,6 +338,8 @@ results remain snapshots. A resolved `Registries.Read(stage => ...)` frame is ex
 | `skills` | `AddLike(id, like, links, configure)` (or without links: linked as its like node): a node of the game's tree like a game node, built by Kiln's skill tree service ([skills.md](../../services/skills.md)) when the world loads; characters' saves stay valid with or without it (0.2.0-dev.32) | Not supported: a character whose save holds a removed node, or a node linked to it, would get the game's free reset of the whole tree |
 | `stations` | `AddLike(id, like, item, configure)`: a workshop of the mod's own placed by that item (one a mod adds); the recipes that name it are its recipes (0.2.0-dev.32) | Not supported: placed stations in a saved world name it. Hide its recipes instead (`recipes` remove with `where: {station: ...}`) |
 | `storage` | Not supported: entries are the game's templates; a new container is a template of its own (a kiln.gamedata clone or a block), made crafting stock here by its id | Not supported: placed containers need their template. `craftingStock: false` takes a container out of the base's stock |
+| `materials`, `terrainMaterials` | Not supported: a mod adds a material with a `buildingMaterials` or `terrainMaterials` block (kiln.worldtables gives it one of the free ids) | Not supported: every saved world's cells name it |
+| `spawns` | Not supported: a spawner is a template the world's scene places; a mod adds one as a template of its own placed by its code | Not supported: the scene places it (`maxAlive: 0` is the game's "no limit", not off) |
 
 A registry that takes no add or remove refuses one with its reason, in kiln.log and registry.json (`skills: entries are not
 added to this registry (A mod adds skill nodes through Kiln's skill tree service ...)`); each registry's page lists it under

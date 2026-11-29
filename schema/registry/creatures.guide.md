@@ -58,6 +58,8 @@ the white wild dog takes 3 pettings to tame:
 This is [`mods/samples/RegistryEdits`](../../../../mods/samples/RegistryEdits/content/creatures.json)'s pack. `level`,
 `levelMax`, `faction`, `scale`, `xp`, `damage.multiplier`, `resist.*`, `speed.*` and `loot.*` reach creatures that **spawn after**
 the edit; `health.*`, `damage.perPlayer`, `sight.*` and `tamingSteps` are read at once by every creature of the entry.
+`sight.*` (since round 3 also `coneAngle`, `nightFactor`, `waterFactor`, `knownTargetFactor` and `engageRangeMoving`) are the
+AI's sight check: how far and how wide an enemy sees, by night and in water, and when it engages at once.
 
 ## In multiplayer
 

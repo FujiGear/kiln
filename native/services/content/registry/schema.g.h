@@ -57,25 +57,28 @@ struct Registry {
 inline constexpr uint32_t kRegistrySchema = 1;
 
 inline constexpr Registry kRegistries[] = {
-    {1, "items", "0.1.5", true, true, "hidden", true, 0, 60, 4096u, "", "GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts."},
-    {2, "recipes", "0.1.0", true, true, "hidden", true, 60, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
-    {3, "loot", "0.1.0", true, true, "disabled", true, 70, 6, 4096u, "GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
-    {4, "drops", "0.1.0", true, false, "", true, 76, 6, 4096u, "", ""},
-    {5, "balance", "0.1.1", true, false, "", true, 82, 40, 4096u, "", ""},
-    {6, "arsenals", "0.1.0", true, false, "", true, 122, 6, 4096u, "", ""},
-    {7, "creatures", "0.1.1", true, true, "", true, 128, 40, 4096u, "GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.", ""},
-    {8, "perks", "0.1.0", true, true, "", true, 168, 25, 4096u, "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.", ""},
-    {9, "skills", "0.1.1", true, true, "", false, 193, 8, 4096u, "GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
-    {10, "stations", "0.1.0", true, true, "", false, 201, 2, 4096u, "GameStart only. A crafting station of the mod's own like a game station, placed by the item given in item (an item a mod adds): the recipes that name it as their station are its recipes (a workshop of the mod's own). The game reads its stations once at start, so an added station is there from the next start a mod's recipe names it.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
-    {11, "abilities", "0.1.1", true, true, "", false, 203, 9, 4096u, "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.", "Abilities are never removed: items and creatures play them by their sequences."},
-    {12, "buffs", "0.1.2", true, true, "", false, 212, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id."},
-    {13, "difficulty", "0.1.1", true, false, "", true, 219, 54, 4096u, "", ""},
-    {14, "world", "0.1.0", true, false, "", true, 273, 14, 4096u, "", ""},
-    {15, "limits", "0.1.0", true, false, "", false, 287, 2, 4096u, "", ""},
-    {16, "lootRules", "0.1.0", true, false, "", true, 289, 5, 4096u, "", ""},
-    {17, "randomLoot", "0.1.0", true, false, "", true, 294, 16, 16384u, "", ""},
-    {18, "impacts", "0.1.1", true, true, "", true, 310, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
-    {19, "storage", "0.1.0", true, false, "", false, 315, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
+    {1, "items", "0.1.6", true, true, "hidden", true, 0, 64, 4096u, "", "GameStart only. Retains records and usable saved copies in inventory, equipment and containers; hides random loot and dependent recipes, and disables direct-drop slots without resizing. Whole removal is refused for unproven drop/recipe dependencies, missing group metadata or a group with no surviving spawnable stack. Removal wins later registry chance/weight conflicts."},
+    {2, "recipes", "0.1.0", true, true, "hidden", true, 64, 10, 4096u, "", "GameStart only. Hides the recipe from station lists and the all-recipes/crafting view. Keeps the recipe record, id lookup and already-running crafts."},
+    {3, "loot", "0.1.0", true, true, "disabled", true, 74, 6, 4096u, "GameStart only. Makes an item the same mod adds (items add, the same id) drop as random loot like another item: its labels, rarities and where it drops, with the stack sizes given. Loot entries need random loot of new items on the build (content.loot_new).", "GameStart only. Excludes the entry from random-loot candidates, retaining its record and item. Recipes, direct drops and already-owned copies are unchanged."},
+    {4, "drops", "0.1.0", true, false, "", true, 80, 6, 4096u, "", ""},
+    {5, "balance", "0.1.2", true, false, "", true, 86, 43, 4096u, "", ""},
+    {6, "arsenals", "0.1.0", true, false, "", true, 129, 6, 4096u, "", ""},
+    {7, "creatures", "0.1.2", true, true, "", true, 135, 45, 4096u, "GameStart only. A copy of a game creature's template (its components, behaviour, loot and values) under the mod's id, made by kiln.gamedata's template clones; the fields given are the entry's own. A copy of another added creature is refused. Template clones a mod makes through kiln.gamedata or a block are entries of their mod too.", ""},
+    {8, "perks", "0.1.1", true, true, "", true, 180, 25, 4096u, "GameStart only. A copy of a game perk under the mod's id (kiln.gamedata's perk clones); items name it in their perks. The clones of perks a mod makes through kiln.gamedata or a perk block are entries of their mod too.", ""},
+    {9, "skills", "0.1.1", true, true, "", false, 205, 8, 4096u, "GameStart only. A node of the game's tree like a game node (its effect, kind, class and levels) under the mod's id, made by Kiln's skill tree service (kiln.skills) and built into the tree when a world loads; links (given at the add, else the like node's) name the nodes it is unlocked from. Every character's save stays valid with or without the mod (a node that is gone is taken off before the game checks the tree). A node like a root is refused: a mod's node is never a new root.", "A game node is never removed: a character whose save holds it, or a node it links to, would get the game's free reset of the whole tree at the next join."},
+    {10, "stations", "0.1.0", true, true, "", false, 213, 2, 4096u, "GameStart only. A crafting station of the mod's own like a game station, placed by the item given in item (an item a mod adds): the recipes that name it as their station are its recipes (a workshop of the mod's own). The game reads its stations once at start, so an added station is there from the next start a mod's recipe names it.", "A station is never removed: every placed one in a saved world names it. Hide its recipes instead (recipes remove with where station)."},
+    {11, "abilities", "0.1.1", true, true, "", false, 215, 9, 4096u, "GameStart only. A copy of a game ability's timed sequence under the mod's id (kiln.gamedata's sequence clones); the fields given are the entry's own. Sequence clones a mod makes through kiln.gamedata or an ability block are entries of their mod too.", "Abilities are never removed: items and creatures play them by their sequences."},
+    {12, "buffs", "0.1.2", true, true, "", false, 224, 7, 4096u, "GameStart only. A copy of a game buff's record (its program, configs and look) under the mod's id, made by kiln.gamedata's buff clones (they take a record of the process's buff room). Buff clones a mod makes through kiln.gamedata or a status block are entries of their mod too.", "Buffs are never removed: a character's save and a running effect name a buff by its id."},
+    {13, "difficulty", "0.1.1", true, false, "", true, 231, 54, 4096u, "", ""},
+    {14, "world", "0.1.0", true, false, "", true, 285, 14, 4096u, "", ""},
+    {15, "limits", "0.1.0", true, false, "", false, 299, 2, 4096u, "", ""},
+    {16, "lootRules", "0.1.0", true, false, "", true, 301, 5, 4096u, "", ""},
+    {17, "randomLoot", "0.1.0", true, false, "", true, 306, 16, 16384u, "", ""},
+    {18, "impacts", "0.1.1", true, true, "", true, 322, 5, 4096u, "GameStart only. A copy of a game impact's template under the mod's id (kiln.gamedata's template clones); the fields given are the entry's own. The impact runs its like's program: what it does stays its like's. Template clones a mod makes through kiln.gamedata or Kiln.Blocks (projectiles, areas) are entries of their mod too.", "Impacts are never removed: an ability or item that spawns one names it."},
+    {19, "storage", "0.1.0", true, false, "", false, 327, 3, 4096u, "Containers are the game's templates: a mod adds a new container as a template of its own (a kiln.gamedata template clone or a placeable block), and gives it crafting stock here by its id.", "A template is never removed: every container of it placed in a saved world needs it. Set craftingStock to false to take a container out of the base's crafting stock."},
+    {20, "materials", "0.1.0", true, false, "", false, 330, 5, 4096u, "A mod adds a building material with a buildingMaterials block (BuildingMaterialBlock): kiln.worldtables gives it one of the 49 free ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {21, "terrainMaterials", "0.1.0", true, false, "", false, 335, 5, 4096u, "A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.", "A game material is never removed: every saved world's cells name it."},
+    {22, "spawns", "0.1.0", true, false, "", true, 340, 10, 4096u, "A spawner is a template placed in the world's scene: a mod adds one as a template of its own (a kiln.gamedata clone) placed by its own code.", "A spawner is never removed: the world's scene places it."},
 };
 
 inline constexpr Field kFields[] = {
@@ -139,6 +142,10 @@ inline constexpr Field kFields[] = {
     {0x00010036u, "items", "restore.mana", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x0001003au, "items", "restore.healthShare", Kind::Float, Kind::Float, true, true, 0.0, 1.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x0001003bu, "items", "restore.manaGain", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x0001003du, "items", "category", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "customization|equipment|weapons|tools|instrument|fishingRod|buildTools|consumables|ammunition|materials|blueprints|currency|collectibles|animalFood|petFood|weaponGem|colorPalette", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001003eu, "items", "equipSlot", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|meleeWeapon|tool|buildTool|midRangeWeapon|rangeWeapon|arrow|spell|fishingBait|terrainMaterial|wallMaterial|roofMaterial|overgrowthMaterial|head|chest|hands|legs|feet|shield|bodyHead|bodyHair|bodyEyebrows|bodyBeard|bodyNeck|bodyCollar|bodyChest|bodyWaist|bodyCrotch|bodyUpperArms|bodyLowerArms|bodyHands|bodyUpperLegs|bodyLowerLegs|bodyFeet|hookShot|glider|consumable|ring|backpack", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0001003fu, "items", "placedTemplate", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "templates", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00010040u, "items", "visualTemplate", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "templates", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00020001u, "recipes", "inputs", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 32u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00020002u, "recipes", "inputs[].item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "inputs", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "now"},
     {0x00020003u, "recipes", "inputs[].category", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "inputCategories", "inputs", false, Applies::Now, Ops::Set, "", "", true, 0u, "", 0, Side::Both, "now"},
@@ -197,10 +204,13 @@ inline constexpr Field kFields[] = {
     {0x00050022u, "balance", "unlockCost.rings", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00050023u, "balance", "unlockCost.advanced", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00050024u, "balance", "unlockCost.advancedFrom", Kind::Int, Kind::Int, true, true, 0.0, 5.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x00050029u, "balance", "unlockCost.item", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "", true, Applies::Restart, Ops::None, "", "", true, 0u, "", 0, Side::Both, "restart"},
     {0x00050025u, "balance", "gear.seed", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00050026u, "balance", "gear.creep", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00050027u, "balance", "gear.armorOffset", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00050028u, "balance", "gear.armorGradient", Kind::Float, Kind::Float, true, true, 0.0, 100000.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0005002au, "balance", "salvage.start", Kind::Int, Kind::Int, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
+    {0x0005002bu, "balance", "salvage.end", Kind::Int, Kind::Int, true, true, 0.0, 1000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00060001u, "arsenals", "attacks", Kind::List, Kind::Struct, false, false, 0.0, 0.0, 256u, "", "", "", false, Applies::Now, Ops::List, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00060002u, "arsenals", "attacks[].chance", Kind::Float, Kind::Float, true, true, 0.0, 1.0, 0u, "", "", "attacks", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00060003u, "arsenals", "attacks[].threat", Kind::Float, Kind::Float, true, true, 0.0, 1000.0, 0u, "", "", "attacks", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
@@ -244,6 +254,11 @@ inline constexpr Field kFields[] = {
     {0x00070023u, "creatures", "arsenal", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "arsenals", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00070024u, "creatures", "sight.range", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00070025u, "creatures", "sight.engageRange", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00070029u, "creatures", "sight.coneAngle", Kind::Float, Kind::Float, true, true, 0.0, 180.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "degrees", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0007002au, "creatures", "sight.nightFactor", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0007002bu, "creatures", "sight.waterFactor", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0007002cu, "creatures", "sight.knownTargetFactor", Kind::Float, Kind::Float, true, true, 0.0, 100.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0007002du, "creatures", "sight.engageRangeMoving", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00070026u, "creatures", "tameable", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Now, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00070027u, "creatures", "tamingSteps", Kind::Int, Kind::Int, true, true, 1.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
     {0x00070028u, "creatures", "favoriteBait", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "templates", "", true, Applies::Now, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
@@ -258,15 +273,15 @@ inline constexpr Field kFields[] = {
     {0x00080009u, "perks", "armor.ice", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x0008000au, "perks", "armor.shroud", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x0008000bu, "perks", "armor.lightning", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
-    {0x0008000cu, "perks", "damage.enabled", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "unknown"},
-    {0x0008000du, "perks", "damage.cut", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
-    {0x0008000eu, "perks", "damage.pierce", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
-    {0x0008000fu, "perks", "damage.blunt", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
-    {0x00080010u, "perks", "damage.fire", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
-    {0x00080011u, "perks", "damage.ice", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
-    {0x00080012u, "perks", "damage.shroud", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
-    {0x00080013u, "perks", "damage.lightning", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
-    {0x00080014u, "perks", "damage.poison", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
+    {0x0008000cu, "perks", "damage.enabled", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x0008000du, "perks", "damage.cut", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x0008000eu, "perks", "damage.pierce", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x0008000fu, "perks", "damage.blunt", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00080010u, "perks", "damage.fire", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00080011u, "perks", "damage.ice", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00080012u, "perks", "damage.shroud", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00080013u, "perks", "damage.lightning", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
+    {0x00080014u, "perks", "damage.poison", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00080015u, "perks", "damage.healing", Kind::Float, Kind::Float, true, true, 0.0, 10.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
     {0x00080016u, "perks", "damage.wood", Kind::Int, Kind::Int, true, true, 0.0, 1000000.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
     {0x00080017u, "perks", "damage.stone", Kind::Int, Kind::Int, true, true, 0.0, 1000000.0, 0u, "", "", "", false, Applies::WorldLoad, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "unknown"},
@@ -397,6 +412,26 @@ inline constexpr Field kFields[] = {
     {0x00130001u, "storage", "craftingStock", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "restart"},
     {0x00130002u, "storage", "areaDeposit", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "now"},
     {0x00130003u, "storage", "water", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", true, Applies::Restart, Ops::None, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140001u, "materials", "hardness", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "soft|slightlyHard|moderatelyHard|hard|veryHard|unbreakable", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140002u, "materials", "health", Kind::Int, Kind::Int, true, true, 1.0, 1000000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140003u, "materials", "breaks", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|wood|stone|metal", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140004u, "materials", "blocksPerLoot", Kind::Int, Kind::Int, true, true, 1.0, 100000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00140005u, "materials", "loot", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "", true, Applies::Restart, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150001u, "terrainMaterials", "hardness", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "soft|slightlyHard|moderatelyHard|hard|veryHard|unbreakable", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150002u, "terrainMaterials", "health", Kind::Int, Kind::Int, true, true, 1.0, 1000000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150003u, "terrainMaterials", "breaks", Kind::Enum, Kind::Enum, false, false, 0.0, 0.0, 0u, "none|wood|stone|metal", "", "", false, Applies::Restart, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150004u, "terrainMaterials", "blocksPerLoot", Kind::Int, Kind::Int, true, true, 1.0, 100000.0, 0u, "", "", "", false, Applies::Restart, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00150005u, "terrainMaterials", "loot", Kind::Ref, Kind::Ref, false, false, 0.0, 0.0, 0u, "", "items", "", true, Applies::Restart, Ops::None, "", "", true, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160001u, "spawns", "amount.min", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160002u, "spawns", "amount.max", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160003u, "spawns", "maxAlive", Kind::Int, Kind::Int, true, true, 0.0, 255.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160004u, "spawns", "range.min", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160005u, "spawns", "range.max", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160006u, "spawns", "timeout.initial", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160007u, "spawns", "timeout.min", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160008u, "spawns", "timeout.max", Kind::Time, Kind::Time, true, true, 0.0, 86400.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "s", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x00160009u, "spawns", "respawn", Kind::Bool, Kind::Bool, false, false, 0.0, 0.0, 0u, "", "", "", false, Applies::Now, Ops::Set, "", "", false, 0u, "", 0, Side::Both, "serverOnly"},
+    {0x0016000au, "spawns", "despawnRange", Kind::Float, Kind::Float, true, true, 0.0, 10000.0, 0u, "", "", "", false, Applies::Now, Ops::Number, "m", "", false, 0u, "", 0, Side::Both, "serverOnly"},
 };
 
 // The id migrations of the schemas' breaking steps (schema/registry/migrations/<registry>-<from>-<to>.json), oldest
@@ -477,6 +512,10 @@ inline constexpr uint32_t items_restore_health = 0x00010035u;
 inline constexpr uint32_t items_restore_mana = 0x00010036u;
 inline constexpr uint32_t items_restore_healthShare = 0x0001003au;
 inline constexpr uint32_t items_restore_manaGain = 0x0001003bu;
+inline constexpr uint32_t items_category = 0x0001003du;
+inline constexpr uint32_t items_equipSlot = 0x0001003eu;
+inline constexpr uint32_t items_placedTemplate = 0x0001003fu;
+inline constexpr uint32_t items_visualTemplate = 0x00010040u;
 inline constexpr uint32_t recipes_inputs = 0x00020001u;
 inline constexpr uint32_t recipes_inputs_item = 0x00020002u;
 inline constexpr uint32_t recipes_inputs_category = 0x00020003u;
@@ -535,10 +574,13 @@ inline constexpr uint32_t balance_unlockCost_armor = 0x00050021u;
 inline constexpr uint32_t balance_unlockCost_rings = 0x00050022u;
 inline constexpr uint32_t balance_unlockCost_advanced = 0x00050023u;
 inline constexpr uint32_t balance_unlockCost_advancedFrom = 0x00050024u;
+inline constexpr uint32_t balance_unlockCost_item = 0x00050029u;
 inline constexpr uint32_t balance_gear_seed = 0x00050025u;
 inline constexpr uint32_t balance_gear_creep = 0x00050026u;
 inline constexpr uint32_t balance_gear_armorOffset = 0x00050027u;
 inline constexpr uint32_t balance_gear_armorGradient = 0x00050028u;
+inline constexpr uint32_t balance_salvage_start = 0x0005002au;
+inline constexpr uint32_t balance_salvage_end = 0x0005002bu;
 inline constexpr uint32_t arsenals_attacks = 0x00060001u;
 inline constexpr uint32_t arsenals_attacks_chance = 0x00060002u;
 inline constexpr uint32_t arsenals_attacks_threat = 0x00060003u;
@@ -582,6 +624,11 @@ inline constexpr uint32_t creatures_loot_slots_max = 0x00070022u;
 inline constexpr uint32_t creatures_arsenal = 0x00070023u;
 inline constexpr uint32_t creatures_sight_range = 0x00070024u;
 inline constexpr uint32_t creatures_sight_engageRange = 0x00070025u;
+inline constexpr uint32_t creatures_sight_coneAngle = 0x00070029u;
+inline constexpr uint32_t creatures_sight_nightFactor = 0x0007002au;
+inline constexpr uint32_t creatures_sight_waterFactor = 0x0007002bu;
+inline constexpr uint32_t creatures_sight_knownTargetFactor = 0x0007002cu;
+inline constexpr uint32_t creatures_sight_engageRangeMoving = 0x0007002du;
 inline constexpr uint32_t creatures_tameable = 0x00070026u;
 inline constexpr uint32_t creatures_tamingSteps = 0x00070027u;
 inline constexpr uint32_t creatures_favoriteBait = 0x00070028u;
@@ -735,6 +782,26 @@ inline constexpr uint32_t impacts_gravity = 0x00120005u;
 inline constexpr uint32_t storage_craftingStock = 0x00130001u;
 inline constexpr uint32_t storage_areaDeposit = 0x00130002u;
 inline constexpr uint32_t storage_water = 0x00130003u;
+inline constexpr uint32_t materials_hardness = 0x00140001u;
+inline constexpr uint32_t materials_health = 0x00140002u;
+inline constexpr uint32_t materials_breaks = 0x00140003u;
+inline constexpr uint32_t materials_blocksPerLoot = 0x00140004u;
+inline constexpr uint32_t materials_loot = 0x00140005u;
+inline constexpr uint32_t terrainMaterials_hardness = 0x00150001u;
+inline constexpr uint32_t terrainMaterials_health = 0x00150002u;
+inline constexpr uint32_t terrainMaterials_breaks = 0x00150003u;
+inline constexpr uint32_t terrainMaterials_blocksPerLoot = 0x00150004u;
+inline constexpr uint32_t terrainMaterials_loot = 0x00150005u;
+inline constexpr uint32_t spawns_amount_min = 0x00160001u;
+inline constexpr uint32_t spawns_amount_max = 0x00160002u;
+inline constexpr uint32_t spawns_maxAlive = 0x00160003u;
+inline constexpr uint32_t spawns_range_min = 0x00160004u;
+inline constexpr uint32_t spawns_range_max = 0x00160005u;
+inline constexpr uint32_t spawns_timeout_initial = 0x00160006u;
+inline constexpr uint32_t spawns_timeout_min = 0x00160007u;
+inline constexpr uint32_t spawns_timeout_max = 0x00160008u;
+inline constexpr uint32_t spawns_respawn = 0x00160009u;
+inline constexpr uint32_t spawns_despawnRange = 0x0016000au;
 }  // namespace field
 
 }  // namespace kc::registry::gen

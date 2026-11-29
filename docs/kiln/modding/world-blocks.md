@@ -413,6 +413,8 @@ Blocks.Define("moss-brick", new BuildingMaterialBlock
 
 A strength field left out stays what it was: the game material's own, or for a new material the game's plainest material of that `Breaks` (stone when unset).
 
+- **The materials registries (0.2.0-dev.32).** A game material's strength is also a registry field: `materials` and `terrainMaterials` (`hardness`, `health`, `breaks`, `blocksPerLoot`). A registry edit of the same field sits above a `MaterialTweakBlock`: the tweak leaves that field out, applies its others, and kiln.log names the edit ([services/worldtables.md](../services/worldtables.md), "The materials registries").
+
 - **How hard.** A tool or an explosion has a damage per `Hardness` category; a block costs `Health / (damage × the server's mining factor × the class modifier)`. An iron pickaxe does 100 to `Soft` and `SlightlyHard`, 95 to `ModeratelyHard`, 60 to `Hard`, 50 to `VeryHard`; a stone pickaxe 60, 50, 35, 20, 5. Rough Stone is `ModeratelyHard` 250, an Iron Block `VeryHard` 2000. A category a tool has 0 for is untouched by it: the weakest enemies' strikes have 0 against anything past `SlightlyHard`.
 - **Unbreakable** takes no damage from anything, tools, explosions or enemies, and can't be dismantled. The game's TNT removes 504 of 729 cells of Rough Stone; with `Unbreakable`, none.
 - **Bases aren't a shelter.** A player's own digging is held to their base permissions, but an explosion or an enemy with no player behind it digs a base as far as its numbers reach. Hardness is what protects walls.

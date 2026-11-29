@@ -24,7 +24,7 @@ public sealed partial class PerkEntry : IRegistryEntry
     /// <summary>The armour the perk adds, as a share of the item's armour per kind. Read whenever the wearer's armour is computed.</summary>
     public PerkArmor Armor => new(_c, _i);
 
-    /// <summary>The damage bonus the perk adds, as a share per kind of damage. When the game reads it is not traced yet: refused until a Kiln update proves it.</summary>
+    /// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, so edits of those stay refused.</summary>
     public PerkDamage Damage => new(_c, _i);
 }
 
@@ -77,7 +77,7 @@ public sealed partial class PerkArmor
     public double Lightning { get => RegistryCells.Double(_c, PerkFields.ArmorLightning, _i); set => RegistryCells.Set(_c, PerkFields.ArmorLightning, _i, value); }
 }
 
-/// <summary>The damage bonus the perk adds, as a share per kind of damage. When the game reads it is not traced yet: refused until a Kiln update proves it.</summary>
+/// <summary>The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, so edits of those stay refused.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/perks.md")]
 public sealed partial class PerkDamage
 {
@@ -86,39 +86,39 @@ public sealed partial class PerkDamage
     internal PerkDamage(IRegistryCells cells, int index) { _c = cells; _i = index; }
 
     /// <summary>The perk adds damage (only the simple damage perks do in the game).</summary>
-    [RegistryField("perks.damage.enabled", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.enabled", RegistryApplies.Now, JoinedClient = "now")]
     public bool Enabled { get => RegistryCells.Bool(_c, PerkFields.DamageEnabled, _i); set => RegistryCells.Set(_c, PerkFields.DamageEnabled, _i, value); }
 
     /// <summary>The share of cutting damage the perk adds.</summary>
-    [RegistryField("perks.damage.cut", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.cut", RegistryApplies.Now, JoinedClient = "now")]
     public double Cut { get => RegistryCells.Double(_c, PerkFields.DamageCut, _i); set => RegistryCells.Set(_c, PerkFields.DamageCut, _i, value); }
 
     /// <summary>The share of piercing damage the perk adds.</summary>
-    [RegistryField("perks.damage.pierce", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.pierce", RegistryApplies.Now, JoinedClient = "now")]
     public double Pierce { get => RegistryCells.Double(_c, PerkFields.DamagePierce, _i); set => RegistryCells.Set(_c, PerkFields.DamagePierce, _i, value); }
 
     /// <summary>The share of blunt damage the perk adds.</summary>
-    [RegistryField("perks.damage.blunt", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.blunt", RegistryApplies.Now, JoinedClient = "now")]
     public double Blunt { get => RegistryCells.Double(_c, PerkFields.DamageBlunt, _i); set => RegistryCells.Set(_c, PerkFields.DamageBlunt, _i, value); }
 
     /// <summary>The share of fire damage the perk adds.</summary>
-    [RegistryField("perks.damage.fire", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.fire", RegistryApplies.Now, JoinedClient = "now")]
     public double Fire { get => RegistryCells.Double(_c, PerkFields.DamageFire, _i); set => RegistryCells.Set(_c, PerkFields.DamageFire, _i, value); }
 
     /// <summary>The share of ice damage the perk adds.</summary>
-    [RegistryField("perks.damage.ice", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.ice", RegistryApplies.Now, JoinedClient = "now")]
     public double Ice { get => RegistryCells.Double(_c, PerkFields.DamageIce, _i); set => RegistryCells.Set(_c, PerkFields.DamageIce, _i, value); }
 
     /// <summary>The share of shroud damage the perk adds.</summary>
-    [RegistryField("perks.damage.shroud", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.shroud", RegistryApplies.Now, JoinedClient = "now")]
     public double Shroud { get => RegistryCells.Double(_c, PerkFields.DamageShroud, _i); set => RegistryCells.Set(_c, PerkFields.DamageShroud, _i, value); }
 
     /// <summary>The share of lightning damage the perk adds.</summary>
-    [RegistryField("perks.damage.lightning", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.lightning", RegistryApplies.Now, JoinedClient = "now")]
     public double Lightning { get => RegistryCells.Double(_c, PerkFields.DamageLightning, _i); set => RegistryCells.Set(_c, PerkFields.DamageLightning, _i, value); }
 
     /// <summary>The share of poison damage the perk adds.</summary>
-    [RegistryField("perks.damage.poison", RegistryApplies.WorldLoad, JoinedClient = "unknown")]
+    [RegistryField("perks.damage.poison", RegistryApplies.Now, JoinedClient = "now")]
     public double Poison { get => RegistryCells.Double(_c, PerkFields.DamagePoison, _i); set => RegistryCells.Set(_c, PerkFields.DamagePoison, _i, value); }
 
     /// <summary>The share of healing damage the perk adds.</summary>

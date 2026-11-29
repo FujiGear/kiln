@@ -4,7 +4,7 @@
   "registries": {
     "items": {
       "id": 1,
-      "version": "0.1.5",
+      "version": "0.1.6",
       "since": "0.1.0",
       "history": [
         {
@@ -24,6 +24,9 @@
         },
         {
           "version": "0.1.5"
+        },
+        {
+          "version": "0.1.6"
         }
       ],
       "fields": {
@@ -623,6 +626,100 @@
           "readOnly": false,
           "min": -10,
           "max": 10
+        },
+        "category": {
+          "id": 61,
+          "since": "0.1.6",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "customization",
+            "equipment",
+            "weapons",
+            "tools",
+            "instrument",
+            "fishingRod",
+            "buildTools",
+            "consumables",
+            "ammunition",
+            "materials",
+            "blueprints",
+            "currency",
+            "collectibles",
+            "animalFood",
+            "petFood",
+            "weaponGem",
+            "colorPalette"
+          ]
+        },
+        "equipSlot": {
+          "id": 62,
+          "since": "0.1.6",
+          "kind": "enum",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "values": [
+            "none",
+            "meleeWeapon",
+            "tool",
+            "buildTool",
+            "midRangeWeapon",
+            "rangeWeapon",
+            "arrow",
+            "spell",
+            "fishingBait",
+            "terrainMaterial",
+            "wallMaterial",
+            "roofMaterial",
+            "overgrowthMaterial",
+            "head",
+            "chest",
+            "hands",
+            "legs",
+            "feet",
+            "shield",
+            "bodyHead",
+            "bodyHair",
+            "bodyEyebrows",
+            "bodyBeard",
+            "bodyNeck",
+            "bodyCollar",
+            "bodyChest",
+            "bodyWaist",
+            "bodyCrotch",
+            "bodyUpperArms",
+            "bodyLowerArms",
+            "bodyHands",
+            "bodyUpperLegs",
+            "bodyLowerLegs",
+            "bodyFeet",
+            "hookShot",
+            "glider",
+            "consumable",
+            "ring",
+            "backpack"
+          ]
+        },
+        "placedTemplate": {
+          "id": 63,
+          "since": "0.1.6",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        },
+        "visualTemplate": {
+          "id": 64,
+          "since": "0.1.6",
+          "kind": "ref",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
         }
       },
       "retired": {}
@@ -891,7 +988,7 @@
     },
     "balance": {
       "id": 5,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -899,6 +996,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -1309,6 +1409,35 @@
           "readOnly": true,
           "min": 0,
           "max": 100000
+        },
+        "unlockCost.item": {
+          "id": 41,
+          "since": "0.1.2",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        },
+        "salvage.start": {
+          "id": 42,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
+        },
+        "salvage.end": {
+          "id": 43,
+          "since": "0.1.2",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000
         }
       },
       "retired": {}
@@ -1388,7 +1517,7 @@
     },
     "creatures": {
       "id": 7,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -1396,6 +1525,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -1812,17 +1944,70 @@
           "ops": "none",
           "readOnly": true,
           "optional": true
+        },
+        "sight.coneAngle": {
+          "id": 41,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 180
+        },
+        "sight.nightFactor": {
+          "id": 42,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10
+        },
+        "sight.waterFactor": {
+          "id": 43,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10
+        },
+        "sight.knownTargetFactor": {
+          "id": 44,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "sight.engageRangeMoving": {
+          "id": 45,
+          "since": "0.1.2",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10000
         }
       },
       "retired": {}
     },
     "perks": {
       "id": 8,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -1938,7 +2123,7 @@
           "id": 12,
           "since": "0.1.0",
           "kind": "bool",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "set",
           "readOnly": false
         },
@@ -1946,7 +2131,7 @@
           "id": 13,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1956,7 +2141,7 @@
           "id": 14,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1966,7 +2151,7 @@
           "id": 15,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1976,7 +2161,7 @@
           "id": 16,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1986,7 +2171,7 @@
           "id": 17,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1996,7 +2181,7 @@
           "id": 18,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -2006,7 +2191,7 @@
           "id": 19,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -2016,7 +2201,7 @@
           "id": 20,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -3524,6 +3709,261 @@
           "applies": "restart",
           "ops": "none",
           "readOnly": true
+        }
+      },
+      "retired": {}
+    },
+    "materials": {
+      "id": 20,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "hardness": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "soft",
+            "slightlyHard",
+            "moderatelyHard",
+            "hard",
+            "veryHard",
+            "unbreakable"
+          ]
+        },
+        "health": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 1000000
+        },
+        "breaks": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "none",
+            "wood",
+            "stone",
+            "metal"
+          ]
+        },
+        "blocksPerLoot": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 100000
+        },
+        "loot": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        }
+      },
+      "retired": {}
+    },
+    "terrainMaterials": {
+      "id": 21,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "hardness": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "soft",
+            "slightlyHard",
+            "moderatelyHard",
+            "hard",
+            "veryHard",
+            "unbreakable"
+          ]
+        },
+        "health": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 1000000
+        },
+        "breaks": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "enum",
+          "applies": "restart",
+          "ops": "set",
+          "readOnly": false,
+          "values": [
+            "none",
+            "wood",
+            "stone",
+            "metal"
+          ]
+        },
+        "blocksPerLoot": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "restart",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 100000
+        },
+        "loot": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "ref",
+          "applies": "restart",
+          "ops": "none",
+          "readOnly": true,
+          "optional": true
+        }
+      },
+      "retired": {}
+    },
+    "spawns": {
+      "id": 22,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "amount.min": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "amount.max": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "maxAlive": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 255
+        },
+        "range.min": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10000
+        },
+        "range.max": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10000
+        },
+        "timeout.initial": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 86400
+        },
+        "timeout.min": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 86400
+        },
+        "timeout.max": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "time",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 86400
+        },
+        "respawn": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "despawnRange": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 10000
         }
       },
       "retired": {}

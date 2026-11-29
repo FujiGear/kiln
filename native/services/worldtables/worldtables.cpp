@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder materials (kiln.worldtables: the materials registries' world tables, served through kiln.assets before the game reads them; registry edits above the old blocks)
 // kiln.worldtables: the plugin. merge.cpp does the work over bytes; this file finds the mods, picks the moment, serves the results and keeps
 // the per-world record of absent mods' materials. native/core/abi/services/kiln_worldtables.h, docs/kiln/services/worldtables.md.
 //
@@ -30,6 +31,7 @@
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_profile.h"
+#include "services/kiln_registry.h"
 #include "services/kiln_saves.h"
 #include "services/kiln_worldtables.h"
 
@@ -624,6 +626,44 @@ bool resolve_terrain(Material* m, const std::string& label, const RegistryInfo& 
     return true;
 }
 
+// ---- the materials registries (the Gate, 0.2.0-dev.32 round 3) ----------------------------------------------------------
+// materials and terrainMaterials (schema/registry/) are Kiln's names for the terraforming registry's configs. Their restart
+// fields are written by kiln.content's boot back-end into the bytes this merge reads: kiln.content's resources-ready apply runs
+// first (kiln-content.dll loads and registers before this DLL), and its stage has ended (START) by then. A registry edit is a
+// layer above the older writers, so a MaterialTweakBlock leaves out what a registry edit wrote (merge.h yield_to_registry);
+// with no registry edit of a material nothing here changes (old mods keep their numbers byte for byte).
+std::string registry_report() {
+    const auto* R = static_cast<const KilnRegistryApi*>(
+        g_api->service(KilnStr{KILN_REGISTRY_SERVICE, sizeof(KILN_REGISTRY_SERVICE) - 1}, KILN_REGISTRY_VERSION));
+    if (!R || R->header.size < offsetof(KilnRegistryApi, report_json) + sizeof(R->report_json) || !R->report_json) return {};
+    std::string buf(size_t{1} << 16, '\0');
+    for (int i = 0; i < 6; ++i) {
+        size_t len = 0;
+        const KilnResult rc = R->report_json(buf.data(), buf.size(), &len);
+        if (rc == KILN_OK) {
+            buf.resize(std::min(len, buf.size() - 1));
+            return buf;
+        }
+        if (rc != KILN_ERR_BUFFER_TOO_SMALL || len > (size_t{64} << 20)) return {};  // before START, or no registry: nothing to yield to
+        buf.assign(len + 1, '\0');
+    }
+    return {};
+}
+
+void yield_tweaks_to_registry() {
+    if (g_tweaks.empty()) return;
+    const std::string report = registry_report();
+    if (report.empty()) return;
+    std::string why;
+    const std::vector<RegistryWrite> written = registry_material_writes(report, &why);
+    if (!why.empty()) WT_W("worldtables: %s", why.c_str());
+    if (written.empty()) return;
+    std::vector<std::string> notes;
+    const size_t n = yield_to_registry(&g_tweaks, written, [](const RegistryWrite& w) { return material_cell(w.registry, w.id); }, &notes);
+    for (const std::string& line : notes) WT_I("worldtables: %s", line.c_str());
+    if (n) WT_I("worldtables: %zu tweak field(s) left as the materials registries have them", n);
+}
+
 // ---- the status file ------------------------------------------------------------------------------------------------
 const char* state_name(int32_t s) {
     switch (s) {
@@ -846,6 +886,7 @@ void merge_locked() {
         }
         g_live = std::move(live);
     }
+    yield_tweaks_to_registry();
     // Two mods setting one field of one material: load order decides, and it's worth a line.
     {
         std::map<std::pair<int, std::string>, std::string> who;

@@ -819,11 +819,12 @@ class Repository(unittest.TestCase):
         # since dev.32 (altarsPerFlameLevel up to 255 with limits.maxAltars: a wider range, additive); buffs and abilities 0.1.1
         # since dev.32 round 2 (magnitude, tick.interval, length), buffs 0.1.2 since R2d (configs, the raw map: an added field);
         # skills 0.1.1 since dev.32 R3c (amount, amountPerLevel and links added); difficulty 0.1.1 since OWNER-CALLS (bounds reach
-        # their value type's own limits: a wider range)
+        # their value type's own limits: a wider range); round 3 (the Gate, G11): balance 0.1.2 (salvage, unlockCost.item), items
+        # 0.1.6 (category, equipSlot, placedTemplate, visualTemplate: read-only fields added)
         self.assertEqual({n: r.version for n, r in m.registries.items()
                           if n in ("balance", "drops", "items", "loot", "recipes", "skills", "stations", "buffs", "abilities", "world", "difficulty",
                                    "limits", "lootRules", "randomLoot")},
-                         {"balance": "0.1.1", "drops": "0.1.0", "items": "0.1.5", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
+                         {"balance": "0.1.2", "drops": "0.1.0", "items": "0.1.6", "loot": "0.1.0", "recipes": "0.1.0", "skills": "0.1.1",
                           "stations": "0.1.0", "buffs": "0.1.2", "abilities": "0.1.1", "world": "0.1.0", "difficulty": "0.1.1", "limits": "0.1.0",
                           "lootRules": "0.1.0", "randomLoot": "0.1.0"})
 
@@ -852,8 +853,10 @@ class Repository(unittest.TestCase):
         for name in ("creatures", "arsenals", "perks"):
             self.assertIn(name, m.registries)
             r = m.registries[name]
-            # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review)
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]), ("0.1.1" if name == "creatures" else "0.1.0", "experimental", "KILNX031"))
+            # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review); 0.1.2 and perks 0.1.1 since round 3
+            # (G11: creatures' sight members, perks.damage's traced read time)
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]),
+                             ({"creatures": "0.1.2", "perks": "0.1.1"}.get(name, "0.1.0"), "experimental", "KILNX031"))
             # dev.32 round 3 (G6): creatures and perks take entry add (kiln.gamedata clones), arsenals none
             self.assertEqual((r.doc["entry"]["add"], r.doc["entry"]["remove"]), (name != "arsenals", False))
             self.assertEqual(bool(r.doc["entry"].get("addDoc")), name != "arsenals")
@@ -870,8 +873,12 @@ class Repository(unittest.TestCase):
         self.assertFalse(rows["creatures.faction"].read_only)
         self.assertEqual(rows["arsenals.attacks"].ops, "list")
         self.assertEqual(rows["arsenals.attacks[].chance"].list_path, "attacks")
-        # the perk damage bonus: its read time is not traced, so it ships the cautious applies (never now)
-        self.assertEqual(rows["perks.damage.cut"].applies, "worldLoad")
+        # the perk damage bonus (round 3, G11: traced): the eight kinds a hit adds apply now; healing and the whole-number kinds,
+        # which the game never reads from a perk, keep the cautious applies of an unproven row (never now)
+        self.assertEqual(rows["perks.damage.cut"].applies, "now")
+        self.assertEqual(rows["perks.damage.enabled"].applies, "now")
+        self.assertEqual({k: rows["perks.damage." + k].applies for k in ("healing", "wood", "stone", "metal", "explosion")},
+                         dict.fromkeys(("healing", "wood", "stone", "metal", "explosion"), "worldLoad"))
         self.assertEqual(rows["perks.value"].applies, "now")
         self.assertEqual(rows["perks.value"].spec.get("min"), -100000)
 
@@ -924,7 +931,60 @@ class Repository(unittest.TestCase):
                 "bonus.fellDamage": "float"}  # TM2 (owner): the Fog Elixir's damage against the Fell, items 0.1.5
         self.assertEqual({k: items[k].kind for k in want}, want)
         self.assertTrue(all(items[k].applies == "now" and not items[k].read_only for k in want))
-        self.assertEqual(m.registries["items"].version, "0.1.5")
+        self.assertEqual(m.registries["items"].version, "0.1.6")
+
+    def test_round3_g11_registries_and_fields(self):
+        """Round 3 (the Gate, G11): the spawns registry; the materials registries (building and terrain materials: hardness, health, breaks and
+        blocksPerLoot at restart through the boot back-end, the loot item read-only, every field server-only, experimental
+        0.1.0, no entry add or remove), balance's salvage and unlockCost.item, items' read-only category, equipSlot, placed and
+        visual templates, and creatures' sight members."""
+        m = rg.load(REPO)
+        self.assertEqual(m.errors, [])
+        rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
+        for reg in ("materials", "terrainMaterials"):
+            r = m.registries[reg]
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"], r.doc["entry"]["add"], r.doc["entry"]["remove"], r.doc["raw"]),
+                             ("0.1.0", "experimental", "KILNX031", False, False, "refused"))
+            self.assertEqual(sorted(f.path for f in r.rows), ["blocksPerLoot", "breaks", "hardness", "health", "loot"])
+            for f in ("hardness", "health", "breaks", "blocksPerLoot"):
+                self.assertEqual((rows[f"{reg}.{f}"].applies, rows[f"{reg}.{f}"].read_only, rows[f"{reg}.{f}"].spec["joinedClient"]),
+                                 ("restart", False, "serverOnly"))
+            self.assertTrue(rows[f"{reg}.loot"].read_only)
+            self.assertEqual(rows[f"{reg}.loot"].spec["registry"], "items")
+            self.assertEqual(rows[f"{reg}.hardness"].spec["values"], ["soft", "slightlyHard", "moderatelyHard", "hard", "veryHard", "unbreakable"])
+            self.assertEqual(rows[f"{reg}.breaks"].spec["values"], ["none", "wood", "stone", "metal"])
+            self.assertEqual((rows[f"{reg}.health"].spec["min"], rows[f"{reg}.health"].spec["max"]), (1, 1000000))
+        self.assertEqual((rows["balance.salvage.start"].applies, rows["balance.salvage.end"].kind), ("restart", "int"))
+        self.assertTrue(rows["balance.unlockCost.item"].read_only)
+        for f in ("category", "equipSlot", "placedTemplate", "visualTemplate"):
+            self.assertTrue(rows["items." + f].read_only, f)
+        self.assertEqual(len(rows["items.category"].spec["values"]), 17)
+        self.assertEqual(len(rows["items.equipSlot"].spec["values"]), 39)
+        self.assertEqual(rows["items.placedTemplate"].spec["registry"], "templates")
+        for f in ("coneAngle", "nightFactor", "waterFactor", "knownTargetFactor", "engageRangeMoving"):
+            self.assertEqual((rows["creatures.sight." + f].applies, rows["creatures.sight." + f].read_only), ("now", False), f)
+        # the spawns registry: the natural spawners (templates with a RandomSpawner), every field now, server-only, experimental 0.1.0
+        sp = m.registries["spawns"]
+        self.assertEqual((sp.version, sp.doc["experimentalId"], sp.doc["entry"]["add"], sp.doc["entry"]["remove"]), ("0.1.0", "KILNX031", False, False))
+        self.assertEqual(sorted(f.path for f in sp.rows), ["amount.max", "amount.min", "despawnRange", "maxAlive", "range.max", "range.min", "respawn",
+                                                           "timeout.initial", "timeout.max", "timeout.min"])
+        self.assertTrue(all(f.applies == "now" and not f.read_only and f.spec["joinedClient"] == "serverOnly" for f in sp.rows))
+        self.assertEqual(rows["spawns.timeout.min"].kind, "time")
+
+    def test_review_g11_spawns_max_alive_zero_is_no_limit(self):
+        """Review of G11: a spawner's maxEntitiesAlive 0 is the game's "no limit" (random_spawner skips its alive cap when the
+        byte is 0: server f0d824be 0x14010466b), and 583 of the 606 natural spawners hold 0 (every wolf den among them). So
+        the docs never tell a mod that maxAlive 0 stops a spawner, nor build an example that keeps a 0 as it is."""
+        m = rg.load(REPO)
+        sp = m.registries["spawns"]
+        rows = {f.path: f for f in sp.rows}
+        self.assertIn("0: no limit", rows["maxAlive"].spec["doc"])
+        self.assertNotIn("maxAlive", sp.doc["entry"]["removeDoc"])
+        guide = (REPO / "schema" / "registry" / "spawns.guide.md").read_text(encoding="utf-8")
+        self.assertNotIn('"field": "maxAlive", "op": 0', guide)
+        self.assertNotIn("spawner.MaxAlive = Math.Min(spawner.MaxAlive, 2);", guide)  # a 0 (no limit) would stay 0
+        readme = (REPO / "docs" / "kiln" / "modding" / "registries" / "README.md").read_text(encoding="utf-8")
+        self.assertNotIn("`maxAlive: 0` stops", readme)
 
 
 # dev.32 R2d (owner 11-27: "Add an open raw map too"): a raw map field, every config of an entry by the game's config id. Its

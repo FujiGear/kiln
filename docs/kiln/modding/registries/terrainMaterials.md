@@ -1,0 +1,104 @@
+# The `terrainMaterials` registry
+
+<!-- Generated from schema/registry/terrainMaterials.json by tools/registrygen/registrygen.py. Do not edit. -->
+
+The game's terrain materials (soil, stone, ores, sand): what digging each one takes and gives back. The server reads them at each dig; Kiln writes them before the game reads its tables, so an edit takes effect at the next start. A MaterialTweakBlock of the same field lies below a registry edit.
+
+Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.TerrainMaterialEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+
+Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
+
+## Ids
+
+- Game entries: `game:terrain_<n>`. Mod entries: `(none: a mod adds terrain materials with blocks)`. All ids are lower case. The mod ids `game` and `kiln` are reserved: no mod's entries use them.
+- A terrain material has no name of its own: it is game:terrain_<its cell id as 8 hex digits> (cell 2 is game:terrain_00000002). kiln.worldtables' names (TerrainStone, Cell2) name the same materials.
+
+## Fields
+
+Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a world loads; `restart` = takes effect after a game restart. Ops: `number` = a value or the relative operations (mul, add, min, max, raiseOnly, lowerOnly); `set` = a value; `list` = clear, append, remove, replace; `indexed` = a list of fixed length, edited one element at a time (`xpPerLevel[2]`) with a value or a number operation. A field of a list's elements is named with [] in this table and with the element's index in an edit (`entries[3].chance`, or [*] for every element). Mapping: whether this Kiln maps the field onto the game; an unproven or unmapped field is refused per entry, with the reason, until a Kiln update maps it. Joined client: when a joined Kiln client consumes a server edit; see [README](README.md#what-a-joined-client-sees).
+
+| Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
+|---|---|---|---|---|---|---|---|
+| `hardness` | enum (soft, slightlyHard, moderatelyHard, hard, veryHard, unbreakable) | restart | set | 0.1.0 | mapped | serverOnly | How hard the material is to dig: a tool's damage per hardness decides how fast it goes; unbreakable cannot be dug by anything. |
+| `health` | int 1..1000000 | restart | number | 0.1.0 | mapped | serverOnly | The material's health points: what a dig has to deal to remove one terrain cell (cost = health / the tool's damage for its hardness). |
+| `breaks` | enum (none, wood, stone, metal) | restart | set | 0.1.0 | mapped | serverOnly | The material's class for a tool's class modifiers (an axe against wood, a pickaxe against stone and metal); none takes no modifier. |
+| `blocksPerLoot` | int 1..100000 | restart | number | 0.1.0 | mapped | serverOnly | How many terrain cells a player digs for one loot item. |
+| `loot` | ref items, optional | restart | read-only | 0.1.0 | mapped | serverOnly | The item digging gives back (the ore, soil or stone); absent for the few ids without one. |
+
+## Entries
+
+- Add (stage add, id `<your mod id>:<name>`): no. A mod adds a terrain material with a terrainMaterials block (TerrainMaterialBlock): kiln.worldtables gives it one of the 11 free terrain ids and keeps worlds' cells of it while its mod is away.
+- Remove: no. A game material is never removed: every saved world's cells name it.
+- Raw game paths in edits (the Advanced tier): refused.
+
+## Edit it from a data pack
+
+An entry is one of the game's terrain materials, named by a terrain material's cell id (1 to 127) in 8 hex digits (`game:terrain_00000002` is Cell 2). kiln.worldtables' names
+(`GameMaterials`, `Cell<id>`) name the same materials ([services/worldtables.md](../../services/worldtables.md)).
+Every field applies at the next **game start** (`restart`): Kiln writes it before the game reads its tables. Edits use the
+same shape as every registry ([items](items.md#edit-it-from-a-data-pack)):
+
+- `"field": "hardness", "op": "hard"` (soft, slightlyHard, moderatelyHard, hard, veryHard, unbreakable);
+- `"field": "health", "op": {"mul": 2}`: twice as long to dig with the same tool;
+- `"field": "breaks", "op": "stone"`: the class a tool's class modifier is for (none, wood, stone, metal);
+- `"field": "blocksPerLoot", "op": 25`: one loot item per 25 dug;
+- `loot` (the item digging gives back) is read-only.
+
+A `MaterialTweakBlock` of the same field lies **below** a registry edit: the tweak leaves that field out (kiln.log names the
+registry edit) and applies its other fields. A relative edit computes on the game's value, not on a tweak's.
+
+## Edit it from C#
+
+```csharp
+[RegistryEntryPoints(RegistryEntryPoint.GameStart)]
+public sealed class HarderMaterials : Mod
+{
+    public override void OnRegistry(RegistryContext context)
+    {
+        if (!Kiln.Registry.Registries.Available) return;
+        var registry = Kiln.Registry.Registries.For(context);
+        registry.Alter(stage =>
+        {
+            var m = stage.TerrainMaterials["game:terrain_00000002"];
+            m.Health = m.Health * 2;
+            m.BlocksPerLoot = 25;
+        });
+    }
+}
+```
+
+`stage.TerrainMaterials` holds `TerrainMaterialEntry`s (`Hardness`, `Health`, `Breaks`, `BlocksPerLoot`, `Loot`). Restart fields are written at
+**GameStart**; from a later entry point an edit is refused with `RestartRequired`.
+
+## Views
+
+`RegistryViews.Find("terrainMaterials")` is the stable view of every game terrain material; it reads the values the stage composed.
+
+## Worked example
+
+Cell 2 twice as tough, one loot item per 25 dug:
+
+```json
+{
+  "format": 1,
+  "registry": {
+    "alter": [
+      { "registry": "terrainMaterials", "select": { "id": "game:terrain_00000002" }, "field": "health", "op": { "mul": 2 } },
+      { "registry": "terrainMaterials", "select": { "id": "game:terrain_00000002" }, "field": "blocksPerLoot", "op": 25 }
+    ]
+  }
+}
+```
+
+## In multiplayer
+
+The server digs: every field is server-only (`serverOnly`), so a vanilla client may join, and digs as the server says. Edits of
+these fields ask nothing of players' games (as a `MaterialTweakBlock`'s strength does not).
+
+## Known limits
+
+- Only the game's own materials are entries; materials a mod adds (`TerrainMaterialBlock`) are kiln.worldtables' and not edited here.
+- The loot item is read-only: the boot back-end writes no references.
+- The server reads every field at each dig (docs/re/building.md 8); this release writes them at start only (a live back-end
+  could make them apply at once).
+- Not yet seen in a real game: a player's dig with an edited hardness or health, and the loot it gives.

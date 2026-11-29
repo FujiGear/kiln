@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder materials (the materials and terrainMaterials registries' world tables, over bytes: the copies kiln.worldtables serves; a registry edit sits above a MaterialTweakBlock, yield_to_registry)
 // See merge.h. The resources are the game's blob format: a struct at the start, BlobArray {int32 offset from the field itself,
 // uint32 count} pointing further in. A table only grows by appending a new copy of its array to the end and pointing the
 // header at it; what the old array's records point at stays where it is, so inner offsets are recomputed for the new
@@ -1771,4 +1772,98 @@ Bytes voxel_model(const Shape& s, const ModelLayout& M) {
     return b;
 }
 
+}  // namespace kwt
+
+namespace kwt {
+std::vector<RegistryWrite> registry_material_writes(const std::string& report, std::string* why) {
+    std::vector<RegistryWrite> out;
+    const ojson doc = ojson::parse(report, nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) {
+        if (why) *why = "the registry's report does not read as JSON";
+        return out;
+    }
+    const auto fields = doc.find("fields");
+    if (fields == doc.end() || !fields->is_array()) return out;
+    // the report caps its field rows: a cut report may leave a registry edit out, so the caller says so
+    if (doc.contains("truncated") && doc["truncated"].is_object() && doc["truncated"].value("fields", 0) > 0 && why)
+        *why = "the registry's report left " + std::to_string(doc["truncated"].value("fields", 0)) +
+               " field row(s) out: a registry edit among them is not seen here, and a tweak of that field applies over it";
+    for (const ojson& f : *fields) {
+        if (!f.is_object() || !f.contains("registry") || !f["registry"].is_string() || !f.contains("id") || !f["id"].is_string() ||
+            !f.contains("field") || !f["field"].is_string() || f.value("raw", false))
+            continue;
+        const std::string reg = f["registry"].get<std::string>();
+        if (std::none_of(std::begin(kMaterialRegistries), std::end(kMaterialRegistries), [&](const char* r) { return reg == r; })) continue;
+        const auto writers = f.find("writers");
+        if (writers == f.end() || !writers->is_array()) continue;
+        // a mod's edit; a replayed package's stand-in ("standIn") lies below Kiln's older paths, as the package's archive value did
+        const bool by_registry = std::any_of(writers->begin(), writers->end(), [](const ojson& w) {
+            return w.is_object() && w.contains("kind") && w["kind"].is_string() && w["kind"].get<std::string>() == "registry" &&
+                   !(w.contains("standIn") && w["standIn"].is_boolean() && w["standIn"].get<bool>());
+        });
+        if (!by_registry) continue;
+        RegistryWrite w;
+        w.registry = reg, w.id = f["id"].get<std::string>(), w.field = f["field"].get<std::string>();
+        if (f.contains("winner") && f["winner"].is_string()) w.mod = f["winner"].get<std::string>();
+        out.push_back(std::move(w));
+    }
+    return out;
+}
+
+size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryWrite>& written, const std::function<int(const RegistryWrite&)>& cell_of,
+                         std::vector<std::string>* notes) {
+    // (cell, field) -> the write that has it
+    std::map<std::pair<int, std::string>, const RegistryWrite*> by;
+    for (const RegistryWrite& w : written) {
+        const int cell = cell_of(w);
+        if (cell < 1 || cell > 255 || (w.registry == "materials") != (cell >= 128)) continue;  // the cell decides the registry
+        by.emplace(std::make_pair(cell, w.field), &w);
+    }
+    size_t n = 0;
+    // every tweak stays, also one with no strength field left: its surface (a client's look, kiln.surfaces through tweak_at) is
+    // no field of these registries, and the merge writes no strength of a tweak without one
+    for (Tweak& t : *tweaks) {
+        const auto leave = [&](auto& member, const char* field) {
+            if (!member) return;
+            const auto it = by.find({t.cell, field});
+            if (it == by.end()) return;
+            member.reset();
+            ++n;
+            if (notes)
+                notes->push_back("tweak " + t.block + " (mod " + t.mod + "): " + t.material + " " + field + " is left as the registry has it: " +
+                                 it->second->registry + "[" + it->second->id + "]." + field + (it->second->mod.empty() ? "" : " (mod " + it->second->mod + ")") +
+                                 " sits above this block");
+        };
+        leave(t.strength.hardness, "hardness");
+        leave(t.strength.health, "health");
+        leave(t.strength.breaks, "breaks");
+        leave(t.strength.items_per_blocks, "blocksPerLoot");  // a block's itemsPerBlocks
+        leave(t.strength.drops, "loot");  // a block's drops
+    }
+    return n;
+}
+
+std::string material_kiln_id(int cell) {
+    char buf[32];
+    if (cell >= 128 && cell <= 255) std::snprintf(buf, sizeof buf, "game:building_%08x", static_cast<unsigned>(cell - 128));
+    else if (cell >= 1 && cell <= 127) std::snprintf(buf, sizeof buf, "game:terrain_%08x", static_cast<unsigned>(cell));
+    else return {};
+    return buf;
+}
+
+int material_cell(const std::string& registry, const std::string& id) {
+    const bool building = registry == "materials";
+    if (!building && registry != "terrainMaterials") return -1;
+    const std::string prefix = building ? "game:building_" : "game:terrain_";
+    if (id.size() != prefix.size() + 8 || id.compare(0, prefix.size(), prefix) != 0) return -1;
+    uint32_t v = 0;
+    for (size_t i = prefix.size(); i < id.size(); ++i) {
+        const char c = id[i];
+        const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (d < 0) return -1;
+        v = v * 16 + static_cast<uint32_t>(d);
+    }
+    const int cell = building ? static_cast<int>(v) + 128 : static_cast<int>(v);
+    return (building ? cell >= 128 && cell <= 255 : cell >= 1 && cell <= 127) ? cell : -1;
+}
 }  // namespace kwt

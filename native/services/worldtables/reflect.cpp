@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder materials (the world tables' layouts from the game's own reflection records, for the materials binder)
 // See reflect.h.
 #include "reflect.h"
 

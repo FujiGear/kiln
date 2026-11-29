@@ -44,7 +44,11 @@ int main() {
     CHECK(attacks && attacks->type == FieldType::List && attacks->element == FieldType::Struct && attacks->applies == Applies::Now);
     const FieldSpec* value = s.registry("perks")->field("value");
     CHECK(value && value->type == FieldType::Float && value->min && *value->min == -100000 && value->applies == Applies::Now);
-    CHECK(s.registry("perks")->field("damage.ice")->applies == Applies::WorldLoad);
+    // round 3 (G11): the eight kinds a hit adds from a perk apply now; healing and the whole-number kinds, never read, stay cautious
+    CHECK(s.registry("perks")->field("damage.ice")->applies == Applies::Now);
+    CHECK(s.registry("perks")->field("damage.healing")->applies == Applies::WorldLoad && s.registry("perks")->field("damage.wood")->applies == Applies::WorldLoad);
+    CHECK(s.registry("materials") && s.registry("materials")->field("hardness")->applies == Applies::Restart && s.registry("materials")->field("loot")->read_only);
+    CHECK(s.registry("spawns") && s.registry("spawns")->field("maxAlive")->applies == Applies::Now);
     size_t rows = 0;
     for (const auto& g : gen::kRegistries) rows += g.count;
     CHECK(rows == std::size(gen::kFields));

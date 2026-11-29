@@ -65,6 +65,9 @@ public sealed partial class BalanceEntry : IRegistryEntry
 
     /// <summary>The constants of the power and armour formulas (items.power, items.armor). Read-only in this version: Kiln's solver follows them.</summary>
     public BalanceGear Gear => new(_c, _i);
+
+    /// <summary>What the game's salvage (an item's Trash) gives back for each unlocked upgrade, as a multiple of the upgrade's cost: start at level 0, end at level 100, in proportion between.</summary>
+    public BalanceSalvage Salvage => new(_c, _i);
 }
 
 /// <summary>The size of an altar's build zone at each altar level, in metres.</summary>
@@ -247,6 +250,10 @@ public sealed partial class BalanceUnlockCost
     /// <summary>The perk level (0 to 5) from which the advanced cost applies.</summary>
     [RegistryField("balance.unlockCost.advancedFrom", RegistryApplies.Restart, JoinedClient = "restart")]
     public int AdvancedFrom { get => RegistryCells.Int(_c, BalanceFields.UnlockCostAdvancedFrom, _i); set => RegistryCells.Set(_c, BalanceFields.UnlockCostAdvancedFrom, _i, value); }
+
+    /// <summary>The item an upgrade costs and a salvage gives back (the runes).</summary>
+    [RegistryField("balance.unlockCost.item", RegistryApplies.Restart, JoinedClient = "restart")]
+    public RegistryId? Item => RegistryCells.OptionalId(_c, BalanceFields.UnlockCostItem, _i);
 }
 
 /// <summary>The constants of the power and armour formulas (items.power, items.armor). Read-only in this version: Kiln's solver follows them.</summary>
@@ -272,6 +279,23 @@ public sealed partial class BalanceGear
     /// <summary>The armour each level adds in the armour formula, before the item's share.</summary>
     [RegistryField("balance.gear.armorGradient", RegistryApplies.Restart, JoinedClient = "serverOnly")]
     public double ArmorGradient => RegistryCells.Double(_c, BalanceFields.GearArmorGradient, _i);
+}
+
+/// <summary>What the game's salvage (an item's Trash) gives back for each unlocked upgrade, as a multiple of the upgrade's cost: start at level 0, end at level 100, in proportion between.</summary>
+[global::System.Diagnostics.CodeAnalysis.Experimental("KILNX031", UrlFormat = "https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/registries/balance.md")]
+public sealed partial class BalanceSalvage
+{
+    private readonly IRegistryCells _c;
+    private readonly int _i;
+    internal BalanceSalvage(IRegistryCells cells, int index) { _c = cells; _i = index; }
+
+    /// <summary>The multiple of an unlocked upgrade's cost the salvage gives back at level 0.</summary>
+    [RegistryField("balance.salvage.start", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int Start { get => RegistryCells.Int(_c, BalanceFields.SalvageStart, _i); set => RegistryCells.Set(_c, BalanceFields.SalvageStart, _i, value); }
+
+    /// <summary>The multiple of an unlocked upgrade's cost the salvage gives back at level 100.</summary>
+    [RegistryField("balance.salvage.end", RegistryApplies.Restart, JoinedClient = "restart")]
+    public int End { get => RegistryCells.Int(_c, BalanceFields.SalvageEnd, _i); set => RegistryCells.Set(_c, BalanceFields.SalvageEnd, _i, value); }
 }
 
 internal static class BalanceFields
@@ -312,9 +336,12 @@ internal static class BalanceFields
     internal const int UnlockCostRings = 0x00050022;
     internal const int UnlockCostAdvanced = 0x00050023;
     internal const int UnlockCostAdvancedFrom = 0x00050024;
+    internal const int UnlockCostItem = 0x00050029;
     internal const int GearSeed = 0x00050025;
     internal const int GearCreep = 0x00050026;
     internal const int GearArmorOffset = 0x00050027;
     internal const int GearArmorGradient = 0x00050028;
+    internal const int SalvageStart = 0x0005002a;
+    internal const int SalvageEnd = 0x0005002b;
     internal static readonly (string Field, int Id)[] BuildzoneSizesPerAltarLevelElement = { ("x", BuildzoneSizesPerAltarLevelX), ("y", BuildzoneSizesPerAltarLevelY), ("z", BuildzoneSizesPerAltarLevelZ) };
 }

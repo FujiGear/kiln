@@ -404,6 +404,51 @@
       "read": "now",
       "backend": "live",
       "evidence": "docs/re/creatures.md 1.3 and 16: a dynamic component, copied from the template into each creature at its spawn (lab: spawned entities carry the template's value; kiln.gamedata's LifeTime case); nothing reads the template's copy later"
+    },
+    "sight.coneAngle": {
+      "paths": [
+        "Enemy01BehaviorState.combatCommitmentSetup.view.coneHalfAngle"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/kiln/services/creatures.md Sight and aggro and docs/re/creatures.md 1.3, 1.4 and 16: the sight check of enemy_combat_targets reads combatCommitmentSetup (view.range x nightRangeFactor at night, x waterRangeFactor in water, x knownTargetsRangeFactor for a known target, within view.coneHalfAngle; gain.inRange.range / rangeWhileMoving engage at once); a template-only component, read through the template slot by every creature of the template at each update (lab: a write reached spawned and new creatures at once)"
+    },
+    "sight.nightFactor": {
+      "paths": [
+        "Enemy01BehaviorState.combatCommitmentSetup.view.nightRangeFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/kiln/services/creatures.md Sight and aggro and docs/re/creatures.md 1.3, 1.4 and 16: the sight check of enemy_combat_targets reads combatCommitmentSetup (view.range x nightRangeFactor at night, x waterRangeFactor in water, x knownTargetsRangeFactor for a known target, within view.coneHalfAngle; gain.inRange.range / rangeWhileMoving engage at once); a template-only component, read through the template slot by every creature of the template at each update (lab: a write reached spawned and new creatures at once)"
+    },
+    "sight.waterFactor": {
+      "paths": [
+        "Enemy01BehaviorState.combatCommitmentSetup.view.waterRangeFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/kiln/services/creatures.md Sight and aggro and docs/re/creatures.md 1.3, 1.4 and 16: the sight check of enemy_combat_targets reads combatCommitmentSetup (view.range x nightRangeFactor at night, x waterRangeFactor in water, x knownTargetsRangeFactor for a known target, within view.coneHalfAngle; gain.inRange.range / rangeWhileMoving engage at once); a template-only component, read through the template slot by every creature of the template at each update (lab: a write reached spawned and new creatures at once)"
+    },
+    "sight.knownTargetFactor": {
+      "paths": [
+        "Enemy01BehaviorState.combatCommitmentSetup.view.knownTargetsRangeFactor"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/kiln/services/creatures.md Sight and aggro and docs/re/creatures.md 1.3, 1.4 and 16: the sight check of enemy_combat_targets reads combatCommitmentSetup (view.range x nightRangeFactor at night, x waterRangeFactor in water, x knownTargetsRangeFactor for a known target, within view.coneHalfAngle; gain.inRange.range / rangeWhileMoving engage at once); a template-only component, read through the template slot by every creature of the template at each update (lab: a write reached spawned and new creatures at once)"
+    },
+    "sight.engageRangeMoving": {
+      "paths": [
+        "Enemy01BehaviorState.combatCommitmentSetup.gain.inRange.rangeWhileMoving"
+      ],
+      "conv": "float",
+      "read": "now",
+      "backend": "live",
+      "evidence": "docs/kiln/services/creatures.md Sight and aggro and docs/re/creatures.md 1.3, 1.4 and 16: the sight check of enemy_combat_targets reads combatCommitmentSetup (view.range x nightRangeFactor at night, x waterRangeFactor in water, x knownTargetsRangeFactor for a known target, within view.coneHalfAngle; gain.inRange.range / rangeWhileMoving engage at once); a template-only component, read through the template slot by every creature of the template at each update (lab: a write reached spawned and new creatures at once)"
     }
   }
 }

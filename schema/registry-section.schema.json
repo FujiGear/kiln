@@ -1087,7 +1087,9 @@
             "unlockCost.armor",
             "unlockCost.rings",
             "unlockCost.advanced",
-            "unlockCost.advancedFrom"
+            "unlockCost.advancedFrom",
+            "salvage.start",
+            "salvage.end"
           ]
         },
         "fieldIndexed": {
@@ -1499,6 +1501,11 @@
             "loot.slots.max",
             "sight.range",
             "sight.engageRange",
+            "sight.coneAngle",
+            "sight.nightFactor",
+            "sight.waterFactor",
+            "sight.knownTargetFactor",
+            "sight.engageRangeMoving",
             "tamingSteps"
           ]
         },
@@ -2933,6 +2940,145 @@
         }
       }
     },
+    "materials": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "hardness",
+            "health",
+            "breaks",
+            "blocksPerLoot"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the materials registry (docs/kiln/modding/registries/materials.md).",
+          "properties": {
+            "registry": {
+              "const": "materials"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/materials/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "terrainMaterials": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "hardness",
+            "health",
+            "breaks",
+            "blocksPerLoot"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the terrainMaterials registry (docs/kiln/modding/registries/terrainMaterials.md).",
+          "properties": {
+            "registry": {
+              "const": "terrainMaterials"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/terrainMaterials/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "spawns": {
+      "$defs": {
+        "field": {
+          "enum": [
+            "amount.min",
+            "amount.max",
+            "maxAlive",
+            "range.min",
+            "range.max",
+            "timeout.initial",
+            "timeout.min",
+            "timeout.max",
+            "respawn",
+            "despawnRange"
+          ]
+        },
+        "edit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "registry"
+          ],
+          "description": "An edit of the spawns registry (docs/kiln/modding/registries/spawns.md).",
+          "properties": {
+            "registry": {
+              "const": "spawns"
+            },
+            "select": {
+              "$ref": "#/$defs/select"
+            },
+            "field": {
+              "$ref": "#/$defs/spawns/$defs/field"
+            },
+            "op": {
+              "$ref": "#/$defs/op"
+            },
+            "list": {
+              "$ref": "#/$defs/list"
+            },
+            "exclusive": {
+              "type": "boolean"
+            },
+            "yield": {
+              "type": "boolean"
+            },
+            "raw": {
+              "type": "object",
+              "description": "Advanced tier: raw game paths; refused per entry where the game's names changed."
+            }
+          }
+        }
+      }
+    },
     "edit": {
       "oneOf": [
         {
@@ -2991,6 +3137,15 @@
         },
         {
           "$ref": "#/$defs/storage/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/materials/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/terrainMaterials/$defs/edit"
+        },
+        {
+          "$ref": "#/$defs/spawns/$defs/edit"
         }
       ]
     }

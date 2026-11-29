@@ -32,6 +32,10 @@ An item's own effect numbers (items 0.1.2 to 0.1.4, dev.32) are its impact confi
   `magnitude` ([buffs](buffs.md)): edit the item's field.
 - `bonus.fellDamage` (items 0.1.5): the damage against the Fell the Fog Elixir's buff adds, as a share (its 0.1 on this build). A
   food's or a ring's damage against the Fell is another config, not this field.
+- Read-only (items 0.1.6, round 3): `category` (where the inventory sorts it), `equipSlot` (the slot it goes in: a weapon, a
+  tool, an armour piece, a ring, a body part, a building material; `none` for an item no slot takes), `placedTemplate` (what it
+  places, casts or throws: a `templates` id) and `visualTemplate` (what it is drawn with while equipped, the template a holster
+  shows). Select by them with `where`: `{"where": {"equipSlot": "ring"}}`.
 
 ## Edit it from C#
 

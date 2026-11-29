@@ -36,12 +36,15 @@ std::pair<std::string, std::string> element_of(const std::string& field) {
 // first element) from the first of up to 64 entries that reads a value, raw by the base's members (a structured value is not
 // one member: the SHA-256 of the entry's resource, as the live suite gives it). An entry whose raw view cannot be read is passed
 // over; no entry that reads: no sample (kilnctl: unproven, never an error).
-void read_only(model::Model& m, model::Source& src, const Env& e, const map::RegistryMap& reg, const RegistrySpec& rs, json* samples) {
+// refs_only (G11): only the read-only references, of a registry whose other rows the boot generation samples
+void read_only(model::Model& m, model::Source& src, const Env& e, const map::RegistryMap& reg, const RegistrySpec& rs, json* samples,
+               bool refs_only = false) {
     std::string why;
     const std::vector<model::Entry>* es = m.entries(reg.registry, &why);
     if (!es) return;
     for (const auto& [f, row] : reg.rows) {
         if (!mapped(row) || row.backend != map::Backend::None || !rs.field(f)) continue;
+        if (refs_only && row.conv != "ref" && row.conv != "refList") continue;
         const auto [list, leaf] = element_of(f);
         const std::string field = list.empty() ? f : list;
         const auto wit = reg.rows.find(field);
@@ -330,9 +333,13 @@ std::vector<std::string> run(const Env& e) {
             read_only(m, *src, e, reg, *rs, &samples);
             continue;
         }
+        // G11: a read-only reference reads its entry's Kiln id from the base, where the id table resolves it; the boot copy has none
+        read_only(m, *src, e, reg, *rs, &samples, true);
         auto each = [&](auto fn) {
             for (const auto& [f, row] : reg.rows)
-                if (mapped(row) && (row.backend == map::Backend::Boot || row.backend == map::Backend::None)) fn(f);
+                if (mapped(row) && (row.backend == map::Backend::Boot ||
+                                    (row.backend == map::Backend::None && row.conv != "ref" && row.conv != "refList")))
+                    fn(f);
         };
         const std::vector<model::Entry>* es = m.entries(name, &why);
         std::vector<uint8_t> base;

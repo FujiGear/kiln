@@ -115,8 +115,12 @@ int main() {
         // 0.1.1 since R3c (amount, amountPerLevel, links), difficulty 0.1.1 since dev.32's bounds that reach their value type's own
         // limits (owner 2026-11-27), the others 0.1.0; dev.32's skills, stations, buffs, abilities and storage take no raw game
         // paths (raw: refused), and limits are Kiln's hooks (no raw game path)
-        CHECK(r.version == (n == "items" ? "0.1.5" : n == "buffs" ? "0.1.2" : n == "balance" || n == "creatures" || n == "abilities" || n == "impacts" || n == "skills" || n == "difficulty" ? "0.1.1" : "0.1.0") &&
-              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage"));
+        // round 3 (the Gate, G11): items 0.1.6, balance and creatures 0.1.2, perks 0.1.1 (added and traced fields); the materials
+        // registries take no raw game paths
+        CHECK(r.version == (n == "items" ? "0.1.6" : n == "buffs" || n == "balance" || n == "creatures" ? "0.1.2"
+                            : n == "abilities" || n == "impacts" || n == "skills" || n == "difficulty" || n == "perks" ? "0.1.1" : "0.1.0") &&
+              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
+                        n != "terrainMaterials"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
     const RegistrySpec& rec = *s.registry("recipes");
@@ -337,8 +341,9 @@ int main() {
     meta.regmap = {"server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "regmap/server/f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2.json", true};
     meta.order = {{"newstuff", "1.0.0", ""}, {"tuner", "1.0.0", ""}, {"remover", "1.0.0", ""}};
     const json doc = report_json(s, r, meta);
-    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.5" && doc["schema"]["registries"].size() == s.registries.size() &&
-          doc["schema"]["registries"]["creatures"] == "0.1.1" && doc["schema"]["registries"]["randomLoot"] == "0.1.0" &&  // creatures: TAME's fields
+    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.6" && doc["schema"]["registries"].size() == s.registries.size() &&
+          doc["schema"]["registries"]["creatures"] == "0.1.2" && doc["schema"]["registries"]["randomLoot"] == "0.1.0" &&  // creatures: TAME's fields, G11's sight
+          doc["schema"]["registries"]["materials"] == "0.1.0" && doc["schema"]["registries"]["spawns"] == "0.1.0" &&      // round 3 (G11)
           doc["schema"]["registries"]["lootRules"] == "0.1.0");
     bool saw_ms = false, saw_xp = false;
     for (const json& f : doc["fields"]) {

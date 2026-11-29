@@ -655,6 +655,102 @@
       "backend": "live",
       "clientNeeds": true,
       "evidence": "docs/re/items.md section 23 and docs/re/abilities.md sections 1 and 11: impact_initialize (server 0x197250) starts the buff an item applies with the buff's configs and then the used item's (0x191c10), the item's replacing an id they share, so the item's own amount is what a use applies, read at each use; 0xec54a581 (ManaGain): float on the 5 mana-over-time potions (the mana potions' buff's amount), Sint32 on the 8 mana leech beam spells"
+    },
+    "category": {
+      "paths": [
+        "category"
+      ],
+      "conv": "enum",
+      "values": {
+        "customization": "Customization",
+        "equipment": "Equipment",
+        "weapons": "Weapons",
+        "tools": "Tools",
+        "instrument": "Instrument",
+        "fishingRod": "FishingRod",
+        "buildTools": "BuildTools",
+        "consumables": "Consumables",
+        "ammunition": "Ammunition",
+        "materials": "Materials",
+        "blueprints": "Blueprints",
+        "currency": "Currency",
+        "collectibles": "Collectibles",
+        "animalFood": "AnimalFood",
+        "petFood": "PetFood",
+        "weaponGem": "WeaponGem",
+        "colorPalette": "ColorPalette"
+      },
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/content.md section 3 and docs/re/items.md: the game finds an item's ItemInfo through ItemRegistryFind in the resident resource whenever it uses the item; read-only here (G11)"
+    },
+    "equipSlot": {
+      "paths": [
+        "equipment.slot"
+      ],
+      "conv": "enum",
+      "values": {
+        "none": "Invalid",
+        "meleeWeapon": "MeleeWeapon",
+        "tool": "Tool",
+        "buildTool": "BuildTool",
+        "midRangeWeapon": "MidRangeWeapon",
+        "rangeWeapon": "RangeWeapon",
+        "arrow": "Arrow",
+        "spell": "Spell",
+        "fishingBait": "FishingBait",
+        "terrainMaterial": "TerrainMaterial",
+        "wallMaterial": "BlueprintMaterial_Default",
+        "roofMaterial": "BlueprintMaterial_Roof",
+        "overgrowthMaterial": "OvergrowthMaterial",
+        "head": "Armour_Head",
+        "chest": "Armour_UpperBody",
+        "hands": "Armour_Arms",
+        "legs": "Armour_LowerBody",
+        "feet": "Armour_Feet",
+        "shield": "Shield",
+        "bodyHead": "BodyPart_Head",
+        "bodyHair": "BodyPart_Hair",
+        "bodyEyebrows": "BodyPart_EyeBrow",
+        "bodyBeard": "BodyPart_Beard",
+        "bodyNeck": "BodyPart_Neck",
+        "bodyCollar": "BodyPart_Collar",
+        "bodyChest": "BodyPart_Chest",
+        "bodyWaist": "BodyPart_Waist",
+        "bodyCrotch": "BodyPart_Crotch",
+        "bodyUpperArms": "BodyPart_UpperArms",
+        "bodyLowerArms": "BodyPart_LowerArms",
+        "bodyHands": "BodyPart_Hands",
+        "bodyUpperLegs": "BodyPart_UpperLegs",
+        "bodyLowerLegs": "BodyPart_LowerLegs",
+        "bodyFeet": "BodyPart_Feet",
+        "hookShot": "HookShot",
+        "glider": "Glider",
+        "consumable": "Consumable",
+        "ring": "Armour_Ring",
+        "backpack": "Backpack"
+      },
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/content.md section 3 and docs/re/items.md: the game finds an item's ItemInfo through ItemRegistryFind in the resident resource whenever it uses the item; read-only here (G11)"
+    },
+    "placedTemplate": {
+      "paths": [
+        "equipment.placedEntity"
+      ],
+      "conv": "ref",
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/abilities.md section 2 (What an empty SpawnEntityEvent spawns): the item's equipment.placedEntity is the template a cast or a placement spawns, read from the item at each use; read-only here (G11)"
+    },
+    "visualTemplate": {
+      "paths": [
+        "equipment.visualEntity"
+      ],
+      "conv": "ref",
+      "read": "now",
+      "backend": "none",
+      "evidence": "docs/re/content.md section 3 and docs/re/items.md: the game finds an item's ItemInfo through ItemRegistryFind in the resident resource whenever it uses the item; read-only here (G11)"
     }
   }
 }

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "balance",
   "typeName": "Balance",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "The game's balance table: experience and levels, the flame's altars and water sources, base fog resistance, durability, sockets and perk unlock costs. The game reads it once at start.",
@@ -375,6 +375,14 @@
           "ops": "number",
           "doc": "The perk level (0 to 5) from which the advanced cost applies.",
           "joinedClient": "restart"
+        },
+        "item": {
+          "type": "ref",
+          "registry": "items",
+          "readOnly": true,
+          "optional": true,
+          "doc": "The item an upgrade costs and a salvage gives back (the runes).",
+          "joinedClient": "restart"
         }
       },
       "typeName": "BalanceUnlockCost"
@@ -415,6 +423,30 @@
         }
       },
       "typeName": "BalanceGear"
+    },
+    "salvage": {
+      "type": "struct",
+      "applies": "restart",
+      "typeName": "BalanceSalvage",
+      "doc": "What the game's salvage (an item's Trash) gives back for each unlocked upgrade, as a multiple of the upgrade's cost: start at level 0, end at level 100, in proportion between.",
+      "fields": {
+        "start": {
+          "type": "int",
+          "min": 0,
+          "max": 1000,
+          "ops": "number",
+          "doc": "The multiple of an unlocked upgrade's cost the salvage gives back at level 0.",
+          "joinedClient": "restart"
+        },
+        "end": {
+          "type": "int",
+          "min": 0,
+          "max": 1000,
+          "ops": "number",
+          "doc": "The multiple of an unlocked upgrade's cost the salvage gives back at level 100.",
+          "joinedClient": "restart"
+        }
+      }
     }
   },
   "entry": {

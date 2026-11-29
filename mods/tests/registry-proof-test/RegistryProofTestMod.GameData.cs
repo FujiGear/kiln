@@ -18,11 +18,11 @@ namespace RegistryProofTest;
 
 public sealed unsafe partial class RegistryProofTestMod
 {
-    private static readonly string[] GameDataLive = { "buffs", "abilities", "impacts" };
+    private static readonly string[] GameDataLive = { "buffs", "abilities", "impacts", "spawns" };  // spawns: round 3 (G11)
     private const string SubSequence0 = "subSequences[0].";
 
     private static GameDataRegistry GameDataOf(string registry) =>
-        registry switch { "buffs" => Content.Buffs, "impacts" => Content.Templates, _ => Content.Sequences };
+        registry switch { "buffs" => Content.Buffs, "impacts" or "spawns" => Content.Templates, _ => Content.Sequences };
 
     private static uint Fnv1a(byte[] data)
     {
@@ -42,7 +42,7 @@ public sealed unsafe partial class RegistryProofTestMod
     private static AssetKey? GameDataResourceOf(string registry, GameDataEntry e)
     {
         if (registry == "abilities") return new AssetKey(e.Guid, "keen::actor::ActorSequenceResource");
-        if (registry == "impacts") return new AssetKey(e.Guid, "keen::ecs::TemplateResource");  // dev.32 round 2: a template's own resource
+        if (registry is "impacts" or "spawns") return new AssetKey(e.Guid, "keen::ecs::TemplateResource");  // a template's own resource (impacts: round 2; spawns: round 3)
         var keys = Assets.ListResources(Assets.TypeHash("keen::BuffTypeCollectionResource"));
         return keys.Length > 0 ? keys[0] : null;
     }

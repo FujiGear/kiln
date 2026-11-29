@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "perks",
   "typeName": "Perk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "stability": "experimental",
   "experimentalId": "KILNX031",
   "doc": "The game's perks: what a perk on an item grants. Its value (the number its tooltip shows), the armour and the damage bonus of the simple perks.",
@@ -111,15 +111,15 @@
     },
     "damage": {
       "type": "struct",
-      "applies": "worldLoad",
+      "applies": "now",
       "typeName": "PerkDamage",
-      "doc": "The damage bonus the perk adds, as a share per kind of damage. When the game reads it is not traced yet: refused until a Kiln update proves it.",
+      "doc": "The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, so edits of those stay refused.",
       "fields": {
         "enabled": {
           "type": "bool",
           "ops": "set",
           "doc": "The perk adds damage (only the simple damage perks do in the game).",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "cut": {
           "type": "float",
@@ -127,7 +127,7 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of cutting damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "pierce": {
           "type": "float",
@@ -135,7 +135,7 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of piercing damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "blunt": {
           "type": "float",
@@ -143,7 +143,7 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of blunt damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "fire": {
           "type": "float",
@@ -151,7 +151,7 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of fire damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "ice": {
           "type": "float",
@@ -159,7 +159,7 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of ice damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "shroud": {
           "type": "float",
@@ -167,7 +167,7 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of shroud damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "lightning": {
           "type": "float",
@@ -175,7 +175,7 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of lightning damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "poison": {
           "type": "float",
@@ -183,7 +183,7 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of poison damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "now"
         },
         "healing": {
           "type": "float",
@@ -191,7 +191,8 @@
           "max": 10,
           "ops": "number",
           "doc": "The share of healing damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "unknown",
+          "applies": "worldLoad"
         },
         "wood": {
           "type": "int",
@@ -199,7 +200,8 @@
           "max": 1000000,
           "ops": "number",
           "doc": "The share of wood damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "unknown",
+          "applies": "worldLoad"
         },
         "stone": {
           "type": "int",
@@ -207,7 +209,8 @@
           "max": 1000000,
           "ops": "number",
           "doc": "The share of stone damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "unknown",
+          "applies": "worldLoad"
         },
         "metal": {
           "type": "int",
@@ -215,7 +218,8 @@
           "max": 1000000,
           "ops": "number",
           "doc": "The share of metal damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "unknown",
+          "applies": "worldLoad"
         },
         "explosion": {
           "type": "int",
@@ -223,7 +227,8 @@
           "max": 1000000,
           "ops": "number",
           "doc": "The share of explosion damage the perk adds.",
-          "joinedClient": "unknown"
+          "joinedClient": "unknown",
+          "applies": "worldLoad"
         }
       }
     }

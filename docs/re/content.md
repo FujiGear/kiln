@@ -710,6 +710,26 @@ per table is unique), never by its index, which a game update that inserts a tab
 kiln.content key it by `registry/element_num.h` (FNV-1a 32 of its resource's GUID bytes mixed with that node id), as
 `regmap_entries.py` does.
 
+## 13. Salvage and the items registry's read-only fields (0.2.0-dev.32, the Gate's lane G11; server f0d824be, build 26430253) **[dis] [refl]**
+- **Salvage (`balance.salvage.start`, `.end`, `balance.unlockCost.item`).** The game's Trash of a gear item (ItemAction 2 of
+  inventory_actions, the call at `0x1a15de`) computes its runes in `0x93bab0` from the resident balancing table (the context's
+  `+0x20` is the resource's data: the offsets are `keen::BalancingTable`'s): `trashStart` +0xe8 and `trashEnd` +0xec
+  (`0x93bb4b`, `0x93bb55`), the upgrade cost `0x93fa30` (perkUpgradeCostSeed, perkCostCreep, the slot factors: the
+  `unlockCost` rows) and `perkCostItem` +0x100 (`0x93bbd4` → `0x40720`, the rune item it gives). Kiln Auto Loot's Salvage.cs
+  follows the same formula: per unlocked upgrade round(cost(L) × (start + (end − start) / 100 × L)). Read at each Trash, so
+  the rows are `now`; they bind through the boot back-end (restart), as the table's other rows.
+- **Read-only item fields.** `items.category` (`ItemInfo.category` +0xcc, keen::ItemCategory, 17 values), `items.equipSlot`
+  (`equipment.slot`, keen::EquipmentSlotType, 39 values), `items.placedTemplate` (`equipment.placedEntity`, the template a
+  placement, cast or throw spawns: abilities.md §2), `items.visualTemplate` (`equipment.visualEntity`, the template an equipped
+  item is drawn with; Holster Hotkey reads its SlotAttachment). The game finds an ItemInfo through ItemRegistryFind in the
+  resident resource at each use; these are read-only (no back-end), so only their values are proven. The item's colours
+  (`itemColorCombinationSetup` {color0, color1, color2: keen::Color u32; isSet}) are left out of items 0.1.6: a packed u32
+  above 2^31 does not fit C#'s `int` (docs/kiln/adding-a-registry.md P148). `equipment.appliedBuff` (a BuffTypeReference
+  GUID) is left out: the buffs registry's entries are keyed by their 32-bit id, and a reference by GUID has nothing to name
+  there yet. The icon (`iconImage`) waits for the assets registry (lane G12).
+- **`items.fuel.burnTime`** stays as section 11 found it (no reader of `fuelSetup.burnTime` in either exe): unproven with
+  that reason. Making it read-only would take the C# setter dev.31 shipped away, so the row keeps its traced reason.
+
 ## Boot consumer ordering (dev.28; server 26430253 / client 26430625)
 
 S `f0d824be…`, C `5d9ef2f1…`. Dossier chapter 08, events REPORT delta/VERIFY; engine contracts [static],
