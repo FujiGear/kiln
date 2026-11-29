@@ -142,6 +142,16 @@ public sealed record WorldDifficulty(string? Preset, IReadOnlyDictionary<string,
 public sealed record Spire(string Id, string Template, uint NameTag, WorldPosition Position, ProgressFact Unlock,
     ProgressFact? TopReached, ProgressFact? Beacon)
 {
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of
+    /// <see cref="NameTag"/> (in the game's text language on a game client; English from a Kiln catalog on a dedicated
+    /// server, whose own data has no texts), else one made from <see cref="Id"/> ("Grassland Spire"). <see cref="DisplayNameSource"/> says which.</summary>
+    /// <remarks>Any thread; never waits (the game's texts are read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.OfTag(NameTag, $"{Id} spire").Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.OfTag(NameTag, $"{Id} spire").Source;
+    /// <summary>The name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.OfTag(NameTag, $"{Id} spire", null, language).Name;
     /// <summary>The spire's fast travel is unlocked in this world (tick thread; null when unreadable).</summary>
     [TickThreadOnly]
     public bool? Unlocked => Unlock.Holds(EntityId.None);
@@ -179,6 +189,16 @@ public enum ShrineKind : byte
 public sealed record FlameShrine(string Id, ShrineKind Kind, string Region, string? Template, uint NameTag, WorldPosition? Position,
     ProgressFact Discovery)
 {
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of
+    /// <see cref="NameTag"/> (in the game's text language on a game client; English from a Kiln catalog on a dedicated
+    /// server, whose own data has no texts), else one made from <see cref="Id"/> ("Grassland Flameshrine"). <see cref="DisplayNameSource"/> says which.</summary>
+    /// <remarks>Any thread; never waits (the game's texts are read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.OfTag(NameTag, Id).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.OfTag(NameTag, Id).Source;
+    /// <summary>The name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.OfTag(NameTag, Id, null, language).Name;
     /// <summary>Whether this character found it (tick thread; null when it cannot be read).</summary>
     [TickThreadOnly]
     public bool? FoundBy(Player player) => Discovery.Holds(player.Entity);
@@ -228,6 +248,16 @@ public sealed record Obelisk(string Id, string Region, WorldPosition? Position, 
 /// <param name="Kill">The fact that records its kill; null when the game keeps none (see <see cref="Tracked"/>).</param>
 public sealed record Boss(string Id, string Template, string? Spawner, uint NameTag, WorldPosition Position, ProgressFact? Kill)
 {
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of
+    /// <see cref="NameTag"/> (in the game's text language on a game client; English from a Kiln catalog on a dedicated
+    /// server, whose own data has no texts), else one made from <see cref="Template"/>. <see cref="DisplayNameSource"/> says which.</summary>
+    /// <remarks>Any thread; never waits (the game's texts are read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.OfTag(NameTag, Template).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.OfTag(NameTag, Template).Source;
+    /// <summary>The name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.OfTag(NameTag, Template, null, language).Name;
     /// <summary>The game records this boss's kill.</summary>
     public bool Tracked => Kill is not null;
     /// <summary>Killed in this world (tick thread); null when the game keeps no record or it is a character fact.</summary>
@@ -265,6 +295,17 @@ public sealed record ChestStatus(uint LootId, string Template, WorldPosition Pos
 /// <param name="Rescue">The fact that the survivor is rescued.</param>
 public sealed record Survivor(string Id, uint NameTag, ProgressFact Rescue)
 {
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of
+    /// <see cref="NameTag"/> (in the game's text language on a game client; English from a Kiln catalog on a dedicated
+    /// server, whose own data has no texts), else one made from <see cref="Id"/> (the NPC's debug name: "Workshop Bard"). <see cref="DisplayNameSource"/> says which.</summary>
+    /// <remarks>Any thread; never waits (the game's texts are read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.OfTag(NameTag, Id).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.OfTag(NameTag, Id).Source;
+    /// <summary>The name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.OfTag(NameTag, Id, null, language).Name;
+
     /// <summary>Whether the survivor is rescued in this world (tick thread; null when it cannot be read).</summary>
     [TickThreadOnly]
     public bool? Rescued => Rescue.Holds(EntityId.None);

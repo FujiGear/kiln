@@ -1,2 +1,5 @@
 #nullable enable
 static Kiln.Abilities.RenewBuff(Kiln.EntityId target, uint buffId, System.TimeSpan duration, Kiln.EntityId source = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.EntityId>!
+Kiln.EntityBuff.DisplayName.get -> string!
+Kiln.EntityBuff.DisplayNameIn(string? language) -> string!
+Kiln.EntityBuff.DisplayNameSource.get -> Kiln.DisplayNameSource

@@ -44,6 +44,14 @@ public readonly struct PlayerItem : IEquatable<PlayerItem>
 
     /// <summary>The game's name for it (what <c>GameItems</c> constants hold); "" when none or unreadable here.</summary>
     public string Name => Info?.Name ?? "";
+    /// <summary>The name players see for the item, as Kiln.Items' <c>ItemInfo.Label</c> gives it (the game's text, Kiln's
+    /// shipped name, the mod's name), else one made from <see cref="Name"/> or the id ("Item 2b0cf1d5"); "" for no item.
+    /// Never null. Since 0.2.0-dev.31.35.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => Id == 0 ? "" : DisplayNames.Item(Id, Name).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for no item). Since
+    /// 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => Id == 0 ? DisplayNameSource.Derived : DisplayNames.Item(Id, Name).Source;
     /// <summary>The game's ItemCategory name: "Consumables", "Weapons", ...</summary>
     public string Category => Info?.Category ?? "";
     /// <summary>The game's EquipmentSlotType name: "Consumable", "MeleeWeapon", "Glider", ...</summary>
@@ -89,6 +97,16 @@ internal sealed record PlayerItemInfo(string Name, string Category, string SlotT
 /// <param name="Level">Its level, when known.</param>
 public sealed record PlayerBuff(uint Id, string Slot, TimeSpan? Remaining = null, int Level = 0)
 {
+    /// <summary>The name players see for the buff, never null or empty (since 0.2.0-dev.31.35): the game's text of its
+    /// name (in the game's text language on a game client; English from a Kiln catalog on a server), else one made from
+    /// its id ("Buff 1a2b3c4d").</summary>
+    /// <remarks>Any thread; never waits (the game's buff list is read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.Buff(Id).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.Buff(Id).Source;
+    /// <summary>The buff's name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>: a language the game's texts here do not have is the derived name. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.Buff(Id, language).Name;
     /// <summary>True for this id, given as a number or as a <c>GameBuffs.X</c> constant ("0x..").</summary>
     public bool Is(string idText) => idText is not null && idText.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
         uint.TryParse(idText.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var v) && v == Id;

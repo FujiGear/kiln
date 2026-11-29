@@ -247,6 +247,17 @@ public sealed record KnowledgeNpc(int Index, string DebugName, uint NpcId, uint 
 {
     /// <summary>"npc:&lt;debugName&gt;".</summary>
     public string Name => "npc:" + DebugName;
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): the game's text of
+    /// <see cref="NameTag"/> (in the game's text language on a game client; English from a Kiln catalog on a dedicated
+    /// server, whose own data has no texts), else one made from <see cref="DebugName"/>. <see cref="DisplayNameSource"/> says which.</summary>
+    /// <remarks>Any thread; never waits (the game's texts are read in the background the first time).</remarks>
+    public string DisplayName => DisplayNames.OfTag(NameTag, DebugName).Name;
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => DisplayNames.OfTag(NameTag, DebugName).Source;
+    /// <summary>The name in <paramref name="language"/> ("de-de"; null or "" for the game's text language), as
+    /// <see cref="DisplayName"/>. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayNameIn(string? language) => DisplayNames.OfTag(NameTag, DebugName, null, language).Name;
+
     /// <summary>The NPC's debug name and id, its unlock requirement and whether it is unlocked.</summary>
     public override string ToString() => $"{DebugName} (0x{NpcId:x8}) unlock {Unlock}: {(Unlocked is null ? "?" : Unlocked.Value ? "unlocked" : "locked")}";
 }

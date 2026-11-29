@@ -1,1 +1,5 @@
 #nullable enable
+Kiln.ClientSkillNode.DisplayName.get -> string!
+Kiln.ClientSkillNode.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.GameNodeInfo.DisplayName.get -> string!
+Kiln.GameNodeInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
