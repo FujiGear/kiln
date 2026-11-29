@@ -134,6 +134,18 @@ void test_registry() {
     CHECK(r.clear_owner(A) && !r.clear_owner(A));
     s = r.build();
     CHECK(!s->any() && s->pairs == 0 && s->grouped == 0 && s->owner_count == 0);
+    // the service skips a change that changes nothing (no snapshot rebuilt for a mod that re-applies every few steps)
+    Registry r4;
+    r4.set_group(A, 3, 1);
+    r4.set_hostile(A, 1, 2, true);
+    CHECK(r4.has_pair(A, 2, 1) && r4.has_pair(A, 1, 2) && !r4.has_pair(B, 1, 2) && !r4.has_pair(A, 1, 1));
+    // a world change: every player's groups go, every owner's pairs stay (the mod's own declarations)
+    r4.set_group(B, 4, 9);
+    r4.set_hostile(B, 9, 9, true);
+    CHECK(r4.clear_groups() && !r4.clear_groups());
+    CHECK(r4.group_of(A, 3) == 0 && r4.group_of(B, 4) == 0 && r4.has_pair(A, 1, 2) && r4.has_pair(B, 9, 9));
+    auto s4 = r4.build();
+    CHECK(!s4->any() && s4->pairs == 2 && s4->grouped == 0);
     // withdrawing the pair
     Registry r3;
     r3.set_group(A, 3, 1);
@@ -376,6 +388,37 @@ void test_leaf_mask_and_census() {
     for (auto& r : rows) calls += r.calls;
     CHECK(rows.size() == 4 && calls == 4000);
 }
+// The snapshot store: the attachments read inside the step with no lock; is_hostile and status read from any thread
+// while the tick thread publishes and Post frees the retired snapshots (ASan / TSan see a read of a freed one).
+void test_snap_store() {
+    SnapStore store;
+    CHECK(!store.step_view()->any());
+    std::atomic<bool> stop{false};
+    std::atomic<uint64_t> reads{0}, hostile{0};
+    std::vector<std::thread> readers;
+    for (int k = 0; k < 3; ++k)
+        readers.emplace_back([&] {
+            while (!stop.load(std::memory_order_relaxed)) {
+                if (store.read([](const Snap& sn) { return sn.hostile(1, 2); })) hostile.fetch_add(1);
+                reads.fetch_add(1);
+            }
+        });
+    Registry r;
+    r.set_group(A, 1, 1);
+    r.set_group(A, 2, 2);
+    for (int i = 0; i < 400; ++i) {
+        r.set_hostile(A, 1, 2, i % 2 == 0);  // a mod toggling the pair: each change a new snapshot
+        store.publish(r.build());
+        if (i % 4 == 3) store.reclaim();  // Post
+    }
+    while (reads.load() < 1000) std::this_thread::yield();
+    stop = true;
+    for (auto& x : readers) x.join();
+    store.reclaim();
+    CHECK(store.retired() == 0);
+    CHECK(!store.step_view()->hostile(1, 2));  // the last change withdrew the pair
+    CHECK(reads.load() >= 1000);
+}
 }  // namespace
 
 int main() {
@@ -385,6 +428,7 @@ int main() {
     test_filter_friends();
     test_masks();
     test_leaf_mask_and_census();
+    test_snap_store();
     std::printf("hostility: %d checks, %d failed\n", checks, failed);
     return failed ? 1 : 0;
 }

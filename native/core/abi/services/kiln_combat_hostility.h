@@ -21,8 +21,9 @@
  * (forEachEntityWithFactionInRange, entityInRangeWithFaction) and summons' AI targeting are not wrapped in v1.
  *
  * Players are entities 1..1023; an owner's groups of a player end when kiln.players reports the player left (or a
- * new player joined with that entity), and with clear_owner (an owner unloading). Threads: tick thread unless marked;
- * the attachments read an immutable snapshot the tick thread publishes (lock-free).
+ * new player joined with that entity), when the server world stops (pairs stay), and with clear_owner (an owner
+ * unloading). Threads: tick thread unless marked; the attachments read an immutable snapshot the tick thread publishes
+ * (lock-free; nothing is freed while a step runs), is_hostile and status take a short lock against Post's frees.
  * The table only grows at the end; check header.size before using a member added later. */
 #ifndef KILN_COMBAT_HOSTILITY_H
 #define KILN_COMBAT_HOSTILITY_H

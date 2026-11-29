@@ -472,8 +472,10 @@ PlayerHostility.SetHostile(1, 2);     // symmetric; SetHostile(1, 1) is friendly
 
 - **Effective rule.** Two players (never the same one) can hit each other when ANY mod gave both a group and declared
   that pair of its groups hostile. Each mod's groups and pairs are its own and go when it unloads. A player's groups
-  end when the player leaves (kiln.players' leave, or a new player joining with that entity id): set them again at
-  `Players.Joined`. `IsHostile(attacker, target)` gives the effective answer for two players (any thread).
+  end when the player leaves (kiln.players' leave, or a new player joining with that entity id) and when the server
+  world stops (a hosted game closing; the pairs stay): set them again at `Players.Joined`. Setting a group or a pair
+  that is already so changes nothing (no new snapshot), so a mod may re-apply them often. `IsHostile(attacker,
+  target)` gives the effective answer for two players (any thread).
 - **Who counts.** The attacker is the attack's player: the program's own entity (a swing, an arrow, a spell) through
   its ImpactHierarchy root, read with the program's own accessor; the target is a player or an entity whose root is one.
 - **Wrapped (Before attachments through kiln.abilities, on the thread that runs the impact, from a snapshot the tick

@@ -61,6 +61,45 @@ struct Snap {
     }
 };
 
+// --------------------------------------------------------------------------------------------- snapshot store ----
+// The published snapshot and the ones it replaced. The attachments read step_view() inside the step on the impact's
+// thread and take no lock: the tick thread frees nothing while a step runs (reclaim is in Post). Any-thread readers
+// (is_hostile, status: a mod's worker, a timer) use read(), which holds the lock reclaim() frees under.
+class SnapStore {
+public:
+    SnapStore() : cur_(new Snap) {}
+    ~SnapStore() {
+        reclaim();
+        delete cur_.load();
+    }
+    SnapStore(const SnapStore&) = delete;
+    SnapStore& operator=(const SnapStore&) = delete;
+
+    const Snap* step_view() const { return cur_.load(std::memory_order_acquire); }  // inside the step, or the tick thread
+    template <class F>
+    auto read(F f) const {  // any thread
+        std::lock_guard lock(mu_);
+        return f(*cur_.load(std::memory_order_acquire));
+    }
+    void publish(std::unique_ptr<Snap> s) {  // tick thread
+        const Snap* old = cur_.exchange(s.release(), std::memory_order_acq_rel);
+        if (old) retired_.push_back(old);
+    }
+    void reclaim() {  // tick thread, Post (no step runs)
+        if (retired_.empty()) return;
+        std::lock_guard lock(mu_);
+        for (const Snap* s : retired_) delete s;
+        retired_.clear();
+    }
+    size_t retired() const { return retired_.size(); }
+    std::mutex& lock() const { return mu_; }  // also guards the service's attachment handles for status
+
+private:
+    std::atomic<const Snap*> cur_;
+    std::vector<const Snap*> retired_;
+    mutable std::mutex mu_;
+};
+
 // ------------------------------------------------------------------------------------------------- registry ----
 // Tick-thread master copy. Every change is followed by publish() by the service.
 class Registry {
@@ -89,6 +128,10 @@ public:
         const auto g = it->second.groups.find(player);
         return g == it->second.groups.end() ? 0 : g->second;
     }
+    bool has_pair(uint64_t owner, uint32_t a, uint32_t b) const {
+        const auto it = owners_.find(owner);
+        return it != owners_.end() && it->second.pairs.count(pair_key(a, b)) != 0;
+    }
     // An owner unloading. Returns whether it had anything.
     bool clear_owner(uint64_t owner) { return owners_.erase(owner) != 0; }
     // A player left (or a new player has the entity): every owner forgets the entity.
@@ -102,6 +145,18 @@ public:
         return any;
     }
     void clear_all() { owners_.clear(); }
+    // The server world ends (a hosted game closes): its player entities mean nothing in the next world. Every owner's
+    // groups go, its pairs (the mod's own declarations) stay. Returns whether any group went.
+    bool clear_groups() {
+        bool any = false;
+        for (auto it = owners_.begin(); it != owners_.end();) {
+            any |= !it->second.groups.empty();
+            it->second.groups.clear();
+            if (it->second.pairs.empty()) it = owners_.erase(it);
+            else ++it;
+        }
+        return any;
+    }
 
     std::unique_ptr<Snap> build() const {
         auto s = std::make_unique<Snap>();

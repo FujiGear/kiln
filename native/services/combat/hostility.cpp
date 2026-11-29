@@ -126,12 +126,15 @@ struct Game {
 
 // ---- state ----
 Registry g_reg;                         // tick thread
-std::atomic<const Snap*> g_snap{nullptr};
-std::vector<const Snap*> g_retired;     // freed in Post: no impact job runs between steps
+// The snapshot the attachments read inside the step (no lock), any-thread readers under its lock, the retired ones
+// freed in Post (hostility_core.h). The handles and g_attached (written by the tick thread) are read by status under
+// the same lock.
+SnapStore& g_snaps = *new SnapStore;  // never destroyed: an impact thread may still look at it while the process ends
 Census g_census;
 std::atomic<uint64_t> g_calls{0}, g_hits{0};
 KilnHandle g_attach[NativeCount] = {};
 bool g_attached = false;
+bool g_detach_retry = false;            // tick thread: a detach kiln.abilities refused is tried again in Post
 std::mutex g_status_mu;                 // the reason text: status() from any thread
 
 bool tick_ok() { return !g_api->on_tick_thread || g_api->on_tick_thread(); }
@@ -157,8 +160,8 @@ void log_census(const char* when) {
 void KILN_CALL on_call(KilnNativeCall* c, void* user) {
     const auto native = static_cast<Native>(reinterpret_cast<uintptr_t>(user));
     g_calls.fetch_add(1, std::memory_order_relaxed);
-    const Snap* s = g_snap.load(std::memory_order_acquire);
-    if (!s || !s->any() || !c || !c->engine[2]) return;
+    const Snap* s = g_snaps.step_view();  // inside the step: nothing is freed until Post
+    if (!s->any() || !c || !c->engine[2]) return;
     Game g{static_cast<uint8_t*>(c->engine[2]), c};
     const Vars v{c->args, c->argc, static_cast<const uint8_t*>(c->layout), c->layout_count, c->data, c->data_size};
     Census* census = g_census.on() ? &g_census : nullptr;
@@ -180,45 +183,73 @@ void KILN_CALL on_call(KilnNativeCall* c, void* user) {
 void attach_all() {
     if (g_attached || !g_ab || !g_natives) return;
     if (g_ab->header.size < offsetof(KilnAbilitiesApi, native_detach) + sizeof(void*) || !g_ab->native_attach) return;
+    KilnHandle got[NativeCount] = {};
     for (uint32_t i = 0; i < NativeCount; ++i) {
-        if (i >= FilterFaction && !g_masks) continue;
+        if (g_attach[i] || (i >= FilterFaction && !g_masks)) continue;  // one a failed detach left stays in
         uint32_t refusal = 0;
         // Before, high priority: a hostile pair is answered before any mod's Before on these natives
         const KilnResult rc = g_ab->native_attach(g_owner, kHash[i], nullptr, KILN_NATIVE_BEFORE, 1000, &on_call,
-                                                  reinterpret_cast<void*>(static_cast<uintptr_t>(i)), &g_attach[i], &refusal);
+                                                  reinterpret_cast<void*>(static_cast<uintptr_t>(i)), &got[i], &refusal);
         if (rc != KILN_OK) {
-            g_attach[i] = 0;
+            got[i] = 0;
             LOGW("%s: kiln.abilities refused the attachment (%d, refusal %u)", kName[i], rc, refusal);
         }
     }
-    g_attached = true;
+    {
+        std::lock_guard lock(g_snaps.lock());
+        for (uint32_t i = 0; i < NativeCount; ++i)
+            if (got[i]) g_attach[i] = got[i];
+        g_attached = true;
+    }
     LOGI("attached to isEnemy, isFriend, filterFriends%s: a hostile pair is declared", g_masks ? ", filterFaction, hasFaction" : "");
 }
 
 void detach_all() {
     if (!g_attached) return;
     if (g_census_lab) log_census("detach");
-    for (auto& h : g_attach)
-        if (h) {
-            g_ab->native_detach(h);
-            h = 0;
+    KilnHandle left[NativeCount] = {};
+    bool any_left = false;
+    for (uint32_t i = 0; i < NativeCount; ++i) {
+        const KilnHandle h = g_attach[i];
+        if (!h) continue;
+        const KilnResult rc = g_ab->native_detach(h);
+        if (rc != KILN_OK && rc != KILN_ERR_NOT_FOUND) {  // kept, and tried again in the next Post
+            left[i] = h;
+            any_left = true;
+            static bool said = false;
+            if (!said) LOGW("%s: kiln.abilities did not detach (%d); it answers from an empty table until it does", kName[i], rc);
+            said = true;
         }
-    g_attached = false;
-    LOGI("detached: no hostile pair is declared");
+    }
+    {
+        std::lock_guard lock(g_snaps.lock());
+        for (uint32_t i = 0; i < NativeCount; ++i) g_attach[i] = left[i];
+        g_attached = any_left;
+    }
+    g_detach_retry = any_left;
+    if (!any_left) LOGI("detached: no hostile pair is declared");
 }
 
 void publish() {
-    const Snap* s = g_reg.build().release();
-    const Snap* old = g_snap.exchange(s, std::memory_order_acq_rel);
-    if (old) g_retired.push_back(old);
-    if (s->any()) attach_all();
+    g_snaps.publish(g_reg.build());
+    if (g_snaps.step_view()->any()) attach_all();
     else detach_all();
 }
 
 void KILN_CALL on_post(const KilnTickInfo*, void*) {
-    for (const Snap* s : g_retired) delete s;
-    g_retired.clear();
+    g_snaps.reclaim();  // an any-thread reader may hold one of them: freed under its lock
+    if (g_detach_retry && !g_snaps.step_view()->any()) detach_all();  // a detach a change could not do
     if (g_census_lab && ++g_posts % 300 == 0) log_census("every 300 steps");
+}
+
+// The server world goes (a hosted game ends; on the world's own thread, its jobs drained): its player entities mean
+// nothing in the next world, so every owner's groups go (its pairs stay), and the attachments with them.
+void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
+    if (!e || e->kind != KILN_WORLD_SERVER || e->event != KILN_WORLD_STOPPING) return;
+    if (g_reg.clear_groups()) {
+        LOGI("the server world stops: every player's groups are cleared");
+        publish();
+    }
 }
 
 void KILN_CALL on_player(const KilnPlayerEvent* e, void*) {
@@ -231,14 +262,19 @@ void KILN_CALL on_player(const KilnPlayerEvent* e, void*) {
 }
 
 // ---- the table ----
+// A call that changes nothing publishes nothing (a mod may re-apply its groups every few steps).
 KilnResult KILN_CALL t_set_group(KilnOwner owner, KilnEntity player, uint32_t group) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
+    if (!is_player(player) || group > kMaxGroup) return KILN_ERR_INVALID_ARGUMENT;
+    if (g_reg.group_of(owner, player) == group) return KILN_OK;
     if (g_reg.set_group(owner, player, group) != Registry::Ok) return KILN_ERR_INVALID_ARGUMENT;
     publish();
     return KILN_OK;
 }
 KilnResult KILN_CALL t_set_hostile(KilnOwner owner, uint32_t a, uint32_t b, bool hostile) {
     if (!tick_ok()) return KILN_ERR_WRONG_THREAD;
+    if (a < 1 || a > kMaxGroup || b < 1 || b > kMaxGroup) return KILN_ERR_INVALID_ARGUMENT;
+    if (g_reg.has_pair(owner, a, b) == hostile) return KILN_OK;
     if (g_reg.set_hostile(owner, a, b, hostile) != Registry::Ok) return KILN_ERR_INVALID_ARGUMENT;
     publish();
     return KILN_OK;
@@ -249,8 +285,8 @@ KilnResult KILN_CALL t_clear_owner(KilnOwner owner) {
     return KILN_OK;
 }
 bool KILN_CALL t_is_hostile(KilnEntity a, KilnEntity b) {
-    const Snap* s = g_snap.load(std::memory_order_acquire);
-    return s && s->hostile(a, b);
+    if (!is_player(a) || !is_player(b)) return false;
+    return g_snaps.read([a, b](const Snap& sn) { return sn.hostile(a, b); });
 }
 uint32_t KILN_CALL t_group_of(KilnOwner owner, KilnEntity player) { return tick_ok() ? g_reg.group_of(owner, player) : 0; }
 
@@ -261,17 +297,22 @@ KilnResult KILN_CALL t_status(KilnHostilityStatus* out) {
     s.natives = g_natives;
     s.masks = g_masks;
     s.area_queries = 0;
-    s.attached = g_attached;
-    if (const Snap* sn = g_snap.load(std::memory_order_acquire)) {
+    KilnHandle handles[NativeCount] = {};
+    {
+        std::lock_guard lock(g_snaps.lock());
+        s.attached = g_attached;
+        std::memcpy(handles, g_attach, sizeof handles);
+        const Snap* sn = g_snaps.step_view();  // the lock is held: Post cannot free it now
         s.hostile_pairs = sn->pairs;
         s.grouped = sn->grouped;
         s.owners = sn->owner_count;
     }
     s.hits_made = g_hits.load(std::memory_order_relaxed);
     s.calls = g_calls.load(std::memory_order_relaxed);
+    // any thread; a handle detached since answers GONE
     if (g_ab && g_ab->header.size >= offsetof(KilnAbilitiesApi, native_attach_state) + sizeof(void*) && g_ab->native_attach_state)
         for (uint32_t i = 0; i < NativeCount; ++i)
-            if (g_attach[i]) g_ab->native_attach_state(g_attach[i], &s.attach_state[i]);
+            if (handles[i]) g_ab->native_attach_state(handles[i], &s.attach_state[i]);
     s.enemy_mask = g_enemy_mask;
     {
         std::lock_guard lock(g_status_mu);
@@ -356,9 +397,12 @@ void boot(const KilnApi* api, KilnOwner owner) {
     set_reason(why);
     LOGI("isEnemy/isFriend/filterFriends %s, filterFaction/hasFaction %s; players' enemy mask 0x%04x%s%s",
          g_natives ? "ready" : "OFF", g_masks ? "ready" : "OFF", g_enemy_mask, why.empty() ? "" : ": ", why.c_str());
-    g_snap.store(g_reg.build().release(), std::memory_order_release);
+    g_snaps.publish(g_reg.build());
     KilnHandle h = 0;
     api->subscribe_tick(owner, KILN_TICK_POST, &on_post, nullptr, &h);
+    KilnHandle wh = 0;
+    if (api->size >= offsetof(KilnApi, subscribe_world) + sizeof(void*) && api->subscribe_world)
+        api->subscribe_world(owner, &on_world, nullptr, &wh);
     api->register_service(owner, KilnStr{KILN_COMBAT_HOSTILITY_SERVICE, std::strlen(KILN_COMBAT_HOSTILITY_SERVICE)}, &kTable);
 }
 
