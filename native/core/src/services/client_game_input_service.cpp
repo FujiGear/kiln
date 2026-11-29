@@ -103,6 +103,7 @@ bool item(uint32_t id, gi::ItemFacts* out) {
     gi::ItemFacts f{};
     f.found = true;
     f.equip_slot = info.equip_slot;
+    f.item_flags = info.item_flags;
     for (size_t i = 0; info.name.ptr && i + 3 <= info.name.len; ++i)
         if (std::memcmp(info.name.ptr + i, "Bow", 3) == 0) f.bow_name = true;
     *out = f;

@@ -345,11 +345,8 @@ internal static unsafe class Guarding
             o.StillSinceMs = now;
         }
         if (o.TeleportInFlight || (o.LastCatchUpMs >= 0 && now - o.LastCatchUpMs < 2000)) return;
-        string? why = null;
-        if (op.CatchUpDistance > 0 && dist > op.CatchUpDistance && (!busy || dist > 2 * op.CatchUpDistance))
-            why = $"{dist:0.0} m away (catch-up distance {op.CatchUpDistance:0})";
-        else if (op.StuckSeconds > 0 && o.StillSinceMs >= 0 && now - o.StillSinceMs >= op.StuckSeconds * 1000)
-            why = $"stood still {(now - o.StillSinceMs) / 1000.0:0.0} s, {dist:0.0} m away (state {state})";
+        var target = o.Target;
+        var why = CatchUpWhy(op, dist, busy, o.StillSinceMs, now, $"state {state}", () => TargetInAir(target));
         if (why is null || !Teleport.Available) return;
         // 2.5 m from the target on the guard's side
         double dx = gp.X - tp.X, dz = gp.Z - tp.Z, len = Math.Sqrt(dx * dx + dz * dz);
@@ -372,6 +369,25 @@ internal static unsafe class Guarding
             if (n <= 5 || n % 20 == 0)
                 Log($"guard {o.Guard} -> {o.Target}: catch-up #{n} ({why}): {(r.IsCompletedSuccessfully ? r.Result.ToString() : r.Exception?.InnerException?.Message)}");
         }, TaskContinuationOptions.ExecuteSynchronously);
+    }
+
+    /// <summary>Whether the guarded target is in the air now (tests replace it): <see cref="CatchUpAir.InAir(EntityId)"/>.</summary>
+    internal static Func<EntityId, bool> TargetInAir = static e => CatchUpAir.InAir(e);
+
+    /// <summary>Why a catch-up teleport is due now, or null when none is: farther than CatchUpDistance (twice that while
+    /// it fights), or stood still StuckSeconds while the target is out of its guard range.</summary>
+    internal static string? CatchUpWhy(GuardOptions op, double dist, bool busy, long stillSinceMs, long now, string state,
+        Func<bool> targetInAir)
+    {
+        string? why = null;
+        if (op.CatchUpDistance > 0 && dist > op.CatchUpDistance && (!busy || dist > 2 * op.CatchUpDistance))
+            why = $"{dist:0.0} m away (catch-up distance {op.CatchUpDistance:0})";
+        else if (op.StuckSeconds > 0 && stillSinceMs >= 0 && now - stillSinceMs >= op.StuckSeconds * 1000)
+            why = $"stood still {(now - stillSinceMs) / 1000.0:0.0} s, {dist:0.0} m away ({state})";
+        // since 0.2.0-dev.31.34 (Living Legends #34): not while the target is in the air (a glide, a fall, a flight): the
+        // ground search finds nothing near the spot beside it, and the guard would land in mid-air, fall and be caught
+        // up again. The first check after the landing does it.
+        return why is not null && targetInAir() ? null : why;
     }
 
     // ---- defend / assist ----
@@ -405,4 +421,23 @@ internal static unsafe class Guarding
     }
 
     private static bool IsGuardOf(EntityId e, EntityId target) => Orders.TryGetValue(e, out var o) && o.Target.Equals(target);
+}
+
+/// <summary>Since 0.2.0-dev.31.34 (Living Legends #34): whether a catch-up teleport waits for its target to land, for
+/// <c>Villager.Follow</c> and every guard order (<c>Command.Guard</c>, <c>VillagerFightOrder.Escort</c>, pets and
+/// companions). The engine's ground search looks only about 10 m around the spot beside the target, so a catch-up to a
+/// target in the air puts the follower in mid-air: he falls, falls behind and is caught up again.</summary>
+internal static class CatchUpAir
+{
+    /// <summary>In the air by these states: kiln.players' <see cref="PlayerStateId.Airborne"/> (DynamicLocomotion's state
+    /// Falling, HangGliding or Flying, the game's creative flight among them), or BuildingFlying, the state Kiln's own
+    /// character flight (<c>Rules.CharacterFlight</c>) holds a flying player in (docs/re/rules.md section 7), which Airborne
+    /// does not count. A state that cannot be read counts as on the ground.</summary>
+    internal static bool InAir(Func<PlayerStateId, bool?> check) =>
+        check(PlayerStateId.Airborne) == true || check(PlayerStateId.LocomotionBuildingFlying) == true;
+
+    /// <summary><see cref="InAir(Func{PlayerStateId, bool?})"/> of an entity, read in the server world (a dedicated server
+    /// or the host) on the tick thread: a player, or a creature or NPC with a DynamicLocomotion (one that falls or flies
+    /// is in the air too). An entity Kiln cannot read counts as on the ground, as before 0.2.0-dev.31.34.</summary>
+    internal static bool InAir(EntityId entity) => PlayerStates.Read(entity) is { } s && InAir(s.Check);
 }

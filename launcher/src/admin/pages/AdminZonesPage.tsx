@@ -1,7 +1,7 @@
 // /servers/:id/admin/zones: protection zones (kiln.gameplay through zones_list/zones_add/
 // zones_remove): areas where only their owners (and admins, if allowed) may build, dig, open things, loot or craft, and
 // where enemies don't spawn. The zones table and, beside it, the form (add a zone, or change the selected one). The
-// centre comes from a player, the map or typed numbers. On Kilnwarden (lane B4, useProtectFeatures) a zone may also be a
+// centre comes from a player, the map or typed numbers. On Kilnwarden (useProtectFeatures) a zone may also be a
 // safe zone or an arena for PvP, cover only some kinds of hosts, refuse item moves and Flame Altar actions, and follow a
 // base's box; the Kiln Launcher's page shows none of that (owner 2026-11-29).
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,7 +9,9 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAdminCall, useAdminQuery, useAdminState, type AdminPlayer } from "../../api/admin";
 import { useT } from "../../i18n";
-import { NeedsOp, playerName, round1, steamIdError, useServerId, withAdmin } from "../common";
+import { CoordInputs, NeedsOp, playerName, round1, steamIdError, useServerId, withAdmin } from "../common";
+import { Choice } from "../pick/controls";
+import { SteamIdPicker } from "../pick/PlayerPicker";
 import { OfflineNote } from "../ConnectionBar";
 import { knownPlayers, useHistory } from "../history";
 import type { GameplayStatus, PermissionsModel, Zone } from "../types";
@@ -17,7 +19,7 @@ import { zoneHookNotices } from "../zoneHookState";
 import { ACTIONS, MORE_ACTIONS, actionHint, actionLabel, blankZone, useMapFocus, useZoneDraft, zoneArgs, type ZoneForm } from "../zones";
 import { KINDS, useProtectFeatures, type Base, type ZoneExtra } from "../api/protect-admin";
 import { MoreHorizontal } from "lucide-react";
-import { Badge, Banner, Button, Field, Menu, NameId, Page, PageHeader, Select, SplitPage, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
+import { Badge, Banner, Button, Field, Menu, NameId, Page, PageHeader, Select, Slider, SplitPage, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
 
 function ZonesPage() {
   const t = useT();
@@ -99,7 +101,6 @@ function ZonesPage() {
 function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extended, bases }: { form: ZoneForm; setForm: (f: ZoneForm) => void; players: AdminPlayer[]; names: Map<string, string>; onSave: () => void; saving: boolean; extended: boolean; bases: Base[] }) {
   const t = useT();
   const [at, setAt] = useState("");
-  const [newOwner, setNewOwner] = useState("");
   const set = (p: Partial<ZoneForm>) => setForm({ ...f, ...p });
   const owners = [...new Set([...players.map((p) => p.steamId).filter(Boolean) as string[], ...f.owners, ...names.keys()])];
   return (
@@ -114,7 +115,7 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
       {extended ? (
         <>
           <Field label={t("admin.zones.pvpLabel")} hint={t("admin.zones.pvpHint")}>
-            <Select aria-label={t("admin.zones.pvpLabel")} value={f.pvp ?? ""} onChange={(v) => set({ pvp: (v || null) as ZoneForm["pvp"] })} options={[{ value: "", label: t("admin.zones.pvp.none") }, { value: "safe", label: t("admin.zones.pvp.safe") }, { value: "arena", label: t("admin.zones.pvp.arena") }]} />
+            <Choice aria-label={t("admin.zones.pvpLabel")} value={f.pvp ?? ""} onChange={(v) => set({ pvp: (v || null) as ZoneForm["pvp"] })} options={[{ value: "", label: t("admin.zones.pvp.none") }, { value: "safe", label: t("admin.zones.pvp.safe") }, { value: "arena", label: t("admin.zones.pvp.arena") }]} />
           </Field>
           <Field label={t("admin.zones.baseLabel")} hint={t("admin.zones.baseHint")}>
             <Select aria-label={t("admin.zones.baseLabel")} value={f.base ?? ""} onChange={(v) => set({ base: v || null })} options={[{ value: "", label: t("admin.zones.noBase") }, ...bases.filter((b) => b.present || b.key === f.base).map((b) => ({ value: b.key, label: b.name || b.key }))]} />
@@ -123,12 +124,10 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
       ) : null}
       {f.base && extended ? null : <>
       <Field label={t("admin.zones.radiusLabel")} htmlFor="zone-r">
-        <TextInput id="zone-r" inputMode="numeric" value={f.radius} onChange={(e) => set({ radius: e.target.value })} />
+        <Slider id="zone-r" aria-label={t("admin.zones.radiusLabel")} value={Number(f.radius) >= 1 ? Number(f.radius) : 30} min={1} max={2000} step={5} integer onCommit={(r) => set({ radius: String(r) })} />
       </Field>
       <Field label={t("admin.zones.centre")}>
-        <div className="ka-coords">
-          {(["x", "y", "z"] as const).map((k) => <TextInput key={k} className="ka-coord" aria-label={k === "y" ? t("admin.zones.yHeight") : k} placeholder={k} value={f[k]} onChange={(e) => set({ [k]: e.target.value } as Partial<ZoneForm>)} />)}
-        </div>
+        <CoordInputs value={{ x: f.x, y: f.y, z: f.z }} onChange={(c) => set(c)} what={t("admin.zones.centre")} />
         {players.length ? (
           <div className="ka-inline" style={{ flexWrap: "nowrap" }}>
             <Select aria-label={t("admin.zones.player")} value={at || String(players[0].entity)} onChange={setAt} options={players.map((p) => ({ value: String(p.entity), label: t("admin.zones.whereStands", { name: playerName(p) }) }))} />
@@ -170,15 +169,13 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
             </label>
           )) : <span className="k-hint">{t("admin.zones.noKnownPlayers")}</span>}
         </div>
-        <div className="ka-inline" style={{ flexWrap: "nowrap" }}>
-          <TextInput aria-label={t("admin.zones.addOwner")} placeholder="SteamID64" maxLength={17} value={newOwner} onChange={(e) => setNewOwner(e.target.value)} mono />
-          <Button size="s" onClick={() => {
-            const err = steamIdError(newOwner, true);
+        <SteamIdPicker aria-label={t("admin.zones.addOwner")} placeholder={t("admin.pick.player.add")} value="" exclude={f.owners}
+          onChange={(sid) => {
+            if (!sid) return;
+            const err = steamIdError(sid, true);
             if (err) return toastError({ message: err });
-            if (!f.owners.includes(newOwner.trim())) set({ owners: [...f.owners, newOwner.trim()] });
-            setNewOwner("");
-          }}>{t("common.add")}</Button>
-        </div>
+            if (!f.owners.includes(sid)) set({ owners: [...f.owners, sid] });
+          }} />
       </Field>
       <Toggle checked={f.allowAdmins} onChange={(v) => set({ allowAdmins: v })} label={t("admin.zones.adminsToo")} />
       <div className="k-row" style={{ justifyContent: "flex-end" }}>

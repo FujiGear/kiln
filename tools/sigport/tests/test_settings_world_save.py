@@ -7,7 +7,14 @@ A hosted world's own settings are its save slot record in the game's save system
 The game's store is WorldSettingsStore (the target of the difficulty menu's message 0x1D); the server world's instance
 names its save system (+0x1C8) and its slot (+0x1754). Client only: the dedicated server keeps enshrouded_server.json.
 
+While the world runs, its own saves (WorldSave, on the save thread: autosave, a player leaving, the shutdown save) write
+the slot's info and settings from the save system's copy of the loaded world (+0xB7297 its slot, +0xB7358 its preset,
++0xB7370 its settings), which only the world's load fills; and leaving the world reads every slot back from disk. So
+Save() writes that copy too (31.31 did not: netjunk's saved values were gone after the world closed), while the save
+thread is not working on the world (+0xB7290, the flag the game's own save request checks).
+
     KILN_SETTINGS_CLIENT_EXE=<read-only copy of enshrouded.exe 26430625> \\
+    KILN_SETTINGS_SERVER_EXE=<read-only copy of enshrouded_server.exe 26430253, optional> \\
         python3 -I -m unittest tools/sigport/tests/test_settings_world_save.py
 """
 import hashlib
@@ -25,7 +32,9 @@ from sigdb_check import Resolver, parse
 
 ROOT = Path(__file__).resolve().parents[3]
 ENV = "KILN_SETTINGS_CLIENT_EXE"
+SERVER_ENV = "KILN_SETTINGS_SERVER_EXE"
 SHA = "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77"  # client 26430625
+SERVER_SHA = "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2"  # server 26430253
 FRAGMENT = ROOT / "sigdb/symbols/client.d/settings.json"
 FEATURE = "settings.world_save"
 # client 26430625 (docs/re/world-settings.md)
@@ -33,6 +42,9 @@ STORE = 0xE23AC0          # Save2: set the current world's GameSettings + preset
 RESOLVE = 0xE16520        # Save2: ResolveWorldSaveSlot(slot id) -> record
 SLOT_ID_VALID = 0xEA52C0  # slot id: low byte > 0, storage < 2
 CUSTOM_READER = 0xDE7750  # Save2: the current world's custom GameSettings (record + 0xD8)
+WORLD_SAVE = 0xE1B550     # save thread: the loaded world's save (info from +0xB72B8, settings from +0xB7370 when Custom)
+WORLD_LOAD = 0xDEAB20     # save thread: the world's load, the only filler of that copy
+SAVE_REQUEST = 0xE24720   # the world save's request: refused while +0xB7290 is 1
 EXPECTED = {
     "settings/instance.save2": 0x1C8,
     "settings/instance.slot": 0x1754,
@@ -51,7 +63,14 @@ EXPECTED = {
     "settings/slot.loaded_min": 2,
     "settings/slot.loaded_max": 6,
     "settings/preset.custom": 4,
+    "settings/save2.loaded_slot": 0xB7297,
+    "settings/save2.loaded_preset": 0xB7358,
+    "settings/save2.loaded_settings": 0xB7370,
+    "settings/save2.world_job": 0xB7290,
 }
+PROBES = ("@settings/WorldSlotResolve.fields", "@settings/WorldSlotIdValid.fields", "@settings/WorldSettingsCustom.fields",
+          "@settings/WorldSlotRename.fields", "@settings/InstanceInit.fields", "@settings/WorldSave.fields",
+          "@settings/WorldSaveRequest.fields")
 
 
 class WorldSaveDefinitions(unittest.TestCase):
@@ -108,9 +127,7 @@ class WorldSaveSignatures(unittest.TestCase):
         for name, value in EXPECTED.items():
             self.assertTrue(self.consts[name]["ok"], name)
             self.assertEqual(value, self.consts[name]["value"], name)
-        for name in ("@settings/WorldSlotResolve.fields", "@settings/WorldSlotIdValid.fields",
-                     "@settings/WorldSettingsCustom.fields", "@settings/WorldSlotRename.fields",
-                     "@settings/InstanceInit.fields"):
+        for name in PROBES:
             self.assertTrue(self.syms[name]["ok"], name)
         # the instance's slot field sits right before the settings block pointer (one copy from the start parameters)
         self.assertEqual(0x1758, self.consts["settings/instance.settings"]["value"])
@@ -134,6 +151,54 @@ class WorldSaveSignatures(unittest.TestCase):
             self.assertIn(dst, code, f"movups into record + {0xD8 + 16 * k:#x}")
         self.assertIn(bytes.fromhex("40 88 B3") + struct.pack("<I", 0xC0), code)
         self.assertIn(bytes.fromhex("C6 03 04"), code)
+
+    def test_the_worlds_own_save_writes_the_copy_its_load_filled(self):
+        # WorldSave: `cmp byte [rsi+0xB7358], 4` (the settings entry only with Custom), `lea r8, [rsi+0xB7370]`, then the
+        # settings entry's writer; the info entry from `lea r8, [rsi+0xB72B8]` (the copy's +0xA0 is that preset)
+        code = self.image.img[WORLD_SAVE:WORLD_SAVE + 0x5C0]
+        self.assertIn(bytes.fromhex("80 BE") + struct.pack("<I", 0xB7358) + b"\x04", code)
+        self.assertIn(bytes.fromhex("4C 8D 86") + struct.pack("<I", 0xB7370), code)
+        self.assertIn(bytes.fromhex("4C 8D 86") + struct.pack("<I", 0xB72B8), code)
+        self.assertEqual(0xB72B8 + 0xA0, 0xB7358)  # the copy's preset sits where the record's does (+0xC0 - 0x20)
+        # WorldLoad reads the slot's file into the same two places (`lea rdi, [rbx+0xB72B8]`, `lea rax, [rbx+0xB7370]`)
+        load = self.image.img[WORLD_LOAD:WORLD_LOAD + 0xA0]
+        self.assertIn(bytes.fromhex("48 8D BB") + struct.pack("<I", 0xB72B8), load)
+        self.assertIn(bytes.fromhex("48 8D 83") + struct.pack("<I", 0xB7370), load)
+        # the save request refuses while the save thread works on the world (+0xB7290 == 1), then sets the command 2
+        req = self.image.img[SAVE_REQUEST:SAVE_REQUEST + 0x70]
+        self.assertIn(bytes.fromhex("8B 82") + struct.pack("<I", 0xB7290), req)
+        self.assertIn(bytes.fromhex("C6 85") + struct.pack("<I", 0xB7294) + b"\x02", req)
+
+
+class WorldSaveOnTheServer(unittest.TestCase):
+    """The fragment is client-only (the server's composition never reads it); recorded: what its new sites do there."""
+
+    @classmethod
+    def setUpClass(cls):
+        exe = os.environ.get(SERVER_ENV)
+        if not exe:
+            raise unittest.SkipTest(f"set {SERVER_ENV} to a read-only copy of enshrouded_server.exe 26430253")
+        cls.exe = Path(exe)
+        cls.image = Image(cls.exe)
+        cls.resolver = Resolver(cls.image, {"symbols": {}, "constants": {}, "features": {}})
+
+    def test_exact_build(self):
+        self.assertEqual(SERVER_SHA, hashlib.sha256(self.exe.read_bytes()).hexdigest())
+
+    def test_the_world_save_sites_are_client_code(self):
+        doc = json.loads(FRAGMENT.read_text())
+        lo, hi = self.image.text_va, self.image.text_va + len(self.image.text)
+        for f in doc["symbols"]["@settings/WorldSave.fields"]["find"]:
+            self.assertEqual([], self.resolver.scan(parse(f["pattern"])[0], lo, hi, limit=3), f["pattern"])
+        # the save request has the same code on the server, over the server's own (smaller) save system: its flag is
+        # at +0xD8 there, which is one more reason the client's constants must never apply to the server
+        (f,) = doc["symbols"]["@settings/WorldSaveRequest.fields"]["find"]
+        rx, holes, _ = parse(f["pattern"])
+        hits = self.resolver.scan(rx, lo, hi, limit=3)
+        self.assertEqual(1, len(hits))
+        (name, kind, off), = holes
+        self.assertEqual(("settings/save2.world_job", "d32"), (name, kind))
+        self.assertEqual(0xD8, struct.unpack_from("<I", self.image.img, hits[0] + off)[0])
 
 
 if __name__ == "__main__":

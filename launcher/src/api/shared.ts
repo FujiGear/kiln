@@ -26,9 +26,12 @@ export function isKilnError(e: unknown): e is KilnError {
   return typeof e === "object" && e !== null && "code" in e && "message" in e;
 }
 
-/** Any rejection as a KilnError (Tauri passes the serialized error through; anything else becomes "internal"). */
+/** Any rejection as a KilnError (Tauri passes the serialized error through; anything else becomes "internal"). A
+ *  `{ message }` without a code (the admin pages' own checks: `toastError({ message })`) keeps its text. */
 export function toKilnError(e: unknown): KilnError {
   if (isKilnError(e)) return e;
+  if (typeof e === "object" && e !== null && !(e instanceof Error) && typeof (e as { message?: unknown }).message === "string")
+    return { code: "internal", message: (e as { message: string }).message };
   return { code: "internal", message: e instanceof Error ? e.message : String(e) };
 }
 

@@ -3,6 +3,9 @@
 ## NoticeDelivery `0.2.30` — How a `Notices.Show` reached the player.
 enum: None, Shown, Sent, Chat
 
+## NoticePlace `0.2.31` — Where on the player's screen a notice shows (`Notices.ShowAt`).
+enum: BottomRight, BottomLeft, TopRight, TopLeft, TopCenter
+
 ## NoticeResult `0.2.30` — The answer to `Notices.Show`: `NoticeResult.Ok` when the notice was shown, sent or said in chat.
 - `Delivery { get; } -> NoticeDelivery` — How it went.
 - `Ok { get; } -> bool` — True when the notice was shown, sent or said in chat.
@@ -17,3 +20,5 @@ enum: None, Shown, Sent, Chat
 - `static readonly PerPlayerWindow -> TimeSpan` — The window of `Notices.PerPlayerBurst`.
 - `static Show(EntityId player, string text, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true) -> NoticeResult` — Shows `text` on `player`'s screen for `seconds` (1 to 30).
 - `static ShowAll(string text, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int` — `Notices.Show` to every player in the world.
+- `static ShowAllAt(string text, NoticePlace place, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int` `0.2.31` — `Notices.ShowAll` at `place` on each player's screen (as `Notices.ShowAt`).
+- `static ShowAt(EntityId player, string text, NoticePlace place, ToastKind kind = ToastKind.Info, double seconds = 5, bool chatFallback = true) -> NoticeResult` `0.2.31` — `Notices.Show` at `place` on the player's screen (Living Legends #33); a name of its own, not a Show overload (a...

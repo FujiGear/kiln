@@ -2523,6 +2523,12 @@ Kiln.NoticeDelivery.Chat = 3 -> Kiln.NoticeDelivery
 Kiln.NoticeDelivery.None = 0 -> Kiln.NoticeDelivery
 Kiln.NoticeDelivery.Sent = 2 -> Kiln.NoticeDelivery
 Kiln.NoticeDelivery.Shown = 1 -> Kiln.NoticeDelivery
+Kiln.NoticePlace
+Kiln.NoticePlace.BottomLeft = 1 -> Kiln.NoticePlace
+Kiln.NoticePlace.BottomRight = 0 -> Kiln.NoticePlace
+Kiln.NoticePlace.TopCenter = 4 -> Kiln.NoticePlace
+Kiln.NoticePlace.TopLeft = 3 -> Kiln.NoticePlace
+Kiln.NoticePlace.TopRight = 2 -> Kiln.NoticePlace
 Kiln.NoticeResult
 Kiln.NoticeResult.<Clone>$() -> Kiln.NoticeResult!
 Kiln.NoticeResult.Delivery.get -> Kiln.NoticeDelivery
@@ -7350,6 +7356,8 @@ static Kiln.NoticeResult.operator ==(Kiln.NoticeResult? left, Kiln.NoticeResult?
 static Kiln.Notices.CanShow(Kiln.EntityId player) -> bool
 static Kiln.Notices.Show(Kiln.EntityId player, string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!
 static Kiln.Notices.ShowAll(string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int
+static Kiln.Notices.ShowAllAt(string! text, Kiln.NoticePlace place, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int
+static Kiln.Notices.ShowAt(Kiln.EntityId player, string! text, Kiln.NoticePlace place, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!
 static Kiln.NpcBlock.operator !=(Kiln.NpcBlock? left, Kiln.NpcBlock? right) -> bool
 static Kiln.NpcBlock.operator ==(Kiln.NpcBlock? left, Kiln.NpcBlock? right) -> bool
 static Kiln.NpcBlocksApi.Action(string! name, System.Action<Kiln.NpcView!>! run) -> void

@@ -18,6 +18,10 @@ internal interface IVillagerGame
 
     bool TryGetPosition(EntityId entity, out WorldPosition position);
 
+    /// <summary>Since 0.2.0-dev.31.34: the entity is in the air now (gliding, falling or flying, Kiln's character flight
+    /// too: <see cref="CatchUpAir"/>); false when on the ground, or when that cannot be read.</summary>
+    bool InAir(EntityId entity);
+
     /// <summary>The game's NpcCommandEvent GoToPosition.</summary>
     void GoTo(Villager villager, WorldPosition at);
 
@@ -291,8 +295,17 @@ internal sealed class VillagerFollows
             var d = me.DistanceTo(to);
             if (f.CatchUp > 0 && d > f.CatchUp)
             {
-                if (f.Moving is { IsCompleted: false }) continue;
-                if (Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Spot is null ? f.Target : EntityId.None)) != null) continue;
+                // since 0.2.0-dev.31.34 (Living Legends #34): no catch-up while the target is in the air (a glide, a fall,
+                // a flight): the engine's ground search looks only about 10 m around the spot beside it, so the follower
+                // would land in the air, fall, fall behind and be teleported again. He walks after it meanwhile, with his
+                // leash out to where it is (the walk below may go past his leash, and the game would take him home), and
+                // the catch-up goes at the first pump after it landed.
+                if (f.Spot is null && _game.InAir(f.Target)) Reach(f, to);
+                else
+                {
+                    if (f.Moving is { IsCompleted: false }) continue;
+                    if (Reach(f, to) && (f.Moving = _game.Move(f.V, to, f.Spot is null ? f.Target : EntityId.None)) != null) continue;
+                }
             }
             Reach(f, me);
             var first = !f.Looked;
@@ -345,6 +358,9 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     public long NowMs => Clock.ElapsedMilliseconds;
     public long Session => Lifecycle.ServerSession;
     public bool TryGetPosition(EntityId entity, out WorldPosition position) => World.TryGetPosition(entity, out position);
+    // CatchUpAir (Guarding.cs): read in the server world (a dedicated server or the host); an entity Kiln cannot read
+    // (kiln.players unavailable) counts as not in the air.
+    public bool InAir(EntityId entity) => CatchUpAir.InAir(entity);
     public void GoTo(Villager villager, WorldPosition at) => Villagers.Send(1, villager.NpcId, at, 0);
     public void Reset(Villager villager, WorldPosition at) => Villagers.Send(0, villager.NpcId, at, 0);
 

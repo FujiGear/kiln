@@ -263,19 +263,14 @@ internal static unsafe class VillagerBrainsNative
 /// (kiln.creatures) and the worker skip (kiln.routines) are here, and this start made villager combat bodies.</summary>
 internal static unsafe class VillagerCombatCaps
 {
-    private static string? _last = "";
-
-    /// <summary>Reports the row when it changed; null when it is on, else why.</summary>
+    /// <summary>Reports the row (ServiceCaps.Report writes it once per registry binding and change); null when it is on,
+    /// else why. Since 0.2.0-dev.31.34 without a change cache of its own: that one kept the row out of every later
+    /// binding.</summary>
     public static string? Report()
     {
         var (state, reason, text) = Compute();
-        var why = state == CapabilityState.Available ? null : text;
-        if (why != _last)
-        {
-            _last = why;
-            ServiceCaps.Report(VillagerCombat.Capability, state, reason, text);
-        }
-        return why;
+        ServiceCaps.Report(VillagerCombat.Capability, state, reason, text);
+        return state == CapabilityState.Available ? null : text;
     }
 
     private static (CapabilityState, CapabilityReason, string) Compute()

@@ -1,4 +1,4 @@
-# Kiln mod API index (mod API 0.2.30)
+# Kiln mod API index (mod API 0.2.31)
 
 Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does (`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the `KilnServices` entry (`Items.md` needs `<KilnServices>Items</KilnServices>`; `Api.md` needs none). A file that was too large is a map (`Blocks.md`) of its parts (`Blocks-items.md`).
 
@@ -9,11 +9,11 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 
 | Assembly | `KilnServices` | Purpose | Skill guide | `docs/kiln/` page | Types | Members | File |
 |---|---|---|---|---|---:|---:|---|
-| Kiln.Abilities | `Abilities` | Scripted abilities, per-cast spell tweaks, Impact natives, gems | [api-content.md](../api-content.md) | `services/abilities.md`, `services/gems.md`, `modding/impact.md` | 98 | 735 | [Abilities.md](Abilities.md) (77 KB) |
+| Kiln.Abilities | `Abilities` | Scripted abilities, per-cast spell tweaks, Impact natives, gems | [api-content.md](../api-content.md) | `services/abilities.md`, `services/gems.md`, `modding/impact.md` | 98 | 736 | [Abilities.md](Abilities.md) (77 KB) |
 | Kiln.Api | (always) | The mod base class and context, events, config, mods, capabilities, ids and refs, tasks. Always referenced | [api-contract.md](../api-contract.md), [api-events.md](../api-events.md) | `modding/contract.md`, `modding/lifecycle.md`, `modding/tasks.md` | 175 | 1046 | [Api.md](Api.md) (96 KB) |
 | Kiln.Assets | `Assets` | Mod resources, overrides, icons and retextures | [api-content.md](../api-content.md) | `services/assets.md` | 16 | 98 | [Assets.md](Assets.md) (10 KB) |
 | Kiln.Audio | `Audio` | Sounds, music, voice-over and narration | [quests-talents-sounds.md](../quests-talents-sounds.md) | `services/audio.md`, `modding/sounds.md` | 13 | 135 | [Audio.md](Audio.md) (15 KB) |
-| Kiln.Blocks | `Blocks` | Data blocks (items, recipes, props, NPCs, spells, gear rules, pets, tamings), NPC speech and talk pages, stations, bases, crafting, affixes, AI rule helpers | [blocks.md](../blocks.md), [api-gear.md](../api-gear.md), [gameplay.md](../gameplay.md) | `modding/blocks.md`, `modding/item-blocks.md`, `modding/world-blocks.md`, `services/stations.md` | 533 | 3299 | [Blocks.md](Blocks.md) (map of 15 parts) |
+| Kiln.Blocks | `Blocks` | Data blocks (items, recipes, props, NPCs, spells, gear rules, pets, tamings), NPC speech and talk pages, stations, bases, crafting, affixes, AI rule helpers | [blocks.md](../blocks.md), [api-gear.md](../api-gear.md), [gameplay.md](../gameplay.md) | `modding/blocks.md`, `modding/item-blocks.md`, `modding/world-blocks.md`, `services/stations.md` | 534 | 3306 | [Blocks.md](Blocks.md) (map of 15 parts) |
 | Kiln.Build | `Build` | World edits the game saves and replicates: cells, shapes, schematics, block queries and breaking | [api-world.md](../api-world.md) | `services/build.md`, `services/build-blocks.md` | 45 | 406 | [Build.md](Build.md) (40 KB) |
 | Kiln.Camera | `Camera` | Camera overrides as leases: stock camera modes the server holds, visual cameras on Kiln clients, projection | - | `services/camera.md` | 28 | 216 | [Camera.md](Camera.md) (15 KB) |
 | Kiln.Chat | `Chat` | Chat lines, commands and selectors | [api-events.md](../api-events.md) | `services/chat.md` | 38 | 247 | [Chat.md](Chat.md) (27 KB) |
@@ -21,7 +21,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Kiln.Combat | `Combat` | Health, damage, healing, kills, god mode, combat events and attributes | [api-world.md](../api-world.md) | `services/combat.md` | 30 | 286 | [Combat.md](Combat.md) (29 KB) |
 | Kiln.Content | `Content` | Registries and data packs: items, recipes, texts, gear stats, crafting groups | [api-content.md](../api-content.md), [api-gear.md](../api-gear.md) | `services/content.md` | 109 | 713 | [Content.md](Content.md) (82 KB) |
 | Kiln.CreatureControl | `CreatureControl` | Leases that take control of one creature | [api-content.md](../api-content.md) | `services/creature-control.md` | 11 | 73 | [CreatureControl.md](CreatureControl.md) (6 KB) |
-| Kiln.Creatures | `Creatures` | One creature's values, variants, arsenals, villagers and the AI rule helpers Is and Act | [api-content.md](../api-content.md), [api-contract.md](../api-contract.md) | `services/creatures.md`, `modding/npc-ai.md` | 70 | 693 | [Creatures.md](Creatures.md) (62 KB) |
+| Kiln.Creatures | `Creatures` | One creature's values, variants, arsenals, villagers and the AI rule helpers Is and Act | [api-content.md](../api-content.md), [api-contract.md](../api-contract.md) | `services/creatures.md`, `modding/npc-ai.md` | 70 | 694 | [Creatures.md](Creatures.md) (62 KB) |
 | Kiln.DevTools | (Kiln's own) | Kiln's developer windows and /devtools commands; a mod does not list it | - | `services/types.md` | 1 | 1 | [DevTools.md](DevTools.md) (1 KB) |
 | Kiln.Eml | `Eml` | EML hash and data helpers: archives, values, startup | [api-hooks.md](../api-hooks.md) | `services/eml-archive.md`, `services/eml-values.md`, `services/eml-startup.md` | 9 | 106 | [Eml.md](Eml.md) (11 KB) |
 | Kiln.Example | (Kiln's own) | The service template; a mod does not list it | - | `services/README.md` | 1 | 2 | [Example.md](Example.md) (1 KB) |

@@ -1,6 +1,50 @@
 {
   "released": [
     {
+      "version": "0.2.0-dev.31.34",
+      "date": "2026-11-29",
+      "title": "Saved world settings that stick, and Living Legends' next asks",
+      "summary": "A mod's saved settings stay with a hosted or single-player world after it closes; followers wait for you to land instead of appearing in mid-air on a glide; mods learn when a villager appears, renew a buff with no gap and place server notices in other corners; a held pickaxe reads as a tool, the server guide lists the rented hosts players have tried, and the admin pages pick creatures, items, players and positions instead of asking for ids.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Saved world settings stick in hosted worlds",
+          "text": "A mod's Settings.Save() in a hosted or single-player world now survives the world's own autosaves, leaving and the shutdown save, so the main menu and the next start show the saved values (thanks netjunk).",
+          "area": "core",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Followers wait for you to land",
+          "text": "A villager following or escorting you, and any creature guarding a player through Kiln, no longer teleports next to you in mid-air while you glide, fall or fly; he walks after you and is brought over once you land (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Villagers appearing, renewed buffs and placed notices",
+          "text": "Mods get every villager once as it appears (Villagers.AppearedOrPresent), can renew a buff's time with no gap (Abilities.RenewBuff), and can show a server notice in any corner or the top centre (Notices.ShowAt) (thanks Marshall, Living Legends).",
+          "area": "api",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Pickaxes read as tools, and rented hosts in the guide",
+          "text": "Game input reads a held pickaxe as a tool, the analyzer no longer flags server windows in a mod that lists Stations, and the dedicated server guide lists the rented hosts players tried: GTXGaming and G-Portal work, Nitrado doesn't (thanks AlphaNovaLight and Katzen_Opa).",
+          "area": "api",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Admin pages: pick instead of typing ids",
+          "text": "The server admin pages pick creatures, items (with icon, category and rarity), players, permission nodes, game data entries and map positions from lists, with steppers, choices and switches instead of typed ids and values; a raw id still works everywhere (thanks AlphaNovaLight).",
+          "area": "servers",
+          "kind": "new",
+          "gamePending": true
+        }
+      ]
+    },
+    {
       "version": "0.2.0-dev.31.33",
       "date": "2026-11-29",
       "title": "PvP, private bases, villagers who fight and a fuller admin panel",

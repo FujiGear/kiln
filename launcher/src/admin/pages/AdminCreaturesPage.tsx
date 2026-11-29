@@ -1,12 +1,17 @@
 // /servers/:id/admin/creatures: Kiln.Creatures through
 // Kiln.Admin's creature_* ops: the catalog with spawn, creatures near a player or a spot, and an inspect panel with
 // values (set/reset), AI settings and commands. Changes are Kiln.Admin's layers: they end when it unloads.
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAdminCall, useAdminQuery, useHasOp, type AdminPlayer } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
 import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, usePlayers, withAdmin, type CoordText } from "../common";
 import { OfflineNote } from "../ConnectionBar";
-import { Badge, Button, Card, EmptyState, HealthBar, KeyValue, NumberInput, Page, PageHeader, Select, Table, TextInput, confirm, fmtPos, toastError, toastOk } from "../ui";
+import { Choice, FlagChips, Stepper } from "../pick/controls";
+import { useCreatureRows } from "../pick/CreaturePicker";
+import { EntityPicker } from "../pick/EntityPicker";
+import { GameDataEntryPicker } from "../pick/EntryPicker";
+import type { PickOption } from "../pick/logic";
+import { Badge, Button, Card, EmptyState, HealthBar, KeyValue, NumberInput, Page, PageHeader, Segmented, Select, Table, TextInput, Toggle, confirm, fmtPos, toastError, toastOk } from "../ui";
 
 interface Template { guid: string; name: string; display: string; kind: string; faction: string; level: number; levelMax: number; boss: boolean; arsenal: string | null; runtime: boolean }
 interface Creature {
@@ -17,7 +22,7 @@ interface Creature {
 }
 interface Status { catalog: number; entities: number; layers: number; arsenalCount: number; commands: boolean; aiHooks: boolean }
 
-const kinds = () => [{ value: "", label: tr("admin.creatures.anyKind") }, ...["enemy", "wildlife", "animal", "villager"].map((k) => ({ value: k, label: k }))];
+const kinds = () => [{ id: "", label: tr("admin.creatures.anyKind") }, ...["enemy", "wildlife", "animal", "villager"].map((k) => ({ id: k, label: tr(`admin.pick.creature.kind.${k}`) }))];
 const FIELDS = ["level", "faction", "scale", "xp", "speed", "damage", "home", "loot-slots", "loot-off", "feature-on", "feature-off", "arsenal", "loot-labels", "resist:fire", "resist:physical", "resist:magical"];
 const ACTIONS = ["stay", "heal", "moveto", "attack", "guard", "stopguard"];
 
@@ -89,7 +94,7 @@ function NearCard({ players, onPick, picked }: { players: AdminPlayer[]; onPick:
       <div className="k-stack">
         <div className="ka-inline">
           {where.ui}
-          <NumberInput aria-label={t("admin.zones.colRadius")} value={radius} integer min={1} max={2000} onCommit={setRadius} style={{ width: 90 }} />
+          <Stepper label={t("admin.zones.colRadius")} value={radius} integer min={1} max={2000} step={10} unit={t("admin.pick.unit.metres")} onCommit={(v) => setRadius(v ?? 60)} />
           <Button size="s" loading={q.isFetching && !q.data} onClick={go}>{t("admin.combat.scan")}</Button>
         </div>
         {q.error ? <div className="k-error-text">{q.error.message}</div> : null}
@@ -174,18 +179,18 @@ function InspectCard({ entity, setEntity, players }: { entity: number | null; se
               [t("admin.creatures.kvLoot"), c.loot.disabled ? t("admin.map.off") : t("admin.creatures.lootSlots", { min: c.loot.min, max: c.loot.max })],
             ]} />
             {hasSet ? (
-              <div className="ka-inline">
-                <Select aria-label={t("admin.creatures.field")} value={field} onChange={setField} options={FIELDS} />
-                {field === "home" ? where.ui : <TextInput aria-label={t("admin.gameData.value")} value={value} placeholder={field.startsWith("feature") ? "Patrol, Roaming" : t("admin.creatures.valuePlaceholder")} onChange={(e) => setValue(e.target.value)} style={{ width: 160 }} />}
+              <div className="ka-inline" style={{ alignItems: "flex-start" }}>
+                <Select aria-label={t("admin.creatures.field")} value={field} onChange={(f) => { setField(f); setValue(""); }} options={FIELDS} />
+                {field === "home" ? where.ui : <FieldValue field={field} c={c} value={value} onChange={setValue} />}
                 <Button size="s" loading={set.isPending} onClick={sendSet}>{t("admin.gameData.set")}</Button>
                 <Button size="s" variant="ghost" loading={reset.isPending} disabled={!c.layers} onClick={() => reset.mutate({ entity: c.entity })}>{t("common.reset")}</Button>
               </div>
             ) : null}
             {hasCmd ? (
-              <div className="ka-inline">
-                <Select aria-label={t("admin.creatures.command")} value={action} onChange={setAction} options={ACTIONS} />
+              <div className="ka-inline" style={{ alignItems: "flex-start" }}>
+                <Choice aria-label={t("admin.creatures.command")} value={action} onChange={setAction} options={ACTIONS} segmentedMax={6} />
                 {action === "moveto" ? where.ui : null}
-                {action === "attack" || action === "guard" || action === "stopguard" ? <NumberInput aria-label={t("admin.creatures.targetEntity")} placeholder={t("admin.creatures.targetPlaceholder")} value={target} integer min={1} onCommit={setTarget} style={{ width: 130 }} /> : null}
+                {action === "attack" || action === "guard" || action === "stopguard" ? <TargetPicker players={players} value={target} onChange={setTarget} /> : null}
                 <Button size="s" loading={cmd.isPending} onClick={sendCmd}>{t("admin.players.send")}</Button>
               </div>
             ) : null}
@@ -193,6 +198,79 @@ function InspectCard({ entity, setEntity, players }: { entity: number | null; se
         ) : entity ? null : <EmptyState title={t("admin.creatures.noneTitle")} hint={t("admin.creatures.noneHint")} />}
       </div>
     </Card>
+  );
+}
+
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// layers.cpp compares the single-precision scale strictly to 0.01f and 100.f.
+const scaleMin = Math.fround(0.01) + 2 ** -30;
+const scaleMax = 100 - 2 ** -17;
+const floatMax = (2 - 2 ** -23) * 2 ** 127;
+const words = (text: string) => text.split(",").map((x) => x.trim()).filter((x) => x && x !== "None");
+
+/** The value of one creature field, with the control its kind has (creature_set takes the value as text): the level
+ *  and the factors as steppers, the faction as a choice of the catalog's factions, features as chips of the ones the
+ *  template has, loot off as a switch, loot slots as a range, the arsenal from the game data's arsenals; a loot label
+ *  collection's GUID stays a text (the server lists none). */
+function FieldValue({ field, c, value, onChange }: { field: string; c: Creature; value: string; onChange: (v: string) => void }) {
+  const t = useT();
+  const label = t("admin.gameData.value");
+  const catalog = useCreatureRows();
+  const factions = useMemo(() => [...new Set(catalog.rows.map((r) => r.faction).filter((f): f is string => !!f))].sort(), [catalog.rows]);
+  const [arsenal, setArsenal] = useState<string | null>(null);
+  const num = value.trim() === "" || !Number.isFinite(Number(value)) ? null : Number(value);
+  const set = (v: number | null) => onChange(v === null ? "" : String(v));
+  // a switch and a range always show a value: start from the creature's own
+  useEffect(() => {
+    if (value !== "") return;
+    if (field === "loot-off") onChange(String(c.loot.disabled));
+    else if (field === "loot-slots") onChange(`${c.loot.min}-${c.loot.max}`);
+  }, [field]); // eslint-disable-line react-hooks/exhaustive-deps
+  switch (field) {
+    case "level":
+      return <Stepper label={label} value={num} integer min={1} max={c.levelMax || 100} start={c.level} onCommit={set} />;
+    case "scale": case "xp": case "speed": case "damage": {
+      const [min, max] = { scale: [scaleMin, scaleMax], xp: [-floatMax, floatMax], speed: [0, 20], damage: [0, 1000] }[field];
+      return <Stepper label={label} value={num} min={min} max={max} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={set} />;
+    }
+    case "faction":
+      return factions.length ? <Choice aria-label={label} value={value} onChange={onChange} options={factions.includes(c.faction) ? factions : [c.faction, ...factions]} /> : <TextInput aria-label={label} value={value} placeholder={c.faction} onChange={(e) => onChange(e.target.value)} style={{ width: 160 }} />;
+    case "loot-off":
+      return <Toggle aria-label={label} checked={value === "true"} onChange={(on) => onChange(String(on))} label={value === "true" ? t("admin.pick.on") : t("admin.pick.off")} />;
+    case "loot-slots": {
+      const [a, b] = value.split("-").map((x) => (x.trim() === "" ? null : Number(x)));
+      const lo = a ?? c.loot.min, hi = b ?? c.loot.max;
+      return (
+        <span className="ka-inline">
+          <Stepper label={t("admin.creatures.lootMin")} value={lo} integer min={0} max={255} onCommit={(v) => onChange(`${v ?? 0}-${Math.max(v ?? 0, hi)}`)} />
+          <span>–</span>
+          <Stepper label={t("admin.creatures.lootMax")} value={hi} integer min={0} max={255} onCommit={(v) => onChange(`${Math.min(lo, v ?? 0)}-${v ?? 0}`)} />
+        </span>
+      );
+    }
+    case "feature-on": case "feature-off": {
+      const known = [...new Set([...words(c.features.template), ...words(c.features.enabled), ...words(c.features.disabled)])];
+      return known.length ? <FlagChips aria-label={label} value={words(value)} onChange={(v) => onChange(v.join(", "))} options={known} /> : <TextInput aria-label={label} value={value} placeholder="Patrol, Roaming" onChange={(e) => onChange(e.target.value)} style={{ width: 160 }} />;
+    }
+    case "arsenal":
+      return (
+        <GameDataEntryPicker aria-label={label} only="arsenals" label={(k) => k} value={arsenal ? { kind: "arsenals", name: arsenal } : null}
+          onChange={(ref, hit) => { setArsenal(ref?.name ?? null); onChange(hit?.guid ?? (ref && GUID.test(ref.name) ? ref.name : "")); }} />
+      );
+    default:
+      // a susceptibility: 1 is normal, 0 immune, 2 double (CreatureRef.Resistance); a first press starts at normal
+      if (field.startsWith("resist:")) return <Stepper label={label} value={num} min={0} max={100} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={set} />;
+      return <TextInput aria-label={label} value={value} mono placeholder={t("admin.creatures.valuePlaceholder")} onChange={(e) => onChange(e.target.value)} style={{ width: 300 }} />;
+  }
+}
+
+/** Who a command aims at: a player in the world, or any entity id typed as it is. */
+function TargetPicker({ players, value, onChange }: { players: AdminPlayer[]; value: number | null; onChange: (e: number | null) => void }) {
+  const t = useT();
+  const options = useMemo<PickOption[]>(() => players.map((p) => ({ id: String(p.entity), name: playerName(p), sub: `#${p.entity}` })), [players]);
+  return (
+    <EntityPicker aria-label={t("admin.creatures.targetEntity")} placeholder={t("admin.creatures.targetPick")} rawPlaceholder={t("admin.creatures.targetPlaceholder")} value={value === null ? "" : String(value)} options={options}
+      normalizeRaw={(s) => (/^#?\d+$/.test(s.trim()) ? s.trim().replace(/^#/, "") : null)} onChange={(v) => onChange(v && Number(v) >= 1 ? Number(v) : null)} />
   );
 }
 
@@ -216,11 +294,11 @@ function CatalogCard({ players, onSpawned }: { players: AdminPlayer[]; onSpawned
       <div className="k-stack">
         <div className="ka-inline">
           <TextInput aria-label={t("admin.gameData.search")} placeholder={t("admin.creatures.searchNames")} value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 220 }} />
-          <Select aria-label={t("admin.items.colKind")} value={kind} onChange={setKind} options={kinds()} />
+          <Segmented aria-label={t("admin.items.colKind")} value={kind} onChange={setKind} options={kinds()} />
           {hasSpawn ? (
             <>
               <span className="k-hint">{t("admin.spawn.title")}</span>
-              <NumberInput aria-label={t("admin.creatures.count")} value={count} integer min={1} max={50} onCommit={setCount} style={{ width: 70 }} />
+              <Stepper label={t("admin.creatures.count")} value={count} integer min={1} max={50} onCommit={(v) => setCount(v ?? 1)} />
               {where.ui}
             </>
           ) : null}

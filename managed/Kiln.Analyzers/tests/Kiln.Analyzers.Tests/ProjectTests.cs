@@ -149,6 +149,34 @@ public sealed class ServicesTests
     }
 
     [Fact]
+    public async Task Server_ui_types_are_covered_by_Stations()
+    {
+        // Kiln.ServerUi lives in Kiln.Blocks' assembly; a mod that lists Stations (not Blocks) and offers a server window
+        // got a false KILN108 on every ServerUi type (Kilnwarden's ServerUiBinding needed a pragma, 0.2.0-dev.31.33).
+        const string ui = """
+            public sealed class M : Mod
+            {
+                public override void OnLoad()
+                {
+                    _ = ServerUi.Available;
+                    ServerWindow? w = null; ServerPage? p = null; ServerRow? r = null; ServerUiViewer? v = null;
+                    ServerUiReply? rep = null; ServerUiSubmit? sub = null; ServerUiSecret? sec = null;
+                    ServerTextStyle ts = default; ServerCheckState cs = default; ServerFieldKind fk = default;
+                    ServerCheck? c = null; ServerChoice? ch = null; ServerTextRow? tr = null; ServerChecklistRow? cl = null;
+                    ServerFieldRow? fr = null; ServerChoiceRow? chr = null; ServerToggleRow? tg = null; ServerButtonRow? b = null;
+                    ServerLinkRow? l = null; ServerTableRow? t = null;
+                    _ = Stations.Available;
+                }
+            }
+            """;
+        Ids(await Run(A, ui, Props(("KilnServicesList", "Stations"))));
+        Ids(await Run(A, ui, Props(("KilnServicesList", "Blocks"))));
+        var d = await Run(A, ui, Props(("KilnServicesList", "Items")));
+        Ids(d, "KILN108");
+        Assert.Contains("Stations", d[0].GetMessage());
+    }
+
+    [Fact]
     public async Task No_property_no_diagnostics()
     {
         Ids(await Run(A, "public sealed class M : Mod { public override void OnLoad() => Players.Joined += p => { }; }"));

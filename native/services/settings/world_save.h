@@ -11,6 +11,15 @@
 // when the world starts) on the game's main thread, where the game itself calls it. Without the function (a later build)
 // kiln.settings writes the same three fields itself.
 //
+// The running world: the save system also holds a copy of the slot's info and settings for the world it loaded (filled
+// only by the world's load), and the world's own saves (the autosave, a player leaving, the shutdown save) write the slot's
+// info and settings from that copy, not from the record; leaving the world then reads every slot back from disk. So the
+// values are also put into that copy (settings, preset Custom); 31.31 did not, and every world save undid Save(). The
+// save thread reads the copy while it saves the world (its flag +0xB7290 is 1), and the world's saves are committed on the
+// server world's thread (on a hosted client the GameServer thread: the server's save 0xE67410 -> 0xDE3300 sets the flag),
+// not on the main thread. So the copy is written on the server world's thread, while the flag is 0: no world save can be
+// committed between that check and the write. The record stays on the main thread, where the game's own store runs.
+//
 // Pure (no Windows, no game code): memory goes through Memory, the game's function through StoreFn, so the host tests
 // (tests/world_save_test.sh) run it over a fake Save2.
 #pragma once
@@ -42,6 +51,11 @@ struct Layout {
     int64_t slot_loaded_min = -1;     // record states of a loaded slot: loaded_min .. loaded_max
     int64_t slot_loaded_max = -1;
     int64_t preset_custom = -1;       // the preset with which the world starts with the record's own values
+    // the save system's copy of the world it loaded, which the world's own saves write to its slot
+    int64_t s2_loaded_slot = -1;      // Save2: u16 the loaded world's slot id
+    int64_t s2_loaded_preset = -1;    // Save2: u8 its preset (its saves write the settings only with Custom)
+    int64_t s2_loaded_settings = -1;  // Save2: its GameSettings (settings_size bytes)
+    int64_t s2_world_job = -1;        // Save2: u32 1 while the save thread loads or saves that world
 
     bool complete() const;
 };
@@ -100,9 +114,17 @@ bool read_settings(const Layout& L, const Memory& m, uintptr_t record, std::vect
 
 // On the game's main thread: checks that `expect` is still the current world and loaded, stores `image` with the
 // Custom preset through the game's store (fn != 0) or by writing the record's settings, preset and state itself, and
-// reads them back. `direct` says which way it went. false + msg (nothing stored, or the write did not stick).
+// reads them back. `direct` says which way it went. false + msg (nothing stored, or the write did not stick). The record
+// only: the running world's copy is store_running's, on another thread.
 bool store(const Layout& L, const Memory& m, uintptr_t fn, StoreFn call, const Target& expect,
            const std::vector<uint8_t>& image, bool& direct, std::string& msg);
+
+// On the server world's thread (the thread that commits the world's own saves), after store(): when the save system runs
+// this world (its loaded slot is `expect`'s and it is still the current world), writes `image` and the Custom preset into
+// the running world's copy and reads them back; true without writing when it runs no copy of this world. false + msg;
+// `retry`: nothing written because the save thread is loading or saving the world right now (call again on a later step).
+bool store_running(const Layout& L, const Memory& m, const Target& expect, const std::vector<uint8_t>& image,
+                   bool& retry, std::string& msg);
 
 // Save()'s result text.
 std::string message(const Target& t, size_t saved, size_t changed, const std::vector<std::string>& refused,

@@ -17,17 +17,17 @@ default export also works on its own route (`withAdmin` adds a provider from `us
 
 | Route | Page | Ops (Kiln.Admin) |
 |---|---|---|
-| `players` | who is in the world (live) as a table and the selected player's form: SteamIDs, rights, health; teleport (player, waypoint, grave, coords), give item (ItemPicker on `item_search`; gear with level/rarity), heal, god, kill (typed confirmation), inventory, tell; everyone seen | players (state), teleport, teleport_to_player, give_item, item_search, heal, god, kill, inventory, tell, permissions_get |
+| `players` | who is in the world (live) as a table and the selected player's form: SteamIDs, rights, health; teleport (player, waypoint, grave, coords), give item (the item picker on `item_search`: icon, category, rarity; gear with level/rarity), heal, god, kill (typed confirmation), inventory, tell; everyone seen | players (state), teleport, teleport_to_player, give_item, item_search, heal, god, kill, inventory, tell, permissions_get |
 | `map` | Leaflet map: tiles + WebGL relief, markers, place names, find & filter, search, players gliding with the pushes, follow, waypoints, graves, zones drawn and editable, enemies near players, routes, context menus (teleport, waypoint, protect an area) | zones_list, zones_add, zones_remove, teleport, teleport_to_player, enemies |
-| `zones` | protection zones: list, add/edit (centre from a player, the map or numbers; refused actions; owners; admins), remove, the build's hooks | zones_list, zones_add, zones_remove, gameplay_status |
-| `items` | the server's item list; the selected item's form: give to a player, drop into the world | item_search, give_item, spawn_item |
-| `spawn` | creature picker (local catalog + types the server saw + GUID), 1..20 next to a player or at coords, spread, labels, remove spawned | spawn, enemies, despawn_spawned |
+| `zones` | protection zones: list, add/edit (centre from a player, picked on the map or as numbers; a radius slider; refused actions; owners from the player picker; admins), remove, the build's hooks | zones_list, zones_add, zones_remove, gameplay_status |
+| `items` | the server's item list with icon, category and rarity; the selected item's form: give to a player (quantity and level steppers, rarity choice), drop into the world | item_search, give_item, spawn_item |
+| `spawn` | the creature picker (the server's catalog + a local catalog + types the server saw; a GUID as the raw id), 1..20 next to a player or at coords, spread, labels, remove spawned | spawn, enemies, despawn_spawned, creature_catalog |
 | `world` | time of day (presets, slider, HH:MM, game-clock reset), weather reset, broadcast, live world settings (the game's ranges), make permanent | time_get, time_set, weather_reset, broadcast, settings_get, settings_set, settings_save |
 | `combat` | players' health, heal/god/kill; any entity by id (health, damage, kill); creatures near a player or coords; deaths with the killer | health, heal, god, kill, damage, enemies, state.combatDeaths |
-| `creatures` | Kiln.Creatures: catalog search with spawn (at a player or coords, 1-50), creatures nearby, inspect (state, level, values, home, loot) with set/reset and commands (stay, heal, moveto, attack, guard, stopguard); changes are Kiln.Admin's layers  | creature_status, creature_catalog, creature_near, creature_inspect, creature_set, creature_reset, creature_spawn, creature_command |
-| `gamedata` | kiln.gamedata: search a section (templates, arsenals, sequences, buffs, perks, skills, items), an entry's fields (templates) or JSON, set a path to a pack value, reset it; changes are Kiln.Admin's layers  | gamedata_status, gamedata_search, gamedata_get, gamedata_set, gamedata_reset, template_fields |
-| `permissions` | groups (admin, inherits, rules), server user groups → Kiln groups, players' groups and rules by SteamID, check (explained), nodes | permissions_* |
-| `content` | status, look up (search, entry, fields: enum/flags/bool/number/text), set/reset, single-field fallback, data packs + conflicts + re-apply, mods' new definitions, sync status | content_* , sync_status |
+| `creatures` | Kiln.Creatures: catalog search with spawn (at a player or coords, 1-50), creatures nearby, inspect (state, level, values, home, loot) with set/reset through a typed control per field and commands (stay, heal, moveto, attack, guard, stopguard; the target from a player picker); changes are Kiln.Admin's layers  | creature_status, creature_catalog, creature_near, creature_inspect, creature_set, creature_reset, creature_spawn, creature_command |
+| `gamedata` | kiln.gamedata: the entry picker over every section (templates, arsenals, sequences, buffs, perks, skills, items) or one section's list, an entry's values as typed rows (the game's value, reset per field, reset the entry); advanced: set a path to a pack value by hand, the raw JSON; changes are Kiln.Admin's layers  | gamedata_status, gamedata_search, gamedata_get, gamedata_set, gamedata_reset, template_fields |
+| `permissions` | groups (admin, inherits, rules from the node picker), server user groups → Kiln groups, players' groups and rules (the player picker; a SteamID64 as the raw id), check (explained), nodes | permissions_* |
+| `content` | status, look up (the entry picker over items, recipes, loot and drop tables; fields edited in place with typed controls, the game's value and a reset per field; a recipe's ingredients as rows), single-field fallback, data packs + conflicts + re-apply, mods' new definitions (the raw JSON as an advanced view), sync status | content_* , sync_status |
 | `configs` (merged: `/servers/:id/configs`) | config list, SchemaForm on the live schema (Kiln validates every change), pending-restart values, re-read | config_list, config_get, config_set, config_reload |
 | `mods` (merged: `/servers/:id/mods`) | one table with the files: state, tick cost, faults, errors, deps; run tests, reload, unload (confirm), load; on/off for the next start (`server_mods` / `server_mod_enable`) | mods, mod_test, mod_reload, mod_unload, mod_load |
 | `console` (merged: the server's Overview) | command line with completion (Tab), history (Up, Down), run as a player, the command list with usage | command_run, command_complete, commands_describe |
@@ -143,6 +143,63 @@ web harness) at 1280×800.
   when the committed file is not what `synthesize` writes (its timestamp aside).
 - Screenshots: `node tools/launcher/admin-shots.mjs [--server lab] [--prefix mock-]` → `.out/launcher/admin-shots/`.
 
+## Pickers instead of text boxes (0.2.0-dev.31.34)
+A box that takes a value from a known set, or a value with a shape, is a visual control (owner 2026-11-29; the first
+report was AlphaNovaLight's, who found "Variant id or template name" on Kilnwarden's Raids > New group). One shared set,
+`launcher/src/admin/pick/`, used by every page:
+
+| Piece | What it is | Data |
+|---|---|---|
+| `EntityPicker` (`EntityPicker.tsx`, rules in `logic.ts`) | the base: a text box that owns a list, as the ARIA combobox pattern has it (combobox, listbox, groups, options, `aria-activedescendant`). It shows the stored id's name with the id in small text under it; typing narrows the list (every word in the name, the id or the small text; keywords such as a GUID from three letters on), the arrows move, Enter picks, Esc closes the list | options from the caller: everything (narrowed here), or a server search's answer (`ranked`) |
+| `CreaturePicker` | display name, template name, the kind as groups, level, boss, "added by a mod"; stored by template name or variant id (`creature_spawn`, spawners, groups) or by GUID (`spawn`) | `creature_catalog` (one query per page), plus rows a page brings |
+| `ItemPicker`, `ItemNamePicker` | icon, name, category, level range, rarity (its colour and the word), debug name and number; stored by number (`give_item`, `spawn_item`) or by debug name (`item_edits_set`) | `item_search` (`category`, `rarity`, `maxStack`, `levelMin`, `levelMax`, `blueprint` since 0.2.0-dev.31.34; an older Kiln.Admin's hits list as before) |
+| `ContentEntryPicker`, `GameDataEntryPicker` (`EntryPicker.tsx`) | an entry found by name, in groups by kind or section; every kind at once, or one | `content_search`, `gamedata_search` |
+| `SteamIdPicker` (`PlayerPicker.tsx`) | a player by SteamID64: in the world first, then seen before or named in the permissions file | the state push, the admin pages' history, `permissions_get` |
+| `NodePicker` | the registered permission nodes with what they do and their default level, each mod's `mod.*`, `*` | `permissions_get`'s `nodes` |
+| `Stepper`, `Choice`, `FlagChips`, `Swatches` (`controls.tsx`) | a number between minus and plus with its unit and range (empty = "the game's value" where that exists); one of a few as a segmented control (the select above five options); several of a few as chips; a colour as swatches | - |
+| `LiveInput` (`fields.tsx`, `Settle` in `logic.ts`) | a `TypedInput` applied to the server as it is changed (Content, Game data: no Set button): the control shows a change at once and sends it 450 ms after the last one, or when the focus leaves it or the entry closes; one call per field at a time, only the newest change after it; the page's success toast has Undo (the game's value where the field had it, else its value before). A session without the set op (`content_set`, `gamedata_set`) shows the values as text | the page's set op |
+| `TypedInput`, `ListRows`, `contentSpec`, `gameDataSpec`, `entryLeaves` (`fields.tsx`) | the control a field's schema gives: a switch, a choice, chips, a slider for a byte-sized range, a stepper with the type's range (seconds for `keen::Time`), rows for a list of plain values, raw JSON for what has no shape | `content_entry`'s fields, `template_fields`, `gamedata_get` (for the whole entry the node `{path, type, value, address}`: its `value`'s leaves are the rows), `item_edit_fields` |
+| `CoordInputs` (`../common.tsx`), `MapPickHost` (`MapPick.tsx`, `spot.ts`) | a position: "Pick on the map" opens the admin map in a dialog whose menus start with "Use this spot"; the three number boxes stay. A clicked spot takes the ground's height from the map's height data; without it (no map art) x and z are filled in and the form asks for y, never a made-up height | the Map page's own view |
+
+Rules every picker keeps:
+- **Free text only for free text** (names, messages, filters of a list on the page). Everything else has a list or a
+  control.
+- **A raw id is always possible** ("advanced"): the `#` button turns a picker into a plain id box and back; a row "Use
+  ... as typed" and leaving the box with a pasted id in it (a GUID, a number, a debug name, a Kiln id) keep the text as
+  the id; an id the list does not have is shown as it is, with "not in this server's list".
+- **No list, no picker.** Where the session does not list the op (an older Kiln.Admin, a role whose session has no
+  `creature_catalog` or `item_search`) the picker is the plain text box it replaced, with a hint that says why.
+- **Looks:** the design system's input, select, segmented control and buttons, the suggestion list's `.ka-suggest`, and
+  `.ka-picker` (the root; `.ka-pick` is the master lists'), `.ka-pick-*`, `.ka-stepper`, `.ka-flagchip`, `.ka-swatch` in `admin.css`, on the `--k-*` tokens only, so a host's
+  theme layer styles them.
+
+**Icons.** Items have icons, creatures have none. The game ships one UI texture per item (`<debug name>_icon`), and the
+launcher's own game art already has them, made from the user's installed game (`<data>/editor-assets/icons`,
+[gameart.md](gameart.md)); the host says where they are (`AdminHost.itemIconsRoot()`: the launcher gives its
+`kiln-asset` folder `editor/`, a mod's item comes through the art's `modded/items.json`). `pick/icons.tsx` is the one
+source: `ItemIcon` by debug name, the neutral tile where there is none (a host without game art, an item without art,
+art not made yet; after three misses with no hit the folder is left alone until the page is loaded again). Nothing is
+bundled, committed or fetched from elsewhere. No picture per creature is known in the game's UI textures: the
+`*_icon` textures are items (a boss's trophy is an item too), and the map's are marker icons; the other small UI
+textures of an extraction were not checked name by name (`ls <data>/editor-assets/ui` on a launcher with game art
+settles it). The pictures of creatures Kiln can make are kiln-eml's rendered portraits
+([../emf-portraits.md](../emf-portraits.md)), a GPL component that draws from the client's render models, which a
+dedicated server's archives do not have. A creature thumbnail in the picker therefore needs a Kiln lane of its own
+(below), and is left out.
+
+What a creature thumbnail would take: (1) a launcher task beside "Prepare game art" that asks kiln-eml's portrait
+renderer for one still per creature template of the installed client (a few hundred templates, against the
+renderer's limit of 32 pictures a start, so batches and a cache keyed by game build), written to
+`<data>/admin-assets/creatures/<template guid>.webp`; (2) `AdminHost.creatureIconsRoot()` beside `itemIconsRoot()`; (3) for Kilnwarden on a rented
+server, which has no client: a way for the owner's launcher to hand the pictures over (an upload the panel stores), or
+no pictures there. No mod API is needed for any of it; the renderer's GPL boundary and its budget are the work.
+
+Checks: `unit/admin-pick-logic.test.ts` (search, groups, keys, raw ids, steppers), `admin-entity-picker.test.tsx` (the
+combobox as drawn, the raw-id box, the fallback), `admin-creature-picker.test.tsx`, `admin-item-picker.test.tsx`,
+`admin-entry-picker.test.tsx`, `admin-player-picker.test.tsx`, `admin-pick-controls.test.tsx`,
+`admin-pick-fields.test.tsx`, `admin-spot-pick.test.tsx`; `tests/admin-pickers.spec.ts` runs them in a real page (the
+harness as Kilnwarden for Raids > New group, the launcher's mock for the rest).
+
 ## The @kiln/admin-ui package
 The admin pages are also a workspace package for web pages: Kilnwarden (the web panel mod, mod id `kilnwarden`,
 formerly Kiln Web Admin; its DESIGN.md section 4) serves them from inside the server, so both panels get every page.
@@ -151,7 +208,7 @@ Nothing is published.
 | | |
 |---|---|
 | Sources | `launcher/src/admin/**` and what its entry reaches: `src/api/{admin,adminWs,shared}.ts`, the design system's Tauri-free modules (`src/ui/*` without TaskProgress, DropZone, dialogFolder), `src/i18n`, `src/theme` |
-| Entry | `src/admin/web.ts`: the pages (`AdminRoutes`, `ADMIN_PAGES`, each page), the hub and hooks, `configureAdmin`, `createWebSocketTransport`, `kapOps`/`useKap`, the KAP and op types, `ConfirmHost`, `Toaster`, the languages |
+| Entry | `src/admin/web.ts`: the pages (`AdminRoutes`, `ADMIN_PAGES`, each page), the hub and hooks, `configureAdmin`, `createWebSocketTransport`, `kapOps`/`useKap`, the KAP and op types, `ConfirmHost`, `MapPickHost` (the map dialog behind "Pick on the map": `AdminRoutes` mounts it; a host that mounts pages one by one mounts it beside them), `Toaster`, the languages |
 | Package | `launcher/packages/admin-ui/package.json` (`@kiln/admin-ui`, a Bun workspace of `launcher/`; `launcher/bunfig.toml` keeps the install hoisted): `exports` `.` = `dist/admin-ui.js` + `dist/types/admin/web.d.ts`, `./style.css` = `dist/admin-ui.css` |
 | Build | `bun run build:admin-ui` in `launcher/` (`vite.admin-ui.config.ts`, `tsconfig.admin-ui.json`, `scripts/admin-ui-dist.ts`): an ES module with React, React Router, TanStack Query (peer dependencies), zustand, leaflet, lucide-react and react-virtual as imports; the stylesheet with the theme, fonts and leaflet's CSS. The last step fails when the bundle (every chunk, and every module its source maps name) or its declarations reach Tauri, the command layer, the launcher's own pages, components or shell, the mock, or a package the package.json does not declare |
 | Not in it | the launcher's own server pages that use the admin hooks (Overview, the console `pages/servers/ServerConsole.tsx`, Mods `pages/servers/ServerModsPage.tsx`; Configs is in it as `AdminConfigsPage`), the browser mock (`src/admin/mock`, launcher dev only) |
@@ -177,7 +234,8 @@ map art…" / "Map art needs the Enshrouded client" (the banner's box has the cl
 the title; with neither, the launcher's line) the Markers tab's "No map data yet: the launcher prepares it…";
 undefined: the launcher's words; `tests/admin-map-noart.spec.ts`), `crashReportsFromDisk(serverId)` (the launcher reads a stopped server's crash
 reports), `restartManagedServer(serverId)` (the launcher restarts a server it manages: its Tauri command
-`server_restart`), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
+`server_restart`), `itemIconsRoot()` (since 0.2.0-dev.31.34: where the game's item icons are, laid out as the launcher's
+game art has them; without it the pickers draw a neutral tile, see "Pickers instead of text boxes"), `useSelfSteamId()` (a hook, since 0.2.0-dev.31.32: the SteamID64 of the signed-in user's own player,
 so the map's menus offer "Teleport me here" first; Kilnwarden 0.1.8 gives the account's linked Steam sign-in; the
 launcher gives none, and every player is listed alike). Without them the pages leave those parts out: no folder crash list, no "Restart now" for a staged
 restore. Kiln.Admin's op `server_restart` is something else, a KAP request (`kapOps(call).serverRestart`), and the

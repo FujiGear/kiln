@@ -8,7 +8,9 @@ import { t as tr, useT } from "../../i18n";
 import { NeedsOp, playerName, steamIdError, usePlayers, withAdmin } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
-import { Badge, Banner, Button, Card, EmptyState, Field, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
+import { Choice, Swatches } from "../pick/controls";
+import { SteamIdPicker } from "../pick/PlayerPicker";
+import { Badge, Banner, Button, Card, EmptyState, Field, Page, PageHeader, Table, TextInput, Toggle, confirm, toastError, toastOk } from "../ui";
 import { LIMITS, PVP_MODES, nameOf, teamProblem, type PvpMode, type PvpState, type Problem, type Team, type TeamInput } from "../api/protect-admin";
 
 function problemText(p: Problem): string | null {
@@ -91,7 +93,6 @@ function TeamForm({ team, teams, onDone }: { team: Team | null; teams: Team[]; o
   const [f, setF] = useState<TeamInput>(() => team
     ? { id: team.id, name: team.name, color: team.color, friendlyFire: team.friendlyFire, members: [...team.members], leaders: [...team.leaders] }
     : { name: "", color: "#3e63dd", friendlyFire: false, members: [], leaders: [] });
-  const [add, setAdd] = useState("");
   const names = new Map<string, string>();
   for (const p of players) if (p.steamId) names.set(p.steamId, playerName(p));
   const save = useAdminCall<Team[]>("teams_set", { invalidates: ["teams_list", "pvp_get", "bases_list", "objects_list"], onSuccess: () => { toastOk(t("admin.teams.saved", { name: f.name.trim() })); onDone(); }, onError: (e) => toastError(e) });
@@ -104,7 +105,6 @@ function TeamForm({ team, teams, onDone }: { team: Team | null; teams: Team[]; o
     if (err) return toastError({ message: err });
     if (otherTeam(sid)) return toastError({ message: t("admin.teams.inOther", { name: nameOf(sid, teams, names), team: otherTeam(sid)!.name }) });
     if (!members.includes(sid)) up({ members: [...members, sid] });
-    setAdd("");
   };
   const submit = () => {
     const input = { ...f, name: f.name.trim() };
@@ -112,13 +112,12 @@ function TeamForm({ team, teams, onDone }: { team: Team | null; teams: Team[]; o
     if (p) return toastError({ message: problemText(p) });
     save.mutate(input as unknown as Record<string, never>);
   };
-  const free = players.filter((p) => p.steamId && !members.includes(p.steamId) && !otherTeam(p.steamId));
   return (
     <Card title={team ? t("admin.teams.editTitle", { name: team.name }) : t("admin.teams.newTitle")} sub={t("admin.teams.formSub")}>
       <div className="k-stack">
         <Field label={t("admin.teams.name")}><TextInput value={f.name} maxLength={LIMITS.nameMax} onChange={(e) => up({ name: e.target.value })} /></Field>
         <div className="ka-inline">
-          <Field label={t("admin.teams.color")}><input type="color" aria-label={t("admin.teams.color")} value={f.color} onChange={(e) => up({ color: e.target.value })} /></Field>
+          <Field label={t("admin.teams.color")}><Swatches aria-label={t("admin.teams.color")} value={f.color ?? "#3e63dd"} onChange={(color) => up({ color })} /></Field>
           <Toggle label={t("admin.teams.friendlyFire")} checked={!!f.friendlyFire} onChange={(friendlyFire) => up({ friendlyFire })} />
         </div>
         <Field label={t("admin.teams.members")} hint={t("admin.teams.membersHint")}>
@@ -132,11 +131,8 @@ function TeamForm({ team, teams, onDone }: { team: Team | null; teams: Team[]; o
             )) : <span className="k-hint">{t("admin.teams.nobody")}</span>}
           </div>
         </Field>
-        <div className="ka-inline" style={{ flexWrap: "nowrap" }}>
-          {free.length ? <Select aria-label={t("admin.teams.addOnline")} value="" onChange={(v) => v && addMember(v)} options={[{ value: "", label: t("admin.teams.addOnline") }, ...free.map((p) => ({ value: p.steamId!, label: playerName(p) }))]} /> : null}
-          <TextInput aria-label={t("admin.teams.addById")} placeholder="SteamID64" maxLength={17} value={add} onChange={(e) => setAdd(e.target.value)} mono />
-          <Button size="s" disabled={members.length >= LIMITS.members} onClick={() => addMember(add.trim())}>{t("common.add")}</Button>
-        </div>
+        <SteamIdPicker aria-label={t("admin.teams.addById")} placeholder={t("admin.pick.player.add")} value="" exclude={members} disabled={members.length >= LIMITS.members}
+          onChange={(sid) => { if (sid) addMember(sid); }} />
         <div className="ka-inline">
           <Button loading={save.isPending} onClick={submit}>{t("common.save")}</Button>
           <Button variant="ghost" onClick={onDone}>{t("common.cancel")}</Button>
@@ -156,8 +152,9 @@ function PvpCard({ state }: { state: PvpState | undefined }) {
       <div className="k-stack">
         {!state.available ? <Banner tone="warn" title={t("admin.teams.pvpUnavailable")}>{state.reason ?? ""}</Banner> : state.reason ? <Banner tone="warn" title={t("admin.teams.pvpProblem")}>{state.reason}</Banner> : null}
         <Field label={t("admin.teams.mode.label")} hint={t(`admin.teams.modeHint.${state.mode}`)}>
-          <Select aria-label={t("admin.teams.mode.label")} value={state.mode} disabled={!canSet} onChange={async (v) => {
+          <Choice aria-label={t("admin.teams.mode.label")} value={state.mode} disabled={!canSet} onChange={async (v) => {
             const mode = v as PvpMode;
+            if (mode === state.mode) return;
             if (mode !== "off" && !(await confirm({ title: t("admin.teams.pvpOnTitle", { mode: modeLabel(mode) }), body: <p>{t("admin.teams.pvpOnBody")}</p>, ok: t("admin.teams.turnOn") }))) return;
             set.mutate({ mode });
           }} options={PVP_MODES.map((m) => ({ value: m, label: modeLabel(m) }))} />

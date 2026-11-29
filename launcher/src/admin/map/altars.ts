@@ -52,7 +52,7 @@ export interface AltarShape {
   guarded?: boolean;
 }
 
-/** The part of B4's bases_list the overlay reads. */
+/** The part of bases_list the overlay reads. */
 export interface OverlayBase {
   present: boolean;
   altars: { entity: number | null }[];
@@ -63,7 +63,7 @@ export interface OverlayTeam { id: string; name: string; color: string }
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 
-/** The altars with their base's owner team and protection (Kilnwarden only: bases_list and teams_list are lane B4's ops):
+/** The altars with their base's owner team and protection (Kilnwarden only: bases_list and teams_list are its protection ops):
  *  the box takes the team's colour, the tooltip says "Team: name" and "Protected". Altars without a base record stay as they are. */
 export function baseOverlay(shapes: AltarShape[], bases: readonly OverlayBase[] | null | undefined, teams: readonly OverlayTeam[] | null | undefined): AltarShape[] {
   if (!bases?.length) return shapes;

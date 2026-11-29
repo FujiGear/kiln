@@ -1333,8 +1333,7 @@ def synthetic_content(items):
         if n < 3:
             entries["recipes"].append({"kind": "recipes", "id": f"0x{_sid(rname):08x}", "name": rname, "guid": _guid(rname), "modified": False,
                 "fields": [_field("craftingDuration", "Time", "time", "4s"), _field("station", "CraftingStation", "int", "Workbench", enum="enum",
-                           options=["Hand", "Workbench", "Forge", "Alchemy"]), _field("unlocked", "bool", "bool", "false"),
-                           _field("outputs[0].count", "uint16", "int", "1"), _field("inputs[0].count", "uint16", "int", "6"), _field("inputs[1].count", "uint16", "int", "2")],
+                           options=["Hand", "Workbench", "Forge", "Alchemy"]), _field("unlocked", "bool", "bool", "false")],
                 "inputs": [{"item": logs["debug"], "name": logs["debug"], "count": 6, "category": 0}, {"item": ingot["debug"], "name": ingot["debug"], "count": 2, "category": 0}],
                 "outputs": [{"item": it["debug"], "name": it["debug"], "count": 1, "category": 0}]})
     for t in range(1, 6):
@@ -1352,9 +1351,11 @@ def synthetic_content(items):
             stacks = [{"index": 0, "item": logs["debug"], "name": logs["debug"], "countMin": 1, "countMax": 3, "chance": 0.75, "weight": 1.0, "group": 0},
                       {"index": 1, "item": ingot["debug"], "name": ingot["debug"], "countMin": 1, "countMax": 1, "chance": 0.2, "weight": 0.5, "group": 0}]
             entries["drops"].append({"kind": "drops", "id": f"0x{_sid(dname):08x}", "name": dname, "guid": _guid(dname), "modified": False,
-                "fields": [_field("stacks[0].chance", "float32", "float", "0.75"), _field("stacks[0].countMin", "uint16", "int", "1"),
-                           _field("stacks[0].countMax", "uint16", "int", "3"), _field("stacks[1].chance", "float32", "float", "0.2")], "stacks": stacks})
+                "fields": [_field(f"[{i}].{path}", typ, kind, str(stack[key])) for i, stack in enumerate(stacks) for path, key, typ, kind in
+                           [("countMin", "countMin", "uint32", "int"), ("countMax", "countMax", "uint32", "int"),
+                            ("spawnProbability", "chance", "float32", "float"), ("weight", "weight", "float32", "float")]], "stacks": stacks})
     fields = {k: [{x: f[x] for x in ("path", "type", "valueType", "writable", "enumKind", "options") if x in f} for f in v[0]["fields"]] for k, v in entries.items()}
+    fields["drops"] = [{**f, "path": f["path"][4:]} for f in fields["drops"] if f["path"].startswith("[0].")]
     return {"names": names, "entries": entries}, fields
 
 

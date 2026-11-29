@@ -120,6 +120,16 @@ export interface ItemHit {
   /** The game's debug name (a current Kiln.Admin sends it). */
   debug?: string;
   gear: boolean;
+  // since 0.2.0-dev.31.34 (an older Kiln.Admin leaves them out):
+  /** The game's item category ("Weapons", "Materials", ...); a number as text for one Kiln has no name for. */
+  category?: string;
+  /** "Common" ... "Legendary" (a number as text for one Kiln has no name for). */
+  rarity?: string;
+  maxStack?: number;
+  /** The levels the item rolls at (gear). */
+  levelMin?: number;
+  levelMax?: number;
+  blueprint?: boolean;
 }
 
 // spawn
@@ -538,7 +548,7 @@ export interface UpdateRollbackResult {
   note: string;
 }
 
-// Kilnwarden's deck-out (0.2.0-dev.31.33, lane B6; catalog.ts KILNWARDEN_ONLY_OPS). Ops.Stats.cs and Ops.Tally.cs.
+// Kilnwarden's deck-out (0.2.0-dev.31.33; catalog.ts KILNWARDEN_ONLY_OPS). Ops.Stats.cs and Ops.Tally.cs.
 /** server_stats: every part but the versions and the player count may be null (the server could not read it). */
 export interface ServerStats {
   /** ISO 8601, UTC */

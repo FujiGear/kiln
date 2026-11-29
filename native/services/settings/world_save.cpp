@@ -42,7 +42,8 @@ bool Layout::complete() const {
     const int64_t all[] = {inst_save2,   inst_slot,     s2_world_slot, s2_world_slot_set, s2_slots,
                            s2_storage_stride, slot_count, storage_count, slot_stride,   slot_name,
                            slot_preset,  slot_settings, settings_size, slot_dirty,        slot_loaded_min,
-                           slot_loaded_max, preset_custom};
+                           slot_loaded_max, preset_custom, s2_loaded_slot, s2_loaded_preset, s2_loaded_settings,
+                           s2_world_job};
     for (int64_t v : all)
         if (v < 0) return false;
     return settings_size > 0 && slot_stride > 0 && slot_count > 0 && storage_count > 0 &&
@@ -200,6 +201,48 @@ bool store(const Layout& L, const Memory& m, uintptr_t fn, StoreFn call, const T
                false;
     msg = std::string("the world's save slot record holds them with the Custom preset and is marked for writing (") +
           (direct ? "written by Kiln: the game's own store is not known on this build" : "the game's own store") + ")";
+    return true;
+}
+
+bool store_running(const Layout& L, const Memory& m, const Target& expect, const std::vector<uint8_t>& image,
+                   bool& retry, std::string& msg) {
+    retry = false;
+    msg.clear();
+    if (!L.complete() || !m.read || !m.write)
+        return msg = "the running world's copy is not known on this build (settings.world_save); not written", false;
+    if (image.size() != static_cast<size_t>(L.settings_size))
+        return msg = "the settings image does not fit the running world's copy; not written", false;
+    uint16_t current = 0, loaded_slot = 0;
+    uint8_t current_set = 0;
+    if (!rd(m, expect.save2 + L.s2_world_slot, current) || !rd(m, expect.save2 + L.s2_world_slot_set, current_set) ||
+        !current_set || current != expect.slot)
+        return msg = "the world (" + slot_words(expect.slot) +
+                     ") is no longer the save system's current world; the running world's copy not written",
+               false;
+    // The save thread reads the copy while it saves the world, and its load resets the copy and its slot id first and
+    // fills them at the end (the flag is 1 from a job's commit until it is done): wait for it before looking at the copy.
+    // The world's saves are committed on this thread, so a save cannot start between this check and the writes below.
+    uint32_t world_job = 0;
+    if (!rd(m, expect.save2 + L.s2_world_job, world_job))
+        return msg = "the save system's world job is unreadable; the running world's copy not written", false;
+    if ((world_job & 0xFF) == 1)
+        return retry = true, msg = "the game is loading or saving the world right now; the running world's copy not written yet",
+               false;
+    if (!rd(m, expect.save2 + L.s2_loaded_slot, loaded_slot))
+        return msg = "the save system's copy of the running world is unreadable; not written", false;
+    if (loaded_slot != expect.slot)
+        return msg = "the save system runs no copy of this world (nothing else to update)", true;
+    // The copy the world's own saves write: the same block and the Custom preset (without it they write no settings).
+    const uint8_t custom = static_cast<uint8_t>(L.preset_custom);
+    if (!m.write(expect.save2 + static_cast<uintptr_t>(L.s2_loaded_settings), image.data(), image.size()) ||
+        !m.write(expect.save2 + static_cast<uintptr_t>(L.s2_loaded_preset), &custom, 1))
+        return msg = "writing the running world's copy faulted: its next save writes the old values back", false;
+    std::vector<uint8_t> copy(image.size());
+    uint8_t preset = 0xFF;
+    if (!m.read(expect.save2 + static_cast<uintptr_t>(L.s2_loaded_settings), copy.data(), copy.size()) ||
+        !rd(m, expect.save2 + L.s2_loaded_preset, preset) || copy != image || preset != custom)
+        return msg = "the running world's copy did not take them: its next save writes the old values back", false;
+    msg = "the running world's copy holds them too, so its own saves (autosave, leaving, shutdown) keep them";
     return true;
 }
 

@@ -8,8 +8,10 @@ import { useT } from "../../i18n";
 import { NeedsOp, withAdmin } from "../common";
 import { useHostOp } from "../catalog";
 import { OfflineNote } from "../ConnectionBar";
-import { Badge, Button, Card, EmptyState, Field, NumberInput, Page, PageHeader, Select, Table, TextInput, Toggle, confirm, dur, toastError, toastOk, useNow } from "../ui";
+import { Choice, Stepper } from "../pick/controls";
+import { Badge, Button, Card, EmptyState, Field, Page, PageHeader, Select, Slider, Table, TextInput, Toggle, confirm, dur, toastError, toastOk, useNow } from "../ui";
 import { LIMITS, groupProblem, raidProblem, useAdminTopic, type Group, type GroupLine, type Raid, type RaidInput, type RaidRun, type RaidsList, type RaidsTopic } from "../api/creatures-admin";
+import { useCreatureName } from "../pick/CreaturePicker";
 import { FactorInputs, WhatInput, problemText, usePlaces } from "./AdminSpawnersPage";
 
 interface ZoneRow { name: string }
@@ -169,13 +171,13 @@ function RaidForm({ raid, groups, onDone }: { raid: Raid | null; groups: Group[]
         <Toggle label={t("admin.raids.scheduled")} checked={f.everyMinutes != null} onChange={(on) => up({ everyMinutes: on ? 60 : null })} />
         {f.everyMinutes != null ? (
           <div className="ka-inline">
-            <Field label={t("admin.raids.everyMin")} hint={t("admin.raids.everyHint", { min: LIMITS.everyMinutes.min, max: LIMITS.everyMinutes.max })}>
-              <NumberInput value={f.everyMinutes} integer min={LIMITS.everyMinutes.min} max={LIMITS.everyMinutes.max} onCommit={(everyMinutes) => up({ everyMinutes })} style={{ width: 90 }} />
+            <Field label={t("admin.raids.every")} hint={t("admin.raids.everyHint", { min: LIMITS.everyMinutes.min, max: LIMITS.everyMinutes.max })}>
+              <Stepper label={t("admin.raids.every")} value={f.everyMinutes} integer min={LIMITS.everyMinutes.min} max={LIMITS.everyMinutes.max} step={15} unit={t("admin.pick.unit.minutes")} onCommit={(v) => up({ everyMinutes: v ?? 60 })} />
             </Field>
             <Toggle label={t("admin.raids.onlyOccupied")} hint={t("admin.raids.onlyOccupiedHint")} checked={f.onlyWhenOccupied} onChange={(onlyWhenOccupied) => up({ onlyWhenOccupied })} />
           </div>
         ) : null}
-        <Field label={t("admin.raids.warnS")} hint={t("admin.raids.warnHint")}><NumberInput value={f.warnSeconds} integer min={LIMITS.warnSeconds.min} max={LIMITS.warnSeconds.max} onCommit={(warnSeconds) => up({ warnSeconds })} style={{ width: 80 }} /></Field>
+        <Field label={t("admin.raids.warnS")} hint={t("admin.raids.warnHint")}><Slider aria-label={t("admin.raids.warn")} value={f.warnSeconds} integer min={LIMITS.warnSeconds.min} max={LIMITS.warnSeconds.max} step={5} onCommit={(warnSeconds) => up({ warnSeconds })} /></Field>
         <Toggle label={t("admin.spawners.enabled")} checked={f.enabled} onChange={(enabled) => up({ enabled })} />
         <div className="ka-inline">
           <Button loading={save.isPending} onClick={submit}>{t("common.save")}</Button>
@@ -191,6 +193,7 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
   const canSet = useHostOp("groups_set");
   const canRemove = useHostOp("groups_remove");
   const canLaunch = useHostOp("raid_launch");
+  const creature = useCreatureName();
   const remove = useAdminCall<Group[]>("groups_remove", { invalidates: ["groups_list"], onError: (e) => toastError(e) });
   const launch = useAdminCall<RaidRun>("raid_launch", { invalidates: ["raids_list"], onSuccess: (r) => toastOk(t("admin.raids.launched", { name: r.name, n: r.total })), onError: (e) => toastError(e) });
   const [target, setTarget] = useState<{ zone: string | null; place: string | null }>({ zone: null, place: null });
@@ -206,7 +209,7 @@ function GroupList({ groups, onEdit }: { groups: Group[]; onEdit: (g: Group | "n
           empty={<EmptyState title={t("admin.raids.noGroups")} hint={t("admin.raids.noGroupsHint")} />}
           columns={[
             { key: "n", header: t("admin.raids.name"), render: (g) => <b>{g.name}</b>, sort: (a, b) => a.name.localeCompare(b.name) },
-            { key: "l", header: t("admin.raids.lines"), render: (g) => <span className="k-hint">{g.lines.map((l) => `${l.count}× ${l.what}${l.level ? ` L${l.level}` : ""}`).join(", ")}</span> },
+            { key: "l", header: t("admin.raids.lines"), render: (g) => <span className="k-hint" title={g.lines.map((l) => `${l.count}× ${l.what}`).join(", ")}>{g.lines.map((l) => `${l.count}× ${creature(l.what)}${l.level ? ` L${l.level}` : ""}`).join(", ")}</span> },
             { key: "s", header: t("admin.spawners.count"), width: "70px", align: "right", render: (g) => g.size ?? 0 },
             ...(canLaunch || canSet || canRemove ? [{
               key: "x", header: "", width: "230px", render: (g: Group) => (
@@ -246,13 +249,13 @@ function GroupForm({ group, onDone }: { group: Group | null; onDone: () => void 
           <div key={i} className="k-stack" style={{ gap: 6, borderTop: "1px solid var(--k-line, #333)", paddingTop: 8 }}>
             <div className="ka-inline">
               <Field label={t("admin.spawners.what")}><WhatInput value={l.what} onChange={(what) => upLine(i, { what })} /></Field>
-              <Field label={t("admin.spawners.count")}><NumberInput value={l.count} integer min={LIMITS.count.min} max={LIMITS.count.max} onCommit={(count) => upLine(i, { count })} style={{ width: 70 }} /></Field>
+              <Field label={t("admin.spawners.count")}><Stepper label={t("admin.spawners.count")} value={l.count} integer min={LIMITS.count.min} max={LIMITS.count.max} onCommit={(count) => upLine(i, { count: count ?? LIMITS.count.min })} /></Field>
               <Button size="s" variant="ghost" disabled={lines.length <= 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>{t("common.remove")}</Button>
             </div>
             <FactorInputs level={l.level ?? null} health={l.health ?? null} damage={l.damage ?? null} onChange={(v) => upLine(i, v)} />
             <div className="ka-inline">
               <Field label={t("admin.raids.loot")}>
-                <Select value={lootKind(l)} onChange={(k) => upLine(i, { loot: k === "labels" ? "" : k })}
+                <Choice aria-label={t("admin.raids.loot")} value={lootKind(l)} onChange={(k) => upLine(i, { loot: k === "labels" ? "" : k })}
                   options={[{ value: "game", label: t("admin.raids.lootGame") }, { value: "none", label: t("admin.raids.lootNone") }, { value: "labels", label: t("admin.raids.lootLabels") }]} />
               </Field>
               {lootKind(l) === "labels" ? <TextInput aria-label={t("admin.raids.lootLabels")} className="k-mono" placeholder="00000000-0000-0000-0000-000000000000" value={l.loot} onChange={(e) => upLine(i, { loot: e.target.value.trim() })} style={{ width: 300 }} /> : null}

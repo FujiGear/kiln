@@ -729,7 +729,10 @@ in `KilnServices` covers them on their own: `Stations`, `Bases`, `BaseId`, `Base
 `Blocks`) gets no KILN108 for them; the rest of Kiln.Blocks still asks for `Blocks`, and a project that lists `Blocks`
 covers the stations types too ([mdk.md](mdk.md)). Before 0.2.0-dev.29.16 `BaseIdChange` was missing from that list, so
 reading `BasesChangedEvent.Changed` (`c.Old`, `c.New`) with `Stations` alone raised a false KILN108; 0.2.0-dev.29.16
-fixes it.
+fixes it. Since 0.2.0-dev.31.34 `Stations` also covers the server windows ([server-ui.md](../services/server-ui.md)),
+which live in Kiln.Blocks' assembly too: `ServerUi` and the other `ServerUi*` types, `ServerWindow`, `ServerPage`,
+`ServerRow` and the `Server*Row` records, `ServerCheck`, `ServerCheckState`, `ServerChoice`, `ServerFieldKind` and
+`ServerTextStyle`. With 0.2.0-dev.31.33 a mod that listed `Stations` alone got a false KILN108 on them.
 
 <a id="kiln120"></a>
 ## KILN120: Kiln result thrown away

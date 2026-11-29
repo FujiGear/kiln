@@ -1140,6 +1140,7 @@ static Kiln.Abilities.Register(Kiln.AbilityDefinition! definition) -> Kiln.Abili
 static Kiln.Abilities.Registered.get -> System.Collections.Generic.IReadOnlyList<Kiln.AbilityDefinition!>!
 static Kiln.Abilities.RemoveBuff(Kiln.EntityId target, System.Guid buff) -> System.Threading.Tasks.Task<Kiln.BuffRemoveResult!>!
 static Kiln.Abilities.RemoveBuff(Kiln.EntityId target, uint buffId) -> System.Threading.Tasks.Task<Kiln.BuffRemoveResult!>!
+static Kiln.Abilities.RenewBuff(Kiln.EntityId target, uint buffId, System.TimeSpan duration, Kiln.EntityId source = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 static Kiln.Abilities.ResetCooldown(Kiln.EntityId caster, string! abilityId) -> void
 static Kiln.Abilities.RunImpact(System.Guid template, Kiln.WorldPosition position, Kiln.ImpactOptions? options = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!
 static Kiln.Abilities.RunImpact(string! template, Kiln.WorldPosition position, Kiln.ImpactOptions? options = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!

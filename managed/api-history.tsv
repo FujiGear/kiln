@@ -1140,6 +1140,7 @@ managed	Kiln.Abilities	static Kiln.Abilities.Register(Kiln.AbilityDefinition! de
 managed	Kiln.Abilities	static Kiln.Abilities.Registered.get -> System.Collections.Generic.IReadOnlyList<Kiln.AbilityDefinition!>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Abilities	static Kiln.Abilities.RemoveBuff(Kiln.EntityId target, System.Guid buff) -> System.Threading.Tasks.Task<Kiln.BuffRemoveResult!>!	0.2.0-dev.27	0.2.2
 managed	Kiln.Abilities	static Kiln.Abilities.RemoveBuff(Kiln.EntityId target, uint buffId) -> System.Threading.Tasks.Task<Kiln.BuffRemoveResult!>!	0.2.0-dev.27	0.2.2
+managed	Kiln.Abilities	static Kiln.Abilities.RenewBuff(Kiln.EntityId target, uint buffId, System.TimeSpan duration, Kiln.EntityId source = default(Kiln.EntityId)) -> System.Threading.Tasks.Task<Kiln.EntityId>!	0.2.0-dev.31.34	0.2.31
 managed	Kiln.Abilities	static Kiln.Abilities.ResetCooldown(Kiln.EntityId caster, string! abilityId) -> void	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Abilities	static Kiln.Abilities.RunImpact(System.Guid template, Kiln.WorldPosition position, Kiln.ImpactOptions? options = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Abilities	static Kiln.Abilities.RunImpact(string! template, Kiln.WorldPosition position, Kiln.ImpactOptions? options = null) -> System.Threading.Tasks.Task<Kiln.EntityId>!	<=0.2.0-dev.26	<=0.2.1
@@ -6154,6 +6155,12 @@ managed	Kiln.Blocks	Kiln.NoticeDelivery.Chat = 3 -> Kiln.NoticeDelivery	0.2.0-de
 managed	Kiln.Blocks	Kiln.NoticeDelivery.None = 0 -> Kiln.NoticeDelivery	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Blocks	Kiln.NoticeDelivery.Sent = 2 -> Kiln.NoticeDelivery	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Blocks	Kiln.NoticeDelivery.Shown = 1 -> Kiln.NoticeDelivery	0.2.0-dev.31.33	0.2.30
+managed	Kiln.Blocks	Kiln.NoticePlace	0.2.0-dev.31.34	0.2.31
+managed	Kiln.Blocks	Kiln.NoticePlace.BottomLeft = 1 -> Kiln.NoticePlace	0.2.0-dev.31.34	0.2.31
+managed	Kiln.Blocks	Kiln.NoticePlace.BottomRight = 0 -> Kiln.NoticePlace	0.2.0-dev.31.34	0.2.31
+managed	Kiln.Blocks	Kiln.NoticePlace.TopCenter = 4 -> Kiln.NoticePlace	0.2.0-dev.31.34	0.2.31
+managed	Kiln.Blocks	Kiln.NoticePlace.TopLeft = 3 -> Kiln.NoticePlace	0.2.0-dev.31.34	0.2.31
+managed	Kiln.Blocks	Kiln.NoticePlace.TopRight = 2 -> Kiln.NoticePlace	0.2.0-dev.31.34	0.2.31
 managed	Kiln.Blocks	Kiln.NoticeResult	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Blocks	Kiln.NoticeResult.<Clone>$() -> Kiln.NoticeResult!	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Blocks	Kiln.NoticeResult.Delivery.get -> Kiln.NoticeDelivery	0.2.0-dev.31.33	0.2.30
@@ -10981,6 +10988,8 @@ managed	Kiln.Blocks	static Kiln.NoticeResult.operator ==(Kiln.NoticeResult? left
 managed	Kiln.Blocks	static Kiln.Notices.CanShow(Kiln.EntityId player) -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Blocks	static Kiln.Notices.Show(Kiln.EntityId player, string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Blocks	static Kiln.Notices.ShowAll(string! text, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int	0.2.0-dev.31.33	0.2.30
+managed	Kiln.Blocks	static Kiln.Notices.ShowAllAt(string! text, Kiln.NoticePlace place, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int	0.2.0-dev.31.34	0.2.31
+managed	Kiln.Blocks	static Kiln.Notices.ShowAt(Kiln.EntityId player, string! text, Kiln.NoticePlace place, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!	0.2.0-dev.31.34	0.2.31
 managed	Kiln.Blocks	static Kiln.NpcBlock.operator !=(Kiln.NpcBlock? left, Kiln.NpcBlock? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.NpcBlock.operator ==(Kiln.NpcBlock? left, Kiln.NpcBlock? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.NpcBlocksApi.Action(string! name, System.Action<Kiln.NpcView!>! run) -> void	<=0.2.0-dev.26	<=0.2.1
@@ -16675,6 +16684,7 @@ managed	Kiln.Creatures	static Kiln.VillagerFightOrder.operator !=(Kiln.VillagerF
 managed	Kiln.Creatures	static Kiln.VillagerFightOrder.operator ==(Kiln.VillagerFightOrder? left, Kiln.VillagerFightOrder? right) -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	static Kiln.VillagerRanges.operator !=(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	static Kiln.VillagerRanges.operator ==(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool	0.2.0-dev.31.33	0.2.30
+managed	Kiln.Creatures	static Kiln.Villagers.AppearedOrPresent -> System.Action<Kiln.Villager!>!	0.2.0-dev.31.34	0.2.31
 managed	Kiln.Creatures	static Kiln.Villagers.Available.get -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Creatures	static Kiln.Villagers.CanHold.get -> bool	0.2.0-dev.31.33	0.2.30
 managed	Kiln.Creatures	static Kiln.Villagers.CanSetHome.get -> bool	0.2.0-dev.31.33	0.2.30

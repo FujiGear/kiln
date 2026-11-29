@@ -247,7 +247,6 @@
       "namePlaceholder": "Hauptbasis",
       "radiusLabel": "Radius in Metern, 1 bis 2000",
       "centre": "Mitte",
-      "yHeight": "y, Höhe",
       "player": "Spieler",
       "whereStands": "Wo {name} steht",
       "noPlayerPos": "Keine Position für diesen Spieler.",
@@ -292,7 +291,6 @@
       "nobodyOnline": "niemand online",
       "searchItems": "Gegenstände des Servers durchsuchen…",
       "noItemSearch": "item_search ist nicht verfügbar",
-      "gearTag": " · Ausrüstung",
       "enterXyz": "Gib x, y und z ein.",
       "coordsRange": "Koordinaten außerhalb des Bereichs.",
       "yHeight": "y (Höhe)",
@@ -633,6 +631,101 @@
       "clearRoute": "Route löschen",
       "routeEmpty": "Klicke auf einen Marker oder die Karte und wähle „Route …“, um die Entfernung von einem Spieler oder Punkt zu messen."
     },
+    "pick": {
+      "rawToggle": "Erweitert: rohe ID einfügen",
+      "listToggle": "Zurück zur Liste",
+      "useTyped": "„{text}“ wie eingegeben verwenden (rohe ID)",
+      "loading": "Liste wird geladen…",
+      "searching": "Suche läuft…",
+      "none": "Nichts passt. Versuch ein anderes Wort oder füge die ID ein.",
+      "typeMore": "Gib mindestens {n} Buchstaben ein, um zu suchen.",
+      "more": "{n} weitere. Tippe, um die Liste einzugrenzen.",
+      "notListed": "nicht in der Liste dieses Servers",
+      "noCatalog": "Dieser Server bietet hier keine Liste (ein älteres Kiln.Admin, oder deine Rolle darf sie nicht lesen): Gib die ID ein.",
+      "results": "Treffer",
+      "stepLess": "Weniger: {label}",
+      "stepMore": "Mehr: {label}",
+      "stepClear": "Zurück zum Wert des Spiels: {label}",
+      "swatchCustom": "Andere Farbe",
+      "choose": "Wählen…",
+      "removeRow": "{value} entfernen",
+      "addRow": "Wert hinzufügen",
+      "advancedJson": "Erweitert: rohes JSON",
+      "advancedPath": "Erweitert: Pfad von Hand setzen",
+      "badJson": "Das ist kein JSON.",
+      "on": "An",
+      "off": "Aus",
+      "unit": {
+        "seconds": "s",
+        "minutes": "Min.",
+        "metres": "m",
+        "times": "×"
+      },
+      "creature": {
+        "placeholder": "Kreaturen nach Namen suchen",
+        "noCatalog": "Dieser Server listet seine Kreaturen nicht auf (ein älteres Kiln.Admin, oder deine Rolle darf den Katalog nicht lesen): Gib einen Vorlagennamen oder eine Varianten-ID ein.",
+        "level": "Stufe {level}",
+        "levels": "Stufe {min}–{max}",
+        "boss": "Boss",
+        "modded": "von einer Mod hinzugefügt",
+        "kind": {
+          "enemy": "Gegner",
+          "wildlife": "Wildtiere",
+          "animal": "Tiere",
+          "villager": "Dorfbewohner",
+          "misc": "Andere Kreaturen"
+        }
+      },
+      "spot": {
+        "button": "Auf der Karte wählen",
+        "title": "Eine Stelle auf der Karte wählen",
+        "titleFor": "Eine Stelle auf der Karte wählen: {what}",
+        "hint": "Klicke auf der Karte auf eine Stelle, einen Marker, einen Spieler, einen Wegpunkt oder einen Altar und wähle dann „Diese Stelle verwenden“.",
+        "use": "Diese Stelle verwenden",
+        "noHeight": "Die Karte kennt für diese Stelle keine Höhe: Gib y (die Höhe) selbst ein."
+      },
+      "player": {
+        "placeholder": "Spieler nach Namen suchen",
+        "raw": "SteamID64 (17 Ziffern)",
+        "online": "online",
+        "inWorld": "In der Welt",
+        "seen": "Früher gesehen",
+        "add": "Spieler hinzufügen: nach Namen suchen oder eine SteamID64 einfügen",
+        "open": "Spieler öffnen: nach Namen suchen oder eine SteamID64 einfügen"
+      },
+      "node": {
+        "placeholder": "Berechtigungsknoten suchen",
+        "raw": "Ein Knoten, z. B. claims.command.claim oder claims.*"
+      },
+      "entry": {
+        "raw": "Eintragsname oder 0x-ID",
+        "all": "Alle"
+      },
+      "item": {
+        "raw": "Gegenstandsnummer, z. B. #471823515",
+        "rawName": "Debug-Name oder eine Kiln-ID (mod:name)",
+        "stack": "stapelbar bis {n}",
+        "blueprint": "Bauplan",
+        "category": {
+          "Customization": "Anpassung",
+          "Equipment": "Rüstung",
+          "Weapons": "Waffen",
+          "Tools": "Werkzeuge",
+          "Instrument": "Instrumente",
+          "FishingRod": "Angelruten",
+          "BuildTools": "Bauwerkzeuge",
+          "Consumables": "Verbrauchsgüter",
+          "Ammunition": "Munition",
+          "Materials": "Materialien",
+          "Blueprints": "Baupläne",
+          "Currency": "Währung",
+          "Collectibles": "Sammelobjekte",
+          "AnimalFood": "Tierfutter",
+          "WeaponGem": "Waffenedelsteine",
+          "ColorPalette": "Farbstoffe"
+        }
+      }
+    },
     "crashes": {
       "title": "Absturzberichte",
       "sub": "Kiln schreibt einen, wenn eine Mod oder Kiln selbst einen Fehler hat: die Mod, die Ausnahme, die Modliste und das Protokoll drumherum.",
@@ -758,7 +851,10 @@
       "search": "Suche",
       "searchSub": "Nach Name, 0x-ID oder GUID",
       "sectionLabel": "Bereich",
-      "searchPlaceholder": "Name enthält…",
+      "pickPlaceholder": "Einträge nach Namen, 0x-ID oder GUID suchen",
+      "browseHint": "Durchsuche oben alle Bereiche, oder wähle einen Bereich, um seine Einträge aufzulisten.",
+      "resetAll": "Eintrag zurücksetzen",
+      "resetAllTip": "Alle Änderungen von Kiln.Admin an diesem Eintrag zurücknehmen",
       "entries": "Einträge",
       "nothingFound": "Nichts gefunden",
       "nothingFoundHint": "Versuche einen kürzeren Namen.",
@@ -778,9 +874,7 @@
       "fieldInfo": "{type}: {value} (Spiel: {original})",
       "fieldInfoRo": "{type}: {value} (Spiel: {original}) · schreibgeschützt",
       "filterFields": "Felder filtern",
-      "filterFieldsPlaceholder": "Felder filtern…",
-      "fields": "Felder",
-      "type": "Typ"
+      "filterFieldsPlaceholder": "Felder filtern…"
     },
     "spawn": {
       "removed": "{n} entfernt",
@@ -871,6 +965,9 @@
       "noDeathsHint": "Kiln meldet jeden Spielertod mit dem, wer oder was den tödlichen Schlag ausgeteilt hat."
     },
     "creatures": {
+      "lootMin": "Beuteplätze, mindestens",
+      "lootMax": "Beuteplätze, höchstens",
+      "targetPick": "Ein Spieler oder eine Entitäts-ID",
       "anyKind": "Jede Art",
       "title": "Kreaturen",
       "sub": "{templates} Vorlagen, {creatures} geändert, {changes} durch Mods.",
@@ -977,7 +1074,9 @@
       "lookUp": "Nachschlagen",
       "newContent": "Neue Inhalte",
       "registry": "Register",
-      "searchPlaceholder": "Nach Name oder ID suchen (Material_T1_Wood_Logs, 0x2b0cf1d5)…",
+      "pickPlaceholder": "Einträge nach Namen suchen",
+      "anyOfCategory": "beliebiger Gegenstand der Kategorie {category}",
+      "languages": "Sprachen",
       "debugHint": "Die Debug-Namen des Spiels; IDs gehen auch.",
       "lookEmpty": "Schlag etwas nach",
       "lookEmptyHint": "Suche oben, dann lies und ändere die Felder.",
@@ -1003,7 +1102,6 @@
       "needNumber": "Bitte eine Zahl",
       "needWhole": "Bitte eine ganze Zahl",
       "textMax": "Text bis 2000 Zeichen",
-      "seconds": "Sekunden",
       "setTemporary": "{entry}.{field} = {value} (vorübergehend)",
       "fieldRule": "Feld: ein Pfad wie maxStackSize oder equipment.slot",
       "singleSub": "Das Kiln.Admin dieses Servers kann noch keine Felder auflisten: ein Feld nach dem anderen",
@@ -1127,7 +1225,6 @@
       "checkTitle": "Recht prüfen",
       "checkSub": "So, wie Kiln es gerade entscheidet",
       "playerOption": "Spieler…",
-      "or": "oder",
       "nodeCheckPlaceholder": "Knoten, z. B. mymod.command.home",
       "allowedCap": "Erlaubt",
       "deniedCap": "Verweigert",

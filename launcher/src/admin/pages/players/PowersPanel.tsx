@@ -1,6 +1,6 @@
 // A player's admin powers (Kiln.Admin powers_get / powers_set, docs/kiln/launcher/admin-protocol.md "Powers"): God,
 // Stamina, Mana, No fall damage and the Heal aura, each a switch; "Heal now" (heal). Every power ends when the player
-// leaves. Kilnwarden only (owner 11-29): B6 mounts this in the Players page's session view for the Kilnwarden host.
+// leaves. Kilnwarden only (owner 11-29): its host mounts this in the Players page's session view for the Kilnwarden host.
 import { useAdminCall, useAdminQuery } from "../../../api/admin";
 import { useHostOp } from "../../catalog";
 import { useT } from "../../../i18n";

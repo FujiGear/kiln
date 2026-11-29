@@ -247,9 +247,15 @@ and writes the world's save slot then, so the world starts with them and its wor
   the record would not hold (a future field past its 144 bytes) is listed as "not saved" in the result.
 - **When it is on disk:** Kiln takes the values on the tick thread and hands them to the game's main thread, where the
   game's store puts them into the world's record on the next frame and marks it; the game's save system writes the save
-  slot at its next update (within a frame or two), not only at the world's next autosave. The kiln.log line
-  `settings: save: the world '<name>' (slot 0x0001): 38 settings: the world's save slot record holds them ...` says the
-  store took them; an `ERROR` line there says it did not (the world changed in that frame, for example).
+  slot at its next update (within a frame or two), not only at the world's next autosave. On the next server step Kiln
+  also puts them into the save system's copy of the running world, from which the world's own saves (the autosave, a
+  player leaving, the shutdown save) write the slot; while the game is saving the world, Kiln tries again at the next
+  server step (up to 600 steps, 10 s). The kiln.log line `settings: save: the world '<name>' (slot 0x0001): 38
+  settings: the world's save slot record holds them ...; the running world's copy holds them too, so its own saves
+  (autosave, leaving, shutdown) keep them` says both took them; an `ERROR` line there says they did not (the world
+  changed in that frame, for example).
+  Before 0.2.0-dev.31.34 the running world's copy was not written: the world's next save put the old values back, so
+  they were gone after the world closed (netjunk's report).
 - **The preset becomes Custom:** the game starts a world with its record's own values only with the Custom preset; with
   any other preset it takes that preset's values. The main menu's world settings then show Custom with your values.
 - **Values outside the game's range.** `Save()` writes the live value and names it in the result. At the next start the

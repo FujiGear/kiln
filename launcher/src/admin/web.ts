@@ -14,7 +14,7 @@
 import "../theme/base.css";
 
 // the pages: all of them as routes, or one by one
-export { AdminRoutes, ADMIN_PAGES, ConfirmHost, adminBase } from "./index";
+export { AdminRoutes, ADMIN_PAGES, ConfirmHost, MapPickHost, adminBase } from "./index";
 export { default as AdminPlayersPage } from "./pages/AdminPlayersPage";
 export { default as AdminMapPage } from "./pages/AdminMapPage";
 export { default as AdminZonesPage } from "./pages/AdminZonesPage";
@@ -39,8 +39,9 @@ export { assetsRoot, hostIsKilnwarden, hostHasFeature, hostAllowsOp, hostAllowsT
 export type { KilnwardenFeature } from "./catalog";
 // Kilnwarden's deck-out: server stats and the combat tally (src/admin/api/stats-admin.ts; the launcher's own host never shows them)
 export { STATS_ADMIN_OPS, STATS_ADMIN_TOPICS, dealt, killsPerDeath, statsOps, tallyRows, tallyTotals, useKapTopic, useMetricsTopic, useStatsOps, useTallyTopic } from "./api/stats-admin";
-// lane B3 (places, spawners, groups, raids) and lane B4 (teams, PvP, bases, protected objects): typed calls, limits and the lists
-// Kilnwarden's KapPolicy and navigation follow; `Problem`, `LIMITS` and the like stay in their modules (they share names)
+// the creature admin (places, spawners, groups, raids) and the protection admin (teams, PvP, bases, protected objects):
+// typed calls, limits and the lists Kilnwarden's KapPolicy and navigation follow; `Problem`, `LIMITS` and the like stay
+// in their modules (they share names)
 export { CREATURES_ADMIN_OPS, CREATURES_ADMIN_PAGES, CREATURES_ADMIN_TOPICS, creaturesAdmin, useCreaturesAdmin, useAdminTopic } from "./api/creatures-admin";
 export type * as CreaturesAdminTypes from "./api/creatures-admin";
 export { PROTECT_ADMIN_OPS, PROTECT_ADMIN_PAGES, PROTECT_SENSITIVE_OPS, protectAdmin, setProtectFeaturesShown, useProtectAdmin, useProtectFeatures } from "./api/protect-admin";

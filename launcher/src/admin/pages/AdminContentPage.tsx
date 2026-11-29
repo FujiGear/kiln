@@ -3,16 +3,20 @@
 // recipe, loot entry or drop table (content_search/content_entry/content_set/content_reset; content_get as a fallback
 // on an older Kiln.Admin). Changes made here are Kiln.Admin's layer: temporary.
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { useAdminCall, useAdminQuery, useHasOp } from "../../api/admin";
 import type { Json } from "../../api/shared";
 import { rich, t as tr, useT } from "../../i18n";
-import { FIELD, NeedsOp, definitionName, useServerId, withAdmin } from "../common";
+import { FIELD, NeedsOp, definitionName, useModItemNames, useServerId, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
-import type { ContentEntry, ContentField, ContentHit, ContentKind, ContentStatus, ContentValue, PackReport } from "../types";
+import { Choice } from "../pick/controls";
+import { ContentEntryPicker, entryKey, type EntryRef } from "../pick/EntryPicker";
+import { AdvancedJson, LiveInput, contentSpec, parseContentValue, toContentValue } from "../pick/fields";
+import { ItemIcon } from "../pick/icons";
+import type { ContentEntry, ContentField, ContentKind, ContentStatus, ContentValue, PackReport, RecipeStack } from "../types";
 import {
-  Badge, Banner, Button, Card, EmptyState, JsonView, NameId, Page, PageHeader, Segmented, Select, Stat, Stats, SuggestInput, Table, Tabs, TextInput, Toggle,
-  toastError, toastOk, useDebounced, type Suggestion,
+  Badge, Banner, Button, Card, EmptyState, KeyValue, NameId, Page, PageHeader, Stat, Stats, Table, Tabs, TextInput, Toggle,
+  toast, toastError, toastOk,
 } from "../ui";
 
 const kinds = (): { id: ContentKind; label: string }[] => [{ id: "items", label: tr("admin.content.kindItems") }, { id: "recipes", label: tr("admin.content.kindRecipes") }, { id: "loot", label: tr("admin.content.kindLoot") }, { id: "drops", label: tr("admin.content.kindDrops") }];
@@ -61,22 +65,41 @@ function ContentPage() {
 
 function Lookup() {
   const t = useT();
-  const [kind, setKind] = useState<ContentKind>("items");
-  const [text, setText] = useState("");
-  const [entry, setEntry] = useState<string | null>(null);
-  const dq = useDebounced(text.trim(), 200);
+  // "": every registry at once
+  const [only, setOnly] = useState<ContentKind | "">("");
+  const [entry, setEntry] = useState<EntryRef | null>(null);
   const hasEntry = useHasOp("content_entry");
-  const search = useAdminQuery<ContentHit[]>("content_search", { kind, q: dq, limit: 30 }, { enabled: dq.length >= 2 && dq !== entry, staleTime: 30_000 });
-  const sugg = useMemo<Suggestion<string>[]>(() => (search.data ?? []).map((h) => ({ key: h.id, label: h.name, sub: <>{h.modified ? <Badge tone="ember">{t("admin.gameData.changed")}</Badge> : null} <span className="k-mono">{h.id}</span></>, value: h.name })), [search.data, t]);
+  const label = useCallback((k: string) => kinds().find((x) => x.id === k)?.label ?? k, [t]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      <Card title={t("admin.content.lookUp")} actions={<Segmented value={kind} onChange={(k) => { setKind(k); setEntry(null); setText(""); }} options={kinds()} aria-label={t("admin.content.registry")} />}>
-        <SuggestInput value={text} onChange={setText} suggestions={dq === entry ? [] : sugg} placeholder={t("admin.content.searchPlaceholder")} mono
-          onPick={(s) => { setText(s.value); setEntry(s.value); }} onEnter={() => text.trim() && setEntry(text.trim())} />
-        <div className="k-hint" style={{ marginTop: 6 }}>{t("admin.content.debugHint")} {search.error ? <span className="k-error-text">{search.error.message}</span> : null}</div>
+      <Card title={t("admin.content.lookUp")} actions={<Choice aria-label={t("admin.content.registry")} value={only} onChange={(k) => setOnly(k as ContentKind | "")}
+        options={[{ value: "", label: t("admin.pick.entry.all") }, ...kinds().map((k) => ({ value: k.id, label: k.label }))]} />}>
+        <ContentEntryPicker aria-label={t("admin.content.lookUp")} value={entry} onChange={setEntry} only={only || null} label={label} placeholder={t("admin.content.pickPlaceholder")} />
+        <div className="k-hint" style={{ marginTop: 6 }}>{t("admin.content.debugHint")}</div>
       </Card>
-      {entry ? (hasEntry ? <EntryView kind={kind} name={entry} /> : <SingleField kind={kind} entry={entry} />) : <Card><EmptyState title={t("admin.content.lookEmpty")} hint={t("admin.content.lookEmptyHint")} /></Card>}
+      {entry ? (hasEntry ? <EntryView key={entryKey(entry.kind, entry.name)} kind={entry.kind as ContentKind} name={entry.name} /> : <SingleField kind={entry.kind as ContentKind} entry={entry.name} />) : <Card><EmptyState title={t("admin.content.lookEmpty")} hint={t("admin.content.lookEmptyHint")} /></Card>}
     </>
+  );
+}
+
+/** A recipe's ingredients or results as rows: the item's icon and name, and how many (a stepper where the registry lets
+ *  the count be set). */
+function IngredientRows({ title, stacks, prefix, count }: { title: string; stacks?: RecipeStack[]; prefix: string; count: (path: string, shown: ReactNode) => ReactNode }) {
+  const t = useT();
+  const names = useModItemNames();
+  if (!stacks?.length) return null;
+  return (
+    <div className="ka-ingredients" role="group" aria-label={title}>
+      <b className="ka-ingredients-title">{title}</b>
+      {stacks.map((i, n) => (
+        <div key={n} className="ka-ingredient">
+          <ItemIcon name={i.name ?? null} size={30} />
+          <span className="ka-ingredient-name">{i.name ? names.get(i.name) ?? i.name : i.category && i.category !== "0" ? t("admin.content.anyOfCategory", { category: String(i.category) }) : i.item}
+            {i.name && names.get(i.name) ? <span className="k-hint k-mono"> {i.name}</span> : null}</span>
+          <span className="ka-ingredient-count">{count(`${prefix}[${n}].count`, <span className="k-mono">× {i.count}</span>)}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -88,10 +111,12 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   const [filter, setFilter] = useState("");
   const [editable, setEditable] = useState(true);
   const [changedOnly, setChangedOnly] = useState(false);
-  const [editing, setEditing] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = useAdminCall<ContentValue>("content_set");
   const reset = useAdminCall<ContentValue>("content_reset");
+  // a role whose session has no content_set (a moderator on Kilnwarden) reads the values, it does not get controls
+  const canSet = useHasOp("content_set");
+  const canReset = useHasOp("content_reset");
   const patchField = (path: string, r: ContentValue) =>
     qc.setQueriesData<ContentEntry>({ queryKey: ["admin", id, "content_entry", { kind, entry: name }] }, (old) => old && {
       ...old,
@@ -102,22 +127,63 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   if (!x) return <div className="k-muted">{t("admin.content.readingName", { name })}</div>;
   const f0 = filter.toLowerCase();
   const list = x.fields.filter((f) => (!editable || f.writable) && (!changedOnly || f.changed) && (!f0 || f.path.toLowerCase().includes(f0))).sort((a, b) => Number(!!b.changed) - Number(!!a.changed));
-  const apply = (f: ContentField, value: Json) => {
-    set.mutate({ kind, entry: x.name, field: f.path, value }, {
-      onSuccess: (r) => { patchField(f.path, r); setEditing(null); setErrors(({ [f.path]: _d, ...rest }) => rest); toastOk(`${x.name}.${f.path} = ${r.value}`, t("admin.content.untilReload")); },
-      onError: (e) => setErrors((o) => ({ ...o, [f.path]: e.message })),
+  // the rows above the fields (ingredients, results, a drop table's stacks) show part of the same entry: read it again
+  const inRows = (path: string) => /^(inputs|outputs)?\[/.test(path);
+  // a field's change goes when the admin stops changing it (pick/fields.tsx LiveInput: one call for ten presses of a
+  // stepper); its toast can take it back: to the value it had, or to the game's when it had that
+  const apply = (f: ContentField, value: Json): Promise<unknown> => {
+    const bad = (m: string) => { setErrors((o) => ({ ...o, [f.path]: m })); return Promise.resolve(); };
+    if (typeof value === "number" && !Number.isFinite(value)) return bad(t("admin.content.needNumber"));
+    if (typeof value === "number" && f.valueType === "int" && !Number.isInteger(value)) return bad(t("admin.content.needWhole"));
+    if (typeof value === "string" && value.length > 2000) return bad(t("admin.content.textMax"));
+    const before = { changed: !!f.changed, value: f.value };
+    return set.mutateAsync({ kind, entry: x.name, field: f.path, value }).then((r) => {
+      patchField(f.path, r);
+      setErrors(({ [f.path]: _d, ...rest }) => rest);
+      toast.ok(`${x.name}.${f.path} = ${r.value}`, t("admin.content.untilReload"), { actions: before.changed || canReset ? [{ label: t("common.undo"), onClick: () => back(f, before) }] : [] });
+      if (inRows(f.path)) void q.refetch();
+    }, (e: Error) => { setErrors((o) => ({ ...o, [f.path]: e.message })); });
+  };
+  const undo = (f: ContentField) => reset.mutate({ kind, entry: x.name, field: f.path }, {
+    onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: x.name, path: f.path, value: r.value })); if (inRows(f.path)) void q.refetch(); },
+    onError: (e) => toastError(e),
+  });
+  /** A toast's Undo: the field as it was before that change. */
+  const back = (f: ContentField, before: { changed: boolean; value?: string }) => {
+    if (!before.changed) return undo(f);
+    const spec = contentSpec(f);
+    set.mutate({ kind, entry: x.name, field: f.path, value: toContentValue(spec, parseContentValue(spec, before.value)) }, {
+      onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: x.name, path: f.path, value: r.value })); if (inRows(f.path)) void q.refetch(); },
+      onError: (e) => toastError(e),
     });
   };
-  const stacks = (title: string, s?: { item: string; name?: string | null; count: number }[]) =>
-    s?.length ? <div className="ka-inline"><b style={{ fontSize: 12.5 }}>{title}</b><span className="ka-chips">{s.map((i, n) => <span key={n} className="ka-chip plain">{i.count} × {i.name ?? i.item}</span>)}</span></div> : null;
+  /** A field's typed control, applied as it is changed (LiveInput); where this session may not set it, its text. */
+  const editor = (f: ContentField) => {
+    if (!canSet) return f.value === "" ? t("admin.content.none") : f.value;
+    const spec = contentSpec(f);
+    return <LiveInput spec={spec} value={parseContentValue(spec, f.value)} aria-label={f.path} send={(v) => apply(f, toContentValue(spec, v))} />;
+  };
+  /** A cell of the rows above: the field's control where the registry has that field and lets it be set, else the text. */
+  const cell = (path: string, shown: ReactNode) => {
+    const f = x.fields.find((y) => y.path === path);
+    return f && f.writable && !f.error && canSet ? editor(f) : shown;
+  };
   return (
-    <Card title={x.name} sub={<><span className="k-mono">{x.id}</span> · {x.kind} · <span className="k-mono">{x.guid}</span></>} actions={x.modified ? <Badge tone="ember" title={t("admin.content.changedTip")}>{t("admin.gameData.changed")}</Badge> : null}>
+    <Card title={<span className="ka-item-cell">{kind === "items" ? <ItemIcon name={x.name} size={30} /> : null}<span>{x.name}</span></span>} sub={<><span className="k-mono">{x.id}</span> · {x.kind} · <span className="k-mono">{x.guid}</span></>} actions={x.modified ? <Badge tone="ember" title={t("admin.content.changedTip")}>{t("admin.gameData.changed")}</Badge> : null}>
       <div className="k-stack" style={{ gap: 12 }}>
-        {stacks(t("admin.content.needs"), x.inputs)}
-        {stacks(t("admin.content.makes"), x.outputs)}
+        <IngredientRows title={t("admin.content.needs")} stacks={x.inputs} prefix="inputs" count={cell} />
+        <IngredientRows title={t("admin.content.makes")} stacks={x.outputs} prefix="outputs" count={cell} />
         {x.stacks?.length ? (
           <table className="ka-fields"><thead><tr><th>#</th><th>{t("admin.items.colItem")}</th><th className="num">{t("admin.creatures.count")}</th><th className="num">{t("admin.content.chance")}</th><th className="num">{t("admin.content.weight")}</th></tr></thead>
-            <tbody>{x.stacks.map((s) => <tr key={s.index}><td>{s.index}</td><td>{s.name ?? s.item}</td><td className="num">{s.countMin}–{s.countMax}</td><td className="num">{s.chance}</td><td className="num">{s.weight}</td></tr>)}</tbody></table>
+            <tbody>{x.stacks.map((s) => (
+              <tr key={s.index}>
+                <td>{s.index}</td>
+                <td><span className="ka-item-cell"><ItemIcon name={s.name ?? null} size={26} /><span>{s.name ?? s.item}</span></span></td>
+                <td className="num"><span className="ka-inline" style={{ justifyContent: "flex-end" }}>{cell(`[${s.index}].countMin`, s.countMin)}<span>–</span>{cell(`[${s.index}].countMax`, s.countMax)}</span></td>
+                <td className="num">{cell(`[${s.index}].spawnProbability`, s.chance)}</td>
+                <td className="num">{cell(`[${s.index}].weight`, s.weight)}</td>
+              </tr>
+            ))}</tbody></table>
         ) : null}
         <div className="ka-inline">
           <TextInput aria-label={t("admin.gameData.filterFields")} placeholder={t("admin.content.filterFieldsPlaceholder")} value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 220 }} />
@@ -133,22 +199,14 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
               {list.slice(0, 200).map((f) => (
                 <tr key={f.path} className={(f.changed ? "changed " : "") + (f.writable ? "" : "ro")}>
                   <td className="path">{f.path}<div className="k-hint">{f.writable ? f.type : t("admin.content.typeReadOnly", { type: f.type })}</div></td>
-                  {editing === f.path ? (
-                    <td colSpan={2}>
-                      <FieldEditor f={f} busy={set.isPending} onCancel={() => setEditing(null)} onSet={(v) => apply(f, v)} />
-                      {errors[f.path] ? <div className="k-error-text">{errors[f.path]}</div> : null}
-                    </td>
-                  ) : (
-                    <>
-                      <td className="val">{f.error ? <span className="k-muted">{f.error}</span> : f.value === "" ? t("admin.content.none") : f.value}</td>
-                      <td className="val k-muted">{f.changed ? (f.original === "" ? t("admin.content.none") : f.original) : ""}</td>
-                    </>
-                  )}
+                  <td className="val">
+                    {f.error ? <span className="k-muted">{f.error}</span> : f.writable ? editor(f) : f.value === "" ? t("admin.content.none") : f.value}
+                    {errors[f.path] ? <div className="k-error-text">{errors[f.path]}</div> : null}
+                  </td>
+                  <td className="val k-muted">{f.changed ? (f.original === "" ? t("admin.content.none") : f.original) : ""}</td>
                   <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                    {f.writable && !f.error && editing !== f.path ? <Button size="s" onClick={() => setEditing(f.path)}>{t("admin.zones.change")}</Button> : null}{" "}
-                    {f.changed && f.writable ? (
-                      <Button size="s" variant="ghost" title={t("admin.content.resetTip")} loading={reset.isPending && reset.variables?.field === f.path}
-                        onClick={() => reset.mutate({ kind, entry: x.name, field: f.path }, { onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: x.name, path: f.path, value: r.value })); }, onError: (e) => toastError(e) })}>{t("common.reset")}</Button>
+                    {f.changed && f.writable && canReset ? (
+                      <Button size="s" variant="ghost" title={t("admin.content.resetTip")} loading={reset.isPending && reset.variables?.field === f.path} onClick={() => undo(f)}>{t("common.reset")}</Button>
                     ) : null}
                   </td>
                 </tr>
@@ -162,49 +220,11 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   );
 }
 
-/** The editor for one field: enum select, flags checkboxes, bool, number or text (Kiln.Admin's content_set types). */
-function FieldEditor({ f, busy, onSet, onCancel }: { f: ContentField; busy: boolean; onSet: (v: Json) => void; onCancel: () => void }) {
-  const t = useT();
-  const num = ["int", "float", "time"].includes(f.valueType) && f.enumKind === "plain";
-  const [text, setText] = useState(num ? String(f.value ?? "").replace(/s$/, "") : String(f.value ?? ""));
-  const [flags, setFlags] = useState(new Set(String(f.value ?? "").split(",").map((s) => s.trim()).filter(Boolean)));
-  const value = (): Json | Error => {
-    if (f.enumKind === "flags") return [...flags].join(",");
-    if (f.enumKind === "enum") return text;
-    if (f.valueType === "bool") return text === "true";
-    if (num) {
-      const n = Number(text);
-      if (text.trim() === "" || !Number.isFinite(n)) return new Error(t("admin.content.needNumber"));
-      if (f.valueType === "int" && !Number.isInteger(n)) return new Error(t("admin.content.needWhole"));
-      return n;
-    }
-    if (text.length > 2000) return new Error(t("admin.content.textMax"));
-    return text;
-  };
-  const go = () => {
-    const v = value();
-    if (v instanceof Error) return toastError({ message: v.message });
-    onSet(v);
-  };
-  let ctl;
-  if (f.enumKind === "flags")
-    ctl = <div className="ka-flags">{(f.options ?? []).map((o) => <label key={o}><input type="checkbox" className="k-check" checked={flags.has(o)} onChange={(e) => { const n = new Set(flags); if (e.target.checked) n.add(o); else n.delete(o); setFlags(n); }} /> {o}</label>)}</div>;
-  else if (f.enumKind === "enum") ctl = <Select aria-label={f.path} value={text} onChange={setText} options={(f.options ?? []).includes(text) ? f.options! : [text, ...(f.options ?? [])]} />;
-  else if (f.valueType === "bool") ctl = <Select aria-label={f.path} value={text === "true" ? "true" : "false"} onChange={setText} options={["true", "false"]} />;
-  else ctl = <TextInput aria-label={f.path} autoFocus inputMode={num ? "decimal" : undefined} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") go(); if (e.key === "Escape") onCancel(); }} style={{ width: 180 }} mono />;
-  return (
-    <div className="ka-inline">
-      {ctl}
-      {f.valueType === "time" ? <span className="k-hint">{t("admin.content.seconds")}</span> : null}
-      <Button size="s" loading={busy} onClick={go}>{t("admin.gameData.set")}</Button>
-      <Button size="s" variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>
-    </div>
-  );
-}
-
 /** Older Kiln.Admin without content_entry: one field at a time (content_get/content_set/content_reset). */
 function SingleField({ kind, entry }: { kind: ContentKind; entry: string }) {
   const t = useT();
+  const canSet = useHasOp("content_set");
+  const canReset = useHasOp("content_reset");
   const [field, setField] = useState("");
   const [cur, setCur] = useState<ContentValue | null>(null);
   const [val, setVal] = useState("");
@@ -223,9 +243,11 @@ function SingleField({ kind, entry }: { kind: ContentKind; entry: string }) {
         {cur ? (
           <div className="ka-inline">
             <span>{rich("admin.content.nowGame", { value: <b className="k-mono">{cur.value}</b>, original: <span className="k-mono">{cur.original}</span> })}</span>
-            <TextInput aria-label={t("admin.content.newValue")} placeholder={t("admin.content.newValuePlaceholder")} value={val} onChange={(e) => setVal(e.target.value)} style={{ width: 160 }} />
-            <Button size="s" onClick={() => ok() && set.mutate({ kind, entry, field: field.trim(), value: parsed() })}>{t("admin.gameData.set")}</Button>
-            <Button size="s" variant="ghost" onClick={() => ok() && reset.mutate({ kind, entry, field: field.trim() })}>{t("common.reset")}</Button>
+            {canSet ? <>
+              <TextInput aria-label={t("admin.content.newValue")} placeholder={t("admin.content.newValuePlaceholder")} value={val} onChange={(e) => setVal(e.target.value)} style={{ width: 160 }} />
+              <Button size="s" onClick={() => ok() && set.mutate({ kind, entry, field: field.trim(), value: parsed() })}>{t("admin.gameData.set")}</Button>
+            </> : null}
+            {canReset ? <Button size="s" variant="ghost" onClick={() => ok() && reset.mutate({ kind, entry, field: field.trim() })}>{t("common.reset")}</Button> : null}
           </div>
         ) : null}
       </div>
@@ -260,6 +282,27 @@ function Packs() {
           <div className="ka-list">{r.conflicts!.map((c, i) => <div key={i}><div className="k-mono">{c.field}</div><div className="k-hint">{rich("admin.content.conflict", { winnerValue: <b>{c.winnerValue}</b>, winner: c.winner, loserValue: c.loserValue, loser: c.loser })}</div></div>)}</div>
         ) : <EmptyState title={t("admin.content.noConflicts")} />}
       </Card>
+    </div>
+  );
+}
+
+/** A new recipe's ingredients or results (`[{item, count}]` in its definition) as rows with the items' icons. */
+function DefinitionStacks({ title, list, names, defs }: { title: string; list: unknown; names: Map<string, string>; defs: Definition[] }) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const rows = list.filter((i): i is { item: string; count?: number } => !!i && typeof i === "object" && typeof (i as { item?: unknown }).item === "string");
+  if (!rows.length) return null;
+  // a mod's own item is named by its definition; the game's by its debug name
+  const own = (item: string) => { const d = defs.find((x) => x.kind === "item" && x.name === item); return d ? names.get(d.guid) ?? null : null; };
+  return (
+    <div className="ka-ingredients" role="group" aria-label={title}>
+      <b className="ka-ingredients-title">{title}</b>
+      {rows.map((i, n) => (
+        <div key={n} className="ka-ingredient">
+          <ItemIcon name={i.item} size={30} />
+          <span className="ka-ingredient-name">{own(i.item) ?? i.item}{own(i.item) ? <span className="k-hint k-mono"> {i.item}</span> : null}</span>
+          <span className="ka-ingredient-count k-mono">× {i.count ?? 1}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -301,7 +344,22 @@ function Definitions() {
           empty={<EmptyState title={has ? t("admin.content.noDefs") : t("admin.content.noDefsOp")} />}
         />
       </Card>
-      {sel ? <Card title={shown.get(sel.guid) ?? sel.name} sub={<span className="k-mono">{sel.name} · {sel.guid} · {sel.id}</span>}><JsonView value={sel.definition ?? null} open={2} /></Card> : null}
+      {sel ? (
+        <Card title={<span className="ka-item-cell">{sel.kind === "item" ? <ItemIcon name={sel.name} size={30} /> : null}<span>{shown.get(sel.guid) ?? sel.name}</span></span>} sub={<span className="k-mono">{sel.name} · {sel.guid} · {sel.id}</span>}>
+          <div className="k-stack">
+            <KeyValue rows={[
+              [t("admin.items.colKind"), sel.kind],
+              [t("admin.content.basedOn"), <span key="b" className="k-mono">{sel.base ?? "-"}</span>],
+              [t("admin.content.mod"), sel.mod ?? sel.owner ?? "-"],
+              [t("admin.players.colState"), sel.state ?? "?"],
+              ...(sel.languages?.length ? [[t("admin.content.languages"), sel.languages.join(", ")] as [ReactNode, ReactNode]] : []),
+            ]} />
+            <DefinitionStacks title={t("admin.content.needs")} list={(sel.definition as { inputs?: unknown } | null)?.inputs} names={shown} defs={defs.data ?? []} />
+            <DefinitionStacks title={t("admin.content.makes")} list={(sel.definition as { outputs?: unknown } | null)?.outputs} names={shown} defs={defs.data ?? []} />
+            <AdvancedJson value={sel.definition ?? null} open={2} />
+          </div>
+        </Card>
+      ) : null}
     </div>
   );
 }

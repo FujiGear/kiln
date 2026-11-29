@@ -1211,6 +1211,7 @@ static Kiln.VillagerFightOrder.operator !=(Kiln.VillagerFightOrder? left, Kiln.V
 static Kiln.VillagerFightOrder.operator ==(Kiln.VillagerFightOrder? left, Kiln.VillagerFightOrder? right) -> bool
 static Kiln.VillagerRanges.operator !=(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.VillagerRanges.operator ==(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
+static Kiln.Villagers.AppearedOrPresent -> System.Action<Kiln.Villager!>!
 static Kiln.Villagers.Available.get -> bool
 static Kiln.Villagers.CanHold.get -> bool
 static Kiln.Villagers.CanSetHome.get -> bool

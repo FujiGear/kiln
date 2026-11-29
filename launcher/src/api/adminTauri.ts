@@ -34,6 +34,13 @@ export const launcherAdminHost: AdminHost = {
     const base = convertFileSrc("", "kiln-asset");
     return `${base.endsWith("/") ? base : `${base}/`}admin/`;
   },
+  /** the item icons of the launcher's own game art (made from the user's installed game; prefix editor/, the save
+   *  editor's folder): the `kiln-asset` protocol in a release build, else the dev server's /assets-local/editor/ */
+  itemIconsRoot: () => {
+    if (!isTauri() || import.meta.env.DEV) return "/assets-local/editor/";
+    const base = convertFileSrc("", "kiln-asset");
+    return `${base.endsWith("/") ? base : `${base}/`}editor/`;
+  },
   useArtStatus: () => useAssetsStatus().data?.admin,
   /** the launcher's own words for a map without art (its Game art prepares it) */
   useMapNoArt: () => undefined,
