@@ -18,8 +18,8 @@ internal interface IVillagerGame
 
     bool TryGetPosition(EntityId entity, out WorldPosition position);
 
-    /// <summary>Since 0.2.0-dev.31.34: the entity is in the air now (a player gliding, falling or flying: kiln.players'
-    /// Airborne); false when on the ground, or when that cannot be read (not a player).</summary>
+    /// <summary>Since 0.2.0-dev.31.34: the entity is in the air now (gliding, falling or flying, Kiln's character flight
+    /// too: <see cref="CatchUpAir"/>); false when on the ground, or when that cannot be read.</summary>
     bool InAir(EntityId entity);
 
     /// <summary>The game's NpcCommandEvent GoToPosition.</summary>

@@ -430,9 +430,11 @@ internal static unsafe class Guarding
 internal static class CatchUpAir
 {
     /// <summary>In the air by these states: kiln.players' <see cref="PlayerStateId.Airborne"/> (DynamicLocomotion's state
-    /// Falling, HangGliding or Flying, the game's creative flight among them). A state that cannot be read counts as on
-    /// the ground.</summary>
-    internal static bool InAir(Func<PlayerStateId, bool?> check) => check(PlayerStateId.Airborne) == true;
+    /// Falling, HangGliding or Flying, the game's creative flight among them), or BuildingFlying, the state Kiln's own
+    /// character flight (<c>Rules.CharacterFlight</c>) holds a flying player in (docs/re/rules.md section 7), which Airborne
+    /// does not count. A state that cannot be read counts as on the ground.</summary>
+    internal static bool InAir(Func<PlayerStateId, bool?> check) =>
+        check(PlayerStateId.Airborne) == true || check(PlayerStateId.LocomotionBuildingFlying) == true;
 
     /// <summary><see cref="InAir(Func{PlayerStateId, bool?})"/> of an entity, read in the server world (a dedicated server
     /// or the host) on the tick thread: a player, or a creature or NPC with a DynamicLocomotion (one that falls or flies
