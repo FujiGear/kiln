@@ -2,6 +2,27 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_spawn.h — service `kiln.spawn`
+### KilnSpawnApi — 152 bytes
+- kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
+- kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
+- kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
+- kiln_spawn.h `KilnSpawnApi.entity_info` @32 — tick.
+- kiln_spawn.h `KilnSpawnApi.find` @40 — tick.
+- kiln_spawn.h `KilnSpawnApi.template_find` @48 — templates (thread-safe) ----
+- kiln_spawn.h `KilnSpawnApi.template_get` @56
+- kiln_spawn.h `KilnSpawnApi.template_count` @64
+- kiln_spawn.h `KilnSpawnApi.template_at` @72 — 0..count-1, sorted by name
+- kiln_spawn.h `KilnSpawnApi.tracked_count` @80 — thread-safe
+- kiln_spawn.h `KilnSpawnApi.tracked_at` @88 — thread-safe
+- kiln_spawn.h `KilnSpawnApi.cleanup` @96 — tick.
+- kiln_spawn.h `KilnSpawnApi.refresh` @104 — tick.
+- kiln_spawn.h `KilnSpawnApi.world_key` @112 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.world_state` @120 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.spawn_by` @136 `0.2.29` — since 0.2.0-dev.32 (the Gate; check header.size): spawn and destroy for 'owner', the same calls at once...
+- kiln_spawn.h `KilnSpawnApi.destroy_by` @144 `0.2.29`
+
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes
 - kiln_station_menus.h `KilnStationMenusApi.info` @8 `0.2.17`
@@ -98,7 +119,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_tasks.h `KilnTasksApi.submit_in` @48 `0.2.10` — submit, bound to 'world''s 'session' (see "World-bound submission" above).
 
 ## services/kiln_time.h — service `kiln.time`
-### KilnTimeApi — 96 bytes
+### KilnTimeApi — 112 bytes
 - kiln_time.h `KilnTimeApi.get` @8 — Current state.
 - kiln_time.h `KilnTimeApi.set_time_of_day` @16 — Sets the time of day (hours, wrapped into 0..24).
 - kiln_time.h `KilnTimeApi.reset_weather` @24 — Ends every weather phenomenon and makes each weather layer pick a new one on the server's next weather...
@@ -110,6 +131,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_time.h `KilnTimeApi.weather_room` @72 `0.2.2` — How many more requests weather_set takes now (0..256).
 - kiln_time.h `KilnTimeApi.weather_change_seq` @80 `0.2.2` — The seq of the newest KilnTimeWeatherChange (0: none yet).
 - kiln_time.h `KilnTimeApi.weather_changes` @88 `0.2.2` — The changes after 'after_seq', oldest first, 'capacity' records of 'item_size' bytes (at least...
+- kiln_time.h `KilnTimeApi.set_time_of_day_by` @96 `0.2.29` — set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's...
+- kiln_time.h `KilnTimeApi.set_time_scale_by` @104 `0.2.29`
 
 ## services/kiln_tools.h — service `kiln.tools`
 ### KilnToolsApi — 64 bytes
@@ -130,7 +153,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_toolwear.h `KilnToolWearApi.rule_changes` @40 `0.2.3` — appended in 0.2.0-dev.28 (check header.size before calling) ---- The rule changes after generation...
 
 ## services/kiln_types.h — service `kiln.types`
-### KilnTypesApi — 216 bytes
+### KilnTypesApi — 224 bytes
 - kiln_types.h `KilnTypesApi.status` @8 `0.2.0`
 - kiln_types.h `KilnTypesApi.type_count` @16 `0.2.0`
 - kiln_types.h `KilnTypesApi.type_at` @24 `0.2.0`
@@ -157,6 +180,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_types.h `KilnTypesApi.type_impact_name` @192 `0.2.3` — Since 0.2.0-dev.28 (check header.size): the name Impact scripts use for 'type' ("ecs.Health" for...
 - kiln_types.h `KilnTypesApi.in_system_callback` @200 `0.2.3` — Since 0.2.0-dev.28 (check header.size): 1 while the calling thread runs a system_hook callback (before or...
 - kiln_types.h `KilnTypesApi.ecs_registry` @208 `0.2.10` — Appended to v1 (check header.size): the engine's component registration catalog for 'world_kind'...
+- kiln_types.h `KilnTypesApi.event_post_by` @216 `0.2.29` — Since 0.2.0-dev.32 (the Gate, lane G10): event_post owned by the caller's KilnOwner. system_set_enabled...
 
 ## services/kiln_ui.h — service `kiln.ui`, `kiln.ui.tick`, `kiln.craftmenu`
 ### KilnUiApi — 1096 bytes

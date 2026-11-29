@@ -651,6 +651,7 @@ enum: Vanilla, Wrapped, Builtin, Managed, Sync `0.2.4`
 - `TemplateName { get; } -> string?` — The entity's template name (looked up now; null when the entity is gone).
 
 ## ImpactStartingEvent — Before an instance's first run (Forge-style "per cast" tweak): the instance exists with the game's config values and has not run yet; handlers change its variables...
+- `Cancel() -> void` `0.2.29` — Cancels the instance before its first run (the entity is destroyed), told to the Gate as this mod's write of...
 - `GetFloat(string key) -> float?` — A 4-byte variable read as a float (`key` as for `ImpactInstance.Find`); null when the program has no such variable.
 - `Impact { get; } -> ImpactRef` — The instance that is about to run for the first time.
 - `Instance { get; } -> ImpactInstance` — The instance, to read or write its variables before its first run.
