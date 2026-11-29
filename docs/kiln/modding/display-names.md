@@ -25,10 +25,11 @@ Each name is the first of these that has one:
    it is not the game's name: `Weapon_T1_1H_Sword_01` is "Sword (T1)", while the game calls it "Rusty Sword".
 
 `DisplayNameSource` (an enum: `Game`, `Catalog`, `Mod`, `Derived`) says which one answered, so a mod can tell a real name
-from a made one, for example to fall back to its own name list:
+from a made one. A mod that used to check `DisplayName` for null or "" ("does the catalog know this?") tests
+`DisplayNameSource != DisplayNameSource.Derived` instead, for example to fall back to its own name list:
 
 ```csharp
-var name = info.LabelSource == DisplayNameSource.Derived ? myNames.GetValueOrDefault(info.Name, info.Label) : info.Label;
+var name = info.DisplayNameSource == DisplayNameSource.Derived ? myNames.GetValueOrDefault(info.Name, info.DisplayName) : info.DisplayName;
 ```
 
 The names are worked out each time they are read, from tables Kiln reads in the background: they never wait. The first
@@ -46,56 +47,80 @@ meanwhile (a fraction of a second). Keep a name per frame, not per call, when yo
 | `Weapon_T1_1H_Sword_01` | Sword (T1) |
 | `Armor_T1_Warrior_DPS_Arms` | Warrior DPS Arms (T1) |
 | `Enemy_Vukah_Melee` | Vukah Melee |
+| `Base_Enemy_Fogger_Soldier_hook_AG2` | Fogger Soldier |
 | `NPC_Workshop_Bard01` | Workshop Bard |
+| `Perk_Resistance_Ice_T1` | Resistance Ice (T1) |
+| `Prop_Decoration_T6_Boardwalk_2m_01_A` | Boardwalk 2m (T6) |
 | `buff_1a2b3c4d` | Buff 1a2b3c4d |
 
 The rules:
-- The words are split at `_ - . : /` and spaces and inside CamelCase (`HammerEpic` is "Hammer Epic").
-- Leading kind words go while another word follows: `Material`, `Weapon`, `Armor`, `Consumable`, `Food`, `Ammo`,
-  `Prop`, `Vanity`, `Craft`, `Tool`, `Shield`, `Blueprint`, `Build`, `Block`, `Enemy`, `NPC`, `Ability`, `Animal` and the
-  like.
+- The name is split into parts at `_ - . : /` and spaces. Parts that mark a designer's variant go: animation graph
+  versions (`AG2`), hook templates (`hook`, `hookPtE`), `WIP`, `OLD`, boss health bar copies (`BossHealthBar`), `Gen0`,
+  `_DEPRECATED_`, map sizes (`8k`), `REWARD`.
 - The first tier tag `T1` to `T9` moves to the end in brackets.
-- Handedness (`1H`, `2H`), level tags (`lvl47`), designer markers (`Loot`, `CRAFTING`) and a trailing variant number
-  (`_01`) go.
+- Leading kind words go, as whole parts, while another part follows: `Material`, `Weapon`, `Armor`, `Consumable`,
+  `Food`, `Ammo`, `Prop`, `Vanity`, `Craft`, `Tool`, `Shield`, `Blueprint`, `Build`, `Block`, `Enemy`, `NPC`, `Base`,
+  `Wildlife`, `Wildbeast`, `Ability`, `Animal`, `Perk` and the like (`WeaponStandWall` keeps its "Weapon"; after
+  `Perk` the next word stays: `Perk_Armor_Cut` is "Armor Cut").
+- The parts are split inside CamelCase (`HammerEpic` is "Hammer Epic").
+- Handedness (`1H`, `2H`, `2Hander`), level tags (`lvl47`), designer markers (`Loot`, `CRAFTING`) and a trailing variant
+  (`_01`, `_01_a`) go.
 - A kind noun the game puts first moves behind its qualifier: `Ore_Copper` is "Copper Ore", `Potion_Mana` "Mana
   Potion", `Torch_Wall` "Wall Torch".
-- Words are capitalised. Short acronyms (`DPS`, `NPC`), roman numerals (`III`) and hexadecimal ids keep their case.
+- Words are capitalised. Short acronyms (`DPS`, `NPC`), roman numerals (`III`), sizes (`4m`, `2x2`) and hexadecimal ids
+  keep their case.
+
+Its unit tests run every name of Kiln's shipped item list; a run over a client catalog's item, perk, recipe, workshop,
+boss, place and template names and Kiln's creature catalog (9,994 names) gave no empty one.
 
 A GUID comes back as it is, and null or blank gives "". Every `DisplayName` falls back to an id ("Item 2b0cf1d5",
 "Entity 0000002a") when there is not even a debug name, so it is never empty for a thing that exists.
 
 ## The types
 
-Types that had no name for players get `DisplayName` and `DisplayNameSource`. Eight types already had a `DisplayName`
-that is null or "" when Kiln's catalog has no name, and mods check it for that (to fall back to names of their own).
-Those keep it as it was. Their never-null name is **`Label`**, with `LabelSource`. `ItemInfo.Label` existed
-already: it was the catalog name, else the debug name; now it is the full chain.
+Every type below has `DisplayName` (a `string`, never null) and `DisplayNameSource`.
 
-| Type | Never-null name | Sources, in order |
-|---|---|---|
-| `ItemInfo` | `Label`, `LabelSource` | the game's text of the item's name tag, Kiln's catalog (`DisplayName`, unchanged), the mod's name, derived from `Name` |
-| `InventorySlot`, `StationStack`, `PlayerItem` | `DisplayName` | as `ItemInfo.Label` ("" for no item) |
-| `CreatureTemplate`, `TemplateInfo` | `Label`, `LabelSource` | Kiln's catalog (`DisplayName`, unchanged), derived from `Name` |
-| `CreatureInfo`, `EntityInfo`, `TrackedEntity` | `DisplayName` | the template's `Label`, derived from the template name, the entity id |
-| `EntityBuff`, `PlayerBuff` | `DisplayName`, `DisplayNameIn` | the game's text of the buff's name tag, "Buff 1a2b3c4d" |
-| `SkillNode`, `UnlockedSkillNode`, `ClientSkillNode`, `GameNodeInfo` | `DisplayName` (`SkillNode.DisplayNameIn`) | the game's text of the node's name tag, derived from `GameNodeInfo.Name`, "Skill 81d8b64f" |
-| `KnowledgeNpc`, `JournalQuest`, `Spire`, `FlameShrine`, `Boss`, `Survivor` | `DisplayName`, `DisplayNameIn` | the game's text of `NameTag`, derived from the debug name or id |
-| `QuestEntry` | `DisplayName`, `DisplayNameIn` | vanilla: as `JournalQuest`; a Kiln quest: its definition's name (Mod) |
-| `SurvivorInfo` | `DisplayName` | derived from `DebugName` (its roster read has no name tag: `KnowledgeNpc` and `Survivor` have the game's name) |
-| `ContentEntry` | `DisplayName` | items and loot: the item's name; recipes: the first result's name, else the recipe's name text; drops: derived |
-| `GameDataEntry` | `DisplayName` | buffs, perks, skill nodes: the game's text, a clone's mod name; items: the item's name; templates, arsenals, sequences: derived |
-| `VoxelMaterial` | `DisplayName` | `Label` (an item's name), derived from `Name` ("Terrain Stone", "Cell 12") |
-| `StationInfo`, `ClientStationInfo` | `Label`, `LabelSource` | the station item's name or the workshop's text (`DisplayName`, unchanged), derived from `StationInfo.Template`, "Workshop 1a2b3c4d" |
-| `StationRecipe` | `Label`, `LabelSource` | the first output's name or the recipe's text (`DisplayName`, unchanged), derived from `Name` |
-| `GemInfo` | `Label`, `LabelSource` | a game gem's item name, a mod gem's name (`DisplayName`, unchanged), derived from `Name` |
-| `SelectedEntity` | `Label`, `LabelSource` | a player's name, Kiln's catalog (`DisplayName`, unchanged), derived from `TemplateName` |
-| `PlacedProp`, `SchematicProp` | `DisplayName` | the name of the item it gives back, its template's `Label`, derived from the template name |
+**Behaviour change in 0.2.0-dev.31.35.** Eight types already had a `DisplayName` that was null or "" when Kiln's catalog
+had no name: `ItemInfo`, `CreatureTemplate`, `TemplateInfo`, `GemInfo`, `StationInfo`, `ClientStationInfo`,
+`StationRecipe` and `SelectedEntity`. Since 0.2.0-dev.31.35 it is the whole chain, never null or empty, like every
+other `DisplayName`:
+- Its declared type is the same, so mods built before keep working. A `string?` one is now marked `[NotNull]`: code reads
+  it as a `string` without a warning, and the record's constructor, `init` and `with { DisplayName = ... }` still take
+  null. What they take is the name the record is made with (the catalog's), the start of the chain.
+- A check for null or "" no longer finds anything: test `DisplayNameSource != DisplayNameSource.Derived` to know whether
+  anything names the thing. A mod built before this release that falls back to its own names when the old member is
+  null or "" now gets Kiln's name instead (a derived one when nothing names the thing).
+- `ItemInfo.Label` stays, as the same name as `ItemInfo.DisplayName`.
+- Kiln's own lookups by name (`Items.Lookup`, `Items.Search`, the creature and template lookups) still match the
+  catalog's names and the debug names only, never a derived one.
+- `ToString()` of `CreatureTemplate` and `TemplateInfo` still shows the catalog's name only.
+
+| Type | Sources, in order |
+|---|---|
+| `ItemInfo` | the game's text of the item's name tag, Kiln's catalog, the mod's name, derived from `Name` (`Label` is the same) |
+| `InventorySlot`, `StationStack`, `PlayerItem` | as `ItemInfo.DisplayName` ("" for no item) |
+| `CreatureTemplate`, `TemplateInfo` | Kiln's catalog, derived from `Name` |
+| `CreatureInfo`, `EntityInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |
+| `EntityBuff`, `PlayerBuff` (and `DisplayNameIn`) | the game's text of the buff's name tag, "Buff 1a2b3c4d" (a mod's buff clone has no Mod step here: its `GameDataEntry` has) |
+| `SkillNode` (and `DisplayNameIn`), `UnlockedSkillNode`, `ClientSkillNode`, `GameNodeInfo` | the game's text of the node's name tag, derived from `GameNodeInfo.Name`, "Skill 81d8b64f" |
+| `KnowledgeNpc`, `JournalQuest`, `Spire`, `FlameShrine`, `Boss`, `Survivor` (and `DisplayNameIn`) | the game's text of `NameTag`, derived from the debug name or id |
+| `QuestEntry` (and `DisplayNameIn`) | vanilla: as `JournalQuest`; a Kiln quest: its definition's name (Mod) |
+| `SurvivorInfo` | derived from `DebugName` (its roster read has no name tag: `KnowledgeNpc` and `Survivor` have the game's name) |
+| `ContentEntry` | items and loot: the item's name; recipes: the first result's name, else the recipe's name text; drops: derived |
+| `GameDataEntry` | buffs, perks, skill nodes: the game's text, a clone's mod name; items: the item's name; templates, arsenals, sequences: derived |
+| `VoxelMaterial` | `Label` (an item's name), derived from `Name` ("Terrain Stone", "Cell 12") |
+| `StationInfo`, `ClientStationInfo` | the station item's name or the workshop's text, derived from `StationInfo.Template`, "Workshop 1a2b3c4d" |
+| `StationRecipe` | the first output's name or the recipe's text, derived from `Name` |
+| `GemInfo` | a game gem's item name, a mod gem's name, derived from `Name` |
+| `SelectedEntity` | a player's name, Kiln's catalog, derived from `TemplateName` |
+| `PlacedProp`, `SchematicProp` | the name of the item it gives back, its template's `DisplayName`, derived from the template name |
 
 Not given one, because they are already names for players or a mod's own text: `Player.Name` (the character's name),
 the definition types a mod fills in (`ItemDefinition`, `AbilityDefinition`, `RecipeDefinition`, `GemDefinition`,
 `GameDataClone`: their `DisplayName` is what the mod gives), `CreatureVariant.Name`, `TalentTree` and `TalentNode`
 (`UiText` names), the authoring blocks (`ItemBlock.Name`...). Types that only refer to a thing by id (`ItemId`,
-`KnowledgeInfo`, `GameplayRecipe`) are named through the thing: `Items.Get(id).Label`, `Items.DisplayName(id)`.
+`KnowledgeInfo`, `GameplayRecipe`) are named through the thing: `Items.Get(id).DisplayName`, or `Items.DisplayName(id)`
+(a method of 0.2.0-dev.29.15 that still answers null for an id Kiln knows no name of).
 
 ## Other languages
 

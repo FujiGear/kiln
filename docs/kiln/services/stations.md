@@ -124,8 +124,9 @@ and `Stations.ResolveInputs(recipe, choices)` (the concrete items and counts the
 recipe's own name text. They come from the game's own data (its workshop and recipe registries, its texts): in the game's
 text language on a hosting client; on a dedicated server, whose data has no texts, the English names Kiln has (its shipped
 item names, and the catalog's texts when one is built). Categories have ids only; name their options with
-`Items.DisplayName`. The first read starts reading the game's names in the background (a fraction of a second): until then
-the names are null.
+`Items.DisplayName`. The first read starts reading the game's names in the background (a fraction of a second). Until
+then, and for a station or recipe nothing names, `DisplayName` is a name made from the template or debug name and
+`DisplayNameSource` is `Derived` (before 0.2.0-dev.31.35 it was null; [display names](../modding/display-names.md)).
 
 **On a joined client** kiln.stations is not there, but the names are: `Stations.WorkshopName(workshop)`,
 `Stations.RecipeName(recipe)` and `Items.DisplayName(item)` read the game's data on any side and any thread, so a menu
@@ -147,7 +148,7 @@ sends nothing. Thanks XHL (Easy HUD), whose reference named the cache.
 | `Near(center, radius = 16)` | those within `radius` metres of `center`, nearest first (pass your player's or the camera's position) |
 | `Read(station)` | one station, null when the cache does not have it |
 | `Open` | the station whose screen the local player has open (`Ui.Screens.Current.Target` on the production-station screen), from the cache |
-| `ClientStationInfo` | `Station`, `Workshop`, `SelectedRecipe`, `Base`, `Position`, `State`, `Needs`, `SelectedChoices`, `UseAllOptions`, `CraftsLoaded`, `Water`, `WaterMax`, `NeedsEnergy`, `CraftDuration`, `CraftRemaining`, `Remaining`, `Progress`, `Outputs`, `Step`; `IsRunning`, `DisplayName` (the workshop's name), `RecipeName` |
+| `ClientStationInfo` | `Station`, `Workshop`, `SelectedRecipe`, `Base`, `Position`, `State`, `Needs`, `SelectedChoices`, `UseAllOptions`, `CraftsLoaded`, `Water`, `WaterMax`, `NeedsEnergy`, `CraftDuration`, `CraftRemaining`, `Remaining`, `Progress`, `Outputs`, `Step`; `IsRunning`, `DisplayName` (the workshop's name, never null), `DisplayNameSource`, `RecipeName` |
 
 All members work on any thread: Kiln copies the cache on the client world's thread after each of its steps, while some
 mod read it in the last 5 seconds, and every read answers from that copy. The first read after a pause starts the copying
@@ -186,7 +187,7 @@ public sealed class StationTimers : Mod
         if (!e.Camera.Valid || !ClientStations.Available) return;   // a dedicated server, an unqualified build: nothing
         foreach (var s in ClientStations.Near(e.Camera.Pivot, 12))  // the camera's pivot: about the character's head
         {
-            var name = s.DisplayName ?? "Station";
+            var name = s.DisplayName;                               // never null: "Workshop 1a2b3c4d" until named
             var text = s.Remaining is { } left
                 ? $"{name}: finishes in {(int)left.TotalMinutes}:{left.Seconds:00}"
                 : $"{name}: {s.State}";
