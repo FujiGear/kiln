@@ -1,7 +1,9 @@
 #nullable enable
 Kiln.NoticePlace
+Kiln.NoticePlace.Banner = 6 -> Kiln.NoticePlace
 Kiln.NoticePlace.BottomLeft = 1 -> Kiln.NoticePlace
 Kiln.NoticePlace.BottomRight = 0 -> Kiln.NoticePlace
+Kiln.NoticePlace.GameLine = 5 -> Kiln.NoticePlace
 Kiln.NoticePlace.TopCenter = 4 -> Kiln.NoticePlace
 Kiln.NoticePlace.TopLeft = 3 -> Kiln.NoticePlace
 Kiln.NoticePlace.TopRight = 2 -> Kiln.NoticePlace

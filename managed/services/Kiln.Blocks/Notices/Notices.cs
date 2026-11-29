@@ -9,13 +9,20 @@
 //                                    then since 0.2.0-dev.31.34 u8 place (NoticePlace; Living Legends #33). Still version 1:
 //                                    a 0.2.0-dev.31.33 client reads the first three and leaves the byte (its corner), and a
 //                                    frame without it (an older server) is the corner, bottom right.
+// The game's HUD (since 0.2.0-dev.31.35, Living Legends #41): NoticePlace.GameLine (a line in the column of the game's +XP
+// line) and NoticePlace.Banner (a centre message like LEVEL UP!) are places 5 and 6. A 0.2.0-dev.31.34 client draws a place
+// it does not know in the bottom right corner, so a client says in kiln.net's handshake which places it knows (property
+// kiln.notice.places, the highest value: "6") and the server sends a client without it TopCenter for those two, the place
+// a 0.2.0-dev.31.35 client falls back to where its own game cannot draw them (NoticeHud.cs).
 // A client shows at most ClientBurst notices from its server in ClientWindowMs (more are dropped and counted in kiln.log):
 // a server cannot flood a player's screen. Not ServerUi (kiln:server-ui, lane B1): a notice opens nothing and asks nothing.
 namespace Kiln;
 
 /// <summary>Where on the player's screen a notice shows (<see cref="Notices.ShowAt(EntityId, string, NoticePlace, ToastKind, double, bool)"/>).
-/// Kiln draws it in its overlay, not in the game's own HUD. A player whose game has Kiln 0.2.0-dev.31.33 shows it in the
-/// bottom right corner whatever the place. Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
+/// The corners and <see cref="TopCenter"/> are Kiln's toast, drawn in its overlay; <see cref="GameLine"/> and
+/// <see cref="Banner"/> are the game's own HUD. A player whose game has Kiln 0.2.0-dev.31.33 shows every notice in the
+/// bottom right corner; one with Kiln 0.2.0-dev.31.34 shows <see cref="GameLine"/> and <see cref="Banner"/> at
+/// <see cref="TopCenter"/> (the server sends it that place). Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
 public enum NoticePlace : byte
 {
     /// <summary>The bottom right corner: Kiln's toast corner, and the place of a notice given none.</summary>
@@ -28,6 +35,23 @@ public enum NoticePlace : byte
     TopLeft = 3,
     /// <summary>The middle of the top edge.</summary>
     TopCenter = 4,
+    /// <summary>A line in the game's own HUD, in the column of its "+XP" line (above the item pickups; under the game's XP
+    /// line when one shows), drawn in the game's font and style like that line's label: the kind's colour does not apply.
+    /// Each '\n' starts a row (at most four); at most six rows show at once and later notices wait for room. The HUD does
+    /// not draw while a menu is open (an NPC's dialogue, the inventory, the map): the line waits and its seconds count from
+    /// when it is first drawn, so a notice given during a dialogue shows when the dialogue closes. Where the game's HUD
+    /// cannot be drawn on (capability <c>ui.hud.lines</c> off on that game: another game build, kiln.log says why) the
+    /// notice is Kiln's toast at <see cref="TopCenter"/>, as on a player's game with Kiln 0.2.0-dev.31.34. Living Legends
+    /// #41. Since 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
+    GameLine = 5,
+    /// <summary>A banner in the game's centre messages, the ones its "LEVEL UP!" goes through: one line ('\n' becomes a
+    /// space) in the game's celebration style, with the sound of its "door unlocked" message, shown for as long as the game
+    /// shows such a message (the seconds and the kind's colour do not apply). The game shows them one after another, 16 at
+    /// most in its queue: Kiln keeps the rest and hands them over as there is room. Like <see cref="GameLine"/> a banner
+    /// waits while a menu is open, and is Kiln's toast at <see cref="TopCenter"/> where the game cannot show it
+    /// (capability <c>ui.hud.banner</c>) or the player's Kiln is 0.2.0-dev.31.34. Living Legends #41. Since
+    /// 0.2.0-dev.31.35 (mod API 0.2.32).</summary>
+    Banner = 6,
 }
 
 /// <summary>How a <see cref="Notices.Show"/> reached the player.</summary>
@@ -212,6 +236,8 @@ internal sealed class NoticeEngine
     internal Func<EntityId, bool> IsLocalDrawable = static p => NoticeChannel.LocalDrawable(p);
     /// <summary>A joined player whose game has kiln:notice.</summary>
     internal Func<EntityId, bool> HasChannel = static p => NoticeChannel.PeerHasChannel(p);
+    /// <summary>The highest place a joined player's Kiln knows (its handshake's kiln.notice.places; TopCenter without it).</summary>
+    internal Func<EntityId, NoticePlace> PeerPlaces = static p => NoticeChannel.PeerPlaces(p);
     internal Func<EntityId, bool> InGame = static p => Players.Find(p) is not null;
     internal Action<string, ToastKind, double, NoticePlace> ToastHere = static (t, k, s, at) => NoticeChannel.ToastAt(t, k, s, at);
     internal Func<EntityId, string, ToastKind, double, NoticePlace, bool> Send = static (p, t, k, s, at) => NoticeChannel.SendTo(p, t, k, s, at);
@@ -241,7 +267,7 @@ internal sealed class NoticeEngine
                 ToastHere(text, kind, seconds, place);
                 break;
             case NoticeDelivery.Sent:
-                if (!Send(player, text, kind, seconds, place)) how = Fallback(player, text, chatFallback, out _);
+                if (!Send(player, text, kind, seconds, NoticeWire.ForPeer(place, PeerPlaces(player)))) how = Fallback(player, text, chatFallback, out _);
                 break;
             default:
                 how = Fallback(player, text, chatFallback, out _);
@@ -303,6 +329,17 @@ internal static class NoticeWire
     /// <summary>The place to draw it: a value this Kiln does not know is the corner.</summary>
     public static NoticePlace PlaceOf(NoticeMsg m) => Enum.IsDefined((NoticePlace)m.Place) ? (NoticePlace)m.Place : NoticePlace.BottomRight;
 
+    /// <summary>The highest place this Kiln knows (what its handshake says).</summary>
+    public const NoticePlace LastPlace = NoticePlace.Banner;
+
+    /// <summary>Where a place shows when the game's HUD cannot draw it: Kiln's toast at the top for the HUD's places.</summary>
+    public static NoticePlace Fallback(NoticePlace p) => p is NoticePlace.GameLine or NoticePlace.Banner ? NoticePlace.TopCenter : p;
+
+    /// <summary>The place sent to a client that knows the places up to <paramref name="known"/>: the place itself, else its
+    /// fallback, else the corner.</summary>
+    public static NoticePlace ForPeer(NoticePlace p, NoticePlace known) =>
+        p <= known ? p : Fallback(p) <= known ? Fallback(p) : NoticePlace.BottomRight;
+
     public static HudAnchor AnchorOf(NoticePlace p) => p switch
     {
         NoticePlace.BottomLeft => HudAnchor.BottomLeft,
@@ -327,7 +364,11 @@ internal static class NoticeChannel
     public const int ClientBurst = 6;
     public const long ClientWindowMs = 10_000;
 
+    /// <summary>The handshake property that says which places a client knows (since 0.2.0-dev.31.35).</summary>
+    public const string PlacesProperty = "kiln.notice.places";
+
     internal static readonly NoticeEngine Engine = new();
+    internal static readonly NoticeLocal Local = new();
     private static readonly NoticeLimiter Limiter = new(ClientBurst, ClientWindowMs);
     private static NetChannel? _channel;
     private static int _started;
@@ -354,6 +395,7 @@ internal static class NoticeChannel
                 .Register<NoticeMsg>(MsgNotice, static (m, w) => NoticeWire.Encode(m, w),
                     static (ref NetReader r) => NoticeWire.Decode(ref r),
                     static (m, _) => Received(m), NetDirection.ToClient);
+            Network.SetHandshakeProperty(PlacesProperty, PlacesValue);
         }
         catch (Exception e) when (e is InvalidOperationException or ArgumentException or KilnUnavailableException or TypeInitializationException)
         {
@@ -363,13 +405,67 @@ internal static class NoticeChannel
         {
             ModContext.CurrentMod = outer;
         }
+        StartHud();
         Report();
+    }
+
+    // This game's own HUD (a game client): kiln-core's hooks go in now, on the first service tick's thread; and quest XP
+    // paid at a dialogue line gets its +XP line (Living Legends #42; Kiln.Quests' QuestDialogueXp).
+    private static void StartHud()
+    {
+        QuestDialogueXp.Line = static (player, xp) => QuestXpLine(player, xp);
+        if (!IsClient()) return;
+        try
+        {
+            var ready = NoticeHud.Prepare();
+            BlocksBridge.Log(LogLevel.Info, $"notices: the game's HUD here draws {(ready == 0 ? "no notice" : string.Join(" and ",
+                new[] { (ready & NoticeHud.Lines) != 0 ? "lines in its +XP column" : null, (ready & NoticeHud.Banner) != 0 ? "banners" : null }
+                    .Where(x => x is not null)))}{(ready == (NoticeHud.Lines | NoticeHud.Banner) ? "" : "; the others show at the top of the screen")}");
+        }
+        catch (Exception e) when (e is InvalidOperationException or TypeLoadException or EntryPointNotFoundException)
+        {
+            BlocksBridge.Log(LogLevel.Warn, $"notices: the game's HUD is not drawn on: {e.Message}");
+        }
+    }
+
+    /// <summary>Quest XP paid at a line of the game's NPC dialogue: its line in the game's +XP column, drawn when the
+    /// dialogue closes (8 s, the game's own time). Server side, tick thread (Kiln.Quests' XP action). No chat fallback.</summary>
+    internal static void QuestXpLine(EntityId player, uint xp)
+    {
+        if (!ServerSide()) return;
+        Engine.Show(player, QuestDialogueXp.Text(xp, Quests.ChatLanguage), ToastKind.Info, 8, chatFallback: false, NoticePlace.GameLine);
+    }
+
+    /// <summary>This process is a game client (it has a HUD).</summary>
+    internal static bool IsClient()
+    {
+        try { return Client.IsClient; }
+        catch (Exception e) when (e is InvalidOperationException or TypeLoadException or FileNotFoundException or KilnUnavailableException) { return false; }
+    }
+
+    /// <summary>What this Kiln's handshake says it knows: the highest place, as a number.</summary>
+    internal static string PlacesValue() => ((byte)NoticeWire.LastPlace).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The highest place a peer's handshake says it knows (at most this Kiln's); TopCenter without the property
+    /// (0.2.0-dev.31.34 or older) or with a value that is not one.</summary>
+    internal static NoticePlace PlacesOf(IReadOnlyDictionary<string, string> properties) =>
+        properties.TryGetValue(PlacesProperty, out var v) &&
+        byte.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) &&
+        n >= (byte)NoticePlace.TopCenter
+            ? (NoticePlace)Math.Min(n, (byte)NoticeWire.LastPlace)
+            : NoticePlace.TopCenter;
+
+    internal static NoticePlace PeerPlaces(EntityId player)
+    {
+        try { return Network.PeerOf(player) is { } p ? PlacesOf(p.Properties) : NoticePlace.TopCenter; }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { return NoticePlace.TopCenter; }
     }
 
     /// <summary>The row as it is now, without opening the channel (Kiln.Blocks' rows): available once kiln:notice is
     /// open or a server world runs; before Kiln.Blocks' start, pending; with no kiln.net, unavailable.</summary>
     internal static void ReportRow()
     {
+        NoticeHud.ReportRows();
         if (Volatile.Read(ref _started) != 0)
         {
             Report();
@@ -411,9 +507,14 @@ internal static class NoticeChannel
     internal static bool SendTo(EntityId player, string text, ToastKind kind, double seconds, NoticePlace place) =>
         _channel is { } ch && ch.SendTo(player, new NoticeMsg(text, (byte)kind, (ushort)Math.Round(seconds * 10), (byte)place));
 
-    /// <summary>Kiln's toast on this game's screen at <paramref name="place"/> (any thread, as Hud.Toast).</summary>
-    internal static void ToastAt(string text, ToastKind kind, double seconds, NoticePlace place)
+    /// <summary>The notice on this game's screen at <paramref name="place"/>: the game's HUD for GameLine and Banner when
+    /// this game draws them, else Kiln's toast (any thread, as Hud.Toast).</summary>
+    internal static void ToastAt(string text, ToastKind kind, double seconds, NoticePlace place) => Local.Show(text, kind, seconds, place);
+
+    /// <summary>Kiln's toast at <paramref name="place"/> (one of its own: a corner or TopCenter), when its overlay draws.</summary>
+    internal static void Toast(string text, ToastKind kind, double seconds, NoticePlace place)
     {
+        if (!Ui.Available) return;
         UiEngine.EnsureStarted();
         UiEngine.AddToast(text, kind, seconds, NoticeWire.AnchorOf(place));
     }
@@ -438,7 +539,7 @@ internal static class NoticeChannel
         var seconds = Math.Clamp(m.Tenths / 10.0, 1, 30);
         try
         {
-            if (Ui.Available) ToastAt(text, (ToastKind)m.Kind, seconds, NoticeWire.PlaceOf(m));
+            ToastAt(text, (ToastKind)m.Kind, seconds, NoticeWire.PlaceOf(m));
         }
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException) { }
     }
