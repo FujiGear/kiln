@@ -101,6 +101,10 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
     private static string Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : "";
     private static bool Bool(JsonNode? n) => n is JsonValue v && v.TryGetValue(out bool b) && b;
 
+    // an id member (KnowledgeId {id: HashKey32 {value}}): the views give a struct of one scalar as that scalar; a key a build
+    // gives one level deeper reads too
+    private static JsonNode? Id(JsonObject o, string key) => o[key] ?? o[key + ".id"] ?? o[key + ".value"] ?? o[key + ".id.value"];
+
     // the game's enums as the records hold them: their order (the byte reader read the numbers)
     private static readonly string[] DataType = ["extern", "simpleBool", "simpleCount", "simpleFlag"];
     private static readonly string[] Compare = ["greaterThan", "lessThan", "equals"];
@@ -120,7 +124,7 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
     internal static uint Tag(JsonNode? n) => Guid.TryParse(Str(n), out var g) && g != Guid.Empty ? Fnv.Hash(g.ToByteArray()) : 0;
 
     private static QueryData Query(JsonObject o, string prefix) =>
-        new(U32(o[prefix + "knowledgeOrQueryId"]), U32(o[prefix + "compareValue"]), Of(Compare, o[prefix + "compareOperator"]),
+        new(U32(Id(o, prefix + "knowledgeOrQueryId")), U32(o[prefix + "compareValue"]), Of(Compare, o[prefix + "compareOperator"]),
             Of(DataType, o[prefix + "type"]), Bool(o[prefix + "isExplicitPlayerKnowledgeQuery"]));
 
     public List<QueryRecord> Queries()
@@ -139,7 +143,7 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
                 var a = acts[k] as JsonObject ?? [];
                 actions[k] = new QueryAction(Of(ActionType, a["type"]), Str(a["name"]), Query(a, "query."));
             }
-            list.Add(new QueryRecord(U32(q["queryId"]), Str(q["name"]), Of(QueryType, q["type"]), Bool(q["isPlayerQuery"]), actions));
+            list.Add(new QueryRecord(U32(Id(q, "queryId")), Str(q["name"]), Of(QueryType, q["type"]), Bool(q["isPlayerQuery"]), actions));
         }
         return list;
     }
@@ -214,7 +218,7 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
         {
             comps.Add(GameLayout.KnowledgeTriggerOnKill);
             killScene = Bool(ko["useSceneKnowledgeTrigger"]);
-            var op = new TriggerOp(TriggerOp.Kill, U32(ko["knowledgeUnlockOperation.knowledgeId"]), Of(KnowledgeType, ko["knowledgeUnlockOperation.type"]),
+            var op = new TriggerOp(TriggerOp.Kill, U32(Id(ko, "knowledgeUnlockOperation.knowledgeId")), Of(KnowledgeType, ko["knowledgeUnlockOperation.type"]),
                 U32(ko["knowledgeUnlockOperation.value"]));
             if (op.Id != 0) kill = op;
         }
@@ -281,7 +285,7 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
                                     foreach (var o in c["knowledgeUnlockOperations"] as JsonArray ?? [])
                                     {
                                         if (o is not JsonObject op) continue;
-                                        var t = new TriggerOp(Of(Context, op["context"]), U32(op["unlockOperation.knowledgeId"]),
+                                        var t = new TriggerOp(Of(Context, op["context"]), U32(Id(op, "unlockOperation.knowledgeId")),
                                             Of(KnowledgeType, op["unlockOperation.type"]), U32(op["unlockOperation.value"]));
                                         if (t.Id != 0) (ops ??= []).Add(t);
                                     }
@@ -291,7 +295,7 @@ internal sealed class ViewWorldData(IGameResources keys) : IWorldData
                                     if (q.Id != 0) query = q;
                                     break;
                                 case "sceneLootNodeId":
-                                    loot = U32(c["id"]);
+                                    loot = U32(Id(c, "id"));
                                     break;
                             }
                         }
