@@ -226,6 +226,54 @@ public sealed class GateKeysTests
         Assert.Equal((GateKeys.Entity, (ulong)back.Value), (kind, id));
     }
 
+    private static EntityTable Restart(EntityTable table)
+    {
+        var next = new EntityTable();
+        foreach (var (scope, data) in table.Stage(new Dictionary<string, JsonSerializerOptions>())) next.Absorb(scope, JsonNode.Parse(data)!.AsObject());
+        TestWorld.World.Clear();
+        return next;
+    }
+
+    [Fact]
+    public void A_creature_keeps_the_key_its_saved_records_name()
+    {
+        // review of G1b: two mods' records on one creature, one of them set aside at a load (its mod failed: Q2). The record
+        // that stays in the saves names the creature's key from the load; the creature moves, the other mod's live record is
+        // staged, then released: the creature must still carry that key, or the set-aside record never finds it again
+        var table = new EntityTable();
+        var keys = new GateKeys(new World { Entities = new ServiceEntities(table) });
+        var wolf = Place(2010, 1024.5);
+        keys.BeginStage();
+        var a = keys.Persist("creatureState", GateKeys.Entity, wolf.Value, 0)!;
+        keys.EndStage();
+
+        var t2 = Restart(table);
+        var w2 = new World { Entities = new ServiceEntities(t2) };
+        var keys2 = new GateKeys(w2);
+        t2.StartMatching();
+        var back = Place(4711, 1024.5);
+        t2.Tick();
+        keys2.BeginLoad();
+        Assert.Equal(GateKeys.Matched, keys2.Match("creatureState", a, out _, out var id, out _));
+        Assert.Equal((ulong)back.Value, id);
+        Place(4711, 1031.2);  // it wanders off
+        keys2.BeginStage();
+        Assert.Equal(a, keys2.Persist("creatureState", GateKeys.Entity, back.Value, 0));  // the key it has, not one from where it stands
+        keys2.EndStage();
+        keys2.BeginStage();  // the live record was released: only the set-aside one names the creature now
+        keys2.EndStage();
+        Assert.Equal(JsonSerializer.Serialize(a), w2.Entities!.Get(back, GateKeys.Scope, GateKeys.ValueKey));
+
+        var t3 = Restart(t2);
+        var keys3 = new GateKeys(new World { Entities = new ServiceEntities(t3) });
+        t3.StartMatching();
+        var again = Place(5000, 1031.2);
+        t3.Tick();
+        keys3.BeginLoad();
+        Assert.Equal(GateKeys.Matched, keys3.Match("creatureState", a, out _, out id, out _));
+        Assert.Equal((ulong)again.Value, id);
+    }
+
     [Fact]
     public void Two_candidates_are_never_a_guess()
     {
