@@ -206,7 +206,8 @@ class Host {
 
     mutable std::mutex mu_;
     std::map<std::string, Decl> decls_;               // by name
-    std::map<std::string, std::vector<std::string>> refused_;  // source -> why its declaration was refused (report)
+    // (mod, source) -> why its declaration was refused (report); review-gate-g13 R5: by mod too, as two mods' files have one path
+    std::map<std::pair<std::string, std::string>, std::vector<std::string>> refused_;
     std::map<std::string, Resolved> resolved_;        // after the stage
     std::vector<ModInput> kept_;                      // the stage's inputs, declared edits only, no code
     std::map<std::string, std::set<std::string>> stub_ids_;  // built-in registries a declared ref names: their ids at the stage

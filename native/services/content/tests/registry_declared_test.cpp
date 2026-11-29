@@ -658,6 +658,22 @@ static void review_unknown_refs() {
 }
 // ==== end R4
 
+// ==== review R5
+// review-gate-g13 R5: two mods' files of one name (registries/workshops.json): one mod's refusal stays in the report when the
+// other mod's file is taken (the refusals were kept by the file's path alone, and the taken one erased the other's).
+static void review_refusals_per_mod() {
+    Host h;
+    std::vector<std::string> errs;
+    CHECK(!h.declare_text(kWorkshops, "other-mod", "registries/workshops.json", 0, false, builtin(), &errs), "other-mod's file names busy-hands: refused");
+    errs.clear();
+    CHECK(h.declare_text(kWorkshops, "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs), "busy-hands' file is taken");
+    bool kept = false;
+    for (const json& row : h.report_json()) kept = kept || (row.contains("refused") && row.dump().find("declaredBy is") != std::string::npos);
+    CHECK(kept, "other-mod's refusal stays in registry.json's declared rows");
+    CHECK(any_has(h.summary_lines(Result{}), "other-mod"), "and in kiln.log, with the mod");
+}
+// ==== end R5
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -671,6 +687,7 @@ int main(int argc, char** argv) {
     review_value_bound();  // R2
     review_revert_is_the_owners();  // R3
     review_unknown_refs();  // R4
+    review_refusals_per_mod();  // R5
     review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

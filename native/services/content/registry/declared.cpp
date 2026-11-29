@@ -603,11 +603,11 @@ bool Host::declare(const json& doc, const std::string& mod, const std::string& s
                 errs.push_back(d.name + ": at most " + std::to_string(kMaxDeclared) + " declared registries");
         }
         if (!ok || !errs.empty()) {
-            refused_[source] = errs;
+            refused_[{mod, source}] = errs;
             errors->insert(errors->end(), errs.begin(), errs.end());
             return false;
         }
-        refused_.erase(source);
+        refused_.erase({mod, source});
         Decl& x = decls_[d.name];
         const bool fresh = x.d.name.empty();
         x.d = std::move(d);
@@ -630,14 +630,14 @@ bool Host::declare_text(const std::string& text, const std::string& mod, const s
     if (text.size() > kMaxSchemaBytes) {
         errors->push_back(source + ": a declaration is at most 1 MiB");
         std::lock_guard lk(mu_);
-        refused_[source] = *errors;
+        refused_[{mod, source}] = *errors;
         return false;
     }
     const json doc = json::parse(text, nullptr, false, true);
     if (doc.is_discarded()) {
         errors->push_back(source + ": not JSON");
         std::lock_guard lk(mu_);
-        refused_[source] = {source + ": not JSON"};
+        refused_[{mod, source}] = {source + ": not JSON"};
         return false;
     }
     return declare(doc, mod, source, owner, kiln_own, known, errors);
@@ -645,7 +645,7 @@ bool Host::declare_text(const std::string& text, const std::string& mod, const s
 
 void Host::forget_source(const std::string& source) {
     std::lock_guard lk(mu_);
-    refused_.erase(source);
+    std::erase_if(refused_, [&](const auto& kv) { return kv.first.second == source; });
     if (staged_) return;  // composed at this start: kept until the next one
     for (auto it = decls_.begin(); it != decls_.end();)
         if (it->second.d.source == source) it = decls_.erase(it), ++generation_;
@@ -1094,8 +1094,8 @@ json Host::report_json() const {
         if (const auto lo = left_out_.find(name); lo != left_out_.end() && lo->second) out.back()["leftOut"] = lo->second;
         if (const auto why = unresolved_locked(x); !why.empty()) out.back()["refused"] = why;  // review-gate-g13 R4: said, never silent
     }
-    for (const auto& [source, errs] : refused_)
-        out.push_back({{"source", source}, {"refused", errs}});
+    for (const auto& [who, errs] : refused_)
+        out.push_back({{"source", who.second}, {"declaredBy", who.first}, {"refused", errs}});
     return out;
 }
 
@@ -1117,8 +1117,8 @@ std::vector<std::string> Host::summary_lines(const Result& r) const {
                           " left out of its values: Kiln holds at most " + std::to_string(kMaxValues) + " values of one declared registry");
         for (const std::string& why : unresolved_locked(x)) out.push_back("registry: refused: declared registry " + name + ": " + why);
     }
-    for (const auto& [source, errs] : refused_)
-        out.push_back("registry: a declaration was refused (" + source + "): " + (errs.empty() ? std::string("?") : errs.front()) +
+    for (const auto& [who, errs] : refused_)
+        out.push_back("registry: a declaration was refused (" + who.first + ", " + who.second + "): " + (errs.empty() ? std::string("?") : errs.front()) +
                       (errs.size() > 1 ? " (and " + std::to_string(errs.size() - 1) + " more)" : ""));
     return out;
 }
