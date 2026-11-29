@@ -2757,9 +2757,13 @@ struct Gate::Impl {
         const Value base = beneath ? c.unheld : cur;
         const Value hv = apply_holds(c, base, nullptr);
         Value now = hv;
-        if (!same(hv, cur) && c.has_kept && same(hv, c.asked) && same(cur, c.kept_value) && step - c.kept_step < kKeptRetrySteps) {
+        const bool kept_now = !same(hv, cur) && c.has_kept && same(hv, c.asked) && same(cur, c.kept_value);
+        if (kept_now && step - c.kept_step < kKeptRetrySteps) {
             now = cur;  // the game keeps this for the value the holds ask: nothing to send again (asked again later: kKeptRetrySteps)
         } else if (!same(hv, cur)) {
+            // the ask again of a kept value starts the next kKeptRetrySteps whatever the binder answers (a PENDING one answers
+            // no CLAMPED: it would ask at every check again)
+            if (kept_now) c.kept_step = step;
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_HOLD;
             bw.value = hv, bw.hi = hv;

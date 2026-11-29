@@ -1516,6 +1516,32 @@ void test_review_int3a_kept_bound_rises() {
     check(f.cr.get(3).health == 300 && asked >= 1 && asked <= 8, "kept at 300: asked again " + std::to_string(asked) + " times in 200 checks");
 }
 
+// ... and with a binder that answers PENDING (an ECS tracked write: a durability), whose ask again is answered by no CLAMPED:
+// the ask again starts the next 64 steps too, so the hold does not go back to sending its value at every check
+void test_review_int3a_kept_pending_retry() {
+    Fixture f;
+    f.cr.pending = true;
+    f.cr.health_keep_max = 400;
+    const KilnOwner a = f.mod("a");
+    uint64_t ht = 0;
+    f.hold(a, 0, 4, KILN_GATE_PIN, vi(500), KilnContentValue{}, 0, 0, &ht);
+    f.turn();
+    KilnGateResult done{};
+    done.size = sizeof done;
+    done.outcome = KILN_GATE_CLAMPED;
+    done.after = vi(400);
+    check(f.g->complete(ht, &done) == KILN_OK && f.cr.get(4).health == 400, "a pin of 500 kept at 400 (PENDING, then complete: CLAMPED)");
+    const size_t s0 = f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE);
+    const auto st0 = f.g->stats(KILN_WORLD_SERVER);
+    for (int i = 0; i < 300; ++i) f.turn();
+    const size_t asked = f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE) - s0;
+    check(asked >= 1 && asked <= 8, "a PENDING binder keeping 400: asked again " + std::to_string(asked) + " times in 300 checks, not at every check");
+    check(f.g->stats(KILN_WORLD_SERVER).game_changes == st0.game_changes, "no game change counted for the kept value");
+    f.cr.health_keep_max = 1000;
+    for (int i = 0; i < 200 && f.cr.get(4).health != 500; ++i) f.turn();
+    check(f.cr.get(4).health == 500, "the bound rises: the pin reaches 500 (health " + std::to_string(f.cr.get(4).health) + ")");
+}
+
 // INT3: a client world's action asked while no client world runs (the main menu) is refused at once with gate:no_world,
 // never queued for the next world (it ran there, in another session: review-gate-g15's seam)
 void test_int3_menu_actions() {
@@ -1546,6 +1572,7 @@ void test_int3_menu_actions() {
 
 int main() {
     test_review_int3a_kept_bound_rises();
+    test_review_int3a_kept_pending_retry();
     test_int3_menu_actions();
     test_int3_away_removal();
     test_int3_complete_kept();
