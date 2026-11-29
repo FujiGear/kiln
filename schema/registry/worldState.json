@@ -1,0 +1,989 @@
+{
+  "$schema": "../registry-schema.schema.json",
+  "registrySchema": 1,
+  "registry": "worldState",
+  "typeName": "WorldState",
+  "version": "0.1.0",
+  "stability": "experimental",
+  "experimentalId": "KILNX032",
+  "doc": "The running server world's live values: the time of day and the clock's speed, the weather of each layer, the world settings and the Mother Flame's level. The server owns them; the game sends them to every player itself (the day/night clock, the weather sync, the settings block). A write applies at the Gate's next turn and the game carries on from it; a hold is re-applied until released.",
+  "kind": "instance",
+  "key": "world",
+  "side": "server",
+  "worldKind": "server",
+  "fields": {
+    "timeOfDay": {
+      "type": "time",
+      "unit": "s",
+      "min": -1000000000.0,
+      "max": 1000000000.0,
+      "ops": "number",
+      "applies": "now",
+      "holds": [],
+      "save": "session",
+      "replicates": "game",
+      "state": "proven",
+      "doc": "The time of day in seconds after midnight, 0 to 86400 (the day/night clock moves it every step). A write jumps forward to the next time the clock shows it (wrapped into one day: add 3600 is an hour later); the game clock keeps counting, so weather keeps running. Not held: hold timeScale at 0 to stop the sun."
+    },
+    "timeScale": {
+      "type": "float",
+      "min": 0,
+      "max": 1000,
+      "ops": "number",
+      "applies": "now",
+      "holds": [
+        "pin"
+      ],
+      "cadence": "inline",
+      "save": "world",
+      "replicates": "game",
+      "state": "proven",
+      "doc": "The day/night clock's speed: 0 stops it, 1 is the game's normal speed, more runs it faster. A write sets it once (the game changes it again while players sleep); a pin holds it and the game's own speed changes are refused while it holds (Time.SetSpeed's hold, of older mods, lies beneath a pin)."
+    },
+    "dayLength": {
+      "type": "time",
+      "unit": "s",
+      "min": 0,
+      "max": 9200000000.0,
+      "readOnly": true,
+      "applies": "now",
+      "save": "session",
+      "replicates": "game",
+      "state": "proven",
+      "doc": "Real seconds the day phase lasts now (write settings.dayTimeDuration to change it)."
+    },
+    "nightLength": {
+      "type": "time",
+      "unit": "s",
+      "min": 0,
+      "max": 9200000000.0,
+      "readOnly": true,
+      "applies": "now",
+      "save": "session",
+      "replicates": "game",
+      "state": "proven",
+      "doc": "Real seconds the night phase lasts now (write settings.nightTimeDuration to change it)."
+    },
+    "isDay": {
+      "type": "bool",
+      "readOnly": true,
+      "applies": "now",
+      "save": "session",
+      "replicates": "game",
+      "state": "proven",
+      "doc": "True in the day phase, as of the last step."
+    },
+    "weather": {
+      "type": "struct",
+      "applies": "now",
+      "doc": "The weather layers (9 on the game build of 0.2.0-dev.27), each the phenomenon it runs as an index of Time.WeatherPhenomena (-1: the layer's nothing, a clear sky there). A write starts it through the game's own start of a phenomenon (it runs its own duration, then the game rolls again); a pin starts it again every time the game rolls the layer, until released. A layer this game build does not have is refused (gate:no_key); a phenomenon outside the layer's range is refused (gate:range). Not saved: the weather starts anew after a restart, as the game's own does.",
+      "fields": {
+        "layer0": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 0: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer1": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 1: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer2": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 2: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer3": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 3: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer4": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 4: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer5": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 5: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer6": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 6: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer7": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 7: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer8": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 8: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer9": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 9: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer10": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 10: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer11": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 11: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer12": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 12: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer13": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 13: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer14": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 14: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        },
+        "layer15": {
+          "type": "int",
+          "min": -1,
+          "max": 65535,
+          "ops": "set",
+          "applies": "now",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "inline",
+          "save": "session",
+          "replicates": "game",
+          "state": "proven",
+          "doc": "Weather layer 15: the index in Time.WeatherPhenomena of what it runs (-1: nothing)."
+        }
+      }
+    },
+    "settings": {
+      "type": "struct",
+      "applies": "now",
+      "doc": "The world settings (kiln.settings): written into the live block the game reads and sent to every player. A value outside the game's own range is written as any other (owner: no limits for mods); the game keeps it at the next start through the mod's layer in the difficulty registry.",
+      "fields": {
+        "playerHealthFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting playerHealthFactor (enshrouded_server.json gameSettings, group Player): read whenever max health is computed. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "playerManaFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting playerManaFactor (enshrouded_server.json gameSettings, group Player): read whenever max mana is computed. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "playerStaminaFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting playerStaminaFactor (enshrouded_server.json gameSettings, group Player): read whenever max stamina is computed. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "playerBodyHeatFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting playerBodyHeatFactor (enshrouded_server.json gameSettings, group Player): max body heat, every step. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "playerDivingTimeFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting playerDivingTimeFactor (enshrouded_server.json gameSettings, group Player): max oxygen, every step. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "enableDurability": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting enableDurability (enshrouded_server.json gameSettings, group Survival): read on every durability loss.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "enableStarvingDebuff": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting enableStarvingDebuff (enshrouded_server.json gameSettings, group Survival): read by the hunger update.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "foodBuffDurationFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting foodBuffDurationFactor (enshrouded_server.json gameSettings, group Survival): the next food buff. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "fromHungerToStarving": {
+          "type": "time",
+          "unit": "s",
+          "min": -9200000000.0,
+          "max": 9200000000.0,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting fromHungerToStarving (enshrouded_server.json gameSettings, group Survival): read by the hunger update. A duration in seconds (whole seconds of the game's nanoseconds).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "shroudTimeFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting shroudTimeFactor (enshrouded_server.json gameSettings, group Player): max Shroud time, every step. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "tombstoneMode": {
+          "type": "int",
+          "min": -2147483648,
+          "max": 2147483647,
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting tombstoneMode (enshrouded_server.json gameSettings, group Survival): the next death. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "enableGliderTurbulences": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting enableGliderTurbulences (enshrouded_server.json gameSettings, group Survival): read by glider movement.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "weatherFrequency": {
+          "type": "int",
+          "min": -2147483648,
+          "max": 2147483647,
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting weatherFrequency (enshrouded_server.json gameSettings, group World): new weather follows it. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "fishingDifficulty": {
+          "type": "int",
+          "min": -2147483648,
+          "max": 2147483647,
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting fishingDifficulty (enshrouded_server.json gameSettings, group Other): the next bite. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "miningDamageFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting miningDamageFactor (enshrouded_server.json gameSettings, group Rates): the next mining hit. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "plantGrowthSpeedFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting plantGrowthSpeedFactor (enshrouded_server.json gameSettings, group Rates): read by the growth program. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "resourceDropStackAmountFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting resourceDropStackAmountFactor (enshrouded_server.json gameSettings, group Rates): the next loot roll. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "factoryProductionSpeedFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting factoryProductionSpeedFactor (enshrouded_server.json gameSettings, group Rates): read by production stations. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "perkUpgradeRecyclingFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting perkUpgradeRecyclingFactor (enshrouded_server.json gameSettings, group Rates): the next salvage of an upgraded item. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "perkCostFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting perkCostFactor (enshrouded_server.json gameSettings, group Rates): the next upgrade. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "experienceCombatFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting experienceCombatFactor (enshrouded_server.json gameSettings, group Rates): the next experience gain. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "experienceMiningFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting experienceMiningFactor (enshrouded_server.json gameSettings, group Rates): the next experience gain. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "experienceExplorationQuestsFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting experienceExplorationQuestsFactor (enshrouded_server.json gameSettings, group Rates): the next experience gain. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "randomSpawnerAmount": {
+          "type": "int",
+          "min": -2147483648,
+          "max": 2147483647,
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting randomSpawnerAmount (enshrouded_server.json gameSettings, group World): new random spawns. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "aggroPoolAmount": {
+          "type": "int",
+          "min": -2147483648,
+          "max": 2147483647,
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting aggroPoolAmount (enshrouded_server.json gameSettings, group Enemies): read when enemies pick who may attack. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "enemyDamageFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting enemyDamageFactor (enshrouded_server.json gameSettings, group Enemies): applied every step. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "enemyHealthFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting enemyHealthFactor (enshrouded_server.json gameSettings, group Enemies): enemy max health, every step. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "enemyStaminaFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting enemyStaminaFactor (enshrouded_server.json gameSettings, group Enemies): read by the enemy programs. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "enemyPerceptionRangeFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting enemyPerceptionRangeFactor (enshrouded_server.json gameSettings, group Enemies): read by target selection. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "bossDamageFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting bossDamageFactor (enshrouded_server.json gameSettings, group Enemies): applied every step. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "bossHealthFactor": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting bossHealthFactor (enshrouded_server.json gameSettings, group Enemies): boss max health, every step. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "threatBonus": {
+          "type": "float",
+          "min": -3.4028234663852886e+38,
+          "max": 3.4028234663852886e+38,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting threatBonus (enshrouded_server.json gameSettings, group Enemies): read by the enemy programs. A factor; no Kiln limit beyond a float32 (owner: no limits for mods).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "pacifyAllEnemies": {
+          "type": "bool",
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting pacifyAllEnemies (enshrouded_server.json gameSettings, group Enemies): read every step.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "tamingStartleRepercussion": {
+          "type": "int",
+          "min": -2147483648,
+          "max": 2147483647,
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting tamingStartleRepercussion (enshrouded_server.json gameSettings, group Other): the next startle. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "dayTimeDuration": {
+          "type": "time",
+          "unit": "s",
+          "min": -9200000000.0,
+          "max": 9200000000.0,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting dayTimeDuration (enshrouded_server.json gameSettings, group Time): the day/night clock takes it at the next step. A duration in seconds (whole seconds of the game's nanoseconds).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "nightTimeDuration": {
+          "type": "time",
+          "unit": "s",
+          "min": -9200000000.0,
+          "max": 9200000000.0,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting nightTimeDuration (enshrouded_server.json gameSettings, group Time): the day/night clock takes it at the next step. A duration in seconds (whole seconds of the game's nanoseconds).",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "curseModifier": {
+          "type": "int",
+          "min": -2147483648,
+          "max": 2147483647,
+          "ops": "set",
+          "holds": [
+            "pin"
+          ],
+          "cadence": "step",
+          "doc": "The world setting curseModifier (enshrouded_server.json gameSettings, group Enemies): the next curse roll. The option's value as the game stores it (Settings.Options names them); a value that is not an option is refused.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        },
+        "flameLevelFogRemoval": {
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "ops": "number",
+          "holds": [
+            "pin",
+            "min",
+            "max",
+            "range"
+          ],
+          "cadence": "step",
+          "doc": "The world setting flameLevelFogRemoval (enshrouded_server.json gameSettings, group World): read by the placement check. A whole number the field's byte holds.",
+          "applies": "now",
+          "save": "world",
+          "replicates": "game",
+          "state": "proven"
+        }
+      }
+    },
+    "flameLevel": {
+      "type": "int",
+      "min": 1,
+      "max": 255,
+      "ops": "number",
+      "applies": "now",
+      "holds": [],
+      "save": "world",
+      "replicates": "game",
+      "state": "proven",
+      "doc": "The Mother Flame's level (the world's progress). A write sets it through the game's own attribute functions in the next step; the game's formula limits it to its maximum (the result says CLAMPED then)."
+    }
+  }
+}
