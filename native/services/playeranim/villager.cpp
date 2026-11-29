@@ -1,0 +1,636 @@
+// SPDX-License-Identifier: MIT
+// See villager.h. The port of tools/animcook/anicook/villagergraph.py: the functions below carry the Python's names and follow its
+// statements in order, including the order in which it raises, so that the same input gives the same bytes, the same report and the
+// same reason. In short: the player's states of kTransplant (and the overlay machine) are copied with every node they reach, keeping
+// their ids, into one nested machine under the villager's Main, entered on one list of their ids; the graph's inputs, usedInputIds
+// and syncNodes follow; the villager's own nodes stay byte for byte but Main, whose states and global transitions only grow.
+#include "villager.h"
+
+#include <algorithm>
+#include <chrono>
+#include <iterator>
+#include <map>
+#include <set>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "merge.h"
+#include "nodes.h"
+
+namespace kpa {
+
+using namespace nodes;
+using ojson = nlohmann::ordered_json;
+
+const VillagerStyle kVillagerStyles[5] = {{"unarmed", "Attack_Unarmed_FullBody"},
+                                          {"swordAndShield", "Attack_Sword_Shield_FullBody"},
+                                          {"greatsword", "Attack_Greatsword_FullBody"},
+                                          {"hammer", "Attack_Hammer_FullBody"},
+                                          {"dualDaggers", "Attack_Dual_Daggers_FullBody"}};
+
+uint32_t villager_node_id(std::string_view role) { return fnv1a("kiln.villager." + std::string(role)); }
+
+namespace {
+
+constexpr const char* kMain = "Main";
+constexpr const char* kOverlay = "SM_Overlay";
+constexpr const char* kMeleeMachine = "SM_Melee_Attack_FullBody";
+constexpr const char* kName = "kiln.villager.Combat";
+constexpr const char* const kTransplant[][2] = {{"SM_Idle_FullBody", "Idle_Combat_FullBody"}, {"SM_Main", "Melee_Attack_FullBody"},
+                                                {"SM_Main", "Block_FullBody"},          {"SM_Main", "Hit_FullBody"},
+                                                {"SM_Main", "Stun_FullBody"},           {"SM_Main", "Die_FullBody"},
+                                                {"SM_Main", "Die_Idle_Fullbody"}};
+constexpr size_t kWrapperFrom = 1;
+constexpr const char* const kRoles[] = {"machine", "global", "layer", "pose", "wrapper", "list"};
+constexpr const char* const kParams[] = {"floatParameters", "uintParameters", "intParameters", "boolParameters", "idParameters"};
+
+std::string h(uint64_t x) { return hex8(x); }
+
+// Every field the merge reads or writes beyond playergraph's, by type (villagergraph.USES).
+void check_uses_villager(const TypeDb& types, const std::string& missing_field) {
+    check_uses(types, missing_field);
+    static const std::vector<std::pair<std::string, std::vector<const char*>>> u = {
+        {kGraphType, {"hierarchy", "floatParameters", "uintParameters", "intParameters", "boolParameters", "idParameters"}},
+        {KPA_NODE "BoolOrMultipleNodeDefinition", {"id", "type", "entries"}},
+    };
+    for (const auto& [tname, fields] : u) {
+        const Type* t = types.get(tname);
+        if (!t) off("the game's reflection has no " + tname);
+        std::unordered_set<std::string_view> have;
+        for (const Field* f : types.all_fields(t))
+            if (f->name != missing_field) have.insert(f->name);
+        std::string missing;
+        for (const char* f : fields)
+            if (!have.count(f)) missing += (missing.empty() ? "" : ", ") + std::string(f);
+        if (!missing.empty()) off("the game's " + tname + " has no field " + missing + " (renamed?): the merge would lose it");
+    }
+}
+
+// The game's usedInputIds: every IdParameterEqualsConstant value and IdParameterEqualsConstantList value, node by node.
+std::vector<uint64_t> used_rule(const std::vector<const Value*>& nodes) {
+    std::vector<uint64_t> out;
+    for (const Value* v : nodes) {
+        if (type_is(*v, "IdParameterEqualsConstant")) out.push_back(v->at("value").id());
+        else if (type_is(*v, "IdParameterEqualsConstantList"))
+            for (const Value& x : list_of(v->at("values")).items) out.push_back(x.id());
+    }
+    return out;
+}
+std::vector<uint64_t> ids_of(const Value& list) {
+    std::vector<uint64_t> out;
+    for (const Value& x : list_of(list).items) out.push_back(x.id());
+    return out;
+}
+
+const std::vector<const char*>* refs_of_node(const Value& v) {
+    const Value& t = v.at("type");
+    return t.k == VK::Enum && t.name >= 0 ? refs_of(t.enum_name()) : t.k == VK::Str ? refs_of(t.s) : nullptr;
+}
+
+// The node ids a node holds (REFS), parent links left out, in field order.
+std::vector<Id> refs(const Value& v) {
+    std::vector<Id> out;
+    const std::vector<const char*>* paths = refs_of_node(v);
+    if (!paths) return out;
+    const std::string kind = py_str(v.at("type"));
+    for (const char* path : *paths) {
+        if (parent_ref(kind, path)) continue;
+        for (Id r : get_path(v, path))
+            if (r) out.push_back(r);
+    }
+    return out;
+}
+
+// Rule 2: the ids reached from `roots` (parent links not followed); a reference to no node is MergeOff.
+std::unordered_set<Id> closure(const Graph& g, const std::vector<Id>& roots) {
+    std::unordered_set<Id> seen;
+    std::vector<Id> todo = roots;
+    while (!todo.empty()) {
+        const Id nid = todo.back();
+        todo.pop_back();
+        if (seen.count(nid)) continue;
+        const Value* v = g.node(nid);
+        if (!v) off("the player's graph has no node " + h(nid));
+        seen.insert(nid);
+        for (Id r : refs(*v)) todo.push_back(r);
+    }
+    return seen;
+}
+
+// Rule 3: the state-input ids a condition enters on, in order.
+void entry_ids_of(const Graph& g, const Value* cond, const std::string& where, std::vector<uint64_t>* out) {
+    if (!cond) off(where + ": its entry has no condition");
+    const std::string t = py_str(cond->at("type"));
+    if (t == "IdParameterEqualsConstant" || t == "IdParameterEqualsConstantList") {
+        const uint64_t input = cond->at("parameterHash").id();
+        if (input != kStateInput) off(where + ": its entry compares input " + h(input) + ", not the state input");
+        if (t == "IdParameterEqualsConstant") out->push_back(cond->at("value").id());
+        else
+            for (const Value& x : list_of(cond->at("values")).items) out->push_back(x.id());
+        return;
+    }
+    if (t == "BoolOrMultiple") {
+        for (const Value& e : list_of(cond->at("entries")).items) entry_ids_of(g, g.node(e.id()), where, out);
+        return;
+    }
+    off(where + ": its entry is a " + t + ", not a compare of the state input");
+}
+
+template <class T>
+T one(const std::vector<T>& found, const std::string& what) {
+    if (found.size() != 1) off(what + ": " + (found.empty() ? std::string("not found") : std::to_string(found.size()) + " of them") + " in the game's graph");
+    return found[0];
+}
+
+struct Picked {
+    Value* state;
+    Value* machine;
+    const Value* entry;
+};
+struct Found {
+    Value* main;
+    std::vector<Picked> picked;
+    Value* overlay;
+    Value* layer;
+};
+
+// Rule 1.
+Found find(Graph& gv, Graph& gp) {
+    const Value &hv = gv.value->at("hierarchy"), &hp = gp.value->at("hierarchy");
+    if (!equal(hv, hp)) off("the villager's graph is on skeleton " + py_str(hv) + ", the player's on " + py_str(hp));
+    Found f{};
+    {
+        std::vector<Value*> mains;
+        for (Value* m : gv.machines)
+            if (text_is(m->at("debugName"), kMain) && m->at("parentStateMachineStateId").id() == 0) mains.push_back(m);
+        f.main = one(mains, std::string("the villager's root machine ") + kMain);
+    }
+    for (const auto& tr : kTransplant) {
+        const std::string mname = tr[0], sname = tr[1];
+        const auto [state, machine] = one(gp.states_named(sname, &mname), "the player's state " + mname + "/" + sname);
+        const Id sid = id_of(*state);
+        const Value& gl = list_of(machine->at("globalTransitions"));
+        const size_t n = static_cast<size_t>(std::max<int64_t>(0, sint_of(machine->at("numGlobalTransitions"))));
+        const Value* first = nullptr;
+        for (size_t i = 0; i < n && i < gl.items.size() && !first; ++i)
+            if (gl.items[i].at("toState").id() == sid) first = &gl.items[i];
+        if (!first) off("the player's state " + mname + "/" + sname + " has no global transition");
+        f.picked.push_back({state, machine, first});
+    }
+    {
+        std::vector<Value*> ov;
+        for (Value* m : gp.machines)
+            if (text_is(m->at("debugName"), kOverlay)) ov.push_back(m);
+        f.overlay = one(ov, std::string("the player's machine ") + kOverlay);
+    }
+    {
+        const Id mid = id_of(*f.main);
+        std::vector<Value*> layers;
+        for (Value* v : gv.nodes)
+            if (type_is(*v, "LayerBlend") && v->at("base").id() == mid) layers.push_back(v);
+        f.layer = one(layers, std::string("the villager's layer over ") + kMain);
+        const Value& mode = f.layer->at("blendOptions").at("blendMode");
+        if (!text_is(mode, "Additive")) off(std::string("the villager's layer over ") + kMain + " is " + py_str(mode) + ", not Additive");
+    }
+    Value* melee;
+    {
+        std::vector<Value*> mm;
+        for (Value* m : gp.machines)
+            if (text_is(m->at("debugName"), kMeleeMachine)) mm.push_back(m);
+        melee = one(mm, std::string("the player's machine ") + kMeleeMachine);
+    }
+    for (const VillagerStyle& s : kVillagerStyles) {
+        bool have = false;
+        for (const Value& x : list_of(melee->at("states")).items) {
+            const Value* st = gp.node(x.id());
+            if (st && text_is(st->at("debugName"), s.state)) have = true;
+        }
+        if (!have) off(std::string("the player's machine ") + kMeleeMachine + " has no state " + s.state);
+    }
+    if (!gp.first.count("IdParameterEqualsConstantList") || !gp.first.count("PoseResult"))
+        off("the player's graph has no IdParameterEqualsConstantList or PoseResult to copy");
+    return f;
+}
+
+ojson new_report() {
+    ojson r;
+    r["format"] = 1;
+    r["graph"] = "off";
+    r["reason"] = nullptr;
+    r["graphHash"] = std::string(16, '0');
+    r["machine"] = nullptr;
+    r["states"] = ojson::array();
+    r["styles"] = ojson::array();
+    r["entryIds"] = 0;
+    r["nodesAdded"] = 0;
+    r["copies"] = 0;
+    ojson in = ojson::object();
+    for (const char* p : kParams) in[p] = 0;
+    r["inputs"] = std::move(in);
+    r["usedInputIds"] = 0;
+    r["syncNodes"] = {{"added", 0}, {"dropped", 0}};
+    r["genderAlternatives"] = 0;
+    r["bytes"] = {{"before", nullptr}, {"after", nullptr}};
+    return r;
+}
+
+// A copy of a decoded node with the named fields replaced, wrapped (playergraph._copy_of).
+Value copy_of(std::string_view kind, const Value& node, std::initializer_list<std::pair<const char*, Value>> fields) {
+    Value v = node;
+    for (const auto& [k, x] : fields) v.set(k, x);
+    return wrap(kind, std::move(v));
+}
+
+void validate_villager(const TypeDb& types, const Value& pristine, const Value& player, const Value& merged, const std::unordered_set<Id>& copies,
+                       const std::unordered_set<Id>& kiln, Id main_id, const std::unordered_map<Id, std::string>& changed_parents) {
+    const std::vector<Value>& wrapped = list_of(merged.at("nodeDefinitions")).items;
+    std::vector<const Value*> nodes;
+    for (const Value& w : wrapped) nodes.push_back(&wrapped_value(w));
+    std::unordered_map<Id, size_t> pos;
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const Id nid = id_of(*nodes[i]);
+        if (!pos.emplace(nid, i).second) off("node id " + h(nid) + " twice");
+    }
+    std::unordered_set<Id> gtn;
+    for (const Value* v : nodes)
+        if (type_is(*v, "StateMachine")) {
+            const Id x = v->at("globalTransitionNodeId").id();
+            if (pos.count(x) || gtn.count(x)) off("machine " + py_str(v->at("debugName")) + ": globalTransitionNodeId " + h(x) + " is not unique");
+            gtn.insert(x);
+        }
+    for (size_t i = 0; i < nodes.size(); ++i) {
+        const Value& v = *nodes[i];
+        const std::vector<const char*>* paths = refs_of_node(v);
+        if (!paths) continue;
+        const std::string kind = py_str(v.at("type"));
+        for (const char* path : *paths)
+            for (Id r : get_path(v, path)) {
+                if (r == 0) continue;
+                const auto it = pos.find(r);
+                if (it == pos.end()) off(kind + " " + h(id_of(v)) + ": " + path + " = " + h(r) + " is no node");
+                if (it->second >= i && !parent_ref(kind, path)) off(kind + " " + h(id_of(v)) + ": " + path + " points forward");
+            }
+    }
+    for (const char* f : kHeaderRefs) {
+        const Id r = merged.at(f).id();
+        if (r && !pos.count(r)) off(std::string(f) + " = " + h(r) + " is no node");
+    }
+    for (const Value& s : list_of(merged.at("syncNodes")).items)
+        for (const char* f : {"node1", "node2"}) {
+            const Id r = s.at(f).id();
+            if (r && !pos.count(r)) off(std::string("syncNodes: ") + f + " = " + h(r) + " is no node");
+        }
+    const Type* gtt = types.get(kGtType);
+    if (!gtt) throw PyError("TypeError", "'NoneType' object is not subscriptable");
+    const Bytes zeros(gtt->size, 0);
+    const Value blank = Decoder(types).decode(gtt, zeros);
+    for (const Value* v : nodes) {
+        if (!type_is(*v, "StateMachine")) continue;
+        const int64_t n = sint_of(v->at("numGlobalTransitions"));
+        const Value& g = list_of(v->at("globalTransitions"));
+        if (n > static_cast<int64_t>(kMaxGlobal) || g.items.size() != kMaxGlobal)
+            off("machine " + py_str(v->at("debugName")) + ": " + std::to_string(n) + " global transitions, the game holds " + std::to_string(kMaxGlobal));
+        const size_t lim = static_cast<size_t>(std::max<int64_t>(n, 0));
+        bool bad = false;
+        for (size_t i = 0; i < lim && i < g.items.size() && !bad; ++i) bad = g.items[i].at("toState").id() == 0;
+        for (size_t i = lim; i < g.items.size() && !bad; ++i) bad = !equal(g.items[i], blank);
+        if (bad) off("machine " + py_str(v->at("debugName")) + ": numGlobalTransitions " + std::to_string(n) + " does not match its entries");
+    }
+    // the villager's nodes: all there, in order, equal but Main, whose states and global transitions only grow
+    const std::vector<Value>& before = list_of(pristine.at("nodeDefinitions")).items;
+    std::vector<const Value*> by_pos;
+    for (const Value& w : wrapped) {
+        const Id nid = id_of(wrapped_value(w));
+        if (!copies.count(nid) && !kiln.count(nid)) by_pos.push_back(&w);
+    }
+    if (by_pos.size() != before.size())
+        off(std::to_string(before.size()) + " nodes in the villager's graph, " + std::to_string(by_pos.size()) + " of them after the merge");
+    for (size_t i = 0; i < before.size(); ++i) {
+        const Value &a = before[i], &b = *by_pos[i];
+        const Value &va = wrapped_value(a), &vb = wrapped_value(b);
+        const Id nid = id_of(va);
+        if (wrapped_type(a) != wrapped_type(b) || nid != id_of(vb)) off("node " + h(nid) + " moved or changed its type");
+        if (equal(va, vb)) continue;
+        if (nid != main_id) off("the villager's " + type_text(va) + " " + h(nid) + " changed");
+        for (size_t f = 0; f < va.names().size(); ++f) {
+            const std::string_view name = va.names()[f];
+            if (name == "states" || name == "globalTransitions" || name == "numGlobalTransitions") continue;
+            if (!equal(va.items[f], vb.at(name))) off(std::string("the villager's ") + kMain + ": " + std::string(name) + " changed");
+        }
+        const int64_t n = sint_of(va.at("numGlobalTransitions"));
+        const Value &sa = list_of(va.at("states")), &sb = list_of(vb.at("states"));
+        bool same = sb.items.size() >= sa.items.size();
+        for (size_t k = 0; same && k < sa.items.size(); ++k) same = equal(sb.items[k], sa.items[k]);
+        const Value &ga = list_of(va.at("globalTransitions")), &gb = list_of(vb.at("globalTransitions"));
+        const size_t lim = static_cast<size_t>(std::max<int64_t>(n, 0));
+        const size_t la = std::min(lim, ga.items.size()), lb = std::min(lim, gb.items.size());
+        same = same && la == lb;
+        for (size_t k = 0; same && k < la; ++k) same = equal(ga.items[k], gb.items[k]);
+        if (!same || sint_of(vb.at("numGlobalTransitions")) < n) off(std::string("the villager's ") + kMain + ": its own states or global transitions changed");
+    }
+    // the copies: the player's nodes, equal but the parent links set
+    std::unordered_map<Id, const Value*> theirs;
+    for (const Value& w : list_of(player.at("nodeDefinitions")).items) theirs[id_of(wrapped_value(w))] = &w;
+    for (const Value& w : wrapped) {
+        const Id nid = id_of(wrapped_value(w));
+        if (!copies.count(nid)) continue;
+        const auto it = theirs.find(nid);
+        if (it == theirs.end() || wrapped_type(*it->second) != wrapped_type(w)) off("copy " + h(nid) + " is no node of the player's graph");
+        const Value &p = wrapped_value(*it->second), &n = wrapped_value(w);
+        const auto ch = changed_parents.find(nid);
+        const std::string field = ch == changed_parents.end() ? std::string() : ch->second;
+        for (size_t f = 0; f < p.names().size(); ++f) {
+            const std::string_view name = p.names()[f];
+            if (name != field && !equal(p.items[f], n.at(name))) off("copy " + type_text(p) + " " + h(nid) + ": " + std::string(name) + " differs from the player's");
+        }
+        const std::set<std::string_view> kp(p.names().begin(), p.names().end()), kn(n.names().begin(), n.names().end());
+        if (kp != kn) off("copy " + type_text(p) + " " + h(nid) + ": its fields differ from the player's");
+    }
+    for (size_t f = 0; f < pristine.names().size(); ++f) {
+        const std::string_view name = pristine.names()[f];
+        bool skip = name == "nodeDefinitions" || name == "usedInputIds" || name == "syncNodes";
+        for (const char* p : kParams) skip = skip || name == p;
+        if (skip) continue;
+        if (!equal(pristine.items[f], merged.at(name))) off("the graph's " + std::string(name) + " changed");
+    }
+    std::vector<const char*> grown = {"usedInputIds", "syncNodes"};
+    grown.insert(grown.end(), std::begin(kParams), std::end(kParams));
+    for (const char* f : grown) {
+        const bool sync = std::string_view(f) == "syncNodes";
+        const Value &a = sync ? list_of(pristine.at(f)) : list_of(pristine.at(f).at("parameterIds")), &b = sync ? list_of(merged.at(f)) : list_of(merged.at(f).at("parameterIds"));
+        bool same = b.items.size() >= a.items.size();
+        for (size_t k = 0; same && k < a.items.size(); ++k) same = equal(b.items[k], a.items[k]);
+        if (!same) off(std::string(f) + " lost or reordered entries");
+    }
+    if (ids_of(merged.at("usedInputIds").at("parameterIds")) != used_rule(nodes)) off("usedInputIds do not follow the game's rule after the merge");
+    for (const Value& w : wrapped) {
+        const Value& v = wrapped_value(w);
+        const Id nid = id_of(v);
+        if (kiln.count(nid) || nid == main_id) check_shape(types, types.get(wrapped_type(w)), v, type_text(v) + " " + h(nid));
+    }
+    std::vector<const char*> lists = {"usedInputIds"};
+    lists.insert(lists.end(), std::begin(kParams), std::end(kParams));
+    for (const char* f : lists) check_shape(types, types.get(KPA_NODE "ParameterList"), merged.at(f), f);
+}
+
+class VillagerMerger {
+public:
+    VillagerMerger(const TypeDb& types, const std::string& missing_field) : types_(types), missing_(missing_field) {}
+
+    VillagerMergeResult run(const Bytes* vraw, const Bytes* praw) {
+        const auto t0 = std::chrono::steady_clock::now();
+        report_ = new_report();
+        VillagerMergeResult r;
+        auto done = [&](const char* graph, const std::optional<std::string>& reason, std::optional<size_t> before, std::optional<Bytes> out) {
+            finish(graph, reason, before, out);
+            r.report = std::move(report_);
+            if (out) r.graph = std::move(out);
+            r.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            return std::move(r);
+        };
+        if (!vraw) return done("off", "the villager's graph is not there", std::nullopt, std::nullopt);
+        if (!praw) return done("off", "the player's graph is not there", vraw->size(), std::nullopt);
+        try {
+            const Type* gt = types_.get(kGraphType);
+            if (!gt) off(std::string("the reflection has no ") + kGraphType);
+            check_uses_villager(types_, missing_);
+            const Decoder dec(types_, kMaxArray);
+            const Encoder enc(types_);
+            Value value = dec.decode(gt, vraw->data(), vraw->size(), 0, kGraphType);
+            if (enc.encode(gt, value, kGraphType) != *vraw) off("the villager's graph does not encode back to its own bytes with this reflection");
+            Value player = dec.decode(gt, praw->data(), praw->size(), 0, kGraphType);
+            if (enc.encode(gt, player, kGraphType) != *praw) off("the player's graph does not encode back to its own bytes with this reflection");
+            const Value pristine = value;  // the Python decodes the same bytes again: the same value
+            Graph gv(value), gp(player);
+            if (ids_of(value.at("usedInputIds").at("parameterIds")) != used_rule(std::vector<const Value*>(gv.nodes.begin(), gv.nodes.end())))
+                off("the villager's usedInputIds do not follow the game's rule (every id compare, node by node)");
+            Found f = find(gv, gp);
+            const Id main_id = id_of(*f.main);
+            std::unordered_set<Id> copies, kiln;
+            std::unordered_map<Id, std::string> changed;
+            build(gv, gp, f, &copies, &kiln, &changed);
+            validate_villager(types_, pristine, player, value, copies, kiln, main_id, changed);
+            Bytes merged = enc.encode(gt, value, kGraphType);
+            const Value back = dec.decode(gt, merged.data(), merged.size(), 0, kGraphType);
+            if (!equal(back, value) || enc.encode(gt, back, kGraphType) != merged) off("the merged graph does not decode to itself");
+            std::set<uint32_t> entered;
+            for (uint64_t x : ids_of(value.at("usedInputIds").at("parameterIds"))) entered.insert(static_cast<uint32_t>(x));
+            r.entered.assign(entered.begin(), entered.end());
+            return done("merged", std::nullopt, vraw->size(), std::move(merged));
+        } catch (const PyError& e) {
+            r.entered.clear();
+            return done("off", e.type == "MergeOff" ? e.text : e.type + ": " + e.text, vraw->size(), std::nullopt);
+        } catch (const std::exception& e) {
+            r.entered.clear();
+            return done("off", std::string("internal: ") + e.what(), vraw->size(), std::nullopt);
+        }
+    }
+
+private:
+    void finish(const char* graph, const std::optional<std::string>& reason, std::optional<size_t> before, const std::optional<Bytes>& out) {
+        const bool merged = std::string_view(graph) == "merged";
+        report_["graph"] = graph;
+        report_["reason"] = reason ? ojson(*reason) : ojson(nullptr);
+        if (!merged) {
+            const ojson fresh = new_report();
+            for (const char* k : {"machine", "states", "styles", "entryIds", "nodesAdded", "copies", "inputs", "usedInputIds", "syncNodes", "genderAlternatives"})
+                report_[k] = fresh[k];
+        }
+        report_["graphHash"] = merged && out ? graph_hash(*out) : std::string(16, '0');
+        report_["bytes"] = {{"before", before ? ojson(*before) : ojson(nullptr)}, {"after", merged && out ? ojson(out->size()) : ojson(nullptr)}};
+    }
+
+    // Rules 2 to 6 on gv's value.
+    void build(Graph& gv, Graph& gp, Found& f, std::unordered_set<Id>* copies, std::unordered_set<Id>* kiln, std::unordered_map<Id, std::string>* changed) {
+        std::map<std::string, Id> ids;
+        for (const char* r : kRoles) ids[r] = villager_node_id(r);
+        for (const auto& [r, x] : ids) kiln->insert(x);
+        if (kiln->size() != std::size(kRoles)) off("Kiln's node ids collide");
+        // rule 2
+        std::vector<Id> roots;
+        for (const Picked& p : f.picked) {
+            roots.push_back(id_of(*p.state));
+            roots.push_back(p.entry->at("conditionNode").id());
+        }
+        roots.push_back(id_of(*f.overlay));
+        const std::unordered_set<Id> reached = closure(gp, roots);
+        std::vector<const Value*> order;
+        std::vector<size_t> order_pos;
+        for (size_t i = 0; i < gp.nodes.size(); ++i)
+            if (reached.count(id_of(*gp.nodes[i]))) order.push_back(gp.nodes[i]), order_pos.push_back(i);
+        for (const Value* v : order) copies->insert(id_of(*v));
+        const std::unordered_set<Id>& taken = gv.ids;
+        for (const Value* v : order) {
+            const Id nid = id_of(*v);
+            if (taken.count(nid) || kiln->count(nid)) off("the player's " + type_text(*v) + " " + h(nid) + " has an id the villager's graph or Kiln's nodes use");
+            if (type_is(*v, "StateMachine")) {
+                const Id x = v->at("globalTransitionNodeId").id();
+                if (taken.count(x) || kiln->count(x) || copies->count(x))
+                    off("the player's machine " + py_str(v->at("debugName")) + ": its globalTransitionNodeId " + h(x) + " is taken");
+            }
+        }
+        for (const char* r : kRoles)
+            if (taken.count(ids[r])) off(std::string("Kiln's node kiln.villager.") + r + " " + h(ids[r]) + ": the id is taken in the villager's graph");
+        std::vector<uint64_t> entry_ids;
+        for (const Picked& p : f.picked) {
+            std::vector<uint64_t> got;
+            entry_ids_of(gp, gp.node(p.entry->at("conditionNode").id()),
+                         "the player's state " + py_str(p.machine->at("debugName")) + "/" + py_str(p.state->at("debugName")), &got);
+            for (uint64_t x : got)
+                if (std::find(entry_ids.begin(), entry_ids.end(), x) == entry_ids.end()) entry_ids.push_back(x);
+        }
+        for (uint64_t x : entry_ids)
+            if (gv.compared.count(x)) off("the villager's graph already enters a state on " + h(x));
+        std::vector<Value> block;
+        block.reserve(order.size() + 5);
+        for (size_t i : order_pos) block.push_back((*gp.wrapped)[i]);
+        std::unordered_map<Id, Value*> mine;
+        for (Value& w : block) mine[id_of(wrapped_value(w))] = &wrapped_value(w);
+        for (const Picked& p : f.picked) {
+            mine.at(id_of(*p.state))->set("parentStateMachineId", Value::hk(ids["machine"]));
+            (*changed)[id_of(*p.state)] = "parentStateMachineId";
+        }
+        mine.at(id_of(*f.overlay))->set("parentStateMachineStateId", Value::hk(ids["wrapper"]));
+        (*changed)[id_of(*f.overlay)] = "parentStateMachineStateId";
+        // rule 3
+        const Type* gtt = types_.get(kGtType);
+        if (!gtt) throw PyError("TypeError", "'NoneType' object is not subscriptable");
+        const Bytes zeros(gtt->size, 0);
+        const Value blank = Decoder(types_).decode(gtt, zeros);
+        std::vector<Id> sids;
+        for (const Picked& p : f.picked) sids.push_back(id_of(*p.state));
+        Value gts = Value::list();
+        for (const Picked& p : f.picked) gts.items.push_back(*p.entry);
+        const size_t ngts = gts.items.size();
+        while (gts.items.size() < kMaxGlobal) gts.items.push_back(blank);
+        Value ref = f.main->at("transitionRefInfo");
+        ref.set("fromState", Value::list());
+        ref.set("toState", Value::list());
+        ref.set("duration", Value::list());
+        Value states = Value::list();
+        states.items.push_back(Value::hk(sids[0]));
+        for (Id x : sids) states.items.push_back(Value::hk(x));
+        Value machine = copy_of("StateMachine", *f.main,
+                                {{"id", Value::hk(ids["machine"])},
+                                 {"states", std::move(states)},
+                                 {"transitions", Value::list()},
+                                 {"transitionRefInfo", std::move(ref)},
+                                 {"entryState", Value::hk(sids[0])},
+                                 {"parentStateMachineStateId", Value::hk(ids["wrapper"])},
+                                 {"globalTransitions", std::move(gts)},
+                                 {"numGlobalTransitions", Value::integer(ngts)},
+                                 {"globalTransitionNodeId", Value::hk(ids["global"])},
+                                 {"debugName", Value::text(kName)}});
+        Value lb = copy_of("LayerBlend", *f.layer, {{"id", Value::hk(ids["layer"])}, {"base", Value::hk(ids["machine"])}, {"layer", Value::hk(id_of(*f.overlay))}});
+        Value pose = copy_of("PoseResult", wrapped_value(*gp.first.at("PoseResult")), {{"id", Value::hk(ids["pose"])}, {"input", Value::hk(ids["layer"])}});
+        const Picked& wp = f.picked[kWrapperFrom];
+        Value wgt = *wp.entry;
+        wgt.set("toState", Value::hk(ids["wrapper"]));
+        wgt.set("conditionNode", Value::hk(ids["list"]));
+        Value wrapper = copy_of("StateMachineState", *wp.state,
+                                {{"id", Value::hk(ids["wrapper"])},
+                                 {"debugName", Value::text(kName)},
+                                 {"poseResult", Value::hk(ids["pose"])},
+                                 {"parentStateMachineId", Value::hk(id_of(*f.main))},
+                                 {"retriggerBlendDuration", wgt.at("duration")},
+                                 {"restartOnRetrigger", Value::boolean(false)}});
+        Value lst = *gp.first.at("IdParameterEqualsConstantList");  // playergraph.StateEntry.new_list
+        {
+            Value& c = wrapped_value(lst);
+            c.set("id", Value::hk(ids["list"]));
+            c.set("parameterHash", Value::hk(kStateInput));
+            c.set("parameterId", Value::hk(kStateInput));
+            Value values = Value::list();
+            for (uint64_t x : entry_ids) values.items.push_back(Value::hk(x));
+            c.set("values", std::move(values));
+            c.set("ignoreForAnimationSequences", Value::boolean(false));
+        }
+        block.push_back(std::move(machine));
+        block.push_back(std::move(lb));
+        block.push_back(std::move(pose));
+        block.push_back(std::move(wrapper));
+        block.push_back(std::move(lst));
+        // rule 4
+        const int64_t num = sint_of(f.main->at("numGlobalTransitions"));
+        if (num + 1 > static_cast<int64_t>(kMaxGlobal))
+            off(std::string("the villager's ") + kMain + " has no room for a global transition (" + std::to_string(num) + " of " + std::to_string(kMaxGlobal) + ")");
+        list_of(f.main->at("states")).items.push_back(Value::hk(ids["wrapper"]));
+        list_of(f.main->at("globalTransitions")).items.at(static_cast<size_t>(num)) = std::move(wgt);
+        f.main->set("numGlobalTransitions", Value::integer(static_cast<uint64_t>(num + 1)));
+        // rule 5
+        const Id main_id = id_of(*f.main);
+        const size_t nblock = block.size();
+        std::vector<Value> merged;
+        merged.reserve(gv.wrapped->size() + nblock);
+        for (Value& n : *gv.wrapped) {
+            if (id_of(wrapped_value(n)) == main_id)
+                for (Value& x : block) merged.push_back(std::move(x));
+            merged.push_back(std::move(n));
+        }
+        *gv.wrapped = std::move(merged);  // gv's node pointers are stale from here on
+        // rule 6
+        Value& root = *gv.value;
+        const Value& proot = *gp.value;
+        for (const char* p : kParams) {
+            std::unordered_set<uint64_t> have;
+            for (const Value& x : list_of(root.at(p).at("parameterIds")).items) have.insert(x.id());
+            std::vector<Value> add;
+            for (const Value& x : list_of(proot.at(p).at("parameterIds")).items)
+                if (!have.count(x.id())) add.push_back(x);
+            report_["inputs"][p] = add.size();
+            for (Value& x : add) list_of(root.at(p).at("parameterIds")).items.push_back(std::move(x));
+        }
+        const size_t used_before = list_of(root.at("usedInputIds").at("parameterIds")).items.size();
+        std::vector<const Value*> now;
+        for (const Value& w : list_of(root.at("nodeDefinitions")).items) now.push_back(&wrapped_value(w));
+        Value used = Value::list();
+        for (uint64_t x : used_rule(now)) used.items.push_back(Value::hk(x));
+        const size_t used_after = used.items.size();
+        root.at("usedInputIds").set("parameterIds", std::move(used));
+        uint64_t added = 0, dropped = 0;
+        for (const Value& s : list_of(proot.at("syncNodes")).items) {
+            const Id a = s.at("node1").id(), b = s.at("node2").id();
+            if (copies->count(a) && copies->count(b)) {
+                list_of(root.at("syncNodes")).items.push_back(s);
+                ++added;
+            } else if (copies->count(a) || copies->count(b)) {
+                ++dropped;
+            }
+        }
+        uint64_t gender = 0;
+        for (const Value* v : order) {
+            if (type_is(*v, "SampleAnimationClip")) {
+                if (!text_is(v->at("animationGenderAlternative"), kZeroGuid)) ++gender;
+            } else if (type_is(*v, "BlendSpace_1D")) {
+                for (const Value& it : list_of(v->at("items")).items)
+                    if (!text_is(it.at("animationGenderAlternative"), kZeroGuid)) ++gender;
+            }
+        }
+        report_["machine"] = kMain;
+        ojson st = ojson::array();
+        for (const Picked& p : f.picked) st.push_back(py_str(p.machine->at("debugName")) + "/" + py_str(p.state->at("debugName")));
+        report_["states"] = std::move(st);
+        ojson sty = ojson::array();
+        for (const VillagerStyle& s : kVillagerStyles) sty.push_back(s.key);
+        report_["styles"] = std::move(sty);
+        report_["entryIds"] = entry_ids.size();
+        report_["nodesAdded"] = nblock;
+        report_["copies"] = order.size();
+        report_["usedInputIds"] = used_after - used_before;
+        report_["syncNodes"] = {{"added", added}, {"dropped", dropped}};
+        report_["genderAlternatives"] = gender;
+    }
+
+    const TypeDb& types_;
+    std::string missing_;
+    ojson report_;
+};
+
+}  // namespace
+
+VillagerMergeResult merge_villager(const Bytes* villager, const Bytes* player, const TypeDb& types, const std::string& missing_field) {
+    VillagerMerger m(types, missing_field);
+    return m.run(villager, player);
+}
+
+}  // namespace kpa

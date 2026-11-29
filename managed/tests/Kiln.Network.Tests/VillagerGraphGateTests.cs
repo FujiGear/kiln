@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+// The villager graph's join check (VillagerGraphGate): the same hash passes; a server with the merge refuses a client without it or
+// with another one, with the difference in words; a server without it lets a client with it in.
+using Kiln;
+using Xunit;
+
+namespace Kiln.Network.Tests;
+
+public sealed class VillagerGraphGateTests
+{
+    private const string Game = VillagerGraphGate.GameHash;
+
+    [Fact]
+    public void TheSameGraphPasses()
+    {
+        Assert.Null(VillagerGraphGate.Describe("879f3c947c7cb635", "879f3c947c7cb635"));
+        Assert.Null(VillagerGraphGate.Describe(Game, Game));
+    }
+
+    [Fact]
+    public void AClientWithoutTheMovesIsRefused()
+    {
+        var text = VillagerGraphGate.Describe("879f3c947c7cb635", Game);
+        Assert.Contains("the server's villagers fight with the player's moves, yours have the game's own", text);
+        Assert.Contains("Join with the same mods", text);
+    }
+
+    [Fact]
+    public void AClientWithMovesIsLetOntoAServerWithoutVillagerCombat()
+    {
+        // the server never sends a villager a combat state id, and the villager's own states are the same bytes in both graphs: a
+        // player who has a villager combat mod for his own worlds is not kept off a server without one
+        Assert.Null(VillagerGraphGate.Describe(Game, "879f3c947c7cb635"));
+        Assert.Contains("villager combat's moves", VillagerGraphGate.Note(Game, "879f3c947c7cb635"));
+        Assert.Null(VillagerGraphGate.Note(Game, Game));
+        Assert.Null(VillagerGraphGate.Note("879f3c947c7cb635", "879f3c947c7cb635"));
+        Assert.Null(VillagerGraphGate.Note("879f3c947c7cb635", Game));
+    }
+
+    [Fact]
+    public void TwoMergesThatDifferAreRefused() =>
+        Assert.Contains("yours have them merged differently", VillagerGraphGate.Describe("879f3c947c7cb635", "1111111111111111"));
+
+    [Fact]
+    public void AnOlderPeerCountsAsTheGamesOwn()
+    {
+        // no key in the handshake (an older Kiln, a client without Kiln) is the game's own graph; this side has no service in the tests
+        Assert.Equal(Game, VillagerGraphGate.OwnHash());
+        Assert.Null(VillagerGraphGate.Difference(new Dictionary<string, string>()));
+        Assert.Null(VillagerGraphGate.Difference(new Dictionary<string, string> { [VillagerGraphGate.KeyHash] = "not a hash" }));
+        // this side (no service: the game's own graph) lets a client with the moves in, and says so in the log
+        Assert.Null(VillagerGraphGate.Difference(new Dictionary<string, string> { [VillagerGraphGate.KeyHash] = "879f3c947c7cb635" }));
+        Assert.NotNull(VillagerGraphGate.Note(new Dictionary<string, string> { [VillagerGraphGate.KeyHash] = "879f3c947c7cb635" }));
+        Assert.Null(VillagerGraphGate.Note(new Dictionary<string, string>()));
+        Assert.Equal(Game, VillagerGraphGate.Properties()[VillagerGraphGate.KeyHash]);
+    }
+}
