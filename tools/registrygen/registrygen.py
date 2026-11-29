@@ -1592,6 +1592,19 @@ def render_section(model, lock):
             rd["$defs"]["edit"]["allOf"] = checks
         defs[name] = rd
         edits.append({"$ref": f"#/$defs/{name}/$defs/edit"})
+    # G13 (DESIGN 6.2): an edit of a declared registry ("<mod>:<name>", "kiln:<name>"): its fields are its declaration's, which
+    # kiln.content checks when it reads the section (registry/declared.cpp); here only the edit's shape
+    defs["declared"] = {"type": "object", "additionalProperties": False, "required": ["registry"],
+                        "description": "An edit of a declared registry (docs/kiln/modding/registries/declared.md): its fields are its declaration's.",
+                        "properties": {
+                            "registry": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}:[a-z][A-Za-z0-9]{0,63}$"},
+                            "select": {"$ref": "#/$defs/select"},
+                            "field": {"type": "string", "pattern": "^[a-z][A-Za-z0-9]*(\\[(\\*|[0-9]+)\\])?(\\.[a-z][A-Za-z0-9]*(\\[(\\*|[0-9]+)\\])?)*$"},
+                            "op": {"$ref": "#/$defs/op"}, "list": {"$ref": "#/$defs/list"},
+                            "exclusive": {"type": "boolean"}, "yield": {"type": "boolean"},
+                            "entry": {"enum": ["add", "remove"]}, "id": {"type": "string"}, "like": {"type": "string"},
+                            "fields": {"type": "object"}}}
+    edits.append({"$ref": "#/$defs/declared"})
     defs["edit"] = {"oneOf": edits}
     doc = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
