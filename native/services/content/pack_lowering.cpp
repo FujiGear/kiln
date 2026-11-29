@@ -380,7 +380,12 @@ Lowered lower(const ojson& doc, const std::string& mod, const std::string& versi
                 } else {
                     json op;
                     if (pack_op(v, &op, &kwhy)) {
-                        raw_edit(&o, sec.registry, sel, k, op);
+                        // review of G4: a member a Kiln field is one to one on this build is that field's edit, as the raw cover makes
+                        // it at compose, so the stage reads only that field (a raw path makes it read the whole base); else its raw path
+                        std::string field, fwhy;
+                        json kiln;
+                        if (field_of && field_of(sec.registry, k, op, &field, &kiln, &fwhy)) field_edit(&o, sec.registry, sel, field, kiln);
+                        else raw_edit(&o, sec.registry, sel, k, op);
                         done = true;
                     }
                 }

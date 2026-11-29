@@ -291,7 +291,27 @@ static void buffs_and_skills() {
           "templates and sequences: the registry's add with like (new ones), the Advanced tier's raw entry (members)");
 }
 
+// Review of G4 (its lab C, again on the review's head: a 25.8 s whole base decode for gate-pack-test's one rule): a raw path makes
+// the stage read the whole base (a raw member is resolved per entry), so a member a Kiln field is one to one on this build
+// (FieldOf, the stage's regmap) is lowered to that field's edit, as the raw cover would make it at compose: the start then
+// reads only items.maxStack (a data-only start). Without FieldOf (a host without the stage's regmap) it stays the raw path.
+static void one_to_one_members_are_fields() {
+    const packlow::FieldOf fake = [](const std::string& reg, const std::string& path, const json& v, std::string* field, json* kiln, std::string* why) {
+        if (reg == "items" && path == "maxStackSize") return *field = "maxStack", *kiln = v, true;
+        return *why = "no Kiln field of " + reg + " is the member " + path + " one to one", false;
+    };
+    const char* text = R"({"items": {"Material_T1_Wood_Logs": {"maxStackSize": {"mul": 2}, "damageSetup.dmgMod": 1.5}}})";
+    const auto L = packlow::lower(ojson::parse(text), "gatemod", "1.0.0", "content/gatemod.json", fake);
+    CHECK(L.edits == 2 && edit(L, 0).value("field", json()) == "maxStack" && edit(L, 0).value("op", json()) == json({{"mul", 2.0}}) &&
+              !edit(L, 0).contains("raw"),
+          ("a one-to-one member is its field's edit: " + L.ir.dump()).c_str());
+    CHECK(edit(L, 1).value("raw", json::object()).value("damageSetup.dmgMod", json()) == 1.5, "any other member stays its raw path");
+    std::string why;
+    CHECK(accepted(L, &why) == 2, ("the registry's reader takes both: " + why).c_str());
+}
+
 int main() {
+    one_to_one_members_are_fields();
     buffs_and_skills();
     items_and_kept();
     gear_recipes_others();
