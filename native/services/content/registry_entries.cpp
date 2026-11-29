@@ -691,7 +691,7 @@ size_t registry_entries_adopt(RegistryLive* target, const std::vector<FrontEndEn
     return count;
 }
 
-// The stage's hand-over (stage_service.cpp): every older front-end's definition of this process adopted, its clone found by
+// A world's begin (RegistryLive::adopt): every older front-end's definition of this process adopted, its clone found by
 // the live back-end, the count and what was left out in kiln.log.
 size_t registry_entries_adopt_native(RegistryLive* in) {
     const auto t0 = std::chrono::steady_clock::now();

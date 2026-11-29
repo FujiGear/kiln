@@ -4429,6 +4429,13 @@ void registry_live_world_begin(uint32_t kind) {
     std::vector<std::string> named = ask ? suspects() : std::vector<std::string>{};
     std::lock_guard lock(store_mutex()); g.world = ++g_next_world; g.world_kind = kind; ++g.epoch, ++g.bind_epoch;
     if (ask) g.suspects = std::move(named);
+    // G6: the older front-ends' definitions as registry entries, before this world binds anything: those of the boot and of
+    // the mods' OnLoad (on a dedicated server it runs after the stage's hand-over), registered by the world's ready just now
+    if (g.in && !g.in->prepare && g.in->adopt && g.in->adopt(g.in.get())) {
+        g.stage_result = std::make_shared<const registry::Result>(g.in->result);
+        g.prepared.reset();
+        index_base();
+    }
     put_stand_ins();  // J3c: a replayed package's values below every pack, before this world's packs apply
     if (g.in && (!g.entry_failures.empty() || !g.removal_failures.empty())) {
         g.entry_failures.clear(); g.removal_failures.clear(); rebuild_entry_stage();

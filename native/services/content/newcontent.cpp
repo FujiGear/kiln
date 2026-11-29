@@ -4370,7 +4370,7 @@ bool nc_registered_guid(uint32_t kind, const std::string& guid, std::string* why
 }
 
 // The items and recipes older front-ends defined (NewContent.Register, a data pack's items/recipes, Kiln.Blocks' items): each is a
-// registry entry too (registry_entries.h adopts it at the stage's hand-over). Not the registry's own, Kiln's own, a
+// registry entry too (registry_entries.h adopts it at each world's begin). Not the registry's own, Kiln's own, a
 // placeholder or a server's sync.
 std::vector<FrontEndEntry> nc_front_end_entries() {
     std::vector<FrontEndEntry> out;

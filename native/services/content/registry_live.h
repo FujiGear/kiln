@@ -70,8 +70,9 @@ struct RegistryLive {
     std::function<std::string(const std::vector<uintptr_t>&)> verify_visibility;
     std::function<void()> publish_visibility;
     std::function<void(const registry::EntryRef&)> forget_entry;
-    // G6 (registry_entries.h): the older front-ends' definitions as registry entries; the hand-over calls it with the whole base,
-    // install_live_base when a deferred base is installed (it composes again). Unset: none are adopted.
+    // G6 (registry_entries.h): the older front-ends' definitions as registry entries; each world's begin calls it (after the mods'
+    // OnLoad and the world's ready have defined and registered them), install_live_base when a deferred base is installed (it
+    // composes again where it adopts one). Unset: none are adopted.
     std::function<size_t(RegistryLive*)> adopt;
     std::map<registry::EntryRef, registry::json> entry_bodies;
     // registry.json (S11 writes it): a world load or pack reload passes true for a new application.

@@ -12,7 +12,7 @@
 //   loot                      the added item's own random-loot entry (its definition's "loot", like another item)
 //   stations                  a workshop of the mod's own (the recipes naming the station build it, newcontent's workshops)
 // An entry made by an older front-end keeps its own path and timing (same GUID, bytes and values; owner decision D6) and is a
-// registry entry too: at the stage's hand-over to the live back-end it is adopted under a Kiln id of its mod, with its base as
+// registry entry too: at each world's begin (after the mods' OnLoad and the world's ready) it is adopted under a Kiln id of its mod, with its base as
 // `like`, so registry.json lists it as added and other mods' registry edits reach it through the live back-end.
 #pragma once
 #include <cstdint>
@@ -47,12 +47,12 @@ struct FrontEndEntry {
 std::vector<FrontEndEntry> clones_front_end_entries();
 std::vector<FrontEndEntry> nc_front_end_entries();
 
-// Adopts `defs` into `in` (the stage's hand-over, before registry_entries_prepare): one add per entry and registry under its
+// Adopts `defs` into `in` (a world's begin, or a deferred base's install): one add per entry and registry under its
 // mod, with `like` its base where the base is an entry there, then the composition again. Returns how many entries; notes:
 // why one was left out (kiln.log).
 size_t registry_entries_adopt(RegistryLive* in, const std::vector<FrontEndEntry>& defs, std::vector<std::string>* notes);
 // registry_entries_adopt over this process's definitions (clones_front_end_entries, nc_front_end_entries), with the adopted
-// clones marked for the live back-end and the notes in kiln.log. stage_service.cpp calls it at the hand-over.
+// clones marked for the live back-end and the notes in kiln.log. RegistryLive::adopt (stage_service.cpp wires it; registry_live.cpp calls it at each world's begin and at install_live_base).
 size_t registry_entries_adopt_native(RegistryLive* in);
 // The Kiln id an adopted definition gets in `registry`: <mod>:<its name without the "<mod>." prefix>, lower case, every
 // character outside a-z 0-9 . _ - as '_'; empty when no id fits.

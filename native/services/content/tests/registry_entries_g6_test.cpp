@@ -368,6 +368,29 @@ void following() {
     store_flush(&err);
     g6(at<uint32_t>(TO) == 10, "and the copy's game value is back without either");
 }
+// Adoption at a world's begin (on a dedicated server the mods' OnLoad, which defines most clones, runs after the stage's hand-over):
+// the live back-end composes the adopted entries in before the world binds anything, once
+void world_adoption() {
+    world();  // (it clears g_stage_extra)
+    g_stage_extra = [](RegistryLive& in) {
+        in.adopt = [](RegistryLive* l) {
+            std::vector<std::string> notes;
+            return registry_entries_adopt(l, {{false, KILN_CONTENT_ITEMS, "0b0b0b0b-0000-4000-8000-000000000001", "x.Blade", guid_text(G2), "x", "NewContent.Register"}}, &notes);
+        };
+    };
+    stage({});
+    g6(!g.in->result.definitions.count({"items", "x:blade"}), "the hand-over adopts nothing itself");
+    registry_live_world_begin();
+    const auto d = g.in->result.definitions.find({"items", "x:blade"});
+    g6(d != g.in->result.definitions.end() && d->second.like == "game:sword_t2" && g.stage_result->definitions.count({"items", "x:blade"}),
+       "a world's begin adopts the front-end's item (like its base), in the live composition's result too");
+    g6(g.kiln_by_guid.count("items|0b0b0b0b-0000-4000-8000-000000000001") && g.kiln_by_guid.at("items|0b0b0b0b-0000-4000-8000-000000000001") == "x:blade",
+       "the live back-end's GUID index names it");
+    const size_t added = g.in->result.added.size();
+    registry_live_world_begin();
+    g6(g.in->result.added.size() == added, "the next world's begin adopts it once");
+    g_stage_extra = nullptr;
+}
 }  // namespace
 
 int main() {
@@ -377,6 +400,7 @@ int main() {
     preparing();
     adopting();
     following();
+    world_adoption();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }

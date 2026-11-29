@@ -999,8 +999,7 @@ void bind_service() {
         in.suspects = &drift_suspects_now;
         in.owner_name = &owner_text;
         in.runtime_writes = &runtime_writes_now;
-        wire_entries(in);
-        if (in.adopt && !in.prepare) in.adopt(&in);  // a deferred base: when it is installed (registry_live.cpp install_live_base)
+        wire_entries(in);  // the older front-ends' definitions are adopted at each world's begin (registry_live.cpp), a deferred base's when it is installed
         if (!in.result.definitions.empty()) registry_entries_prepare(&in);
         Result reconciled = in.result;
         const auto schema = in.schema;
