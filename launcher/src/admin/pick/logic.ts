@@ -185,3 +185,45 @@ export function stepValue(value: number | null | undefined, dir: -1 | 1, r: Step
   const rounded = r.integer ? Math.round(next) : Number(next.toFixed(places));
   return clamp(rounded);
 }
+
+// ---------------------------------------------------------------- values applied as they are changed
+
+/** How long a value applied to the server as it is changed (a Content or Game data field) waits for the next change. */
+export const SETTLE_MS = 450;
+
+/** A value that goes to the server as an admin changes it (Content, Game data: no Set button), but not one call per
+ *  click: a change is sent once the changes stop for `ms` (ten presses of a stepper's plus are one call, with the last
+ *  value; there and back again is none), or at once with `flush` (the focus left the control, the page goes). One call
+ *  at a time: a change made while one is on its way goes after it, and only the newest. `idle` runs when nothing waits
+ *  or is on its way any more (the control then shows the server's value again). */
+export class Settle<V> {
+  private want: { v: V } | null = null;
+  private busy = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly o: { ms: number; send: (v: V) => Promise<unknown>; current: () => V; same: (a: V, b: V) => boolean; idle?: () => void }) {}
+
+  change(v: V): void {
+    this.want = { v };
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = null; this.go(); }, this.o.ms);
+  }
+
+  flush(): void {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+    this.go();
+  }
+
+  private go(): void {
+    if (this.busy || !this.want) return;
+    const { v } = this.want;
+    this.want = null;
+    if (this.o.same(v, this.o.current())) { this.o.idle?.(); return; }
+    this.busy = true;
+    this.o.send(v).catch(() => undefined).finally(() => {
+      this.busy = false;
+      if (this.want && !this.timer) this.go();
+      else if (!this.want) this.o.idle?.();
+    });
+  }
+}

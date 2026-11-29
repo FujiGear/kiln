@@ -11,12 +11,12 @@ import { FIELD, NeedsOp, definitionName, useModItemNames, useServerId, withAdmin
 import { OfflineNote } from "../ConnectionBar";
 import { Choice } from "../pick/controls";
 import { ContentEntryPicker, entryKey, type EntryRef } from "../pick/EntryPicker";
-import { AdvancedJson, TypedInput, contentSpec, parseContentValue, toContentValue } from "../pick/fields";
+import { AdvancedJson, LiveInput, contentSpec, parseContentValue, toContentValue } from "../pick/fields";
 import { ItemIcon } from "../pick/icons";
 import type { ContentEntry, ContentField, ContentKind, ContentStatus, ContentValue, PackReport, RecipeStack } from "../types";
 import {
   Badge, Banner, Button, Card, EmptyState, KeyValue, NameId, Page, PageHeader, Stat, Stats, Table, Tabs, TextInput, Toggle,
-  toastError, toastOk,
+  toast, toastError, toastOk,
 } from "../ui";
 
 const kinds = (): { id: ContentKind; label: string }[] => [{ id: "items", label: tr("admin.content.kindItems") }, { id: "recipes", label: tr("admin.content.kindRecipes") }, { id: "loot", label: tr("admin.content.kindLoot") }, { id: "drops", label: tr("admin.content.kindDrops") }];
@@ -114,6 +114,9 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = useAdminCall<ContentValue>("content_set");
   const reset = useAdminCall<ContentValue>("content_reset");
+  // a role whose session has no content_set (a moderator on Kilnwarden) reads the values, it does not get controls
+  const canSet = useHasOp("content_set");
+  const canReset = useHasOp("content_reset");
   const patchField = (path: string, r: ContentValue) =>
     qc.setQueriesData<ContentEntry>({ queryKey: ["admin", id, "content_entry", { kind, entry: name }] }, (old) => old && {
       ...old,
@@ -126,28 +129,44 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   const list = x.fields.filter((f) => (!editable || f.writable) && (!changedOnly || f.changed) && (!f0 || f.path.toLowerCase().includes(f0))).sort((a, b) => Number(!!b.changed) - Number(!!a.changed));
   // the rows above the fields (ingredients, results, a drop table's stacks) show part of the same entry: read it again
   const inRows = (path: string) => /^(inputs|outputs|stacks)\[/.test(path);
-  const apply = (f: ContentField, value: Json) => {
-    if (typeof value === "number" && !Number.isFinite(value)) return setErrors((o) => ({ ...o, [f.path]: t("admin.content.needNumber") }));
-    if (typeof value === "number" && f.valueType === "int" && !Number.isInteger(value)) return setErrors((o) => ({ ...o, [f.path]: t("admin.content.needWhole") }));
-    if (typeof value === "string" && value.length > 2000) return setErrors((o) => ({ ...o, [f.path]: t("admin.content.textMax") }));
-    set.mutate({ kind, entry: x.name, field: f.path, value }, {
-      onSuccess: (r) => { patchField(f.path, r); setErrors(({ [f.path]: _d, ...rest }) => rest); toastOk(`${x.name}.${f.path} = ${r.value}`, t("admin.content.untilReload")); if (inRows(f.path)) void q.refetch(); },
-      onError: (e) => setErrors((o) => ({ ...o, [f.path]: e.message })),
-    });
+  // a field's change goes when the admin stops changing it (pick/fields.tsx LiveInput: one call for ten presses of a
+  // stepper); its toast can take it back: to the value it had, or to the game's when it had that
+  const apply = (f: ContentField, value: Json): Promise<unknown> => {
+    const bad = (m: string) => { setErrors((o) => ({ ...o, [f.path]: m })); return Promise.resolve(); };
+    if (typeof value === "number" && !Number.isFinite(value)) return bad(t("admin.content.needNumber"));
+    if (typeof value === "number" && f.valueType === "int" && !Number.isInteger(value)) return bad(t("admin.content.needWhole"));
+    if (typeof value === "string" && value.length > 2000) return bad(t("admin.content.textMax"));
+    const before = { changed: !!f.changed, value: f.value };
+    return set.mutateAsync({ kind, entry: x.name, field: f.path, value }).then((r) => {
+      patchField(f.path, r);
+      setErrors(({ [f.path]: _d, ...rest }) => rest);
+      toast.ok(`${x.name}.${f.path} = ${r.value}`, t("admin.content.untilReload"), { actions: [{ label: t("common.undo"), onClick: () => back(f, before) }] });
+      if (inRows(f.path)) void q.refetch();
+    }, (e: Error) => { setErrors((o) => ({ ...o, [f.path]: e.message })); });
   };
   const undo = (f: ContentField) => reset.mutate({ kind, entry: x.name, field: f.path }, {
     onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: x.name, path: f.path, value: r.value })); if (inRows(f.path)) void q.refetch(); },
     onError: (e) => toastError(e),
   });
-  /** A field's typed control: at once for a switch, a choice or chips; for a number when it is entered or stepped. */
-  const editor = (f: ContentField) => {
+  /** A toast's Undo: the field as it was before that change. */
+  const back = (f: ContentField, before: { changed: boolean; value?: string }) => {
+    if (!before.changed) return undo(f);
     const spec = contentSpec(f);
-    return <TypedInput spec={spec} value={parseContentValue(spec, f.value)} aria-label={f.path} disabled={set.isPending && set.variables?.field === f.path} onChange={(v) => apply(f, toContentValue(spec, v))} />;
+    set.mutate({ kind, entry: x.name, field: f.path, value: toContentValue(spec, parseContentValue(spec, before.value)) }, {
+      onSuccess: (r) => { patchField(f.path, r); toastOk(t("admin.content.backTo", { name: x.name, path: f.path, value: r.value })); if (inRows(f.path)) void q.refetch(); },
+      onError: (e) => toastError(e),
+    });
+  };
+  /** A field's typed control, applied as it is changed (LiveInput); where this session may not set it, its text. */
+  const editor = (f: ContentField) => {
+    if (!canSet) return f.value === "" ? t("admin.content.none") : f.value;
+    const spec = contentSpec(f);
+    return <LiveInput spec={spec} value={parseContentValue(spec, f.value)} aria-label={f.path} send={(v) => apply(f, toContentValue(spec, v))} />;
   };
   /** A cell of the rows above: the field's control where the registry has that field and lets it be set, else the text. */
   const cell = (path: string, shown: ReactNode) => {
     const f = x.fields.find((y) => y.path === path);
-    return f && f.writable && !f.error ? editor(f) : shown;
+    return f && f.writable && !f.error && canSet ? editor(f) : shown;
   };
   return (
     <Card title={<span className="ka-item-cell">{kind === "items" ? <ItemIcon name={x.name} size={30} /> : null}<span>{x.name}</span></span>} sub={<><span className="k-mono">{x.id}</span> · {x.kind} · <span className="k-mono">{x.guid}</span></>} actions={x.modified ? <Badge tone="ember" title={t("admin.content.changedTip")}>{t("admin.gameData.changed")}</Badge> : null}>
@@ -186,7 +205,7 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
                   </td>
                   <td className="val k-muted">{f.changed ? (f.original === "" ? t("admin.content.none") : f.original) : ""}</td>
                   <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                    {f.changed && f.writable ? (
+                    {f.changed && f.writable && canReset ? (
                       <Button size="s" variant="ghost" title={t("admin.content.resetTip")} loading={reset.isPending && reset.variables?.field === f.path} onClick={() => undo(f)}>{t("common.reset")}</Button>
                     ) : null}
                   </td>

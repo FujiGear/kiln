@@ -11,8 +11,8 @@ import { NeedsOp, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice } from "../pick/controls";
 import { GAMEDATA_SECTIONS, GameDataEntryPicker } from "../pick/EntryPicker";
-import { TypedInput, entryLeaves, gameDataSpec, sameValue, showValue } from "../pick/fields";
-import { Badge, Button, Card, EmptyState, JsonView, Page, PageHeader, Table, TextInput, toastError, toastOk } from "../ui";
+import { LiveInput, entryLeaves, gameDataSpec, sameValue, showValue } from "../pick/fields";
+import { Badge, Button, Card, EmptyState, JsonView, Page, PageHeader, Table, TextInput, confirm, toast, toastError, toastOk } from "../ui";
 
 interface Hit { section: string; name: string; id: string; guid: string | null; modified: boolean; clone: boolean }
 interface Field { path: string; type: string; value: unknown; writable: boolean; original: unknown }
@@ -82,8 +82,9 @@ function EntryCard({ hit }: { hit: Hit }) {
   const [filter, setFilter] = useState("");
   // paths set from here since the card opened (the other sections' rows have no game value to compare with)
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
-  const refresh = () => { void fields.refetch(); if (!typed || json) void whole.refetch(); };
-  const set = useAdminCall<{ applied: number }>("gamedata_set", { onSuccess: (r) => { toastOk(t("admin.gameData.setDone", { n: r.applied })); refresh(); }, onError: (e) => toastError(e) });
+  // (refetch runs a disabled query too: template_fields only for a template)
+  const refresh = () => { if (typed) void fields.refetch(); if (!typed || json) void whole.refetch(); };
+  const set = useAdminCall<{ applied: number }>("gamedata_set");
   const reset = useAdminCall<{ reset: boolean }>("gamedata_reset", { onSuccess: (r) => { toastOk(r.reset ? t("common.reset") : t("admin.gameData.nothingToReset")); refresh(); }, onError: (e) => toastError(e) });
   const rows = useMemo<Field[]>(
     () => (typed ? fields.data ?? [] : entryLeaves(whole.data).map((r) => ({ path: r.path, type: "", value: r.value, writable: r.writable, original: undefined }))),
@@ -91,9 +92,28 @@ function EntryCard({ hit }: { hit: Hit }) {
   );
   const f0 = filter.toLowerCase();
   const list = rows.filter((f) => !f0 || f.path.toLowerCase().includes(f0));
-  const apply = (path: string, value: unknown) => {
-    setTouched((s) => new Set(s).add(path));
-    set.mutate({ section: hit.section, entry: hit.name, path, value: value as never });
+  // a role whose session has no gamedata_set (a moderator on Kilnwarden) reads the values, it does not get controls
+  const canSet = useHasOp("gamedata_set");
+  const canReset = useHasOp("gamedata_reset");
+  // a value's change goes when the admin stops changing it (pick/fields.tsx LiveInput: one call, one refresh of the
+  // rows, for ten presses of a stepper); its toast can take it back: to the game's value where it had that, else to
+  // the value it had
+  const apply = (f: Field, value: unknown): Promise<unknown> => {
+    setTouched((s) => new Set(s).add(f.path));
+    const wasGame = typed && f.original !== undefined && sameValue(f.value, f.original);
+    const before = f.value;
+    return set.mutateAsync({ section: hit.section, entry: hit.name, path: f.path, value: value as never }).then((r) => {
+      toast.ok(t("admin.gameData.setDone", { n: r.applied }), f.path, { actions: [{ label: t("common.undo"), onClick: () => (wasGame ? undo(f.path) : set.mutate(
+        { section: hit.section, entry: hit.name, path: f.path, value: before as never },
+        { onSuccess: (x) => { toastOk(t("admin.gameData.setDone", { n: x.applied }), f.path); refresh(); }, onError: (e) => toastError(e) },
+      )) }] });
+      refresh();
+    }, (e) => { toastError(e); refresh(); });
+  };
+  const resetAll = async () => {
+    if (!(await confirm({ title: t("admin.gameData.resetAll"), body: <p>{t("admin.gameData.resetAllTip")}</p>, ok: t("common.reset") }))) return;
+    setTouched(new Set());
+    reset.mutate({ section: hit.section, entry: hit.name, path: "" });
   };
   const undo = (path: string) => {
     setTouched((s) => { const n = new Set(s); n.delete(path); return n; });
@@ -103,7 +123,7 @@ function EntryCard({ hit }: { hit: Hit }) {
   const error = (typed ? fields.error : whole.error)?.message;
   return (
     <Card title={hit.name} sub={`${hit.section}${hit.id ? ` · ${hit.id}` : ""}${hit.guid ? ` · ${hit.guid}` : ""}`}
-      actions={hit.modified || touched.size ? <Button size="s" variant="ghost" loading={reset.isPending} title={t("admin.gameData.resetAllTip")} onClick={() => { setTouched(new Set()); reset.mutate({ section: hit.section, entry: hit.name, path: "" }); }}>{t("admin.gameData.resetAll")}</Button> : null}>
+      actions={canReset && (hit.modified || touched.size) ? <Button size="s" variant="ghost" loading={reset.isPending} title={t("admin.gameData.resetAllTip")} onClick={() => void resetAll()}>{t("admin.gameData.resetAll")}</Button> : null}>
       <div className="k-stack">
         {error ? <div className="k-error-text">{error}</div> : null}
         <TextInput aria-label={t("admin.gameData.filterFields")} placeholder={t("admin.gameData.filterFieldsPlaceholder")} value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -114,12 +134,12 @@ function EntryCard({ hit }: { hit: Hit }) {
               {list.slice(0, 200).map((f) => (
                 <tr key={f.path} className={(changed(f) ? "changed " : "") + (f.writable ? "" : "ro")}>
                   <td className="path">{f.path}{f.type ? <div className="k-hint">{f.type.replace(/^keen::/, "")}</div> : null}</td>
-                  <td className="val">{f.writable
-                    ? <TypedInput spec={gameDataSpec(f.type, f.value)} value={f.value} aria-label={f.path} disabled={set.isPending && set.variables?.path === f.path} onChange={(v) => apply(f.path, v)} />
+                  <td className="val">{f.writable && canSet
+                    ? <LiveInput spec={gameDataSpec(f.type, f.value)} value={f.value} aria-label={f.path} send={(v) => apply(f, v)} />
                     : showValue(f.value)}</td>
                   <td className="val k-muted">{typed && changed(f) ? showValue(f.original) : ""}</td>
                   <td style={{ whiteSpace: "nowrap", textAlign: "right" }}>
-                    {changed(f) && f.writable ? <Button size="s" variant="ghost" loading={reset.isPending && reset.variables?.path === f.path} onClick={() => undo(f.path)}>{t("common.reset")}</Button> : null}
+                    {changed(f) && f.writable && canReset ? <Button size="s" variant="ghost" loading={reset.isPending && reset.variables?.path === f.path} onClick={() => undo(f.path)}>{t("common.reset")}</Button> : null}
                   </td>
                 </tr>
               ))}
@@ -127,7 +147,7 @@ function EntryCard({ hit }: { hit: Hit }) {
           </table>
         ) : (typed ? fields.data : whole.data !== undefined) ? <EmptyState title={t("admin.content.noFieldMatches")} /> : null}
         {list.length > 200 ? <div className="k-hint">{t("admin.content.first200", { n: list.length })}</div> : null}
-        <PathByHand hit={hit} onDone={refresh} />
+        {canSet ? <PathByHand hit={hit} onDone={refresh} /> : null}
         <div className="ka-advanced">
           <button type="button" className="k-link" aria-expanded={json} onClick={() => setJson(!json)}>{t("admin.pick.advancedJson")}</button>
           {json ? (whole.data !== undefined ? <JsonView value={whole.data} /> : whole.error ? <div className="k-error-text">{whole.error.message}</div> : null) : null}

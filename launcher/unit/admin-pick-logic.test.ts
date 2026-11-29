@@ -1,7 +1,7 @@
 // The admin pickers' pure parts (src/admin/pick/logic.ts): how typing narrows a list, the list's keys, what counts as a
 // pasted raw id, and the steppers' arithmetic.   bun test unit/admin-pick-logic.test.ts
 import { expect, test } from "bun:test";
-import { fold, groupOptions, keyStep, looksLikeId, optionFor, pickOnBlur, rankOptions, stepValue, type PickOption } from "../src/admin/pick/logic";
+import { Settle, fold, groupOptions, keyStep, looksLikeId, optionFor, pickOnBlur, rankOptions, stepValue, type PickOption } from "../src/admin/pick/logic";
 
 const o = (id: string, name: string, more: Partial<PickOption> = {}): PickOption => ({ id, name, ...more });
 const CREATURES = [
@@ -111,4 +111,51 @@ test("a stepper's buttons: one step inside the range, whole numbers kept whole, 
   expect(stepValue(10, 1, { step: 30, min: 10, max: 86400 })).toBe(30);
   expect(stepValue(30, -1, { step: 30, min: 10, max: 86400 })).toBe(10);
   expect(stepValue(1.05, 1, { step: 0.1, min: -10, max: 10 })).toBe(1.1);
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("a value applied as it is changed (Content, Game data): one call once the changes stop, one call at a time", async () => {
+  let server = 5;
+  const sent: number[] = [];
+  let idle = 0;
+  let release: (() => void) | null = null;
+  const s = new Settle<number>({
+    ms: 30, current: () => server, same: (a, b) => a === b, idle: () => { idle++; },
+    send: (v) => { sent.push(v); return new Promise<void>((r) => { release = () => { server = v; r(); }; }); },
+  });
+  // ten presses of a stepper's plus are one call, with the last value
+  for (let v = 6; v <= 15; v++) s.change(v);
+  await sleep(10);
+  expect(sent).toEqual([]);
+  await sleep(40);
+  expect(sent).toEqual([15]);
+  // a change while that call is on its way waits for it, then goes alone, and only the newest one
+  s.change(16);
+  s.change(17);
+  await sleep(50);
+  expect(sent).toEqual([15]);
+  release!();
+  await sleep(5);
+  expect(sent).toEqual([15, 17]);
+  release!();
+  await sleep(5);
+  expect(idle).toBe(1);
+  // there and back again before it settles: nothing to send
+  s.change(18);
+  s.change(17);
+  await sleep(50);
+  expect(sent).toEqual([15, 17]);
+  expect(idle).toBe(2);
+  // leaving the control sends what waits at once
+  s.change(20);
+  s.flush();
+  expect(sent).toEqual([15, 17, 20]);
+  release!();
+  await sleep(5);
+  // a call that fails ends as well (the page shows its error; the control shows the server's value again)
+  const f = new Settle<number>({ ms: 5, current: () => 0, same: (a, b) => a === b, idle: () => { idle++; }, send: () => Promise.reject(new Error("no")) });
+  f.change(1);
+  await sleep(20);
+  expect(idle).toBe(4);
 });

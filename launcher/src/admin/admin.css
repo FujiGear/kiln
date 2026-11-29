@@ -180,6 +180,8 @@
 .ka-ingredient { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ka-ingredient-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ka-ingredient-count { flex: none; }
+/* a control applied as it is changed (pick/fields.tsx LiveInput): no box of its own, it only hears the focus leave */
+.ka-live { display: contents; }
 .ka-advanced { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
 .ka-advanced > :not(button) { align-self: stretch; }
 .ka-fields td.val .ka-stepper, .ka-fields td.val .k-slider-row { font-family: var(--k-font-ui); }

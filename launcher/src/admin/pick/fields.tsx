@@ -5,11 +5,12 @@
 //     type's range and unit, rows for a list (ListRows), and for what has no shape here the raw JSON box (advanced).
 // Pure parts (specs, parsing, flattening) are tested in unit/admin-pick-fields.test.tsx.
 import { X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { ContentField } from "../types";
 import { Button, IconButton, JsonView, NumberInput, Slider, TextInput, Toggle, toastError } from "../ui";
 import { Choice, FlagChips, Stepper } from "./controls";
+import { SETTLE_MS, Settle } from "./logic";
 
 export type ValueSpec =
   | { kind: "bool" }
@@ -203,6 +204,33 @@ export function TypedInput({ spec, value, onChange, disabled, "aria-label": aria
     default:
       return <CommitText aria-label={label} value={String(value ?? "")} disabled={disabled} width={200} onCommit={onChange} />;
   }
+}
+
+/** A TypedInput whose value is applied to the server as it is changed (Content, Game data: no Set button), through
+ *  ./logic.ts Settle: the control shows a change at once, and `send` gets it once the changes stop for a moment, or
+ *  when the focus leaves the control or the control goes (another entry, another page). One call at a time; a value
+ *  clicked there and back again sends nothing. */
+export function LiveInput({ value, send, ...rest }: Omit<TypedInputProps, "onChange"> & { send: (value: unknown) => Promise<unknown> }) {
+  // what the control shows while a change waits or is on its way; `done`: sent, until the server's value comes back
+  // (or, where nothing comes back, a failed call, a moment later)
+  const [draft, setDraft] = useState<{ v: unknown; done?: boolean } | null>(null);
+  const cur = useRef(value);
+  cur.current = value;
+  const out = useRef(send);
+  out.current = send;
+  const settle = useMemo(() => new Settle<unknown>({ ms: SETTLE_MS, send: (v) => out.current(v), current: () => cur.current, same: sameValue, idle: () => setDraft((d) => (d ? { ...d, done: true } : d)) }), []);
+  useEffect(() => () => settle.flush(), [settle]);
+  useEffect(() => { setDraft((d) => (d?.done ? null : d)); }, [value]);
+  useEffect(() => {
+    if (!draft?.done) return;
+    const id = setTimeout(() => setDraft((d) => (d?.done ? null : d)), 1500);
+    return () => clearTimeout(id);
+  }, [draft]);
+  return (
+    <span className="ka-live" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) settle.flush(); }}>
+      <TypedInput {...rest} value={draft ? draft.v : value} onChange={(v) => { setDraft({ v }); settle.change(v); }} />
+    </span>
+  );
 }
 
 /** Raw JSON as an advanced view: closed until asked for. */
