@@ -88,7 +88,7 @@ public static class DisplayNames
             if (IsHandedness(t) || Noise.Contains(t)) continue;
             kept.Add(t);
         }
-        while (kept.Count > 1 && IsNumber(kept[^1])) kept.RemoveAt(kept.Count - 1);
+        while (kept.Count > 1 && IsNumber(kept[^1]) && !IsHexId(kept[^1])) kept.RemoveAt(kept.Count - 1);
         if (kept.Count == 0) kept = rest.Count > 0 ? rest : tokens;
         if (kept.Count > 1 && HeadNouns.Contains(kept[0]))
         {
@@ -160,12 +160,13 @@ public static class DisplayNames
 
     private static bool IsNumber(string t) => t.Length > 0 && t.AsSpan().IndexOfAnyExceptInRange('0', '9') < 0;
 
-    // "0x8755c335", or eight hexadecimal digits with at least one digit and one letter ("1a2b3c4d", the catalog's buff_ ids)
+    // "0x8755c335", or eight hexadecimal digits with at least one digit ("1a2b3c4d", "00000099": the catalog's buff_ and
+    // skill_ ids, Kiln's item_ fallback); eight letters a-f alone are a word
     private static bool IsHexId(string t)
     {
         if (t.Length > 2 && t[0] == '0' && t[1] is 'x' or 'X') return t.AsSpan(2).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
         if (t.Length != 8 || t.AsSpan().IndexOfAnyExcept("0123456789abcdefABCDEF") >= 0) return false;
-        return t.AsSpan().IndexOfAnyInRange('0', '9') >= 0 && t.AsSpan().IndexOfAnyExceptInRange('0', '9') >= 0;
+        return t.AsSpan().IndexOfAnyInRange('0', '9') >= 0;
     }
 
     private static string Word(string t)

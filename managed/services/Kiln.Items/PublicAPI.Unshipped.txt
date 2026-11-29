@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.InventorySlot.DisplayName.get -> string!
+Kiln.InventorySlot.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.ItemInfo.LabelSource.get -> Kiln.DisplayNameSource

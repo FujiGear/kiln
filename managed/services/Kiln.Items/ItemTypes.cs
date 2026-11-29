@@ -99,8 +99,9 @@ public enum InventoryCategory : byte
 /// <param name="Id">The item's id, the hash of its <paramref name="Guid"/> (see
 /// <see cref="ItemId.FromGuidBytes"/>).</param>
 /// <param name="Name">The game's debug name, e.g. <c>Material_T1_Wood_Logs</c>.</param>
-/// <param name="DisplayName">The name players see, from the catalog Kiln ships; null when that catalog does not know
-/// the item.</param>
+/// <param name="DisplayName">The English name from the catalog Kiln ships; null when that catalog does not know the item
+/// (a mod's new item, an item of a newer game build). It keeps this meaning (mods check it for null to know the catalog
+/// has no name): <see cref="ItemInfo.Label"/> is the name that is never null.</param>
 /// <param name="MaxStack">How many fit in one stack.</param>
 /// <param name="Category">The game's category of the item.</param>
 /// <param name="Rarity">The item definition's rarity.</param>
@@ -126,8 +127,19 @@ public sealed record ItemInfo(
 {
     /// <summary>Blueprints and other unlock items (ItemFlag IsBlueprint).</summary>
     public bool IsBlueprint => (Flags & 0x8) != 0;
-    /// <summary>The display name when the shipped catalog knows it, else the game's debug name.</summary>
-    public string Label => DisplayName ?? Name;
+    /// <summary>
+    /// The name players see, never null or empty (since 0.2.0-dev.31.35; before, the catalog name or else the debug name):
+    /// the game's own text (in the game's text language on a game client, English from a Kiln catalog on a dedicated
+    /// server), else the English name Kiln ships (<see cref="DisplayName"/>), else the name the mod that added the item
+    /// gives it, else a name made from <see cref="Name"/> (<see cref="DisplayNames.FromDebugName"/>: "Copper Ore (T2)").
+    /// <see cref="LabelSource"/> says which. Worked out at each read (the game's texts load in the background).
+    /// </summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string Label => ItemNames.Of(Id.Value, DisplayName, Name).Name;
+
+    /// <summary>Where <see cref="Label"/> comes from: <see cref="DisplayNameSource.Derived"/> when no source has a name for
+    /// the item. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource LabelSource => ItemNames.Of(Id.Value, DisplayName, Name).Source;
     /// <summary>The label, the debug name and the id, for logs.</summary>
     public override string ToString() => $"{Label} ({Name}, {Id})";
 }
@@ -287,6 +299,15 @@ public sealed record InventorySlot(
 {
     /// <summary>True when the slot holds no item or a count of 0.</summary>
     public bool IsEmpty => Item.IsNone || Count == 0;
+
+    /// <summary>The name players see for the slot's item, as <see cref="ItemInfo.Label"/> gives it (never null; "" for a
+    /// slot without an item). Since 0.2.0-dev.31.35.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    public string DisplayName => Item.IsNone ? "" : ItemNames.Of(Item).Name;
+
+    /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for an empty slot too).
+    /// Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => Item.IsNone ? DisplayNameSource.Derived : ItemNames.Of(Item).Source;
 
     /// <summary>The item in this slot as one particular item, with the stamp kiln.items gave it at this read: equal to
     /// the <c>Ref</c> of the same item in a give, take or move result and in any later read while it lives.

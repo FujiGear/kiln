@@ -28,6 +28,7 @@ public sealed class DisplayNamesTests
     [InlineData("grassland_flameshrine_01", "Grassland Flameshrine")]
     [InlineData("buff_1a2b3c4d", "Buff 1a2b3c4d")]                       // the catalog's keys keep their hex id
     [InlineData("skill_81d8b64f", "Skill 81d8b64f")]
+    [InlineData("buff_00000099", "Buff 00000099")]                       // an id of digits only is no variant number
     [InlineData("quest:0x8755c335", "Quest 0x8755c335")]
     [InlineData("Ability_Fireball_III", "Fireball III")]                // roman numerals stay
     [InlineData("Material_T2_Ore", "Ore (T2)")]                         // a kind word alone stays

@@ -133,7 +133,7 @@ internal static unsafe class ItemCatalog
         return all.Where(i => i.Name.Contains(s, StringComparison.OrdinalIgnoreCase) ||
                               (i.DisplayName?.Contains(s, StringComparison.OrdinalIgnoreCase) ?? false))
             .OrderBy(i => i.DisplayName is { } d && d.Equals(s, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
-            .ThenBy(i => i.Label.Length)
+            .ThenBy(i => (i.DisplayName ?? i.Name).Length)
             .Take(max).ToList();
     }
 }
