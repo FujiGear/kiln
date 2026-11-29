@@ -78,6 +78,11 @@ static void routes() {
     CHECK(classify(kPrimary, KILN_ACTION_BOW, 1) == kNone && classify(kPrimary, KILN_ACTION_BOW, 2) == kNone);
     CHECK(classify(kPrimary, KILN_ACTION_BOW, kRangedUnknown) == kNone);
     CHECK(classify(kHeavy, KILN_ACTION_BOW, kWeaponBow) == kNone && classify(kSecondary, KILN_ACTION_BOW, kWeaponBow) == kNone);
+    // the shot: server_player_ranged_weapon starts it with ExternalAbortAndOverride (24) and the bow as the used item
+    // (S 0xD9414 / C 0x2ED474, docs/re/actionspeed-audit.md); staffs and wands still never, melee and tools never by it
+    CHECK(classify(24, KILN_ACTION_BOW, kWeaponBow) == KILN_ACTION_BOW);
+    CHECK(classify(24, KILN_ACTION_BOW, 1) == kNone && classify(24, KILN_ACTION_BOW, kRangedUnknown) == kNone);
+    CHECK(classify(24, KILN_ACTION_MELEE, kRangedUnknown) == kNone && classify(24, KILN_ACTION_TOOL, kRangedUnknown) == kNone);
     // no item kind: the game's timing (eating, interacting, unarmed)
     CHECK(classify(kPrimary, kNone, kWeaponBow) == kNone);
     // the item list: sorted, deduplicated, bad kinds refused
@@ -253,6 +258,23 @@ static void sequence_hook() {
         w.ranged.put(3, kWeaponBow);
         seq_clock(f.r, w.L, w.env(kAuthority, kProgSim), w.counters);
         CHECK(f.elapsed == 99'999'999);
+        // the shot and its recovery, as server_player_ranged_weapon starts them (trigger 24, the bow as the used item),
+        // in every run: the authority, a guest's prediction and its presentation (the client copy replicates
+        // NetworkActor.triggerType and usedItemId)
+        for (uint8_t scope : {kAuthority, kPrediction, kPresentation}) {
+            SeqFrame shot(3, 24, 0xBB);
+            seq_clock(shot.r, w.L, w.env(scope, kProgSim, 100, 3), w.counters);
+            CHECK(shot.elapsed == 99'999'999);
+        }
+        // the same trigger without an item (a fall, a death: the writer clears the context) keeps the game's timing
+        SeqFrame fall(3, 24, 0);
+        seq_clock(fall.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+        CHECK(fall.elapsed == 33'333'333);
+        // and so does a staff's shot
+        w.ranged.put(3, 1);
+        SeqFrame staff(3, 24, 0xBB);
+        seq_clock(staff.r, w.L, w.env(kAuthority, kProgSim), w.counters);
+        CHECK(staff.elapsed == 33'333'333);
     }
 }
 
