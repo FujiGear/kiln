@@ -353,6 +353,8 @@ export function MapView({ height }: { height: number }) {
   };
 
   menuRef.current = (mt: MenuTarget, point) => {
+    // another menu: a zone being drawn for the last one goes
+    setZoneDraft(null);
     if (mt.kind === "spot") {
       const pos = mt.pos;
       const to = { ...pos, name: `${Math.round(pos.x)}, ${Math.round(pos.z)}` };
