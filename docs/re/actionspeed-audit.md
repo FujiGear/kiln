@@ -67,7 +67,19 @@ and the bow (`RangedWeapon.triggerWeaponInstance`, +0x54) as the used and cost i
 
 That's the only sequence start in the program that carries an item. The bow's own item data has only Primary
 (`0xFDF03C04`) and SpecialAbility, and CATT's one bow route (`0xAC0ABF5D`) isn't in that list. So the shot is this
-start. Kiln's Bow route accepted only Primary triggers. The draw was scaled and the charge and fire durations divided,
+start.
+
+**Review of 31.32, S:** the start sits in the state switch on `RangedWeapon.stateMachine.currentState`
+(`0xD7EE6`) under AimAndCharge (2, `0xD865A`), and its sequence id is the FNV-1a (`0x40720`) of the sequence that
+`0x20D360` looks up for trigger Primary (Heavy when `currentTrigger` is 2, `0xD87A7`) in the ammunition's item, else
+the weapon's (`0x93B5B0` on `[rsp+0xD8]+8`, then `[rsp+0xD0]+8`). The lab saw one `0xAC0ABF5D` start per shot
+(`lab-catt/runs/s0d-bow2`, 1.5 to 2 s each). Program-wide, the other trigger-24 starts that carry an item are not a
+player's ranged weapon: `0x36B60` (used and cost item) from toggle_actor_update, trap_actor_events and trap_actor_update
+(props, not players) and from player_control_action_sequence's fuel-item path (`0xB8630`, the refusal sequence
+`0x49C06267` of a water container); `0x369D0` (no item) followed by a used-item write in player_cooking (`0xD0B22`, the
+food). Every other trigger-24 start goes through `0x369D0`, which clears the context (falls, deaths, the hit events'
+`0xD784F`), and none writes a used item in the 40 instructions after it. Interrupts, staggers and dodges use their own triggers (HitReaction,
+Evade) through the same writers. So trigger 24 with an item classified Bow is the shot. Kiln's Bow route accepted only Primary triggers. The draw was scaled and the charge and fire durations divided,
 but the shot and its recovery played at 1x: the arrow left at the game's time, and the shot sequence held the next
 draw. The client copy replicates the trigger (finding 3), so presentation missed it too.
 
@@ -138,11 +150,23 @@ weren't affected.
 - A client keeps the server's view and items whatever its state, and applies the view once it is in game
   (`ActionSpeedState.CheckSide`, watched from the first message). Only a host drops its own copies (`Client.IsHosting`).
 - The server serves each Kiln client again once it has a player, and also a client whose channel came later
-  (`ActionSpeedRelay.Due`, every 50 steps). That second send is in game, so it should also reach a guest on 31.31.
-- kiln.log says what was sent and received.
+  (`ActionSpeedRelay.Due`, every 50 steps). The server has the player's entity from the client's Gameplay Ready, which
+  the client sends near the end of its loading (docs/kiln/network.md, "Clients without Kiln"), so whether a guest on
+  31.31 (which drops what arrives before it is in game) is in game by then isn't known.
+- kiln.log says what was sent and received (a client logs the server's rates when they differ from the last it got:
+  the server sends the whole view on every change a mod makes).
+
+**No wire change:** `kiln:speed` v1, the same two messages and codecs (`EncodeRates`/`DecodeRates`,
+`EncodeItems`/`DecodeItems` are untouched), `required: false`. **Mixed versions:** a 31.32 guest of a 31.31 server now
+gets that server's rates, and classifies with 31.32's routes, so its own bow shots and tool skills are predicted at the
+rate while that server runs them at the game's timing (the server stays in charge; its corrections win). A 31.31 guest of
+a 31.32 server classifies with 31.31's routes: its shots and tool skills stay at the game's timing on its side while the
+server runs them fast. Pickaxes follow the server's item list either way, unless the guest's own catalog was read (it
+played single player or hosted in that process), which then classifies.
 
 Tests: `Kiln.Contract.Tests` `ActionSpeedStateTests` (`What_the_server_sends_while_the_client_is_still_loading...`,
-`A_host_drops_its_own_copies`, `The_server_serves_each_kiln_client_again...`).
+`A_host_drops_its_own_copies`, `The_server_serves_each_kiln_client_again...`,
+`A_client_logs_the_server_s_rates_when_they_change...`).
 
 ### 5. Status didn't say when nothing was classified (fixed)
 `ActionSpeedStatus.Reason` ignored `KILN_SPEED_ITEMS`: with no item list, nothing scales and the status said all was
@@ -156,7 +180,9 @@ minute while it changes, `speed:` gives:
   last unclassified item id.
 
 Steps without an item (idle, falls, deaths, unarmed) aren't listed. The counters are relaxed and sit in the existing
-hook path; nothing runs while every rate is 1. Test: `speed_test` `census`.
+hook path (no allocation there; the line is built on the tick, at most once a minute); nothing runs while every rate is
+1. The minute is the clock's, not 2048 steps (a client world steps once a frame, and a host's two worlds both call).
+Test: `speed_test` `census`.
 
 ## Checked and fine
 - **Sites:** `sigdb_check` on both exes. `combat.action_speed`, `combat.action_speed.client` (C), `combat.bow_timing`
@@ -173,9 +199,15 @@ hook path; nothing runs while every rate is 1. Test: `speed_test` `census`.
 - **SetDefault on the authority:** `Write` → `Apply` → `set_rates` installs the links and wraps on the first value
   other than 1. A guest's table comes from the relay (finding 4) and installs its prediction and presentation links the
   same way.
-- **Clamp and the sampling threshold:** [0.5, 10] and above 2.0, the same as CATT, so nothing is cut off. One
-  difference: CATT caps the scaled graph delta at 0.25 s. Kiln doesn't, so at 10x on a 41 ms server step Kiln's pose
-  keeps the full rate, where CATT's runs at about 6x.
+- **Clamp and the sampling threshold:** [0.5, 10] and above 2.0, the same as CATT, so nothing is cut off.
+- **CATT's 0.25 s is a gate on the game's step, not a cap on the scaled one** (review of 31.32). `ScaleStep` scales
+  the sequence step only when `0 < ns <= 250,000,000` and `ScalePoseDelta` the graph delta only when `0 < s <= 0.25`;
+  the product is not capped. So at 10x a 41 ms server step becomes 0.41 s of pose and sequence in both, and CATT's pose
+  doesn't fall behind. The real difference was a step longer than 250 ms (a stall: a save, a hitch, a client frame
+  after loading): CATT kept the game's time for it, Kiln multiplied it (a 600 ms stall at 10x put 6 s of a swing into
+  one step, every hit window at one pose). **Fix:** Kiln gates the same way
+  (`speed_core.h` `kStepLimitNs`, `kDeltaLimitS`); such a step keeps the game's time on both and isn't counted as
+  scaled. Test: `speed_test` `arithmetic`, `sequence_hook` and `graph_hooks`.
 - **Capability reasons:** the rows lower `combat.action_speed`, `combat.bow_timing` and `combat.melee_sampling` with
   the native detail, and `combat.action_speed.prediction` with WrongSide on a dedicated server. One cosmetic point:
   missing sites are reported as Faulted (the core's sigdb row already says SymbolMissing).
