@@ -896,7 +896,9 @@ internal static partial class Compiler
     }
 }
 
-/// <summary>The game numbers armour follows from: read once, and a game update that changes them is reported rather than silently changing what authors wrote.</summary>
+/// <summary>The game numbers armour follows from: read once through the balance registry (balance.gear.armorOffset and
+/// armorGradient, the Gate's one reader), and a game update that changes them is reported rather than silently changing what
+/// authors wrote.</summary>
 internal static class ItemChecks
 {
     private static bool _hooked;
@@ -909,21 +911,7 @@ internal static class ItemChecks
             _hooked = true;
             BlocksBridge.OnReady(() =>
             {
-                try
-                {
-                    var b = Assets.ReadResource(new AssetKey(new Guid("82706b40-61b1-4b8f-8b23-dcec6971bda1"), "keen::BalancingTable"));
-                    if (b is { Length: >= 0x2a8 })
-                    {
-                        var offset = BitConverter.ToSingle(b, 0x2a0);
-                        var gradient = BitConverter.ToSingle(b, 0x2a4);
-                        if (Math.Abs(offset - Compiler.ArmorOffset) > 1e-3 || Math.Abs(gradient - Compiler.ArmorGradient) > 1e-3)
-                            BlocksBridge.Log(LogLevel.Warn, $"blocks: the game's armour curve changed (offset {offset}, gradient {gradient}; Kiln.Blocks was made for {Compiler.ArmorOffset}, {Compiler.ArmorGradient}): tooltips of armor blocks are off until Kiln follows");
-                    }
-                }
-                catch (Exception e)
-                {
-                    BlocksBridge.Log(LogLevel.Warn, $"blocks: cannot read the game's armour curve: {e.Message}");
-                }
+                BlockRuntime.CheckCurve(damage: false, armor: true);
                 return true;
             });
         });

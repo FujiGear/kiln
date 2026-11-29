@@ -375,24 +375,38 @@ internal static class BlockRuntime
     }
 
     // The two numbers a spell's and a weapon's power follow from are the game's. A game update that changes them must not silently
-    // change what authors wrote: it is read once and reported.
+    // change what authors wrote: they are read once, through the balance registry (balance.gear, the Gate's one reader), and a
+    // change is reported; later computations follow the game's numbers (GearMath.Follow).
     internal static void CheckBalancing()
     {
         if (_checked) return;
         _checked = true;
-        try
+        CheckCurve(damage: true, armor: false);
+    }
+
+    /// <summary>Reads balance.gear through the registry and reports what differs from the numbers Kiln shipped. On the tick
+    /// thread before the registry's values are prepared the read is made again on a worker (it never waits on the tick).</summary>
+    internal static void CheckCurve(bool damage, bool armor)
+    {
+        var c = GearMath.FromRegistry(out var why, out var preparing);
+        if (c is null && preparing)
         {
-            var b = Assets.ReadResource(new AssetKey(new Guid("82706b40-61b1-4b8f-8b23-dcec6971bda1"), "keen::BalancingTable"));
-            if (b is not { Length: >= 0x2c }) return;
-            var seed = BitConverter.ToUInt32(b, 0);
-            var creep = BitConverter.ToSingle(b, 0x28);
-            if (seed != Compiler.Seed || Math.Abs(creep - Compiler.Creep) > 1e-6)
-                BlocksBridge.Log(LogLevel.Warn, $"blocks: the game's damage curve changed (seed {seed}, creep {creep}; Kiln.Blocks was made for {Compiler.Seed}, {Compiler.Creep}): tooltips of blocks are off until Kiln follows");
+            ThreadPool.UnsafeQueueUserWorkItem(_ => CheckCurve(damage, armor), null);
+            return;
         }
-        catch (Exception e)
+        if (c is not { } curve)
         {
-            BlocksBridge.Log(LogLevel.Warn, $"blocks: cannot read the game's damage curve: {e.Message}");
+            if (damage) BlocksBridge.Log(LogLevel.Warn, $"blocks: cannot read the game's damage curve: {why}");
+            if (armor) BlocksBridge.Log(LogLevel.Warn, $"blocks: cannot read the game's armour curve: {why}");
+            return;
         }
+        var shipped = GearMath.Curve.Shipped;
+        if (damage && !curve.DamageAsShipped)
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: the game's damage curve changed (seed {curve.Seed}, creep {curve.Creep}; Kiln.Blocks was made for {shipped.Seed}, {shipped.Creep}): tooltips of blocks lowered before this are off; Kiln follows the game's numbers from here");
+        if (armor && !curve.ArmorAsShipped)
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: the game's armour curve changed (offset {curve.ArmorOffset}, gradient {curve.ArmorGradient}; Kiln.Blocks was made for {shipped.ArmorOffset}, {shipped.ArmorGradient}): tooltips of armor blocks lowered before this are off; Kiln follows the game's numbers from here");
+        if (!GearMath.Follow(curve))
+            BlocksBridge.Log(LogLevel.Warn, $"blocks: the game's damage seed {curve.Seed} is not a whole number: Kiln keeps {shipped.Seed}");
     }
 
     // What `kiln blocks` reads: each mod's blocks as they were lowered, with their programs as listings and what went wrong.
