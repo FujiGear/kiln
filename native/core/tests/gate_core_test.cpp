@@ -1368,9 +1368,58 @@ void test_g5b_loaders() {
     check(!has(r, "emf:big_stacks\"]") && !has(r, R"("loader":"emf")") && has(r, R"("loader":"set")"), "a revoked host's packages leave the list");
 }
 
+// INT3 (core leftover b): a write its binder finishes later (PENDING), of which the game keeps another value (CLAMPED, its own
+// bounds): complete() puts the kept value into the cell, so a hold neither counts a game change nor sends its value again at
+// every check, and a ONCE's removal compares against the value the field holds (reverted, never drifted)
+void test_int3_complete_kept() {
+    Fixture f;
+    f.cr.pending = true;
+    f.cr.health_keep_max = 400;
+    const KilnOwner a = f.mod("a");
+    uint64_t ht = 0;
+    f.hold(a, 0, 1, KILN_GATE_PIN, vi(500), KilnContentValue{}, 0, 0, &ht);
+    f.turn();
+    check(f.cr.get(1).health == 400 && res(*f.g, ht).outcome == KILN_GATE_PENDING, "a pin of 500 the game keeps at 400: PENDING");
+    KilnGateResult done{};
+    done.size = sizeof done;
+    done.outcome = KILN_GATE_CLAMPED;
+    done.after = vi(400);
+    check(f.g->complete(ht, &done) == KILN_OK && res(*f.g, ht).outcome == KILN_GATE_CLAMPED, "complete(): CLAMPED with the kept 400");
+    const size_t sends = f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE);
+    const auto st0 = f.g->stats(KILN_WORLD_SERVER);
+    for (int i = 0; i < 6; ++i) f.turn();
+    const auto st1 = f.g->stats(KILN_WORLD_SERVER);
+    check(st1.hold_checks > st0.hold_checks, "the hold is checked at every turn");
+    check(st1.game_changes == st0.game_changes, "the kept value is no game change (" + std::to_string(st1.game_changes - st0.game_changes) + " counted)");
+    check(f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE) == sends,
+          "the hold's value is not sent again while the game keeps 400 (" +
+              std::to_string(f.cr.count(KILN_GATE_BIND_HOLD) + f.cr.count(KILN_GATE_BIND_ONCE) - sends) + " sends)");
+    // the game changes it: a real change, the hold applies again (and the game keeps 400 again)
+    f.cr.set_health(1, 50);
+    f.turn();
+    const auto st2 = f.g->stats(KILN_WORLD_SERVER);
+    check(st2.game_changes == st1.game_changes + 1 && f.cr.get(1).health == 400, "a real change: counted once, the pin applies again");
+    for (int i = 0; i < 6; ++i) f.turn();
+    check(f.g->stats(KILN_WORLD_SERVER).game_changes == st2.game_changes, "...and the kept value after it is no change either");
+    // a ONCE the game kept another value of: its removal reverts it
+    const KilnOwner b = f.mod("b");
+    const uint64_t t = f.put(b, 0, 2, vi(450));
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING && f.cr.get(2).health == 400, "a ONCE of 450 kept at 400: PENDING");
+    check(f.g->complete(t, &done) == KILN_OK, "complete(): CLAMPED 400");
+    f.turn();
+    f.cr.pending = false;
+    f.core.revoke(b);
+    f.turn();
+    f.turn();
+    check(f.cr.get(2).health == 100 && has(report(*f.g), R"("mod":"b","ref":"creatureState[e:2.1].health","outcome":"reverted")"),
+          "the ONCE's removal compares against the kept 400: reverted (100), not drifted");
+}
+
 }  // namespace
 
 int main() {
+    test_int3_complete_kept();
     test_g5b_loaders();
     test_review_hold_value_beneath();
     test_review_release_fifo();

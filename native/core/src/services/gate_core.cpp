@@ -549,6 +549,10 @@ struct Gate::Impl {
         bool has_unheld = false, held_made = false;
         Value published{};
         bool has_published = false;
+        // INT3: the game keeps kept_value when Kiln asks `asked` (its own bounds: a binder's CLAMPED, at once or later through
+        // complete()). That value is what Kiln left, never a game change, and nothing is sent again while the holds ask it
+        Value asked{}, kept_value{};
+        bool has_kept = false;
         std::vector<HoldView> view;
         uint64_t lag = 0;
     };
@@ -2359,6 +2363,7 @@ struct Gate::Impl {
         // and the next compare see that value, never the one asked
         const bool bclamped = wrote && br.outcome == KILN_GATE_CLAMPED && br.after.type != KILN_CV_NONE;
         const Value out = bclamped ? br.after : hv;
+        if (bclamped) c.asked = hv, c.kept_value = br.after, c.has_kept = true;
         // journal rows (D10: only where a mod is)
         const bool any = std::any_of(ws.begin(), ws.end(), [](const W1& x) { return x.ok; }) || !c.holds.empty();
         if (any) {
@@ -2441,6 +2446,26 @@ struct Gate::Impl {
         c.rows.push_back(std::move(r));
         W.journal_bytes += sizeof(OwnerRow) + o.mod.size() + o.label.size();
         return c.rows.back();
+    }
+
+    // complete() told the value the game kept for one a PENDING write asked (INT3): the cell's own (under W.tmx)
+    void kept_later(World& W, uint32_t field, const KilnGateKey& key, const Value& asked, const Value& kept_v) {
+        auto it = W.cells.find(cell_of(field, key));
+        if (it == W.cells.end()) return;
+        Cell& c = it->second;
+        c.asked = asked, c.kept_value = kept_v, c.has_kept = true;
+        if (c.has_left && same(c.left, asked)) {
+            c.left = kept_v;
+            if (c.has_unheld) c.held_made = !same(kept_v, c.unheld);
+        }
+        if (c.has_last && same(c.last, asked)) c.last = kept_v;
+        for (OwnerRow& row : c.rows)
+            if (row.kind == KILN_GATE_ONCE && same(row.after, asked)) row.after = kept_v;
+        if (c.has_published && same(c.published, asked)) {
+            c.published = kept_v;
+            publish(W, c, kept_v);
+        }
+        W.serial.fetch_add(1, std::memory_order_relaxed);
     }
 
     // PENDING: the binder writes later (an ECS tracked write) and calls complete()
@@ -2686,6 +2711,9 @@ struct Gate::Impl {
         }
         Value cur{};
         if (bread(b, c.gkey, &cur) != KILN_OK) return;
+        // INT3: Kiln asked a value the game keeps as another (CLAMPED, also told later through complete()): that one is
+        // what Kiln left, not a game change
+        if (c.has_kept && c.has_left && same(c.left, c.asked) && same(cur, c.kept_value)) c.left = cur;
         const bool beneath = c.has_left && c.has_unheld && same(cur, c.left);
         if (c.has_left && !same(cur, c.left)) game_change(W, c, cur, "game");
         // the holds over the value beneath them: the game's new value when it changed the field, else the one they
@@ -2693,7 +2721,9 @@ struct Gate::Impl {
         const Value base = beneath ? c.unheld : cur;
         const Value hv = apply_holds(c, base, nullptr);
         Value now = hv;
-        if (!same(hv, cur)) {
+        if (!same(hv, cur) && c.has_kept && same(hv, c.asked) && same(cur, c.kept_value)) {
+            now = cur;  // the game keeps this for the value the holds ask: nothing to send again
+        } else if (!same(hv, cur)) {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_HOLD;
             bw.value = hv, bw.hi = hv;
@@ -2704,6 +2734,7 @@ struct Gate::Impl {
             if (r.outcome != KILN_GATE_REFUSED) {
                 ++W.stats.hold_writes;
                 now = kept(r, hv);  // the game kept another value (CLAMPED): that one, so the next check sees no game change
+                if (r.outcome == KILN_GATE_CLAMPED && r.after.type != KILN_CV_NONE) c.asked = hv, c.kept_value = r.after, c.has_kept = true;
                 std::lock_guard l(W.tmx);
                 c.last = now, c.has_last = true;
             } else {
@@ -4747,11 +4778,16 @@ KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) {
         r->outcome > KILN_GATE_UNCERTAIN)
         return KILN_ERR_INVALID_ARGUMENT;
     uint32_t world = 0;
+    Value asked{};
+    KilnGateKey key{};
+    uint32_t field = 0;
     {
         std::lock_guard l(impl_->rmu);
         auto it = impl_->results.find(ticket);
         if (it == impl_->results.end() || it->second.r.outcome != KILN_GATE_PENDING) return KILN_ERR_NOT_FOUND;
         KilnGateResult& s = it->second.r;
+        asked = s.after;  // the value the binder was asked (pend)
+        key = it->second.key, field = s.field;
         s.outcome = r->outcome;
         s.after = r->after;
         std::memcpy(s.reason, r->reason, sizeof s.reason);
@@ -4760,6 +4796,12 @@ KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) {
     }
     Impl::World& W = impl_->worlds[world];
     std::lock_guard tl(W.tmx);
+    // INT3: the game kept another value than the one asked (CLAMPED with it, or APPLIED with another after): the cell keeps
+    // that value as Kiln's, so the next check sees no game change and a hold does not send its value again, and a ONCE's
+    // row compares against it at its removal (it was the value asked: drifted)
+    if (key.size && field && r->after.type != KILN_CV_NONE && asked.type != KILN_CV_NONE && !same(r->after, asked) &&
+        (r->outcome == KILN_GATE_CLAMPED || r->outcome == KILN_GATE_APPLIED))
+        impl_->kept_later(W, field, key, asked, r->after);
     // review-gate-g12: a removal's revert its binder answered PENDING: its row says now what became of it. APPLIED: reverted;
     // DROPPED: the thing is gone; REFUSED with a reason starting gate:drifted: another writer changed it since (drifted, kept);
     // any other REFUSED: the value stays, "kept: <reason>"
