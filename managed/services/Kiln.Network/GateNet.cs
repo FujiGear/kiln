@@ -55,7 +55,8 @@ internal static class GateNet
             System.Text.Encoding.UTF8.GetEncoder().Convert(reason, bytes, true, out var chars, out _, out _);
             return channel()?.SendTo(peer, new ResultMsg(ticket, outcome, reason[..chars])) == true;
         }
-        public void View(NetPeer peer, string update) => channel()?.SendTo(peer, new ViewMsg(update));
+        public bool View(NetPeer peer, string update) => System.Text.Encoding.UTF8.GetByteCount(update) <= MaxUpdateBytes &&
+            channel()?.SendTo(peer, new ViewMsg(update)) == true;
         public bool Request(string request) => System.Text.Encoding.UTF8.GetByteCount(request) <= MaxRequestBytes &&
             channel()?.SendToServer(new RequestMsg(request)) == true;
         public void Resync() => channel()?.SendToServer(new ResyncMsg());

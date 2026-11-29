@@ -92,7 +92,13 @@ public sealed class GateNetTests
             Results.Add((peer.Id, ticket, outcome, reason));
             return true;
         }
-        public void View(NetPeer peer, string update) => Views.Add((peer.Id, update));
+        public bool FailView;
+        public bool View(NetPeer peer, string update)
+        {
+            if (FailView) return false;
+            Views.Add((peer.Id, update));
+            return true;
+        }
         public bool Request(string request)
         {
             if (FailRequest) return false;
@@ -393,6 +399,33 @@ public sealed class GateNetTests
         Assert.False(native.Nexts[^1].Reset);
         server.Left(p);
         Assert.Equal([3u], native.Forgotten);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Failed_view_send_recovers_when_the_hold_stays_unchanged(bool duringJoin)
+    {
+        var native = new FakeNative { Keys = [(5, 0, 0)] };
+        var send = new FakeSend();
+        var server = new GateNetServer(native, send, () => new Ident(), Mods());
+        var peer = Peer(3, 7);
+        int value = 50, baseline = 0;
+        native.Next = (_, _, reset) =>
+        {
+            if (!reset && value == baseline) return null;
+            baseline = value; // the native view builder advances as soon as it prepares an update
+            return value.ToString();
+        };
+        if (!duringJoin) server.Pass([peer], 0);
+        send.FailView = true;
+        value = 75;
+        server.Pass([peer], 250);
+        send.FailView = false;
+        server.Pass([peer], 500);
+        server.Pass([peer], 750);
+        Assert.Single(send.Views, v => v == (peer.Id, "75"));
+        Assert.Equal(send.Views.Count, server.Updates);
     }
 
     [Fact]

@@ -9,7 +9,7 @@ namespace Kiln;
 internal interface IGateNetSend
 {
     bool Result(NetPeer peer, ulong ticket, uint outcome, string reason);
-    void View(NetPeer peer, string update);
+    bool View(NetPeer peer, string update);
     bool Request(string request);  // client -> server
     void Resync();                 // client -> server: start me over
 }
@@ -181,7 +181,12 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             var interest = Interest(peer, keys, ident, holders);
             var update = native.ViewNext(peer.Id, interest, budget, s.Reset);
             if (update is null) continue;
-            send.View(peer, update);
+            if (!send.View(peer, update))
+            {
+                // ViewNext advanced its native baseline. Rebuild from current interest on the next pass.
+                s.Reset = true;
+                continue;
+            }
             Updates++;
             UpdateBytes += update.Length;
             if (paid) s.Tokens -= update.Length;
