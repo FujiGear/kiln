@@ -39,6 +39,7 @@ public static class Dialogues
         public required DialogueDefinition Def;
         public required string Node;
         public EntityId Npc;
+        public Guid NpcTemplate;  // the NPC's template, for the conditions and actions (QuestContext.NpcTemplate)
         public QuestNpcDefinition? NpcDef;
         public WorldPosition? At;
         public long LastActive = Environment.TickCount64;
@@ -145,6 +146,9 @@ public static class Dialogues
     /// <summary>The entity an NPC is bound to (none when there is no binding).</summary>
     internal static EntityId BoundEntity(QuestNpcDefinition d) => Bound.GetValueOrDefault(d.FullId);
 
+    /// <summary>The entity an NPC (by full id) is bound to; none when there is no binding.</summary>
+    internal static EntityId BoundEntity(string fullNpcId) => Bound.GetValueOrDefault(fullNpcId);
+
     internal static QuestNpcDefinition? NpcOf(EntityId entity, string? template)
     {
         foreach (var d in Quests.NpcDefinitions)
@@ -205,7 +209,7 @@ public static class Dialogues
         if (h.IsNone || h.IsWorld) return ConversationResult.No("a conversation needs a player");
         node ??= d.Start;
         if (!d.Nodes.ContainsKey(node)) return ConversationResult.No($"dialogue {d.FullId} has no node \"{node}\"");
-        var s = new Session { Id = ++_next, Holder = h, Def = d, Node = node, Npc = npc, NpcDef = def ?? NpcForEntity(npc) };
+        var s = new Session { Id = ++_next, Holder = h, Def = d, Node = node, Npc = npc, NpcTemplate = QuestNpc.TemplateOf(npc), NpcDef = def ?? NpcForEntity(npc) };
         if (!npc.IsNone && World.Available) s.At = World.Position(npc);
         s.At ??= s.NpcDef?.At;
         Sessions[h.Key] = s;
@@ -322,7 +326,7 @@ public static class Dialogues
     private static void Show(Session s, bool entering)
     {
         var node = s.Def.Nodes[s.Node];
-        var ctx = new QuestContext(s.Holder, null, s.Npc, s.Def.ModId);
+        var ctx = new QuestContext(s.Holder, null, s.Npc, s.Def.ModId) { NpcTemplate = s.NpcTemplate };
         s.Shown = new List<int>();
         for (var i = 0; i < node.Options.Count; i++)
             if (node.Options[i].If is not { } c || QuestActions.Holds(c, ctx)) s.Shown.Add(i);
@@ -331,7 +335,7 @@ public static class Dialogues
         if (!entering) return;
         QuestObjectives.OnTalk(s.Holder, s.Npc, s.NpcDef?.Template, s.NpcDef, 0, s.Node);
         if (node.Do.Count > 0)
-            _ = QuestActions.RunAll(node.Do, new QuestActionContext(s.Holder, null, s.Npc, s.Def.ModId), $"{s.Def.FullId}/{s.Node}", true);
+            _ = QuestActions.RunAll(node.Do, new QuestActionContext(s.Holder, null, s.Npc, s.Def.ModId) { NpcTemplate = s.NpcTemplate }, $"{s.Def.FullId}/{s.Node}", true);
     }
 
     private static void Send(Session s, DialogueNode node)
@@ -396,7 +400,7 @@ public static class Dialogues
         }
         if (option >= node.Options.Count) return Refuse(s, node, $"no option {option}");
         var opt = node.Options[option];
-        var ctx = new QuestActionContext(h, null, s.Npc, s.Def.ModId);
+        var ctx = new QuestActionContext(h, null, s.Npc, s.Def.ModId) { NpcTemplate = s.NpcTemplate };
         if (opt.If is { } c && !QuestActions.Holds(c, ctx.Condition))
         {
             QuestsInternals.Info($"{h.Key} {s.Def.FullId}/{s.Node}[{option}]: refused: the condition does not hold");
@@ -488,7 +492,7 @@ public static class Dialogues
         var h = QuestHolder.Of(player);
         if (h.IsNone) return ConversationResult.No("no such player");
         var opt = node.Options[optionIndex];
-        var ctx = new QuestActionContext(h, null, npc, d.ModId);
+        var ctx = QuestNpc.About(new QuestActionContext(h, null, npc, d.ModId), npc);  // the NPC talked to (since 0.2.0-dev.31.33)
         if (opt.If is { } c && !QuestActions.Holds(c, ctx.Condition)) return ConversationResult.No("the option's condition does not hold");
         var run = await QuestActions.RunAll(opt.Do, ctx, $"{d.FullId}/{nodeId}[{optionIndex}]", false).OnTick();
         return run.Ok ? ConversationResult.Yes : ConversationResult.No(run.Reason);
