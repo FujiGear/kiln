@@ -1,0 +1,9 @@
+{
+  "id": "spawner-test",
+  "name": "Kiln.Admin spawners and raids lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "SpawnerTest.dll",
+  "side": "server",
+  "advanced": true
+}
