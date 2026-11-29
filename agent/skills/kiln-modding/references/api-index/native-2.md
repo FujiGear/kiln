@@ -2,6 +2,13 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_gate_actions.h — service `kiln.gate.actions`
+### KilnGateActionsApi — 40 bytes
+- kiln_gate_actions.h `KilnGateActionsApi.catalog_json` @8 `0.2.29` — every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref"...
+- kiln_gate_actions.h `KilnGateActionsApi.find` @16 `0.2.29` — one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
+- kiln_gate_actions.h `KilnGateActionsApi.receipt_json` @24 `0.2.29` — one call's receipt as JSON (what the game did), kept as long as the ticket's result (10 minutes, or until...
+- kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `0.2.29` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"}]...
+
 ## services/kiln_gemcraft.h — service `kiln.gemcraft`
 ### KilnGemcraftApi — 120 bytes
 - kiln_gemcraft.h `KilnGemcraftApi.status` @8 `0.2.5`
@@ -274,7 +281,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`
 
 ## services/kiln_pets.h — service `kiln.pets`
-### KilnPetsApi — 96 bytes
+### KilnPetsApi — 112 bytes
 - kiln_pets.h `KilnPetsApi.bind` @8 `0.2.29` — A guard row for a body the owner bound in kiln.creature_control.
 - kiln_pets.h `KilnPetsApi.activate` @16 `0.2.29` — A staging row becomes a pet's guarded body (its final lease is Active).
 - kiln_pets.h `KilnPetsApi.inspect_body` @24 `0.2.29` — The row now.
@@ -286,6 +293,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.set_owner_entity` @72 `0.2.29` — The owner's player entity changed (a login): owner heals and hostile pairs follow it.
 - kiln_pets.h `KilnPetsApi.set_hostile` @80 `0.2.29` — Declares (on 1) or ends (on 0) a consensual hostility between two player entities, for pets of the...
 - kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.29` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
+- kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.29` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
+- kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.29`
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 104 bytes
@@ -492,7 +501,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.path` @40 — any thread.
 - kiln_saves.h `KilnSavesApi.set_pump_interval` @48 — Also call the pump every 'steps' server-world steps in Pre, with kind 0 (0 = only for events).
 - kiln_saves.h `KilnSavesApi.stage_progress` @56 `0.2.4` — Appended v1 (0.2.0-dev.29.3; check header.size, and KILN_SAVES_CAN_STAGE_BARRIER in status.features).
-- kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.26` — Appended (0.2.0-dev.32, the Gate; check header.size).
+- kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.29` — Appended (0.2.0-dev.32, the Gate; check header.size).
 
 ## services/kiln_screen.h — service `kiln.screen`
 ### KilnScreenApi — 56 bytes
@@ -522,22 +531,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_skills_client.h `KilnSkillsClientApi.state` @8 `0.2.22`
 - kiln_skills_client.h `KilnSkillsClientApi.nodes` @16 `0.2.22`
 - kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
-
-## services/kiln_spawn.h — service `kiln.spawn`
-### KilnSpawnApi — 136 bytes
-- kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
-- kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
-- kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
-- kiln_spawn.h `KilnSpawnApi.entity_info` @32 — tick.
-- kiln_spawn.h `KilnSpawnApi.find` @40 — tick.
-- kiln_spawn.h `KilnSpawnApi.template_find` @48 — templates (thread-safe) ----
-- kiln_spawn.h `KilnSpawnApi.template_get` @56
-- kiln_spawn.h `KilnSpawnApi.template_count` @64
-- kiln_spawn.h `KilnSpawnApi.template_at` @72 — 0..count-1, sorted by name
-- kiln_spawn.h `KilnSpawnApi.tracked_count` @80 — thread-safe
-- kiln_spawn.h `KilnSpawnApi.tracked_at` @88 — thread-safe
-- kiln_spawn.h `KilnSpawnApi.cleanup` @96 — tick.
-- kiln_spawn.h `KilnSpawnApi.refresh` @104 — tick.
-- kiln_spawn.h `KilnSpawnApi.world_key` @112 — thread-safe.
-- kiln_spawn.h `KilnSpawnApi.world_state` @120 — thread-safe.
-- kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
