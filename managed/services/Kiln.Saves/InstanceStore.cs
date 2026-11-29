@@ -180,6 +180,9 @@ internal sealed class HolderEntry
 internal sealed partial class InstanceStore
 {
     internal const string Capability = "saves.instance_data";
+
+    /// <summary>Kiln's own owner of the Gate's item marks (InstanceStore.Gate.cs): no mod id has a ':'.</summary>
+    internal const string GateOwner = "kiln:gate", GateKeyName = "key";
     internal const string WorldPrefix = "instances/", CharacterPrefix = "character-instances/";
     internal const int Format = 1;
     internal const int MaxRecordsPerHolderPerMod = 256;
@@ -586,7 +589,7 @@ internal sealed partial class InstanceStore
         var detail = $"claimed by {by}: record {r.Id} of {h.Describe} slot {r.Slot} ({(r.Aside ? "set aside" : "waiting")})";
         SavesRuntime.Log(LogLevel.Info, $"Kiln.Saves: instance data {string.Join(", ", names)} {detail} onto {live.Ref}");
         if (Events.HasSubscribers<InstanceDataRestoredEvent>())
-            foreach (var (m, keys) in parts)
+            foreach (var (m, keys) in parts.Where(p => Told(p.Key)))
                 foreach (var k in keys.Keys)
                     Post(new InstanceDataRestoredEvent(live.Ref, m, k, InstanceMatch.Claimed, detail));
         return new InstanceClaimResult(live.Ref, r.Id, mod ?? "", names, true, null);
@@ -1182,7 +1185,7 @@ internal sealed partial class InstanceStore
         live.Follow = w.Follow(item.Ref);
         _live[item.Ref.Entity.Id.Value] = live;
         if (!Events.HasSubscribers<InstanceDataRestoredEvent>()) return;
-        foreach (var (mod, keys) in live.Values.Parts)
+        foreach (var (mod, keys) in live.Values.Parts.Where(p => Told(p.Mod)))
             foreach (var k in keys)
                 Post(new InstanceDataRestoredEvent(item.Ref, mod, k, match, reason));
     }
@@ -1190,7 +1193,7 @@ internal sealed partial class InstanceStore
     private void Parked(HolderEntry h, SavedRecord r, InstanceParkReason reason)
     {
         if (!Events.HasSubscribers<InstanceDataParkedEvent>()) return;
-        foreach (var (mod, keys) in r.Values.Parts)
+        foreach (var (mod, keys) in r.Values.Parts.Where(p => Told(p.Mod)))
             Post(new InstanceDataParkedEvent(h.Describe, h.Key.Kind == HolderKind.Player ? h.Key.Character : default, r.Slot, r.Fields.Item, mod, keys, reason, r.Reason));
     }
 
@@ -1199,7 +1202,7 @@ internal sealed partial class InstanceStore
         SavesRuntime.Log(reason == InstanceLossReason.Destroyed ? LogLevel.Debug : LogLevel.Info,
             $"Kiln.Saves: instance data of {item} ({string.Join(", ", values.Parts.Select(p => p.Mod))}) {reason}: {detail}");
         if (!Events.HasSubscribers<InstanceDataLostEvent>()) return;
-        foreach (var (mod, keys) in values.Parts)
+        foreach (var (mod, keys) in values.Parts.Where(p => Told(p.Mod)))
             Post(new InstanceDataLostEvent(item, last, mod, keys, reason, detail));
     }
 
@@ -1236,6 +1239,7 @@ internal sealed partial class InstanceStore
             mod = rest[(slash + 1)..];
         }
         else return;
+        if (mod == GateOwner) _ = GateKey;  // the Gate's marks (InstanceStore.Gate.cs): Kiln's owner is declared at this load
         if (doc["holders"] is not JsonArray holders) return;
         foreach (var n in holders)
         {
@@ -1751,7 +1755,7 @@ internal sealed partial class InstanceStore
             {
                 var keys = r.Values.ByMod[mod];
                 r.Values.ByMod.Remove(mod);
-                if (Events.HasSubscribers<InstanceDataLostEvent>())
+                if (Told(mod) && Events.HasSubscribers<InstanceDataLostEvent>())
                     Post(new InstanceDataLostEvent(r.Fields.Item, ItemInstanceRef.None, mod, keys.Keys.ToList(), InstanceLossReason.Capped,
                         $"{h.Describe} has more than {MaxRecordsPerHolderPerMod} records of {mod}: the oldest waiting or set-aside ones go"));
                 if (r.Values.IsEmpty) h.Records.Remove(r);
