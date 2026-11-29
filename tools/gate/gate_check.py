@@ -16,8 +16,8 @@ A flagged file passes when:
     fails);
   - or the inventory lists it with its lane's route still to do ("pending"; --strict fails these: the TM3/INT3 gate,
     once every round-3 lane landed).
-Everything else fails: a new file that reads or writes game memory outside the Gate, or a tag with a class outside the
-closed set. Inventory rows whose file no longer has a hit (or no longer exists) are listed as stale (not a failure).
+Everything else fails: a new file that reads or writes game memory outside the Gate, a tag with a class outside the
+closed set, or the Gate's switch API (DESIGN 3.3) differing between its five places (SWITCH_PLACES). Inventory rows whose file no longer has a hit (or no longer exists) are listed as stale (not a failure).
 
   python3 -I tools/gate/gate_check.py [--root <repo>] [--strict] [--list] [--json <out>]
 Exit 0: passed; 1: a finding; 2: could not run. The last line is the result.
@@ -96,6 +96,40 @@ def scan(root, path, names):
     return hits, first, tags
 
 
+# The Gate's switch API (DESIGN 3.3): the mod API of the release that ships the Gate, written in five places that must agree
+# (the generation cases are the reference all three readers' tests compare with). A release before the Gate that takes the
+# switch's mod API first moves it here, in all five at once (docs/kiln/launcher/releasing.md, "The Gate's switch API").
+SWITCH_CASES = 'native/services/content/tests/gate_generation_cases.json'
+SWITCH_PLACES = (
+    (SWITCH_CASES, re.compile(r'"switchApi":\s*"([^"]+)"')),
+    ('managed/Kiln.Host/GateGeneration.cs', re.compile(r'public const string SwitchApi = "([^"]+)";')),
+    ('native/services/content/registry/stage_generation.h', re.compile(r'kSwitchApi = "([^"]+)";')),
+    ('crates/kiln-manage/src/manifest.rs', re.compile(r'pub const GATE_SWITCH_API: &str = "([^"]+)";')),
+    ('schema/kiln.mod.schema.json', re.compile(r"the Gate's switch API \(([0-9][0-9.]*[0-9])")),
+)
+
+
+def switch_api(root):
+    """(the switch API or None, findings): every place says the cases' value; a tree without the cases has no switch."""
+    if not os.path.exists(os.path.join(root, SWITCH_CASES)):
+        return None, []
+    found, findings = {}, []
+    for path, rx in SWITCH_PLACES:
+        try:
+            m = rx.search(open(os.path.join(root, path), encoding='utf-8').read())
+        except OSError:
+            m = None
+        if not m:
+            findings.append('%s: the Gate\'s switch API is not there (it must say the same as %s)' % (path, SWITCH_CASES))
+        else:
+            found[path] = m.group(1)
+    ref = found.get(SWITCH_CASES)
+    for path, v in found.items():
+        if ref is not None and v != ref:
+            findings.append('%s: the Gate\'s switch API is %s, %s says %s: the five places move together (DESIGN 3.3)' % (path, v, SWITCH_CASES, ref))
+    return ref, findings
+
+
 def inventory(root):
     rows = {}
     p = os.path.join(root, 'tools/gate/inventory.tsv')
@@ -125,6 +159,7 @@ def main():
         return 2
     counts = collections.Counter()
     findings, pending, stale, listing = [], collections.Counter(), [], []
+    switch, findings = switch_api(a.root)
     flagged = set()
     # the allowlist is the closed set too: an inventory row may only be exempt for one of the closed classes
     for f, row in sorted(inv.items()):
@@ -173,6 +208,8 @@ def main():
     lanes = ', '.join('%s %d' % kv for kv in sorted(pending.items(), key=lambda kv: (len(kv[0]), kv[0])))
     summary = '%d files scanned, %d with game-memory access: %d tagged, %d exempt, %d pending%s' % (
         len(files), len(flagged), counts['tagged'], counts['exempt'], counts['pending'], ' (' + lanes + ')' if lanes else '')
+    if switch:
+        summary += '; switch API %s' % switch
     if findings:
         print('gate-check: FAILED: %d finding(s); %s' % (len(findings), summary))
         return 1
