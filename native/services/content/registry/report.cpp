@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.content registry stage: registry.json (report.h).
+// gate: exempt kiln record (registry.json, the Conflicts model: Kiln's own record of the stage's result and the Gate's report;
+// no game memory: write_value writes JSON rows)
 #include "report.h"
 
 #include <algorithm>
@@ -26,7 +28,8 @@ void write_value(json& row, const char* key, const Value& value, const char* omi
     }
 }
 
-json writer_json(const ChainRow& r, size_t list_cap) {
+// beneath: the value below this row (the previous row's, or the field's base); spec: the field's (null: none known)
+json writer_json(const ChainRow& r, size_t list_cap, const Value& beneath, const FieldSpec* spec) {
     json w = {{"kind", writer_kind_name(r.kind)}};
     if (!r.mod.empty()) w["mod"] = r.mod;
     if (r.who != r.mod) w["who"] = r.who;
@@ -58,6 +61,21 @@ json writer_json(const ChainRow& r, size_t list_cap) {
         if (r.list_values.size() > list_cap) w["listEntriesLeftOut"] = r.list_values.size() - list_cap;
     }
     write_value(w, "value", r.after, "valueEntriesLeftOut", list_cap);
+    // The Gate (DESIGN 3.2-3.4, 7.1): a mod built for the Gate says so (absent: 0, every row before the Gate); a relative op
+    // of a registry edit names its base: the value beneath (the chain's), or with "base": "game" the game's value, and then
+    // what it would give had it stacked on the value beneath (Conflicts shows both). Old paths' rows carry their values only.
+    if (r.generation == 1) w["generation"] = 1;
+    if ((r.kind == WriterKind::Registry || r.kind == WriterKind::Check) && r.list == ListOp::None && !r.element.on && !r.op.set) {
+        w["base"] = r.op.base_game ? "game" : "beneath";
+        if (r.op.base_game) {
+            if (r.game_base.kind != Value::None) w["gameValue"] = r.game_base.to_json();
+            if (spec) {
+                Op stacked = r.op;
+                stacked.base_game = false;
+                w["stacked"] = apply_op(stacked, beneath, *spec).to_json();
+            }
+        }
+    }
     // the check's own rows too are Kiln's: certain; a package from the journal, or a run-time writer from kiln.assets' write
     // records (sfi R3): named; the drift probe: best effort
     w["certainty"] = r.kind == WriterKind::ArchiveWriter || r.kind == WriterKind::Runtime ? "named"
@@ -131,7 +149,8 @@ json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, 
         write_value(row["base"], "value", fo.base, "entriesLeftOut", caps.list_entries);
         json writers = json::array();
         const size_t skip = fo.chain.size() > caps.writers ? fo.chain.size() - caps.writers : 0;  // the last ones decide the result
-        for (size_t k = skip; k < fo.chain.size(); ++k) writers.push_back(writer_json(fo.chain[k], caps.list_entries));
+        for (size_t k = skip; k < fo.chain.size(); ++k)
+            writers.push_back(writer_json(fo.chain[k], caps.list_entries, k ? fo.chain[k - 1].after : fo.base, spec));
         row["writers"] = std::move(writers);
         if (skip) row["writersLeftOut"] = skip;
         writers_cut += skip;

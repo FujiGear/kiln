@@ -322,7 +322,38 @@ int main(int argc, char** argv) {
         CHECK(refused, "a refused key edit (a config the buff does not carry) says rawMap");
     }
 
+    // ---- the Gate (DESIGN 3.2-3.4, 7.1): writer rows say their generation, the base a relative op computed on, and with
+    // "base": "game" the value the op would give on the value beneath (Conflicts shows both) ----
+    json gen_doc;
+    {
+        ModInput old = mod("bigstacks", {batch(s, "bigstacks", "alter", R"([{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 4}}])")});
+        ModInput fresh = mod("newstacks", {batch(s, "newstacks", "alter", R"([{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 2, "base": "game"}}])")});
+        ModInput plus = mod("plusone", {batch(s, "plusone", "alter", R"([{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"add": 1}},
+                                                                         {"registry": "items", "select": {"id": "game:material_t1_stone"}, "field": "maxStack", "op": 30}])")});
+        fresh.generation = 1, plus.generation = 1;
+        const Result g = compose(s, b, {pack}, {old, fresh, plus});
+        gen_doc = report_json(s, g, meta);
+        const json* f = row(gen_doc, "items", kLogs, "maxStack");
+        CHECK(f && (*f)["writers"].size() == 4, "the Gate: four writers (the old pack, two generations of registry edits)");
+        if (f && (*f)["writers"].size() == 4) {
+            const json& w = (*f)["writers"];
+            CHECK(!w[0].contains("generation") && !w[0].contains("base") && !w[1].contains("generation") && w[1].value("base", "") == "beneath" &&
+                      w[1].value("value", 0) == 400,
+                  "a generation-0 row has no generation member (absent = 0); its relative op stacked on the value beneath");
+            CHECK(w[2].value("generation", 0) == 1 && w[2].value("base", "") == "game" && w[2].value("gameValue", 0) == 10 && w[2].value("value", 0) == 20 &&
+                      w[2].value("stacked", 0) == 800,
+                  "a \"base\": \"game\" row: generation 1, computed on the game's 10 (= 20), 800 had it stacked on the 400 beneath");
+            CHECK(w[3].value("generation", 0) == 1 && w[3].value("base", "") == "beneath" && !w[3].contains("stacked") && w[3].value("value", 0) == 21,
+                  "a generation-1 relative op stacks on the value beneath (no stacked member)");
+        }
+        const json* st = row(gen_doc, "items", kStone, "maxStack");
+        CHECK(st && (*st)["writers"].size() == 1 && (*st)["writers"][0].value("generation", 0) == 1 && !(*st)["writers"][0].contains("base"),
+              "an absolute set has no base member");
+    }
+
     if (argc > 1) {
+        std::ofstream gen_out(std::string(argv[1]) + ".generation.json");
+        gen_out << gen_doc.dump(2) << "\n";
         std::ofstream out(argv[1]);
         out << doc.dump(2) << "\n";
         std::ofstream raw_out(std::string(argv[1]) + ".rawmap.json");

@@ -1089,6 +1089,10 @@
                 },
                 "lowerOnly": {
                   "type": "boolean"
+                },
+                "base": {
+                  "const": "game",
+                  "description": "Since 0.2.0-dev.32: the op computes on the game's value, not the value beneath (the row's base, gameValue and stacked say both)."
                 }
               },
               "additionalProperties": false
@@ -1174,6 +1178,23 @@
             "bestEffort"
           ],
           "description": "certain: Kiln's own writers; named: an archive-writer package, from its journal, or (next release) a run-time writer, from kiln.assets' write records; bestEffort: other loaders' DLLs and hooks."
+        },
+        "generation": {
+          "const": 1,
+          "description": "Since 0.2.0-dev.32 (the Gate, DESIGN 3.2): the mod behind this registry or check row was built for the Gate (generation 1): its rows compose after every generation-0 row of every stage, whatever the load order (\"old-SDK layers lie below new-SDK layers\"). Absent: generation 0 (built before the Gate, and every older path's row: its numbers are today's)."
+        },
+        "base": {
+          "enum": [
+            "beneath",
+            "game"
+          ],
+          "description": "Since 0.2.0-dev.32: on a registry or check row whose op is relative (mul, add, min, max, raiseOnly, lowerOnly; not a list or element op): what it was computed on. beneath: the value beneath it in this chain (the previous row's value, or the base); game: the op's \"base\": \"game\" modifier, the game's value (gameValue), its result in this row's place (stacked says what it would have given on the value beneath). Absent on absolute writes and on older paths' rows (their values only are known here)."
+        },
+        "gameValue": {
+          "description": "Since 0.2.0-dev.32: with base game, the game's value the op computed on (below every data pack, Content code and registry edit: the archive's, the older boot patches', the archive writers')."
+        },
+        "stacked": {
+          "description": "Since 0.2.0-dev.32: with base game, the value the op would have given on the value beneath it (Conflicts shows both: \"20 (x2 on the game's 10); 800 had it stacked on 400\")."
         }
       },
       "additionalProperties": false
