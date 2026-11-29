@@ -309,8 +309,9 @@
       "holdLimit": "step",
       "replicates": "game",
       "doc": "The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's entity: one stack, kept and saved by character, applied to the entity the character plays now; refused gate:no_key while it is not in game).",
-      "state": "proven",
-      "joinedClient": "now"
+      "state": "unproven",
+      "joinedClient": "now",
+      "reason": "no lab proof of this field on this game build yet (attributes.stamina was shown, lab G8 r2/r3)"
     },
     "attributes": {
       "type": "struct",
@@ -346,8 +347,9 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character).",
-          "state": "proven",
-          "joinedClient": "now"
+          "state": "unproven",
+          "joinedClient": "now",
+          "reason": "no lab proof of this field on this game build yet (attributes.stamina was shown, lab G8 r2/r3)"
         },
         "bodyHeat": {
           "type": "float",
@@ -363,8 +365,9 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept by character).",
-          "state": "proven",
-          "joinedClient": "now"
+          "state": "unproven",
+          "joinedClient": "now",
+          "reason": "no lab proof of this field on this game build yet (attributes.stamina was shown, lab G8 r2/r3)"
         },
         "oxygen": {
           "type": "float",
@@ -380,8 +383,9 @@
           "cadence": "step",
           "replicates": "game",
           "doc": "The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by character).",
-          "state": "proven",
-          "joinedClient": "now"
+          "state": "unproven",
+          "joinedClient": "now",
+          "reason": "no lab proof of this field on this game build yet (attributes.stamina was shown, lab G8 r2/r3)"
         }
       }
     }
