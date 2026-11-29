@@ -383,7 +383,11 @@ class RegistrySummary(unittest.TestCase):
         for f in sorted((repo / "schema" / "registry").glob("*.json")):
             if f.name == "ids.lock.json":
                 continue
-            name = json.loads(f.read_text(encoding="utf-8"))["registry"]
+            doc = json.loads(f.read_text(encoding="utf-8"))
+            name = doc["registry"]
+            if doc.get("kind") in ("instance", "assets"):  # the Gate's registries are Kiln.Gate's fields, not Kiln.Registry's
+                self.assertNotIn(name, re.findall(r"[A-Za-z]+", summary), f"{name} is a Gate registry, not Kiln.Registry's: {summary}")
+                continue
             self.assertIn(name, re.findall(r"[A-Za-z]+", summary), f"{name} is not in Kiln.Registry's purpose: {summary}")
 
 
