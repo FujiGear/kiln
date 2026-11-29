@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -154,6 +155,7 @@ struct Creatures {
     bool record = true;         // keep every call (tests); the perf test turns it off
     bool refuse_writes = false; // the binder refuses every write
     uint64_t refuse_key = 0;    // the binder refuses writes of this entity
+    std::set<uint64_t> away;    // entities not here now that come back with their key (a character not in game): key_alive 2
     bool fault_next = false;    // the next call throws (a fault)
     std::vector<KilnGateFieldDesc> descs;
     KilnGateKindDesc kind{};
@@ -211,6 +213,7 @@ struct Creatures {
         kind.key_alive = [](void* u, const KilnGateKey* k) -> int32_t {
             auto* c = static_cast<Creatures*>(u);
             std::lock_guard l(c->mu);
+            if (c->away.count(k->a)) return 2;
             auto it = c->ents.find(k->a);
             return it != c->ents.end() && it->second.gen == k->b ? 1 : 0;
         };
@@ -218,6 +221,7 @@ struct Creatures {
             auto* c = static_cast<Creatures*>(u);
             std::lock_guard l(c->mu);
             if (c->fault_next) { c->fault_next = false; throw std::runtime_error("fault"); }
+            if (c->away.count(k->a)) return KILN_ERR_NOT_FOUND;
             auto it = c->ents.find(k->a);
             if (it == c->ents.end() || it->second.gen != k->b) return KILN_ERR_NOT_FOUND;
             const Ent& e = it->second;
