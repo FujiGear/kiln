@@ -360,12 +360,12 @@ For a classified action of a player, together:
 **Classification (Kiln's routes):** the running action's trigger and its used item's equipment slot type, from the
 game's reflection and kiln.items' catalog. A melee weapon with Primary, Primary_Tap, Primary_Hold or Heavy is Melee
 (combo follow-ups carry the input's trigger and the weapon). A tool with those, the Tool trigger or SpecialAbility (a
-tool's skill swing) is Tool; tools are the Tool slot and, since 0.2.0-dev.31.32, the pickaxes (slot BuildTool, gear: the
-Construction Hammer and blueprints in that slot stay out). A ranged weapon is Bow, only while the player's ranged
-weapon type is Bow, with a Primary trigger (the draw) or, since 31.32, the override trigger the game's ranged program
-starts the shot with (the shot and its recovery). Everything else keeps its timing (blocks, parries, dodges, spells,
-a weapon's special, eating, interactions, unarmed). Unknown routes keep their timing. The 31.32 audit:
-[../../re/actionspeed-audit.md](../../re/actionspeed-audit.md).
+tool's skill swing) is Tool; tools are the Tool slot and, since 0.2.0-dev.31.32, the pickaxes (slot BuildTool, gear that
+digs: ItemFlag HasPIDE and IsTerraformer; the Construction Hammer, blueprints and water containers stay out). A ranged
+weapon is Bow, only while the player's ranged weapon type is Bow, with a Primary trigger (the draw) or, since 31.32, the
+override trigger the game's ranged program starts the shot with (the shot and its recovery). Everything else keeps its
+timing (blocks, parries, dodges, spells, a weapon's special, eating, interactions, unarmed). Unknown routes keep their
+timing. The 31.32 audit: [../../re/actionspeed-audit.md](../../re/actionspeed-audit.md).
 
 **In kiln.log (`speed:`):** at boot what resolved, the classified items per kind, `active: ...` when the first value
 other than 1 arrives, and since 31.32, about once a minute while it changes, what the clock did: the sequence steps

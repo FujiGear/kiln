@@ -413,7 +413,7 @@ void build_items() {
         KilnItemInfo info{};
         info.size = sizeof info;
         if (g_items_api->item_at(i, &info) != KILN_OK) continue;
-        const int kind = item_kind_of(info.equip_slot, info.gear != 0);
+        const int kind = item_kind_of(info.equip_slot, info.item_flags);
         if (kind != kNone) list.push_back(KilnActionItemKind{info.id, static_cast<uint8_t>(kind), {}});
     }
     if (list.size() > ItemKinds::kMax) list.resize(ItemKinds::kMax);

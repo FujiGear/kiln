@@ -80,18 +80,24 @@ have no item and stay at the game's timing. A staff's shot isn't a bow either. T
 - **The pickaxe's equipment slot is BuildTool (3), not Tool (2):** `Tool_T1_Pickaxe_Scrap_Grassland`, category
   BuildTools, `equipment.slot` BuildTool. The axe is Tool. `item_kind_of_slot` knew only Tool, so kiln.items' catalog
   left every pickaxe out, and pickaxe swings kept the game's timing on every route. BuildTool is shared with the
-  Construction Hammer and the blueprint shapes (docs/re/building.md). Only pickaxes are gear, with an item entity and
-  durability (docs/kiln/services/items.md, "Tool wear per debit").
-  **Fix:** `item_kind_of(slot, gear)`: a BuildTool item that is gear is Tool. kiln.log now counts the classified items
-  per kind.
+  Construction Hammer and the blueprint shapes (docs/re/building.md), which have no item entity. Gear alone (HasPIDE,
+  what `KilnItemInfo.gear` reports) is not enough: the water containers (the Watering Can and the Portable Water Pump,
+  category BuildTools) have an item entity for their fuel (HasPIDE, UsesFuel; docs/re/items.md "Where the capacity is"),
+  and their Primary use goes through player_control_action_sequence's fuel-item path (S `0xB8630`: `test [info+0x5D8],
+  0x2000` UsesFuel, then the item's sequence with trigger Primary or Secondary at `0xB8DF6`). Their equipment slot isn't
+  in the four decoded items, but their category is the pickaxe's: if they sit in BuildTool, a gear rule speeds up
+  watering at the tool rate. The decoded pickaxe's flags are HasPIDE, IsTerraformer and IsSalvageable.
+  **Fix:** `item_kind_of(slot, item_flags)`: a BuildTool item that is gear and digs (HasPIDE and IsTerraformer, ItemFlag
+  bits 1 and 7) is Tool. kiln.log now counts the classified items per kind.
 - **The tools' skill swings are SpecialAbility (15):** the axe's `0x1751FA18` and the pickaxe's `0xFF31A3F7`. CATT
   routes both as tools. **Fix:** Tool takes SpecialAbility too. A weapon's special (the sword's `0x10EE9EF2`) stays the
   game's, as in CATT.
 
 Tests: `speed_test` `routes`.
 
-**Which items are Tool now:** every item in the Tool slot (axes, and the other Tool-slot items) and gear items in the
-BuildTool slot (pickaxes). These fall through to nothing: the Construction Hammer and blueprints (BuildTool, not gear),
+**Which items are Tool now:** every item in the Tool slot (axes, and the other Tool-slot items) and the BuildTool items
+that are gear and dig (pickaxes). These fall through to nothing: the Construction Hammer and blueprints (BuildTool, no
+item entity), the water containers (gear, but no terraformer), a rake (no item entity: docs/kiln/services/items.md),
 the grappling hook (HookShot), the glider, shields, spells, and anything without a slot.
 
 ### 3. Melee: the routes cover the decoded weapon's attacks, combos included (verified)

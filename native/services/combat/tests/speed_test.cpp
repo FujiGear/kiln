@@ -64,16 +64,24 @@ static void rate_table() {
 }
 
 static void routes() {
-    for (bool gear : {false, true}) {
-        CHECK(item_kind_of(kSlotMelee, gear) == KILN_ACTION_MELEE);
-        CHECK(item_kind_of(kSlotTool, gear) == KILN_ACTION_TOOL);
-        CHECK(item_kind_of(kSlotRange, gear) == KILN_ACTION_BOW && item_kind_of(kSlotMidRange, gear) == KILN_ACTION_BOW);
-        CHECK(item_kind_of(0, gear) == kNone && item_kind_of(7 /* Spell */, gear) == kNone && item_kind_of(18 /* Shield */, gear) == kNone);
+    // the game's ItemFlag bits (KilnItemInfo.item_flags; keen::ItemFlag on 26430625): HasPIDE 1, IsBlueprint 3,
+    // IsTerraformer 7, UsesFuel 13, IsSalvageable 17
+    constexpr uint32_t kPide = 1u << 1, kBlueprint = 1u << 3, kTerraformer = 1u << 7, kFuel = 1u << 13, kSalvage = 1u << 17;
+    for (uint32_t flags : {0u, kPide, kPide | kTerraformer}) {
+        CHECK(item_kind_of(kSlotMelee, flags) == KILN_ACTION_MELEE);
+        CHECK(item_kind_of(kSlotTool, flags) == KILN_ACTION_TOOL);
+        CHECK(item_kind_of(kSlotRange, flags) == KILN_ACTION_BOW && item_kind_of(kSlotMidRange, flags) == KILN_ACTION_BOW);
+        CHECK(item_kind_of(0, flags) == kNone && item_kind_of(7 /* Spell */, flags) == kNone && item_kind_of(18 /* Shield */, flags) == kNone);
     }
-    // pickaxes: slot BuildTool (Tool_T1_Pickaxe_Scrap_Grassland, category BuildTools), gear with an item entity of its
-    // own (durability). The Construction Hammer and the blueprint shapes share that slot and have none: never a tool.
-    CHECK(item_kind_of(3 /* BuildTool */, true) == KILN_ACTION_TOOL);
-    CHECK(item_kind_of(3 /* BuildTool */, false) == kNone);
+    // pickaxes: slot BuildTool (Tool_T1_Pickaxe_Scrap_Grassland, category BuildTools, flags HasPIDE, IsTerraformer,
+    // IsSalvageable): gear that digs
+    CHECK(item_kind_of(3 /* BuildTool */, kPide | kTerraformer | kSalvage) == KILN_ACTION_TOOL);
+    // the rest of that slot is no swing tool: the Construction Hammer and the blueprint shapes (no item entity), a
+    // terraformer without an item entity (a rake, a brush), and the water containers (the Watering Can, the Portable Water
+    // Pump: category BuildTools, an item entity for their fuel, UsesFuel; used through the fuel path, S 0xB8630)
+    CHECK(item_kind_of(3, 0) == kNone && item_kind_of(3, kBlueprint) == kNone && item_kind_of(3, kTerraformer) == kNone);
+    CHECK(item_kind_of(3, kPide | kFuel) == kNone && item_kind_of(3, kPide | kFuel | kSalvage) == kNone);
+    CHECK(item_kind_of(3, kPide) == kNone);  // gear alone is not enough
     // melee: light (Primary, tap, hold) and heavy; not block, parry, evade, secondary
     for (uint16_t t : {kPrimary, kPrimaryTap, kPrimaryHold, kHeavy}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown) == KILN_ACTION_MELEE);
     for (uint16_t t : {0, 5, 7, 8, 9, 10, 12, 20}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown) == kNone);
