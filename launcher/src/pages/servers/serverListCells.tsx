@@ -86,6 +86,7 @@ export function StateCell({ row, now, since }: { row: ServerRow; now: number; si
       </span>
     );
   }
+  if (row.srv.runner === "rented") return <span className="k-muted" title={t("servers.list.rentedState")}>{t("servers.list.rentedState")}</span>;
   const state = st?.state;
   const tone: Tone = state === "running" ? "ok" : state === "starting" || state === "stopping" ? "warn" : "idle";
   const sub = state === "running" && st?.uptimeS != null ? fmtDuration(st.uptimeS * 1000, t)
@@ -138,7 +139,8 @@ export function KilnCell({ row }: { row: ServerRow }) {
 export function RunsOnCell({ srv }: { srv: ServerInstanceX }) {
   const t = useT();
   const host = srv.remote?.host;
-  const text = (srv.runner === "remote" || srv.kind === "remote") && host ? t("servers.list.overSsh", { host })
+  const text = srv.runner === "rented" ? t("servers.list.rented")
+    : (srv.runner === "remote" || srv.kind === "remote") && host ? t("servers.list.overSsh", { host })
     : (srv.source as string) === "steam" ? t("servers.list.foundInSteam", { runner: runnerLabel(srv.runner ?? "kilnctl") })
     : runnerLabel(srv.runner ?? (srv.kind === "remote" ? "remote" : "kilnctl"));
   return <span className="k-muted k-srow-runs" title={text}>{text}</span>;
@@ -150,6 +152,15 @@ export function ActionsCell({ row, act, target }: { row: ServerRow; act: RowActi
   const t = useT();
   const { srv, st, flow } = row;
   const name = srv.name;
+  // a rented server: no start or stop here (its host's panel does that); its page has the rest
+  if (srv.runner === "rented") {
+    return (
+      <span className="k-srow-actions" onClick={(e) => e.stopPropagation()}>
+        <Menu label={t("servers.list.moreFor", { name })} icon={<MoreHorizontal />} size="s"
+          items={[{ label: t("servers.head.removeMenu"), danger: true, onSelect: () => act.remove(row) }]} />
+      </span>
+    );
+  }
   const busy = flow?.state === "running" ? flow.kind : null;
   const state = st?.state;
   const moving = state === "starting" || state === "stopping";

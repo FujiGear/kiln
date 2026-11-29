@@ -68,6 +68,9 @@ pub struct RentedStatus {
     /// Kilnwarden's version when it is installed (live control in a browser).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kilnwarden: Option<String>,
+    /// Kilnwarden's own address on the internet (its launcher-endpoint.json `public`), when it has one: an https URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kilnwarden_url: Option<String>,
     pub pulled: PullReport,
     /// Parked files the host kept in use: deleted at the next change.
     #[serde(default)]
@@ -135,6 +138,11 @@ fn status_of(id: &str, spec: &RentedSpec, layout: &Layout, pulled: PullReport) -
     let mods = crate::server::control::mods(&mirror_instance(id, layout))?;
     let kilnwarden = mods.iter().find(|x| x.id == "kilnwarden" || x.folder == "kilnwarden").map(|x| x.version.clone().unwrap_or_default());
     let boot = crate::state::read_boot(&m).ok().flatten();
+    // the host's file: only a plain https address is passed on, as a link the player opens
+    let kilnwarden_url = crate::util::read_json::<serde_json::Value>(&m.join("kiln/data/kilnwarden/launcher-endpoint.json")).ok().flatten()
+        .and_then(|v| v.get("public").and_then(|p| p.as_str()).map(String::from))
+        .filter(|u| u.starts_with("https://") && u.len() < 512 && !u.chars().any(|c| c.is_whitespace() || c.is_control() || "<>\"'`".contains(c)))
+        .filter(|_| kilnwarden.is_some());
     Ok(RentedStatus {
         id: id.into(),
         connection: spec.describe(),
@@ -144,6 +152,7 @@ fn status_of(id: &str, spec: &RentedSpec, layout: &Layout, pulled: PullReport) -
         mods,
         last_boot: boot.map(|b| format!("{} (Kiln {})", b.written, b.kiln)),
         kilnwarden,
+        kilnwarden_url,
         pulled,
         leftovers: leftovers(layout),
     })

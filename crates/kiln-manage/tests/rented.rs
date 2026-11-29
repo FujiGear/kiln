@@ -228,3 +228,19 @@ fn another_loaders_dinput8_is_never_replaced() {
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
     assert!(e.message.contains("by hand"), "{}", e.message);
 }
+
+#[test]
+fn kilnwarden_on_the_server_is_named_with_its_own_https_address_only() {
+    let t = tmp("kilnwarden");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let h = host(&t.0);
+    put(&h, "kiln/mods/kilnwarden/kiln.mod.json", br#"{ "id": "kilnwarden", "version": "0.1.5", "apiVersion": "0.2", "entryAssembly": "K.dll" }"#);
+    let layout = Layout::new(t.0.join("srv"));
+    let mut s = session(&h);
+    for (public, want) in [("https://panel.example.org/", Some("https://panel.example.org/")), ("javascript:alert(1)", None), ("https://a b/", None)] {
+        put(&h, "kiln/data/kilnwarden/launcher-endpoint.json", serde_json::json!({ "public": public }).to_string().as_bytes());
+        let st = ops::status_at(&dirs, "gtx", &spec(), layout.clone(), &mut s, &mut NoProgress).unwrap();
+        assert_eq!(st.kilnwarden.as_deref(), Some("0.1.5"));
+        assert_eq!(st.kilnwarden_url.as_deref(), want, "{public}");
+    }
+}

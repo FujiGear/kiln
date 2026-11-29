@@ -1267,6 +1267,52 @@ if (!SERVERS3) {
     status: frost, running: frost, startSeq: 0, maxPlayers: 8, basePid: 2210, world: "Frostwood",
   });
 }
+
+// ---------------------------------------------------------------- rented servers (0.2.0-dev.31.33)
+// A server at a game host linked over SFTP/FTPS/FTP (launcher/src-tauri/src/commands/rented.rs): the first test of a
+// connection without a pin shows a host key or certificate to trust (FTP has none), a status reads the server's Kiln
+// and mods, every change is a plan (rented_plan, rented_kiln_plan) written by rented_apply, which keeps a backup.
+// Tests: `__kilnMock.rented` (forget the password, a changed key, the plans written).
+interface RentedMockServer {
+  spec: Record<string, unknown>;
+  secret: string | null;
+  kiln: string | null;
+  mods: Record<string, unknown>[];
+  pending: Record<string, unknown> | null;
+  backups: { name: string; created: string; title: string; units: { path: string; present: boolean }[]; mods: Record<string, unknown>[]; kiln: string | null }[];
+}
+const rentedMock = new Map<string, RentedMockServer>();
+const rentedWritten: Record<string, unknown>[] = [];
+let rentedKeyChanged = false;
+const RENTED_FP = "SHA256:k1Ln+rEnTeD/mock7XfQ2cA3lD5wYp8sV0hN4oJ6bU";
+const rentedTrustFor = (spec: Record<string, unknown>, id: string | null) => {
+  const pin = spec.pin as { fingerprint?: string } | null | undefined;
+  if (spec.protocol === "ftp") return;
+  const tls = spec.protocol !== "sftp";
+  const now = rentedKeyChanged && id ? "SHA256:cHaNgEd/mock0000000000000000000000000000000" : RENTED_FP;
+  if (pin?.fingerprint === now) return;
+  reject("consent_required", tls ? "The server's TLS certificate is not known yet: check it and trust it once." : "The server's SSH host key is not known yet: check it and trust it once.", {
+    trust: { kind: tls ? "tls-cert" : "ssh-host-key", fingerprint: now, what: tls ? null : "ssh-ed25519", reason: tls ? "no certificate authority vouches for it (self-signed, or the host's own)" : null, was: pin?.fingerprint ?? null },
+  });
+};
+const rentedOf = (a: Record<string, unknown>) => rentedMock.get(S(a.serverId)) ?? reject("not_found", `No rented server '${S(a.serverId)}'.`);
+const rentedNeed = (r: RentedMockServer) => { if (!r.secret) reject("auth_failed", "Enter the server's password: it is not kept on this PC.", { needSecret: true }); };
+const rentedConn = (spec: Record<string, unknown>) => `${spec.protocol === "sftp" ? "sftp" : spec.protocol === "ftp" ? "ftp" : "ftps"}://${S(spec.user)}@${S(spec.host)}:${S(spec.port)}${S(spec.dir).startsWith("/") ? "" : "/"}${S(spec.dir)}`;
+const rentedStatusOf = (id: string, r: RentedMockServer) => ({
+  id, connection: rentedConn(r.spec), kiln: r.kiln ? { version: r.kiln, components: ["core", "sigdb-server"], installer: "kiln-launcher (rented server)", updated: now() } : null,
+  loader: r.kiln ? "kiln" : "none", loaderVersion: r.kiln, mods: r.mods.map((m) => ({ ...m })), lastBoot: r.kiln ? `2026-11-29T08:00:00Z (Kiln ${r.kiln})` : null,
+  kilnwarden: r.mods.some((m) => m.id === "kilnwarden") ? "0.1.5" : null, kilnwardenUrl: null,
+  pulled: { files: r.mods.length * 3 + (r.kiln ? 40 : 0), fetched: 0, bytes: 0, removed: 0 }, leftovers: [],
+});
+const rentedPlanOf = (id: string, r: RentedMockServer, what: string, title: string, changes: Record<string, unknown>[], apply: () => void) => {
+  const plan = { format: 1, id: hex(`${id}${now()}${Math.random()}`).slice(0, 8), server: id, created: now(), what, title, changes,
+    uploadBytes: changes.reduce((n, c) => n + (Number(c.bytes) || 0), 0), uploadFiles: changes.filter((c) => c.op === "add" || c.op === "replace").length,
+    notes: changes.length ? ["Restart the server from your host's panel afterwards: the server reads its mods when it starts."] : ["Nothing changes: the server has this already."] };
+  r.pending = plan;
+  rentedApplies.set(plan.id, apply);
+  return plan;
+};
+const rentedApplies = new Map<string, () => void>();
 /** The server a command names (`serverId`; none: the lab server, as the mock always answered). */
 function srvOf(a: Record<string, unknown>): MockServer {
   const id = a.serverId === undefined || a.serverId === null ? server.id : S(a.serverId);
@@ -2085,8 +2131,141 @@ const handlers: Record<string, Handler> = {
     const rec = srvOf(a);
     if (rec.status.pid) reject("conflict", `${rec.inst.id} is running: stop it first`);
     mockServers.delete(rec.inst.id);
+    rentedMock.delete(rec.inst.id);
     return null;
   },
+  rented_test: (a) => {
+    const spec = a.spec as Record<string, unknown>;
+    if (spec.protocol === "ftp" && !spec.plainOk) reject("consent_required", "Plain FTP sends the password and every file unencrypted.");
+    if (!a.secret && !(a.serverId && rentedMock.get(S(a.serverId))?.secret)) reject("auth_failed", "localhost refused the login");
+    rentedTrustFor(spec, a.serverId ? S(a.serverId) : null);
+    return { gameFolder: S(spec.dir) !== "/empty", kiln: false, connection: rentedConn(spec) };
+  },
+  rented_add: (a) => {
+    const name = S(a.name).trim();
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "rented";
+    let id = base;
+    for (let n = 2; mockServers.has(id); n++) id = `${base}-${n}`;
+    const inst = { id, name, kind: "remote", dir: null, port: 0, queryPort: 0, wine: null, policy: "verified-only", source: "rented", remote: null, runner: "rented" } as unknown as ServerInstance;
+    const st = { ...stopped(runningServer), id, state: "unknown", installed: null } as ServerStatus;
+    mockServers.set(id, { inst, status: st, running: st, startSeq: 0, maxPlayers: 0, basePid: 0, world: name });
+    rentedMock.set(id, { spec: a.spec as Record<string, unknown>, secret: S(a.secret), kiln: null, pending: null, backups: [],
+      mods: [{ id: "by-hand", version: "0.9.0", folder: "by-hand", enabled: true, source: null, clients: null, state: null, kind: "kiln" }] });
+    return { server: inst, secret: a.remember ? "keyring" : "memory" };
+  },
+  rented_update: (a) => {
+    const r = rentedOf(a);
+    r.spec = a.spec as Record<string, unknown>;
+    if (a.secret) r.secret = S(a.secret);
+    const rec = srvOf(a);
+    if (a.name) rec.inst = { ...rec.inst, name: S(a.name) };
+    return { server: rec.inst, secret: a.remember ? "keyring" : "memory" };
+  },
+  rented_get: (a) => { const r = rentedOf(a); return { spec: r.spec, hasSecret: !!r.secret, keyring: true, pending: r.pending }; },
+  rented_secret: (a) => { rentedOf(a).secret = S(a.secret); return a.remember ? "keyring" : "memory"; },
+  rented_trust: (a) => {
+    const r = rentedOf(a);
+    const t = a.trust as { kind: string; fingerprint: string; what?: string | null };
+    r.spec = { ...r.spec, pin: { kind: t.kind, fingerprint: t.fingerprint, what: t.what ?? null, accepted: now() } };
+    return r.spec;
+  },
+  rented_status: (a) => {
+    const r = rentedOf(a);
+    rentedNeed(r);
+    const id = S(a.serverId);
+    return startTask("rented_status", `Reading ${id}`, ["Connecting", "Reading the server's mods"], () => { rentedTrustFor(r.spec, id); r.pending = null; return rentedStatusOf(id, r); }, 150);
+  },
+  rented_plan: (a) => {
+    const r = rentedOf(a);
+    rentedNeed(r);
+    const id = S(a.serverId);
+    const q = a.request as { kind: string; entries?: LibraryRef[]; folder?: string; enabled?: boolean; backup?: string };
+    return startTask("rented_plan", `Planning a change on ${id}`, ["Reading the server's mods", "Planning"], () => {
+      rentedTrustFor(r.spec, id);
+      if (q.kind === "add") {
+        const entries = q.entries ?? [];
+        const changes = entries.map((e) => ({ op: r.mods.some((m) => m.folder === e.id) ? "replace" : "add", path: `kiln/mods/${e.id}`, files: 3, bytes: 24_576 }));
+        return rentedPlanOf(id, r, "add", `Add ${entries.map((e) => `${e.id} ${e.version}`).join(", ")}`, changes, () => {
+          for (const e of entries) {
+            const row = { id: e.id, version: e.version, folder: e.id, enabled: true, source: e, clients: null, state: null, kind: "kiln" };
+            const i = r.mods.findIndex((m) => m.folder === e.id);
+            if (i >= 0) r.mods[i] = row; else r.mods.push(row);
+          }
+        });
+      }
+      if (q.kind === "enable") {
+        const m = r.mods.find((x) => x.folder === q.folder) ?? reject("not_found", `no mod folder ${S(q.folder)}`);
+        const same = !!m.enabled === !!q.enabled;
+        return rentedPlanOf(id, r, q.enabled ? "enable" : "disable", `Switch ${S(q.folder)} ${q.enabled ? "on" : "off"}`,
+          same ? [] : [{ op: q.enabled ? "switchOn" : "switchOff", path: `kiln/mods/${S(q.folder)}` }], () => { m.enabled = !!q.enabled; });
+      }
+      if (q.kind === "remove") {
+        if (!r.mods.some((x) => x.folder === q.folder)) reject("not_found", `no mod folder ${S(q.folder)}`);
+        return rentedPlanOf(id, r, "remove", `Remove ${S(q.folder)}`, [{ op: "remove", path: `kiln/mods/${S(q.folder)}`, files: 3 }], () => {
+          r.mods = r.mods.filter((x) => x.folder !== q.folder);
+        });
+      }
+      const b = r.backups.find((x) => x.name === q.backup) ?? reject("not_found", `no backup ${S(q.backup)}`);
+      return rentedPlanOf(id, r, "restore", `Put back the backup ${b.name}`, b.units.map((u) => ({ op: u.present ? "add" : "remove", path: u.path, files: 3, bytes: 24_576 })), () => {
+        r.mods = b.mods.map((m) => ({ ...m }));
+      });
+    }, 150);
+  },
+  rented_kiln_plan: (a) => {
+    const r = rentedOf(a);
+    rentedNeed(r);
+    const id = S(a.serverId);
+    const version = S(a.version);
+    bundles.find((x) => x.version === version) ?? reject("not_found", `No runtime bundle ${version}: import it on the Runtime page.`);
+    return startTask("rented_kiln_plan", `Planning Kiln ${version} on ${id}`, ["Checking the runtime bundle", "Planning"], () => {
+      const changes = [
+        { op: r.kiln ? "replace" : "add", path: "kiln/kiln-core.dll", files: 1, bytes: 2_400_000 },
+        { op: r.kiln ? "replace" : "add", path: "dinput8.dll", files: 1, bytes: 1_100_000 },
+        { op: r.kiln ? "replace" : "add", path: "kiln/.install.json", files: 1, bytes: 9_000 },
+      ];
+      const plan = rentedPlanOf(id, r, "kiln", r.kiln ? `Update Kiln ${r.kiln} to ${version}` : `Install Kiln ${version}`, changes, () => { r.kiln = version; });
+      plan.notes = ["Stop the server in your host's panel before Kiln is written, and start it there afterwards: a running server holds Kiln's files.",
+        "3 .exe file(s) of the runtime are left out: rented hosts refuse them, and a server does not use them."];
+      return plan;
+    }, 150);
+  },
+  rented_drop_plan: (a) => {
+    const r = rentedOf(a);
+    rentedNeed(r);
+    const paths = (a.paths as string[]) ?? [];
+    return startTask("rented_drop_plan", `Reading the drop for ${S(a.serverId)}`, ["Importing", "Planning"], () => ({
+      items: paths.map((p) => {
+        const file = p.split(/[\\/]/).pop() ?? p;
+        const id = file.replace(/\.(zip|7z|rar|dll|kilnpack)$/i, "").toLowerCase().replace(/[^a-z0-9.-]+/g, "-");
+        const emf = /emf/i.test(file);
+        return { entry: { kind: emf ? "emf" : "kiln", id, version: "1.0.0", hash: `kdh1:${hex(id)}` }, name: id, action: emf ? "refused" : r.mods.some((m) => m.folder === id) ? "update" : "new",
+          to: emf ? null : `kiln/mods/${id}`, reason: emf ? "emf mods go outside kiln/ and mods/, where the launcher does not write on a rented server: put them there by hand" : null,
+          side: "server", clients: null };
+      }),
+      skipped: [], notes: ["A rented server reads new mods when it starts: restart it from your host's panel afterwards."], running: false,
+    }), 150);
+  },
+  rented_apply: (a) => {
+    const r = rentedOf(a);
+    rentedNeed(r);
+    const id = S(a.serverId);
+    const plan = r.pending;
+    if (!plan || plan.id !== a.planId) reject("conflict", "That plan is no longer waiting: review the change again.");
+    return startTask("rented_apply", `Writing to ${id}`, ["Backing up", "Uploading", "Swapping in"], () => {
+      const before = { mods: r.mods.map((m) => ({ ...m })), kiln: r.kiln };
+      (rentedApplies.get(S(plan!.id)) ?? (() => {}))();
+      rentedWritten.push({ serverId: id, ...plan });
+      r.pending = null;
+      const name = `20261129T${String(r.backups.length).padStart(6, "0")}Z-${S(plan!.id)}`;
+      if (plan!.what !== "kiln") {
+        r.backups.unshift({ name, created: now(), title: S(plan!.title), units: (plan!.changes as { path?: string }[]).map((c) => ({ path: S(c.path), present: before.mods.some((m) => `kiln/mods/${S(m.folder)}` === c.path) })), mods: before.mods, kiln: before.kiln });
+        return { plan, backup: name, status: rentedStatusOf(id, r) };
+      }
+      return rentedStatusOf(id, r);
+    }, 150);
+  },
+  rented_discard: (a) => { rentedOf(a).pending = null; return null; },
+  rented_backups: (a) => rentedOf(a).backups.map(({ name, created, title, units }) => ({ name, created, title, units })),
   server_backup_create: (a) => {
     const rec = srvOf(a);
     const name = `${rec.inst.id}-savegame-${now().replace(/[-:]/g, "").slice(0, 15)}Z.tar.gz`;
@@ -2572,6 +2751,14 @@ export function mockEmit(name: string, payload: unknown): void {
 
 // Playwright and the dev console reach the fake game through this (mock mode only).
 if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown }).__kilnMock = { community: communityMockHooks(mockEmit), crash: mockCrash, scriptStoppedStart, externalStart: mockExternalStart, stopGame: mockStopGame, emit: mockEmit, setLastServer: mockSetLastServer,
+  /** Rented servers (0.2.0-dev.31.33): forget a server's password (memory only, after a restart), change its key,
+   *  read the plans written. */
+  rented: {
+    forgetSecret: (id: string) => { const r = rentedMock.get(id); if (r) r.secret = null; },
+    changeKey: (on = true) => { rentedKeyChanged = on; },
+    written: () => rentedWritten.map((w) => ({ ...w })),
+    spec: (id: string) => rentedMock.get(id)?.spec ?? null,
+  },
   calls: () => [...commandCalls],
   /** "Open web panel": Kiln Web Admin on the mock server, the gateways (src/pages/servers/mockServers.ts). */
   webPanel: webPanelMockHooks,

@@ -1239,7 +1239,7 @@ export interface ServerInstance {
   policy: string;
   source: "kilnctl" | "launcher" | "remote" | "steam";
   remote: RemoteSpec | null;
-  runner?: "kilnctl" | "steam" | "windows" | "remote";
+  runner?: "kilnctl" | "steam" | "windows" | "remote" | "rented";
   prefix?: string | null;
   backupDir?: string | null;
   kilnctl?: string | null;
