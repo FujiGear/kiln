@@ -324,6 +324,56 @@ void selector_full() {
     g_wanted.clear();
 }
 
+// review-gate-g6b: the registry's appends past a selector's 64 entries are refused alone: the new items' stacks an older mod's
+// NewContent "drops" puts in the same root group are made as without the registry (an old mod keeps its numbers, decision 5)
+kc::DropAdd new_item(uint32_t id, const uint8_t g[16]) {
+    kc::DropAdd a{};
+    a.id = id;
+    std::memcpy(a.guid, g, 16);
+    a.table = "dt_boar";
+    a.cmin = 1, a.cmax = 2, a.chance = 1, a.weight = 1;
+    return a;
+}
+void selector_full_keeps_new_items() {
+    std::printf("a selector the registry's appends would take past 64 entries, with new items' stacks\n");
+    const kc::DropLayout& L = kc::DL;
+    const kc::Entry t = table(0x4000, true);
+    const std::vector<kc::DropAdd> adds = {new_item(SWORD, GSWORD), new_item(AXE, GAXE)};
+    g_wanted.assign(61, item(SWORD, GSWORD));  // 2 stacks + 1 group + 2 new items' + 61 > 64
+    const uintptr_t header = t.addr + L.group_stacks;
+    {
+        std::lock_guard lock(kc::store_mutex());
+        kc::drops_for_table(t, adds);
+        std::string err;
+        kc::store_flush(&err);
+    }
+    kc::DropAppendState st;
+    check(kc::nc_drop_appends(t.id, &st) && !st.ok && st.why.find("at most 64") != std::string::npos && st.stacks.empty(),
+          "the registry's appends are refused, and why: " + st.why);
+    check(at<uint32_t>(header + 4) == 4, "the new items' two stacks are in the root as without the registry (" + std::to_string(at<uint32_t>(header + 4)) + " stacks)");
+    const uintptr_t list = header + at<int32_t>(header);
+    check(at<uint32_t>(list + 2 * L.stack_size + L.s_item) == SWORD && at<uint32_t>(list + 2 * L.stack_size + L.s_max) == 2 &&
+              at<uint32_t>(list + 3 * L.stack_size + L.s_item) == AXE, "with their own numbers");
+    std::vector<kc::DropStackRef> walk;
+    kc::drop_walk(t.addr, &walk);
+    check(walk.size() == 5 && walk[3].added == kc::kDropAddedContent && walk[4].added == kc::kDropAddedContent, "the walk: the game's three, then the new items'");
+    g_wanted.assign(1, item(SWORD, GSWORD));  // one fits: both kinds in the list
+    {
+        std::lock_guard lock(kc::store_mutex());
+        kc::drops_for_table(t, adds);
+        std::string err;
+        kc::store_flush(&err);
+    }
+    check(kc::nc_drop_appends(t.id, &st) && st.ok && st.stacks.size() == 1 && at<uint32_t>(header + 4) == 5, "one append that fits: made after the new items'");
+    g_wanted.clear();
+    {
+        std::lock_guard lock(kc::store_mutex());
+        kc::drops_for_table(t, {});
+        std::string err;
+        kc::store_flush(&err);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -332,6 +382,7 @@ int main() {
     selector_root();
     plain_root();
     selector_full();
+    selector_full_keeps_new_items();
     std::printf("drop appends: %d failed\n", failures);
     return failures ? 1 : 0;
 }

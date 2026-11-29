@@ -2306,8 +2306,9 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
         reg_adds.push_back(a);
     }
     bool reg_done = false;  // the root group's list was built (or found built) with the registry's appends, or refused
+    bool reg_left_out = false;  // review-gate-g6b: refused before the root's list was built (past 64 entries): what follows is not theirs
     auto reg_state = [&](bool ok, const std::string& why, std::vector<uintptr_t> stacks) {
-        if (!reg_sig) return;
+        if (!reg_sig || reg_left_out) return;
         reg_done = true;
         registry_drops_state(table, reg_sig, ok, why, std::move(stacks));
     };
@@ -2334,6 +2335,26 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
         }
     }
     for (const DropAdd& a : reg_adds) want[table.addr].push_back(&a);  // G6b: last, in the order the registry appends them
+    // review-gate-g6b: the registry's appends that would take a selector root past the game's 64 entries are refused alone; the new
+    // items' stacks an older mod's "drops" puts there are made as they are without them (an old mod keeps its numbers, decision 5)
+    if (uint8_t root_sel = 0; !reg_adds.empty() && rdv(table.addr + GL.selector, root_sel) && root_sel) {
+        std::vector<const DropAdd*>& list = want[table.addr];
+        uint8_t ob[8];
+        uint32_t ocnt = 0;
+        if (store_original(table.addr + GL.stacks, 8, ob) || rd(table.addr + GL.stacks, ob, 8)) {
+            int32_t ooff = 0;
+            std::memcpy(&ooff, ob, 4), std::memcpy(&ocnt, ob + 4, 4);
+            if (!ooff) ocnt = 0;
+        }
+        const size_t now = ocnt + blob_at(table.addr + GL.groups).count + (list.size() - reg_adds.size());
+        if (now + reg_adds.size() > 64 && now <= 64) {
+            reg_state(false, "the table picks one of its entries and holds at most 64 (" + std::to_string(now) + " now, " +
+                                 std::to_string(reg_adds.size()) + " more asked for)", {});
+            list.resize(list.size() - reg_adds.size());
+            if (list.empty()) want.erase(table.addr);  // the root's list as without the registry (an earlier one comes off below)
+            reg_left_out = true;
+        }
+    }
     uint32_t n = 0;
     for (auto& [gaddr, list] : want) {
         const bool root = gaddr == table.addr;
@@ -2439,7 +2460,7 @@ uint32_t drops_for_table(const Entry& table, const std::vector<DropAdd>& adds) {
         }
         g_drop_done[header] = sig;
         drop_extended_set(header, cnt);  // G6b: the game's elements first, for the walk
-        if (root && reg_sig) {           // where the registry's appended stacks are: the list's last ones
+        if (root && reg_sig && !reg_left_out) {  // where the registry's appended stacks are: the list's last ones
             std::vector<uintptr_t> at;
             const size_t first = list.size() - reg_adds.size();
             for (size_t i = first; i < list.size(); ++i)
