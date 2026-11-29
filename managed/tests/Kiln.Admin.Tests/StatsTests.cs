@@ -155,4 +155,38 @@ public sealed class StatsTests : AdminTest
         var all = PlayerPermissions.KickBan | PlayerPermissions.AccessInventories | PlayerPermissions.EditBase | PlayerPermissions.EditWorld | PlayerPermissions.ExtendBase;
         Assert.Equal(["kickBan", "accessInventories", "editBase", "editWorld", "extendBase"], Ops.RightsJson(all).Select(n => n!.GetValue<string>()));
     }
+
+    // ---------------------------------------------------------------------------------------------- team and powers in the players op
+
+    [Fact]
+    public void A_team_is_listed_with_its_colour_and_whether_the_player_leads_it()
+    {
+        var team = new Team { Id = "t1", Name = "Ember Guard", Color = "#e5530a" };
+        team.Members.Add(76561198000000001UL);
+        team.Members.Add(76561198000000002UL);
+        team.Leaders.Add(76561198000000001UL);
+        var lead = Ops.TeamJson(team, 76561198000000001UL);
+        Assert.Equal("t1", lead["id"]!.GetValue<string>());
+        Assert.Equal("Ember Guard", lead["name"]!.GetValue<string>());
+        Assert.Equal("#e5530a", lead["color"]!.GetValue<string>());
+        Assert.True(lead["leader"]!.GetValue<bool>());
+        Assert.False(Ops.TeamJson(team, 76561198000000002UL)["leader"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void Only_the_powers_that_are_on_are_listed_and_none_is_nothing()
+    {
+        Assert.Null(Ops.PowersListJson(default, godInEffect: true));
+        var o = Ops.PowersListJson(new Ops.PowerFlags(God: true, Stamina: false, Mana: true, NoFall: false, Aura: true), godInEffect: true)!;
+        Assert.Equal(["god", "mana", "aura"], o.Select(kv => kv.Key));
+        Assert.All(o, kv => Assert.True(kv.Value!.GetValue<bool>()));
+    }
+
+    [Fact]
+    public void God_mode_that_rules_json_denies_is_not_listed_as_on()
+    {
+        Assert.Null(Ops.PowersListJson(new Ops.PowerFlags(God: true, false, false, false, false), godInEffect: false));
+        var o = Ops.PowersListJson(new Ops.PowerFlags(God: true, false, false, false, Aura: true), godInEffect: false)!;
+        Assert.Equal(["aura"], o.Select(kv => kv.Key));
+    }
 }

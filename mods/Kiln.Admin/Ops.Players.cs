@@ -8,8 +8,8 @@ internal static partial class Ops
     /// <summary>Same shape as the Lua mod: [{entity, pos{x,y,z}, ...}] plus name/steamId/admin/permissions. Since
     /// 0.2.0-dev.31.33 (lane B6) each player also has <c>userGroupId</c> and <c>rights[]</c> (the server user group's
     /// rights by name, see <see cref="RightNames"/>; both absent when only the game log is read: it has neither),
-    /// <c>team</c> (Kiln.Admin's teams, when there are any: <see cref="TeamOf"/>) and <c>powers</c> (the admin powers
-    /// switched on for the player: <see cref="PowersOf"/>).</summary>
+    /// <c>team</c> (Kiln.Admin's teams: <see cref="AddTeam"/>) and <c>powers</c> (the admin powers switched on for the
+    /// player: <see cref="AddPowers"/>).</summary>
     internal static JsonArray PlayerList()
     {
         var list = new JsonArray();
@@ -26,8 +26,8 @@ internal static partial class Ops
             };
             if (p.Position is { } pos) o["pos"] = Pos(pos);
             AddRights(p, Players.Source == PlayerSource.Records, o);
-            TeamOf(p, o);
-            PowersOf(p, o);
+            AddTeam(p, o);
+            AddPowers(p, o);
             HealthOf(p.Entity, o);
             CombatOf(p.Entity, o);
             // without kiln.combat: the replicated vitals (NetworkPlayerAttributes, one step old)
@@ -63,13 +63,35 @@ internal static partial class Ops
         if (p.PermissionsKnown) o["rights"] = RightsJson(p.Permissions);
     }
 
-    /// <summary>Adds <c>team</c> ({id, name, color, leader}) when Kiln.Admin's teams have the player in one. Implemented
-    /// where the teams are (lane B4); nothing is added without it.</summary>
-    static partial void TeamOf(Player player, JsonObject o);
+    /// <summary>A player's team as the players op lists it: <c>{id, name, color, leader}</c>.</summary>
+    internal static JsonObject TeamJson(Team team, ulong steamId) =>
+        new() { ["id"] = team.Id, ["name"] = team.Name, ["color"] = team.Color, ["leader"] = team.Leads(steamId) };
 
-    /// <summary>Adds <c>powers</c> ({god, stamina, mana, noFall, aura}, only the switches that are on) for a player who
-    /// has any. Implemented where the powers are (lane B5); nothing is added without it.</summary>
-    static partial void PowersOf(Player player, JsonObject o);
+    /// <summary>Adds <c>team</c> when Kiln.Admin's teams (Ops.Teams.cs) have the player in one.</summary>
+    private static void AddTeam(Player player, JsonObject o)
+    {
+        if (player.SteamId != 0 && Teams?.TeamOf(player.SteamId) is { } team) o["team"] = TeamJson(team, player.SteamId);
+    }
+
+    /// <summary>The admin powers that are on, as <c>{god, stamina, mana, noFall, aura}</c> with only those switches; null when
+    /// none is. <paramref name="godInEffect"/>: god mode holds (rules.json may deny invulnerability: then the switch is not shown).</summary>
+    internal static JsonObject? PowersListJson(PowerFlags flags, bool godInEffect)
+    {
+        var o = new JsonObject();
+        if (flags.God && godInEffect) o["god"] = true;
+        if (flags.Stamina) o["stamina"] = true;
+        if (flags.Mana) o["mana"] = true;
+        if (flags.NoFall) o["noFall"] = true;
+        if (flags.Aura) o["aura"] = true;
+        return o.Count == 0 ? null : o;
+    }
+
+    /// <summary>Adds <c>powers</c> (Ops.Powers.cs) for a player who has any on.</summary>
+    private static void AddPowers(Player player, JsonObject o)
+    {
+        if (CurrentPowers(player) is not { } cur) return;
+        if (PowersListJson(cur.Flags, !Combat.Available || Combat.IsInvulnerable(player.Entity)) is { } powers) o["powers"] = powers;
+    }
 
     /// <summary>Adds health/healthMax from the NetworkHealth component when kiln.world is available (creatures have
     /// it; player characters don't). <see cref="CombatOf"/> runs after it and wins.</summary>
