@@ -174,6 +174,55 @@ public sealed class TeamTests : AdminTest
     }
 
     [Fact]
+    public void A_leave_never_makes_a_leader_of_a_team_that_had_none()
+    {
+        // an admin's team run from the page: nobody leads it
+        var guards = _teams.Set(J.O($$"""{"name":"Guards","members":["{{Ann}}","{{Bo}}","{{Cy}}"]}"""));
+        Assert.Equal("You left Guards.", _rules.Leave(Cy, "Cy"));
+        Assert.Empty(_teams.Get(guards.Id)!.Leaders);
+        _teams.Member(J.O($$"""{"team":"Guards","steamId":"{{Bo}}","action":"remove"}"""));
+        Assert.Empty(_teams.Get(guards.Id)!.Leaders);
+        Assert.Contains("Only a leader", Assert.Throws<TeamRefusal>(() => _rules.Invite(Ann, "Ann", "Cy")).Message);
+        // its last leader leaving still hands the lead on
+        _teams.Member(J.O($$"""{"team":"Guards","steamId":"{{Bo}}","action":"add"}"""));
+        _teams.Member(J.O($$"""{"team":"Guards","steamId":"{{Bo}}","action":"lead"}"""));
+        _rules.Leave(Bo, "Bo");
+        Assert.True(_teams.Get(guards.Id)!.Leads(Ann));
+    }
+
+    [Fact]
+    public void An_invite_by_a_name_two_online_players_share_is_refused()
+    {
+        _rules.Create(Ann, "Ann", "Red");
+        _chat.Online[Di] = "bo";  // another player calls themself Bo
+        var refused = Assert.Throws<TeamRefusal>(() => _rules.Invite(Ann, "Ann", "Bo")).Message;
+        Assert.Contains("2 players online are called Bo", refused);
+        Assert.Contains("SteamID64", refused);
+        Assert.DoesNotContain(Di.ToString(), refused);  // nobody's SteamID64 is shown to another player
+        Assert.Null(_chat.LastTo(Bo));
+        Assert.Null(_chat.LastTo(Di));
+        Assert.Contains("You invited bo", _rules.Invite(Ann, "Ann", Di.ToString()));
+        Assert.Contains("You have no invite", Assert.Throws<TeamRefusal>(() => _rules.Join(Bo, "Bo", "Red")).Message);
+    }
+
+    [Fact]
+    public void Remove_and_lead_refuse_a_name_two_members_share()
+    {
+        _rules.Create(Ann, "Ann", "Red");
+        _rules.Invite(Ann, "Ann", "Bo");
+        _rules.Join(Bo, "Bo", "Red");
+        _rules.Invite(Ann, "Ann", "Cy");
+        _rules.Join(Cy, "Bo", "Red");  // Cy now goes by Bo too
+        Assert.Contains("2 members of Red are called Bo", Assert.Throws<TeamRefusal>(() => _rules.Lead(Ann, "Ann", "Bo")).Message);
+        Assert.Contains("2 members of Red are called bo", Assert.Throws<TeamRefusal>(() => _rules.Remove(Ann, "Ann", "bo")).Message);
+        var red = _teams.ByName("Red")!;
+        Assert.False(red.Leads(Bo) || red.Leads(Cy));
+        Assert.Equal([Ann, Bo, Cy], red.Members);
+        Assert.Contains("leads Red with you", _rules.Lead(Ann, "Ann", Cy.ToString()));
+        Assert.True(red.Leads(Cy));
+    }
+
+    [Fact]
     public void Bang_team_lines_are_off_by_the_owners_answer()
     {
         Assert.False(TeamRules.AcceptBangTeam);

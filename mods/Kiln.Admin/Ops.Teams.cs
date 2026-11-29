@@ -64,12 +64,14 @@ internal sealed partial class TeamStore(string file)
         if (TeamOf(steamId) is not null) Save();
     }
 
-    /// <summary>A member by name (any case) or SteamID64 in this team.</summary>
-    public ulong? MemberNamed(Team team, string who)
+    /// <summary>The members of this team a leader means by <paramref name="who"/>: the one with that SteamID64, else every
+    /// member last seen with that name (any case). More than one: the name is shared and the caller refuses it (player
+    /// names are not unique, and anyone can take a teammate's).</summary>
+    public IReadOnlyList<ulong> MembersNamed(Team team, string who)
     {
         who = who.Trim();
-        if (ulong.TryParse(who, out var id) && team.Has(id)) return id;
-        return team.Members.Where(m => _names.TryGetValue(m, out var n) && n.Equals(who, StringComparison.OrdinalIgnoreCase)).Select(m => (ulong?)m).FirstOrDefault();
+        if (ulong.TryParse(who, out var id) && team.Has(id)) return [id];
+        return [.. team.Members.Where(m => _names.TryGetValue(m, out var n) && n.Equals(who, StringComparison.OrdinalIgnoreCase))];
     }
 
     public void Load(Logger log)
@@ -201,13 +203,14 @@ internal sealed partial class TeamStore(string file)
         return true;
     }
 
-    /// <summary>A member leaves (or is removed). A team with no leader left gets its longest member as leader; a team a
-    /// player made goes when it is empty (unless <paramref name="keepEmpty"/>). True when the team went.</summary>
+    /// <summary>A member leaves (or is removed). When the last leader goes, the longest member leads; a team that had no
+    /// leader (an admin's, run from the page) gets none. A team a player made goes when it is empty (unless
+    /// <paramref name="keepEmpty"/>). True when the team went.</summary>
     public bool Leave(Team t, ulong who, bool keepEmpty = false, bool commit = false)
     {
         t.Members.Remove(who);
-        t.Leaders.Remove(who);
-        if (t.Leaders.Count == 0 && t.Members.Count > 0) t.Leaders.Add(t.Members[0]);
+        var wasLeader = t.Leaders.Remove(who);
+        if (wasLeader && t.Leaders.Count == 0 && t.Members.Count > 0) t.Leaders.Add(t.Members[0]);
         var gone = t.Members.Count == 0 && t.CreatedBy != 0 && !keepEmpty;
         if (gone) _teams.Remove(t);
         if (commit) Commit();

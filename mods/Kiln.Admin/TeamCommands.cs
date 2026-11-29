@@ -12,6 +12,9 @@ internal interface ITeamChat
     /// <summary>An online player by name (any case) or SteamID64: (SteamID64, name), or null.</summary>
     (ulong SteamId, string Name)? Online(string who);
     bool IsOnline(ulong steamId);
+    /// <summary>Every online player with this name (any case). Names are not unique and anyone can take another's, so an
+    /// invite by a name two players share is refused.</summary>
+    IReadOnlyList<(ulong SteamId, string Name)> Named(string name);
 }
 
 /// <summary>The rules of the <c>/team</c> chat commands (spec 1.4): any player may use them (Kiln level Everyone);
@@ -69,6 +72,8 @@ internal sealed class TeamRules(TeamStore teams, Func<PvpSettings> settings, ITe
     public string Invite(ulong me, string myName, string who)
     {
         var t = Leading(me, myName);
+        if (!ulong.TryParse(who.Trim(), out _) && chat.Named(who) is { Count: > 1 } same)
+            throw new TeamRefusal($"{same.Count} players online are called {who.Trim()}, so a name could reach the wrong one. Ask the player for their SteamID64 and type /team invite <SteamID64>.");
         var target = chat.Online(who) ?? throw new TeamRefusal($"No player called {who} is online.");
         if (target.SteamId == me) throw new TeamRefusal("You are in your team already.");
         if (t.Has(target.SteamId)) throw new TeamRefusal($"{target.Name} is in your team already.");
@@ -121,7 +126,7 @@ internal sealed class TeamRules(TeamStore teams, Func<PvpSettings> settings, ITe
     public string Remove(ulong me, string myName, string who)
     {
         var t = Leading(me, myName);
-        var target = teams.MemberNamed(t, who) ?? throw new TeamRefusal($"{who} is not in your team.");
+        var target = OneMember(t, who, "remove");
         if (target == me) throw new TeamRefusal("To leave your team, type /team leave.");
         teams.Leave(t, target, keepEmpty: true, commit: true);
         chat.Tell(target, $"{myName} removed you from team {t.Name}.");
@@ -132,7 +137,7 @@ internal sealed class TeamRules(TeamStore teams, Func<PvpSettings> settings, ITe
     public string Lead(ulong me, string myName, string who)
     {
         var t = Leading(me, myName);
-        var target = teams.MemberNamed(t, who) ?? throw new TeamRefusal($"{who} is not in your team.");
+        var target = OneMember(t, who, "lead");
         if (t.Leads(target)) throw new TeamRefusal($"{teams.NameOf(target)} leads {t.Name} already.");
         teams.Promote(t, target);
         chat.Tell(target, $"{myName} made you a leader of team {t.Name}.");
@@ -146,6 +151,15 @@ internal sealed class TeamRules(TeamStore teams, Func<PvpSettings> settings, ITe
         var t = teams.TeamOf(me) ?? throw new TeamRefusal("You are in no team.");
         if (!t.Leads(me)) throw new TeamRefusal($"Only a leader of {t.Name} can do that.");
         return t;
+    }
+
+    /// <summary>The one member a leader names (a SteamID64, or a name only one member goes by).</summary>
+    private ulong OneMember(Team t, string who, string command)
+    {
+        var found = teams.MembersNamed(t, who);
+        if (found.Count > 1)
+            throw new TeamRefusal($"{found.Count} members of {t.Name} are called {who.Trim()}. Ask the one you mean for their SteamID64 and type /team {command} <SteamID64>.");
+        return found.Count == 1 ? found[0] : throw new TeamRefusal($"{who} is not in your team.");
     }
 
     private string Members(Team t) => string.Join(", ", t.Members.Select(m =>
@@ -269,4 +283,12 @@ internal sealed class GameTeamChat : ITeamChat
     }
 
     public bool IsOnline(ulong steamId) => Ops.PlayerByKey(steamId) is { InGame: true };
+
+    public IReadOnlyList<(ulong SteamId, string Name)> Named(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0 || !Players.Available) return [];
+        return [.. Players.All.Where(p => p.InGame && string.Equals(p.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase))
+            .Select(p => (Ops.PlayerKey(p), p.Name)).Where(p => p.Item1 != 0)];
+    }
 }

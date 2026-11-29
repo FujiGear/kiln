@@ -137,6 +137,8 @@ internal sealed class TeamChatFake : ITeamChat
         Online.Where(p => p.Value.Equals(who.Trim(), StringComparison.OrdinalIgnoreCase) || p.Key.ToString() == who.Trim())
             .Select(p => ((ulong, string)?)(p.Key, p.Value)).FirstOrDefault();
     public bool IsOnline(ulong steamId) => Online.ContainsKey(steamId);
+    IReadOnlyList<(ulong SteamId, string Name)> ITeamChat.Named(string name) =>
+        [.. Online.Where(p => p.Value.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)).Select(p => (p.Key, p.Value))];
     public string? LastTo(ulong steamId) => Told.LastOrDefault(t => t.To == steamId).Text;
 }
 
