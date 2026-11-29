@@ -3,7 +3,9 @@
 // FrameWorld over kiln.world's component lookup (entities.cpp), tracked writes (writes.cpp), teleport (teleport.cpp) and
 // the declared programs' write slots (programs.cpp), registered with kiln.internal.gate at on_ready.
 // gate: binder frame (the Gate's frame back-end, the frame kind and the teleport action over kiln.world)
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include "gate_frame.h"
@@ -29,6 +31,7 @@ uint32_t f_generation(void*, uint32_t entity) {
     }
     return exists(entity) ? 1 : 0;
 }
+bool f_exists(void*, uint32_t entity) { return exists(entity); }
 bool f_writable(void*, std::string* why) {
     KilnWorldWriteInfo info{};
     info.size = sizeof info;
@@ -36,7 +39,7 @@ bool f_writable(void*, std::string* why) {
     if (why)
         *why = info.state == KILN_WORLD_WRITES_PENDING ? "the write program waits for a server world"
                : info.state == KILN_WORLD_WRITES_OFF   ? "tracked writes are off on this build"
-                                                        : "no loaded mod lists keen::ecs::CurrentTransform in its kiln.mod.json \"writes\" "
+                                                        : "no loaded mod lists CurrentTransform in its kiln.mod.json \"writes\" "
                                                           "(the frame fields are tracked writes of it)";
     return false;
 }
@@ -49,7 +52,7 @@ KilnResult f_submit(void*, uint32_t entity, KilnWorldChangeFn change, KilnWorldW
     r.callback = done;
     r.user = ctx;
     uint64_t ticket = 0;
-    return write_submit(g_owner, &r, &ticket);
+    return gate_write_submit(&r, &ticket);  // the Gate's own queue: old paths keep their places (writes.cpp)
 }
 bool f_write_now(void*, uint32_t entity, KilnWorldChangeFn change, void* ctx, uint32_t* status) {
     return writes_now(entity, kCurrentTransformHash, change, ctx, status);
@@ -80,12 +83,47 @@ std::string f_slots(void*) {
     }
     return j + "]";
 }
-const void* f_component(void*, uint32_t world_kind, uint32_t entity, uint32_t hash, uint32_t* size) {
+// the frame back-end (registered as it is: a frame read costs the lease's counter and this lookup)
+KilnResult KILN_CALL f_component(void*, uint32_t world_kind, KilnEntity entity, uint32_t hash, const void** out, uint32_t* size) {
     // the server world's components (client-owned kinds are lane G15's)
-    return world_kind == KILN_WORLD_SERVER ? component(entity, hash, size) : nullptr;
+    const void* p = world_kind == KILN_WORLD_SERVER ? component(entity, hash, size) : nullptr;
+    *out = p;
+    if (!p && size) *size = 0;
+    return p ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+// the old paths' tracked writes per (owner, component), counted in Pre when their results are delivered (DESIGN 4.2:
+// a write of a field without a journal record is counted, not journaled)
+std::mutex g_tracked_mu;
+std::map<std::pair<KilnOwner, uint32_t>, uint64_t> g_tracked;
+std::string f_tracked(void*) {
+    std::map<std::pair<KilnOwner, uint32_t>, uint64_t> copy;
+    {
+        std::lock_guard l(g_tracked_mu);
+        copy = g_tracked;
+    }
+    std::string j = "[";
+    bool first = true;
+    for (const auto& [k, n] : copy) {
+        KilnGateOwnerInfo info{};
+        info.size = sizeof info;
+        const bool known = g_gate && g_gate->owner_info(k.first, &info) != KILN_ERR_INVALID_ARGUMENT && info.label[0];
+        char hash[16];
+        std::snprintf(hash, sizeof hash, "%08x", k.second);
+        if (!first) j += ',';
+        first = false;
+        j += "{\"who\":" + jq(known ? info.label : "") + ",\"component\":\"" + hash + "\",\"writes\":" + std::to_string(n) + "}";
+    }
+    return j + "]";
 }
 
 }  // namespace
+
+void gate_frame_count_write(KilnOwner owner, uint32_t component) {
+    if (!owner || owner == g_owner) return;
+    std::lock_guard l(g_tracked_mu);
+    if (g_tracked.size() < 4096 || g_tracked.count({owner, component})) ++g_tracked[{owner, component}];
+}
 
 void gate_frame_init() {
     if (g_binder) return;
@@ -101,11 +139,13 @@ void gate_frame_init() {
     gateframe::FrameWorld w;
     w.transform = &f_transform;
     w.generation = &f_generation;
+    w.exists = &f_exists;
     w.writable = &f_writable;
     w.submit = &f_submit;
     w.write_now = &f_write_now;
     w.teleport = &f_teleport;
     w.slots_json = &f_slots;
+    w.tracked_json = &f_tracked;
     w.component = &f_component;
     auto b = std::make_unique<gateframe::Binder>(w);
     std::string why;
@@ -114,13 +154,17 @@ void gate_frame_init() {
         return;
     }
     if (!why.empty()) KW_W("gate: frame: %s", why.c_str());
-    KW_I("gate: frame kind registered (transform.position, transform.scale, programSlots, teleport); frame leases read "
+    KW_I("gate: frame kind registered (transform.position, transform.scale, programSlots, trackedWrites, teleport); frame leases read "
          "kiln.world's components");
     g_binder = std::move(b);
 }
 
 void gate_frame_pre(uint64_t step) {
-    if (g_binder) g_binder->pre_holds(step);
+    if (g_binder) g_binder->pre(step);
+}
+
+void gate_frame_world_changing() {
+    if (g_binder) g_binder->world_changing();
 }
 
 void gate_frame_after_programs(uint64_t step) {

@@ -17,7 +17,11 @@ namespace Kiln.TestKit;
 
 /// <summary>What the fake's finisher gets when an answer arrives for a request (the native producers' finishers: the
 /// health write of a canceled death).</summary>
-internal readonly record struct FakeDecisionAnswer(DecisionId Id, uint Kind, EntityId Subject, bool Allow, int SurvivalHealth);
+internal readonly record struct FakeDecisionAnswer(DecisionId Id, uint Kind, EntityId Subject, bool Allow, int SurvivalHealth)
+{
+    /// <summary>The mod whose handler decided it (answer_by's owner; 0: answer()).</summary>
+    public ulong By { get; init; }
+}
 
 /// <summary>What a scripted finisher makes of an answer.</summary>
 internal readonly record struct FakeDecisionFinish(DecisionTerminal Status, string? Reason = null, int? HealthBefore = null, int? AppliedHealth = null);
@@ -436,7 +440,7 @@ internal sealed unsafe class DecisionsModel
     }
 
     // ---- answers ----
-    public int Answer(ulong owner, N.Answer* a, N.Receipt* receipt)
+    public int Answer(ulong owner, N.Answer* a, N.Receipt* receipt, ulong by = 0)
     {
         if (a == null) return FakeTables.InvalidArgument;
         Func<FakeDecisionAnswer, FakeDecisionFinish?>? finisher;
@@ -461,7 +465,8 @@ internal sealed unsafe class DecisionsModel
             finisher = Finisher;
         }
         // the kind's finisher runs on the consumer's thread, as the native producers' do
-        var said = new FakeDecisionAnswer(new DecisionId(r.WorldEpoch, r.RequestId), r.Kind, new EntityId(r.Subject.Entity), a->Allow != 0, a->SurvivalHealth);
+        var said = new FakeDecisionAnswer(new DecisionId(r.WorldEpoch, r.RequestId), r.Kind, new EntityId(r.Subject.Entity), a->Allow != 0, a->SurvivalHealth)
+            { By = by };
         var finish = finisher?.Invoke(said);
         lock (_lock)
         {

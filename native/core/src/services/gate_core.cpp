@@ -703,7 +703,12 @@ struct Gate::Impl {
     };
     std::mutex emu;
     std::map<std::pair<uint32_t, std::string>, EventAgg> events;  // (field, mod) -> counts
-    std::unordered_map<uint32_t, std::pair<const void*, std::string>> event_last;  // field -> (context, mod)
+    struct EventLast {
+        const void* context = nullptr;
+        uint64_t dispatch = 0;  // the binder's dispatch serial (KilnGateResult.ticket of a BIND_EVENT answer; 0: none)
+        std::string mod;
+    };
+    std::unordered_map<uint32_t, EventLast> event_last;  // field -> the last write (one cast: same context, same dispatch)
 
     // ---- revokes ----
     std::mutex vmu;
@@ -3669,6 +3674,34 @@ KilnResult Gate::raw_read(KilnOwner owner, KilnStr ref, uintptr_t address, void*
     return rb.read(rb.user, a, out, len);
 }
 
+// Reads a Kiln service made for an owner outside a lease (kiln.queries): the same per-owner step count as a lease's reads
+KilnResult Gate::frame_charge(KilnOwner owner, uint32_t world_kind, uint32_t reads) {
+    if (!owner || world_kind >= KILN_WORLD_KINDS) return KILN_ERR_INVALID_ARGUMENT;
+    if (!reads) return KILN_OK;
+    bool over = false, warn = false;
+    {
+        std::lock_guard l(impl_->omu);
+        Impl::OwnerRec* o = impl_->owner_locked(owner);
+        if (!o || o->revoked) return KILN_ERR_REVOKED;
+        Impl::World& W = impl_->worlds[world_kind];
+        if (o->frame_step[world_kind] != W.step) o->frame_step[world_kind] = W.step, o->frame_reads[world_kind] = 0;
+        o->frame_reads[world_kind] += reads;
+        o->frame_total += reads;
+        W.frame_reads += reads;
+        over = o->frame_reads[world_kind] > impl_->cfg.frame_reads;
+        if (over) {
+            ++o->frame_over;
+            ++W.frame_over;
+            if (!o->frame_warned[world_kind]) o->frame_warned[world_kind] = warn = true;
+        }
+    }
+    if (warn)
+        impl_->log(KILN_LOG_WARN, "gate: " + impl_->snap(owner).label + " read more than " + std::to_string(impl_->cfg.frame_reads) +
+                                      " components in one step (frame budget" + (impl_->cfg.frame_hard ? ", strict: refused" : ", soft: counted") +
+                                      "; queries included)");
+    return over && impl_->cfg.frame_hard ? KILN_ERR_UNAVAILABLE : KILN_OK;
+}
+
 KilnResult Gate::event_write(KilnOwner owner, const void* event_context, uint32_t field, const Value* value) {
     if (!owner || !event_context || !value) return KILN_ERR_INVALID_ARGUMENT;
     if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
@@ -3699,13 +3732,15 @@ KilnResult Gate::event_write(KilnOwner owner, const void* event_context, uint32_
     auto& agg = impl_->events[{field, o.label}];
     ++agg.writes;
     agg.last_step = impl_->worlds[KILN_WORLD_SERVER].step;
+    // one cast is one context inside one dispatch: a service that reuses its buffer for the next dispatch (a batch, a
+    // record on its stack) names the dispatch by its serial (r.ticket), so a later cast at the same address is not an override
     auto& last = impl_->event_last[field];
-    if (last.first == event_context && !last.second.empty() && last.second != o.label) {
-        auto& prev = impl_->events[{field, last.second}];
+    if (last.context == event_context && last.dispatch == r.ticket && !last.mod.empty() && last.mod != o.label) {
+        auto& prev = impl_->events[{field, last.mod}];
         ++prev.overridden;
         prev.overridden_by = o.label;
     }
-    last = {event_context, o.label};
+    last = Impl::EventLast{event_context, r.ticket, o.label};
     return KILN_OK;
 }
 

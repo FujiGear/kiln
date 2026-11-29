@@ -97,7 +97,10 @@ public static unsafe partial class Queries
         QueriesCaps.Require(capability);
         var request = new QueriesNative.RayRequest { Size = (uint)sizeof(QueriesNative.RayRequest), Realm = realm, From = new(from), To = new(to) };
         var result = new QueriesNative.RayResult { Size = (uint)sizeof(QueriesNative.RayResult) };
-        switch (QueriesNative.T->RayVoxels(&request, &result))
+        // the asking mod's frame-read budget counts the ray (kiln.queries ray_voxels_by, 0.2.0-dev.32), else as before
+        var owned = QueriesNative.Owned;
+        switch (owned != null && owned->RayVoxelsBy != null ? owned->RayVoxelsBy(Services.CallerOwner, &request, &result)
+                                                              : QueriesNative.T->RayVoxels(&request, &result))
         {
             case QueriesNative.Ok: break;
             case QueriesNative.InvalidArgument: throw new ArgumentException($"{api}: kiln.queries refused {from} to {to} in realm {realm} (not a ray, or no such realm)");
@@ -121,7 +124,10 @@ public static unsafe partial class Queries
         var result = new QueriesNative.EntityResult { Size = (uint)sizeof(QueriesNative.EntityResult) };
         var ids = new uint[max];
         int rc;
-        fixed (uint* p = ids) rc = QueriesNative.T->Entities(&request, p, (uint)max, &result);
+        var owned = QueriesNative.Owned;  // the asking mod's frame-read budget counts the origins read (entities_by)
+        fixed (uint* p = ids)
+            rc = owned != null && owned->EntitiesBy != null ? owned->EntitiesBy(Services.CallerOwner, &request, p, (uint)max, &result)
+                                                            : QueriesNative.T->Entities(&request, p, (uint)max, &result);
         switch (rc)
         {
             case QueriesNative.Ok: break;

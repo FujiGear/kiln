@@ -297,7 +297,8 @@ public unsafe ref struct GateFrame
         int rc;
         fixed (GateNative.Frame* f = &_frame) rc = backend.FrameOpen(owner, worldKind, f);
         if (rc != GateNative.Ok)
-            throw new KilnUnavailableException("kiln.gate", rc == 7 ? "gate:wrong_thread: a frame lease is opened on the world's thread" : $"no frame lease now (rc {rc})");
+            throw new KilnUnavailableException("kiln.gate", rc == 4 /* KILN_ERR_WRONG_THREAD */
+                ? "gate:wrong_thread: a frame lease is opened on the world's thread" : $"no frame lease now (rc {rc})");
         _open = true;
     }
 

@@ -735,6 +735,20 @@ size_t write_deliver(WriteQueue& queue, std::vector<WriteJob>& done, Alive&& ali
 // The requests that wait for a write program that does not run (no server world steps): after kWriteStallMs of
 // waiting with no update in that time, they end. Counts both the requests that have not run and the ones held for
 // their check, so a world that stops between a write and its check still answers.
+// One update's requests (lane G10's review): the old paths' queue first (World.Write, SetTransformScale, a native
+// write_submit: their queue, bounds and order are exactly what they were before the Gate), then the Gate's frame writes
+// (their own queue, kiln.world's frame binder) with what is left of the update's share. The Gate's writes never take a
+// place an old path's request would have had, nor count in the bounds that refuse or drop one.
+struct UpdateShare {
+    std::vector<WriteJob> old, gate;
+};
+inline UpdateShare take_update(WriteQueue& old, WriteQueue& gate, size_t max = kWritePerUpdate) {
+    UpdateShare s;
+    s.old = old.take(max);
+    s.gate = gate.take(max - std::min(max, s.old.size()));
+    return s;
+}
+
 class WriteWatchdog {
   public:
     bool stalled(const WriteQueue& queue, int64_t now_ms, int64_t last_update_ms) {

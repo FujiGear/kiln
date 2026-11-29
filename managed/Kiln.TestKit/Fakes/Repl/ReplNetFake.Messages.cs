@@ -89,7 +89,13 @@ internal sealed unsafe partial class ReplNetFake
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Inject(uint peer, byte channel, void* data, uint length)
+    private static int Inject(uint peer, byte channel, void* data, uint length) => InjectAs(null, peer, channel, data, length);
+
+    // message_inject_by (0.2.0-dev.32): the same call, with the owner kiln.repl.net records it for
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int InjectBy(ulong owner, uint peer, byte channel, void* data, uint length) => InjectAs(owner, peer, channel, data, length);
+
+    private static int InjectAs(ulong? owner, uint peer, byte channel, void* data, uint length)
     {
         if (ActiveFor(CapMessagesSend) is not { } harness || harness.Options.Side == HarnessSide.JoinedClient) return Unavailable;
         if (!OnTickThread) return WrongThread;
@@ -101,6 +107,7 @@ internal sealed unsafe partial class ReplNetFake
         lock (repl.Lock)
         {
             repl.Net.Injections.Add((peer, (GameChannel)channel, bytes));
+            if (owner is { } o) repl.Net.InjectOwners.Add(o);
             var machine = repl.MachineOf(peer);
             if (machine < 0 || (repl.Machines[machine]!.Flags & ReplAbi.PeerFake) != 0) return NotFound;
             validate = repl.Net.ValidateSend;

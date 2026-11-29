@@ -494,6 +494,22 @@ void chain() {
         CHECK(g_calls[0] == 1 && g_calls[1] == 1 && g_calls[2] == 1 && g_calls[3] == 0 && g_calls[4] == 0 && g_calls[5] == 0 &&
               g_calls[6] == 0);
     }
+    {   // the Gate is told each answer with its message's chain number: the hooks of one message share it, the next message
+        // (the same buffer) has another (lane G10's review: overrides are counted inside one message only)
+        static std::vector<std::pair<KilnOwner, uint64_t>> told;
+        told.clear();
+        g_on_answer = [](KilnOwner owner, int32_t, const KilnReplMessage&, uint64_t chain) { told.push_back({owner, chain}); };
+        HookEntry hooks[2];
+        add(hooks, 0, h_upper_cut, 0, 19, KILN_REPL_SEND, kSideServer);
+        add(hooks, 1, h_upper_cut, 1, 19, KILN_REPL_SEND, kSideServer);
+        hooks[0].owner = 41, hooks[1].owner = 42;
+        uint8_t data[12] = {'k', 'i', 'l', 'n', 't', 'e', 's', 't', '-', 'u', 'p', 0};
+        run_chain(hooks, 2, kSideServer, KILN_REPL_SEND, 19, 0x81, 0, data, 12, scratch, sizeof scratch);
+        run_chain(hooks, 2, kSideServer, KILN_REPL_SEND, 19, 0x81, 0, data, 11, scratch, sizeof scratch);
+        g_on_answer = nullptr;
+        CHECK(told.size() == 4 && told[0].first == 41 && told[1].first == 42 && told[0].second != 0);
+        CHECK(told[0].second == told[1].second && told[2].second == told[3].second && told[0].second != told[2].second);
+    }
     {   // a drop stops the chain
         HookEntry hooks[3];
         std::memset(g_calls, 0, sizeof g_calls);

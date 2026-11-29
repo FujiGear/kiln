@@ -1,4 +1,8 @@
 #nullable enable
+[KILNX032]Kiln.FrameState
+[KILNX032]Kiln.FrameState.Transform
+[KILNX032]Kiln.FrameState.Transform.Position
+[KILNX032]Kiln.FrameState.Transform.Scale
 [KILNX032]Kiln.Gate
 [KILNX032]Kiln.GateAction
 [KILNX032]Kiln.GateAction.<Clone>$() -> Kiln.GateAction!
@@ -47,11 +51,16 @@
 [KILNX032]Kiln.GateActionInfo.Name.init -> void
 [KILNX032]Kiln.GateActionInfo.Pending.get -> bool
 [KILNX032]Kiln.GateActionInfo.Pending.init -> void
+[KILNX032]Kiln.GateActionInfo.Proven.get -> bool
+[KILNX032]Kiln.GateActionInfo.Reason.get -> string?
+[KILNX032]Kiln.GateActionInfo.Reason.init -> void
 [KILNX032]Kiln.GateActionInfo.Receipt.get -> string!
 [KILNX032]Kiln.GateActionInfo.Receipt.init -> void
 [KILNX032]Kiln.GateActionInfo.RefOf(Kiln.GateKey key) -> string!
 [KILNX032]Kiln.GateActionInfo.Registry.get -> string!
 [KILNX032]Kiln.GateActionInfo.Registry.init -> void
+[KILNX032]Kiln.GateActionInfo.State.get -> string!
+[KILNX032]Kiln.GateActionInfo.State.init -> void
 [KILNX032]Kiln.GateActionResult
 [KILNX032]Kiln.GateActionResult.<Clone>$() -> Kiln.GateActionResult!
 [KILNX032]Kiln.GateActionResult.Deconstruct(out Kiln.GateResult! Result, out string? Receipt) -> void
@@ -222,6 +231,7 @@
 [KILNX032]Kiln.GateValueType.Int = 2 -> Kiln.GateValueType
 [KILNX032]Kiln.GateValueType.None = 0 -> Kiln.GateValueType
 [KILNX032]Kiln.GateValueType.Time = 4 -> Kiln.GateValueType
+[KILNX032]const Kiln.FrameState.Name = "frame" -> string!
 [KILNX032]override Kiln.GateAction.Equals(object? obj) -> bool
 [KILNX032]override Kiln.GateAction.GetHashCode() -> int
 [KILNX032]override Kiln.GateAction.ToString() -> string!
@@ -248,6 +258,9 @@
 [KILNX032]override Kiln.GateResult.ToString() -> string!
 [KILNX032]override Kiln.GateValue.GetHashCode() -> int
 [KILNX032]override Kiln.GateValue.ToString() -> string!
+[KILNX032]static Kiln.FrameState.Teleport(Kiln.GateKey entity, System.Numerics.Vector3 to, double? faceYaw = null, bool findGround = true, bool checkpoint = false) -> Kiln.GateAction!
+[KILNX032]static Kiln.FrameState.TeleportToSpawnPoint(Kiln.GateKey entity, Kiln.EntityId spawnPoint, bool checkpoint = false) -> Kiln.GateAction!
+[KILNX032]static Kiln.FrameState.World.get -> Kiln.GateKey
 [KILNX032]static Kiln.Gate.Act(Kiln.GateAction! action) -> Kiln.GateTicket
 [KILNX032]static Kiln.Gate.Begin() -> Kiln.GateTransaction!
 [KILNX032]static Kiln.Gate.Frame(Kiln.WorldKind world = Kiln.WorldKind.Server) -> Kiln.GateFrame
@@ -294,6 +307,13 @@
 [KILNX032]static Kiln.GateResult.operator ==(Kiln.GateResult? left, Kiln.GateResult? right) -> bool
 [KILNX032]static Kiln.GateValue.operator !=(Kiln.GateValue left, Kiln.GateValue right) -> bool
 [KILNX032]static Kiln.GateValue.operator ==(Kiln.GateValue left, Kiln.GateValue right) -> bool
+[KILNX032]static readonly Kiln.FrameState.ProgramSlots -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Position.X -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Position.Y -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Position.Z -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Scale.X -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Scale.Y -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.FrameState.Transform.Scale.Z -> Kiln.GateField<double>!
 ~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
 ~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool

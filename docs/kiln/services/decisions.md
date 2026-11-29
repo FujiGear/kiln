@@ -304,9 +304,14 @@ player session), is not held in that step.
 - `prepare_kind(kind, reason, size)` (appended in 0.2.0-dev.29): puts a kind's hook in at a safe point (the managed dispatcher calls
   it at a subscription), or requests installation in the next safe Pre, returning `KILN_OK` while the row is pending;
   `KILN_ERR_UNAVAILABLE` with the reason when it cannot. `window_wanted` and `window_faulted` after it are the core's.
-  The appended `is_stopped` reads shutdown without taking a broker lock. The table is 184 bytes; check `header.size`
-  covers each optional member. An older native table lacks this last member: managed recovery then uses the faulted
-  service row. Older managed layers can use the original prefix but cannot locally recover poisoned-lock completions.
+  The appended `is_stopped` reads shutdown without taking a broker lock. An older native table lacks it: managed
+  recovery then uses the faulted service row. Older managed layers can use the original prefix but cannot locally
+  recover poisoned-lock completions.
+- `answer_by(dispatcher, by, answer, receipt)` (appended in 0.2.0-dev.32, the Gate): `answer` for the mod whose handler
+  decided it (`by`, its owner; 0 = the dispatcher's own default). The request is decided exactly as by `answer`; the
+  Gate's `event:Decision` writes are counted for `by` (docs/kiln/services/gate.md "Event writers"). Kiln.Api's broker
+  passes the owner of the handler that last changed the outcome (Canceled, or a result event's Result) and uses `answer`
+  when nobody's handler changed it. The table is 192 bytes; check `header.size` covers each optional member.
 - `kiln.component_changes` v1 (`kiln_component_changes.h`, the second table of `kiln-decisions.dll`, 144 bytes with
   `watched` appended): one consumer (`attach`), `watch` / `resume` / `status` / `remove` / `release_owner`, the change
   batches (`begin_events`, `read_events` with a stride of at least the 1808-byte record, `ack_events`), and

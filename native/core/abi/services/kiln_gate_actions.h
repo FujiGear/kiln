@@ -95,7 +95,8 @@ typedef struct KilnGateActionsApi {
     KilnServiceHeader header; /* { sizeof(KilnGateActionsApi), KILN_GATE_ACTIONS_VERSION } */
     /* every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref":
      * "creatureState[<key>].damage", "key": "entity", "side": "server", "world": "server", "pending": false, "receipt":
-     * {...}, "arguments": {"amount": {"type": "number", "required": true, "min": 0, "doc": "..."}}, "doc": "..."}] */
+     * {...}, "state": "proven" (else "unmapped" / "unproven" / "removed" with its "reason": a call is refused with it),
+     * "arguments": {"amount": {"type": "number", "required": true, "min": 0, "doc": "..."}}, "doc": "..."}] */
     KilnResult(KILN_CALL* catalog_json)(char* buf, size_t cap, size_t* out_len);
     /* one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
      * KILN_ERR_NOT_FOUND: no such action registered now */
@@ -104,9 +105,11 @@ typedef struct KilnGateActionsApi {
      * twice). KILN_ERR_NOT_FOUND: no such ticket, no receipt yet (QUEUED, PENDING) or none (a refusal, an action without
      * one) */
     KilnResult(KILN_CALL* receipt_json)(uint64_t ticket, char* buf, size_t cap, size_t* out_len);
-    /* the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"}], "recent":
+    /* the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep", "slow" (calls
+     * whose handler ran longer than the turn's 1.0 ms budget; kiln.log names the first), "maxUs" (the longest)}], "recent":
      * [the last 256 calls: {"ticket", "action", "key", "who", "outcome", "arguments", "receipt", "reason", "step",
-     * "noted"}]}: per (action, mod), which mods touch which actions (Conflicts) */
+     * "noted", "source" (the label: an old API's name for a noted call, "Combat.Damage")}]}: per (action, mod), which mods
+     * touch which actions (Conflicts) */
     KilnResult(KILN_CALL* records_json)(char* buf, size_t cap, size_t* out_len);
 } KilnGateActionsApi;
 

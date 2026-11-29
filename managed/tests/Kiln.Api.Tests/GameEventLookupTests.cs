@@ -198,6 +198,39 @@ public sealed unsafe class GameEventLookupTests : IDisposable
         return Ok;
     }
 
+    static ulong _postOwner = ulong.MaxValue;
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    static int EventPostBy(ulong owner, nuint world, uint hash, void* data, uint size)
+    {
+        _posts++;
+        _postValue = *(int*)data;
+        _postOwner = owner;
+        return Ok;
+    }
+
+    // review of G10: a kiln.types with event_post_by (0.2.0-dev.32): GameEvents.Post goes through it with the calling mod's
+    // owner, so the Gate records the post (ecs[world].postEvent) for that mod and not for kiln.types itself
+    [Fact]
+    public void Post_names_the_calling_mod_when_kiln_types_takes_an_owner()
+    {
+        var tail = (TypesNative.TableTail*)Alloc(sizeof(TypesNative.TableTail));
+        tail->Base = *(TypesNative.Table*)_backend.Types;
+        tail->Base.Header.Size = (uint)sizeof(TypesNative.TableTail);
+        tail->EventPostBy = &EventPostBy;
+        _backend.Types = (nint)tail;
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = HostAccess.CreateContext(new ModInfo("poster", "poster", "1.0.0", Path.GetTempPath()), 9903, Path.GetTempPath());
+        try
+        {
+            Assert.True(GameEvents.Post("AreaDepositEvent", new Dictionary<string, object?> { ["amount"] = 7 }));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+        Assert.Equal((7, 9903ul), (_postValue, _postOwner));
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     static nuint ServerWorld() => 1;
 

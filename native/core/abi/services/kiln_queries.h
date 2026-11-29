@@ -15,7 +15,8 @@
  * read and is clear; it is never the answer for data that is not loaded, outside the grid or over budget.
  * Reason strings are constants of the service, valid for the life of the process.
  *
- * Ray reasons: "WorldNotReady" (no server world, or before its first published step), "OutOfGrid" (an endpoint is
+ * Ray reasons: "FrameBudget" (ray_voxels_by over the mod's strict frame-read budget; the game is not called),
+ * "WorldNotReady" (no server world, or before its first published step), "OutOfGrid" (an endpoint is
  * outside the realm's voxel grid; the game is not called), "NotLoaded" (voxel data on the segment is not loaded:
  * load the area with kiln.build and ask again in a later step), "BudgetExceeded" (the step's shared ray budget is
  * used up: ask again next step), "ReentrantQuery", "InvalidHit" (the game answered a hit that cannot be read).
@@ -165,7 +166,7 @@ typedef struct KilnQueryPathUpdate { /* 88 bytes */
 } KilnQueryPathUpdate;
 
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 56, KILN_QUERIES_VERSION } */
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 72 (56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
                                     KilnQueryEntityResult* result);
@@ -175,6 +176,15 @@ typedef struct KilnQueriesApi {
     KilnResult(KILN_CALL* path_poll)(KilnOwner owner, KilnQueryPathUpdate* update, KilnQueryPathPoint* points,
                                      uint32_t capacity, uint32_t* needed);
     KilnResult(KILN_CALL* path_retire)(KilnOwner owner);
+    /* ---- since 0.2.0-dev.32 (the Gate, lane G10). Check header.size before calling them. ----
+     * ray_voxels and entities for the asking mod's KilnOwner: the same calls, threads and results; what the query read
+     * of the world is counted against that owner's frame-read budget (kiln.gate, docs/kiln/services/gate.md "Per-frame
+     * state"): a ray as one read, an entity query as one read per entity origin it read. Over a strict budget (the
+     * operator's kiln.json "gate": {"frameBudget": {"hard": true}}) the answer is ok = 0 with reason "FrameBudget": a ray
+     * makes no game call, an entity query gives no ids. Owner 0: counted for nobody (as the calls above). */
+    KilnResult(KILN_CALL* ray_voxels_by)(KilnOwner owner, const KilnQueryRayRequest* request, KilnQueryRayResult* out);
+    KilnResult(KILN_CALL* entities_by)(KilnOwner owner, const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
+                                       KilnQueryEntityResult* result);
 } KilnQueriesApi;
 
 #ifdef __cplusplus

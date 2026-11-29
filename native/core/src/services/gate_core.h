@@ -132,6 +132,7 @@ public:
     KilnResult register_raw(KilnOwner service, const KilnGateRawBackend* b);
     KilnResult register_frame(KilnOwner service, const KilnGateFrameBackend* b);
     KilnResult mod_reload(KilnStr mod, uint32_t phase);
+    KilnResult frame_charge(KilnOwner owner, uint32_t world_kind, uint32_t reads);
 
     // ---- the core's hooks ----
     void turn(uint32_t world_kind, uint64_t step);

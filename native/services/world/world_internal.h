@@ -277,12 +277,16 @@ bool seh_write_cb(KilnWorldWriteFn fn, const KilnWorldWriteResult* result, void*
 // Inside this thread's write-program update: one read-modify-write of `component` now (the Gate's frame holds at the
 // after-programs point). False: not inside an update.
 bool writes_now(uint32_t entity, uint32_t component, KilnWorldChangeFn change, void* user, uint32_t* status);
+// The Gate's frame writes into their own tracked-write queue, run after the old paths' requests (writes.cpp)
+KilnResult gate_write_submit(const KilnWorldWriteRequest* r, uint64_t* out);
 void gate_frame_init();                    // on_ready: the frame kind, the frame back-end, the teleport action
-void gate_frame_pre(uint64_t step);        // server Pre: holds, only when the write program runs off the world's thread
+void gate_frame_pre(uint64_t step);        // server Pre: the frame writes waiting for room; holds when the write program runs off the world's thread
+void gate_frame_world_changing();          // a new server world: the frame writes still waiting are DROPPED
 void gate_frame_after_programs(uint64_t step);  // the write program's update: the frame holds
 void gate_frame_note_write(KilnOwner owner, uint32_t entity, uint32_t offset, const uint8_t* before, const uint8_t* after,
                            uint32_t length, const std::string& mod);  // an old path's CurrentTransform write ran
 void gate_frame_note_teleport(KilnOwner owner, const KilnTeleportRequest& r);  // an old path's teleport was asked
+void gate_frame_count_write(KilnOwner owner, uint32_t component);  // an old path's tracked write ran (Pre): counted
 // programs.cpp: the declared programs' write slots (Q6)
 struct ProgramSlotRow {
     std::string program, mod;  // its name; the mod its boot reservation names ("" for one registered at run time)

@@ -98,7 +98,7 @@ public:
         if (!gate_ || !field(i)) return 0;
         size_t left = max, done = 0;
         Frame saved = current();
-        current() = Frame{this, uses.base(), uses.bytes()};
+        current() = Frame{this, uses.base(), uses.bytes(), next_serial()};
         KilnContentValue one{};
         one.type = KILN_CV_INT, one.i = 1, one.f = 1;
         uses.take([&](uint64_t owner, uint64_t n, const void* slot) -> uint64_t {
@@ -120,10 +120,15 @@ public:
         const Kind* kind;
         const void* base;
         size_t bytes;
+        uint64_t serial;  // this dispatch's number (never 0): the Gate counts overrides inside one dispatch only
     };
     static Frame& current() {
-        static thread_local Frame f{nullptr, nullptr, 0};
+        static thread_local Frame f{nullptr, nullptr, 0, 0};
         return f;
+    }
+    static uint64_t next_serial() {
+        static std::atomic<uint64_t> n{0};
+        return n.fetch_add(1, std::memory_order_relaxed) + 1;
     }
 
 private:
@@ -144,6 +149,7 @@ private:
             return KILN_ERR_WRONG_THREAD;  // not inside this event's dispatch
         }
         k->accepted_.fetch_add(1, std::memory_order_relaxed);
+        if (out) out->ticket = f.serial;  // the dispatch: a reused context in a later one is another cast
         return KILN_OK;  // accepted: the service applies the value as before (D5)
     }
 
@@ -158,7 +164,14 @@ private:
 // RAII: the running dispatch of a kind on this thread (nested dispatches put the outer one back)
 class Dispatch {
 public:
-    Dispatch(Kind& k, const void* base, size_t bytes) : saved_(Kind::current()) { Kind::current() = Kind::Frame{&k, base, bytes}; }
+    Dispatch(Kind& k, const void* base, size_t bytes) : saved_(Kind::current()) {
+        Kind::current() = Kind::Frame{&k, base, bytes, Kind::next_serial()};
+    }
+    // one dispatch told in parts (a hook chain that calls back once per answer): every part names the same serial (the
+    // service's own number of the dispatch, never 0; 0: a new one)
+    Dispatch(Kind& k, const void* base, size_t bytes, uint64_t serial) : saved_(Kind::current()) {
+        Kind::current() = Kind::Frame{&k, base, bytes, serial ? serial : Kind::next_serial()};
+    }
     ~Dispatch() { Kind::current() = saved_; }
     Dispatch(const Dispatch&) = delete;
     Dispatch& operator=(const Dispatch&) = delete;

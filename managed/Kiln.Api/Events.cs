@@ -34,6 +34,10 @@ public abstract class CancelableEvent : KilnEvent
     /// <summary>Who canceled it: the id of the mod whose handler set <see cref="Canceled"/> ("kiln" for Kiln's own
     /// handlers); null while it is not canceled or when the poster canceled it before posting.</summary>
     public string? CanceledBy { get; internal set; }
+
+    // The Gate (dev.32, lane G10's review): the owner of the mod whose handler set Canceled (0: Kiln's own handler, or not
+    // canceled), so services count a cancel for the mod that made it however it made it (Cancel(), the setter)
+    internal ulong CanceledByOwner { get; set; }
 }
 
 /// <summary>Outcome of an event that asks for a decision (Forge's <c>Event.Result</c>).</summary>
@@ -390,6 +394,7 @@ public static class Events
         _depth++;
         _posts++;
         var cancelable = ev as CancelableEvent;
+        var decision = ev as IResultEvent;
         var outer = ModContext.CurrentMod;
         var outerSync = SynchronizationContext.Current;
         try
@@ -400,6 +405,7 @@ public static class Events
                 if (sub.Filter is { } filter && !filter.Passes(ev)) continue;
                 var wasCanceled = cancelable is { Canceled: true };
                 if (wasCanceled && !sub.ReceiveCanceled) continue;
+                var wasResult = decision?.Result ?? EventResult.Default;
                 var mod = sub.Mod;
                 if (mod is { Alive: false }) continue;
                 ModContext.CurrentMod = mod;
@@ -416,7 +422,15 @@ public static class Events
                 var ticks = Stopwatch.GetTimestamp() - start;
                 RecordCall(sub, ticks);
                 if (cancelable != null && cancelable.Canceled != wasCanceled)
+                {
                     cancelable.CanceledBy = cancelable.Canceled ? sub.Owner : null;
+                    cancelable.CanceledByOwner = cancelable.Canceled ? mod?.Owner ?? 0 : 0;
+                    DecidedBy = mod?.Owner ?? 0;
+                }
+                else if (decision != null && decision.Result != wasResult)
+                {
+                    DecidedBy = mod?.Owner ?? 0;
+                }
             }
         }
         finally
@@ -427,6 +441,11 @@ public static class Events
         }
         return ev;
     }
+
+    // The Gate (dev.32, lane G10's review): the owner of the mod whose handler last changed an event's outcome (Canceled, or
+    // an IResultEvent's Result) on this thread; 0: Kiln's own handler. The decision broker reads it around a producer's
+    // Decide so the answer is counted for the mod that decided it (kiln.decisions answer_by).
+    [ThreadStatic] internal static ulong DecidedBy;
 
     /// <summary>Posts <paramref name="ev"/> on the tick thread at the start of the next step. Any thread. Use it from
     /// background work; the poster cannot read the outcome.</summary>

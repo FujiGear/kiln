@@ -54,10 +54,14 @@ public sealed class ImpactStartingEvent : CancelableEvent
         CancelOwner = Services.CallerOwner;
     }
 
+    // after the dispatch: the cancel counted for the mod whose handler made it (the bus knows it for Cancel(), the base
+    // CancelableEvent.Cancel() of a mod built before this SDK, and the Canceled setter alike)
     internal unsafe void TellCancel()
     {
         if (!Canceled || _gate == 0) return;
-        GateEvents.Write(GateEvents.StartingCancel, (void*)_gate, 1, true, CancelOwner);
+        var owner = CanceledByOwner != 0 ? CanceledByOwner : CancelOwner;
+        if (owner == 0) return;  // Kiln's own handler, or canceled before it was posted: no mod's write
+        GateEvents.Write(GateEvents.StartingCancel, (void*)_gate, 1, true, owner);
     }
 
     /// <summary>The instance that is about to run for the first time.</summary>

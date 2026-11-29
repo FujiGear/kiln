@@ -146,7 +146,12 @@ internal static unsafe class DecisionsNative
         public void* WindowWanted;
         public void* WindowFaulted;
         public delegate* unmanaged[Cdecl]<uint> IsStopped;
+        // since 0.2.0-dev.32 (the Gate, lane G10): answer() for the mod whose handler decided (its owner)
+        public delegate* unmanaged[Cdecl]<ulong, ulong, Answer*, Receipt*, int> AnswerBy;
     }
+
+    /// <summary>Where answer_by is in the table (bytes).</summary>
+    public const int AnswerByOffset = 184;
 
     /// <summary>Whether <paramref name="t"/>'s header covers the member at byte <paramref name="offset"/>.</summary>
     public static bool Has(Table* t, int offset) => t != null && t->Header.Size >= (uint)(offset + sizeof(nint));
@@ -173,7 +178,7 @@ internal static unsafe class DecisionsNative
     /// <summary>The mirrors have the sizes the header asserts.</summary>
     internal static bool LayoutMatchesNative =>
         sizeof(EntityKey) == 40 && sizeof(Request) == 1168 && sizeof(Interest) == 40 && sizeof(Answer) == 32 &&
-        sizeof(Receipt) == 208 && sizeof(Outcome) == 328 && sizeof(Table) == 136 && sizeof(TableTail) == 184 &&
+        sizeof(Receipt) == 208 && sizeof(Outcome) == 328 && sizeof(Table) == 136 && sizeof(TableTail) == 192 &&
         PrepareKindOffset == 152 && sizeof(WindowState) == 48 && sizeof(ClockTable) == 16;
 
     /// <summary>The payload size the service accepts for <paramref name="kind"/>; 0 for a kind it refuses.</summary>
@@ -772,6 +777,7 @@ internal static unsafe class DecisionBroker
         DecisionRequest? request = null;
         DecisionProducer? producer = null;
         var verdict = DecisionVerdict.Allowed;
+        ulong decidedBy = 0;  // the mod whose handler decided it (the Gate counts the answer for it)
         if (Lab.Remove(id, out var lab))
         {
             if (lab is not { } allow) return false;  // the lab asked for no answer: the service's deadline releases it
@@ -784,14 +790,21 @@ internal static unsafe class DecisionBroker
             fixed (byte* bytes = r.Payload) payload = new ReadOnlySpan<byte>(bytes, (int)r.PayloadBytes).ToArray();
             request = new DecisionRequest(id, r.Kind, r.CaptureStep, r.DeadlineStep, r.Subject.ToPublic(), r.Actor.ToPublic(), r.ExposureEpoch, r.Flags, payload);
             Interlocked.Increment(ref RequestsDispatched);
+            var outerDecider = Events.DecidedBy;
+            Events.DecidedBy = 0;
             try
             {
                 verdict = producer.Decide(request);
+                decidedBy = Events.DecidedBy;
             }
             catch (Exception e)
             {
                 verdict = DecisionVerdict.Allowed;
                 ProducerFault(producer, id, "decide", e);
+            }
+            finally
+            {
+                Events.DecidedBy = outerDecider;
             }
             try
             {
@@ -816,7 +829,10 @@ internal static unsafe class DecisionBroker
         DecisionsNative.Receipt receipt = default;
         receipt.Size = (uint)sizeof(DecisionsNative.Receipt);
         if (StopIfFaulted()) return false;
-        var rc = t->Answer(_owner, &answer, &receipt);
+        var tail = (DecisionsNative.TableTail*)t;
+        var rc = decidedBy != 0 && DecisionsNative.Has(t, DecisionsNative.AnswerByOffset) && tail->AnswerBy != null
+            ? tail->AnswerBy(_owner, decidedBy, &answer, &receipt)
+            : t->Answer(_owner, &answer, &receipt);
         Interlocked.Increment(ref AnswersSent);
         if (producer is not null && request is not null)
         {

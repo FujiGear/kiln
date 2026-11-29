@@ -268,12 +268,21 @@ typedef struct KilnDecisionsApiV1 {
     void(KILN_CALL* window_faulted)(uint32_t code);
     /* Any thread, lock-free. Nonzero after permanent fault shutdown. Older tables lack this slot. */
     uint32_t(KILN_CALL* is_stopped)(void);
+
+    /* ======== appended since 0.2.0-dev.32 (the Gate, lane G10). Check header.size covers it before calling. ========
+     * answer_by: answer() for the mod whose handler decided it. `by` is that mod's KilnOwner (0: nobody in particular, the
+     * dispatcher's own default: as answer()). The request is decided exactly as by answer() (same checks, receipt and
+     * outcome); the Gate's event:Decision writes of this answer (allow, survivalHealth) are counted for `by` instead of the
+     * dispatcher (the Conflicts page: which mods decide which decisions). Same threads and results as answer(). */
+    KilnResult(KILN_CALL* answer_by)(KilnOwner dispatcher, KilnOwner by, const KilnDecisionAnswerV1* answer,
+                                     KilnDecisionReceiptV1* receipt);
 } KilnDecisionsApiV1;
 
 #ifdef __cplusplus
 }
-static_assert(sizeof(KilnDecisionsApiV1) == 184, "KilnDecisionsApiV1 is 184 bytes");
+static_assert(sizeof(KilnDecisionsApiV1) == 192, "KilnDecisionsApiV1 is 192 bytes");
 static_assert(offsetof(KilnDecisionsApiV1, is_stopped) == 176, "is_stopped is appended at 176");
+static_assert(offsetof(KilnDecisionsApiV1, answer_by) == 184, "answer_by is appended at 184 (0.2.0-dev.32)");
 static_assert(sizeof(KilnEventEntityKey) == 40, "KilnEventEntityKey is 40 bytes");
 static_assert(sizeof(KilnSetOpV1) == 40, "KilnSetOpV1 is 40 bytes");
 static_assert(offsetof(KilnDecisionRequestV1, payload) == 144, "the request payload starts at 144");

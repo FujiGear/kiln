@@ -257,6 +257,26 @@ public sealed class ReplNetFakeTests
         Assert.Equal((byte)4, kiln.ReplNet.Injections[2].Bytes[0]);
     }
 
+    private sealed class InjectMod : Mod;
+
+    // The Gate (lane G10's review): Replication.Inject is kiln.repl.net's message_inject_by, owned by the calling mod, so the
+    // Gate records each game message a mod sends for that mod (repl[world].inject)
+    [Fact]
+    public void Inject_names_the_calling_mod()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<InjectMod>(new ModManifest("inject-kit"));
+        kiln.Step(2);
+        var peer = kiln.ReplNet.Connect(1, 12);
+        kiln.ReplNet.ValidateSend = (_, _) => true;
+        Assert.True(kiln.As(mod, () => Replication.Inject(peer, GameChannel.ChatMessages, [4, 5])).Ok);
+        Assert.True(kiln.Run(() => Replication.Inject(peer, GameChannel.ChatMessages, [4, 5])).Ok);  // Kiln's own code: no mod
+        var owners = kiln.ReplNet.InjectOwners;
+        Assert.Equal(2, owners.Count);
+        Assert.NotEqual(0ul, owners[0]);  // the mod's owner
+        Assert.Equal(0ul, owners[1]);     // nobody's: kiln.repl records it for itself
+    }
+
     [Fact]
     public void Joined_client_hooks_can_be_driven_and_game_only_services_stay_offline()
     {

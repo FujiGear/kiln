@@ -329,4 +329,5 @@ pub struct KilnReplNetApi {
     pub schema_decode: Option<unsafe extern "C" fn(u64, *const core::ffi::c_void, u32, *mut core::ffi::c_void, u32) -> KilnResult>,
     pub schema_encode: Option<unsafe extern "C" fn(u64, *const core::ffi::c_void, u32, *mut core::ffi::c_void, u32, *mut u32) -> KilnResult>,
     pub peers: Option<unsafe extern "C" fn(*mut u32, *mut u8, u32, *mut u32) -> KilnResult>,
+    pub message_inject_by: Option<unsafe extern "C" fn(KilnOwner, u32, u8, *const core::ffi::c_void, u32) -> KilnResult>,
 }

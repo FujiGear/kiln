@@ -20,6 +20,7 @@
 // bits (the world.ecs_write row says which failed). Committed-write events are drained on the server tick (Pre) and at
 // the server world's STOPPING; an owner that retires ends its subscriptions and its calls answer stale.
 #include <atomic>
+#include <vector>
 #include <cstring>
 #include <string>
 
@@ -32,6 +33,7 @@
 #include "services/kiln_engine.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_types.h"
+#include "transform_layout.h"
 #include "world_internal.h"
 #include "wraps.h"  // game_world_session
 
@@ -299,8 +301,20 @@ KilnResult KILN_CALL t_ecs_write_policy(uint32_t world_kind, uint32_t component,
 KilnResult KILN_CALL t_ecs_compare_exchange(KilnOwner owner, const KilnObjectRef* ref, uint32_t component,
                                             const void* expected, const void* mask, const void* desired, uint32_t bytes,
                                             void* confirmed, KilnMutationReply* reply) {
-    return g_writer.load(std::memory_order_acquire)
-        ->compare_exchange(owner, ref, component, expected, mask, desired, bytes, confirmed, reply);
+    const KilnResult rc = g_writer.load(std::memory_order_acquire)
+                              ->compare_exchange(owner, ref, component, expected, mask, desired, bytes, confirmed, reply);
+    // the Gate (lane G10, DESIGN 4.2): a committed compare-exchange of CurrentTransform is its owner's write of the frame
+    // fields it changed (noted, revertible); the CAS stays the write's apply, off the world's thread as before
+    if (rc == KILN_OK && reply && reply->status == KILN_ECS_OK && component == kCurrentTransformHash && ref && expected &&
+        desired && bytes >= 52 && bytes <= 4096) {
+        std::vector<uint8_t> after(static_cast<const uint8_t*>(expected), static_cast<const uint8_t*>(expected) + bytes);
+        const auto* d = static_cast<const uint8_t*>(desired);
+        const auto* m = static_cast<const uint8_t*>(mask);
+        for (uint32_t i = 0; i < bytes; ++i)
+            if (!m || m[i]) after[i] = d[i];
+        gate_frame_note_write(owner, ref->entity, 0, static_cast<const uint8_t*>(expected), after.data(), bytes, "ecs_compare_exchange");
+    }
+    return rc;
 }
 KilnResult KILN_CALL t_ecs_write_subscribe(KilnOwner owner, KilnEcsWriteEventFn fn, void* user, KilnHandle* out) {
     // Before on_ready the boot writer keeps the subscription; on_ready's writer adopts it (Writer::adopt), so a

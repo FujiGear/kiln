@@ -13,3 +13,8 @@ cxx=${CXX:-$(command -v clang++ || command -v g++)}
     -I"$core/abi" -I"$core/src" -I"$here/../../../third_party" -o "$out/gate_frame_test" "$here/gate_frame_test.cpp" \
     "$core/src/services/gate_actions_store.cpp" "$core/src/services/gate_core.cpp"
 "$out/gate_frame_test"
+# the per-step cost (-O2, no sanitizers): 50,000 frame reads over 5 owners, 2,000 ONCE frame writes
+"$cxx" -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Werror -pthread -I"$core/abi" -I"$core/src" -I"$here/../../../third_party" \
+    -o "$out/gate_frame_perf_test" "$here/gate_frame_perf_test.cpp" "$core/src/services/gate_actions_store.cpp" \
+    "$core/src/services/gate_core.cpp"
+"$out/gate_frame_perf_test"

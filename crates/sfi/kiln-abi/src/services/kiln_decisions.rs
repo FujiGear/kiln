@@ -237,4 +237,5 @@ pub struct KilnDecisionsApiV1 {
     pub window_wanted: Option<unsafe extern "C" fn() -> u32>,
     pub window_faulted: Option<unsafe extern "C" fn(u32)>,
     pub is_stopped: Option<unsafe extern "C" fn() -> u32>,
+    pub answer_by: Option<unsafe extern "C" fn(KilnOwner, KilnOwner, *const KilnDecisionAnswerV1, *mut KilnDecisionReceiptV1) -> KilnResult>,
 }

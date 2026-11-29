@@ -6,252 +6,13 @@
 // turn (load order, sameTurn), holds at the after-programs point against the game's own changes, revert on removal,
 // stale keys, unproven position fields, the old write paths noted under their owner, the teleport action with its receipt,
 // and the program slots' read. Run by test-gate-frame.sh (ASan/UBSan).
-#include <map>
+#include <algorithm>
 
-#include "../../../core/tests/gate_test_support.h"
-#include "../../../core/src/services/gate_actions_store.h"
-#include "../gate_frame.h"
+#include "gate_frame_fakes.h"
 
-using namespace gt;
-using kiln::gate::Gate;
-namespace GF = kw::gateframe;
+using namespace gfx;
 
 namespace {
-
-struct FakeWorld {
-    struct Ent {
-        uint32_t gen = 1;
-        uint8_t t[GF::kTransformSize] = {};
-    };
-    std::map<uint32_t, Ent> ents;
-    struct Job {
-        uint32_t entity;
-        KilnWorldChangeFn change;
-        KilnWorldWriteFn done;
-        void* ctx;
-    };
-    std::vector<Job> queued;         // submitted, run in the next step
-    std::vector<std::pair<Job, KilnWorldWriteResult>> results;  // delivered in the next Pre
-    std::vector<std::vector<uint8_t>> keep;  // before/after bytes of delivered results
-    bool writable = true;
-    std::string slots = "[]";
-    struct Tp {
-        KilnTeleportRequest r;
-    };
-    std::vector<Tp> teleports;
-    uint32_t game_scale_x_every_step = 0;  // the game's own program sets scale.x of this entity to 1 each step
-    uint32_t now_writes = 0;               // hold writes made inside the write program
-
-    // a world that stops: what still waits is answered DROPPED (as kiln.world's drop_waiting)
-    ~FakeWorld() {
-        pre();
-        for (Job& j : queued) {
-            KilnWorldWriteResult r{};
-            r.size = sizeof r;
-            r.status = KILN_WORLD_WRITE_DROPPED;
-            j.done(&r, j.ctx);
-        }
-    }
-    void spawn(uint32_t e, double scale = 1.0, uint32_t gen = 1) {
-        Ent x;
-        x.gen = gen;
-        GF::field_set(x.t, sizeof x.t, GF::kScaleX, scale);
-        GF::field_set(x.t, sizeof x.t, GF::kScaleY, scale);
-        GF::field_set(x.t, sizeof x.t, GF::kScaleZ, scale);
-        GF::field_set(x.t, sizeof x.t, GF::kPosX, 100.5);
-        ents[e] = x;
-    }
-    double get(uint32_t e, uint32_t f) {
-        double v = -1;
-        GF::field_get(ents[e].t, GF::kTransformSize, f, &v);
-        return v;
-    }
-    bool in_writes = false;
-    GF::Binder* binder = nullptr;  // its after-programs hold point, inside the write program
-    uint64_t step_no = 0;
-    // the step: the game's programs, then kiln.world's write program (the queued tracked writes, then the holds)
-    void step() {
-        if (game_scale_x_every_step && ents.count(game_scale_x_every_step))
-            GF::field_set(ents[game_scale_x_every_step].t, GF::kTransformSize, GF::kScaleX, 1.0);
-        std::vector<Job> jobs;
-        jobs.swap(queued);
-        for (Job& j : jobs) {
-            KilnWorldWriteResult r{};
-            r.size = sizeof r;
-            r.entity = j.entity;
-            r.component = GF::kCurrentTransform;
-            auto it = ents.find(j.entity);
-            if (it == ents.end()) {
-                r.status = KILN_WORLD_WRITE_NO_COMPONENT;
-                results.push_back({j, r});
-                continue;
-            }
-            std::vector<uint8_t> before(it->second.t, it->second.t + GF::kTransformSize), copy = before;
-            const bool ok = j.change(j.entity, copy.data(), GF::kTransformSize, j.ctx);
-            if (ok) std::memcpy(it->second.t, copy.data(), GF::kTransformSize);
-            r.status = ok ? KILN_WORLD_WRITE_DONE : KILN_WORLD_WRITE_REFUSED;
-            keep.push_back(before);
-            keep.emplace_back(it->second.t, it->second.t + GF::kTransformSize);
-            r.length = GF::kTransformSize;
-            results.push_back({j, r});
-        }
-        in_writes = true;
-        if (binder) binder->after_programs(++step_no);
-        in_writes = false;
-    }
-    // Pre: deliver the results (kiln.world's writes_pre)
-    void pre() {
-        auto rs = std::move(results);
-        results.clear();
-        size_t k = keep.size();
-        // pair each result with its bytes (in order)
-        std::vector<std::vector<uint8_t>> bytes = std::move(keep);
-        keep.clear();
-        size_t at = 0;
-        (void)k;
-        for (auto& [j, r] : rs) {
-            if (r.status != KILN_WORLD_WRITE_NO_COMPONENT && at + 1 < bytes.size() + 1) {
-                r.before = bytes[at].data();
-                r.after = bytes[at + 1].data();
-                at += 2;
-            }
-            j.done(&r, j.ctx);
-        }
-    }
-    GF::FrameWorld api() {
-        GF::FrameWorld w;
-        w.user = this;
-        w.transform = [](void* u, uint32_t e, uint32_t* size) -> const uint8_t* {
-            auto* f = static_cast<FakeWorld*>(u);
-            auto it = f->ents.find(e);
-            if (it == f->ents.end()) return nullptr;
-            *size = GF::kTransformSize;
-            return it->second.t;
-        };
-        w.generation = [](void* u, uint32_t e) -> uint32_t {
-            auto* f = static_cast<FakeWorld*>(u);
-            auto it = f->ents.find(e);
-            return it == f->ents.end() ? 0 : it->second.gen;
-        };
-        w.writable = [](void* u, std::string* why) {
-            if (static_cast<FakeWorld*>(u)->writable) return true;
-            *why = "no loaded mod lists keen::ecs::CurrentTransform in its kiln.mod.json \"writes\"";
-            return false;
-        };
-        w.submit = [](void* u, uint32_t e, KilnWorldChangeFn c, KilnWorldWriteFn d, void* ctx) -> KilnResult {
-            static_cast<FakeWorld*>(u)->queued.push_back({e, c, d, ctx});
-            return KILN_OK;
-        };
-        w.write_now = [](void* u, uint32_t e, KilnWorldChangeFn c, void* ctx, uint32_t* status) -> bool {
-            auto* f = static_cast<FakeWorld*>(u);
-            if (!f->in_writes) return false;
-            auto it = f->ents.find(e);
-            if (it == f->ents.end()) {
-                *status = KILN_WORLD_WRITE_NO_COMPONENT;
-                return true;
-            }
-            uint8_t copy[GF::kTransformSize];
-            std::memcpy(copy, it->second.t, sizeof copy);
-            const bool ok = c(e, copy, sizeof copy, ctx);
-            if (ok) std::memcpy(it->second.t, copy, sizeof copy), ++f->now_writes;
-            *status = ok ? KILN_WORLD_WRITE_DONE : KILN_WORLD_WRITE_REFUSED;
-            return true;
-        };
-        w.teleport = [](void* u, const KilnTeleportRequest* r, uint64_t* id) -> KilnResult {
-            static_cast<FakeWorld*>(u)->teleports.push_back({*r});
-            *id = 77;
-            return KILN_OK;
-        };
-        w.slots_json = [](void* u) { return static_cast<FakeWorld*>(u)->slots; };
-        w.component = [](void* u, uint32_t wk, uint32_t e, uint32_t hash, uint32_t* size) -> const void* {
-            auto* f = static_cast<FakeWorld*>(u);
-            if (wk != KILN_WORLD_SERVER || hash != GF::kCurrentTransform) return nullptr;
-            auto it = f->ents.find(e);
-            if (it == f->ents.end()) return nullptr;
-            *size = GF::kTransformSize;
-            return it->second.t;
-        };
-        return w;
-    }
-};
-
-kiln::gate::ActionStore* g_store = nullptr;
-const KilnGateActionsInternalApi kActionsInternal = {
-    {sizeof(KilnGateActionsInternalApi), KILN_GATE_ACTIONS_INTERNAL_VERSION},
-    sizeof(KilnGateActionDesc),
-    sizeof(KilnGateActionRecord),
-    [](KilnOwner s, const KilnGateKindDesc* k, uint32_t f, const KilnGateActionDesc* a, uint32_t n) -> KilnResult {
-        return g_store->register_actions(s, k, f, a, n);
-    },
-    [](const KilnGateActionRecord* r) -> KilnResult { return g_store->record(r); },
-};
-
-// kiln.internal.gate over the test's Gate (the members the binder calls)
-Gate* g_gate = nullptr;
-KilnGateInternalApi internal_of() {
-    KilnGateInternalApi t{};
-    t.header = {sizeof t, KILN_GATE_INTERNAL_VERSION};
-    t.kind_desc_size = sizeof(KilnGateKindDesc);
-    t.bind_write_size = sizeof(KilnGateBindWrite);
-    t.register_kind = [](KilnOwner s, const KilnGateKindDesc* d, uint32_t* k, uint32_t* f) { return g_gate->register_kind(s, d, k, f); };
-    t.note = [](KilnOwner o, uint32_t f, const KilnGateKey* k, const KilnContentValue* b, const KilnContentValue* a, uint32_t kind, KilnStr s) {
-        return g_gate->note(o, f, k, b, a, kind, s);
-    };
-    t.complete = [](uint64_t t, const KilnGateResult* r) { return g_gate->complete(t, r); };
-    t.run_holds = [](uint32_t k, uint64_t s) { return g_gate->run_holds(k, s); };
-    t.register_frame = [](KilnOwner s, const KilnGateFrameBackend* b) { return g_gate->register_frame(s, b); };
-    return t;
-}
-
-struct Fixture {
-    Core core;
-    std::unique_ptr<Gate> g;
-    std::unique_ptr<kiln::gate::ActionStore> store;
-    FakeWorld world;
-    std::unique_ptr<GF::Binder> b;
-    KilnGateInternalApi gi{};
-    KilnOwner svc = 0;
-    uint64_t steps = 0;
-    explicit Fixture(kiln::gate::Config cfg = kiln::gate::Config()) {
-        core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
-        g = std::make_unique<Gate>(core.env(), cfg);
-        core.gate = g.get();
-        g_gate = g.get();
-        kiln::gate::ActionsEnv env;
-        env.user = this;
-        env.owner_label = [](void* u, KilnOwner o) {
-            KilnGateOwnerInfo i{};
-            i.size = sizeof i;
-            const KilnResult rc = static_cast<Fixture*>(u)->g->owner_info(o, &i);
-            return rc == KILN_OK || rc == KILN_ERR_REVOKED ? std::string(i.label) : std::string();
-        };
-        env.field_by_name = [](void* u, std::string_view r, std::string_view f) { return static_cast<Fixture*>(u)->g->field_by_name(r, f); };
-        store = std::make_unique<kiln::gate::ActionStore>(env);
-        g_store = store.get();
-        gi = internal_of();
-        svc = core.make("service:kiln-world");
-        b = std::make_unique<GF::Binder>(world.api());
-        world.binder = b.get();
-        std::string why;
-        check(b->attach(&gi, &kActionsInternal, svc, &why), "the frame binder attaches (kind, frame back-end, actions) " + why);
-        world.spawn(11, 1.0);
-        world.spawn(12, 2.0, 5);
-    }
-    KilnOwner mod(const std::string& id) { return core.make("mod:" + id); }
-    // one server step as kiln.world runs it: Pre (results, then run_holds), the Gate turn, the step
-    void tick() {
-        ++steps;
-        world.pre();
-        b->pre_holds(steps);
-        g->turn(KILN_WORLD_SERVER, steps);
-        world.step();
-    }
-    uint64_t put(KilnOwner o, uint32_t f, uint64_t e, double v, uint64_t gen = 0, uint32_t op = KILN_GATE_OP_SET) {
-        KilnGateWrite w = wr(b->field(f), KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, gen}, vf(v), op);
-        uint64_t t = 0;
-        return g->write(o, &w, &t) == KILN_OK ? t : 0;
-    }
-};
 
 void test_reads_and_budget() {
     kiln::gate::Config cfg;
@@ -300,6 +61,8 @@ void test_reads_and_budget() {
     size_t len = 0;
     check(f.g->read_json(m, ks("frame[world].programSlots"), buf, sizeof buf, &len) == KILN_OK && has(buf, "\"mymod_grow\""),
           "frame[world].programSlots: the declared programs' write slots, read through the Gate");
+    check(f.g->read_json(m, ks("frame[world].trackedWrites"), buf, sizeof buf, &len) == KILN_OK && has(buf, "\"oldscaler\""),
+          "frame[world].trackedWrites: the old paths' tracked writes per mod and component");
 }
 
 void test_writes_once_per_step() {
@@ -339,7 +102,7 @@ void test_writes_once_per_step() {
     f.world.writable = false;
     const uint64_t tw = f.put(a, GF::kScaleX, 11, 1.25);
     f.tick();
-    check(res(*f.g, tw).outcome == KILN_GATE_REFUSED && has(res(*f.g, tw).reason, "gate:unmapped: no loaded mod lists keen::ecs::CurrentTransform"),
+    check(res(*f.g, tw).outcome == KILN_GATE_REFUSED && has(res(*f.g, tw).reason, "gate:unmapped: no loaded mod lists CurrentTransform"),
           "no write list: refused, saying what to add");
     f.world.writable = true;
     // revert on removal: the mod's frame writes come back (compare-before-write)
@@ -458,6 +221,113 @@ void test_old_paths_noted_and_teleport() {
           "records: the old teleport noted, the Gate ones counted");
 }
 
+// Reads a Kiln service makes for a mod outside a lease (kiln.queries' rays and entity scans) count against the same
+// per-step frame-read budget (review of G10: "query reads against the frame budget", kiln.internal.gate frame_charge)
+void test_query_reads_charged() {
+    kiln::gate::Config cfg;
+    cfg.frame_reads = 10;
+    Fixture f(cfg);
+    const KilnOwner m = f.mod("seeker");
+    check(f.g->frame_charge(m, KILN_WORLD_SERVER, 6) == KILN_OK, "an entity query's 6 origins: counted");
+    KilnGateFrame fr{};
+    fr.size = sizeof fr;
+    check(f.g->frame_open(m, KILN_WORLD_SERVER, &fr) == KILN_OK && fr.reads_left == 4, "a lease after it gets what the queries left (4)");
+    f.g->frame_close(&fr);
+    check(f.g->frame_charge(m, KILN_WORLD_SERVER, 6) == KILN_OK && f.core.logged("seeker read more than 10 components in one step"),
+          "past the budget (soft, the default): counted and warned once");
+    f.tick();
+    check(f.g->frame_charge(m, KILN_WORLD_SERVER, 10) == KILN_OK, "the next step: a fresh budget");
+    check(f.g->frame_charge(0, KILN_WORLD_SERVER, 1) == KILN_ERR_INVALID_ARGUMENT, "owner 0: refused");
+    kiln::gate::Config strict;
+    strict.frame_reads = 3;
+    strict.frame_hard = true;
+    Fixture h(strict);
+    const KilnOwner g = h.mod("greedy");
+    check(h.g->frame_charge(g, KILN_WORLD_SERVER, 3) == KILN_OK && h.g->frame_charge(g, KILN_WORLD_SERVER, 1) == KILN_ERR_UNAVAILABLE,
+          "strict (the operator's): the read past the budget is refused (the query gives nothing)");
+    h.core.revoke(g);
+    check(h.g->frame_charge(g, KILN_WORLD_SERVER, 1) == KILN_ERR_REVOKED, "a revoked owner: refused");
+}
+
+// A burst past kiln.world's tracked-write share (review of G10): kiln.world runs 512 requests per update and keeps at most
+// 4,096 open (write_queue.h); a request without an entity generation that finds 512 or more waiting is answered DROPPED at
+// once. A turn's frame writes must wait in the Gate's binder for room (carried over, FIFO, nothing refused), and leave an
+// old mod's World.Write room in the next update.
+void test_burst_past_the_tracked_share() {
+    Fixture f;
+    f.world.max_open = 4096;
+    f.world.per_step = 512;
+    constexpr uint32_t kBurst = 5000;
+    for (uint32_t e = 1000; e < 1000 + kBurst; ++e) f.world.spawn(e);
+    // two mods (the Gate takes at most 4,096 entries per mod per turn): 5,000 frame writes in one turn
+    const KilnOwner m = f.mod("bulkscaler"), m2 = f.mod("bulkscaler2");
+    std::vector<uint64_t> tickets;
+    for (uint32_t e = 1000; e < 1000 + kBurst; ++e) tickets.push_back(f.put(e < 3500 ? m : m2, GF::kScaleX, e, 1.5));
+    check(std::count(tickets.begin(), tickets.end(), 0u) == 0, "5,000 frame writes asked in one turn");
+    f.tick();  // one turn: the whole burst reaches the binder (the test clock never runs out the turn budget)
+    const uint64_t old = f.world.old_submit(11, 3.0);  // an old mod's World.Write in the same step, after the turn
+    check(old != 0, "an old mod's World.Write is taken by kiln.world while the Gate's burst waits");
+    size_t refused = 0, applied = 0;
+    for (int i = 0; i < 40; ++i) f.tick();
+    for (uint64_t t : tickets) {
+        const KilnGateResult r = res(*f.g, t);
+        refused += r.outcome == KILN_GATE_REFUSED || r.outcome == KILN_GATE_DROPPED;
+        applied += r.outcome == KILN_GATE_APPLIED;
+    }
+    check(refused == 0 && applied == kBurst, "a 5,000-write burst: all applied over the next steps, none refused (" +
+                                                 std::to_string(applied) + " applied, " + std::to_string(refused) + " refused)");
+    bool all = true;
+    for (uint32_t e = 1000; e < 1000 + kBurst; ++e) all = all && f.world.get(e, GF::kScaleX) == 1.5;
+    check(all, "every entity of the burst ends at 1.5");
+    bool old_ran = false;
+    for (const auto& [t, st] : f.world.old_results) old_ran = old_ran || (t == old && st == KILN_WORLD_WRITE_DONE);
+    check(old_ran && f.world.get(11, GF::kScaleX) == 3.0, "the old mod's write ran in the next update (not DROPPED behind the burst)");
+    // a new server world while writes still wait in the binder: they name the old world's entities and are DROPPED
+    std::vector<uint64_t> more;
+    for (uint32_t e = 1000; e < 3000; ++e) more.push_back(f.put(m, GF::kScaleZ, e, 0.5));
+    f.tick();
+    const size_t waiting = f.b->waiting();
+    f.b->world_changing();  // kiln.world's writes_world_changing (the world's setup thread)
+    f.tick();
+    size_t stale = 0;
+    for (uint64_t t : more) stale += res(*f.g, t).outcome == KILN_GATE_DROPPED && has(res(*f.g, t).reason, "the server world changed");
+    check(waiting > 0 && stale == waiting && f.b->waiting() == 0,
+          "a new world: the " + std::to_string(waiting) + " writes still waiting in the binder are DROPPED (" + std::to_string(stale) + ")");
+}
+
+// The coordinator's gen-0 check (review of G10): 5,000 World.Write of an old mod without a generation in one step behave
+// exactly as they did before the Gate, with or without a burst of the Gate's frame writes in the same step
+void test_gen0_burst_beside_the_gate() {
+    auto run = [](bool gate_burst) {
+        Fixture f;
+        f.world.max_open = 4096;
+        f.world.per_step = 512;
+        for (uint32_t e = 1000; e < 7000; ++e) f.world.spawn(e);
+        const KilnOwner m = f.mod("bulkscaler"), m2 = f.mod("bulkscaler2");  // 4,096 entries per mod per turn at most
+        if (gate_burst)
+            for (uint32_t e = 1000; e < 6000; ++e) f.put(e < 3500 ? m : m2, GF::kScaleY, e, 1.5);
+        f.tick();  // the Gate's turn (Pre), then the step
+        std::vector<uint64_t> t;
+        for (uint32_t e = 1000; e < 6000; ++e) t.push_back(f.world.old_submit(e, 3.0));  // the old mod's handler (Post)
+        for (int i = 0; i < 30; ++i) f.tick();
+        std::map<uint64_t, uint32_t> st;
+        for (const auto& [ticket, status] : f.world.old_results) st[ticket] = status;
+        std::vector<int> out;  // per old write: 0 refused at submit, else its status + 1
+        for (uint64_t x : t) out.push_back(x == 0 ? 0 : static_cast<int>(st.count(x) ? st[x] + 1 : 99));
+        return out;
+    };
+    const std::vector<int> alone = run(false), beside = run(true);
+    size_t refused = 0, dropped = 0, done = 0;
+    for (int o : alone) refused += o == 0, dropped += o == KILN_WORLD_WRITE_DROPPED + 1, done += o == KILN_WORLD_WRITE_DONE + 1;
+    check(done == 512 && refused + dropped + done == 5000,
+          "5,000 old World.Write without a generation, alone: " + std::to_string(done) + " written, " + std::to_string(dropped) +
+              " DROPPED, " + std::to_string(refused) + " refused (kiln.world's own bounds, as before the Gate)");
+    size_t diff = 0;
+    for (size_t i = 0; i < alone.size(); ++i) diff += alone[i] != beside[i];
+    check(diff == 0, "beside a 5,000-write Gate burst in the same step: every old write ends exactly as alone (" +
+                         std::to_string(diff) + " differ)");
+}
+
 }  // namespace
 
 int main() {
@@ -465,5 +335,8 @@ int main() {
     test_writes_once_per_step();
     test_holds_after_programs();
     test_old_paths_noted_and_teleport();
+    test_burst_past_the_tracked_share();
+    test_gen0_burst_beside_the_gate();
+    test_query_reads_charged();
     return finish("gate_frame_test");
 }

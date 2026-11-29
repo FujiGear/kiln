@@ -1770,7 +1770,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionOutcomeV1, applied_health) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionOutcomeV1, flags) == 132);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionOutcomeV1, reason) == 136);
-    assert!(core::mem::size_of::<crate::services::kiln_decisions::KilnDecisionsApiV1>() == 184);
+    assert!(core::mem::size_of::<crate::services::kiln_decisions::KilnDecisionsApiV1>() == 192);
     assert!(core::mem::align_of::<crate::services::kiln_decisions::KilnDecisionsApiV1>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionsApiV1, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionsApiV1, supported_kinds) == 8);
@@ -1795,6 +1795,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionsApiV1, window_wanted) == 160);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionsApiV1, window_faulted) == 168);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionsApiV1, is_stopped) == 176);
+    assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnDecisionsApiV1, answer_by) == 184);
     assert!(core::mem::size_of::<crate::services::kiln_eml::KilnEmlApi>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_eml::KilnEmlApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_eml::KilnEmlApi, header) == 0);
@@ -4510,7 +4511,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueryPathUpdate, steps) == 60);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueryPathUpdate, length) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueryPathUpdate, reason) == 72);
-    assert!(core::mem::size_of::<crate::services::kiln_queries::KilnQueriesApi>() == 56);
+    assert!(core::mem::size_of::<crate::services::kiln_queries::KilnQueriesApi>() == 72);
     assert!(core::mem::align_of::<crate::services::kiln_queries::KilnQueriesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, ray_voxels) == 8);
@@ -4519,6 +4520,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, path_cancel) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, path_poll) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, path_retire) == 48);
+    assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, ray_voxels_by) == 56);
+    assert!(core::mem::offset_of!(crate::services::kiln_queries::KilnQueriesApi, entities_by) == 64);
     assert!(core::mem::size_of::<crate::services::kiln_registry::KilnRegistryStatus>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_registry::KilnRegistryStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_registry::KilnRegistryStatus, size) == 0);
@@ -4875,7 +4878,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplSchemaField, count_offset) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplSchemaField, fixed_count) == 36);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplSchemaField, nested) == 40);
-    assert!(core::mem::size_of::<crate::services::kiln_repl::KilnReplNetApi>() == 144);
+    assert!(core::mem::size_of::<crate::services::kiln_repl::KilnReplNetApi>() == 152);
     assert!(core::mem::align_of::<crate::services::kiln_repl::KilnReplNetApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, capabilities) == 8);
@@ -4895,6 +4898,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, schema_decode) == 120);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, schema_encode) == 128);
     assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, peers) == 136);
+    assert!(core::mem::offset_of!(crate::services::kiln_repl::KilnReplNetApi, message_inject_by) == 144);
     assert!(core::mem::size_of::<crate::services::kiln_routines::KilnRoutineResult>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_routines::KilnRoutineResult>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutineResult, size) == 0);

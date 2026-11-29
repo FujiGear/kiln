@@ -165,6 +165,98 @@ Every outcome is a row of the report's `removed[]`: `reverted`, `kept`, `drifted
   checks the context). One counter per (event field, mod) records writes and overrides, and never a record per cast. The
   report's `events[]` shows which mods touch which event.
 
+## Per-frame state: the frame kind (lane G10)
+
+kiln.world registers the Gate's frame back-end (frame leases read its component lookup, no copies) and the `frame` kind
+(space FRAME, server world, entity keys `e:<id>` or `e:<id>.<generation>`; `world` for world-wide fields):
+
+| Field | Type | What it is |
+|---|---|---|
+| `transform.scale.x` / `.y` / `.z` | float | CurrentTransform's scale; writes and holds (pin, min, max, range) |
+| `transform.position.x` / `.y` / `.z` | float (metres) | readable; writes refused `gate:unproven` (the game's movement keeps its own position): use the `teleport` action |
+| `programSlots` | list (read-only) | `frame[world].programSlots`: each declared Kiln program's write slot (program, mod, who, writes, updates) |
+| `teleport` | action | `{"to": [x, y, z]}` or `{"spawnPoint": "e:<id>"}`, `yaw`, `findGround` (default true), `checkpoint`; pending, receipt `{"position", "distance", "offTarget"}` |
+
+- **Writes** of a frame field are tracked writes of CurrentTransform: PENDING at the turn, applied inside the next step
+  by kiln.world's write program (after the game's programs, marked for the save and replication), then APPLIED with the
+  value before and after, in the next Pre. A field is writable only when a loaded mod lists `CurrentTransform`
+  in its kiln.mod.json `"writes"` (else `gate:unmapped`, saying so): the Gate never adds a write program of its own.
+- **Old paths keep their places.** The Gate's frame writes go into a tracked-write queue of their own, which an update
+  runs after the old paths' requests (World.Write, SetTransformScale, a native write_submit) with what they left of its
+  512: an old mod's write is never refused, dropped or delayed by the Gate's. The binder keeps at most 512 frame writes
+  there at once (kiln.world's queue refuses past 4,096 open and drops a request without an entity generation once 512
+  wait); the rest wait in the binder in order and go in as results come back (carried over, nothing refused for room;
+  past 65,536 waiting `gate:queue_full`). A burst of thousands of frame writes therefore applies over several steps.
+- **Holds** use the after-programs point: kiln.world's write program calls `run_holds` in every update, after the game's
+  programs of the step, and writes a field the game moved back there and then. Where that program runs off the world's
+  thread (a hosting client's worker), the holds are checked from Pre instead, one step behind a game that writes the field
+  every step (kiln.log says so once).
+- **Query reads count too.** kiln.queries' `ray_voxels_by` / `entities_by` (Kiln.Queries uses them) charge what a query read
+  to the asking mod's frame-read budget through kiln.internal.gate `frame_charge`: a ray as one read, an entity query as
+  one read per entity origin it read. Over a strict budget the query answers `ok = 0`, reason `FrameBudget`.
+- **A declared ECS program is its mod's write slot** (owner answer Q6): its writes inside its update (declared write slots,
+  `write_other`, the command buffer) apply in the step as they always did, never queued again; kiln.world counts them per
+  program, read through `frame[world].programSlots`.
+- **Old paths** keep their behaviour and are told to the Gate under their owner: a tracked write of CurrentTransform (World.Write*,
+  World.SetTransformScale, a native write_submit) is noted (ONCE, revertible with compare-before-write) for each typed field
+  whose bytes it named and changed; a mod's `teleport()` is a noted action.
+
+## Actions (lane G10: `kiln.gate.actions`, `kiln.internal.gate.actions`)
+
+An action is a per-call change through the game's own code (give, take, damage, heal, kill, spawn, teleport, apply a buff,
+unlock a node, a chat line, a system switch): one `KILN_GATE_F_ACTION` field of a registry, asked with `write()` kind
+`KILN_GATE_ACTION` and its arguments as one JSON object (`KilnGateWrite.json`). It runs once at the Gate's next turn of its
+world, is recorded with the mod that asked, and is never reverted.
+
+- **Declaring** (instance registries): the schema's `"actions": {"<name>": {"doc", "arguments": {"<arg>": {"type": number |
+  int | bool | string | id | key | vec3 | enum | json, "required" (default true), "min", "max", "values", "doc"}},
+  "receipt": {"<field>": "<type>"}, "pending": bool, "state": "proven" | "unproven", "reason"}}`. registrygen appends one action
+  field per action after the value fields (`gate_schema.g.h`: `k<Type>Field<Name>`, `k<Type>Act<Name>`, `k<Type>Actions`) and
+  writes typed builders into Kiln.Gate (`CreatureState.Damage(key, amount, kind = null)`). An unproven action is refused
+  `gate:unproven`, as fields are.
+- **Serving** (binders): `kiln::gate::actions::Table` (native/core/src/gate_actions.h) over the generated descriptors, one
+  handler per action. The kind's `action` callback forwards to `Table::dispatch`, which checks the arguments before any
+  handler runs (types, required, ranges, enum names, unknown names: `gate:range`), runs the handler (applied with a receipt,
+  refused, dropped, or pending; a pending call answers with `Table::complete`), and records the call. `Table::attach` gives
+  the catalog to `kiln.internal.gate.actions` after `register_kind`.
+- **Old APIs** that run an action at once for their caller (Combat.Damage, Chat.Say, a system switch) keep doing so and
+  record it with `Table::noted` under the caller's owner (the old member without an owner: the service's own): counted,
+  never queued, numbers and timing as today (D5).
+- **Reading** (`kiln.gate.actions` v1): `catalog_json` (every action: ref, key, side, arguments, receipt, pending, doc, and
+  its `state` on this build: proven, or unmapped / unproven / removed with the `reason` a call is refused with), `find`,
+  `receipt_json(ticket)` (kept 10 minutes, at most 16,384), `records_json` (per (action, mod): calls, noted, refused,
+  pending, last step, `slow` and `maxUs`; and the last 256 calls with key, arguments, receipt, outcome and `source`, the
+  label: an old API's name for a noted call). A pending call's answer finds its call by ticket however many calls came
+  in between. Managed: `GateActions` (Of, Act, Catalog, Find, Receipt, Records), `GateActionInfo.State/Reason/Proven`,
+  `GateArgs`, `ticket.ResultWithReceipt()`.
+- **Handlers run inside the turn.** The Gate turn's budget (1.0 ms on a server) is checked between writes and actions, so
+  past it the rest waits for the next turn; one handler cannot be cut short. A handler that runs longer than the whole
+  budget is named once in kiln.log and counted (`slow`, `maxUs`): it must not search, load or wait in the turn; it answers
+  `pending()` and finishes later with `Table::complete`.
+- Kiln's own action kinds so far: `frame[e:<id>].teleport` (kiln.world), `chat[world].send / say / inject` (kiln.chat),
+  `ecs[world].systemEnabled / postEvent` (kiln.types), `repl[world].inject {peer, channel, bytes}` (kiln.repl.net's
+  message_inject; `message_inject_by` records it for the calling mod, Replication.Inject uses it).
+
+## Event writers (lane G10: `kiln::gate::events`)
+
+Events stay events (D4). A service's event kind (`kiln::gate::events::Kind`, native/core/src/gate_events.h) is registered
+as `event:<Kind>` with its writable fields; a handler's write enters the Gate as `event_write(owner, context, field, value)`
+from inside the dispatch (the kind's binder accepts only a context of the dispatch running on that thread) and the service
+applies the value as before. The Gate counts per (event field, mod), with who overrode whom in one cast, never a record per
+cast. One cast is one context inside one dispatch: every `Dispatch` (and `Kind::flush`) has a serial its binder answers
+with the write, so a service that reuses its buffer for the next dispatch (a batch, a record on its stack) never reports a
+later cast at the same address as an override. Hot paths on worker threads bump a lock-free `kiln::gate::UseCounter` (gate_counter.h) per owner and flush it into the
+kind at the turn (`Kind::flush`).
+
+| Kind | Fields | Who writes |
+|---|---|---|
+| `event:ImpactStarting` | `cancel`, `variable` | a handler of ImpactStartingEvent (Kiln.Abilities): its variable writes and its cancel (`Cancel()`, the base `CancelableEvent.Cancel()` of mods built before it, or the `Canceled` setter: the bus knows whose handler set it) |
+| `event:Decision` | `allow`, `survivalHealth` | a decision's answer (kiln.decisions), for the mod whose handler decided it (`answer_by`; Kiln.Api's broker passes the owner of the handler that last changed the outcome), else the dispatcher |
+| `event:ReplMessage` | `drop`, `rewrite` | a replication message hook's answer (kiln.repl) |
+| `event:ServerWait` | `waitNs` | the pacing receiver changing a server pass's wait (kiln.pacing) |
+| `event:ToolWear` | `debit` | each per-use wear debit a toolwear rule (or the items.toolWear registry band) applied, under its owner |
+| `event:ToolAction` | `stroke` | each tool stroke a tool family's binding ran, under the family's owner |
+
 ## The raw tier (Native tier, D7)
 
 The Native tier's back-end (G5a, over kiln.hooks) registers with `register_raw`: classify, resolve, read, write, patch,
