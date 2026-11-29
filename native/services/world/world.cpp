@@ -400,7 +400,7 @@ const KilnWorldApi kTable = {
     // since 0.2.0-dev.32 round 3 (the Gate, G5b): a compare-exchange recorded on behalf of a hosted package, at 656
     &t_ecs_compare_exchange_by,
 };
-static_assert(sizeof(KilnWorldApi) == 656 && offsetof(KilnWorldApi, ecs_registration) == 648 &&
+static_assert(sizeof(KilnWorldApi) == 664 && offsetof(KilnWorldApi, ecs_compare_exchange_by) == 656 && offsetof(KilnWorldApi, ecs_registration) == 648 &&
                   offsetof(KilnWorldApi, named_service_open) == 616 &&
                   offsetof(KilnWorldApi, named_service_compare_exchange) == 640 &&
                   offsetof(KilnWorldApi, foreign_attr_changed) == 488 &&
