@@ -27,6 +27,22 @@ inline std::string json_text(const std::string& s) {
     return o + "\"";
 }
 
+// program_register's source text (a program of another source, Kiln's own or a mod's assets, has no code reference)
+inline constexpr const char* kProgramRegisterSource = "a mod (program_register)";
+
+// Why a registered program waits: for the game's ImpactRegistry (no world has loaded it yet) or for natives
+inline const char* program_wait_reason(bool registry_ready) {
+    return registry_ready ? "waiting for natives that are not registered or declared yet" : "waiting for the game to load its ImpactRegistry";
+}
+
+// The reference's state after a registration try (program_register, or the retry once the world's ImpactRegistry or a native
+// is there: review of INT3a, the first try's "pending" stayed for the whole session): registered, pending: <why>, refused: <why>
+inline std::string program_ref_state(bool ok, bool waiting, bool registry_ready, const std::string& refused) {
+    if (!ok) return "refused: " + (refused.empty() ? std::string("the program was refused") : refused);
+    if (waiting) return std::string("pending: ") + program_wait_reason(registry_ready);
+    return "registered";
+}
+
 // The reference document of `mod`'s program `guid` (state "registered", or "pending: <why>" while it waits for the game's
 // ImpactRegistry or for natives); "" when the mod id cannot be a namespace (lower case letters, digits, _ . -)
 inline std::string program_ref_json(const std::string& mod, const uint8_t guid[16], const std::string& state) {

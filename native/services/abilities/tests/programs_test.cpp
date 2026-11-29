@@ -158,6 +158,21 @@ void SwitchToThread() { std::this_thread::yield(); }
 void holds_clear() {}
 void recount_pending() {}
 
+// kiln.assets' reference of a program a mod registers (abilities.cpp declare_program_ref, INT3): what the retry tells it
+// (review of INT3a: a program asked before the world stayed "pending" in registry.json for the whole session)
+std::mutex g_ref_mu;
+std::vector<std::pair<KilnOwner, std::string>> g_refs;  // (owner, state), in order
+void declare_program_ref(KilnOwner owner, const void*, size_t, const std::string& state) {
+    std::lock_guard l(g_ref_mu);
+    g_refs.emplace_back(owner, state);
+}
+static size_t refs_with(KilnOwner owner, const std::string& state) {
+    std::lock_guard l(g_ref_mu);
+    size_t n = 0;
+    for (auto& [o, st] : g_refs) n += o == owner && st == state;
+    return n;
+}
+
 #include "programs_under_test.h"
 
 // ---- programs (tools/impact's layout; the verifier is the real one) ----
@@ -384,8 +399,12 @@ int main() {
         CHECK(warnings_with("replaces the one from") == replaced + 1);  // ... and the log says the first was replaced
         CHECK(mod_register(changed, &waiting) == KILN_OK && waiting);  // the same bytes again: one entry, nothing said
         CHECK(warnings_with("replaces the one from") == replaced + 1);
+        const size_t told = refs_with(7, "registered");
         check_programs_ready();  // the queued new bytes go in first, then the other programs come back
         CHECK(live(changed) && live(kBuff) && live(kRemove) && live(kAsset));
+        // the retry that registered the mod's program tells its reference (review of INT3a); Kiln's own programs have none
+        CHECK(refs_with(7, "registered") == told + 1);
+        CHECK(refs_with(0, "registered") == 0);
         CHECK(warnings_with("registered already") == 0);
         stop_world(0xF000);
         start_world(first, 0x10000, false);
@@ -435,6 +454,17 @@ int main() {
                    "\"source\":\"code\",\"state\":\"registered\"}");
         CHECK(kab::program_ref_json("my-mod", g, "pending: waiting \"x\"").find("\"state\":\"pending: waiting \\\"x\\\"\"") != std::string::npos);
         CHECK(kab::program_ref_json("", g, "registered").empty() && kab::program_ref_json("Not A Mod", g, "registered").empty());
+    }
+    // review of INT3a: the reference's state follows the program: one asked before the world waits for the game's
+    // ImpactRegistry ("pending"), and the retry that registers it (the world's registry is there) says "registered", or
+    // "refused: <why>" (the state was the first try's for the whole session)
+    {
+        CHECK(kab::program_ref_state(true, true, false, "") == "pending: waiting for the game to load its ImpactRegistry");
+        CHECK(kab::program_ref_state(true, true, true, "") == "pending: waiting for natives that are not registered or declared yet");
+        CHECK(kab::program_ref_state(true, false, true, "") == "registered");
+        CHECK(kab::program_ref_state(false, false, true, "the GUID is in the registry already") == "refused: the GUID is in the registry already");
+        CHECK(kab::program_ref_state(false, false, true, "") == "refused: the program was refused");
+        CHECK(std::string(kab::program_wait_reason(false)) == "waiting for the game to load its ImpactRegistry");
     }
 
     std::printf("programs_test: %d passed, %d failed\n", g_passed, g_failed);

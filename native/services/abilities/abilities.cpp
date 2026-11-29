@@ -1577,6 +1577,9 @@ KilnResult add_program(const uint8_t* blob, size_t len, KilnOwner owner, const s
     return KILN_OK;
 }
 
+// kiln.assets' reference of a program a mod registered (below, near program_register; INT3)
+void declare_program_ref(KilnOwner owner, const void* blob, size_t len, const std::string& state);
+
 // Retries programs that waited for natives. Tick thread.
 void retry_waiting() {
     std::vector<PendingProgram> w;
@@ -1591,6 +1594,9 @@ void retry_waiting() {
         bool waiting = false;
         const KilnResult rc = add_program(p.bytes.data(), p.bytes.size(), p.owner, p.source, &id, err, &waiting);
         if (rc != KILN_OK) logw("kiln.abilities: program from %s refused: %s", p.source.c_str(), err.c_str());
+        // review of INT3a: a mod's program its reference called pending (asked before the world) says what became of it
+        if (p.source == kProgramRegisterSource && !(rc == KILN_OK && waiting))
+            declare_program_ref(p.owner, p.bytes.data(), p.bytes.size(), program_ref_state(rc == KILN_OK, waiting, g_programs_ready.load(), err));
     }
 }
 
@@ -2277,12 +2283,9 @@ KilnResult KILN_CALL t_program_register(KilnOwner owner, const void* blob, size_
     if (!blob || !len) return KILN_ERR_INVALID_ARGUMENT;
     std::string err;
     bool waiting = false;
-    const KilnResult rc = add_program(static_cast<const uint8_t*>(blob), len, owner, "a mod (program_register)", out_id,
-                                      err, &waiting);
-    if (rc == KILN_OK && waiting)
-        err = g_programs_ready.load() ? "waiting for natives that are not registered or declared yet"
-                                      : "waiting for the game to load its ImpactRegistry";
-    if (rc == KILN_OK) declare_program_ref(owner, blob, len, waiting ? "pending: " + err : std::string("registered"));
+    const KilnResult rc = add_program(static_cast<const uint8_t*>(blob), len, owner, kProgramRegisterSource, out_id, err, &waiting);
+    if (rc == KILN_OK && waiting) err = program_wait_reason(g_programs_ready.load());
+    if (rc == KILN_OK) declare_program_ref(owner, blob, len, program_ref_state(true, waiting, g_programs_ready.load(), err));
     put_error(error, error_cap, err);
     return rc;
 }
