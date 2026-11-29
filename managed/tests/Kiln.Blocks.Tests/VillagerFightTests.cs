@@ -51,10 +51,11 @@ public sealed class VillagerFightTests
             Calls.Add(on ? "brain on" : "brain off");
             return !on || BrainTakes;
         }
+        public bool GuardTakesFighting = true;
         public bool Guard(EntityId v, VillagerCombatMode mode, bool targetable)
         {
             Calls.Add($"guard {mode}{(targetable ? " targetable" : "")}");
-            return true;
+            return mode != VillagerCombatMode.Fighting || GuardTakesFighting;
         }
         public void Downing(EntityId v, VillagerDownedPolicy policy, bool targetable) => Calls.Add($"downing {policy.Then}");
         public bool ReleaseDowning(EntityId v)
@@ -523,6 +524,21 @@ public sealed class VillagerFightTests
         f.Pump();
         Assert.Equal(VillagerCombatMode.Civilian, f.Get(Hannah)!.Mode);
         Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+    }
+
+    [Fact]
+    public void AGuardThatRefusesFightingRefusesTheOrder()
+    {
+        // kiln.combat's set_mode refuses FIGHTING without its death backstop (vc-body): he must not fight as a civilian of the
+        // guard (no hit would land on him, his own hits dropped), so the order is refused and he is a civilian again
+        var (g, f, mod) = Setup();
+        g.GuardTakesFighting = false;
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod);
+        Assert.Equal(VillagerCombatRefusal.Unavailable, r.Refusal);
+        Assert.Contains("guard", r.Reason);
+        Assert.Null(f.Get(Gunther));
+        Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+        Assert.DoesNotContain("combat on", g.Calls);
     }
 
     // ---- the fight's hold (VillagerHolds) ----

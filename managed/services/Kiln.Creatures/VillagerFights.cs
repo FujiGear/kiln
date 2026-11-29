@@ -316,7 +316,12 @@ internal sealed class VillagerFights
                 if (!_game.Brain(e, true)) return false;  // the caller undoes the worker's half (Civilian)
                 f.BrainOn = true;
             }
-            _game.Guard(e, VillagerCombatMode.Fighting, f.Options.Targetable);
+            if (!_game.Guard(e, VillagerCombatMode.Fighting, f.Options.Targetable))
+            {
+                // kiln.combat refuses FIGHTING (no death backstop): never a fighter the guard still takes for a civilian
+                why = "kiln.combat's villager guard refused his fighting mode (its death backstop is off)";
+                return false;
+            }
             _game.Downing(e, f.Options.Downed, f.Options.Targetable);
             _game.Combat(e, true);
             Apply(f);
