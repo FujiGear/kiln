@@ -303,6 +303,31 @@ public sealed class CommandsTests : KilnTest
         Assert.False(results[6]!["found"]!.GetValue<bool>());
     }
 
+    [Fact]
+    public void Console_result_file_keeps_links_and_text_as_written()
+    {
+        // AlphaNovaLight, 11-28: the .cmd console's result.json held "&" as the six characters \u0026, so a link copied out of
+        // it was broken. The file is read by people and tools, never put in HTML: only JSON's own escapes remain.
+        const string link = "https://www.nexusmods.com/enshrouded/mods/419?tab=files&file_id=8473350&ref=a+b";
+        const string text = "it's <b>Zoë</b> says \"hi\" \\ back → ok";
+        Commands.Register("linkout", c => c.Reply(link));
+        Commands.Register("textout", c => c.Reply(text));
+        var dir = Path.Combine(Root, "control", "console");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "lk.cmd"), "linkout\ntextout\n");
+        Assert.Equal(1, ConsoleControl.Poll(dir));
+        var raw = File.ReadAllText(Path.Combine(dir, "lk.result.json"));
+        Assert.Contains(link, raw);  // the URL is in the file as it is, not as \u0026
+        Assert.DoesNotContain("\\u0026", raw);
+        Assert.DoesNotContain("\\u003C", raw);
+        Assert.DoesNotContain("\\u0027", raw);
+        Assert.DoesNotContain("\\u002B", raw);
+        Assert.Contains("Zoë", raw);
+        var results = JsonNode.Parse(raw)!["results"]!.AsArray();  // and it still is valid JSON that reads back the same
+        Assert.Equal(link, results[0]!["output"]![0]!.GetValue<string>());
+        Assert.Equal(text, results[1]!["output"]![0]!.GetValue<string>());
+    }
+
     // A plain command that needs a player, as the samples' world commands do. Registered by a mod, so the reset between tests removes it.
     private void RegisterPlayerOnly() => As(NewMod("here"), () =>
         Commands.Register("here", c =>
