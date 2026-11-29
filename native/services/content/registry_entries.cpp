@@ -154,6 +154,11 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
         std::string reason;
         // An inherited unproven field stays as the base's bytes. Explicit unproven writes were already refused by the stage.
         if (in.regmap->mapping(ref.registry, field, &reason) != registry::map::Mapping::Mapped) continue;
+        // review-gate-g11b: a Kiln-valued field (items.toolWear: kiln.items holds it) is no part of the clone's bytes; every base has
+        // the game's 1 for it, and binding it while the clone is private would refuse the whole entry. The entry's own rows of it
+        // bind live once the item is published
+        if (const auto rm = in.regmap->registries.find(ref.registry); rm != in.regmap->registries.end())
+            if (const auto row = rm->second.rows.find(field); row != rm->second.rows.end() && registry::map::is_kiln_valued(row->second.conv)) continue;
         // A game value outside Kiln's range can only be inherited (the stage refuses a given one): the base's bytes stay, as for
         // an unproven field (lab: an item like the workbench, whose levels.max 0 is no item level 1..105, never registered)
         if (value.numeric() && ((f->min && value.as_double() < *f->min) || (f->max && value.as_double() > *f->max))) continue;
