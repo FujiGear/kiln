@@ -36,6 +36,11 @@ struct ServiceEnv {
     std::function<std::optional<TypeDesc>(const std::string& type)> describe;
     // The resources of a type, in the archive's order (parts other than 0 left out).
     std::function<bool(uint32_t type_hash, std::vector<KilnAssetKey>* out)> list;
+    // INT3: a cheap count of a type's resources (no copy) and the generation of what a listing names (the registry's): a view's
+    // listing is taken again only when either moves. Unset: listed at every call, compared with the last listing (the world
+    // index made ~110k reads over 12,269 templates, each listing every key)
+    std::function<size_t(uint32_t type_hash)> count;
+    std::function<uint64_t()> generation;
     // review of J1d (G3b): the highest part number + 1 of a type's resources (1: each resource is one part; a world scene's chunks
     // are parts), for the build's catalog file (views_check.py); unset: not named there
     std::function<uint32_t(uint32_t type_hash)> parts;
@@ -87,6 +92,7 @@ class Service {
     // listing replaces it in entries_, never in place).
     struct Entries {
         std::vector<KilnAssetKey> keys;  // the type's resources they were made from
+        uint64_t generation = 0;         // ServiceEnv::generation when they were listed (INT3)
         std::vector<std::string> ids, names;
         std::vector<std::string> guids;  // each entry's resource GUID (the game's text): a "guid:" selector (review of J1d)
         std::map<std::string, size_t> by_id, by_guid;

@@ -112,13 +112,21 @@ bool same_keys(const std::vector<KilnAssetKey>& a, const std::vector<KilnAssetKe
 }  // namespace
 
 Service::Listing Service::entries(const View& v, std::string* why) {
+    // INT3: the listing of this generation, while the type's count is the same, without listing every key again
+    const uint64_t gen = env_.generation ? env_.generation() : 0;
+    if (env_.generation && env_.count) {
+        const size_t n = env_.count(v.type_hash);
+        std::lock_guard lock(mu_);
+        const auto it = entries_.find(v.name);
+        if (it != entries_.end() && it->second->generation == gen && it->second->keys.size() == n) return it->second;
+    }
     std::vector<KilnAssetKey> keys;
     if (!env_.list || !env_.list(v.type_hash, &keys)) return *why = v.name + ": its entries cannot be listed on this game build", nullptr;
     std::shared_ptr<std::mutex> one;
     {
         std::lock_guard lock(mu_);
         const auto it = entries_.find(v.name);
-        if (it != entries_.end() && same_keys(it->second->keys, keys)) return it->second;
+        if (it != entries_.end() && it->second->generation == gen && same_keys(it->second->keys, keys)) return it->second;
         auto& m = listing_[v.name];
         if (!m) m = std::make_shared<std::mutex>();
         one = m;
@@ -129,10 +137,11 @@ Service::Listing Service::entries(const View& v, std::string* why) {
     {
         std::lock_guard lock(mu_);
         const auto it = entries_.find(v.name);
-        if (it != entries_.end() && same_keys(it->second->keys, keys)) return it->second;
+        if (it != entries_.end() && it->second->generation == gen && same_keys(it->second->keys, keys)) return it->second;
     }
     auto es = std::make_shared<Entries>();
     es->keys = std::move(keys);
+    es->generation = gen;
     // review of J1d (G3b): a resource in several parts (a world scene's chunks) is one entry per part (views.h part_ids). Its name
     // is read from the key that names it (part 0, or its first part when the listing has no part 0 of it) and given to that
     // entry alone: a name selects the resource's part 0, and a reference by GUID names that entry.

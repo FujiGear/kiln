@@ -551,6 +551,26 @@ int main() {
         CHECK(h.list_calls[kItem] <= 1 && h.list_calls[kQuest] <= 1);
     }
 
+    // ---- INT3: a view's keys are listed once per generation while its type's count stays (each read listed and compared every
+    // key: the world index read ~110k times over 12,269 templates); a new generation or another count lists them again
+    {
+        Game h;
+        quests(h);
+        uint64_t gen = 1;
+        auto e = env(h);
+        e.generation = [&gen] { return gen; };
+        e.count = [&h](uint32_t type) { return h.res[type].size(); };
+        views::Service t(std::move(e));
+        CHECK(t.read("quest", "game:quest_main", "xpReward", &out) == KILN_OK);
+        h.list_calls.clear();
+        for (int i = 0; i < 50; ++i) t.read("quest", "game:quest_main", "xpReward", &out);
+        CHECK(h.list_calls[kQuest] == 0);
+        gen = 2;
+        CHECK(t.read("quest", "game:quest_main", "xpReward", &out) == KILN_OK && h.list_calls[kQuest] == 1);
+        h.res[kQuest].pop_back();  // a resource of the type goes within the generation: its count moves
+        CHECK(t.select("quest", "*", &out) == KILN_OK && json::parse(out).size() == 2 && h.list_calls[kQuest] == 2);
+    }
+
     // ---- an entry's listing stays whole while a call uses it, whatever another listing finds meanwhile (a resource of its type
     // gone between two listings: no read past the end, the call ends with what it started on)
     {

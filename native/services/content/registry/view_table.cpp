@@ -77,6 +77,14 @@ ServiceEnv make_env() {
     };
     e.describe = &describe_type;
     e.list = &list_keys;
+    // INT3: a listing per registry generation while the type's count stays (resource_list without a buffer copies nothing)
+    e.count = [](uint32_t type) -> size_t {
+        const KilnAssetsApi* a = assets();
+        size_t n = 0;
+        if (a) a->resource_list(type, nullptr, 0, &n);
+        return n;
+    };
+    e.generation = [] { return stage::runner().generation(); };
     e.parts = [](uint32_t type) {
         std::vector<KilnAssetKey> keys;
         uint32_t n = 0;
