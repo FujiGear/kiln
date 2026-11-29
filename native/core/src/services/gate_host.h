@@ -141,4 +141,11 @@ KilnResult note_raw(KilnOwner owner, const RawNote& note);
 // ("restored", "unpatched") at the raw world's next turn. Any thread, a queue push only.
 KilnResult raw_closed(KilnHandle patch, std::string_view outcome);
 
+// ---- loaders (G5b, owner decision D13: other loaders are read after the fact and labelled best effort) ----
+// A loader installed beside Kiln, not hosted by it (foreign_scan.cpp: shroudlink's client addon), seen in this process:
+// report_json "loaders" lists it with "how": "outside", "bestEffort": true and `detail` (one row per loader; a later
+// note replaces its detail). The hosted loaders' rows come from bind_foreign's sub-owners. Any thread, also before kiln.gate
+// starts (boot's foreign scan runs at the game's entry point).
+void note_loader(std::string_view loader, std::string_view detail);
+
 }  // namespace kiln::gate

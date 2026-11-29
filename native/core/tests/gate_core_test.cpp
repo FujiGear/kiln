@@ -1311,9 +1311,35 @@ void test_review_saved_hold_base() {
     check(base2 == 40, "a saved hold that clamps: its base is the value beneath it (the game's 40, was 100)");
 }
 
+// G5b: report_json "loaders": the hosted loaders' packages from bind_foreign (by loader, live sub-owners only, own code best
+// effort for native-code loaders), and a loader installed beside Kiln (note_loader) as an outside, best-effort row
+void test_g5b_loaders() {
+    Fixture f;
+    const KilnOwner emf = f.core.make("plugin:kiln-emf"), set = f.core.make("plugin:kiln-set");
+    KilnOwner a = 0, b = 0, c = 0, again = 0;
+    auto bind = [&](KilnOwner host, const char* l, const char* p, KilnOwner* out) {
+        return f.g->bind_foreign(host, KilnStr{l, std::strlen(l)}, KilnStr{p, std::strlen(p)}, out);
+    };
+    check(bind(emf, "emf", "big_stacks", &a) == KILN_OK && bind(emf, "emf", "Herald", &b) == KILN_OK && bind(set, "set", "MyHeal", &c) == KILN_OK &&
+              bind(emf, "emf", "BIG_STACKS", &again) == KILN_OK && again == a,
+          "bind_foreign: sub-owners per package, one per name in any case");
+    kiln::gate::Gate::note_loader("shroudlink", "shroudlink_client.dll: installed beside Kiln");
+    std::string r = report(*f.g);
+    check(has(r, R"("loaders":[{"loader":"emf","how":"hosted","ownCode":"bestEffort","packages":["emf:big_stacks","emf:herald"]})"),
+          "loaders: EMF hosted, its packages, their own native code best effort: " + r.substr(r.find("\"loaders\""), 300));
+    check(has(r, R"({"loader":"set","how":"hosted","ownCode":"host","packages":["set:myheal"]})"), "loaders: SET's scripts go through Kiln's host");
+    check(has(r, R"({"loader":"shroudlink","how":"outside","bestEffort":true,"detail":"shroudlink_client.dll: installed beside Kiln"})"),
+          "loaders: a loader installed beside Kiln, best effort");
+    f.core.revoke(emf);
+    f.turn();
+    r = report(*f.g);
+    check(!has(r, "emf:big_stacks\"]") && !has(r, R"("loader":"emf")") && has(r, R"("loader":"set")"), "a revoked host's packages leave the list");
+}
+
 }  // namespace
 
 int main() {
+    test_g5b_loaders();
     test_review_hold_value_beneath();
     test_review_release_fifo();
     test_review_same_turn_revert();
