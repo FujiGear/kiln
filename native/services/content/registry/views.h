@@ -54,6 +54,9 @@ struct TypeDesc {
     // Variant (dev.32 J1d): the kinds of value it can hold, every struct type of the build whose base chain reaches the variant's
     // base (qualified name, hash): Kiln's part. Their members are described when a kind's fields are first needed (describe()).
     std::vector<std::pair<std::string, uint32_t>> kinds;
+    // A leaf that is a struct of one scalar (gd::leaf_of: SphereColliderShape {radius} is its radius): that member's name, so a
+    // registry row that names the member ("shape.radius") covers the leaf ("shape"; dev.32 J1d). Kiln's part.
+    std::string leaf_member;
 };
 
 // ---- the alias table: regmap/views.json ----
@@ -132,6 +135,7 @@ struct ViewField {
                              // one, else the one whose own member it is (never a formula that only reads it)
     bool exact = false;      // ... the same number or true/false (false: a formula, an enum's own names, another conversion)
     bool entry = false;      // ... and that registry's entries are this view's (Cover::entry): an edit through the view edits it
+    std::string leaf_member; // TypeDesc::leaf_member of a leaf (Kiln's part)
     // dev.32 J1d
     std::vector<Kind> kinds;  // Variant, or a List of Variant: its kinds, in the type graph's order (named by name_kinds)
     std::map<std::string, std::string> kinds_refused;  // a kind name two of its types derive, a pinned kind whose type is gone: why

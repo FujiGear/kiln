@@ -198,6 +198,7 @@ struct Walk {
             return;
         }
         f.kind = leaf_kind(t.kind);
+        f.leaf_member = t.leaf_member;
         if (t.kind == TypeKind::Variant && !t.kinds.empty()) {
             f.kind = FieldKind::Variant;
             for (const auto& [type, hash] : t.kinds) f.kinds.push_back(Kind{"", type, hash});
@@ -245,6 +246,9 @@ bool cover_match(const ViewField& f, const std::string& row, std::string* at, bo
         element = rb.back();
         rb.pop_back(), rt.pop_back();
     }
+    // a leaf that is a struct of one scalar is named by its member in a row ("shape.radius" for the leaf "shape")
+    if (!f.leaf_member.empty() && element.empty() && wt.size() == rt.size() && !wt.empty() && rt.back() == wt.back() + "." + f.leaf_member)
+        rt.back() = wt.back();
     if (wb.size() != rb.size() || wt != rt) return false;
     *whole = element.empty();
     for (size_t j = 0; j < wb.size(); ++j) {

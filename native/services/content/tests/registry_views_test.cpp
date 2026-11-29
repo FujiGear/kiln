@@ -107,7 +107,11 @@ TypeDesc kind_type(const std::string& type) {
         return root(type, {{"colliders", list(st("keen::ecs::ColliderMode", {{"dataArray", list(variant({{"keen::ecs::BoxColliderData", 0x202},
                                                                                                        {"keen::ecs::SphereColliderData", 0x201}}))}}), 2)}},
                     0x103);
-    if (type == "keen::ecs::SphereColliderData") return root(type, {{"shape", st("keen::ecs::SphereColliderShape", {{"radius", leaf(TypeKind::Float)}})}}, 0x201);
+    if (type == "keen::ecs::SphereColliderData") {  // SphereColliderShape {radius}: a struct of one scalar, the walker's leaf
+        auto shape = std::make_shared<TypeDesc>(*leaf(TypeKind::Float, "keen::ecs::SphereColliderShape"));
+        shape->leaf_member = "radius";
+        return root(type, {{"shape", shape}, {"continuous", leaf(TypeKind::Bool)}}, 0x201);
+    }
     if (type == "keen::ecs::Health" || type == "keen::other::Health") return root(type, {{"maxHealth", leaf(TypeKind::Int)}}, 0x104);
     return root(type, {}, 0x100);
 }
@@ -579,16 +583,16 @@ int main() {
         CHECK(da.kind == FieldKind::List && da.element == FieldKind::Variant && da.kind_named("sphereColliderData") && da.kind_named("boxColliderData"));
         CHECK(da.game == "components[keen::ecs::ColliderResourceComponent].colliders[].dataArray");
         const views::KindView sphere = views::derive_kind(v, da, kind(da, "sphereColliderData"), kind_type("keen::ecs::SphereColliderData"), none, &rm);
-        const views::ViewField& radius = kat(sphere, "components[colliderResourceComponent].colliders[].dataArray[sphereColliderData].shape.radius");
+        const views::ViewField& radius = kat(sphere, "components[colliderResourceComponent].colliders[].dataArray[sphereColliderData].shape");
         CHECK(radius.kind == FieldKind::Float && radius.covered_by.empty() && radius.covers.size() == 1);
-        const views::Cover* rc = cover_at(radius, "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape.radius");
+        const views::Cover* rc = cover_at(radius, "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape");
         CHECK(rc && rc->by == "impacts.radius" && rc->exact && rc->entry);
         // which of them an edit through the view can take: exact rows over the registry's own entries whose fields take edits
         Schema schema = generated_schema();
         std::vector<views::ViewField> lf = life.fields, rf = sphere.fields, df = level.fields;
         views::mark_writable(&lf, schema), views::mark_writable(&rf, schema), views::mark_writable(&df, schema);
         CHECK(!lf[0].read_only);
-        CHECK(rf.back().read_only && rf.back().covers.size() == 1 && rf.back().covers[0].writable);
+        CHECK(rf[0].path == radius.path && rf[0].read_only && rf[0].covers.size() == 1 && rf[0].covers[0].writable);
         CHECK(df[0].read_only && df[0].covers.size() == 2 && df[0].covers[0].writable);
         CHECK(views::kind_fields_json(sphere).dump().find("\"writable\"") == std::string::npos);  // not marked: no schema given
 
@@ -597,14 +601,14 @@ int main() {
         std::string why;
         auto gp = views::concrete_game_path("template", lt, "components[lifeTime#1].lifeTime", &checks, &why);
         CHECK(gp && *gp == "components[keen::ecs::LifeTime#1].lifeTime" && checks.empty());
-        gp = views::concrete_game_path("template", radius, "components[colliderResourceComponent].colliders[1].dataArray[sphereColliderData#2].shape.radius", &checks, &why);
-        CHECK(gp && *gp == "components[keen::ecs::ColliderResourceComponent#0].colliders[1].dataArray[keen::ecs::SphereColliderData#2].shape.radius");
+        gp = views::concrete_game_path("template", radius, "components[colliderResourceComponent].colliders[1].dataArray[sphereColliderData#2].shape", &checks, &why);
+        CHECK(gp && *gp == "components[keen::ecs::ColliderResourceComponent#0].colliders[1].dataArray[keen::ecs::SphereColliderData#2].shape");
         CHECK(!views::concrete_game_path("template", lt, "components[lifeTime#x].lifeTime", &checks, &why) && why.find("#k") != std::string::npos);
-        CHECK(!views::concrete_game_path("template", radius, "components[colliderResourceComponent].colliders[a].dataArray[sphereColliderData].shape.radius", &checks, &why));
+        CHECK(!views::concrete_game_path("template", radius, "components[colliderResourceComponent].colliders[a].dataArray[sphereColliderData].shape", &checks, &why));
         CHECK(views::kind_generic("components[lifeTime#1].dataStorage[2]") == "components[lifeTime].dataStorage[]");
         std::string var, k, rest;
-        CHECK(views::last_kind("components[colliderResourceComponent].colliders[].dataArray[sphereColliderData].shape.radius", &var, &k, &rest) &&
-              var == "components[colliderResourceComponent].colliders[].dataArray" && k == "sphereColliderData" && rest == "shape.radius");
+        CHECK(views::last_kind("components[colliderResourceComponent].colliders[].dataArray[sphereColliderData].shape", &var, &k, &rest) &&
+              var == "components[colliderResourceComponent].colliders[].dataArray" && k == "sphereColliderData" && rest == "shape");
         CHECK(views::last_kind("components[lifeTime]", &var, &k, &rest) && var == "components" && k == "lifeTime" && rest.empty());
         CHECK(!views::last_kind("rewardItems[].count", &var, &k, &rest));
 
@@ -618,10 +622,10 @@ int main() {
         const views::RefFn refs = [](const std::string&, const std::string&) { return std::nullopt; };
         auto val = views::kiln_value(v, comps, views::json::parse(R"([{"$type": "keen::ecs::LifeTime", "lifeTime": 5.0},
             {"$type": "keen::ecs::Level", "dataStorage": [3, 9]}, null,
-            {"$type": "keen::ecs::ColliderResourceComponent", "colliders": [{"dataArray": [{"$type": "keen::ecs::SphereColliderData", "shape": {"radius": 2.5}}]},
+            {"$type": "keen::ecs::ColliderResourceComponent", "colliders": [{"dataArray": [{"$type": "keen::ecs::SphereColliderData", "shape": 2.5}]},
                                                                             {"dataArray": []}]}])"), refs, &why, kinds);
         CHECK(val && *val == views::json::parse(R"([{"$kind": "lifeTime", "lifeTime": 5.0}, {"$kind": "level", "dataStorage": [3, 9]}, null,
-            {"$kind": "colliderResourceComponent", "colliders": [{"dataArray": [{"$kind": "sphereColliderData", "shape.radius": 2.5}]}, {"dataArray": []}]}])"));
+            {"$kind": "colliderResourceComponent", "colliders": [{"dataArray": [{"$kind": "sphereColliderData", "shape": 2.5}]}, {"dataArray": []}]}])"));
         CHECK(!views::kiln_value(v, comps, views::json::parse(R"([{"$type": "keen::ecs::Unknown"}])"), refs, &why, kinds) &&
               why.find("kind of value Kiln has no name for") != std::string::npos && no_game_words(why));
         CHECK(!views::kiln_value(v, comps, views::json::parse(R"([{"$type": "keen::ecs::LifeTime"}])"), refs, &why, {}) && !why.empty());  // no catalogs
@@ -638,14 +642,14 @@ int main() {
         const views::KindView sk = views::derive_kind(sv, one, kind(one, "sphereColliderData"), kind_type("keen::ecs::SphereColliderData"), none, nullptr);
         CHECK(sk.game_prefix == "a.shape[=keen::ecs::SphereColliderData]");
         checks.clear();
-        gp = views::concrete_game_path("shape", kat(sk, "a.shape[sphereColliderData].shape.radius"), "a.shape[sphereColliderData].shape.radius", &checks, &why);
-        CHECK(gp && *gp == "a.shape.shape.radius" && checks.size() == 1 && checks[0].path == "a.shape" && checks[0].type == "keen::ecs::SphereColliderData");
-        CHECK(!views::concrete_game_path("shape", kat(sk, "a.shape[sphereColliderData].shape.radius"), "a.shape[sphereColliderData#1].shape.radius", &checks, &why));
-        val = views::kiln_value(sv, one, views::json::parse(R"({"$type": "keen::ecs::SphereColliderData", "shape": {"radius": 0.5}})"), refs, &why,
+        gp = views::concrete_game_path("shape", kat(sk, "a.shape[sphereColliderData].shape"), "a.shape[sphereColliderData].shape", &checks, &why);
+        CHECK(gp && *gp == "a.shape.shape" && checks.size() == 1 && checks[0].path == "a.shape" && checks[0].type == "keen::ecs::SphereColliderData");
+        CHECK(!views::concrete_game_path("shape", kat(sk, "a.shape[sphereColliderData].shape"), "a.shape[sphereColliderData#1].shape.radius", &checks, &why));
+        val = views::kiln_value(sv, one, views::json::parse(R"({"$type": "keen::ecs::SphereColliderData", "shape": 0.5})"), refs, &why,
                                 [&](const views::ViewField& f, const views::Kind& kd, std::string*) -> const views::KindView* {
                                     return f.path == "a.shape" && kd.name == "sphereColliderData" ? &sk : nullptr;
                                 });
-        CHECK(val && *val == views::json::parse(R"({"$kind": "sphereColliderData", "shape.radius": 0.5})"));
+        CHECK(val && *val == views::json::parse(R"({"$kind": "sphereColliderData", "shape": 0.5})"));
 
         // the alias table: a pinned kind keeps its name (the other type of that name its namespaced form, nothing refused), a pinned
         // kind whose type the build lacks is held and refused, a renamed member inside a kind follows its pin

@@ -72,6 +72,7 @@ std::shared_ptr<const TypeDesc> desc(const gd::TType* decl, int depth, bool whol
     d->hash = t->hash;
     kc::Field f;
     if (t->kind != gd::K_BLOBVAR && !(whole && t->kind == gd::K_STRUCT) && gd::leaf_of(decl, &f)) {
+        if (t->kind == gd::K_STRUCT && t->fields.size() == 1) d->leaf_member = t->fields[0].name;  // a struct of one scalar
         switch (f.vt) {
             case KILN_CV_BOOL: d->kind = TypeKind::Bool; break;
             case KILN_CV_FLOAT: d->kind = TypeKind::Float; break;

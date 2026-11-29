@@ -240,11 +240,11 @@ constexpr uint32_t kTemplate = 0x39768775;
 // member that holds one kind of value.
 void templates(Game& g) {
     g.res[kTemplate] = {
-        {key(30, kTemplate), json::parse(R"({"name": "Projectile_Fireball", "shape": {"$type": "keen::ecs::SphereColliderData", "shape": {"radius": 0.25}},
+        {key(30, kTemplate), json::parse(R"({"name": "Projectile_Fireball", "shape": {"$type": "keen::ecs::SphereColliderData", "shape": 0.25},
              "components": [{"$type": "keen::ecs::LifeTime", "lifeTime": 5.0}, {"$type": "keen::ecs::Level", "dataStorage": [7, 9]},
                             {"$type": "keen::ecs::LifeTime", "lifeTime": 1.5},
                             {"$type": "keen::ecs::ColliderResourceComponent", "colliders": [
-                                {"dataArray": [{"$type": "keen::ecs::SphereColliderData", "shape": {"radius": 0.4}}]}, {"dataArray": []}]}]})")},
+                                {"dataArray": [{"$type": "keen::ecs::SphereColliderData", "shape": 0.4}]}, {"dataArray": []}]}]})")},
         {key(31, kTemplate), json::parse(R"({"name": "Stone", "shape": null, "components": [{"$type": "keen::ecs::Level", "dataStorage": [1, 1]}]})")}};
 }
 views::ServiceEnv template_env(Game& g, int* describes = nullptr) {
@@ -266,7 +266,11 @@ views::ServiceEnv template_env(Game& g, int* describes = nullptr) {
         if (type == "keen::ecs::Level") return root(type, 0x102, {{"dataStorage", list(leaf(TypeKind::Int))}});
         if (type == "keen::ecs::ColliderResourceComponent")
             return root(type, 0x103, {{"colliders", list(st({{"dataArray", list(variant({{"keen::ecs::SphereColliderData", 0x201}}))}}))}});
-        if (type == "keen::ecs::SphereColliderData") return root(type, 0x201, {{"shape", st({{"radius", leaf(TypeKind::Float)}})}});
+        if (type == "keen::ecs::SphereColliderData") {  // SphereColliderShape {radius}: a struct of one scalar, the walker's leaf
+            auto shape = std::make_shared<TypeDesc>(*leaf(TypeKind::Float));
+            shape->leaf_member = "radius";
+            return root(type, 0x201, {{"shape", shape}});
+        }
         if (type == "keen::ecs::Health" || type == "keen::other::Health") return root(type, 0x104, {{"maxHealth", leaf(TypeKind::Int)}});
         return described(type);
     };
@@ -398,7 +402,7 @@ int main() {
                   f["covers"][0]["at"] == "components[level].dataStorage[0]" && f["covers"][0]["by"] == "creatures.level" && f["covers"][0]["writable"] == true);
         }
         CHECK(s.kind_fields("template", "components[colliderResourceComponent].colliders[].dataArray[sphereColliderData]", &out) == KILN_OK);
-        CHECK(json::parse(out)["fields"][0]["covers"][0]["at"] == "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape.radius");
+        CHECK(json::parse(out)["fields"][0]["covers"][0]["at"] == "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape");
         CHECK(s.kind_fields("template", "components", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("[<kind>]") != std::string::npos);
         CHECK(s.kind_fields("template", "components[lifeTime].lifeTime", &out) == KILN_ERR_INVALID_ARGUMENT);
         CHECK(s.kind_fields("template", "components[nope]", &out) == KILN_ERR_NOT_FOUND && out.find("has no kind nope") != std::string::npos);
@@ -414,26 +418,26 @@ int main() {
         CHECK(s.read("template", fb, "components[level].dataStorage", &out) == KILN_OK && out == "[7,9]");
         CHECK(s.read("template", fb, "components[lifeTime]", &out) == KILN_OK && json::parse(out) == json::parse(R"({"$kind": "lifeTime", "lifeTime": 5.0})"));
         CHECK(s.read("template", fb, "components[1]", &out) == KILN_OK && json::parse(out) == json::parse(R"({"$kind": "level", "dataStorage": [7, 9]})"));
-        CHECK(s.read("template", fb, "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape.radius", &out) == KILN_OK &&
+        CHECK(s.read("template", fb, "components[colliderResourceComponent].colliders[0].dataArray[sphereColliderData].shape", &out) == KILN_OK &&
               out == "0.4");
-        CHECK(s.read("template", fb, "shape[sphereColliderData].shape.radius", &out) == KILN_OK && out == "0.25");
+        CHECK(s.read("template", fb, "shape[sphereColliderData].shape", &out) == KILN_OK && out == "0.25");
         CHECK(s.read("template", fb, "components", &out) == KILN_OK);
         {
             const json a = json::parse(out);
             CHECK(a.size() == 4 && a[0]["$kind"] == "lifeTime" && a[3]["$kind"] == "colliderResourceComponent" &&
-                  a[3]["colliders"][0]["dataArray"][0] == json::parse(R"({"$kind": "sphereColliderData", "shape.radius": 0.4})"));
+                  a[3]["colliders"][0]["dataArray"][0] == json::parse(R"({"$kind": "sphereColliderData", "shape": 0.4})"));
             CHECK(out.find("keen::") == std::string::npos && out.find("$type") == std::string::npos);
         }
         // refusals, per entry, in Kiln words
         CHECK(s.read("template", "game:stone", "components[lifeTime].lifeTime", &out) == KILN_ERR_UNAVAILABLE &&
               out.find("template[game:stone].components[lifeTime].lifeTime: this entry has no value of it") != std::string::npos);
         CHECK(s.read("template", "game:stone", "components[level].dataStorage[0]", &out) == KILN_OK && out == "1");  // the other entry unaffected
-        CHECK(s.read("template", "game:stone", "shape[sphereColliderData].shape.radius", &out) == KILN_ERR_UNAVAILABLE);  // holds no shape
+        CHECK(s.read("template", "game:stone", "shape[sphereColliderData].shape", &out) == KILN_ERR_UNAVAILABLE);  // holds no shape
         CHECK(s.read("template", fb, "components[lifeTime#2].lifeTime", &out) == KILN_ERR_UNAVAILABLE);  // two, not three
         CHECK(s.read("template", fb, "components[lifeTime#x].lifeTime", &out) == KILN_ERR_INVALID_ARGUMENT);
         CHECK(s.read("template", fb, "components[lifeTime].nope", &out) == KILN_ERR_NOT_FOUND && out.find("has no field components[lifeTime].nope") != std::string::npos);
         CHECK(s.read("template", fb, "components[health].maxHealth", &out) == KILN_ERR_NOT_FOUND && out.find("more than one kind of value") != std::string::npos);
-        CHECK(s.read("template", fb, "shape[sphereColliderData#1].shape.radius", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(s.read("template", fb, "shape[sphereColliderData#1].shape", &out) == KILN_ERR_INVALID_ARGUMENT);
         CHECK(has(g.log, "template.components[lifeTime].lifeTime refused"));
         // the entry whole: the component list with its kinds
         CHECK(s.entry("template", fb, &out) == KILN_OK);
