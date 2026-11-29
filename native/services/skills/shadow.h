@@ -34,8 +34,20 @@ bool is_shadow(uint32_t node);
 // make the game reset a valid native tree. Kiln.Skills checks the shadow nodes' budget itself (GameShadow.CheckBudget).
 void native_costs_only(bool on);
 
-// Skill unlock cost (PlayerRules.SkillCost; cost_ledger.h): the price reader of game nodes (skills.cpp sets it once).
-void set_native_cost(bool (*fn)(uint32_t id, void* tree, uint16_t* out));
+// Skill unlock cost (PlayerRules.SkillCost; cost_ledger.h): what the cost hooks read of a game node (SkillNodeById: the
+// price F::cost, F::max_level, F::level_index); skills.cpp sets the reader once.
+struct NativeNode {
+    uint16_t cost = 0;
+    uint8_t max = 0;          // 0: a node without levels
+    uint8_t level_index = 0;  // its byte in PlayerSkillsUi's levels (a node with levels)
+};
+void set_native_cost(bool (*fn)(uint32_t id, void* tree, NativeNode* out));
+// The game's join check of the list at `unlocked` (an UnlockedSkillNodes) should wait a step: Kiln.Rules keeps skill cost
+// records (cost_wait) and has not given this player's yet (cost_paid_set), for up to 10 s. The login guard then answers
+// the game's own "not ready yet" (as while the player's knowledge loads), and the game asks again next step.
+bool login_waits(const void* unlocked);
+KilnResult t_cost_wait(int32_t on);
+KilnResult t_cost_forget(uint32_t world, KilnEntity e);
 KilnResult t_cost_set(uint32_t world, KilnEntity e, float factor);
 KilnResult t_cost_paid(uint32_t world, KilnEntity e, KilnSkillsPaid* out, uint32_t cap, uint32_t* n);
 KilnResult t_cost_paid_set(uint32_t world, KilnEntity e, const KilnSkillsPaid* in, uint32_t n);

@@ -761,7 +761,29 @@ void log_failed_check(const uint8_t* out, uint8_t* iter) {
        : !levels ? "a level above a node's maxLevel" : "it costs more than the character's skill points");
 }
 
+// SEH part: the list the game's join check judges (its first byte, `initialized`, is still 0 when the check runs).
+const uint8_t* login_list(uint8_t* iter) {
+    __try {
+        return *reinterpret_cast<uint8_t**>(iter + L.login_unlocked);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+
 void* hk_login(void* out, uint8_t* iter) {
+    // PlayerRules.SkillCost (review 31.33): a player's join check waits until Kiln.Rules has given their paid record, or
+    // levels taken under a factor would count at the game's price and the game would reset the whole tree. The answer is
+    // the game's own "not ready yet" (S 0xe01e8: out[0] = 1, the value at +4 and the verdict at +8 = 0, as while the
+    // player's knowledge loads): its caller (player_skilltree S 0xd4886 / C 0x2e88e6) skips that player for this step,
+    // keeps `initialized` 0 and calls the check again next step. Nothing else runs: the guard's strip comes with the
+    // check that judges.
+    if (iter && out && shadow::login_waits(login_list(iter))) {
+        auto* o = static_cast<uint8_t*>(out);
+        o[0] = 1;
+        std::memset(o + 4, 0, 4);
+        o[8] = 0;
+        return out;
+    }
     if (g_guard_on.load(std::memory_order_relaxed) && iter) {
         uint32_t ids[16] = {};
         uint8_t levels[16] = {};
@@ -1333,20 +1355,24 @@ KilnResult KILN_CALL t_cost_paid_set(uint32_t w, KilnEntity e, const KilnSkillsP
 KilnResult KILN_CALL t_cost_discount(uint32_t w, KilnEntity e, int32_t* o) { return shadow::t_cost_discount(w, e, o); }
 KilnResult KILN_CALL t_cost_client(float f, int32_t d) { return shadow::t_cost_client(f, d); }
 uint64_t KILN_CALL t_cost_seq() { return shadow::t_cost_seq(); }
+KilnResult KILN_CALL t_cost_wait(int32_t on) { return shadow::t_cost_wait(on); }
+KilnResult KILN_CALL t_cost_forget(uint32_t w, KilnEntity e) { return shadow::t_cost_forget(w, e); }
 
-// A node of the game's tree: its price (SkillNodeById + F::cost, the u16 the unlock handler compares; S 0xbbcd9).
-bool native_cost(uint32_t id, void* tree, uint16_t* out) {
+// A node of the game's tree: its price (SkillNodeById + F::cost, the u16 the unlock handler compares; S 0xbbcd9), its
+// max level and its levelIndex (the byte PointsSpent reads, S 0x922367).
+bool native_cost(uint32_t id, void* tree, shadow::NativeNode* out) {
     if (!G.node_by_id || !tree) return false;
     bool fault = false;
     const uint8_t* n = g_node(id, tree, &fault);
-    return n && !fault && g_read(n + F::cost, out, 2);
+    return n && !fault && g_read(n + F::cost, &out->cost, 2) && g_read(n + F::max_level, &out->max, 1) &&
+           g_read(n + F::level_index, &out->level_index, 1);
 }
 
 const KilnSkillsApi kTable = {
     {sizeof(KilnSkillsApi), KILN_SKILLS_VERSION}, &t_status, &t_define, &t_undefine_owner, &t_definitions, &t_tree,
     &t_simulate, &t_strips, &t_resource, &t_shadow_on, &t_shadow_nodes, &t_shadow_get, &t_shadow_set, &t_shadow_changes,
     &t_spent, &t_is_unlocked, &t_game_request, &t_shadow_scope, &t_shadow_level, &t_shadow_reset, &t_shadow_linked,
-    &t_cost_set, &t_cost_paid, &t_cost_paid_set, &t_cost_discount, &t_cost_client, &t_cost_seq,
+    &t_cost_set, &t_cost_paid, &t_cost_paid_set, &t_cost_discount, &t_cost_client, &t_cost_seq, &t_cost_wait, &t_cost_forget,
 };
 
 // ------------------------------------------------------------------------------------------------ ticks ---------
