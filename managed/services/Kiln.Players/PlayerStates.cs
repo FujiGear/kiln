@@ -45,10 +45,10 @@ public readonly struct PlayerItem : IEquatable<PlayerItem>
     /// <summary>The game's name for it (what <c>GameItems</c> constants hold); "" when none or unreadable here.</summary>
     public string Name => Info?.Name ?? "";
     /// <summary>The name players see for the item, as Kiln.Items' <c>ItemInfo.DisplayName</c> gives it (the game's text, Kiln's
-    /// shipped name, the mod's name), else one made from <see cref="Name"/> or the id ("Item 2b0cf1d5"); "" for no item.
-    /// Never null. Since 0.2.0-dev.31.35.</summary>
+    /// shipped name, the mod's name), else one made from <see cref="Name"/> or the id ("Item 2b0cf1d5"); "Nothing" for no
+    /// item. Never null or empty. Since 0.2.0-dev.31.35.</summary>
     /// <remarks>Any thread; never waits.</remarks>
-    public string DisplayName => Id == 0 ? "" : DisplayNames.Item(Id, Name).Name;
+    public string DisplayName => Id == 0 ? DisplayNames.NoItem : DisplayNames.Item(Id, Name).Name;
     /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for no item). Since
     /// 0.2.0-dev.31.35.</summary>
     public DisplayNameSource DisplayNameSource => Id == 0 ? DisplayNameSource.Derived : DisplayNames.Item(Id, Name).Source;

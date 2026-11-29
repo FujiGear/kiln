@@ -44,6 +44,12 @@ public static class DisplayNames
     /// <summary>The name shown when there is nothing at all to make one from (no debug name, no id).</summary>
     internal const string Unnamed = "Unnamed";
 
+    /// <summary>The name of an inventory slot without an item (InventorySlot.DisplayName: never empty, owner 11-29).</summary>
+    internal const string EmptySlot = "Empty";
+
+    /// <summary>The name of a stack or a player item that is no item (StationStack, PlayerItem).</summary>
+    internal const string NoItem = "Nothing";
+
     /// <summary>
     /// A readable name made from a game debug name: <c>"Material_T2_Ore_Copper"</c> is <c>"Copper Ore (T2)"</c>,
     /// <c>"Consumable_Potion_Mana_T5"</c> is <c>"Mana Potion (T5)"</c>, <c>"Enemy_Vukah_Melee"</c> is <c>"Vukah Melee"</c>,

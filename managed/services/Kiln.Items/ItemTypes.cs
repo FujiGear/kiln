@@ -322,10 +322,10 @@ public sealed record InventorySlot(
     /// <summary>True when the slot holds no item or a count of 0.</summary>
     public bool IsEmpty => Item.IsNone || Count == 0;
 
-    /// <summary>The name players see for the slot's item, as <see cref="ItemInfo.DisplayName"/> gives it (never null; "" for a
-    /// slot without an item). Since 0.2.0-dev.31.35.</summary>
+    /// <summary>The name players see for the slot's item, as <see cref="ItemInfo.DisplayName"/> gives it; "Empty" for a slot
+    /// without an item. Never null or empty. Since 0.2.0-dev.31.35.</summary>
     /// <remarks>Any thread; never waits.</remarks>
-    public string DisplayName => Item.IsNone ? "" : ItemNames.Of(Item).Name;
+    public string DisplayName => Item.IsNone ? DisplayNames.EmptySlot : ItemNames.Of(Item).Name;
 
     /// <summary>Where <see cref="DisplayName"/> comes from (<see cref="DisplayNameSource.Derived"/> for an empty slot too).
     /// Since 0.2.0-dev.31.35.</summary>

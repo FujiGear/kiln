@@ -74,7 +74,8 @@ Its unit tests run every name of Kiln's shipped item list; a run over a client c
 boss, place and template names and Kiln's creature catalog (9,994 names) gave no empty one.
 
 A GUID comes back as it is, and null or blank gives "". Every `DisplayName` falls back to an id ("Item 2b0cf1d5",
-"Entity 0000002a") when there is not even a debug name, so it is never empty for a thing that exists.
+"Entity 0000002a") when there is not even a debug name, so it is never empty; an empty slot is "Empty" and no item
+"Nothing".
 
 ## The types
 
@@ -98,7 +99,7 @@ other `DisplayName`:
 | Type | Sources, in order |
 |---|---|
 | `ItemInfo` | the game's text of the item's name tag, Kiln's catalog, the mod's name, derived from `Name` (`Label` is the same) |
-| `InventorySlot`, `StationStack`, `PlayerItem` | as `ItemInfo.DisplayName` ("" for no item) |
+| `InventorySlot`, `StationStack`, `PlayerItem` | as `ItemInfo.DisplayName` ("Empty" for an empty slot, "Nothing" for no item: never empty) |
 | `CreatureTemplate`, `TemplateInfo` | Kiln's catalog, derived from `Name` |
 | `CreatureInfo`, `EntityInfo`, `TrackedEntity` | the template's `DisplayName`, derived from the template name, the entity id |
 | `EntityBuff`, `PlayerBuff` (and `DisplayNameIn`) | the game's text of the buff's name tag, "Buff 1a2b3c4d" (a mod's buff clone has no Mod step here: its `GameDataEntry` has) |

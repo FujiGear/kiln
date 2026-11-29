@@ -91,9 +91,9 @@ public sealed record IngredientCategory(uint Id, IReadOnlyList<IngredientOption>
 /// <param name="Count">How many of it.</param>
 public readonly record struct StationStack(ItemId Item, int Count)
 {
-    /// <summary>The item's name for players, as <see cref="ItemInfo.DisplayName"/> gives it; "" for no item. Never null.
-    /// Since 0.2.0-dev.31.35.</summary>
-    public string DisplayName => Item.IsNone ? "" : ItemNames.Of(Item).Name;
+    /// <summary>The item's name for players, as <see cref="ItemInfo.DisplayName"/> gives it; "Nothing" for no item. Never
+    /// null or empty. Since 0.2.0-dev.31.35.</summary>
+    public string DisplayName => Item.IsNone ? DisplayNames.NoItem : ItemNames.Of(Item).Name;
     /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
     public DisplayNameSource DisplayNameSource => Item.IsNone ? DisplayNameSource.Derived : ItemNames.Of(Item).Source;
 
