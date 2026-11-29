@@ -14,6 +14,27 @@ async function kilnwardenHost(page: Page) {
   await page.addInitScript(() => { (window as unknown as { __kilnHarnessHost: unknown }).__kilnHarnessHost = { kind: "kilnwarden" }; });
 }
 
+test("the inspector enforces the creature field's own limits", async ({ page }) => {
+  await kapServer(page, (world) => {
+    world.nextEntity = 90000;
+    world.run("creature_spawn", { what: "Enemy_Test_A_Melee", x: 0, y: 0, z: 0 });
+  });
+  await page.goto(HARNESS("creatures"));
+  const card = page.locator(".k-card", { has: page.getByRole("heading", { name: "Inspect", exact: true }) });
+  const entity = card.getByRole("textbox", { name: "Entity id" });
+  await entity.fill("90000", LOAD);
+  await entity.press("Enter");
+  const field = card.getByLabel("Field", { exact: true });
+  const box = card.getByRole("textbox", { name: "Value" });
+  await field.selectOption("speed");
+  await box.fill("21");
+  await expect(box).toHaveAttribute("aria-invalid", "true");
+  await field.selectOption("damage");
+  await expect(box).toHaveAttribute("max", "1000");
+  await field.selectOption("loot-slots");
+  await expect(card.getByRole("textbox", { name: "Loot slots, at most" })).toHaveAttribute("max", "255");
+});
+
 test("a session with gamedata_set alone has no reset or first-edit Undo", async ({ page }) => {
   await kapServer(page, (world) => { world.ops = world.ops.filter((op) => op !== "gamedata_reset"); });
   await page.goto(HARNESS("gamedata"));

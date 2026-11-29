@@ -202,6 +202,10 @@ function InspectCard({ entity, setEntity, players }: { entity: number | null; se
 }
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// layers.cpp compares the single-precision scale strictly to 0.01f and 100.f.
+const scaleMin = Math.fround(0.01) + 2 ** -30;
+const scaleMax = 100 - 2 ** -17;
+const floatMax = (2 - 2 ** -23) * 2 ** 127;
 const words = (text: string) => text.split(",").map((x) => x.trim()).filter((x) => x && x !== "None");
 
 /** The value of one creature field, with the control its kind has (creature_set takes the value as text): the level
@@ -225,8 +229,10 @@ function FieldValue({ field, c, value, onChange }: { field: string; c: Creature;
   switch (field) {
     case "level":
       return <Stepper label={label} value={num} integer min={1} max={c.levelMax || 100} start={c.level} onCommit={set} />;
-    case "scale": case "xp": case "speed": case "damage":
-      return <Stepper label={label} value={num} min={0} max={100} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={set} />;
+    case "scale": case "xp": case "speed": case "damage": {
+      const [min, max] = { scale: [scaleMin, scaleMax], xp: [-floatMax, floatMax], speed: [0, 20], damage: [0, 1000] }[field];
+      return <Stepper label={label} value={num} min={min} max={max} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={set} />;
+    }
     case "faction":
       return factions.length ? <Choice aria-label={label} value={value} onChange={onChange} options={factions.includes(c.faction) ? factions : [c.faction, ...factions]} /> : <TextInput aria-label={label} value={value} placeholder={c.faction} onChange={(e) => onChange(e.target.value)} style={{ width: 160 }} />;
     case "loot-off":
@@ -236,9 +242,9 @@ function FieldValue({ field, c, value, onChange }: { field: string; c: Creature;
       const lo = a ?? c.loot.min, hi = b ?? c.loot.max;
       return (
         <span className="ka-inline">
-          <Stepper label={t("admin.creatures.lootMin")} value={lo} integer min={0} max={64} onCommit={(v) => onChange(`${v ?? 0}-${Math.max(v ?? 0, hi)}`)} />
+          <Stepper label={t("admin.creatures.lootMin")} value={lo} integer min={0} max={255} onCommit={(v) => onChange(`${v ?? 0}-${Math.max(v ?? 0, hi)}`)} />
           <span>–</span>
-          <Stepper label={t("admin.creatures.lootMax")} value={hi} integer min={0} max={64} onCommit={(v) => onChange(`${Math.min(lo, v ?? 0)}-${v ?? 0}`)} />
+          <Stepper label={t("admin.creatures.lootMax")} value={hi} integer min={0} max={255} onCommit={(v) => onChange(`${Math.min(lo, v ?? 0)}-${v ?? 0}`)} />
         </span>
       );
     }
@@ -253,7 +259,7 @@ function FieldValue({ field, c, value, onChange }: { field: string; c: Creature;
       );
     default:
       // a susceptibility: 1 is normal, 0 immune, 2 double (CreatureRef.Resistance); a first press starts at normal
-      if (field.startsWith("resist:")) return <Stepper label={label} value={num} min={0} max={10} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={set} />;
+      if (field.startsWith("resist:")) return <Stepper label={label} value={num} min={0} max={100} step={0.1} start={1} unit={t("admin.pick.unit.times")} onCommit={set} />;
       return <TextInput aria-label={label} value={value} mono placeholder={t("admin.creatures.valuePlaceholder")} onChange={(e) => onChange(e.target.value)} style={{ width: 300 }} />;
   }
 }
