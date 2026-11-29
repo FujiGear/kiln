@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: MIT
+// kiln:playerRules (PlayerRulesRegistry.cs; lane G13): the named rule sets are the registry's entries (kiln:creative for Kiln's,
+// server:<file>), and Rules.Preset gives a preset with the registry's values; values the rules refuse keep the preset's.
+using System.Text.Json.Nodes;
+using Kiln.Registry;
+using Xunit;
+
+namespace Kiln.RulesTests;
+
+[Collection("declared registries")]
+public sealed class PlayerRulesRegistryTests : IDisposable
+{
+    private sealed class Fake : DeclaredNative.IBackend
+    {
+        public string Given = "";
+        public JsonObject Entries = [];
+        public (int Rc, string Text) Declare(ulong owner, string schema) => (0, "{}");
+        (int Rc, string Text) DeclaredNative.IBackend.Entries(ulong owner, string registry, string entries) { Given = entries; return (0, "{\"ok\":true}"); }
+        public (int Rc, string Text) Resolved(string registry) =>
+            (0, new JsonObject { ["registry"] = registry, ["generation"] = 2, ["staged"] = true, ["entries"] = Entries.DeepClone() }.ToJsonString());
+        public (int Rc, ulong Handle, string Text) Change(ulong owner, string ir) => (3, 0, "{}");
+        public int Revert(ulong owner, ulong handle) => 2;
+        public bool SubscribeAll(Action<string, string> fn) => true;
+        public (int Rc, string Text) List() => (0, "{\"declared\":[]}");
+    }
+
+    private readonly Fake _fake = new();
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "kiln-rules-declared-" + Guid.NewGuid().ToString("N"));
+    private readonly string? _outer = RulesPresets.FolderOverride;
+    public PlayerRulesRegistryTests()
+    {
+        Directory.CreateDirectory(_dir);
+        RulesPresets.FolderOverride = _dir;
+        DeclaredNative.TestBackend = _fake;
+    }
+    public void Dispose()
+    {
+        DeclaredNative.TestBackend = null;
+        RulesPresets.FolderOverride = _outer;
+        Directory.Delete(_dir, true);
+    }
+
+    [Fact]
+    public void APresetIsAnEntryAndTheRegistrysValuesComeBack()
+    {
+        File.WriteAllText(Path.Combine(_dir, "builders.json"), "{\"buildCost\": 0.5, \"flyAnywhere\": true}");
+        Assert.Equal(0.5, RulesPresets.Get("builders")!.BuildCost);  // nothing resolved: the file's values
+        var given = JsonNode.Parse(_fake.Given)!;
+        Assert.Equal(0.5, given["server:builders"]!["buildCost"]!.GetValue<double>());
+        Assert.True(given["kiln:creative"] is JsonObject);
+        // a pack sets the builders' cost to 0 and asks a min health of 3 (refused by the rules: the preset's stays)
+        _fake.Entries = new JsonObject
+        {
+            ["server:builders"] = new JsonObject { ["buildCost"] = 0.0, ["flyAnywhere"] = true },
+            ["kiln:creative"] = new JsonObject { ["minHealth"] = 3.0 },
+        };
+        _fake.Given = "";
+        DeclaredWatchers.Dispatch("kiln:playerRules", ((DeclaredNative.IBackend)_fake).Resolved("kiln:playerRules").Text);  // the registry's push
+        var r = RulesPresets.Get("builders")!;
+        Assert.Equal("", _fake.Given);  // the same presets: not given again
+        Assert.Equal(0.0, r.BuildCost);
+        Assert.True(r.FlyAnywhere);
+        Assert.Equal(PlayerRules.Creative.MinHealth, RulesPresets.Get("creative")!.MinHealth);
+    }
+}
