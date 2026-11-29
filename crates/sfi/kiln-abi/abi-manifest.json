@@ -799,7 +799,7 @@
           "size": 264
         }
       },
-      "sha256": "a7bb57c0874e5d6b77df298e0555e7466ce7761248e86d7f86603ecc7276cf3e"
+      "sha256": "1568680f387a6860cb6dc5882c2e35b4df61102e353fc2d21ce9eef044dac8a3"
     },
     "native/core/abi/services/kiln_build.h": {
       "function_macros": [
@@ -9553,6 +9553,56 @@
       },
       "sha256": "42dd858db31a209ce3561550ce2580bd80f43d52bc8004b8671d9fbc643b1b91"
     },
+    "native/core/abi/services/kiln_villager_guard.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnVillagerDowned": {
+          "align": 8,
+          "fields": {
+            "attacker": 4,
+            "damage": 12,
+            "entity": 0,
+            "health_after": 16,
+            "health_before": 8,
+            "reserved": 20,
+            "step": 24
+          },
+          "size": 32
+        },
+        "KilnVillagerGuardApi": {
+          "align": 8,
+          "fields": {
+            "header": 0,
+            "mode": 16,
+            "read_downed": 24,
+            "set_mode": 8,
+            "status": 32
+          },
+          "size": 40
+        },
+        "KilnVillagerGuardStatus": {
+          "align": 8,
+          "fields": {
+            "armed": 8,
+            "backstop": 12,
+            "backstops": 56,
+            "clamped": 40,
+            "detail": 72,
+            "downed_lost": 64,
+            "dropped_by": 32,
+            "dropped_on": 24,
+            "floors": 48,
+            "on": 4,
+            "records": 16,
+            "reserved": 20,
+            "size": 0
+          },
+          "size": 264
+        }
+      },
+      "sha256": "6fb42cbeff241dfe9ffcdb0a6da6575a48de278c46de6dd879c12fdbac73d5c6"
+    },
     "native/core/abi/services/kiln_window_clock.h": {
       "function_macros": [],
       "inline_helpers": [
@@ -10478,7 +10528,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "0e275a3084409ee37585df6fe626affe138a8e53274c2ceab01c7622a68fd1a6",
+    "src/layout.rs": "48664aa1fa977054238c435d94b7694ae299a8b847e3c9a007b0a49d40162788",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "e7fe4eb1c4d53ad31eeaf05be06f41c551a49362ad5bd4174465ec18a03effe0",
@@ -10562,11 +10612,12 @@
     "src/services/kiln_ui_tints.rs": "25f47ba11c95eaff66d0864f1b3c1024c77260e0188d8883d69a70267f6a1f6a",
     "src/services/kiln_ui_values.rs": "a13a3afbfb1ec443322ba4ae250fe499d13ce599a438ba0b9652f8e572073627",
     "src/services/kiln_vfx.rs": "046191c4ab30f4ccd99a52f7fc654e7fb53d74aaa4acaa072c8f86a36f0037a0",
+    "src/services/kiln_villager_guard.rs": "39c3f91855060f8606774b295f836fbd190c2e68a8db4a2996b51e867127417d",
     "src/services/kiln_window_clock.rs": "0fedf0f1d97e6aa1959ec46a483181fb930a6f83025a813c31b77bd820a8fa71",
     "src/services/kiln_world.rs": "3cb0272179db9c198f154ce6c008837e4bb95245a2ec62993be78879c4b330b8",
     "src/services/kiln_world_budget.rs": "b196426492d0525df1317c08e4927f3f3ff35817990bed8f2b58c02d174bab98",
     "src/services/kiln_worldtables.rs": "3d423bb8cfd5235f82230a1942bbc334d86b55d343e5e5880c671a57d1469fce",
-    "src/services/mod.rs": "1eeea7b77880e84edd7bd878340dd8e9c348b5d05f9cdb13bce4cd6c7a7074d2"
+    "src/services/mod.rs": "5a9904efa393e0ce0891946146d249240beba18688d8aadac27e6970697d5676"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
