@@ -32,6 +32,11 @@ uint32_t f_generation(void*, uint32_t entity) {
     return exists(entity) ? 1 : 0;
 }
 bool f_exists(void*, uint32_t entity) { return exists(entity); }
+// the Kiln identity stamp an entity carries now (GateKey.Of(EntityRef)'s keys: kiln.players' session, kiln.spawn's SpawnTime
+// or tracker serial; core/src/entity_stamp.h), and whether f_generation is the verified read (a stamp asked once per generation)
+kiln::entitystamp::Source g_stamps;
+bool f_stamp(void*, uint32_t entity, uint32_t place, uint64_t* out) { return g_stamps.now(entity, place, out); }
+bool f_generation_known(void*) { return ecs_prod_available(); }
 bool f_writable(void*, std::string* why) {
     KilnWorldWriteInfo info{};
     info.size = sizeof info;
@@ -137,9 +142,12 @@ void gate_frame_init() {
         return;
     }
     gateframe::FrameWorld w;
+    g_stamps.init(g_api);
     w.transform = &f_transform;
     w.generation = &f_generation;
     w.exists = &f_exists;
+    w.stamp = &f_stamp;
+    w.generation_known = &f_generation_known;
     w.writable = &f_writable;
     w.submit = &f_submit;
     w.write_now = &f_write_now;

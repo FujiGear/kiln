@@ -235,7 +235,8 @@ how the ids are found: `docs/re/combat.md` "Attributes". Host test: `native/serv
 kiln.combat registers the Gate's `creatureState` kind (`docs/kiln/modding/registries/creatureState.md`, `docs/kiln/services/gate.md`):
 health, healthMax, dead, the four attribute pairs, invulnerable, kiln.creatures' per-entity values (one Gate layer above every
 owner's layer of `set`), kiln.npcai's relations, and the actions damage, kill and heal (G10's actions framework). Its keys are
-`e:<id>` (the entity with that id now) and `e:<id>.<generation>`. The old members keep their writes, results and timing:
+`e:<id>` (the entity with that id now), `e:<id>.<generation>` and `e:<id>.<serial>` (`GateKey.Of(EntityRef)`: the entity while
+it carries that Kiln identity stamp, `gate:stale_key` after; gate.md "Entity keys"). The old members keep their writes, results and timing:
 `set_health_by(owner, ...)`, `heal_by`, `attribute_set_by` and `attribute_add_by` are the same writes with the caller's owner,
 journaled by the Gate as that owner's ONCE (a heal: a counted action, never reverted); pass your own `KilnOwner` (a hosted
 loader passes its package's `bind_foreign` sub-owner). The owner-less members are not journaled. `damage()`'s hits are counted

@@ -29,6 +29,7 @@
 #include <string>
 #include <vector>
 
+#include "../../core/src/entity_stamp.h"
 #include "../../core/src/gate_actions.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_world.h"
@@ -92,7 +93,8 @@ inline KilnContentValue fval(double v) {
     return c;
 }
 
-// "e:4711" or "e:4711.3" -> a = id, b = generation (0: the entity alive under the id now)
+// "e:4711" or "e:4711.3" -> a = id, b = generation (0: the entity alive under the id now); "e:4711.<serial>" -> b = a Kiln
+// identity stamp (GateKey.Of(EntityRef)'s text: the entity while it carries that stamp, ../../core/src/entity_stamp.h)
 inline bool parse_key(std::string_view t, KilnGateKey* out) {
     if (t == "world") {  // the kind's world-wide fields (programSlots)
         *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
@@ -107,8 +109,14 @@ inline bool parse_key(std::string_view t, KilnGateKey* out) {
     if (i < t.size()) {
         if (t[i] != '.') return false;
         bool d2 = false;
-        for (++i; i < t.size() && t[i] >= '0' && t[i] <= '9'; ++i) b = b * 10 + static_cast<uint64_t>(t[i] - '0'), d2 = true;
-        if (!d2 || i != t.size() || b > 0xffffffffull) return false;
+        for (++i; i < t.size() && t[i] >= '0' && t[i] <= '9'; ++i) {
+            const uint64_t d = static_cast<uint64_t>(t[i] - '0');
+            if (b > (UINT64_MAX - d) / 10) return false;
+            b = b * 10 + d, d2 = true;
+        }
+        const uint32_t place = kiln::entitystamp::place_of(b);
+        if (!d2 || i != t.size() || (b > 0xffffffffull && place != kiln::entitystamp::kPlayers && place != kiln::entitystamp::kSpawn))
+            return false;
     }
     *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, a, b};
     return true;
@@ -131,6 +139,12 @@ struct FrameWorld {
     uint32_t (*generation)(void* user, uint32_t entity) = nullptr;
     // does an entity live under the id now (cheap: the key "e:<id>" of any generation)
     bool (*exists)(void* user, uint32_t entity) = nullptr;
+    // the Kiln identity stamp the entity carries now in `place` (../../core/src/entity_stamp.h: kPlayers, kSpawn; what
+    // GateKey.Of(EntityRef) sends in b); false: none. Optional (none: a key with a stamp names nothing). World's thread
+    bool (*stamp)(void* user, uint32_t entity, uint32_t place, uint64_t* out) = nullptr;
+    // whether generation() is kiln.world's verified read now (a Spawn stamp is then asked once per generation, else at every
+    // check). Optional (none: every check)
+    bool (*generation_known)(void* user) = nullptr;
     // can CurrentTransform be written through tracked writes now? why: what is missing
     bool (*writable)(void* user, std::string* why) = nullptr;
     // a tracked read-modify-write of CurrentTransform (kiln.world write_submit with a change callback); the result
@@ -259,7 +273,10 @@ public:
     }
     // A new server world (kiln.world's writes_world_changing, on the thread that sets the world up): the waiting writes
     // name the old world's entities. They are dropped on the world's thread, before the binder touches its backlog again
-    void world_changing() { world_changes_.fetch_add(1, std::memory_order_acq_rel); }
+    void world_changing() {
+        world_changes_.fetch_add(1, std::memory_order_acq_rel);
+        stamps_.clear();
+    }
     size_t waiting() const { return backlog_.size(); }
     uint32_t inflight() const { return inflight_; }
 
@@ -369,8 +386,14 @@ private:
         if (k.a == 0 || k.a > 0xffffffffull) return false;
         if (k.b == 0 && w_.exists) return w_.exists(w_.user, static_cast<uint32_t>(k.a));
         if (!w_.generation) return false;
-        const uint32_t g = w_.generation(w_.user, static_cast<uint32_t>(k.a));
-        return g != 0 && (k.b == 0 || g == k.b);
+        const uint32_t e = static_cast<uint32_t>(k.a);
+        const uint32_t g = w_.generation(w_.user, e);
+        if (g == 0) return false;
+        if (k.b <= 0xffffffffull) return k.b == 0 || g == k.b;
+        // a Kiln identity stamp (GateKey.Of(EntityRef)): the entity's while it carries it now (fix-entityref-key)
+        if (!w_.stamp) return false;
+        const uint32_t keep = w_.generation_known && w_.generation_known(w_.user) ? g : 0;
+        return stamps_.matches(e, keep, k.b, [this](uint32_t x, uint32_t place, uint64_t* out) { return w_.stamp(w_.user, x, place, out); });
     }
     // can CurrentTransform be written now: asked once per step (the turn writes many fields in one step)
     bool writable(uint64_t step, std::string* why) {
@@ -604,6 +627,7 @@ private:
     std::deque<Pending*> backlog_;  // frame writes waiting for room in kiln.world's tracked writes (world thread)
     uint32_t inflight_ = 0;         // the binder's tracked writes not yet answered (world thread)
     std::atomic<uint64_t> world_changes_{0};  // new server worlds (any thread); seen_world_: the backlog's (world thread)
+    mutable kiln::entitystamp::Checker stamps_;  // stamped keys' matches (any thread: its own leaf mutex)
     uint64_t seen_world_ = 0;
     bool writable_ok_ = false;
     std::string writable_why_;
