@@ -1,0 +1,397 @@
+// SPDX-License-Identifier: MIT
+//! `kiln_explain_log`: findings in a pasted kiln.log, with the rules of kiln-manage's support report (the last boot as
+//! `kiln_manage::logs::boot_state` reads it, its safe-idle and overlay findings) and the loader's, the fault policy's and
+//! kiln.hooks' own log lines. Pure: the text in, findings out.
+//!
+//! Privacy (frostdev.io/kiln/privacy): a log holds paths, user names, Steam ids and other players' names. A finding
+//! quotes at most a short excerpt of one line, and every quote goes through `kiln_manage::report::redact` with the
+//! home folders found in the text itself, the players it names, Steam ids, addresses and mail addresses taken out.
+
+use kiln_manage::logs::{boot_state, parse_line};
+use kiln_manage::report::{Redactor, redact};
+
+/// The longest log this tool reads.
+pub const MAX_LOG: usize = 256 * 1024;
+/// At most this many findings (the rest are counted).
+const MAX_FINDINGS: usize = 25;
+/// A quoted line, at most.
+const QUOTE: usize = 160;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Finding {
+    /// Stable id: boot, safe-idle, overlay-off, not-booted, mod-refused, missing-member, api-version, kiln-range,
+    /// capability-off, mod-faulted, mod-disabled, mod-errors, hook-refused, hook-overlap, unverified-build, mods-loaded,
+    /// mod-skipped, errors.
+    pub id: &'static str,
+    /// problem, warning, info
+    pub level: &'static str,
+    pub text: String,
+    /// What to do.
+    pub fix: Option<String>,
+}
+
+/// The home folders a text names: `/home/x`, `/Users/x`, `/var/home/x`, `C:\Users\x` (also with doubled backslashes)
+/// and Wine's `Z:\home\x`.
+pub fn homes_in(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let push = |h: String, out: &mut Vec<String>| {
+        if !out.contains(&h) {
+            out.push(h);
+        }
+    };
+    let name_at = |s: &str| -> String { s.chars().take_while(|c| !matches!(c, '/' | '\\' | '"' | '\'' | ' ' | ':' | ')' | ']' | ',' | ';' | '\n')).collect() };
+    for (needle, linux) in [("/home/", true), ("/Users/", true), ("/var/home/", true)] {
+        let mut rest = text;
+        while let Some(i) = rest.find(needle) {
+            let n = name_at(&rest[i + needle.len()..]);
+            if !n.is_empty() {
+                let base = &needle[..needle.len() - 1];
+                push(if linux { format!("{base}/{n}") } else { n.clone() }, &mut out);
+            }
+            rest = &rest[i + needle.len()..];
+        }
+    }
+    // Wine's Z:\home\x (also with doubled backslashes): the Linux home, which add_home also matches in Z: form
+    for pat in ["z:\\home\\", "z:\\\\home\\\\"] {
+        let lower = text.to_ascii_lowercase();
+        let mut from = 0;
+        while let Some(j) = lower[from..].find(pat) {
+            let at = from + j + pat.len();
+            let n = name_at(&text[at..]);
+            if !n.is_empty() {
+                push(format!("/home/{n}"), &mut out);
+            }
+            from = at;
+        }
+    }
+    // C:\Users\x, C:\\Users\\x, any drive
+    let lower = text.to_ascii_lowercase();
+    for pat in ["\\users\\", "\\\\users\\\\"] {
+        let mut from = 0;
+        while let Some(j) = lower[from..].find(pat) {
+            let at = from + j;
+            if at >= 2 && text.as_bytes()[at - 1] == b':' && text.as_bytes()[at - 2].is_ascii_alphabetic() {
+                let drive = &text[at - 2..at];
+                let n = name_at(&text[at + pat.len()..]);
+                if !n.is_empty() {
+                    push(format!("{drive}\\Users\\{n}"), &mut out);
+                }
+            }
+            from = at + pat.len();
+        }
+    }
+    out
+}
+
+/// The redactor for a pasted text: its own home folders and players.
+pub fn redactor_for(text: &str) -> Redactor {
+    let mut r = Redactor::default();
+    for h in homes_in(text) {
+        r.add_home(&h);
+        if let Some(name) = h.rsplit(['/', '\\']).next() {
+            r.add_word(name, "<user>");
+        }
+    }
+    r.add_players_from(text);
+    r
+}
+
+/// A short, redacted quote of one line.
+pub fn quote(line: &str, r: &Redactor) -> String {
+    super::text::cut(&redact(line.trim(), r), QUOTE)
+}
+
+fn after<'a>(s: &'a str, key: &str) -> Option<&'a str> {
+    s.find(key).map(|i| &s[i + key.len()..])
+}
+
+/// The mod id of `mod <id> ...`.
+fn mod_id(m: &str) -> Option<&str> {
+    m.strip_prefix("mod ")?.split([' ', ':']).next().filter(|s| !s.is_empty())
+}
+
+pub struct Explained {
+    pub findings: Vec<Finding>,
+    /// Findings left out over the cap.
+    pub more: usize,
+    pub lines: usize,
+    pub kiln_lines: usize,
+}
+
+pub fn explain(text: &str) -> Explained {
+    let text = text.replace('\r', "");
+    let r = redactor_for(&text);
+    let st = boot_state(&text);
+    let mut f: Vec<Finding> = vec![];
+    let add = |f: &mut Vec<Finding>, id: &'static str, level: &'static str, text: String, fix: Option<&str>| {
+        if !f.iter().any(|x| x.id == id && x.text == text) {
+            f.push(Finding { id, level, text, fix: fix.map(str::to_string) });
+        }
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    let kiln_lines = lines.iter().filter(|l| parse_line(l).is_some()).count();
+    if st.started {
+        let mut s = format!("Kiln {} started", st.kiln.as_deref().unwrap_or("?"));
+        if let Some(x) = &st.side {
+            s += &format!(" as the {x}");
+        }
+        if let Some(x) = &st.start_time {
+            s += &format!(" at {x}");
+        }
+        s += &format!("; boot complete: {}; {} warning(s), {} error(s) in this boot", if st.boot_complete { "yes" } else { "no" }, st.warnings, st.errors.len());
+        if !st.services.is_empty() {
+            s += &format!("; {} service(s)", st.services.len());
+        }
+        add(&mut f, "boot", "info", s, None);
+        if st.verified == Some(false) {
+            add(&mut f, "unverified-build", "warning", format!("the game build is not in Kiln's verified list ({}): features whose symbols did not resolve are off", quote(st.build.as_deref().unwrap_or(""), &r)),
+                Some("update Kiln (a new game patch usually needs a Kiln update); kiln_capabilities says what is off"));
+        }
+        if !st.boot_complete && !st.world_started {
+            add(&mut f, "not-booted", "warning", "the log ends before `boot complete`: Kiln was still starting, or stopped while starting".into(), Some("paste the whole log of one start, up to the first world (or the crash)"));
+        }
+    } else if kiln_lines == 0 {
+        add(&mut f, "not-kiln-log", "warning", "no kiln.log lines (`[I 10:56:23.738] [kiln] ...`) in the text".into(), Some("paste <game or server folder>/kiln/logs/kiln.log (kiln logs prints it)"));
+    }
+    if let Some(x) = &st.safe_idle {
+        add(&mut f, "safe-idle", "problem", format!("Kiln stayed idle and loaded no mods: {}", quote(x, &r)), Some("an unverified or unknown game build: update Kiln; until then mods do not load"));
+    }
+    if st.ui_swapchain && !st.ui_device {
+        let who = st.ui_patched_by.as_deref().map(|w| format!(" ({w} has its hook on the same graphics functions)")).unwrap_or_default();
+        add(&mut f, "overlay-off", "problem", format!("Kiln could not draw in the game: it never saw the game's graphics device{who}; the in-game Mods page and Kiln's menus stay empty"),
+            Some("another program that hooks the game's graphics (ReShade, an overlay, another loader's window) does this: start without it"));
+    }
+    let mut loaded = vec![];
+    let mut errors_by_mod: std::collections::BTreeMap<String, (usize, String)> = Default::default();
+    let mut other_errors = vec![];
+    for l in &lines {
+        let Some(p) = parse_line(l) else {
+            if let Some(m) = missing_member_in(l) {
+                add(&mut f, "missing-member", "problem", format!("a mod uses {m}, which this Kiln runtime does not have"), Some(MISSING_FIX));
+            }
+            continue;
+        };
+        let m = p.message.as_str();
+        if (p.source == "host" || p.source == "kiln" || p.source.starts_with("mod:") || p.source.starts_with("service:"))
+            && let Some(rest) = m.strip_prefix("mod ")
+        {
+            {
+                let id = mod_id(m).unwrap_or("?");
+                if rest.contains(" loaded in ") && p.level == 'I' {
+                    loaded.push(id.to_string());
+                    continue;
+                }
+                if let Some(why) = after(m, " not loaded: ") {
+                    let (fid, fix): (&'static str, &str) = if why.contains("needs a newer Kiln runtime") {
+                        ("missing-member", MISSING_FIX)
+                    } else if why.contains("apiVersion") || why.contains("mod API") {
+                        ("api-version", "the manifest's apiVersion asks for a newer mod API than this Kiln: update Kiln, or build against the MDK of the installed release (kiln_versions)")
+                    } else if why.contains("needs Kiln ") {
+                        ("kiln-range", "the manifest's `kiln` dependency does not accept this Kiln: update Kiln, or widen the range (kiln_versions checks one)")
+                    } else if why.contains("unavailable") || why.contains("features") || why.contains("capabilit") {
+                        ("capability-off", "a `features` entry of the manifest is off here: kiln_capabilities says why and what to do")
+                    } else {
+                        ("mod-refused", "the reason names the field or the dependency: fix the manifest, then `kiln deploy --reload`")
+                    };
+                    add(&mut f, fid, "problem", format!("mod {id} was not loaded: {}", quote(why, &r)), Some(fix));
+                    continue;
+                }
+                if let Some(why) = after(m, " skipped: ") {
+                    add(&mut f, "mod-skipped", "info", format!("mod {id} was skipped: {}", quote(why, &r)), None);
+                    continue;
+                }
+                if m.contains(" disabled after ") && m.contains(" faults") {
+                    add(&mut f, "mod-disabled", "problem", format!("mod {id} was disabled by the fault policy: {}", quote(after(m, " disabled after ").map(|x| x.split(';').next().unwrap_or(x)).unwrap_or(""), &r)),
+                        Some("5 exceptions in 60 s disable a mod: fix the exception the `fault in` lines name, then `reload <id>` (kiln_reload)"));
+                    continue;
+                }
+                if (m.contains(" fault in ") || m.contains(" threw in ")) && p.level != 'I' {
+                    let what = after(m, " in ").unwrap_or(m);
+                    add(&mut f, "mod-faulted", "warning", format!("mod {id} threw: {}", quote(what, &r)), Some("the exception is in the mod's own code: its type and message say where; a KilnUnavailableException means a capability is off (kiln_capabilities)"));
+                    if let Some(c) = capability_in(m) {
+                        add(&mut f, "capability-off", "problem", format!("capability {c} is off where mod {id} used it"), Some("ask `Capabilities.Is(name)` (or the service's Available) first and degrade; kiln_capabilities says why it is off"));
+                    }
+                    if let Some(mm) = missing_member_in(m) {
+                        add(&mut f, "missing-member", "problem", format!("mod {id} uses {mm}, which this Kiln runtime does not have"), Some(MISSING_FIX));
+                    }
+                    continue;
+                }
+            }
+        }
+        if let Some(mm) = missing_member_in(m) {
+            add(&mut f, "missing-member", "problem", format!("{} uses {mm}, which this Kiln runtime does not have", who(&p.source)), Some(MISSING_FIX));
+            continue;
+        }
+        if let Some(c) = capability_in(m) && p.level != 'I' && p.level != 'D' {
+            add(&mut f, "capability-off", "warning", format!("{}: capability {c} is off: {}", who(&p.source), quote(after(m, "available").unwrap_or(m).trim_start_matches([':', ' ']), &r)),
+                Some("ask `Capabilities.Is(name)` first and degrade; kiln_capabilities says why it is off and the fix"));
+            continue;
+        }
+        if let Some(h) = m.strip_prefix("hooks: ") {
+            if p.level == 'W' && (h.contains("refused") || h.contains("rejected") || h.contains("cannot be opened")) {
+                let fid = if h.contains("overlaps") { "hook-overlap" } else { "hook-refused" };
+                add(&mut f, fid, "warning", format!("kiln.hooks: {}", quote(h, &r)), Some("another module's patch or a protected range is in the way, or the descriptor is wrong: kiln/state/hooks.json shows each target's links (api-hooks.md)"));
+                continue;
+            }
+            if h.contains(" chained over ") && !h.contains(" 0 chained over") && !h.starts_with(|c: char| c.is_ascii_digit()) {
+                add(&mut f, "hook-overlap", "info", format!("kiln.hooks: {}", quote(h, &r)), Some("another module hooked the same function first; Kiln's link runs after it. Usually fine; if the feature misbehaves, test without the other loader"));
+                continue;
+            }
+        }
+        if m.contains("hooked the function before Kiln did") || m.contains("another module patched the game code first") {
+            add(&mut f, "hook-overlap", "warning", quote(m, &r), Some("another loader patched the same game code: try without it to see which one misbehaves"));
+            continue;
+        }
+        if p.level == 'E' {
+            if let Some(id) = p.source.strip_prefix("mod:") {
+                let e = errors_by_mod.entry(id.to_string()).or_insert((0, String::new()));
+                e.0 += 1;
+                if e.1.is_empty() {
+                    e.1 = quote(m, &r);
+                }
+            } else if other_errors.len() < 5 {
+                other_errors.push(format!("[{}] {}", p.source, quote(m, &r)));
+            }
+        }
+    }
+    for (id, (n, first)) in errors_by_mod {
+        add(&mut f, "mod-errors", "warning", format!("mod {id} logged {n} error line(s); the first: {first}"), Some("`kiln logs --mod <id> --level E` (kiln_logs) shows them all"));
+    }
+    if !other_errors.is_empty() {
+        add(&mut f, "errors", "warning", format!("other error lines: {}", other_errors.join(" | ")), None);
+    }
+    if !loaded.is_empty() {
+        loaded.sort();
+        loaded.dedup();
+        let names = if loaded.len() > 12 { format!("{} and {} more", loaded[..12].join(", "), loaded.len() - 12) } else { loaded.join(", ") };
+        add(&mut f, "mods-loaded", "info", format!("{} mod(s) loaded: {names}", loaded.len()), None);
+    }
+    // problems first
+    let rank = |l: &str| match l {
+        "problem" => 0,
+        "warning" => 1,
+        _ => 2,
+    };
+    f.sort_by_key(|x| (rank(x.level), x.id == "boot"));
+    if let Some(i) = f.iter().position(|x| x.id == "boot") {
+        let b = f.remove(i);
+        f.insert(0, b);
+    }
+    let more = f.len().saturating_sub(MAX_FINDINGS);
+    f.truncate(MAX_FINDINGS);
+    Explained { findings: f, more, lines: lines.len(), kiln_lines }
+}
+
+const MISSING_FIX: &str = "the mod was built against a newer Kiln than the one running: update Kiln (the launcher's Runtime page), or build the mod against the MDK of the installed release; kiln_api <name> says which release added it";
+
+fn who(source: &str) -> String {
+    match source.strip_prefix("mod:") {
+        Some(id) => format!("mod {id}"),
+        None => source.to_string(),
+    }
+}
+
+/// `Kiln.X.Y` from a missing-member line: the loader's "needs a newer Kiln runtime (it uses Kiln.X.Y, ...", or the
+/// runtime's MissingMethodException / MissingFieldException / TypeLoadException text.
+fn missing_member_in(m: &str) -> Option<String> {
+    if let Some(rest) = after(m, "needs a newer Kiln runtime (it uses ") {
+        return Some(rest.split([',', ')']).next().unwrap_or(rest).trim().to_string());
+    }
+    for key in ["MissingMethodException", "MissingFieldException", "MissingMemberException", "TypeLoadException"] {
+        if let Some(rest) = after(m, key) {
+            // Method not found: 'Void Kiln.Blocks.Define(System.String)'. / Could not load type 'Kiln.X' from assembly ...
+            let q = rest.split('\'').nth(1).unwrap_or("");
+            let head = q.split('(').next().unwrap_or(q);
+            let name = head.rsplit(' ').next().unwrap_or(head);
+            if name.starts_with("Kiln.") {
+                return Some(name.to_string());
+            }
+            return Some(format!("a member ({key})"));
+        }
+    }
+    None
+}
+
+/// The capability a line says is off: `x.y is not available`, `x.y is unavailable`, `KilnUnavailableException: x.y`.
+fn capability_in(m: &str) -> Option<String> {
+    for key in [" is not available", " is unavailable"] {
+        if let Some(i) = m.find(key) {
+            let name = m[..i].rsplit([' ', ':', '(', '\'']).next().unwrap_or("");
+            if is_cap_name(name) {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn is_cap_name(s: &str) -> bool {
+    s.contains('.') && s.len() <= 96 && s.chars().all(|c| c.is_ascii_alphanumeric() || "._/-".contains(c)) && s.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LOG: &str = "\
+[I 10:00:00.000] [kiln] Kiln 0.2.0-dev.31.30 starting (pid 4242)
+[I 10:00:00.001] [kiln] side: server
+[I 10:00:00.002] [kiln] build c5c9fe50: verified
+[I 10:00:00.100] [kiln] boot complete; handing control to the game
+[I 10:00:01.000] [host] mod good-mod 1.0.0 loaded in 12.5 ms
+[E 10:00:01.100] [host] mod new-mod not loaded: new-mod needs a newer Kiln runtime (it uses Kiln.ActionSpeed.SetDefault, which runtime 0.2.0-dev.31.29 doesn't have): update Kiln on the launcher's Runtime page
+[E 10:00:01.200] [host] mod old-api not loaded: apiVersion 0.3 is not provided by this Kiln (mod API 0.2.28)
+[W 10:00:02.000] [host] mod flaky fault in OnTick (1/5): KilnUnavailableException: combat.action_speed is not available: kiln.combat.speed is not loaded
+[E 10:00:03.000] [host] mod flaky disabled after 5 faults in 60 s; `reload flaky` to try again
+[W 10:00:04.000] [kiln] hooks: typed hook on game/Foo refused: another module patched it
+[I 10:00:04.100] [kiln] hooks: [mod:x] FooTick chained over version.dll+0x1234
+[E 10:00:05.000] [mod:good-mod] could not read C:\\Users\\Ivan\\Documents\\x.json for Ivan
+";
+
+    #[test]
+    fn findings_name_the_problem_and_the_fix() {
+        let e = explain(LOG);
+        let ids: Vec<&str> = e.findings.iter().map(|f| f.id).collect();
+        assert_eq!(ids[0], "boot", "{ids:?}");
+        for want in ["missing-member", "api-version", "mod-faulted", "capability-off", "mod-disabled", "hook-refused", "hook-overlap", "mod-errors", "mods-loaded"] {
+            assert!(ids.contains(&want), "{want} in {ids:?}");
+        }
+        let mm = e.findings.iter().find(|f| f.id == "missing-member").unwrap();
+        assert!(mm.text.contains("new-mod") && mm.fix.as_deref().unwrap().contains("update Kiln"), "{mm:?}");
+        let cap = e.findings.iter().find(|f| f.id == "capability-off").unwrap();
+        assert!(cap.text.contains("combat.action_speed"), "{cap:?}");
+        // problems before warnings before infos (after the boot line)
+        let first_info = e.findings.iter().skip(1).position(|f| f.level == "info").unwrap_or(usize::MAX);
+        let last_problem = e.findings.iter().skip(1).rposition(|f| f.level == "problem").unwrap_or(0);
+        assert!(last_problem < first_info);
+    }
+
+    #[test]
+    fn quotes_are_short_and_redacted() {
+        let e = explain(LOG);
+        let all: String = e.findings.iter().map(|f| f.text.clone()).collect::<Vec<_>>().join("\n");
+        assert!(!all.contains("Ivan"), "{all}");
+        assert!(e.findings.iter().all(|f| f.text.chars().count() <= 400), "{all}");
+        let big = format!("[E 10:00:00.000] [mod:m] {}\n", "x".repeat(5000));
+        let e = explain(&big);
+        assert!(e.findings.iter().all(|f| f.text.chars().count() < 300));
+    }
+
+    #[test]
+    fn homes_in_every_form() {
+        let h = homes_in(r"/home/alice/x C:\Users\Bob\y Z:\home\carol\z C:\\Users\\dave\\w");
+        assert!(h.contains(&"/home/alice".to_string()), "{h:?}");
+        assert!(h.contains(&r"C:\Users\Bob".to_string()), "{h:?}");
+        assert!(h.contains(&"/home/carol".to_string()), "{h:?}");
+        assert!(h.contains(&r"C:\Users\dave".to_string()), "{h:?}");
+        let r = redactor_for(r"/home/alice/.steam C:\Users\Bob\AppData");
+        assert!(!quote("open /home/alice/.steam/x failed", &r).contains("alice"));
+        assert!(!quote(r"open C:\Users\Bob\AppData\x failed", &r).contains("Bob"));
+    }
+
+    #[test]
+    fn not_a_kiln_log() {
+        let e = explain("hello world\nnothing here");
+        assert_eq!(e.findings[0].id, "not-kiln-log");
+    }
+}

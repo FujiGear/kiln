@@ -57,6 +57,18 @@ asks for the bot's info every 5 s (and raises `LabBotError` when the bot left or
 45 s without a frame from it (a script's own `time.sleep`) says HELLO again first: a long stay or pause needs nothing
 of the script.
 
+**A Kiln game on the wire for a bot** (since dev.32 PETS-2). A bot's own game speaks no Kiln, so channels the server
+addresses to a player (`kiln:pets`' owner view and command answers) reach nothing. A second lab peer that also declares
+the channel stands in for the bot's player (labbot-test's `standin` op, `Network.LabStandIn`, lab peers only): the
+server's messages to that player go to it, and its messages on that channel arrive as the player's.
+
+```python
+game = labbot.Lab(lab_port, name="bot-game", channels=[("kiln:pets", "1")])
+game.stand_in(bot)                            # until bot.leave() or game.stand_down()
+game.send("kiln:pets", 2, command_bytes)      # as the player's Kiln game
+view = game.take("kiln:pets", 1, seconds=3)   # the next message 1 the server sent the player; drain() takes them all
+```
+
 `labbot.Lab.join(name, group)` starts a join without waiting; `Bot.wait_ready(timeout)` waits for `InGame` and raises
 `LabBotError` with the bot's reason when it failed or left. Groups: `admin` (the userGroups entry with kick/ban and the
 most rights), `least`, or `index` with `index=n`. The same name is the same character (and account) on that world, so a

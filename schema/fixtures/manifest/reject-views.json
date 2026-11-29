@@ -1,0 +1,7 @@
+{
+  "raw": "{\"id\":\"ok\",\"version\":\"1.0.0\",\"apiVersion\":\"0.1\",\"entryAssembly\":\"a.dll\",\"views\":\"stable\"}",
+  "expect": {
+    "ok": false,
+    "error": "kiln.mod.json: views 'stable' must be prepare or advanced"
+  }
+}

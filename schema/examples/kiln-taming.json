@@ -1,0 +1,26 @@
+// tamings/wolf.json: two tamings of one mod, read with Taming.DefineJson (docs/kiln/modding/taming.md)
+[
+  {
+    "id": "my-mod:wolf",
+    "creatures": ["game:enemy_wildbeast_wolf_earlygame"],
+    "steps": [
+      { "kind": "weaken", "maxHealthFraction": 0.4 },
+      { "kind": "feed", "item": "game:food_t2_dog_bait", "count": 2 },
+      { "kind": "tool", "item": "0x1234", "wear": 3, "allowBreak": false }
+    ],
+    "pet": "my-mod:wolf-pet",
+    "rangeMeters": 4,
+    "requireThresholdUntilCommit": true,
+    "inactivitySeconds": 60,
+    "maxAttemptSeconds": 600,
+    "refund": "escrow",
+    "holdRefundsSeconds": 900,
+    "removeTarget": true,
+    "summonPet": true,
+  },
+  {
+    "id": "my-mod:dog",
+    "creatures": ["game:animal_wildlife_dog_*"],
+    "steps": [ { "kind": "native", "steps": 2 } ]
+  }
+]

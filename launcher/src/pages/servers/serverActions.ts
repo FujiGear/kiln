@@ -13,7 +13,7 @@ import { recordFlowEnd } from "./activityLog";
 
 export type StepState = "pending" | "running" | "done" | "failed" | "canceled" | "skipped";
 export type FlowState = "running" | "done" | "failed" | "canceled";
-export type FlowKind = "start" | "stop" | "restart" | "update" | "deploy" | "create" | "backup";
+export type FlowKind = "start" | "stop" | "restart" | "update" | "deploy" | "create" | "backup" | "mods";
 /** What the head says while a step runs. */
 export type FlowPhase = "starting" | "stopping" | "updating";
 /** How a running step can be ended early: "cancel" ends the task (an install, an update); "stopWaiting" ends a start's

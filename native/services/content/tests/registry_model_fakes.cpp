@@ -3,11 +3,14 @@
 // content.h's helpers faked, in a unit of its own (content.h cannot share one with the registry's headers).
 #include "../gamedata_walk.cpp"
 #include "../registry/model_bytes.cpp"
+// dev.32 R3c: the boot back-end's hasComponent writes (storage.craftingStock) use the resource patches' add/remove of components
+#include "../gamedata_bootstruct.cpp"
 
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <stdexcept>
+#include <tuple>
 
 
 namespace kc {
@@ -290,6 +293,88 @@ size_t gear_balance_type() {
                   {"playerLevelCap", rec(u32), 76}};
     named()["keen::BalancingTable"] = &bal;
     return bal.size;
+}
+// dev.32 R2d: test::Buffish {impactValues keen::impact::Configurations +0} (16 bytes): Configurations {simple, scaled: each a
+// BlobArray<BlobVariant<keen::impact::ImpactConfig>>} and three config types by their variant hash: Sint32ImpactConfig 0x1001
+// {configId HashKey32 +0, value sint32 +4}, TimeImpactConfig 0x1002 {configId +0, value keen::Time +8}, PushBackForceConfig 0x1003
+// {configId +0, value keen::PushBackForce (a u8 enum: None, Small, Big) +4}
+void config_types() {
+    using namespace kc::gd;
+    static TType u8, u32, s32, s64, key, time, push, base, sint, tm, pb, var, arr, cfgs, buff;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    s32.name = s32.brief = "sint32", s32.kind = K_S32, s32.size = 4;
+    s64.name = s64.brief = "sint64", s64.kind = K_S64, s64.size = 8;
+    key.name = "keen::HashKey32", key.brief = "HashKey32", key.kind = K_STRUCT, key.size = 4, key.fields = {{"value", rec(u32), 0}};
+    time.name = "keen::Time", time.brief = "Time", time.kind = K_STRUCT, time.size = 8, time.fields = {{"value", rec(s64), 0}};
+    push.name = "keen::PushBackForce", push.brief = "PushBackForce", push.kind = K_ENUM, push.size = 1, push.inner_rec = rec(u8);
+    push.en = std::make_shared<EnumInfo>();
+    push.en->values = {{"None", 0}, {"Small", 1}, {"Big", 2}};
+    base.name = "keen::impact::ImpactConfig", base.brief = "ImpactConfig", base.kind = K_STRUCT, base.size = 4, base.fields = {{"configId", rec(key), 0}};
+    sint.name = "keen::impact::Sint32ImpactConfig", sint.brief = "Sint32ImpactConfig", sint.kind = K_STRUCT, sint.size = 8, sint.hash = 0x1001;
+    sint.fields = {{"configId", rec(key), 0}, {"value", rec(s32), 4}};
+    tm.name = "keen::impact::TimeImpactConfig", tm.brief = "TimeImpactConfig", tm.kind = K_STRUCT, tm.size = 16, tm.hash = 0x1002;
+    tm.fields = {{"configId", rec(key), 0}, {"value", rec(time), 8}};
+    pb.name = "keen::impact::PushBackForceConfig", pb.brief = "PushBackForceConfig", pb.kind = K_STRUCT, pb.size = 8, pb.hash = 0x1003;
+    pb.fields = {{"configId", rec(key), 0}, {"value", rec(push), 4}};
+    var.name = var.brief = "keen::BlobVariant<keen::impact::ImpactConfig>", var.kind = K_BLOBVAR, var.size = 12, var.inner_rec = rec(base);
+    arr.name = arr.brief = "keen::BlobArray<keen::BlobVariant<keen::impact::ImpactConfig>>", arr.kind = K_BLOBARRAY, arr.size = 8, arr.inner_rec = rec(var);
+    cfgs.name = "keen::impact::Configurations", cfgs.brief = "Configurations", cfgs.kind = K_STRUCT, cfgs.size = 16;
+    cfgs.fields = {{"simple", rec(arr), 0}, {"scaled", rec(arr), 8}};
+    buff.name = "test::Buffish", buff.brief = "Buffish", buff.kind = K_STRUCT, buff.size = 16, buff.fields = {{"impactValues", rec(cfgs), 0}};
+    named()[buff.name] = &buff;
+    for (TType* t : {&sint, &tm, &pb}) hashed()[t->hash] = t;
+}
+// dev.32 R3c: keen::ecs::TemplateResource {name BlobString +0, components BlobArray<BlobVariant<keen::ecs::Component>> +8}, 16
+// bytes, and four component types: InventorySetup {genericSlotCount u8} (hash 0xc24df82a), InventoryCraftingStock
+// {canReceiveAreaDeposit bool} (0xe41a0d1f), FuelCraftingStock {} (0x560461c1), Health {value u32} (0x48ea1d2f)
+void template_types() {
+    using namespace kc::gd;
+    static TType u8, b8, u32, str, comp, setup, stock, fuel, health, var, list, tmpl;
+    auto rec = [](const TType& t) { return reinterpret_cast<uintptr_t>(&t); };
+    u8.name = u8.brief = "uint8", u8.kind = K_U8, u8.size = 1;
+    b8.name = b8.brief = "bool", b8.kind = K_BOOL, b8.size = 1;
+    u32.name = u32.brief = "uint32", u32.kind = K_U32, u32.size = 4;
+    str.name = str.brief = "keen::BlobString", str.kind = K_BLOBSTRING, str.size = 8;
+    comp.name = "keen::ecs::Component", comp.brief = "Component", comp.kind = K_STRUCT, comp.size = 0;
+    auto component = [&](TType& t, const char* brief, uint32_t hash, uint32_t size, std::vector<TField> fields) {
+        t.name = std::string("keen::ecs::") + brief, t.brief = brief, t.kind = K_STRUCT, t.size = size, t.hash = hash, t.inner_rec = rec(comp);
+        t.fields = std::move(fields);
+        named()[t.name] = &t;
+        hashed()[hash] = &t;
+    };
+    component(setup, "InventorySetup", 0xc24df82au, 4, {{"genericSlotCount", rec(u8), 0}});
+    component(stock, "InventoryCraftingStock", 0xe41a0d1fu, 1, {{"canReceiveAreaDeposit", rec(b8), 0}});
+    component(fuel, "FuelCraftingStock", 0x560461c1u, 1, {});
+    component(health, "Health", 0x48ea1d2fu, 4, {{"value", rec(u32), 0}});
+    named()[comp.name] = &comp;
+    var.name = var.brief = "keen::BlobVariant<keen::ecs::Component>", var.kind = K_BLOBVAR, var.size = 12, var.inner_rec = rec(comp);
+    list.name = list.brief = "keen::BlobArray<keen::BlobVariant<keen::ecs::Component>>", list.kind = K_BLOBARRAY, list.size = 8, list.inner_rec = rec(var);
+    tmpl.name = "keen::ecs::TemplateResource", tmpl.brief = "TemplateResource", tmpl.kind = K_STRUCT, tmpl.size = 16;
+    tmpl.fields = {{"name", rec(str), 0}, {"components", rec(list), 8}};
+    named()[tmpl.name] = &tmpl;
+}
+// A template's bytes as the archive lays them out: the 16-byte header, the component list at 16, each component's data after
+// it (16-aligned): (hash, size, first byte) per component
+std::vector<uint8_t> template_bytes(const std::vector<std::tuple<uint32_t, uint32_t, uint8_t>>& comps) {
+    auto align16 = [](size_t n) { return (n + 15) & ~size_t(15); };
+    size_t data_at = align16(16 + comps.size() * 12), end = data_at;
+    for (const auto& c : comps) end = align16(end) + std::get<1>(c);
+    std::vector<uint8_t> b(align16(end), 0);
+    const int32_t rel = comps.empty() ? 0 : 16 - 8;
+    const uint32_t count = static_cast<uint32_t>(comps.size());
+    std::memcpy(b.data() + 8, &rel, 4), std::memcpy(b.data() + 12, &count, 4);
+    for (size_t i = 0; i < comps.size(); ++i) {
+        data_at = align16(data_at);
+        const size_t at = 16 + i * 12;
+        const auto [hash, size, first] = comps[i];
+        const int32_t r = static_cast<int32_t>(static_cast<int64_t>(data_at) - static_cast<int64_t>(at + 4));
+        std::memcpy(b.data() + at, &hash, 4), std::memcpy(b.data() + at + 4, &r, 4), std::memcpy(b.data() + at + 8, &size, 4);
+        if (size) b[data_at] = first;
+        data_at += size;
+    }
+    return b;
 }
 }  // namespace rbtest
 }  // namespace kc

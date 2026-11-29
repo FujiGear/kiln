@@ -6,6 +6,7 @@
 // service stays as it is; this is a typed front-end over it. Every choice in it is the mod's. docs/kiln/modding/taming.md.
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace Kiln;
 
@@ -13,6 +14,13 @@ namespace Kiln;
 /// (<see cref="MaxHealthFraction"/>), <c>tool</c> (<see cref="Item"/>, <see cref="Wear"/>, <see cref="AllowBreak"/>) or
 /// <c>native</c> (<see cref="Steps"/>, the game's own count). A field another kind has is refused by its path. In JSON:
 /// <c>{ "kind": "feed", "item": "bait", "count": 2 }</c>. Since 0.2.0-dev.32.</summary>
+/// <remarks>Make one with the factories (<see cref="Feed"/>, <see cref="Weaken"/>, <see cref="Tool"/>, <see cref="Native"/>); a block
+/// is checked when the <see cref="TamingBlock"/> compiles, and a field that does not belong to the kind is refused by its path.
+/// It lowers to the Kiln.Taming steps (<c>FeedStep</c>, <c>WeakenStep</c>, <c>UseToolStep</c>, <c>NativeStep</c>).</remarks>
+/// <example><code>
+/// TamingStepBlock[] steps = [TamingStepBlock.Weaken(0.4), TamingStepBlock.Feed("Food_T1_Bait", 2), TamingStepBlock.Native()];
+/// </code></example>
+/// <seealso cref="TamingBlock.Steps"/>
 public sealed record TamingStepBlock
 {
     /// <summary><c>feed</c>, <c>weaken</c>, <c>tool</c> or <c>native</c>.</summary>
@@ -32,20 +40,37 @@ public sealed record TamingStepBlock
     public int? Steps { get; init; }
 
     /// <summary>A feed step.</summary>
+    /// <param name="item">A plain stack item (a game item, or an item block of this mod or another).</param>
+    /// <param name="count">How many are taken from the slot the player selects: 1..999.</param>
+    /// <returns>A <c>feed</c> step block.</returns>
     public static TamingStepBlock Feed(ItemRef item, int count = 1) => new() { Kind = "feed", Item = item, Count = count };
     /// <summary>A weaken step.</summary>
+    /// <param name="maxHealthFraction">The most health the target may have as a share of its maximum, in (0, 1].</param>
+    /// <returns>A <c>weaken</c> step block.</returns>
     public static TamingStepBlock Weaken(double maxHealthFraction) => new() { Kind = "weaken", MaxHealthFraction = maxHealthFraction };
     /// <summary>A tool step.</summary>
+    /// <param name="item">A gear item (a game item, or an item block).</param>
+    /// <param name="wear">The durability one use takes, 0..32767.</param>
+    /// <param name="allowBreak">True: the use may break the tool; false: a use that would leave it below 1 durability is refused.</param>
+    /// <returns>A <c>tool</c> step block.</returns>
     public static TamingStepBlock Tool(ItemRef item, int wear = 1, bool allowBreak = false) => new() { Kind = "tool", Item = item, Wear = wear, AllowBreak = allowBreak };
     /// <summary>A native step (the game's own count).</summary>
+    /// <param name="steps">How many of the game's own steps (a petting while the animal eats its bait) it waits for: 1..255.</param>
+    /// <returns>A <c>native</c> step block.</returns>
     public static TamingStepBlock Native(int steps = 1) => new() { Kind = "native", Steps = steps };
 }
 
 /// <summary>
 /// A taming: which creatures it tames, its steps in order (the last one tames), the timeouts, the refund policy, and the pet
 /// a tame makes. It compiles to a Kiln.Taming <see cref="TamingDefinition"/> with the id <c>&lt;mod id&gt;:&lt;name&gt;</c>;
-/// <see cref="Taming.Begin"/> takes that id.
-/// <code>
+/// <see cref="Taming.Begin"/> takes that id. Server only: it asks nothing of players' games. Since 0.2.0-dev.32.
+/// </summary>
+/// <remarks>Unlike <see cref="Taming.DefineJson"/> (which names the game's items by their items registry ids), a block names items as
+/// every block does: a game item, or an item block of this mod or another; a creature block by its name; and a pet block. The
+/// standalone Kiln.Taming service stays as it is; this is a typed front-end over it. In JSON (<c>blocks/*.json</c>, section
+/// <c>tamings</c>) the fields are the same. Define tamings in <c>OnLoad</c>, through <c>Blocks.Define</c>; an item the game's
+/// catalog does not have yet waits for it (about 2 minutes after content is ready) before it is called missing.</remarks>
+/// <example><code>
 /// var bait = Blocks.Define("wolf-bait", new FoodBlock { ... });
 /// var pet = Blocks.Define("tame-wolf", new PetBlock { Creature = "game:enemy_wildbeast_wolf_earlygame" });
 /// Blocks.Define("wolf", new TamingBlock
@@ -55,16 +80,18 @@ public sealed record TamingStepBlock
 ///     Pet = (BlockHandle&lt;PetBlock&gt;)pet,
 ///     Refund = TamingRefundPolicy.RefundOnFail,
 /// });
-/// </code>
-/// Server only: it asks nothing of players' games. Since 0.2.0-dev.32.
-/// </summary>
+/// </code></example>
+/// <seealso cref="TamingDefinition"/>
+/// <seealso cref="PetBlock"/>
+/// <seealso href="https://github.com/frostdev-ops/kiln/blob/main/docs/kiln/modding/taming.md">Taming: the modder's guide</seealso>
 [BlockClients(ClientsLevel.None)]
 public sealed record TamingBlock : IBlock
 {
-    /// <summary>The creatures it tames: a game creature by its creatures registry id (<c>game:enemy_wildbeast_wolf_earlygame</c>;
-    /// a trailing <c>*</c> matches a prefix of game ids), or a creature block of this mod (its name) or of another
-    /// (<c>other-mod:name</c>). At least one.</summary>
-    public required IReadOnlyList<string> Creatures { get; init; }
+    /// <summary>The creatures it tames, each named as a <see cref="PetBlock.Creature"/> is (one reference type): a game
+    /// creature by its creatures registry id (<c>"game:enemy_wildbeast_wolf_earlygame"</c>; a trailing <c>*</c> matches a
+    /// prefix of game ids), a <see cref="CreatureBlock"/> (inline, a handle, its name, or <c>"other-mod:name"</c>). At least
+    /// one.</summary>
+    public required IReadOnlyList<PartRef<CreatureBlock>> Creatures { get; init; }
     /// <summary>The steps, 1..64, in order.</summary>
     public required IReadOnlyList<TamingStepBlock> Steps { get; init; }
     /// <summary>The pet a tame makes: a <see cref="PetBlock"/> (inline, a handle, its name, or <c>other-mod:name</c>, or the id
@@ -74,16 +101,29 @@ public sealed record TamingBlock : IBlock
     public double RangeMeters { get; init; } = 3;
     /// <summary>The latest weaken threshold holds until the tame (default true).</summary>
     public bool RequireThresholdUntilCommit { get; init; } = true;
-    /// <summary>Seconds of simulation without an applied step before the attempt expires, 1..300 (default 30).</summary>
-    public double InactivitySeconds { get; init; } = 30;
-    /// <summary>The longest an attempt lasts, from <see cref="InactivitySeconds"/> to 3600 s (default 300).</summary>
-    public double MaxAttemptSeconds { get; init; } = 300;
+    /// <summary>How long in simulation without an applied step before the attempt expires, 1..300 s (default 30; JSON:
+    /// <c>inactivitySeconds</c>).</summary>
+    [JsonPropertyName("inactivitySeconds"), JsonConverter(typeof(Seconds.Json))]
+    public TimeSpan InactivityTimeout { get; init; } = TimeSpan.FromSeconds(30);
+    /// <summary>The longest an attempt lasts, from <see cref="InactivityTimeout"/> to 3600 s (default 300; JSON:
+    /// <c>maxAttemptSeconds</c>).</summary>
+    [JsonPropertyName("maxAttemptSeconds"), JsonConverter(typeof(Seconds.Json))]
+    public TimeSpan MaxAttemptDuration { get; init; } = TimeSpan.FromSeconds(300);
+    // the compiler's names, in seconds (internal)
+    internal double InactivitySeconds { get => InactivityTimeout.TotalSeconds; init => InactivityTimeout = Seconds.Of(value); }
+    internal double MaxAttemptSeconds { get => MaxAttemptDuration.TotalSeconds; init => MaxAttemptDuration = Seconds.Of(value); }
     /// <summary>What happens to paid steps when the attempt ends without a tame (default non-refundable).</summary>
     public TamingRefundPolicy Refund { get; init; } = TamingRefundPolicy.NonRefundable;
     /// <summary>With a pet: the tamed wild body is removed once the pet record is made (default true).</summary>
     public bool RemoveTarget { get; init; } = true;
     /// <summary>With a pet: the new pet is summoned at once (default true).</summary>
     public bool SummonPet { get; init; } = true;
+    /// <summary>With refundOnFail or escrow: how long Kiln holds a refund for an owner who left, and gives it when the same
+    /// character is in game again in this world, 0 to 86400 s (default zero: no hold; JSON: <c>holdRefundsSeconds</c>). See
+    /// <see cref="TamingDefinition.HoldRefunds"/>.</summary>
+    [JsonPropertyName("holdRefundsSeconds"), JsonConverter(typeof(Seconds.Json))]
+    public TimeSpan HoldRefunds { get; init; }
+    internal double HoldRefundsSeconds { get => HoldRefunds.TotalSeconds; init => HoldRefunds = Seconds.Of(value); }
     /// <summary>The name before a rename: the id comes from the oldest name, so a running server keeps naming it the same.</summary>
     public string? Was { get; init; }
 }
@@ -105,7 +145,11 @@ internal static partial class Compiler
 internal static class TamingCompiler
 {
     /// <summary>Registers a definition with Kiln.Taming as the mod's (tests replace it).</summary>
-    internal static Action<TamingDefinition, string> Register { get; set; } = (d, mod) => TamingRuntime.Define(d, mod);
+    internal static Action<TamingDefinition, string> Register { get; set; } = (d, mod) =>
+    {
+        // a refusal (DefinitionInUse) is logged by Commit as the mod's problem
+        if (TamingRuntime.Define(d, mod) is { Ok: false } r) throw new InvalidOperationException(r.Reason);
+    };
 
     /// <summary>Whether the game's item catalog is readable here now (tests replace it). On a dedicated server content is
     /// ready before Kiln.Items reads the catalog (lab 11-27: a game item was "not there" at content ready and readable 20 s
@@ -157,15 +201,15 @@ internal static class TamingCompiler
         {
             var at = $"creatures[{i}]";
             var c = t.Creatures[i];
-            if (string.IsNullOrWhiteSpace(c)) throw new BlockError(ctx.Block, at, "an empty creature");
-            if (c.StartsWith("game:", StringComparison.Ordinal))
+            if (c is null || c.Inline is null && string.IsNullOrWhiteSpace(c.Name)) throw new BlockError(ctx.Block, at, "an empty creature");
+            if (c.Name is { } game && game.StartsWith("game:", StringComparison.Ordinal))
             {
-                if (c != c.ToLowerInvariant()) throw new BlockError(ctx.Block, at, $"\"{c}\" is not a creatures registry id (lower case)");
-                creatures.Add(c);
+                if (game != game.ToLowerInvariant()) throw new BlockError(ctx.Block, at, $"\"{game}\" is not a creatures registry id (lower case)");
+                creatures.Add(game);
                 continue;
             }
-            if (c.EndsWith('*')) throw new BlockError(ctx.Block, at, $"\"{c}\": a prefix (*) names game creatures only (game:animal_wildlife_dog_*)");
-            var (cid, info) = PetCompiler.CreatureOf(ctx, (PartRef<CreatureBlock>)c, $"{name}.creature{i}", at);
+            if (c.Name is { } prefix && prefix.EndsWith('*')) throw new BlockError(ctx.Block, at, $"\"{prefix}\": a prefix (*) names game creatures only (game:animal_wildlife_dog_*)");
+            var (cid, info) = PetCompiler.CreatureOf(ctx, c, $"{name}.creature{i}", at);
             creatures.Add(cid);
             if (info is not null) blocks.Add(info);
         }
@@ -259,11 +303,14 @@ internal static class TamingCompiler
         if (!(t.MaxAttemptSeconds >= t.InactivitySeconds && t.MaxAttemptSeconds <= 3600))
             throw new BlockError(ctx.Block, "maxAttemptSeconds", "is at least inactivitySeconds and at most 3600");
         if (!Enum.IsDefined(t.Refund)) throw new BlockError(ctx.Block, "refund", "not a refund policy (nonRefundable, refundOnFail, escrow)");
+        if (!(t.HoldRefundsSeconds >= 0 && t.HoldRefundsSeconds <= TamingEngine.MaxHoldRefundsSeconds))
+            throw new BlockError(ctx.Block, "holdRefundsSeconds", "is 0 to 86400");
 
         var def = new TamingDefinition
         {
             Id = id, Steps = steps, Creatures = creatures, Pet = pet, RangeMeters = t.RangeMeters, RequireThresholdUntilCommit = t.RequireThresholdUntilCommit,
             InactivitySeconds = t.InactivitySeconds, MaxAttemptSeconds = t.MaxAttemptSeconds, Refund = t.Refund, RemoveTarget = t.RemoveTarget, SummonPet = t.SummonPet,
+            HoldRefunds = t.HoldRefunds,
         };
         try { TamingEngine.Validate(def); }   // the engine's own rules, the same as Taming.Define's
         catch (ArgumentException e) { throw new BlockError(ctx.Block, null, e.Message.Replace(" (Parameter 'd')", "")); }
@@ -273,6 +320,7 @@ internal static class TamingCompiler
             ["id"] = id, ["creatures"] = new JsonArray(creatures.Select(c => (JsonNode?)c).ToArray()), ["pet"] = pet, ["steps"] = lowered,
             ["rangeMeters"] = t.RangeMeters, ["requireThresholdUntilCommit"] = t.RequireThresholdUntilCommit, ["inactivitySeconds"] = t.InactivitySeconds,
             ["maxAttemptSeconds"] = t.MaxAttemptSeconds, ["refund"] = JsonNamingPolicyCamel(t.Refund), ["removeTarget"] = t.RemoveTarget, ["summonPet"] = t.SummonPet,
+            ["holdRefundsSeconds"] = t.HoldRefundsSeconds,
         };
         var owner = ctx.Mod;
         var blockName = ctx.Block;

@@ -1,4 +1,7 @@
-// The game's world settings (ranges are the ones the game engine reported). Live values come from settings_get / settings_set (kiln.settings).
+// The game's world settings. Live values come from settings_get / settings_set (kiln.settings). The ranges below are the game's
+// own (its difficulty bounds, docs/re/settings.md section 8; the server readme's are wider in places: enemyDamageFactor 5, not
+// 2.5); a server that reports its ranges (settings_get `ranges`, Kiln.Admin since 0.2.0-dev.32: the game's bounds with any mod's
+// edit of them) decides instead (withRange). settings_set keeps an operator inside the game's range ("no limits" is for mods).
 // `key`, `group` and `options` are identifiers (sent to the server, grouped by); `label` and `hint` are called at use (the
 // current language), `groupLabel` / `optionLabel` show a group or an option.
 import { t } from "../i18n";
@@ -28,7 +31,7 @@ export const GAME_SETTINGS: SettingSpec[] = [
   f("playerManaFactor", "Player", () => t("admin.gameSettings.playerManaFactor"), 0.25, 4),
   f("playerStaminaFactor", "Player", () => t("admin.gameSettings.playerStaminaFactor"), 0.25, 4),
   f("playerBodyHeatFactor", "Player", () => t("admin.gameSettings.playerBodyHeatFactor"), 0.5, 2, () => t("admin.gameSettings.playerBodyHeatFactorHint")),
-  f("playerDivingTimeFactor", "Player", () => t("admin.gameSettings.playerDivingTimeFactor"), 0.5, 2),
+  f("playerDivingTimeFactor", "Player", () => t("admin.gameSettings.playerDivingTimeFactor"), 0.75, 2),
   f("shroudTimeFactor", "Player", () => t("admin.gameSettings.shroudTimeFactor"), 0.5, 2),
   b("enableDurability", "Survival", () => t("admin.gameSettings.enableDurability")),
   b("enableStarvingDebuff", "Survival", () => t("admin.gameSettings.enableStarvingDebuff")),
@@ -38,7 +41,7 @@ export const GAME_SETTINGS: SettingSpec[] = [
   b("enableGliderTurbulences", "Survival", () => t("admin.gameSettings.enableGliderTurbulences")),
   e("weatherFrequency", "World", () => t("admin.gameSettings.weatherFrequency"), ["Disabled", "Rare", "Normal", "Often"]),
   e("randomSpawnerAmount", "World", () => t("admin.gameSettings.randomSpawnerAmount"), ["Few", "Normal", "Many", "Extreme", "Automatic"]),
-  { key: "flameLevelFogRemoval", group: "World", label: () => t("admin.gameSettings.flameLevelFogRemoval"), kind: "int", min: 0, max: 20, hint: () => t("admin.gameSettings.flameLevelFogRemovalHint") },
+  { key: "flameLevelFogRemoval", group: "World", label: () => t("admin.gameSettings.flameLevelFogRemoval"), kind: "int", min: 1, max: 11, hint: () => t("admin.gameSettings.flameLevelFogRemovalHint") },
   m("dayTimeDuration", "Time", () => t("admin.gameSettings.dayTimeDuration"), 2, 60, minutes),
   m("nightTimeDuration", "Time", () => t("admin.gameSettings.nightTimeDuration"), 2, 60, minutes),
   f("miningDamageFactor", "Rates", () => t("admin.gameSettings.miningDamageFactor"), 0.5, 2),
@@ -51,12 +54,12 @@ export const GAME_SETTINGS: SettingSpec[] = [
   f("experienceMiningFactor", "Rates", () => t("admin.gameSettings.experienceMiningFactor"), 0, 2),
   f("experienceExplorationQuestsFactor", "Rates", () => t("admin.gameSettings.experienceExplorationQuestsFactor"), 0.25, 2),
   e("aggroPoolAmount", "Enemies", () => t("admin.gameSettings.aggroPoolAmount"), ["Few", "Normal", "Many", "Extreme"]),
-  f("enemyDamageFactor", "Enemies", () => t("admin.gameSettings.enemyDamageFactor"), 0.25, 5),
+  f("enemyDamageFactor", "Enemies", () => t("admin.gameSettings.enemyDamageFactor"), 0.25, 2.5),
   f("enemyHealthFactor", "Enemies", () => t("admin.gameSettings.enemyHealthFactor"), 0.25, 4),
   f("enemyStaminaFactor", "Enemies", () => t("admin.gameSettings.enemyStaminaFactor"), 0.5, 2),
   f("enemyPerceptionRangeFactor", "Enemies", () => t("admin.gameSettings.enemyPerceptionRangeFactor"), 0.5, 2),
   f("bossDamageFactor", "Enemies", () => t("admin.gameSettings.bossDamageFactor"), 0.2, 5),
-  f("bossHealthFactor", "Enemies", () => t("admin.gameSettings.bossHealthFactor"), 0.2, 5),
+  f("bossHealthFactor", "Enemies", () => t("admin.gameSettings.bossHealthFactor"), 0.2, 4),
   f("threatBonus", "Enemies", () => t("admin.gameSettings.threatBonus"), 0.25, 4),
   b("pacifyAllEnemies", "Enemies", () => t("admin.gameSettings.pacifyAllEnemies"), () => t("admin.gameSettings.pacifyAllEnemiesHint")),
   e("curseModifier", "Enemies", () => t("admin.gameSettings.curseModifier"), ["Easy", "Normal", "Hard"]),
@@ -105,6 +108,23 @@ export function optionLabel(o: string): string {
 }
 
 export const NS_PER_MIN = 60e9;
+
+/** The spec with the server's own range of the setting (settings_get `ranges`; durations in nanoseconds), when it reports one: a
+ * factor's bounds as the game's float32s give them (0.2 for 0.2000000030), whole numbers and minutes rounded inwards so every value
+ * the slider offers is inside the range. Without a range (an older server) the table's game ranges stand. */
+export function withRange(spec: SettingSpec, range?: { min: number; max: number }): SettingSpec {
+  if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max) || range.min > range.max) return spec;
+  if (spec.kind === "factor") {
+    const r = (x: number) => Math.round(x * 1e6) / 1e6;
+    return { ...spec, min: r(range.min), max: r(range.max) };
+  }
+  if (spec.kind === "int" || spec.kind === "minutes") {
+    const unit = spec.kind === "minutes" ? NS_PER_MIN : 1;
+    const min = Math.ceil(range.min / unit - 1e-9), max = Math.floor(range.max / unit + 1e-9);
+    return min <= max ? { ...spec, min, max } : spec;
+  }
+  return spec;
+}
 
 /** Validates one game setting; the value to send, or an error. `current` lets an unknown enum
  * value the game reported stay as it is. */

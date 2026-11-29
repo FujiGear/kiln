@@ -15,7 +15,8 @@
 #           section's schema, docs/kiln/modding/registries/*.md) are current; tools/registrygen/regmap_check.py: regmap/
 #           rows keep the routing rule (the schemas' "applies") and give reasons in Kiln words. Routing only in CI: the
 #           committed type dumps hold none of the registries' resource types, so no row resolves against them here; the
-#           full proof is regmap_check.py --exe against a copy of each game exe (regmap/README.md)
+#           full proof is regmap_check.py --exe against a copy of each game exe (regmap/README.md); views_check.py: regmap/views.json
+#           (the registry views' alias table) is well formed and pins no registry's name
 #   pytests the Python rule tests of tools/replinspect (python3 -m unittest)
 #   bundle  tools/release/test_stage_bundle.py: tools/package/stage.sh's sigdb + regmap step run on a minimal stage (no
 #           build, well under a second), judged by kilnctl bundle create's rule: every bundle path in exactly one
@@ -28,7 +29,12 @@
 #           `Type.Member` they name is public API (inherited and C# 14 extension members count; tools/docs-site/drift-allow.txt
 #           lists the false positives, a reason each), no "since 0.2.0-dev.N" claim is earlier than managed/api-history.tsv's
 #           first release of the name, the skill's pinned build and mod API are the current ones (Kiln.Mods.ApiVersion) and
-#           versions.md has a row for each mod API, and every page docs-map.md names exists. A finding fails the stage
+#           versions.md has a row for each mod API, every page docs-map.md names exists, and no page says what
+#           tools/docs-site/drift-stale.txt lists as contradicted by the code. A finding fails the stage
+#   snippets tools/docs-site/snippets.py --check: the C# fences of the pages tools/docs-site/snippets.json covers are all
+#           listed, and managed/tests/Kiln.DocSnippets.Tests/Generated is made from the pages as they are now; the build stage
+#           then compiles them with the Kiln analyzers, every warning an error (a gone member, a wrong signature, a result
+#           thrown away, an unguarded capability: at the page's line)
 #   gate    tools/gate/gate_check.py (DESIGN.md 1.13, a second or two): every native source with game-memory access (SEH copies,
 #           raw writes, sigdb names, singleton and symbol lookups, game calls, hook installs, store layer calls) is a Gate
 #           binder ("// gate: binder <kind>"), in a closed exempt class ("// gate: exempt <class>" or tools/gate/inventory.tsv:
@@ -141,8 +147,9 @@ fi
 # registry
 t=$SECONDS
 if python3 -I "$repo/tools/registrygen/registrygen.py" --check >"$work/registry.log" 2>&1 &&
-   python3 -I "$repo/tools/registrygen/regmap_check.py" >>"$work/registry.log" 2>&1; then
-  result registry OK $((SECONDS - t)) "$(grep '^registrygen: ' "$work/registry.log" | tail -1 | sed 's/^registrygen: //'); regmap routing and record digests checked"
+   python3 -I "$repo/tools/registrygen/regmap_check.py" >>"$work/registry.log" 2>&1 &&
+   python3 -I "$repo/tools/registrygen/views_check.py" --root "$repo" >>"$work/registry.log" 2>&1; then
+  result registry OK $((SECONDS - t)) "$(grep '^registrygen: ' "$work/registry.log" | tail -1 | sed 's/^registrygen: //'); regmap routing, record digests and the view alias table checked"
 else
   result registry FAILED $((SECONDS - t)) "the registry schemas or the files made from them:"
   head -40 "$work/registry.log"
@@ -185,7 +192,7 @@ t=$SECONDS
 python3 -I "$repo/tools/docs-site/drift.py" >"$work/drift.log" 2>&1
 rc=$?
 case $rc in
-  0) result drift OK $((SECONDS - t)) "names, versions, facts and map: no drift$(grep -q 'no wiki folder' "$work/drift.log" && echo " (wiki page names not checked: no frostdev.io wiki folder)")" ;;
+  0) result drift OK $((SECONDS - t)) "names, versions, facts, map and stale: no drift$(grep -q 'no wiki folder' "$work/drift.log" && echo " (wiki page names not checked: no frostdev.io wiki folder)")" ;;
   1) result drift FAILED $((SECONDS - t)) "the docs or the skill differ from the code (tools/docs-site/drift.py, allow-list drift-allow.txt):"
      grep -vE '^drift: [a-z]+ +OK' "$work/drift.log" | head -60
      failed+=(drift) ;;
@@ -193,6 +200,15 @@ case $rc in
      tail -20 "$work/drift.log"
      failed+=(drift) ;;
 esac
+# snippets
+t=$SECONDS
+if python3 -I "$repo/tools/docs-site/snippets.py" --check >"$work/snippets.log" 2>&1; then
+  result snippets OK $((SECONDS - t)) "$(tail -1 "$work/snippets.log" | sed 's/^snippets: //') (compiled in the build stage: Kiln.DocSnippets.Tests)"
+else
+  result snippets FAILED $((SECONDS - t)) "the docs' C# snippets and Generated/ differ (python3 -I tools/docs-site/snippets.py writes it):"
+  head -40 "$work/snippets.log"
+  failed+=(snippets)
+fi
 
 # gate
 t=$SECONDS

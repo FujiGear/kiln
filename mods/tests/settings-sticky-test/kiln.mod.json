@@ -1,0 +1,8 @@
+{
+  "id": "settings-sticky-test",
+  "name": "kiln.settings: a mod's value outside the game's range survives a restart",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "entryAssembly": "SettingsStickyTest.dll",
+  "side": "server"
+}

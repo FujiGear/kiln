@@ -53,14 +53,14 @@ public sealed partial class PetsClearanceLabMod
             return;
         }
         Track(pc);
-        body.Tag = new Held(pc);
+        body.Tag = new Held(pc, ProbeId);
         PetBodyPoll poll = PetBodyPoll.Pending;
         string? pollWhy = null;
         await Until(() => (poll = pc.PollPreparation(ControlRole.PetFollow, out pollWhy)) != PetBodyPoll.Pending, 30);
         why = pollWhy;
         var def = new PetDefinition
         {
-            Id = $"{Me}:probe", Creature = c.Id, Level = new PetLevelPolicy { Scale = c.Scale },
+            Id = ProbeId, Creature = c.Id, Level = new PetLevelPolicy { Scale = c.Scale },
             Movement = new PetMovementPolicy { FollowDistance = 1, AllowCatchUp = false },
         };
         GameDataEntry? entry = null;
@@ -68,6 +68,7 @@ public sealed partial class PetsClearanceLabMod
         var numbers = BodyNumbers(entry);
         var measured = PetClearance.BodyOf(def);   // what Kiln.Pets reads when it checks a profile
         numbers["creature"] = c.Id;
+        numbers["creatureKind"] = info.Kind.ToString().ToLowerInvariant();
         numbers["scale"] = c.Scale;
         numbers["template"] = entry?.Name;
         numbers["liveScale"] = Out.R(SafeScale(cr));
@@ -103,7 +104,14 @@ public sealed partial class PetsClearanceLabMod
             var accepted = await Sweep(c, e, lane);
             foreach (var (h, v) in accepted) await Walk(c, def, e, body, pc, mover, lane, h, v);
         }
-        if (Plan.Native) await NativeWalks(c, e, body, pc, mover, site);
+        if (Plan.Native && info.CanFight) await NativeWalks(c, e, body, pc, mover, site);
+        else if (Plan.Native)
+        {
+            // wildlife and farm animals have no enemy AI: no guard walk of the game's own to compare with (no fixture: the
+            // judge reads no walk from this line)
+            Info($"{tag}: native: skipped: {info.Kind.ToString().ToLowerInvariant()} has no enemy AI (no guard walk)");
+            Evidence.Write("native", new JsonObject { ["creature"] = c.Id, ["scale"] = c.Scale, ["skipped"] = $"{info.Kind.ToString().ToLowerInvariant()}: no enemy AI, no guard walk" });
+        }
         Untrack(pc);
         Forget(e);
     }
@@ -112,15 +120,20 @@ public sealed partial class PetsClearanceLabMod
     /// of 8 m/s a step is about 0.55 m.</summary>
     private const double JumpMeters = 1.5;
 
+    /// <summary>The probe definition's id (never defined: the follower and the mover take the definition as given).</summary>
+    private const string ProbeId = Me + ":probe";
+
     private static float SafeScale(CreatureRef c)
     {
         try { return c.Scale; } catch (Exception) { return float.NaN; }
     }
 
-    /// <summary>A body's leases as GamePetMover reads them (GamePetWorld's own tag type is private).</summary>
-    private sealed class Held(PetControl control) : GamePetWorld.IHasControl
+    /// <summary>A body's leases and definition as GamePetMover reads them (GamePetWorld's own tag type is private; since
+    /// PETS-2 the mover also names the pet's definition, whose mod the held target belongs to).</summary>
+    private sealed class Held(PetControl control, string definition) : GamePetWorld.IHasControl
     {
         public PetControl? Control { get; } = control;
+        public string Definition { get; } = definition;
     }
 
     // ---- the sweep ----

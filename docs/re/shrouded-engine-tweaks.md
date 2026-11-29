@@ -73,7 +73,7 @@ is described in the linked lab evidence; it did not rerun the entire historical 
 | `Keys.on/hotkey/input` | `KeyBindings.Register` | SET code (key polling, bindings.ini) | client |
 | `Draw.add`, `ImGui.*` (21 functions, constants) | `Ui.Window`, `UiDraw` | kiln.ui widget table (`lua_imgui.cpp`) | client |
 | `Admin.setTime` | `Time` (Kiln.Time) | kiln.time | lab (19.7 h → 12.5 h) |
-| `Admin.settings`, `changeSettings` | `Settings` (Kiln.Settings) | kiln.settings, ranges checked | lab (1 → 0.75 → 1; 99999 refused) |
+| `Admin.settings`, `changeSettings` | `Settings` (Kiln.Settings) | kiln.settings; since 0.2.0-dev.32 no range for a SET mod (its own owner `kiln-set/<folder>`, its widened bound kept as its layer `kiln-set.<folder>`), only what a setting cannot store is refused; the console keeps the game's range ([set.md](../kiln/set.md#adminchangesettings-no-limits-for-a-set-mod)) | lab before dev.32 (1 → 0.75 → 1; 99999 refused, then a range refusal); dev.32: host tests |
 | `Admin.teleport` | `Teleport` (Kiln.World) | kiln.world `teleport` | built (needs a player) |
 | `Admin.spawn` | `Spawn` (Kiln.Spawn) | kiln.spawn | lab: refuses cleanly without a player |
 | `Admin.give` | `Items.Give` (Kiln.Items) | kiln.items, by GUID, debug name or English item name | adapter host tests; needs a player for the give |

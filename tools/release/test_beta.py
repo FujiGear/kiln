@@ -241,6 +241,30 @@ class Scripts(unittest.TestCase):
         self.assertIn("channels to move: dev", r.stdout)
         self.assertNotIn("updates-beta", r.stdout)
 
+    def test_the_mcp_data_goes_to_the_hosted_server_for_a_release_only(self):
+        # publish.sh's latest_mcp decides with tools/docs-site/latest.py, as for /kiln/api/
+        (self.repo / "tools/docs-site").mkdir(parents=True, exist_ok=True)
+        shutil.copy(HERE.parent / "docs-site/latest.py", self.repo / "tools/docs-site/latest.py")
+        d = self.folder("0.2.0-dev.29")
+        (d / "sdk/kiln-mcp-data-0.2.0-dev.29.zip").write_bytes(b"PK")
+        run(sys.executable, "-I", HERE / "lib/release.py", "sums", d)
+        r = self.script("publish.sh", d, "--host", "example-host", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("mcp/current.zip", r.stdout)
+        self.assertIn("kiln-mcp-data-0.2.0-dev.29.zip", r.stdout)
+        self.assertIn("ln\\ -sfn\\ kiln-mcp-data-0.2.0-dev.29.zip", r.stdout)
+        self.assertNotIn("WARNING: the MCP data", r.stderr)
+        r = self.script("github-draft.sh", d, "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("kiln-mcp-data-0.2.0-dev.29.zip", sorted(p.name for p in Path(str(d) + ".github").iterdir()))
+        # a test build: never
+        d = self.folder("0.2.0-dev.30", beta=1)
+        (d / "sdk/kiln-mcp-data-0.2.0-dev.30-beta.1.zip").write_bytes(b"PK")
+        run(sys.executable, "-I", HERE / "lib/release.py", "sums", d)
+        r = self.script("publish.sh", d, "--host", "example-host", "--dry-run")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("mcp/", r.stdout)
+
     def test_a_file_signed_for_another_build_is_refused(self):
         d = self.folder("0.2.0-dev.29", beta=3)
         app = d / "linux/kiln-launcher_0.2.0-dev.29-beta.3_amd64.AppImage"

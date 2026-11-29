@@ -1,4 +1,4 @@
-# Native ABI rows (mod API 0.2.26): part 1 of 3
+# Native ABI rows (mod API 0.2.29): part 1 of 3
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
@@ -73,6 +73,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_abilities.h `KilnAbilitiesApi.native_ecs_write` @304 `0.2.4` — The same through the other_write accessor with the job's tracker (saved and replicated like the game's own...
 - kiln_abilities.h `KilnAbilitiesApi.item_use` @312 `0.2.13` — since 0.2.0-dev.30.3 (mod API 0.2.13): an item used from a player's slot, check header.size (a table...
 
+## services/kiln_action_speed.h — service `kiln.combat.speed`
+### KilnActionSpeedApi — 40 bytes
+- kiln_action_speed.h `KilnActionSpeedApi.set_rates` @8 `0.2.28` — Replaces the whole table: defaults (KILN_ACTION_KINDS rates for every player) and 'count' per-player sets...
+- kiln_action_speed.h `KilnActionSpeedApi.status` @16 `0.2.28`
+- kiln_action_speed.h `KilnActionSpeedApi.item_kinds` @24 `0.2.28` — The classified items of this process (kiln.items' catalog; KILN_ERR_UNAVAILABLE until it is read, as on a...
+- kiln_action_speed.h `KilnActionSpeedApi.set_item_kinds` @32 `0.2.28` — A guest: the server's classified items (count \<= 8192).
+
 ## services/kiln_assets.h — service `kiln.assets`
 ### KilnAssetsApi — 272 bytes
 - kiln_assets.h `KilnAssetsApi.icon_register_png` @8 — icon_register_png: 'png' = the bytes of a PNG file (8-bit RGBA/RGB/grey, any size up to 1024x1024; drawn...
@@ -106,8 +113,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_assets.h `KilnAssetsApi.loaded_snapshot` @232 `0.2.13` — since 0.2.0-dev.30.3 (check header.size >= offsetof(KilnAssetsApi, loaded_list) + sizeof(void*)) ----...
 - kiln_assets.h `KilnAssetsApi.loaded_list` @240 `0.2.13`
 - kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange` @248 `0.2.13` — since 0.2.0-dev.30.3 (check header.size >= offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) +...
-- kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange_named` @256 `0.2.26` — since 0.2.0-dev.32 (check header.size >= offsetof(KilnAssetsApi, loaded_write_records) + sizeof(void*)...
-- kiln_assets.h `KilnAssetsApi.loaded_write_records` @264 `0.2.26`
+- kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange_named` @256 `0.2.29` — since 0.2.0-dev.32 (check header.size >= offsetof(KilnAssetsApi, loaded_write_records) + sizeof(void*)...
+- kiln_assets.h `KilnAssetsApi.loaded_write_records` @264 `0.2.29`
 
 ## services/kiln_assets_vfx.h — service `kiln.assets.vfx`
 ### KilnAssetsVfxApi — 32 bytes
@@ -224,6 +231,13 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ## services/kiln_client_crosshair.h — service `kiln.client.crosshair`
 ### KilnClientCrosshairApi — 16 bytes
 - kiln_client_crosshair.h `KilnClientCrosshairApi.get` @8 `0.2.22` — The newest sample, copied into *out (out->size >= sizeof(KilnCrosshairHit)); *out_reason (may be NULL)...
+
+## services/kiln_client_game_input.h — service `kiln.client.game_input`
+### KilnClientGameInputApi — 40 bytes
+- kiln_client_game_input.h `KilnClientGameInputApi.last` @8 `0.2.28` — The newest sample into *out (out->size >= sizeof(KilnGameInputSample)); *out_reason (may be NULL) says...
+- kiln_client_game_input.h `KilnClientGameInputApi.subscribe` @16 `0.2.28` — fn(sample, user) at every sample whose gate is OPEN, until unsubscribe or the owner is revoked.
+- kiln_client_game_input.h `KilnClientGameInputApi.repeat` @24 `0.2.28` — Presses 'action' for one sample and releases it at the following ones, again every interval_ms (raised to...
+- kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe or repeat.
 
 ## services/kiln_combat.h — service `kiln.combat`
 ### KilnCombatApi — 128 bytes
@@ -490,29 +504,19 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gameplay.h `KilnGameplayApi.request_build` @128 `0.2.4` — First-use build interest, AnyThread.
 - kiln_gameplay.h `KilnGameplayApi.request_hooks` @136 `0.2.4` — AnyThread.
 
-## services/kiln_gate.h — service `kiln.gate`
-### KilnGateApi — 200 bytes
-- kiln_gate.h `KilnGateApi.status` @8 `0.2.26` — where one world's Gate stands (set out->size and out->world_kind).
-- kiln_gate.h `KilnGateApi.resolve` @16 `0.2.26` — a text ref -> its field (out, size set by the caller) and, when the ref names a key, the key (key_out may...
-- kiln_gate.h `KilnGateApi.read` @24 `0.2.26` — a scalar field's value as mods see it (resolved: the Gate's writes and holds included)
-- kiln_gate.h `KilnGateApi.read_json` @32 `0.2.26` — any field by text ref, as JSON (lists, ids, enums by name)
-- kiln_gate.h `KilnGateApi.write` @40 `0.2.26` — queue one write; *ticket (never 0) names it in result() and notices
-- kiln_gate.h `KilnGateApi.hold` @48 `0.2.26` — hold a field; *out: the hold's handle (release); *ticket (may be NULL): its first application's result.
-- kiln_gate.h `KilnGateApi.release` @56 `0.2.26` — end a hold (removal: KILN_GATE_REMOVAL_DEFAULT = the hold's own; REVERT; KEEP).
-- kiln_gate.h `KilnGateApi.set_removal` @64 `0.2.26` — change the removal choice for a field the owner wrote or holds
-- kiln_gate.h `KilnGateApi.result` @72 `0.2.26` — a ticket's result (out->size set).
-- kiln_gate.h `KilnGateApi.txn_begin` @80 `0.2.26` — several writes in one turn, all or nothing: writes with KilnGateWrite.txn = *txn wait until txn_commit...
-- kiln_gate.h `KilnGateApi.txn_commit` @88 `0.2.26`
-- kiln_gate.h `KilnGateApi.txn_abort` @96 `0.2.26`
-- kiln_gate.h `KilnGateApi.frame_open` @104 `0.2.26` — per-frame reads, no copies ---- frame_open: a lease on one world's live state (out->size set), on that...
-- kiln_gate.h `KilnGateApi.frame_component` @112 `0.2.26`
-- kiln_gate.h `KilnGateApi.frame_close` @120 `0.2.26`
-- kiln_gate.h `KilnGateApi.raw_read` @128 `0.2.26` — n bytes of game memory by text ref (raw[...] form, or "sym:..."/"addr:..." alone) or, with ref empty, by...
-- kiln_gate.h `KilnGateApi.event_write` @136 `0.2.26` — per-cast writes from inside an event's dispatch ---- event_context: what the event handler received (the...
-- kiln_gate.h `KilnGateApi.journal_json` @144 `0.2.26` — journal_json: one field's journal (base, last, writers, holds, the game's coalesced changes); for a...
-- kiln_gate.h `KilnGateApi.report_json` @152 `0.2.26`
-- kiln_gate.h `KilnGateApi.subscribe` @160 `0.2.26` — results as notices (mask: bit (1u \<\< outcome); KILN_GATE_NOTICE_ALL_OWNERS), on the world's thread in Pre....
-- kiln_gate.h `KilnGateApi.unsubscribe` @168 `0.2.26`
-- kiln_gate.h `KilnGateApi.request` @176 `0.2.26` — a client's write request for a server-owned field (write() on a client does this itself): sent to the...
-- kiln_gate.h `KilnGateApi.declare_generation` @184 `0.2.26` — declare_generation: plugins and native mods say which generation they are (KILN_GATE_GEN_*); others are...
-- kiln_gate.h `KilnGateApi.bind_foreign` @192 `0.2.26`
+## services/kiln_gemcraft.h — service `kiln.gemcraft`
+### KilnGemcraftApi — 120 bytes
+- kiln_gemcraft.h `KilnGemcraftApi.status` @8 `0.2.5`
+- kiln_gemcraft.h `KilnGemcraftApi.submit` @16 `0.2.5` — Queues a code action.
+- kiln_gemcraft.h `KilnGemcraftApi.cancel` @24 `0.2.5` — Drops a code action's callback (the action may still run).
+- kiln_gemcraft.h `KilnGemcraftApi.hold` @32 `0.2.5` — Holds players' new forge actions for the next 'steps' steps (1..250; 0 stops at once: what is held runs).
+- kiln_gemcraft.h `KilnGemcraftApi.held` @40 `0.2.5` — The actions held since the last call (each once). *out_count = how many were written...
+- kiln_gemcraft.h `KilnGemcraftApi.decide` @48 `0.2.5` — The answer for a held action (player, version): cancel 1 = refuse it, 0 = let it run.
+- kiln_gemcraft.h `KilnGemcraftApi.watch` @56 `0.2.5` — 1: players' actions that ran are reported by crafted() (code actions always are).
+- kiln_gemcraft.h `KilnGemcraftApi.crafted` @64 `0.2.5` — The actions that ran since the last call, players' (while watched) and code's (DONE only), and every...
+- kiln_gemcraft.h `KilnGemcraftApi.extras` @72 `0.2.7` — appended in 0.2.0-dev.29.15 (header.size covers them) ---- Which appended parts run here...
+- kiln_gemcraft.h `KilnGemcraftApi.offer` @80 `0.2.7` — Offers gems to players (any number of players and holders in one call): each gets a new token and its expiry.
+- kiln_gemcraft.h `KilnGemcraftApi.withdraw` @88 `0.2.7` — Withdraws the owner's offers (owner 0: every owner's) to 'player' (0: every player) in 'holder' (0: every...
+- kiln_gemcraft.h `KilnGemcraftApi.sources` @96 `0.2.7` — The live offers to 'player' (every owner's), in offer order.
+- kiln_gemcraft.h `KilnGemcraftApi.payers` @104 `0.2.7` — Who would pay for 'player' with pay_from / pay_holder now, in order (what a request resolves in the step...
+- kiln_gemcraft.h `KilnGemcraftApi.forge_material` @112 `0.2.7` — The forge's own upgrade material (ShroudForge.upgradeMaterial), what payers other than the player pay in.

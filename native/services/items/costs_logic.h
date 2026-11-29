@@ -71,6 +71,12 @@ inline const char* check_shape(const KilnSelectedCost& c) {
 // Kiln.Pets' owner sessions (a new connection or a new join is a new session).
 inline uint64_t character_session(uint32_t handle, uint64_t joined_step) { return (static_cast<uint64_t>(handle) << 32) ^ joined_step; }
 
+// The slot a stack refund gives into: the cost's own slot while it is one of the holder's slots now (preferred; stacks are
+// fungible, the game may merge elsewhere); otherwise 0, the game's own slot choice as for any give. A slot that is not in
+// the holder's inventory tree (a later session's inventories, a bag that went away) made the give refuse SLOT_CHANGED,
+// so the refund failed GAME_REFUSED although the holder had room (TAME review, dev.32; TAME-2 fix).
+inline uint64_t refund_slot(uint64_t cost_slot, bool in_holder_tree) { return in_holder_tree ? cost_slot : 0; }
+
 // ---- the wear arithmetic -------------------------------------------------------------------------------------------
 struct WearPlan {
     uint32_t refusal = KILN_COST_REFUSAL_NONE;  // not NONE: refuse, change nothing

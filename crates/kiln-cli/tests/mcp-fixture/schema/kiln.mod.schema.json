@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "kiln.mod.schema.json",
+  "title": "Kiln mod manifest (kiln.mod.json), v2",
+  "description": "Validated by Kiln.Host at load time and by Kiln.Sdk at build time (managed/Kiln.Host/Manifest.cs is the reference). Comments and trailing commas are allowed. Docs: docs/kiln/modding/manifest.md.",
+  "type": "object",
+  "required": ["id", "version", "apiVersion"],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$", "not": { "enum": ["kiln", "kiln.api", "game", "enshrouded", "native", "permissions"] } },
+    "range": {
+      "type": "string",
+      "description": "Version range: * | 1.2 (= ^1.2) | ^1.2 | ~1.2 | =1.2.3 | 1.x | >=1.0 <2 | 1.0 - 2.0 | [1.0,2.0) | [1.0,) | (,2.0] | [1.2.3]; || between alternatives."
+    },
+    "dll": { "type": "string", "pattern": "^[^/\\\\:]+\\.[dD][lL][lL]$" }
+  },
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": { "$ref": "#/$defs/id", "description": "Unique mod id; also the data folder kiln/data/<id>." },
+    "name": { "type": "string", "description": "Display name (default: the id)." },
+    "version": {
+      "type": "string",
+      "pattern": "^v?(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){0,2}(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "description": "Semantic version (MAJOR.MINOR.PATCH[-pre][+build]); 1 and 1.2 are read as 1.0.0 and 1.2.0."
+    },
+    "description": { "type": "string" },
+    "authors": { "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string", "minLength": 1 } }] },
+    "author": { "type": "string", "description": "Shorthand for a single author." },
+    "license": { "type": "string", "description": "SPDX expression, e.g. MIT." },
+    "url": { "type": "string" },
+    "apiVersion": {
+      "type": "string",
+      "description": "Kiln mod API the mod needs. A bare version (\"0.2\") means that version or any later one with the same major (the API is additive within a major, 0.x included); anything else is a range checked against Kiln.Mods.ApiVersion."
+    },
+    "side": { "enum": ["server", "client", "both"], "default": "server", "description": "Where the mod loads; mods for the other side are skipped." },
+    "clients": {
+      "enum": ["none", "kiln", "mod"],
+      "description": "What a player's game needs to join a server running this mod: none (vanilla clients join), kiln (Kiln on the client; the server sends the mod's definitions), mod (the mod itself, delivered by the server's modpack). Default from side: server -> none, client and both -> mod."
+    },
+    "dependencies": {
+      "description": "Mods (or \"kiln\", the core version) this mod needs. Required ones load first and must match; optional ones load first when present and must match when present.",
+      "oneOf": [
+        {
+          "type": "object",
+          "propertyNames": { "anyOf": [{ "$ref": "#/$defs/id" }, { "const": "kiln" }] },
+          "additionalProperties": {
+            "oneOf": [
+              { "$ref": "#/$defs/range" },
+              {
+                "type": "object",
+                "properties": { "version": { "$ref": "#/$defs/range" }, "optional": { "type": "boolean", "default": false } },
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "anyOf": [{ "$ref": "#/$defs/id" }, { "const": "kiln" }] },
+              "version": { "$ref": "#/$defs/range" },
+              "optional": { "type": "boolean", "default": false }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    },
+    "loadBefore": { "type": "array", "items": { "$ref": "#/$defs/id" }, "description": "Load before these mods when they are present (no requirement)." },
+    "loadAfter": { "type": "array", "items": { "$ref": "#/$defs/id" }, "description": "Load after these mods when they are present (no requirement)." },
+    "incompatible": {
+      "description": "This mod does not load when one of these is present (in the given range).",
+      "oneOf": [
+        { "type": "array", "items": { "$ref": "#/$defs/id" } },
+        { "type": "object", "propertyNames": { "$ref": "#/$defs/id" }, "additionalProperties": { "$ref": "#/$defs/range" } }
+      ]
+    },
+    "features": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "Kiln features that must be available on this game build (Game.HasFeature), e.g. tick, log.mirror." },
+    "entryAssembly": { "$ref": "#/$defs/dll", "description": "The mod's assembly, in the mod folder. Leave it out for a mod of data only (content packs, assets): Kiln loads it with no code to run, so it takes its place in the load order and its data applies." },
+    "entryType": { "type": "string", "description": "Full name of the Kiln.Mod subclass (default: the only public one)." },
+    "exports": { "type": "array", "items": { "$ref": "#/$defs/dll" }, "description": "Assemblies dependents compile against; at run time they get these copies (shared types and state)." },
+    "advanced": { "type": "boolean", "default": false, "description": "Opt into the advanced tier (raw hooks, symbols, coremod-style patches); exposed as ModInfo.Advanced." },
+    "steamMessages": { "type": "boolean", "default": false, "description": "The mod talks to Steam users directly: it opens its own Steam peer message leases (Kiln.Network's SteamMessages, since 0.2.0-dev.30.3); exposed as ModInfo.SteamMessages. SteamMessages.Open refuses a mod without it." },
+    "systems": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replaces": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,64}$" },
+          "description": "The game's ECS programs (names such as fuel_setup) the mod replaces with Kiln.Systems' ProgramWrap.Replace. One mod per program can replace it (a second Replace is refused at run time, naming the holder). A declaration for tools that look for two mods replacing one program before play; the launcher and kiln lint do not read it yet, and listing or not listing a program changes nothing at run time."
+        }
+      },
+      "description": "What the mod does to the game's own ECS programs (Kiln.Systems, docs/kiln/services/systems.md)."
+    },
+    "boot": { "oneOf": [{ "type": "boolean" }, { "const": "required" }], "default": false, "description": "The mod's Mod.OnBoot stages block definitions before the game is entered (docs/kiln/modding/manifest.md). true: a failure of its boot content drops that content; \"required\": it stops the start." },
+    "writes": {
+      "type": "array",
+      "maxItems": 64,
+      "items": { "type": "string", "pattern": "^[A-Za-z0-9_]{1,120}$" },
+      "description": "Component types the mod writes through the game's write tracking (World.Write, World.Update, World.WriteField, World.WriteAt): short names such as Fuel. At most 64 entries, a repeated name counted each time and read once. A value that breaks these rules is not read: the mod still loads (a warning), and each of its tracked writes is refused with what is wrong with the list. kiln.world reads the list when the server starts, because the game fixes a program's access then; a write to a type that is not listed is refused. Kiln.Sdk adds the types the mod's code passes to World.Write<T> and World.Update<T>; list by hand what the code names only as a string."
+    },
+    "tests": {
+      "description": "Kiln.Testing: true = autoRun.",
+      "oneOf": [
+        { "type": "boolean" },
+        {
+          "type": "object",
+          "properties": {
+            "autoRun": { "type": "boolean", "default": false, "description": "Run the [KilnTest] methods when the server has started (and after each reload while it runs)." },
+            "timeoutSeconds": { "type": "integer", "minimum": 0, "description": "Per-test timeout (0 = kiln.json mods.test_timeout_s, default 30)." },
+            "filter": { "type": "string", "description": "Only tests whose name contains this." }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "kilnBuild": {
+      "description": "Written by Kiln.Sdk when it builds the mod: {\"version\", \"created\"}, the Kiln build of the Kiln.Api it compiled against. Kiln and the launcher compare it with the game's runtime and name a mod built against a newer Kiln (update Kiln on the Runtime page). Leave it out of a hand-written manifest: the build adds it. Never a reason to refuse a mod: a stamp Kiln can't read is ignored with a warning (KL103).",
+      "properties": {
+        "version": { "description": "The build as the runtime bundle names it: <semver>+<yyyymmdd>.<git>, e.g. 0.2.0-dev+20261106.0f0a3f6." },
+        "created": { "description": "The commit's time, yyyy-MM-ddTHH:mm:ssZ (the runtime bundle's created): it orders two builds of one day. Another form is dropped." }
+      }
+    },
+    "updates": {
+      "description": "Where new versions of the mod are published, for the launcher's and `kiln updates check`'s update notice (a notice and a link: Kiln never downloads or installs a version by itself). A tagged union by provider; each provider takes only its own properties. Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103), and a provider this Kiln does not know means \"update checks unsupported\". Docs: docs/kiln/modding/manifest.md, \"updates\".",
+      "x-kiln-severity": "warning",
+      "type": ["object", "null"],
+      "required": ["provider"],
+      "properties": {
+        "provider": { "type": "string", "description": "github (releases of a public repository) or nexus (one file of a Nexus Mods page)." }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "provider": { "const": "github" } }, "required": ["provider"] },
+          "then": {
+            "required": ["repository"],
+            "properties": {
+              "provider": {},
+              "repository": {
+                "type": "string",
+                "pattern": "^(?!\\.{1,2}/)(?![\\s\\S]*/\\.{1,2}$)[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$",
+                "description": "owner/repo on github.com. Not a URL."
+              },
+              "tagPattern": {
+                "type": "string",
+                "default": "v{version}",
+                "pattern": "^(?!/)(?![\\s\\S]*//)(?![\\s\\S]*\\.\\.)[A-Za-z0-9._/-]{0,64}\\{version\\}([A-Za-z0-9._/-]{0,63}[A-Za-z0-9._-])?$",
+                "description": "The tag of a release, with {version} exactly once where the version stands: v{version}, or mods/my-mod/v{version} in a repository of several mods. A tag counts only when it matches from its first to its last character and the version is a semantic version. No wildcards."
+              },
+              "asset": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "pattern": "^(?!\\.$)(?![\\s\\S]*\\.\\.)[A-Za-z0-9._-]*(\\{version\\})?[A-Za-z0-9._-]*$",
+                "description": "The file name of the mod's zip in a release, with {version} at most once (the version as the tag spells it): my-mod-{version}.zip. Leave it out when the release carries a kiln-release.json (kiln publish writes one): it names the zip."
+              },
+              "channel": { "enum": ["stable", "prerelease"], "default": "stable", "description": "stable: releases that are not marked pre-release and whose version has no pre-release part. prerelease: those too." }
+            },
+            "additionalProperties": false
+          }
+        },
+        {
+          "if": { "properties": { "provider": { "const": "nexus" } }, "required": ["provider"] },
+          "then": {
+            "required": ["gameId", "modId", "fileChainId"],
+            "properties": {
+              "provider": {},
+              "gameId": { "const": 5811, "description": "Enshrouded's game id on Nexus Mods." },
+              "modId": { "type": "integer", "minimum": 1, "maximum": 999999999, "description": "The number of the mod's page (.../enshrouded/mods/<modId>)." },
+              "fileChainId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,32}$", "description": "The id of the file whose versions are followed (the file itself, which keeps its id from upload to upload; not the id of one version, and not the page's main file by default)." }
+            },
+            "additionalProperties": false
+          }
+        }
+      ]
+    }
+  },
+  "additionalProperties": true
+}

@@ -9,15 +9,30 @@
 #include "registry_live_test.cpp"
 #undef main
 #include "services/kiln_gamedata.h"
+#include <cmath>
 
 namespace {
 using namespace kc;
 
-constexpr uint32_t VUKAH = 0xC1, WOLF = 0xC2, ARS = 0xA1, PERK_INT = 0xB1, PERK_FLOAT = 0xB2, PERK_ARMOR = 0xB3;
+constexpr uint32_t VUKAH = 0xC1, WOLF = 0xC2, ARS = 0xA1, PERK_INT = 0xB1, PERK_FLOAT = 0xB2, PERK_ARMOR = 0xB3, BOLT = 0xD1, BLAST = 0xD2;
+// dev.32 round 2 (impacts): a projectile and an explosion (templates with an Impact component): the bolt's lifetime and push-back
+// config, the blast has a lifetime and no push-back config of its own
+const uint8_t D1[16] = {0xd1, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7}, D2[16] = {0xd2, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8};
+constexpr size_t BOLT_AT = 0x53000, BLAST_AT = 0x53100;
 const uint8_t C1[16] = {0xc1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}, C2[16] = {0xc2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2},
               A1[16] = {0xa1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3}, B1[16] = {0xb1, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4},
               B2[16] = {0xb2, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5}, B3[16] = {0xb3, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6};
 constexpr size_t VUKAH_AT = 0x50000, WOLF_AT = 0x50100, ARS_AT = 0x51000, PERK_INT_AT = 0x52000, PERK_FLOAT_AT = 0x52100, PERK_ARMOR_AT = 0x52200;
+// dev.32 R3c: two storage entries (templates too): a Magic chest (crafting stock, takes area deposits) and an ordinary chest
+// (the trial merge: their own GUIDs, numbers and addresses; the impacts fixtures above hold D1/D2, 0xD1/0xD2 and 0x53000)
+constexpr uint32_t MAGIC = 0xE1, CHEST = 0xE2;
+const uint8_t E1[16] = {0xe1, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9}, E2[16] = {0xe2, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10};
+constexpr size_t MAGIC_AT = 0x55000, CHEST_AT = 0x55100;
+// dev.32 R3c: three skill nodes by their 32-bit id: an attribute node (a whole-number amount), a passive with levels (a scaled
+// amount: value 0, growth 0.1 a level), a root (no amount)
+constexpr uint32_t SK_ATTR = 0x81d8b64f, SK_PASSIVE = 0xa598792e, SK_ROOT = 0x8efcc472;
+constexpr size_t SK_ATTR_AT = 0x54000, SK_PASSIVE_AT = 0x54100;
+const std::string kAmount = "configValues.0x0a0c87e7";
 const char* const kLeaves[] = {"selectionChance", "threat", "minRange", "maxRange", "maxVerticalRange"};
 
 Entry gd_entry(uint32_t id, const char* name, size_t at, const uint8_t g[16]) {
@@ -52,6 +67,20 @@ void gd_world() {
     T.absent.insert({VUKAH, "ScaleComponent.uniformScale"});  // the Vukah has no size of its own
     gd_slot_at(KILN_GD_TEMPLATES, WOLF, "Level.dataStorage[0]", WOLF_AT + 0x0, 4, KILN_CV_INT);
     gd_slot_at(KILN_GD_TEMPLATES, WOLF, "ScaleComponent.uniformScale", WOLF_AT + 0x4, 4, KILN_CV_FLOAT);
+    T.entries[guid_text(E1)] = gd_entry(MAGIC, "Prop_Decoration_T1_Storage_24_Magic", MAGIC_AT, E1);
+    T.entries[guid_text(E2)] = gd_entry(CHEST, "Prop_Decoration_T1_Storage_24", CHEST_AT, E2);
+    gd_slot_at(KILN_GD_TEMPLATES, MAGIC, "InventoryCraftingStock.canReceiveAreaDeposit", MAGIC_AT, 1, KILN_CV_BOOL);
+    T.absent.insert({CHEST, "InventoryCraftingStock.canReceiveAreaDeposit"});  // an ordinary chest is no crafting stock
+    mem<uint8_t>(MAGIC_AT, 1);
+    GdSectionFake& K = g_gd_sections[KILN_GD_SKILLS];
+    K.entries["skill-attr"] = gd_entry(SK_ATTR, "skill_81d8b64f", SK_ATTR_AT, E1);
+    K.entries["skill-passive"] = gd_entry(SK_PASSIVE, "skill_a598792e", SK_PASSIVE_AT, E2);
+    K.entries["skill-root"] = gd_entry(SK_ROOT, "skill_8efcc472", SK_ATTR_AT + 0x80, E1);
+    gd_slot_at(KILN_GD_SKILLS, SK_ATTR, kAmount, SK_ATTR_AT, 4, KILN_CV_INT);
+    gd_slot_at(KILN_GD_SKILLS, SK_PASSIVE, kAmount, SK_PASSIVE_AT, 4, KILN_CV_FLOAT);
+    gd_slot_at(KILN_GD_SKILLS, SK_PASSIVE, kAmount + ".scaleFactor", SK_PASSIVE_AT + 4, 4, KILN_CV_FLOAT);
+    K.absent.insert({SK_ROOT, kAmount});  // a root has no amount config at all
+    mem<int32_t>(SK_ATTR_AT, 1), mem<float>(SK_PASSIVE_AT, 0.0f), mem<float>(SK_PASSIVE_AT + 4, 0.1f);
     mem<uint32_t>(VUKAH_AT, 7), mem<uint8_t>(VUKAH_AT + 4, 3), mem<float>(VUKAH_AT + 8, 18.0f), mem<float>(VUKAH_AT + 0xC, 1.5f);
     mem<uint32_t>(WOLF_AT, 3), mem<float>(WOLF_AT + 4, 1.5f);
     GdSectionFake& R = g_gd_sections[KILN_GD_ARSENALS];
@@ -74,6 +103,15 @@ void gd_world() {
     mem<int32_t>(PERK_INT_AT, 140), mem<int32_t>(PERK_INT_AT + 4, 140);
     mem<float>(PERK_FLOAT_AT, -0.1f), mem<int32_t>(PERK_FLOAT_AT + 4, -10);
     mem<uint8_t>(PERK_ARMOR_AT, 1), mem<float>(PERK_ARMOR_AT + 4, 0.03f);
+    auto pushes = std::make_shared<EnumInfo>();
+    pushes->values = {{"None", 0}, {"Small", 1}, {"Normal", 2}, {"Big", 3}, {"VeryBig", 4}, {"VerySmall", 5}, {"PullSmall", 6}, {"PullNormal", 7}};
+    T.entries[guid_text(D1)] = gd_entry(BOLT, "Projectile_Player_Staff_Fireball_1", BOLT_AT, D1);
+    T.entries[guid_text(D2)] = gd_entry(BLAST, "Explosion_Player_Spell_Fireball_1", BLAST_AT, D2);
+    gd_slot_at(KILN_GD_TEMPLATES, BOLT, "LifeTime.lifeTime", BOLT_AT, 8, KILN_CV_TIME);
+    gd_slot_at(KILN_GD_TEMPLATES, BOLT, "ImpactConfiguration.configValues.0xe5254945", BOLT_AT + 8, 1, KILN_CV_INT, pushes);
+    gd_slot_at(KILN_GD_TEMPLATES, BLAST, "LifeTime.lifeTime", BLAST_AT, 8, KILN_CV_TIME);
+    T.absent.insert({BLAST, "ImpactConfiguration.configValues.0xe5254945"});  // no push-back config of its own
+    mem<int64_t>(BOLT_AT, 5'000'000'000ll), mem<uint8_t>(BOLT_AT + 8, 1), mem<int64_t>(BLAST_AT, 1'000'000'000ll);
 }
 
 registry::Value vstruct(std::vector<std::pair<std::string, registry::Value>> kv) {
@@ -109,6 +147,24 @@ registry::BaseModel gd_base() {
     p2.id = "game:perk_mana_cost_mod_10", p2.fields["value"] = Value::number(-0.1);
     p3.id = "game:perk_armor_fog", p3.fields["value"] = Value{}, p3.fields["armor.enabled"] = Value::boolean(true), p3.fields["armor.shroud"] = Value::number(0.03);
     b.registries["perks"] = {p1, p2, p3};
+    registry::BaseModel::Entry i1, i2;
+    i1.id = "game:projectile_player_staff_fireball_1", i1.fields["kind"] = Value::text("projectile"), i1.fields["lifetime"] = Value::number(5);
+    i1.fields["pushBack"] = Value::text("small"), i1.traits.insert("projectile");
+    i2.id = "game:explosion_player_spell_fireball_1", i2.fields["kind"] = Value::text("area"), i2.fields["lifetime"] = Value::number(1);
+    i2.fields["pushBack"] = Value{}, i2.traits.insert("area");
+    b.registries["impacts"] = {i1, i2};
+    registry::BaseModel::Entry m, c;
+    m.id = "game:prop_decoration_t1_storage_24_magic", m.fields["craftingStock"] = Value::boolean(true), m.fields["areaDeposit"] = Value::boolean(true);
+    m.traits.insert("container");
+    c.id = "game:prop_decoration_t1_storage_24", c.fields["craftingStock"] = Value::boolean(false), c.fields["areaDeposit"] = Value{};
+    c.traits.insert("container");
+    b.registries["storage"] = {m, c};
+    registry::BaseModel::Entry k1, k2, k3;
+    k1.id = "game:skill_81d8b64f", k1.fields["amount"] = Value::number(1), k1.fields["amountPerLevel"] = Value{};
+    k2.id = "game:skill_a598792e", k2.fields["amount"] = Value::number(0), k2.fields["amountPerLevel"] = Value::number(0.1);
+    k2.traits.insert("grows"), k2.traits.insert("leveled");
+    k3.id = "game:skill_8efcc472", k3.fields["amount"] = Value{}, k3.fields["amountPerLevel"] = Value{};
+    b.registries["skills"] = {k1, k2, k3};
     return b;
 }
 
@@ -134,11 +190,15 @@ void stage_gd(const std::vector<PackFile>& files) {
     in.ids = {{"items|game:material_t1_wood_logs", guid_text(G1)}, {"creatures|game:enemy_vukah_melee", guid_text(C1)},
               {"creatures|game:animal_wildlife_wolf", guid_text(C2)}, {"arsenals|game:enemy_vukah_melee", guid_text(A1)},
               {"perks|game:perk_max_adder_health_t7", guid_text(B1)}, {"perks|game:perk_mana_cost_mod_10", guid_text(B2)},
-              {"perks|game:perk_armor_fog", guid_text(B3)}};
-    in.nums = {{"items|game:material_t1_wood_logs", WOOD}};
+              {"perks|game:perk_armor_fog", guid_text(B3)}, {"impacts|game:projectile_player_staff_fireball_1", guid_text(D1)},
+              {"impacts|game:explosion_player_spell_fireball_1", guid_text(D2)}, {"storage|game:prop_decoration_t1_storage_24_magic", guid_text(E1)},
+              {"storage|game:prop_decoration_t1_storage_24", guid_text(E2)}};
+    in.nums = {{"items|game:material_t1_wood_logs", WOOD}, {"skills|game:skill_81d8b64f", SK_ATTR}, {"skills|game:skill_a598792e", SK_PASSIVE},
+               {"skills|game:skill_8efcc472", SK_ROOT}};
     if (g_vukah_by_num) in.ids["creatures|game:enemy_vukah_melee"] = "", in.nums["creatures|game:enemy_vukah_melee"] = VUKAH;
     for (const char* f : {"creatures.level", "creatures.faction", "creatures.scale", "creatures.sight.range", "creatures.resist.cut", "arsenals.attacks",
-                          "perks.value", "perks.armor.enabled", "perks.armor.shroud"})
+                          "perks.value", "perks.armor.enabled", "perks.armor.shroud", "impacts.lifetime", "impacts.pushBack",
+                          "storage.areaDeposit", "storage.craftingStock", "skills.amount", "skills.amountPerLevel"})
         in.decoded.insert(f);
     in.report = [](const registry::Result& r, bool) {
         g_last_report = r;
@@ -370,7 +430,108 @@ void read_only_fields_read_in_a_world() {
           "arsenal in a world: " + read("creatures", "game:enemy_vukah_melee", "arsenal"));
     check(read("creatures", "game:no_such_creature", "kind") == "ERR", "an id that names no creature has no kind");
 }
+// dev.32 R3c: storage.areaDeposit, the crafting stock's own switch in the template (kiln.gamedata's templates section):
+// write, read, revert; an ordinary chest (no crafting stock) is refused alone in Kiln words and reads null; another writer;
+// craftingStock is the boot back-end's (a restart field): nothing live binds it
+void storage_area_deposit() {
+    gd_world();
+    apply_gd(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24_magic", "field": "areaDeposit", "op": false}])");
+    check(at<uint8_t>(MAGIC_AT) == 0 && g_last_report.refused.empty(), "the Magic chest takes no area deposits now" + refusals());
+    check(read("storage", "game:prop_decoration_t1_storage_24_magic", "areaDeposit") == "false", "read back: " + read("storage", "game:prop_decoration_t1_storage_24_magic", "areaDeposit"));
+    apply_registry_files(pack("[]"));
+    check(at<uint8_t>(MAGIC_AT) == 1, "the section goes: the game's value again");
+    apply_gd(R"([{"registry": "storage", "select": {"id": "game:*", "has": ["container"]}, "field": "areaDeposit", "op": true}])");
+    check(at<uint8_t>(MAGIC_AT) == 1 && reported("storage[game:prop_decoration_t1_storage_24].areaDeposit: this container has no value of this field (only some containers have one)"),
+          "an ordinary chest has no area deposit switch: refused alone, in Kiln words" + refusals());
+    check(no_game_names() && !reported("InventoryCraftingStock") && !reported("canReceiveAreaDeposit"), "no game member in a refusal" + refusals());
+    check(read("storage", "game:prop_decoration_t1_storage_24", "areaDeposit") == "null", "an ordinary chest reads null: " + read("storage", "game:prop_decoration_t1_storage_24", "areaDeposit"));
+    gd_world();
+    const auto files = pack(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24_magic", "field": "areaDeposit", "op": false}])");
+    stage_gd(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(at<uint8_t>(MAGIC_AT) == 0, "applied");
+    mem<uint8_t>(MAGIC_AT, 1);  // another writer after Kiln's layer (a mod's own template write)
+    apply_registry_files(files);
+    check(at<uint8_t>(MAGIC_AT) == 1 && reported("storage[game:prop_decoration_t1_storage_24_magic].areaDeposit was written by another writer after Kiln's layer"),
+          "the other writer's value stays, the row names the Kiln place" + refusals());
+    gd_world();
+    apply_gd(R"([{"registry": "storage", "select": "game:prop_decoration_t1_storage_24", "field": "craftingStock", "op": true}])");
+    check(!reported("live back-end") && at<uint8_t>(CHEST_AT) == 0, "craftingStock is a restart field: no live binding" + refusals());
+}
+// dev.32 R3c: skills.amount (the node's amount config: whole numbers on a Sint32 one, a fraction refused not_exact, never rounded)
+// and skills.amountPerLevel (a scaled config's growth); a node without the config, or whose config does not grow, is refused
+// alone in Kiln words and reads null; a relative op over the value below; the section going takes every write back
+void skill_amounts() {
+    gd_world();
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_81d8b64f", "field": "amount", "op": 2},
+                 {"registry": "skills", "select": "game:skill_a598792e", "field": "amountPerLevel", "op": {"mul": 2}}])");
+    check(at<int32_t>(SK_ATTR_AT) == 2 && std::fabs(at<float>(SK_PASSIVE_AT + 4) - 0.2f) < 1e-6f && g_last_report.refused.empty(),
+          "an attribute node gives 2, the passive grows 0.2 a level" + refusals());
+    check(read("skills", "game:skill_81d8b64f", "amount") != "ERR" && std::stod(read("skills", "game:skill_81d8b64f", "amount")) == 2.0 &&
+              read("skills", "game:skill_a598792e", "amountPerLevel") != "ERR" && std::fabs(std::stod(read("skills", "game:skill_a598792e", "amountPerLevel")) - 0.2) < 1e-6,
+          "read back: " + read("skills", "game:skill_81d8b64f", "amount") + " " + read("skills", "game:skill_a598792e", "amountPerLevel"));
+    apply_registry_files(pack("[]"));
+    check(at<int32_t>(SK_ATTR_AT) == 1 && std::fabs(at<float>(SK_PASSIVE_AT + 4) - 0.1f) < 1e-6f, "the section goes: the game's values again");
+    gd_world();
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_81d8b64f", "field": "amount", "op": 1.5}])");
+    check(at<int32_t>(SK_ATTR_AT) == 1 && reported("not_exact: skills.amount of game:skill_81d8b64f is a whole number on this build; 1.5 was not written"),
+          "a fraction on a whole-number amount is refused, never rounded" + refusals());
+    gd_world();
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_*", "field": "amountPerLevel", "op": 0.5}])");
+    check(std::fabs(at<float>(SK_PASSIVE_AT + 4) - 0.5f) < 1e-6f, "the passive with levels takes it" + refusals());
+    check(reported("skills[game:skill_81d8b64f].amountPerLevel: this skill node has no value of this field (only some skills have one)") &&
+              reported("skills[game:skill_8efcc472].amountPerLevel: this skill node has no value of this field (only some skills have one)"),
+          "a node whose amount does not grow, and a root without one, are refused alone" + refusals());
+    // (no_game_names() looks for "Level", which the Kiln field amountPerLevel itself holds: the skill config's own game words here)
+    check(!reported("scaleFactor") && !reported("configValues") && !reported("0x0a0c87e7"), "no game member in a refusal" + refusals());
+    gd_world();
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_8efcc472", "field": "amount", "op": 3}])");
+    check(reported("skills[game:skill_8efcc472].amount: this skill node has no value of this field"), "a root has no amount" + refusals());
+    gd_world();
+    apply_gd("[]");
+    check(read("skills", "game:skill_8efcc472", "amount") == "null" && read("skills", "game:skill_81d8b64f", "amountPerLevel") == "null",
+          "a root's amount and an attribute node's growth read null: " + read("skills", "game:skill_8efcc472", "amount") + " " +
+              read("skills", "game:skill_81d8b64f", "amountPerLevel"));
+}
+// review of R3c (the uint32 kind's lab, server f0d824be): a negative amount on the ScaledUint32 node was refused, but as "-1 does
+// not fit  (32-bit: 0..4294967295)": kiln.gamedata's slot carries no member path, so the live back-end left the encoder's text
+// without its Kiln words (and with a hole where the member was). The refusal says the value does not fit the game's storage of
+// the field, as every other live refusal does (P45); nothing is written.
+void unsigned_amount_refuses_a_negative_in_kiln_words() {
+    gd_world();
+    GdValueSlot& s = g_gd_sections[KILN_GD_SKILLS].slots[{SK_ATTR, kAmount}];
+    s.f.path.clear(), s.f.is_signed = false;  // as gd_value_slot gives it: no member path; the ScaledUint32 value keeps no sign
+    apply_gd(R"([{"registry": "skills", "select": "game:skill_81d8b64f", "field": "amount", "op": -1}])");
+    check(at<int32_t>(SK_ATTR_AT) == 1, "nothing written: " + std::to_string(at<int32_t>(SK_ATTR_AT)));
+    check(reported("-1 does not fit the game's storage of this field (32-bit: 0..4294967295)"),
+          "refused for the game's storage, in Kiln words" + refusals());
+    check(!reported("fit  ("), "no hole where a member name was" + refusals());
+}
 }  // namespace
+
+// dev.32 round 2: impacts over the templates that run an impact program: a lifetime (a time on a dynamic component) and a push-back
+// (an enum config of the impact's configurations, by its id): write, read back, revert; an impact without the config refuses that
+// entry alone (an absolute value) and reads null; nothing of the game's names in a refusal
+void impact_fields_write_read_revert() {
+    gd_world();
+    apply_gd(R"([{"registry": "impacts", "select": "game:projectile_player_staff_fireball_1", "field": "lifetime", "op": {"mul": 1.5}},
+                 {"registry": "impacts", "select": "game:*", "field": "pushBack", "op": "veryBig"},
+                 {"registry": "impacts", "select": {"id": "game:*", "has": ["area"]}, "field": "lifetime", "op": 2}])");
+    check(at<int64_t>(BOLT_AT) == 7'500'000'000ll, "the bolt lives 7.5 s (the game's nanoseconds)" + refusals());
+    check(at<int64_t>(BLAST_AT) == 2'000'000'000ll, "areas selected by their trait: the blast lives 2 s");
+    check(at<uint8_t>(BOLT_AT + 8) == 4, "pushBack veryBig is the game's VeryBig (4) in the bolt's config");
+    check(read("impacts", "game:projectile_player_staff_fireball_1", "pushBack") == "\"veryBig\"" &&
+              read("impacts", "game:projectile_player_staff_fireball_1", "lifetime") == "7.5",
+          "read back: " + read("impacts", "game:projectile_player_staff_fireball_1", "pushBack"));
+    bool blast_refused = false;
+    for (const registry::Refusal& r : g_last_report.refused)
+        blast_refused |= r.id == "game:explosion_player_spell_fireball_1" && r.field == "pushBack" && r.reason.find("this impact has no value of this field") != std::string::npos;
+    check(blast_refused && no_game_names(), "the blast, without a push-back config, is refused alone, in Kiln words:" + refusals());
+    check(read("impacts", "game:explosion_player_spell_fireball_1", "pushBack") == "null", "and reads null");
+    apply_registry_files(pack("[]"));
+    check(at<int64_t>(BOLT_AT) == 5'000'000'000ll && at<int64_t>(BLAST_AT) == 1'000'000'000ll && at<uint8_t>(BOLT_AT + 8) == 1, "the section goes: every value back");
+}
 
 int main() {
     std::vector<std::string> errs;
@@ -394,6 +555,9 @@ int main() {
         {"entry_by_its_number", entry_by_its_number},
         {"absent_values_read_null", absent_values_read_null},
         {"read_only_fields_read_in_a_world", read_only_fields_read_in_a_world},
+        {"impact_fields_write_read_revert", impact_fields_write_read_revert},
+        {"storage_area_deposit", storage_area_deposit},
+        {"skill_amounts", skill_amounts}, {"unsigned_amount_refuses_a_negative_in_kiln_words", unsigned_amount_refuses_a_negative_in_kiln_words},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

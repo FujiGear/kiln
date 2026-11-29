@@ -258,10 +258,17 @@ class World:
         self.next_entity += 1
         return {"entity": self.next_entity}
 
+    def ranges(self):
+        # Kiln.Admin since 0.2.0-dev.32: the game's own range of each numeric setting (settings_set keeps an operator inside it)
+        return (self.r.get("settings_get") or {}).get("ranges")
+
     def op_settings_get(self, req):
         paths = req.get("paths")
         vals = {k: v for k, v in self.settings.items() if not isinstance(paths, list) or k in paths}
-        return {"values": vals, "write_supported": True}
+        out = {"values": vals, "write_supported": True}
+        if isinstance(self.ranges(), dict):
+            out["ranges"] = {k: v for k, v in self.ranges().items() if not isinstance(paths, list) or k in paths}
+        return out
 
     def op_settings_set(self, req):
         path = req.get("path")
@@ -276,6 +283,10 @@ class World:
             raise AdminError(f"{path} is a bool")
         if isinstance(before, (int, float)) and not isinstance(before, bool) and (isinstance(v, bool) or not isinstance(v, (int, float))):
             raise AdminError(f"{path} is a number")
+        rng = (self.ranges() or {}).get(path)
+        if rng and isinstance(v, (int, float)) and not isinstance(v, bool) and (v < rng["min"] - 1e-6 or v > rng["max"] + 1e-6):
+            show = (lambda x: f"{round(x / 60e9, 2):g} min") if ("Duration" in path or "Starving" in path) else (lambda x: f"{round(x, 6):g}")
+            raise AdminError(f"{path}: allowed {show(rng['min'])} to {show(rng['max'])} (the game's own range; a mod's Settings.Set has no limit)")
         self.settings[path] = v
         return {"path": path, "before": before, "after": v}
 

@@ -121,6 +121,11 @@ pub struct LauncherSettings {
     /// Written only by `app_dialog_remember`: a settings save keeps the file's. Left out while empty.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub dialog_folders: std::collections::BTreeMap<String, String>,
+    /// (0.2.0-dev.31.31) "SteamCMD" (Settings > Game & Kiln): the SteamCMD that installs and updates the dedicated
+    /// servers (kiln_manage::server::steamcmd::check_program: the program or its folder); absent: `steamcmd` on PATH.
+    /// Only set here: nothing a server or a web panel says changes which program the launcher runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steamcmd_path: Option<String>,
 }
 
 impl Default for LauncherSettings {
@@ -142,6 +147,7 @@ impl Default for LauncherSettings {
             preview: Vec::new(),
             crucible_stats: true,
             dialog_folders: Default::default(),
+            steamcmd_path: None,
         }
     }
 }
@@ -498,6 +504,16 @@ pub async fn app_settings_get() -> Result<LauncherSettings, Error> {
     crate::state::blocking(crate::state::read_settings).await
 }
 
+/// The SteamCMD location of a settings save: checked (never run) and kept as the program's own path (a folder becomes
+/// the SteamCMD in it); empty = `steamcmd` on PATH.
+pub fn check_steamcmd_setting(settings: &mut LauncherSettings) -> Result<(), Error> {
+    settings.steamcmd_path = match settings.steamcmd_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        None => None,
+        Some(p) => Some(kiln_manage::server::steamcmd::check_program(p)?.display().to_string()),
+    };
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn app_settings_set(mut settings: LauncherSettings) -> Result<LauncherSettings, Error> {
     if settings.saves_keep == 0 || settings.saves_keep > 100 {
@@ -506,6 +522,7 @@ pub async fn app_settings_set(mut settings: LauncherSettings) -> Result<Launcher
     if settings.keep_versions > kiln_manage::kept::KEEP_MAX {
         return Err(Error::invalid(format!("Keep between 0 and {} earlier versions of a mod.", kiln_manage::kept::KEEP_MAX)));
     }
+    check_steamcmd_setting(&mut settings)?;
     crate::state::blocking(move || {
         let dirs = crate::state::dirs()?;
         let write = crate::state::settings_write();
@@ -513,6 +530,7 @@ pub async fn app_settings_set(mut settings: LauncherSettings) -> Result<Launcher
         settings.dialog_folders = crate::state::read_settings().map(|s| s.dialog_folders).unwrap_or_default();
         kiln_manage::util::write_json_atomic(&dirs.settings(), &settings)?;
         drop(write);
+        crate::supervise::apply_steamcmd(settings.steamcmd_path.as_deref());
         // a lower count: every mod keeps at most that many from now on
         if let Err(e) = kiln_manage::kept::apply_count(&dirs) {
             crate::commands::app::launcher_log("library", &format!("the kept versions could not follow the new count: {}", e.message));

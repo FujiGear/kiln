@@ -45,7 +45,7 @@ function storage(): Storage | null {
   }
 }
 
-const KINDS: readonly ActivityKind[] = ["start", "stop", "restart", "update", "deploy", "create", "backup", "remove"];
+const KINDS: readonly ActivityKind[] = ["start", "stop", "restart", "update", "deploy", "create", "backup", "mods", "remove"];
 const STATES: readonly ActivityEntry["state"][] = ["done", "failed", "canceled"];
 /** The largest time a Date holds (ms either side of the epoch). */
 const MAX_TIME = 8.64e15;
@@ -161,6 +161,7 @@ function what(kind: ActivityKind, t: TFunction): string {
     case "deploy": return t("servers.recent.what.deploy");
     case "create": return t("servers.recent.what.create");
     case "backup": return t("servers.recent.what.backup");
+    case "mods": return t("servers.recent.what.mods");
     case "remove": return t("servers.recent.what.remove");
   }
 }
@@ -173,6 +174,7 @@ function stepWord(key: string, t: TFunction): string {
     case "start": return t("servers.recent.step.start");
     case "update": return t("servers.recent.step.update");
     case "create": return t("servers.recent.step.create");
+    case "mods": return t("servers.recent.step.mods");
     default: return key;
   }
 }
@@ -198,6 +200,7 @@ export function activitySentence(e: ActivityEntry, t: TFunction): string {
       return started ? t("servers.recent.createdStarted", { time }) : t("servers.recent.created", { time });
     }
     case "backup": return t("servers.recent.backedUp", { time });
+    case "mods": return t("servers.recent.modsAdded", { steps, time });
     case "remove": return t("servers.recent.removed");
   }
 }

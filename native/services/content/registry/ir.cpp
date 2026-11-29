@@ -146,6 +146,7 @@ bool operator==(const Value& a, const Value& b) {
 }
 
 std::string generic_path(const std::string& path) {
+    if (std::string m, k; map_key_of(path, &m, &k)) return m;  // a raw map's key: its map (dev.32 R2d)
     std::string g;
     for (size_t i = 0; i < path.size(); ++i) {
         g += path[i];
@@ -155,6 +156,41 @@ std::string generic_path(const std::string& path) {
         i = e - 1;  // the loop's ++i lands on ']', which is copied
     }
     return g;
+}
+
+bool map_key_text(const std::string& text, std::string* key) {
+    if (text.size() != 10 || text[0] != '0' || (text[1] != 'x' && text[1] != 'X')) return false;
+    std::string k = "0x";
+    for (size_t i = 2; i < text.size(); ++i) {
+        const char c = text[i];
+        if (!std::isxdigit(static_cast<unsigned char>(c))) return false;
+        k += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (key) *key = std::move(k);
+    return true;
+}
+
+bool map_key_of(const std::string& field, std::string* map, std::string* key) {
+    const size_t dot = field.rfind('.');
+    if (dot == std::string::npos || dot == 0 || field.find('[') != std::string::npos) return false;
+    std::string k;
+    if (!map_key_text(field.substr(dot + 1), &k) || field.substr(dot + 1) != k) return false;  // a place is written lower case
+    if (map) *map = field.substr(0, dot);
+    if (key) *key = std::move(k);
+    return true;
+}
+
+FieldSpec map_key_spec(const std::string& name, const std::string& kind, const std::vector<std::string>& values, Applies applies) {
+    FieldSpec f;
+    f.name = name, f.applies = applies, f.ops = FieldOps::Number;
+    if (kind == "sint32") f.type = FieldType::Float, f.min = -2147483648.0, f.max = 2147483647.0;
+    else if (kind == "uint32") f.type = FieldType::Float, f.min = 0, f.max = 4294967295.0;
+    else if (kind == "float") f.type = FieldType::Float, f.min = -3.4028234663852886e38, f.max = 3.4028234663852886e38;
+    else if (kind == "time") f.type = FieldType::Float, f.min = -9.2e9, f.max = 9.2e9;  // seconds: the game's int64 nanoseconds
+    else if (kind == "bool") f.type = FieldType::Bool, f.ops = FieldOps::Set;
+    else if (kind == "enum") f.type = FieldType::Enum, f.ops = FieldOps::Set, f.enum_values = values;
+    else f.type = FieldType::Float, f.read_only = true, f.ops = FieldOps::None;  // a reference, a scaled config, another kind: read
+    return f;
 }
 
 void link_elements(Schema* schema) {
@@ -300,12 +336,37 @@ bool flags_of(const json& j, const FieldSpec& f, Value* out, std::string* err) {
     return true;
 }
 
+// An element's object in the one spelling the parser keys leaves by: a leaf of a struct inside the element given nested, as
+// the C# types and the docs show it ({"count": {"min": 1}}), is named dotted ({"count.min": 1}), the older spelling a data pack
+// or a kept plan may still carry, which stays as it is. false + *err: a leaf named twice (nested and dotted), or a nested
+// object that is no struct of the element.
+bool dotted_element(const json& j, const FieldSpec& list, json* out, std::string* err, const std::string& prefix = "") {
+    if (prefix.empty()) *out = json::object();
+    for (const auto& [k, x] : j.items()) {
+        const std::string name = prefix + k;
+        const bool group = !list.element_field(name) && x.is_object() &&
+                           std::any_of(list.element_fields.begin(), list.element_fields.end(), [&](const FieldSpec& f) {
+                               return f.name.size() > name.size() + 1 && f.name.compare(0, name.size(), name) == 0 && f.name[name.size()] == '.';
+                           });
+        if (group) {
+            if (!dotted_element(x, list, out, err, name + ".")) return false;
+            continue;
+        }
+        if (!prefix.empty() && !list.element_field(name)) return *err = list.name + ": an element has no field \"" + name + "\"", false;
+        if (out->contains(name)) return *err = list.name + ": an element names \"" + name + "\" twice (nested and dotted)", false;
+        (*out)[name] = x;
+    }
+    return true;
+}
+
 // One element of a list with fields of its own ({"item": "game:x", "count": 2}): its leaves, each typed by its spec.
 bool struct_of(const json& j, const FieldSpec& list, Value* out, std::string* err) {
     if (!j.is_object()) return *err = list.name + ": an element is {\"<field>\": <value>, ...}, not " + brief(j), false;
+    json flat;
+    if (!dotted_element(j, list, &flat, err)) return false;
     Value v;
     v.kind = Value::Struct;
-    for (const auto& [k, x] : j.items()) {  // nlohmann's object is ordered: keys come sorted
+    for (const auto& [k, x] : flat.items()) {  // nlohmann's object is ordered: keys come sorted
         const FieldSpec* leaf = list.element_field(k);
         if (!leaf) return *err = list.name + ": an element has no field \"" + k + "\"", false;
         // a read-only leaf (an element's identity: a drop entry's item) is given when the element is made, never edited after
@@ -351,10 +412,9 @@ constexpr size_t kMaxRawPaths = 32;
 
 bool scalar(const json& j) { return j.is_number() || j.is_boolean() || j.is_string(); }
 
-// A raw path's value: its shape only (the member's type and range are checked per entry at composition).
-bool raw_op_shape(const json& v, const std::string& path, std::string* err) {
+// A plain value or an op, its shape only (a raw path's, a raw map key's: typed per entry at composition). what: the place.
+bool op_shape(const json& v, const std::string& what, std::string* err) {
     if (scalar(v)) return true;
-    const std::string what = "raw path \"" + path + "\"";
     if (!v.is_object()) return *err = what + ": a plain value (a number, true or false, a name) or an op is expected, not " + brief(v), false;
     if (v.contains("set")) {
         if (v.size() != 1) return *err = what + ": \"set\" stands alone", false;
@@ -368,6 +428,7 @@ bool raw_op_shape(const json& v, const std::string& path, std::string* err) {
     if (op.base_game) return *err = what + ": \"base\": \"game\" is for a Kiln field's op, not a raw path", false;
     return true;
 }
+bool raw_op_shape(const json& v, const std::string& path, std::string* err) { return op_shape(v, "raw path \"" + path + "\"", err); }
 
 bool selector_of(const json& j, Selector* s, std::string* err) {
     *s = Selector{};
@@ -435,7 +496,8 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
         const std::string what = e["entry"].is_string() ? e["entry"].get<std::string>() : "";
         if (what == "add") {
             out->entry = EntryOp::Add;
-            if (!reg->add) return *err = out->registry + ": entries are not added to this registry", false;
+            if (!reg->add)
+                return *err = out->registry + ": entries are not added to this registry" + (reg->add_doc.empty() ? "" : " (" + reg->add_doc + ")"), false;
             if (b.stage != Stage::Add) return *err = "an entry is added in stage add", false;
             if (!e.contains("id") || !e["id"].is_string()) return *err = "an added entry has an \"id\" (\"" + b.mod + ":<name>\")", false;
             out->add_id = e["id"].get<std::string>();
@@ -468,7 +530,8 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
         }
         if (what != "remove") return *err = "\"entry\" is \"add\" or \"remove\"", false;
         out->entry = EntryOp::Remove;
-        if (!reg->remove) return *err = out->registry + ": entries are not removed from this registry", false;
+        if (!reg->remove)
+            return *err = out->registry + ": entries are not removed from this registry" + (reg->remove_doc.empty() ? "" : " (" + reg->remove_doc + ")"), false;
         if (b.stage == Stage::Add) return *err = "an entry is removed in stage alter or final", false;
         return e.contains("select") ? selector_of(e["select"], &out->select, err) : (*err = "\"select\" names what is removed", false);
     }
@@ -477,6 +540,23 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     if (!e.contains("field") || !e["field"].is_string()) return *err = "\"field\" names the field", false;
     out->field = e["field"].get<std::string>();
     if (e.contains("op") == e.contains("list")) return *err = "an edit has \"op\" or \"list\"", false;
+    if (const size_t dot = out->field.rfind('.'); dot != std::string::npos && out->field.find('[') == std::string::npos) {
+        // dev.32 R2d: a raw map's key ("configs.0x765574f2"): one key, its op's shape only (typed per entry by the key's kind)
+        const FieldSpec* mf = reg->field(out->field.substr(0, dot));
+        if (mf && mf->type == FieldType::Map) {
+            std::string key;
+            const std::string what = out->registry + "." + out->field;
+            if (!map_key_text(out->field.substr(dot + 1), &key))
+                return *err = what + ": a key of " + out->registry + "." + mf->name + " is a config id, 0x and 8 hex digits", false;
+            if (mf->read_only) return *err = out->registry + "." + mf->name + " is read-only", false;
+            if (e.contains("list")) return *err = what + " is one config's value: \"op\" sets or changes it, a list op does not", false;
+            if (!op_shape(e["op"], what, err)) return false;
+            out->field = mf->name + "." + key;
+            out->map_key = true;
+            out->map_op = e["op"];
+            return true;
+        }
+    }
     if (out->field.find('[') != std::string::npos) {  // an element of a list: "inputs[2].count", "inputs[*].count", "perks[1]"
         ElementRef& r = out->element;
         if (!element_of(out->field, &r, err)) return false;
@@ -515,6 +595,8 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
     const FieldSpec* f = reg->field(out->field);
     if (!f) return *err = out->registry + " has no field \"" + out->field + "\"", false;
     if (f->read_only) return *err = out->registry + "." + out->field + " is read-only", false;
+    if (f->type == FieldType::Map)  // dev.32 R2d: never the whole map
+        return *err = out->registry + "." + out->field + " is a raw map: an edit names one key (" + out->field + ".0x<8 hex digits>)", false;
     const bool listish = f->type == FieldType::List || f->type == FieldType::Flags;
     if (e.contains("op")) {
         if (listish && !e["op"].is_array() && !(e["op"].is_object() && e["op"].contains("set")))
@@ -787,6 +869,11 @@ struct Renamer {
         if (f.type != FieldType::List) return;
         auto element = [&](json* x) {
             if (f.element == FieldType::Struct && x->is_object()) {
+                // nested leaves ({"count": {"min": 1}}) by their dotted names first, so a step renames them too (a shape the
+                // parser refuses stays as written: struct_of says why)
+                json flat;
+                std::string why;
+                if (dotted_element(*x, f, &flat, &why)) *x = std::move(flat);
                 keys(x, reg.name + "." + f.name + "[].", [&](const std::string& k) { return leaf_name(reg, f, written, k); },
                      [&](const std::string& k, const std::string&, json* lv) {
                          if (const FieldSpec* leaf = f.element_field(k); leaf && !leaf->ref.empty()) id(leaf->ref, lv);
@@ -1028,6 +1115,10 @@ json batch_json(const Batch& b) {
         } else if (e.entry == EntryOp::Remove) {
             o["entry"] = "remove";
             o["select"] = selector_json(e.select);
+        } else if (e.map_key) {  // dev.32 R2d: a raw map's key, its op as written
+            o["select"] = selector_json(e.select);
+            o["field"] = e.field;
+            o["op"] = e.map_op;
         } else {
             o["select"] = selector_json(e.select);
             o["field"] = e.field;

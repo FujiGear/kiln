@@ -217,6 +217,9 @@ export interface LauncherSettings {
   /** (dev.30) The folder each kind of file dialog was last used in (ui/dialogFolder.ts); only app_dialog_remember
    *  changes it (a settings save keeps the file's). */
   dialogFolders?: Record<string, string>;
+  /** (dev.31.31) Settings > Game & Kiln > SteamCMD: the SteamCMD that installs and updates the dedicated servers (the
+   *  program; the backend checks it on save and keeps a folder's program); absent or null: `steamcmd` on PATH. */
+  steamcmdPath?: string | null;
 }
 /** The most `keepVersions` may be (kiln_manage::kept::KEEP_MAX). */
 export const KEEP_MAX = 5;
@@ -899,6 +902,9 @@ export interface ConfigFileInfo {
   hasSchema: boolean;
   modVersion: string | null;
   modified: string | null;
+  /** (0.2.0-dev.31.30) The file's mod is not installed anywhere (not in the profile, on or off, not in the Library, not in a
+   *  game folder). False whenever the mod is not known for sure, and for every target but a profile. */
+  orphaned: boolean;
 }
 export interface ConfigDocument {
   file: string;
@@ -1314,6 +1320,41 @@ export interface ServerMod {
   /** (dev.30.3) A Kiln mod whose kiln.mod.json says "steamMessages": true: it talks to other players over Steam peer
    *  messages. Absent: it does not (or an older backend). */
   steamMessages?: boolean;
+}
+/** A drop on a server's Mods page (kiln_manage::server::add): what happens to one mod. */
+export type ServerAddAction = "new" | "update" | "same" | "refused";
+/** How a running server takes a mod that goes in: hot = Kiln.Admin loads it now; restart = at the next start; stop =
+ *  the server must be stopped first (engine mods, a loaded native DLL). */
+export type ServerLiveApply = "hot" | "restart" | "stop";
+export interface ServerAddItem {
+  entry: LibraryRef;
+  name: string;
+  action: ServerAddAction;
+  /** Where it goes in the server folder ("kiln/mods/night-owl"); null when refused before a place. */
+  to: string | null;
+  replaces?: string | null;
+  reason?: string | null;
+  /** Refused because only the game client runs it. */
+  clientOnly?: boolean;
+  side: Side | null;
+  clients: Clients | null;
+  /** The server's copy is switched off: the new one stays off. */
+  staysOff?: boolean;
+  live?: ServerLiveApply | null;
+  /** The copy of the drop a game profile takes: client-only mods and mods players need (clients "mod"). */
+  profileEntry?: LibraryRef | null;
+}
+export interface ServerAddPlan {
+  items: ServerAddItem[];
+  skipped: { path: string; reason: string }[];
+  notes: string[];
+  running: boolean;
+}
+export interface ServerAddResult {
+  items: ServerAddItem[];
+  mods: ServerMod[];
+  /** Kiln.Admin answered: the "hot" Kiln mods are loaded now. */
+  live: boolean;
 }
 export interface ServerBackup {
   name: string;
@@ -2035,6 +2076,12 @@ export const configReset = (target: ConfigTarget, file: string, path: string | n
 export const configNativeState = (target: ConfigTarget) => call<NativeUserState>("config_native_state", { target });
 export const configNativeSet = (target: ConfigTarget, modId: string, enabled: boolean | null) =>
   call<NativeUserState>("config_native_set", { target, modId, enabled });
+/** The Configs window's "Clear settings" (a profile's config folder only): the files `config_list` marked `orphaned`, with
+ *  their schema snapshots, go into the launcher's settings backups (`<data>/backups/mod-settings/config-<profile>-<time>/`,
+ *  the folder Remove's "its settings too" uses). The backend checks again that each file is an orphan: an installed mod's
+ *  config, a file nobody owns, a running game or a place it could not read refuse the whole request (conflict, game_running)
+ *  and touch nothing. -> `removed`, and `backup` (null when nothing was there). */
+export const configClearOrphans = (target: ConfigTarget, files: string[]) => call<SettingsRemoval>("config_clear_orphans", { target, files });
 /** Kiln's own `<game>/kiln/kiln.json` (policy, log level, plugins, native policy, mods fault settings); the schema is
  *  the launcher's built-in snapshot (src/data/kiln-json.snapshot.json). */
 export const configKilnRead = (gameId: GameId) => call<ConfigDocument>("config_kiln_read", { gameId });
@@ -2230,6 +2277,10 @@ export const serverSettingsSet = (serverId: ServerId, values: Json) => call<Serv
 export const serverMods = (serverId: ServerId) => call<ServerMod[]>("server_mods", { serverId });
 /** Task result: ServerMod[]. */
 export const serverModsSync = (serverId: ServerId, mods: LibraryRef[]) => call<TaskId>("server_mods_sync", { serverId, mods });
+/** A drop on the server's Mods page, step 1: imports the files and plans where each mod goes. Task result: ServerAddPlan. */
+export const serverModsPlan = (serverId: ServerId, paths: string[]) => call<TaskId>("server_mods_plan", { serverId, paths });
+/** Step 2: installs the confirmed Library entries into the server folder. Task result: ServerAddResult. */
+export const serverModsAdd = (serverId: ServerId, entries: LibraryRef[]) => call<TaskId>("server_mods_add", { serverId, entries });
 export const serverModEnable = (serverId: ServerId, folder: string, enabled: boolean) =>
   call<null>("server_mod_enable", { serverId, folder, enabled });
 export const serverBackups = (serverId: ServerId) => call<ServerBackup[]>("server_backups", { serverId });
@@ -2489,7 +2540,7 @@ export const COMMANDS = [
   "profile_list", "profile_get", "profile_create", "profile_save", "profile_delete", "profile_resolve", "profile_activate",
   "profile_deactivate", "profile_active", "activation_notices", "notices_unseen", "notices_shown",
   "library_list", "library_detect", "library_import", "library_remove", "library_remove_many", "library_remove_settings", "library_unused", "library_users", "library_lint", "library_take_over", "library_rollback", "library_replace_dll",
-  "config_list", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set",
+  "config_list", "config_read", "config_set", "config_write", "config_reset", "config_native_state", "config_native_set", "config_clear_orphans",
   "launch_play", "launch_state", "launch_prestart", "launch_begin", "launch_progress", "launch_end",
   "logs_list", "logs_read", "logs_follow", "logs_unfollow", "logs_crash_reports",
   "registry_report_read",
@@ -2500,7 +2551,7 @@ export const COMMANDS = [
   "editor_storage_read", "editor_return_storage",
   "server_list", "server_get", "server_create", "server_import", "server_remove", "server_status", "server_start", "server_stop",
   "server_restart", "server_update", "server_deploy", "server_settings_get", "server_settings_set", "server_mods",
-  "server_mods_sync", "server_mod_enable", "server_backups", "server_backup_create", "server_backup_restore", "server_query",
+  "server_mods_sync", "server_mods_plan", "server_mods_add", "server_mod_enable", "server_backups", "server_backup_create", "server_backup_restore", "server_query",
   "server_modpack_status", "server_modpack_build", "server_modpack_publish",
   "admin_connect", "admin_open_web_panel", "admin_close_web_panel", "admin_web_panels", "admin_web_panel_settings", "admin_web_panel_settings_set", "admin_disconnect", "admin_sessions", "admin_call", "admin_subscribe", "admin_unsubscribe",
   "modpack_pending", "modpack_inspect", "modpack_install", "modpack_dismiss",
