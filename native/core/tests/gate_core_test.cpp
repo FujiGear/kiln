@@ -615,6 +615,28 @@ void test_txn() {
     f.g->write(a, &w1, &t1);
     f.g->write(a, &w2, &t2);
     check(res(*f.g, t2).outcome == KILN_GATE_REFUSED, "txn: a write refused at the call is refused at once");
+    f.g->txn_commit(a, txn, &tt);
+    f.turn();
+    check(f.cr.get(1).health == 100 && res(*f.g, tt).outcome == KILN_GATE_REFUSED &&
+          res(*f.g, t1).outcome == KILN_GATE_REFUSED, "txn: a refused member prevents its siblings from committing");
+    // A joiner's server-owned member must never leave the client while staged.
+    {
+        Fixture client;
+        client.core.side = KILN_SIDE_CLIENT;
+        client.core.worlds[0] = false;
+        int sent = 0;
+        client.g->set_request_sink([](KilnOwner, const KilnGateWrite&, std::string_view, uint64_t, void* count) -> KilnResult {
+            ++*static_cast<int*>(count);
+            return KILN_OK;
+        }, &sent);
+        KilnOwner remote = client.mod("remote");
+        KilnGateWrite w = wr(client.cr.field(0), Creatures::key(1), vi(111));
+        uint64_t child = 0;
+        client.g->txn_begin(remote, &w.txn);
+        client.g->write(remote, &w, &child);
+        client.g->txn_abort(remote, w.txn);
+        check(sent == 0, "txn: aborting a server-owned client write sends no request");
+    }
     // a txn whose writes all pass the call's checks, and the binder refuses one: all or nothing
     uint64_t txn2 = 0;
     f.g->txn_begin(a, &txn2);
@@ -666,8 +688,6 @@ void test_txn() {
     f.turn();
     check(dropped == std::vector<uint64_t>{z}, "txn_abort: the next turn delivers the member's DROPPED notice");
     check(f.cr.get(6).health == 100 && res(*f.g, z).outcome == KILN_GATE_DROPPED, "txn_abort: its writes are DROPPED");
-    (void)t1;
-    (void)tt;
 }
 
 void test_txn_abort_notice_after_result_eviction() {

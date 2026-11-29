@@ -768,6 +768,8 @@ struct Gate::Impl {
     struct Txn {
         KilnOwner owner = 0;
         std::vector<Entry> writes;
+        std::string refusal;  // first member already refused at the call
+        uint32_t refusal_world = KILN_WORLD_SERVER;
     };
     std::mutex xmu;
     std::unordered_map<uint64_t, Txn> txns;
@@ -1527,35 +1529,34 @@ struct Gate::Impl {
         e.source = src_override.empty() ? std::string(sv(w->source)) : std::string(src_override);
         if (field && field == raw_field && !w->field) e.rawref = raw_ref_named(sv(w->ref));
         // ---- refusals known now: a REFUSED ticket, never an error code ----
-        if (!field) {
-            const uint64_t t = new_ticket(owner, 0, wk);
-            *ticket = t;
-            refuse_now(wk, t, owner, why.empty() ? "gate:unmapped: no such field" : why, 0);
-            return KILN_OK;
-        }
-        std::string reason;
         bool request_ok = false;
         uint32_t space = 0;
-        precheck(e, &reason, &request_ok, &space);
-        if (!reason.empty() && request_ok && !as_request) {
-            // a client's write of a server-owned field becomes a request
-            return send_request(owner, *w, field, key, ticket);
-        }
-        if (!reason.empty()) {
-            const uint64_t t = new_ticket(owner, field, wk);
-            *ticket = t;
-            refuse_now(wk, t, owner, reason, space, ref_text(field, key));
-            return KILN_OK;
-        }
+        if (field) precheck(e, &why, &request_ok, &space);
+        else if (why.empty()) why = "gate:unmapped: no such field";
         if (w->txn) {
             std::lock_guard l(xmu);
             auto it = txns.find(w->txn);
             if (it == txns.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
-            // a transaction lands in one turn: at most one turn's per-owner bound of writes (gate:queue_full)
-            if (it->second.writes.size() >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
-            e.ticket = new_ticket(owner, field, wk, 0, &key);
-            *ticket = e.ticket;
-            it->second.writes.push_back(std::move(e));
+            Txn& txn = it->second;
+            if (why.empty()) {
+                if (txn.writes.size() >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
+                e.ticket = new_ticket(owner, field, wk, 0, &key);
+                *ticket = e.ticket;
+                txn.writes.push_back(std::move(e));
+                return KILN_OK;
+            }
+            if (request_ok) why = "gate:txn: a transaction cannot include a request to another world";
+            if (txn.refusal.empty()) {
+                txn.refusal = why;
+                txn.refusal_world = request_ok ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
+            }
+        } else if (!why.empty() && request_ok && !as_request) {
+            return send_request(owner, *w, field, key, ticket);
+        }
+        if (!why.empty()) {
+            const uint32_t world = request_ok ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
+            *ticket = new_ticket(owner, field, world);
+            refuse_now(world, *ticket, owner, why, space, field ? ref_text(field, key) : std::string());
             return KILN_OK;
         }
         // NOW: raw data writes only, on the world's thread
@@ -4281,6 +4282,14 @@ KilnResult Gate::txn_commit(KilnOwner owner, uint64_t txn, uint64_t* ticket) {
         if (it == impl_->txns.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
         t = std::move(it->second);
         impl_->txns.erase(it);
+    }
+    if (!t.refusal.empty()) {
+        // The refused member already has its final ticket. No turn or remote channel is needed.
+        for (const Impl::Entry& e : t.writes)
+            impl_->refuse_now(impl_->world_index(e.field), e.ticket, owner, t.refusal, 0);
+        *ticket = impl_->new_ticket(owner, 0, t.refusal_world, KILN_GATE_RESULT_TXN);
+        impl_->refuse_now(t.refusal_world, *ticket, owner, t.refusal, 0);
+        return KILN_OK;
     }
     const uint32_t wk = t.writes.empty() ? static_cast<uint32_t>(KILN_WORLD_SERVER) : impl_->world_index(t.writes.front().field);
     Impl::Entry e;

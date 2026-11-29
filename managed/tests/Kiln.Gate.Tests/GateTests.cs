@@ -398,6 +398,16 @@ public sealed class GateTests : IDisposable
         Assert.Contains("gate:wrong_thread", off.Message);
     }
 
+    [Fact]
+    public void UnresolvedTransactionMemberReachesTransactionAdmission()
+    {
+        using var txn = Gate.Begin();
+        txn.Write(Health, GateKey.World, 3);
+        txn.Write(new GateField<int>("nope", "missing"), GateKey.World, 9);
+        Assert.Equal("nope[world].missing", _fake.Writes[^1].Ref);
+        Assert.Equal(9001ul, _fake.Writes[^1].Txn);
+    }
+
     // review of G2 (G1a's review: "treat buffer too small from begin or a write into a transaction as the transaction bound"):
     // kiln.gate answers KILN_ERR_BUFFER_TOO_SMALL at txn_begin past 64 open transactions of the mod and at a write into one past
     // 4,096 writes; neither is the world's queue
