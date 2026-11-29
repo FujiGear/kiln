@@ -101,6 +101,16 @@ export function flattenJson(value: unknown, path = ""): { path: string; value: u
   return keys.flatMap((k) => flattenJson((value as Record<string, unknown>)[k], path ? `${path}.${k}` : k));
 }
 
+/** A whole game data entry as rows: gamedata_get with path "" answers the entry's node (GameDataEntry.GetJson:
+ *  `{path, type, value, address}`, the entry in `value`), so the rows are its value's leaves, with the paths
+ *  gamedata_set takes. A variant list's `$type` is shown, not set. */
+export function entryLeaves(answer: unknown): { path: string; value: unknown; writable: boolean }[] {
+  const node = answer !== null && typeof answer === "object" && !Array.isArray(answer) && "path" in answer && "type" in answer && "value" in answer;
+  const body = node ? (answer as { value: unknown }).value : answer;
+  if (body === undefined) return [];
+  return flattenJson(body).filter((r) => r.path).map((r) => ({ ...r, writable: !/(^|[.\]])\$[^.[\]]*$/.test(r.path) }));
+}
+
 export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** A value as an admin reads it: a list of plain values with commas, a text as it is, anything else as JSON. */

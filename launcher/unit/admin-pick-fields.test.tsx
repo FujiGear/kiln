@@ -3,7 +3,7 @@
 // schema; a value's text and back; lists as rows.   bun test unit/admin-pick-fields.test.tsx
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ListRows, TypedInput, contentSpec, flattenJson, floatStep, gameDataSpec, intRange, parseContentValue, sameValue, showValue, toContentValue } from "../src/admin/pick/fields";
+import { ListRows, TypedInput, contentSpec, entryLeaves, flattenJson, floatStep, gameDataSpec, intRange, parseContentValue, sameValue, showValue, toContentValue } from "../src/admin/pick/fields";
 import type { ContentField } from "../src/admin/types";
 
 const f = (o: Partial<ContentField> & { path: string }): ContentField => ({ type: "uint16", valueType: "int", writable: true, enumKind: "plain", ...o });
@@ -92,4 +92,20 @@ test("the controls: a switch, a choice, chips, a slider for a small range, a ste
   expect(count(rows, /<input/g)).toBe(3);
   expect(count(rows, /aria-label="Remove Move"|aria-label="Remove Patrol"/g)).toBe(2);
   expect(rows).toMatch(/<button[^>]*>Add<\/button>/);
+});
+
+test("a whole game data entry (gamedata_get, path \"\"): the node's value as rows with the paths gamedata_set takes", () => {
+  // what kiln.gamedata answers for the whole entry (GameDataEntry.GetJson, native t_get_json): a node around it
+  const node = { path: "", type: "keen::BuffResource", value: { Health: { max: 120 }, events: [{ $type: "keen::SetAnimationEvent", animationName: "Idle" }], Flags: ["Move"] }, address: 1234567 };
+  expect(entryLeaves(node)).toEqual([
+    { path: "Health.max", value: 120, writable: true },
+    { path: "events[0].$type", value: "keen::SetAnimationEvent", writable: false },
+    { path: "events[0].animationName", value: "Idle", writable: true },
+    { path: "Flags", value: ["Move"], writable: true },
+  ]);
+  // never the node's own keys (an "address" stepper would set a path that does not exist)
+  expect(entryLeaves(node).map((r) => r.path)).not.toContain("address");
+  // an answer that is already the entry (nothing around it) as it is
+  expect(entryLeaves({ Speed: { walk: 2.5 } })).toEqual([{ path: "Speed.walk", value: 2.5, writable: true }]);
+  expect(entryLeaves(undefined)).toEqual([]);
 });

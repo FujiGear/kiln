@@ -179,6 +179,15 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(health.getByRole("textbox")).toHaveValue("105", LOAD);  // a fraction of that size steps by 5
     await health.getByRole("button", { name: "Reset" }).click();
     await expect(health.getByRole("textbox")).toHaveValue("100", LOAD);
+    // another section: the rows are the entry's own leaves (gamedata_get answers the entry's node around them), and a
+    // step sets that path
+    await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "buffs" }).click();
+    await page.getByRole("table", { name: "Entries" }).getByText("buff_test_A").click(LOAD);
+    const buffHealth = page.getByRole("row", { name: /^Health\.max/ });
+    await expect(buffHealth.getByRole("textbox")).toHaveValue("100", LOAD);
+    await expect(page.getByRole("row", { name: /^address/ })).toHaveCount(0);
+    await buffHealth.getByRole("button", { name: "More: Health.max" }).click();
+    await expect(buffHealth.getByRole("textbox")).toHaveValue("101", LOAD);  // no type named here: a whole number steps by 1
     // the picker finds an entry of any section by name
     const box = page.getByRole("combobox", { name: "Search" });
     await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "All" }).click();

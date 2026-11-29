@@ -11,7 +11,7 @@ import { NeedsOp, withAdmin } from "../common";
 import { OfflineNote } from "../ConnectionBar";
 import { Choice } from "../pick/controls";
 import { GAMEDATA_SECTIONS, GameDataEntryPicker } from "../pick/EntryPicker";
-import { TypedInput, flattenJson, gameDataSpec, sameValue, showValue } from "../pick/fields";
+import { TypedInput, entryLeaves, gameDataSpec, sameValue, showValue } from "../pick/fields";
 import { Badge, Button, Card, EmptyState, JsonView, Page, PageHeader, Table, TextInput, toastError, toastOk } from "../ui";
 
 interface Hit { section: string; name: string; id: string; guid: string | null; modified: boolean; clone: boolean }
@@ -86,7 +86,7 @@ function EntryCard({ hit }: { hit: Hit }) {
   const set = useAdminCall<{ applied: number }>("gamedata_set", { onSuccess: (r) => { toastOk(t("admin.gameData.setDone", { n: r.applied })); refresh(); }, onError: (e) => toastError(e) });
   const reset = useAdminCall<{ reset: boolean }>("gamedata_reset", { onSuccess: (r) => { toastOk(r.reset ? t("common.reset") : t("admin.gameData.nothingToReset")); refresh(); }, onError: (e) => toastError(e) });
   const rows = useMemo<Field[]>(
-    () => (typed ? fields.data ?? [] : whole.data === undefined ? [] : flattenJson(whole.data).filter((r) => r.path).map((r) => ({ path: r.path, type: "", value: r.value, writable: true, original: undefined }))),
+    () => (typed ? fields.data ?? [] : entryLeaves(whole.data).map((r) => ({ path: r.path, type: "", value: r.value, writable: r.writable, original: undefined }))),
     [typed, fields.data, whole.data],
   );
   const f0 = filter.toLowerCase();
