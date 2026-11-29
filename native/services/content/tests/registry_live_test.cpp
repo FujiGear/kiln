@@ -1642,6 +1642,22 @@ void gate_definitions_binder() {
     for (uint32_t i = 0; items && i < items->field_count; ++i)
         if (std::string(items->fields[i].name.ptr, items->fields[i].name.len) == "maxStack") ms = i;
     check(ms != UINT32_MAX && items->fields[ms].type == KILN_REGISTRY_TYPE_INT && (items->fields[ms].flags & KILN_GATE_F_LAYERED), "items.maxStack is a layered int field");
+    // review-base3 (R2d x G2): a raw map (buffs.configs) is read whole through the Gate (read_json, as a list's) and never written
+    // whole: the registry refuses a whole-map edit, and a Gate field names no key of it, so the Gate refuses the write up front
+    // (gate:read_only) instead of queueing it and telling the mod to name a key the Gate cannot address
+    const KilnGateKindDesc* buffs = nullptr;
+    for (const KilnGateKindDesc& d : g_gate_registered)
+        if (std::string(d.registry.ptr, d.registry.len) == "buffs") buffs = &d;
+    const KilnGateFieldDesc* configs = nullptr;
+    const KilnGateFieldDesc* stacking = nullptr;
+    for (uint32_t i = 0; buffs && i < buffs->field_count; ++i) {
+        const std::string n(buffs->fields[i].name.ptr, buffs->fields[i].name.len);
+        if (n == "configs") configs = &buffs->fields[i];
+        if (n == "stacking") stacking = &buffs->fields[i];
+    }
+    check(configs && (configs->flags & KILN_GATE_F_LIST) && (configs->flags & KILN_GATE_F_READ_ONLY) && configs->type == KILN_REGISTRY_TYPE_LIST,
+          "buffs.configs (a raw map) is read as JSON and read-only at the Gate: flags " + std::to_string(configs ? configs->flags : 0));
+    check(stacking && !(stacking->flags & KILN_GATE_F_READ_ONLY) && !(stacking->flags & KILN_GATE_F_LIST), "buffs.stacking (an enum) stays a writable field");
     KilnGateKey key{};
     const std::string logs = "Game:Material_T1_Wood_Logs";
     check(items->resolve_key(items->user, KilnStr{logs.data(), logs.size()}, &key) == KILN_OK && key.kind == KILN_GATE_KEY_ID && key.a, "a Kiln id resolves to the Gate's number");

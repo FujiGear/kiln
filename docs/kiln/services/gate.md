@@ -31,6 +31,10 @@ key kind, and `reason` when it cannot be written here) and the binary key (`Kiln
 (`creatureState.health`) resolves the field alone. Hot paths keep the handle and pass binary keys. Handles are stable for the
 process while the binder is loaded.
 
+A definitions field that is a raw map (`buffs[<id>].configs`, the registry's raw tier) reads whole through `read_json` (an object
+of its keys' cells) and is read-only at the Gate (`gate:read_only`): the registry edits one key at a time
+(`configs.0x<8 hex digits>`, Registries.Change or a data pack), and no Gate ref names a key yet.
+
 ## Owners and generations
 
 Every call names its `KilnOwner`. Owner 0 (the core) is refused. The Gate binds an owner to:

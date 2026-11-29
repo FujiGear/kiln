@@ -4807,7 +4807,11 @@ std::vector<const KilnGateKindDesc*> registry_live_gate_kinds(const registry::Sc
                 d.type = k->types[i];
                 d.applies = f.applies == registry::Applies::Now ? KILN_REGISTRY_APPLIES_NOW
                           : f.applies == registry::Applies::WorldLoad ? KILN_REGISTRY_APPLIES_WORLDLOAD : KILN_REGISTRY_APPLIES_RESTART;
-                d.flags = KILN_GATE_F_LAYERED | (f.read_only ? KILN_GATE_F_READ_ONLY : 0u) | (d.type == KILN_REGISTRY_TYPE_LIST ? KILN_GATE_F_LIST : 0u);
+                // review-base3 (R2d x G2): a raw map (buffs.configs) reads whole as JSON, as a list does, and is never written whole
+                // (the registry edits one key, "configs.0x<id>", which no Gate field names yet: G5a/G13): read-only at the Gate, so a
+                // whole-map write is refused up front (gate:read_only) instead of queued and refused with a key the Gate cannot address
+                const bool raw_map = f.type == registry::FieldType::Map;
+                d.flags = KILN_GATE_F_LAYERED | (f.read_only || raw_map ? KILN_GATE_F_READ_ONLY : 0u) | (d.type == KILN_REGISTRY_TYPE_LIST ? KILN_GATE_F_LIST : 0u);
                 d.save = KILN_GATE_SAVE_SESSION;  // definitions are not saved: mods author them again (DESIGN 2.5)
                 d.mapping = KILN_REGISTRY_MAPPED;  // the registry's own mapping refuses an unmapped field's edit with its reason
                 d.min = f.min.value_or(1.0), d.max = f.max.value_or(f.min ? 1e308 : 0.0);
