@@ -372,10 +372,15 @@ pub fn show_offline_lines(doc: &Value, reference: &str) -> Result<Vec<String>> {
         }
     }
     if out.is_empty() {
-        out.push(format!("{reference}: no row in {REPORT_REL} (no mod wrote or holds it)"));
+        out.push(format!("{reference}: no row in {REPORT_REL} (its last report: no mod wrote or held it then)"));
     }
-    if key.is_some() && rows(doc, "instance").iter().any(|r| s(r, "registry") == registry) {
-        out.push("one key's journal (its value before the first write, Kiln's last value, the game's changes): with the server running".into());
+    // review-gate-g14: these are the last report's rows, whether or not it has one of this registry; one key's journal is the
+    // running server's (the last save's Gate bundle is not read)
+    if key.is_some() {
+        out.push(format!(
+            "one key's journal (its value before the first write, Kiln's last value, the game's changes): with the server running; \
+             these are {REPORT_REL}'s rows of the last report (the last save's Gate bundle is not read)"
+        ));
     }
     Ok(out)
 }
@@ -505,5 +510,16 @@ mod tests {
         assert!(live.contains("base 100 (before the first mod's write), last 80") && live.contains("once oldheal set 80 (old SDK; 1 write(s), last at step 7")
             && live.contains("hold min pin lo 50 hi - (new SDK, every change; on removal: keep)") && live.contains("the game's own changes: 3 (last 60 at step 9)"), "{live}");
         assert!(show_live_lines(&json!({"ref": "x[k].y", "journal": null})).join("\n").contains("no journal"));
+    }
+
+    /// review-gate-g14: without the running server (stopped, or it did not answer) `gate show` of one key says that its
+    /// journal needs the server and that these are the last report's rows, also when that report has no row of the registry
+    #[test]
+    fn show_without_the_server_says_one_keys_journal_needs_it() {
+        let p = show_offline_lines(&doc(), "petState[p:4.1].loyalty").unwrap().join("\n");
+        assert!(p.contains("no row in kiln/state/registry.json"), "{p}");
+        assert!(p.contains("with the server running") && p.contains("not read"), "a key's journal: the server, not this file: {p}");
+        let d = show_offline_lines(&doc(), "items.maxStack").unwrap().join("\n");
+        assert!(!d.contains("with the server running"), "no key, no journal to point at: {d}");
     }
 }
