@@ -8,6 +8,7 @@ import { AdminProvider } from "../api/admin";
 import { t } from "../i18n";
 import { startHistory } from "./history";
 import { ADMIN_MERGED } from "../shell/serverNav";
+import { pageListed } from "./catalog";
 import AdminPlayersPage from "./pages/AdminPlayersPage";
 import AdminMapPage from "./pages/AdminMapPage";
 import AdminZonesPage from "./pages/AdminZonesPage";
@@ -26,7 +27,8 @@ import "./admin.css";
 export { AdminProvider } from "../api/admin";
 export { ConfirmHost } from "./ui";
 
-/** The admin pages (route segment, label (call it: the current language), page). */
+/** The admin pages (route segment, label (call it: the current language), page). Every page of the package is here; the
+ *  ones only Kilnwarden has (catalog.ts KILNWARDEN_ONLY_PAGES) are routed only where the host says it is Kilnwarden. */
 export const ADMIN_PAGES = [
   ["players", () => t("admin.pages.players"), AdminPlayersPage],
   ["map", () => t("admin.pages.map"), AdminMapPage],
@@ -69,7 +71,7 @@ export function AdminRoutes({ serverId }: { serverId?: string }) {
       <Routes>
         <Route element={<AdminLayout />}>
           <Route index element={<Navigate to={`${adminBase(id)}/players`} replace />} />
-          {ADMIN_PAGES.map(([seg, , Page]) => (
+          {ADMIN_PAGES.filter(([seg]) => pageListed(seg)).map(([seg, , Page]) => (
             <Route key={seg} path={seg} element={<Page />} />
           ))}
           {MERGED.map(([from, to]) => (

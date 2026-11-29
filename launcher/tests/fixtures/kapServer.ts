@@ -28,7 +28,7 @@ export async function kapServer(page: Page, setup: (world: MockWorld) => void = 
     let timer: ReturnType<typeof setInterval> | null = null;
     const push = () => send({ t: "push", topic: "state", seq: ++seq, data: world.state() as unknown as Frame });
     send({ t: "hello", proto: "kap/1", kiln: world.kiln, admin: "0.2.0", server: FIXTURE.server as unknown as Frame });
-    send({ t: "ready", session: "k1", ops: world.ops, topics: ["state", "log"], limits: FIXTURE.limits as unknown as Frame });
+    send({ t: "ready", session: "k1", ops: world.ops, topics: ["state", "log", ...world.topics], limits: FIXTURE.limits as unknown as Frame });
     ws.onMessage((m) => {
       const f = JSON.parse(String(m)) as Frame;
       frames.push(f);
@@ -46,6 +46,8 @@ export async function kapServer(page: Page, setup: (world: MockWorld) => void = 
           push();
           timer = setInterval(() => { world.tick(); push(); }, 1000);
         }
+        // the mock's data topics (tally): the current table at once; the page's own ops follow it
+        if (f.topic === "tally") send({ t: "push", topic: "tally", seq: 1, data: (world as unknown as { tallyTopic(): unknown }).tallyTopic() as Frame });
       } else if (f.t === "unsub") send({ t: "res", id: f.id, ok: true, op: "unsub" });
       else if (f.t === "ping") send({ t: "pong", id: f.id, ts: f.ts });
     });

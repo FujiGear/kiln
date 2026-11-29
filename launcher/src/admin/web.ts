@@ -30,7 +30,10 @@ export { default as AdminSavesPage } from "./pages/AdminSavesPage";
 export { default as AdminCrashesPage } from "./pages/AdminCrashesPage";
 export { default as AdminConfigsPage } from "./pages/AdminConfigsPage";
 export { OfflineNote } from "./ConnectionBar";
-export { assetsRoot } from "./catalog";
+export { assetsRoot, hostIsKilnwarden, hostHasFeature, KILNWARDEN_ONLY_OPS, KILNWARDEN_ONLY_PAGES } from "./catalog";
+export type { KilnwardenFeature } from "./catalog";
+// Kilnwarden's deck-out: server stats and the combat tally (src/admin/api/stats-admin.ts; the launcher's own host never shows them)
+export { STATS_ADMIN_OPS, STATS_ADMIN_TOPICS, dealt, killsPerDeath, statsOps, tallyRows, tallyTotals, useKapTopic, useMetricsTopic, useStatsOps, useTallyTopic } from "./api/stats-admin";
 
 // the hub, its hooks, the KAP types, the transport seam and the typed newer ops
 export * from "../api/admin";
