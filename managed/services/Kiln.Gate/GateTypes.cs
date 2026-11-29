@@ -165,28 +165,22 @@ public readonly record struct GateKey
     /// <summary>One item in the world by its entity and serial.</summary>
     public static GateKey Of(ItemInstanceRef item) => new(GateKeyKind.Item, item.Entity.Id.Value, item.Entity.Serial, null);
 
-    /// <summary>A character by the key's two words as they are: the CharacterId GUID's two little-endian halves (lane G1b's
-    /// form; <see cref="Character(Guid)"/> makes them), or an account and 0 (<see cref="Account"/>). Its text is
-    /// <c>c:&lt;a hex&gt;.&lt;b&gt;</c>.</summary>
-    public static GateKey Character(ulong a, ulong b) => new(GateKeyKind.Character, a, b, null);
-
-    /// <summary>A character by its CharacterId (<c>playerState[c:..]</c>): its values follow the character, also after a
-    /// restart (Kiln.Saves' CharacterKey). Kiln.Players' <c>PlayerKeys.Of(PlayerRef)</c> gives it for a player.</summary>
-    /// <exception cref="ArgumentException">An empty id.</exception>
-    public static GateKey Character(Guid character)
-    {
-        if (character == Guid.Empty) throw new ArgumentException("a character id", nameof(character));
-        Span<byte> g = stackalloc byte[16];
-        character.TryWriteBytes(g);
-        return new(GateKeyKind.Character, BitConverter.ToUInt64(g[..8]), BitConverter.ToUInt64(g[8..]), null);
-    }
-
-    /// <summary>The character key of an account on a build without character ids (every character of the account shares it,
-    /// as Kiln.Saves' account-only CharacterKey): the account and 0.</summary>
-    public static GateKey Account(ulong account) => new(GateKeyKind.Character, account, 0, null);
+    /// <summary>A character by the key's two words as kiln_gate.h has them: the halves of the character id (a GUID; see
+    /// <see cref="Character(ulong, Guid)"/>), or the account and 0 for an account-only key.</summary>
+    public static GateKey Character(ulong account, ulong character) => new(GateKeyKind.Character, account, character, null);
 
     /// <summary>A holder of inventories by its entity (<c>inventoryState[h:4711]</c>): a player, a chest, a villager.</summary>
     public static GateKey Holder(EntityId holder) => new(GateKeyKind.Holder, holder.Value, 0, null);
+
+    /// <summary>A character by its account and its character id (a GUID), as Kiln.Saves' character key names it: the key's
+    /// words are the id's first and last 8 bytes, its text <c>c:&lt;account, 16 hex&gt;.&lt;id, 32 hex&gt;</c> (the form
+    /// the Gate's saves and <c>kiln:gate</c> requests use).</summary>
+    public static GateKey Character(ulong account, Guid character)
+    {
+        var g = character.ToByteArray();
+        return new(GateKeyKind.Character, BitConverter.ToUInt64(g, 0), BitConverter.ToUInt64(g, 8),
+            "c:" + account.ToString("x16", CultureInfo.InvariantCulture) + "." + character.ToString("N"));
+    }
 
     /// <summary>An item instance by its saved record id.</summary>
     public static GateKey ItemRecord(ulong record) => new(GateKeyKind.Item, record, 0, "i:" + record.ToString("x16", CultureInfo.InvariantCulture));

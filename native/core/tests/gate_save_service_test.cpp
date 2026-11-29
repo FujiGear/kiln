@@ -35,6 +35,7 @@ const KilnGateApi* table() { return nullptr; }
 void for_each_record(uint32_t, bool, const std::function<void(const Record&)>&) {}
 KilnResult persist_key(uint32_t, const KilnGateKey&, std::string*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult match_key(uint32_t, std::string_view, KilnGateKey*) { return KILN_ERR_UNAVAILABLE; }
+int32_t key_alive(uint32_t, const KilnGateKey&) { return 0; }
 uint32_t field_by_name(std::string_view, std::string_view) { return 0; }
 uint32_t field_by_lock_id(std::string_view, uint32_t) { return 0; }
 ModState mod_state(std::string_view) { return ModState::Absent; }

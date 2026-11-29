@@ -538,7 +538,8 @@ private void OnRequest(GateRequestEvent e)          // server
 | `TargetsSender` | the key is the sender's own player entity or its character |
 | `Accept()`, `Refuse(reason)`, `AcceptedBy`, `Refusal` | the decision (the first accept names the owner; a refusal always wins) |
 
-A client never gets more than it may: raw writes, writes applied at once and GUID values are refused before the event;
+A client never gets more than it may: raw writes, writes applied at once and GUID values are refused before the event,
+and so is a request for a client-owned field (camera, UI: each client's own Gate), `gate:client_owned`;
 a request is bounded (ref 512 bytes, arguments 64 KiB, a mod id); more than 32 requests a second from one client (a
 burst of 64) are refused `gate:rate_limit`. Without the channel (an older server, a server without the Gate) the
 client's Gate refuses such writes `gate:server_owned`; requests not sent when the connection closes are refused
@@ -550,7 +551,8 @@ its interest set (its own player entity and character, the world, entities withi
 updates with the changes since the last one, at most 4 KiB a second (what does not fit waits and then goes in its newest
 state), and one snapshot of at most 64 KiB when it joins. Nothing is built or sent while no mod holds anything. A
 client takes an update only right after the one it names; after a lost one it asks to be started over (at most once a
-second). A client's `Gate.Read` and reports then show the server's holds and owners for those keys.
+second). Only the join snapshot is extra: a start-over's snapshot comes out of the same 4 KiB a second, so the updates
+after it wait until that is paid back. A client's `Gate.Read` and reports then show the server's holds and owners for those keys.
 
 **Wire** (`kiln:gate` v1, not required): message 1 client to server: `str request` (JSON: `v`, `ticket`, `ref`, `kind`,
 `op`, `value`, `json`, `removal`, `flags`, `mod`, `source`); 2 server to client: `u64 ticket, u32 outcome, str

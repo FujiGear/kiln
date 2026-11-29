@@ -272,10 +272,9 @@
 [KILNX032]static Kiln.GateActions.Receipt(Kiln.GateTicket ticket) -> string?
 [KILNX032]static Kiln.GateActions.Records() -> string!
 [KILNX032]static Kiln.GateActions.ResultWithReceipt(this Kiln.GateTicket ticket) -> System.Threading.Tasks.Task<Kiln.GateActionResult!>!
-[KILNX032]static Kiln.GateKey.Character(ulong a, ulong b) -> Kiln.GateKey
-[KILNX032]static Kiln.GateKey.Character(System.Guid character) -> Kiln.GateKey
-[KILNX032]static Kiln.GateKey.Account(ulong account) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Holder(Kiln.EntityId holder) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.Character(ulong account, System.Guid character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Id(string! kilnId) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.ItemRecord(ulong record) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Of(Kiln.EntityId entity) -> Kiln.GateKey

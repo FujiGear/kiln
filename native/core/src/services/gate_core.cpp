@@ -4542,6 +4542,13 @@ KilnResult Gate::match_key(uint32_t field, std::string_view persisted, KilnGateK
         return KILN_ERR_INTERNAL;
     return rc;
 }
+int32_t Gate::key_alive(uint32_t field, const KilnGateKey& key) {
+    const Impl::Bind b = impl_->bind_of(field);
+    if (!b.ok || b.failed) return 0;
+    KilnGateKey k = key;
+    k.size = sizeof(KilnGateKey);
+    return impl_->alive(b, k) == 1 ? 1 : 0;
+}
 uint32_t Gate::field_by_name(std::string_view registry, std::string_view field) {
     std::shared_lock l(impl_->kmu);
     auto it = impl_->kind_by_name.find(std::string(registry));

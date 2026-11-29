@@ -61,6 +61,10 @@ void for_each_record(uint32_t world_kind, bool saved_only, const std::function<v
 // The binder's persistent identity of a live key, and back (KILN_ERR_UNAVAILABLE: the kind has no matcher).
 KilnResult persist_key(uint32_t field, const KilnGateKey& key, std::string* out);
 KilnResult match_key(uint32_t field, std::string_view persisted, KilnGateKey* out);
+// Whether a live key names its thing now for the field's binder (key_alive; a kind without one: 1). 0 also for a field
+// without a binder. The world's thread (it calls the binder). G1b waits with a removal at load until it does (a
+// character not in game), since a removal on a dead key is dropped, never reverted.
+int32_t key_alive(uint32_t field, const KilnGateKey& key);
 // A field handle by registry and field name (0: none); lock_id: by the field's ids.lock id (renamed fields).
 uint32_t field_by_name(std::string_view registry, std::string_view field);
 uint32_t field_by_lock_id(std::string_view registry, uint32_t lock_id);

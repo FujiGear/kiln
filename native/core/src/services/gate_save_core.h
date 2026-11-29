@@ -53,8 +53,9 @@ public:
         return gate::field_by_name(registry, r.name) == by_id ? Migration::Same : Migration::Renamed;
     }
 
-    // The order rows (set_mod_order) say loaded or failed; their silence is no evidence (until kiln.content passes the
-    // rows, every mod reads as absent there): Kiln.Saves' lists (managed mods, kiln-core's native mods) say what is gone.
+    // The order rows (set_mod_order: Kiln.Host's order as kiln.content passes it, every ordered mod "loaded", sent before
+    // any mod loads) say loaded or failed; their silence is no evidence (plugins and hosted packages are in no row).
+    // Kiln.Saves' answer (managed mods, kiln-core's native mods) wins over them in the engine: it knows which failed.
     OwnerState owner_state(const std::string& mod) override {
         switch (gate::mod_state(mod)) {
             case gate::ModState::Loaded: return OwnerState::Loaded;
@@ -79,6 +80,12 @@ public:
         if (rc != KILN_OK) return Match::Waiting;
         live = Key{k.kind, k.a, k.b};
         return Match::Matched;
+    }
+
+    bool alive(const std::string& registry, uint32_t lock_id, const Key& live) override {
+        const uint32_t field = gate::field_by_lock_id(registry, lock_id);
+        if (!field) return true;  // no field here: the core's refusal says so
+        return gate::key_alive(field, KilnGateKey{sizeof(KilnGateKey), live.kind, live.a, live.b}) == 1;
     }
 
     Applied adopt(const std::string& registry, const Record& r, const Key& live, std::string& reason) override {

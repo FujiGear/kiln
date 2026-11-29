@@ -211,6 +211,8 @@ struct FakeCore : Core {
     std::map<std::string, OwnerState> owners;  // native owners
     std::map<std::string, std::string> refuse;  // owner -> adopt refusal reason
     std::map<std::string, Value> memory;        // registry|field|key text -> current value (for removal)
+    std::set<std::string> dead;                 // live keys "kind:a" the binder says name nothing now (a character not in game)
+    bool alive(const std::string&, uint32_t, const Key& k) override { return !dead.count(std::to_string(k.kind) + ":" + std::to_string(k.a)); }
     struct Call { std::string what, registry, owner, name; Key key; Record rec; };
     std::vector<Call> calls;
     static std::string mem_key(const std::string& reg, uint32_t field, const Key& k) {
@@ -498,6 +500,59 @@ void test_owner_states() {
     check(e.carried() == 3, "owners: three parked");
 }
 
+// An uninstalled mod's record on a character who is not in game (the binder: its key names nothing now) is not dropped
+// at the load: it waits, never a miss, and is reverted when the character joins (review of G1b: the core's removal at
+// the next turn found the key dead and dropped the record, so the mod's value stayed for good)
+void test_removal_waits_for_its_key() {
+    FakeCore core;
+    FakeHost host;
+    host.keys["c:0110000100abcdef.2"] = {Match::Matched, kPlayer};
+    host.mods["gone-mod"] = OwnerState::Absent;
+    core.dead.insert(std::to_string(kPlayer.kind) + ":" + std::to_string(kPlayer.a));
+    Engine e(core, host);
+    e.load(one("creatureState", {once_rec("c:0110000100abcdef.2", 1, "health", "gone-mod", I(100), I(222))}), 10, 0);
+    check(core.count("remove") == 0 && e.carried() == 1, "removal: a key that names nothing now waits (no removal handed to the core)");
+    e.pump(11 * kMin);  // the match window ends: not a miss (the character is away)
+    const auto staged = e.stage(11, 11 * kMin);
+    const Record* r = find_rec(staged, "creatureState");
+    check(r && r->missed == 0 && r->owner == "gone-mod", "removal: ... never counted as a miss, kept in the saves");
+    core.dead.clear();  // the character joins
+    core.memory[FakeCore::mem_key("creatureState", 1, kPlayer)] = I(222);
+    e.pump(12 * kMin);
+    check(core.count("remove") == 1 && e.carried() == 0 && core.memory[FakeCore::mem_key("creatureState", 1, kPlayer)] == I(100),
+          "removal: ... and is reverted when the key names its thing again");
+}
+
+// Kiln.Host hands its load order to the core before any mod loads, every row "loaded" (G2's relay): a managed mod that
+// then fails to load is "loaded" in the core's order rows and "installed, not loaded" to Kiln.Saves, which knows. Kiln.Saves'
+// answer wins: the failed mod's saved values are set aside (Q2), never re-armed (review of G1b; G2's open point 1)
+void test_owner_states_host_wins() {
+    FakeCore core;
+    FakeHost host;
+    host.keys["world"] = {Match::Matched, kWorld};
+    core.owners["broken"] = OwnerState::Loaded;    // ordered: the core's row says loaded
+    host.mods["broken"] = OwnerState::Installed;   // Kiln.Saves: it failed to load
+    core.owners["native-mod"] = OwnerState::Loaded; // Kiln.Saves knows no such managed mod: the core's answer stands
+    core.owners["dropped"] = OwnerState::Loaded;   // ordered, then switched off (.disabled) before it loaded
+    host.mods["dropped"] = OwnerState::Absent;
+    Engine e(core, host);
+    e.load(one("worldState", {once_rec("world", 1, "timeOfDay", "broken", F(1), F(2)),
+                              once_rec("world", 1, "timeOfDay", "native-mod", F(1), F(2)),
+                              once_rec("world", 1, "timeOfDay", "dropped", F(1), F(2))}),
+           10, 0);
+    std::map<std::string, std::string> by;
+    for (const auto& c : core.calls) by[c.owner] = c.what;
+    check(!by.count("broken") && e.carried() == 1,
+          "owners: a mod the core's order rows call loaded but Kiln.Saves knows failed is set aside, never re-armed (Q2)");
+    check(by["native-mod"] == "adopt", "owners: ... a mod Kiln.Saves cannot tell about: the core's rows decide");
+    check(by["dropped"] == "remove", "owners: ... a mod Kiln.Saves knows is not installed is removed, whatever the rows say");
+    host.mods["broken"] = OwnerState::Loaded;  // loaded later in the session
+    e.pump(1000);
+    by.clear();
+    for (const auto& c : core.calls) by[c.owner] = c.what;
+    check(by["broken"] == "adopt", "owners: ... re-armed once Kiln.Saves says it loaded");
+}
+
 void test_fields_and_bundles() {
     FakeCore core;
     FakeHost host;
@@ -612,6 +667,8 @@ int main() {
     test_failed_owner_parked();
     test_missing_mod_revert_keep();
     test_owner_states();
+    test_owner_states_host_wins();
+    test_removal_waits_for_its_key();
     test_fields_and_bundles();
     test_stage_live();
     test_refusals();
