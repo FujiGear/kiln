@@ -89,6 +89,10 @@ internal static unsafe class RulesSkillCost
     // entity -> whose record kiln.skills holds: the SteamID64 and the key of the character's record
     private static readonly Dictionary<uint, (ulong Steam, string Key)> Owners = new();
     private static readonly Dictionary<uint, float> Factors = new();  // entity -> the factor last given
+    // joined players whose saved record could not be read yet (a hosted world's data comes after its host joined): their
+    // join check keeps waiting while this retries every step, up to PendingSteps
+    private static readonly Dictionary<uint, (Player Player, string Key, int Steps)> Pending = new();
+    internal const int PendingSteps = 500;  // ~20 s; kiln.skills judges the tree after 10 s anyway
     private static ulong _seq = ulong.MaxValue;
     private static bool _started;
     private static int _ticks;
@@ -279,15 +283,38 @@ internal static unsafe class RulesSkillCost
         bool stale;
         lock (Gate) stale = Owners.TryGetValue(p.Entity.Value, out before) && before != (p.SteamId, key);
         if (stale) Save(before.Steam, before.Key, Read(p.Entity.Value));  // a leave not heard yet: the last player's record is theirs
-        Paid[] rows = [];
+        lock (Gate) Pending.Remove(p.Entity.Value);
+        if (!TryLoad(p, key, last: false, out var rows))
+        {
+            lock (Gate) Pending[p.Entity.Value] = (p, key, 0);
+            return;
+        }
+        Give(p, key, rows);
+    }
+
+    // The saved record. False: the world's data can't be read yet (try again); a record that doesn't read is the game's
+    // prices (rows empty, true), and so is one still unreadable at the last try.
+    private static bool TryLoad(Player p, string key, bool last, out Paid[] rows)
+    {
+        rows = [];
         try
         {
             rows = AsData(() => p.SteamId != 0 && PlayerData.TryGet<Record>(p.SteamId, key, out var r) ? FromRecord(r) : []) ?? [];
+            return true;
+        }
+        catch (Exception e) when (!last && e is InvalidOperationException or KilnUnavailableException)
+        {
+            return false;
         }
         catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or ArgumentException or InvalidDataException)
         {
             RulesRuntime.Log(LogLevel.Warn, $"skill cost record of {p.Name}: {e.Message}; the game's prices count for what they took before");
+            return true;
         }
+    }
+
+    private static void Give(Player p, string key, Paid[] rows)
+    {
         Write(p.Entity.Value, rows);
         lock (Gate) Owners[p.Entity.Value] = (p.SteamId, key);
         if (rows.Length > 0)
@@ -303,6 +330,7 @@ internal static unsafe class RulesSkillCost
         (ulong Steam, string Key) owner;
         lock (Gate)
         {
+            Pending.Remove(p.Entity.Value);
             if (!Owners.TryGetValue(p.Entity.Value, out owner) || owner.Steam != p.SteamId) return;
             Owners.Remove(p.Entity.Value);
             Factors.Remove(p.Entity.Value);
@@ -323,6 +351,7 @@ internal static unsafe class RulesSkillCost
     // Every ~1 s: the records that changed are saved (an unlock, an unlearn, a respec).
     private static void Tick()
     {
+        if (Pending.Count > 0) RetryPending();
         if (++_ticks % 25 != 0) return;
         var t = T;
         if (t == null) return;
@@ -330,6 +359,23 @@ internal static unsafe class RulesSkillCost
         if (seq == _seq) return;
         _seq = seq;
         SaveAll();
+    }
+
+    private static void RetryPending()
+    {
+        KeyValuePair<uint, (Player Player, string Key, int Steps)>[] pending;
+        lock (Gate) pending = Pending.ToArray();
+        foreach (var (entity, (p, key, steps)) in pending)
+        {
+            var last = steps + 1 >= PendingSteps;
+            if (!TryLoad(p, key, last, out var rows))
+            {
+                lock (Gate) Pending[entity] = (p, key, steps + 1);
+                continue;
+            }
+            lock (Gate) Pending.Remove(entity);
+            Give(p, key, rows);
+        }
     }
 
     private static void SaveAll()
@@ -353,6 +399,7 @@ internal static unsafe class RulesSkillCost
             entities = [.. Owners.Keys];
             Owners.Clear();
             Factors.Clear();
+            Pending.Clear();
         }
         foreach (var entity in entities) Forget(entity);
     }
