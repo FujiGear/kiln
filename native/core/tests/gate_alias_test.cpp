@@ -6,6 +6,7 @@
 // releasing one leaves the other, a character not in game is gate:no_key, a missing target is gate:unmapped, and the
 // alias's handle with a character key is redirected like its ref. Run by test-gate-alias.sh (ASan/UBSan).
 #include "gate_test_support.h"
+#include "services/kiln_registry.h"
 
 #include <cstdlib>
 
@@ -340,6 +341,51 @@ void test_claim() {
     g.release(a, ha, 0);
 }
 
+// a claim whose claiming field is not mapped on this build (unproven) claims nothing (review of G8): playerState.health was
+// unproven while creatureState.health is proven (G7's lab: a min hold on the bot player), and the claim made every
+// creatureState write and hold of a player's entity refused gate:unproven; the claimed field keeps its own cell until the
+// claiming field is mapped, then the claim applies
+void test_claim_unmapped() {
+    Core core;
+    core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
+    Gate g(core.env());
+    core.gate = &g;
+    const KilnOwner combat = core.make("service:kiln-combat"), players = core.make("service:kiln-players");
+    ClaimPlayers pl;
+    Creatures cr;
+    pl.cr = &cr;
+    pl.build();
+    pl.descs[0].mapping = KILN_REGISTRY_UNPROVEN;
+    pl.descs[0].reason = ks("no lab proof of this field on this game build yet");
+    g.register_kind(players, &pl.kind, &pl.kind_id, &pl.first);
+    g.register_claim(players, ks("creatureState.stamina"), pl.first, &ClaimPlayers::map, &pl);
+    cr.add(g, combat);
+    cr.spawn(1);
+    pl.in_game[7] = 1;
+    const KilnOwner a = core.make("mod:a");
+    uint64_t step = 0;
+    KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_MIN, vf(80));
+    h.ref = ks("creatureState[e:1.1].stamina");
+    KilnHandle hh = 0;
+    uint64_t ticket = 0;
+    const KilnResult rc = g.hold(a, &h, &hh, &ticket);
+    g.turn(KILN_WORLD_SERVER, ++step);
+    check(rc == KILN_OK && hh && cr.get(1).stamina == 80,
+          "claim unmapped: creatureState's hold of a player's entity is creatureState's own while the claiming field is unproven (80): " +
+              std::string(res(g, ticket).reason));
+    g.release(a, hh, 0);
+    g.turn(KILN_WORLD_SERVER, ++step);
+    // the claiming field is proven now (a proof ran): the claim applies
+    g.set_mapping(pl.first, KILN_REGISTRY_MAPPED, ks(""));
+    KilnGateWrite w = wr(0, KilnGateKey{}, vf(33));
+    w.ref = ks("creatureState[e:1.1].stamina");
+    uint64_t t = 0;
+    g.write(a, &w, &t);
+    g.turn(KILN_WORLD_SERVER, ++step);
+    check(res(g, t).outcome == KILN_GATE_APPLIED && has(journal(g, "creatureState[e:1.1].stamina"), "playerState[c:7]"),
+          "claim unmapped: once the claiming field is mapped, the player's entity is the character's cell");
+}
+
 // a write by field handle (Kiln.Gate's GateField<T> path) whose claim's key map faults (review of G8): the handle path
 // redirected the claim while it still held the kinds' lock (shared), so the fault guard's exclusive lock (marking the
 // claiming kind failed) waited on the thread's own shared lock: the writer hung for ever (and every nested shared lock of a
@@ -390,6 +436,7 @@ int main() {
     test_one_stack();
     test_away_and_missing();
     test_claim();
+    test_claim_unmapped();
     test_claim_map_fault();
     return finish("gate_alias_test");
 }

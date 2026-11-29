@@ -761,8 +761,10 @@ struct Gate::Impl {
             cl = it->second;
             Kind* tk;
             FieldInfo* tf;
-            // a claiming kind whose binder faulted (its key map, say) claims nothing: its keys keep their own cells
-            if (!field_of(cl.field, &tk, &tf) || !tk->alive || tk->failed) return false;
+            // a claiming kind whose binder faulted (its key map, say) claims nothing: its keys keep their own cells. Nor does a
+            // claiming field that is not mapped on this build (unproven, removed: it refuses writes): the claimed field's own
+            // cell serves its keys until a proof maps it (set_mapping), then the claim applies
+            if (!field_of(cl.field, &tk, &tf) || !tk->alive || tk->failed || tf->desc.mapping != 0 /* KILN_REGISTRY_MAPPED */) return false;
             ck.desc = tk->desc, ck.registry = tk->registry, ck.builtin_raw = tk->builtin_raw, ck.failed = tk->failed;
             ki = tf->kind;
         }

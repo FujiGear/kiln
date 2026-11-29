@@ -225,8 +225,9 @@ written under. A binder's own field claims the keys of another kind's field that
 call on the creature ref of a player (write, hold, read, journal, set_removal, request, an old API's `note`, `foreign`)
 goes to the character's cell. That cell is the one stack and the persistent identity (saved by character), and the
 playerState binder applies it to whatever entity the character plays now (a rejoin re-targets it). Keys the map does not
-place (a creature that is no player) keep the claimed field's own cell. A `note` of the claiming service's own owner on a
-claimed cell is its binder's write and is not journaled twice. playerState uses claims, not aliases, for its creature
+place (a creature that is no player) keep the claimed field's own cell, and so do all keys while the claiming field is not
+mapped on this build (unproven or removed: it refuses writes), or its binder faulted; once a proof maps it, the claim
+applies. A `note` of the claiming service's own owner on a claimed cell is its binder's write and is not journaled twice. playerState uses claims, not aliases, for its creature
 values.
 
 Lock order: the queue lock is a leaf; the turn lock is held by the world thread running a turn and by readers of the
