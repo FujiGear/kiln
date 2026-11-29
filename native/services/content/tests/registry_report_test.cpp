@@ -3,6 +3,7 @@
 // lines with their certainty, refused edits, raw members, added entries), its caps and kiln.log's lines. argv[1] (optional):
 // where to write the document it builds, for a schema check against schema/state-registry.schema.json.
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <string>
 
@@ -351,7 +352,99 @@ int main(int argc, char** argv) {
               "an absolute set has no base member");
     }
 
+    // ---- the Gate's members (DESIGN 7.1): from kiln.gate's report (its shape as gate_core.cpp writes it), kiln.gate.actions'
+    // records and the declared registries' report; spliced into the stage's text ----
+    json gate_doc;
+    {
+        const json g = json::parse(R"({"format":1,"gate":{"server":{"step":90,"turns":90,"queued":0,"holds":2,"journal":3,"journalDropped":0,"applied":5,"clamped":1,"refused":1,"dropped":0,"turnUsLast":12,"turnUsMax":40,"holdsUsLast":3,"holdLag":0,"holdChecks":180,"gameChanges":14,"frameReads":0,"frameOver":0},
+            "prediction":{"step":0,"turns":0,"queued":0,"holds":0,"journal":0,"journalDropped":0,"applied":0,"clamped":0,"refused":0,"dropped":0,"turnUsLast":0,"turnUsMax":0,"holdsUsLast":0,"holdLag":0,"holdChecks":0,"gameChanges":0,"frameReads":0,"frameOver":0},
+            "client":{"step":0,"turns":0,"queued":0,"holds":0,"journal":0,"journalDropped":0,"applied":0,"clamped":0,"refused":0,"dropped":0,"turnUsLast":0,"turnUsMax":0,"holdsUsLast":0,"holdLag":0,"holdChecks":0,"gameChanges":0,"frameReads":0,"frameOver":0}},
+            "holdsEnabled":true,
+            "owners":[{"who":"kiln.combat","mod":"kiln.combat","kind":"service","generation":1},{"who":"staminapin","mod":"staminapin","kind":"mod","generation":1},{"who":"oldheal","mod":"oldheal","kind":"mod","generation":0}],
+            "instance":[{"registry":"creatureState","field":"attributes.stamina","keys":2,"gameChanges":14,"holdLag":0,"sample":["e:1.1","e:2.1"],
+                         "writers":[{"who":"staminapin","kind":"hold:min","generation":1,"keys":2,"removal":"keep","cadence":"step"}]},
+                        {"registry":"creatureState","field":"health","keys":1,"gameChanges":0,"holdLag":0,"sample":["e:1.1"],
+                         "writers":[{"who":"oldheal","kind":"once","generation":0,"keys":1,"removal":"revert"},{"who":"kiln.combat","kind":"action","generation":1,"keys":1,"removal":"revert"}]}],
+            "raw":[{"ref":"sym:game.server.tickRate","at":"addr:0x0","kind":"write","who":"nativetick","generation":0,"class":"data","covered":"worldState.timeScale","writes":3}],
+            "events":[{"field":"impactEvents[event].damage","who":"e1","writes":2,"overridden":1,"overriddenBy":"e2"},{"field":"impactEvents[event].damage","who":"e2","writes":1,"overridden":0}],
+            "actions":[{"action":"creatureState.heal","who":"m","count":1}],
+            "sameTurn":[{"ref":"creatureState[e:1.1].health","winner":"b","loser":"a","won":50,"lost":40,"step":7}],
+            "removed":[{"mod":"gone","ref":"creatureState[e:3.1].health","outcome":"reverted","step":80},
+                       {"mod":"gone","ref":"creatureState[e:3.1].attributes.stamina","outcome":"released: drifted","who":"the game","step":80},
+                       {"mod":"gone","ref":"worldState[world].time.scale","outcome":"kept","step":80},
+                       {"mod":"gone","ref":"itemState[i:9].durability","outcome":"pending","step":81},
+                       {"mod":"gone","ref":"itemState[i:8].durability","outcome":"uncertain","step":81},
+                       {"mod":"failed","ref":"creatureState.health","outcome":"parked"},
+                       {"mod":"gone","ref":"inventoryState[c:1].slots","outcome":"kept: the list before it is not known","step":82}],
+            "refusals":[{"who":"x","token":"gate:range","space":"instance","count":3}],
+            "loaders":[{"loader":"emf","how":"hosted","ownCode":"bestEffort","packages":["emf:big_stacks"]},{"loader":"shroudlink","how":"outside","bestEffort":true,"detail":"installed beside Kiln"}]})");
+        const json actions = json::parse(R"({"actions":[{"action":"creatureState.damage","who":"oldcombat","calls":5,"noted":5,"refused":0,"pending":0,"lastStep":70,"slow":0,"maxUs":9},
+                                                       {"action":"creatureState.damage","who":"newcombat","calls":2,"noted":0,"refused":1,"pending":0,"lastStep":71,"slow":0,"maxUs":4}],"recent":[]})");
+        const json declared = json::parse(R"([{"registry":"mymod:quests","declaredBy":"mymod","source":"registries/quests.json","backend":"kiln","version":"1.0.0","fields":3,"entries":2,"provided":false}])");
+        GateInputs in;
+        in.gate = g, in.actions = actions, in.declared = declared, in.written = "2026-11-29T12:00:00Z";
+        const json m = gate_members(in);
+        CHECK(m.contains("gate") && m["gate"].value("written", "") == "2026-11-29T12:00:00Z" && m["gate"]["worlds"]["server"].value("holds", 0) == 2 &&
+                  m["gate"].value("holdsEnabled", false) && m["gate"]["owners"].size() == 3,
+              "gate: when it was read, the worlds' turn counters, the holds switch and the owners with their generation");
+        const json& c = m["gate"]["counts"];
+        CHECK(c.value("holds", 0) == 2 && c.value("holdMods", 0) == 1 && c.value("once", 0) == 1 && c.value("reverted", 0) == 1 && c.value("drifted", 0) == 1 &&
+                  c.value("kept", 0) == 2 && c.value("pending", 0) == 1 && c.value("uncertain", 0) == 1 && c.value("parked", 0) == 1 && c.value("bestEffort", 0) == 2 &&
+                  c.value("raw", 0) == 1 && c.value("sameTurn", 0) == 1,
+              "gate.counts: holds (and by how many mods), once writes, every removal outcome, best-effort loaders, raw rows, same-turn lines");
+        bool rem = false, kept_why = false;
+        for (const json& r : m["gate"]["removals"]) {
+            rem = rem || (r.value("ref", "") == "creatureState[e:3.1].attributes.stamina" && r.value("outcome", "") == "drifted" && r.value("detail", "") == "released" &&
+                          r.value("who", "") == "the game");
+            kept_why = kept_why || (r.value("outcome", "") == "kept" && r.value("detail", "") == "the list before it is not known");
+        }
+        CHECK(rem && kept_why, "gate.removals: the outcome word apart from the Gate's detail (\"released: drifted\", \"kept: <why>\")");
+        CHECK(m["instance"].size() == 2 && m["instance"][0]["writers"][0].value("kind", "") == "hold:min" && m["instance"][0]["writers"][0].value("cadence", "") == "step" &&
+                  m["instance"][0]["writers"][0].value("removal", "") == "keep" && m["instance"][0].value("gameChanges", 0) == 14,
+              "instance: rows per (registry, field) with each writer's kind, cadence, generation and removal choice");
+        CHECK(m["raw"].size() == 1 && m["raw"][0].value("covered", "") == "worldState.timeScale" && m["raw"][0].value("class", "") == "data", "raw: the raw tier's rows");
+        CHECK(m["events"].size() == 1 && m["events"][0].value("event", "") == "impactEvents" && m["events"][0].value("field", "") == "damage" &&
+                  m["events"][0]["writers"].size() == 2 && m["events"][0]["writers"][0].value("overriddenBy", "") == "e2",
+              "events: one row per event kind and field, the mods that write it, who overrode whom");
+        CHECK(m["actions"].size() == 1 && m["actions"][0].value("action", "") == "creatureState.damage" && m["actions"][0]["writers"].size() == 2 &&
+                  m["actions"][0]["writers"][0].value("noted", 0) == 5,
+              "actions: from kiln.gate.actions' records (per action, the mods that call it; noted calls of old APIs counted)");
+        CHECK(m["loaders"].size() == 2 && m["declared"].size() == 1 && m["declared"][0].value("registry", "") == "mymod:quests", "loaders and declared registries as given");
+        GateInputs older = in;
+        older.actions = nullptr;
+        const json mo = gate_members(older);
+        CHECK(mo["actions"].size() == 1 && mo["actions"][0].value("action", "") == "creatureState.heal" && mo["actions"][0]["writers"][0].value("calls", 0) == 1,
+              "actions without kiln.gate.actions: the Gate's own queued counts");
+        CHECK(gate_members(GateInputs{}).empty(), "no kiln.gate, no declared registry: no members");
+        GateCaps small;
+        small.rows = 1;
+        const json cut = gate_members(in, small);
+        CHECK(cut["gate"]["removals"].size() == 1 && cut["gate"]["truncated"].value("removals", 0) == 6 && cut["instance"].size() == 1 &&
+                  cut["gate"]["truncated"].value("instance", 0) == 1 && cut["gate"]["counts"].value("kept", 0) == 2,
+              "caps: rows cut and counted under gate.truncated, counts over every row");
+        GateInputs later = in;
+        later.written = "2026-11-29T12:00:05Z";
+        later.gate["gate"]["server"]["turns"] = 95;
+        CHECK(gate_members_key(gate_members(later)) == gate_members_key(m), "the refresh key leaves out the read time and the turn counters");
+        later.gate["instance"][0]["keys"] = 3;
+        CHECK(gate_members_key(gate_members(later)) != gate_members_key(m), "the refresh key moves with a row");
+        CHECK(removal_outcome("removed: kept") == std::make_pair(std::string("kept"), std::string("removed")) &&
+                  removal_outcome("dropped: the key names nothing now") == std::make_pair(std::string("dropped"), std::string("the key names nothing now")) &&
+                  removal_outcome("something else") == std::make_pair(std::string("other"), std::string("something else")),
+              "removal_outcome: word and detail either way round; an unknown text is other");
+        // the splice: before the last brace, members in order, the stage's text untouched
+        const std::string text = report_json(s, r, meta).dump(1);
+        const std::string spliced = splice_members(text, m);
+        gate_doc = json::parse(spliced, nullptr, false);
+        CHECK(!gate_doc.is_discarded() && gate_doc.contains("gate") && gate_doc.contains("declared") && gate_doc["fields"] == doc["fields"] &&
+                  spliced.compare(0, text.find_last_of('}'), text, 0, text.find_last_of('}')) == 0,
+              "splice_members: the members after the stage's own, its text unchanged before them");
+        CHECK(splice_members(text, json::object()) == text && splice_members("no brace", m) == "no brace", "splice_members: nothing to add or no brace: as it is");
+    }
+
     if (argc > 1) {
+        std::ofstream gate_out(std::string(argv[1]) + ".gate.json");
+        gate_out << gate_doc.dump(2) << "\n";
         std::ofstream gen_out(std::string(argv[1]) + ".generation.json");
         gen_out << gen_doc.dump(2) << "\n";
         std::ofstream out(argv[1]);

@@ -94,6 +94,36 @@ inline bool restart_required(const Refusal& r) { return r.reason.rfind(RESTART_R
 // The registry.json document (format 1).
 json report_json(const Schema& schema, const Result& r, const ReportMeta& meta, const ReportCaps& caps = {});
 
+// ---- the Gate's members of registry.json (DESIGN 7.1, lane G14) ----
+// The stage's document above is what kiln.registry's report_json gives (its readers: RegistryReads, reload replies). The file
+// state/registry.json also carries the Gate's live side, spliced in at every write and kept current while a world runs
+// (stage_service.cpp: the Gate's text is read at most every 5 s on the report writer's thread, the file written again when
+// it changed): what mods hold and wrote on live values, what became of a removed mod's values, the raw tier, event kinds and
+// actions, the loaders Kiln hosts or only sees, and the registries mods declared. Pure: no Kiln call, no file, no lock.
+struct GateInputs {
+    json gate = nullptr;      // kiln.gate report_json (gate_core.cpp Gate::report_json); null: no kiln.gate
+    json actions = nullptr;   // kiln.gate.actions records_json ({"actions", "recent"}); null: none
+    json declared = nullptr;  // the declared registries' report (declared.h Host::report_json); null or empty: none
+    std::string written;      // RFC 3339 UTC: when these were read
+};
+struct GateCaps {
+    size_t rows = 2000;    // rows per list (instance, raw, events, actions, removals, owners, sameTurn, refusals, declared)
+    size_t writers = 64;   // writers per row (instance, events, actions)
+};
+// The members, in this order: "gate" (worlds, holds switch, owners, removals with their outcome, same-turn lines, refusals,
+// counts, truncated), "instance", "raw", "events", "actions", "loaders", "declared". A member whose source is missing is
+// left out (an older core: no "gate", the file stays the stage's).
+json gate_members(const GateInputs& in, const GateCaps& caps = {});
+// What a refresh compares: the members without their read time and the turn counters (gate.worlds, gate.written).
+std::string gate_members_key(const json& members);
+// The members spliced into registry.json's text before its last brace (never parsed: the text can be megabytes). No
+// closing brace, or no members: the text as it is.
+std::string splice_members(const std::string& text, const json& members);
+// A removal's outcome as the Gate wrote it ("reverted", "released: reverted", "kept: the list before it is not known",
+// "dropped: the key names nothing now") -> {word, detail}: reverted, kept, drifted, parked, dropped, released, pending,
+// uncertain, restored, unpatched; anything else "other" with the whole text as its detail.
+std::pair<std::string, std::string> removal_outcome(const std::string& text);
+
 // kiln.log's lines for the stage: one per refused edit, then one per conflict line, at most caps.log in all, then one total
 // line ("registry: 3 conflicts, 1 refused edit; state/registry.json has them all"). Empty when there is nothing to say.
 std::vector<std::string> report_log(const Result& r, const ReportCaps& caps = {});

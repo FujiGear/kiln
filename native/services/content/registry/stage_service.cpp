@@ -38,6 +38,8 @@
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_eml.h"
+#include "services/kiln_gate.h"
+#include "services/kiln_gate_actions.h"
 #include "services/kiln_launch.h"
 #include "services/kiln_registry.h"
 #include "services/kiln_registry_live.h"
@@ -390,18 +392,69 @@ std::string with_assets_section(const std::string& text, uint64_t* generation) {
     return assets_section::splice(text, rows);
 }
 
-// registry.json, one writer at a time (the stage's reports, under its own write lock, and the asset registry's rewrites below),
-// each with the asset registry spliced in and its generation noted (assets_section.h Refresh)
+// A text member of a Kiln table (report_json's form: buf, cap, out_len), read whole; false: not there, an error, or past 64 MiB.
+bool table_text(KilnResult(KILN_CALL* fn)(char*, size_t, size_t*), std::string* out) {
+    if (!fn) return false;
+    size_t n = 0;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        out->resize(n + 1);
+        const KilnResult rc = fn(out->data(), out->size(), &n);
+        if (rc == KILN_OK) return out->resize(n), true;
+        if (rc != KILN_ERR_BUFFER_TOO_SMALL || n > (size_t{64} << 20)) return false;
+    }
+    return false;
+}
+
+// The Gate's members of registry.json (report.h gate_members; G14, DESIGN 7.1): kiln.gate's report, kiln.gate.actions'
+// records and the declared registries' report, as they are now. A core without kiln.gate: no gate members (declared ones
+// still). Called on the report writer's thread (and the thread that writes a report): never on the tick.
+registry::json gate_members_now() {
+    registry::GateInputs in;
+    in.written = utc_now();
+    if (g_api) {
+        const auto* g = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof(KILN_GATE_SERVICE) - 1}, KILN_GATE_VERSION));
+        std::string text;
+        if (g && g->header.size >= offsetof(KilnGateApi, report_json) + sizeof(void*) && table_text(g->report_json, &text)) {
+            in.gate = registry::json::parse(text, nullptr, false);
+            if (in.gate.is_discarded() || !in.gate.is_object()) in.gate = nullptr;
+        }
+        const auto* a = static_cast<const KilnGateActionsApi*>(
+            g_api->service(KilnStr{KILN_GATE_ACTIONS_SERVICE, sizeof(KILN_GATE_ACTIONS_SERVICE) - 1}, KILN_GATE_ACTIONS_VERSION));
+        if (in.gate.is_object() && a && a->header.size >= offsetof(KilnGateActionsApi, records_json) + sizeof(void*) && table_text(a->records_json, &text)) {
+            in.actions = registry::json::parse(text, nullptr, false);
+            if (in.actions.is_discarded() || !in.actions.is_object()) in.actions = nullptr;
+        }
+    }
+    in.declared = declared::host().report_json();
+    return registry::gate_members(in);
+}
+
+// registry.json, one writer at a time (the stage's reports, under its own write lock, and the asset registry's and the Gate's
+// rewrites below), each with the asset registry and the Gate's members spliced in, the asset generation and the Gate
+// members' key noted (assets_section.h Refresh; gate_report_tick). members: the Gate's members already read (a refresh's),
+// else read now.
 std::mutex g_report_file_mu;
 std::mutex g_assets_refresh_mu;
 assets_section::Refresh g_assets_refresh;  // under g_assets_refresh_mu
-bool write_registry_json(const std::string& text) {
+struct GateRefresh {
+    uint64_t next_ms = 0;
+    bool waiting = false;
+    std::string in_file;  // gate_members_key of the members the file holds
+};
+std::mutex g_gate_refresh_mu;
+GateRefresh g_gate_refresh;  // under g_gate_refresh_mu
+bool write_registry_json(const std::string& text, const registry::json* members = nullptr) {
     uint64_t gen = 0;
-    const std::string doc = with_assets_section(text, &gen);
+    const registry::json gate = members ? *members : gate_members_now();
+    const std::string doc = registry::splice_members(with_assets_section(text, &gen), gate);
     std::lock_guard l(g_report_file_mu);
     if (!write_whole(u8(api_path(KILN_PATH_STATE)) / u8"registry.json", doc)) return false;
-    std::lock_guard r(g_assets_refresh_mu);
-    g_assets_refresh.written(gen);
+    {
+        std::lock_guard r(g_assets_refresh_mu);
+        g_assets_refresh.written(gen);
+    }
+    std::lock_guard r(g_gate_refresh_mu);
+    g_gate_refresh.in_file = registry::gate_members_key(gate);
     return true;
 }
 
@@ -961,9 +1014,44 @@ void assets_report_tick() {
     });
 }
 
+// G14: the Gate's members change with every hold, write, removal and action, and no registry report follows them. So the tick
+// looks at most every 5 s (a clock read and this lock), and the report writer's thread reads the Gate's members and writes
+// registry.json again only when they changed (their key: everything but the read time and the turn counters).
+void gate_report_tick() {
+    {
+        std::lock_guard r(g_gate_refresh_mu);
+        const uint64_t now = now_ms();
+        if (now < g_gate_refresh.next_ms || g_gate_refresh.waiting) return;
+        g_gate_refresh.next_ms = now + 5000;
+    }
+    const Phase ph = runner().phase();
+    if (ph != Phase::Start && ph != Phase::WorldLoad) return;  // the start's report is written (or being written)
+    {
+        std::lock_guard r(g_gate_refresh_mu);
+        g_gate_refresh.waiting = true;
+    }
+    report_writer().post([] {
+        const registry::json members = gate_members_now();
+        bool changed = false;
+        {
+            std::lock_guard r(g_gate_refresh_mu);
+            changed = registry::gate_members_key(members) != g_gate_refresh.in_file;
+        }
+        std::string text;
+        if (changed && runner().report_json(&text) == KILN_OK) {
+            const json doc = json::parse(text, nullptr, false);
+            if (!write_registry_json(doc.is_discarded() ? text : doc.dump(1, ' ', false, json::error_handler_t::replace), &members))
+                LOGW("registry: state/registry.json could not be written (the Gate's live values changed)");
+        }
+        std::lock_guard r(g_gate_refresh_mu);
+        g_gate_refresh.waiting = false;
+    });
+}
+
 void hooks_tick() {
     look_for_other_hooks(false);
     assets_report_tick();
+    gate_report_tick();
 }
 
 void flush_reports() {

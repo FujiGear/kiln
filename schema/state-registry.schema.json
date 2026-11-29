@@ -710,6 +710,865 @@
           "additionalProperties": false
         }
       }
+    },
+    "gate": {
+      "type": "object",
+      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): the Gate's live side, read from kiln.gate's report and placed here by kiln.content at each write of this file, and again while a world runs when it changed (at most every 5 s). Absent: a core without kiln.gate. Within format 1 Kiln only adds members.",
+      "required": [
+        "format",
+        "written",
+        "worlds",
+        "holdsEnabled",
+        "counts"
+      ],
+      "properties": {
+        "format": {
+          "const": 1
+        },
+        "written": {
+          "type": "string",
+          "description": "When kiln.content read the Gate's report (RFC 3339 UTC): the live members below are of that moment, not of the stage's written."
+        },
+        "worlds": {
+          "type": "object",
+          "properties": {
+            "server": {
+              "type": "object",
+              "description": "One world kind's Gate: its step and turns, entries queued, active holds, journal records (and dropped ones), writes applied, clamped, refused and dropped, the last and longest turn and hold pass in microseconds, the hold lag (steps), hold checks, the game's own changes recorded, frame reads and reads over budget.",
+              "properties": {
+                "step": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turns": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "queued": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "journal": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "journalDropped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "applied": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "clamped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "refused": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "dropped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turnUsLast": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turnUsMax": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdsUsLast": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdLag": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdChecks": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "gameChanges": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "frameReads": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "frameOver": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "prediction": {
+              "type": "object",
+              "description": "One world kind's Gate: its step and turns, entries queued, active holds, journal records (and dropped ones), writes applied, clamped, refused and dropped, the last and longest turn and hold pass in microseconds, the hold lag (steps), hold checks, the game's own changes recorded, frame reads and reads over budget.",
+              "properties": {
+                "step": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turns": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "queued": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "journal": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "journalDropped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "applied": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "clamped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "refused": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "dropped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turnUsLast": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turnUsMax": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdsUsLast": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdLag": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdChecks": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "gameChanges": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "frameReads": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "frameOver": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "client": {
+              "type": "object",
+              "description": "One world kind's Gate: its step and turns, entries queued, active holds, journal records (and dropped ones), writes applied, clamped, refused and dropped, the last and longest turn and hold pass in microseconds, the hold lag (steps), hold checks, the game's own changes recorded, frame reads and reads over budget.",
+              "properties": {
+                "step": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turns": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "queued": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holds": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "journal": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "journalDropped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "applied": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "clamped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "refused": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "dropped": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turnUsLast": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "turnUsMax": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdsUsLast": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdLag": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "holdChecks": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "gameChanges": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "frameReads": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "frameOver": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        },
+        "holdsEnabled": {
+          "type": "boolean",
+          "description": "false: the operator switched holds off (kiln.json \"gate\": {\"holds\": false}); held fields are not re-applied."
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "who",
+              "kind",
+              "generation"
+            ],
+            "properties": {
+              "who": {
+                "type": "string"
+              },
+              "mod": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "other",
+                  "mod",
+                  "native",
+                  "plugin",
+                  "hosted",
+                  "service"
+                ]
+              },
+              "generation": {
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              "revoked": {
+                "const": true
+              },
+              "frameOver": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "Every owner the Gate knows, with its kind and generation (0: built before the Gate; Kiln's services are 1)."
+        },
+        "removals": {
+          "type": "array",
+          "description": "What became of a removed (unloaded, uninstalled, failed) mod's live values and raw entries, newest last (the Gate keeps the last 1,024 per world).",
+          "items": {
+            "type": "object",
+            "required": [
+              "mod",
+              "ref",
+              "outcome"
+            ],
+            "properties": {
+              "mod": {
+                "type": "string"
+              },
+              "ref": {
+                "type": "string",
+                "description": "The field and key (\"creatureState[e:3.1].health\"), a raw entry (\"raw[...]\"), or a registry field (a parked record)."
+              },
+              "outcome": {
+                "enum": [
+                  "reverted",
+                  "kept",
+                  "drifted",
+                  "parked",
+                  "dropped",
+                  "released",
+                  "pending",
+                  "uncertain",
+                  "restored",
+                  "unpatched",
+                  "other"
+                ],
+                "description": "reverted: Kiln put back the value from before the mod's write; kept: the mod chose keep (the value stays as plain game data), or the binder could not put it back (detail says why); drifted: the game or another writer changed the value since Kiln's last write, so Kiln left it (who names the writer when known); parked: the mod is installed but did not load, or the saved record's key matched nothing yet: its values are set aside, never reverted; dropped: the key names nothing now (the creature or item is gone); released: a hold ended while other holds stay (they decide the value); pending: the binder finishes the revert later; uncertain: the binder never answered in time; restored, unpatched: a raw patch's bytes were put back; other: a text this Kiln does not know (detail has it)."
+              },
+              "detail": {
+                "type": "string",
+                "description": "The Gate's own words beside the outcome: why (\"released\", \"removed\", \"not taken again after a reload\") or what (\"the list before it is not known\")."
+              },
+              "who": {
+                "type": "string"
+              },
+              "step": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "sameTurn": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string"
+              },
+              "winner": {
+                "type": "string"
+              },
+              "loser": {
+                "type": "string"
+              },
+              "won": {},
+              "lost": {},
+              "step": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "Two owners wrote one field in one turn: who won, with both values."
+        },
+        "refusals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "who": {
+                "type": "string"
+              },
+              "token": {
+                "type": "string"
+              },
+              "space": {
+                "type": "string"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "description": "Refused writes per owner and stable token (gate:range, gate:server_owned, ...)."
+        },
+        "counts": {
+          "type": "object",
+          "description": "Totals over every row, also those a cap left out: active holds (every world) and the mods holding, once writes still journaled (keys), raw entries, same-turn lines, best-effort loaders, and each removal outcome. registry.json's top-level counts stay the stage's.",
+          "properties": {
+            "holds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "holdMods": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "once": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "raw": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sameTurn": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bestEffort": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reverted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "kept": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "drifted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "parked": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "dropped": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "released": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pending": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "uncertain": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "restored": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unpatched": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "other": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "truncated": {
+          "type": "object",
+          "description": "Rows left out of each Gate list because of its cap (2,000 rows; 64 writers per row, writersLeftOut on the row).",
+          "properties": {
+            "owners": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "removals": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sameTurn": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "refusals": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "instance": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "raw": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "events": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "actions": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "loaders": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "instance": {
+      "type": "array",
+      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): instance registry fields some mod wrote or holds (creatureState, playerState, itemState, inventoryState, worldState, petState, the client-owned kinds), one row per (registry, field), aggregated over keys; one key's journal is kilnctl gate show's.",
+      "items": {
+        "type": "object",
+        "required": [
+          "registry",
+          "field",
+          "writers"
+        ],
+        "properties": {
+          "registry": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "keys": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gameChanges": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The game's own changes recorded on these keys (only on fields a mod writes or holds, D10)."
+          },
+          "holdLag": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "description": "The first keys (at most 8)."
+          },
+          "writers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "who",
+                "kind"
+              ],
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "once, action, list, or hold:<pin|min|max|range>."
+                },
+                "generation": {
+                  "enum": [
+                    0,
+                    1
+                  ]
+                },
+                "keys": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "removal": {
+                  "enum": [
+                    "revert",
+                    "keep"
+                  ],
+                  "description": "What happens to the mod's value when it is removed (default revert, D11)."
+                },
+                "cadence": {
+                  "enum": [
+                    "step",
+                    "change",
+                    "inline"
+                  ],
+                  "description": "A hold's: re-applied every step, when the value changes, or inline in the binder."
+                }
+              }
+            }
+          },
+          "writersLeftOut": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "raw": {
+      "type": "array",
+      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): raw entries (the native tier: kiln.hooks writes and patches, KilnApi memory members, hosted loaders' writes Kiln saw): game paths and symbols by name, addresses only as addr:..., never shown to players.",
+      "items": {
+        "type": "object",
+        "required": [
+          "ref",
+          "kind",
+          "who"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "write",
+              "patch"
+            ]
+          },
+          "who": {
+            "type": "string"
+          },
+          "generation": {
+            "enum": [
+              0,
+              1
+            ]
+          },
+          "class": {
+            "type": "string"
+          },
+          "covered": {
+            "type": "string",
+            "description": "The Kiln field this place is (a raw write a registry field covers)."
+          },
+          "source": {
+            "type": "string"
+          },
+          "writes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "outcome": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): per event kind and field (per-cast changes, D4): the mods that write it in a dispatch and who overrode whom; never a record per cast.",
+      "items": {
+        "type": "object",
+        "required": [
+          "event",
+          "writers"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "event": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "writers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "who",
+                "writes"
+              ],
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "writes": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "overridden": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "overriddenBy": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "writersLeftOut": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "actions": {
+      "type": "array",
+      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): per action (creatureState.damage, inventoryState.give, ...): the mods that call it, from kiln.gate.actions' records (noted: an old API's call of a mod built before the Gate, run at once as before); without kiln.gate.actions, the Gate's queued counts (calls only).",
+      "items": {
+        "type": "object",
+        "required": [
+          "action",
+          "writers"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "writers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "who",
+                "calls"
+              ],
+              "properties": {
+                "who": {
+                  "type": "string"
+                },
+                "calls": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "noted": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "refused": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pending": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "slow": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "writersLeftOut": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "loaders": {
+      "type": "array",
+      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): other loaders (D13): hosted ones (their packages routed through the Gate as sub-owners; ownCode bestEffort: their packages also run native code Kiln only sees after the fact) and separately installed ones (how outside, best effort: a DLL that hooks the game beside Kiln, seen by the hook check or a scan).",
+      "items": {
+        "type": "object",
+        "required": [
+          "loader",
+          "how"
+        ],
+        "properties": {
+          "loader": {
+            "type": "string"
+          },
+          "how": {
+            "enum": [
+              "hosted",
+              "outside"
+            ]
+          },
+          "ownCode": {
+            "enum": [
+              "host",
+              "bestEffort"
+            ]
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "bestEffort": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "declared": {
+      "type": "array",
+      "description": "Since 0.2.0-dev.32 round 3 (the Gate, DESIGN 7.1): registries Kiln and mods declared (registries/<name>.json, Registry.Declare, Kiln's own kiln:*): who declared it, from where, its back-end, version, fields and entries; a refused declaration names its errors. Their edits and conflicts are ordinary field rows above.",
+      "items": {
+        "type": "object",
+        "required": [
+          "declaredBy",
+          "source"
+        ],
+        "properties": {
+          "registry": {
+            "type": "string"
+          },
+          "declaredBy": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "backend": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "entries": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "provided": {
+            "type": "boolean"
+          },
+          "leftOut": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   },
   "additionalProperties": false,
