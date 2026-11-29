@@ -6,7 +6,7 @@
 // health, attribute and god-mode code, kiln.creatures' per-entity values, kiln.npcai's rows); the host test (tests/creature_state_test.cpp) gives it fakes and runs it under the real Gate core.
 //
 // Rules (docs/kiln/services/gate.md "Binders"):
-//  - every callback runs on the server world's thread at the Gate turn (Pre), never under a Gate lock but the turn's;
+//  - writes and authoritative reads run on the server world's thread. Replica reads run on a joined client's world thread;
 //    resolve_key / format_key parse and print only (format_key may run inside report_json under the turn lock);
 //  - one KilnGateKey per entity: KILN_GATE_KEY_ENTITY, a = entity id, b = 0 ("the entity with this id now", what
 //    Kiln.Gate's GateKey.Of(EntityId) sends and what the old APIs' notes use, so both land on one journal cell), b = its
@@ -89,7 +89,13 @@ inline FieldMap map_field(std::string_view n) {
     return m;
 }
 
-// The game side. Every member is set (production: gate_binder.cpp; tests: fakes). Tick thread unless said otherwise.
+// Client-world NetworkHealth layout (managed/Kiln.Game/Generated.cs).
+struct NetworkHealth {
+    uint32_t current, max;
+};
+static_assert(sizeof(NetworkHealth) == 8);
+
+// The game side (production: gate_binder.cpp; tests: fakes). Tick thread unless said otherwise.
 struct Ops {
     void* user = nullptr;
     // the live generation of an entity; false: no such entity now. Any thread
@@ -97,6 +103,10 @@ struct Ops {
     // the Kiln identity stamp the entity carries now in `place` (../../core/src/entity_stamp.h: kPlayers, kSpawn; what
     // Kiln.Api's EntityRef.Serial holds); false: none. Optional (none: a key with a stamp names nothing). Tick thread
     bool (*stamp)(void* u, uint32_t e, uint32_t place, uint64_t* out) = nullptr;
+    // joined_entity: existence on a joined client for a bare text key (any thread).
+    // replicated_health: the joined client's NetworkHealth after checking the key on the same client-world ref.
+    bool (*joined_entity)(void* u, uint32_t e) = nullptr;
+    KilnResult (*replicated_health)(void* u, const KilnGateKey& key, NetworkHealth* out) = nullptr;
     KilnResult (*health)(void* u, uint32_t e, KilnHealth* out) = nullptr;
     KilnResult (*set_health)(void* u, uint32_t e, int32_t value) = nullptr;
     // an attribute pair's current value by KILN_ATTR_* (NOT_FOUND: the entity has no such component)
@@ -163,7 +173,11 @@ public:
     explicit Binder(const Ops& ops) : ops_(ops) {
         using namespace kiln::gate::schema;
         fields_.assign(kCreatureStateFields, kCreatureStateFields + kCreatureStateFieldCount);
-        for (const KilnGateFieldDesc& d : fields_) maps_.push_back(map_field(std::string_view(d.name.ptr, d.name.len)));
+        for (KilnGateFieldDesc& d : fields_) {
+            const FieldMap m = map_field(std::string_view(d.name.ptr, d.name.len));
+            if (ops_.replicated_health && (m.f == F::Health || m.f == F::HealthMax)) d.flags |= KILN_GATE_FIELD_READ_REPLICA;
+            maps_.push_back(m);
+        }
         desc_.size = sizeof desc_;
         desc_.space = KILN_GATE_SPACE_INST;
         desc_.registry = KilnStr{kCreatureStateRegistry, sizeof kCreatureStateRegistry - 1};
@@ -179,6 +193,7 @@ public:
         desc_.format_key = &s_format_key;
         desc_.key_alive = &s_key_alive;
         desc_.read = &s_read;
+        desc_.read_replica = &s_read_replica;
         desc_.write = &s_write;
         desc_.action = &s_action;
         table_.on(kCreatureStateActDamage, &s_damage, this);
@@ -343,7 +358,12 @@ private:
             *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, id, b};
             return KILN_OK;
         }
-        return self(u)->key_of(static_cast<uint32_t>(id), out) ? KILN_OK : KILN_ERR_NOT_FOUND;
+        Binder& binder = *self(u);
+        const auto e = static_cast<uint32_t>(id);
+        if (binder.key_of(e, out)) return KILN_OK;
+        if (!binder.ops_.joined_entity || !binder.ops_.joined_entity(binder.ops_.user, e)) return KILN_ERR_NOT_FOUND;
+        *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, e, 0};
+        return KILN_OK;
     }
     static KilnResult KILN_CALL s_format_key(void*, const KilnGateKey* key, char* buf, size_t cap, size_t* len) {
         char t[48];
@@ -372,6 +392,13 @@ private:
     static KilnResult KILN_CALL s_read(void* u, const KilnGateKey* key, uint32_t field, KilnContentValue* out) {
         if (!key || !out) return KILN_ERR_INVALID_ARGUMENT;
         return self(u)->read(*key, field, out);
+    }
+    static KilnResult KILN_CALL s_read_replica(void* u, const KilnGateKey* key, uint32_t field, KilnContentValue* out) {
+        Binder& b = *self(u);
+        NetworkHealth hp{};
+        if (const KilnResult rc = b.ops_.replicated_health(b.ops_.user, *key, &hp); rc != KILN_OK) return rc;
+        *out = v_int(b.map(field).f == F::Health ? hp.current : hp.max);
+        return KILN_OK;
     }
     static KilnResult KILN_CALL s_write(void* u, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out) {
         if (!key || !w || !out) return KILN_ERR_INVALID_ARGUMENT;

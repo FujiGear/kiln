@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <set>
@@ -21,6 +22,44 @@ namespace kiln::gate {
 namespace {
 
 thread_local int t_in_turn = 0;  // > 0 while this thread runs a Gate turn or hold point (re-entry is refused)
+
+// A captured callback descriptor may outlive its registration. Closing stops new admissions. Retirement
+// waits outside the Gate locks for calls that already entered, excluding the retiring thread's own stack.
+struct CallbackState {
+    static constexpr uint32_t closed = 1u << 31;
+    std::atomic<uint32_t> state{0};
+
+    struct Call {
+        static inline thread_local Call* current = nullptr;
+        CallbackState* owner = nullptr;
+        Call* previous = nullptr;
+        explicit Call(CallbackState& s) {
+            uint32_t n = s.state.load();
+            while (!(n & closed)) {
+                if (s.state.compare_exchange_weak(n, n + 1)) {
+                    owner = &s;
+                    previous = std::exchange(current, this);
+                    break;
+                }
+            }
+        }
+        Call(const Call&) = delete;
+        ~Call() {
+            if (!owner) return;
+            current = previous;
+            if (owner->state.fetch_sub(1) & closed) owner->state.notify_all();
+        }
+    };
+
+    bool close() { return !(state.fetch_or(closed) & closed); }
+    bool retired() const { return state.load() == closed; }
+    void wait() const {
+        uint32_t mine = 0;
+        for (const Call* c = Call::current; c; c = c->previous) mine += c->owner == this;
+        uint32_t n;
+        while ((n = state.load()) > closed + mine) state.wait(n);
+    }
+};
 
 // ---- small helpers ---------------------------------------------------------------------------------------------------
 
@@ -312,6 +351,7 @@ struct Gate::Impl {
         bool alive = true;
         bool failed = false;
         bool builtin_raw = false;
+        CallbackState calls{};
     };
     std::shared_mutex kmu;
     std::vector<std::unique_ptr<Kind>> kinds;            // id = index + 1
@@ -354,8 +394,6 @@ struct Gate::Impl {
         KilnOwner host = 0;
         bool revoked = false;
         std::vector<KilnOwner> subs;
-        uint32_t queued[KILN_WORLD_KINDS] = {};
-        uint64_t queued_turn[KILN_WORLD_KINDS] = {};
         uint32_t holds = 0;
         uint64_t frame_reads[KILN_WORLD_KINDS] = {};
         uint64_t frame_step[KILN_WORLD_KINDS] = {};
@@ -475,6 +513,7 @@ struct Gate::Impl {
         uint32_t field = 0;
         uint32_t flags = 0;
         uint32_t cadence = 0;
+        uint32_t txn_epoch = 0;  // the session in which a transaction member was staged
         KilnOwner owner = 0;
         uint64_t ticket = 0;
         uint64_t seq = 0;
@@ -483,6 +522,7 @@ struct Gate::Impl {
         KilnHandle handle = 0;
         std::string json, source;
         std::shared_ptr<std::vector<Entry>> batch;
+        size_t queue_slots() const { return batch ? std::max<size_t>(1, batch->size()) : 1; }
         std::shared_ptr<Record> rec;
         std::shared_ptr<RawNote> rn;  // Op::RawNote (G5a)
         std::string rawref;           // a raw write's ref as the caller named it ("sym:..."; "" for the address form)
@@ -519,7 +559,9 @@ struct Gate::Impl {
         uint32_t op = 0;
         Value value{}, before{}, after{};
         uint64_t step = 0, wall_us = 0, writes = 0;
+        uint64_t last_order = 0;  // application order, including writes that share a step
         uint32_t removal = KILN_GATE_REMOVAL_REVERT;
+        uint32_t flags = 0;
         bool orphan = false;
         // INT3 (D11): its mod was removed while the key was away (a character not in game): orphaned with kInfTurn (one of
         // W.waiting), reverted when the key names its thing again (expire_orphans), dropped when it names nothing then
@@ -569,7 +611,14 @@ struct Gate::Impl {
         bool has_kept = false;
         uint64_t kept_step = 0;  // review of INT3a: the step the game kept it (asked again kKeptRetrySteps later)
         std::vector<HoldView> view;
-        uint64_t lag = 0;
+        // Nonzero while this PRE STEP cell contributes its last check to the world's lag histogram.
+        uint64_t lag_step = 0;
+        uint64_t lag(uint64_t step) const { return lag_step && step > lag_step ? step - lag_step : 0; }
+        bool has_step_hold() const {
+            return std::any_of(holds.begin(), holds.end(), [](const HoldRec* h) {
+                return h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+            });
+        }
     };
     struct RawRow {
         uintptr_t address = 0;
@@ -627,11 +676,11 @@ struct Gate::Impl {
         uint32_t kind = 0;
         std::mutex qmu;
         std::vector<Entry> incoming;
+        std::unordered_map<KilnOwner, uint32_t> incoming_by_owner;  // bounded submissions in this intake
         std::atomic<size_t> queued{0};
         std::recursive_mutex tmx;
         std::deque<Group> groups;  // queued work not yet run, in order (carried across turns past the budget)
         uint64_t group_base = 0;   // the id of groups.front()
-        size_t carried = 0;        // entries in groups
         std::unordered_map<CellKey, uint64_t, CellKeyHash> group_of;  // a cell's open group (its id)
         std::unordered_map<KilnOwner, OwnerSnap> snaps;         // this turn's owner snapshots
         std::mutex pmu;  // published values (any-thread read)
@@ -640,6 +689,7 @@ struct Gate::Impl {
         std::unordered_map<KilnHandle, std::unique_ptr<HoldRec>> holds;
         std::vector<CellKey> rr;
         size_t rr_pos = 0;
+        std::map<uint64_t, size_t> lag_steps;  // last checked step -> number of PRE STEP cells
         std::vector<RawRow> raw;
         // INT3 (review-g5b): the raw rows by start address (seq), so a noted write finds its place's newest open row without
         // looking at every row (~500 noted writes a step were O(n^2)). A closed row's entry goes when it is next looked at,
@@ -653,6 +703,8 @@ struct Gate::Impl {
         std::vector<std::string> unmatched;
         std::atomic<uint64_t> step{0}, turn_no{0};  // written by the turn, read anywhere
         uint64_t session = 0;
+        uint32_t txn_epoch = 0;  // changed with tmx and xmu held, read under either
+        bool txn_stopped = false;  // under xmu
         uint64_t turn_wall = 0;  // the clock at the turn's start (journal wall times)
         std::atomic<uint64_t> frame_reads{0}, frame_over{0};  // the world thread's lease counters (status reads them)
         std::atomic<uint64_t> serial{0};
@@ -665,9 +717,13 @@ struct Gate::Impl {
         std::vector<Fin> fins;    // results to store (flush_results)
         std::vector<Entry*> scratch_writes;  // compose_cell's
         std::vector<W1> scratch_ws;
+        // A backend can finish on another thread, or inline, before its write returns PENDING.
+        std::atomic<uint64_t> binding_ticket{0};
+        std::optional<KilnGateResult> early_completion;  // protected by rmu
         bool batching = false;           // inside a turn: results and published values wait for its end
         std::vector<std::pair<CellKey, Value>> pubs;  // published values to store (flush_published)
         size_t journal_cells = 0, journal_bytes = 0, orphans = 0;
+        uint64_t row_order = 0;
         size_t waiting = 0;  // of the orphans: restored rows waiting for their mod's live owner (kInfTurn)
         Stats stats;
         // the world thread's own hold work (each world's turn runs on its own thread: a hosting client's server world
@@ -688,12 +744,15 @@ struct Gate::Impl {
         KilnOwner owner = 0;
         uint64_t created = 0;
         uint32_t reads = 0;
+        std::vector<uint64_t> followers;  // other tickets waiting for this same binder write
         std::string ref;
         uint32_t world = 0;
     };
     std::mutex rmu;
     std::unordered_map<uint64_t, Slot> results;
     std::deque<std::pair<uint64_t, uint64_t>> result_order;  // (ticket, created), in creation order: pruning is FIFO
+    // Snapshot aborted members under rmu so delivery survives pruning and callers consuming their cached results.
+    std::deque<Slot> txn_drop_notices[KILN_WORLD_KINDS];
     std::atomic<uint64_t> next_ticket{1};
     std::atomic<uint64_t> next_handle{1};
 
@@ -714,9 +773,13 @@ struct Gate::Impl {
     struct Txn {
         KilnOwner owner = 0;
         std::vector<Entry> writes;
+        std::string refusal;  // first member already refused at the call
+        uint32_t refusal_world = KILN_WORLD_SERVER;
+        uint32_t staged_worlds = 0;
     };
     std::mutex xmu;
     std::unordered_map<uint64_t, Txn> txns;
+    std::atomic<uint32_t> txn_epoch{0};  // advances under xmu, sampled before resolving a member's target
 
     // ---- subscriptions ----
     struct Sub {
@@ -725,9 +788,10 @@ struct Gate::Impl {
         uint32_t mask = 0;
         KilnGateNoticeFn fn = nullptr;
         void* user = nullptr;
+        CallbackState calls{};
     };
     std::mutex smu;
-    std::vector<Sub> subs;
+    std::vector<std::shared_ptr<Sub>> subs;
 
     // ---- events ----
     struct EventAgg {
@@ -787,8 +851,7 @@ struct Gate::Impl {
     // a claimed key: *field / *key become the claiming field's; true when redirected (claim_service: the claiming owner)
     bool claim_redirect(uint32_t* field, KilnGateKey* key, KilnOwner* claim_service = nullptr) {
         Claim cl;
-        Kind ck;  // the claiming kind (its resolve_key reads the mapped text)
-        uint32_t ki = 0;  // its index (the fault guard marks it failed)
+        Kind* claiming;  // Kind descriptors have stable storage even after removal
         {
             std::shared_lock l(kmu);
             if (claims.empty() || !key || key->kind == KILN_GATE_KEY_NONE) return false;
@@ -804,16 +867,15 @@ struct Gate::Impl {
             // claiming field that is not mapped on this build (unproven, removed: it refuses writes): the claimed field's own
             // cell serves its keys until a proof maps it (set_mapping), then the claim applies
             if (!field_of(cl.field, &tk, &tf) || !tk->alive || tk->failed || tf->desc.mapping != 0 /* KILN_REGISTRY_MAPPED */) return false;
-            ck.desc = tk->desc, ck.registry = tk->registry, ck.builtin_raw = tk->builtin_raw, ck.failed = tk->failed;
-            ki = tf->kind;
+            claiming = tk;
         }
         char text[160] = {};
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(ki, [&] { rc = cl.map(cl.user, key, text, sizeof text, &len); }) || rc != KILN_OK || len >= sizeof text) return false;
+        if (!guarded(*claiming, [&] { rc = cl.map(cl.user, key, text, sizeof text, &len); }) || rc != KILN_OK || len >= sizeof text) return false;
         KilnGateKey out{sizeof(KilnGateKey), 0, 0, 0};
         std::string why;
-        if (key_of(ck, std::string_view(text, len), &out, &why) != KILN_OK) return false;
+        if (key_of(*claiming, std::string_view(text, len), &out, &why) != KILN_OK) return false;
         out.size = sizeof(KilnGateKey);
         *field = cl.field;
         *key = out;
@@ -827,8 +889,9 @@ struct Gate::Impl {
         claim_redirect(field, key);
         Alias a;
         std::string name;
-        uint32_t kind_index = 0, target = 0;
-        Kind tcopy;  // the target kind (its resolve_key reads the mapped text)
+        uint32_t target = 0;
+        Kind* source;
+        Kind* target_kind = nullptr;
         {
             std::shared_lock l(kmu);
             if (aliases.empty()) return true;
@@ -842,13 +905,13 @@ struct Gate::Impl {
             }
             a = it->second;
             name = k->registry + "." + f->name;
-            kind_index = f->kind;
+            source = k;
             auto t = kind_by_name.find(a.target_registry);
             if (t != kind_by_name.end() && kinds[t->second]->alive) {
-                const Kind& tk = *kinds[t->second];
+                Kind& tk = *kinds[t->second];
                 for (uint32_t i = 0; i < tk.count; ++i)
                     if (fields[tk.first - 1 + i].name == a.target_field) target = tk.first + i;
-                tcopy.desc = tk.desc, tcopy.registry = tk.registry, tcopy.builtin_raw = tk.builtin_raw, tcopy.failed = tk.failed;
+                target_kind = &tk;
             }
         }
         if (!target) {
@@ -862,7 +925,7 @@ struct Gate::Impl {
         char text[160] = {};
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(kind_index, [&] { rc = a.map(a.user, key, text, sizeof text, &len); })) rc = KILN_ERR_INTERNAL;
+        if (!guarded(*source, [&] { rc = a.map(a.user, key, text, sizeof text, &len); })) rc = KILN_ERR_INTERNAL;
         if (rc == KILN_OK && len >= sizeof text) rc = KILN_ERR_INTERNAL;
         if (rc != KILN_OK) {
             *why = "gate:no_key: " + ref_text(*field, *key) + " names no " + a.target_registry + " key now (" +
@@ -871,7 +934,7 @@ struct Gate::Impl {
         }
         KilnGateKey out{sizeof(KilnGateKey), 0, 0, 0};
         std::string kwhy;
-        if (key_of(tcopy, std::string_view(text, len), &out, &kwhy) != KILN_OK) {
+        if (key_of(*target_kind, std::string_view(text, len), &out, &kwhy) != KILN_OK) {
             *why = "gate:no_key: " + ref_text(*field, *key) + " is " + a.target_registry + "[" + std::string(text, len) +
                    "], which " + a.target_registry + " does not know (" + kwhy + ")";
             return false;
@@ -920,6 +983,12 @@ struct Gate::Impl {
     // ============================================================================================ results + notices ==
 
     uint64_t new_ticket(KilnOwner owner, uint32_t field, uint32_t world, uint32_t flags = 0, const KilnGateKey* key = nullptr) {
+        const uint64_t created = env.now_us(env.user);
+        std::lock_guard l(rmu);
+        return new_ticket_locked(owner, field, world, flags, key, created);
+    }
+    uint64_t new_ticket_locked(KilnOwner owner, uint32_t field, uint32_t world, uint32_t flags, const KilnGateKey* key,
+                               uint64_t created) {
         const uint64_t t = next_ticket.fetch_add(1, std::memory_order_relaxed);
         Slot s;
         if (key) s.key = *key;
@@ -929,10 +998,8 @@ struct Gate::Impl {
         s.r.field = field;
         s.r.flags = flags;
         s.owner = owner;
-        s.created = env.now_us(env.user);
+        s.created = created;
         s.world = world;
-        const uint64_t created = s.created;
-        std::lock_guard l(rmu);
         results.emplace(t, std::move(s));
         result_order.emplace_back(t, created);
         return t;
@@ -1018,52 +1085,88 @@ struct Gate::Impl {
             W.finished.erase(W.finished.begin(), W.finished.begin() + static_cast<std::ptrdiff_t>(W.finished.size() - cfg.per_world_queue));
     }
 
-    void deliver(World& W) {
-        if (W.finished.empty()) return;
-        std::vector<uint64_t> done;
-        done.swap(W.finished);
-        std::vector<Sub> s;
+    void drop_transaction_writes(const Txn& txn, std::string_view reason) {
+        std::lock_guard l(rmu);
+        for (const Entry& e : txn.writes) {
+            auto it = results.find(e.ticket);
+            if (it == results.end()) continue;
+            Slot& slot = it->second;
+            slot.r.outcome = KILN_GATE_DROPPED;
+            set_reason(slot.r.reason, reason);
+            auto& notices = txn_drop_notices[slot.world];
+            notices.push_back(slot);
+            if (notices.size() > cfg.per_world_queue && !env.has_world(env.user, slot.world)) notices.pop_front();
+        }
+    }
+
+    // Both the world turn lock and the transaction lock are held across the session boundary.
+    void end_transaction_session(World& W) {
+        W.txn_epoch = txn_epoch.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint32_t world = 1u << W.kind;
+        for (auto it = txns.begin(); it != txns.end();) {
+            if (it->second.staged_worlds & world) {
+                drop_transaction_writes(it->second, "gate:stale_key: the world stopped");
+                it = txns.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void prune_subs() {
+        std::lock_guard l(smu);
+        std::erase_if(subs, [](const auto& sub) { return sub->calls.retired(); });
+    }
+
+    void deliver(const std::vector<uint64_t>& done, const std::vector<Slot>& dropped) {
+        if (done.empty() && dropped.empty()) return;
+        std::vector<std::shared_ptr<Sub>> s;
         {
             std::lock_guard l(smu);
             s = subs;
         }
         if (s.empty()) return;
+        auto notify = [&](const Slot& slot) {
+            const KilnGateResult& r = slot.r;
+            std::string formatted;
+            std::string_view ref = slot.ref;
+            if (ref.empty() && r.field) {
+                formatted = ref_text(r.field, slot.key);
+                ref = formatted;
+            }
+            for (const auto& sub : s) {
+                if (!(sub->mask & (1u << r.outcome))) continue;
+                if (!(sub->mask & KILN_GATE_NOTICE_ALL_OWNERS) && sub->owner != slot.owner) continue;
+                {
+                    CallbackState::Call call(sub->calls);
+                    if (!call.owner) continue;
+                    struct Call {
+                        const Sub* sub;
+                        const KilnGateResult* r;
+                        KilnStr ref;
+                    } c{sub.get(), &r, KilnStr{ref.data(), ref.size()}};
+                    if (!env.guard(env.user, [](void* p) {
+                            auto* x = static_cast<Call*>(p);
+                            x->sub->fn(x->r, x->ref, x->sub->user);
+                        }, &c)) {
+                        sub->calls.close();
+                        log(KILN_LOG_ERROR, "gate: a notice subscriber faulted and was removed");
+                    }
+                }
+                if (sub->calls.retired()) prune_subs();
+            }
+        };
         for (const uint64_t t : done) {
-            KilnGateResult r{};
-            KilnOwner owner = 0;
-            std::string ref;
+            Slot slot;
             {
                 std::lock_guard l(rmu);
                 auto it = results.find(t);
                 if (it == results.end()) continue;
-                r = it->second.r;
-                owner = it->second.owner;
-                ref = it->second.ref;
-                if (ref.empty() && r.field) ref = ref_text(r.field, it->second.key);
+                slot = it->second;
             }
-            for (const Sub& sub : s) {
-                if (!(sub.mask & (1u << r.outcome))) continue;
-                if (!(sub.mask & KILN_GATE_NOTICE_ALL_OWNERS) && sub.owner != owner) continue;
-                {
-                    std::lock_guard l(smu);  // unsubscribed meanwhile?
-                    if (std::none_of(subs.begin(), subs.end(), [&](const Sub& x) { return x.h == sub.h; })) continue;
-                }
-                struct Call {
-                    const Sub* sub;
-                    const KilnGateResult* r;
-                    KilnStr ref;
-                } c{&sub, &r, KilnStr{ref.data(), ref.size()}};
-                if (!env.guard(env.user, [](void* p) {
-                        auto* x = static_cast<Call*>(p);
-                        x->sub->fn(x->r, x->ref, x->sub->user);
-                    }, &c)) {
-                    log(KILN_LOG_ERROR, "gate: a notice subscriber faulted and was removed");
-                    std::lock_guard l(smu);
-                    subs.erase(std::remove_if(subs.begin(), subs.end(), [&](const Sub& x) { return x.h == sub.h; }),
-                               subs.end());
-                }
-            }
+            notify(slot);
         }
+        for (const Slot& slot : dropped) notify(slot);
     }
 
     void log(int level, const std::string& text) { env.log(env.user, level, text.c_str()); }
@@ -1080,9 +1183,9 @@ struct Gate::Impl {
 
     // ============================================================================================ refs and keys ==
 
-    std::string key_text(const Kind& k, const KilnGateKey& key) { return key_text_desc(k.desc, k.builtin_raw, key); }
-    std::string key_text_desc(const KilnGateKindDesc& d, bool raw_kind, const KilnGateKey& key) {
-        if (raw_kind) {
+    std::string key_text(Kind& k, const KilnGateKey& key) {
+        const auto& d = k.desc;
+        if (k.builtin_raw) {
             char b[64];
             std::snprintf(b, sizeof b, "addr:0x%llx:%llu", static_cast<unsigned long long>(key.a),
                           static_cast<unsigned long long>(key.b));
@@ -1097,7 +1200,9 @@ struct Gate::Impl {
         if (d.format_key) {
             char buf[256];
             size_t len = 0;
-            if (d.format_key(d.user, &key, buf, sizeof buf, &len) == KILN_OK) return std::string(buf, std::min(len, sizeof buf - 1));
+            KilnResult rc = KILN_ERR_INTERNAL;
+            if (guarded(k, [&] { rc = d.format_key(d.user, &key, buf, sizeof buf, &len); }) && rc == KILN_OK)
+                return std::string(buf, std::min(len, sizeof buf - 1));
         }
         char b[80];
         std::snprintf(b, sizeof b, "%u:%llu.%llu", key.kind, static_cast<unsigned long long>(key.a),
@@ -1105,10 +1210,12 @@ struct Gate::Impl {
         return b;
     }
     std::string ref_text(uint32_t field, const KilnGateKey& key) {
-        std::shared_lock l(kmu);
         Kind* k;
         FieldInfo* f;
-        if (!field_of(field, &k, &f)) return "?";
+        {
+            std::shared_lock l(kmu);
+            if (!field_of(field, &k, &f)) return "?";
+        }
         if (k->builtin_raw) return "raw[" + key_text(*k, key) + "]";
         return k->registry + "[" + key_text(*k, key) + "]." + f->name;
     }
@@ -1244,8 +1351,7 @@ struct Gate::Impl {
             return KILN_ERR_INVALID_ARGUMENT;
         }
         uint32_t handle = 0;
-        Kind kcopy;
-        FieldInfo fcopy;
+        Kind* kind;
         {
             std::shared_lock l(kmu);
             auto it = kind_by_name.find(std::string(reg));
@@ -1260,13 +1366,12 @@ struct Gate::Impl {
                 set_reason(out->reason, "gate:unmapped: " + std::string(reg) + " has no field " + std::string(field));
                 return KILN_ERR_NOT_FOUND;
             }
-            kcopy.desc = k.desc, kcopy.registry = k.registry, kcopy.builtin_raw = k.builtin_raw, kcopy.failed = k.failed;
-            fcopy = fields[handle - 1];
+            kind = &k;
+            fill_field(k, fields[handle - 1], handle, out);
         }
-        fill_field(kcopy, fcopy, handle, out);
         if (has_key && key_out) {
             std::string why;
-            const KilnResult rc = key_of(kcopy, key, key_out, &why);
+            const KilnResult rc = key_of(*kind, key, key_out, &why);
             if (rc != KILN_OK) {
                 set_reason(out->reason, why);
                 return rc;
@@ -1284,7 +1389,8 @@ struct Gate::Impl {
         out->applies = f.desc.applies ? f.desc.applies : 1;
         out->holds = (k.desc.flags & KILN_GATE_KIND_LAYERED) ? 0 : f.desc.holds;
         out->cadence = f.desc.cadence ? f.desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
-        out->flags = f.desc.flags | ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
+        out->flags = (f.desc.flags & ~(KILN_GATE_FIELD_TRANSACTIONAL | KILN_GATE_FIELD_READ_REPLICA)) |
+                     ((k.desc.flags & KILN_GATE_KIND_LAYERED) ? KILN_GATE_F_LAYERED : 0) |
                      (k.desc.side == KILN_SIDE_CLIENT ? KILN_GATE_F_CLIENT_OWNED : 0) |
                      (f.desc.save == KILN_GATE_SAVE_WORLD && !(k.desc.flags & KILN_GATE_KIND_NO_SAVE) &&
                               k.desc.space == KILN_GATE_SPACE_INST
@@ -1303,13 +1409,17 @@ struct Gate::Impl {
         set_reason(out->reason, why);
     }
 
-    KilnResult key_of(const Kind& k, std::string_view text, KilnGateKey* out, std::string* why) {
+    KilnResult key_of(Kind& k, std::string_view text, KilnGateKey* out, std::string* why) {
         *out = KilnGateKey{sizeof(KilnGateKey), k.desc.key_kind, 0, 0};
         if (k.builtin_raw) return raw_key(text, out, why);
         if (k.desc.key_kind == KILN_GATE_KEY_WORLD && (text == "world" || text.empty())) return KILN_OK;
         if (k.desc.key_kind == KILN_GATE_KEY_EVENT) return KILN_OK;
         if (k.desc.resolve_key) {
-            const KilnResult rc = k.desc.resolve_key(k.desc.user, KilnStr{text.data(), text.size()}, out);
+            KilnResult rc = KILN_ERR_INTERNAL;
+            if (!guarded(k, [&] { rc = k.desc.resolve_key(k.desc.user, KilnStr{text.data(), text.size()}, out); })) {
+                *why = "gate:no_binder: " + k.registry + " is unavailable";
+                return KILN_ERR_UNAVAILABLE;
+            }
             // review of G8p: an item by its saved instance record (i:<record id>, GateKey.ItemRecord), which no binder reads:
             // the saves' live key of the item that carries it now (gate_host.h set_record_keys), on the world's thread
             if (rc != KILN_OK && k.desc.key_kind == KILN_GATE_KEY_ITEM && text.rfind("i:", 0) == 0)
@@ -1393,21 +1503,24 @@ struct Gate::Impl {
     }
 
     // KILN_OK, or BUFFER_TOO_SMALL when a bound is reached (the entry is not taken)
-    KilnResult push(World& W, Entry&& e, bool bounded) {
+    KilnResult push(World& W, Entry&& e, bool bounded, uint64_t* txn_ticket = nullptr) {
+        const size_t slots = e.queue_slots();
+        const uint64_t created = txn_ticket ? env.now_us(env.user) : 0;
+        std::unique_lock results_lock(rmu, std::defer_lock);
+        if (txn_ticket) results_lock.lock();  // create a parent ticket only after admission, with qmu still a leaf
+        std::lock_guard qlock(W.qmu);
         if (bounded) {
-            if (W.queued.load(std::memory_order_relaxed) >= cfg.per_world_queue) return KILN_ERR_BUFFER_TOO_SMALL;
-            std::lock_guard l(omu);
-            OwnerRec* o = owner_locked(e.owner);
-            if (o) {
-                if (o->queued_turn[W.kind] != W.turn_no + 1) o->queued_turn[W.kind] = W.turn_no + 1, o->queued[W.kind] = 0;
-                if (o->queued[W.kind] >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
-                ++o->queued[W.kind];
-            }
+            if (slots > cfg.per_world_queue || W.queued.load(std::memory_order_relaxed) > cfg.per_world_queue - slots ||
+                slots > cfg.per_owner_turn)
+                return KILN_ERR_BUFFER_TOO_SMALL;
+            uint32_t& used = W.incoming_by_owner[e.owner];
+            if (used > cfg.per_owner_turn - slots) return KILN_ERR_BUFFER_TOO_SMALL;
+            used += static_cast<uint32_t>(slots);
         }
-        std::lock_guard l(W.qmu);
+        if (txn_ticket) *txn_ticket = e.ticket = new_ticket_locked(e.owner, 0, W.kind, KILN_GATE_RESULT_TXN, nullptr, created);
         e.seq = W.seq.fetch_add(1, std::memory_order_relaxed) + 1;
         W.incoming.push_back(std::move(e));
-        W.queued.fetch_add(1, std::memory_order_relaxed);
+        W.queued.fetch_add(slots, std::memory_order_relaxed);
         return KILN_OK;
     }
 
@@ -1427,6 +1540,7 @@ struct Gate::Impl {
         if (w->kind < KILN_GATE_ONCE || w->kind > KILN_GATE_RAW_PATCH || w->op > KILN_GATE_OP_MUL ||
             w->removal > KILN_GATE_REMOVAL_KEEP || w->json.len > cfg.max_json)
             return KILN_ERR_INVALID_ARGUMENT;
+        const uint32_t submission_epoch = w->txn ? txn_epoch.load(std::memory_order_relaxed) : 0;
         if (const KilnResult rc = owner_ok(owner)) return rc;
         *ticket = 0;
         uint32_t field = 0;
@@ -1450,35 +1564,42 @@ struct Gate::Impl {
         e.source = src_override.empty() ? std::string(sv(w->source)) : std::string(src_override);
         if (field && field == raw_field && !w->field) e.rawref = raw_ref_named(sv(w->ref));
         // ---- refusals known now: a REFUSED ticket, never an error code ----
-        if (!field) {
-            const uint64_t t = new_ticket(owner, 0, wk);
-            *ticket = t;
-            refuse_now(wk, t, owner, why.empty() ? "gate:unmapped: no such field" : why, 0);
-            return KILN_OK;
-        }
-        std::string reason;
         bool request_ok = false;
         uint32_t space = 0;
-        precheck(e, &reason, &request_ok, &space);
-        if (!reason.empty() && request_ok && !as_request) {
-            // a client's write of a server-owned field becomes a request
-            return send_request(owner, *w, field, key, ticket);
-        }
-        if (!reason.empty()) {
-            const uint64_t t = new_ticket(owner, field, wk);
-            *ticket = t;
-            refuse_now(wk, t, owner, reason, space, ref_text(field, key));
-            return KILN_OK;
-        }
+        if (field) precheck(e, &why, &request_ok, &space);
+        else if (why.empty()) why = "gate:unmapped: no such field";
         if (w->txn) {
             std::lock_guard l(xmu);
             auto it = txns.find(w->txn);
             if (it == txns.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
-            // a transaction lands in one turn: at most one turn's per-owner bound of writes (gate:queue_full)
-            if (it->second.writes.size() >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
-            e.ticket = new_ticket(owner, field, wk, 0, &key);
-            *ticket = e.ticket;
-            it->second.writes.push_back(std::move(e));
+            Txn& txn = it->second;
+            const World& W = worlds[wk];
+            if (field && (W.txn_stopped || submission_epoch < W.txn_epoch)) {
+                drop_transaction_writes(txn, "gate:stale_key: the world stopped");
+                txns.erase(it);
+                return KILN_ERR_NOT_FOUND;
+            }
+            if (why.empty()) {
+                if (txn.writes.size() >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
+                e.ticket = new_ticket(owner, field, wk, 0, &key);
+                *ticket = e.ticket;
+                e.txn_epoch = W.txn_epoch;
+                txn.staged_worlds |= 1u << wk;
+                txn.writes.push_back(std::move(e));
+                return KILN_OK;
+            }
+            if (request_ok) why = "gate:txn: a transaction cannot include a request to another world";
+            if (txn.refusal.empty()) {
+                txn.refusal = why;
+                txn.refusal_world = request_ok ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
+            }
+        } else if (!why.empty() && request_ok && !as_request) {
+            return send_request(owner, *w, field, key, ticket);
+        }
+        if (!why.empty()) {
+            const uint32_t world = request_ok ? static_cast<uint32_t>(KILN_WORLD_CLIENT) : wk;
+            *ticket = new_ticket(owner, field, world);
+            refuse_now(world, *ticket, owner, why, space, field ? ref_text(field, key) : std::string());
             return KILN_OK;
         }
         // NOW: raw data writes only, on the world's thread
@@ -1579,8 +1700,13 @@ struct Gate::Impl {
                                    : "gate:read_only: " + f->name + " is not an action";
             return;
         }
-        if (f->desc.flags & KILN_GATE_F_READ_ONLY) { *reason = "gate:read_only: " + f->name + " cannot be written"; return; }
-        if (std::string s = side_reason(*k, *f, request_ok); !s.empty()) { *reason = s; return; }
+        std::string side = side_reason(*k, *f, request_ok);
+        if ((f->desc.flags & KILN_GATE_F_READ_ONLY) && (side.empty() || *request_ok)) {
+            *request_ok = false;  // a read-only field cannot become a request
+            *reason = "gate:read_only: " + f->name + " cannot be written";
+            return;
+        }
+        if (!side.empty()) { *reason = std::move(side); return; }
         // INT3: an action of a client world asked while none runs (the main menu) is refused now, never queued for the next
         // world (it would run there, in another session: review-gate-g15)
         if (action_field && !k->builtin_raw && world_of(*k) != KILN_WORLD_SERVER && !env.has_world(env.user, world_of(*k))) {
@@ -1719,8 +1845,9 @@ struct Gate::Impl {
         const OwnerSnap o = snap(owner);
         const KilnHandle handle = next_handle.fetch_add(1, std::memory_order_relaxed);
         {
-            std::lock_guard l(hmu);
+            std::unique_lock l(hmu);
             if (holds_world[wk] >= cfg.holds_per_world || holds_per_mod[o.mod] >= cfg.holds_per_owner) {
+                l.unlock();  // refusing the ticket takes the world turn lock; release takes these locks in reverse
                 if (ticket) {
                     *ticket = new_ticket(owner, field, wk, KILN_GATE_RESULT_HOLD);
                     refuse_now(wk, *ticket, owner, "gate:hold_limit: too many holds", space);
@@ -1820,7 +1947,6 @@ struct Gate::Impl {
             g.cell = cell;
             g.entries.push_back(std::move(x));
             W.groups.push_back(std::move(g));
-            ++W.carried;
             return W.group_base + W.groups.size() - 1;
         };
         if (e.op == Op::Txn) {
@@ -1856,7 +1982,6 @@ struct Gate::Impl {
             auto it = W.group_of.find(ck);
             if (it != W.group_of.end() && it->second >= W.group_base) {
                 W.groups[it->second - W.group_base].entries.push_back(std::move(e));
-                ++W.carried;
                 return;
             }
         }
@@ -1867,7 +1992,7 @@ struct Gate::Impl {
     void turn(uint32_t wk, uint64_t step) {
         if (wk >= KILN_WORLD_KINDS) return;
         World& W = worlds[wk];
-        std::lock_guard tl(W.tmx);
+        std::unique_lock tl(W.tmx);
         ++t_in_turn;
         const uint64_t t0 = env.now_us(env.user);
         W.turn_wall = t0;
@@ -1883,15 +2008,17 @@ struct Gate::Impl {
         {
             std::lock_guard l(W.qmu);
             in.swap(W.incoming);
+            W.incoming_by_owner.clear();
         }
         for (Entry& e : in) add_to_groups(W, std::move(e));
         const uint64_t budget = cfg.turn_budget_us[wk];
-        size_t done = 0;
+        size_t done = 0, consumed = 0;
         while (!W.groups.empty()) {
             if (done > 0 && env.now_us(env.user) - t0 > budget) break;
             Group g = std::move(W.groups.front());
             W.groups.pop_front();
-            W.carried -= std::min(W.carried, g.entries.size());
+            // A transaction occupies its own group. All other entries cost one slot.
+            consumed += g.entries.size() - 1 + g.entries.front().queue_slots();
             const uint64_t id = W.group_base++;
             if (g.cell && !g.entries.empty()) {
                 CellKey ck{};
@@ -1907,8 +2034,8 @@ struct Gate::Impl {
             run_group(W, g);
             ++done;
         }
-        if (W.groups.empty()) W.group_of.clear(), W.carried = 0;
-        W.queued.store(W.carried + [&] { std::lock_guard l(W.qmu); return W.incoming.size(); }(), std::memory_order_relaxed);
+        if (W.groups.empty()) W.group_of.clear();
+        W.queued.fetch_sub(consumed, std::memory_order_relaxed);
         const uint64_t t1 = env.now_us(env.user);
         hold_phase(W, step, KILN_GATE_POINT_PRE, 0);
         const uint64_t t2 = env.now_us(env.user);
@@ -1921,7 +2048,17 @@ struct Gate::Impl {
         W.batching = false;
         flush_results(W);
         flush_published(W);
-        deliver(W);
+        std::vector<uint64_t> notices;
+        notices.swap(W.finished);
+        std::vector<Slot> dropped;
+        {
+            std::lock_guard l(rmu);
+            auto& pending = txn_drop_notices[W.kind];
+            dropped.assign(std::make_move_iterator(pending.begin()), std::make_move_iterator(pending.end()));
+            pending.clear();
+        }
+        tl.unlock();
+        deliver(notices, dropped);
         --t_in_turn;
     }
     uint64_t last_applied[KILN_WORLD_KINDS] = {};
@@ -2037,12 +2174,14 @@ struct Gate::Impl {
                 std::lock_guard l(W.tmx);
                 auto it = W.cells.find(ok);
                 if (it == W.cells.end()) continue;
+                track_lag(W, it->second, 0);
                 Cell moved = std::move(it->second);
                 W.cells.erase(it);
                 W.group_of.erase(ok);
                 if (b.ok)
                     if (auto ap = W.after_programs.find(b.kind_index); ap != W.after_programs.end()) ap->second.erase(ok);
                 auto dt = W.cells.find(nk);
+                if (dt != W.cells.end()) track_lag(W, dt->second, 0);
                 Cell* dst = nullptr;
                 if (dt == W.cells.end() || (!dt->second.journal && dt->second.holds.empty())) {
                     if (dt != W.cells.end() && moved.view.empty()) moved.view = std::move(dt->second.view);
@@ -2126,17 +2265,19 @@ struct Gate::Impl {
 
     // a binder call under the fault guard; false: it faulted (the kind is marked failed)
     template <class F>
-    bool guarded(uint32_t kind_index, F&& fn) {
+    bool guarded(Kind& kind, F&& fn) {
+        CallbackState::Call call(kind.calls);
+        if (!call.owner) return false;
         struct Ctx {
             F* fn;
         } c{&fn};
         const bool ok = env.guard(env.user, [](void* p) { (*static_cast<Ctx*>(p)->fn)(); }, &c);
         if (!ok) {
             std::unique_lock l(kmu);
-            if (kind_index < kinds.size() && !kinds[kind_index]->failed) {
-                kinds[kind_index]->failed = true;
+            if (!kind.failed) {
+                kind.failed = true;
                 l.unlock();
-                log(KILN_LOG_ERROR, "gate: the binder of " + kinds[kind_index]->registry + " faulted; its fields refuse (gate:no_binder)");
+                log(KILN_LOG_ERROR, "gate: the binder of " + kind.registry + " faulted; its fields refuse (gate:no_binder)");
             }
         }
         return ok;
@@ -2146,11 +2287,11 @@ struct Gate::Impl {
         KilnGateKindDesc desc{};
         uint32_t kind_index = 0, local = 0, type = 0, flags = 0, hold_point = 0, space = 0;
         double min = 1, max = 0;
-        const std::string* registry_p = nullptr;
+        Kind* kind = nullptr;
         const std::string* name_p = nullptr;
         bool ok = false, failed = false, raw = false;
         uint32_t holds_mask = 0, cadence = 0;
-        const std::string& reg() const { static const std::string none = "?"; return registry_p ? *registry_p : none; }
+        const std::string& reg() const { static const std::string none = "?"; return kind ? kind->registry : none; }
         const std::string& nm() const { static const std::string none = "?"; return name_p ? *name_p : none; }
     };
     Bind bind_of(uint32_t field) {
@@ -2161,7 +2302,7 @@ struct Gate::Impl {
         if (!field_of(field, &k, &f) || !k->alive) return b;
         b.desc = k->desc, b.kind_index = f->kind, b.local = f->index, b.type = f->desc.type, b.flags = f->desc.flags;
         b.hold_point = k->desc.hold_point, b.space = k->desc.space, b.min = f->desc.min, b.max = f->desc.max;
-        b.registry_p = &k->registry, b.name_p = &f->name, b.ok = true, b.failed = k->failed, b.raw = k->builtin_raw;
+        b.kind = k, b.name_p = &f->name, b.ok = true, b.failed = k->failed, b.raw = k->builtin_raw;
         b.holds_mask = f->desc.holds, b.cadence = f->desc.cadence ? f->desc.cadence : static_cast<uint32_t>(KILN_GATE_CADENCE_STEP);
         return b;
     }
@@ -2172,7 +2313,7 @@ struct Gate::Impl {
         const KilnGateKey* k;
         mutable std::string s;
         const std::string& operator()() const {
-            if (s.empty()) s = b->ok ? b->reg() + "[" + g->key_text_desc(b->desc, b->raw, *k) + "]." + b->nm() : "?";
+            if (s.empty()) s = b->ok ? b->reg() + "[" + g->key_text(*b->kind, *k) + "]." + b->nm() : "?";
             return s;
         }
     };
@@ -2180,7 +2321,7 @@ struct Gate::Impl {
     int32_t alive(const Bind& b, const KilnGateKey& key) {
         if (!b.desc.key_alive) return 1;
         int32_t r = 1;
-        if (!guarded(b.kind_index, [&] { r = b.desc.key_alive(b.desc.user, &key); })) return 0;
+        if (!guarded(*b.kind, [&] { r = b.desc.key_alive(b.desc.user, &key); })) return 0;
         // review of G8p: an item whose entity went with its player is away while Kiln.Saves keeps its record waiting for the
         // character (gate_host.h set_away): its holds stay armed and saved, and move to the item's new key when it is back
         // (asked on the world's thread only: Kiln.Saves' item data is that thread's)
@@ -2190,11 +2331,12 @@ struct Gate::Impl {
                 r = KILN_GATE_KEY_AWAY;
         return r;
     }
-    KilnResult bread(const Bind& b, const KilnGateKey& key, Value* out) {
-        if (!b.desc.read) return KILN_ERR_UNAVAILABLE;
+    KilnResult bread(const Bind& b, const KilnGateKey& key, Value* out, bool replica = false) {
+        const auto read = replica ? b.desc.read_replica : b.desc.read;
+        if (!read) return KILN_ERR_UNAVAILABLE;
         KilnResult rc = KILN_ERR_INTERNAL;
         *out = Value{};
-        if (!guarded(b.kind_index, [&] { rc = b.desc.read(b.desc.user, &key, b.local, out); })) return KILN_ERR_INTERNAL;
+        if (!guarded(*b.kind, [&] { rc = read(b.desc.user, &key, b.local, out); })) return KILN_ERR_INTERNAL;
         return rc;
     }
     // a list field's value through the binder's read_json (a JSON array, at most 64 KiB); false: none (no read_json, a refusal,
@@ -2205,7 +2347,7 @@ struct Gate::Impl {
         std::string text(64 * 1024, '\0');
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(b.kind_index, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); })) return false;
+        if (!guarded(*b.kind, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); })) return false;
         if (rc != KILN_OK || len >= text.size()) return false;
         text.resize(len);
         const size_t at = text.find_first_not_of(" \t\r\n");
@@ -2243,7 +2385,7 @@ struct Gate::Impl {
         KilnResult rc = KILN_ERR_INTERNAL;
         out->outcome = KILN_GATE_APPLIED;
         out->reason[0] = 0;
-        if (!guarded(b.kind_index, [&] { rc = b.desc.write(b.desc.user, &key, &w, out); })) {
+        if (!guarded(*b.kind, [&] { rc = b.desc.write(b.desc.user, &key, &w, out); })) {
             out->outcome = KILN_GATE_REFUSED;
             set_reason(out->reason, "gate:no_binder: the binder of " + b.reg() + " faulted");
             return;
@@ -2373,9 +2515,8 @@ struct Gate::Impl {
     }
 
     // ---- one cell: control entries, then ONCE writes in the normative order, then holds, then one write ----
-    // txn_before (transactions): the cell's value before is stored for a rollback; returns false when the binder refused
-    bool compose_cell(World& W, std::vector<Entry>& es, Value* txn_before, std::string* txn_reason = nullptr,
-                      std::vector<uint64_t>* txn_tickets = nullptr) {
+    // A transaction keeps an undo value only when the binder actually changed the field.
+    bool compose_cell(World& W, std::vector<Entry>& es, Value* txn_undo, std::string* txn_reason = nullptr) {
         const Entry& e0 = es.front();
         uint32_t field = e0.field;
         KilnGateKey key = e0.key;
@@ -2403,20 +2544,43 @@ struct Gate::Impl {
         bool holds_changed = false;
         std::vector<Entry*>& writes = W.scratch_writes;
         writes.clear();
-        for (Entry& e : es) {
+        std::unordered_map<std::string_view, const Entry*> removal_changes;
+        for (size_t i = 0; i < es.size(); ++i) {
+            Entry& e = es[i];
             switch (e.op) {
             case Op::Write: writes.push_back(&e); break;
             case Op::Hold: holds_changed |= arm_hold(W, c, b, e); break;
             case Op::Release: holds_changed |= release_hold(W, c, b, e, ref()); break;
-            case Op::SetRemoval: set_removal_cell(W, c, e); break;
+            case Op::SetRemoval:
+                set_removal_cell(W, c, e);
+                if (!writes.empty()) removal_changes[tsnap(W, e.owner).mod] = &e;
+                break;
             case Op::Note: note_cell(W, c, e); break;
             case Op::Foreign: foreign_cell(W, c, e); break;
-            case Op::RemoveAbsent: remove_absent_cell(W, c, b, e, ref()); break;
+            case Op::RemoveAbsent: {
+                // Saved scalar writes arrive oldest first. Unwind adjacent absent owners newest first
+                // while each saved base leads to the preceding write. The binder still checks each value.
+                size_t end = i + 1;
+                if (!e.rec->hold && !(b.flags & KILN_GATE_F_LIST)) {
+                    while (end < es.size() && es[end].op == Op::RemoveAbsent && !es[end].rec->hold &&
+                           same(es[end].rec->base, es[end - 1].rec->last)) ++end;
+                }
+                for (size_t j = end; j > i; --j) remove_absent_cell(W, c, b, es[j - 1], ref());
+                i = end - 1;
+                break;
+            }
             case Op::Restore:
                 holds_changed |= restore_cell(W, c, b, e);
                 restore_value(W, c, b, e, ref());
                 break;
             default: break;
+            }
+        }
+        // ONCE writes are journaled after composition. A policy chosen later in the queue also applies to those writes.
+        if (!removal_changes.empty()) {
+            for (Entry* w : writes) {
+                const auto it = removal_changes.find(tsnap(W, w->owner).mod);
+                if (it != removal_changes.end() && it->second->seq > w->seq) w->removal = it->second->removal;
             }
         }
         if (writes.empty() && !holds_changed && !c.recompose) return true;
@@ -2447,7 +2611,6 @@ struct Gate::Impl {
             if (txn_reason) *txn_reason = why;
             return writes.empty();
         }
-        if (txn_before) *txn_before = current;
         if (c.has_left && !same(current, c.left) && !c.holds.empty()) game_change(W, c, current, "game");
         // ONCE writes: generation 0 in submission order, then generation 1 in load order (DESIGN 1.5)
         std::vector<W1>& ws = W.scratch_ws;  // compose_cell is never re-entered (binders only queue): scratch storage
@@ -2465,10 +2628,7 @@ struct Gate::Impl {
         // went must not leave its clamp behind)
         const bool beneath = cfg.holds && c.has_left && c.has_unheld && same(current, c.left);
         Value v = current;
-        bool any_write = false;
-        std::string last_label;
-        KilnOwner last_owner = 0;
-        uint32_t last_gen = 0;
+        const W1* last_write = nullptr;
         std::vector<std::pair<std::string, Value>> absolutes;
         for (W1& x : ws) {
             Value nv{};
@@ -2483,11 +2643,11 @@ struct Gate::Impl {
             v = nv;
             x.v = nv;
             x.ok = true;
-            any_write = true;
-            last_label = x.o().label, last_owner = x.e->owner, last_gen = x.o().gen;
+            last_write = &x;
             if (x.e->wop == KILN_GATE_OP_SET && ws.size() > 1) absolutes.emplace_back(x.o().label, nv);
         }
-        if (!any_write && beneath) v = c.unheld;
+        const uint64_t bind_ticket = last_write ? last_write->e->ticket : 0;
+        if (!last_write && beneath) v = c.unheld;
         HoldRec* changer = nullptr;
         const Value hv = apply_holds(c, v, &changer);
         bool wrote = false;
@@ -2496,16 +2656,20 @@ struct Gate::Impl {
             KilnGateBindWrite bw{};
             // only the holds changed the value (a hold armed, released or restored): the binder gets a hold's write, as at
             // a hold check (Q3: a min hold of health never undoes a death; a ONCE write of a mod may revive)
-            bw.bind = any_write ? KILN_GATE_BIND_ONCE : KILN_GATE_BIND_HOLD;
+            bw.bind = last_write ? KILN_GATE_BIND_ONCE : KILN_GATE_BIND_HOLD;
             bw.value = hv;
             bw.hi = hv;
-            bw.owner = changer ? changer->owner : last_owner;
-            bw.generation = changer ? changer->gen : last_gen;
-            bw.ticket = ws.size() == 1 && ws[0].ok ? ws[0].e->ticket : 0;
-            bw.flags = ws.empty() ? 0 : ws.back().e->flags;
-            const std::string& src = ws.empty() ? std::string() : ws.back().e->source;
-            bw.source = KilnStr{src.data(), src.size()};
+            if (last_write) {
+                const Entry& e = *last_write->e;
+                bw.ticket = bind_ticket, bw.owner = e.owner, bw.generation = last_write->o().gen, bw.flags = e.flags & ~KILN_GATE_BIND_F_TXN;
+                bw.source = KilnStr{e.source.data(), e.source.size()};
+            }
+            if (changer) bw.owner = changer->owner, bw.generation = changer->gen;
+            if (txn_undo) bw.flags |= KILN_GATE_BIND_F_TXN;
+            // Only ordinary writes can accept an early completion. A transactional binder must finish in bwrite.
+            W.binding_ticket.store(txn_undo ? 0 : bind_ticket, std::memory_order_release);
             bwrite(W, b, key, bw, &br, current);
+            if (br.outcome != KILN_GATE_PENDING) W.binding_ticket.store(0, std::memory_order_release);
             if (br.outcome == KILN_GATE_REFUSED) {
                 const std::string why = br.reason[0] ? br.reason : "gate:no_key: the binder refused the write";
                 for (W1& x : ws) if (x.ok) finish(W.kind, x.e->ticket, KILN_GATE_REFUSED, &current, &current, why, 0);
@@ -2513,7 +2677,13 @@ struct Gate::Impl {
                 if (txn_reason) *txn_reason = why;
                 return false;
             }
+            if (txn_reason && br.outcome != KILN_GATE_APPLIED && br.outcome != KILN_GATE_CLAMPED) {
+                *txn_reason = "gate:txn: the binder did not finish its transactional write synchronously";
+                return false;
+            }
             wrote = true;
+            if (txn_undo && (!same(br.after, current) || br.before.type != current.type || !same(br.before, current)))
+                *txn_undo = br.before;
         }
         const bool pending = wrote && br.outcome == KILN_GATE_PENDING;
         // the binder's CLAMPED (the game kept another value: its bounds) is what the field holds now: the results, the journal
@@ -2522,7 +2692,7 @@ struct Gate::Impl {
         const Value out = bclamped ? br.after : hv;
         if (bclamped) c.asked = hv, c.kept_value = br.after, c.has_kept = true, c.kept_step = W.step;
         // journal rows (D10: only where a mod is)
-        const bool any = std::any_of(ws.begin(), ws.end(), [](const W1& x) { return x.ok; }) || !c.holds.empty();
+        const bool any = last_write || !c.holds.empty();
         if (any) {
             journal_touch(W, c, current);
             std::lock_guard l(W.tmx);
@@ -2531,7 +2701,8 @@ struct Gate::Impl {
                 OwnerRow& r = row_of_locked(W, c, x.o(), KILN_GATE_ONCE);
                 // the value beneath this owner's first write: same-turn writes journal as if one came after the other
                 if (r.writes == 0 || r.orphan) r.before = x.below;
-                r.after = &x == &ws.back() ? out : x.v;
+                r.after = &x == last_write ? out : x.v;
+                r.flags = x.e->flags;
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
                 if (r.orphan) { r.orphan = false; if (W.orphans) --W.orphans; }
@@ -2545,7 +2716,7 @@ struct Gate::Impl {
         c.left = out, c.has_left = true;
         // beneath the holds: the ONCE writes' value, or, when no hold changed it and the game clamped it, what the game kept
         c.unheld = bclamped && same(hv, v) ? out : v, c.has_unheld = true, c.held_made = !same(hv, v);
-        c.checked_step = W.step;
+        checked(W, c, W.step);
         // same-turn lines: two or more absolute writes of different owners
         if (absolutes.size() >= 2) {
             std::lock_guard l(W.tmx);
@@ -2560,9 +2731,8 @@ struct Gate::Impl {
         const uint32_t multi = std::count_if(ws.begin(), ws.end(), [](const W1& x) { return x.ok; }) > 1 ? KILN_GATE_RESULT_SAME_TURN : 0;
         for (W1& x : ws) {
             if (!x.ok) continue;
-            if (txn_tickets) txn_tickets->push_back(x.e->ticket);
             if (pending) {
-                pend(W, x.e->ticket, current, hv, multi);
+                pend(W, x.e->ticket, current, hv, multi, bind_ticket);
             } else if (changer && !same(hv, v)) {
                 finish(W.kind, x.e->ticket, KILN_GATE_CLAMPED, &current, &out,
                        "gate:range: held by " + changer->label + " (" + hold_name(changer->kind) + ")", multi);
@@ -2574,10 +2744,20 @@ struct Gate::Impl {
         }
         for (HoldRec* h : c.holds)
             if (h->ticket) {
-                if (pending) pend(W, std::exchange(h->ticket, 0), current, hv, KILN_GATE_RESULT_HOLD);
+                if (pending) pend(W, std::exchange(h->ticket, 0), current, hv, KILN_GATE_RESULT_HOLD, bind_ticket);
                 else if (bclamped) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_CLAMPED, &current, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", 0);
                 else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &current, &hv, "", 0);
             }
+        if (pending && bind_ticket) {
+            std::optional<KilnGateResult> early;
+            {
+                std::lock_guard l(rmu);
+                W.binding_ticket.store(0, std::memory_order_release);
+                if (W.early_completion && W.early_completion->ticket == bind_ticket)
+                    early = std::exchange(W.early_completion, std::nullopt);
+            }
+            if (early) complete(bind_ticket, &*early);
+        }
         if (holds_changed) {
             sync_inline(W, c, b, key);
             W.serial.fetch_add(1, std::memory_order_relaxed);
@@ -2585,7 +2765,7 @@ struct Gate::Impl {
         return true;
     }
 
-    std::string key_text_bind(const Bind& b, const KilnGateKey& key) { return key_text_desc(b.desc, b.raw, key); }
+    std::string key_text_bind(const Bind& b, const KilnGateKey& key) { return b.kind ? key_text(*b.kind, key) : "?"; }
 
     // what a journal record counts against the journal's byte bound (journal_touch and row_of_locked add it up)
     static size_t journal_cost(const Cell& c) {
@@ -2596,9 +2776,14 @@ struct Gate::Impl {
     }
 
     OwnerRow& row_of_locked(World& W, Cell& c, const OwnerSnap& o, uint32_t kind) {
-        for (OwnerRow& r : c.rows)
-            if (r.mod == o.mod && r.kind == kind) return r;
+        const uint64_t order = ++W.row_order;
+        for (OwnerRow& r : c.rows) {
+            if (r.mod != o.mod || r.kind != kind) continue;
+            r.last_order = order;
+            return r;
+        }
         OwnerRow r;
+        r.last_order = order;
         r.owner = o.id, r.mod = o.mod, r.label = o.label, r.gen = o.gen, r.kind = kind;
         c.rows.push_back(std::move(r));
         W.journal_bytes += sizeof(OwnerRow) + o.mod.size() + o.label.size();
@@ -2626,7 +2811,7 @@ struct Gate::Impl {
     }
 
     // PENDING: the binder writes later (an ECS tracked write) and calls complete()
-    void pend(World& W, uint64_t ticket, const Value& before, const Value& after, uint32_t flags) {
+    void pend(World& W, uint64_t ticket, const Value& before, const Value& after, uint32_t flags, uint64_t bind_ticket = 0) {
         std::lock_guard l(rmu);
         auto it = results.find(ticket);
         if (it == results.end()) return;
@@ -2635,7 +2820,13 @@ struct Gate::Impl {
         it->second.r.before = before;
         it->second.r.after = after;
         it->second.r.flags |= flags;
+        if (bind_ticket && bind_ticket != ticket) {
+            auto leader = results.find(bind_ticket);
+            if (leader != results.end()) leader->second.followers.push_back(ticket);
+        }
     }
+
+    KilnResult complete(uint64_t ticket, const KilnGateResult* r);
 
     // a relative or absolute op on the value beneath, in the field's type
     bool op_value(const Bind& b, const Value& v, const Entry& e, Value* out, std::string* why) {
@@ -2693,6 +2884,12 @@ struct Gate::Impl {
     }
 
     // ---- holds: arm, release, inline sync, the hold phase ----
+    static HoldRec* hold_for_mod(const Cell& c, const std::string& mod) {
+        for (HoldRec* h : c.holds)
+            if (h->mod == mod) return h;
+        return nullptr;
+    }
+
     bool arm_hold(World& W, Cell& c, const Bind& b, Entry& e) {
         const OwnerSnap& o = tsnap(W, e.owner);
         if (o.revoked) {
@@ -2701,9 +2898,7 @@ struct Gate::Impl {
             return false;
         }
         // one hold per mod per (field, key): a second one replaces it (also an orphan of the same mod: a reload)
-        HoldRec* old = nullptr;
-        for (HoldRec* h : c.holds)
-            if (h->mod == o.mod) old = h;
+        HoldRec* old = hold_for_mod(c, o.mod);
         auto rec = std::make_unique<HoldRec>();
         HoldRec& h = *rec;
         h.handle = e.handle, h.owner = e.owner, h.mod = o.mod, h.label = o.label, h.source = e.source, h.gen = o.gen;
@@ -2751,6 +2946,7 @@ struct Gate::Impl {
             std::lock_guard l(W.tmx);
             c.holds.erase(std::remove(c.holds.begin(), c.holds.end(), h), c.holds.end());
             W.holds.erase(handle);
+            if (c.lag_step && !c.has_step_hold()) track_lag(W, c, 0);
         }
         if (forget) forget_handle(handle);
         W.serial.fetch_add(1, std::memory_order_relaxed);
@@ -2798,6 +2994,7 @@ struct Gate::Impl {
                 OwnerRow row;
                 row.owner = owner, row.mod = mod, row.label = label, row.gen = gen, row.kind = KILN_GATE_ONCE;
                 row.before = c.unheld, row.after = c.left, row.step = W.step, row.wall_us = W.turn_wall, row.source = mod;
+                row.last_order = ++W.row_order;
                 c.rows.push_back(std::move(row));
                 W.journal_bytes += sizeof(OwnerRow) + mod.size() + label.size();
                 c.held_made = false;
@@ -2870,10 +3067,25 @@ struct Gate::Impl {
         c.inline_lo = L, c.inline_hi = H;
     }
 
+    static void track_lag(World& W, Cell& c, uint64_t step) {
+        if (step == c.lag_step) return;
+        if (c.lag_step) {
+            auto old = W.lag_steps.find(c.lag_step);
+            if (!--old->second) W.lag_steps.erase(old);
+        }
+        if (step) ++W.lag_steps[step];
+        c.lag_step = step;
+    }
+
+    static void checked(World& W, Cell& c, uint64_t step) {
+        c.checked_step = step;
+        if (c.in_rr) track_lag(W, c, c.has_step_hold() ? step : 0);
+    }
+
     // re-apply a cell's step holds (the PRE hold point, a CHANGE, or an AFTER_PROGRAMS point)
     void check_cell(World& W, Cell& c, const Bind& b, uint64_t step) {
         ++W.stats.hold_checks;
-        c.checked_step = step;
+        checked(W, c, step);
         c.dirty = false;
         const int32_t a = alive(b, c.gkey);
         if (a == KILN_GATE_KEY_AWAY) return;  // not here now (a character not in game): its holds stay armed, checked when back
@@ -2931,7 +3143,6 @@ struct Gate::Impl {
     void hold_phase(World& W, uint64_t step, uint32_t point, uint32_t only_kind) {
         if (!cfg.holds) return;
         const uint64_t t0 = env.now_us(env.user);
-        uint64_t lag_max = 0;
         // CHANGE: cells a binder reported written
         std::vector<CellKey> changed;
         changed.swap(W.dirty);
@@ -2954,7 +3165,7 @@ struct Gate::Impl {
             bool keep = false;
             if (it != W.cells.end()) {
                 Cell& c = it->second;
-                for (HoldRec* h : c.holds) keep |= h->armed && !h->parked && h->cadence == KILN_GATE_CADENCE_STEP;
+                keep = c.has_step_hold();
                 if (keep && c.checked_step != step) {
                     const Bind b = bind_of(ck.field);
                     if (b.ok && !b.failed && b.hold_point == KILN_GATE_POINT_PRE) check_cell(W, c, b, step);
@@ -2968,11 +3179,8 @@ struct Gate::Impl {
                 ++W.rr_pos;
             }
         }
-        for (const CellKey& ck : W.rr) {
-            auto it = W.cells.find(ck);
-            if (it != W.cells.end() && it->second.checked_step && it->second.checked_step < step)
-                lag_max = std::max<uint64_t>(lag_max, step - it->second.checked_step), it->second.lag = step - it->second.checked_step;
-        }
+        const uint64_t oldest = W.lag_steps.empty() ? step : W.lag_steps.begin()->first;
+        const uint64_t lag_max = step > oldest ? step - oldest : 0;
         W.stats.hold_lag_max = static_cast<uint32_t>(std::min<uint64_t>(lag_max, UINT32_MAX));
         (void)only_kind;
     }
@@ -3022,6 +3230,7 @@ struct Gate::Impl {
         std::lock_guard l(W.tmx);
         OwnerRow& r = row_of_locked(W, c, o, e.kind == KILN_GATE_ACTION ? KILN_GATE_ACTION : KILN_GATE_ONCE);
         if (r.writes == 0) r.before = e.value;
+        r.flags = e.flags;
         r.after = e.hi, r.value = e.hi, r.step = W.step, r.source = e.source, r.owner = e.owner;
         ++r.writes;
         ring_push(c, W.step, e.kind, o.label, e.value, e.hi);
@@ -3072,7 +3281,7 @@ struct Gate::Impl {
         r.step = W.step;
         r.outcome = KILN_GATE_APPLIED;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!guarded(b.kind_index, [&] { rc = b.desc.action(b.desc.user, &e.key, &bw, &r); })) {
+        if (!guarded(*b.kind, [&] { rc = b.desc.action(b.desc.user, &e.key, &bw, &r); })) {
             finish(W.kind, e.ticket, KILN_GATE_REFUSED, nullptr, nullptr, "gate:no_binder: the binder of " + b.reg() + " faulted", 0, ref);
             return;
         }
@@ -3163,6 +3372,7 @@ struct Gate::Impl {
             OwnerRow& row = row_of_locked(W, c, o, kRowList);
             if (first && !before_json.empty()) set_json(W, row.before_json, std::move(before_json));
             if (!after_json.empty()) set_json(W, row.after_json, std::move(after_json));
+            row.flags = e.flags;
             row.step = W.step, row.source = e.source, row.owner = e.owner, row.removal = e.removal;
             if (row.orphan) { row.orphan = false; if (W.orphans) --W.orphans; }
             ++row.writes;
@@ -3438,6 +3648,12 @@ struct Gate::Impl {
     // ---- transactions: one turn, all or nothing ----
     void run_txn(World& W, Entry& t) {
         std::vector<Entry>& b = *t.batch;
+        if (!b.empty() && b.front().txn_epoch != W.txn_epoch) {
+            constexpr std::string_view why = "gate:stale_key: the world stopped";
+            for (const Entry& e : b) finish(W.kind, e.ticket, KILN_GATE_DROPPED, nullptr, nullptr, why);
+            finish(W.kind, t.ticket, KILN_GATE_DROPPED, nullptr, nullptr, why);
+            return;
+        }
         // checks first: a refusal of one refuses all
         std::string why;
         for (Entry& e : b) {
@@ -3450,11 +3666,18 @@ struct Gate::Impl {
             if (r.empty()) {
                 const Bind bi = bind_of(e.field);
                 if (bi.desc.flags & KILN_GATE_KIND_LAYERED) r = "gate:txn: definitions edits take a registry transaction";
+                else if (!(bi.flags & KILN_GATE_FIELD_TRANSACTIONAL) || (bi.flags & KILN_GATE_F_LIST))
+                    r = "gate:txn: " + bi.reg() + "." + bi.nm() + " does not support synchronous transaction rollback";
                 else if (alive(bi, e.key) != 1) r = "gate:stale_key: " + bi.reg() + " names nothing now";
             }
             if (!r.empty()) { why = r; break; }
         }
-        std::vector<std::pair<std::vector<Entry>, Value>> applied;
+        struct Undo {
+            uint32_t field;
+            KilnGateKey key;
+            Value value;
+        };
+        std::vector<Undo> applied;
         if (why.empty()) {
             // apply cell by cell; a binder refusal rolls the applied cells back
             std::vector<std::vector<Entry>> cells;
@@ -3482,31 +3705,31 @@ struct Gate::Impl {
             }
             const size_t fins0 = W.fins.size(), finished0 = W.finished.size(), pubs0 = W.pubs.size();
             const Stats stats0 = W.stats;
-            std::vector<uint64_t> tickets;
             for (auto& ce : cells) {
-                Value before{};
+                Value undo{};
                 std::string r;
-                if (!compose_cell(W, ce, &before, &r, &tickets)) {
+                if (!compose_cell(W, ce, &undo, &r)) {
                     why = r.empty() ? "gate:txn: a write was refused" : r;
                     break;
                 }
-                applied.emplace_back(std::vector<Entry>(), before);
-                applied.back().first.push_back(ce.front());
+                if (undo.type != KILN_CV_NONE) applied.push_back({ce.front().field, ce.front().key, undo});
             }
             if (!why.empty()) {
-                for (auto& [es, before] : applied) {  // roll back
-                    const Bind bi = bind_of(es.front().field);
+                for (auto it = applied.rbegin(); it != applied.rend(); ++it) {
+                    const Bind bi = bind_of(it->field);
                     KilnGateBindWrite bw{};
                     bw.bind = KILN_GATE_BIND_REVERT;
-                    bw.value = before, bw.hi = before;
+                    bw.flags = KILN_GATE_BIND_F_TXN;
+                    bw.value = it->value, bw.hi = it->value;
                     KilnGateResult r{};
-                    bwrite(W, bi, es.front().key, bw, &r, before);
+                    bwrite(W, bi, it->key, bw, &r, it->value);
                 }
                 {
                     std::lock_guard l(W.tmx);
                     for (CellSnap& sn : snaps) {
                         auto it = W.cells.find(sn.ck);
                         if (it != W.cells.end()) {
+                            track_lag(W, it->second, sn.cell.lag_step);
                             W.journal_bytes -= std::min(W.journal_bytes, journal_cost(it->second));
                             if (it->second.journal && W.journal_cells) --W.journal_cells;
                         }
@@ -3536,6 +3759,16 @@ struct Gate::Impl {
         finish(W.kind, t.ticket, KILN_GATE_REFUSED, nullptr, nullptr, why, KILN_GATE_RESULT_TXN);
     }
 
+    // Stop admissions under kmu. Descriptor and field storage remains valid for readers holding snapshots.
+    void retire_kind_locked(Kind& k) {
+        k.calls.close();
+        k.alive = false;
+        kind_by_name.erase(k.registry);
+        const auto owned = [&](uint32_t field) { return field >= k.first && field - k.first < k.count; };
+        std::erase_if(aliases, [&](const auto& a) { return owned(a.first); });
+        std::erase_if(claims, [&](const auto& c) { return owned(c.second.field); });
+    }
+
     // ---- removal: revokes, orphans, the reload grace ----
     void owner_revoked(KilnOwner owner) {
         std::vector<KilnOwner> subs_to_revoke;
@@ -3549,10 +3782,27 @@ struct Gate::Impl {
                 subs_to_revoke = it->second.subs;
             }
         }
+        std::vector<Kind*> retiring_kinds;
+        {
+            std::unique_lock l(kmu);
+            for (const auto& k : kinds) {
+                if (k->builtin_raw || k->service != owner) continue;
+                if (k->alive) retire_kind_locked(*k);
+                if (!k->calls.retired()) retiring_kinds.push_back(k.get());
+            }
+        }
+        std::vector<std::shared_ptr<Sub>> retiring;
         {
             std::lock_guard l(smu);
-            subs.erase(std::remove_if(subs.begin(), subs.end(), [&](const Sub& s) { return s.owner == owner; }), subs.end());
+            for (const auto& sub : subs) {
+                if (sub->owner != owner) continue;
+                sub->calls.close();
+                retiring.push_back(sub);
+            }
         }
+        for (Kind* k : retiring_kinds) k->calls.wait();
+        for (const auto& sub : retiring) sub->calls.wait();
+        if (!retiring.empty()) prune_subs();
         std::vector<uint64_t> dropped;
         {
             std::lock_guard l(xmu);
@@ -3905,6 +4155,10 @@ struct Gate::Impl {
 
     bool restore_cell(World& W, Cell& c, const Bind& b, Entry& e) {
         const Record& r = *e.rec;
+        if (r.hold && hold_for_mod(c, r.mod)) {
+            forget_handle(e.handle);
+            return false;  // the mod already armed its current-session hold on this key
+        }
         journal_touch(W, c, r.base);
         std::lock_guard l(W.tmx);
         if (!r.hold) {
@@ -3913,6 +4167,7 @@ struct Gate::Impl {
             o.mod = r.mod, o.label = r.label.empty() ? r.mod : r.label, o.gen = r.generation;
             if (b.flags & KILN_GATE_F_LIST) {  // a list row: its lists before and after, for the next save and a removal
                 OwnerRow& row = row_of_locked(W, c, o, kRowList);
+                row.flags = r.flags;
                 set_json(W, row.before_json, r.base_json);
                 set_json(W, row.after_json, r.last_json);
                 row.step = r.since, row.removal = r.removal, row.writes = 1, row.source = r.label.empty() ? r.mod : r.label;
@@ -3922,6 +4177,7 @@ struct Gate::Impl {
                 return false;
             }
             OwnerRow& row = row_of_locked(W, c, o, KILN_GATE_ONCE);
+            row.flags = r.flags;
             row.before = r.base, row.after = r.last, row.step = r.since, row.removal = r.removal, row.writes = 1;
             c.base = r.base, c.last = r.last, c.has_last = true, c.since = r.since;
             c.game_count = r.game_count, c.game_last = r.game_last, c.game_step = r.game_step;
@@ -3938,6 +4194,12 @@ struct Gate::Impl {
         h.hi = r.hold_kind == KILN_GATE_PIN ? r.lo : r.hi;
         h.cadence = r.cadence ? r.cadence : b.cadence, h.removal = r.removal, h.flags = r.flags, h.armed = true;
         h.before = r.base, h.has_before = true, h.armed_step = W.step;
+        if (!c.has_left && r.last.type != KILN_CV_NONE && r.base.type != KILN_CV_NONE) {
+            // The first composition uses this base only if the field still equals the saved result.
+            // Otherwise the live value becomes the new base, just as after an in-session game change.
+            c.left = r.last, c.has_left = true;
+            c.unheld = r.base, c.has_unheld = true, c.held_made = !same(r.base, r.last);
+        }
         if (!h.owner) { h.orphan = true; h.deadline = kInfTurn; ++W.orphans; ++W.waiting; }
         c.holds.push_back(&h);
         W.holds.emplace(h.handle, std::move(rec));
@@ -4047,8 +4309,13 @@ KilnResult Gate::read(KilnOwner owner, uint32_t field, const KilnGateKey* key_in
     if (!b.ok) return KILN_ERR_NOT_FOUND;
     if (b.failed) return KILN_ERR_UNAVAILABLE;
     if (b.flags & KILN_GATE_F_LIST) return KILN_ERR_INVALID_ARGUMENT;
-    const uint32_t wk = b.raw ? impl_->raw_world() : std::min<uint32_t>(b.desc.world_kind, 2);
     if (b.raw) return KILN_ERR_INVALID_ARGUMENT;  // raw_read
+    const uint32_t wk = b.desc.world_kind;
+    if ((b.flags & KILN_GATE_FIELD_READ_REPLICA) && env_.side(env_.user) == KILN_SIDE_CLIENT &&
+        !env_.has_world(env_.user, KILN_WORLD_SERVER)) {
+        if (!env_.on_world_thread(env_.user, KILN_WORLD_CLIENT)) return KILN_ERR_WRONG_THREAD;
+        return impl_->bread(b, *key, out, true);
+    }
     if (env_.on_world_thread(env_.user, wk) || (b.desc.flags & KILN_GATE_KIND_READ_ANY_THREAD)) {
         if (impl_->alive(b, *key) != 1) return KILN_ERR_NOT_FOUND;
         return impl_->bread(b, *key, out);
@@ -4088,7 +4355,7 @@ KilnResult Gate::read_json(KilnOwner owner, KilnStr ref, char* buf, size_t cap, 
         std::string text(64 * 1024, '\0');
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); }))
+        if (!impl_->guarded(*b.kind, [&] { rc = b.desc.read_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); }))
             return KILN_ERR_INTERNAL;
         if (rc != KILN_OK) return rc;
         text.resize(std::min(len, text.size() - 1));
@@ -4133,22 +4400,36 @@ KilnResult Gate::txn_begin(KilnOwner owner, uint64_t* txn) {
 KilnResult Gate::txn_commit(KilnOwner owner, uint64_t txn, uint64_t* ticket) {
     if (!ticket || !txn) return KILN_ERR_INVALID_ARGUMENT;
     if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
+    *ticket = 0;
     Impl::Txn t;
     {
         std::lock_guard l(impl_->xmu);
         auto it = impl_->txns.find(txn);
         if (it == impl_->txns.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
-        t = std::move(it->second);
+        Impl::Txn& open = it->second;
+        if (open.refusal.empty()) {
+            const uint32_t wk = open.writes.empty() ? static_cast<uint32_t>(KILN_WORLD_SERVER) : impl_->world_index(open.writes.front().field);
+            Impl::Entry e;
+            e.op = Impl::Op::Txn;
+            e.owner = owner;
+            e.batch = std::make_shared<std::vector<Impl::Entry>>(std::move(open.writes));
+            const KilnResult rc = impl_->push(impl_->worlds[wk], std::move(e), true, ticket);
+            if (rc != KILN_OK) {
+                open.writes = std::move(*e.batch);
+                return rc;
+            }
+            impl_->txns.erase(it);
+            return KILN_OK;
+        }
+        t = std::move(open);
         impl_->txns.erase(it);
     }
-    const uint32_t wk = t.writes.empty() ? static_cast<uint32_t>(KILN_WORLD_SERVER) : impl_->world_index(t.writes.front().field);
-    Impl::Entry e;
-    e.op = Impl::Op::Txn;
-    e.owner = owner;
-    e.ticket = impl_->new_ticket(owner, 0, wk, KILN_GATE_RESULT_TXN);
-    e.batch = std::make_shared<std::vector<Impl::Entry>>(std::move(t.writes));
-    *ticket = e.ticket;
-    return impl_->push(impl_->worlds[wk], std::move(e), false);
+    // The refused member already has its final ticket. No turn or remote channel is needed.
+    for (const Impl::Entry& e : t.writes)
+        impl_->refuse_now(impl_->world_index(e.field), e.ticket, owner, t.refusal, 0);
+    *ticket = impl_->new_ticket(owner, 0, t.refusal_world, KILN_GATE_RESULT_TXN);
+    impl_->refuse_now(t.refusal_world, *ticket, owner, t.refusal, 0);
+    return KILN_OK;
 }
 KilnResult Gate::txn_abort(KilnOwner owner, uint64_t txn) {
     if (!owner || !txn) return KILN_ERR_INVALID_ARGUMENT;
@@ -4160,13 +4441,7 @@ KilnResult Gate::txn_abort(KilnOwner owner, uint64_t txn) {
         t = std::move(it->second);
         impl_->txns.erase(it);
     }
-    std::lock_guard l(impl_->rmu);
-    for (Impl::Entry& e : t.writes) {
-        auto it = impl_->results.find(e.ticket);
-        if (it == impl_->results.end()) continue;
-        it->second.r.outcome = KILN_GATE_DROPPED;
-        set_reason(it->second.r.reason, "gate:txn: aborted");
-    }
+    impl_->drop_transaction_writes(t, "gate:txn: aborted");
     return KILN_OK;
 }
 
@@ -4355,7 +4630,7 @@ KilnResult Gate::event_write(KilnOwner owner, const void* event_context, uint32_
     r.outcome = KILN_GATE_APPLIED;
     KilnResult rc = KILN_ERR_INTERNAL;
     const KilnGateKey key{sizeof(KilnGateKey), KILN_GATE_KEY_EVENT, 0, 0};
-    if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.write(b.desc.user, &key, &bw, &r); })) return KILN_ERR_INTERNAL;
+    if (!impl_->guarded(*b.kind, [&] { rc = b.desc.write(b.desc.user, &key, &bw, &r); })) return KILN_ERR_INTERNAL;
     if (rc != KILN_OK) return rc;  // e.g. WRONG_THREAD: not inside the event's dispatch
     if (r.outcome == KILN_GATE_REFUSED) return KILN_ERR_UNAVAILABLE;
     // one counter per (event field, mod): writes, and who overrode whom inside one dispatch (D4)
@@ -4392,7 +4667,7 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
         std::string text(256 * 1024, '\0');
         size_t len = 0;
         KilnResult rc = KILN_ERR_INTERNAL;
-        if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.journal_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); }))
+        if (!impl_->guarded(*b.kind, [&] { rc = b.desc.journal_json(b.desc.user, &key, b.local, text.data(), text.size(), &len); }))
             return KILN_ERR_INTERNAL;
         if (rc != KILN_OK) return rc;
         text.resize(std::min(len, text.size() - 1));
@@ -4465,7 +4740,7 @@ KilnResult Gate::journal_json(KilnStr ref, char* buf, size_t cap, size_t* out_le
         j += "{\"step\":" + std::to_string(e.step) + ",\"who\":" + jesc(e.who) + ",\"before\":" + vtext(e.before) +
              ",\"after\":" + vtext(e.after) + "}";
     }
-    j += "],\"holdLag\":" + std::to_string(c.lag) + "}";
+    j += "],\"holdLag\":" + std::to_string(c.lag(W.step)) + "}";
     return copy_out(j, buf, cap, out_len);
 }
 
@@ -4524,7 +4799,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                 Agg& a = agg[{b.reg(), b.nm()}];
                 ++a.keys;
                 a.game += c.game_count;
-                a.lag = std::max(a.lag, c.lag);
+                a.lag = std::max(a.lag, c.lag(W.step));
                 if (a.sample.size() < 8) a.sample.push_back(impl_->key_text_bind(b, c.gkey));
                 for (const auto& r : c.rows) {
                     auto& w = a.writers[r.label];
@@ -4759,19 +5034,21 @@ std::optional<ModState> Gate::hosted_state(std::string_view mod) {
 
 KilnResult Gate::subscribe(KilnOwner owner, uint32_t mask, KilnGateNoticeFn fn, void* user, KilnHandle* out) {
     if (!fn || !out || !mask) return KILN_ERR_INVALID_ARGUMENT;
-    if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
     std::lock_guard l(impl_->smu);
+    if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
     const KilnHandle h = impl_->next_handle.fetch_add(1, std::memory_order_relaxed);
-    impl_->subs.push_back(Impl::Sub{h, owner, mask, fn, user});
+    impl_->subs.push_back(std::make_shared<Impl::Sub>(h, owner, mask, fn, user));
     *out = h;
     return KILN_OK;
 }
 KilnResult Gate::unsubscribe(KilnHandle h) {
     std::lock_guard l(impl_->smu);
-    const size_t n = impl_->subs.size();
-    impl_->subs.erase(std::remove_if(impl_->subs.begin(), impl_->subs.end(), [&](const Impl::Sub& s) { return s.h == h; }),
-                      impl_->subs.end());
-    return n == impl_->subs.size() ? KILN_ERR_NOT_FOUND : KILN_OK;
+    auto it = std::find_if(impl_->subs.begin(), impl_->subs.end(), [&](const auto& s) { return s->h == h; });
+    if (it == impl_->subs.end() || !(*it)->calls.close()) return KILN_ERR_NOT_FOUND;
+    // The ABI permits an admitted callback to finish after unsubscribe. Keep it visible to owner
+    // retirement until it returns. Another thread may be unsubscribing at the callback's request.
+    if ((*it)->calls.retired()) impl_->subs.erase(it);
+    return KILN_OK;
 }
 
 KilnResult Gate::request(KilnOwner owner, const KilnGateWrite* w, uint64_t* ticket) {
@@ -4852,8 +5129,8 @@ KilnResult Gate::register_kind(KilnOwner service, const KilnGateKindDesc* d, uin
         d->space > KILN_GATE_SPACE_DECL || d->space == KILN_GATE_SPACE_RAW || d->world_kind >= KILN_WORLD_KINDS ||
         d->hold_point > KILN_GATE_POINT_INLINE || !d->read)
         return KILN_ERR_INVALID_ARGUMENT;
-    if (const KilnResult rc = impl_->owner_ok(service)) return rc;
     std::unique_lock l(impl_->kmu);
+    if (const KilnResult rc = impl_->owner_ok(service)) return rc;
     const std::string name(sv(d->registry));
     if (impl_->kind_by_name.count(name) && impl_->kinds[impl_->kind_by_name[name]]->alive) return KILN_ERR_INVALID_ARGUMENT;
     std::unordered_set<std::string> names;
@@ -4894,8 +5171,9 @@ KilnResult Gate::unregister_kind(KilnOwner service, uint32_t kind) {
     if (!kind || kind > impl_->kinds.size()) return KILN_ERR_NOT_FOUND;
     Impl::Kind& k = *impl_->kinds[kind - 1];
     if (k.service != service || !k.alive || k.builtin_raw) return KILN_ERR_NOT_FOUND;
-    k.alive = false;
-    impl_->kind_by_name.erase(k.registry);
+    impl_->retire_kind_locked(k);
+    l.unlock();
+    k.calls.wait();
     return KILN_OK;
 }
 
@@ -4993,35 +5271,54 @@ KilnResult Gate::owner_info(KilnOwner owner, KilnGateOwnerInfo* out) {
     std::snprintf(out->label, sizeof out->label, "%s", o->label.c_str());
     return o->revoked ? KILN_ERR_REVOKED : KILN_OK;
 }
-KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) {
+KilnResult Gate::Impl::complete(uint64_t ticket, const KilnGateResult* r) {
     if (!ticket || !r || r->size < sizeof(KilnGateResult) || r->outcome == KILN_GATE_QUEUED || r->outcome == KILN_GATE_PENDING ||
         r->outcome > KILN_GATE_UNCERTAIN)
         return KILN_ERR_INVALID_ARGUMENT;
+    std::vector<uint64_t> followers;
     uint32_t world = 0;
     Value asked{};
     KilnGateKey key{};
     uint32_t field = 0;
     {
-        std::lock_guard l(impl_->rmu);
-        auto it = impl_->results.find(ticket);
-        if (it == impl_->results.end() || it->second.r.outcome != KILN_GATE_PENDING) return KILN_ERR_NOT_FOUND;
+        std::lock_guard l(rmu);
+        auto it = results.find(ticket);
+        if (it == results.end()) return KILN_ERR_NOT_FOUND;
+        world = it->second.world;
+        World& w = worlds[world];
+        if (w.binding_ticket.load(std::memory_order_acquire) == ticket) {
+            if (w.early_completion && w.early_completion->ticket == ticket) return KILN_ERR_NOT_FOUND;
+            w.early_completion = *r;
+            w.early_completion->ticket = ticket;
+            return KILN_OK;
+        }
+        if (it->second.r.outcome != KILN_GATE_PENDING) return KILN_ERR_NOT_FOUND;
         KilnGateResult& s = it->second.r;
         asked = s.after;  // the value the binder was asked (pend)
         key = it->second.key, field = s.field;
-        s.outcome = r->outcome;
-        s.after = r->after;
-        std::memcpy(s.reason, r->reason, sizeof s.reason);
-        s.reason[sizeof s.reason - 1] = 0;
-        world = it->second.world;
+        auto settle = [&](KilnGateResult& member) {
+            member.outcome = r->outcome;
+            member.after = r->after;
+            std::memcpy(member.reason, r->reason, sizeof member.reason);
+            member.reason[sizeof member.reason - 1] = 0;
+        };
+        settle(s);
+        followers = std::move(it->second.followers);
+        std::erase_if(followers, [&](uint64_t member) {
+            auto other = results.find(member);
+            if (other == results.end() || other->second.r.outcome != KILN_GATE_PENDING) return true;
+            settle(other->second.r);
+            return false;
+        });
     }
-    Impl::World& W = impl_->worlds[world];
+    Impl::World& W = worlds[world];
     std::lock_guard tl(W.tmx);
     // INT3: the game kept another value than the one asked (CLAMPED with it, or APPLIED with another after): the cell keeps
     // that value as Kiln's, so the next check sees no game change and a hold does not send its value again, and a ONCE's
     // row compares against it at its removal (it was the value asked: drifted)
     if (key.size && field && r->after.type != KILN_CV_NONE && asked.type != KILN_CV_NONE && !same(r->after, asked) &&
         (r->outcome == KILN_GATE_CLAMPED || r->outcome == KILN_GATE_APPLIED))
-        impl_->kept_later(W, field, key, asked, r->after);
+        kept_later(W, field, key, asked, r->after);
     // review-gate-g12: a removal's revert its binder answered PENDING: its row says now what became of it. APPLIED: reverted;
     // DROPPED: the thing is gone; REFUSED with a reason starting gate:drifted: another writer changed it since (drifted, kept);
     // any other REFUSED: the value stays, "kept: <reason>"
@@ -5035,9 +5332,11 @@ KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) {
             else row.outcome = "kept: " + (why.empty() ? std::string("the binder could not put it back") : why);
             W.serial.fetch_add(1, std::memory_order_relaxed);
         }
-    impl_->notice_later(W, ticket);
+    notice_later(W, ticket);
+    for (const auto member : followers) notice_later(W, member);
     return KILN_OK;
 }
+KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) { return impl_->complete(ticket, r); }
 KilnResult Gate::run_holds(uint32_t kind, uint64_t step) { return impl_->run_holds(kind, step); }
 
 KilnResult Gate::set_mod_order(KilnStr json) {
@@ -5130,6 +5429,12 @@ void Gate::world_started(uint32_t world_kind, uint64_t session) {
     Impl::World& W = impl_->worlds[world_kind];
     W.ending.store(false);
     std::lock_guard tl(W.tmx);
+    {
+        std::lock_guard xl(impl_->xmu);
+        if (W.session && W.session != session && !W.txn_stopped)
+            impl_->end_transaction_session(W);
+        W.txn_stopped = false;
+    }
     W.session = session;
 }
 void Gate::world_stopping(uint32_t world_kind) {
@@ -5138,8 +5443,15 @@ void Gate::world_stopping(uint32_t world_kind) {
     std::lock_guard tl(W.tmx);
     std::vector<Impl::Entry> in;
     {
+        std::lock_guard xl(impl_->xmu);
+        if (!W.txn_stopped) {
+            W.txn_stopped = true;
+            impl_->end_transaction_session(W);
+        }
         std::lock_guard l(W.qmu);
         in.swap(W.incoming);
+        W.incoming_by_owner.clear();
+        W.queued.store(0, std::memory_order_relaxed);
     }
     auto drop = [&](Impl::Entry& e) {
         if ((e.op == Impl::Op::Hold || e.op == Impl::Op::Restore) && e.handle) impl_->forget_handle(e.handle);
@@ -5152,8 +5464,6 @@ void Gate::world_stopping(uint32_t world_kind) {
         for (Impl::Entry& e : g.entries) drop(e);
     W.groups.clear();
     W.group_of.clear();
-    W.carried = 0;
-    W.queued.store(0);
     std::vector<KilnHandle> handles;
     {
         std::lock_guard l(W.tmx);
@@ -5161,6 +5471,8 @@ void Gate::world_stopping(uint32_t world_kind) {
         W.cells.clear();
         W.holds.clear();
         W.rr.clear();
+        W.lag_steps.clear();
+        W.stats.hold_lag_max = 0;
         W.rr_pos = 0;
         W.raw.clear();
         W.raw_at.clear();
@@ -5223,6 +5535,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
     if (world_kind >= KILN_WORLD_KINDS) return;
     Impl::World& W = impl_->worlds[world_kind];
     std::vector<Record> out;
+    std::vector<const Impl::OwnerRow*> once;
     {
         std::lock_guard l(W.tmx);
         for (auto& [ck, c] : W.cells) {
@@ -5236,6 +5549,7 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 lock_id = impl_->fields[ck.field - 1].desc.lock_id;
             }
             if (saved_only && (save == KILN_GATE_SAVE_SESSION || (b.desc.flags & KILN_GATE_KIND_NO_SAVE) || b.space != KILN_GATE_SPACE_INST)) continue;
+            const size_t first_hold = out.size();
             for (const Impl::HoldRec* h : c.holds) {
                 if (saved_only && (h->flags & KILN_GATE_SESSION)) continue;
                 Record r;
@@ -5249,26 +5563,67 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                 out.push_back(std::move(r));
             }
+            const bool saved_hold = out.size() != first_hold && c.held_made && c.has_unheld;
+            once.clear();
             for (const Impl::OwnerRow& row : c.rows) {
+                if (saved_only && (row.flags & KILN_GATE_SESSION)) continue;
                 if (row.kind == kRowList) {  // a list row: its lists (a binder without read_json has none: not saved)
                     if (row.after_json.empty()) continue;
                     Record r;
                     r.world_kind = world_kind, r.field = ck.field, r.key = c.gkey, r.registry = b.reg(), r.field_name = b.nm();
                     r.lock_id = lock_id, r.mod = row.mod, r.label = row.label, r.generation = row.gen, r.hold = false;
-                    r.removal = row.removal, r.base_json = row.before_json, r.last_json = row.after_json, r.since = row.step;
+                    r.flags = row.flags, r.removal = row.removal, r.base_json = row.before_json, r.last_json = row.after_json, r.since = row.step;
                     r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                     out.push_back(std::move(r));
                     continue;
                 }
-                if (row.kind != KILN_GATE_ONCE) continue;  // a ONCE whose revert is still possible
-                if (saved_only && !same(c.has_left ? c.left : c.last, row.after)) continue;  // no longer the mod's
+                if (row.kind == KILN_GATE_ONCE) once.push_back(&row);
+            }
+            if (saved_only) {
+                std::sort(once.begin(), once.end(), [](const auto* a, const auto* b) { return a->last_order > b->last_order; });
+            }
+            Value visible = c.has_left ? c.left : c.last;
+            Value below_hold = c.unheld;
+            const size_t first_once = out.size();
+            for (const auto* p : once) {
+                const Impl::OwnerRow& row = *p;
+                if (saved_only) {
+                    // An owner can go before or after the saved holds are released. Follow both values
+                    // backward through matching writes. KEEP leaves its value in place on either path.
+                    const bool on_visible = same(visible, row.after);
+                    const bool on_release = saved_hold && same(below_hold, row.after);
+                    if (!on_visible && !on_release) continue;
+                    if (row.removal != KILN_GATE_REMOVAL_KEEP) {
+                        if (on_visible) visible = row.before;
+                        if (on_release) below_hold = row.before;
+                    }
+                }
                 Record r;
                 r.world_kind = world_kind, r.field = ck.field, r.key = c.gkey, r.registry = b.reg(), r.field_name = b.nm();
                 r.lock_id = lock_id, r.mod = row.mod, r.label = row.label, r.generation = row.gen, r.hold = false;
-                r.removal = row.removal, r.base = row.before, r.last = row.after, r.since = row.step;
+                r.flags = row.flags, r.removal = row.removal, r.base = row.before, r.last = row.after, r.since = row.step;
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                 out.push_back(std::move(r));
             }
+            // Format 1 preserves array order. Replay binder-owned values oldest first, leaving the top write last.
+            if (saved_only) std::reverse(out.begin() + first_once, out.end());
+        }
+        if (saved_only) {
+            // Both queue stages belong to this snapshot. The turn moves entries to groups and then into
+            // the journal under tmx, so an entry cannot disappear or be counted twice across that handoff.
+            auto append_queued = [&](const std::vector<Impl::Entry>& entries) {
+                for (const auto& e : entries) {
+                    if (!e.rec || (e.rec->flags & KILN_GATE_SESSION)) continue;
+                    if (e.op == Impl::Op::Restore && e.rec->hold) {
+                        const auto cell = W.cells.find(impl_->cell_of(e.field, e.key));
+                        if (cell != W.cells.end() && Impl::hold_for_mod(cell->second, e.rec->mod)) continue;
+                    }
+                    out.push_back(*e.rec);
+                }
+            };
+            for (const auto& group : W.groups) append_queued(group.entries);
+            std::lock_guard q(W.qmu);
+            append_queued(W.incoming);
         }
     }
     for (const Record& r : out) fn(r);
@@ -5280,7 +5635,7 @@ KilnResult Gate::persist_key(uint32_t field, const KilnGateKey& key, std::string
     char buf[512];
     size_t len = 0;
     KilnResult rc = KILN_ERR_INTERNAL;
-    if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.persist_key(b.desc.user, &key, buf, sizeof buf, &len); })) return KILN_ERR_INTERNAL;
+    if (!impl_->guarded(*b.kind, [&] { rc = b.desc.persist_key(b.desc.user, &key, buf, sizeof buf, &len); })) return KILN_ERR_INTERNAL;
     if (rc != KILN_OK) return rc;
     out->assign(buf, std::min(len, sizeof buf - 1));
     return KILN_OK;
@@ -5290,7 +5645,7 @@ KilnResult Gate::match_key(uint32_t field, std::string_view persisted, KilnGateK
     if (!b.ok) return KILN_ERR_NOT_FOUND;
     if (!b.desc.match_key) return KILN_ERR_UNAVAILABLE;
     KilnResult rc = KILN_ERR_INTERNAL;
-    if (!impl_->guarded(b.kind_index, [&] { rc = b.desc.match_key(b.desc.user, KilnStr{persisted.data(), persisted.size()}, out); }))
+    if (!impl_->guarded(*b.kind, [&] { rc = b.desc.match_key(b.desc.user, KilnStr{persisted.data(), persisted.size()}, out); }))
         return KILN_ERR_INTERNAL;
     return rc;
 }

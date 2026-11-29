@@ -23,9 +23,21 @@ bool g_world_up = false;   // kiln.world published yet
 int g_world_asks = 0;      // kiln.world lookups the binder made
 std::map<uint32_t, uint32_t> g_entities = {{16, 7}, {17, 2}};  // entity -> generation
 
+constexpr uint32_t creature = 4711;
+uint32_t client_generation = 3;
+int64_t client_spawn_time = 123456;
+const uint32_t network_health[] = {27, 90};
+Core* peer = nullptr;
+
 KilnResult KILN_CALL fake_entity_open(KilnOwner, uint64_t, uint32_t world, uint64_t, KilnEntity e, KilnObjectRef* out) {
+    if (world == KILN_WORLD_CLIENT && peer->worlds[world] && e == creature) {
+        out->entity = e;
+        out->world_kind = world;
+        out->generation = client_generation;
+        return KILN_OK;
+    }
     auto it = g_entities.find(e);
-    if (world != KILN_WORLD_SERVER || it == g_entities.end()) return KILN_ERR_NOT_FOUND;
+    if (world != KILN_WORLD_SERVER || !peer->worlds[world] || it == g_entities.end()) return KILN_ERR_NOT_FOUND;
     out->entity = e;
     out->generation = it->second;
     out->world_kind = world;
@@ -36,6 +48,17 @@ KilnWorldApi make_world() {
     KilnWorldApi w{};
     w.header = {sizeof(KilnWorldApi), KILN_WORLD_VERSION};
     w.entity_open = &fake_entity_open;
+    w.ecs_snapshot = [](KilnOwner, const KilnObjectRef* ref, uint32_t hash, void* out,
+                        uint32_t cap, uint32_t* required) -> KilnResult {
+        if (ref->world_kind != KILN_WORLD_CLIENT || ref->entity != creature || ref->generation != client_generation)
+            return KILN_ECS_ERR_STALE;
+        if (hash != 0x216eb5f9 && hash != 0x583963a3) return KILN_ERR_NOT_FOUND;
+        *required = 8;
+        if (cap < *required) return KILN_ERR_BUFFER_TOO_SMALL;
+        if (hash == 0x216eb5f9) std::memcpy(out, network_health, 8);
+        else std::memcpy(out, &client_spawn_time, 8);
+        return KILN_OK;
+    };
     return w;
 }
 KilnWorldApi g_world = make_world();
@@ -83,6 +106,7 @@ KilnApi make_api() {
     a.size = sizeof(KilnApi);
     a.service = &fake_service;
     a.log = &fake_log;
+    a.world = [](uint32_t wk) -> uintptr_t { return peer->worlds[wk] ? 1 : 0; };
     return a;
 }
 
@@ -97,6 +121,7 @@ KilnResult side_health(uint32_t e, KilnHealth* out) {
 
 int main() {
     Core core;
+    peer = &core;
     core.any_thread = true;
     Gate gate(core.env());
     core.gate = &gate;
@@ -137,5 +162,41 @@ int main() {
     const int after = g_world_asks;
     for (int i = 0; i < 10; ++i) gate.resolve(ks("creatureState[e:17].health"), &fd, &k);
     check(g_world_asks == after, "kiln.world is looked up once it is there, not per key");
+    core.any_thread = false;
+    core.side = KILN_SIDE_CLIENT;
+    core.worlds[KILN_WORLD_SERVER] = false;
+    core.worlds[KILN_WORLD_CLIENT] = true;
+    core.world_thread[KILN_WORLD_CLIENT] = std::this_thread::get_id();
+    const uint32_t health = gate.field_by_name("creatureState", "health");
+    KilnGateKey stamped{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature,
+                        kiln::entitystamp::spawn(true, client_spawn_time, 0)};
+    KilnResult read_rc = gate.read(svc, health, &stamped, &v);
+    check(read_rc == KILN_OK && v.i == 27, "joined client reads NetworkHealth for its stamped creature (rc " + std::to_string(read_rc) + ")");
+    char json[32]{};
+    size_t len = 0;
+    check(gate.read_json(svc, ks("creatureState[e:4711].healthMax"), json, sizeof json, &len) == KILN_OK &&
+              std::string(json) == "90", "joined client resolves a bare creature id and reads replicated maximum health");
+
+    ++client_generation;
+    ++client_spawn_time;
+    read_rc = gate.read(svc, health, &stamped, &v);
+    check(read_rc == KILN_ERR_NOT_FOUND, "joined client rejects the old spawn stamp after id reuse (rc " + std::to_string(read_rc) + ")");
+    KilnGateKey generation{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, creature, client_generation - 1};
+    check(gate.read(svc, health, &generation, &v) == KILN_ERR_NOT_FOUND, "joined client rejects the old world generation");
+    generation.b = client_generation;
+    check(gate.read(svc, health, &generation, &v) == KILN_OK && v.i == 27, "joined client accepts the replacement's generation");
+
+    auto write = wr(health, generation, vi(12));
+    uint64_t ticket = 0;
+    const KilnResult write_rc = gate.write(svc, &write, &ticket);
+    const auto reply = res(gate, ticket);
+    check(write_rc == KILN_OK && reply.outcome == KILN_GATE_REFUSED && has(reply.reason, "gate:server_owned"),
+          "joined client health writes still require the server");
+
+    core.worlds[KILN_WORLD_SERVER] = true;
+    core.world_thread[KILN_WORLD_SERVER] = std::this_thread::get_id();
+    g_entities[creature] = client_generation;
+    check(gate.read(svc, health, &generation, &v) == KILN_OK && v.i == 50,
+          "hosting client reads authoritative health 50 on the server tick while NetworkHealth is 27");
     return finish("gate_binder_test");
 }

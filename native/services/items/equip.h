@@ -26,10 +26,10 @@ void equip_pre(uintptr_t world, uint64_t step);
 void equip_world_closed();
 
 KilnResult equip_submit(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void* user,
-                        uint64_t* out_ticket);
+                        uint64_t* out_ticket, bool* caller_pending = nullptr);
 KilnResult equip_status(KilnItemsEquipStatus* out);
 KilnResult give_equip_submit(KilnOwner owner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void* user,
-                            uint64_t* out_ticket);
+                            uint64_t* out_ticket, bool* caller_pending = nullptr);
 bool equip_cancel(uint64_t ticket);    // drops the callback; false: not an equip ticket
 void equip_cancel_owner(KilnOwner owner);
 

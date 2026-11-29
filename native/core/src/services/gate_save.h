@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <map>
 #include <unordered_map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -154,6 +155,7 @@ struct LiveRecord {     // one saveable record of the core
     uint32_t removal = kRemovalRevert;
     Value base, last;
     GameChanges game;
+    std::shared_ptr<const Record> saved_input{};  // an already serialized identity waiting for its turn
 };
 
 enum class Applied {

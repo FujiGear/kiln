@@ -305,7 +305,7 @@
     "buildCost": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 100,
+     "max": 1.7976931348623157e+308,
      "min": 0,
      "ops": "number",
      "readOnly": false,
@@ -328,7 +328,7 @@
     "buildRefund": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 100,
+     "max": 1.7976931348623157e+308,
      "min": 0,
      "ops": "number",
      "readOnly": false,
@@ -337,7 +337,7 @@
     "digDamage": {
      "applies": "now",
      "joinedClient": "serverOnly",
-     "max": 1000,
+     "max": 1.7976931348623157e+308,
      "min": 0,
      "ops": "number",
      "readOnly": false,
@@ -367,7 +367,7 @@
     "glideSink": {
      "applies": "now",
      "joinedClient": "now",
-     "max": 100,
+     "max": 1.7976931348623157e+308,
      "min": 0,
      "ops": "number",
      "readOnly": false,

@@ -94,7 +94,15 @@ KilnResult KILN_CALL t_take_requests(char* buf, size_t cap, size_t* len) {
     if (!len) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<Request> list = g_outbox.take();
     json a = json::array();
-    for (const Request& r : list) a.push_back(encode_request(r));
+    std::erase_if(list, [&](const Request& r) {
+        try {
+            a.push_back(encode_request(r));
+            return false;
+        } catch (const json::type_error&) {
+            core().complete(r.ticket, KILN_GATE_REFUSED, "gate:request: the request contains text that is not UTF-8");
+            return true;
+        }
+    });
     const std::string text = a.dump();
     const KilnResult rc = copy_out(text, buf, cap, len);
     if (rc != KILN_OK)
@@ -143,7 +151,7 @@ KilnResult KILN_CALL t_accept(KilnOwner accepting, KilnStr request, KilnStr sour
         copy_why(w, why, cap);
         return KILN_ERR_INVALID_ARGUMENT;
     }
-    std::string src(sv(source).substr(0, kMaxSourceBytes));
+    std::string src(utf8_prefix(sv(source), kMaxSourceBytes));
     const KilnResult rc = core().apply(accepting, r, src, ticket, w);
     copy_why(rc == KILN_OK ? std::string() : w, why, cap);
     return rc;

@@ -90,7 +90,9 @@ public sealed class DeclaredRegistryValues
         object? o = typeof(T) switch
         {
             var t when t == typeof(int) => checked((int)Math.Round(double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture))),
-            var t when t == typeof(long) => checked((long)Math.Round(double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture))),
+            var t when t == typeof(long) => v is JsonValue number && number.TryGetValue<long>(out var whole)
+                ? whole
+                : checked((long)Math.Round(double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture))),
             var t when t == typeof(double) => double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture),
             var t when t == typeof(float) => (float)double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture),
             var t when t == typeof(bool) => v.GetValue<bool>(),

@@ -266,6 +266,17 @@ void server_side() {
     KilnGateKey key{};
     check(s.g->resolve(ks("localScreen[world].play"), &f, &key) == KILN_OK && has(f.reason, "gate:client_owned"),
           "server: resolve says why: gate:client_owned");
+    KilnGateWrite w{};
+    w.size = sizeof w;
+    w.kind = KILN_GATE_ONCE;
+    w.ref = ks("localScreen[world].playing");
+    w.value = vi(5);
+    uint64_t t = 0;
+    KilnGateResult ro{};
+    ro.size = sizeof ro;
+    check(s.g->write(s.mod, &w, &t) == KILN_OK && s.g->result(t, &ro) == KILN_OK && ro.outcome == KILN_GATE_REFUSED &&
+              has(ro.reason, "gate:client_owned"),
+          std::string("server: a write to a client-only view is refused gate:client_owned (") + ro.reason + ")");
 }
 
 // a dedicated server has no service for six client-owned kinds (kiln-screen, kiln-audio and kiln-ui.dll are skipped there,

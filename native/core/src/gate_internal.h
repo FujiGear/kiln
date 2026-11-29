@@ -59,7 +59,7 @@ enum {
     KILN_GATE_BIND_REVERT = 3, /* a removal: put back value (compare-before-write was done by the Gate just before). A
                                   scalar field's removal names the removed mod in `source` (its Gate mod id: "<manifest
                                   id>", "emf:<package>", "set:<folder>"; G5b), for what the binder keeps per mod (kiln.settings'
-                                  widened bounds); a rollback of a transaction names none.
+                                  widened bounds). A transaction rollback carries BIND_F_TXN.
                                   A KILN_GATE_F_LIST field (D11): put back what owner's list ops changed (value and
                                   json empty; the binder keeps each owner's list ops as its own layers); REFUSED with a
                                   gate: reason when it cannot (reported "kept: <reason>") */
@@ -76,6 +76,8 @@ enum {
 
 /* KilnGateBindWrite.flags: KilnGateWrite.flags as the write asked, and the Gate's own bits */
 enum {
+    KILN_GATE_BIND_F_TXN = 1u << 17, /* transactional ONCE: out->before may return a private rollback value. On
+                                        REVERT, restore that value without removing any owner or hold. */
     KILN_GATE_BIND_F_SAVED = 1u << 16 /* the value is a saved record's (the gate/ bundles, G1b), written at a world's load:
                                          BIND_ONCE of a KILN_GATE_F_RESTORE field puts back a loaded mod's value; BIND_REVERT
                                          of a KILN_GATE_F_LIST field puts back an uninstalled mod's list (the value before
@@ -94,6 +96,12 @@ enum {
     KILN_GATE_KIND_READ_ANY_THREAD = 1u << 1, /* read() may run on any thread */
     KILN_GATE_KIND_NO_SAVE = 1u << 2          /* nothing of this kind is saved with the world */
 };
+
+/* KilnGateFieldDesc.flags, in addition to public KILN_GATE_F_* flags. Opt in only for a scalar whose write and
+ * rollback finish synchronously in this turn. A refusal must leave the field untouched. */
+#define KILN_GATE_FIELD_TRANSACTIONAL (1u << 30)
+/* This scalar has a client-world read through the kind's read_replica callback. */
+#define KILN_GATE_FIELD_READ_REPLICA (1u << 29)
 
 /* KilnGateFieldDesc.save */
 enum { KILN_GATE_SAVE_WORLD = 0, KILN_GATE_SAVE_SESSION = 1 };
@@ -156,7 +164,7 @@ typedef struct KilnGateBindWrite {
 } KilnGateBindWrite;
 
 typedef struct KilnGateKindDesc {
-    uint32_t size;          /* sizeof(KilnGateKindDesc) (144) */
+    uint32_t size;          /* sizeof(KilnGateKindDesc) (152) */
     uint32_t space;         /* KILN_GATE_SPACE_* */
     KilnStr registry;       /* "creatureState", "items", "frame", "raw", "<mod>:lootTables" */
     const KilnGateFieldDesc* fields; /* copied by register_kind */
@@ -191,6 +199,9 @@ typedef struct KilnGateKindDesc {
     /* LAYERED kinds: the binder's own journal of a field (store slot, layers, writers); optional */
     KilnResult(KILN_CALL* journal_json)(void* user, const KilnGateKey* key, uint32_t field, char* buf, size_t cap,
                                         size_t* out_len);
+    /* Optional for server-owned fields with KILN_GATE_FIELD_READ_REPLICA. Runs on a joined client's world thread.
+     * Validates the key against the same client entity it reads. Writes and server reads use the owning world. */
+    KilnResult(KILN_CALL* read_replica)(void* user, const KilnGateKey* key, uint32_t field, KilnContentValue* out);
 } KilnGateKindDesc;
 
 typedef struct KilnGateOwnerInfo {
@@ -325,7 +336,7 @@ static_assert(sizeof(KilnGateBindWrite) == 176 && offsetof(KilnGateBindWrite, bi
                   offsetof(KilnGateBindWrite, step) == 128 && offsetof(KilnGateBindWrite, json) == 136 &&
                   offsetof(KilnGateBindWrite, source) == 152 && offsetof(KilnGateBindWrite, event_context) == 168,
               "KilnGateBindWrite v1 (Kiln-internal)");
-static_assert(sizeof(KilnGateKindDesc) == 144 && offsetof(KilnGateKindDesc, space) == 4 &&
+static_assert(sizeof(KilnGateKindDesc) == 152 && offsetof(KilnGateKindDesc, space) == 4 &&
                   offsetof(KilnGateKindDesc, registry) == 8 && offsetof(KilnGateKindDesc, fields) == 24 &&
                   offsetof(KilnGateKindDesc, field_count) == 32 && offsetof(KilnGateKindDesc, key_kind) == 36 &&
                   offsetof(KilnGateKindDesc, world_kind) == 40 && offsetof(KilnGateKindDesc, side) == 44 &&
@@ -335,7 +346,7 @@ static_assert(sizeof(KilnGateKindDesc) == 144 && offsetof(KilnGateKindDesc, spac
                   offsetof(KilnGateKindDesc, read) == 88 && offsetof(KilnGateKindDesc, read_json) == 96 &&
                   offsetof(KilnGateKindDesc, write) == 104 && offsetof(KilnGateKindDesc, action) == 112 &&
                   offsetof(KilnGateKindDesc, persist_key) == 120 && offsetof(KilnGateKindDesc, match_key) == 128 &&
-                  offsetof(KilnGateKindDesc, journal_json) == 136,
+                  offsetof(KilnGateKindDesc, journal_json) == 136 && offsetof(KilnGateKindDesc, read_replica) == 144,
               "KilnGateKindDesc v1 (Kiln-internal)");
 static_assert(sizeof(KilnGateOwnerInfo) == 312 && offsetof(KilnGateOwnerInfo, generation) == 4 &&
                   offsetof(KilnGateOwnerInfo, kind) == 8 && offsetof(KilnGateOwnerInfo, side) == 12 &&

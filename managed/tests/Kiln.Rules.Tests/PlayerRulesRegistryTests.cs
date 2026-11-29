@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // kiln:playerRules (PlayerRulesRegistry.cs; lane G13): the named rule sets are the registry's entries (kiln:creative for Kiln's,
 // server:<file>), and Rules.Preset gives a preset with the registry's values; values the rules refuse keep the preset's.
+extern alias rulesapi;
 using System.Text.Json.Nodes;
 using Kiln.Registry;
+using RulesApi = rulesapi::Kiln.Rules;
 using Xunit;
 #pragma warning disable KILNX031
 
@@ -15,8 +17,18 @@ public sealed class PlayerRulesRegistryTests : IDisposable
     {
         public string Given = "";
         public JsonObject Entries = [];
+        public bool EchoEntries;
+        public bool RefuseEntries;
+        public int Publications;
         public (int Rc, string Text) Declare(ulong owner, string schema) => (0, "{}");
-        (int Rc, string Text) DeclaredNative.IBackend.Entries(ulong owner, string registry, string entries) { Given = entries; return (0, "{\"ok\":true}"); }
+        (int Rc, string Text) DeclaredNative.IBackend.Entries(ulong owner, string registry, string entries)
+        {
+            Publications++;
+            Given = entries;
+            if (RefuseEntries) return (1, """{"error":"binder entries refused"}""");
+            if (EchoEntries) Entries = JsonNode.Parse(entries)!.AsObject();
+            return (0, """{"ok":true}""");
+        }
         public (int Rc, string Text) Resolved(string registry) =>
             (0, new JsonObject { ["registry"] = registry, ["generation"] = 2, ["staged"] = true, ["entries"] = Entries.DeepClone() }.ToJsonString());
         public (int Rc, ulong Handle, string Text) Change(ulong owner, string ir) => (3, 0, "{}");
@@ -62,5 +74,27 @@ public sealed class PlayerRulesRegistryTests : IDisposable
         Assert.Equal(0.0, r.BuildCost);
         Assert.True(r.FlyAnywhere);
         Assert.Equal(PlayerRules.Creative.MinHealth, RulesPresets.Get("creative")!.MinHealth);
+    }
+
+    [Fact]
+    public void APresetReadsTheFreshFileAndRetriesARefusedPublication()
+    {
+        const string name = "builders-reload";
+        var file = Path.Combine(_dir, name + ".json");
+        _fake.EchoEntries = true;
+        File.WriteAllText(file, """{"buildCost":1}""");
+        Assert.Equal(1.0, RulesApi.Preset(name)!.BuildCost);
+
+        File.WriteAllText(file, """{"buildCost":101}""");
+        _fake.RefuseEntries = true;
+        Assert.Equal(101.0, RulesApi.Preset(name)!.BuildCost);
+        Assert.Equal(101.0, RulesApi.Preset(name)!.BuildCost);
+        Assert.Equal(3, _fake.Publications);
+
+        _fake.RefuseEntries = false;
+        Assert.Equal(101.0, RulesApi.Preset(name)!.BuildCost);
+        Assert.Equal(101.0, RulesApi.Preset(name)!.BuildCost);
+        Assert.Equal(4, _fake.Publications);
+        Assert.Equal(101.0, _fake.Entries["server:builders-reload"]!["buildCost"]!.GetValue<double>());
     }
 }

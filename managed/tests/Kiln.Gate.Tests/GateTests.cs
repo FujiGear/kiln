@@ -93,7 +93,8 @@ internal sealed unsafe class FakeGate : IGateBackend
     public int Result(ulong ticket, out GateResult? result) => Results.TryGetValue(ticket, out result) ? 0 : 4;
     public int TxnBeginRc;
     public int TxnBegin(ulong owner, out ulong txn) { txn = TxnBeginRc == 0 ? 9001ul : 0; return TxnBeginRc; }
-    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { ticket = txn + 1; return 0; }
+    public int TxnCommitRc;
+    public int TxnCommit(ulong owner, ulong txn, out ulong ticket) { ticket = TxnCommitRc == 0 ? txn + 1 : 0; return TxnCommitRc; }
     public int TxnAbort(ulong owner, ulong txn) { Aborted = txn; return 0; }
     public ulong Aborted;
     public int ReportJson(out string json) { json = "{\"gate\": 1}"; return 0; }
@@ -370,6 +371,22 @@ public sealed class GateTests : IDisposable
     }
 
     [Fact]
+    public void QueueFullCommitCanRetryOrAbort()
+    {
+        using var txn = Gate.Begin();
+        _fake.TxnCommitRc = 5;
+        Assert.False(txn.Commit().Ok);
+        _fake.TxnCommitRc = 0;
+        Assert.True(txn.Commit().Ok);
+        using (var second = Gate.Begin())
+        {
+            _fake.TxnCommitRc = 5;
+            Assert.False(second.Commit().Ok);
+        }
+        Assert.Equal(9001ul, _fake.Aborted);
+    }
+
+    [Fact]
     public void ActionsTransactionsReportsAndRaw()
     {
         var a = Gate.Act(new GateAction("inventoryState[h:c:01.2].give", "{\"item\": \"game:wood\", \"count\": 4}"));
@@ -414,6 +431,16 @@ public sealed class GateTests : IDisposable
         // review of G10: a lease asked off the world's thread says so (kiln.gate answers KILN_ERR_WRONG_THREAD, 4)
         var off = Assert.Throws<KilnUnavailableException>(() => { using var f = Gate.Frame(WorldKind.Prediction); });
         Assert.Contains("gate:wrong_thread", off.Message);
+    }
+
+    [Fact]
+    public void UnresolvedTransactionMemberReachesTransactionAdmission()
+    {
+        using var txn = Gate.Begin();
+        txn.Write(Health, GateKey.World, 3);
+        txn.Write(new GateField<int>("nope", "missing"), GateKey.World, 9);
+        Assert.Equal("nope[world].missing", _fake.Writes[^1].Ref);
+        Assert.Equal(9001ul, _fake.Writes[^1].Txn);
     }
 
     // review of G2 (G1a's review: "treat buffer too small from begin or a write into a transaction as the transaction bound"):

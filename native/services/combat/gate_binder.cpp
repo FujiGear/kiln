@@ -5,11 +5,12 @@
 // to kiln.internal.gate.actions, the Ops over kiln.combat's own health/attribute/god-mode code (handed in by combat.cpp,
 // whose internals they are), kiln.creatures' Gate layer (gate_set / gate_below) and kiln.npcai's entity rows; the old
 // APIs' journal (the *_by members' notes, the old hits and heals counted as noted actions) and Combat.SetInvulnerable's
-// Gate hold per holder. Threads: boot on the loader thread, everything else on the server tick thread (Pre and the
-// mods' calls), the binder's callbacks at the Gate turn (Pre, the same thread).
+// Gate hold per holder. Boot runs on the loader thread. Server callbacks run on the server tick thread, replica reads on the
+// joined client's world thread, and text keys may resolve on any thread.
 #include "gate_binder.h"
 
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -30,7 +31,7 @@ std::unique_ptr<cstate::Binder> g_binder;
 cstate::Journal g_journal;
 const KilnGateApi* g_gate = nullptr;
 const KilnGateInternalApi* g_internal = nullptr;
-const KilnWorldApi* g_world = nullptr;
+std::atomic<const KilnWorldApi*> g_world{nullptr};
 const KilnCreaturesApi* g_creatures = nullptr;
 const KilnNpcAiApi* g_npcai = nullptr;
 uint32_t g_npcai_owner = 0;
@@ -63,23 +64,67 @@ const KilnNpcAiApi* npcai() {
     return g_npcai;
 }
 
-void world_table() {
-    const auto* w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, 4);
-    g_world = w && w->header.size >= offsetof(KilnWorldApi, entity_open) + sizeof(void*) && w->entity_open ? w : nullptr;
+const KilnWorldApi* world_table() {
+    const auto* w = g_world.load(std::memory_order_acquire);
+    if (w) return w;
+    w = svc<KilnWorldApi>(KILN_WORLD_SERVICE, KILN_WORLD_VERSION);
+    if (!w || w->header.size < offsetof(KilnWorldApi, entity_open) + sizeof(void*) || !w->entity_open) return nullptr;
+    g_world.store(w, std::memory_order_release);
+    return w;
+}
+
+KilnResult open_entity(const KilnWorldApi* w, uint32_t world, uint32_t e, KilnObjectRef* ref) {
+    ref->size = sizeof *ref;
+    return w ? w->entity_open(g_owner, 1, world, 0, e, ref) : KILN_ERR_UNAVAILABLE;
+}
+
+template <typename T>
+KilnResult component_snapshot(const KilnWorldApi* w, const KilnObjectRef& ref, uint32_t component, T* out) {
+    uint32_t bytes = 0;
+    const KilnResult rc = w->ecs_snapshot(g_owner, &ref, component, out, sizeof *out, &bytes);
+    if (rc == KILN_ECS_ERR_STALE) return KILN_ERR_NOT_FOUND;
+    if (rc == KILN_ERR_BUFFER_TOO_SMALL || (rc == KILN_OK && bytes != sizeof *out)) return KILN_ERR_UNAVAILABLE;
+    return rc;
+}
+
+// Validate identity and read NetworkHealth through the same world/session/generation-bound ref. A server tracker
+// serial cannot be proved by a client's SpawnTime. Never substitute the replacement entity's health on a mismatch.
+KilnResult replicated_health(void*, const KilnGateKey& key, cstate::NetworkHealth* out) {
+    if (key.kind != KILN_GATE_KEY_ENTITY || !key.a || key.a > UINT32_MAX) return KILN_ERR_NOT_FOUND;
+    const auto* w = world_table();
+    if (!w || w->header.size < offsetof(KilnWorldApi, ecs_snapshot) + sizeof(void*) || !w->ecs_snapshot)
+        return KILN_ERR_UNAVAILABLE;
+    KilnObjectRef ref{};
+    if (const KilnResult rc = open_entity(w, KILN_WORLD_CLIENT, static_cast<uint32_t>(key.a), &ref); rc != KILN_OK)
+        return rc == KILN_ECS_ERR_STALE ? KILN_ERR_NOT_FOUND : rc;
+    constexpr uint32_t kSpawnTime = 0x583963a3u, kNetworkHealth = 0x216eb5f9u;  // FNV-1a of the keen::ecs:: names
+    if (key.b > UINT32_MAX) {
+        if (key.a <= kiln::entitystamp::kMaxPlayerId || kiln::entitystamp::place_of(key.b) != kiln::entitystamp::kSpawn)
+            return KILN_ERR_NOT_FOUND;
+        int64_t spawn_time = 0;
+        if (const KilnResult rc = component_snapshot(w, ref, kSpawnTime, &spawn_time); rc != KILN_OK) return rc;
+        if (key.b != kiln::entitystamp::spawn(true, spawn_time, 0)) return KILN_ERR_NOT_FOUND;
+    } else if (key.b && key.b != ref.generation) {
+        return KILN_ERR_NOT_FOUND;
+    }
+    return component_snapshot(w, ref, kNetworkHealth, out);
 }
 
 cstate::Ops make_ops() {
     cstate::Ops o;
     o.user = nullptr;
     o.generation = [](void*, uint32_t e, uint32_t* gen) {
-        if (!g_world) world_table();  // kiln.world may load after kiln.combat: asked again until it is there
-        if (!g_world) return false;
         KilnObjectRef ref{};
-        ref.size = sizeof ref;
-        if (g_world->entity_open(g_owner, 1, KILN_WORLD_SERVER, 0, e, &ref) != KILN_OK) return false;
+        if (open_entity(world_table(), KILN_WORLD_SERVER, e, &ref) != KILN_OK) return false;
         *gen = ref.generation;
         return true;
     };
+    o.joined_entity = [](void*, uint32_t e) {
+        if (g_api->size < offsetof(KilnApi, world) + sizeof(void*) || !g_api->world || g_api->world(KILN_WORLD_SERVER)) return false;
+        KilnObjectRef ref{};
+        return open_entity(world_table(), KILN_WORLD_CLIENT, e, &ref) == KILN_OK;
+    };
+    o.replicated_health = &replicated_health;
     o.stamp = [](void*, uint32_t e, uint32_t place, uint64_t* out) { return g_stamps.now(e, place, out); };
     o.health = [](void*, uint32_t e, KilnHealth* out) { return g_side.health(e, out); };
     o.set_health = [](void*, uint32_t e, int32_t v) { return g_side.set_health(e, v); };

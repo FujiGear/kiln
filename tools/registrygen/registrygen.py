@@ -515,7 +515,7 @@ FIELD_KEYS = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "unit",
               "maxItems", "formula", "side", "since", "typeName", "optional", "fixedLength", "lengthField", "lengthOffset", "joinedClient",
               "nullValue", "csName", "keys", "tier",
               # instance registries (the Gate, DESIGN 2.1)
-              "holds", "cadence", "holdLimit", "save", "replicates", "state", "reason"}
+              "holds", "cadence", "holdLimit", "save", "replicates", "state", "reason", "transactional"}
 
 # ---------------------------------------------------------------- instance registries (the Gate, DESIGN 2.1-2.3)
 
@@ -759,6 +759,9 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
         if "joinedClient" in spec and spec["joinedClient"] not in JOINED_CLIENT:
             errors.append(f"{q}: joinedClient is one of {', '.join(JOINED_CLIENT)}")
         ro = bool(spec.get("readOnly", read_only))
+        if "transactional" in spec and (spec["transactional"] is not True or not reg.instance or ro or list_path or
+                                        t not in ("int", "float", "time", "bool", "enum")):
+            errors.append(f"{q}: transactional is true on a synchronously reversible writable instance scalar, or absent")
         if spec.get("optional") is not None and (t != "ref" or not isinstance(spec.get("optional"), bool)):
             errors.append(f"{q}: optional (true or false) is for ref fields only")
         for k in ("fixedLength", "lengthField", "lengthOffset"):
@@ -2171,6 +2174,8 @@ def gate_flags(reg, r):
         f.append("KILN_GATE_F_SAVED")
     if r.spec.get("replicates") == "game":
         f.append("KILN_GATE_F_GAME_REPLICATES")
+    if r.spec.get("transactional"):
+        f.append("KILN_GATE_FIELD_TRANSACTIONAL")
     if r.spec.get("holdLimit") == "step":
         f.append("KILN_GATE_F_HOLD_STEP_LIMIT")
     if r.kind in ("list", "flags"):

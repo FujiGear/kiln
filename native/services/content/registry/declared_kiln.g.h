@@ -507,7 +507,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
     "buildCost": {
       "type": "float",
       "min": 0,
-      "max": 100,
+      "max": 1.7976931348623157e+308,
       "ops": "number",
       "doc": "x what placing takes from the inventory (0: free).",
       "joinedClient": "serverOnly"
@@ -515,7 +515,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
     "buildRefund": {
       "type": "float",
       "min": 0,
-      "max": 100,
+      "max": 1.7976931348623157e+308,
       "ops": "number",
       "doc": "x what dismantling gives back.",
       "joinedClient": "serverOnly"
@@ -529,7 +529,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
     "digDamage": {
       "type": "float",
       "min": 0,
-      "max": 1000,
+      "max": 1.7976931348623157e+308,
       "ops": "number",
       "doc": "x the damage tools deal to terrain and blocks.",
       "joinedClient": "serverOnly"
@@ -593,7 +593,7 @@ inline constexpr std::pair<const char*, const char*> kKilnDeclared[] = {
     "glideSink": {
       "type": "float",
       "min": 0,
-      "max": 100,
+      "max": 1.7976931348623157e+308,
       "ops": "number",
       "doc": "x how fast the glider sinks.",
       "joinedClient": "now"

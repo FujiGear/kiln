@@ -11,7 +11,7 @@
 // Gate lock except the leaves below) < World::jmu (cells, holds and journal as readers see them; held only for short
 // copies and updates, never across a binder call) ; the global leaves omu (owners), kmu (kinds, shared), rmu (results),
 // hmu (hold handles), smu (subscriptions), xmu (transactions), emu (event counters), vmu (pending revokes). No Gate lock
-// is held across a binder or subscriber call except tmx, which only the turn takes.
+// is held across a notice subscriber call. A turn may hold tmx across a binder call.
 #pragma once
 #include <atomic>
 #include <cstdint>

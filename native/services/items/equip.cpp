@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "callbacks.h"
 #include "engine.h"
 #include "storage_guard.h"
 #include "gems_logic.h"
@@ -75,6 +76,7 @@ struct Callback {
     KilnItemsEquipDoneFn fn;
     void* user;
     KilnOwner owner;
+    bool* caller_pending = nullptr;
 };
 
 // ---- v6: equipment sets (chapter 10). Queued in the same program as single equips, under the same lock, FIFO by ticket
@@ -1157,7 +1159,7 @@ void equip_world_closed() {
 }
 
 static KilnResult submit(KilnOwner owner, const KilnItemsEquipRequest* r, const KilnItemsGiveEquipRequest* give,
-                         KilnItemsEquipDoneFn done, void* user, uint64_t* out_ticket) {
+                         KilnItemsEquipDoneFn done, void* user, uint64_t* out_ticket, bool* caller_pending) {
     if (out_ticket) *out_ticket = 0;
     if (!r || r->size < sizeof(KilnItemsEquipRequest) || (!give && !equip_request_valid(*r))) return KILN_ERR_INVALID_ARGUMENT;
     const int state = g_state.load();
@@ -1180,17 +1182,17 @@ static KilnResult submit(KilnOwner owner, const KilnItemsEquipRequest* r, const 
         std::lock_guard lock(g_mu);
         if (g_pending.size() >= kMaxPending) return KILN_ERR_BUFFER_TOO_SMALL;  // a refusal for now, not a missing capability
         g_pending.push_back(q);
-        if (done) g_callbacks.emplace(q.ticket, Callback{done, user, owner});
+        if (done) g_callbacks.emplace(q.ticket, Callback{done, user, owner, caller_pending});
         g_pending_n.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
     }
     if (out_ticket) *out_ticket = q.ticket;
     return KILN_OK;
 }
 
-KilnResult equip_submit(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void* user, uint64_t* ticket) {
-    return submit(owner,r,nullptr,done,user,ticket);
+KilnResult equip_submit(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void* user, uint64_t* ticket, bool* caller_pending) {
+    return submit(owner,r,nullptr,done,user,ticket,caller_pending);
 }
-KilnResult give_equip_submit(KilnOwner owner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void* user, uint64_t* ticket) {
+KilnResult give_equip_submit(KilnOwner owner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void* user, uint64_t* ticket, bool* caller_pending) {
     if(ticket) *ticket=0;
     KilnItemsEquipStatus status{}; status.size=sizeof status;
     const bool available=E.give_equip_ok && pide_available() && equip_status(&status)==KILN_OK && status.available;
@@ -1201,7 +1203,7 @@ KilnResult give_equip_submit(KilnOwner owner, const KilnItemsGiveEquipRequest* r
     if(!available) return KILN_ERR_UNAVAILABLE;
     KilnItemsEquipRequest equip{};
     equip.size=sizeof equip; equip.player=r->player; equip.flags=r->flags; equip.equipment_slot=r->equipment_slot;
-    return submit(owner,&equip,r,done,user,ticket);
+    return submit(owner,&equip,r,done,user,ticket,caller_pending);
 }
 
 KilnResult equip_status(KilnItemsEquipStatus* out) {
@@ -1229,7 +1231,7 @@ KilnResult equip_status(KilnItemsEquipStatus* out) {
 
 bool equip_cancel(uint64_t ticket) {
     std::lock_guard lock(g_mu);
-    if (g_callbacks.erase(ticket) != 0) return true;
+    if (callbacks::cancel(g_callbacks, ticket)) return true;
     // v6: a set's callback (the set itself goes on, as for v1's cancel)
     for (SetRequest& r : g_sets)
         if (r.ticket == ticket) return r.done = nullptr, true;
@@ -1240,8 +1242,7 @@ bool equip_cancel(uint64_t ticket) {
 
 void equip_cancel_owner(KilnOwner owner) {
     std::lock_guard lock(g_mu);
-    for (auto it = g_callbacks.begin(); it != g_callbacks.end();)
-        it = it->second.owner == owner ? g_callbacks.erase(it) : std::next(it);
+    callbacks::cancel_owner(g_callbacks, owner);
     // v6: a revocable native owner's queued sets and callbacks go (owner 0, Kiln's bridge, is never revoked here)
     if (owner == 0) return;
     g_sets.erase(std::remove_if(g_sets.begin(), g_sets.end(), [owner](const SetRequest& r) { return r.submitter == owner; }), g_sets.end());

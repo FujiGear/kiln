@@ -699,6 +699,19 @@ std::vector<std::pair<std::string, std::string>> Engine::stage(uint32_t revision
         out[registry].records.reserve(live.size() + pending_.size());
         since_live_.reserve(since_live_.size() + live.size());
         for (const LiveRecord& lr : live) {
+            if (lr.saved_input) {
+                // A newly matched key can disappear again before the turn. Keep its original identity,
+                // revision and unknown format-1 members until the core has taken the operation.
+                Record r = *lr.saved_input;
+                r.missed = 0;
+                r.parked.clear();
+                if (!pending_.empty()) live_ids.emplace(since_key(registry, r.field, r.key, r.owner, r.kind), true);
+                Bundle& b = out[registry];
+                b.registry = registry;
+                b.schema = schema;
+                b.records.push_back(std::move(r));
+                continue;
+            }
             std::string text;
             if (!host_.persist(registry, lr.key, text) && !core_.persist_key(registry, lr.field, lr.key, text)) {
                 ++session_only_;  // no saved identity (a creature the game does not save): this session only

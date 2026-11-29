@@ -11,12 +11,15 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "../gate_internal.h"
+
+namespace kiln::gate_save { struct Record; }
 
 namespace kiln::gate {
 
@@ -60,6 +63,8 @@ struct Record {
     uint64_t since = 0;                 // the step of the first touch
     uint64_t game_count = 0, game_step = 0;  // the game's coalesced changes since
     KilnContentValue game_last{};
+    // The original bundle row while its restoration or absent-owner removal is waiting for the turn.
+    std::shared_ptr<const gate_save::Record> saved_input{};
 };
 // Every record of a world. saved_only: without SESSION rows and without fields saved per session.
 void for_each_record(uint32_t world_kind, bool saved_only, const std::function<void(const Record&)>& fn);

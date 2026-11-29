@@ -7,6 +7,8 @@
 // Run by test-gate-core.sh (ASan/UBSan).
 #include "gate_test_support.h"
 
+#include <future>
+
 using namespace gt;
 using kiln::gate::Gate;
 
@@ -159,6 +161,61 @@ void test_refusals() {
     check(f.g->write(m, &bh, &t) == KILN_OK && has(res(*f.g, t).reason, "gate:unmapped"), "an unknown handle: gate:unmapped");
 }
 
+void test_binder_owner_revoked() {
+    Fixture f;
+    struct BlockingBinder : Creatures {
+        std::promise<void> entered, revoking, revoked;
+        bool revoke_waited = false;
+        unsigned reads = 0, formats = 0;
+    } old;
+    old.registry = "ownedKind";
+    old.build();
+    old.kind.key_alive = nullptr;
+    old.kind.format_key = [](void* u, const KilnGateKey*, char*, size_t, size_t*) -> KilnResult {
+        ++static_cast<BlockingBinder*>(static_cast<Creatures*>(u))->formats;
+        return KILN_ERR_NOT_FOUND;
+    };
+    old.kind.read = [](void* u, const KilnGateKey*, uint32_t, KilnContentValue* out) -> KilnResult {
+        auto& b = *static_cast<BlockingBinder*>(static_cast<Creatures*>(u));
+        if (++b.reads == 1) {
+            b.entered.set_value();
+            if (b.revoking.get_future().wait_for(std::chrono::seconds(2)) == std::future_status::ready)
+                b.revoke_waited = b.revoked.get_future().wait_for(std::chrono::milliseconds(200)) == std::future_status::timeout;
+        }
+        *out = vi(17);
+        return KILN_OK;
+    };
+    const auto service = f.core.make("service:kiln-owned");
+    f.g->register_kind(service, &old.kind, &old.kind_id, &old.first);
+    auto entered = old.entered.get_future();
+    std::thread revoker([&] {
+        if (entered.wait_for(std::chrono::seconds(2)) != std::future_status::ready) return;
+        old.revoking.set_value();
+        f.core.revoke(service);
+        old.revoked.set_value();
+    });
+    auto key = Creatures::key(1);
+    KilnContentValue value{};
+    const auto reader = f.mod("reader");
+    KilnHandle sub = 0;
+    f.g->subscribe(reader, 1u << KILN_GATE_REFUSED, [](const KilnGateResult*, KilnStr, void*) {}, nullptr, &sub);
+    auto w = wr(old.first, key, vi(120));
+    uint64_t ticket = 0;
+    f.g->write(reader, &w, &ticket);
+    f.g->read(reader, old.first, &key, &value);
+    revoker.join();
+    check(old.revoke_waited, "binder owner revoke waits for a running read");
+    check(f.g->read(reader, old.first, &key, &value) == KILN_ERR_NOT_FOUND && old.reads == 1,
+          "a revoked binder never receives another read");
+    Creatures replacement;
+    replacement.registry = old.registry;
+    check(replacement.add(*f.g, f.core.make("service:kiln-owned")) && replacement.first != old.first,
+          "a replacement service registers the same kind with fresh field handles");
+    f.turn();
+    check(res(*f.g, ticket).outcome == KILN_GATE_REFUSED && old.formats == 0 && old.calls.empty() && replacement.calls.empty(),
+          "a queued write and its notice cannot call the retired binder or use its replacement");
+}
+
 void test_resolve() {
     Fixture f;
     KilnGateField fl{};
@@ -197,6 +254,46 @@ void test_resolve() {
     // a second kind with the same registry name is refused
     Creatures dup;
     check(!dup.add(*f.g, f.svc), "register_kind: one kind per registry name");
+}
+
+void test_ticketed_hold_limit_release() {
+    struct RefusalCore : Core {
+        std::promise<void> logging, released;
+        bool release_completed = false;
+    } core;
+    auto env = core.env();
+    env.log = [](void* u, int, const char* text) {
+        if (!std::strstr(text, "gate:hold_limit")) return;
+        auto& c = *static_cast<RefusalCore*>(u);
+        c.logging.set_value();
+        c.release_completed = c.released.get_future().wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    };
+    kiln::gate::Config cfg;
+    cfg.holds_per_owner = 1;
+    Gate g(env, cfg);
+    Creatures cr;
+    cr.add(g, core.make("service:kiln-combat"));
+    cr.spawn(1);
+    const auto owner = core.make("mod:limited");
+    auto pin = hd(cr.field(0), Creatures::key(1), KILN_GATE_PIN, vi(120));
+    KilnHandle first = 0, refused = 0;
+    uint64_t ticket = 0;
+    g.hold(owner, &pin, &first, nullptr);
+    g.turn(0, 1);
+    auto logging = core.logging.get_future();
+    KilnResult released = KILN_ERR_INTERNAL;
+    std::thread worker([&] {
+        if (logging.wait_for(std::chrono::seconds(2)) != std::future_status::ready) return;
+        released = g.release(owner, first, KILN_GATE_REMOVAL_REVERT);
+        core.released.set_value();
+    });
+    const auto rc = g.hold(owner, &pin, &refused, &ticket);
+    worker.join();
+    g.turn(0, 2);
+    check(rc == KILN_ERR_BUFFER_TOO_SMALL && !refused && res(g, ticket).outcome == KILN_GATE_REFUSED,
+          "a ticketed hold above the limit produces a refused result");
+    check(core.release_completed && released == KILN_OK && g.stats(0).holds == 0,
+          "a release can take the handle lock while the hold refusal is recorded");
 }
 
 void test_holds_composition() {
@@ -363,6 +460,13 @@ void test_budget_round_robin() {
     restored = 0;
     for (uint64_t e = 1; e <= 8; ++e) restored += h.cr.get(e).health == 500;
     check(restored == 8, "every hold is reached in later steps");
+    h.core.tick_us = 0;
+    h.turn();
+    h.g->status(&st);
+    check(st.hold_lag_max == 0, "the whole round fits again, so the world's hold lag is zero");
+    for (uint64_t e = 1; e <= 8; ++e)
+        check(has(journal(*h.g, "creatureState[e:" + std::to_string(e) + ".1].health"), R"("holdLag":0})"),
+              "a checked cell reports zero lag after the hold budget recovers");
     // queue bounds
     kiln::gate::Config c3;
     c3.per_owner_turn = 3;
@@ -414,6 +518,25 @@ void test_journal_bounds() {
     u.g->foreign(u.cr.field(0), &k, &v, ks("game"));
     u.turn();
     check(has(journal(*u.g, "creatureState[e:5.1].health"), R"("journal":null)"), "D10: nothing recorded for an untouched value");
+}
+
+void test_same_turn_removal_policy() {
+    Fixture f;
+    const auto owner = f.mod("policy");
+    f.put(owner, 0, 1, vi(150));
+    f.put(owner, 0, 2, vi(150));
+    f.turn();
+    const auto keep = Creatures::key(1), revert = Creatures::key(2);
+    f.put(owner, 0, 1, vi(200));
+    f.g->set_removal(owner, f.cr.field(0), &keep, KILN_GATE_REMOVAL_KEEP);
+    f.g->set_removal(owner, f.cr.field(0), &revert, KILN_GATE_REMOVAL_KEEP);
+    f.put(owner, 0, 2, vi(200));
+    f.turn();
+    f.core.revoke(owner);
+    f.turn();
+    f.turn();
+    check(f.cr.get(1).health == 200, "same-turn KEEP after an ONCE preserves the new value");
+    check(f.cr.get(2).health == 100, "same-turn ONCE after KEEP selects its own REVERT policy");
 }
 
 void test_removal() {
@@ -553,6 +676,25 @@ void test_reload_grace() {
     check(h.cr.get(4).stamina == game, "...and the reloaded mod's real removal reverts it");
 }
 
+void test_txn_unexpected_pending_completion() {
+    Fixture f;
+    const auto owner = f.mod("a");
+    auto w = wr(f.cr.field(0), Creatures::key(1), vi(150));
+    uint64_t child = 0, txn_ticket = 0;
+    f.g->txn_begin(owner, &w.txn);
+    f.g->write(owner, &w, &child);
+    f.g->txn_commit(owner, w.txn, &txn_ticket);
+    f.cr.pending = true;  // the registered transactional binder breaks its synchronous-write promise
+    f.turn();
+    check(res(*f.g, txn_ticket).outcome == KILN_GATE_REFUSED && res(*f.g, child).outcome == KILN_GATE_REFUSED,
+          "unexpected PENDING refuses the transaction and its member");
+    KilnGateResult done{};
+    done.size = sizeof done;
+    done.outcome = KILN_GATE_APPLIED;
+    done.after = vi(150);
+    check(f.g->complete(child, &done) == KILN_ERR_NOT_FOUND, "the refused member rejects a late binder completion");
+}
+
 void test_txn() {
     Fixture f;
     const KilnOwner a = f.mod("a");
@@ -566,6 +708,28 @@ void test_txn() {
     f.g->write(a, &w1, &t1);
     f.g->write(a, &w2, &t2);
     check(res(*f.g, t2).outcome == KILN_GATE_REFUSED, "txn: a write refused at the call is refused at once");
+    f.g->txn_commit(a, txn, &tt);
+    f.turn();
+    check(f.cr.get(1).health == 100 && res(*f.g, tt).outcome == KILN_GATE_REFUSED &&
+          res(*f.g, t1).outcome == KILN_GATE_REFUSED, "txn: a refused member prevents its siblings from committing");
+    // A joiner's server-owned member must never leave the client while staged.
+    {
+        Fixture client;
+        client.core.side = KILN_SIDE_CLIENT;
+        client.core.worlds[0] = false;
+        int sent = 0;
+        client.g->set_request_sink([](KilnOwner, const KilnGateWrite&, std::string_view, uint64_t, void* count) -> KilnResult {
+            ++*static_cast<int*>(count);
+            return KILN_OK;
+        }, &sent);
+        KilnOwner remote = client.mod("remote");
+        KilnGateWrite w = wr(client.cr.field(0), Creatures::key(1), vi(111));
+        uint64_t child = 0;
+        client.g->txn_begin(remote, &w.txn);
+        client.g->write(remote, &w, &child);
+        client.g->txn_abort(remote, w.txn);
+        check(sent == 0, "txn: aborting a server-owned client write sends no request");
+    }
     // a txn whose writes all pass the call's checks, and the binder refuses one: all or nothing
     uint64_t txn2 = 0;
     f.g->txn_begin(a, &txn2);
@@ -605,12 +769,61 @@ void test_txn() {
     f.g->txn_begin(a, &txn4);
     KilnGateWrite z1 = wr(f.cr.field(0), Creatures::key(6), vi(666));
     z1.txn = txn4;
+    std::vector<uint64_t> dropped;
+    KilnHandle sub = 0;
+    f.g->subscribe(a, 1u << KILN_GATE_DROPPED,
+                   [](const KilnGateResult* r, KilnStr, void* u) {
+                       static_cast<std::vector<uint64_t>*>(u)->push_back(r->ticket);
+                   }, &dropped, &sub);
     f.g->write(a, &z1, &z);
+    check(res(*f.g, z).outcome == KILN_GATE_QUEUED, "txn_abort: a caller can await its member before the abort");
     f.g->txn_abort(a, txn4);
     f.turn();
+    check(dropped == std::vector<uint64_t>{z}, "txn_abort: the next turn delivers the member's DROPPED notice");
     check(f.cr.get(6).health == 100 && res(*f.g, z).outcome == KILN_GATE_DROPPED, "txn_abort: its writes are DROPPED");
-    (void)t1;
-    (void)tt;
+}
+
+void test_txn_abort_notice_after_result_eviction() {
+    kiln::gate::Config cfg;
+    cfg.results_max = 1;
+    Fixture f(cfg);
+    const KilnOwner mod = f.mod("abort-under-result-pressure");
+    uint64_t txn = 0, first = 0, second = 0;
+    f.g->txn_begin(mod, &txn);
+    KilnGateWrite w = wr(f.cr.field(0), Creatures::key(1), vi(111));
+    w.txn = txn;
+    f.g->write(mod, &w, &first);
+    w.key = Creatures::key(2);
+    f.g->write(mod, &w, &second);
+
+    struct Notices {
+        Gate* gate;
+        uint64_t first, second;
+        std::vector<uint64_t> dropped;
+    } notices{f.g.get(), first, second, {}};
+    KilnHandle sub = 0;
+    f.g->subscribe(mod, 1u << KILN_GATE_DROPPED,
+                   [](const KilnGateResult* r, KilnStr, void* u) {
+                       auto& n = *static_cast<Notices*>(u);
+                       n.dropped.push_back(r->ticket);
+                       if (r->ticket == n.first) {
+                           // Consume the other cached result after notices detach, before its callback.
+                           res(*n.gate, n.second);
+                           res(*n.gate, n.second);
+                       }
+                   }, &notices, &sub);
+    check(res(*f.g, first).outcome == KILN_GATE_QUEUED && res(*f.g, second).outcome == KILN_GATE_QUEUED,
+          "txn abort notices: both member results are awaited while queued");
+    f.g->txn_abort(mod, txn);
+    f.turn();
+    KilnGateResult evicted{};
+    evicted.size = sizeof evicted;
+    check(f.g->result(first, &evicted) == KILN_ERR_NOT_FOUND,
+          "txn abort notices: the oldest result was evicted from the bounded cache");
+    check(notices.dropped == std::vector<uint64_t>{first, second},
+          "txn abort notices: both awaited members receive DROPPED despite eviction");
+    check(f.g->result(second, &evicted) == KILN_ERR_NOT_FOUND,
+          "txn abort notices: the read-twice limit still applies during delivery");
 }
 
 void test_threads() {
@@ -821,6 +1034,47 @@ void test_foreign_layered_actions_events() {
     check(has(res(*f.g, et).reason, "event_write"), "an event field through write(): refused, use event_write");
 }
 
+void test_notice_worker_report() {
+    Fixture f;
+    struct Notice {
+        std::promise<void> started, reported;
+        bool worker_finished = false;
+    } notice;
+    auto started = notice.started.get_future();
+    const auto owner = f.mod("reporter");
+    KilnHandle sub = 0;
+    f.g->subscribe(owner, 1u << KILN_GATE_APPLIED, [](const KilnGateResult*, KilnStr, void* user) {
+        auto& n = *static_cast<Notice*>(user);
+        n.started.set_value();
+        n.worker_finished = n.reported.get_future().wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    }, &notice, &sub);
+    std::thread worker([&] {
+        if (started.wait_for(std::chrono::seconds(2)) != std::future_status::ready) return;
+        report(*f.g);
+        notice.reported.set_value();
+    });
+    f.put(owner, 0, 1, vi(55));
+    f.turn();
+    worker.join();
+    check(notice.worker_finished, "a notice can wait for another thread to read the committed world report");
+    f.g->unsubscribe(sub);
+
+    struct SelfRemoval {
+        Gate* g;
+        KilnHandle handle = 0;
+        int calls = 0;
+    } self{f.g.get()};
+    f.g->subscribe(owner, 1u << KILN_GATE_APPLIED, [](const KilnGateResult*, KilnStr, void* user) {
+        auto& s = *static_cast<SelfRemoval*>(user);
+        ++s.calls;
+        s.g->unsubscribe(s.handle);
+    }, &self, &self.handle);
+    f.put(owner, 0, 1, vi(56));
+    f.put(owner, 0, 2, vi(57));
+    f.turn();
+    check(self.calls == 1, "self-unsubscribe skips subsequent notices already in the batch");
+}
+
 void test_pending_notices_lists() {
     Fixture f;
     f.cr.pending = true;
@@ -885,6 +1139,29 @@ void test_pending_notices_lists() {
     check(res(*f.g, ft2).outcome == KILN_GATE_REFUSED && has(res(*f.g, ft2).reason, "gate:no_binder") && f.core.logged("faulted"),
           "a binder that faults: its fields refuse gate:no_binder, kiln.log says so");
     (void)ft;
+}
+
+void test_session_once_save() {
+    Fixture f;
+    const auto owner = f.mod("session");
+    auto w = wr(f.cr.field(0), Creatures::key(2), vi(222));
+    w.flags = KILN_GATE_SESSION;
+    uint64_t ticket = 0;
+    f.g->write(owner, &w, &ticket);
+    f.turn();
+    check(res(*f.g, ticket).outcome == KILN_GATE_APPLIED, "session ONCE applies in its world");
+    bool flagged = false;
+    f.g->for_each_record(0, false, [&](const auto& r) { flagged |= (r.flags & KILN_GATE_SESSION) != 0; });
+    check(flagged, "the live ONCE journal retains the session flag");
+    std::vector<kiln::gate::Record> saved;
+    f.g->for_each_record(0, true, [&](const auto& r) { saved.push_back(r); });
+    check(saved.empty(), "a session ONCE has no removal record in the world save");
+
+    f.g->world_stopping(0);
+    f.g->world_started(0, 2);
+    for (const auto& r : saved) f.g->remove_absent(r);
+    f.turn();
+    check(f.cr.get(2).health == 222, "an owner absent at restart cannot revert the previous session's write");
 }
 
 void test_persistence_seams() {
@@ -1108,6 +1385,94 @@ void test_review_same_turn_revert() {
     check(f.cr.get(1).health == 100, "then the earlier mod removed: the game's value (100)");
 }
 
+void test_saved_once_chain() {
+    for (const bool restart : {false, true}) {
+        Fixture f;
+        const auto a = f.mod("older"), b = f.mod("newer");
+        f.put(a, 0, 1, vi(150));
+        f.turn();
+        f.put(b, 0, 1, vi(200));
+        f.turn();
+        if (restart) {
+            std::vector<kiln::gate::Record> saved;
+            f.g->for_each_record(0, true, [&](const auto& r) { saved.push_back(r); });
+            check(saved.size() == 2 && saved.front().mod == "older" && saved.back().mod == "newer",
+                  "the save contains both ONCE rows in application order");
+            f.g->world_stopping(0);
+            f.g->world_started(0, 2);
+            std::string why;
+            for (const auto& r : saved) f.g->restore(r, &why);
+            f.turn();
+        }
+        f.core.revoke(b);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).health == 150, "removing the newer ONCE owner reveals the older write");
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).health == 100, "removing both ONCE owners restores the game value");
+    }
+
+    Fixture kept;
+    const auto keep = kept.mod("keep"), revert = kept.mod("revert");
+    kept.put(keep, 0, 1, vi(150), KILN_GATE_OP_SET, KILN_GATE_REMOVAL_KEEP);
+    kept.turn();
+    kept.put(revert, 0, 1, vi(200));
+    kept.turn();
+    std::vector<kiln::gate::Record> policy;
+    kept.g->for_each_record(0, true, [&](const auto& r) { policy.push_back(r); });
+    check(policy.size() == 2 && policy.front().removal == KILN_GATE_REMOVAL_KEEP,
+          "the earlier ONCE row retains its KEEP policy");
+
+    Fixture mixed;
+    const auto first = mixed.mod("first"), temporary = mixed.mod("temporary"), last = mixed.mod("last");
+    mixed.put(first, 0, 1, vi(150));
+    mixed.turn();
+    auto session = wr(mixed.cr.field(0), Creatures::key(1), vi(175));
+    session.flags = KILN_GATE_SESSION;
+    uint64_t ticket = 0;
+    mixed.g->write(temporary, &session, &ticket);
+    mixed.turn();
+    mixed.put(last, 0, 1, vi(200));
+    mixed.turn();
+    std::vector<kiln::gate::Record> mixed_save;
+    mixed.g->for_each_record(0, true, [&](const auto& r) { mixed_save.push_back(r); });
+    check(mixed_save.size() == 1 && mixed_save.front().mod == "last" && mixed_save.front().base.i == 175,
+          "a session-only write cannot bridge a saved undo chain");
+
+    // A hold can cover both writes at save time. Its release exposes the top of the same undo chain.
+    kept.hold(kept.mod("cover"), 0, 1, KILN_GATE_PIN, vi(250));
+    kept.turn();
+    policy.clear();
+    kept.g->for_each_record(0, true, [&](const auto& r) { policy.push_back(r); });
+    check(policy.size() == 3, "a covering PIN keeps the ONCE chain that its release will expose");
+
+    Fixture removed;
+    const auto older = removed.mod("older"), newer = removed.mod("newer");
+    removed.put(older, 0, 1, vi(150));
+    removed.turn();
+    removed.put(newer, 0, 1, vi(200));
+    removed.turn();
+    std::vector<kiln::gate::Record> absent;
+    removed.g->for_each_record(0, true, [&](const auto& r) { absent.push_back(r); });
+    removed.g->world_stopping(0);
+    removed.g->world_started(0, 2);
+    for (const auto& r : absent) removed.g->remove_absent(r);
+    removed.turn();
+    check(removed.cr.get(1).health == 100, "two owners absent at load unwind their saved writes newest first");
+
+    Fixture f;
+    const auto a = f.mod("first"), b = f.mod("second");
+    f.put(a, 0, 1, vi(150));
+    f.turn();
+    f.cr.set_health(1, 75);
+    f.put(b, 0, 1, vi(200));
+    f.turn();
+    std::vector<kiln::gate::Record> saved;
+    f.g->for_each_record(0, true, [&](const auto& r) { saved.push_back(r); });
+    check(saved.size() == 1 && saved.front().mod == "second" && saved.front().base.i == 75,
+          "a game change between ONCE writes breaks the saved undo chain");
+}
+
 // A rolled-back transaction leaves no trace: the published value, the journal, the notices and the counters are as before.
 void test_review_txn_rollback() {
     Fixture f;
@@ -1149,6 +1514,45 @@ void test_review_txn_rollback() {
     f.turn();
     f.turn();
     check(!has(report(*f.g), R"("ref":"creatureState[e:3.1].health","outcome":"drifted")"), "no drifted row for a rolled-back cell");
+}
+
+void test_txn_world_stop() {
+    Fixture f;
+    f.core.side = KILN_SIDE_CLIENT;
+    f.core.worlds[KILN_WORLD_CLIENT] = true;
+    WorldState world;
+    Camera camera;
+    check(world.add(*f.g, f.svc) && camera.add(*f.g, f.svc), "txn stop: server and client fields registered");
+    f.g->world_started(KILN_WORLD_SERVER, 1);
+    f.g->world_started(KILN_WORLD_CLIENT, 1);
+    const KilnOwner mod = f.mod("survives-world-stop");
+    const KilnGateKey world_key{sizeof(KilnGateKey), KILN_GATE_KEY_WORLD, 0, 0};
+    KilnGateWrite server_write = wr(world.first, world_key, vf(120));
+    KilnGateWrite client_write = wr(camera.first, world_key, vf(90));
+    uint64_t server_ticket = 0, client_ticket = 0;
+    check(f.g->txn_begin(mod, &server_write.txn) == KILN_OK &&
+              f.g->write(mod, &server_write, &server_ticket) == KILN_OK &&
+              res(*f.g, server_ticket).outcome == KILN_GATE_QUEUED,
+          "txn stop: server write staged");
+    check(f.g->txn_begin(mod, &client_write.txn) == KILN_OK &&
+              f.g->write(mod, &client_write, &client_ticket) == KILN_OK &&
+              res(*f.g, client_ticket).outcome == KILN_GATE_QUEUED,
+          "txn stop: client write staged");
+
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    world.time_of_day = 60;
+    f.g->world_started(KILN_WORLD_SERVER, 2);
+    uint64_t parent = 0;
+    check(f.g->txn_commit(mod, server_write.txn, &parent) == KILN_ERR_NOT_FOUND,
+          "txn stop: an open transaction from the previous world cannot commit");
+    check(f.g->txn_commit(mod, client_write.txn, &parent) == KILN_OK,
+          "txn stop: the other world's open transaction can still commit");
+    f.turn(KILN_WORLD_SERVER);
+    f.turn(KILN_WORLD_CLIENT);
+    check(res(*f.g, server_ticket).outcome == KILN_GATE_DROPPED && world.time_of_day == 60,
+          "txn stop: the prior world's member is dropped and the new world stays at 60");
+    check(res(*f.g, client_ticket).outcome == KILN_GATE_APPLIED && camera.fov == 90,
+          "txn stop: the other world's member applies normally");
 }
 
 // World-thread state is per world: a hosting client's client world stopping leaves the server world's after-programs holds.
@@ -1197,6 +1601,47 @@ void test_review_cells_published_bounded() {
 
 // Transactions are bounded: writes per transaction (one turn's per-owner bound) and open transactions per owner.
 void test_review_txn_bounded() {
+    for (bool world_bound : {false, true}) {
+        kiln::gate::Config cfg;
+        cfg.per_owner_turn = world_bound ? 4 : 1;
+        cfg.per_world_queue = world_bound ? 1 : 4;
+        Fixture q(cfg);
+        const KilnOwner first = q.mod("first"), second = world_bound ? q.mod("second") : first;
+        auto stage = [&](KilnOwner owner, int entity) {
+            KilnGateWrite w = wr(q.cr.field(0), Creatures::key(entity), vi(80));
+            uint64_t t = 0;
+            q.g->txn_begin(owner, &w.txn);
+            q.g->write(owner, &w, &t);
+            return w.txn;
+        };
+        const uint64_t one = stage(first, 1), two = stage(second, 2);
+        uint64_t ticket = 0;
+        check(q.g->txn_commit(first, one, &ticket) == KILN_OK &&
+              q.g->txn_commit(second, two, &ticket) == KILN_ERR_BUFFER_TOO_SMALL && ticket == 0,
+              "txn: the second batch observes the configured queue bound");
+        q.turn();
+        check(q.cr.get(2).health == 100 && q.g->txn_commit(second, two, &ticket) == KILN_OK,
+              "txn: admission refusal preserves the batch for retry");
+        q.turn();
+        check(q.cr.get(2).health == 80, "txn: retried batch runs");
+    }
+    kiln::gate::Config pair_cfg;
+    pair_cfg.per_owner_turn = 2;
+    pair_cfg.per_world_queue = 2;
+    Fixture pair(pair_cfg);
+    const KilnOwner owner = pair.mod("pair");
+    uint64_t batch = 0, ticket = 0;
+    pair.g->txn_begin(owner, &batch);
+    for (int entity : {1, 2}) {
+        KilnGateWrite w = wr(pair.cr.field(0), Creatures::key(entity), vi(80));
+        w.txn = batch;
+        pair.g->write(owner, &w, &ticket);
+    }
+    pair.g->txn_commit(owner, batch, &ticket);
+    check(pair.g->stats(0).queued == 2 && !pair.put(owner, 0, 3, vi(90)),
+          "txn: both members count against admission of ordinary writes");
+    pair.turn();
+    check(pair.g->stats(0).queued == 0 && pair.put(owner, 0, 3, vi(90)), "txn: the turn releases both slots");
     kiln::gate::Config c;
     c.per_owner_turn = 3;
     Fixture f(c);
@@ -1253,6 +1698,32 @@ void test_review_restore_handles() {
     f.g->world_started(KILN_WORLD_SERVER, 2);
     const KilnOwner k = f.mod("keep");
     check(f.hold(k, 1, 2, KILN_GATE_MIN, vf(1)) != 0, "a dropped Restore entry does not count against the mod's hold limit");
+}
+
+void test_late_saved_pin() {
+    kiln::gate::Config cfg;
+    cfg.holds_per_owner = 1;
+    Fixture f(cfg);
+    const auto a = f.mod("pin");
+    f.hold(a, 0, 1, KILN_GATE_PIN, vi(50));
+    f.turn();
+    kiln::gate::Record saved;
+    f.g->for_each_record(0, true, [&](const auto& r) { saved = r; });
+    f.g->world_stopping(0);
+    f.g->world_started(0, 2);
+    const auto current = f.hold(a, 0, 1, KILN_GATE_PIN, vi(80));
+    f.turn();
+    std::string why;
+    f.g->restore(saved, &why);
+    std::vector<kiln::gate::Record> staging;
+    f.g->for_each_record(0, true, [&](const auto& r) { staging.push_back(r); });
+    check(staging.size() == 1 && staging.front().lo.i == 80, "staging a late match keeps only the current PIN");
+    f.turn();
+    check(f.g->stats(0).holds == 1 && f.cr.get(1).health == 80, "a late saved PIN yields to the current hold");
+    f.g->release(a, current, KILN_GATE_REMOVAL_REVERT);
+    f.turn();
+    check(f.g->stats(0).holds == 0, "releasing the current handle leaves no saved PIN behind");
+    check(f.hold(a, 0, 2, KILN_GATE_PIN, vi(80)) != 0, "a superseded restore frees its hold slot");
 }
 
 // The notice list of a world that never turns in this process is bounded (a joined client's refused server holds).
@@ -1331,6 +1802,30 @@ void test_review_saved_hold_base() {
     });
     check(base1 == 300, "a saved hold that changed nothing: its base is the field as it is (300, was 100)");
     check(base2 == 40, "a saved hold that clamps: its base is the value beneath it (the game's 40, was 100)");
+}
+
+void test_restored_hold_base() {
+    for (const int health_at_load : {150, 87}) {
+        Fixture f;
+        const KilnOwner a = f.mod("pin");
+        f.hold(a, 0, 1, KILN_GATE_PIN, vi(150));
+        f.turn();
+        kiln::gate::Record saved;
+        f.g->for_each_record(0, true, [&](const auto& r) { saved = r; });
+        f.g->world_stopping(0);
+        f.g->world_started(0, 2);
+        f.cr.set_health(1, health_at_load);
+        std::string why;
+        f.g->restore(saved, &why);
+        f.turn();
+        const int expected = health_at_load == 150 ? 100 : health_at_load;
+        kiln::gate::Record again;
+        f.g->for_each_record(0, true, [&](const auto& r) { again = r; });
+        check(again.base.i == expected && again.last.i == 150, "restored PIN saves its underlying " + std::to_string(expected));
+        f.core.revoke(a);
+        for (int i = 0; i < 4; ++i) f.turn();
+        check(f.cr.get(1).health == expected, "removing the restored PIN returns to " + std::to_string(expected));
+    }
 }
 
 // G5b: report_json "loaders": the hosted loaders' packages from bind_foreign (by loader, live sub-owners only, own code best
@@ -1580,29 +2075,40 @@ int main() {
     test_review_hold_value_beneath();
     test_review_release_fifo();
     test_review_same_turn_revert();
+    test_saved_once_chain();
     test_review_txn_rollback();
+    test_txn_world_stop();
     test_review_world_state_per_world();
     test_review_cells_published_bounded();
     test_review_txn_bounded();
     test_review_pending_timeout();
     test_review_restore_handles();
+    test_late_saved_pin();
     test_review_notices_bounded();
     test_review_list_removal();
     test_review_saved_hold_base();
+    test_restored_hold_base();
     test_order_generations();
     test_refusals();
+    test_binder_owner_revoked();
     test_resolve();
+    test_ticketed_hold_limit_release();
     test_holds_composition();
     test_cadences();
     test_budget_round_robin();
     test_journal_bounds();
+    test_same_turn_removal_policy();
     test_removal();
     test_reload_grace();
+    test_txn_unexpected_pending_completion();
     test_txn();
+    test_txn_abort_notice_after_result_eviction();
     test_threads();
     test_sides();
     test_foreign_layered_actions_events();
+    test_notice_worker_report();
     test_pending_notices_lists();
+    test_session_once_save();
     test_persistence_seams();
     test_report_json_and_misc();
     return finish("gate_core_test");
