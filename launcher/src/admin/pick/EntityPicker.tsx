@@ -161,7 +161,8 @@ export function EntityPicker<T = unknown>(p: EntityPickerProps<T>) {
     const clipping: Element[] = [];
     for (let a = frame.current?.parentElement ?? null; a && a !== document.documentElement; a = a.parentElement) {
       const cs = getComputedStyle(a);
-      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") clipping.push(a);
+      // (a box without a box of its own, `display: contents` or inline, cuts nothing off whatever its overflow says)
+      if ((cs.overflowX !== "visible" || cs.overflowY !== "visible") && cs.display !== "contents" && cs.display !== "inline") clipping.push(a);
     }
     const rect = (r: DOMRect): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
     const measure = () => {
