@@ -120,27 +120,101 @@
 /* the team's colour beside its name (Kilnwarden's player session view; the colour is set by the team) */
 .ka-team-dot { display: inline-block; width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--k-ember-500); box-shadow: 0 0 0 1px var(--k-line-strong); }
 
-/* pickers (pick/EntityPicker.tsx): a text box that owns a list (the suggestion list's look), the stored id under it. Its own
-   root class: .ka-pick above is the master lists' (Crashes, Permissions), whose scroll box and row buttons are not a picker's */
-.ka-picker { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
-.ka-pick-box { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; }
-.ka-pick-box > .k-input { flex: 1; min-width: 0; }
+/* pickers (pick/EntityPicker.tsx): a text box that owns a list, the stored id under it. Its own root class: .ka-pick
+   above is the master lists' (Crashes, Permissions), whose scroll box and row buttons are not a picker's */
+.ka-picker { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 3px; }
+.ka-pick-box { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; scroll-margin-top: 12px; }
+.ka-pick-box > .k-input { flex: 1; min-width: 0; text-overflow: ellipsis; }
 .ka-pick-mode { flex: none; }
-.ka-pick-line { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; min-width: 0; }
-.ka-pick-id { font-size: 14px; color: var(--k-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
-.ka-pick-tags { display: inline-flex; gap: 8px; flex: none; }
+.ka-pick-chosen { animation: ka-pop .18s var(--k-out) backwards; }
+.ka-pick-line { display: flex; align-items: baseline; gap: 0 10px; flex-wrap: wrap; min-width: 0; animation: ka-rise .16s var(--k-out) backwards; }
+.ka-pick-id { font-size: 13.5px; color: var(--k-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.ka-pick-tags { display: inline-flex; flex-wrap: wrap; gap: 0 8px; min-width: 0; }
 .ka-pick-tags .k-badge { font-size: 14px; }
-.ka-pick-list { max-height: 320px; }
-.ka-pick-list button { align-items: center; }
-.ka-pick-head { font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 14.5px; color: var(--k-text-2); padding: 6px 10px 2px; }
-.ka-pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.ka-pick-note { padding: 6px 10px; font-size: 15px; color: var(--k-text-2); }
-.ka-pick-typed { color: var(--k-text-1); }
 .ka-pick-icon { flex: none; display: inline-grid; place-items: center; }
-/* an entry's picture (pick/icons.tsx): the game's item icon, or the neutral tile */
-.ka-icon { flex: none; display: block; object-fit: contain; border-radius: var(--k-radius-s); }
-.ka-icon-none rect { fill: var(--k-bg-3); stroke: var(--k-line-strong); stroke-width: 2; }
-.ka-icon-none path, .ka-icon-none circle { fill: var(--k-text-3); }
+/* a name that is only a guess made from a debug name (pick/names.tsx): the same words, slanted and a little quieter;
+   its tooltip says what it is */
+.ka-name-guess { font-style: italic; color: var(--k-text-1); cursor: help; }
+input.ka-name-guess { cursor: text; }
+
+/* the open list: on the page's body, fixed where logic.ts placeList says (wider than a narrow box, inside the window);
+   without a window to measure (a static render) it hangs under its box. Rows are two lines: the name, always whole
+   (it wraps before it is cut), then its facts and id, muted. */
+.ka-pick-list { position: absolute; z-index: 40; left: 0; top: calc(100% + 4px); width: max(100%, min(360px, calc(100vw - 16px))); max-height: 360px; box-sizing: border-box;
+  overflow: auto; overscroll-behavior: contain; padding: 6px; background: var(--k-bg-2); border-radius: var(--k-radius-m); color: var(--k-text-0);
+  font: 16px/1.3 var(--k-font-ui); text-align: left; box-shadow: inset 0 0 0 1px var(--k-line-strong), 0 24px 60px rgba(0, 0, 0, .65);
+  transform-origin: 50% 0; animation: ka-pick-in .15s var(--k-out) backwards; }
+.ka-pick-list[data-placed] { position: fixed; z-index: 55; top: auto; }
+.ka-pick-list[data-above] { transform-origin: 50% 100%; animation-name: ka-pick-in-up; }
+.ka-pick-list.leaving { pointer-events: none; animation: ka-pick-out .12s ease-in forwards; }
+.ka-pick-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 4px 8px; border: 0; border-radius: var(--k-radius-s); background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .12s, box-shadow .12s; }
+.ka-pick-row:hover { background: var(--k-warm-1); }
+.ka-pick-row.sel { background: var(--k-warm-2); box-shadow: inset 0 0 0 1px var(--k-line-hot); }
+.ka-pick-row:active { background: rgba(255, 140, 70, .18); }
+.ka-pick-row.sel .ka-tile, .ka-pick-row:hover .ka-tile { transform: scale(1.05); }
+.ka-pick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ka-pick-name { font-size: 16.5px; line-height: 1.25; overflow-wrap: anywhere; }
+.ka-pick-row.cur .ka-pick-name { font-weight: 500; }
+.ka-pick-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; font-size: 14px; line-height: 1.3; color: var(--k-text-2); }
+.ka-pick-meta small { font-size: 13px; color: var(--k-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.ka-pick-meta .k-tone-idle { color: var(--k-text-2); }
+.ka-pick-check { flex: none; width: 16px; height: 16px; color: var(--k-ember-300); animation: ka-pop .18s var(--k-out) backwards; }
+.ka-pick-typed { color: var(--k-text-1); }
+.ka-pick-typed .ka-pick-icon { width: 38px; height: 38px; border-radius: 8px; color: var(--k-text-2); box-shadow: inset 0 0 0 1px var(--k-line); }
+.ka-pick-typed .ka-pick-icon svg { width: 17px; height: 17px; }
+.ka-pick-head { position: sticky; top: -6px; z-index: 1; margin: 0 -6px; padding: 9px 14px 3px; background: var(--k-bg-2); font-family: var(--k-font-label); font-weight: 500;
+  letter-spacing: .012em; font-size: 14.5px; color: var(--k-text-2); }
+.ka-pick-note { padding: 8px 8px 6px; font-size: 14.5px; color: var(--k-text-2); }
+/* a search on its way: rows that breathe; nothing found: what is the matter and what to do */
+.ka-pick-skel { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 4px 8px; animation: ka-breathe 1.1s ease-in-out infinite; }
+.ka-pick-skel-tile { flex: none; width: 38px; height: 38px; border-radius: 8px; background: var(--k-bg-3); }
+.ka-pick-skel-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.ka-pick-skel-text i { display: block; height: 10px; border-radius: 5px; background: var(--k-bg-3); }
+.ka-pick-skel-text i + i { height: 7px; opacity: .65; }
+.ka-pick-empty { display: flex; align-items: center; gap: 12px; padding: 12px 10px; animation: ka-rise .16s var(--k-out) backwards; }
+.ka-pick-empty-icon { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: var(--k-warm-1); color: var(--k-ember-300); }
+.ka-pick-empty-icon svg { width: 18px; height: 18px; }
+.ka-pick-empty-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ka-pick-empty-text b { font-weight: 500; font-size: 16px; color: var(--k-text-0); overflow-wrap: anywhere; }
+.ka-pick-empty-text small { font-size: 14.5px; line-height: 1.3; color: var(--k-text-2); }
+/* a phone: the list is a sheet from under the box to the window's foot, with a grip, what it lists and a way out */
+.ka-pick-list.sheet { padding: 0 8px 14px; border-radius: 16px 16px 0 0; box-shadow: inset 0 1px 0 var(--k-line-hot), 0 -22px 60px rgba(0, 0, 0, .8); animation-name: ka-sheet-in; animation-duration: .2s; }
+.ka-pick-list.sheet[data-above] { border-radius: 0 0 16px 16px; }
+.ka-pick-list.sheet .ka-pick-row { min-height: 54px; }
+.ka-pick-list.sheet .ka-pick-head { top: 46px; margin: 0 -8px; }
+.ka-pick-sheethead { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 -8px; padding: 14px 10px 4px 16px;
+  background: var(--k-bg-2); font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em; font-size: 16px; color: var(--k-head); }
+.ka-pick-sheethead::before { content: ""; position: absolute; left: 50%; top: 6px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--k-line-strong); }
+.ka-pick-sheethead > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ka-pick-sheetclose { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--k-text-2); cursor: pointer; }
+.ka-pick-sheetclose:hover { color: var(--k-text-0); background: var(--k-warm-2); }
+.ka-pick-sheetclose svg { width: 17px; height: 17px; }
+@keyframes ka-pick-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
+@keyframes ka-pick-in-up { from { opacity: 0; transform: translateY(4px) scale(.985); } }
+@keyframes ka-pick-out { to { opacity: 0; transform: translateY(-3px) scale(.985); } }
+@keyframes ka-sheet-in { from { opacity: 0; transform: translateY(18px); } }
+@keyframes ka-rise { from { opacity: 0; transform: translateY(4px); } }
+@keyframes ka-pop { from { opacity: 0; transform: scale(.82); } }
+@keyframes ka-breathe { 50% { opacity: .45; } }
+
+/* an entry's picture (pick/icons.tsx): a tile, a little lighter than the page, with a thin edge in the item's rarity
+   (the game's colours), a boss's ember or a mod's blue; inside it the game's icon, or a glyph for the kind of thing */
+.ka-tile { --tint: transparent; --edge: var(--k-line-strong); position: relative; flex: none; display: inline-grid; place-items: center; border-radius: 8px; overflow: hidden;
+  color: var(--k-text-2); vertical-align: middle; transition: transform .12s var(--k-out);
+  background: radial-gradient(120% 85% at 50% 118%, color-mix(in srgb, var(--tint) 28%, transparent), transparent 70%), linear-gradient(180deg, rgba(255, 232, 210, .12), rgba(255, 232, 210, .05));
+  box-shadow: inset 0 0 0 1px var(--edge), inset 0 1px 0 rgba(255, 240, 225, .07); }
+.ka-tile svg { display: block; }
+.ka-tile.ka-icon-none { color: color-mix(in srgb, var(--tint) 55%, var(--k-text-2)); }
+.ka-edge-common { --edge: rgba(255, 232, 210, .3); }
+.ka-edge-uncommon { --tint: var(--k-ok); --edge: color-mix(in srgb, var(--k-ok) 62%, transparent); }
+.ka-edge-rare { --tint: var(--k-info); --edge: color-mix(in srgb, var(--k-info) 68%, transparent); }
+.ka-edge-epic { --tint: #c9a2f2; --edge: color-mix(in srgb, #c9a2f2 68%, transparent); }
+.ka-edge-legendary { --tint: var(--k-gold-400); --edge: color-mix(in srgb, var(--k-gold-400) 74%, transparent); }
+.ka-edge-boss { --tint: var(--k-ember-400); --edge: color-mix(in srgb, var(--k-ember-400) 72%, transparent); }
+.ka-edge-mod { --tint: var(--k-info); --edge: color-mix(in srgb, var(--k-info) 48%, transparent); }
+.ka-icon { display: block; object-fit: contain; opacity: 0; transition: opacity .18s; filter: brightness(1.14) drop-shadow(0 1px 1px rgba(0, 0, 0, .55)); }
+.ka-icon.on { opacity: 1; }
 /* rarity: the game's colours, always beside the word */
 .ka-rarity-common { color: var(--k-text-0); }
 .ka-rarity-uncommon { color: var(--k-ok); }
@@ -159,8 +233,11 @@
 .ka-flagchip:hover:not(:disabled) { color: var(--k-text-0); box-shadow: inset 0 0 0 1px var(--k-line-hot); }
 .ka-flagchip.on { color: var(--k-text-0); background: var(--k-warm-2); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
 .ka-flagchip:disabled { opacity: .55; cursor: not-allowed; }
-.ka-swatches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ka-swatch { position: relative; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--k-line-strong); }
+/* a grid, its columns set by controls.tsx so the rows are even (11 swatches: 6 and 5; never one alone on a row) */
+.ka-swatches { display: inline-grid; grid-template-columns: repeat(6, 28px); gap: 8px; align-items: center; }
+.ka-swatch { position: relative; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--k-line-strong);
+  transition: transform .12s var(--k-out), box-shadow .12s; }
+.ka-swatch:hover:not(:disabled) { transform: scale(1.1); }
 .ka-swatch.on { box-shadow: 0 0 0 2px var(--k-bg-1), 0 0 0 4px var(--k-text-0); }
 .ka-swatch:disabled { opacity: .55; cursor: not-allowed; }
 .ka-swatch-custom { display: inline-grid; place-items: center; overflow: hidden; background: conic-gradient(#e5484d, #ffc53d, #46a758, #3e63dd, #8e4ec6, #e5484d); }
@@ -177,8 +254,12 @@
 /* a recipe's ingredients and results as rows (Content page): icon, name, how many */
 .ka-ingredients { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ka-ingredients-title { font-family: var(--k-font-label); font-weight: 500; font-size: 15.5px; color: var(--k-text-2); }
+.ka-ingredients { max-width: 560px; }
 .ka-ingredient { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ka-ingredient-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the name players see, whole; the debug name small under it */
+.ka-ingredient-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ka-ingredient-shown { color: var(--k-text-0); overflow-wrap: anywhere; line-height: 1.25; }
+.ka-ingredient-name small { font-size: 13px; line-height: 1.3; color: var(--k-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ka-ingredient-count { flex: none; }
 /* a control applied as it is changed (pick/fields.tsx LiveInput): no box of its own, it only hears the focus leave */
 .ka-live { display: contents; }
@@ -188,4 +269,107 @@
 /* a position: the three number boxes and "Pick on the map" */
 .ka-coords-box { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .ka-coords-box > .ka-coords { flex: 1; min-width: 180px; }
+/* "Pick on the map": a button that looks like one (its ring, a pin, the words) */
+.ka-mapbtn { flex: none; }
+.ka-mapbtn svg { color: var(--k-ember-300); }
 .ka-mappick-hint { margin: 0 0 8px; }
+
+/* an entry's card (Content, Game data): its tile, the name players see, and its kind, debug name and ids small */
+.ka-entry .k-card-title { font-family: var(--k-font-ui); letter-spacing: 0; min-width: 0; }
+.ka-entry-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.ka-entry-titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ka-entry-name { font-size: 21px; font-weight: 500; line-height: 1.15; overflow-wrap: anywhere; }
+.ka-entry-name:not([class*="ka-rarity-"]) { color: var(--k-text-0); }
+.ka-entry-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; font-size: 15px; font-weight: 400; }
+.ka-entry-sub .k-badge { font-size: 14.5px; }
+.ka-entry-sub .k-mono { font-size: 13.5px; color: var(--k-text-3); overflow-wrap: anywhere; }
+.ka-item-cell .ka-tile { align-self: center; }
+
+/* Give an item (Players): the picker, then what is given in labelled rows, then the one filled button */
+.ka-give-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; align-items: center; }
+.ka-give-rows .ka-stepper { min-width: 0; }
+.ka-give-rows .ka-stepper > .k-input { flex: 1; min-width: 44px; }
+.ka-give-go { width: 100%; justify-content: center; margin-top: 2px; overflow: hidden; white-space: nowrap; }
+/* a rarity: one gem per choice in the rarity's colour, the chosen one's word beside them (never the colour alone) */
+.ka-rarity { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; min-height: 32px; }
+.ka-rarity-gems { flex: none; display: inline-flex; }
+.ka-rarity-gem { display: grid; place-items: center; width: 23px; height: 28px; padding: 0; border: 0; border-radius: var(--k-radius-s); background: none; cursor: pointer;
+  transition: background .12s, box-shadow .12s; }
+.ka-rarity-gem.own { color: var(--k-text-2); }
+.ka-rarity-gem i { display: block; width: 11px; height: 11px; border-radius: 2px; background: currentColor; transform: rotate(45deg); transition: transform .18s var(--k-spring); }
+.ka-rarity-gem.own i { background: none; box-shadow: inset 0 0 0 2px currentColor; }
+.ka-rarity-gem:hover:not(:disabled) { background: var(--k-warm-1); }
+.ka-rarity-gem:hover:not(:disabled) i { transform: rotate(45deg) scale(1.15); }
+.ka-rarity-gem.on { background: var(--k-warm-2); box-shadow: inset 0 0 0 1px var(--k-line-hot); }
+.ka-rarity-gem.on i { transform: rotate(45deg) scale(1.25); }
+.ka-rarity-gem:disabled { opacity: .55; cursor: not-allowed; }
+.ka-rarity-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--k-font-label); font-weight: 500; letter-spacing: .012em;
+  font-size: 16px; color: var(--k-text-0); animation: ka-rise .15s var(--k-out) backwards; }
+
+/* "where somebody stands" (pick/OptionPicker.tsx PlayerHere): a button per player in the world */
+.ka-who { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ka-who-caption { margin-right: 2px; }
+.ka-who-btn { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; max-width: 100%; padding: 3px 12px 3px 4px; border: 0; border-radius: 999px; background: none;
+  box-shadow: inset 0 0 0 1px var(--k-line-strong); color: var(--k-text-0); font: inherit; font-size: 15.5px; cursor: pointer; transition: background .12s, box-shadow .12s, transform .1s; }
+.ka-who-btn:hover { background: var(--k-warm-1); box-shadow: inset 0 0 0 1px var(--k-line-hot); }
+.ka-who-btn:active { transform: translateY(1px); }
+.ka-who-btn > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ka-who-btn .ka-avatar { width: 28px; height: 28px; font-size: 13.5px; }
+/* a team's colour as a tile (TeamPicker) */
+.ka-team-tile { width: 30px; height: 30px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), inset 0 -10px 14px rgba(0, 0, 0, .18); }
+/* "Lock an object": the world's chests near a player or a spot, rows as a picker's */
+.ka-nearby { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ka-nearby-list { display: flex; flex-direction: column; max-height: 232px; overflow: auto; padding: 4px; border-radius: var(--k-radius-m); box-shadow: inset 0 0 0 1px var(--k-line);
+  animation: ka-rise .16s var(--k-out) backwards; }
+.ka-nearby-list .ka-pick-row:disabled { opacity: .5; cursor: not-allowed; }
+
+/* a table row's buttons: on one line, at the row's right edge (they were a wrapping row: the last one fell under it) */
+.ka-row-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+.ka-row-actions .k-btn-ghost { padding: 0 9px; }
+/* a raid group's line: its number and its remove button on the head, then its fields */
+.ka-line { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 10px; box-shadow: inset 0 1px 0 var(--k-line); }
+.ka-line-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ka-pick-list, .ka-pick-list *, .ka-pick-line, .ka-pick-chosen, .ka-tile, .ka-swatch, .ka-rarity-gem i, .ka-rarity-word, .ka-nearby-list, .ka-who-btn { animation: none !important; transition: none !important; }
+}
+
+/* ---------------------------------------------------------------- phones (a web host's page at 390 px; the launcher's
+   own window is never this narrow). Only the admin pages: .ka-page (ui/index.tsx Page: the mark on every admin page's
+   root, no look of its own) and the .ka-* classes. Two columns stack, a form
+   goes under its table, tables scroll sideways in their own box, field tables read as cards, and the map dialog puts
+   the map on top of its side panel. */
+@media (max-width: 760px) {
+  .ka-split, .ka-split.list-left { grid-template-columns: minmax(0, 1fr); }
+  .ka-page.k-page { padding: 14px 12px 20px; }
+  .ka-page.k-page-fill { overflow: auto; }
+  .ka-page .k-page-title { font-size: 36px; }
+  .ka-page .k-page-sub { font-size: 17px; }
+  .ka-page .k-split-page { flex: none; flex-direction: column; gap: 18px; }
+  .ka-page .k-split-main { flex: none; }
+  .ka-page .k-aside, .ka-page .k-aside-form { width: auto; overflow: visible; padding-top: 0; }
+  .ka-page .k-grid-2, .ka-page .k-grid-3, .ka-page .k-grid-main { grid-template-columns: minmax(0, 1fr); }
+  .ka-page .k-table { overflow-x: auto; overscroll-behavior-x: contain; }
+  .ka-page .k-table > .k-table-head, .ka-page .k-table > .k-table-scroll, .ka-page .k-table > .k-table-empty { min-width: 560px; }
+  .ka-page .k-card-titles { justify-content: flex-start; }
+  .ka-stats { gap: 10px 22px; }
+  .ka-inline > .k-field { min-width: 0; max-width: 100%; }
+  .ka-setting { grid-template-columns: minmax(0, 1fr); }
+  /* a field per card: its path, its control the whole width, then the game's value and Reset */
+  .ka-fields:not(.ka-fields-wide), .ka-fields:not(.ka-fields-wide) tbody { display: block; }
+  .ka-fields:not(.ka-fields-wide) thead { display: none; }
+  .ka-fields:not(.ka-fields-wide) tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 9px 0; box-shadow: inset 0 -1px 0 var(--k-line); }
+  .ka-fields:not(.ka-fields-wide) td { padding: 0; box-shadow: none; min-width: 0; }
+  .ka-fields:not(.ka-fields-wide) td:nth-child(1), .ka-fields:not(.ka-fields-wide) td:nth-child(2) { grid-column: 1 / -1; }
+  .ka-fields:not(.ka-fields-wide) td:nth-child(3):empty, .ka-fields:not(.ka-fields-wide) td:nth-child(4):empty { display: none; }
+  .ka-fields-wide { display: block; overflow-x: auto; }
+  .ka-fields-wide th, .ka-fields-wide td { white-space: nowrap; }
+  /* the map dialog: the map above, its side panel below (beside each other the map had no width left) */
+  .k-modal:has(.ka-mappick) .k-modal-title { font-size: 26px; }
+  .k-modal-body:has(> .ka-mappick) { padding: 6px 12px 10px; }
+  .ka-mappick .ka-map-root { flex-direction: column-reverse; }
+  .ka-mappick .ka-map-area { flex: 1 1 60%; min-height: 0; }
+  .ka-mappick .ka-map-side { width: auto; flex: 0 1 40%; box-shadow: inset 0 1px 0 var(--k-line); overflow: auto; }
+  .ka-mappick .ka-map-panel { flex: none; overflow: visible; }
+  .ka-mappick .ka-map-results { right: 12px; max-height: 40vh; }
+}

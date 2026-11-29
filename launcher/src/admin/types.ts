@@ -252,10 +252,17 @@ export interface ContentHit {
   modified: boolean;
 }
 export interface RecipeStack {
+  /** the item's id as `0x` hex */
   item: string;
+  /** the item's debug name */
   name?: string | null;
   count: number;
   category?: string;
+  // since 0.2.0-dev.31.35 (an older Kiln.Admin leaves them out):
+  /** the item's number */
+  id?: number;
+  /** what players call the item (left out where nobody has a name for it) */
+  display?: string | null;
 }
 export interface ContentEntry {
   kind: ContentKind;
@@ -266,7 +273,16 @@ export interface ContentEntry {
   fields: ContentField[];
   inputs?: RecipeStack[];
   outputs?: RecipeStack[];
-  stacks?: { index: number; item: string; name?: string | null; countMin: number; countMax: number; chance: number; weight: number; group: number }[];
+  stacks?: { index: number; item: string; name?: string | null; id?: number; display?: string | null; countMin: number; countMax: number; chance: number; weight: number; group: number }[];
+  // since 0.2.0-dev.31.35: what the entry is to a player (an item or its loot data: the item; a recipe: what it makes)
+  /** the name players see (left out where nobody has one: never the debug name) */
+  display?: string | null;
+  /** that item's number and debug name (its icon's key) */
+  item?: number | null;
+  icon?: string | null;
+  rarity?: string | null;
+  category?: string | null;
+  gear?: boolean;
 }
 export interface ContentValue {
   value: string;

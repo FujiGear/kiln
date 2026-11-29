@@ -7,6 +7,7 @@ import { t as tr, useT } from "../../i18n";
 import { useServerId } from "../common";
 import { knownPlayers, useHistory } from "../history";
 import type { PermissionsModel } from "../types";
+import { Avatar } from "../ui";
 import { EntityPicker } from "./EntityPicker";
 import type { PickOption } from "./logic";
 
@@ -37,6 +38,9 @@ export function playerOptions(players: readonly KnownPlayer[], exclude: readonly
     }));
 }
 
+/** A player's picture: their initials, with the dot of somebody in the world. */
+const icon = (o: PickOption<KnownPlayer>) => <Avatar name={o.name} online={!!o.data?.online} />;
+
 /** A SteamID64 as somebody pastes it; null for anything else. */
 export const rawSteamId = (text: string): string | null => (/^\d{17}$/.test(text.trim()) ? text.trim() : null);
 
@@ -65,6 +69,8 @@ export function SteamIdPickerView({ players, exclude, value, onChange, placehold
       onChange={(sid, o) => onChange(sid, o?.data)}
       options={options}
       normalizeRaw={rawSteamId}
+      renderIcon={icon}
+      emptyHint={t("admin.pick.player.emptyHint")}
       placeholder={placeholder ?? t("admin.pick.player.placeholder")}
       rawPlaceholder={t("admin.pick.player.raw")}
     />

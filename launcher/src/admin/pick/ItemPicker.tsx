@@ -1,19 +1,20 @@
 // The item picker: the server's items (Kiln.Admin's item_search: the game's and the mods') as a searchable list with
-// each item's icon, name, category, level range and rarity (its colour and the word), wherever a page wants an item:
+// each item's icon on its tile, the name players see (./names.tsx: never a debug name), its category, level range and
+// rarity (its colour and the word), wherever a page wants an item:
 // "Give item", a kept item edit, a recipe's ingredient. Stored as the item's number (ItemPicker, what give_item and
 // spawn_item take) or as its debug name (ItemNamePicker, what the registries and item_edits_set take).
 // A server whose item_search has no category and rarity yet (Kiln.Admin before 0.2.0-dev.31.34) lists names with
 // "gear" or "stacks", as before; without item_search at all it is the id box with a hint.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import { useAdminQuery, useHasOp } from "../../api/admin";
 import { t as tr, useT } from "../../i18n";
-import { itemNames, rarityLabel, useModItemNames } from "../common";
+import { rarityLabel, useModItemNames } from "../common";
 import type { ItemHit } from "../types";
-import { pretty, useDebounced } from "../ui";
-import { Choice } from "./controls";
+import { cx, pretty, useDebounced } from "../ui";
 import { EntityPicker } from "./EntityPicker";
 import { ItemIcon } from "./icons";
 import type { PickOption, PickTag } from "./logic";
+import { itemLabel, looksLikeDebugName, useGameNames, type GameNames } from "./names";
 
 const RARITIES = ["Common", "Uncommon", "Rare", "Epic", "Legendary"];
 const CATEGORIES = ["Customization", "Equipment", "Weapons", "Tools", "Instrument", "FishingRod", "BuildTools", "Consumables", "Ammunition", "Materials", "Blueprints", "Currency", "Collectibles", "AnimalFood", "WeaponGem", "ColorPalette"];
@@ -25,13 +26,32 @@ export const rarityTone = (rarity: string | null | undefined): string | undefine
 /** A rarity in the current language (others as they are). */
 export const rarityWord = rarityLabel;
 
-/** The rarity to give gear at: the item's own (`own`: that choice's words), or one of the game's five, each in its
- *  colour. "" is the item's own. */
-export function RarityChoice({ value, onChange, own, id }: { value: string; onChange: (rarity: string) => void; own: string; id?: string }) {
+/** The rarity to give gear at: the item's own (`own`: that choice's words), or one of the game's five. One compact
+ *  line: a gem per choice in its rarity's colour (the arrows move the choice), and beside them the chosen one's word,
+ *  so the colour is never the only sign. "" is the item's own. */
+export function RarityChoice({ value, onChange, own, id, disabled }: { value: string; onChange: (rarity: string) => void; own: string; id?: string; disabled?: boolean }) {
   const t = useT();
+  const all = ["", ...RARITIES];
+  const at = Math.max(0, all.indexOf(value));
+  const word = (r: string) => (r ? rarityWord(r) : own);
+  const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (!step || disabled) return;
+    e.preventDefault();
+    onChange(all[(at + step + all.length) % all.length]);
+    const box = e.currentTarget;
+    requestAnimationFrame(() => box.querySelector<HTMLElement>("button.on")?.focus());
+  };
   return (
-    <Choice id={id} aria-label={t("admin.players.rarity")} value={value} onChange={onChange} segmentedMax={6}
-      options={[{ value: "", label: own }, ...RARITIES.map((r) => ({ value: r, label: <span className={rarityTone(r)}>{rarityWord(r)}</span> }))]} />
+    <div className="ka-rarity">
+      <div id={id} className="ka-rarity-gems" role="radiogroup" aria-label={t("admin.players.rarity")} onKeyDown={key}>
+        {all.map((r, i) => (
+          <button key={r || "own"} type="button" role="radio" aria-checked={i === at} aria-label={word(r)} title={word(r)} tabIndex={i === at ? 0 : -1} disabled={disabled}
+            className={cx("ka-rarity-gem", r ? rarityTone(r) : "own", i === at && "on")} onClick={() => onChange(r)}><i aria-hidden /></button>
+        ))}
+      </div>
+      <span key={value} className={cx("ka-rarity-word", value ? rarityTone(value) : undefined)}>{word(value)}</span>
+    </div>
   );
 }
 
@@ -51,16 +71,23 @@ export function itemTags(i: ItemHit): PickTag[] {
   return tags;
 }
 
-/** The hits as the picker lists them, in the server's order. `by`: stored as the item's number or as its debug name. */
-export function itemOptions(hits: readonly ItemHit[], mod: ReadonlyMap<string, string> = new Map(), by: "id" | "name" = "id"): PickOption<ItemHit>[] {
+/** An item_search hit's debug name: the one a current Kiln.Admin sends, a mod's item's, or (an older Kiln.Admin, or an
+ *  item its catalog has no name for) the name itself where it reads as one. */
+export const itemDebugName = (i: ItemHit, mod: ReadonlyMap<string, string> = new Map()): string | null =>
+  i.debug ?? (mod.has(i.name) || looksLikeDebugName(i.name) ? i.name : null);
+
+/** The hits as the picker lists them, in the server's order: each by the name players see (./names.tsx itemLabel: the
+ *  host's game names, the server's, the mod's, else a marked guess), its debug name and number in the small line.
+ *  `by`: stored as the item's number or as its debug name. */
+export function itemOptions(hits: readonly ItemHit[], mod: ReadonlyMap<string, string> = new Map(), by: "id" | "name" = "id", game: GameNames | null = null): PickOption<ItemHit>[] {
   const out: PickOption<ItemHit>[] = [];
   for (const i of hits) {
-    const n = itemNames(i, mod);
-    const debug = i.debug ?? n.debug ?? null;
+    const debug = itemDebugName(i, mod);
     if (by === "name" && !debug) continue;
+    const label = itemLabel({ id: i.id, debug, name: i.name }, { game, mod });
     out.push({
-      id: by === "name" ? debug! : String(i.id), name: n.name, sub: debug && debug !== n.name ? `${debug} · #${i.id}` : `#${i.id}`,
-      tags: itemTags(i), tone: rarityTone(i.rarity), icon: debug, keywords: debug ?? "", data: { ...i, name: n.name },
+      id: by === "name" ? debug! : String(i.id), name: label.name, guess: label.guess, sub: debug && debug !== label.name ? `${debug} · #${i.id}` : `#${i.id}`,
+      tags: itemTags(i), tone: rarityTone(i.rarity), icon: debug, keywords: `${debug ?? ""} ${i.name}`, aliases: debug ? [debug, i.name] : [i.name], data: { ...i, name: label.name },
     });
   }
   return out;
@@ -69,7 +96,7 @@ export function itemOptions(hits: readonly ItemHit[], mod: ReadonlyMap<string, s
 /** An item id as somebody types it: "#471823515" or "471823515" is the number; anything else is not one. */
 export const rawItemId = (text: string): string | null => /^#?(\d{3,})$/.exec(text.trim())?.[1] ?? null;
 
-const icon = (o: PickOption<ItemHit>) => <ItemIcon name={o.icon} size={26} />;
+const icon = (o: PickOption<ItemHit>) => <ItemIcon name={o.icon} rarity={o.data?.rarity} category={o.data?.category} />;
 
 function useItemSearch(text: string) {
   const q = useDebounced(text.trim(), 180);
@@ -84,8 +111,9 @@ export function ItemPicker({ value, onPick, placeholder, id, "aria-label": aria 
   const [text, setText] = useState("");
   const { has, hits, loading } = useItemSearch(text);
   const mod = useModItemNames();
-  const options = useMemo(() => itemOptions(hits ?? [], mod), [hits, mod, t]); // eslint-disable-line react-hooks/exhaustive-deps
-  const selected = useMemo(() => (value ? itemOptions([value], mod)[0] ?? null : null), [value, mod, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const game = useGameNames();
+  const options = useMemo(() => itemOptions(hits ?? [], mod, "id", game), [hits, mod, game, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selected = useMemo(() => (value ? itemOptions([value], mod, "id", game)[0] ?? null : null), [value, mod, game, t]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <EntityPicker<ItemHit>
       id={id}
@@ -114,11 +142,12 @@ export function ItemNamePicker({ value, onChange, placeholder, id, "aria-label":
   const [text, setText] = useState("");
   const { has, hits, loading } = useItemSearch(text);
   const mod = useModItemNames();
+  const game = useGameNames();
   const bare = value.replace(/^game:/i, "");
   // the stored item's own row (its name, its icon): one search for it
   const own = useAdminQuery<ItemHit[]>("item_search", { q: bare }, { enabled: has && bare.length >= 2 && !bare.includes(":"), staleTime: 60_000 });
-  const options = useMemo(() => itemOptions(hits ?? [], mod, "name"), [hits, mod, t]); // eslint-disable-line react-hooks/exhaustive-deps
-  const selected = useMemo(() => itemOptions(own.data ?? [], mod, "name").find((o) => o.id.toLowerCase() === bare.toLowerCase()) ?? null, [own.data, mod, bare, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const options = useMemo(() => itemOptions(hits ?? [], mod, "name", game), [hits, mod, game, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selected = useMemo(() => itemOptions(own.data ?? [], mod, "name", game).find((o) => o.id.toLowerCase() === bare.toLowerCase()) ?? null, [own.data, mod, game, bare, t]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <EntityPicker<ItemHit>
       id={id}
