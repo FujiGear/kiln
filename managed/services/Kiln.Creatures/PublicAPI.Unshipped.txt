@@ -1,9 +1,11 @@
 #nullable enable
 Kiln.Villager.HoldAt(Kiln.WorldPosition spot, System.TimeSpan hold) -> void
+Kiln.Villager.Home.get -> Kiln.WorldPosition?
 Kiln.Villager.IsHeld.get -> bool
 Kiln.Villager.Ranges.get -> Kiln.VillagerRanges?
 Kiln.Villager.Release() -> void
 Kiln.Villager.ResetRanges() -> void
+Kiln.Villager.SetHome(Kiln.WorldPosition home) -> System.Threading.Tasks.Task<Kiln.WorldWriteResult!>!
 Kiln.Villager.SetRanges(double? bed = null, double? work = null) -> void
 Kiln.VillagerCombat
 Kiln.VillagerCombatChange
@@ -170,6 +172,7 @@ abstract Kiln.VillagerFightOrder.<Clone>$() -> Kiln.VillagerFightOrder!
 const Kiln.Villager.MaxRange = 256 -> double
 const Kiln.Villagers.HoldCapability = "villagers.hold" -> string!
 const Kiln.Villagers.HoldRadius = 4 -> double
+const Kiln.Villagers.HomeCapability = "villagers.home" -> string!
 override Kiln.VillagerCombatChangedEvent.ToString() -> string!
 override Kiln.VillagerCombatResult.Equals(object? obj) -> bool
 override Kiln.VillagerCombatResult.GetHashCode() -> int
@@ -240,6 +243,7 @@ static Kiln.VillagerFightOrder.operator ==(Kiln.VillagerFightOrder? left, Kiln.V
 static Kiln.VillagerRanges.operator !=(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.VillagerRanges.operator ==(Kiln.VillagerRanges? left, Kiln.VillagerRanges? right) -> bool
 static Kiln.Villagers.CanHold.get -> bool
+static Kiln.Villagers.CanSetHome.get -> bool
 virtual Kiln.VillagerFightOrder.EqualityContract.get -> System.Type!
 virtual Kiln.VillagerFightOrder.Equals(Kiln.VillagerFightOrder? other) -> bool
 virtual Kiln.VillagerFightOrder.PrintMembers(System.Text.StringBuilder! builder) -> bool

@@ -84,7 +84,13 @@ public sealed record NativeMarkerInfo(string Mod, string Quest, string Step, str
 /// <param name="Index">The option's or greeting's index; -1 when it has none.</param>
 /// <param name="Gate">The knowledge id of the node's gate: the condition is false until it is set. 0 when there is none.</param>
 /// <param name="Heard">The knowledge id of the line's "heard" object: the condition is false once it is set (a <c>once</c> topic). 0 when there is none.</param>
-public sealed record NativeComputed(string Mod, uint Id, string Kind, string Target, string Node, int Index, uint Gate, uint Heard);
+public sealed record NativeComputed(string Mod, uint Id, string Kind, string Target, string Node, int Index, uint Gate, uint Heard)
+{
+    /// <summary>The NPC (the mod's npcs key) whose line it is: the condition is asked about him
+    /// (<see cref="QuestContext.NpcTemplate"/>); empty for none. A dialogue several NPCs share has one of these per NPC.
+    /// Since 0.2.0-dev.31.33.</summary>
+    public string Npc { get; init; } = "";
+}
 
 /// <summary>What the boot build made for one mod.</summary>
 /// <param name="Id">The mod's id.</param>
@@ -176,8 +182,21 @@ public static partial class NativeQuests
         if (_mods != null) return;
         if (ReadManifest() is not { } raw) return;
         _raw = raw;
+        var mods = Parse(raw);
+        foreach (var m in mods)
+        {
+            foreach (var q in m.Quests) ByQuest[q.FullId] = q;
+            foreach (var l in m.Lines) ByLine[l.Line] = l;
+            foreach (var k in m.Markers) MarkerOf[$"{m.Id}:{k.Quest}.{k.Step}"] = k;
+        }
+        _mods = mods;
+    }
+
+    /// <summary>The manifest the boot build wrote (JSON), read.</summary>
+    internal static List<NativeModInfo> Parse(string raw)
+    {
         var mods = new List<NativeModInfo>();
-        using var doc = JsonDocument.Parse(_raw);
+        using var doc = JsonDocument.Parse(raw);
         if (doc.RootElement.TryGetProperty("mods", out var ms))
             foreach (var m in ms.EnumerateArray())
             {
@@ -204,14 +223,12 @@ public static partial class NativeQuests
                         var nq = new NativeQuestInfo(id, q.GetProperty("id").GetString()!, q.GetProperty("fullId").GetString()!, q.GetProperty("scope").GetString()!,
                             Hex(q.GetProperty("entryId")), Hex(q.GetProperty("started")), Hex(q.GetProperty("active")), Hex(q.GetProperty("done")), steps);
                         quests.Add(nq);
-                        ByQuest[nq.FullId] = nq;
                     }
                     foreach (var l in m.GetProperty("lines").EnumerateArray())
                     {
                         var nl = new NativeLineInfo(id, l.GetProperty("dialogue").GetString()!, l.GetProperty("npc").GetString()!, l.GetProperty("node").GetString()!,
                             l.GetProperty("option").GetInt32(), Hex(l.GetProperty("line")), l.TryGetProperty("auto", out var au) ? au.GetString() ?? "" : "");
                         lines.Add(nl);
-                        ByLine[nl.Line] = nl;
                     }
                     foreach (var c in m.GetProperty("npcs").EnumerateArray())
                     {
@@ -230,17 +247,17 @@ public static partial class NativeQuests
                         var nk = new NativeMarkerInfo(id, k.GetProperty("quest").GetString()!, k.GetProperty("step").GetString()!, k.GetProperty("template").GetString()!,
                             Guid.Parse(k.GetProperty("guid").GetString()!), k.TryGetProperty("at", out var ka) && ka.ValueKind == JsonValueKind.Array ? Pos(ka) : null);
                         markers.Add(nk);
-                        MarkerOf[$"{id}:{nk.Quest}.{nk.Step}"] = nk;
                     }
                     if (m.TryGetProperty("computed", out var cs))
                         foreach (var c in cs.EnumerateArray())
                             computed.Add(new NativeComputed(id, Hex(c.GetProperty("id")), c.GetProperty("kind").GetString()!, c.GetProperty("target").GetString()!,
                                 c.TryGetProperty("node", out var cn) ? cn.GetString() ?? "" : "", c.TryGetProperty("index", out var ci) ? ci.GetInt32() : -1,
-                                c.TryGetProperty("gate", out var cg) ? Hex(cg) : 0, c.TryGetProperty("heard", out var ch) ? Hex(ch) : 0));
+                                c.TryGetProperty("gate", out var cg) ? Hex(cg) : 0, c.TryGetProperty("heard", out var ch) ? Hex(ch) : 0)
+                            { Npc = c.TryGetProperty("npc", out var cnpc) ? cnpc.GetString() ?? "" : "" });
                 }
                 mods.Add(new NativeModInfo(id, ok, know, quests, lines, npcs, markers, errors, computed));
             }
-        _mods = mods;
+        return mods;
     }
 
     private static WorldPosition Pos(JsonElement a)
@@ -288,6 +305,7 @@ public static partial class NativeQuests
         QuietUntil.Clear();
         _placedThisWorld = false;
         Dialogues.ClearBindings();
+        QuestNpc.Forget();
         PlaceWhenReady();
     }
 
@@ -479,6 +497,8 @@ public static partial class NativeQuests
             return false;
         }
         var ctx = new QuestContext(h, null, EntityId.None, c.Mod);
+        // a line of an NPC (since 0.2.0-dev.31.33): the condition is asked about him (a shared dialogue's are kept per NPC)
+        if (c.Npc.Length > 0 && NpcOf(c) is { } npc) ctx = QuestNpc.About(ctx, npc, h);
         switch (c.Kind)
         {
             case "available":
@@ -495,6 +515,14 @@ public static partial class NativeQuests
                     if (a is { Kind: QuestActionKind.Advance, Force: false, Name: { } name } && IsHandIn(name, c.Mod) && !HandInReady(name, c.Mod, h)) return false;
                 return true;
         }
+    }
+
+    private static NativeNpcInfo? NpcOf(NativeComputed c)
+    {
+        if (Mod(c.Mod) is not { } m) return null;
+        foreach (var n in m.Npcs)
+            if (n.Id == c.Npc) return n;
+        return null;
     }
 
     private static bool IsHandIn(string questDotStep, string mod)

@@ -31,12 +31,28 @@ All members are server-side and run on the tick thread.
 | `Survivors.Find(id)`, `List()`, `Of(entity)` | `survivors.read` | The roster with live state: `SurvivorInfo(Id, DebugName, Unlocked, SummonTool, Entity, Bed, BaseId, Home)` |
 | `Survivors.BaseAt(position)` | `survivors.read` | The base whose build zone holds a point (the id `Summon` takes) |
 | `Survivors.BedOccupant(bed)` | `survivors.assign` | The survivor a bed is assigned to (the bed's side), null when free |
+| `Survivors.FindBedAt(position, radius = 0.5)` (since 0.2.0-dev.31.33) | `survivors.assign`, `queries.overlap_origins` | The bed standing at a place: of the entities whose origin is within `radius` (up to `MaxBedSearch`, 16 m), nearest first, the first that is a bed; null when none is |
 | `Survivors.RecruitWorld(id, options)` | `survivors.recruit` | Unlock for the world, registry confirmation, optionally one summon tool |
 | `Survivors.Summon(id, baseId, position, yaw)` | `survivors.summon` | Into a base: an NPC in the world is moved (its home too), else created; a locked one is recruited first |
 | `Survivors.AssignBed(id, bed, options)`, `UnassignBed(id, options)` | `survivors.assign` | Both ends of the bed relation in one step |
 
 `SurvivorId` is the game's NpcId (FNV-1a-32 of the NPC template's GUID), the same value as `Villager.NpcId`: store it,
 never an entity id (entity ids change at every load).
+
+**A bed across loads** (since 0.2.0-dev.31.33; Living Legends #25). A bed's entity id changes at every load too, and the
+game keeps no id of its own for a placed bed: its place is what lasts. Keep where it stood and find it again later:
+
+```csharp
+var bed = Survivors.Find(id)!.Bed;
+if (World.TryGetPosition(bed, out var at)) saved.BedAt = at;                // in your world data
+// any later session:
+if (Survivors.FindBedAt(saved.BedAt) is { } again && Survivors.BedOccupant(again) is null)
+    await Survivors.AssignBed(id, again, SurvivorAssignmentOptions.Trusted);
+```
+
+A bed a player moved or rebuilt elsewhere is not found there (null): that is a new bed. A wider `radius` gives the
+nearest bed, which can be its neighbour when the one that stood there is gone. Each call scans the origins of the
+world's entities once (as `Queries.EntitiesInSphere` does): call it at a load, not every tick.
 
 ### Results: one rule for every request
 

@@ -116,6 +116,30 @@ public unsafe class SurvivorsTests
         Assert.Equal(new EntityId(2050), res.DisplacedNpc);
     }
 
+    // Living Legends #25 (since 0.2.0-dev.31.33): a bed's entity id changes at every load, its place does not.
+    [Fact]
+    public void FindBedAt_takes_the_nearest_entity_that_is_a_bed()
+    {
+        var beds = new HashSet<uint> { 40, 41 };
+        bool IsBed(EntityId e) => beds.Contains(e.Value);
+        // nearest first, as Queries.EntitiesInSphere answers: the chest standing on the spot is skipped
+        Assert.Equal(new EntityId(41), Survivors.FirstBed([new EntityId(7), new EntityId(41), new EntityId(40)], IsBed));
+        Assert.Null(Survivors.FirstBed([new EntityId(7), new EntityId(8)], IsBed));
+        Assert.Null(Survivors.FirstBed([], IsBed));
+    }
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(Survivors.MaxBedSearch + 0.1)]
+    public void FindBedAt_refuses_a_bad_radius_before_anything_else(double radius) =>
+        Assert.Throws<ArgumentException>(() => Survivors.FindBedAt(new WorldPosition(1, 2, 3), radius));
+
+    [Fact]
+    public void FindBedAt_refuses_a_place_that_is_not_a_number() =>
+        Assert.Throws<ArgumentException>(() => Survivors.FindBedAt(new WorldPosition(double.NaN, 0, 0)));
+
     [Fact]
     public void Survivor_id_prints_as_hex() => Assert.Equal("0x672da6c9", new SurvivorId(0x672da6c9).ToString());
 }

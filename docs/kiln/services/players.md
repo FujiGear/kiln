@@ -52,6 +52,14 @@ public sealed class Greeter : Mod
 }
 ```
 
+Code that does the same for everyone who is in game, however they got there, needs no pass of its own over `All`
+(since 0.2.0-dev.31.33; Living Legends #28, where a mod polled `All` because `Joined` missed the players of a hot
+reload):
+
+```csharp
+Players.JoinedOrPresent += p => Greet(p);   // Ada and Bob, in game at a hot reload: at the next step; then each join
+```
+
 | Member | Threads | Notes |
 |---|---|---|
 | `Players.Available`, `Source` | any | `Source`: `Records` (full data), `GameLog` (fallback on an unknown build: names, Steam ids, join/leave, positions; no account, group or admin bit), `None` |
@@ -59,7 +67,8 @@ public sealed class Greeter : Mod
 | `Players.Find(string)` | any | exact name, then case-insensitive (ASCII); an in-game player wins |
 | `Players.Find(EntityId)`, `FindBySteamId(ulong)`, `IsPlayer(EntityId)` | any | null / false when absent |
 | `Players.PositionOf(EntityId)` | tick thread: live; other threads: last step's | null if not a player in game |
-| `Players.Joined`, `Players.Left` (`Action<Player>`) | subscribe on the tick thread from your mod's code | raised on the tick thread at the start of the step after the change, inside your mod's tick: an exception counts as a fault of your mod. Dropped when your mod unloads. No `Joined` for players already in game when you subscribe |
+| `Players.Joined`, `Players.Left` (`Action<Player>`) | subscribe on the tick thread from your mod's code | raised on the tick thread at the start of the step after the change, inside your mod's tick: an exception counts as a fault of your mod. Dropped when your mod unloads. No `Joined` for players already in game when you subscribe (use `JoinedOrPresent`) |
+| `Players.JoinedOrPresent` (`Action<Player>`, since 0.2.0-dev.31.33) | as `Joined` | every player in game, once: first those already there when you subscribe (a hot reload, a late start, a hosted world its player reached first), at the start of the next step, then each join. A join the pass covered is not raised again; a player who leaves and comes back is. Each handler gets its own pass. The pass is the opt-in: `Joined`, `Left`, `PlayerJoinedEvent` and Kiln's other events (base visits too) never replay |
 | `Players.Diagnostics.Status`, `RawSlot`, `ProbePosition`, `ReplayLog` | see XML docs | for tests and dashboards |
 
 Unavailable service: `All`, `Find`, ... and subscribing throw `NotSupportedException`; check `Players.Available`.

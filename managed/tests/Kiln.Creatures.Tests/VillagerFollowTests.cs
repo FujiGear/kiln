@@ -60,6 +60,26 @@ public sealed class VillagerFollowTests
         Assert.DoesNotContain(w.Commands, c => c.StartsWith("reset"));
     }
 
+    // Villager.SetHome (since 0.2.0-dev.31.33, Living Legends #26): a home set while he follows is the one his leash is
+    // measured from; Kiln widens it from there, and the game does not pull him off to the new home.
+    [Fact]
+    public void A_home_set_while_following_is_the_one_the_leash_is_measured_from()
+    {
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        w.Run(f, 3);
+        var n = w.Of(v);
+        Assert.Null(n.CopyBedRadius);  // at home: nothing to widen
+        var newHome = Home with { X = Home.X + 300 };
+        n.Home = newHome;  // SetHome's tracked write landed
+        n.Bed = null;      // and a bed far from it is the game's to drop; not what this test is about
+        w.Run(f, 5);
+        Assert.True(n.Position.DistanceTo(w.Others[Player]) < 10, $"still with the player: {n.Position}");
+        Assert.Equal(newHome, n.Home);
+        Assert.True(n.CopyBedRadius >= 300, $"the leash reaches from the new home: {n.CopyBedRadius}");
+        Assert.DoesNotContain(w.Commands, c => c.StartsWith("reset"));
+    }
+
     [Fact]
     public void Within_the_base_no_copy_is_made()
     {

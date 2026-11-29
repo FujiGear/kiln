@@ -440,6 +440,17 @@ public sealed record QuestContext(QuestHolder Holder, QuestDefinition? Quest, En
 {
     /// <summary>The holder's player in game; null when the holder has no entity or kiln.players is unavailable.</summary>
     public Player? Player => Holder.Entity.IsNone || !Players.Available ? null : Players.Find(Holder.Entity);
+
+    /// <summary>The template of the NPC being talked to (a clone's own GUID), so one condition can serve every NPC that
+    /// shares a dialogue; <see cref="Guid.Empty"/> when there is no NPC or it is not known. In the game's menu it is the
+    /// NPC whose line is asked about, also before the player talks to him (the menu's topics are worked out ahead for
+    /// each NPC of a dialogue); <see cref="Npc"/> is then that NPC's entity nearest the player, or None when he is not in
+    /// the world. Since 0.2.0-dev.31.33 (Living Legends #27).</summary>
+    public Guid NpcTemplate { get; init; }
+
+    /// <summary>The game's NpcId of <see cref="NpcTemplate"/>: FNV-1a-32 of its GUID, the id of
+    /// <c>Villager.NpcId</c> and <see cref="SurvivorId"/>; 0 when there is no NPC. Since 0.2.0-dev.31.33.</summary>
+    public uint NpcId => NpcTemplate == Guid.Empty ? 0 : NativeIds.Fnv(NpcTemplate);
 }
 
 /// <summary>What an action runs for.</summary>
@@ -451,7 +462,16 @@ public sealed record QuestActionContext(QuestHolder Holder, QuestDefinition? Que
 {
     /// <summary>The holder's player in game; null when the holder has no entity or kiln.players is unavailable.</summary>
     public Player? Player => Holder.Entity.IsNone || !Players.Available ? null : Players.Find(Holder.Entity);
-    internal QuestContext Condition => new(Holder, Quest, Npc, ModId);
+
+    /// <summary>The template of the NPC involved (the one talked to, for a dialogue option; a clone's own GUID);
+    /// <see cref="Guid.Empty"/> when there is none or it is not known. Since 0.2.0-dev.31.33 (Living Legends #27).</summary>
+    public Guid NpcTemplate { get; init; }
+
+    /// <summary>The game's NpcId of <see cref="NpcTemplate"/> (FNV-1a-32 of its GUID: <c>Villager.NpcId</c>,
+    /// <see cref="SurvivorId"/>); 0 when there is no NPC. Since 0.2.0-dev.31.33.</summary>
+    public uint NpcId => NpcTemplate == Guid.Empty ? 0 : NativeIds.Fnv(NpcTemplate);
+
+    internal QuestContext Condition => new(Holder, Quest, Npc, ModId) { NpcTemplate = NpcTemplate };
 }
 
 /// <summary>A conversation: nodes of text and options, per NPC or per quest. The server decides what is shown and checks

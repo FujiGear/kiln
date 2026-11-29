@@ -1,1 +1,11 @@
 #nullable enable
+const Kiln.Survivors.MaxBedSearch = 16 -> double
+static Kiln.Survivors.FindBedAt(Kiln.WorldPosition position, double radius = 0.5) -> Kiln.EntityId?
+Kiln.NativeComputed.Npc.get -> string!
+Kiln.NativeComputed.Npc.init -> void
+Kiln.QuestActionContext.NpcId.get -> uint
+Kiln.QuestActionContext.NpcTemplate.get -> System.Guid
+Kiln.QuestActionContext.NpcTemplate.init -> void
+Kiln.QuestContext.NpcId.get -> uint
+Kiln.QuestContext.NpcTemplate.get -> System.Guid
+Kiln.QuestContext.NpcTemplate.init -> void

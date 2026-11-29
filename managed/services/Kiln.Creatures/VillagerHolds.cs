@@ -317,15 +317,18 @@ internal sealed class VillagerHolds
     {
         if (s.NoWiden || HomeOf(s.V) is not { } home) return;  // no home: the game has nothing to pull it back to
         var leash = LeashOf(s.V);
+        var need = home.DistanceTo(s.At) + Villagers.HoldRadius;  // it may stand HoldRadius off the spot
+        var radius = Math.Ceiling((need + VillagerFollows.LeashMargin) / VillagerFollows.LeashStep) * VillagerFollows.LeashStep;
         if (s.Widened)
         {
-            if (double.IsNaN(leash) || leash >= s.Radius + 1) return;  // HoldAt's layer is the one it reads
+            // the home is read at each pump: Villager.SetHome (since 0.2.0-dev.31.33) may have moved it farther away
+            if (need > s.Radius - VillagerFollows.LeashTrigger) s.Radius = Math.Max(s.Radius, radius);
+            else if (double.IsNaN(leash) || leash >= s.Radius + 1) return;  // HoldAt's layer is the one it reads
         }
         else
         {
-            var need = home.DistanceTo(s.At) + Villagers.HoldRadius;  // it may stand HoldRadius off the spot
             if (!double.IsNaN(leash) && need <= leash - VillagerFollows.LeashTrigger) return;
-            s.Radius = Math.Ceiling((need + VillagerFollows.LeashMargin) / VillagerFollows.LeashStep) * VillagerFollows.LeashStep;
+            s.Radius = radius;
         }
         if (Widen(s.V, s.Radius))
         {
