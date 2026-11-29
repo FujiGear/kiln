@@ -18,8 +18,10 @@ namespace gfx {
 struct FakeWorld {
     struct Ent {
         uint32_t gen = 1;
+        uint64_t stamp = 0;  // the Kiln identity stamp it carries (Kiln.Api's EntityRef.Serial; 0: none)
         uint8_t t[GF::kTransformSize] = {};
     };
+    int stamp_calls = 0;
     std::map<uint32_t, Ent> ents;
     struct Job {
         uint32_t entity;
@@ -207,6 +209,15 @@ struct FakeWorld {
             return it == f->ents.end() ? 0 : it->second.gen;
         };
         w.exists = [](void* u, uint32_t e) { return static_cast<FakeWorld*>(u)->ents.count(e) != 0; };
+        w.stamp = [](void* u, uint32_t e, uint32_t place, uint64_t* out) {
+            auto* f = static_cast<FakeWorld*>(u);
+            ++f->stamp_calls;
+            auto it = f->ents.find(e);
+            if (it == f->ents.end() || !it->second.stamp || static_cast<uint32_t>(it->second.stamp >> 60) != place) return false;
+            *out = it->second.stamp;
+            return true;
+        };
+        w.generation_known = [](void*) { return true; };
         w.writable = [](void* u, std::string* why) {
             if (static_cast<FakeWorld*>(u)->writable) return true;
             *why = "no loaded mod lists CurrentTransform in its kiln.mod.json \"writes\"";

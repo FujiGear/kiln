@@ -118,6 +118,62 @@ void test_writes_once_per_step() {
     check(r.world.get(12, GF::kScaleZ) == 2.0, "the mod's removal reverts its frame write (2.0)");
 }
 
+// fix-entityref-key (INT3b): Kiln.Gate's GateKey.Of(EntityRef) sends the ref's serial, a Kiln identity stamp
+// (core/src/entity_stamp.h), in the key's b. frame takes it whole: the entity's while it carries that stamp now (a spawn's
+// is asked once per generation), a stale ref DROPPED gate:stale_key; e:<id> and e:<id>.<generation> unchanged
+void test_entity_ref_keys() {
+    Fixture f;
+    const KilnOwner a = f.mod("grower");
+    const uint64_t s1 = 3ull << 60 | 0x0123456789abcdefull;  // kiln.spawn's stamp of a SpawnTime
+    f.world.spawn(5000, 1.0, 7);
+    f.world.ents[5000].stamp = s1;
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey k{};
+    const std::string r = "frame[e:5000." + std::to_string(s1) + "].transform.scale.x";
+    check(f.g->resolve(ks(r), &fd, &k) == KILN_OK && k.a == 5000 && k.b == s1, "frame[e:<id>.<serial>] resolves with the serial whole");
+    check(f.g->resolve(ks("frame[e:5000." + std::to_string(2ull << 60 | 9) + "].transform.scale.x"), &fd, &k) != KILN_OK &&
+              f.g->resolve(ks("frame[e:5000.99999999999999999999999].transform.scale.x"), &fd, &k) != KILN_OK,
+          "an item's stamp or a number past 64 bits names no frame key");
+    const uint64_t t1 = f.put(a, GF::kScaleX, 5000, 1.5, s1);
+    f.tick();
+    f.tick();
+    check(res(*f.g, t1).outcome == KILN_GATE_APPLIED && f.world.get(5000, GF::kScaleX) == 1.5,
+          std::string("a write through the EntityRef key applies (1.5, ") + res(*f.g, t1).reason + ")");
+    KilnGateHold h = hd(f.b->field(GF::kScaleY), KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_ENTITY, 5000, s1}, KILN_GATE_PIN, vf(2.0));
+    KilnHandle hh = 0;
+    check(f.g->hold(a, &h, &hh, nullptr) == KILN_OK && hh, "a pin through the EntityRef key");
+    for (int i = 0; i < 4; ++i) f.tick();
+    const int calls = f.world.stamp_calls;
+    for (int i = 0; i < 4; ++i) f.tick();
+    check(f.world.get(5000, GF::kScaleY) == 2.0 && f.world.stamp_calls == calls,
+          "held at 2.0; the spawn's stamp is not asked again for its generation (" + std::to_string(f.world.stamp_calls) + " calls)");
+    // the id is another spawn's now: the old ref is stale, its pin gone, the new entity untouched
+    f.world.spawn(5000, 1.0, 8);
+    f.world.ents[5000].stamp = 3ull << 60 | 0x0123456789abcdf0ull;
+    const uint64_t t2 = f.put(a, GF::kScaleX, 5000, 3.0, s1);
+    f.tick();
+    f.tick();
+    check(res(*f.g, t2).outcome == KILN_GATE_DROPPED && has(res(*f.g, t2).reason, "gate:stale_key") && f.world.get(5000, GF::kScaleX) == 1.0 &&
+              f.world.get(5000, GF::kScaleY) == 1.0,
+          std::string("a stale EntityRef key: DROPPED gate:stale_key, the new entity untouched (") + res(*f.g, t2).reason + ")");
+    // a player's: the session in its slot decides, not the generation
+    const uint64_t p1 = 1ull << 60 | 0x0800015400001b5bull;
+    f.world.spawn(16, 1.0, 1);
+    f.world.ents[16].stamp = p1;
+    const uint64_t t3 = f.put(a, GF::kScaleZ, 16, 1.25, p1);
+    f.tick();
+    f.tick();
+    check(res(*f.g, t3).outcome == KILN_GATE_APPLIED && f.world.get(16, GF::kScaleZ) == 1.25, "a player's EntityRef key applies (1.25)");
+    f.world.ents[16].stamp = 1ull << 60 | 0x0800015800002000ull;  // the slot's next session, same generation
+    const uint64_t t4 = f.put(a, GF::kScaleZ, 16, 0.5, p1);
+    f.tick();
+    f.tick();
+    check(res(*f.g, t4).outcome == KILN_GATE_DROPPED && has(res(*f.g, t4).reason, "gate:stale_key") && f.world.get(16, GF::kScaleZ) == 1.25,
+          "a reused slot's old ref: DROPPED gate:stale_key");
+    f.g->release(a, hh, 0);
+}
+
 void test_holds_after_programs() {
     Fixture f;
     const KilnOwner m = f.mod("pinner");
@@ -333,6 +389,7 @@ void test_gen0_burst_beside_the_gate() {
 int main() {
     test_reads_and_budget();
     test_writes_once_per_step();
+    test_entity_ref_keys();
     test_holds_after_programs();
     test_old_paths_noted_and_teleport();
     test_burst_past_the_tracked_share();
