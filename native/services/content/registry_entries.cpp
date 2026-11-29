@@ -126,6 +126,9 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
         std::string reason;
         // An inherited unproven field stays as the base's bytes. Explicit unproven writes were already refused by the stage.
         if (in.regmap->mapping(ref.registry, field, &reason) != registry::map::Mapping::Mapped) continue;
+        // A game value outside Kiln's range can only be inherited (the stage refuses a given one): the base's bytes stay, as for
+        // an unproven field (lab: an item like the workbench, whose levels.max 0 is no item level 1..105, never registered)
+        if (value.numeric() && ((f->min && value.as_double() < *f->min) || (f->max && value.as_double() > *f->max))) continue;
         body["registryFields"][field] = value.to_json();
     }
     if (ref.registry == "items") {

@@ -50,6 +50,7 @@ std::shared_ptr<const registry::Schema> g6_schema() {
     links.ops = FieldOps::None;
     skills.fields["links"] = links;
     reg("items").fields["maxStack"] = field("maxStack", FieldType::Int);
+    s.registries["items"].fields["maxStack"].min = 1;
     auto& loot = reg("loot");
     loot.fields["stack.min"] = field("stack.min", FieldType::Int);
     loot.fields["stack.max"] = field("stack.max", FieldType::Int);
@@ -107,7 +108,7 @@ registry::BaseModel g6_base() {
                                          {"links", registry::Value::of_list({registry::Value::text("game:skill_00000001")})}});
     add("skills", "game:skill_00000001", {{"cost", registry::Value::integer(0)}, {"kind", registry::Value::text("root")}});
     add("items", "game:wood", {{"maxStack", registry::Value::integer(10)}});
-    add("items", "game:bench_item", {{"maxStack", registry::Value::integer(1)}});
+    add("items", "game:bench_item", {{"maxStack", registry::Value::integer(0)}});  // a game value outside Kiln's range (items.maxStack 1..)
     add("loot", "game:wood", {{"stack.min", registry::Value::integer(1)}, {"stack.max", registry::Value::integer(3)}});
     add("stations", "game:craftingstation_workbench", {{"item", registry::Value::text("game:bench_item")}});
     add("recipes", "game:plank_recipe", {{"station", registry::Value::text("game:craftingstation_workbench")}});
@@ -149,6 +150,7 @@ bool refused_with(const registry::Result& r, const std::string& text) {
 
 void lowering() {
     RegistryLive in = g6_live();
+    if (g_regmap) in.regmap = g_regmap;  // the committed mapping (items.maxStack is a proven row): what registryFields keeps
     in.mods = {g6_mod(in, "a", {
         {{"registry", "creatures"}, {"entry", "add"}, {"id", "a:frost_wolf"}, {"like", "game:wolf"}, {"fields", {{"level", 12}}}},
         {{"registry", "creatures"}, {"entry", "add"}, {"id", "a:frost_wolf2"}, {"like", "a:frost_wolf"}},
@@ -203,6 +205,12 @@ void lowering() {
     g6(at(item, "loot").is_object() && sv(at(item, "loot"), "like") == G6_WOOD && nv(at(item, "loot"), "stackSizeMin") == 2 && nv(at(item, "loot"), "stackSizeMax") == 5,
        "an added item carries its loot entry, like the like item, with its stack sizes: " + item.dump());
     g6(lower("loot", "a:logs").is_object(), "the loot entry lowers when its item is added: " + why);
+    if (g_regmap) {
+        g6(at(at(item, "registryFields"), "maxStack") == 10, "an inherited value in Kiln's range is the added item's stable value: " + item.dump());
+        json bench = lower("items", "a:bench_item");
+        g6(bench.is_object() && !at(bench, "registryFields").contains("maxStack"),
+           "an inherited game value outside Kiln's range stays the base's bytes, never a refused initialization (lab: an item like the workbench): " + bench.dump());
+    }
     g6(lower("loot", "a:nothing").is_null() && why.find("items add a:nothing") != std::string::npos, "a loot entry for an item nobody adds is refused: " + why);
     json st = lower("stations", "a:bench");
     g6(sv(st, "stationItem") == idof(in.ids, "items|a:bench_item") && sv(st, "base") == "0xbeef0001", "an added station names its item: " + st.dump() + why);
@@ -395,6 +403,11 @@ void world_adoption() {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    {
+        std::vector<std::string> errors;
+        g_regmap = std::make_shared<registry::map::RegMap>();
+        if (!registry::map::load_dir(KILN_REGMAP_DIR, "server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", g_regmap.get(), &errors)) g_regmap.reset();
+    }
     lowering();
     guarding();
     preparing();
