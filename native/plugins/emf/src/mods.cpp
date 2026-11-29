@@ -13,6 +13,7 @@
 #include "compat_ticks.h"
 #include "emf_internal.h"
 #include "../../compat/compat.h"
+#include "../../compat/gate_owner.h"
 #include "v26_model.h"
 #include "nlohmann/json.hpp"
 
@@ -770,7 +771,9 @@ void load_thunk(void* p) {
 namespace {
 
 void prepare_mod(Mod* m) {
-    m->owner = g_api->owner_create(kstr("emf:" + m->id));
+    // the package's Gate sub-owner "emf:<id>" (bind_foreign under kiln-emf's owner, generation 0, revoked with kiln-emf;
+    // a plain owner of that name on a core without kiln.gate): log lines, content layers and every write made for it
+    m->owner = kcompat::gate::sub_owner(g_api, g_owner, "emf", m->id);
     if (m->status == EMF_MOD_PENDING || m->status == EMF_MOD_DISABLED) {
         settings_load_mod(m);  // reads the switch: enabled=0 in the ini disables it
         if (m->status == EMF_MOD_PENDING) m->enabled = settings_enabled(m, m->enabled_default);

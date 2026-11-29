@@ -6,7 +6,12 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
 
+#include "../../compat/gate_owner.h"
+#include "diff_attr.h"
 #include "emf_internal.h"
 #include "entity_scan.h"
 #include "services/kiln_types.h"
@@ -155,10 +160,88 @@ uint32_t api_local_player() {
     return S.client->state(&st) == KILN_OK ? st.local_player : 0;
 }
 
+// ---------------------------------------------------------------------------------------------- diff attribution
+// EMF mods write the component's memory in place (G5b, owner answer Q5, diff_attr.h): each world callback gets a Frame (one
+// per nesting depth, per thread, reused); get_component tracks what it hands out; the callback's end notes every change as
+// a raw entry of the mod's sub-owner "emf:<mod>" through kiln.hooks note_owned. Without note_owned: off (EMF as before).
+const KilnHooksApi* g_note_hooks = nullptr;
+const KilnTypesApi* g_types = nullptr;
+thread_local std::vector<std::unique_ptr<diff::Frame>> t_frames;
+thread_local size_t t_depth = 0;
+std::mutex g_names_mutex;
+std::unordered_map<uint32_t, std::string> g_names;  // component hash -> "CurrentTransform" (kiln.types), for the report
+
+bool diff_read(void* dst, uintptr_t src, size_t n) { return seh_copy(dst, reinterpret_cast<const void*>(src), n); }
+
+diff::Frame* diff_begin() {
+    if (t_depth == t_frames.size()) t_frames.push_back(std::make_unique<diff::Frame>());
+    diff::Frame* f = t_frames[t_depth++].get();
+    f->reset();
+    return f;
+}
+
+std::string component_name(uint32_t hash) {
+    std::lock_guard lock(g_names_mutex);
+    auto it = g_names.find(hash);
+    if (it != g_names.end()) return it->second;
+    std::string name = format("0x%08x", hash);
+    if (g_types && g_types->type_by_hash && g_types->type_info)
+        if (const KilnType* t = g_types->type_by_hash(hash)) {
+            KilnTypeInfo info{};
+            info.size = sizeof info;
+            if (g_types->type_info(t, &info) == KILN_OK && info.name.ptr && info.name.len) name.assign(info.name.ptr, info.name.len);
+        }
+    return g_names.emplace(hash, name).first->second;
+}
+
+void diff_end(Mod* m, diff::Frame* f, diff::Frame* outer) {
+    if (t_depth && t_frames[t_depth - 1].get() == f) --t_depth;
+    if (!m) return;
+    if (!f->empty()) {
+        uint64_t noted = 0, lost = 0;
+        f->finish(diff_read, [&](const diff::Span& s) {
+            const std::string src = "emf get_component " + component_name(s.entry->hash) + " e:" + std::to_string(s.entry->entity);
+            const uintptr_t at = s.entry->addr + s.off;
+            (kcompat::gate::note_write(g_note_hooks, m->owner, at, s.before, s.after, s.len, KILN_GATE_REMOVAL_REVERT, src) ? noted : lost)++;
+            if (outer) outer->refresh(at, s.after, s.len);  // the change is this mod's, not the outer callback's too
+        });
+        if (noted) m->diff_writes.fetch_add(noted, std::memory_order_relaxed);
+        if (lost) m->diff_unrecorded.fetch_add(lost, std::memory_order_relaxed);
+    }
+    if (f->over && m->diff_over.fetch_add(f->over, std::memory_order_relaxed) == 0)
+        mod_logf(m, KILN_LOG_INFO,
+                 "more than %u components (or %u KiB) in one callback: its in-place writes to the others are not attributed to it "
+                 "(best effort, as before the Gate; emf.json diffOver counts them)",
+                 diff::kMaxComponents, diff::kMaxBytes / 1024);
+}
+
+}  // namespace
+
+void diff_on_ready() {
+    g_note_hooks = kcompat::gate::hooks_with_note(g_api);
+    const auto* types = static_cast<const KilnTypesApi*>(g_api->service(kstr(KILN_TYPES_SERVICE), 1));
+    g_types = types && types->header.size >= offsetof(KilnTypesApi, type_info) + sizeof(void*) ? types : nullptr;
+    if (g_note_hooks) {
+        g_diff_begin = &diff_begin;
+        g_diff_end = &diff_end;
+    }
+    logf(KILN_LOG_INFO, "EMF mods' in-place component writes: %s",
+         g_note_hooks ? "compared at each callback's end and recorded under the mod's emf:<mod> owner (kiln.gate)"
+                      : "not attributed (this core has no kiln.hooks note_owned)");
+}
+
+namespace {
+
 void* api_get_component(EmfWorld* w, uint32_t hash, uint32_t entity, uint64_t* size_out) {
     ++t_ctx.api.reads;  // mod_cost.h: plain counter, summed into the mod when its callback ends
-    if (size_out) *size_out = 0;
-    return const_cast<void*>(component_of(w, hash, entity, size_out));
+    uint64_t size = 0;
+    void* p = const_cast<void*>(component_of(w, hash, entity, &size));
+    if (size_out) *size_out = size;
+    if (p && t_ctx.diff && size && size <= diff::kMaxBytes)
+        t_ctx.diff->track(reinterpret_cast<uintptr_t>(p), static_cast<uint32_t>(size), hash, entity, &diff_read);
+    else if (p && t_ctx.diff && size > diff::kMaxBytes)
+        ++t_ctx.diff->over;
+    return p;
 }
 
 void api_for_each_entity(EmfWorld* w, EmfEntityCallback cb, void* user) {

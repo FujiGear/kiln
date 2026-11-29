@@ -275,6 +275,7 @@ void KILN_CALL on_ready(void*) {
     net_on_ready();  // before commands: marked protocol lines never reach commands or on_chat
     commands_on_ready();  // before the mods: on_chat in emf_mod_load needs to know whether chat lines arrive
     discover_mods();
+    diff_on_ready();  // EMF mods' in-place component writes attributed by diff (G5b), before any callback runs
     load_mods(table);
 
     size_t loaded = 0;
@@ -396,6 +397,11 @@ void write_status() {
                                          {"entityScansPerStep", w.scans_per_step},
                                          {"entitiesPerScan", w.entities_per_scan},
                                          {"entityScanMsPerStep", w.scan_ms_per_step}}}};
+            // G5b: its in-place component writes, attributed by diff (raw entries of emf:<mod> in kiln.gate's report)
+            j["gate"] = {{"owner", "emf:" + m->id},
+                         {"diffWrites", m->diff_writes.load()},
+                         {"diffOver", m->diff_over.load()},
+                         {"diffUnrecorded", m->diff_unrecorded.load()}};
         }
         if (!m->dll.empty()) j["dll"] = path_utf8(m->dll);
         if (!m->main.empty()) j["main"] = m->main;

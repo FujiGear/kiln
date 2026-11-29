@@ -6,6 +6,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${KILN_OUT:=$here/../../../build}"
 out=$KILN_OUT/emf-host-test
 mkdir -p "$out"
+# G5b: EMF mods' in-place component writes attributed by diff (src/diff_attr.h) over a fake world
+KILN_OUT=$KILN_OUT "$here/diff_attr_test.sh"
 g++ -std=c++20 -Wall -Wextra -I"$here/../include" "$here/abi_test.cpp" -o "$out/abi_test"
 g++ -std=c++20 -Wall -Wextra -I"$here/../src" "$here/compat_ticks_test.cpp" -o "$out/compat_ticks_test"
 "$out/compat_ticks_test"

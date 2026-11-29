@@ -140,6 +140,9 @@ struct Mod {
     std::atomic<uint64_t> api_scans{0};          // for_each_entity
     std::atomic<uint64_t> api_scan_entities{0};  // the ids those gave
     std::atomic<uint64_t> api_scan_ns{0};        // kiln-emf's time reading the entity map for them
+    // Its in-place component writes through get_component, attributed by diff (G5b, diff_attr.h): noted as raw entries of
+    // its sub-owner, not tracked (over the per-callback budget), or not recorded (kiln.gate's queue full, no Gate)
+    std::atomic<uint64_t> diff_writes{0}, diff_over{0}, diff_unrecorded{0};
 };
 // Adds one callback's time to its mod (plugin.cpp writes the totals into state/emf.json).
 void account(Mod* m, uint64_t ns);
@@ -164,6 +167,7 @@ bool valid_mod_id(std::string_view id);
 // read by API functions that EMF allows only inside world callbacks (spawn, destroy, give_item) and by the command
 // functions (command_reply, command_sender).
 struct CommandRun;
+namespace diff { class Frame; }  // diff_attr.h
 // Plain per-thread counters: get_component runs tens of thousands of times a step for some mods, so it counts here and
 // the mod's atomics get the sum once, when the callback's ContextScope ends.
 struct ApiCounts {
@@ -175,8 +179,15 @@ struct Context {
     bool world_cb = false;      // inside on_tick / run_on_world / on_event / a command / a result callback
     std::shared_ptr<CommandRun> cmd;
     ApiCounts api;  // this scope's calls (an inner scope's calls go to its own mod)
+    diff::Frame* diff = nullptr;  // the callback's in-place write attribution (diff_attr.h), null outside world callbacks
 };
 extern thread_local Context t_ctx;
+
+// diff attribution (G5b, owner answer Q5; diff_attr.h): api_core.cpp sets these when kiln-emf runs with kiln.hooks'
+// note_owned; null (the host tests, an older core): no attribution, EMF exactly as before. begin: a frame for a world callback
+// of `m`; end: compares, notes the changes under m's sub-owner and refreshes the outer frame, then frees the frame.
+inline diff::Frame* (*g_diff_begin)() = nullptr;
+inline void (*g_diff_end)(Mod* m, diff::Frame* frame, diff::Frame* outer) = nullptr;
 
 struct ContextScope {
     Context saved;
@@ -186,8 +197,10 @@ struct ContextScope {
         t_ctx.world_cb = world_cb;
         t_ctx.cmd = std::move(cmd);
         t_ctx.api = {};
+        t_ctx.diff = world_cb && m && w && g_diff_begin ? g_diff_begin() : nullptr;
     }
     ~ContextScope() {
+        if (t_ctx.diff && g_diff_end) g_diff_end(t_ctx.mod, t_ctx.diff, saved.diff);
         if (Mod* m = t_ctx.mod) {
             const ApiCounts& a = t_ctx.api;
             if (a.reads) m->api_reads.fetch_add(a.reads, std::memory_order_relaxed);
@@ -240,6 +253,7 @@ uint32_t fnv1a(std::string_view s);
 void dispatch_after_step(EmfWorld* w, uint8_t kind);  // run_on_world, events, commands, on_tick, setting changes
 void dispatch_server_pre();                            // saves events, world-setting writes, timers, commands.txt
 void install_ticks();
+void diff_on_ready();  // api_core.cpp: switches the diff attribution on when kiln.hooks has note_owned (G5b)
 
 // ---------------------------------------------------------------------------------------------- the table -------
 const EmfApi* api_table();
