@@ -41,7 +41,7 @@ public static partial class Stations
         return GameNames.Text(r.NameTag) ?? EnglishText(r.NameTag);
     }
 
-    /// <summary>A workshop's never-empty name (StationInfo.Label, ClientStationInfo.Label): <paramref name="known"/> (what
+    /// <summary>A workshop's never-empty name (StationInfo.DisplayName, ClientStationInfo.DisplayName): <paramref name="known"/> (what
     /// <see cref="WorkshopName"/> found), its source the station item's name's (else the game's text); else derived from the
     /// template, else from the id.</summary>
     internal static (string Name, DisplayNameSource Source) WorkshopLabel(uint workshop, string? known, string? template)
@@ -63,7 +63,7 @@ public static partial class Stations
         return (DisplayNames.Derived(template, workshop == 0 ? null : $"workshop_{workshop:x8}"), DisplayNameSource.Derived);
     }
 
-    /// <summary>A recipe's never-empty name (StationRecipe.Label): <paramref name="known"/>, its source its first output's
+    /// <summary>A recipe's never-empty name (StationRecipe.DisplayName): <paramref name="known"/>, its source its first output's
     /// name's (else the game's text); else derived from the debug name, else from the id.</summary>
     internal static (string Name, DisplayNameSource Source) RecipeLabel(uint recipe, string? known, string? debugName, ItemId firstOutput)
     {

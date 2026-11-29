@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// An item's name for players, never null (since 0.2.0-dev.31.35): ItemInfo.Label / LabelSource, InventorySlot.DisplayName,
+// An item's name for players, never null (since 0.2.0-dev.31.35): ItemInfo.DisplayName / DisplayNameSource (and Label),
+// InventorySlot.DisplayName,
 // and Kiln.Api's DisplayNames.Item (found by reflection: PlayerItem.DisplayName in Kiln.Players). The chain
 // (docs/kiln/modding/display-names.md): the game's text of the item's name tag (the client's own table in the game's text
 // language; English from a Kiln catalog on a server) -> the English name Kiln ships -> the name a mod's definition gives a
@@ -12,7 +13,8 @@ internal static class ItemNames
     /// name it has). Any thread; never waits. Kiln.Api's <c>DisplayNames.Item</c> calls this by reflection.</summary>
     internal static (string Name, DisplayNameSource Source)? Known(uint id, string? language) => Known(id, null, language);
 
-    /// <summary>As <see cref="Known(uint, string?)"/>, with the catalog name the caller already has (an ItemInfo's).</summary>
+    /// <summary>As <see cref="Known(uint, string?)"/>, with the catalog name the caller already has (an ItemInfo's
+    /// CatalogName).</summary>
     internal static (string Name, DisplayNameSource Source)? Known(uint id, string? catalog, string? language)
     {
         if (id == 0) return null;
@@ -46,7 +48,7 @@ internal static class ItemNames
         {
             // named from its id below
         }
-        return Of(item.Value, info?.DisplayName, info?.Name, language);
+        return Of(item.Value, info?.CatalogName, info?.Name, language);
     }
 
     /// <summary>The full chain for an item with this debug name: never null or empty.</summary>

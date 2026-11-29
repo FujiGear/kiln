@@ -650,7 +650,7 @@ public sealed unsafe class ContentEntry
 
     /// <summary>
     /// What players call the entry, never null or empty (since 0.2.0-dev.31.35). An item and its loot data: the item's
-    /// name (<see cref="ItemInfo.Label"/>: the game's text, Kiln's shipped name, the mod's name). A recipe: its first
+    /// name (<see cref="ItemInfo.DisplayName"/>: the game's text, Kiln's shipped name, the mod's name). A recipe: its first
     /// result's name, else the recipe's own name text. A drop table: a name made from <see cref="Name"/>
     /// (<see cref="DisplayNames.FromDebugName"/>), as for anything nobody names. <see cref="DisplayNameSource"/> says which.
     /// </summary>

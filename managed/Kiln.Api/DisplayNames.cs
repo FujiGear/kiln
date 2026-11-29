@@ -294,7 +294,7 @@ public static class DisplayNames
     private static Func<uint, string?, (string Name, DisplayNameSource Source)?>? _items;
     private static int _itemsTried;
 
-    /// <summary>An item's name as <c>ItemInfo.Label</c> gives it (Kiln.Items' chain: the game's text, Kiln's shipped name,
+    /// <summary>An item's name as <c>ItemInfo.DisplayName</c> gives it (Kiln.Items' chain: the game's text, Kiln's shipped name,
     /// the mod's name), else derived from <paramref name="debugName"/> (else <c>item_&lt;id&gt;</c>). Kiln.Items is found by
     /// reflection: the services that name items without referencing it (Kiln.Players' PlayerItem) use this.</summary>
     internal static (string Name, DisplayNameSource Source) Item(uint id, string? debugName, string? language = null)

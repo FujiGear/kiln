@@ -6,11 +6,12 @@ namespace Kiln;
 // equipment.program with the configs in impactValues, scaled by the gem's level. docs/kiln/services/gems.md.
 
 /// <summary>A gem item definition (category WeaponGem) from the catalog: the game's own gems and any mod's.
-/// <c>DisplayName</c> is a game gem's English name, or the name a mod's definition gives its gem (<c>displayName</c>,
-/// else its English text); null without one.</summary>
+/// <c>DisplayName</c> is the name players see, never null (since 0.2.0-dev.31.35; before, a game gem's English name or
+/// the name a mod's definition gives its gem, else null).</summary>
 /// <param name="Item">The gem's item id.</param>
 /// <param name="Name">The item's name.</param>
-/// <param name="DisplayName">The English display name, or the name a mod's definition gave; null without one.</param>
+/// <param name="DisplayName">The English display name, or the name a mod's definition gave; null without one. The
+/// <see cref="GemInfo.DisplayName"/> property is never null (since 0.2.0-dev.31.35).</param>
 /// <param name="Rarity">The item's rarity.</param>
 /// <param name="LevelMin">The level a new gem has (the low end of the item's level range).</param>
 /// <param name="LevelMax">The highest level the gem can reach (the high end of the item's level range).</param>
@@ -20,20 +21,30 @@ namespace Kiln;
 public sealed record GemInfo(ItemId Item, string Name, string? DisplayName, ItemRarity Rarity, int LevelMin, int LevelMax,
     Guid Program, IReadOnlyDictionary<uint, GemConfigValue> Configs, bool FromMod)
 {
-    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): the item's name as
-    /// <see cref="ItemInfo.Label"/> gives it (the game's text in the game's text language, Kiln's shipped name), else
-    /// <see cref="DisplayName"/> (a mod's name for its gem), else a name made from <see cref="Name"/>.
-    /// <see cref="DisplayName"/> keeps its meaning (null: nobody names the gem). <see cref="LabelSource"/> says which.</summary>
-    public string Label => NameOf().Name;
+    // the name the record was made with: a game gem's English name, a mod's name for its gem; null without one
+    private readonly string? _givenName = DisplayName;
 
-    /// <summary>Where <see cref="Label"/> comes from. Since 0.2.0-dev.31.35.</summary>
-    public DisplayNameSource LabelSource => NameOf().Source;
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35; before, the English or the mod's name, else
+    /// null): a game gem's item name as <see cref="ItemInfo.DisplayName"/> gives it (the game's text in the game's text
+    /// language, Kiln's shipped name), a mod gem's name from its definition, else a name made from <see cref="Name"/>.
+    /// <see cref="DisplayNameSource"/> says which: test <c>DisplayNameSource != DisplayNameSource.Derived</c> to know
+    /// whether anything names the gem. Setting it (<c>with { DisplayName = ... }</c>) sets the given name.</summary>
+    /// <remarks>Any thread; never waits.</remarks>
+    [System.Diagnostics.CodeAnalysis.NotNull]
+    public string? DisplayName
+    {
+        get => NameOf().Name;
+        init => _givenName = value;
+    }
+
+    /// <summary>Where <see cref="DisplayName"/> comes from. Since 0.2.0-dev.31.35.</summary>
+    public DisplayNameSource DisplayNameSource => NameOf().Source;
 
     // a game gem: the item's own chain (the game's text, Kiln's shipped name); a mod's: the name its definition gives
     private (string Name, DisplayNameSource Source) NameOf()
     {
         if (!FromMod && ItemNames.Known(Item.Value, null) is { } known) return known;
-        var (name, source) = DisplayNames.Pick(null, null, DisplayName, Name, $"item_{Item.Value:x8}");
+        var (name, source) = DisplayNames.Pick(null, null, _givenName, Name, $"item_{Item.Value:x8}");
         return (name, source == DisplayNameSource.Mod && !FromMod ? DisplayNameSource.Catalog : source);
     }
 }

@@ -87,7 +87,7 @@ public static unsafe partial class Creatures
         return Template(nt.Guid.ToGuid()) ?? Convert(in nt);
     }
 
-    /// <summary>What a creature of a template is called (CreatureInfo): the template's label, else derived from the name,
+    /// <summary>What a creature of a template is called (CreatureInfo): the template's display name, else derived from the name,
     /// else from the entity's id. Never throws.</summary>
     internal static (string Name, DisplayNameSource Source) NameOf(Guid template, string? templateName, EntityId entity)
     {
@@ -95,7 +95,7 @@ public static unsafe partial class Creatures
         {
             // the catalog read once is enough to name one: Template() re-checks the catalog's loaded state at each call
             var known = template == Guid.Empty ? null : _byId is { } byId && byId.TryGetValue(template, out var c) ? c : Template(template);
-            if (known is { } t) return (t.Label, t.LabelSource);
+            if (known is { } t) return (t.DisplayName, t.DisplayNameSource);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {

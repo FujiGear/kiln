@@ -736,7 +736,7 @@ public sealed unsafe partial class GameDataEntry
     /// <summary>
     /// What players call the entry, never null or empty (since 0.2.0-dev.31.35). Buffs, perks and skill nodes: the game's
     /// text of their name (in the game's text language on a game client; English from a Kiln catalog on a server), a
-    /// clone's: the name its mod's definition gives. Items: the item's name (<see cref="ItemInfo.Label"/>). Templates,
+    /// clone's: the name its mod's definition gives. Items: the item's name (<see cref="ItemInfo.DisplayName"/>). Templates,
     /// arsenals and sequences, which have no name for players: a name made from <see cref="Name"/>
     /// (<see cref="DisplayNames.FromDebugName"/>). <see cref="DisplayNameSource"/> says which.
     /// </summary>

@@ -7,11 +7,8 @@ Kiln.NoticePlace.TopLeft = 3 -> Kiln.NoticePlace
 Kiln.NoticePlace.TopRight = 2 -> Kiln.NoticePlace
 static Kiln.Notices.ShowAt(Kiln.EntityId player, string! text, Kiln.NoticePlace place, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> Kiln.NoticeResult!
 static Kiln.Notices.ShowAllAt(string! text, Kiln.NoticePlace place, Kiln.ToastKind kind = Kiln.ToastKind.Info, double seconds = 5, bool chatFallback = true) -> int
-Kiln.ClientStationInfo.Label.get -> string!
-Kiln.ClientStationInfo.LabelSource.get -> Kiln.DisplayNameSource
-Kiln.StationInfo.Label.get -> string!
-Kiln.StationInfo.LabelSource.get -> Kiln.DisplayNameSource
-Kiln.StationRecipe.Label.get -> string!
-Kiln.StationRecipe.LabelSource.get -> Kiln.DisplayNameSource
 Kiln.StationStack.DisplayName.get -> string!
 Kiln.StationStack.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.ClientStationInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.StationInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.StationRecipe.DisplayNameSource.get -> Kiln.DisplayNameSource

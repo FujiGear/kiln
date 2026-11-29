@@ -23,7 +23,7 @@ namespace Kiln;
 public sealed record SchematicProp(Guid Template, string Name, Vector3 Offset, Quaternion Rotation, uint ItemId)
 {
     /// <summary>What players call the prop, never null or empty (since 0.2.0-dev.31.35): the name of the item it gives back
-    /// (when <see cref="ItemId"/> names one), else its template's <see cref="TemplateInfo.Label"/>, else a name made from
+    /// (when <see cref="ItemId"/> names one), else its template's <see cref="TemplateInfo.DisplayName"/>, else a name made from
     /// <see cref="Name"/>. <see cref="DisplayNameSource"/> says which.</summary>
     public string DisplayName => PropNames.Of(ItemId, Template, Name).Name;
 

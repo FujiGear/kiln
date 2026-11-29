@@ -1,7 +1,6 @@
 #nullable enable
 Kiln.EntityInfo.DisplayName.get -> string!
 Kiln.EntityInfo.DisplayNameSource.get -> Kiln.DisplayNameSource
-Kiln.TemplateInfo.Label.get -> string!
-Kiln.TemplateInfo.LabelSource.get -> Kiln.DisplayNameSource
 Kiln.TrackedEntity.DisplayName.get -> string!
 Kiln.TrackedEntity.DisplayNameSource.get -> Kiln.DisplayNameSource
+Kiln.TemplateInfo.DisplayNameSource.get -> Kiln.DisplayNameSource

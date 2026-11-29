@@ -53,10 +53,12 @@ internal static partial class Ops
                 (filter is null || t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase) || t.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase)));
             return new JsonArray([.. list.Select(t => (JsonNode)new JsonObject
             {
-                ["guid"] = t.Id.ToString(), ["name"] = t.Name, ["display"] = t.DisplayName, ["kind"] = t.Kind.ToString().ToLowerInvariant(),
+                // "display" keeps its meaning (the catalog's name or ""): CreatureTemplate.DisplayName is never empty since 0.2.0-dev.31.35
+                ["guid"] = t.Id.ToString(), ["name"] = t.Name, ["display"] = t.DisplayNameSource != DisplayNameSource.Derived ? t.DisplayName : "",
+                ["kind"] = t.Kind.ToString().ToLowerInvariant(),
                 ["faction"] = t.Faction.ToString(), ["level"] = t.Level, ["levelMax"] = t.LevelMax, ["boss"] = t.IsBoss,
                 ["arsenal"] = t.Arsenal == Guid.Empty ? null : t.Arsenal.ToString(), ["runtime"] = t.IsRuntime, ["loaded"] = t.IsLoaded,
-                ["displayName"] = t.Label,  // since 0.2.0-dev.31.35: never empty ("display" stays the catalog's name or "")
+                ["displayName"] = t.DisplayName,  // since 0.2.0-dev.31.35: never empty
             })]);
         });
         // {x, y, z, radius}

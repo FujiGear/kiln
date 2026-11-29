@@ -331,7 +331,7 @@ public sealed record PlacedProp(EntityId Entity, Guid Template, string TemplateN
     Vector3 Scale, uint ItemId, TemplateKind Kind, PropFlags Flags)
 {
     /// <summary>What players call the prop, never null or empty (since 0.2.0-dev.31.35): the name of the item it gives back
-    /// (<see cref="ItemId"/>, the item that places it), else its template's <see cref="TemplateInfo.Label"/>, else a name
+    /// (<see cref="ItemId"/>, the item that places it), else its template's <see cref="TemplateInfo.DisplayName"/>, else a name
     /// made from <see cref="TemplateName"/>. <see cref="DisplayNameSource"/> says which.</summary>
     /// <remarks>Any thread.</remarks>
     public string DisplayName => PropNames.Of(ItemId, Template, TemplateName).Name;
@@ -340,7 +340,7 @@ public sealed record PlacedProp(EntityId Entity, Guid Template, string TemplateN
     public DisplayNameSource DisplayNameSource => PropNames.Of(ItemId, Template, TemplateName).Source;
 }
 
-/// <summary>What a prop is called (PlacedProp, SchematicProp): its item's name, its template's label, a derived name.</summary>
+/// <summary>What a prop is called (PlacedProp, SchematicProp): its item's name, its template's catalog name, a derived name.</summary>
 internal static class PropNames
 {
     internal static (string Name, DisplayNameSource Source) Of(uint item, Guid template, string? templateName)
@@ -348,7 +348,7 @@ internal static class PropNames
         if (item is not 0 and not uint.MaxValue && DisplayNames.Item(item, null) is { Source: not DisplayNameSource.Derived } named) return named;
         try
         {
-            if (template != Guid.Empty && Spawn.Template(template) is { LabelSource: not DisplayNameSource.Derived } t) return (t.Label, t.LabelSource);
+            if (template != Guid.Empty && Spawn.Template(template) is { DisplayNameSource: not DisplayNameSource.Derived } t) return (t.DisplayName, t.DisplayNameSource);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or ArgumentException)
         {

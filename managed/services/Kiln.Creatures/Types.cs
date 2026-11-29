@@ -335,8 +335,8 @@ public enum CreatureFlags : uint
 /// <summary>One creature/NPC template of the catalog.</summary>
 /// <param name="Id">The template's GUID.</param>
 /// <param name="Name">The template name (<c>Enemy_Vukah_Melee</c> style).</param>
-/// <param name="DisplayName">The in-game name when the shipped catalog has it, else "". It keeps this meaning (mods check
-/// it for "" to know the catalog has no name): <see cref="CreatureTemplate.Label"/> is the name that is never empty.</param>
+/// <param name="DisplayName">The in-game name when the shipped catalog has it, else "". The
+/// <see cref="CreatureTemplate.DisplayName"/> property is never empty (since 0.2.0-dev.31.35).</param>
 /// <param name="Kind">What AI program the template's entities run.</param>
 /// <param name="Flags">What the catalog knows about the template (boss, phases, saved, loaded, ...).</param>
 /// <param name="Faction">The template's faction (<see cref="Faction.None"/> when it has none).</param>
@@ -368,15 +368,31 @@ public sealed record CreatureTemplate(
     public bool IsRuntime => Flags.HasFlag(CreatureFlags.Runtime);
     /// <summary>"Melee", "Ranger", "Mage" or "".</summary>
     public string ClassName => EnemyClass switch { 0 => "Melee", 1 => "Ranger", 2 => "Mage", _ => "" };
-    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35): <see cref="DisplayName"/> (Kiln's
-    /// catalog) when it has one, else a name made from <see cref="Name"/> (<see cref="DisplayNames.FromDebugName"/>:
-    /// <c>Enemy_Vukah_Melee</c> is "Vukah Melee"). <see cref="LabelSource"/> says which.</summary>
-    public string Label => DisplayNames.Pick(null, DisplayName, null, Name, Id.ToString("D")).Name;
-    /// <summary>Where <see cref="Label"/> comes from: <see cref="DisplayNameSource.Catalog"/> or
+
+    // the catalog's name the record was made with ("" when the catalog has none)
+    private readonly string _catalogName = DisplayName ?? "";
+
+    /// <summary>The name players see, never null or empty (since 0.2.0-dev.31.35; before, the shipped catalog's name or
+    /// ""): Kiln's catalog name when it has one, else a name made from <see cref="Name"/>
+    /// (<see cref="DisplayNames.FromDebugName"/>: <c>Enemy_Vukah_Melee</c> is "Vukah Melee"). <see cref="DisplayNameSource"/>
+    /// says which: test <c>DisplayNameSource != DisplayNameSource.Derived</c> to know whether the catalog names the
+    /// template. Setting it (<c>with { DisplayName = ... }</c>) sets the catalog name.</summary>
+    /// <remarks>Any thread.</remarks>
+    public string DisplayName
+    {
+        get => DisplayNames.Pick(null, _catalogName, null, Name, Id.ToString("D")).Name;
+        init => _catalogName = value ?? "";
+    }
+
+    /// <summary>Where <see cref="DisplayName"/> comes from: <see cref="DisplayNameSource.Catalog"/> or
     /// <see cref="DisplayNameSource.Derived"/>. Since 0.2.0-dev.31.35.</summary>
-    public DisplayNameSource LabelSource => DisplayNames.Pick(null, DisplayName, null, Name, Id.ToString("D")).Source;
-    /// <summary>The template name, with the display name in brackets when there is one.</summary>
-    public override string ToString() => DisplayName.Length > 0 ? $"{Name} ({DisplayName})" : Name;
+    public DisplayNameSource DisplayNameSource => DisplayNames.Clean(_catalogName) is null ? DisplayNameSource.Derived : DisplayNameSource.Catalog;
+
+    /// <summary>The catalog's name, "" when it has none (what <see cref="DisplayName"/> was before 0.2.0-dev.31.35).</summary>
+    internal string CatalogName => _catalogName;
+
+    /// <summary>The template name, with the catalog's name in brackets when it has one.</summary>
+    public override string ToString() => _catalogName.Length > 0 ? $"{Name} ({_catalogName})" : Name;
 }
 
 /// <summary>A snapshot of one creature (<see cref="CreatureRef.Inspect"/>).</summary>
@@ -421,7 +437,7 @@ public sealed record CreatureInfo(
     int Layers, int PrivateCopies)
 {
     /// <summary>The name players see for the creature, never null or empty (since 0.2.0-dev.31.35): its template's
-    /// <see cref="CreatureTemplate.Label"/>, else a name made from <see cref="TemplateName"/>, else from its entity id.</summary>
+    /// <see cref="CreatureTemplate.DisplayName"/>, else a name made from <see cref="TemplateName"/>, else from its entity id.</summary>
     /// <remarks>Any thread.</remarks>
     public string DisplayName => Creatures.NameOf(Template, TemplateName, Entity).Name;
 
