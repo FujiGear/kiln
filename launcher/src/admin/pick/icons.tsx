@@ -33,11 +33,15 @@ const overlays = new Map<string, Promise<Record<string, string>>>();
 const health = new Map<string, { ok: number; bad: number }>();
 const GIVE_UP = 3;
 
-/** A root on another web origin (an asset API): it serves the game's own art only, so it has no mod overlay. */
+/** A root on another web origin (an asset API): it serves the game's own art only, so it has no mod overlay. A root
+ *  on a `*.localhost` name is the app's own (the Kiln Launcher on Windows and Android: Tauri's convertFileSrc gives
+ *  `http(s)://kiln-asset.localhost/` while the page is `http(s)://tauri.localhost`) and keeps its mods' overlay. */
 export function isRemoteRoot(root: string, here: string | null = typeof location === "undefined" ? null : location.origin): boolean {
   if (!/^https?:\/\//i.test(root)) return false;
   try {
-    return new URL(root).origin !== here;
+    const u = new URL(root);
+    if (u.hostname === "localhost" || u.hostname.endsWith(".localhost")) return false;
+    return u.origin !== here;
   } catch {
     return false;
   }

@@ -181,7 +181,8 @@ user's installed game (`<data>/editor-assets/icons`, [gameart.md](gameart.md)); 
 same `icons/<debug>_icon.webp` layout, `services/asset-api`). `pick/icons.tsx` is the one source: `ItemIcon` by debug
 name, the neutral tile where there is none (a host without game art, an item without art, art not made yet; after three
 misses with no hit the folder is left alone until the page is loaded again). A root on another web origin (the asset
-API) carries the game's art only, so no `modded/items.json` is asked of it. Nothing is bundled, committed or fetched from
+API) carries the game's art only, so no `modded/items.json` is asked of it; a root on a `*.localhost` name is the app's
+own (the launcher on Windows: `http://kiln-asset.localhost/`) and keeps its overlay. Nothing is bundled, committed or fetched from
 anywhere the host did not name.
 
 No picture per creature is known in the game's UI textures: the `*_icon` textures are items (a boss's trophy is an item

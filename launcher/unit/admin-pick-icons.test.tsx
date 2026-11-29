@@ -72,4 +72,10 @@ test("a root on another web origin has no mod overlay to ask for", () => {
   expect(isRemoteRoot("https://panel.example.com/art/", "https://panel.example.com")).toBe(false);
   expect(isRemoteRoot("/assets-local/editor/", "http://localhost:1420")).toBe(false);
   expect(isRemoteRoot("kiln-asset://localhost/editor/", "tauri://localhost")).toBe(false);
+  // the launcher on Windows and Android: Tauri's convertFileSrc gives http(s)://<protocol>.localhost/ while the page
+  // is http(s)://tauri.localhost, another origin, yet the launcher's own game art with its mods' overlay
+  expect(isRemoteRoot("http://kiln-asset.localhost/editor/", "http://tauri.localhost")).toBe(false);
+  expect(isRemoteRoot("https://kiln-asset.localhost/editor/", "https://tauri.localhost")).toBe(false);
+  // an asset API stand-in on a loopback address (Kilnwarden's tests) is still another origin's
+  expect(isRemoteRoot("http://127.0.0.1:18080/v1/items/1287369/", "http://127.0.0.1:15871")).toBe(true);
 });
