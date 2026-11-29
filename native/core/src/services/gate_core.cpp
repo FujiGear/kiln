@@ -4232,6 +4232,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
     {
         struct Agg {
             std::map<std::string, std::tuple<std::string, uint32_t, uint64_t, std::string>> writers;  // label -> kind, gen, keys, removal
+            std::map<std::string, std::string> cadence;  // label -> a hold's cadence (G14: Conflicts shows it)
             uint64_t keys = 0, game = 0, lag = 0;
             std::vector<std::string> sample;
         };
@@ -4258,6 +4259,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                 for (const Impl::HoldRec* h : c.holds) {
                     auto& w = a.writers[h->label];
                     std::get<0>(w) = std::string("hold:") + hold_name(h->kind);
+                    a.cadence[h->label] = h->cadence == KILN_GATE_CADENCE_INLINE ? "inline" : h->cadence == KILN_GATE_CADENCE_CHANGE ? "change" : "step";
                     std::get<1>(w) = h->gen;
                     std::get<3>(w) = h->removal == KILN_GATE_REMOVAL_KEEP ? "keep" : "revert";
                 }
@@ -4277,7 +4279,9 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                 f2 = false;
                 j += "{\"who\":" + jesc(who) + ",\"kind\":" + jesc(std::get<0>(w)) + ",\"generation\":" +
                      std::to_string(std::get<1>(w)) + ",\"keys\":" + std::to_string(std::get<2>(w)) + ",\"removal\":" +
-                     jesc(std::get<3>(w)) + "}";
+                     jesc(std::get<3>(w));
+                if (const auto cd = a.cadence.find(who); cd != a.cadence.end()) j += ",\"cadence\":\"" + cd->second + "\"";
+                j += "}";
             }
             j += "]}";
         }
