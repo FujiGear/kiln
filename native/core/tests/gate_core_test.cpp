@@ -7,6 +7,8 @@
 // Run by test-gate-core.sh (ASan/UBSan).
 #include "gate_test_support.h"
 
+#include <future>
+
 using namespace gt;
 using kiln::gate::Gate;
 
@@ -197,6 +199,46 @@ void test_resolve() {
     // a second kind with the same registry name is refused
     Creatures dup;
     check(!dup.add(*f.g, f.svc), "register_kind: one kind per registry name");
+}
+
+void test_ticketed_hold_limit_release() {
+    struct RefusalCore : Core {
+        std::promise<void> logging, released;
+        bool release_completed = false;
+    } core;
+    auto env = core.env();
+    env.log = [](void* u, int, const char* text) {
+        if (!std::strstr(text, "gate:hold_limit")) return;
+        auto& c = *static_cast<RefusalCore*>(u);
+        c.logging.set_value();
+        c.release_completed = c.released.get_future().wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    };
+    kiln::gate::Config cfg;
+    cfg.holds_per_owner = 1;
+    Gate g(env, cfg);
+    Creatures cr;
+    cr.add(g, core.make("service:kiln-combat"));
+    cr.spawn(1);
+    const auto owner = core.make("mod:limited");
+    auto pin = hd(cr.field(0), Creatures::key(1), KILN_GATE_PIN, vi(120));
+    KilnHandle first = 0, refused = 0;
+    uint64_t ticket = 0;
+    g.hold(owner, &pin, &first, nullptr);
+    g.turn(0, 1);
+    auto logging = core.logging.get_future();
+    KilnResult released = KILN_ERR_INTERNAL;
+    std::thread worker([&] {
+        if (logging.wait_for(std::chrono::seconds(2)) != std::future_status::ready) return;
+        released = g.release(owner, first, KILN_GATE_REMOVAL_REVERT);
+        core.released.set_value();
+    });
+    const auto rc = g.hold(owner, &pin, &refused, &ticket);
+    worker.join();
+    g.turn(0, 2);
+    check(rc == KILN_ERR_BUFFER_TOO_SMALL && !refused && res(g, ticket).outcome == KILN_GATE_REFUSED,
+          "a ticketed hold above the limit produces a refused result");
+    check(core.release_completed && released == KILN_OK && g.stats(0).holds == 0,
+          "a release can take the handle lock while the hold refusal is recorded");
 }
 
 void test_holds_composition() {
@@ -1599,6 +1641,7 @@ int main() {
     test_order_generations();
     test_refusals();
     test_resolve();
+    test_ticketed_hold_limit_release();
     test_holds_composition();
     test_cadences();
     test_budget_round_robin();

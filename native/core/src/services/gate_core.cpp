@@ -1727,8 +1727,9 @@ struct Gate::Impl {
         const OwnerSnap o = snap(owner);
         const KilnHandle handle = next_handle.fetch_add(1, std::memory_order_relaxed);
         {
-            std::lock_guard l(hmu);
+            std::unique_lock l(hmu);
             if (holds_world[wk] >= cfg.holds_per_world || holds_per_mod[o.mod] >= cfg.holds_per_owner) {
+                l.unlock();  // refusing the ticket takes the world turn lock; release takes these locks in reverse
                 if (ticket) {
                     *ticket = new_ticket(owner, field, wk, KILN_GATE_RESULT_HOLD);
                     refuse_now(wk, *ticket, owner, "gate:hold_limit: too many holds", space);
