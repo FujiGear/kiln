@@ -41,7 +41,9 @@
  *  - KILN_ERR_UNAVAILABLE: not now or not here (before the registry stage ran, when the game's resources are resident; a field
  *    a kind of member the view cannot read; a field this entry has no value of; a stable field not mapped on this build);
  *  - KILN_ERR_NOT_FOUND: no such view, entry or field on this game build;
- *  - KILN_ERR_INVALID_ARGUMENT: a string over its limit or not UTF-8 sized, an empty selector, a malformed index.
+ *  - KILN_ERR_INVALID_ARGUMENT: a string over its limit or not UTF-8 sized, an empty selector, a malformed index;
+ *  - KILN_ERR_INTERNAL (since 0.2.0-dev.32): the answer could not be made (out of memory, the game's text in bytes that are not
+ *    UTF-8): no exception leaves the table.
  * Refusals are per entry and per field: one entry without a member never hides the others (entry_json lists both). kiln.log
  * gets each distinct refusal once.
  *
@@ -107,7 +109,9 @@ typedef struct KilnRegistryViewApi {
      *   "reasons"?: {"<k>": "<reason>"}} | {"id": <as asked>, "missing": "<reason>"} (no such entry)]}.
      * A field path with "[]" and no index (here and in read, advanced views) reads one member of every element of one list, in
      * the list's order: "entities[].templateIndex" is a list of every entity's template index, without reading the elements'
-     * other members ([] once in a path, no index or kind below it). KILN_ERR_INVALID_ARGUMENT: a request not of that form. */
+     * other members ([] once in a path, no index or kind below it). A call reads at most 65536 entries (a selector's too),
+     * 1048576 values (entries x fields) and answers at most 64 MiB, checked while the answer is made.
+     * KILN_ERR_INVALID_ARGUMENT: a request not of that form, or over one of those bounds (ask fewer a call). */
     KilnResult(KILN_CALL* read_many_json)(KilnStr view, KilnStr request, char* buf, size_t cap, size_t* out_len);
 } KilnRegistryViewApi;
 

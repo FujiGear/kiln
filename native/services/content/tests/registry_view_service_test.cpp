@@ -1046,6 +1046,48 @@ int main(int argc, char** argv) {
         for (const auto& l : h.log) lines += l.find("quest.bonus refused") != std::string::npos;
         CHECK(lines == 1);
     }
+
+    // ---- Codex R2-03: a batch is bounded while it is made (its entries, a selector's too, its values, its answer's bytes: a valid
+    // batch of many long lists was made whole before any limit, in the game's process), and a call that cannot make its answer (an
+    // allocation that fails, a value that is no JSON text) returns a Kiln result at the table, never an exception through it
+    {
+        Game h;
+        quests(h);
+        json many = json::array();
+        for (int k = 0; k < 30; ++k) many.push_back({{"item", "00000000-0000-0000-0000-0000000000aa"}, {"count", k}});
+        h.res[kQuest][0].second["rewardItems"] = many;  // about 1,600 bytes of answer
+        auto e = env(h);
+        e.many_entries = 2, e.many_values = 4, e.many_bytes = 400;
+        views::Service t(std::move(e));
+        std::string out;
+        CHECK(t.read_many("quest", R"({"ids": ["game:quest_side", "game:quest_odd"], "fields": ["xpReward", "kind"]})", &out) == KILN_OK);
+        CHECK(t.read_many("quest", R"({"ids": "*", "fields": []})", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("at most 2 entries") != std::string::npos);
+        CHECK(t.read_many("quest", R"({"ids": ["game:quest_side", "game:quest_odd", "game:nope"], "fields": []})", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(t.read_many("quest", R"({"ids": ["game:quest_side"], "fields": ["xpReward", "kind", "bonus", "nope", "debugName"]})", &out) ==
+                  KILN_ERR_INVALID_ARGUMENT && out.find("at most 4 values") != std::string::npos);
+        CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["rewardItems"]})", &out) == KILN_ERR_INVALID_ARGUMENT &&
+              out.find("at most 400 bytes") != std::string::npos);
+        CHECK(t.read("quest", "game:quest_main", "rewardItems", &out) == KILN_OK && out.size() > 400);  // one read is not a batch
+        // the table: an allocation that fails while an answer is made is KILN_ERR_INTERNAL with the reason in the buffer, at every member
+        const KilnRegistryViewApi* api = views::view_table(&t);
+        const auto S = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
+        char buf[256];
+        size_t len = 0;
+        h.on_member = [](uint32_t, const std::string&) { throw std::bad_alloc(); };
+        CHECK(api->read(S("quest"), S("game:quest_side"), S("xpReward"), buf, sizeof buf, &len) == KILN_ERR_INTERNAL &&
+              std::string(buf).find("out of memory") != std::string::npos && len == std::strlen(buf));
+        CHECK(api->read_many_json(S("quest"), S(R"({"ids": ["game:quest_side"], "fields": ["kind"]})"), buf, sizeof buf, &len) == KILN_ERR_INTERNAL);
+        CHECK(api->entry_json(S("quest"), S("game:quest_side"), buf, sizeof buf, &len) == KILN_ERR_INTERNAL);
+        h.on_member = nullptr;
+        CHECK(api->read(S("quest"), S("game:quest_side"), S("xpReward"), buf, sizeof buf, &len) == KILN_OK && std::string(buf) == "40");  // it answers on
+        // a value that is no JSON text (the game's text in bytes that are not UTF-8; its id is game:wood_, ids are ASCII)
+        h.res[kItem][0].second["debugName"] = "Wood\xff";
+        views::Service u(env(h));
+        api = views::view_table(&u);
+        CHECK(api->read(S("itemInfo"), S("game:stone"), S("debugName"), buf, sizeof buf, &len) == KILN_OK && std::string(buf) == "\"Stone\"");
+        CHECK(api->read(S("itemInfo"), S("game:wood_"), S("debugName"), buf, sizeof buf, &len) == KILN_ERR_INTERNAL &&
+              std::string(buf).find("could not be made") != std::string::npos);
+    }
 #endif
 
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);

@@ -75,6 +75,9 @@ struct ServiceEnv {
     // kiln.content writes it per game build to its data folder for the maintainer's check (tools/registrygen/views_check.py;
     // dev.32 J1b), again when a Kiln update changes it (write_catalog_file). Unset: nothing.
     std::function<void(const json& catalog)> exported;
+    // Codex R2-03: read_many's bounds, checked while its answer is made (0: kiln_registry_view.h's, 65,536 entries, a selector's
+    // too, 1,048,576 values (entries x fields), 64 MiB of answer); a test sets smaller ones.
+    size_t many_entries = 0, many_values = 0, many_bytes = 0;
 };
 
 class Service {
@@ -99,6 +102,8 @@ class Service {
     // warm_catalog), so a first call from the tick finds it built; a call meanwhile waits for it (prepare holds the service lock),
     // and nothing is built twice. Not ready yet (before the stage): nothing, the first call builds it.
     void warm();
+    // Codex R2-03: the table's note of a call that could not make its answer (kiln.log, once per reason); never throws.
+    void failed(const char* what) noexcept;
 
    private:
     // One listing of an advanced view's entries, never changed once published: a call keeps the one it started on (a later
