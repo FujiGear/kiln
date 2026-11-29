@@ -2,6 +2,25 @@
 
 One line per row: header, `Table.row`, @offset, mod API, comment (native.md says more).
 
+## services/kiln_spawn.h — service `kiln.spawn`
+### KilnSpawnApi — 136 bytes
+- kiln_spawn.h `KilnSpawnApi.spawn` @8 — tick.
+- kiln_spawn.h `KilnSpawnApi.spawn_item` @16 — tick.
+- kiln_spawn.h `KilnSpawnApi.destroy` @24 — tick.
+- kiln_spawn.h `KilnSpawnApi.entity_info` @32 — tick.
+- kiln_spawn.h `KilnSpawnApi.find` @40 — tick.
+- kiln_spawn.h `KilnSpawnApi.template_find` @48 — templates (thread-safe) ----
+- kiln_spawn.h `KilnSpawnApi.template_get` @56
+- kiln_spawn.h `KilnSpawnApi.template_count` @64
+- kiln_spawn.h `KilnSpawnApi.template_at` @72 — 0..count-1, sorted by name
+- kiln_spawn.h `KilnSpawnApi.tracked_count` @80 — thread-safe
+- kiln_spawn.h `KilnSpawnApi.tracked_at` @88 — thread-safe
+- kiln_spawn.h `KilnSpawnApi.cleanup` @96 — tick.
+- kiln_spawn.h `KilnSpawnApi.refresh` @104 — tick.
+- kiln_spawn.h `KilnSpawnApi.world_key` @112 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.world_state` @120 — thread-safe.
+- kiln_spawn.h `KilnSpawnApi.capabilities` @128 — thread-safe.
+
 ## services/kiln_station_menus.h — service `kiln.stationmenus`
 ### KilnStationMenusApi — 72 bytes
 - kiln_station_menus.h `KilnStationMenusApi.info` @8 `0.2.17`
