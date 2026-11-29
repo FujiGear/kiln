@@ -116,6 +116,7 @@ struct Window {
     uint64_t steps = 0;
     uint64_t clock = 0;
     std::vector<float> step, pre, post, interval;
+    std::vector<float> total;  // t3 - t0: the inclusive step (Pre + the game's step + Post), since fix-step-perf
     stats::Paused paused;  // the server world's paused gaps (tick_stats.h paused_gap), kept out of `interval`
     // since 0.2.0-dev.29, the parts of Pre and Post (tick_stats.h): the server world's job wait per step that waited, the
     // window services' end, and the worst step
@@ -128,7 +129,7 @@ void reset(Window& w) {
     w.start = 0;
     w.steps = 0;
     w.clock = 0;
-    for (auto* v : {&w.step, &w.pre, &w.post, &w.interval, &w.wait}) v->clear();
+    for (auto* v : {&w.step, &w.pre, &w.post, &w.interval, &w.wait, &w.total}) v->clear();
     w.paused = stats::Paused{};
     w.wait_part = stats::Part{};
     w.windows = stats::Part{};
@@ -271,6 +272,13 @@ void write_line(Window& w, const stats::Subs& slots, const char* world, double s
     l.pre = {pct(w.pre, 0.5), pct(w.pre, 0.99), maxof(w.pre)};
     l.post = {pct(w.post, 0.5), pct(w.post, 0.99), maxof(w.post)};
     l.interval = {pct(w.interval, 0.5), pct(w.interval, 0.99), maxof(w.interval)};
+    if (!w.total.empty()) {
+        double sum = 0;
+        for (float x : w.total) sum += x;
+        l.has_total = true;
+        l.total_mean = sum / static_cast<double>(w.total.size());
+        l.total = {pct(w.total, 0.5), pct(w.total, 0.99), maxof(w.total)};
+    }
     l.paused = w.paused;
     l.pre_count = pre_subs;
     l.post_count = post_subs;
@@ -529,6 +537,7 @@ uintptr_t server_step(uintptr_t storage, uintptr_t ticked, uintptr_t r8, uintptr
             else g_win.interval.push_back(gap);
         }
         g_win.step.push_back(static_cast<float>(t2 - t1));
+        g_win.total.push_back(static_cast<float>(t3 - t0));
         g_win.pre.push_back(static_cast<float>(t1 - t0));
         g_win.post.push_back(static_cast<float>(t3 - t2));
         account_worst(g_win, g_slots, static_cast<float>(t1 - t0), static_cast<float>(t2 - t1), static_cast<float>(t3 - t2),
@@ -660,6 +669,7 @@ uintptr_t other_step(uint32_t kind, uintptr_t storage, uintptr_t ticked, uintptr
         Window& w = K.win;
         if (K.step > 1 && info.wall_delta_ms > 0) w.interval.push_back(static_cast<float>(t0 - K.prev_start));
         w.step.push_back(static_cast<float>(t2 - t1));
+        w.total.push_back(static_cast<float>(t3 - t0));
         w.pre.push_back(static_cast<float>(t1 - t0));
         w.post.push_back(static_cast<float>(t3 - t2));
         account_worst(w, K.slots, static_cast<float>(t1 - t0), static_cast<float>(t2 - t1), static_cast<float>(t3 - t2), 0, 0,

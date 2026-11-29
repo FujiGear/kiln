@@ -282,6 +282,22 @@ int main(int argc, char** argv) {
         check(format(l) == plain, "a reading that is not sane is left out");
     }
 
+    // ---- the inclusive step (fix-step-perf, dev.32): t3 - t0, Pre + the game's step + Post, after every older field ----
+    {
+        Line l = base(nullptr);
+        l.has_impact = true;
+        l.impact = ImpactPool{4ull << 20, 8ull << 20, 16ull << 20, 120, 300};
+        const std::string plain = format(l);
+        check(plain.find("\"total_ms\"") == std::string::npos, "no inclusive times: no total_ms, the old line unchanged");
+        l.has_total = true;
+        l.total = {2.5, 9.25, 31.0};
+        l.total_mean = 2.875;
+        const std::string got = format(l);
+        check(got.size() > 2 && got.compare(0, plain.size() - 2, plain, 0, plain.size() - 2) == 0, "total_ms comes after every older field");
+        check(got.find(",\"total_ms\":{\"p50\":2.500,\"p99\":9.250,\"max\":31.000,\"mean\":2.8750}}\n") != std::string::npos,
+              "total_ms: the inclusive step's p50, p99, max and mean");
+    }
+
     // ---- the tasks section (issue #49): appended last, absent without a pool ----
     {
         Line l = base(nullptr);
