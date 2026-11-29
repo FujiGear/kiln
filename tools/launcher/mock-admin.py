@@ -1322,8 +1322,7 @@ def synthetic_content(items):
         if n < 3:
             entries["recipes"].append({"kind": "recipes", "id": f"0x{_sid(rname):08x}", "name": rname, "guid": _guid(rname), "modified": False,
                 "fields": [_field("craftingDuration", "Time", "time", "4s"), _field("station", "CraftingStation", "int", "Workbench", enum="enum",
-                           options=["Hand", "Workbench", "Forge", "Alchemy"]), _field("unlocked", "bool", "bool", "false"),
-                           _field("outputs[0].count", "uint16", "int", "1"), _field("inputs[0].count", "uint16", "int", "6"), _field("inputs[1].count", "uint16", "int", "2")],
+                           options=["Hand", "Workbench", "Forge", "Alchemy"]), _field("unlocked", "bool", "bool", "false")],
                 "inputs": [{"item": logs["debug"], "name": logs["debug"], "count": 6, "category": 0}, {"item": ingot["debug"], "name": ingot["debug"], "count": 2, "category": 0}],
                 "outputs": [{"item": it["debug"], "name": it["debug"], "count": 1, "category": 0}]})
     for t in range(1, 6):

@@ -1212,27 +1212,6 @@
      "valueType": "bool",
      "writable": true,
      "enumKind": "plain"
-    },
-    {
-     "path": "outputs[0].count",
-     "type": "uint16",
-     "valueType": "int",
-     "writable": true,
-     "enumKind": "plain"
-    },
-    {
-     "path": "inputs[0].count",
-     "type": "uint16",
-     "valueType": "int",
-     "writable": true,
-     "enumKind": "plain"
-    },
-    {
-     "path": "inputs[1].count",
-     "type": "uint16",
-     "valueType": "int",
-     "writable": true,
-     "enumKind": "plain"
     }
    ],
    "loot": [
@@ -3062,36 +3041,6 @@
        "value": "false",
        "original": "false",
        "changed": false
-      },
-      {
-       "path": "outputs[0].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "1",
-       "original": "1",
-       "changed": false
-      },
-      {
-       "path": "inputs[0].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "6",
-       "original": "6",
-       "changed": false
-      },
-      {
-       "path": "inputs[1].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "2",
-       "original": "2",
-       "changed": false
       }
      ],
      "inputs": [
@@ -3159,36 +3108,6 @@
        "value": "false",
        "original": "false",
        "changed": false
-      },
-      {
-       "path": "outputs[0].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "1",
-       "original": "1",
-       "changed": false
-      },
-      {
-       "path": "inputs[0].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "6",
-       "original": "6",
-       "changed": false
-      },
-      {
-       "path": "inputs[1].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "2",
-       "original": "2",
-       "changed": false
       }
      ],
      "inputs": [
@@ -3255,36 +3174,6 @@
        "enumKind": "plain",
        "value": "false",
        "original": "false",
-       "changed": false
-      },
-      {
-       "path": "outputs[0].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "1",
-       "original": "1",
-       "changed": false
-      },
-      {
-       "path": "inputs[0].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "6",
-       "original": "6",
-       "changed": false
-      },
-      {
-       "path": "inputs[1].count",
-       "type": "uint16",
-       "valueType": "int",
-       "writable": true,
-       "enumKind": "plain",
-       "value": "2",
-       "original": "2",
        "changed": false
       }
      ],

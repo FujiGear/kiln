@@ -192,13 +192,13 @@ test.describe("the launcher's own pages (mock mode)", () => {
     await expect(rarity).toContainText(was);
     await rarity.getByRole("button", { name: "Reset" }).click();
     await expect(rarity.getByRole("radio", { name: was, exact: true })).toBeChecked(LOAD);
-    // a recipe's ingredients are rows with a quantity stepper
+    // Kiln.Admin lists recipe quantities separately from writable scalar fields.
     await box.fill("Recipe_Test_Weapon_Sword_T1");
     await list.getByRole("group", { name: "Recipes" }).getByRole("option", { name: /Recipe_Test_Weapon_Sword_T1/ }).click(LOAD);
     const needs = page.getByRole("group", { name: "Needs" });
     await expect(needs).toContainText("Test_Material_Logs_T1", LOAD);
-    await needs.getByRole("button", { name: "More: inputs[0].count" }).click();
-    await expect(page.getByText("Recipe_Test_Weapon_Sword_T1.inputs[0].count = 7")).toBeVisible(LOAD);
+    await expect(needs).toContainText("× 6");
+    await expect(needs.getByRole("button")).toHaveCount(0);
   });
 
   test("a drop stack edit addresses the selected stack's native field", async ({ page }) => {
