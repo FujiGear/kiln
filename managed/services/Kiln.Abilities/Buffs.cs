@@ -118,6 +118,50 @@ public static partial class Abilities
         return ApplyBuff(target, BuffRefOf(buffId), duration, source);
     }
 
+    /// <summary>The longest time <see cref="RenewBuff"/> gives a buff (it stays finite).</summary>
+    internal static readonly TimeSpan MaxRenewal = TimeSpan.FromDays(7);
+
+    /// <summary>Sets a buff's time left to <paramref name="duration"/> from now, with no gap: the buff stays on, its
+    /// effects with it, and its end moves (Living Legends #31: a remove and a new application left the player without it
+    /// for about 2 s). Kiln gives the buff entity the new lifetime (its <c>LifeTime</c> and <c>BuffNetworkData</c>) and then
+    /// runs the game's own applyBuff, which for a buff the entity already has keeps the one buff entity and sets its end to
+    /// now + that lifetime (a buff type of the game's <c>ResetTime</c> kind), or puts a new one of that lifetime in its
+    /// place in the same step (<c>Replace</c>); a joined player's game is sent the buff as the game sends its own
+    /// renewals. A buff the entity does not have is applied, as <see cref="ApplyBuffById"/>. <paramref name="buffId"/> is
+    /// the game's buff id (<c>GameBuffs.Ids.X</c>, <see cref="EntityBuff.Id"/>); <paramref name="source"/> becomes the
+    /// impact's root; the task gives the short-lived impact entity, as for <see cref="ApplyBuffById"/>. Read
+    /// <see cref="BuffsOf"/> a step or two later to see the new <see cref="EntityBuff.Remaining"/>. A bad argument faults
+    /// the task: buff id 0, no target, a <paramref name="duration"/> of zero or less, or over 7 days. Tick thread, server:
+    /// a dedicated server, and a game that hosts its world (a solo world too). Since 0.2.0-dev.31.34 (mod API 0.2.31).</summary>
+    [ServerOnly]
+    [TickThreadOnly]
+    [RequiresCapability(AbilitiesCaps.Buffs)]
+    public static Task<EntityId> RenewBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default) =>
+        Renewal.Renew(target, buffId, duration, source);
+
+    internal static readonly BuffRenewal Renewal = new();
+
+    /// <summary>RenewBuff's steps over seams (tests).</summary>
+    internal sealed class BuffRenewal
+    {
+        /// <summary>The buff entity of this id on the target (its BuffContainer slot), or none.</summary>
+        internal Func<EntityId, uint, EntityId> FindBuff = static (target, id) => PlayerStates.BuffEntityOf(target, id);
+
+        /// <summary>The buff entity's lifetime, in the game's nanoseconds: LifeTime.lifeTime and BuffNetworkData.lifeTime
+        /// (+0 of both). False when it has neither.</summary>
+        internal Func<EntityId, long, bool> SetLifeTime = static (buff, ns) =>
+            World.WriteRaw(buff, "LifeTime", 0, ns) | World.WriteRaw(buff, "BuffNetworkData", 0, ns);
+
+        /// <summary>The game's applyBuff of this id (ApplyBuffById).</summary>
+        internal Func<EntityId, uint, TimeSpan, EntityId, Task<EntityId>> Apply = static (target, id, duration, source) =>
+            ApplyBuff(target, BuffRefOf(id), duration, source);
+
+        internal Task<EntityId> Renew(EntityId target, uint buffId, TimeSpan duration, EntityId source)
+        {
+            return Task.FromResult(EntityId.None);  // red first
+        }
+    }
+
     /// <summary>The 16 bytes Kiln passes for a buff id (<see cref="GuidWithId"/>), made once per id.</summary>
     internal static Guid BuffRefOf(uint buffId)
     {
