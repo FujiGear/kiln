@@ -24,6 +24,7 @@
 #include "../src/gate_schema.g.h"
 #include "../src/services/client_gate.h"
 #include "../src/services/client_gate_build.h"
+#include "../src/services/client_gate_server.h"
 #include "../src/services/gate_actions_store.h"
 #include "../../services/audio/gate_kind.h"
 #include "../../services/camera/gate_kind.h"
@@ -267,6 +268,75 @@ void server_side() {
           "server: resolve says why: gate:client_owned");
 }
 
+// a dedicated server has no service for six client-owned kinds (kiln-screen, kiln-audio and kiln-ui.dll are skipped there,
+// kiln.ui.values and kiln.client's local player are a game client's only): the stand-ins name them on its Gate, so every
+// client-owned kind is refused alike (gate:client_owned, not gate:unmapped) and a client's kiln:gate request for one is
+// refused before the server's mods see it (the net check's condition: the ref resolves to a client-side field)
+void server_stand_ins() {
+    Screen screen;
+    g_screen = &screen;
+    {
+        Side s(KILN_SIDE_SERVER);
+        const KilnGateResult none = s.act(s.mod, "localAudio[world].play", "{}", KILN_WORLD_SERVER);
+        check(none.outcome == KILN_GATE_REFUSED && has(none.reason, "gate:unmapped"),
+              std::string("server, before the stand-ins: no localAudio kind here (") + none.reason + ")");
+        auto real = make_screen_kind();  // as if kiln.screen ran on this server: its own kind stays
+        check(real->attach(&s.t, &kActionsInternal, s.svc), "server: a service's own localScreen registers first");
+        cg::ServerStandIns stand;
+        const uint32_t n = stand.attach(KILN_SIDE_SERVER, &s.t, &kActionsInternal, s.svc);
+        check(n == cg::ServerStandIns::kCount - 1,
+              "server: the stand-ins name the five client-owned kinds no service registered (" + std::to_string(n) + ")");
+        check(stand.attach(KILN_SIDE_SERVER, &s.t, &kActionsInternal, s.svc) == n, "server: a second attach changes nothing");
+        const char* const acts[] = {"localScreen[world].play", "localAudio[world].play", "localAudio[world].stop",
+                                    "localRender[world].outline", "localUi[world].closeDetails", "localPlayer[world].build"};
+        for (const char* ref : acts) {
+            const KilnGateResult r = s.act(s.mod, ref, "{}", KILN_WORLD_SERVER);
+            check(r.outcome == KILN_GATE_REFUSED && has(r.reason, "gate:client_owned"),
+                  std::string("server: ") + ref + " is refused gate:client_owned (" + r.reason + ")");
+        }
+        // an action the schema leaves unproven is named by its state first, on every side (as localMarkers.set is)
+        const KilnGateResult vo = s.act(s.mod, "localAudio[world].voiceover", "{}", KILN_WORLD_SERVER);
+        check(vo.outcome == KILN_GATE_REFUSED && has(vo.reason, "gate:unproven"),
+              std::string("server: the unproven localAudio.voiceover is refused gate:unproven (") + vo.reason + ")");
+        check(screen.calls.empty(), "server: no binder ran (the service's own localScreen neither)");
+        const char* const fields[] = {"localScreen[world].playing", "localAudio[world].live", "localRender[world].outlines",
+                                      "localUi[world].providers",   "localMap[world].open",   "localPlayer[world].entity"};
+        for (const char* ref : fields) {
+            KilnGateField f{};
+            f.size = sizeof f;
+            KilnGateKey key{};
+            const bool ok = s.g->resolve(ks(ref), &f, &key) == KILN_OK;
+            check(ok && f.side == KILN_SIDE_CLIENT && (f.flags & KILN_GATE_F_CLIENT_OWNED) && f.world_kind == KILN_WORLD_CLIENT,
+                  std::string("server: ") + ref + " resolves as a client-owned field (a client's request for it is refused before GateRequestEvent)");
+        }
+        KilnGateField f{};
+        f.size = sizeof f;
+        KilnGateKey key{};
+        KilnContentValue v{};
+        check(s.g->resolve(ks("localAudio[world].live"), &f, &key) == KILN_OK && s.g->read(s.mod, f.id, &key, &v) == KILN_ERR_UNAVAILABLE,
+              "server: a stand-in's view reads as unavailable (no binder here)");
+        check(s.g->resolve(ks("localScreen[world].playing"), &f, &key) == KILN_OK && s.g->read(s.mod, f.id, &key, &v) == KILN_OK && v.i == 2,
+              "server: the service's own localScreen still reads through its binder");
+        KilnGateHold h{};
+        h.size = sizeof h;
+        h.kind = KILN_GATE_PIN;
+        h.ref = ks("localPlayer[world].entity");
+        h.lo = vi(1);
+        KilnHandle hh = 0;
+        check(s.g->hold(s.mod, &h, &hh, nullptr) != KILN_OK && hh == 0, "server: a hold of a stand-in's field is refused");
+        check(s.queued(KILN_WORLD_SERVER) == 0 && s.queued(KILN_WORLD_CLIENT) == 0, "server: nothing of it is queued");
+    }
+    {
+        Side c(KILN_SIDE_CLIENT);
+        cg::ServerStandIns stand;
+        check(stand.attach(KILN_SIDE_CLIENT, &c.t, &kActionsInternal, c.svc) == 0, "client: no stand-in on a game client");
+        KilnGateField f{};
+        f.size = sizeof f;
+        KilnGateKey key{};
+        check(c.g->resolve(ks("localAudio[world].live"), &f, &key) != KILN_OK, "client: ... the services register the real kinds there");
+    }
+}
+
 // a server-owned per-player kind: playerCamera (server world, side server, key entity)
 uint32_t g_mode_calls = 0;
 void mode_handler(void*, A::Call& c) {
@@ -452,6 +522,7 @@ void cost() {
 int main() {
     client_side();
     server_side();
+    server_stand_ins();
     server_owned();
     screen_mapper();
     camera_mapper();
