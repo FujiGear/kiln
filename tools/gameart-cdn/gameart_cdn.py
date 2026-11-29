@@ -385,16 +385,18 @@ def cmd_upload(a, r2: R2 | None = None) -> int:
     if r2 is None:
         account, access, secret = credentials(a)
         r2 = R2(f"https://{account}.r2.cloudflarestorage.com", a.bucket, access, secret)
-    new, same, conflicts = [], 0, []
-    for key, p in files:
-        data = p.read_bytes()
+    from concurrent.futures import ThreadPoolExecutor
+
+    def state(kp):
+        key, p = kp
         h = r2.head(key)
-        if h is None:
-            new.append((key, p))
-        elif h.get("x-amz-meta-sha256") == sha256_hex(data):
-            same += 1
-        else:
-            conflicts.append(key)
+        return "new" if h is None else "same" if h.get("x-amz-meta-sha256") == sha256_hex(p.read_bytes()) else "conflict"
+
+    with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        states = list(pool.map(state, files))
+    new = [kp for kp, st in zip(files, states) if st == "new"]
+    same = states.count("same")
+    conflicts = [kp[0] for kp, st in zip(files, states) if st == "conflict"]
     print(f"bucket {a.bucket}: {len(new)} new, {same} already there, {len(conflicts)} different")
     if conflicts:
         for k in conflicts[:20]:
@@ -403,11 +405,16 @@ def cmd_upload(a, r2: R2 | None = None) -> int:
     if not a.go:
         print("check only: nothing was written. --go uploads.")
         return 0
-    for i, (key, p) in enumerate(new, 1):
-        ext = key.rsplit(".", 1)[-1]
-        r2.put(key, p.read_bytes(), CONTENT_TYPES.get(ext, "application/octet-stream"))
-        if i % 500 == 0:
-            print(f"  {i}/{len(new)}")
+    def put(kp):
+        key, p = kp
+        r2.put(key, p.read_bytes(), CONTENT_TYPES.get(key.rsplit(".", 1)[-1], "application/octet-stream"))
+
+    # every blob is in before the first manifest that names it, every manifest before builds.json publishes it
+    for phase in ([kp for kp in new if kp[0].startswith("blobs/")], [kp for kp in new if not kp[0].startswith("blobs/")]):
+        with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+            for i, _ in enumerate(pool.map(put, phase), 1):
+                if i % 1000 == 0:
+                    print(f"  {i}/{len(phase)}")
     for kind, info in sorted(publish["kinds"].items()):
         key = f"v1/{kind}/builds.json"
         doc = merge_builds(r2.get(key), kind, info)
@@ -437,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     u.add_argument("--token-file", help="an env file with CF_R2_TOKEN_ID and CF_R2_TOKEN (or R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY)")
     u.add_argument("--check", action="store_true", help="ask the bucket what is there (HEAD), write nothing")
     u.add_argument("--go", action="store_true", help="upload")
+    u.add_argument("--jobs", type=int, default=16, help="requests at a time (default 16)")
     a = ap.parse_args(argv)
     return cmd_pack(a) if a.cmd == "pack" else cmd_upload(a)
 

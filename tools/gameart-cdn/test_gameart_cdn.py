@@ -64,7 +64,7 @@ def run(argv: list[str], r2=None) -> tuple[int, str, str]:
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
             if argv[0] == "upload" and r2 is not None:
-                a = g.argparse.Namespace(pack=argv[1], bucket="kiln-gameart", account=None, token_file=None, check="--check" in argv, go="--go" in argv)
+                a = g.argparse.Namespace(pack=argv[1], bucket="kiln-gameart", account=None, token_file=None, check="--check" in argv, go="--go" in argv, jobs=4)
                 code = g.cmd_upload(a, r2)
             else:
                 code = g.main(argv)
@@ -76,22 +76,28 @@ def run(argv: list[str], r2=None) -> tuple[int, str, str]:
 
 class FakeR2:
     def __init__(self):
+        import threading
+
         self.objects: dict[str, tuple[bytes, str]] = {}
         self.calls: list[tuple[str, str]] = []
+        self.lock = threading.Lock()
 
     def head(self, key):
-        self.calls.append(("HEAD", key))
+        with self.lock:
+            self.calls.append(("HEAD", key))
         o = self.objects.get(key)
         return None if o is None else {"x-amz-meta-sha256": o[1]}
 
     def get(self, key):
-        self.calls.append(("GET", key))
+        with self.lock:
+            self.calls.append(("GET", key))
         o = self.objects.get(key)
         return None if o is None else o[0]
 
     def put(self, key, data, content_type):
-        self.calls.append(("PUT", key))
-        self.objects[key] = (data, g.sha256_hex(data))
+        with self.lock:
+            self.calls.append(("PUT", key))
+            self.objects[key] = (data, g.sha256_hex(data))
 
 
 class PackTests(unittest.TestCase):
