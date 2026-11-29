@@ -133,8 +133,8 @@ void step20() {
              "write_owned of a generation-1 mod (native.json gate 1) off the world thread waits for the turn: %08x (rc %d)",
              right_after, orc);
         uint32_t v = 0;
-        line(g_hooks->read_owned(g_owner, reinterpret_cast<uintptr_t>(g_buf) + 8, &v, 4) == KILN_OK && v == 0x55667788u,
-             "read-owned", "read_owned: a Gate raw view of this mod: %08x", v);
+        const KilnResult vrc = g_hooks->read_owned(g_owner, reinterpret_cast<uintptr_t>(g_buf) + 8, &v, 4);  // before line()
+        line(vrc == KILN_OK && v == 0x55667788u, "read-owned", "read_owned: a Gate raw view of this mod: %08x (rc %d)", v, vrc);
     } else {
         say("native-raw: FAIL kiln.hooks has no write_owned/read_owned (an older core)");
     }
