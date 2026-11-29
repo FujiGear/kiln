@@ -721,9 +721,10 @@ kiln.content key it by `registry/element_num.h` (FNV-1a 32 of its resource's GUI
 - **Read-only item fields.** `items.category` (`ItemInfo.category` +0xcc, keen::ItemCategory, 17 values), `items.equipSlot`
   (`equipment.slot`, keen::EquipmentSlotType, 39 values), `items.placedTemplate` (`equipment.placedEntity`, the template a
   placement, cast or throw spawns: abilities.md §2), `items.visualTemplate` (`equipment.visualEntity`, the template an equipped
-  item is drawn with; Holster Hotkey reads its SlotAttachment) and `items.colors.*` (`itemColorCombinationSetup` {color0,
-  color1, color2: keen::Color u32; isSet}). The game finds an ItemInfo through ItemRegistryFind in the resident resource at
-  each use; these are read-only (no back-end), so only their values are proven. `equipment.appliedBuff` (a BuffTypeReference
+  item is drawn with; Holster Hotkey reads its SlotAttachment). The game finds an ItemInfo through ItemRegistryFind in the
+  resident resource at each use; these are read-only (no back-end), so only their values are proven. The item's colours
+  (`itemColorCombinationSetup` {color0, color1, color2: keen::Color u32; isSet}) are left out of items 0.1.6: a packed u32
+  above 2^31 does not fit C#'s `int` (docs/kiln/adding-a-registry.md P144). `equipment.appliedBuff` (a BuffTypeReference
   GUID) is left out: the buffs registry's entries are keyed by their 32-bit id, and a reference by GUID has nothing to name
   there yet. The icon (`iconImage`) waits for the assets registry (lane G12).
 - **`items.fuel.burnTime`** stays as section 11 found it (no reader of `fuelSetup.burnTime` in either exe): unproven with
