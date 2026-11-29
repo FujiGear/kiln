@@ -112,7 +112,10 @@ inline uint64_t drop_appends_sig(const std::vector<DropAppendItem>& items) {
     auto mix = [&](const uint8_t* p, size_t n) {
         for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 1099511628211ull;
     };
-    for (const DropAppendItem& x : items) mix(reinterpret_cast<const uint8_t*>(&x.item), 4), mix(x.guid, 16);
+    for (const DropAppendItem& x : items) {
+        const uint8_t id[4] = {static_cast<uint8_t>(x.item), static_cast<uint8_t>(x.item >> 8), static_cast<uint8_t>(x.item >> 16), static_cast<uint8_t>(x.item >> 24)};
+        mix(id, 4), mix(x.guid, 16);
+    }
     return h ? h : 1;
 }
 // registry_live.cpp: the items the registry appends to the table now; false: none (or none it can name). Store lock held.

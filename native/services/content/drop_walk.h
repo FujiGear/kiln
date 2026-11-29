@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the drop tables' walk the drops registry's binder and kiln.content's back-ends read through)
 // kiln.content: the walk of a drop table (keen::ecs::DefaultInventoryResource, docs/re/content.md 8.4) and what Kiln added to it
 // (dev.32 G6b, drop-stack add).
 //
