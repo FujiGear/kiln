@@ -195,6 +195,15 @@ ops), ARM/DISARM (inline), LAYER (definitions: op, value and the owner's generat
 - `set_mapping` changes a field's mapping after a proof; `set_mod_order` takes Kiln.Host's order rows
   (`[{"mod", "gate", "state"}]`); `register_frame` registers the per-frame back-end.
 
+**Aliases** (`register_alias`, appended to v1 by lane G8; check `header.size`): a binder may declare one of its own fields
+an alias of another kind's field, with a key map. `playerState[c:<character>].attributes.stamina` is
+`creatureState[<the character's entity>].attributes.stamina` while the character is in game: every write, hold, read,
+`read_json`, `journal_json`, `set_removal` and request through the alias's ref or handle is redirected to the target's cell
+under the mapped key, so the two refs are one stack (their holds compose in load order, Q3), the journal of either ref
+lists every owner, and the turn, the save and the report see only the target. A key the map cannot place (a character not
+in game) is `gate:no_key`; a target whose kind is not registered is `gate:unmapped`. The key map runs on any thread and
+takes no Gate lock. An alias goes with its kind.
+
 Lock order: the queue lock is a leaf; the turn lock is held by the world thread running a turn and by readers of the
 journal and report (they wait for a turn to end); no Gate lock other than the turn lock is held across a binder call. Each
 world keeps its own turn state, CHANGE-cadence and AFTER_PROGRAMS work: a hosting client turns its server world on the
@@ -229,5 +238,7 @@ TM3/INT3 gate, once every lane has landed. Tests: `python3 -I tools/gate/test_ga
 - `test-gate-tsan.sh` (ThreadSanitizer): producers, readers, revokes and the world thread together; then a hosting client's
   two worlds on two threads with CHANGE and AFTER_PROGRAMS holds, completions, subscriptions, the load order and a kind
   registered while turns run;
+- `test-gate-alias.sh` (ASan/UBSan): aliases: two mods holding through the two refs land in one stack, releasing one
+  leaves the other, the journal of either ref, a character not in game, a missing target, the alias's handle;
 - `test-gate-perf.sh`: the per-step cost (the lane report has the numbers), including the journal at its bound. An idle
   turn, which is every mod set that does not use the Gate, costs microseconds.

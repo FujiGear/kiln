@@ -140,9 +140,12 @@ enum {
 enum {
     KILN_GATE_KEY_NONE = 0,
     KILN_GATE_KEY_ENTITY = 1,    /* a: entity id, b: its generation               e:4711.3 */
-    KILN_GATE_KEY_CHARACTER = 2, /* a: account, b: character id                    c:0110000100abcdef.2 */
-    KILN_GATE_KEY_ITEM = 3,      /* a: instance record id, b: 0 (or entity + stamp) i:5f1c09aa31d2e0b4, ie:9120.7 */
-    KILN_GATE_KEY_HOLDER = 4,    /* a, b: the holder (an entity, a character)      h:<holder> */
+    KILN_GATE_KEY_CHARACTER = 2, /* a, b: the CharacterId GUID's 16 bytes (two little-endian u64, .NET's Guid byte
+                                    order); a build without character ids: a: the account, b: 0
+                                    c:<account hex>.<guid, 32 hex> (Kiln.Saves' CharacterKey text) */
+    KILN_GATE_KEY_ITEM = 3,      /* live: a: the item entity, b: its kiln.items stamp   ie:9120.7
+                                    saved: a: the instance record id, b: 0             i:5f1c09aa31d2e0b4 */
+    KILN_GATE_KEY_HOLDER = 4,    /* a: the holder entity (a player, a chest), b: 0  h:4711 */
     KILN_GATE_KEY_WORLD = 5,     /* a = b = 0                                       world */
     KILN_GATE_KEY_PET = 6,       /* a: pet record id                                pet:<id> */
     KILN_GATE_KEY_ID = 7,        /* a: the Gate's number for a Kiln id (resolve fills it), b: 0   game:wood */

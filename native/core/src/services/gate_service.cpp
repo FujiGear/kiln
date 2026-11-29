@@ -140,6 +140,9 @@ KilnResult KILN_CALL i_set_mapping(uint32_t f, uint32_t m, KilnStr r) { return G
 KilnResult KILN_CALL i_register_raw(KilnOwner s, const KilnGateRawBackend* b) { return G(g_gate->register_raw(s, b)); }
 KilnResult KILN_CALL i_register_frame(KilnOwner s, const KilnGateFrameBackend* b) { return G(g_gate->register_frame(s, b)); }
 KilnResult KILN_CALL i_mod_reload(KilnStr m, uint32_t p) { return G(g_gate->mod_reload(m, p)); }
+KilnResult KILN_CALL i_register_alias(KilnOwner s, uint32_t f, KilnStr t, KilnGateAliasKeyFn m, void* u) {
+    return G(g_gate->register_alias(s, f, t, m, u));
+}
 #undef G
 
 const KilnGateInternalApi kInternal = {
@@ -147,7 +150,7 @@ const KilnGateInternalApi kInternal = {
     sizeof(KilnGateKindDesc),
     sizeof(KilnGateBindWrite),
     &i_register_kind, &i_unregister_kind, &i_note, &i_foreign, &i_owner_info, &i_complete, &i_run_holds,
-    &i_set_mod_order, &i_set_mapping, &i_register_raw, &i_register_frame, &i_mod_reload,
+    &i_set_mod_order, &i_set_mapping, &i_register_raw, &i_register_frame, &i_mod_reload, &i_register_alias,
 };
 
 bool init() {
