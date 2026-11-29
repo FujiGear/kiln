@@ -612,6 +612,34 @@ void test_completion_kept_value() {
           "level 60 past the cap (45): CLAMPED with the kept level 45 (outcome " + std::to_string(r.outcome) + ")");
 }
 
+// review of G8: a held level above the game's cap is not sent again while the game keeps the capped level: every SET_LEVEL
+// request zeroes the experience into the level, so each re-send (the hold check sees 45, not 60) took the player's earned
+// experience away, every step or two; the binder answers CLAMPED with the kept value instead
+void test_hold_over_cap() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    f.game.level_cap = 45;
+    KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_PIN, vi(60));
+    const std::string r = ref("level");
+    h.ref = ks(r);
+    KilnHandle hh = 0;
+    f.g->hold(m, &h, &hh, nullptr);
+    f.tick();
+    check(f.game.players[1].level == 45, "a pin of level 60: the game keeps its cap (45)");
+    f.game.players[1].experience = 30;  // the player earns experience
+    const int before = f.game.submits;
+    f.tick();
+    f.tick();
+    f.tick();
+    check(f.game.submits == before && f.game.players[1].experience == 30,
+          "the pin is not sent again while the game keeps 45 (" + std::to_string(f.game.submits - before) + " sent, experience " +
+              std::to_string(f.game.players[1].experience) + ")");
+    f.game.players[1].level = 40;  // the game (an admin command) lowers it: the pin applies again
+    f.tick();
+    check(f.game.players[1].level == 45, "a game change below the kept value is held again (45)");
+    f.g->release(m, hh, 0);
+}
+
 }  // namespace
 
 int main() {
@@ -623,5 +651,6 @@ int main() {
     test_creature_values_like_creature_state();
     test_claim_generation();
     test_completion_kept_value();
+    test_hold_over_cap();
     return finish("gate_players_test");
 }

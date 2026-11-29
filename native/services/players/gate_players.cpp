@@ -208,6 +208,8 @@ struct State {
     std::map<LayerKey, Layer> layers;
     std::vector<std::pair<uint64_t, std::shared_ptr<Group>>> polls;  // knowledge requests
     std::map<std::pair<KilnEntity, uint32_t>, std::pair<int64_t, uint64_t>> sent;  // (entity, field) -> (value, step)
+    // (entity, field) -> (asked, kept): the last request of a value the game kept another value of (the level cap)
+    std::map<std::pair<KilnEntity, uint32_t>, std::pair<int64_t, int64_t>> kept;
 };
 std::unique_ptr<State> S;
 
@@ -366,8 +368,13 @@ void KILN_CALL on_prog(const KilnProgressionResult* r, void* user) {
     if (!S || !p || !p->group) return;
     Group& g = *p->group;
     if (g.action < 0 && (g.field == S->level || g.field == S->experience)) {  // it arrived: a hold may send it again
+        const int64_t after = g.field == S->level ? r->after.level : r->after.experience;
         std::lock_guard l(S->mu);
         S->sent.erase({g.entity, g.field});
+        // the game kept another value (SET_LEVEL within the cap): a hold of the same value is answered CLAMPED while the game
+        // still holds that one, not sent again (each SET_LEVEL zeroes the experience into the level)
+        if (r->status == KILN_OK && after != g.asked) S->kept[{g.entity, g.field}] = {g.asked, after};
+        else S->kept.erase({g.entity, g.field});
     }
     if (r->status == KILN_OK) ++g.done;
     else if (g.refused.empty()) g.refused = std::string("gate:refused: ") + (r->reason[0] ? r->reason : "the game did not take the change");
@@ -529,6 +536,25 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
     if (w->field != S->level && w->field != S->experience)
         return refuse(out, "gate:read_only: this playerState field cannot be written"), KILN_OK;
     const int64_t v = w->value.type == KILN_CV_FLOAT ? static_cast<int64_t>(w->value.f) : w->value.i;
+    // the game kept another value of this one the last time and still holds it (a level above the cap): CLAMPED with it
+    if (w->ticket == 0) {
+        int64_t kept = 0;
+        bool have = false;
+        {
+            std::lock_guard lock(S->mu);
+            auto it = S->kept.find({e, w->field});
+            if (it != S->kept.end() && it->second.first == v) have = true, kept = it->second.second;
+        }
+        KilnProgression p;
+        if (have && prog(e, &p) == KILN_OK && (p.flags & KILN_PROG_HAS_LEVEL) &&
+            static_cast<int64_t>(w->field == S->level ? p.level : p.experience) == kept) {
+            out->outcome = KILN_GATE_CLAMPED;
+            out->after = vint(kept);
+            std::snprintf(out->reason, sizeof out->reason, "gate:range: the game keeps %lld (asked %lld)", static_cast<long long>(kept),
+                          static_cast<long long>(v));
+            return KILN_OK;
+        }
+    }
     // a held value re-applied while the same request is still on its way: once is enough
     if (w->ticket == 0) {
         std::lock_guard lock(S->mu);
@@ -735,6 +761,7 @@ void session_end() {
         S->polls.clear();
         S->layers.clear();
         S->sent.clear();
+        S->kept.clear();
     }
     for (auto& g : drop) {
         if (!g->ticket) continue;
