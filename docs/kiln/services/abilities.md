@@ -279,7 +279,10 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   - **Limits.** A plain `RemoveBuff` still takes the one buff off for everyone. A foreign application while Kiln's end is
     the later one is not seen (the game keeps the later end, so nothing is lost while the grant lasts; when it ends the
     buff ends with it). A buff type the game saves with a character (`isSaved`, 45 of 274) can come back with the player
-    at the next join with the time it had left; Kiln does not take that one off.
+    at the next join with the time it had left; Kiln does not take that one off (a new grant counts it as a foreign share).
+    For such a type keep the grant short and renew it (30 s, renewed every 10 s), so what comes back runs out soon.
+    "Taken off by someone else" is the buff missing at Kiln's once-a-second look: a removal and a new application between
+    two looks is not seen. A renewal is written whenever it moves the buff's end later by more than a quarter second.
   ```csharp
   var aura = await Abilities.GrantBuff(player.Entity, AuraId, TimeSpan.FromMinutes(10), player.Entity);
   await aura.Renew(TimeSpan.FromMinutes(10));   // no gap
