@@ -145,7 +145,9 @@ int main() {
 
     // the table grew at its end only: v2's last function, then hold_filter
     CHECK(offsetof(KilnCombatApi, hold_filter) == offsetof(KilnCombatApi, attribute_add) + sizeof(void*));
-    CHECK(sizeof(KilnCombatApi) == offsetof(KilnCombatApi, hold_filter) + sizeof(void*));
+    // then dev.32's owner-taking writes (G7) after it, the table's end
+    CHECK(offsetof(KilnCombatApi, set_health_by) == offsetof(KilnCombatApi, hold_filter) + sizeof(void*));
+    CHECK(sizeof(KilnCombatApi) == offsetof(KilnCombatApi, attribute_add_by) + sizeof(void*));
     std::printf("hold_test: %zu hit shapes, %s\n", sizeof kShapes / sizeof kShapes[0], g_fail ? "FAILED" : "ok");
     return g_fail ? 1 : 0;
 }
