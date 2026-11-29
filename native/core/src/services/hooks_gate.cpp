@@ -416,23 +416,30 @@ KilnResult t_read(const void* ra, KilnOwner owner, uintptr_t a, void* dst, size_
 // lands now (before the Gate's behaviour), then recorded as `o`'s raw entry
 KilnResult write_now(Caller& c, KilnOwner o, uintptr_t a, const void* src, size_t n, KilnOwner requester, uint32_t removal,
                      const char* source) {
+    if (!o || n > 4096) {
+        const KilnResult rc = write_bytes(a, src, n, requester);
+        if (rc == KILN_OK) c.unrecorded.fetch_add(1, std::memory_order_relaxed);
+        return rc;
+    }
     // Serialize immediate legacy writers through the queue push, so their notes follow mutation order.
     // The code lock protects the before-image and the write itself, and is released before calling the Gate.
     static std::mutex writers;
     std::lock_guard lock(writers);
-    std::string after(n, '\0');
-    if (!copy_bytes(after.data(), reinterpret_cast<uintptr_t>(src), n)) return KILN_ERR_NOT_FOUND;  // as poke's copy would
-    std::string before;
-    const KilnResult rc = write_bytes(a, after.data(), n, requester, n <= 4096 ? &before : nullptr);
-    if (rc != KILN_OK) return rc;
-    if (before.empty() || !o) {
-        c.unrecorded.fetch_add(1, std::memory_order_relaxed);
-        return rc;
-    }
     gate::RawNote note;
-    note.address = a, note.before = std::move(before), note.after = std::move(after);
-    note.kind = KILN_GATE_RAW_WRITE, note.removal = removal, note.source = source;
-    if (gate::note_raw(o, note) != KILN_OK) c.unrecorded.fetch_add(1, std::memory_order_relaxed);
+    note.address = a;
+    note.kind = KILN_GATE_RAW_WRITE;
+    note.removal = removal;
+    note.source = source;
+    note.after.resize(n);
+    if (!copy_bytes(note.after.data(), reinterpret_cast<uintptr_t>(src), n)) return KILN_ERR_NOT_FOUND;
+    const KilnResult rc = write_bytes(a, note.after.data(), n, requester, &note.before);
+    if (rc != KILN_OK) return rc;
+    try {
+        if (!note.before.empty() && gate::note_raw(o, note) == KILN_OK) return rc;
+    } catch (...) {
+        // The bytes already landed. Queue allocation failure follows the same accounting path as a full queue.
+    }
+    c.unrecorded.fetch_add(1, std::memory_order_relaxed);
     return rc;
 }
 
