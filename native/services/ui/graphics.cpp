@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: Kiln's own graphics tools in the game (docs/kiln/graphics.md; what the game does with DLSS:
 // docs/re/client-upscale.md).
 //  - The frame cap: right after each of the game's presents (Kiln's present hook, vk.cpp), the presenting thread waits

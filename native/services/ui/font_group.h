@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: which of the game's own fonts give Kiln's overlay the glyphs its Latin font lacks: Cyrillic (and the other scripts
 // of the game's default language group) for every language, a Chinese, Japanese or Korean language's own group on top
 // (docs/kiln/translating-game.md "Cyrillic and the other scripts of the game's default font group" and "Chinese, Japanese

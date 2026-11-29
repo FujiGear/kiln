@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: a working copy of one function of the game's exe, made at run time (menu_footer.cpp uses it for the main
 // menu's footer). Windows glue around code_clone.h: the function's bytes from the exe file on disk (no other module's
 // patches), memory within rel32 reach of the image, the copy's unwind information. tests/code_copy_wine/ runs it under

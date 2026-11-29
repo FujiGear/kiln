@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: the Kiln menu as a page of the game's main menu (feature ui.menu_page; docs/re/game-ui.md "Main-menu
 // pages", docs/kiln/ui.md "Two hosts"). Static analysis of client 26430625; nothing here has been seen running yet.
 //

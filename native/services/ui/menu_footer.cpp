@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (kiln.ui's own drawing and the game client's window, UI, render and upscaler memory it
+// hooks or reads: the client-owned kind localRender, schema/registry/localRender.json (outlines, the overlay, Kiln's
+// menu lines; nothing of it reaches another player); DESIGN 8.1 G15)
 // kiln.ui: Kiln's line in the main menu's footer, "Kiln <version> - <N> Mods Loaded" with Kiln's mark (feature
 // ui.menu_footer; menu_footer.h has the rules, docs/re/game-ui.md "The main menu's footer" the game's code).
 //
