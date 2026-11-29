@@ -76,7 +76,7 @@ public sealed class VillagerStateEvent : KilnEvent
 }
 
 /// <summary>One friendly NPC. Commands are the game's NpcCommandEvent, sent in the next sim step.</summary>
-public sealed class Villager
+public sealed partial class Villager
 {
     internal Villager(EntityId entity, uint npcId)
     {
@@ -102,6 +102,7 @@ public sealed class Villager
     public void GoTo(WorldPosition target)
     {
         Villagers.StopFollow(Entity);
+        Villagers.Holds.End(Entity);
         Villagers.Send(1, NpcId, target, 0);
     }
 
@@ -110,6 +111,7 @@ public sealed class Villager
     public void Teleport(WorldPosition at, float yawDegrees = 0)
     {
         Villagers.StopFollow(Entity);
+        Villagers.Holds.End(Entity);
         Villagers.Send(0, NpcId, at, yawDegrees);
     }
 
@@ -118,6 +120,7 @@ public sealed class Villager
     public void Stay()
     {
         Villagers.StopFollow(Entity);
+        Villagers.Holds.End(Entity);
         if (World.TryGetPosition(Entity, out var p)) Villagers.Send(0, NpcId, p, 0);
     }
 
@@ -135,7 +138,7 @@ public sealed class Villager
 
 /// <summary>Friendly NPCs (villagers, crafters, traders, recruited NPCs, clones): find them and command them.</summary>
 [ServerOnly]
-public static unsafe class Villagers
+public static unsafe partial class Villagers
 {
     private const long PollMs = 250, AllPollMs = 1000, FollowMs = 1000;
 
@@ -146,6 +149,7 @@ public static unsafe class Villagers
         public double Distance, CatchUp;
         public long NextMs;
         public ModContext? Mod;
+        public bool Looked;  // the pump has looked at it once (a Follow's first look wakes it: VillagerHolds.cs)
     }
 
     private static readonly Dictionary<EntityId, Follower> Follows = [];
@@ -222,12 +226,17 @@ public static unsafe class Villagers
     internal static void StartFollow(Villager v, EntityId target, double distance, double catchUp)
     {
         var mod = ModContext.CurrentMod;
+        Holds.End(v.Entity);  // a Follow is a new manual command: a GoTo's hold ends
         Follows[v.Entity] = new Follower { V = v, Target = target, Distance = Math.Max(1, distance), CatchUp = catchUp, Mod = mod };
-        if (mod != null) mod.Retiring += () => { foreach (var f in Follows.Values.Where(f => f.Mod == mod).ToList()) Follows.Remove(f.V.Entity); };
+        HoldForFollow(v);
+        if (mod != null) mod.Retiring += () => { foreach (var f in Follows.Values.Where(f => f.Mod == mod).ToList()) StopFollow(f.V.Entity); };
         Watched[v.Entity] = (v.NpcId, v.State);
     }
 
-    internal static void StopFollow(EntityId e) => Follows.Remove(e);
+    internal static void StopFollow(EntityId e)
+    {
+        if (Follows.Remove(e)) EndFollowHold(e);
+    }
 
     private static void Check(EntityId e, (uint Npc, VillagerState State) was, Dictionary<EntityId, (uint Npc, VillagerState State)> into)
     {
@@ -247,6 +256,7 @@ public static unsafe class Villagers
     {
         var now = Clock.ElapsedMilliseconds;
         if (Follows.Count > 0) PumpFollows(now);
+        Holds.Pump();
         if (now >= _nextPoll && Watched.Count > 0)
         {
             _nextPoll = now + PollMs;
@@ -272,12 +282,15 @@ public static unsafe class Villagers
             f.NextMs = now + FollowMs;
             if (!World.TryGetPosition(f.V.Entity, out var me) || !World.TryGetPosition(f.Target, out var to))
             {
-                Follows.Remove(f.V.Entity);
+                StopFollow(f.V.Entity);
                 continue;
             }
             double dx = to.X - me.X, dy = to.Y - me.Y, dz = to.Z - me.Z;
             var d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            var first = !f.Looked;
+            f.Looked = true;
             if (f.CatchUp > 0 && d > f.CatchUp) Send(0, f.V.NpcId, new WorldPosition(to.X, to.Y, to.Z), 0);
+            else if (WakeForFollow(f.V, to, first)) { }
             else if (d > f.Distance + 2) Send(1, f.V.NpcId, to, 0);
         }
     }
