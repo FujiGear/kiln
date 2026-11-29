@@ -415,7 +415,8 @@ internal static unsafe class RulesRuntime
             {
                 if (!PlayersByEntity.TryGetValue(p.Entity, out s!))
                 {
-                    if (eff.IsDefault && !Creative.IsOn(p.Entity)) continue;  // Creative still owns a session lifetime
+                    // Creative still owns a session lifetime; a paid skill record is told to the player's game
+                    if (eff.IsDefault && !Creative.IsOn(p.Entity) && !RulesSkillCost.HasRecord(p.Entity)) continue;
                     PlayersByEntity[p.Entity] = s = new PlayerState(p.Entity) { Handle = p.Handle };
                 }
             }
@@ -460,6 +461,8 @@ internal static unsafe class RulesRuntime
         if (!Equals(before.Water, eff.Water)) Water(s);
         // falls (Kiln.Combat's fall event)
         RulesFalls.Changed(eff);
+        // skill unlock cost (kiln.skills' PointsSpent hook)
+        if (before.SkillCost != eff.SkillCost) RulesSkillCost.Set(s.Entity, eff.SkillCost);
     }
 
     // The server world's hooks get the player's rules, but the glider's only for a game that runs them too (the host's
@@ -536,6 +539,7 @@ internal static unsafe class RulesRuntime
         foreach (var k in s.Water) k.Dispose();
         s.Water.Clear();
         SetInvulnerable(s, false);
+        RulesSkillCost.Set(s.Entity, 1);
         Log(LogLevel.Info, $"player {s.Entity} left: their rules ended");
     }
 
@@ -557,7 +561,7 @@ internal static unsafe class RulesRuntime
 
     private static void SyncClient(PlayerState s)
     {
-        var part = Held(s);
+        var part = Held(s) with { SkillDiscount = RulesSkillCost.Discount(s.Entity) };
         if (!CanPredictFlight(s.Entity)) part = part.WithoutFlight;
         if ((part.Flags & RulesNative.NoClip) != 0 && !CanPredictNoClip(s.Entity)) part = part.WithoutNoClip;
         if ((part.Flags & RulesNative.GlideSteer) != 0 && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;

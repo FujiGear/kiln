@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: MIT
+// PlayerRules.SkillCost (mod API 0.2.30) on kiln.skills' cost members (native/services/skills/kiln_skills.h "skill unlock
+// cost", cost_ledger.h). The server gives each player's factor to kiln.skills, whose PointsSpent hook makes the game's
+// unlock check, join check and respec count what was paid. What each level taken under a factor was paid (the record) is
+// saved per player in the world (Kiln.Saves player data "skillCostPaid", Kiln.Rules' own data owner), loaded again when
+// the player joins, and taken off the entity when they leave (entity ids are reused). A Kiln client gets the factor and
+// the record's sum through the rules channel (RulesNet), so its own skill screen and prediction count the same.
+using System.Runtime.InteropServices;
+
+namespace Kiln;
+
+internal static unsafe class RulesSkillCost
+{
+    public const string Capability = "rules.skill_cost";
+    public const string ClientCapability = "rules.skill_cost.client";
+    internal const string DataKey = "skillCostPaid";
+    private const uint ServerWorld = 0;  // KILN_WORLD_SERVER: kiln.skills keys the server world's players by it
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Paid
+    {
+        public uint Node;
+        public ushort Discount, Reserved;
+    }
+
+    // KilnSkillsApi: the header, 20 earlier members Kiln.Rules does not call (but shadow_on, the 9th), then the cost ones.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Table
+    {
+        public uint Size, Version;
+        public nint Status, Define, UndefineOwner, Definitions, Tree, Simulate, Strips, Resource;
+        public delegate* unmanaged[Cdecl]<uint> ShadowOn;
+        public nint ShadowNodes, ShadowGet, ShadowSet, ShadowChanges, Spent, IsUnlocked, GameRequest, ShadowScope, ShadowLevel,
+            ShadowReset, ShadowLinked;
+        public delegate* unmanaged[Cdecl]<uint, uint, float, int> CostSet;
+        public delegate* unmanaged[Cdecl]<uint, uint, Paid*, uint, uint*, int> CostPaid;
+        public delegate* unmanaged[Cdecl]<uint, uint, Paid*, uint, int> CostPaidSet;
+        public delegate* unmanaged[Cdecl]<uint, uint, int*, int> CostDiscount;
+        public delegate* unmanaged[Cdecl]<float, int, int> CostClient;
+        public delegate* unmanaged[Cdecl]<ulong> CostSeq;
+    }
+
+    private static Table* _t;
+    private static bool _looked;
+
+    /// <summary>kiln.skills with the cost members (0.2.0-dev.31.33 and later), or null.</summary>
+    internal static Table* T
+    {
+        get
+        {
+            if (_t == null && !_looked)
+            {
+                _looked = true;
+                try
+                {
+                    var p = (Table*)Backend.Current.Service("kiln.skills", 1);
+                    if (p != null && p->Size >= (uint)sizeof(Table)) _t = p;
+                }
+                catch (Exception)
+                {
+                    // no native host (unit tests)
+                }
+            }
+            return _t;
+        }
+    }
+
+    /// <summary>Test seam: a fake table (null: look again).</summary>
+    internal static void UseTable(Table* t)
+    {
+        _t = t;
+        _looked = t != null;
+        lock (Gate)
+        {
+            Owners.Clear();
+            Factors.Clear();
+        }
+        _seq = ulong.MaxValue;
+    }
+
+    /// <summary>The server half works here: kiln.skills has the cost members and its hooks are in.</summary>
+    internal static bool Available => T is var t && t != null && t->ShadowOn() != 0;
+
+    private static readonly object Gate = new();
+    private static readonly Dictionary<uint, ulong> Owners = new();   // entity -> the SteamID64 whose record kiln.skills holds
+    private static readonly Dictionary<uint, float> Factors = new();  // entity -> the factor last given
+    private static ulong _seq = ulong.MaxValue;
+    private static bool _started;
+    private static int _ticks;
+    private static ModContext? _data;
+
+    /// <summary>Gives kiln.skills a player's factor (1 = the game's price). Tick thread, server.</summary>
+    internal static void Set(EntityId player, double factor)
+    {
+        var t = T;
+        if (t == null || player.IsNone) return;
+        var f = (float)Math.Clamp(double.IsFinite(factor) ? factor : 1, 0, 1);
+        lock (Gate)
+        {
+            if (Factors.TryGetValue(player.Value, out var was) ? was == f : f == 1f) return;
+            if (f == 1f) Factors.Remove(player.Value);
+            else Factors[player.Value] = f;
+        }
+        var rc = t->CostSet(ServerWorld, player.Value, f);
+        if (rc != 0) RulesRuntime.Log(LogLevel.Warn, $"skill cost of {player}: kiln.skills answered {rc}");
+    }
+
+    /// <summary>The record's sum for a player (what their client is told); 0 without kiln.skills.</summary>
+    internal static int Discount(EntityId player)
+    {
+        var t = T;
+        if (t == null) return 0;
+        int d = 0;
+        return t->CostDiscount(ServerWorld, player.Value, &d) == 0 ? d : 0;
+    }
+
+    /// <summary>A player whose record is not empty (Kiln.Rules keeps a state for them, so their client hears the sum).</summary>
+    internal static bool HasRecord(EntityId player) => Discount(player) > 0;
+
+    /// <summary>Client: the local player's factor and the server's sum, from the rules channel.</summary>
+    internal static void Client(float factor, int discount)
+    {
+        var t = T;
+        if (t == null) return;
+        var f = float.IsFinite(factor) ? Math.Clamp(factor, 0f, 1f) : 1f;
+        t->CostClient(f, Math.Max(0, discount));
+    }
+
+    // ------------------------------------------------------------------------------------------------ the record ---
+
+    /// <summary>Server, once (Kiln.Rules' first service tick): loads a joining player's record, saves what changed,
+    /// takes a leaving player's record off their entity.</summary>
+    internal static void Start()
+    {
+        if (_started) return;
+        _started = true;
+        if (T == null) return;
+        try
+        {
+            if (!Players.Available) return;
+            Events.On<PlayerJoinedEvent>(e => Joined(e.Player));
+            Events.On<PlayerLeftEvent>(e => Left(e.Player));
+            ServiceTick.Add("kiln rules skill cost", static (in TickInfo _) => Tick());
+        }
+        catch (Exception e) when (e is FileNotFoundException or FileLoadException or TypeLoadException or KilnUnavailableException)
+        {
+            RulesRuntime.Log(LogLevel.Info, $"skill cost records are off here: {e.Message}");
+        }
+    }
+
+    // The records' owner in Kiln.Saves ("kiln-rules"), the same whichever mod applied the rules, as Kiln.Skills' data owner.
+    private static ModContext DataOwner => _data ??= HostAccess.CreateContext(
+        new ModInfo("kiln-rules", "Kiln rules", "1.0.0", Path.Combine(KilnDir(), "host")), 0, Path.Combine(KilnDir(), "data", "kiln-rules"));
+
+    private static string KilnDir()
+    {
+        var host = Path.GetDirectoryName(typeof(RulesSkillCost).Assembly.Location) ?? ".";
+        return Path.GetDirectoryName(host) ?? host;
+    }
+
+    private static T2? AsData<T2>(Func<T2> f)
+    {
+        var outer = ModContext.CurrentMod;
+        ModContext.CurrentMod = DataOwner;
+        try
+        {
+            return f();
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+        }
+    }
+
+    /// <summary>The saved form: "0x&lt;node&gt;" -> each level's discount, lowest first.</summary>
+    internal sealed class Record
+    {
+        public Dictionary<string, List<int>> Nodes { get; set; } = new(StringComparer.Ordinal);
+    }
+
+    internal static Record ToRecord(IEnumerable<Paid> rows)
+    {
+        var r = new Record();
+        foreach (var p in rows)
+        {
+            var k = $"0x{p.Node:x8}";
+            if (!r.Nodes.TryGetValue(k, out var l)) r.Nodes[k] = l = new();
+            l.Add(p.Discount);
+        }
+        return r;
+    }
+
+    internal static Paid[] FromRecord(Record r)
+    {
+        var rows = new List<Paid>();
+        foreach (var (k, l) in r.Nodes)
+        {
+            if (!k.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ||
+                !uint.TryParse(k.AsSpan(2), System.Globalization.NumberStyles.HexNumber, null, out var node) || node == 0) continue;
+            foreach (var d in l.Take(16))
+                if (d is > 0 and <= ushort.MaxValue) rows.Add(new Paid { Node = node, Discount = (ushort)d });
+                else if (d == 0) rows.Add(new Paid { Node = node });
+        }
+        return rows.ToArray();
+    }
+
+    private static Paid[] Read(uint entity)
+    {
+        var t = T;
+        if (t == null) return [];
+        uint n = 0;
+        t->CostPaid(ServerWorld, entity, null, 0, &n);
+        if (n == 0) return [];
+        var buf = new Paid[n];
+        fixed (Paid* p = buf) t->CostPaid(ServerWorld, entity, p, n, &n);
+        return n < buf.Length ? buf[..(int)n] : buf;
+    }
+
+    private static void Write(uint entity, Paid[] rows)
+    {
+        var t = T;
+        if (t == null) return;
+        fixed (Paid* p = rows) t->CostPaidSet(ServerWorld, entity, p, (uint)rows.Length);
+    }
+
+    private static void Save(ulong steamId, Paid[] rows)
+    {
+        if (steamId == 0) return;
+        try
+        {
+            AsData<object?>(() =>
+            {
+                if (rows.Length > 0) PlayerData.Set(steamId, DataKey, ToRecord(rows));
+                else if (PlayerData.Contains(steamId, DataKey)) PlayerData.Remove(steamId, DataKey);
+                return null;
+            });
+        }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or ArgumentException or InvalidDataException)
+        {
+            RulesRuntime.Log(LogLevel.Warn, $"skill cost record of steam {steamId} not saved: {e.Message}");
+        }
+    }
+
+    private static void Joined(Player p)
+    {
+        lock (Gate)
+            if (Owners.TryGetValue(p.Entity.Value, out var before) && before != p.SteamId)
+                Save(before, Read(p.Entity.Value));  // a leave not heard yet: the last player's record is theirs
+        Paid[] rows = [];
+        try
+        {
+            rows = AsData(() => PlayerData.TryGet<Record>(p.SteamId, DataKey, out var r) ? FromRecord(r) : []) ?? [];
+        }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException or ArgumentException or InvalidDataException)
+        {
+            RulesRuntime.Log(LogLevel.Warn, $"skill cost record of {p.Name}: {e.Message}; the game's prices count for what they took before");
+        }
+        Write(p.Entity.Value, rows);
+        lock (Gate) Owners[p.Entity.Value] = p.SteamId;
+        if (rows.Length > 0)
+        {
+            RulesRuntime.Log(LogLevel.Info, $"player {p.Name} ({p.Entity}): {rows.Length} skill level(s) paid under a skill cost rule, " +
+                                            $"{rows.Sum(r => r.Discount)} point(s) less than the game's prices");
+            RulesRuntime.Dirty();  // their client hears the sum
+        }
+    }
+
+    private static void Left(Player p)
+    {
+        ulong owner;
+        lock (Gate)
+        {
+            if (!Owners.TryGetValue(p.Entity.Value, out owner) || owner != p.SteamId) return;
+            Owners.Remove(p.Entity.Value);
+            Factors.Remove(p.Entity.Value);
+        }
+        Save(owner, Read(p.Entity.Value));
+        Write(p.Entity.Value, []);
+        T->CostSet(ServerWorld, p.Entity.Value, 1f);
+    }
+
+    // Every ~1 s: the records that changed are saved (an unlock, an unlearn, a respec).
+    private static void Tick()
+    {
+        if (++_ticks % 25 != 0) return;
+        var t = T;
+        if (t == null) return;
+        var seq = t->CostSeq();
+        if (seq == _seq) return;
+        _seq = seq;
+        KeyValuePair<uint, ulong>[] owners;
+        lock (Gate) owners = Owners.ToArray();
+        foreach (var (entity, steam) in owners) Save(steam, Read(entity));
+    }
+}
