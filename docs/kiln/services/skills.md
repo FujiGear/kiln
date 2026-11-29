@@ -227,10 +227,12 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   one (`cost_paid_set`) and forgets it at the leave (`cost_forget`; entity ids are reused).
 - **Lab** (`mods/tests/powers-test`, a spawned player character with 0 points asking through the game's own unlock input):
   a 2-point node refused at the game's price and at half, taken when free, still free after the rule ended and after an
-  unlearn the game undid, cleared by a respec; a query between them changes no sum (20 PASS, 0 FAIL).
+  unlearn the game undid, cleared by a respec; a query between them changes no sum. Since the review (the row per level, the
+  join check's wait): two levels of the 3-level node `0xa598792e` taken free count as paid by the node's level, an unlearn
+  the game undid keeps both, level 3 at the game's price is refused after the rule, the respec clears them (25 PASS, 0 FAIL).
 - **Unverified in a real game:** a real player's unlock, a Kiln client's screen, what a vanilla client's screen does
   under a factor, and the join check's wait for the record at a real join (a lab's spawned character never runs the join
-  check: it has no skill-point total). The row-per-level fit and the wait came with the review after the lab run.
+  check: it has no skill-point total, and it is never held: only a joined player's check waits).
 
 ### Saved unlocks of nodes that are gone (login guard)
 - The game's character save stores unlocked nodes by id and level (the `player_character` block: count, then
