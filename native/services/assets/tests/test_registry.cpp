@@ -229,6 +229,89 @@ int main() {
     op_revert_owner(mod_a);
     op_revert_owner(mod_b);
 
+    std::puts("-- 12: two stacks (owner Q1, DESIGN 3.2): a new-SDK mod's layer sits above every old-SDK layer, whatever the order");
+    {
+        // gen1 ("new-mod", generation 1) registers first, the old mods (generation 0) later: today's rule would serve the last
+        check(put(gen1, item, "NEW-1", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && put(mod_a, item, "OLD-A", KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+                  put(mod_b, item, "OLD-B", KILN_ASSET_PUT_OVERRIDE) == KILN_OK,
+              "a generation-1 override, then two generation-0 overrides of the same key");
+        check(read(item) == "NEW-1" && by_handle(kItemHandle) == "NEW-1",
+              "the generation-1 layer is served over the later generation-0 ones: " + read(item) + " / " + by_handle(kItemHandle));
+        r = report();
+        e = entry(r, item_id);
+        check(layers_text(e) == "new-mod*, retex-a, retex-b" && e && (*e)["winner"] == "new-mod",
+              "the report serves new-mod, the old mods beneath: " + layers_text(e));
+        bool line = false;
+        for (const json& c : r["conflicts"])
+            if (c["asset"] == item_id)
+                line = c["winner"] == "new-mod" && c["losers"] == json::array({"retex-a", "retex-b"}) &&
+                       c["text"].get<std::string>().find("new-SDK") != std::string::npos;
+        check(line, "its conflict line says the new-SDK layer sits above the old-SDK ones");
+        op_revert_owner(gen1);
+        check(read(item) == "OLD-B" && layers_text(entry(report(), item_id)) == "retex-a, retex-b*",
+              "the generation-1 mod removed: the old mods keep today's order (the last one, B): " + read(item));
+        op_revert_owner(mod_a);
+        op_revert_owner(mod_b);
+        check(read(item) == "GAME-ITEM", "all removed: the game's bytes");
+
+        // blobs: the same rule, and the content catalog names the served registration
+        const HashK hh{8, 0x44, 0x55, 0x66};
+        const KilnContentHash kh = kch(hh);
+        check(op_blob_override(gen1, &kh, "NNNNNNNN", 8) == KILN_OK && op_blob_override(mod_a, &kh, "AAAAAAAA", 8) == KILN_OK,
+              "a generation-1 blob override, then a generation-0 one");
+        check(blob(hh) == "NNNNNNNN", "the generation-1 blob is served: " + blob(hh));
+        KilnBlobCatalogInfo ci = cat_info();
+        KilnHandle ch = 0;
+        check(op_catalog_open(mod_a, KILN_BLOB_CATALOG_REGISTRATIONS_ONLY, &ch, &ci) == KILN_OK, "the catalog opens");
+        const std::vector<KilnBlobCatalogEntry> all = cat_all(ch, ci.total);
+        const KilnBlobCatalogEntry* ce = cat_find(all, hh);
+        check(ce && ce->selected_owner == gen1, "the catalog's served registration is the generation-1 one");
+        op_catalog_close(ch);
+        r = report();
+        check(entry(r, "game:blob/8-00000044-00000055-00000066") &&
+                  layers_text(entry(r, "game:blob/8-00000044-00000055-00000066")) == "new-mod*, retex-a",
+              "the report agrees: " + layers_text(entry(r, "game:blob/8-00000044-00000055-00000066")));
+        op_revert_owner(gen1);
+        check(blob(hh) == "AAAAAAAA", "the generation-1 mod removed: the old mod's blob is served");
+        op_revert_owner(mod_a);
+
+        // a manifest's folder owner (no rule names it: the Gate does not know its generation) takes its folder's kiln.mod.json
+        const KilnOwner folder = 106;
+        {
+            RegScope m({"resource", "manifest", "file:item.bin", "new-data", "", "", 1});
+            check(put(folder, item, "NEW-DATA", KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "a generation-1 data-only mod's assets.json override");
+        }
+        check(put(mod_a, item, "OLD-A", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && read(item) == "NEW-DATA",
+              "served over a later generation-0 override: " + read(item));
+        e = entry(report(), item_id);
+        check(e && (*e)["layers"][0]["generation"] == 1 && (*e)["layers"][1]["generation"] == 0, "the report names each layer's generation");
+        op_revert_owner(folder);
+        op_revert_owner(mod_a);
+
+        // a Kiln service acting for a mod (kiln.vfx's cook) takes that mod's generation, never its own: an old mod's layer it
+        // serves keeps today's place (the last registration), a new mod's sits above the old ones
+        g_names[vfx_service].service = true;
+        static std::map<std::string, int> mod_gens = {{"old-fx", 0}, {"new-fx", 1}};
+        set_mod_generations([](const std::string& m) { return mod_gens.count(m) ? mod_gens[m] : 0; });
+        const KilnAssetKey ik = ak(item);
+        check(put(mod_a, item, "OLD-A", KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+                  op_vfx_resource_put(vfx_service, KilnStr{"old-fx", 6}, &ik, "VFX-OLD", 7, KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+                  read(item) == "VFX-OLD",
+              "kiln.vfx for an old mod, after an old mod: the later one, as today: " + read(item));
+        check(put(mod_b, item, "OLD-B", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && read(item) == "OLD-B",
+              "a later old mod's layer is served over it (the service's own generation does not lift it): " + read(item));
+        op_revert_owner(vfx_service);
+        check(op_vfx_resource_put(vfx_service, KilnStr{"new-fx", 6}, &ik, "VFX-NEW", 7, KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+                  put(mod_a, item, "OLD-A2", KILN_ASSET_PUT_OVERRIDE) == KILN_OK && read(item) == "VFX-NEW",
+              "kiln.vfx for a new mod: above the old mods, whatever the order: " + read(item));
+        op_revert_owner(vfx_service);
+        op_revert_owner(mod_a);
+        op_revert_owner(mod_b);
+        set_mod_generations(nullptr);
+        g_names[vfx_service].service = false;
+        check(read(item) == "GAME-ITEM", "all removed: the game's bytes");
+    }
+
     std::puts("-- 11: cost (nothing per step: the registry is built when it is read, and kept until a layer changes)");
     {
         const uint32_t perf_type = 0x51515151u;
