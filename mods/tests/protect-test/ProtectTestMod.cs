@@ -422,7 +422,7 @@ public sealed unsafe class ProtectTestMod : Mod
     [StructLayout(LayoutKind.Sequential)]
     private struct HTable
     {
-        public ServiceHeader Header;
+        public uint HeaderSize, HeaderVersion;
         public nint SetGroup, SetHostile, ClearOwner, IsHostile;
         public delegate* unmanaged[Cdecl]<HStatus*, int> GetStatus;
         public nint GroupOf;
