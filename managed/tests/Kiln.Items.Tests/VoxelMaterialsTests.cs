@@ -290,19 +290,7 @@ public sealed class VoxelMaterialsTests : IDisposable
         File.WriteAllLines(Path.Combine(dir!, "materials.txt"), m.Select(x =>
             $"{x.CellId}\t{x.Kind}\t{x.Name}\t{(x.LootItem.Value == 0 ? "-" : names.GetValueOrDefault(x.LootItem.Value, "?"))}\t{x.ExchangeRate}\t{x.Hardness}\t{x.HealthPoints}\t" +
             string.Join(",", x.PlacingItems.Select(i => names.GetValueOrDefault(i.Value, "?")))));
-        // the loca collection and one language's blob, when extracted
-        var loca = Path.Combine(dir!, "loca.bin");
-        if (File.Exists(loca))
-        {
-            var langs = GameTextData.Languages(File.ReadAllBytes(loca), GameTextLayout.Measured)!;
-            Assert.Equal(15, langs.Count);
-            Assert.Equal([1L, 3], langs.Take(2).Select(x => x.Value));       // En_Us, De_De first
-            foreach (var blob in Directory.GetFiles(dir!, "loca-*.bin"))
-            {
-                var table = GameTextData.Table(File.ReadAllBytes(blob), GameTextLayout.Measured);
-                Assert.NotNull(table);
-                Assert.True(table!.Count > 10_000, $"{blob}: {table.Count} texts");
-            }
-        }
+        // the loca collection and its blobs: read by kiln.content's localTexts binder since dev.32 G3b (localtexts.h, its host test
+        // native/services/content/tests/localtexts_test.cpp), no longer by a managed parser
     }
 }

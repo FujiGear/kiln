@@ -6330,6 +6330,84 @@
       },
       "retired": {},
       "kind": "instance"
+    },
+    "localTexts": {
+      "id": 44,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "languages": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "element": "text"
+        },
+        "shipped": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        },
+        "count": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 2000000
+        },
+        "pages": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 1,
+          "max": 2000000
+        },
+        "texts": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "element": "struct"
+        },
+        "texts[].tag": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295
+        },
+        "texts[].text": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "text",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        }
+      },
+      "retired": {},
+      "kind": "instance"
     }
   },
   "retiredRegistries": {}

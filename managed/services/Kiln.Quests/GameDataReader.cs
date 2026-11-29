@@ -4,6 +4,10 @@
 // (spawners, boss health bars, map markers, kill triggers). Pure functions over a resource's bytes, so they run on any
 // thread and in unit tests. Layouts are the game's reflection (docs/re/world-status.md); every read is bounds-checked and
 // a malformed resource throws InvalidDataException.
+// Since dev.32 round 3 G3b the index reads these through the registry views (WorldViews.cs: ViewWorldData) wherever they are
+// open; this byte reader is the labelled raw, best-effort fallback of a game client where they are not (the main menu, a
+// joined game: no registry stage), named in kiln.log when it is used, and the maintainer's comparison (KILN_WORLD_INDEX=raw).
+// It stays outside the Gate's views on purpose: G3b's report names it.
 using System.Buffers.Binary;
 using System.Text;
 

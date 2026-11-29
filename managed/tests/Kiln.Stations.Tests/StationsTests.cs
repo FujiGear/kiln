@@ -555,12 +555,13 @@ public sealed unsafe class StationsTests : IDisposable
         // the game's data as Kiln.Items reads it: the kiln's workshop placed by Prop_Production_T1_Charcoal_Kiln, a recipe with no
         // name of its own whose output is charcoal, and the game's German texts
         var kiln = new ItemId(0x15e4e52e);
-        GameNames.UseForTests(GameNameLayout.Measured, new() { [kiln.Value] = Guid.NewGuid() }, new() { [0x51] = (5u, kiln.Value), [0x52] = (6u, 0u) },
-            new() { [0x1234] = (0u, 0x162cb6d2u), [0x99] = (7u, 0u) }, "de-de", new() { [6] = "Werkbank", [7] = "Sonderrezept", [8] = "Köhlerofen" },
-            itemTags: new() { [kiln.Value] = 8 });
         try
         {
             using var k = Kiln();
+            // after the harness's start: GameNames' texts are GameTextStore's (dev.32 G3b), whose source the harness sets as it starts
+            GameNames.UseForTests(GameNameLayout.Measured, new() { [kiln.Value] = Guid.NewGuid() }, new() { [0x51] = (5u, kiln.Value), [0x52] = (6u, 0u) },
+                new() { [0x1234] = (0u, 0x162cb6d2u), [0x99] = (7u, 0u) }, "de-de", new() { [6] = "Werkbank", [7] = "Sonderrezept", [8] = "Köhlerofen" },
+                itemTags: new() { [kiln.Value] = 8 });
             var r = _fake.Recipes[0x1234];
             r.Outputs[0] = 0x162cb6d2;                                      // Material_T1_Charcoal
             _fake.Recipes[0x1234] = r;

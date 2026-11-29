@@ -113,6 +113,7 @@ to the server or to another player, and the server has no view of it), `serverOn
 | `localPlayer` | the local player, its crosshair; building input | [localPlayer.md](localPlayer.md) |
 | `playerAnimation`, `localSurfaces` | what kiln.playeranim and kiln.surfaces merged and cooked (views) | [playerAnimation.md](playerAnimation.md), [localSurfaces.md](localSurfaces.md) |
 | `clientStations`, `clientSkills` | a joined client's copies of its station cache and skill tree (views of server data) | [clientStations.md](clientStations.md), [clientSkills.md](clientSkills.md) |
+| `localTexts` | the game's own texts per language, as its loca tables hold them (a view, keyed by language and page: `localTexts[de-de:3].texts`; in the main menu too; since 0.2.0-dev.32 G3b) | [localTexts.md](localTexts.md) |
 
 The per-registry pages are generated: the reference from `schema/registry/<registry>.json` and the sections after "Entries" from
 `schema/registry/<registry>.guide.md`, by `tools/registrygen/registrygen.py`. Edit those two, never the page. Kiln maintainers

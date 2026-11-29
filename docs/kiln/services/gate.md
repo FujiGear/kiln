@@ -19,7 +19,7 @@ Every value is a field of a space, named by one text form (the report uses it to
 | Space | Ref | Key |
 |---|---|---|
 | definitions | `items[game:material_t1_wood_logs].maxStack` | a Kiln id (interned by the Gate) |
-| instance | `creatureState[e:4711.3].health`, `worldState[world].timeOfDay` | the registry's key (entity, character, item, holder, world, pet) |
+| instance | `creatureState[e:4711.3].health`, `worldState[world].timeOfDay`, `localTexts[de-de:3].texts` | the registry's key (entity, character, item, holder, world, pet; language: a language and a page of its table, the binder's text, since G3b) |
 | frame | `frame[e:4711.3].transform.position` | a live entity |
 | event | `event[ImpactStarting].damage` | none (no per-cast key) |
 | raw (Advanced) | `raw[addr:0x7ff6...:4]`, `raw[sym:<sigdb name>+0x18:4]`, `raw[game:<view>/<id>/<member path>]` | address and length |

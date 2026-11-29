@@ -176,7 +176,10 @@ public sealed class DevViewsTests
             Assert.Equal([0u, 1u], v.Rows.Select(r => r.Part));
             v.Select(v.Rows[1]);
             v.Refresh();
-            Assert.Equal($"reflected {g} 1", v.DetailText);
+            // a raw view of the Gate (owner decision 7, dev.32 G3b): labelled as such, above the detail
+            Assert.Equal($"{ResourcesView.RawViewLabel}\nreflected {g} 1", v.DetailText);
+            Assert.Contains("raw view", v.Message);
+            Assert.StartsWith("raw view (Advanced)", ResourcesView.RawViewLabel);
             Assert.True(ResourcesView.TryHash("keen::ItemInfo", out var h) && h != 0);
             Assert.False(ResourcesView.TryHash("0xzz", out _));
         }

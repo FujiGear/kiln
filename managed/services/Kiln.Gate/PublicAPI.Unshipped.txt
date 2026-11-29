@@ -641,3 +641,10 @@
 [KILNX032]static Kiln.PlayerMarkers.Unsend(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerMarkers.Clear(Kiln.GateKey key) -> Kiln.GateAction!
 [KILNX032]static Kiln.PlayerMarkers.Suppress(Kiln.GateKey key, string! keyArgument) -> Kiln.GateAction!
+[KILNX032]Kiln.LocalTexts
+[KILNX032]const Kiln.LocalTexts.Name = "localTexts" -> string!
+[KILNX032]static readonly Kiln.LocalTexts.Count -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.LocalTexts.Languages -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.LocalTexts.Pages -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.LocalTexts.Shipped -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.LocalTexts.Texts -> Kiln.GateField<string!>!

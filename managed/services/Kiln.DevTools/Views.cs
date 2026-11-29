@@ -141,8 +141,17 @@ internal sealed record ResourceRow(Guid Guid, uint Part)
 }
 
 /// <summary>Resources of one type, by type name or hash. The detail text comes from <see cref="Detail"/>.</summary>
+/// <remarks>A raw view of the Gate (owner decision 7, dev.32 round 3 lane G3b): the window lists and shows a resource as the game
+/// holds it, by the game's type and member names (its reflection) or as bytes, read through kiln.assets: not a registry's resolved
+/// values and not a Kiln name. It is a maintainer's and an Advanced mod author's tool (SET's overlay), so it says so on every
+/// detail and list (<see cref="RawViewLabel"/>); a mod reads game data through the registry views (RegistryViews).</remarks>
 internal sealed class ResourcesView : DevView
 {
+    /// <summary>The line above every detail: what the window shows is the raw view.</summary>
+    internal const string RawViewLabel =
+        "raw view (Advanced): the resource as the game holds it, by the game's own type and member names, not a registry's values " +
+        "(those, by Kiln names: Kiln.Registry's RegistryViews)";
+
     /// <summary>The detail seam. Shows reflected fields when the type is known, otherwise raw bytes.</summary>
     public static Func<AssetKey, string> Detail = ReflectedDetail;
 
@@ -180,7 +189,7 @@ internal sealed class ResourcesView : DevView
         }
         if (Interlocked.Exchange(ref _wantedType, null) is { } want) Load(want);
         if (Interlocked.Exchange(ref _wantedDetail, null) is { } row)
-            DetailText = Detail(new AssetKey(row.Guid, TypeHash, row.Part));
+            DetailText = RawViewLabel + "\n" + Detail(new AssetKey(row.Guid, TypeHash, row.Part));
     }
 
     internal void Load(string type)
@@ -193,7 +202,7 @@ internal sealed class ResourcesView : DevView
         TypeLabel = type;
         Rows = keys.Select(k => new ResourceRow(k.Guid, k.Part)).OrderBy(r => r.Guid).ThenBy(r => r.Part).ToList();
         DetailText = "";
-        Message = $"{keys.Length} resource(s) of {type} (0x{hash:x8})";
+        Message = $"{keys.Length} resource(s) of {type} (0x{hash:x8}), a raw view: the game's data as it holds it";
     }
 
     public static bool TryHash(string type, out uint hash)

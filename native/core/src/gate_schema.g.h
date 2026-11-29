@@ -1508,4 +1508,27 @@ inline constexpr KilnGateFieldDesc kLocalMapFields[] = {
 };
 inline constexpr uint32_t kLocalMapFieldCount = sizeof(kLocalMapFields) / sizeof(kLocalMapFields[0]);
 
+// localTexts 0.1.0: key language, side client
+inline constexpr const char kLocalTextsRegistry[] = "localTexts";
+inline constexpr uint32_t kLocalTextsKey = KILN_GATE_KEY_ID;
+inline constexpr uint32_t kLocalTextsSide = KILN_SIDE_CLIENT;
+inline constexpr KilnGateFieldDesc kLocalTextsFields[] = {
+    {{"languages", 9}, KILN_REGISTRY_TYPE_LIST, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED | KILN_GATE_F_LIST, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 2883585u,
+     1.0, 0.0, {"no game client runs in a lab: shown by host tests only", 54}},
+    {{"shipped", 7}, KILN_REGISTRY_TYPE_BOOL, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 2883586u,
+     1.0, 0.0, {"no game client runs in a lab: shown by host tests only", 54}},
+    {{"count", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 2883587u,
+     0.0, 2000000.0, {"no game client runs in a lab: shown by host tests only", 54}},
+    {{"pages", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 2883588u,
+     1.0, 2000000.0, {"no game client runs in a lab: shown by host tests only", 54}},
+    {{"texts", 5}, KILN_REGISTRY_TYPE_LIST, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_READ_ONLY | KILN_GATE_F_CLIENT_OWNED | KILN_GATE_F_LIST, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_UNPROVEN, 2883589u,
+     1.0, 0.0, {"no game client runs in a lab: shown by host tests only", 54}},
+};
+inline constexpr uint32_t kLocalTextsFieldCount = sizeof(kLocalTextsFields) / sizeof(kLocalTextsFields[0]);
+
 }  // namespace kiln::gate::schema

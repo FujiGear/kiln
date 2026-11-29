@@ -12,6 +12,7 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
     private readonly List<JsonObject> _rows = [];
     private readonly Dictionary<(string View, string Id, string Field), (int Rc, string Text)> _reads = [];
     private readonly Dictionary<string, string[]> _selects = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string View, string Selector), string[]> _named = [];
 
     /// <summary>kiln.registry's phase (4: START, 5: WORLDLOAD; below 4 the registry has not ended its stage).</summary>
     public uint Phase = RegistryReads.PhaseStart;
@@ -66,6 +67,26 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
         return this;
     }
 
+    /// <summary>The ids a debug-name selector names in a view (a view matches a name case-insensitively: every entry of it).</summary>
+    public RegistryReadsFake Named(string view, string name, params string[] ids)
+    {
+        lock (_lock) _named[(view, name.ToLowerInvariant())] = ids;
+        return this;
+    }
+
+    /// <summary>A select's refusal in a view (the views not open here, a view the build lacks).</summary>
+    public RegistryReadsFake RefuseSelect(string view, int rc, string reason)
+    {
+        lock (_lock) _selectRefusals[view] = (rc, reason);
+        return this;
+    }
+
+    private readonly Dictionary<string, (int Rc, string Reason)> _selectRefusals = new(StringComparer.Ordinal);
+
+    /// <summary>How many reads and selects were asked (a reader's cost in a test), and the selectors asked.</summary>
+    public int Asked;
+    public readonly List<string> AskedSelects = [];
+
     public bool Status(out uint phase, out ulong generation, out uint edits)
     {
         lock (_lock)
@@ -95,6 +116,7 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
     {
         lock (_lock)
         {
+            Asked++;
             if (_reads.TryGetValue((view, id, field), out var r))
             {
                 text = r.Text;
@@ -110,6 +132,18 @@ internal sealed class RegistryReadsFake : RegistryReads.IBackend
         lock (_lock)
         {
             Selects++;
+            Asked++;
+            AskedSelects.Add(selector);
+            if (_selectRefusals.TryGetValue(view, out var refused))
+            {
+                text = refused.Reason;
+                return refused.Rc;
+            }
+            if (_named.TryGetValue((view, selector.ToLowerInvariant()), out var named))
+            {
+                text = new JsonArray(named.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray()).ToJsonString();
+                return RegistryReads.Ok;
+            }
             if (!_selects.TryGetValue(view, out var ids))
             {
                 text = $"there is no view {view} in the fake";

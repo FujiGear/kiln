@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The game's own names (GameNames.cs): the readers of its loca collection, item, workshop and recipe data, on bytes laid out as
-// client 26430625 lays them out (GameNameLayout.Measured), and Items.DisplayName's order (a new item's definition, the game's
+// The game's own names (GameNames.cs): its texts through GameTextStore (dev.32 G3b: Kiln's one loca reader), the readers of its
+// item, workshop and recipe data, on bytes laid out as client 26430625 lays them out (GameNameLayout.Measured), and Items.DisplayName's order (a new item's definition, the game's
 // text in the game's language, the English name Kiln ships).
 using System.Buffers.Binary;
 using System.Text;
@@ -16,12 +16,14 @@ public sealed class GameNamesTests : IDisposable
     public GameNamesTests()
     {
         GameNames.ResetForTests();
+        GameTextStore.ResetForTests();
         DefinedNames.ResetForTests();
     }
 
     public void Dispose()
     {
         GameNames.ResetForTests();
+        GameTextStore.ResetForTests();
         DefinedNames.ResetForTests();
     }
 
@@ -42,37 +44,58 @@ public sealed class GameNamesTests : IDisposable
 
     private static uint Fnv(Guid g) => GameNameData.Fnv16(g.ToByteArray());
 
-    [Fact]
-    public void ReadsALanguageTableOfTheLocaCollection()
+    // A store source of the game's texts (GameTextStore's seam): the tables it ships, read on GameTextStore's worker.
+    private sealed class Texts(Dictionary<string, Dictionary<uint, string>> tables) : IGameTextSource
     {
-        // LocaTagCollectionResource: englishData (32), languages: BlobArray<{LanguageId @0, data @8 (hash 16)}> at 0x20
-        var c = new Blob(40);
-        var langs = c.Array(L.Languages, 2, L.LanguageStride);
-        c.I32(langs + L.LanguageValue, 1);                                   // En_Us
-        c.Bytes(langs + L.LanguageData, Enumerable.Repeat((byte)0x11, 16).ToArray());
-        c.I32(langs + L.LanguageStride + L.LanguageValue, 3);                // De_De
-        c.Bytes(langs + L.LanguageStride + L.LanguageData, Enumerable.Range(1, 16).Select(i => (byte)i).ToArray());
-        Assert.Equal(Enumerable.Range(1, 16).Select(i => (byte)i).ToArray(), GameNameData.LanguageBlob(c.Done, L, 3));
-        Assert.Null(GameNameData.LanguageBlob(c.Done, L, 9));
+        public int Reads;
+        public string? Unavailable => null;
+        public IReadOnlyList<string> Languages => [.. tables.Keys];
+        public Dictionary<uint, string>? Read(string language, out string reason)
+        {
+            Interlocked.Increment(ref Reads);
+            reason = tables.ContainsKey(language) ? "" : GameTextStore.NotShipped(language, Languages);
+            return tables.TryGetValue(language, out var t) ? new(t) : null;
+        }
+    }
 
-        // a language's blob: BlobArray<LocaTagResource 24 B {id @0, text @4}>, the strings behind it
-        var t = new Blob(8);
-        var tags = t.Array(0, 3, L.TagStride);
-        t.U32(tags, 7);
-        t.String(tags + L.TagText, "Holzscheite");
-        t.U32(tags + L.TagStride, 42);
-        t.String(tags + L.TagStride + L.TagText, "<b>Kohlenmeiler</b> ");
-        t.U32(tags + 2 * L.TagStride, 0);                                     // no id: left out
-        t.String(tags + 2 * L.TagStride + L.TagText, "ignored");
-        var table = GameNameData.Table(t.Done, L)!;
-        Assert.Equal(2, table.Count);
-        Assert.Equal("Holzscheite", table[7]);
-        Assert.Equal("Kohlenmeiler", table[42]);                             // markup out, trimmed
-        // a string pointing outside the blob: not a table (never a wrong text)
-        var bad = t.Done;
-        BinaryPrimitives.WriteInt32LittleEndian(bad.AsSpan(tags + L.TagText), 100_000);
-        Assert.Null(GameNameData.Table(bad, L));
-        Assert.Null(GameNameData.Table(new byte[4], L));
+    [Fact]
+    public void Texts_come_from_GameTextStore_Kilns_one_loca_reader_with_the_markup_taken_out()
+    {
+        // GameNames no longer parses the loca tables itself (dev.32 G3b): its texts are the store's (the Gate's localTexts),
+        // with the game's markup out and trimmed, as its own reader gave them; a language the game does not ship reads English
+        var source = new Texts(new()
+        {
+            ["de-de"] = new() { [7] = "Holzscheite", [42] = "<b>Kohlenmeiler</b> ", [43] = "  " },
+            ["en-us"] = new() { [7] = "Wood Logs", [42] = "Charcoal Kiln" },
+        });
+        GameTextStore.UseSource(source);
+        GameNames.LanguageOverride = () => "de-de";
+        Assert.Null(GameNames.Text(7));                                       // the first question starts the read, on a worker
+        Assert.True(GameTextStore.LoadAsync("de-de", CancellationToken.None).Wait(TimeSpan.FromSeconds(10)));
+        Assert.Equal("Holzscheite", GameNames.Text(7));
+        Assert.Equal("Kohlenmeiler", GameNames.Text(42));                     // markup out, trimmed
+        Assert.Null(GameNames.Text(43));                                      // only blanks: no name
+        Assert.Null(GameNames.Text(99));
+        Assert.Null(GameNames.Text(0));
+        GameNames.LanguageOverride = () => "xx-yy";
+        Assert.True(GameTextStore.LoadAsync("en-us", CancellationToken.None).Wait(TimeSpan.FromSeconds(10)));
+        Assert.Equal("Wood Logs", GameNames.Text(7));
+        // a server: no texts, nothing asked
+        var reads = source.Reads;
+        GameTextStore.UseSource(new ServerTexts());
+        Assert.Null(GameNames.Text(7));
+        Assert.Equal(reads, source.Reads);
+    }
+
+    private sealed class ServerTexts : IGameTextSource
+    {
+        public string? Unavailable => GameTextStore.ServerReason;
+        public IReadOnlyList<string> Languages => [];
+        public Dictionary<uint, string>? Read(string language, out string reason)
+        {
+            reason = GameTextStore.ServerReason;
+            return null;
+        }
     }
 
     [Fact]
@@ -107,8 +130,6 @@ public sealed class GameNamesTests : IDisposable
         Assert.Equal((Fnv(nameTag), 0x162cb6d2u), recipes[0x8e78753c]);
         Assert.Equal((0u, 0u), recipes[0x222fcad4]);
 
-        Assert.Equal("de-de", GameNameData.LanguageKey("De_De"));
-        Assert.Equal("es-419", GameNameData.LanguageKey("Es_419"));
         Assert.Equal(0u, GameNameData.Fnv16(new byte[16]));
     }
 

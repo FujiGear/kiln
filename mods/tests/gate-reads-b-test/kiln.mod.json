@@ -1,0 +1,10 @@
+{
+  "id": "gate-reads-b-test",
+  "name": "Kiln's one reader, the readers G3 left: lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "GateReadsBTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "dev.32 round 3 G3b lab checks (PASS/FAIL lines): a creature on a game body compiles with its graph's states read through the registry views (equal to the byte reader's before G3b, a copy of which is here for the comparison); the world progress index (spires, shrines, roots, obelisks, bosses, chests) is written to world-<route>.json for the lab script, which compares the views route with the labelled raw route (KILN_WORLD_INDEX=raw)."
+}
