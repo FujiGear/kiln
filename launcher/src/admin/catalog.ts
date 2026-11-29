@@ -54,7 +54,7 @@ export const prettyTemplate = (template?: string | null) =>
 
 // ---------------------------------------------------------------- what only Kilnwarden has (owner 2026-11-29)
 //
-// The deck-out of the admin pages (server stats, the combat tally, the players' session view, and lanes B3 to B5's
+// The deck-out of the admin pages (server stats, the combat tally, the players' session view, and the
 // spawners, raids, teams, bases, powers, item edits and progression rules) is for Kilnwarden's panel alone. The ops may
 // live in Kiln.Admin and the pages in this package, but the Kiln Launcher's own host (its page list, its pages, its
 // op checks) must not list or show any of them. Nothing else decides it: every page and panel of those features asks
@@ -65,11 +65,11 @@ export const prettyTemplate = (template?: string | null) =>
  *  host's activity log add to the Players page. */
 export type KilnwardenFeature =
   | "stats" | "tally" | "playerSessions"
-  | "creatures"     // places, persistent spawners, groups, raids (lane B3)
-  | "protect"       // teams, PvP, bases, protected objects, chest labels, the zones' new fields (lane B4)
-  | "powers" | "itemEdits" | "progression";  // lane B5
+  | "creatures"     // places, persistent spawners, groups, raids (api/creatures-admin.ts)
+  | "protect"       // teams, PvP, bases, protected objects, chest labels, the zones' new fields (api/protect-admin.ts)
+  | "powers" | "itemEdits" | "progression";  // a player's powers, item stat edits, progression settings
 
-/** Lane B5's ops (its panels are mounted by the pages; Ops.Powers.cs, Ops.ItemEdits.cs, Ops.Progression.cs). */
+/** The powers, item edits and progression ops (their panels are mounted by the pages; Ops.Powers.cs, Ops.ItemEdits.cs, Ops.Progression.cs). */
 export const POWERS_ADMIN_OPS = ["powers_get", "powers_set"] as const;
 export const ITEM_EDITS_ADMIN_OPS = ["item_edit_fields", "item_edits_list", "item_edits_set", "item_edits_remove"] as const;
 export const PROGRESSION_RULES_ADMIN_OPS = ["progression_rules_get", "progression_rules_set"] as const;
@@ -77,7 +77,7 @@ export const PROGRESSION_RULES_ADMIN_OPS = ["progression_rules_get", "progressio
 const feature = (ops: readonly string[], f: KilnwardenFeature): [string, KilnwardenFeature][] => ops.map((op) => [op, f]);
 
 /** Ops only Kilnwarden offers, with the feature each belongs to. A page asks `useHostOp(op)`, never `useHasOp(op)`; the
- *  pages and panels of a lane are only mounted for a host that has its feature (hostHasFeature, pageListed). */
+ *  pages and panels of a feature are only mounted for a host that has it (hostHasFeature, pageListed). */
 export const KILNWARDEN_ONLY_OPS: Readonly<Record<string, KilnwardenFeature>> = Object.fromEntries([
   ...feature(["server_stats"], "stats"),
   ...feature(["combat_tally"], "tally"),

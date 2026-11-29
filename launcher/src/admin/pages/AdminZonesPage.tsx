@@ -1,7 +1,7 @@
 // /servers/:id/admin/zones: protection zones (kiln.gameplay through zones_list/zones_add/
 // zones_remove): areas where only their owners (and admins, if allowed) may build, dig, open things, loot or craft, and
 // where enemies don't spawn. The zones table and, beside it, the form (add a zone, or change the selected one). The
-// centre comes from a player, the map or typed numbers. On Kilnwarden (lane B4, useProtectFeatures) a zone may also be a
+// centre comes from a player, the map or typed numbers. On Kilnwarden (useProtectFeatures) a zone may also be a
 // safe zone or an arena for PvP, cover only some kinds of hosts, refuse item moves and Flame Altar actions, and follow a
 // base's box; the Kiln Launcher's page shows none of that (owner 2026-11-29).
 import { useQueryClient } from "@tanstack/react-query";

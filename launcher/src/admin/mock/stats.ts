@@ -9,7 +9,7 @@ type Obj = Record<string, unknown>;
 type Any = any;
 
 export const STATS_OPS = ["server_stats", "combat_tally"];
-/** The other lanes' ops the map reads (lane B3's places, lane B4's teams and bases): a little of each, so a test sees the map's additions. */
+/** The other Kilnwarden-only ops the map reads (the places, the teams and bases): a little of each, so a test sees the map's additions. */
 export const MAP_DECK_OPS = ["places_list", "places_set", "teams_list", "bases_list", "powers_get", "powers_set", "item_edit_fields", "item_edits_list", "item_edits_set", "item_edits_remove", "progression_rules_get", "progression_rules_set"];
 export const STATS_TOPICS = ["tally"];
 

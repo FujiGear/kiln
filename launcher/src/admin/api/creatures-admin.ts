@@ -1,22 +1,22 @@
-// Typed calls, shapes, limits and live topics of Kiln.Admin's creature admin ops (0.2.0-dev.31.33, lane B3):
+// Typed calls, shapes, limits and live topics of Kiln.Admin's creature admin ops (0.2.0-dev.31.33):
 // places, persistent spawners, enemy group templates, raids, and creature_spawn's level / health / damage / place.
 // Protocol: docs/kiln/launcher/admin-protocol.md section 8 ("Places, spawners, groups and raids").
 //
 // KILNWARDEN ONLY (owner 2026-11-29, spec section 7 answer 4): these features are for Kilnwarden's panel. The pages
 // that use this module (pages/AdminSpawnersPage.tsx, pages/AdminRaidsPage.tsx) are exported through @kiln/admin-ui but
-// listed nowhere in the Kiln Launcher: the host gating lives in catalog.ts / index.tsx (lane B6), from
+// listed nowhere in the Kiln Launcher: the host gating lives in catalog.ts / index.tsx, from
 // CREATURES_ADMIN_PAGES, CREATURES_ADMIN_OPS and CREATURES_ADMIN_TOPICS below (catalog.ts has its own
 // KILNWARDEN_ONLY_PAGES, the host gate; these lists feed it).
 import { useEffect, useMemo, useState } from "react";
 import { adminTransport, onAdminTopic, useAdminCaller, useAdminServerId, useAdminState, type AdminCall, type AdminPos } from "../../api/admin";
 import type { Json, ServerId } from "../../api/shared";
 
-// ---------------------------------------------------------------- what B6 registers (Kilnwarden only)
+// ---------------------------------------------------------------- what Kilnwarden's host registers
 
-/** The admin pages of this lane, by route segment: Kilnwarden only, never in the launcher's own page list. */
+/** The creature admin pages, by route segment: Kilnwarden only, never in the launcher's own page list. */
 export const CREATURES_ADMIN_PAGES = ["spawners", "raids"] as const;
 
-/** The ops of this lane (all new in 0.2.0-dev.31.33 apart from creature_spawn, which gained fields). */
+/** The creature admin ops (all new in 0.2.0-dev.31.33 apart from creature_spawn, which gained fields). */
 export const CREATURES_ADMIN_OPS = [
   "places_list", "places_set", "places_remove",
   "spawners_list", "spawners_set", "spawners_remove", "spawners_reset",
@@ -25,7 +25,7 @@ export const CREATURES_ADMIN_OPS = [
 ] as const;
 export type CreaturesAdminOp = (typeof CREATURES_ADMIN_OPS)[number];
 
-/** The KAP data topics of this lane. */
+/** The creature admin's KAP data topics. */
 export const CREATURES_ADMIN_TOPICS = ["spawners", "raids"] as const;
 
 // ---------------------------------------------------------------- limits (the server checks the same; Ops.*.cs)
@@ -213,7 +213,7 @@ export interface CreatureSpawnResult {
 
 const args = (a: object) => a as unknown as Record<string, Json>;
 
-/** Typed calls of this lane's ops on a server's session (useCreaturesAdmin for the provider's). */
+/** Typed calls of the creature admin ops on a server's session (useCreaturesAdmin for the provider's). */
 export function creaturesAdmin(call: AdminCall) {
   return {
     placesList: () => call<Place[]>("places_list"),

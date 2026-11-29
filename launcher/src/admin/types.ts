@@ -535,7 +535,7 @@ export interface UpdateRollbackResult {
   note: string;
 }
 
-// Kilnwarden's deck-out (0.2.0-dev.31.33, lane B6; catalog.ts KILNWARDEN_ONLY_OPS). Ops.Stats.cs and Ops.Tally.cs.
+// Kilnwarden's deck-out (0.2.0-dev.31.33; catalog.ts KILNWARDEN_ONLY_OPS). Ops.Stats.cs and Ops.Tally.cs.
 /** server_stats: every part but the versions and the player count may be null (the server could not read it). */
 export interface ServerStats {
   /** ISO 8601, UTC */

@@ -264,7 +264,7 @@ function SpawnerForm({ spawner, players, places, onDone }: { spawner: Spawner | 
   );
 }
 
-// ---------------------------------------------------------------- places (B6 may mount this card on the map page too)
+// ---------------------------------------------------------------- places (Kilnwarden's host may mount this card on the map page too)
 
 export function PlacesCard({ players, places, at }: { players: AdminPlayer[]; places: Place[]; /** a map click to save */ at?: { x: number; y: number; z: number } | null }) {
   const t = useT();

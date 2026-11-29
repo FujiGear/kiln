@@ -1,6 +1,6 @@
 // Progression settings (Kiln.Admin progression_rules_get / progression_rules_set): the level cap and skill points per
 // level (the balance registry; at the next restart) and what skill unlocks cost (normal, half, free; at once, as a
-// Kiln.Rules rule for everyone). Kilnwarden only (owner 11-29): B6 mounts it.
+// Kiln.Rules rule for everyone). Kilnwarden only (owner 11-29): its host mounts it.
 import { useAdminCall, useAdminQuery } from "../../../api/admin";
 import { useHostOp } from "../../catalog";
 import { useT } from "../../../i18n";

@@ -1,7 +1,7 @@
 // Kept item stat edits (Kiln.Admin item_edits_list / item_edits_set / item_edits_remove, item_edit_fields;
 // docs/kiln/launcher/admin-protocol.md "Item edits and progression rules"): pick an item and a field of the items
 // registry, give a value; the list of saved edits with Revert. Each field says when it applies (now, at world load, at
-// the next restart); every edit is applied again at every start. Kilnwarden only (owner 11-29): B6 mounts it on the
+// the next restart); every edit is applied again at every start. Kilnwarden only (owner 11-29): its host mounts it on the
 // Items page for the Kilnwarden host.
 import { useMemo, useState } from "react";
 import { useAdminCall, useAdminQuery } from "../../../api/admin";

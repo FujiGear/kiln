@@ -92,12 +92,12 @@ int g_item_asks = 0;
 bool fake_item(uint32_t id, gi::ItemFacts* out) {
     ++g_item_asks;
     switch (id) {
-        case 100: *out = {true, gi::kSlotMelee, false}; return true;   // Weapon_T1_1H_Sword
-        case 200: *out = {true, gi::kSlotTool, false}; return true;    // Tool_Pickaxe
-        case 300: *out = {true, gi::kSlotRanged, true}; return true;   // Weapon_T1_2H_Bow
-        case 400: *out = {true, gi::kSlotRanged, false}; return true;  // Weapon_T1_2H_Staff
-        case 500: *out = {true, 4, false}; return true;                // a wand: MidRangeWeapon
-        case 600: *out = {true, 7, false}; return true;                // a spell
+        case 100: *out = {true, gi::kSlotMelee, false, 0}; return true;   // Weapon_T1_1H_Sword
+        case 200: *out = {true, gi::kSlotTool, false, 0}; return true;    // Tool_T1_Axe
+        case 300: *out = {true, gi::kSlotRanged, true, 0}; return true;   // Weapon_T1_2H_Bow
+        case 400: *out = {true, gi::kSlotRanged, false, 0}; return true;  // Weapon_T1_2H_Staff
+        case 500: *out = {true, 4, false, 0}; return true;                // a wand: MidRangeWeapon
+        case 600: *out = {true, 7, false, 0}; return true;                // a spell
         default: return false;
     }
 }
@@ -239,11 +239,22 @@ void test_gates() {
 }
 
 void test_kind() {
-    const gi::ItemFacts sword{true, gi::kSlotMelee, false}, pick{true, gi::kSlotTool, false},
-        bow{true, gi::kSlotRanged, true}, staff{true, gi::kSlotRanged, false}, wand{true, 4, false};
+    const gi::ItemFacts sword{true, gi::kSlotMelee, false, 0}, axe{true, gi::kSlotTool, false, 0},
+        bow{true, gi::kSlotRanged, true, 0}, staff{true, gi::kSlotRanged, false, 0}, wand{true, 4, false, 0};
     const gi::Ranged none{};
     check(gi::held_kind(100, sword, none) == KILN_GAME_HELD_MELEE, "kind: a MeleeWeapon is melee");
-    check(gi::held_kind(200, pick, none) == KILN_GAME_HELD_TOOL, "kind: a Tool is tool");
+    check(gi::held_kind(200, axe, none) == KILN_GAME_HELD_TOOL, "kind: a Tool (an axe) is tool");
+    // Pickaxes sit in BuildTool (Tool_T1_Pickaxe_Scrap_Grassland: HasPIDE, IsTerraformer, IsSalvageable;
+    // docs/re/actionspeed-audit.md finding 2), next to the Construction Hammer and blueprints (no item entity) and the
+    // water containers (an item entity, no terraformer)
+    const uint32_t salvageable = 1u << 9;  // any other flag: only HasPIDE and IsTerraformer decide
+    const gi::ItemFacts pickaxe{true, gi::kSlotBuildTool, false, gi::kFlagHasPide | gi::kFlagTerraformer | salvageable},
+        hammer{true, gi::kSlotBuildTool, false, 0}, water{true, gi::kSlotBuildTool, false, gi::kFlagHasPide},
+        shape{true, gi::kSlotBuildTool, false, gi::kFlagTerraformer};
+    check(gi::held_kind(700, pickaxe, none) == KILN_GAME_HELD_TOOL, "kind: a pickaxe (BuildTool gear that digs) is tool");
+    check(gi::held_kind(701, hammer, none) == KILN_GAME_HELD_NONE, "kind: the Construction Hammer (BuildTool) is none");
+    check(gi::held_kind(702, water, none) == KILN_GAME_HELD_NONE, "kind: a water container (BuildTool, no digging) is none");
+    check(gi::held_kind(703, shape, none) == KILN_GAME_HELD_NONE, "kind: a BuildTool without an item entity is none");
     check(gi::held_kind(500, wand, none) == KILN_GAME_HELD_NONE, "kind: a wand (MidRangeWeapon) is none");
     check(gi::held_kind(0, sword, none) == KILN_GAME_HELD_NONE && gi::held_kind(9, gi::ItemFacts{}, none) == KILN_GAME_HELD_NONE,
           "kind: no item, or one the catalog does not know");

@@ -72,9 +72,12 @@ Known hosts:
 
 | Host | Kiln works? | Why |
 |---|---|---|
+| GTXGaming | yes | AlphaNovaLight runs Kiln there (player report, 2026-11). |
+| G-Portal | yes | Katzen_Opa runs Kiln there with the server pack of 0.2.0-dev.31.33 (the one without .exe files); the admin mod (Kilnwarden) loads too (player report, 2026-11). |
 | Nitrado | no | Nitrado never runs custom DLLs uploaded to the server folder (a security policy), doesn't support outside mod frameworks, and won't set `WINEDLLOVERRIDES`. Confirmed by Nitrado's support, 2026-11-18. |
 
-We haven't tried any other rented host yet. If you do, please tell us how it went.
+GTXGaming and G-Portal are players' reports (thank you, AlphaNovaLight and Katzen_Opa); we haven't run a rented server
+ourselves. Tried another host? Please tell us how it went.
 
 ## Your own Windows PC
 
@@ -422,7 +425,8 @@ settings, data and logs; delete it if you don't need them.
 ## What hasn't been tested
 
 - A real Windows PC: the server side ran under Wine only.
-- Rented hosts: none tried yet (GTXGaming, G-Portal or others); Nitrado is known not to work (see [Rented server](#rented-server)). Hosts that run Windows servers under Wine need the
+- Rented hosts, by us: players report that GTXGaming and G-Portal work and Nitrado doesn't (it blocks custom DLLs; see
+  [Rented server](#rented-server)); other hosts are untried. Hosts that run Windows servers under Wine need the
   `WINEDLLOVERRIDES` setting from the host.
 - A modpack built for a rented server from a local copy of its folder.
 

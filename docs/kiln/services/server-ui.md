@@ -4,6 +4,8 @@ A server mod offers windows to the players of its server; each player's Kiln dra
 section. The server builds every page for the one player who looks at it, checks every message that comes back, and opens
 masked fields only in the mod's `Submit`. The client keeps nothing but what is on screen. C#: `ServerUi`, `ServerWindow`
 and the `Server*` row records (`Kiln.Blocks`, `namespace Kiln`). Since Kiln 0.2.0-dev.31.33, mod API 0.2.30.
+In the project file, `<KilnServices>` lists `Stations` (Kiln.Blocks' assembly without Blocks' side and clients
+defaults) or `Blocks`; the analyzer counts the server window types under either (since Kiln 0.2.0-dev.31.34, KILN108).
 
 Kilnwarden's in-game setup and account window is built on it (Kilnwarden 0.2.0).
 

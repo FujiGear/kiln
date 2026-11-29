@@ -195,7 +195,7 @@ function ObjectList({ objects, teams, onEdit }: { objects: LockedObject[]; teams
   );
 }
 
-/** Lock a chest or any prop. B6 may mount this on the world chests view and the map with an entity filled in. */
+/** Lock a chest or any prop. Kilnwarden's host may mount this on the world chests view and the map with an entity filled in. */
 export function LockObjectCard({ lock, teams, entity, onDone }: { lock: LockedObject | null; teams: Team[]; entity?: number; onDone?: () => void }) {
   const t = useT();
   const [byEntity, setByEntity] = useState(lock ? lock.entity != null : true);

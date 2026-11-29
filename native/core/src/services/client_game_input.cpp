@@ -312,6 +312,9 @@ int32_t held_kind(uint32_t held_item, const ItemFacts& item, const Ranged& range
     if (!held_item || !item.found) return KILN_GAME_HELD_NONE;
     if (item.equip_slot == kSlotMelee) return KILN_GAME_HELD_MELEE;
     if (item.equip_slot == kSlotTool) return KILN_GAME_HELD_TOOL;
+    if (item.equip_slot == kSlotBuildTool)  // pickaxes: BuildTool gear that digs; the hammer, blueprints and water are not
+        return (item.item_flags & (kFlagHasPide | kFlagTerraformer)) == (kFlagHasPide | kFlagTerraformer) ? KILN_GAME_HELD_TOOL
+                                                                                                         : KILN_GAME_HELD_NONE;
     if (item.equip_slot != kSlotRanged) return KILN_GAME_HELD_NONE;
     if (ranged.present && ranged.item == held_item)  // the game's own word for this item
         return ranged.weapon_type == kWeaponBow ? KILN_GAME_HELD_BOW : KILN_GAME_HELD_NONE;
