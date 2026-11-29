@@ -181,6 +181,27 @@ internal static unsafe class HooksNative
     /// <summary>header.size that covers module_scan (offset 320).</summary>
     public const uint ModulesSize = 328;
 
+    /// <summary>The table with write_owned and read_owned (0.2.0-dev.32, the Native tier through the Gate): the owner's
+    /// own write (a raw entry of kiln.gate, reverted when the mod goes) and read (a Gate raw view).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct OwnedTable
+    {
+        public ModulesTable Modules;
+        public delegate* unmanaged[Cdecl]<ulong, nuint, void*, nuint, int> WriteOwned;
+        public delegate* unmanaged[Cdecl]<ulong, nuint, void*, nuint, int> ReadOwned;
+    }
+
+    /// <summary>header.size that covers read_owned (offset 336).</summary>
+    public const uint OwnedSize = 344;
+
+    /// <summary>read_owned's bound (1 MiB): a longer copy takes the old read.</summary>
+    public const int OwnedReadMax = 1 << 20;
+
+    /// <summary>The table with write_owned and read_owned, or null on a core without them (older than 0.2.0-dev.32):
+    /// Memory then calls the old read and write. Never cached: it follows <see cref="T"/>.</summary>
+    public static OwnedTable* Owned => T != null && T->Header.Size >= OwnedSize &&
+        ((OwnedTable*)T)->WriteOwned != null && ((OwnedTable*)T)->ReadOwned != null ? (OwnedTable*)T : null;
+
     /// <summary>The table with open_module and module_scan, or null on a core without them (older than
     /// 0.2.0-dev.29.19). Never cached: it follows <see cref="T"/>.</summary>
     public static ModulesTable* Modules => T != null && T->Header.Size >= ModulesSize &&
