@@ -85,6 +85,14 @@ ServiceEnv make_env() {
         return n;
     };
     e.generation = [] { return stage::runner().generation(); };
+    // Codex R2-04: a kept answer's game data: the registry's report number (one more at each live publish: an edit, a world's
+    // registry load) and the session's generation (it changes whenever a world starts or stops)
+    e.revision = [](uint64_t* content, uint64_t* world) {
+        *content = stage::runner().report_number();
+        KilnSessionInfo si{};
+        si.size = sizeof si;
+        *world = g_api && g_api->session && g_api->session(&si) == KILN_OK ? si.generation : 0;
+    };
     e.parts = [](uint32_t type) {
         std::vector<KilnAssetKey> keys;
         uint32_t n = 0;

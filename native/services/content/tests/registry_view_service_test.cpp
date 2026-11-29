@@ -303,9 +303,43 @@ bool has(const std::vector<std::string>& v, const std::string& part) {
         if (s.find(part) != std::string::npos) return true;
     return false;
 }
+
+// Codex R2-02: one entry's fields share one converter, and with the plan cache full each field's plan is made for the call. Run in
+// a child process without ASan's quarantine (main below), where a freed block is handed out again at once as the game's heap does:
+// the next field's plan takes the memory of the one before it.
+int entry_plans_child() {
+    Game h;
+    quests(h);
+    templates(h);
+    views::Service s(template_env(h));
+    std::string out, one;
+    for (int i = 0; i < 4096; ++i) s.read("template", "game:stone", "nope" + std::to_string(i), &out);  // the plan cache full
+    const std::string fb = "game:projectile_fireball";
+    CHECK(s.entry("template", fb, &out) == KILN_OK);
+    const json j = json::parse(out, nullptr, false);
+    for (const char* f : {"shape", "components"})  // two variant fields, one after the other: each as its own read gives it
+        CHECK(s.read("template", fb, f, &one) == KILN_OK && j["fields"].contains(f) && j["fields"][f] == json::parse(one, nullptr, false));
+    std::printf("registry-view-service-test (entry plans, child): %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--entry-plans") == 0) return entry_plans_child();
+    // ---- Codex R2-02: an entry read with the plan cache full gives each variant field as its own read does (the converter kept
+    // pointers into each field's plan after it was gone: a later field's plan in its memory read through the earlier one's kinds)
+    {
+        char self[4096];
+        const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
+        CHECK(n > 0);
+        if (n > 0) {
+            self[n] = 0;
+            const char* was = std::getenv("ASAN_OPTIONS");
+            const std::string cmd = std::string("ASAN_OPTIONS='") + (was ? std::string(was) + ":" : "") +
+                                    "quarantine_size_mb=0:thread_local_quarantine_size_kb=0' '" + self + "' --entry-plans";
+            CHECK(std::system(cmd.c_str()) == 0);
+        }
+    }
     // ---- not before the stage
     {
         Game g;
@@ -959,6 +993,41 @@ int main() {
 #endif
     }
 
+    // ---- Codex R2-04: a kept answer serves only a retry it fits (one still too short makes the answer again: every short retry
+    // kept the first answer again with a new time, so its 2 s never ended), of the same game data (an edit, a world started or
+    // stopped since it was made: made again), while the views are ready
+    {
+        Game h;
+        quests(h);
+        uint64_t content = 1, world = 1;
+        auto e = env(h);
+        e.revision = [&](uint64_t* c, uint64_t* w) { *c = content, *w = world; };
+        views::Service t(std::move(e));
+        const KilnRegistryViewApi* api = views::view_table(&t);
+        const auto S = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
+        char small[4], shorter[6], big[64];
+        size_t len = 0;
+        const auto kind = [&](char* b, size_t cap) { return api->read(S("quest"), S("game:quest_main"), S("kind"), b, cap, &len); };
+        const auto set = [&](const char* k) { h.res[kQuest][0].second["kind"] = k; };
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL && len == 6);  // "main", kept
+        set("Side_Quest");  // a change nothing stamps
+        CHECK(kind(shorter, sizeof shorter) == KILN_ERR_BUFFER_TOO_SMALL && len == 11);  // still too short: made again
+        CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"sideQuest\"");
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        set("Main"), ++content;  // an edit between the short read and the retry
+        CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"main\"");
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        set("Side_Quest"), ++world;  // a world started or stopped
+        CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"sideQuest\"");
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        h.ready = false;  // the views closed meanwhile: refused, not the kept answer
+        CHECK(kind(big, sizeof big) == KILN_ERR_UNAVAILABLE);
+        h.ready = true;
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        const int calls = h.member_calls;
+        CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"sideQuest\"" && h.member_calls == calls);  // nothing moved: copied
+    }
+
 #ifndef NO_READ_MANY
     // ---- fix-views-perf: many fields of many entries in one call (read_many_json): each value and each refusal as read gives it,
     // the entries asked by id, by guid: or by a selector, a missing one named, a field no entry reads named once, the stable views too
@@ -1011,6 +1080,110 @@ int main() {
         size_t lines = 0;
         for (const auto& l : h.log) lines += l.find("quest.bonus refused") != std::string::npos;
         CHECK(lines == 1);
+    }
+
+    // ---- Codex R2-09: a stable batch looks each id up in the registry on its own, as an advanced view's (an unknown id was an entry
+    // unless every field asked said the registry has no such entry: with no fields, or only fields it has not or cannot read)
+    {
+        Game h;
+        quests(h);
+        h.registry["items|game:wood|maxStack"] = "500";
+        views::Service t(env(h));
+        std::string out;
+        for (const char* fields : {"[]", R"(["nope"])", R"(["fuel.burnTime"])", R"(["maxStack"])"}) {
+            CHECK(t.read_many("items", std::string(R"({"ids": ["game:wood", "game:none"], "fields": )") + fields + "}", &out) == KILN_OK);
+            const json a = json::parse(out, nullptr, false);
+            CHECK(a["entries"].size() == 2 && a["entries"][0]["id"] == "game:wood" && !a["entries"][0].contains("missing") &&
+                  a["entries"][1].value("missing", "") == "items has no entry game:none");  // as read words it
+        }
+    }
+
+    // ---- Codex R2-08: an index of more digits than a path takes is refused whether or not a plan of the path's shape is kept (a
+    // warm shape read "[0000000000]" as element 0; the shape took any run of digits)
+    {
+        Game h;
+        quests(h);
+        views::Service t(env(h));
+        std::string out, cold;
+        const std::string bad = "rewardItems[0000000000].count";
+        const KilnResult refused = t.read("quest", "game:quest_main", bad, &cold);  // cold
+        CHECK(refused != KILN_OK && cold.find("rewardItems[0000000000].count") != std::string::npos);
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[0].count", &out) == KILN_OK && out == "2");  // the shape's plan kept
+        CHECK(t.read("quest", "game:quest_main", bad, &out) == refused && out == cold);
+        CHECK(t.read_many("quest", json{{"ids", "*"}, {"fields", {bad}}}.dump(), &out) == KILN_OK);
+        const json a = json::parse(out, nullptr, false);
+        CHECK(a.contains("refused") && a["refused"].contains("0") && a["entries"][0]["values"][0].is_null());
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[000000000].count", &out) == KILN_OK && out == "2");  // nine digits: an index
+    }
+
+    // ---- Codex R2-05: a batch's selector (a glob, a name, guid:) selects in the listing the batch reads (it selected in a listing of its
+    // own: a resource replaced between the two left a selected entry missing and dropped one the batch's listing had)
+    {
+        Game h;
+        quests(h);
+        views::Service t(env(h));
+        std::string out;
+        CHECK(t.select("quest", "*", &out) == KILN_OK);
+        int n = 0;
+        h.on_list = [&](uint32_t type) {  // a mod's resource replaces another at the second listing from here
+            if (type == kQuest && ++n == 2)
+                h.res[kQuest][1] = {key(5, kQuest), json::parse(R"({"debugName": "Quest_Second", "xpReward": 9, "kind": "Main", "rewardItems": [], "events": []})")};
+        };
+        CHECK(t.read_many("quest", R"({"ids": "game:quest_s*", "fields": ["xpReward"]})", &out) == KILN_OK);
+        json a = json::parse(out, nullptr, false);
+        CHECK(a["entries"].size() == 1 && a["entries"][0]["id"] == "game:quest_side" && a["entries"][0]["values"] == json::parse("[40]"));
+        CHECK(n == 1);  // one listing for the batch
+        n = 0;
+        h.on_list = [&](uint32_t type) {
+            if (type == kQuest && ++n == 2)
+                h.res[kQuest][2] = {key(6, kQuest), json::parse(R"({"debugName": "Quest_Other", "xpReward": 8, "kind": "Main", "rewardItems": [], "events": []})")};
+        };
+        CHECK(t.read_many("quest", json{{"ids", "guid:" + guid(3)}, {"fields", {"xpReward"}}}.dump(), &out) == KILN_OK);
+        a = json::parse(out, nullptr, false);
+        CHECK(a["entries"].size() == 1 && a["entries"][0]["id"] == "game:quest_odd" && a["entries"][0]["values"] == json::parse("[7]"));
+        CHECK(t.read_many("quest", R"({"ids": "guid:023b8911", "fields": []})", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("guid:<GUID>") != std::string::npos);
+    }
+
+    // ---- Codex R2-03: a batch is bounded while it is made (its entries, a selector's too, its values, its answer's bytes: a valid
+    // batch of many long lists was made whole before any limit, in the game's process), and a call that cannot make its answer (an
+    // allocation that fails, a value that is no JSON text) returns a Kiln result at the table, never an exception through it
+    {
+        Game h;
+        quests(h);
+        json many = json::array();
+        for (int k = 0; k < 30; ++k) many.push_back({{"item", "00000000-0000-0000-0000-0000000000aa"}, {"count", k}});
+        h.res[kQuest][0].second["rewardItems"] = many;  // about 1,600 bytes of answer
+        auto e = env(h);
+        e.many_entries = 2, e.many_values = 4, e.many_bytes = 400;
+        views::Service t(std::move(e));
+        std::string out;
+        CHECK(t.read_many("quest", R"({"ids": ["game:quest_side", "game:quest_odd"], "fields": ["xpReward", "kind"]})", &out) == KILN_OK);
+        CHECK(t.read_many("quest", R"({"ids": "*", "fields": []})", &out) == KILN_ERR_INVALID_ARGUMENT && out.find("at most 2 entries") != std::string::npos);
+        CHECK(t.read_many("quest", R"({"ids": ["game:quest_side", "game:quest_odd", "game:nope"], "fields": []})", &out) == KILN_ERR_INVALID_ARGUMENT);
+        CHECK(t.read_many("quest", R"({"ids": ["game:quest_side"], "fields": ["xpReward", "kind", "bonus", "nope", "debugName"]})", &out) ==
+                  KILN_ERR_INVALID_ARGUMENT && out.find("at most 4 values") != std::string::npos);
+        CHECK(t.read_many("quest", R"({"ids": ["game:quest_main"], "fields": ["rewardItems"]})", &out) == KILN_ERR_INVALID_ARGUMENT &&
+              out.find("at most 400 bytes") != std::string::npos);
+        CHECK(t.read("quest", "game:quest_main", "rewardItems", &out) == KILN_OK && out.size() > 400);  // one read is not a batch
+        // the table: an allocation that fails while an answer is made is KILN_ERR_INTERNAL with the reason in the buffer, at every member
+        const KilnRegistryViewApi* api = views::view_table(&t);
+        const auto S = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
+        char buf[256];
+        size_t len = 0;
+        h.on_member = [](uint32_t, const std::string&) { throw std::bad_alloc(); };
+        CHECK(api->read(S("quest"), S("game:quest_side"), S("xpReward"), buf, sizeof buf, &len) == KILN_ERR_INTERNAL &&
+              std::string(buf).find("out of memory") != std::string::npos && len == std::strlen(buf));
+        CHECK(api->read_many_json(S("quest"), S(R"({"ids": ["game:quest_side"], "fields": ["kind"]})"), buf, sizeof buf, &len) == KILN_ERR_INTERNAL);
+        CHECK(api->entry_json(S("quest"), S("game:quest_side"), buf, sizeof buf, &len) == KILN_ERR_INTERNAL);
+        h.on_member = nullptr;
+        CHECK(api->read(S("quest"), S("game:quest_side"), S("xpReward"), buf, sizeof buf, &len) == KILN_OK && std::string(buf) == "40");  // it answers on
+        // a value that is no JSON text (the game's text in bytes that are not UTF-8; its id is game:wood_, ids are ASCII)
+        h.res[kItem][0].second["debugName"] = "Wood\xff";
+        views::Service u(env(h));
+        api = views::view_table(&u);
+        CHECK(api->read(S("itemInfo"), S("game:stone"), S("debugName"), buf, sizeof buf, &len) == KILN_OK && std::string(buf) == "\"Stone\"");
+        CHECK(api->read(S("itemInfo"), S("game:wood_"), S("debugName"), buf, sizeof buf, &len) == KILN_ERR_INTERNAL &&
+              std::string(buf).find("could not be made") != std::string::npos);
     }
 #endif
 

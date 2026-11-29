@@ -306,6 +306,54 @@ public sealed class WorldViewsTests : IDisposable
     }
 
     [Fact]
+    public void A_spawn_kind_the_view_has_no_name_for_leaves_the_chunks_other_spawn_components_readable()
+    {
+        // Codex R2-06: the view refuses the whole kind column ("spawnData.components[].$kind") when one element is a kind it has no
+        // Kiln name for, and the index then read none of the chunk's spawn components (the query beside it was lost); without the
+        // column each component is read by its index, one the view cannot read left out on its own
+        var plain = new T("Props_Lone", Guid.NewGuid());
+        _ids[plain.Guid] = plain.Id;
+        AddTemplate(plain);
+        AddChunk(0, [plain.Guid], new(0, 1, 2, 3, Ops: [(2, 0x9100, 0)]), new(0, 4, 5, 6, QueryId: 0x9200));
+        _views.Entries(ViewWorldData.ChunkView, Scene);
+        const string unnamed = "sceneEntityChunk[game:x].spawnData.components: the game holds a kind of value Kiln has no name for on this build";
+        _views.Refuse(ViewWorldData.ChunkView, Scene, "spawnData.components[].$kind", RegistryReads.Unavailable, unnamed)
+              .Refuse(ViewWorldData.ChunkView, Scene, "spawnData.components[0]", RegistryReads.Unavailable, unnamed);
+        var views = new ViewWorldData(_bytes);
+        var query = Assert.Single(views.Chunk(views.Scene()!, 0, false, null, false).Placements);   // the trigger did not read; the query did
+        Assert.Equal(1, query.Index);
+        Assert.Equal(0x9200u, query.Query!.Value.Id);
+        Assert.Equal(Text(new RawWorldData(_bytes).Chunk(new RawWorldData(_bytes).Scene()!, 0, false, null, false).Placements[1]), Text(query));
+    }
+
+    [Fact]
+    public void The_template_map_takes_each_templates_part_0_and_leaves_out_a_guid_without_one()
+    {
+        // Codex R2-10: the GUID map took each GUID's first row of the view's every entry: a template whose other part the view
+        // lists first was read through that part, and its part 0's id (the one references name) resolved to nothing; a GUID with
+        // no part 0 was a template. The map is kiln.assets' part 0 template keys again, each the entry the view's guid: names.
+        var multi = new T("Enemy_Parts", Guid.NewGuid(), BarSeed: 5);
+        var spawner = new T("Spawnpoint_Parts", Guid.NewGuid(), Spawns: multi.Guid);
+        foreach (var t in new[] { multi, spawner }) _ids[t.Guid] = t.Id;
+        AddTemplate(multi);
+        AddTemplate(spawner);
+        var partOnly = Guid.NewGuid();
+        var v = ViewWorldData.TemplateView;
+        _bytes.Data[(multi.Guid, GameLayout.TemplateType, 1)] = WorldProgressTests.Template("Enemy_Parts");
+        _bytes.Data[(partOnly, GameLayout.TemplateType, 1)] = WorldProgressTests.Template("Parts_Only");
+        _views.Named(v, $"guid:{multi.Guid}", multi.Id, multi.Id + ".p1").Named(v, $"guid:{partOnly}", "game:parts_only.p1")
+              .Entries(v, multi.Id + ".p1", multi.Id, spawner.Id, "game:parts_only.p1")
+              .Value(v, multi.Id + ".p1", "name", "Enemy_Parts").Value(v, "game:parts_only.p1", "name", "Parts_Only");
+        var raw = new RawWorldData(_bytes);
+        var views = new ViewWorldData(_bytes);
+
+        Assert.Equal(raw.Templates().Order(), views.Templates().Order());   // the two with a part 0
+        Assert.Equal(Text(raw.Template(multi.Guid)), Text(views.Template(multi.Guid)));   // its part 0: the boss
+        Assert.Equal([multi.Guid], views.Template(spawner.Guid)!.Spawns);   // the reference by part 0's id
+        Assert.Null(views.Template(partOnly));
+    }
+
+    [Fact]
     public void Without_a_registry_the_index_takes_the_labelled_byte_route_and_a_server_with_open_views_the_views()
     {
         Assert.True(ViewWorldData.Open(out _, out var registry) is false && registry);   // a registry whose views have no query db yet

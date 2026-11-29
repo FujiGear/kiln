@@ -75,6 +75,14 @@ struct ServiceEnv {
     // kiln.content writes it per game build to its data folder for the maintainer's check (tools/registrygen/views_check.py;
     // dev.32 J1b), again when a Kiln update changes it (write_catalog_file). Unset: nothing.
     std::function<void(const json& catalog)> exported;
+    // Codex R2-04: what the game's data is at now, for an answer a short buffer sends its caller back for (the table keeps it for the
+    // retry): the registry's report number (a live edit, a world's registry load) and the session's world generation (a world
+    // started or stopped). A kept answer serves the retry only while both are what they were when it was made, and the views are
+    // ready. Unset: the registry generation (ServiceEnv::generation) and no world.
+    std::function<void(uint64_t* content, uint64_t* world)> revision;
+    // Codex R2-03: read_many's bounds, checked while its answer is made (0: kiln_registry_view.h's, 65,536 entries, a selector's
+    // too, 1,048,576 values (entries x fields), 64 MiB of answer); a test sets smaller ones.
+    size_t many_entries = 0, many_values = 0, many_bytes = 0;
 };
 
 class Service {
@@ -99,6 +107,15 @@ class Service {
     // warm_catalog), so a first call from the tick finds it built; a call meanwhile waits for it (prepare holds the service lock),
     // and nothing is built twice. Not ready yet (before the stage): nothing, the first call builds it.
     void warm();
+    // Codex R2-03: the table's note of a call that could not make its answer (kiln.log, once per reason); never throws.
+    void failed(const char* what) noexcept;
+    // Codex R2-04: what the game's data is at now (ServiceEnv::revision); false: the views are not ready (an answer the table kept
+    // serves no retry then).
+    struct Stamp {
+        uint64_t content = 0, world = 0;
+        bool operator==(const Stamp&) const = default;
+    };
+    bool stamp(Stamp* out);
 
    private:
     // One listing of an advanced view's entries, never changed once published: a call keeps the one it started on (a later
@@ -157,6 +174,8 @@ class Service {
     // the kinds the entry's list of kinds holds (by type, how many of each); false: they did not read (each kind then read as asked)
     bool kinds_held(const View& v, const Listing& es, size_t i, const std::string& list, std::unordered_map<std::string, uint32_t>* held);
     KilnResult find_entry(const View& v, const std::string& id, Listing* es, size_t* i, std::string* why);
+    // the entries of one listing a selector names, in the view's order (guid: that resource's; nullptr: an id, a glob or a name)
+    static std::vector<size_t> selected(const Entries& es, const std::string& selector, const std::string* guid);
     KilnResult read_stable(const View& v, const std::string& id, const std::string& field, std::string* out);
     void note(const std::string& line);
     std::string no_view(const std::string& view) const;  // the refusal of a name no view has

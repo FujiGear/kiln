@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <new>
 #include <set>
 
 #include "live_table.h"
@@ -107,9 +108,36 @@ bool guid_text_ok(const std::string& g) {
     return true;
 }
 
+// A "guid:<GUID>" selector (the game's text, any case, braces allowed): Ok and *guid its text in lower case; Bad: malformed; None:
+// another selector
+enum class GuidSel { None, Ok, Bad };
+GuidSel guid_selector(const std::string& selector, std::string* guid) {
+    if (selector.size() < 5 || lower_ascii(selector.substr(0, 5)) != "guid:") return GuidSel::None;
+    *guid = lower_ascii(selector.substr(5));
+    if (guid->size() == 38 && guid->front() == '{' && guid->back() == '}') *guid = guid->substr(1, 36);
+    return guid_text_ok(*guid) ? GuidSel::Ok : GuidSel::Bad;
+}
+constexpr const char* kGuidForm = "a GUID selector is guid:<GUID>, its 32 hex digits as 8-4-4-4-12 (guid:023b8911-d151-4d56-887b-40c0f09da660)";
+
 }  // namespace
 
 Service::Service(ServiceEnv env) : env_(std::move(env)) {}
+
+bool Service::stamp(Stamp* out) {
+    std::string why;
+    if (env_.ready && !env_.ready(&why)) return false;
+    *out = Stamp{};
+    if (env_.revision) env_.revision(&out->content, &out->world);
+    else if (env_.generation) out->content = env_.generation();
+    return true;
+}
+
+void Service::failed(const char* what) noexcept {
+    try {
+        note(std::string("a call failed (its caller got KILN_ERR_INTERNAL): ") + what);
+    } catch (...) {
+    }
+}
 
 void Service::note(const std::string& line) {
     std::lock_guard lock(mu_);
@@ -326,7 +354,9 @@ KilnResult Service::find_field(const View& v, const std::string& generic, Found*
 namespace {
 constexpr size_t kMaxPlans = 4096;
 // A path's shape: each index in brackets as "#" ("entities[12].transform.positionX0" -> "entities[#].transform.positionX0"); false:
-// it has no index. Every path of one shape without a kind reads the same row, its member path with the path's own indices.
+// it has no index. Every path of one shape without a kind reads the same row, its member path with the path's own indices. An index
+// is 1 to 9 digits, as game_path and kind_generic take one (Codex R2-08: a longer run took a warm shape's plan, "[0000000000]"
+// read element 0 where a cold read refused it).
 bool shape_of(const std::string& field, std::string* shape) {
     bool any = false;
     shape->clear();
@@ -335,7 +365,7 @@ bool shape_of(const std::string& field, std::string* shape) {
         if (field[i] != '[' || i + 1 >= field.size() || !std::isdigit(static_cast<unsigned char>(field[i + 1]))) continue;
         size_t e = i + 1;
         while (e < field.size() && std::isdigit(static_cast<unsigned char>(field[e]))) ++e;
-        if (e >= field.size() || field[e] != ']') continue;  // not one index ("[2a]"): as written
+        if (e >= field.size() || field[e] != ']' || e - i - 1 > 9) continue;  // not one index ("[2a]", ten digits): as written
         shape->push_back('#');
         i = e - 1, any = true;
     }
@@ -579,8 +609,9 @@ KilnResult Service::read_plan(const View& v, const Plan& p, const std::string& f
 }
 
 KilnResult Service::read_one(const View& v, const Listing& es, size_t i, const std::string& field, Taken* taken, json* out, std::string* why) {
+    const PlanP p = plan_of(v, field);  // outlives the converter (Codex R2-02)
     Conv conv;
-    return read_plan(v, *plan_of(v, field), field, es, i, taken, &conv, out, why);
+    return read_plan(v, *p, field, es, i, taken, &conv, out, why);
 }
 
 // dev.32 J1b: a name the catalog refuses (two kinds of game data derive it, or its pinned type is gone) says why
@@ -666,14 +697,11 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     // review of J1d (G3b): "guid:<GUID>" selects the entries of the resource with that GUID (the game's text, any case, braces
     // allowed): the Kiln id of a GUID a live API gave (Spawn's Template, an event's template); a resource in parts gives part 0
     // first, then its other parts in the view's order
-    const bool by_guid = selector.size() >= 5 && lower_ascii(selector.substr(0, 5)) == "guid:";
     std::string guid;
+    const GuidSel gs = guid_selector(selector, &guid);
+    const bool by_guid = gs != GuidSel::None;
     if (by_guid) {
-        guid = lower_ascii(selector.substr(5));
-        if (guid.size() == 38 && guid.front() == '{' && guid.back() == '}') guid = guid.substr(1, 36);
-        if (!guid_text_ok(guid))
-            return *out = "a GUID selector is guid:<GUID>, its 32 hex digits as 8-4-4-4-12 (guid:023b8911-d151-4d56-887b-40c0f09da660)",
-                   KILN_ERR_INVALID_ARGUMENT;
+        if (gs == GuidSel::Bad) return *out = kGuidForm, KILN_ERR_INVALID_ARGUMENT;
         if (v->stable)
             return *out = view + " is a registry: guid:<GUID> selects an advanced view's entries (a template's: the template view, whose ids "
                                  "are the template registries' too)",
@@ -693,18 +721,23 @@ KilnResult Service::select(const std::string& view, const std::string& selector,
     const Listing es = entries(*v, &why);
     if (!es) return *out = why, KILN_ERR_UNAVAILABLE;
     json a = json::array();
-    if (by_guid) {
-        const auto first = es->by_guid.find(guid);
-        if (first != es->by_guid.end()) a.push_back(es->ids[first->second]);
-        if (const auto more = es->other_parts.find(guid); more != es->other_parts.end())
-            for (size_t i : more->second) a.push_back(es->ids[i]);
-        *out = a.dump();
-        return KILN_OK;
-    }
-    for (size_t i = 0; i < es->ids.size(); ++i)
-        if (selects(selector, es->ids[i], es->names[i])) a.push_back(es->ids[i]);
+    for (size_t i : selected(*es, selector, by_guid ? &guid : nullptr)) a.push_back(es->ids[i]);
     *out = a.dump();
     return KILN_OK;
+}
+
+// The entries of one listing a selector names, in the view's order (guid: the resource's entry that names it, then its other parts
+// in the view's order); Codex R2-05: a batch selects in the listing it reads.
+std::vector<size_t> Service::selected(const Entries& es, const std::string& selector, const std::string* guid) {
+    std::vector<size_t> at;
+    if (guid) {
+        if (const auto first = es.by_guid.find(*guid); first != es.by_guid.end()) at.push_back(first->second);
+        if (const auto more = es.other_parts.find(*guid); more != es.other_parts.end()) at.insert(at.end(), more->second.begin(), more->second.end());
+        return at;
+    }
+    for (size_t i = 0; i < es.ids.size(); ++i)
+        if (selects(selector, es.ids[i], es.names[i])) at.push_back(i);
+    return at;
 }
 
 KilnResult Service::entry(const std::string& view, const std::string& id, std::string* out) {
@@ -727,12 +760,16 @@ KilnResult Service::entry(const std::string& view, const std::string& id, std::s
         size_t i = 0;
         if (const KilnResult rc = find_entry(*v, id, &es, &i, &why); rc != KILN_OK) return *out = why, rc;
         Taken taken{{v->name, es}};  // every field of the entry from the listing it was found in
+        // Codex R2-02: the fields' plans live as long as the converter they share (it keeps pointers into each plan's row; a plan the
+        // cache did not keep, made for this call, died after its field and a later field's plan could take its memory)
+        std::vector<PlanP> plans;
         Conv conv;
         for (const ViewField& f : v->fields) {
             if (f.path.find("[]") != std::string::npos) continue;
             json val;
             std::string r;
-            if (read_plan(*v, *plan_of(*v, f.path), f.path, es, i, &taken, &conv, &val, &r) == KILN_OK) fields[f.path] = std::move(val);
+            plans.push_back(plan_of(*v, f.path));
+            if (read_plan(*v, *plans.back(), f.path, es, i, &taken, &conv, &val, &r) == KILN_OK) fields[f.path] = std::move(val);
             else refused[f.path] = r;
         }
     }
@@ -763,6 +800,9 @@ KilnResult Service::kind_fields(const std::string& view, const std::string& kind
 
 namespace {
 constexpr size_t kMaxManyIds = 65536, kMaxManyFields = 256, kMaxFieldPath = 1024;
+// Codex R2-03: a batch's values (entries x fields) and its answer's bytes (kiln_registry_view.h); its entries are kMaxManyIds, a
+// selector's too
+constexpr size_t kMaxManyValues = 1u << 20, kMaxManyBytes = 64u << 20;
 const char* const kManyForm = "a request is {\"ids\": [\"<id>\" or \"guid:<GUID>\", ...] or \"<selector>\", \"fields\": [\"<field>\", ...], \"reasons\"?: true or false}";
 }  // namespace
 
@@ -788,6 +828,15 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
         fields.push_back(f.get<std::string>());
     }
     const bool reasons = rit == req.end() || rit->get<bool>();
+    // Codex R2-03: one batch's bounds, its entries (a selector's too) and values before a read, its answer's bytes while it is made (a
+    // valid batch of many long lists was made whole, in the game's process, before the 64 MiB a kept answer may hold was looked at)
+    const size_t max_entries = env_.many_entries ? env_.many_entries : kMaxManyIds;
+    const size_t max_values = env_.many_values ? env_.many_values : kMaxManyValues;
+    const size_t max_bytes = env_.many_bytes ? env_.many_bytes : kMaxManyBytes;
+    const auto too_many = [&](size_t n) {
+        *out = view + ": a batch reads at most " + std::to_string(max_entries) + " entries a call (this one names " + std::to_string(n) + ")";
+        return KILN_ERR_INVALID_ARGUMENT;
+    };
     // the entries asked, in order: (the id asked, its entry; -1 none)
     std::vector<std::pair<std::string, long>> asked;
     Listing es;
@@ -800,31 +849,43 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
             if (a.is_array())
                 for (const json& x : a)
                     if (x.is_string()) stable_ids.push_back(x.get<std::string>());
+            for (size_t k = 0; k < stable_ids.size(); ++k) asked.emplace_back(stable_ids[k], static_cast<long>(k));
         } else {
             for (const json& id : *iit) {
                 if (!id.is_string()) return *out = std::string(kManyForm) + ": each id is text", KILN_ERR_INVALID_ARGUMENT;
                 stable_ids.push_back(id.get<std::string>());
             }
+            // Codex R2-09: each id looked up in the registry on its own (its every entry, one select), as an advanced view's ids are in
+            // its listing: an unknown id was an entry unless every field asked said the registry has none (no fields, or only fields
+            // the registry has not or cannot read). A registry entry's id is its Kiln id in lower case, as read takes it.
+            std::set<std::string> have;
+            if (!stable_ids.empty()) {
+                if (!env_.registry_select) return *out = "the registry is not available here", KILN_ERR_UNAVAILABLE;
+                std::string text;
+                if (const KilnResult rc = env_.registry_select(view, "\"*\"", &text); rc != KILN_OK) return *out = view + ": the registry cannot select now", rc;
+                const json all = json::parse(text, nullptr, false);
+                if (all.is_array())
+                    for (const json& x : all)
+                        if (x.is_string()) have.insert(x.get<std::string>());
+            }
+            for (size_t k = 0; k < stable_ids.size(); ++k) asked.emplace_back(stable_ids[k], have.count(lower_ascii(stable_ids[k])) ? static_cast<long>(k) : -1L);
         }
-        for (size_t k = 0; k < stable_ids.size(); ++k) asked.emplace_back(stable_ids[k], static_cast<long>(k));
     } else {
         es = entries(*v, &why);
         if (!es) return *out = why, KILN_ERR_UNAVAILABLE;
         if (iit->is_string()) {
-            std::string text;
             const std::string sel = iit->get<std::string>();
             if (sel.empty() || sel.size() > 4096) return *out = "a selector is an id, a glob over ids or a name", KILN_ERR_INVALID_ARGUMENT;
             if (sel == "*") {
+                if (es->ids.size() > max_entries) return too_many(es->ids.size());
                 for (size_t i = 0; i < es->ids.size(); ++i) asked.emplace_back(es->ids[i], static_cast<long>(i));
-            } else {
-                if (const KilnResult rc = select(view, sel, &text); rc != KILN_OK) return *out = text, rc;
-                const json a = json::parse(text, nullptr, false);
-                if (a.is_array())
-                    for (const json& id : a) {
-                        if (!id.is_string()) continue;
-                        const auto it = es->by_id.find(id.get<std::string>());
-                        asked.emplace_back(id.get<std::string>(), it == es->by_id.end() ? -1L : static_cast<long>(it->second));
-                    }
+            } else {  // Codex R2-05: selected in this batch's listing (select() took one of its own)
+                std::string guid;
+                const GuidSel gs = guid_selector(sel, &guid);
+                if (gs == GuidSel::Bad) return *out = kGuidForm, KILN_ERR_INVALID_ARGUMENT;
+                const std::vector<size_t> at = selected(*es, sel, gs == GuidSel::Ok ? &guid : nullptr);
+                if (at.size() > max_entries) return too_many(at.size());
+                for (size_t i : at) asked.emplace_back(es->ids[i], static_cast<long>(i));
             }
         } else {
             for (const json& id : *iit) {
@@ -843,6 +904,15 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
             }
         }
     }
+    if (asked.size() > max_entries) return too_many(asked.size());
+    if (asked.size() * fields.size() > max_values)
+        return *out = view + ": a batch reads at most " + std::to_string(max_values) + " values a call (entries x fields; this one asks " +
+                      std::to_string(asked.size() * fields.size()) + ")",
+               KILN_ERR_INVALID_ARGUMENT;
+    const auto too_long = [&] {
+        *out = view + ": a batch's answer is at most " + std::to_string(max_bytes) + " bytes (ask fewer entries or fields a call)";
+        return KILN_ERR_INVALID_ARGUMENT;
+    };
     std::vector<PlanP> plans;
     if (!v->stable)
         for (const std::string& f : fields) plans.push_back(plan_of(*v, f));
@@ -865,16 +935,17 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
         const auto& [id, at] = asked[n];
         if (n) o += ',';
         if (at < 0) {
-            o += "{\"id\":" + json(id).dump() + ",\"missing\":" + json(view + " has no entry " + id + " on this game build").dump() + "}";
+            // as read words it: a registry "has no entry <id>", an advanced view "... on this game build"
+            o += "{\"id\":" + json(id).dump() + ",\"missing\":" + json(view + " has no entry " + id + (v->stable ? "" : " on this game build")).dump() + "}";
+            if (o.size() > max_bytes) return too_long();
             continue;
         }
-        const size_t i = static_cast<size_t>(at), start = o.size();
+        const size_t i = static_cast<size_t>(at);
         o += "{\"id\":" + json(v->stable ? id : es->ids[i]).dump();
         if (!v->stable) o += ",\"guid\":\"" + es->guids[i] + "\"";
         o += ",\"values\":[";
         std::vector<size_t> refused;
         json said = json::object();
-        size_t missing = 0;
         std::map<std::string, std::pair<bool, std::unordered_map<std::string, uint32_t>>> held;  // list -> (read, kinds held: how many of each)
         for (size_t k = 0; k < fields.size(); ++k) {
             if (k) o += ',';
@@ -887,11 +958,11 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
                     json val = json::parse(text, nullptr, false);
                     if (!val.is_discarded()) {
                         append_json(o, val);
+                        if (o.size() > max_bytes) return too_long();
                         continue;
                     }
                     rc = KILN_ERR_UNAVAILABLE, text = view + "[" + id + "]." + fields[k] + ": the registry's answer is not JSON";
                 }
-                missing += rc == KILN_ERR_NOT_FOUND && text == view + " has no entry " + id;
                 r = std::move(text);
             } else {
                 if (plans[k]->rc != KILN_OK) {
@@ -915,6 +986,7 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
                 json val;
                 if ((rc = read_plan(*v, pk, fields[k], es, i, &taken, &conv, &val, &r)) == KILN_OK) {
                     append_json(o, val);
+                    if (o.size() > max_bytes) return too_long();
                     continue;
                 }
             }
@@ -924,16 +996,13 @@ KilnResult Service::read_many(const std::string& view, const std::string& reques
             log(k, r);
         }
         o += "]";
-        if (v->stable && !fields.empty() && missing == fields.size()) {  // the registry has no such entry: as an advanced view says it
-            o.resize(start);
-            o += "{\"id\":" + json(id).dump() + ",\"missing\":" + json(view + " has no entry " + id).dump() + "}";
-            continue;
-        }
         if (!refused.empty()) o += ",\"refused\":" + json(refused).dump();
         if (!said.empty()) o += ",\"reasons\":" + said.dump();
         o += "}";
+        if (o.size() > max_bytes) return too_long();
     }
     o += "]}";
+    if (o.size() > max_bytes) return too_long();
     *out = std::move(o);
     return KILN_OK;
 }
@@ -952,10 +1021,14 @@ constexpr size_t kMaxName = 1024, kMaxSelector = 4096, kMaxRequest = 4u << 20, k
 // (the header's retry with cap >= *out_len + 1), which copies it instead of making it twice: a chunk's lists or a batch of reads
 // are megabytes, and every caller's first buffer is smaller. Any other call on the thread forgets it, and it serves only a retry
 // within kKeptFor (a caller back much later reads the game's values again: a live edit may have changed them).
+// Codex R2-04: and only a retry it fits (one still too short makes the answer again: a short retry kept the same answer again
+// with a new time, so it could outlive its 2 s for good), of the game data it was made of (Service::stamp: no edit, no world
+// started or stopped since), while the views are ready; its time and stamp are taken before it was made.
 struct Kept {
     int member = -1;
     std::string args, text;
     std::chrono::steady_clock::time_point at;
+    Service::Stamp stamp;
 };
 thread_local Kept t_kept;
 constexpr auto kKeptFor = std::chrono::seconds(2);
@@ -966,23 +1039,53 @@ std::string args_of(std::initializer_list<KilnStr> in) {
     return a;
 }
 
+// Codex R2-03: a call that could not make its answer (an allocation that failed, a value that is no JSON text: the game's text in
+// bytes that are not UTF-8) returns KILN_ERR_INTERNAL with its reason, copied without an allocation; no exception leaves the table
+KilnResult failed(const char* why, char* buf, size_t cap, size_t* out_len) noexcept {
+    const size_t n = std::strlen(why);
+    if (out_len) *out_len = n;
+    if (buf && cap) {
+        const size_t k = n < cap - 1 ? n : cap - 1;
+        std::memcpy(buf, why, k);
+        buf[k] = 0;
+    }
+    return KILN_ERR_INTERNAL;
+}
+
 template <class Make>
-KilnResult answer(int member, std::initializer_list<KilnStr> in, Make make, char* buf, size_t cap, size_t* out_len) {
+KilnResult answer(int member, std::initializer_list<KilnStr> in, Make make, char* buf, size_t cap, size_t* out_len) noexcept {
     if (!g_service) return KILN_ERR_UNAVAILABLE;
     if (!buf && cap) return KILN_ERR_INVALID_ARGUMENT;
-    std::string args = args_of(in), text;
-    KilnResult rc;
-    if (t_kept.member == member && t_kept.args == args && std::chrono::steady_clock::now() - t_kept.at < kKeptFor) {
-        text = std::move(t_kept.text), rc = KILN_OK;
+    try {
+        std::string args = args_of(in), text;
+        Service::Stamp now;
+        const bool ready = g_service->stamp(&now);
+        const auto at = std::chrono::steady_clock::now();
+        if (ready && t_kept.member == member && t_kept.args == args && t_kept.stamp == now && at - t_kept.at < kKeptFor && t_kept.text.size() < cap) {
+            const KilnResult copied = copy_out(t_kept.text, buf, cap, out_len);
+            t_kept = Kept{};
+            return copied;
+        }
         t_kept = Kept{};
-    } else {
+        const KilnResult rc = make(&text);
+        const KilnResult copied = copy_out(text, buf, cap, out_len);
+        if (rc == KILN_OK && ready && copied == KILN_ERR_BUFFER_TOO_SMALL && text.size() <= kMaxKept)
+            t_kept = Kept{member, std::move(args), std::move(text), at, now};
+        return rc == KILN_OK ? copied : rc;  // a refusal keeps its code; its reason is in buf as far as it fits
+    } catch (const std::bad_alloc&) {
         t_kept = Kept{};
-        rc = make(&text);
+        g_service->failed("out of memory");
+        return failed("kiln.registry.view: the answer could not be made: out of memory", buf, cap, out_len);
+    } catch (const std::exception& e) {
+        t_kept = Kept{};
+        char why[512];
+        std::snprintf(why, sizeof why, "kiln.registry.view: the answer could not be made: %s", e.what());
+        g_service->failed(why);
+        return failed(why, buf, cap, out_len);
+    } catch (...) {
+        t_kept = Kept{};
+        return failed("kiln.registry.view: the answer could not be made", buf, cap, out_len);
     }
-    const KilnResult copied = copy_out(text, buf, cap, out_len);
-    if (rc == KILN_OK && copied == KILN_ERR_BUFFER_TOO_SMALL && text.size() <= kMaxKept)
-        t_kept = Kept{member, std::move(args), std::move(text), std::chrono::steady_clock::now()};
-    return rc == KILN_OK ? copied : rc;  // a refusal keeps its code; its reason is in buf as far as it fits
 }
 KilnResult KILN_CALL t_views(char* buf, size_t cap, size_t* out_len) {
     return answer(0, {}, [](std::string* o) { return g_service->views(o); }, buf, cap, out_len);
