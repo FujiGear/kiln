@@ -203,6 +203,23 @@ void gate_stack_tests() {
           "seconds after midnight wrap into one day (add 3600 at 23:30 is 00:30)");
     check(tod_seconds_of_hours(12.5) == 45000, "and back to seconds");
 }
+
+// worldState.timeScale in the Gate's journal (review of G9): the speed is a float32, so the old setter's note, the game's
+// own change and the binder's answers carry the shortest decimal a read gives (1.7, not 1.70000004768). The removal of a
+// mod that set Time.SetSpeed(1.7) compares its note with a read: unequal, it was taken for the game's change ("drifted")
+// and the mod's speed stayed. A request the hold turned into Kiln's own speed is no game change.
+void gate_scale_journal_tests() {
+    check(scale_value(1.7f) == 1.7 && scale_value(0.25f) == 0.25 && scale_value(5.0f) == 5.0 && scale_value(1.0f / 3.0f) != 1.0 / 3.0 &&
+              static_cast<float>(scale_value(1.0f / 3.0f)) == 1.0f / 3.0f,
+          "the clock's speed journals as its float32's shortest decimal (1.7f is 1.7) and round-trips");
+    const ScaleNote n = scale_note(1.7f, 2.2f);
+    check(n.before == 1.7 && n.after == 2.2, "Time.SetSpeed(2.2) after 1.7: noted 1.7 -> 2.2 (what a read gives)");
+    check(scale_note(1.7f, -1.0f).after == 1.0, "a release is noted as the game's speed 1");
+    double game = 0;
+    check(scale_game_change(1.0f, 1.7f, -1.0f, &game) && game == 1.7, "the game's own change (players sleeping) journals 1.7");
+    check(!scale_game_change(1.0f, 5.0f, 5.0f, &game), "a request the hold turned into Kiln's speed is no game change");
+    check(!scale_game_change(1.7f, 1.7f, -1.0f, &game), "a request for the speed it already runs: none");
+}
 }
 int main() {
     // An old caller's prefix has exactly the old layout; the added pointers never change get/set/weather offsets.
@@ -251,5 +268,6 @@ int main() {
     check(!bad, "concurrent hold reads observe only whole published values");
     weather_tests();
     gate_stack_tests();
+    gate_scale_journal_tests();
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

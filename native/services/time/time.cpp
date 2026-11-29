@@ -35,6 +35,7 @@
 #include "world_state.h"
 #endif
 #include "services/kiln_time.h"
+#include "include/kiln_worldstate.h"  // kiln_worldstate_float_value (portable)
 
 namespace {
 
@@ -105,6 +106,24 @@ bool scale_request(bool server, float current, float* requested) {
     if (!server || hold < 0.0f) return true;
     *requested = hold;
     return current != hold;
+}
+
+// worldState.timeScale in the Gate's journal (review of G9): the game keeps the speed as a float32, and the Gate compares
+// a note, the game's change and a read of the field: all three carry the shortest decimal a read gives (1.7, not
+// 1.70000004768). A Time.SetSpeed(1.7) noted with the float's long value was taken for the game's change at its mod's
+// removal ("drifted") and its speed stayed.
+double scale_value(float f) { return kiln_worldstate_float_value(f); }
+struct ScaleNote {
+    double before, after;
+};
+// an old setter's change (a release: the game's speed, 1)
+ScaleNote scale_note(float before, float scale) { return {scale_value(before), scale < 0.0f ? 1.0 : scale_value(scale)}; }
+// The daytime speed setter's call: the speed the game itself chose (players sleeping) for the journal. False: Kiln holds the
+// clock (the request became Kiln's own speed: no game change), or the speed stays.
+bool scale_game_change(float current, float requested, float hold, double* out) {
+    if (hold >= 0.0f || requested == current) return false;
+    *out = scale_value(requested);
+    return true;
 }
 
 // worldState.timeOfDay is seconds after midnight; kiln.time sets hours (wrapped into one day).
@@ -546,7 +565,7 @@ bool read_scale(uint8_t* daytime, float* scale) {
     __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
-void gate_scale_foreign(float now);  // the game changed the clock's speed: the Gate's journal (if it keeps one)
+void gate_scale_foreign(double now);  // the game changed the clock's speed: the Gate's journal (if it keeps one)
 
 void __fastcall hk_set_scale(uint8_t* daytime, float scale, int64_t ecs_now) {
     float current = 0;
@@ -560,7 +579,8 @@ void __fastcall hk_set_scale(uint8_t* daytime, float scale, int64_t ecs_now) {
             return;
         }
         g_scale_hook.call<void>(daytime, scale, ecs_now);
-        if (scale != current) gate_scale_foreign(scale);  // the game's own speed change (players sleeping)
+        double game = 0;
+        if (scale_game_change(current, scale, effective_scale_hold(), &game)) gate_scale_foreign(game);  // players sleeping
         return;
     }
     g_scale_hook.call<void>(daytime, scale, ecs_now);
@@ -1199,7 +1219,10 @@ KilnResult set_scale_for(KilnOwner owner, float scale, const char* source) {
     const bool had = read_scale(d, &before);
     if (!change_scale(scale, [d](float v) { return apply_scale_hold(d, v); })) return KILN_ERR_INTERNAL;
     // the old hold's value is this mod's write of the field, beneath any Gate pin (a release: the game's speed, 1)
-    if (had) gate_note(owner, g_f_scale, cv_float(before), cv_float(scale < 0.0f ? 1.0 : scale), source);
+    if (had) {
+        const ScaleNote n = scale_note(before, scale);
+        gate_note(owner, g_f_scale, cv_float(n.before), cv_float(n.after), source);
+    }
     return KILN_OK;
 }
 
@@ -1337,7 +1360,7 @@ KilnResult gate_write_scale(const KilnGateBindWrite* w, KilnGateResult* out) {
         if (value_f(w->hi) != v) return gate_refuse(out, "gate:range: timeScale is held by a pin only"), KILN_OK;
         if (!gate_scale_arm(static_cast<float>(v), apply)) return gate_refuse(out, "gate:refused: the game's speed setter failed"), KILN_OK;
         out->outcome = KILN_GATE_APPLIED;
-        out->after = cv_float(v);
+        out->after = cv_float(scale_value(static_cast<float>(v)));
         logf(KILN_LOG_INFO, "time: the Gate pins the clock's speed at %.2f", v);
         return KILN_OK;
     }
@@ -1357,7 +1380,7 @@ KilnResult gate_write_scale(const KilnGateBindWrite* w, KilnGateResult* out) {
     const float held = effective_scale_hold();
     if (held >= 0.0f && held != v) {
         out->outcome = KILN_GATE_CLAMPED;
-        out->after = cv_float(held);
+        out->after = cv_float(scale_value(held));
         std::snprintf(out->reason, sizeof out->reason, "gate:range: held at %.2f by %s", held,
                       g_gate_scale.load() >= 0.0f ? "a pin" : "an older mod's Time.SetSpeed (kiln.time's hold)");
         return KILN_OK;
@@ -1366,7 +1389,7 @@ KilnResult gate_write_scale(const KilnGateBindWrite* w, KilnGateResult* out) {
     g_pending_since.store(static_cast<int64_t>(GetTickCount64()));
     g_pending_sync.store(at<uint32_t>(d, D.counter));
     out->outcome = KILN_GATE_APPLIED;
-    out->after = cv_float(v);
+    out->after = cv_float(scale_value(v));
     return KILN_OK;
 }
 
@@ -1466,7 +1489,7 @@ void gate_weather_foreign(uint32_t layer, int32_t now_phen) {
     kiln::worldstate::hub().foreign(g_f_layer0 + layer, &v, KilnStr{"game", 4});
 }
 
-void gate_scale_foreign(float now) {
+void gate_scale_foreign(double now) {
     if (!g_f_scale) return;
     const KilnContentValue v = cv_float(now);
     kiln::worldstate::hub().foreign(g_f_scale, &v, KilnStr{"game", 4});
