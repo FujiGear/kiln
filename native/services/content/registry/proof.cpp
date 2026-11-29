@@ -250,12 +250,6 @@ json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std:
     return s;
 }
 
-// The sample of a single or resource entry (the paths are the resource's own): what the proof's callers before G4 call.
-json boot_sample(const map::RegistryMap& reg, const RegistrySpec& rs, const std::string& field, const std::string& id, const KilnAssetKey& key,
-                 const std::string& type, const std::vector<uint8_t>& base) {
-    return boot_sample(reg, rs, field, id, key, type, base, -1);
-}
-
 // A hooks registry's row (limits.h, entries kind hooks, back-end hook): its value is in no resource, so the sample is the game's
 // own code: `read` the game's value (from its code), `probe` the value the producer gives Kiln's hook for a moment (no registry
 // layer), `readBack` and `rawAfter` what the game's function answers then (called: the gift getter as it is, the altar limit over
