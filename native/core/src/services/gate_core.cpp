@@ -551,6 +551,7 @@ struct Gate::Impl {
         uint64_t deadline = 0;
         std::string ref;     // the caller's form ("sym:<name>+0x18:4"); "": the address form (G5a)
         bool noted = false;  // note_raw: applied by the back-end itself, which also says when a patch is restored
+        uint64_t writes = 1; // noted writes of one owner to one place coalesced into this row (G5a)
     };
     struct Removed {
         std::string mod, ref, outcome, who;
@@ -2850,6 +2851,24 @@ struct Gate::Impl {
     void note_raw_row(World& W, Entry& e) {
         const RawNote& n = *e.rn;
         const OwnerSnap& o = tsnap(W, e.owner);
+        // the same owner writing the same place again (a value written every step): one row, its first bytes before and
+        // its last after (the journal of that place, not one row per write: D10)
+        if (e.kind == KILN_GATE_RAW_WRITE) {
+            std::lock_guard l(W.tmx);
+            for (auto it = W.raw.rbegin(); it != W.raw.rend(); ++it)
+                if (it->noted && !it->closed && !it->orphan && it->owner == e.owner && it->kind == KILN_GATE_RAW_WRITE &&
+                    it->address == n.address && it->n == n.after.size()) {
+                    it->after = n.after, it->step = W.step, it->removal = n.removal;
+                    ++it->writes;
+                    if (o.revoked) {
+                        it->orphan = true;
+                        it->deadline = deadline_for(W, o.mod);
+                        ++W.orphans;
+                    }
+                    W.serial.fetch_add(1, std::memory_order_relaxed);
+                    return;
+                }
+        }
         KilnGateRawBackend rb{};
         {
             std::shared_lock l(kmu);
@@ -3864,6 +3883,7 @@ KilnResult Gate::report_json(char* buf, size_t cap, size_t* out_len) {
                      ",\"generation\":" + std::to_string(r.gen) + ",\"class\":\"" + (r.cls < 7 ? cls[r.cls] : "unknown") + "\"" +
                      (r.covered.empty() ? "" : ",\"covered\":" + jesc(r.covered)) +
                      (r.source.empty() ? "" : ",\"source\":" + jesc(r.source)) +
+                     (r.writes > 1 ? ",\"writes\":" + std::to_string(r.writes) : std::string()) +
                      (r.outcome.empty() ? "" : ",\"outcome\":" + jesc(r.outcome)) + "}";
             }
         }

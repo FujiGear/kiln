@@ -282,6 +282,26 @@ void test_note_raw() {
     f.turn();
     f.turn();
     check(f.u32(d, 600) == 0, "a note of an owner revoked before its turn is reverted with the owner's rows");
+    // one owner writing one place every step: one row (its first bytes before, its last after), reverted to the first
+    const KilnOwner often = f.core.make("mod:old");
+    const uintptr_t a700 = reinterpret_cast<uintptr_t>(d) + 700;
+    for (uint32_t i = 1; i <= 50; ++i) {
+        std::memcpy(d + 700, le32(i).data(), 4);
+        f.g->note_raw(often, note(a700, le32(i - 1), le32(i)));
+        if (i % 10 == 0) f.turn();
+    }
+    const std::string rep2 = report(*f.g);
+    size_t rows = 0;
+    for (size_t at = rep2.find("\"ref\":\"" + f.addr(d, 700, 4) + "\""); at != std::string::npos;
+         at = rep2.find("\"ref\":\"" + f.addr(d, 700, 4) + "\"", at + 1))
+        ++rows;
+    check(rows == 1 && has(rep2, "\"writes\":50"), "50 noted writes of one owner to one place: one raw row, 50 writes");
+    check(has(journal(*f.g, "raw[" + f.addr(d, 700, 4) + "]"), R"("before":"00000000","after":"32000000")"),
+          "...its bytes before the first write and after the last");
+    f.core.revoke(often);
+    f.turn();
+    f.turn();
+    check(f.u32(d, 700) == 0, "...and its removal puts back the bytes before the first");
     // arguments
     check(f.g->note_raw(0, note(a500, le32(0), le32(1))) == KILN_ERR_INVALID_ARGUMENT, "owner 0: INVALID_ARGUMENT");
     check(f.g->note_raw(nw, note(a500, std::string(2, '\0'), le32(1))) == KILN_ERR_INVALID_ARGUMENT, "before and after of two lengths: INVALID_ARGUMENT");
