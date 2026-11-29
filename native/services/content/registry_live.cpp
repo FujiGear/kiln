@@ -1135,7 +1135,13 @@ void bind_drops(const std::shared_ptr<Binding>& b, const registry::FieldOutcome&
     // G6b: what the registry appends past the game's stacks, and where kiln.content made those stacks
     DropTail tail;
     std::string why;
-    if (!drop_tail(fo, b->spec, game_list(refs, fs, 0), &tail, &why)) return (void)fail(b, why);
+    if (!drop_tail(fo, b->spec, game_list(refs, fs, 0), &tail, &why)) {
+        // a read binds its placeholder row (no edit) where no other mod's row is left (registry_live_read): it appends nothing,
+        // and its slots' evaluations fall back to the value below as before the drop-stack add
+        if (!g.reading) return (void)fail(b, why);
+        tail = DropTail{};
+        tail.v0 = game_list(refs, fs, 0);
+    }
     std::vector<uintptr_t> added;
     DropAppendState built;
     const bool have = nc_drop_appends && nc_drop_appends(b->entry.id, &built) && built.sig;
