@@ -55,6 +55,7 @@
 #include "gate_host.h"
 #include "hooks_internal.h"
 #include "hooks_modules.h"
+#include "region_memo.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_hooks.h"
 
@@ -156,6 +157,16 @@ void load_exe_sections() {
     g_exe = std::move(out);
 }
 
+// the cached module whose image holds `a`: no system call and no copy of its name (fix-step-perf: the per-read path)
+bool cached_module(uintptr_t a, uintptr_t* lo, uintptr_t* hi, bool* kiln) {
+    std::shared_lock l(g_mods_mu);
+    auto it = std::upper_bound(g_mods.begin(), g_mods.end(), a, [](uintptr_t x, const Module& m) { return x < m.lo; });
+    if (it == g_mods.begin() || a >= std::prev(it)->hi) return false;
+    const Module& m = *std::prev(it);
+    *lo = m.lo, *hi = m.hi, *kiln = m.kiln;
+    return true;
+}
+
 // the module whose image holds `a` (cached); false: no module's
 bool module_at(uintptr_t a, Module* out) {
     {
@@ -186,6 +197,30 @@ bool module_at(uintptr_t a, Module* out) {
     return true;
 }
 
+// The read path's region memo (region_memo.h, fix-step-perf): set while read_owned classifies its address on this thread
+// (t_read below), so game data it reads again within the memo's keep time is classified without a VirtualQuery. Writes,
+// patches and the Gate's own classification keep asking every time.
+thread_local int t_reading = 0;
+thread_local RegionMemo<16> t_regions;
+
+// the class of the region holding `a` (not the exe's, not a cached module's) from one VirtualQuery: [*lo, *hi) its region
+uint32_t classify_queried(uintptr_t a, uintptr_t* lo, uintptr_t* hi) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(reinterpret_cast<const void*>(a), &mbi, sizeof mbi)) return *lo = a, *hi = a + 4096, KILN_GATE_RAW_UNMAPPED;
+    if (mbi.Type == MEM_IMAGE) {
+        Module m;  // an image not in the table yet: module_at reads its header and keeps it
+        if (module_at(a, &m)) return *lo = m.lo, *hi = m.hi, m.kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
+    }
+    *lo = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+    *hi = *lo + mbi.RegionSize;
+    if (*hi <= a) *hi = a + 1;
+    if (mbi.State != MEM_COMMIT || !mbi.Protect || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return KILN_GATE_RAW_UNMAPPED;
+    if (mbi.Type == MEM_IMAGE) return KILN_GATE_RAW_OTHER_IMAGE;  // an image module_at could not read the header of
+    if (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))
+        return KILN_GATE_RAW_OTHER_IMAGE;  // code outside any module (JIT, trampolines): nobody's game data
+    return KILN_GATE_RAW_GAME_DATA;        // the heap, resource memory, ECS chunks, mapped views
+}
+
 // the class of the region `a` starts and where that region ends
 uint32_t classify_one(uintptr_t a, uintptr_t* end) {
     const uintptr_t base = image().base;
@@ -195,17 +230,12 @@ uint32_t classify_one(uintptr_t a, uintptr_t* end) {
             if (a >= r.lo && a < r.hi) return *end = r.hi, r.cls;
         return *end = a + 1, KILN_GATE_RAW_GAME_RDATA;  // between sections: padding of the image
     }
-    Module m;
-    if (module_at(a, &m)) return *end = m.hi, m.kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
-    MEMORY_BASIC_INFORMATION mbi{};
-    if (!VirtualQuery(reinterpret_cast<const void*>(a), &mbi, sizeof mbi)) return *end = a + 4096, KILN_GATE_RAW_UNMAPPED;
-    *end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-    if (*end <= a) *end = a + 1;
-    if (mbi.State != MEM_COMMIT || !mbi.Protect || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) return KILN_GATE_RAW_UNMAPPED;
-    if (mbi.Type == MEM_IMAGE) return KILN_GATE_RAW_OTHER_IMAGE;  // an image module_at could not read the header of
-    if (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))
-        return KILN_GATE_RAW_OTHER_IMAGE;  // code outside any module (JIT, trampolines): nobody's game data
-    return KILN_GATE_RAW_GAME_DATA;        // the heap, resource memory, ECS chunks, mapped views
+    uintptr_t lo = 0, hi = 0;
+    bool kiln = false;
+    if (cached_module(a, &lo, &hi, &kiln)) return *end = hi, kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
+    // one VirtualQuery (before fix-step-perf: two, module_at's and this one's), none for game data the read path saw lately
+    return classify_remembered(t_reading ? &t_regions : nullptr, a, t_reading ? GetTickCount64() : 0, end, KILN_GATE_RAW_GAME_DATA,
+                               classify_queried);
 }
 
 // the most restrictive class first
@@ -334,33 +364,62 @@ std::shared_mutex g_callers_mu;
 std::unordered_map<uintptr_t, std::unique_ptr<Caller>> g_by_module;   // module base (0: code outside any module)
 std::unordered_map<KilnOwner, std::unique_ptr<Caller>> g_by_owner;
 
+// Callers are never removed, so a thread keeps the last one it found (fix-step-perf: a lookup per call, without the
+// table's lock or a copy of the module's name, for the modules and owners that call every step or every hook)
 Caller& module_caller(const void* return_address) {
+    thread_local uintptr_t t_lo = 0, t_hi = 0;
+    thread_local Caller* t_last = nullptr;
+    const uintptr_t a = reinterpret_cast<uintptr_t>(return_address);
+    if (t_last && a >= t_lo && a < t_hi) return *t_last;
+    uintptr_t lo = 0, hi = 0;
+    bool kiln = false;
+    if (a && cached_module(a, &lo, &hi, &kiln)) {
+        std::shared_lock l(g_callers_mu);
+        auto it = g_by_module.find(lo);
+        if (it != g_by_module.end()) {
+            t_lo = lo, t_hi = hi, t_last = it->second.get();
+            return *t_last;
+        }
+    }
     Module m;
-    const bool known = return_address && module_at(reinterpret_cast<uintptr_t>(return_address), &m);
+    const bool known = return_address && module_at(a, &m);
     const uintptr_t key = known ? m.lo : 0;
+    Caller* found = nullptr;
     {
         std::shared_lock l(g_callers_mu);
         auto it = g_by_module.find(key);
-        if (it != g_by_module.end()) return *it->second;
+        if (it != g_by_module.end()) found = it->second.get();
     }
-    auto c = std::make_unique<Caller>();
-    c->own = known && own_code(m.lo);
-    c->who = "hooks:" + (known ? (m.file.empty() ? std::string("module") : m.file) : std::string("unknown-code"));
-    std::unique_lock l(g_callers_mu);
-    return *g_by_module.emplace(key, std::move(c)).first->second;
+    if (!found) {
+        auto c = std::make_unique<Caller>();
+        c->own = known && own_code(m.lo);
+        c->who = "hooks:" + (known ? (m.file.empty() ? std::string("module") : m.file) : std::string("unknown-code"));
+        std::unique_lock l(g_callers_mu);
+        found = g_by_module.emplace(key, std::move(c)).first->second.get();
+    }
+    if (known) t_lo = m.lo, t_hi = m.hi, t_last = found;  // code outside any module is looked up again (it has no range)
+    return *found;
 }
 
 Caller& owner_caller(KilnOwner owner) {
+    thread_local KilnOwner t_owner = 0;
+    thread_local Caller* t_last = nullptr;
+    if (t_last && owner && owner == t_owner) return *t_last;
+    Caller* found = nullptr;
     {
         std::shared_lock l(g_callers_mu);
         auto it = g_by_owner.find(owner);
-        if (it != g_by_owner.end()) return *it->second;
+        if (it != g_by_owner.end()) found = it->second.get();
     }
-    auto c = std::make_unique<Caller>();
-    c->who = reg::owner_name(owner);
-    c->owner = owner;
-    std::unique_lock l(g_callers_mu);
-    return *g_by_owner.emplace(owner, std::move(c)).first->second;
+    if (!found) {
+        auto c = std::make_unique<Caller>();
+        c->who = reg::owner_name(owner);
+        c->owner = owner;
+        std::unique_lock l(g_callers_mu);
+        found = g_by_owner.emplace(owner, std::move(c)).first->second.get();
+    }
+    t_owner = owner, t_last = found;
+    return *found;
 }
 
 // the Gate owner an old member's raw entries and views are filed under: "hooks:<dll>" (made once per module)
@@ -409,6 +468,11 @@ KilnResult t_read(const void* ra, KilnOwner owner, uintptr_t a, void* dst, size_
     if (n > kViewMax) return KILN_ERR_INVALID_ARGUMENT;
     if (!gate_ready()) return copy_bytes(dst, a, n) ? KILN_OK : KILN_ERR_NOT_FOUND;
     owner_caller(owner).reads.fetch_add(1, std::memory_order_relaxed);
+    // raw_read classifies `a` through this file's back-end on this thread: the read path's region memo answers it
+    struct Reading {
+        Reading() { ++t_reading; }
+        ~Reading() { --t_reading; }
+    } reading;
     const KilnResult rc = gate::table()->raw_read(owner, KilnStr{nullptr, 0}, a, dst, n);
     return rc == KILN_OK ? KILN_OK : rc == KILN_ERR_REVOKED ? KILN_ERR_REVOKED : KILN_ERR_NOT_FOUND;
 }

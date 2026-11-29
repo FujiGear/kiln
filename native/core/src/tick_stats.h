@@ -207,6 +207,11 @@ struct Line {
     // since 0.2.0-dev.29.19, the world's impact memory pool (ImpactPool), last; absent when unread or not sane
     bool has_impact = false;
     ImpactPool impact;
+    // since 0.2.0-dev.32 (fix-step-perf), the inclusive step: t3 - t0, Pre + the game's step + Post (what a player waits for
+    // the step), last; absent when not measured, so an older reader's line keeps its shape
+    bool has_total = false;
+    Pcts total;
+    double total_mean = 0;
 };
 
 // Slots by owner name, in run order (an owner's first slot gives its place); one owner's subscribers add up.
@@ -401,6 +406,9 @@ inline std::string format(const Line& l) {
                 fin(cap / (1024.0 * 1024.0)), static_cast<unsigned long long>(l.impact.live),
                 static_cast<unsigned long long>(l.impact.live_peak));
     }
+    if (l.has_total)
+        appendf(out, ",\"total_ms\":{\"p50\":%.3f,\"p99\":%.3f,\"max\":%.3f,\"mean\":%.4f}", fin(l.total.p50), fin(l.total.p99),
+                fin(l.total.max), fin(l.total_mean));
     out += "}\n";
     return out;
 }
