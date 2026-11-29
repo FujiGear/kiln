@@ -5614,12 +5614,14 @@
             "retire_binding": 40,
             "set_hostile": 80,
             "set_owner_entity": 72,
+            "state_noted": 104,
+            "state_publish": 96,
             "withdraw": 88
           },
-          "size": 96
+          "size": 112
         }
       },
-      "sha256": "3092110bda74a3ba78193ec471f857e54f5cf4e85d5de58a64e1ce2076dcdee0"
+      "sha256": "ff0cd40a2fd3aabe4c4ee3e0111a9ff0622dadb0219d05d7e6140f50ad209647"
     },
     "native/core/abi/services/kiln_playeranim.h": {
       "function_macros": [],
@@ -10913,7 +10915,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "d0c745fd477c6112bfbab9b608d3967ab7807f1669683bf5225ad11d93192d52",
+    "src/layout.rs": "47bf629acf8a1468b62ceeacb8f2b73a5b25c489822ed0eecfec8e996dadf45e",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10959,7 +10961,7 @@
     "src/services/kiln_npcai.rs": "479ad37b5babfc928b3cbb617ca391a623f64a11f3e4f8cf24e42e8a9241cdfa",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
-    "src/services/kiln_pets.rs": "da744b27425a162b5008fbe1ff2a8efd09f9ac35e44e3b2b99fb47c1cfd2df57",
+    "src/services/kiln_pets.rs": "e35d65f5f461c8b9374efab0102c0893c254850613b5d1184ba93fd04a13331d",
     "src/services/kiln_playeranim.rs": "6c643167c2d27d84553f2756f7942b58194c8552574e1724980b54b1d7fd5dd8",
     "src/services/kiln_players.rs": "dc3f63ebf4167a06131ce27f55bfc771f00a802eca21fe04ae2541bc5f76a5cd",
     "src/services/kiln_playerstate.rs": "468998db3a9d85c2e9bb900c633a850f433f73493607c918c12498f14453e7cc",

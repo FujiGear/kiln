@@ -5,11 +5,15 @@
 // exists), the step and world epoch at each Pre, and the first phase of a protection loss: when kiln.decisions lowers
 // decisions.native_guards (its death hook faulted), every row is marked ProtectionLost at once and Kiln.Pets retires the
 // bodies at the next Pre; rows go only with their bodies. Contract: native/core/abi/services/kiln_pets.h.
+// The Gate (dev.32 round 3): the petState kind (pet_state.h) is served here, from what Kiln.Pets and Kiln.Taming publish.
 #include <windows.h>
 
+#include <atomic>
 #include <cstring>
+#include <string>
 
 #include "internal.h"
+#include "pet_state.h"
 #include "pets_safety.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_decisions.h"
@@ -99,14 +103,70 @@ KilnResult KILN_CALL p_withdraw(KilnOwner) {
     return KILN_OK;
 }
 
+// ---- petState (the Gate) ----
+petstate::Binder& pet_state() {
+    static petstate::Binder b;  // process lifetime, as the module
+    return b;
+}
+bool g_pet_state_on = false;
+
+KilnResult KILN_CALL p_state_publish(KilnOwner owner, KilnStr json) {
+    if (!owner || !json.ptr || json.len > (4u << 20)) return KILN_ERR_INVALID_ARGUMENT;
+    std::string why;
+    if (!pet_state().publish(std::string_view(json.ptr, json.len), &why)) {
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 4) logf(KILN_LOG_WARN, "kiln.pets: petState: a published document was refused: %s", why.c_str());
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+    return KILN_OK;
+}
+KilnResult KILN_CALL p_state_noted(KilnOwner owner, KilnStr pet, KilnStr action, KilnStr args, KilnStr receipt, KilnStr source) {
+    if (!owner || !pet.ptr || !action.ptr) return KILN_ERR_INVALID_ARGUMENT;
+    if (!g_pet_state_on) return KILN_ERR_UNAVAILABLE;
+    uint64_t a = 0;
+    if (!petstate::key_of_text(std::string_view(pet.ptr, pet.len), &a)) return KILN_ERR_INVALID_ARGUMENT;
+    const std::string_view name(action.ptr, action.len);
+    for (uint32_t i = 0; i < kiln::gate::schema::kPetStateActionCount; ++i) {
+        const KilnGateActionDesc& d = kiln::gate::schema::kPetStateActions[i];
+        if (std::string_view(d.name.ptr, d.name.len) != name) continue;
+        auto sv = [](KilnStr s) { return s.ptr ? std::string_view(s.ptr, s.len) : std::string_view(""); };
+        pet_state().actions().noted(owner, i, KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_PET, a, 0}, 0, sv(args), sv(receipt), sv(source));
+        return KILN_OK;
+    }
+    return KILN_ERR_NOT_FOUND;
+}
+
+void pet_state_register(const KilnApi* api, KilnOwner owner) {
+    const auto* t = static_cast<const KilnGateInternalApi*>(
+        api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION));
+    if (!t || t->header.version != KILN_GATE_INTERNAL_VERSION || t->kind_desc_size != sizeof(KilnGateKindDesc) ||
+        t->bind_write_size != sizeof(KilnGateBindWrite) || t->header.size < offsetof(KilnGateInternalApi, register_kind) + sizeof(void*)) {
+        logf(KILN_LOG_INFO, "kiln.pets: no Gate on this core: petState is not served");
+        return;
+    }
+    uint32_t kind = 0, first = 0;
+    if (t->register_kind(owner, &pet_state().desc(), &kind, &first) != KILN_OK) {
+        logf(KILN_LOG_WARN, "kiln.pets: the Gate did not take the petState kind");
+        return;
+    }
+    const auto* actions = static_cast<const KilnGateActionsInternalApi*>(api->service(
+        KilnStr{KILN_GATE_ACTIONS_INTERNAL_SERVICE, sizeof(KILN_GATE_ACTIONS_INTERNAL_SERVICE) - 1}, KILN_GATE_ACTIONS_INTERNAL_VERSION));
+    pet_state().actions().attach(actions, owner, pet_state().desc(), first);
+    g_pet_state_on = true;
+    logf(KILN_LOG_INFO, "kiln.pets: petState is a kind of the Gate (%u fields; the held taming refunds are saved with the world)",
+         pet_state().desc().field_count);
+}
+
 const KilnPetsApi kPetsTable = {
     {sizeof(KilnPetsApi), KILN_PETS_VERSION},
     &p_bind, &p_activate, &p_inspect, &p_collect, &p_retire, &p_death, &p_hit, &p_involved, &p_owner_entity, &p_hostile, &p_withdraw,
+    &p_state_publish, &p_state_noted,
 };
 
 }  // namespace
 
 void pets_register(const KilnApi* api, KilnOwner owner) {
+    pet_state_register(api, owner);
     api->register_service(owner, KilnStr{KILN_PETS_SERVICE, sizeof(KILN_PETS_SERVICE) - 1}, &kPetsTable);
 }
 
