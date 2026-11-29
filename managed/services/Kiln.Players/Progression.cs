@@ -434,14 +434,19 @@ public static unsafe class Progression
     }
 
     private static IReadOnlyList<SkillNode>? _tree;
+    private static ulong _treeGeneration;
 
-    /// <summary>The game's skill tree (empty before the server world's first step).</summary>
+    /// <summary>The game's skill tree (empty before the server world's first step). A node's cost is the skills registry's
+    /// result wherever a writer changed it (registry edits, data packs; since 0.2.0-dev.32, the Gate's one reader), and the
+    /// tree is read again at each registry generation.</summary>
     [RequiresCapability(PlayersCaps.Progression)]
     public static IReadOnlyList<SkillNode> Tree
     {
         get
         {
-            if (_tree is { Count: > 0 }) return _tree;
+            var rows = RegistryReads.Rows;
+            var generation = rows?.Generation ?? 0;
+            if (_tree is { Count: > 0 } && generation == _treeGeneration) return _tree;
             var t = Require(nameof(Tree));
             var buf = new NativeNode[1024];
             uint n = 0;
@@ -453,12 +458,21 @@ public static unsafe class Progression
             for (var i = 0; i < Math.Min(n, (uint)buf.Length); i++)
             {
                 var x = buf[i];
-                list.Add(new SkillNode(x.Id, (SkillNodeType)x.Type, x.Cost, x.MaxLevel, x.LevelIndex, x.ClassAlignment,
-                    x.ActiveSkillUnlock, x.Incoming, x.Outgoing, (int)x.Index, x.UiX, x.UiY));
+                list.Add(WithRegistry(new SkillNode(x.Id, (SkillNodeType)x.Type, x.Cost, x.MaxLevel, x.LevelIndex, x.ClassAlignment,
+                    x.ActiveSkillUnlock, x.Incoming, x.Outgoing, (int)x.Index, x.UiX, x.UiY), rows));
             }
+            _treeGeneration = generation;
             return _tree = list;
         }
     }
+
+    /// <summary>A node with the skills registry's cost when a writer changed it (the registry's id: game:skill_&lt;node id as
+    /// 8 hex digits&gt;).</summary>
+    internal static SkillNode WithRegistry(SkillNode n, RegistryRows? rows) =>
+        rows is not null && rows.TryGet("skills", $"game:skill_{n.Id:x8}", "cost", out var cost) && RegistryReads.Number(cost) is { } c &&
+        c >= 0 && c <= ushort.MaxValue && c == Math.Floor(c)
+            ? n with { Cost = (int)c }
+            : n;
 
     /// <summary>The node with this id, or null.</summary>
     public static SkillNode? FindNode(uint id)

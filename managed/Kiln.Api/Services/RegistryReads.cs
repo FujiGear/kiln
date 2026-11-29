@@ -23,6 +23,7 @@ using System.Text.Json.Nodes;
 
 // the test projects of the readers that have no friend row in Kiln.Api.csproj (they install RegistryReads.Override)
 [assembly: InternalsVisibleTo("Kiln.Quests.Tests")]
+[assembly: InternalsVisibleTo("Kiln.Players.Tests")]
 
 namespace Kiln;
 
