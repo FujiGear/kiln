@@ -189,7 +189,9 @@ export function MapView({ height }: { height: number }) {
   const hasAltars = useHasOp("altars_list");
   const altarsQ = useAdminQuery<AltarsResult>("altars_list", {}, { refetchInterval: 15000, enabled: ui.altars });
   // Kilnwarden only (catalog.ts "protect"): each altar's base with its owner team's colour and protection (lane B4's bases_list and teams_list)
-  const hasBases = useHostOp("bases_list") && useHostOp("teams_list");
+  const hasBasesList = useHostOp("bases_list");
+  const hasTeamsList = useHostOp("teams_list");  // (two hooks, both always called)
+  const hasBases = hasBasesList && hasTeamsList;
   const basesQ = useAdminQuery<Base[]>("bases_list", {}, { refetchInterval: 15000, enabled: hasBases && ui.altars });
   const teamsQ = useAdminQuery<Team[]>("teams_list", {}, { refetchInterval: 15000, enabled: hasBases && ui.altars });
   const altars = useMemo(() => {
