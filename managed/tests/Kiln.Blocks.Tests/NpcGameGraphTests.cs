@@ -74,6 +74,26 @@ public sealed class NpcGameGraphTests : IDisposable
     }
 
     [Fact]
+    public void The_ids_are_read_from_the_view_field_the_games_reflection_gives_the_old_offset()
+    {
+        // review of G3b: the old read at +0x28 is AnimationGraphResource2_0.usedInputIds, a
+        // keen::anim_graph::runtime_graph::ParameterList {parameterIds: BlobArray<keen::HashKey32>} (the game's reflection, client
+        // and server; tools/kfc/kfc/animgraph.py's plist, playeranim's merge.cpp). A struct is no field of a view: the views derive
+        // its list, "usedInputIds.parameterIds" (a HashKey32 reads as its value), and refuse "usedInputIds" as no field, as here.
+        uint[] ids = [0x1490BED7, 0x1A8DBBBB, 0xdeadbeef];   // Idle, Walk, one of the game's own
+        Catalog(Template("Enemy_Real_Shape"));
+        _views.Named(NpcGameGraph.GraphView, $"guid:{GraphGuid}", "game:anim_graph_real")
+              .Value(NpcGameGraph.GraphView, "game:anim_graph_real", "usedInputIds.parameterIds", new JsonArray(ids.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray()))
+              .Refuse(NpcGameGraph.GraphView, "game:anim_graph_real", "usedInputIds", RegistryReads.NotFound,
+                      "animationGraphResource20 has no field usedInputIds on this game build");
+
+        var g = NpcCompiler.GameGraph("Enemy_Real_Shape")!;
+
+        Assert.Equal(OldReader(ids), g.States.ToDictionary(x => x.Key, x => x.Value.Hash));
+        Assert.Equal("Idle", g.States["Idle"].Engine);
+    }
+
+    [Fact]
     public void Each_template_reads_the_graph_of_its_own_graph_guid_never_by_a_name()
     {
         // the views' guid: selector (review of J1d) on the graph view: two templates named alike read their own graphs; two that

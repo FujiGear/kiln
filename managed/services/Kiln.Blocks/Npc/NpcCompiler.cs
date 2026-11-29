@@ -339,8 +339,8 @@ internal static class NpcCompiler
     /// <summary>The creature catalog's template of a name (tests replace it).</summary>
     internal static Func<string, CreatureTemplate?> GameTemplate = name => Creatures.Available ? Creatures.Template(name) : null;
 
-    /// <summary>A game creature's graph: its GUID from the creature catalog, the state ids it compares against (<c>usedInputIds</c>, a
-    /// superset of its states) through the registry views (NpcGameGraph, the Gate's one reader since dev.32 G3b; before, the
+    /// <summary>A game creature's graph: its GUID from the creature catalog, the state ids it compares against (<c>usedInputIds.parameterIds</c>,
+    /// a superset of its states) through the registry views (NpcGameGraph, the Gate's one reader since dev.32 G3b; before, the
     /// graph resource's bytes at +0x28). States unknown when the views do not read them here (kiln.log says why, once).</summary>
     internal static Graph? GameGraph(string template)
     {

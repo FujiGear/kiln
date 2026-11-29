@@ -2,7 +2,9 @@
 // A game creature's animation graph through the registry views (the Gate's one reader, dev.32 round 3 lane G3b): the state
 // ids the graph compares against (its usedInputIds, a superset of its states), for NpcCompiler's checks of a creature that
 // keeps a game body's animation. Kiln names only:
-//   animationGraphResource20[<the graph's entry: "guid:<the creature catalog's graph GUID>">].usedInputIds
+//   animationGraphResource20[<the graph's entry: "guid:<the creature catalog's graph GUID>">].usedInputIds.parameterIds
+// (usedInputIds is a keen::anim_graph::runtime_graph::ParameterList {parameterIds: BlobArray<HashKey32>} in the game's
+// reflection: a struct, which the views give as its members' fields, so the list is usedInputIds.parameterIds; review of G3b)
 // (the catalog's graph is the template's AnimationGraphResourceComponent2.animationGraph, gen_catalog.py; the guid: selector
 // is the views', review of J1d). Before G3b NpcCompiler read the ids at offset 0x28 of the graph resource's bytes (a
 // BlobArray<u32>), its own parser of game bytes. Unknown (null, with the reason) when a step refuses: the views are not open
@@ -15,7 +17,7 @@ namespace Kiln;
 
 internal static class NpcGameGraph
 {
-    internal const string GraphView = "animationGraphResource20", InputsField = "usedInputIds";
+    internal const string GraphView = "animationGraphResource20", InputsField = "usedInputIds.parameterIds";
 
     /// <summary>The ids the graph of <paramref name="t"/> compares its state input against, in the resource's order, or null
     /// and why not.</summary>
