@@ -1202,6 +1202,47 @@ public sealed class ModCatalogTests : IDisposable
         Assert.DoesNotContain("Shroudtopia", Mod(s, "shroudforge", "some-mod").Reason ?? "");
     }
 
+    /// <summary>Only the DLL the other loader has decides the owner, and only a row that runs it takes the note:
+    /// - elsewhere: kiln-shroudtopia scanned Kiln's copy in ShroudForge's folder, but the module in the process is a copy with
+    ///   the same bytes that a loader no row lists (a proxy loader, a native mod) loaded from another folder. That copy runs
+    ///   beside whatever ShroudForge runs, and the Shroudtopia row is the one line that says where it runs from: it stays;
+    /// - inactive: the loaded DLL is in ShroudForge's folder, but ShroudForge lists the package inactive: a note there would
+    ///   put "Loaded" behind a row that says the mod does not run;
+    /// - waiting: ShroudForge runs it and it reports that it waits: the row's state text is the mod's report, from which the
+    ///   page tells what it waits for, so nothing is added to it.
+    /// In all three the ShroudForge row stays as it was.</summary>
+    [Theory]
+    [InlineData("elsewhere")]
+    [InlineData("inactive")]
+    [InlineData("waiting")]
+    public void A_shroudtopia_stand_aside_stays_unless_a_running_row_has_the_loaded_dll(string how)
+    {
+        const string id = "AZJ-LootMultiplier";
+        var copy = HostedShroudForgeMod(id);
+        var scanned = Path.Combine(copy, id + ".dll");
+        var loaded = how == "elsewhere" ? Path.Combine(Dir("other-loader", "plugins"), id + ".dll") : scanned;
+        if (how == "inactive") SfRuntimeActive("another-mod");
+        if (how == "waiting")
+            File.WriteAllText(Path.Combine(Dir("shroudforge"), "state.json"), JsonSerializer.Serialize(new
+            {
+                runtime = new
+                {
+                    pid = Pid, running = true, updatedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), active = new[] { id },
+                    effects = new Dictionary<string, object> { [id] = new { state = "waiting", detail = "Waiting for an authoritative world" } },
+                },
+            }));
+        Write("shroudtopia.json", new { format = 1, updatedUnixMs = StartMs + 5000, mods = new[] { StoodAside(id, scanned, loaded) } });
+        var s = Read();
+
+        var aside = Mod(s, "shroudtopia", id);
+        Assert.Equal((ModRunState.Loaded, "own-loader"), (aside.State, aside.Word));
+        Assert.Contains("loaded by another loader from " + loaded, aside.Reason);
+        var sf = Mod(s, "shroudforge", id);
+        Assert.DoesNotContain("Shroudtopia", sf.Reason ?? "");
+        Assert.Equal(how switch { "elsewhere" => ModRunState.Loaded, "inactive" => ModRunState.NotLoaded, _ => ModRunState.Waiting }, sf.State);
+        if (how == "waiting") Assert.Equal(KilnText.T("shroudforge.waits.world"), ShroudForgeUi.WaitingFor(sf));
+    }
+
     /// <summary>A failed row always stays: a Shroudtopia module that faulted or was refused is the player's to fix, whatever
     /// folder it is in, and the ShroudForge row beside it does not say Shroudtopia stood aside.</summary>
     [Theory]

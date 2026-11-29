@@ -1220,7 +1220,7 @@ internal static class ModCatalog
     /// <summary>The loaded module's path in kiln-shroudtopia's own-loader reason (native/plugins/shroudtopia/src/plugin.cpp:
     /// "already in this process, loaded by another loader from &lt;path&gt; before kiln-shroudtopia (...)"), or null. The
     /// DLL the engine scanned (the row's folder) can be another copy with the same bytes; this one is the one the other
-    /// loader has.</summary>
+    /// loader has, so only this one names the owner.</summary>
     internal static string? LoadedByAnotherLoader(string? reason)
     {
         const string from = "loaded by another loader from ", before = " before kiln-shroudtopia";
@@ -1234,24 +1234,27 @@ internal static class ModCatalog
     /// already has in this process (ShroudForge's EML runtime loader, a proxy loader, a native mod) it never creates a second
     /// time: the mod's row says <c>own-loader</c>. That mod already has its row under the engine that runs it, with its
     /// switch and settings, so the Shroudtopia page listed it twice ("Loaded", with the stand-aside line). The stand-aside
-    /// row goes, and the owner's row says so in one short note. The owner is the row of another engine whose folder is the
-    /// DLL's (the DLL the other loader has, or the one scanned) or holds it. A Shroudtopia mod that Shroudtopia runs, and a
-    /// row that failed, stay as they are.</summary>
+    /// row goes, and the owner's row says so in one short note. The owner is a loaded row of another engine whose folder is
+    /// the DLL the other loader has (the path in the reason), or holds it. Not the DLL kiln-shroudtopia scanned: when the
+    /// module in the process is a same-bytes copy from elsewhere, the scanned one's folder says nothing about who runs that
+    /// copy, and the Shroudtopia row is the one line that says where it runs from. Not a row that does not run (off, not
+    /// loaded, failed) or still waits: the note would sit behind words that say the mod does not run, or in the middle of
+    /// the mod's own report, which the ShroudForge page reads (ShroudForgeUi.WaitingFor). A Shroudtopia mod that Shroudtopia
+    /// runs, a stand-aside with no such owner, and a row that failed stay as they are.</summary>
     private static void ShroudtopiaStoodAside(Builder b)
     {
         if (!b.Mods.TryGetValue("shroudtopia", out var rows)) return;
         for (var i = rows.Count - 1; i >= 0; i--)
         {
             var m = rows[i];
-            if (m.Word != "own-loader" || m.NeedsAttention) continue;
-            var dlls = new List<string>();
-            if (LoadedByAnotherLoader(m.Reason) is { } loaded) dlls.Add(loaded);
-            if (m.Folder is { Length: > 0 } scanned) dlls.Add(scanned);
+            if (m.Word != "own-loader" || m.NeedsAttention || LoadedByAnotherLoader(m.Reason) is not { } loaded) continue;
+            var dir = ParentOf(loaded);
             var owner = (Kind: (string?)null, Index: -1);
             foreach (var kind in EngineOrder)
             {
                 if (kind == "shroudtopia" || !b.Mods.TryGetValue(kind, out var list)) continue;
-                var at = list.FindIndex(o => o.Folder is { Length: > 0 } f && dlls.Any(d => SamePath(f, d) || ParentOf(d) is { } dir && SamePath(f, dir)));
+                var at = list.FindIndex(o => o.State == ModRunState.Loaded && !o.NeedsAttention && o.Folder is { Length: > 0 } f &&
+                                             (SamePath(f, loaded) || dir is not null && SamePath(f, dir)));
                 if (at < 0) continue;
                 owner = (kind, at);
                 break;
