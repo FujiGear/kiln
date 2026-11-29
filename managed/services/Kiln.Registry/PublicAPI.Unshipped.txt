@@ -647,3 +647,27 @@
 [KILNX031]static Kiln.Registry.RegistryViews.All.get -> System.Collections.Generic.IReadOnlyList<Kiln.Registry.RegistryView!>!
 [KILNX031]static Kiln.Registry.RegistryViews.Available.get -> bool
 [KILNX031]static Kiln.Registry.RegistryViews.Find(string! name) -> Kiln.Registry.RegistryView?
+[KILNX031]Kiln.Registry.DeclaredChange
+[KILNX031]Kiln.Registry.DeclaredChange.Accepted.get -> int
+[KILNX031]Kiln.Registry.DeclaredChange.Handle.get -> ulong
+[KILNX031]Kiln.Registry.DeclaredChange.Refused.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX031]Kiln.Registry.DeclaredRegistryValues
+[KILNX031]Kiln.Registry.DeclaredRegistryValues.Contains(string! id) -> bool
+[KILNX031]Kiln.Registry.DeclaredRegistryValues.Entry(string! id) -> System.Text.Json.Nodes.JsonObject?
+[KILNX031]Kiln.Registry.DeclaredRegistryValues.Generation.get -> ulong
+[KILNX031]Kiln.Registry.DeclaredRegistryValues.Get<T>(string! id, string! field, T fallback = default(T)) -> T
+[KILNX031]Kiln.Registry.DeclaredRegistryValues.Ids.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX031]Kiln.Registry.DeclaredRegistryValues.Registry.get -> string!
+[KILNX031]Kiln.Registry.DeclaredRegistryValues.Staged.get -> bool
+[KILNX031]Kiln.Registry.DeclaredRegistryValues.Value(string! id, string! field) -> System.Text.Json.Nodes.JsonNode?
+[KILNX031]Kiln.Registry.RegistryDeclareResult
+[KILNX031]Kiln.Registry.RegistryDeclareResult.Errors.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX031]Kiln.Registry.RegistryDeclareResult.Ok.get -> bool
+[KILNX031]override Kiln.Registry.RegistryDeclareResult.ToString() -> string!
+[KILNX031]static Kiln.Registry.Registry.ChangeDeclared(System.Text.Json.Nodes.JsonArray! edits) -> Kiln.Registry.DeclaredChange!
+[KILNX031]static Kiln.Registry.Registry.Declare(string! schemaJson) -> Kiln.Registry.RegistryDeclareResult!
+[KILNX031]static Kiln.Registry.Registry.Declared(string! registry) -> Kiln.Registry.DeclaredRegistryValues?
+[KILNX031]static Kiln.Registry.Registry.RevertDeclared(ulong handle) -> bool
+[KILNX031]static Kiln.Registry.Registry.SetDeclaredEntries(string! registry, System.Text.Json.Nodes.JsonObject! entries) -> Kiln.Registry.RegistryDeclareResult!
+[KILNX031]static Kiln.Registry.Registry.WatchDeclared(string! registry, System.Action<Kiln.Registry.DeclaredRegistryValues!>! changed) -> System.IDisposable!
+[KILNX031]static Kiln.Registry.RegistrySchema.Knows(string! registry) -> bool

@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+// Mod-declared registries on the managed side (RegistryDeclared.cs, RegistryDeclaredSchema.cs; lane G13): Registry.Declare and
+// the binder's entries go to kiln.registry.declared under the calling mod's owner, a declared registry is reached through
+// RegistryStage.Entries("<mod>:<name>") with the same typed checks as the game's registries and the same IR, and the resolved
+// values read back as a snapshot.
+using System.Text.Json.Nodes;
+using Kiln;
+using Kiln.Registry;
+using DataRegistry = Kiln.Registry.Registry;
+using Xunit;
+namespace Kiln.RegistryTests;
+
+[Collection("declared registries")]
+public sealed class RegistryDeclaredTests : IDisposable
+{
+    private const string List = """
+        {"declared": [{"registry": "busy-hands:workshops", "declaredBy": "busy-hands", "source": "registries/workshops.json", "backend": "kiln",
+          "schema": {"registrySchema": 1, "registry": "busy-hands:workshops", "declaredBy": "busy-hands", "version": "0.1.0", "doc": "x", "applies": "now",
+            "fields": {"speed": {"type": "float", "min": 0.1, "max": 100, "ops": "number"},
+                       "kind": {"type": "enum", "values": ["saw", "forge"], "ops": "set"},
+                       "cost": {"type": "struct", "fields": {"fuel": {"type": "float", "min": 0, "max": 1000, "ops": "number"}}},
+                       "inputs": {"type": "list", "ops": "list", "of": {"type": "struct", "fields": {"count": {"type": "int", "min": 1, "max": 99, "ops": "number"}}}},
+                       "id": {"type": "int", "min": 0, "max": 9, "readOnly": true}}}}]}
+        """;
+
+    private sealed class Fake : DeclaredNative.IBackend
+    {
+        public readonly List<(string What, ulong Owner, string Text)> Calls = [];
+        public string Values = """{"registry": "busy-hands:workshops", "generation": 4, "staged": true, "entries": {"busy-hands:sawmill": {"speed": 4.0, "kind": "saw", "cost.fuel": 2.0}}}""";
+        public (int Rc, string Text) Declare(ulong owner, string schema) { Calls.Add(("declare", owner, schema)); return (schema.Contains("bad") ? 1 : 0, schema.Contains("bad") ? """{"ok": false, "errors": ["busy-hands:x: fields must be a non-empty object"]}""" : """{"ok": true, "errors": []}"""); }
+        public (int Rc, string Text) Entries(ulong owner, string registry, string entries) { Calls.Add(("entries", owner, registry + " " + entries)); return (0, """{"ok": true}"""); }
+        public (int Rc, string Text) Resolved(string registry) => registry == "busy-hands:workshops" ? (0, Values) : (2, "");
+        public (int Rc, ulong Handle, string Text) Change(ulong owner, string ir) { Calls.Add(("change", owner, ir)); return (0, 9, """{"accepted": 1, "refused": [{"n": 1, "reason": "too fast"}], "handle": 9}"""); }
+        public int Revert(ulong owner, ulong handle) { Calls.Add(("revert", owner, handle.ToString())); return 0; }
+        public bool SubscribeAll(Action<string, string> fn) => true;
+        public (int Rc, string Text) List() => (0, RegistryDeclaredTests.List);
+    }
+
+    private readonly Fake _fake = new();
+    public RegistryDeclaredTests()
+    {
+        DeclaredNative.TestBackend = _fake;
+        DeclaredSchemas.TestList = List;
+        DeclaredSchemas.Reset();
+    }
+    public void Dispose()
+    {
+        DeclaredNative.TestBackend = null;
+        DeclaredSchemas.TestList = null;
+        DeclaredSchemas.Reset();
+    }
+
+    private static void As(ModContext mod, Action f)
+    {
+        var previous = ModContext.CurrentMod;
+        ModContext.CurrentMod = mod;
+        try { f(); } finally { ModContext.CurrentMod = previous; }
+    }
+
+    private static ModContext Mod() => HostAccess.CreateContext(new ModInfo("faster-saws", "Faster Saws", "1", "."), 77, ".");
+
+    [Fact]
+    public void DeclareGoesUnderTheCallingModsOwnerAndNamesEveryRefusal()
+    {
+        var mod = HostAccess.CreateContext(new ModInfo("busy-hands", "Busy Hands", "1", "."), 41, ".");
+        As(mod, () =>
+        {
+            var ok = DataRegistry.Declare("""{"registry": "busy-hands:workshops"}""");
+            Assert.True(ok.Ok);
+            var bad = DataRegistry.Declare("""{"registry": "busy-hands:x", "bad": 1}""");
+            Assert.False(bad.Ok);
+            Assert.Contains("fields must be a non-empty object", bad.Errors.Single());
+            Assert.True(DataRegistry.SetDeclaredEntries("busy-hands:workshops", new JsonObject { ["busy-hands:sawmill"] = new JsonObject { ["speed"] = 2 } }).Ok);
+        });
+        Assert.All(_fake.Calls, c => Assert.Equal(41ul, c.Owner));
+        Assert.Equal("busy-hands:workshops {\"busy-hands:sawmill\":{\"speed\":2}}", _fake.Calls.Last().Text);
+    }
+
+    [Fact]
+    public void ADeclaredRegistryIsASchemaRegistryWithTypedChecks()
+    {
+        Assert.True(RegistrySchema.Knows("busy-hands:workshops"));
+        Assert.False(RegistrySchema.Knows("busy-hands:nothing"));
+        var speed = RegistrySchema.Find("busy-hands:workshops.speed");
+        Assert.NotNull(speed);
+        Assert.Equal(("busy-hands:workshops", "speed", RegistryFieldType.Float, RegistryOps.Number, RegistryApplies.Now),
+            (speed!.Registry, speed.Path, speed.Type, speed.Ops, speed.Applies));
+        Assert.True(speed.Id < 0);  // a process-local id: declared fields have no permanent ones
+        Assert.Equal(RegistryFieldType.Float, RegistrySchema.Find("busy-hands:workshops.cost.fuel")!.Type);
+        Assert.Equal(RegistryFieldType.Int, RegistrySchema.Find("busy-hands:workshops.inputs[2].count")!.Type);
+        Assert.True(RegistrySchema.Find("busy-hands:workshops.id")!.ReadOnly);
+        // a mod id with a dot: the registry is everything before the first dot after the colon
+        Assert.Equal("items", RegistrySchema.Find("items.maxStack")!.Registry);
+    }
+
+    [Fact]
+    public void AnotherModEditsADeclaredRegistryThroughTheStageWithTheSameIr()
+    {
+        var context = new RegistryContext(Mod(), RegistryEntryPoint.GameStart, RegistryPhase.Alter, null, "declared",
+            (_, _, field) => field switch { "speed" => "1.5", "kind" => "\"saw\"", "cost.fuel" => "2.0", "id" => "7", _ => "null" }, (_, _) => ["busy-hands:sawmill"]);
+        using var scope = context.Enter();
+        var view = DataRegistry.For(context);
+        view.Alter(stage =>
+        {
+            var saw = stage.Entries("busy-hands:workshops")["busy-hands:sawmill"];
+            Assert.Equal(1.5, saw.Get<double>("speed"));
+            saw.Set("speed", 3.0);
+            saw.Set("kind", "forge");
+            saw.Set("cost.fuel", 5);
+            Assert.Throws<ArgumentException>(() => saw.Set("kind", "loom"));
+            Assert.Throws<ArgumentException>(() => saw.Set("id", 3L));
+            Assert.Throws<ArgumentException>(() => saw.Set("colour", 1));
+        });
+        Assert.Throws<ArgumentException>(() => view.Entries("busy-hands:nothing"));
+        var edits = JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray();
+        Assert.Equal(3, edits.Count);
+        Assert.Equal(("busy-hands:workshops", "busy-hands:sawmill", "speed", 3.0),
+            (edits[0]!["registry"]!.GetValue<string>(), edits[0]!["select"]!.GetValue<string>(), edits[0]!["field"]!.GetValue<string>(), edits[0]!["op"]!.GetValue<double>()));
+        Assert.Equal("cost.fuel", edits[2]!["field"]!.GetValue<string>());
+        context.Close();
+    }
+
+    [Fact]
+    public void ResolvedValuesAndLiveChangesReadBack()
+    {
+        var values = DataRegistry.Declared("busy-hands:workshops")!;
+        Assert.Equal(4ul, values.Generation);
+        Assert.Equal(["busy-hands:sawmill"], values.Ids);
+        Assert.Equal(4.0, values.Get<double>("busy-hands:sawmill", "speed"));
+        Assert.Equal("saw", values.Get<string>("busy-hands:sawmill", "kind"));
+        Assert.Equal(7, values.Get("busy-hands:sawmill", "slots", 7));
+        Assert.Throws<KeyNotFoundException>(() => values.Value("busy-hands:nope", "speed"));
+        Assert.Null(DataRegistry.Declared("busy-hands:nothing"));
+        As(Mod(), () =>
+        {
+            var change = DataRegistry.ChangeDeclared([new JsonObject { ["registry"] = "busy-hands:workshops", ["select"] = new JsonObject { ["id"] = "*" }, ["field"] = "speed", ["op"] = new JsonObject { ["mul"] = 2 } }]);
+            Assert.Equal((9ul, 1), (change.Handle, change.Accepted));
+            Assert.Equal(["too fast"], change.Refused);
+            Assert.True(DataRegistry.RevertDeclared(change.Handle));
+        });
+        var ir = JsonNode.Parse(_fake.Calls.Single(c => c.What == "change").Text)!;
+        Assert.Equal(("faster-saws", "alter"), (ir["mod"]!.GetValue<string>(), ir["stage"]!.GetValue<string>()));
+    }
+}

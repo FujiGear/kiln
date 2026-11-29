@@ -81,7 +81,7 @@ public sealed class RegistryStage
     public RegistryEntries<RegistryEntry> Entries(string registry)
     {
         Context.Ensure(); ArgumentException.ThrowIfNullOrEmpty(registry);
-        if (!RegistrySchema.Versions.ContainsKey(registry)) throw new ArgumentException($"there is no registry {registry} in this Kiln's schema", nameof(registry));
+        if (!RegistrySchema.Knows(registry)) throw new ArgumentException($"there is no registry {registry} in this Kiln's schema (nor one declared by that name)", nameof(registry));
         return new(this, registry, (id, cells) => new RegistryEntry(registry, id, cells));
     }
     /// <summary>Authors new entries in the add pass. Entry creation is GameStart-only; later native points report RestartRequired.</summary>
@@ -176,7 +176,7 @@ public sealed class RegistryStage
     }
     private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
     private static int CapOf(string registry) => RegistrySchema.EditsPerCall.TryGetValue(registry, out var cap) ? cap : 4096;
-    private static RegistryFieldSpec Spec(int id) => Specs.TryGetValue(id, out var field) ? field : throw new ArgumentException("unknown registry field id");
+    private static RegistryFieldSpec Spec(int id) => Specs.TryGetValue(id, out var field) ? field : DeclaredSchemas.ById(id) ?? throw new ArgumentException("unknown registry field id");
     private static JsonNode? Json(object? value) => value switch
     {
         null => null,
