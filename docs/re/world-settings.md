@@ -116,23 +116,39 @@ The record store and the slot pump worked; two later steps of the game put the o
   `0xDEBE70` from the server's `ApplySettings` `0xE53A10`) reads the slot's file (`0xDEC1F0`) into
   `save2 + 0xB72B8` (the slot's metadata, the same layout as record `+0x20..+0xD8`: its preset at `+0xA0` =
   `save2 + 0xB7358`) and `save2 + 0xB7370` (the 144-byte settings), and the slot id into `+0xB7297` (u16).
-- **The world's own saves write that copy.** Command 2 (`WorldSave` `0xE1B550`, requested by `0xE24720` from the
-  server's save `0xE67410`, committed on the main thread by `0xE23770` from the app update `0x87C220`) writes the whole
-  slot container: the info entry (id 0xA, `0xE3AC00`) from `lea r8, [rsi+0xB72B8]` (`0xE1B931`) and, when
+- **The world's own saves write that copy.** Command 2 (`WorldSave` `0xE1B550`, requested by `0xE24720` and committed
+  by `0xDE3300`, both from the server's save state machine `0xE67410` on the GameServer thread) writes the whole slot
+  container: the info entry (id 0xA, `0xE3AC00`) from `lea r8, [rsi+0xB72B8]` (`0xE1B931`) and, when
   `cmp byte [rsi+0xB7358], 4` (`0xE1BA8F`), the settings entry (id 0xB, `0xE34510`) from `lea r8, [rsi+0xB7370]`
   (`0xE1BB00`). Nothing refreshes the copy from the record: the only other writer of `+0xB7370`, the leaf `0xE23010`
   (nine `movups` into it), has no caller and no pointer to it anywhere in the image; `+0xB7358` and `+0xB72B8` have no
-  other writer at all (a displacement scan of `.text`). So every save of the running world (the autosave, a player
-  leaving, the shutdown save: netjunk's log has Kiln.Saves' "player left" and "shutdown" saves at 10:58:42) wrote the
-  settings and preset the world had when it loaded, over what the slot pump had written at 10:58:29.
+  other writer by displacement (a scan of `.text`). The job reset `0xE15F00`, called with `save2 + 0xB7290` (by the
+  load, by leaving the world `0xDDF650`, by the slot pump's job for another slot `0xDFB950`, by `0xDF7F00`), zeroes the
+  copy and the loaded slot through that base (`+0x7`, `+0xC8`, `+0xE0..`); it never copies the record in. So every
+  save of the running world (the autosave, a player leaving, the shutdown save: netjunk's log has Kiln.Saves' "player
+  left" and "shutdown" saves at 10:58:42) wrote the settings and preset the world had when it loaded, over what the slot
+  pump had written at 10:58:29.
 - **Leaving the world reads every slot back.** The play state's exit (`0x855D10`) calls `0xDDF650`, which drops the
   loaded world (`0xE15F00`) and sets `save2 + 0x984 = 1`, `+0x980 = 1`; the save thread then reads every slot record from
   disk again (`0xDDF360` → `0xE16650`). The record, which the main menu shows and the next start uses, so held the old
   values again.
-- **The save thread's flag.** `save2 + 0xB7290` (u32) is 1 from a world command's commit (`0xE23770`, `0xDEBE70`) until
-  the save thread finishes it (`0xE1752E` stores 0); the save request `0xE24720` refuses while it is 1, and the game's
-  accessors of the loaded world's data (`0xDE47C0`, `0xDE6250`, `0xDE7250`) return nothing then. Only the main thread
-  (and the world's load request) sets it, so a main-thread write made while it is 0 cannot meet `WorldSave` reading.
+- **The save thread's flag.** `save2 + 0xB7290` (u32) is 1 from a job's commit until the save thread finishes it; the
+  save request `0xE24720` refuses while it is 1, and the game's accessors of the loaded world's data (`0xDE47C0`,
+  `0xDE6250`, `0xDE7250`) return nothing then. Who sets it (an `xchg` of 1, then the save thread's event `0xF51190`):
+  - `0xDE3300`: the world's save (command 2), from the server's save state machine `0xE67410` (state 4 requests it with
+    `0xE24720`, fills the save in the same call, state 5 commits it) on the **GameServer thread**: thread "GameServer"
+    `0xE52690` (created at `0xE4D7E8`) -> `0xE61110` -> `0xE5FA70` -> the save tick `0xE66750` -> `0xE67410`;
+  - `0xDEBE70`: the world's load (command 1), from the server's `ApplySettings` `0xE53A10`, at the world's start;
+  - `0xE23770`: command 3 (set by `0xDF7F00`, which first resets the loaded world), from the app update `0x87C220`;
+    it writes other files (`+0xB7798`, `+0xB7780`), not the world's slot;
+  - `0xE2F410`: the slot pump's job (command 5, `0xDFB950`); for the loaded world's slot it writes the staged record
+    (`+0x2670` info, `+0x2728` settings, through the same writers `0xE3AC00` / `0xE34510` as `WorldSave`) and reads
+    only the 20 bytes at `+0xB72A4` of the job, not the copy.
+
+  The save thread stores 0 when a job is done (`0xE1752E` after commands 1-3, `0xDFBCAF` after the pump's job). So a
+  world save can start at any moment of the main thread: a check of the flag there does not hold it off. On the
+  GameServer thread, between two calls of the save state machine, either a save is committed (the flag is 1) or none can
+  start before that thread's next call: a write made there while the flag is 0 cannot meet `WorldSave` reading.
 
 ## 4. What kiln.settings does (Save() on a client-hosted world)
 
@@ -140,14 +156,16 @@ The record store and the slot pump worked; two later steps of the game put the o
    record loaded; the live block is read; every setting inside the record's 144 bytes is held (all 38 on this build), any
    other would be refused by name; the bytes to store are the record's block with every held setting's live bytes.
 2. Posted to the client world (`post_world(KILN_WORLD_CLIENT)`), which steps on the game's main thread, the thread of the app's
-   0x1D handler and of the slot pump: the checks again; when the save system's loaded world is this slot and its world
-   flag (`+0xB7290`) is 1, nothing is written and the job runs again at the next step (up to 600 steps); then
-   `WorldSettingsStore(save2, bytes, Custom)` under a guard, then a read-back (block, preset 4, state 4). Without the symbol
-   (a later build) Kiln writes the same three fields itself (warned once). The pump writes the slot as for the menu's own
-   change.
-3. Since 0.2.0-dev.31.34: the running world's copy gets the same bytes (`+0xB7370`) and the Custom preset (`+0xB7358`),
-   read back, so the world's own saves (section 3b) write the saved values, and the slots read back when the world is
-   left hold them. A Save() job still waiting when a later Save() is posted is dropped (the later one holds every value).
+   0x1D handler and of the slot pump: the checks again, then `WorldSettingsStore(save2, bytes, Custom)` under a guard, then
+   a read-back (block, preset 4, state 4). Without the symbol (a later build) Kiln writes the same three fields itself
+   (warned once). The pump writes the slot as for the menu's own change.
+3. Since 0.2.0-dev.31.34, then posted to the server world (`post_world(KILN_WORLD_SERVER)`, the tick thread: on a hosted
+   client the GameServer thread, which commits the world's own saves): when the save system's loaded world is still this
+   slot and the current world, the running world's copy gets the same bytes (`+0xB7370`) and the Custom preset
+   (`+0xB7358`), read back, so the world's own saves (section 3b) write the saved values, and the slots read back when
+   the world is left hold them. While the world flag (`+0xB7290`) is 1 nothing is written and the job runs again at the
+   next server step (up to 600 steps, 10 s). A job still waiting when a later Save() is posted is dropped (the later one
+   holds every value); one whose world closed (the server world stopped) is dropped with an error line.
 4. Not changed: the live block (it already holds the values), the session copy, the running server.
 
 ## 5. sigdb (`sigdb/symbols/client.d/settings.json`, over `server.d/settings.json`)
@@ -180,8 +198,9 @@ was read with capstone over the image and a `.pdata` / displacement / rel32 scan
   client world steps on the main thread; the app's update is reached from the same frame (static).
 - That the pane shows the saved values with the preset "Custom" after a Kiln save (it reads the same record through 0x1C),
   and that after leaving the world the slots read back from disk hold them (section 3b).
-- That `0x87C220` (which commits the world's saves, setting `+0xB7290`) runs on the main thread (static: it is the app
-  object's update path, `0x872AF0`).
+- That the server world's step, where Kiln writes the running world's copy, and the save tick `0xE66750` run on the same
+  thread (static: `0xE66750` is reached only from the GameServer thread's function `0xE52690`; the server world steps on
+  the GameServer thread on a hosted client, seen at runtime).
 - `GameSettingsPresetsResource`'s min/max on this build (a game resource, not read): kiln.settings warns about values outside
   the readme's ranges, which the game may clamp at the next start.
 - Whether a joined player's own copy of a world (their saves) has a record: Save() refuses on a joined client.
