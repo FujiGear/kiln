@@ -6,6 +6,10 @@
 //    to each client when it becomes ready. A client applies it to its own player's prediction and presentation.
 //  - Items (2): the server's classified items (kiln.items' catalog: which item is a melee weapon, a tool or a ranged
 //    weapon), once to each client: a client has no catalog of its own.
+// The server sends both when a client's Kiln handshake is done, and again once that client has a player (in game): a
+// joining client does the handshake on its loading screen, and a client whose kiln:speed came after its handshake is
+// only served then. A client keeps what arrives before it is in game and applies it once it is (since
+// 0.2.0-dev.31.32; before, both were dropped as a host's copy and the server never sent them again).
 // A hosting client is a peer of its own server; it already applies the rates and drops the copies it receives.
 namespace Kiln;
 
@@ -21,6 +25,7 @@ internal static unsafe class ActionSpeedRelay
     internal sealed record ItemsMsg((uint Item, byte Kind)[] Items);
 
     private static readonly object Lock = new();
+    private static readonly Dictionary<uint, uint> Served = new();  // server: peer id -> the player it was served with
     private static NetChannel? _channel;
     private static EventSubscription? _ready;
     private static bool _itemsSent;
@@ -167,10 +172,36 @@ internal static unsafe class ActionSpeedRelay
     {
         if (_channel is not { } ch || !IsServerSide()) return;
         var items = Items();
-        if (items is { Length: > 0 }) ch.SendTo(peer, new ItemsMsg(items));
+        var sentItems = items is { Length: > 0 } && ch.SendTo(peer, new ItemsMsg(items));
         var view = ActionSpeedState.Compute();
-        if (!view.IsIdentity && ch.SendTo(peer, ToMsg(view))) Interlocked.Increment(ref _sent);
+        var sentRates = !view.IsIdentity && ch.SendTo(peer, ToMsg(view));
+        if (sentRates) Interlocked.Increment(ref _sent);
+        if (sentItems || sentRates)
+            SpeedLog.Info($"sent {peer.Name} (0x{peer.Id:x}{(peer.Player.IsNone ? ", loading" : $", player {peer.Player.Value}")}) " +
+                          $"{(sentRates ? Describe(view) : "no rates (every value is 1)")}{(sentItems ? $" and {items!.Length} classified items" : "")}");
     }
+
+    /// <summary>The peers to serve now: those that share kiln:speed (Ready, with the channel) and have a player, and were
+    /// not served with that player yet (the same peer id with another player is a new join). Peers that are gone are
+    /// forgotten. Server side, tick thread.</summary>
+    internal static List<uint> Due(IEnumerable<(uint Peer, uint Player, bool Shares)> peers, Dictionary<uint, uint> served)
+    {
+        var due = new List<uint>();
+        var present = new HashSet<uint>();
+        foreach (var (peer, player, shares) in peers)
+        {
+            present.Add(peer);
+            if (!shares || player == 0 || (served.TryGetValue(peer, out var was) && was == player)) continue;
+            served[peer] = player;
+            due.Add(peer);
+        }
+        foreach (var gone in served.Keys.Where(k => !present.Contains(k)).ToList()) served.Remove(gone);
+        return due;
+    }
+
+    internal static string Describe(ActionSpeedState.View v) =>
+        $"the rates: melee {v.Defaults[0]:0.##}, bow {v.Defaults[1]:0.##}, tool {v.Defaults[2]:0.##} for every player" +
+        (v.Players.Count > 0 ? $", {v.Players.Count} player(s) with their own" : "");
 
     private static (uint, byte)[]? Items()
     {
@@ -184,35 +215,72 @@ internal static unsafe class ActionSpeedRelay
         return buf.Select(i => (i.Item, i.Kind)).ToArray();
     }
 
-    // the item list can be read after clients joined (the catalog is read once a world loads): send it once then
+    // About every two seconds on the server: the item list once it can be read (the catalog is read once a world loads,
+    // maybe after clients joined), and each client again once it has a player (Due).
     private static void Sweep(ulong step)
     {
-        if (_itemsSent || step % 50 != 11 || _channel is not { } ch || !IsServerSide()) return;
-        if (Items() is not { Length: > 0 } items) return;
-        _itemsSent = true;
-        ch.SendToAll(new ItemsMsg(items));
+        if (step % 50 != 11 || _channel is not { } ch || !IsServerSide()) return;
+        if (!_itemsSent && Items() is { Length: > 0 } items)
+        {
+            _itemsSent = true;
+            ch.SendToAll(new ItemsMsg(items));
+        }
+        IReadOnlyList<NetPeer> peers;
+        try
+        {
+            peers = Network.Peers;
+        }
+        catch (Exception)
+        {
+            return;  // not a server
+        }
+        if (peers.Count == 0 && Served.Count == 0) return;
+        foreach (var id in Due(peers.Select(p => (p.Id, p.Player.Value, p.State == NetPeerState.Ready && p.HasChannel(ChannelName))), Served))
+            if (peers.FirstOrDefault(p => p.Id == id) is { } peer) SendInitial(peer);
     }
 
     // ---- client side (main thread) ----
 
+    // a host's own copies (its client is a peer of its own server): it applies its rates and its catalog already. A
+    // client still on its loading screen is not a host: what arrives then is kept (ActionSpeedState applies the rates
+    // once the client is in game; kiln.combat.speed keeps the item list).
+    private static bool IsOwnCopy()
+    {
+        try
+        {
+            return ActionSpeedState.IsHosting();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static void OnRates(RatesMsg m)
     {
         Interlocked.Increment(ref _received);
-        if (IsServerSide()) return;  // a host's own copy: it applies its rates already
-        ActionSpeedState.SetRemote(FromMsg(m));
+        if (IsOwnCopy()) return;
+        var view = FromMsg(m);
+        SpeedLog.Info($"the server sent {Describe(view)}");
+        ActionSpeedState.SetRemote(view);
     }
 
     private static void OnItems(ItemsMsg m)
     {
         Interlocked.Increment(ref _received);
-        if (IsServerSide()) return;
+        if (IsOwnCopy()) return;
         var t = SpeedNative.T;
         if (t == null || t->SetItemKinds == null) return;
         var buf = m.Items.Where(i => i.Kind < ActionSpeedState.Kinds && i.Item != 0)
             .Select(i => new SpeedNative.ItemKind { Item = i.Item, Kind = i.Kind }).ToArray();
-        fixed (SpeedNative.ItemKind* p = buf) t->SetItemKinds(p, (uint)buf.Length);
+        int rc;
+        fixed (SpeedNative.ItemKind* p = buf) rc = t->SetItemKinds(p, (uint)buf.Length);
+        SpeedLog.Info($"the server sent {buf.Length} classified items ({buf.Count(i => i.Kind == 0)} melee weapons, " +
+                      $"{buf.Count(i => i.Kind == 2)} tools, {buf.Count(i => i.Kind == 1)} ranged weapons){(rc == SpeedNative.Ok ? "" : $": refused ({rc})")}");
     }
 
     /// <summary>Tests: the client's handling of a received message.</summary>
     internal static void Receive(RatesMsg m) => OnRates(m);
+
+    internal static void Receive(ItemsMsg m) => OnItems(m);
 }

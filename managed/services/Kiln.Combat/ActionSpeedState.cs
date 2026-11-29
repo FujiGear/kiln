@@ -41,6 +41,7 @@ internal static unsafe class ActionSpeedState
 
     // ---- seams (tests) ----
     internal static Func<bool> IsJoinedClient = static () => Client.Available && Client.IsRemote;
+    internal static Func<bool> IsHosting = static () => Client.Available && Client.IsHosting;
     internal static Func<IEnumerable<uint>> Roster = DefaultRoster;
 
     private static IEnumerable<uint> DefaultRoster()
@@ -244,7 +245,8 @@ internal static unsafe class ActionSpeedState
         EnsureWatchers();
     }
 
-    /// <summary>A joined client: the server's view arrived (or went: <see cref="View.Empty"/>).</summary>
+    /// <summary>A client: the server's view arrived (or went: <see cref="View.Empty"/>). It applies once the client is
+    /// in game: a joining client gets it on its loading screen, so the side is watched from here on (CheckSide).</summary>
     internal static void SetRemote(View view)
     {
         View next;
@@ -255,6 +257,7 @@ internal static unsafe class ActionSpeedState
             next = _joined ? _remote : _computed;
         }
         Publish(next);
+        EnsureWatchers();
     }
 
     private static void Publish(View next)
@@ -393,7 +396,8 @@ internal static unsafe class ActionSpeedState
         }
     }
 
-    private static void CheckSide()
+    /// <summary>Kiln's service tick: a client that joined, left or hosts gets the view that applies to it now.</summary>
+    internal static void CheckSide()
     {
         bool joined;
         try
