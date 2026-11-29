@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -414,6 +415,18 @@ static void kiln_schemas(const char* dir) {
         const bool ok = !ss.str().empty() && parse_text(ss.str(), "kiln", "kiln:" + path, true, known, &d, &errs);
         for (const std::string& e : errs) std::printf("  %s: %s\n", n, e.c_str());
         CHECK(ok && d.name == std::string("kiln:") + n, n);
+
+        if (d.name == "kiln:playerRules") {
+            Host rules;
+            CHECK(rules.declare_text(ss.str(), "kiln", "kiln:" + path, 0, true, known, &errs), "playerRules declares");
+            rules.take(Result{}, {});
+            const json rows = {{"server:builders", {{"buildCost", 101.0}, {"buildRefund", 101.0}, {"digDamage", 1001.0},
+                                                   {"glideSink", std::numeric_limits<double>::max()}}}};
+            std::string why;
+            const bool accepted = rules.provide(d.name, "kiln", true, rows, &why);
+            if (!accepted) std::printf("  playerRules: %s\n", why.c_str());
+            CHECK(accepted, "playerRules accepts all finite nonnegative multipliers");
+        }
     }
 
     // G11b: kiln:gemSockets, Kiln's own values (backend kiln): one entry kiln:sockets whose defaults keep the game's behaviour

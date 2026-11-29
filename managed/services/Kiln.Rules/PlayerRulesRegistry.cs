@@ -25,7 +25,7 @@ internal static class PlayerRulesRegistry
     private static readonly object Gate = new();
     private static string _given = "";
     private static IDisposable? _watch;
-    private static DeclaredRegistryValues? _values;
+    private static volatile DeclaredRegistryValues? _values;
     [ThreadStatic] private static bool _inside;
 
     /// <summary>The Kiln id of a preset: its source's namespace and its name in lower case.</summary>
@@ -39,10 +39,10 @@ internal static class PlayerRulesRegistry
         _inside = true;
         try
         {
-            Give(get, names, sourceOf);
-            var v = _values;
+            var v = Give(get, names, sourceOf);
+            if (v is null || !v.Staged) return rules;
             var id = IdOf(name, sourceOf(name));
-            if (v is null || !v.Staged || !v.Contains(id)) return rules;
+            if (!v.Contains(id)) return rules;
             var json = JsonNode.Parse(rules.ToJson()) as JsonObject ?? [];
             var changed = false;
             foreach (var f in Fields)
@@ -61,7 +61,7 @@ internal static class PlayerRulesRegistry
         finally { _inside = false; }
     }
 
-    private static void Give(Func<string, PlayerRules?> get, IReadOnlyList<string> names, Func<string, string> sourceOf)
+    private static DeclaredRegistryValues? Give(Func<string, PlayerRules?> get, IReadOnlyList<string> names, Func<string, string> sourceOf)
     {
         var entries = new JsonObject();
         foreach (var n in names)
@@ -79,11 +79,12 @@ internal static class PlayerRulesRegistry
         var text = entries.ToJsonString();
         lock (Gate)
         {
-            if (text == _given) return;
-            _given = text;
+            if (text == _given) return _values;
+            if (KilnDeclared.Provide(Name, entries) is not null) return null;  // the staged values still describe an earlier publication
             _watch ??= KilnDeclared.Watch(Name, v => _values = v);
+            _values = KilnDeclared.Values(Name);
+            _given = text;
+            return _values;
         }
-        KilnDeclared.Provide(Name, entries);
-        _values = KilnDeclared.Values(Name);
     }
 }
