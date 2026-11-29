@@ -363,7 +363,9 @@
     "applied": {
       "other": "변경 {count}개 적용함 (월드가 실행될 때 저장됨)"
     },
-    "saved": "{id}: 저장함"
+    "saved": "{id}: 저장함",
+    "saved_restart": "{id}: 저장함, 다음 시작부터 적용됩니다",
+    "pending_restart": "저장함. 다음 시작부터 적용됩니다(현재 값: {value})."
   },
   "configpage": {
     "caption": "설정"
