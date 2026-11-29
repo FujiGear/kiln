@@ -6777,6 +6777,31 @@
       },
       "saveFailed": "The settings were not taken",
       "none": "This profile has no settings files yet. Play it once, change what you like, then capture.",
+      "from": "Capture reads the settings of the profile “{name}”: the pack is built from it.",
+      "playingCopyTitle": "You are playing a copy of this pack",
+      "playingCopy": "Your game has “{copy}” loaded, an installed copy of this pack. Settings you change while playing land in that copy, not in “{name}”. Take them from the copy below, or load “{name}” and play that.",
+      "copy": {
+        "one": "“{copy}”, an installed copy of this pack, has {count} settings file.",
+        "other": "“{copy}”, an installed copy of this pack, has {count} settings files."
+      },
+      "copyTest": {
+        "one": "The test instance “{copy}” has {count} settings file.",
+        "other": "The test instance “{copy}” has {count} settings files."
+      },
+      "takeHint": "Taking them copies them into “{name}”; files there that differ are kept in Kiln's backups folder.",
+      "take": "Take its settings",
+      "takeFailed": "The settings were not taken from the copy",
+      "taken": {
+        "one": "Took {count} settings file from “{copy}” into “{name}”",
+        "other": "Took {count} settings files from “{copy}” into “{name}”"
+      },
+      "kept": "The files they replaced are kept in {path}",
+      "read": {
+        "one": "Read {count} settings file from “{name}”",
+        "other": "Read {count} settings files from “{name}”"
+      },
+      "readNone": "“{name}” has no settings files yet",
+      "readNoneCopy": "An installed copy of this pack has some: take them from it below.",
       "refused": "can't travel: {why}",
       "wholeOnly": "travels as a whole file",
       "differs": {

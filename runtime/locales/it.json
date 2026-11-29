@@ -367,7 +367,9 @@
       "one": "{count} modifica applicata (salvata quando un mondo è attivo)",
       "other": "{count} modifiche applicate (salvate quando un mondo è attivo)"
     },
-    "saved": "{id}: salvato"
+    "saved": "{id}: salvato",
+    "saved_restart": "{id}: salvato, si applica al prossimo avvio",
+    "pending_restart": "Salvato. Si applica al prossimo avvio (ora: {value})."
   },
   "configpage": {
     "caption": "IMPOSTAZIONI"
