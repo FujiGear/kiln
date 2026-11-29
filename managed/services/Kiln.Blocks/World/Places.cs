@@ -246,6 +246,13 @@ public static class Places
         }
     }
 
+    /// <summary>Tests: as if the wait before a failed read is tried again were over.</summary>
+    internal static void ExpireRetry()
+    {
+        lock (Gate)
+            if (_retryAt != long.MaxValue) _retryAt = 0;
+    }
+
     /// <summary>A template name without the map-label words, for a derived name ("8kMapLabel_deepforest_Town_04_Peasap":
     /// "deepforest_Town_04_Peasap").</summary>
     internal static string Readable(string debugName)

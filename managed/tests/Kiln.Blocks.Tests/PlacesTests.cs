@@ -255,6 +255,44 @@ public sealed class PlacesTests : IDisposable
         Assert.Contains("global chunk", e.Message);
     }
 
+    // Another game build: data of another shape is read once and the capability stays off (PlaceChangedEvent's watch asks
+    // twice a second on the tick thread; a failed parse must not run again every 10 s), and a reader that throws is a reason
+    [Fact]
+    public void DataOfAnotherShapeIsReadOnceAndAThrowIsAReason()
+    {
+        var reads = 0;
+        Places.Read = key => { reads++; return key.Type == PlaceTable.ChunkType ? new byte[64] : null; };
+        Assert.False(Places.Available);
+        var once = reads;
+        Places.ExpireRetry();  // as if 10 s went by
+        Assert.False(Places.Available);
+        Assert.Equal(once, reads);
+        Assert.Contains("not the shape", Assert.Throws<KilnUnavailableException>(() => Places.At(new WorldPosition(0, 0, 0))).Message);
+        // the chunk there but none of its templates yet (resources still loading): tried again after the wait
+        Places.Forget();
+        var (chunk, scene, _) = Bytes();
+        reads = 0;
+        Places.Read = key => { reads++; return key.Type == PlaceTable.ChunkType ? chunk : key.Type == PlaceTable.SceneType ? scene : null; };
+        Assert.False(Places.Available);
+        once = reads;
+        Places.ExpireRetry();
+        Assert.False(Places.Available);
+        Assert.True(reads > once);
+        Places.Forget();
+        Places.Read = static _ => throw new IndexOutOfRangeException("a layout this Kiln does not know");
+        Assert.False(Places.Available);
+        Assert.Contains("layout this Kiln does not know", Assert.Throws<KilnUnavailableException>(() => Places.All).Message);
+    }
+
+    [Fact]
+    public void TheListOfPlacesCannotBeChangedByAMod()
+    {
+        var t = World();
+        Places.Read = Reader(t);
+        Assert.False(Places.All is List<Place>);
+        Assert.Throws<NotSupportedException>(() => ((IList<Place>)Places.All).Clear());
+    }
+
     [Fact]
     public void ThePackedOrientationIsTheLargestComponentsIndexThenTheOtherThree()
     {
@@ -264,6 +302,21 @@ public sealed class PlacesTests : IDisposable
         Assert.Equal((0, 1, 0, 0), Round(PlaceTable.Orientation(0x40000000u)));             // (0, 16384): 180 degrees
         var (x, y, z, w) = PlaceTable.Orientation(0x600803FFu);                              // any packing: a unit quaternion
         Assert.Equal(1, x * x + y * y + z * z + w * w, 6);
+    }
+
+    // Each of the three is sign and magnitude (bit 9 the sign, bits 8-0 over 1/sqrt 2), not two's complement: the game's
+    // packings hold a "-0" (0x200) 267 times, and read as two's complement 106 of the 804 places' turns would not be a valid
+    // packing (the dropped component smaller than another) and 90 would stand upside down (docs/re/map.md 5b).
+    [Fact]
+    public void ANegativeComponentIsItsSignBitAndItsMagnitude()
+    {
+        // (1023, 24584), the elixir wells' labels: x and z a "-0", w -511: a quarter turn the other way about the up axis
+        Assert.Equal((0, 0.7071, 0, -0.7071), Round(PlaceTable.Orientation(0x600803FFu)));
+        // (64512, 49167), a Hollow Halls entrance: y -511 with w the largest
+        Assert.Equal((0, -0.7071, 0, 0.7071), Round(PlaceTable.Orientation(0xC00FFC00u)));
+        // a small negative turn: y = -(0x0bb = 187) / 511 / sqrt 2, about -30 degrees, not the -53 degrees two's complement reads
+        var (_, y, _, w) = PlaceTable.Orientation(0xC0000000u | (0x2bbu << 10));
+        Assert.Equal(-30, Math.Round(2 * Math.Atan2(y, w) * 180 / Math.PI), 0);
     }
 
     private static (double, double, double, double) Round((double X, double Y, double Z, double W) q) =>
