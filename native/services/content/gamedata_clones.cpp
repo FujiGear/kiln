@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the creatures, impacts, buffs, perks and abilities entries' back-end: registry AddLike lowers into clones_define, and every front-end's clone is a registry entry too, registry_entries.h; clones keep their store layers)
 // kiln.content gamedata: clones into new GUIDs ("add" lists of the sections, define()): templates, sequences, perks,
 // buffs.
 //
@@ -48,6 +49,7 @@
 #include <unordered_set>
 
 #include "gamedata.h"
+#include "registry_entries.h"
 #include "services/kiln_capacity.h"
 #include "services/kiln_capacity_util.hpp"
 #include "services/kiln_caps.h"
@@ -2871,6 +2873,58 @@ bool gd_template_defined(const uint8_t guid[16]) {
 }
 
 uint64_t gd_template_generation() { return gd::g_template_gen.load(std::memory_order_relaxed); }
+
+// ---- mod-made entries through the registry (registry_entries.h, dev.32 round 3 lane G6) ----------------------------------
+// The registries name the game's entries; a clone is an entry of one only when the registry added it (AddLike) or adopted
+// it (an older front-end's definition at the stage's hand-over): those GUIDs are kept here, and the live back-end finds such
+// a clone in kiln.gamedata's sections as it finds a game entry.
+namespace {
+std::mutex g_registry_mu;
+std::set<std::array<uint8_t, 16>> g_registry_guids;
+std::array<uint8_t, 16> guid_key(const uint8_t guid[16]) {
+    std::array<uint8_t, 16> k{};
+    std::memcpy(k.data(), guid, 16);
+    return k;
+}
+}  // namespace
+void clones_registry_mark(const uint8_t guid[16]) {
+    std::lock_guard lock(g_registry_mu);
+    g_registry_guids.insert(guid_key(guid));
+}
+bool clones_registry_known(const uint8_t guid[16]) {
+    std::lock_guard lock(g_registry_mu);
+    return g_registry_guids.count(guid_key(guid)) != 0;
+}
+bool clones_section_available(uint32_t section, std::string* why) {
+    if (section == KILN_GD_TEMPLATES && !gd::g_templates)
+        return *why = "template clones are not available on this build (gamedata.template_clones is not resolved)", false;
+    if (section != KILN_GD_TEMPLATES && section != KILN_GD_SEQUENCES && section != KILN_GD_PERKS && section != KILN_GD_BUFFS)
+        return *why = std::string(gd::section_name(section)) + " has no clones", false;
+    return true;
+}
+std::string clones_state(const uint8_t guid[16], std::string* problem) {
+    std::lock_guard lock(gd::g_mu);
+    const auto it = gd::find_def(guid);
+    if (it == gd::g_defs.end()) return {};
+    if (problem) *problem = it->problem;
+    return it->state;
+}
+std::vector<FrontEndEntry> clones_front_end_entries() {
+    std::vector<FrontEndEntry> out;
+    std::lock_guard l1(store_mutex());  // before g_mu, as everywhere: owner_label takes it
+    std::lock_guard lock(gd::g_mu);
+    for (const gd::Def& d : gd::g_defs) {
+        if (d.orphan || d.placeholder || d.state == "error" || d.mod.empty() || d.source.rfind("registry:", 0) == 0) continue;
+        if (d.section != KILN_GD_TEMPLATES && d.section != KILN_GD_SEQUENCES && d.section != KILN_GD_PERKS && d.section != KILN_GD_BUFFS) continue;
+        const std::string label = owner_label(d.owner);
+        if (label == "server sync") continue;  // a joined client's copy of the server's definitions: the server's entries
+        std::string guid = guid_text(d.guid);
+        for (char& c : guid) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+        const char* what = label.rfind("pack ", 0) == 0 ? "a data pack's add list" : label.rfind("boot:", 0) == 0 ? "a block (boot generation)" : "kiln.gamedata define";
+        out.push_back({true, d.section, std::move(guid), d.name, d.base, d.mod, what});
+    }
+    return out;
+}
 
 void gd::clones_boot_failed(std::vector<BootFailed>* out) {
     std::lock_guard lock(gd::g_mu);

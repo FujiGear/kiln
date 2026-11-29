@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the items and recipes entries' back-end: registry AddLike lowers into nc_define, and Content.Define, data packs' and blocks' items and recipes are registry entries too, registry_entries.h)
 // kiln.content: new items and recipes (Forge's DeferredRegister) on the server and in the game client.
 //
 // A definition names a fixed GUID (id = FNV-1a over its 16 bytes, as the game computes ItemId / RecipeId), a base
@@ -50,6 +51,7 @@
 #include "menulayout.h"  // kiln.stationmenus: station menu layouts and the own workshops' trees (own_build)
 #include "nlohmann/json.hpp"
 #include "recipe_water.h"
+#include "registry_entries.h"
 #include "registry_live.h"
 #include "registry/visibility.h"
 #include "refs.h"
@@ -4321,8 +4323,53 @@ void nc_registry_record(uint32_t kind, const std::string& id, const std::string&
     }
 }
 
+// An adopted entry (registry_entries.h): an older front-end's item or recipe, found by its GUID.
+bool nc_registered_guid(uint32_t kind, const std::string& guid, std::string* why) {
+    std::lock_guard lock(store_mutex());
+    const uint32_t world = active_kind();
+    if (world >= KILN_WORLD_KINDS || !active_world()) return *why = "entry registration waits for a world", false;
+    for (const auto& definition : g_defs) {
+        if (definition->kind != kind || definition->guid_s != guid) continue;
+        const auto& registered = kind == KILN_CONTENT_ITEMS ? g_ws[world].items : g_ws[world].recipes;
+        if (definition->error.empty() && registered.count(definition->id)) return true;
+        return *why = definition->error.empty() ? "entry did not register in this world" : definition->error, false;
+    }
+    return *why = "kiln.content has no definition of it", false;
+}
+
+// The items and recipes older front-ends defined (Content.Define, a data pack's items/recipes, Kiln.Blocks' items): each is a
+// registry entry too (registry_entries.h adopts it at the stage's hand-over). Not the registry's own, Kiln's own, a
+// placeholder or a server's sync.
+std::vector<FrontEndEntry> nc_front_end_entries() {
+    std::vector<FrontEndEntry> out;
+    std::lock_guard lock(store_mutex());
+    for (const DefPtr& d : g_defs) {
+        if (d->orphan || d->placeholder || d->internal || !d->registry_id.empty() || d->mod.empty() || d->owner_label == "server sync") continue;
+        if (d->kind != KILN_CONTENT_ITEMS && d->kind != KILN_CONTENT_RECIPES) continue;
+        out.push_back({false, d->kind, d->guid_s, d->name, d->base, d->mod, d->pack ? "a data pack's definition" : "Content.Define"});
+    }
+    return out;
+}
+
 bool nc_registry_supports(const std::string& registry, bool add, std::string* why) {
     const bool client = g_api && g_api->side() == KILN_SIDE_CLIENT;
+    if (add) {  // dev.32 round 3 (G6): every registry with an entry back-end (registry_entries.h)
+        uint32_t kind = 0;
+        switch (registry_entry_backend(registry, &kind)) {
+        case EntryBackend::GameData: return clones_section_available(kind, why);
+        case EntryBackend::Skills: {
+            const auto* s = g_api ? g_api->service(KilnStr{"kiln.skills", 11}, 1) : nullptr;
+            return s ? true : (*why = "kiln.skills is not loaded: an added skill node has no tree to go in", false);
+        }
+        case EntryBackend::Loot:
+            if (!N.on || !layouts()) return *why = "content definitions are unavailable on this build", false;
+            return N.loot ? true : (*why = "random loot of new items is off on this build (content.loot_new)", false);
+        case EntryBackend::Station:
+            if (!N.on || !layouts() || !E.recipes) return *why = "recipes of a workshop of a mod's own are unavailable on this build", false;
+            return true;
+        default: break;
+        }
+    }
     if (!N.on || !layouts()) return *why = "content definitions are unavailable on this build", false;
     if (add && (registry == "items" || (registry == "recipes" && E.recipes))) return true;
     if (!add && registry == "loot" && N.loot) return true;
