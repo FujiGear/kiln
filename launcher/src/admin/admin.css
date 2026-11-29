@@ -173,3 +173,12 @@
 .ka-listrows { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ka-listrow { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .ka-listrow > .k-input { flex: 1; min-width: 0; max-width: 320px; }
+/* a recipe's ingredients and results as rows (Content page): icon, name, how many */
+.ka-ingredients { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ka-ingredients-title { font-family: var(--k-font-label); font-weight: 500; font-size: 15.5px; color: var(--k-text-2); }
+.ka-ingredient { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ka-ingredient-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ka-ingredient-count { flex: none; }
+.ka-advanced { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
+.ka-advanced > :not(button) { align-self: stretch; }
+.ka-fields td.val .ka-stepper, .ka-fields td.val .k-slider-row { font-family: var(--k-font-ui); }

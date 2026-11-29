@@ -8,7 +8,7 @@ import { X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useT } from "../../i18n";
 import type { ContentField } from "../types";
-import { Button, IconButton, NumberInput, Slider, TextInput, Toggle, toastError } from "../ui";
+import { Button, IconButton, JsonView, NumberInput, Slider, TextInput, Toggle, toastError } from "../ui";
 import { Choice, FlagChips, Stepper } from "./controls";
 
 export type ValueSpec =
@@ -187,4 +187,16 @@ export function TypedInput({ spec, value, onChange, disabled, "aria-label": aria
     default:
       return <CommitText aria-label={label} value={String(value ?? "")} disabled={disabled} width={200} onCommit={onChange} />;
   }
+}
+
+/** Raw JSON as an advanced view: closed until asked for. */
+export function AdvancedJson({ value, open: depth, label }: { value: unknown; open?: number; label?: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="ka-advanced">
+      <button type="button" className="k-link" aria-expanded={open} onClick={() => setOpen(!open)}>{label ?? t("admin.pick.advancedJson")}</button>
+      {open ? <JsonView value={value} open={depth} /> : null}
+    </div>
+  );
 }
