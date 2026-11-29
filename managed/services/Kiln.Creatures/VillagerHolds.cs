@@ -293,9 +293,24 @@ internal static unsafe class HoldsNative
     /// <summary>Reports <c>villagers.hold</c> as it is now and says whether it is on.</summary>
     public static bool Report()
     {
-        var on = T != null && Capabilities.Is("routines.decisions");
-        ServiceCaps.Static(Villagers.HoldCapability, on, CapabilityReason.ServiceMissing,
-            "kiln.routines has no villager holds on this build (Kiln older than 0.2.0-dev.31.33)", "routines.decisions");
-        return on;
+        const string Decisions = "routines.decisions";
+        if (T == null)
+        {
+            ServiceCaps.Report(Villagers.HoldCapability, CapabilityState.Unavailable, CapabilityReason.ServiceMissing,
+                "kiln.routines with villager holds (0.2.0-dev.31.33 or later) is not here");
+            return false;
+        }
+        if (Capabilities.Is(Decisions))
+        {
+            ServiceCaps.Report(Villagers.HoldCapability, CapabilityState.Available);
+            return true;
+        }
+        // routines.decisions' own reason when it has a row (the core's sigdb feature, kiln.routines' lowering), else ours
+        var row = Capabilities.Get(Decisions);
+        var (reason, text) = row.Reason != CapabilityReason.Unknown && row.ReasonText.Length > 0
+            ? (row.Reason, $"needs {Decisions}: {row.ReasonText}")
+            : (CapabilityReason.ServiceMissing, $"{Decisions} is off on this build: kiln.routines cannot choose for villagers");
+        ServiceCaps.Report(Villagers.HoldCapability, CapabilityState.Unavailable, reason, text);
+        return false;
     }
 }
