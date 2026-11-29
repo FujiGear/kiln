@@ -146,7 +146,8 @@ class Host {
     // One IR batch of mod (stage alter; field and list edits only). Kept as that owner's layer until it is reverted or the owner
     // goes; the registry recomposes. *report: {"accepted", "refused": [...], "handle"}. KILN_ERR_UNAVAILABLE before the stage.
     int change(uint64_t owner, const std::string& mod, const std::string& ir, uint64_t* handle, std::string* report);
-    int revert(uint64_t handle);
+    // Only the owner that made it (review-gate-g13 R3): another owner's handle is KILN_ERR_NOT_FOUND, and the change stays.
+    int revert(uint64_t owner, uint64_t handle);
     void owner_gone(uint64_t owner);
 
     // ---- reads (any thread) ----

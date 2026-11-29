@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
         {"registry": "kiln:stationMenus", "select": {"id": "menu-example:forge.menu"}, "field": "placement[0].tab", "op": 9}]})", &change, &rep) == KILN_OK, "a live change");
     menus = exported()["menus"];
     CHECK(set_recipes(menus[0], 0, 0) == (std::vector<uint32_t>{3112649734u, 1001u}), "tab 9 does not exist: reclaim stays");
-    CHECK(h.revert(change) == KILN_OK, "revert");
+    CHECK(h.revert(77, change) == KILN_OK, "revert");
 
     // the mod's layout goes: the registry's layer goes with it
     CHECK(kc::ml::remove(5, mod_layer, &gen) == KILN_OK, "the mod removes its layout");

@@ -262,7 +262,8 @@ static void stage_composes_and_reports() {
     CHECK(h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out) == KILN_OK && out == "2.0", "the live change composes over the stage's edits: 4 x 0.5");
     CHECK(seen.find("\"busy-hands:sawmill\":{") != std::string::npos && json::parse(seen)["entries"]["busy-hands:sawmill"]["speed"] == 2.0,
           "the subscriber got the new values");
-    CHECK(h.revert(handle) == KILN_OK && h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out) == KILN_OK && out == "4.0", "revert");
+    CHECK(h.revert(43, handle) == KILN_ERR_NOT_FOUND, "another owner's revert of it is refused");
+    CHECK(h.revert(42, handle) == KILN_OK && h.read(2, "busy-hands:workshops", "busy-hands:sawmill", "speed", &out) == KILN_OK && out == "4.0", "revert");
     CHECK(h.change(42, "faster-saws", R"({"ir": 1, "mod": "faster-saws", "stage": "alter", "edits": [
         {"registry": "busy-hands:workshops", "select": {"id": "busy-hands:anvil"}, "field": "speed", "op": 9}]})", &handle, &rep2) == KILN_OK, "another live change");
     h.owner_gone(42);
@@ -607,6 +608,35 @@ static void review_value_bound() {
 }
 // ==== end R2
 
+// ==== review R3
+// review-gate-g13 R3: a live change is its owner's: kiln.registry.declared revert with another owner's handle is refused
+// (NOT_FOUND) and the change stays; its own owner reverts it.
+static void review_revert_is_the_owners() {
+    Host h;
+    TableEnv env;
+    env.bound_mod = &fake_mod;
+    env.owner_text = &fake_text;
+    env.known = &fake_known;
+    const KilnRegistryDeclaredApi* t = table(env, &h);
+    char rep[4096];
+    size_t n = 0;
+    const std::string doc = kWorkshops;
+    CHECK(t->declare(1, KilnStr{doc.data(), doc.size()}, rep, sizeof rep, &n) == KILN_OK, "declared by busy-hands' owner");
+    h.take(Result{}, {});
+    const std::string ir = R"({"ir": 1, "mod": "faster-saws", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": {"mul": 2}}]})";
+    KilnHandle ch = 0;
+    CHECK(t->change(2, KilnStr{ir.data(), ir.size()}, &ch, rep, sizeof rep, &n) == KILN_OK && ch, "faster-saws' live change");
+    const std::string ws = "busy-hands:workshops", id = "busy-hands:sawmill", f = "speed";
+    char val[64];
+    CHECK(t->revert(1, ch) == KILN_ERR_NOT_FOUND, "busy-hands' owner cannot revert faster-saws' change");
+    CHECK(t->read(2, KilnStr{ws.data(), ws.size()}, KilnStr{id.data(), id.size()}, KilnStr{f.data(), f.size()}, val, sizeof val, &n) == KILN_OK &&
+              std::string(val) == "3.0", "the change stays");
+    CHECK(t->revert(2, ch) == KILN_OK, "its own owner reverts it");
+    CHECK(t->read(2, KilnStr{ws.data(), ws.size()}, KilnStr{id.data(), id.size()}, KilnStr{f.data(), f.size()}, val, sizeof val, &n) == KILN_OK &&
+              std::string(val) == "1.5", "gone");
+}
+// ==== end R3
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -618,6 +648,7 @@ int main(int argc, char** argv) {
     kiln_schemas(argc > 1 ? argv[1] : nullptr);
     review_hostile_shapes();  // R1
     review_value_bound();  // R2
+    review_revert_is_the_owners();  // R3
     review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

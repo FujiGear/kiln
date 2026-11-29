@@ -991,11 +991,13 @@ int Host::change(uint64_t owner, const std::string& mod, const std::string& ir, 
     return KILN_OK;
 }
 
-int Host::revert(uint64_t handle) {
+int Host::revert(uint64_t owner, uint64_t handle) {
     std::vector<std::pair<std::string, std::string>> pushes;
     {
         std::lock_guard lk(mu_);
-        if (!live_.erase(handle)) return KILN_ERR_NOT_FOUND;
+        const auto it = live_.find(handle);
+        if (it == live_.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;  // another owner's change is not this one's to take back
+        live_.erase(it);
         std::string why;
         if (!recompose_locked(&why, &pushes)) return KILN_ERR_INTERNAL;
     }

@@ -70,7 +70,8 @@ typedef struct KilnRegistryDeclaredApi {
     /* A live change of declared registries after the stage: one IR document of owner's mod (kiln.registry's edit IR; field
      * and list edits of declared registries only), kept as the owner's layer until revert() or the owner goes. *out (may be
      * NULL) = its handle, 0 when nothing of it was taken. report: {"accepted", "refused": [{"n", "reason"}], "handle"}.
-     * KILN_ERR_UNAVAILABLE before the stage; KILN_ERR_INVALID_ARGUMENT: the document is unusable or names another mod. */
+     * KILN_ERR_UNAVAILABLE before the stage; KILN_ERR_INVALID_ARGUMENT: the document is unusable or names another mod.
+     * revert: only the owner that made the change; another owner's handle is KILN_ERR_NOT_FOUND. */
     KilnResult(KILN_CALL* change)(KilnOwner owner, KilnStr ir_json, KilnHandle* out, char* report, size_t cap, size_t* out_len);
     KilnResult(KILN_CALL* revert)(KilnOwner owner, KilnHandle change);
 

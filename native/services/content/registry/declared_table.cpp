@@ -114,7 +114,7 @@ KilnResult KILN_CALL t_change(KilnOwner owner, KilnStr ir, KilnHandle* out, char
 
 KilnResult KILN_CALL t_revert(KilnOwner owner, KilnHandle change) {
     if (!owner || !change) return KILN_ERR_INVALID_ARGUMENT;
-    return static_cast<KilnResult>(g_host->revert(change));
+    return static_cast<KilnResult>(g_host->revert(owner, change));  // review-gate-g13 R3: the owner's own change only
 }
 
 struct SubCtx {
