@@ -109,7 +109,8 @@ internal sealed unsafe class FakeGate : IGateBackend
         *p = 0x12345678;
         return p;
     }
-    public int FrameOpen(ulong owner, uint worldKind, GateNative.Frame* frame) { frame->Step = 42; frame->ReadsLeft = 10; return worldKind == 0 ? 0 : 7; }
+    // kiln.gate's frame_open off the world's thread: KILN_ERR_WRONG_THREAD (4)
+    public int FrameOpen(ulong owner, uint worldKind, GateNative.Frame* frame) { frame->Step = 42; frame->ReadsLeft = 10; return worldKind == 0 ? 0 : 4; }
     public int FrameComponent(GateNative.Frame* frame, uint entity, uint componentHash, out void* data, out uint size)
     {
         data = Component;
@@ -377,7 +378,9 @@ public sealed class GateTests : IDisposable
             Assert.True(frame.Component(EntityId.None, 0xabc).IsEmpty);
         }
         Assert.True(_fake.Closed);
-        Assert.Throws<KilnUnavailableException>(() => { using var f = Gate.Frame(WorldKind.Prediction); });
+        // review of G10: a lease asked off the world's thread says so (kiln.gate answers KILN_ERR_WRONG_THREAD, 4)
+        var off = Assert.Throws<KilnUnavailableException>(() => { using var f = Gate.Frame(WorldKind.Prediction); });
+        Assert.Contains("gate:wrong_thread", off.Message);
     }
 
     // review of G2 (G1a's review: "treat buffer too small from begin or a write into a transaction as the transaction bound"):
