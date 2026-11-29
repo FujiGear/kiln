@@ -327,7 +327,10 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_in_sim.store(false, std::memory_order_release);
     static bool had_world = false;
     if (!world()) {
-        if (had_world) program_world_reset();
+        if (had_world) {
+            program_world_reset();
+            protect_world_reset();
+        }
         had_world = false;
         return;
     }
@@ -347,6 +350,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (F.intercept && intercept_wanted()) intercept_pre();
     teleport_pre();
     discard_pre();
+    protect_pre();
     g_in_step.store(true, std::memory_order_relaxed);
     if (!g_late_pre) g_in_sim.store(true, std::memory_order_release);  // until the late Pre exists
 }
@@ -361,6 +365,7 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
     entities_post();
     teleport_post();
     zones_retire();
+    protect_post();
 }
 
 bool sym(const char* name, uintptr_t* out) {
@@ -441,6 +446,7 @@ void resolve() {
                     cst("gameplay/scpi.item", &L.scpi_item) && cst("gameplay/pi.transfer.version", &L.pi_tr_version) &&
                     cst("gameplay/pi.transfer.type", &L.pi_tr_type) && cst("gameplay/pi.transfer.slot", &L.pi_tr_slot) &&
                     cst("gameplay/scpi.transfer", &L.scpi_tr);
+    protect_resolve();
     cst("gameplay/teleport.applied", &L.tp_applied);
     cst("gameplay/teleport.find_ground", &L.tp_find_ground);
     cst("gameplay/teleport.target_entity", &L.tp_target_entity);
@@ -474,6 +480,7 @@ void KILN_CALL on_ready(void*) {
         g_api->service(KilnStr{KILN_SPAWN_SERVICE, sizeof(KILN_SPAWN_SERVICE) - 1}, 1));
     hooks_set_spawn_service(spawn);
     entities_set_spawn_service(spawn);
+    protect_set_services(players, spawn);
     if (!spawn) KG_W("kiln.spawn is unavailable: canceling a natural spawn cannot destroy it");
     const auto* w = g_api->service(KilnStr{KILN_WORLD_SERVICE, sizeof(KILN_WORLD_SERVICE) - 1}, 1);
     program_register(w);
@@ -522,5 +529,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
          H.craft_request, H.accept_offer, H.loot, H.pickup, H.accepted, H.declined);
     if (!F.intercept && !F.craft && !F.build && !F.terraform && !F.spawn && !F.components && !entity_hooks)
         return KILN_ERR_UNAVAILABLE;
-    return api->register_service(owner, KilnStr{KILN_GAMEPLAY_SERVICE, sizeof(KILN_GAMEPLAY_SERVICE) - 1}, &kTable);
+    const KilnResult rc = api->register_service(owner, KilnStr{KILN_GAMEPLAY_SERVICE, sizeof(KILN_GAMEPLAY_SERVICE) - 1}, &kTable);
+    if (rc == KILN_OK && protect_register(owner) != KILN_OK) KG_W("kiln.gameplay.protect could not be published");
+    return rc;
 }
