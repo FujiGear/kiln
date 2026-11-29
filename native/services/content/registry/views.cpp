@@ -285,6 +285,20 @@ std::string row_path(const View& root, const std::string& path) {
     return "components[" + first + "]" + (end == std::string::npos ? "" : path.substr(end));
 }
 
+// review of J1d: a registry's entries are a view's entries (an edit through the view is that entry's edit) when the registry's ids
+// are the view's: a resource registry of the view's type that names entries as the view does (its name member, the resource's own
+// GUID, the view's unnamed form) over every resource of the type, or one keyed by the templates (impacts, creatures and storage
+// take the id of Kiln's table of every template, which follows the same rule). Another registry over the type has ids of its own
+// (items: clash suffixes from objectId, its own unnamed form and pins; abilities: named by their first sub-sequence; drops: by the
+// templates that use them), so one id can name different entries in the two: its rows are no entries of the view.
+bool same_ids(const View& v, const map::EntrySource& s) {
+    if (v.stable || s.kind != map::EntryKind::Resource || s.resource_type != v.type) return false;
+    if (s.name != v.name_member || !s.guid.empty() || !s.name_from.empty() || !s.key_member.empty()) return false;
+    if (s.unnamed != lower_text(v.name) + "_%.8s") return false;
+    if (s.key == "templates") return v.type == "keen::ecs::TemplateResource";
+    return s.key.empty() && s.with_component.empty();
+}
+
 // A member several rows name: the row that maps it one to one first, then a row whose own member it is (its first path), and
 // only then a row that reads it as one input of a formula (itemLevelRange.minLevel is items.levels.min; the armor and power
 // formulas only read it). Ties: registry, then field, in name order. A row that maps one element of a field (an index, a kind's
@@ -306,8 +320,9 @@ void cover(std::vector<ViewField>* fields, const View& root, const map::RegMap* 
             base = m.entries.kind == map::EntryKind::Array ? m.entries.array + "[]." : "", here = true;
         }
         if (!here) continue;
-        // the registry's entries are the view's: an edit of an entry's field through the view is that entry's edit (dev.32 J1d)
-        const bool entry = m.entries.kind == map::EntryKind::Resource;
+        // the registry's entries are the view's: an edit of an entry's field through the view is that entry's edit (dev.32 J1d), when
+        // its ids are the view's (review of J1d)
+        const bool entry = same_ids(root, m.entries);
         for (const auto& [field, row] : m.rows) {
             if (field.find("[]") != std::string::npos) continue;  // element rows: their paths are from the list's element
             if (!row.config.empty()) continue;
@@ -893,7 +908,8 @@ Catalog catalog(const Schema& schema, const std::vector<TypeDesc>& types, const 
             if (!rm) continue;
             const auto reg = rm->registries.find(v.name);
             if (reg != rm->registries.end() && reg->second.entries.kind == map::EntryKind::Resource)
-                if (const auto it = c.by_type.find(reg->second.entries.resource_type); it != c.by_type.end()) v.entry_view = it->second;
+                if (const auto it = c.by_type.find(reg->second.entries.resource_type); it != c.by_type.end())
+                    if (const View* a = c.find(it->second); a && same_ids(*a, reg->second.entries)) v.entry_view = it->second;  // review of J1d
             continue;
         }
         for (ViewField& f : v.fields)

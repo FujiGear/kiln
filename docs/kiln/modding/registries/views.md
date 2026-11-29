@@ -127,7 +127,11 @@ the registry's own entries (`Entry`), and takes edits; every other path is read-
 registry field to edit instead, if any). Today that is the template paths the impacts and creatures registries map: a
 component's lifetime, gravity factor, sphere radius, level and level cap, scale, speeds, resistances, loot slots, sight and
 the like; an enum (`creatures.faction`), a formula or a configuration (`impacts.pushBack`, inside the configuration list the view
-does not read) is edited through its registry field. A template that is no entry of that registry (a template without an Impact
+does not read) is edited through its registry field. A registry field covers a view's path through the view only when the
+registry's ids are the view's (`Entry`): the template registries (keyed by the templates) and `perks` (the perk view names perks
+as perks does). `items` (over `itemInfo`) and `abilities` (over `actorSequence`) name their entries by rules of their own, so
+an id in the view can be another entry there: their fields show as `CoveredBy`, are read-only through the view, and are edited
+as registry fields. A template that is no entry of that registry (a template without an Impact
 component, for impacts) is refused per entry at the change, with the reason in registry.json.
 
 **Not inside GameStart.** Views open after the registry stage, so an edit through a view works at WorldLoad, HotReload, ModLoad

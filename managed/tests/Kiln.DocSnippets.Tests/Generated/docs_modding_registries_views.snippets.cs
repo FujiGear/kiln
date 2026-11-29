@@ -75,7 +75,7 @@ namespace DocSnippets.docs_modding_registries_views_4
     {
         public async Task Run()
         {
-#line 156 "docs/kiln/modding/registries/views.md"
+#line 160 "docs/kiln/modding/registries/views.md"
 // template: a GUID a live API gave you (Kiln.Spawn's Template of a spawned entity, a boss kill's template)
 if (!RegistryViews.Available) return;                                                     // the views open after the stage
 if (RegistryViews.Find("template") is { } templates && templates.Select("guid:" + template) is [var id, ..])

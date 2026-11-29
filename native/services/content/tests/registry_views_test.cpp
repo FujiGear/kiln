@@ -745,6 +745,42 @@ int main() {
         CHECK(got.size() == 2 && got[1] != "game:gone_name");  // a removed id is never given again
     }
 
+    // ---- review of J1d: a registry's entries are a view's entries only where the registry's ids are the view's: a resource registry
+    // of the view's type that names entries as the view does, or one keyed by the templates (impacts, creatures, storage). items
+    // (clash suffixes from objectId, its own unnamed form and pins) and abilities (named by their first sub-sequence) have ids of
+    // their own over the same resources, so one id can name another entry there: their rows are no entries of the view (no entry
+    // view, nothing writable through it), and an edit through the view never becomes their edit
+    {
+        map::RegMap rm = template_regmap();
+        rm.registries["items"] = items_regmap().registries.at("items");
+        std::vector<std::string> errs;
+        map::load_common(map::json::parse(R"({"regmap": 1, "registry": "perks",
+            "entries": {"kind": "resource", "resourceType": "keen::Perk", "name": "debugName", "unnamed": "perk_%.8s"},
+            "rows": {"armor.enabled": {"paths": ["perkArmorSetup.isSet"], "conv": "bool", "read": "now", "backend": "live"}}})"),
+                         &rm.registries["perks"], &errs);
+        map::load_common(map::json::parse(R"({"regmap": 1, "registry": "abilities",
+            "entries": {"kind": "resource", "resourceType": "keen::actor::ActorSequenceResource", "name": "subSequences[0].name", "unnamed": "ability_%.8s"},
+            "rows": {"length": {"paths": ["subSequences[0].length"], "conv": "time", "read": "now", "backend": "live"}}})"),
+                         &rm.registries["abilities"], &errs);
+        for (const auto& e : errs) std::printf("regmap fixture: %s\n", e.c_str());
+        const TypeDesc item = root("keen::ItemInfo", {{"debugName", leaf(TypeKind::Text)}, {"objectId", leaf(TypeKind::Guid)}, {"maxStackSize", leaf(TypeKind::Int)}}, 0x2222);
+        const TypeDesc perk = root("keen::Perk", {{"debugName", leaf(TypeKind::Text)}, {"perkArmorSetup", st("keen::PerkArmorSetup", {{"isSet", leaf(TypeKind::Bool)}})}}, 0x3333);
+        const TypeDesc seq = root("keen::actor::ActorSequenceResource",
+                                  {{"debugName", leaf(TypeKind::Text)}, {"subSequences", list(st("keen::actor::SubSequence", {{"name", leaf(TypeKind::Text)}, {"length", leaf(TypeKind::Time)}}))}},
+                                  0x4444);
+        const views::Catalog c = views::catalog(generated_schema(), {tmpl_type(), item, perk, seq}, none, &rm);
+        CHECK(c.find("impacts") && c.find("impacts")->entry_view == "template" && c.find("perks") && c.find("perks")->entry_view == "perk");
+        CHECK(c.find("items") && c.find("items")->entry_view.empty());
+        CHECK(c.find("abilities") && c.find("abilities")->entry_view.empty());
+        const views::ViewField& stack = at(c.find("itemInfo"), "maxStackSize");
+        CHECK(stack.covered_by == "items.maxStack" && stack.exact);  // still the stable way to the same data
+        CHECK(!stack.entry && stack.read_only);                         // but no edit through the view
+        const views::ViewField& length = at(c.find("actorSequence"), "subSequences[].length");
+        CHECK(length.covers.size() == 1 && length.covers[0].by == "abilities.length" && !length.covers[0].entry && !length.covers[0].writable);
+        const views::ViewField& armor = at(c.find("perk"), "perkArmorSetup.isSet");
+        CHECK(armor.covered_by == "perks.armor.enabled" && armor.entry && !armor.read_only);  // the perk view names perks as perks does
+    }
+
     std::printf("registry-views-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

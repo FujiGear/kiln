@@ -224,7 +224,7 @@ public static class RegistryViews
     /// of those registries' entries is this. Since 0.2.0-dev.32.</summary>
     /// <param name="registry">The registry's name (<c>"impacts"</c>).</param>
     /// <param name="id">The entry's Kiln id: a template's id is the same in the registry and in the view (both name templates by
-    /// one rule); in a registry whose ids follow a rule of its own, an id may name no view entry (the read says so).</param>
+    /// one rule). A registry whose ids follow a rule of its own (items, abilities) has no view whose entries are its own.</param>
     /// <returns>The entry of the view.</returns>
     /// <exception cref="KilnUnavailableException">Kiln serves no views here yet, or no view has the registry's entries on this build.</exception>
     [AnyThread, RequiresCapability(Service)]
