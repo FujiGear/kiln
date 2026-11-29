@@ -36,7 +36,7 @@
  * out is copied into buf, NUL-terminated, cut at cap, *out_len (may be NULL) = the whole length without the NUL; buf may be
  * NULL only when cap is 0. KILN_OK: buf holds the JSON below; KILN_ERR_BUFFER_TOO_SMALL: call again with cap >= *out_len + 1 (since
  * 0.2.0-dev.32 the same call made next on the same thread, within 2 s, copies the answer the first one made instead of making it
- * again).
+ * again when it fits, no registry edit was published and no world started or stopped since; else it reads again).
  * A refusal returns its code AND copies the reason (plain text, Kiln words) into buf the same way:
  *  - KILN_ERR_UNAVAILABLE: not now or not here (before the registry stage ran, when the game's resources are resident; a field
  *    a kind of member the view cannot read; a field this entry has no value of; a stable field not mapped on this build);

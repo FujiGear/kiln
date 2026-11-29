@@ -993,6 +993,41 @@ int main(int argc, char** argv) {
 #endif
     }
 
+    // ---- Codex R2-04: a kept answer serves only a retry it fits (one still too short makes the answer again: every short retry
+    // kept the first answer again with a new time, so its 2 s never ended), of the same game data (an edit, a world started or
+    // stopped since it was made: made again), while the views are ready
+    {
+        Game h;
+        quests(h);
+        uint64_t content = 1, world = 1;
+        auto e = env(h);
+        e.revision = [&](uint64_t* c, uint64_t* w) { *c = content, *w = world; };
+        views::Service t(std::move(e));
+        const KilnRegistryViewApi* api = views::view_table(&t);
+        const auto S = [](const char* s) { return KilnStr{s, std::strlen(s)}; };
+        char small[4], shorter[6], big[64];
+        size_t len = 0;
+        const auto kind = [&](char* b, size_t cap) { return api->read(S("quest"), S("game:quest_main"), S("kind"), b, cap, &len); };
+        const auto set = [&](const char* k) { h.res[kQuest][0].second["kind"] = k; };
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL && len == 6);  // "main", kept
+        set("Side_Quest");  // a change nothing stamps
+        CHECK(kind(shorter, sizeof shorter) == KILN_ERR_BUFFER_TOO_SMALL && len == 11);  // still too short: made again
+        CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"sideQuest\"");
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        set("Main"), ++content;  // an edit between the short read and the retry
+        CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"main\"");
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        set("Side_Quest"), ++world;  // a world started or stopped
+        CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"sideQuest\"");
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        h.ready = false;  // the views closed meanwhile: refused, not the kept answer
+        CHECK(kind(big, sizeof big) == KILN_ERR_UNAVAILABLE);
+        h.ready = true;
+        CHECK(kind(small, sizeof small) == KILN_ERR_BUFFER_TOO_SMALL);
+        const int calls = h.member_calls;
+        CHECK(kind(big, sizeof big) == KILN_OK && std::string(big) == "\"sideQuest\"" && h.member_calls == calls);  // nothing moved: copied
+    }
+
 #ifndef NO_READ_MANY
     // ---- fix-views-perf: many fields of many entries in one call (read_many_json): each value and each refusal as read gives it,
     // the entries asked by id, by guid: or by a selector, a missing one named, a field no entry reads named once, the stable views too
