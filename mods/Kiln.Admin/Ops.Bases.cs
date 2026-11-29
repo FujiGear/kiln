@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: MIT
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace Kiln.Admin;
+
+/// <summary>What a protected base refuses strangers (spec 1.5). Off until an admin turns it on for that base (owner
+/// 2026-11-29, spec section 7 answer 9).</summary>
+internal sealed record BaseProtect(bool On, bool Build, string[] Kinds, bool Transfer, bool Altar, bool AllowAdmins)
+{
+    /// <summary>The kinds made private when protection is first turned on: doors, stations, altars, chests, beds.</summary>
+    public static readonly string[] DefaultKinds = ["door", "station", "altar", "container", "bed"];
+    public static readonly BaseProtect Off = new(false, true, DefaultKinds, true, true, true);
+
+    public JsonObject ToJson() => new()
+    {
+        ["on"] = On, ["build"] = Build, ["kinds"] = new JsonArray([.. Kinds.Select(k => (JsonNode)k)]), ["transfer"] = Transfer,
+        ["altar"] = Altar, ["allowAdmins"] = AllowAdmins,
+    };
+
+    public BaseProtect With(JsonObject? o)
+    {
+        if (o is null) return this;
+        var kinds = o["kinds"] switch
+        {
+            null => Kinds,
+            JsonArray a => a.Select(n => n is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim().ToLowerInvariant() : "").Distinct().ToArray(),
+            _ => throw new AdminError("protect.kinds must be a list"),
+        };
+        foreach (var k in kinds) Ops.ZoneKind(k);
+        return new BaseProtect(CreatureDataFile.Bool(o, "on", On), CreatureDataFile.Bool(o, "build", Build), kinds,
+            CreatureDataFile.Bool(o, "transfer", Transfer), CreatureDataFile.Bool(o, "altar", Altar), CreatureDataFile.Bool(o, "allowAdmins", AllowAdmins));
+    }
+
+    /// <summary>The zone's denies: building (build, break, terraform) when <see cref="Build"/>; interact and loot of the
+    /// private kinds; moves into and out of private containers when <see cref="Transfer"/>; Flame Altar actions when
+    /// <see cref="Altar"/>; crafts when stations or containers are private (a craft takes from the base's storage without
+    /// any move, spec 3.5 "Base stock").</summary>
+    public (GameplayActions Deny, InteractionKinds Kinds) Zone()
+    {
+        var kinds = InteractionKinds.None;
+        foreach (var k in Kinds) kinds |= Ops.ZoneKind(k);
+        var deny = GameplayActions.None;
+        if (Build) deny |= GameplayActions.Build | GameplayActions.Break | GameplayActions.Terraform;
+        if (kinds != InteractionKinds.None) deny |= GameplayActions.Interact | GameplayActions.Loot;
+        if (Transfer && kinds.HasFlag(InteractionKinds.Container)) deny |= GameplayActions.Transfer;
+        if (Altar) deny |= GameplayActions.Altar;
+        if ((kinds & (InteractionKinds.Station | InteractionKinds.Container)) != 0) deny |= GameplayActions.Craft;
+        return (deny, kinds);
+    }
+}
+
+/// <summary>Kiln.Admin's record of one base, kept by one of its Flame Altars' own ids (BaseAltar.Id: the GUID the game
+/// saves with the altar, which never changes; a base's id changes when an overlapping altar comes or goes).</summary>
+internal sealed record BaseRecord(string Altar, string? Team, ulong[] Players, BaseProtect Protect)
+{
+    public bool Empty => Team is null && Players.Length == 0 && !Protect.On;
+}
+
+/// <summary>The bases' owners and protection (<c>kiln/data/kiln-admin/bases.json</c>), and who placed each altar (the
+/// founder, seen from the placement: the game keeps no owner, docs/re/admin-protect.md 4).</summary>
+internal sealed class BaseStore(string file)
+{
+    public const int Max = 256;
+    public const int FoundersMax = 1024;
+    private readonly Dictionary<string, BaseRecord> _records = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (ulong SteamId, long At)> _founders = new(StringComparer.OrdinalIgnoreCase);
+
+    public IEnumerable<BaseRecord> All => _records.Values;
+    public BaseRecord? Get(string altar) => _records.GetValueOrDefault(altar);
+    public ulong? FounderOf(string altar) => _founders.TryGetValue(altar, out var f) ? f.SteamId : null;
+    public bool HasFounder(string altar) => _founders.ContainsKey(altar);
+
+    /// <summary>The record of a base: the first of its altars that has one.</summary>
+    public BaseRecord? Of(BaseInfo b) => b.Altars.Select(a => Get(a.Id.ToString())).FirstOrDefault(r => r is not null);
+
+    public void Load(Logger log)
+    {
+        foreach (var o in CreatureDataFile.Read(file, "bases", log))
+        {
+            try
+            {
+                if (o["founder"] is { } fo && CreatureDataFile.OptString(o, "altar") is { } fa && Guid.TryParse(fa, out var fg))
+                    _founders[fg.ToString()] = (Ops.ParseSteamId(fo), o["foundedAt"] is JsonValue at && at.TryGetValue<long>(out var t) ? t : 0);
+                if (o["record"] is not JsonObject r) continue;
+                var rec = Parse(r);
+                if (_records.Count >= Max) break;
+                _records[rec.Altar] = rec;
+            }
+            catch (AdminError e)
+            {
+                log.Warn($"{file}: a base skipped ({e.Message})");
+            }
+        }
+    }
+
+    public void SetFounder(string altar, ulong steamId, long unixMs)
+    {
+        _founders[altar] = (steamId, unixMs);
+        if (_founders.Count > FoundersMax)
+            foreach (var old in _founders.OrderBy(f => f.Value.At).Take(_founders.Count - FoundersMax).Select(f => f.Key).ToList())
+                if (!_records.ContainsKey(old)) _founders.Remove(old);
+        Save();
+    }
+
+    /// <summary><c>bases_set</c>: <c>{altar, team?, players?[], founder?, protect?}</c> over the base's record (a
+    /// missing key keeps what it had; <c>team: null</c> clears it). The altar must be in a base now.</summary>
+    public BaseRecord Set(JsonObject req, string altar, Func<string, bool> teamExists)
+    {
+        var old = Get(altar) ?? new BaseRecord(altar, null, [], BaseProtect.Off);
+        var players = req["players"] switch
+        {
+            null => old.Players,
+            JsonArray a => [.. a.Select(Ops.ParseSteamId).Distinct()],
+            _ => throw new AdminError("players must be a list of SteamID64s"),
+        };
+        if (players.Length > TeamStore.MembersMax) throw new AdminError($"at most {TeamStore.MembersMax} players");
+        // a team or players: the one the request names replaces the other
+        var team = req.ContainsKey("team") ? CreatureDataFile.OptString(req, "team") : req["players"] is JsonArray { Count: > 0 } ? null : old.Team;
+        if (team is not null && !teamExists(team)) throw new AdminError($"no team '{team}'");
+        if (team is not null && req["players"] is JsonArray { Count: > 0 }) throw new AdminError("a base belongs to a team or to players, not both");
+        if (team is not null) players = [];
+        var protect = old.Protect.With(req["protect"] as JsonObject);
+        if (req["protect"] is not null and not JsonObject) throw new AdminError("protect must be an object");
+        if (req["founder"] is { } f)
+        {
+            if (f is JsonValue fv && fv.TryGetValue<string>(out var fs) && fs.Length == 0) _founders.Remove(altar);
+            else _founders[altar] = (Ops.ParseSteamId(f), 0);
+        }
+        var rec = new BaseRecord(altar, team, players, protect);
+        if (rec.Empty) _records.Remove(altar);
+        else
+        {
+            if (!_records.ContainsKey(altar) && _records.Count >= Max) throw new AdminError($"at most {Max} bases with owners");
+            _records[altar] = rec;
+        }
+        Save();
+        return rec;
+    }
+
+    /// <summary>A team went: its bases have no owner now (their protection stays, for admins only).</summary>
+    public void TeamGone(string team)
+    {
+        var changed = false;
+        foreach (var r in _records.Values.Where(r => string.Equals(r.Team, team, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            _records[r.Altar] = r with { Team = null };
+            changed = true;
+        }
+        if (changed) Save();
+    }
+
+    private void Save() => CreatureDataFile.Write(file, "bases", [.. _records.Keys.Union(_founders.Keys, StringComparer.OrdinalIgnoreCase).Select(a =>
+    {
+        var o = new JsonObject { ["altar"] = a };
+        if (_founders.TryGetValue(a, out var f))
+        {
+            o["founder"] = f.SteamId.ToString(CultureInfo.InvariantCulture);
+            o["foundedAt"] = f.At;
+        }
+        if (_records.TryGetValue(a, out var r)) o["record"] = RecordJson(r);
+        return (JsonNode)o;
+    })]);
+
+    public static JsonObject RecordJson(BaseRecord r) => new()
+    {
+        ["altar"] = r.Altar, ["team"] = r.Team,
+        ["players"] = new JsonArray([.. r.Players.Select(p => (JsonNode)p.ToString(CultureInfo.InvariantCulture))]),
+        ["protect"] = r.Protect.ToJson(),
+    };
+
+    private static BaseRecord Parse(JsonObject o)
+    {
+        var altar = CreatureDataFile.OptString(o, "altar") is { } a && Guid.TryParse(a, out var g) ? g.ToString() : throw new AdminError("altar: a GUID");
+        var players = o["players"] is JsonArray pa ? pa.Select(Ops.ParseSteamId).ToArray() : [];
+        return new BaseRecord(altar, CreatureDataFile.OptString(o, "team"), players, BaseProtect.Off.With(o["protect"] as JsonObject));
+    }
+}
+
+/// <summary>The game's bases as the protection needs them (Kiln.Bases and Kiln.Spawn in the game; tests use a fake).</summary>
+internal interface IBaseWorld
+{
+    /// <summary>Every base now; null when Kiln.Bases cannot read here (no server world yet).</summary>
+    IReadOnlyList<BaseInfo>? All();
+    WorldPosition? PositionOf(EntityId entity);
+    string? NameOf(BaseInfo b);
+}
+
+/// <summary>Keeps a protection zone on each protected base's box (spec 1.5): made, moved when the base changes
+/// (<c>BasesChangedEvent</c>, and a check every few seconds since the first rebuild after a start posts nothing),
+/// updated when the team's members change, removed when protection is turned off or the base is gone. Records the founder
+/// of each altar placed while it runs.</summary>
+internal sealed class BaseProtector(IBaseWorld world, BaseStore store, TeamStore teams, Func<long> unixMs, Logger log)
+{
+    public const int EverySteps = 125;  // ~5 s
+    /// <summary>A placement this close to a new altar, this recently, is its founder's.</summary>
+    public const double FounderMetres = 4;
+    public const long FounderMs = 60_000;
+
+    private readonly Dictionary<string, (IAdminZone Zone, ProtectionZone Spec)> _zones = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(ulong SteamId, WorldPosition At, long Ms)> _placed = [];
+    private HashSet<string>? _knownAltars;
+    private IReadOnlyList<BaseInfo> _bases = [];
+
+    public IReadOnlyList<BaseInfo> Bases => _bases;
+    public bool Read { get; private set; }
+    public int ZoneCount => _zones.Count;
+    public IAdminZone? ZoneOf(string altar) => _zones.TryGetValue(altar, out var z) ? z.Zone : null;
+    public ProtectionZone? SpecOf(string altar) => _zones.TryGetValue(altar, out var z) ? z.Spec : null;
+
+    /// <summary>The base that holds this altar id now, or null.</summary>
+    public BaseInfo? BaseOfAltar(string altar) =>
+        Guid.TryParse(altar, out var g) ? _bases.FirstOrDefault(b => b.Altars.Any(a => a.Id.Value == g)) : null;
+
+    /// <summary>A player placed a prop (a BuildEvent): kept a minute, to name the founder of an altar it turns out to be.</summary>
+    public void Placed(ulong steamId, WorldPosition at)
+    {
+        if (steamId == 0) return;
+        var now = unixMs();
+        _placed.RemoveAll(p => now - p.Ms > FounderMs);
+        if (_placed.Count >= 64) _placed.RemoveAt(0);
+        _placed.Add((steamId, at, now));
+    }
+
+    /// <summary>Reads the bases and brings every zone in line. Returns false when the bases could not be read.</summary>
+    public bool Sync()
+    {
+        IReadOnlyList<BaseInfo>? bases;
+        try
+        {
+            bases = world.All();
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            bases = null;
+        }
+        if (bases is null)
+        {
+            Read = false;
+            return false;
+        }
+        Read = true;
+        _bases = bases;
+        Founders();
+        var want = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in store.All.Where(r => r.Protect.On))
+        {
+            if (BaseOfAltar(r.Altar) is not { } b) continue;
+            if (ZoneFor(r, b) is not { } spec) continue;
+            want.Add(r.Altar);
+            if (_zones.TryGetValue(r.Altar, out var have))
+            {
+                if (have.Spec == spec || Same(have.Spec, spec)) continue;
+                have.Zone.Update(spec);
+                _zones[r.Altar] = (have.Zone, spec);
+                log.Info($"kiln-admin: protected base {Label(b)}: zone updated ({Box(spec)}, {spec.AllowedSteamIds.Count} allowed)");
+            }
+            else
+            {
+                try
+                {
+                    _zones[r.Altar] = (Ops.ZoneFactory(spec), spec);
+                    log.Info($"kiln-admin: protected base {Label(b)}: zone on ({Box(spec)}, refuses {spec.Deny}, private {spec.Kinds}, {spec.AllowedSteamIds.Count} allowed)");
+                }
+                catch (Exception e) when (e is KilnUnavailableException or ArgumentException)
+                {
+                    log.Warn($"kiln-admin: protected base {Label(b)}: the zone was refused ({e.Message})");
+                }
+            }
+        }
+        foreach (var gone in _zones.Keys.Where(k => !want.Contains(k)).ToList())
+        {
+            _zones[gone].Zone.Dispose();
+            _zones.Remove(gone);
+            log.Info($"kiln-admin: protected base of altar {gone}: zone removed ({(store.Get(gone) is { Protect.On: true } ? "the base is gone" : "protection off")})");
+        }
+        return true;
+    }
+
+    /// <summary>The zone a protected base needs, or null when it refuses nothing.</summary>
+    public ProtectionZone? ZoneFor(BaseRecord r, BaseInfo b)
+    {
+        var (deny, kinds) = r.Protect.Zone();
+        if (deny == GameplayActions.None) return null;
+        var allowed = (r.Team is { } t ? teams.MembersOf(t) : []).Concat(r.Players).Distinct().Order().ToArray();
+        return new ProtectionZone
+        {
+            Name = "base " + (world.NameOf(b) ?? r.Altar), Shape = ZoneShape.Box, Min = b.Min, Max = b.Max, Deny = deny, Kinds = kinds,
+            AllowedSteamIds = allowed, AllowAdmins = r.Protect.AllowAdmins,
+        };
+    }
+
+    public void Dispose()
+    {
+        foreach (var (z, _) in _zones.Values) z.Dispose();
+        _zones.Clear();
+    }
+
+    private void Founders()
+    {
+        var altars = _bases.SelectMany(b => b.Altars).ToList();
+        if (_knownAltars is null)
+        {
+            // the altars there at the first read were placed before this run: their founder is not known (unless kept)
+            _knownAltars = new HashSet<string>(altars.Select(a => a.Id.ToString()), StringComparer.OrdinalIgnoreCase);
+            return;
+        }
+        var now = unixMs();
+        foreach (var a in altars)
+        {
+            var id = a.Id.ToString();
+            if (!_knownAltars.Add(id) || store.HasFounder(id)) continue;
+            if (world.PositionOf(a.Entity) is not { } at) continue;
+            var hit = _placed.Where(p => now - p.Ms <= FounderMs && p.At.DistanceTo(at) <= FounderMetres).OrderByDescending(p => p.Ms).FirstOrDefault();
+            if (hit.SteamId == 0) continue;
+            store.SetFounder(id, hit.SteamId, now);
+            log.Info($"kiln-admin: Flame Altar {id} placed by {teams.NameOf(hit.SteamId)} ({hit.SteamId}): recorded as its founder");
+        }
+    }
+
+    private string Label(BaseInfo b) => $"'{world.NameOf(b) ?? b.Id.ToString()}'";
+
+    private static string Box(ProtectionZone z) => $"({z.Min.X:F0}, {z.Min.Y:F0}, {z.Min.Z:F0}) to ({z.Max.X:F0}, {z.Max.Y:F0}, {z.Max.Z:F0})";
+
+    private static bool Same(ProtectionZone a, ProtectionZone b) =>
+        a.Name == b.Name && a.Shape == b.Shape && a.Min == b.Min && a.Max == b.Max && a.Deny == b.Deny && a.Kinds == b.Kinds &&
+        a.AllowAdmins == b.AllowAdmins && a.AllowedSteamIds.SequenceEqual(b.AllowedSteamIds);
+
+    public JsonArray ToJson()
+    {
+        var list = new JsonArray();
+        var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var b in _bases)
+        {
+            var r = store.Of(b);
+            var key = r?.Altar ?? (b.Altars.Count > 0 ? b.Altars[0].Id.ToString() : b.Id.ToString());
+            foreach (var a in b.Altars) shown.Add(a.Id.ToString());
+            var founder = b.Altars.Select(a => store.FounderOf(a.Id.ToString())).FirstOrDefault(f => f is not null);
+            list.Add(new JsonObject
+            {
+                ["id"] = b.Id.ToString(), ["present"] = true, ["key"] = key,
+                ["altars"] = new JsonArray([.. b.Altars.Select(a => (JsonNode)new JsonObject { ["entity"] = a.Entity.Value, ["id"] = a.Id.ToString() })]),
+                ["min"] = Ops.Pos(b.Min), ["max"] = Ops.Pos(b.Max), ["name"] = world.NameOf(b),
+                ["team"] = r?.Team, ["players"] = new JsonArray([.. (r?.Players ?? []).Select(p => (JsonNode)p.ToString(CultureInfo.InvariantCulture))]),
+                ["founder"] = founder?.ToString(CultureInfo.InvariantCulture),
+                ["protect"] = (r?.Protect ?? BaseProtect.Off).ToJson(),
+                ["zone"] = r is not null && _zones.TryGetValue(r.Altar, out var z) ? new JsonObject { ["id"] = z.Zone.Id, ["active"] = z.Zone.Active } : null,
+                ["storage"] = b.StorageCount, ["stations"] = b.StationCount,
+            });
+        }
+        // records whose base is not there now (the altar went, or the world is not read yet)
+        foreach (var r in store.All.Where(r => !shown.Contains(r.Altar)))
+            list.Add(new JsonObject
+            {
+                ["id"] = null, ["present"] = false, ["key"] = r.Altar,
+                ["altars"] = new JsonArray(new JsonObject { ["entity"] = null, ["id"] = r.Altar }),
+                ["team"] = r.Team, ["players"] = new JsonArray([.. r.Players.Select(p => (JsonNode)p.ToString(CultureInfo.InvariantCulture))]),
+                ["founder"] = store.FounderOf(r.Altar)?.ToString(CultureInfo.InvariantCulture), ["protect"] = r.Protect.ToJson(), ["zone"] = null,
+            });
+        return list;
+    }
+}
+
+internal static partial class Ops
+{
+    internal static BaseProtector? BaseGuard { get; private set; }
+
+    private sealed class GameBaseWorld : IBaseWorld
+    {
+        public IReadOnlyList<BaseInfo>? All() => Kiln.Bases.Available ? Kiln.Bases.All : null;
+        public WorldPosition? PositionOf(EntityId entity) => Spawn.Inspect(entity)?.Position;
+        public string? NameOf(BaseInfo b) => b.Name;
+    }
+
+    internal static BaseProtector RegisterBases(Bridge bridge, Logger log, TeamStore teams, IBaseWorld? world = null, Func<long>? unixMs = null)
+    {
+        world ??= new GameBaseWorld();
+        unixMs ??= () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var store = new BaseStore(Path.Combine(DataDirectory, "bases.json"));
+        store.Load(log);
+        var guard = new BaseProtector(world, store, teams, unixMs, log);
+        BaseGuard = guard;
+        BaseBoxOfAltar = altar => guard.BaseOfAltar(altar) is { } b ? (b.Min, b.Max) : null;
+        var knownTeams = teams.All.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        teams.Changed += () =>
+        {
+            foreach (var gone in knownTeams.Where(id => teams.Get(id) is null).ToList()) store.TeamGone(gone);
+            knownTeams = teams.All.Select(t => t.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            guard.Sync();
+        };
+        guard.Sync();
+        bridge.Register("bases_list", _ =>
+        {
+            guard.Sync();
+            return guard.ToJson();
+        });
+        // {altar, team?, players?[], founder?, protect?: {on?, build?, kinds?[], transfer?, altar?, allowAdmins?}}
+        bridge.Register("bases_set", req =>
+        {
+            if (!guard.Sync()) throw new AdminError("the bases cannot be read on this server now (Kiln.Bases: stations.read)");
+            var altar = Str(req, "altar") is { } a && Guid.TryParse(a, out var g) && g != Guid.Empty ? g.ToString() : throw new AdminError("altar: a Flame Altar's id (a GUID)");
+            if (guard.BaseOfAltar(altar) is null && store.Get(altar) is null) throw new AdminError($"no base has the Flame Altar {altar} now");
+            var r = store.Set(req, altar, id => teams.Get(id) is not null);
+            guard.Sync();
+            SyncBaseZones(log);
+            log.Info($"kiln-admin: base of altar {altar}: " + (r.Team is { } t ? $"team '{teams.Get(t)?.Name ?? t}'" : r.Players.Length > 0 ? $"{r.Players.Length} player(s)" : "no owner") +
+                $", protection {(r.Protect.On ? $"on (build {(r.Protect.Build ? "members only" : "open")}, private {string.Join(",", r.Protect.Kinds)}, transfer {r.Protect.Transfer}, altar {r.Protect.Altar}, admins {r.Protect.AllowAdmins})" : "off")}");
+            return guard.ToJson();
+        });
+        return guard;
+    }
+
+    /// <summary>The bases' regular check (and the base zones of zones_add with them).</summary>
+    internal static void BasesStep(ulong step, Logger log)
+    {
+        if (BaseGuard is not { } guard || step % BaseProtector.EverySteps != 0) return;
+        if (guard.Sync()) SyncBaseZones(log);
+    }
+}
