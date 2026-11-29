@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder itemState (gear values: durability, level, rarity, enhancements; gear_write is the binder's write and a front-end)
 // kiln.items v8 (since 0.2.0-dev.29.19, the equipment wave): gear writes (kiln_items.h "gear", docs/re/items.md
 // section 19).
 //

@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: MIT
+// Host test of the itemState and inventoryState binders (gate_items.cpp, lane G8) on the real Gate core and G10's action
+// store, over a fake game (the Backend): DESIGN 10.4's "binder fakes per registry" (write, read, hold, the game's change
+// journaled, release, revert, stale key), the slots view, the inventory actions with receipts and the old APIs' notes.
+// Run by native/services/items/tests/test-gate-items.sh (ASan/UBSan).
+#include "../../../core/tests/gate_test_support.h"
+#include "../../../core/src/services/gate_actions_store.h"
+#include "../gate_items.h"
+#include "services/kiln_registry.h"
+
+#include <deque>
+#include <functional>
+
+using namespace gt;
+using kiln::gate::ActionStore;
+using kiln::gate::Gate;
+namespace gi = kiln::gate_items;
+
+namespace {
+
+struct Item {
+    uint32_t stamp = 1;
+    KilnItemId id = 0x1111;
+    int32_t durability = 80, durability_max = 100;
+    uint32_t level = 10;
+    uint8_t available = 2, unlocked = 0;
+    int32_t fuel = 0, fuel_max = 0;
+    float power = 1, armor = 1;
+};
+struct Game {
+    std::map<KilnEntity, Item> items;
+    std::map<KilnEntity, std::vector<gi::SlotRow>> holders;
+    std::deque<std::function<void()>> queue;  // kiln.items' program: runs at the game's step, answers in Pre
+    uint64_t step = 1;
+    int gear_writes = 0;
+    uint32_t last_move_flags = 0;
+    static Game* of(void* u) { return static_cast<Game*>(u); }
+    gi::Backend backend() {
+        gi::Backend b;
+        b.user = this;
+        b.instance = [](void* u, KilnEntity e, uint32_t stamp, KilnItemsInstance* out) {
+            auto it = of(u)->items.find(e);
+            if (it == of(u)->items.end() || it->second.stamp != stamp) return false;
+            const Item& i = it->second;
+            out->entity = e, out->stamp = stamp, out->item = i.id;
+            out->flags = KILN_ITEMS_INSTANCE_FOUND | KILN_ITEMS_INSTANCE_DURABILITY | KILN_ITEMS_INSTANCE_LEVEL | KILN_ITEMS_INSTANCE_PERKS;
+            if (i.fuel_max) out->flags |= KILN_ITEMS_INSTANCE_FUEL;
+            out->durability = i.durability, out->durability_max = i.durability_max, out->level = i.level;
+            out->perks_available = i.available, out->perks_unlocked = i.unlocked, out->fuel = i.fuel, out->fuel_max = i.fuel_max;
+            return true;
+        };
+        b.gear = [](void* u, KilnEntity e, uint32_t stamp, KilnItemsGearState* out) {
+            auto it = of(u)->items.find(e);
+            if (it == of(u)->items.end() || it->second.stamp != stamp) return false;
+            out->flags = KILN_ITEMS_GEAR_HAS_PERKS | KILN_ITEMS_GEAR_HAS_LEVEL | KILN_ITEMS_GEAR_HAS_DURABILITY;
+            out->available = it->second.available, out->rarity = static_cast<uint8_t>(it->second.available - 1);
+            return true;
+        };
+        b.scale = [](void* u, KilnEntity e, uint32_t stamp, KilnItemsGearScale* out) {
+            auto it = of(u)->items.find(e);
+            if (it == of(u)->items.end() || it->second.stamp != stamp) return false;
+            out->power = it->second.power, out->armor = it->second.armor;
+            return true;
+        };
+        b.gear_write = [](void* u, const gi::GearChange& c, gi::DoneFn done, void* ctx) -> KilnResult {
+            Game* g = of(u);
+            ++g->gear_writes;
+            g->queue.push_back([g, c, done, ctx] {
+                gi::Done d;
+                auto it = g->items.find(c.entity);
+                if (it == g->items.end() || it->second.stamp != c.stamp) {
+                    d.message = "the item is gone";
+                    d.dropped = true;
+                    return done(ctx, d);
+                }
+                Item& i = it->second;
+                if (c.flags & gi::kDurabilitySet) i.durability = std::min(c.durability, i.durability_max), d.after = vi(i.durability);
+                if (c.flags & KILN_ITEMS_GEAR_DURABILITY_MAX) i.durability_max = c.durability_max, d.after = vi(i.durability_max);
+                if (c.flags & KILN_ITEMS_GEAR_LEVEL) i.level = c.level, d.after = vi(i.level);
+                if (c.flags & KILN_ITEMS_GEAR_AVAILABLE) i.available = c.available, d.after = vi(i.available - 1);
+                d.ok = true;
+                done(ctx, d);
+            });
+            return KILN_OK;
+        };
+        b.scale_set = [](void* u, const KilnItemsGearScale& s) -> KilnResult {
+            auto it = of(u)->items.find(s.entity);
+            if (it == of(u)->items.end() || it->second.stamp != s.stamp) return KILN_ERR_NOT_FOUND;
+            it->second.power = s.power, it->second.armor = s.armor;
+            return KILN_OK;
+        };
+        b.slots = [](void* u, KilnEntity h, std::vector<gi::SlotRow>* out) -> KilnResult {
+            auto it = of(u)->holders.find(h);
+            if (it == of(u)->holders.end()) return KILN_ERR_NOT_FOUND;
+            *out = it->second;
+            return KILN_OK;
+        };
+        b.give = [](void* u, const KilnItemsRequestEx& r, gi::DoneFn done, void* ctx) -> KilnResult {
+            Game* g = of(u);
+            if (!g->holders.count(r.base.entity)) return KILN_ERR_NOT_FOUND;
+            g->queue.push_back([g, r, done, ctx] {
+                g->holders[r.base.entity].push_back(gi::SlotRow{0x100000007ull, 3, r.base.item, r.base.count, 0, 0, false});
+                gi::Done d;
+                d.ok = true;
+                d.receipt = "{\"status\":\"done\",\"given\":" + std::to_string(r.base.count) + "}";
+                done(ctx, d);
+            });
+            return KILN_OK;
+        };
+        b.move = [](void* u, const KilnItemsMoveRequest& r, KilnItemId expect, gi::DoneFn done, void* ctx) -> KilnResult {
+            Game* g = of(u);
+            g->last_move_flags = r.flags;
+            g->queue.push_back([g, r, expect, done, ctx] {
+                gi::Done d;
+                auto& from = g->holders[r.from];
+                for (auto it = from.begin(); it != from.end(); ++it)
+                    if (it->slot == r.slot && (!expect || it->item == expect)) {
+                        g->holders[r.to].push_back(*it);
+                        from.erase(it);
+                        d.ok = true;
+                        d.receipt = "{\"status\":\"done\",\"moved\":1}";
+                        return done(ctx, d);
+                    }
+                d.message = "the slot does not hold the item";
+                done(ctx, d);
+            });
+            return KILN_OK;
+        };
+        b.item_of = [](void*, std::string_view id, KilnItemId* out) {
+            if (id == "game:wood") return *out = 0x2222, true;
+            if (id == "game:sword") return *out = 0x1111, true;
+            return false;
+        };
+        b.id_of = [](void*, KilnItemId item) -> std::string { return item == 0x2222 ? "game:wood" : item == 0x1111 ? "game:sword" : "game:item_x"; };
+        b.step = [](void* u) { return of(u)->step; };
+        return b;
+    }
+    void run() {
+        auto q = std::move(queue);
+        queue.clear();
+        for (auto& f : q) f();
+        ++step;
+    }
+};
+
+ActionStore* g_store = nullptr;
+const KilnGateActionsInternalApi kActions = {
+    {sizeof(KilnGateActionsInternalApi), KILN_GATE_ACTIONS_INTERNAL_VERSION},
+    sizeof(KilnGateActionDesc),
+    sizeof(KilnGateActionRecord),
+    [](KilnOwner s, const KilnGateKindDesc* k, uint32_t f, const KilnGateActionDesc* a, uint32_t n) -> KilnResult {
+        return g_store->register_actions(s, k, f, a, n);
+    },
+    [](const KilnGateActionRecord* r) -> KilnResult { return g_store->record(r); },
+};
+Gate* g_gate = nullptr;
+KilnGateInternalApi internal_table() {
+    KilnGateInternalApi t{};
+    t.header = {sizeof(KilnGateInternalApi), KILN_GATE_INTERNAL_VERSION};
+    t.kind_desc_size = sizeof(KilnGateKindDesc);
+    t.bind_write_size = sizeof(KilnGateBindWrite);
+    t.register_kind = [](KilnOwner s, const KilnGateKindDesc* d, uint32_t* k, uint32_t* f) { return g_gate->register_kind(s, d, k, f); };
+    t.unregister_kind = [](KilnOwner s, uint32_t k) { return g_gate->unregister_kind(s, k); };
+    t.note = [](KilnOwner o, uint32_t f, const KilnGateKey* k, const KilnContentValue* b, const KilnContentValue* a, uint32_t kind, KilnStr s) {
+        return g_gate->note(o, f, k, b, a, kind, s);
+    };
+    t.complete = [](uint64_t tk, const KilnGateResult* r) { return g_gate->complete(tk, r); };
+    return t;
+}
+
+struct Fixture {
+    Core core;
+    std::unique_ptr<Gate> g;
+    std::unique_ptr<ActionStore> store;
+    KilnGateInternalApi table{};
+    Game game;
+    KilnOwner svc = 0;
+    uint64_t step = 0;
+    Fixture() {
+        core.world_thread[0] = core.world_thread[1] = core.world_thread[2] = std::this_thread::get_id();
+        g = std::make_unique<Gate>(core.env(), kiln::gate::Config());
+        core.gate = g.get();
+        g_gate = g.get();
+        kiln::gate::ActionsEnv env;
+        env.user = this;
+        env.owner_label = [](void* u, KilnOwner o) {
+            KilnGateOwnerInfo info{};
+            info.size = sizeof info;
+            const KilnResult rc = static_cast<Fixture*>(u)->g->owner_info(o, &info);
+            return rc == KILN_OK || rc == KILN_ERR_REVOKED ? std::string(info.label) : std::string();
+        };
+        env.field_by_name = [](void* u, std::string_view r, std::string_view f) { return static_cast<Fixture*>(u)->g->field_by_name(r, f); };
+        env.now_us = [](void*) -> uint64_t { return 1000; };
+        env.log = [](void*, int, const char*) {};
+        store = std::make_unique<ActionStore>(env);
+        g_store = store.get();
+        table = internal_table();
+        svc = core.make("service:kiln-items");
+        game.items[9120] = Item{7};
+        game.holders[1] = {gi::SlotRow{0x100000001ull, 1, 0x1111, 1, 9120, 7, true}, gi::SlotRow{0x100000002ull, 2, 0x2222, 50, 0, 0, false}};
+        game.holders[300] = {};
+        std::string why;
+        check(gi::start(&table, &kActions, svc, game.backend(), &why), "the binder registers itemState and inventoryState (" + why + ")");
+        for (const char* n : {"durability", "durabilityMax", "level", "rarity", "powerScale"})
+            g->set_mapping(gi::field("itemState", n), KILN_REGISTRY_MAPPED, ks(""));
+        for (const char* n : {"give", "move", "take"}) g->set_mapping(gi::field("inventoryState", n), KILN_REGISTRY_MAPPED, ks(""));
+    }
+    ~Fixture() { gi::stop(); }
+    void turn() { g->turn(KILN_WORLD_SERVER, ++step); }
+    void tick() {
+        turn();
+        game.run();
+    }
+    KilnOwner mod(const std::string& id) { return core.make("mod:" + id); }
+    uint64_t put(KilnOwner o, const std::string& ref, KilnContentValue v) {
+        KilnGateWrite w = wr(0, KilnGateKey{}, v);
+        w.ref = ks(ref);
+        uint64_t t = 0;
+        return g->write(o, &w, &t) == KILN_OK ? t : 0;
+    }
+    uint64_t act(KilnOwner o, const std::string& ref, const std::string& args) {
+        KilnGateWrite w = wr(0, KilnGateKey{}, KilnContentValue{}, KILN_GATE_OP_SET, KILN_GATE_ACTION);
+        w.ref = ks(ref);
+        w.json = ks(args);
+        uint64_t t = 0;
+        return g->write(o, &w, &t) == KILN_OK ? t : 0;
+    }
+    std::string records() {
+        size_t len = 0;
+        store->records_json(nullptr, 0, &len);
+        std::string s(len + 1, '\0');
+        store->records_json(s.data(), s.size(), &len);
+        s.resize(len);
+        return s;
+    }
+};
+
+void test_keys() {
+    KilnEntity e = 0;
+    uint32_t s = 0;
+    check(gi::parse_item("ie:9120.7", &e, &s) && e == 9120 && s == 7, "ie:<entity>.<stamp>");
+    check(!gi::parse_item("ie:9120", &e, &s) && !gi::parse_item("ie:0.1", &e, &s) && !gi::parse_item("e:1.1", &e, &s), "malformed item keys");
+    check(gi::parse_holder("h:4711", &e) && e == 4711 && !gi::parse_holder("h:", &e), "h:<entity>");
+    check(gi::parse_holder("e:4711", &e) && e == 4711 && gi::parse_holder("e:12.5", &e) && e == 12, "e:<entity> names the holder too (GateKey.Of(EntityId))");
+    const unsigned long long serial = (2ull << 60) | 7ull;  // Kiln.Items' stamp 7 as an ItemInstanceRef's serial
+    check(gi::parse_item("ie:9120." + std::to_string(serial), &e, &s) && e == 9120 && s == 7, "GateKey.Of(ItemInstanceRef)'s serial is the stamp");
+}
+
+void test_item_values() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    KilnGateField fd{};
+    fd.size = sizeof fd;
+    KilnGateKey key{};
+    f.g->resolve(ks("itemState[ie:9120.7].durability"), &fd, &key);
+    KilnContentValue v{};
+    check(f.g->read(m, fd.id, &key, &v) == KILN_OK && v.i == 80, "a read: the item's durability (80)");
+    const uint64_t t = f.put(m, "itemState[ie:9120.7].durability", vi(50));
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "a durability write is a kiln.items gear write: PENDING");
+    f.game.run();
+    const KilnGateResult r = res(*f.g, t);
+    check(r.outcome == KILN_GATE_APPLIED && r.after.i == 50 && f.game.items[9120].durability == 50, "APPLIED when the program ran it (50)");
+    // a min hold: the game wears it, the next turn restores it (once while the write is on its way)
+    KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_MIN, vi(60));
+    h.ref = ks("itemState[ie:9120.7].durability");
+    KilnHandle hh = 0;
+    check(f.g->hold(m, &h, &hh, nullptr) == KILN_OK && hh, "a min hold of the durability");
+    f.tick();
+    check(f.game.items[9120].durability == 60, "the hold raised it to 60");
+    f.game.items[9120].durability = 40;  // the game wears it
+    const int before = f.game.gear_writes;
+    f.turn();
+    f.turn();
+    check(f.game.gear_writes == before + 1, "one write while it is on its way");
+    f.game.run();
+    check(f.game.items[9120].durability == 60 && has(journal(*f.g, "itemState[ie:9120.7].durability"), "\"game\""),
+          "the game's wear is journaled and the hold restored 60");
+    f.g->release(m, hh, KILN_GATE_REMOVAL_KEEP);
+    f.tick();
+    // rarity, level, scales
+    const uint64_t tr = f.put(m, "itemState[ie:9120.7].rarity", vi(3));
+    f.tick();
+    check(res(*f.g, tr).outcome == KILN_GATE_APPLIED && f.game.items[9120].available == 4, "rarity 3 is four enhancement slots");
+    const uint64_t ts = f.put(m, "itemState[ie:9120.7].powerScale", vf(1.5));
+    f.turn();
+    check(res(*f.g, ts).outcome == KILN_GATE_APPLIED && f.game.items[9120].power == 1.5f, "a power scale is set at once (1.5)");
+    // read-only and stale keys
+    const KilnGateResult rgem = res(*f.g, f.put(m, "itemState[ie:9120.7].gem", vi(1)));
+    check(rgem.outcome == KILN_GATE_REFUSED && (has(rgem.reason, "gate:read_only") || has(rgem.reason, "gate:unproven")), "gem is not written");
+    f.game.items[9120].stamp = 8;  // the id names another item entity now
+    const uint64_t tg = f.put(m, "itemState[ie:9120.7].level", vi(12));
+    f.turn();
+    const KilnGateResult rg = res(*f.g, tg);
+    check(rg.outcome == KILN_GATE_DROPPED && has(rg.reason, "gate:stale_key"), std::string("a stale stamp: DROPPED gate:stale_key (") + rg.reason + ")");
+}
+
+void test_old_api_and_revert() {
+    Fixture f;
+    const KilnOwner old = f.mod("old");
+    KilnItemsGearResult r{};
+    r.size = sizeof r, r.status = KILN_ITEMS_GEAR_DONE, r.entity = 9120, r.stamp = 7, r.changed = KILN_ITEMS_GEAR_CHANGED_DURABILITY;
+    r.before.durability = 80, r.after.durability = 95, r.before.durability_max = r.after.durability_max = 100;
+    f.game.items[9120].durability = 95;  // what the old gear_write did
+    gi::gear_done(old, r, "Gear.Repair");
+    f.turn();
+    check(has(journal(*f.g, "itemState[ie:9120.7].durability"), "\"who\":\"old\""), "an old gear write is a journaled ONCE of its mod");
+    f.core.revoke(old);
+    f.tick();
+    f.tick();
+    f.tick();
+    check(f.game.items[9120].durability == 80, "its removal puts the durability back (80): " + std::to_string(f.game.items[9120].durability));
+    // an old give: a noted action, never journaled
+    gi::action_done(old, gi::Act::Give, 1, "{\"item\":\"game:wood\",\"count\":5}", "{\"status\":\"done\",\"given\":5}", true, {}, "Items.Give");
+    check(has(f.records(), "\"action\":\"inventoryState.give\""), "an old Items.Give is a noted action (records)");
+}
+
+void test_inventory() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    char buf[1024] = {};
+    size_t len = 0;
+    check(f.g->read_json(m, ks("inventoryState[h:1].slots"), buf, sizeof buf, &len) == KILN_OK, "the slots view reads");
+    const std::string s(buf, len);
+    check(has(s, "\"item\":\"game:sword\"") && has(s, "\"itemState\":\"ie:9120.7\"") && has(s, "\"equipped\":true") && has(s, "\"count\":50"),
+          "slots: Kiln ids, counts, the gear's itemState key, equipped: " + s);
+    const uint64_t t = f.act(m, "inventoryState[h:1].give", R"({"item":"game:wood","count":5})");
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "give is PENDING until kiln.items' program ran it");
+    f.game.run();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED, "then APPLIED");
+    char rb[256] = {};
+    check(f.store->receipt_json(t, rb, sizeof rb, &len) == KILN_OK && has(std::string(rb, len), "\"given\":5"), "its receipt: given 5");
+    check(has(f.records(), "\"who\":\"m\""), "the call is recorded under its mod");
+    const uint64_t tu = f.act(m, "inventoryState[h:1].give", R"({"item":"game:nothing"})");
+    f.turn();
+    check(res(*f.g, tu).outcome == KILN_GATE_REFUSED && has(res(*f.g, tu).reason, "no item game:nothing"), "an unknown item id: refused");
+    const uint64_t tm = f.act(m, "inventoryState[h:1].move", R"({"from":4294967298,"to":300,"item":"game:wood","actionBar":true})");
+    f.tick();
+    check(res(*f.g, tm).outcome == KILN_GATE_APPLIED && f.game.holders[300].size() == 1, "move: the wood stack went to holder 300");
+    check((f.game.last_move_flags & KILN_ITEMS_MOVE_ACTIONBAR) && !(f.game.last_move_flags & KILN_ITEMS_MOVE_EQUIPPED),
+          "move: actionBar asks kiln.items for KILN_ITEMS_MOVE_ACTIONBAR");
+    const uint64_t ts = f.act(m, "inventoryState[h:1].move", R"({"from":4294967298,"to":1})");
+    f.turn();
+    check(res(*f.g, ts).outcome == KILN_GATE_REFUSED, "move into the same holder: refused");
+    const KilnGateResult rs = res(*f.g, f.put(m, "inventoryState[h:1].slots", vi(1)));
+    check(rs.outcome == KILN_GATE_REFUSED, std::string("the slots view is not written: ") + rs.reason);
+}
+
+}  // namespace
+
+int main() {
+    test_keys();
+    test_item_values();
+    test_old_api_and_revert();
+    test_inventory();
+    return finish("gate_items_test");
+}

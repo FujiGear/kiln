@@ -3093,7 +3093,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsGearRequest, reserved0) == 22);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsGearRequest, level) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsGearRequest, durability_max) == 28);
-    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsGearRequest, reserved) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsGearRequest, durability) == 32);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsGearRequest, reserved) == 36);
     assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsGearState>() == 44);
     assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsGearState>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsGearState, flags) == 0);
@@ -3241,7 +3242,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsRenameStatus, refused) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsRenameStatus, reserved1) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsRenameStatus, detail) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsApi>() == 392);
+    assert!(core::mem::size_of::<crate::services::kiln_items::KilnItemsApi>() == 400);
     assert!(core::mem::align_of::<crate::services::kiln_items::KilnItemsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, give) == 8);
@@ -3292,6 +3293,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, container_rename) == 368);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, rename_status) == 376);
     assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, give_equip) == 384);
+    assert!(core::mem::offset_of!(crate::services::kiln_items::KilnItemsApi, gear_scale_by) == 392);
     assert!(core::mem::size_of::<crate::services::kiln_items_inventory_kinds::KilnInventoryKindRow>() == 8);
     assert!(core::mem::align_of::<crate::services::kiln_items_inventory_kinds::KilnInventoryKindRow>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_items_inventory_kinds::KilnInventoryKindRow, entity) == 0);
@@ -4982,7 +4984,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, skipped) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, total) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesNoClip, faults) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesApi>() == 72);
+    assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesApi>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, set) == 8);
@@ -4993,6 +4995,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, map_reveal) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, creative) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, noclip) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesApi, set_by) == 72);
     assert!(core::mem::size_of::<crate::services::kiln_saves::KilnSaveEvent>() == 88);
     assert!(core::mem::align_of::<crate::services::kiln_saves::KilnSaveEvent>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_saves::KilnSaveEvent, size) == 0);

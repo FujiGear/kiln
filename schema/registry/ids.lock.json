@@ -4792,6 +4792,479 @@
       },
       "retired": {},
       "kind": "instance"
+    },
+    "inventoryState": {
+      "id": 22,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "slots": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "element": "struct"
+        },
+        "slots[].slot": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295
+        },
+        "slots[].item": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295
+        },
+        "slots[].count": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 100000
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "itemState": {
+      "id": 23,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "durability": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000
+        },
+        "durabilityMax": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 1000000
+        },
+        "level": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 255
+        },
+        "rarity": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false,
+          "min": 0,
+          "max": 4
+        },
+        "enhancements": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 5
+        },
+        "powerScale": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0.01,
+          "max": 100
+        },
+        "armourScale": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0.01,
+          "max": 100
+        },
+        "fuel": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000
+        },
+        "fuelMax": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 1000000
+        },
+        "gem": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295
+        },
+        "gemLevel": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 255
+        },
+        "dye": {
+          "id": 12,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 4294967295
+        },
+        "equipped": {
+          "id": 13,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true
+        }
+      },
+      "retired": {},
+      "kind": "instance"
+    },
+    "playerState": {
+      "id": 24,
+      "version": "0.1.0",
+      "since": "0.1.0",
+      "history": [
+        {
+          "version": "0.1.0"
+        }
+      ],
+      "fields": {
+        "level": {
+          "id": 1,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 1,
+          "max": 1000
+        },
+        "experience": {
+          "id": 2,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000000
+        },
+        "experienceNeeded": {
+          "id": 3,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 100000000
+        },
+        "skillPoints": {
+          "id": 4,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": -100000,
+          "max": 100000
+        },
+        "skillPointsTotal": {
+          "id": 5,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "none",
+          "readOnly": true,
+          "min": 0,
+          "max": 100000
+        },
+        "nodes": {
+          "id": 6,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "int",
+          "min": 0,
+          "max": 4294967295
+        },
+        "knowledge": {
+          "id": 7,
+          "since": "0.1.0",
+          "kind": "list",
+          "applies": "now",
+          "ops": "list",
+          "readOnly": false,
+          "element": "int",
+          "min": 0,
+          "max": 4294967295
+        },
+        "rules.flyAnywhere": {
+          "id": 8,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.buildOutsideBases": {
+          "id": 9,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.ignoreNoBuildZones": {
+          "id": 10,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.ignoreEnemies": {
+          "id": 11,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.ignoreShroud": {
+          "id": 12,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.ignoreBasePermissions": {
+          "id": 13,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.shroudFreeze": {
+          "id": 14,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.glideUnlimited": {
+          "id": 15,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.glideBoost": {
+          "id": 16,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.glideSteer": {
+          "id": 17,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.freeCrafting": {
+          "id": 18,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.keepConsumables": {
+          "id": 19,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.flight": {
+          "id": 20,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.noclip": {
+          "id": 21,
+          "since": "0.1.0",
+          "kind": "bool",
+          "applies": "now",
+          "ops": "set",
+          "readOnly": false
+        },
+        "rules.buildCost": {
+          "id": 22,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "rules.buildRefund": {
+          "id": 23,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "rules.digDamage": {
+          "id": 24,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100
+        },
+        "health": {
+          "id": 25,
+          "since": "0.1.0",
+          "kind": "int",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 1000000
+        },
+        "attributes.stamina": {
+          "id": 26,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000
+        },
+        "attributes.mana": {
+          "id": 27,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000
+        },
+        "attributes.bodyHeat": {
+          "id": 28,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000
+        },
+        "attributes.oxygen": {
+          "id": 29,
+          "since": "0.1.0",
+          "kind": "float",
+          "applies": "now",
+          "ops": "number",
+          "readOnly": false,
+          "min": 0,
+          "max": 100000
+        }
+      },
+      "retired": {},
+      "kind": "instance"
     }
   },
   "retiredRegistries": {}

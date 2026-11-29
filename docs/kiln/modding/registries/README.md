@@ -1305,3 +1305,12 @@ Native-tier code (KILN125), info level only ([analyzers.md](../analyzers.md#kiln
 | `tools/registrygen/registrygen.py` | the generator; `--check` fails on stale output, `lock` and `retire` keep the ids |
 | `regmap/views.json` | the advanced views' alias table: Kiln names kept across a game's renames, members a build removed (deltas only; [views.md](views.md)) |
 | `managed/Kiln.Analyzers/src/Kiln.Analyzers/RegistryHints.g.cs` | registrygen's table of the old paths and game functions each registry field covers (KILN124, KILN125) |
+
+## Instance registries: what `joinedClient` means for the Gate's values
+
+An instance registry (`"kind": "instance"`, the Gate's live values: playerState, itemState, inventoryState, creatureState,
+...) marks every field with `joinedClient` too. `now`: a joined client sees the value now, through what the game replicates
+itself (an item's durability in its tooltip, a player's level) or through the Gate's client views (`kiln:gate`: the holds
+and owners of keys in its interest set). `serverOnly`: the value acts on the server only and no client is sent it (an item's
+power scale, which the game's tooltip does not show; a player's Kiln rules set through the Gate, whose client prediction
+comes from Kiln.Rules' own messages). `localOnly`: a client-owned kind that stays on that client. `unknown` needs a reason.

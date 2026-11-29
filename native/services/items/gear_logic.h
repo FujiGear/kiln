@@ -14,7 +14,7 @@ constexpr uint32_t kMaxLevel = 255;   // the save record keeps the Level's low b
 
 constexpr uint32_t kOps = KILN_ITEMS_GEAR_AVAILABLE | KILN_ITEMS_GEAR_UNLOCKED | KILN_ITEMS_GEAR_LEVEL |
                           KILN_ITEMS_GEAR_DURABILITY_REFRESH | KILN_ITEMS_GEAR_DURABILITY_REPAIR |
-                          KILN_ITEMS_GEAR_DURABILITY_MAX;
+                          KILN_ITEMS_GEAR_DURABILITY_MAX | KILN_ITEMS_GEAR_DURABILITY;
 constexpr uint32_t kFlags = kOps | KILN_ITEMS_GEAR_FORCE_SLOT | KILN_ITEMS_GEAR_DRY_RUN | KILN_ITEMS_GEAR_NOT_EQUIPPED |
                             KILN_ITEMS_GEAR_ANY_LEVEL;
 
@@ -36,7 +36,7 @@ inline uint8_t rarity_of(bool has_perks, uint8_t available, uint8_t type_rarity)
 inline bool request_valid(const KilnItemsGearRequest& r) {
     if (r.size < sizeof(KilnItemsGearRequest) || r.entity == 0 || r.stamp == 0) return false;
     if ((r.flags & ~kFlags) != 0 || (r.flags & kOps) == 0) return false;
-    if (r.reserved0 != 0 || r.reserved[0] != 0 || r.reserved[1] != 0) return false;
+    if (r.reserved0 != 0 || r.reserved != 0) return false;
     // a field whose operation is not asked for must be 0: no value is ever ignored silently
     if (r.flags & KILN_ITEMS_GEAR_AVAILABLE) {
         if (r.available < 1 || r.available > kPerkSlots) return false;
@@ -57,6 +57,12 @@ inline bool request_valid(const KilnItemsGearRequest& r) {
         if (r.durability_max < 1 || r.durability_max > KILN_ITEMS_GEAR_MAX_DURABILITY) return false;
         if (r.flags & KILN_ITEMS_GEAR_DURABILITY_REFRESH) return false;  // the game's recompute would replace the max
     } else if (r.durability_max != 0) {
+        return false;
+    }
+    if (r.flags & KILN_ITEMS_GEAR_DURABILITY) {  // 0.2.0-dev.32 (the Gate's itemState.durability)
+        if (r.durability < 0 || r.durability > KILN_ITEMS_GEAR_MAX_DURABILITY) return false;
+        if (r.flags & KILN_ITEMS_GEAR_DURABILITY_REPAIR) return false;  // both set current
+    } else if (r.durability != 0) {
         return false;
     }
     return true;
@@ -187,6 +193,18 @@ inline Plan plan(const KilnItemsGearRequest& r, const KilnItemsGearState& before
             p.clear_init = true;
             p.changed |= KILN_ITEMS_GEAR_CHANGED_STATE;
         }
+    }
+    // DURABILITY (0.2.0-dev.32): current := durability, capped at the max the steps above left (a new DURABILITY_MAX's)
+    if (r.flags & KILN_ITEMS_GEAR_DURABILITY) {
+        if (!durability) return refuse(p, before, KILN_ITEMS_GEAR_NOT_GEAR, "the item has no durability");
+        if (init_bit && !(before.state & init_bit))
+            return refuse(p, before, KILN_ITEMS_GEAR_REFUSED, "the game has not computed the item's durability yet");
+        const int32_t max = p.after.durability_max;
+        const int32_t cur = r.durability < 0 ? 0 : r.durability > max ? max : r.durability;
+        p.after.durability = cur;
+        p.write_durability = cur != before.durability;
+        if (p.write_durability) p.changed |= KILN_ITEMS_GEAR_CHANGED_DURABILITY;
+        else if (!p.write_durability_max) p.changed &= ~KILN_ITEMS_GEAR_CHANGED_DURABILITY;
     }
     return p;
 }

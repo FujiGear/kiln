@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (rules.*: per-player rules; set / set_by tell the Gate)
 // kiln.rules: per-player rules applied where the game decides them (native/core/abi/services/kiln_rules.h,
 // docs/re/rules.md). The managed Kiln.Rules works out each player's rules from every mod's rule sets and pushes them
 // here; the hooks below only read snapshots of them.
@@ -48,6 +49,7 @@
 
 #include "kiln_api.h"
 #include "services/kiln_rules.h"
+#include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told each rule a set changes (G8)
 #ifndef KILN_RULES_HOST_TEST
 #include "creative.h"
 #include "kiln_call_site.hpp"
@@ -1265,7 +1267,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 
 // ============================================================================================= table ===========
 
-KilnResult KILN_CALL t_set(KilnEntity entity, const KilnRulesPlayer* in) {
+KilnResult set_rules(KilnEntity entity, const KilnRulesPlayer* in) {
     if (entity == 0) return KILN_ERR_INVALID_ARGUMENT;
     KilnRulesPlayer v;
     if (!read_in(in, &v)) return KILN_ERR_INVALID_ARGUMENT;
@@ -1291,6 +1293,38 @@ KilnResult KILN_CALL t_set(KilnEntity entity, const KilnRulesPlayer* in) {
     g_extra_ids[at] = clearing ? 0 : entity;
     g_extra_hint[at].store(clearing ? 0 : entity, std::memory_order_relaxed);
     return KILN_OK;
+}
+
+// the Gate's playerState (kiln-players.dll's binder) is told each rule a set changed (lane G8; coordinator rule 11-28)
+const KilnPlayersGateInternalApi* players_gate() {
+    static std::atomic<const KilnPlayersGateInternalApi*> t{nullptr};  // kiln-players publishes it: looked up until found
+    if (const auto* have = t.load(std::memory_order_acquire)) return have;
+    if (!g_api) return nullptr;
+    const auto* c = static_cast<const KilnPlayersGateInternalApi*>(g_api->service(
+        KilnStr{KILN_PLAYERS_GATE_INTERNAL_SERVICE, sizeof(KILN_PLAYERS_GATE_INTERNAL_SERVICE) - 1}, KILN_PLAYERS_GATE_INTERNAL_VERSION));
+    if (!c || c->header.version != KILN_PLAYERS_GATE_INTERNAL_VERSION || c->header.size < sizeof(KilnPlayersGateInternalApi)) return nullptr;
+    t.store(c, std::memory_order_release);
+    return c;
+}
+KilnResult KILN_CALL t_get(KilnEntity entity, KilnRulesPlayer* out);
+KilnResult set_told(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer* in) {
+    const auto* pg = entity != 0 ? players_gate() : nullptr;
+    KilnRulesPlayer before{};
+    before.size = sizeof before;
+    if (pg) t_get(entity, &before);
+    const KilnResult rc = set_rules(entity, in);
+    if (rc == KILN_OK && pg) {
+        KilnRulesPlayer after{};
+        after.size = sizeof after;
+        t_get(entity, &after);
+        if (std::memcmp(&before, &after, sizeof before) != 0) pg->rules_set(owner, entity, &before, &after);
+    }
+    return rc;
+}
+KilnResult KILN_CALL t_set(KilnEntity entity, const KilnRulesPlayer* in) { return set_told(g_owner, entity, in); }
+KilnResult KILN_CALL t_set_by(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer* in) {
+    if (owner == 0) return KILN_ERR_INVALID_ARGUMENT;
+    return set_told(owner, entity, in);
 }
 
 void KILN_CALL t_clear() { clear_all(); }
@@ -1352,7 +1386,7 @@ void fill_status(KilnRulesStatus* out) {
 
 const KilnRulesApi kTable = {
     {sizeof(KilnRulesApi), KILN_RULES_VERSION}, &t_set, &t_clear, &t_get, &t_set_local, &t_status,
-    &kiln_rules_creative::map_reveal, &kiln_rules_creative::creative_status, &kiln_rules_noclip::state,
+    &kiln_rules_creative::map_reveal, &kiln_rules_creative::creative_status, &kiln_rules_noclip::state, &t_set_by,
 };
 
 // ============================================================================================= boot ============

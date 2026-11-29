@@ -881,3 +881,8 @@ clock speed last held by the creative tools if no later writer changed it. The m
 The backpack grid shows initialized player Generic slots up to `genericSlotCount` (at most 96). Placement refuses a
 foreign or locked slot, other items, occupied gear and full stacks; the game's transaction rechecks slot contents
 when it executes. Requests remain bounded to one stack, the existing give gate, and the bounded request inbox.
+
+## The Gate (since 0.2.0-dev.32)
+
+A player's rules are the Gate's `playerState[c:..].rules.*` (pin holds, step cadence). `set` keeps its behaviour and tells the
+Gate each rule it changed under kiln.rules' own owner; the new `set_by(owner, ...)` tells it under the caller's.

@@ -169,6 +169,9 @@ public readonly record struct GateKey
     /// <see cref="Character(ulong, Guid)"/>), or the account and 0 for an account-only key.</summary>
     public static GateKey Character(ulong account, ulong character) => new(GateKeyKind.Character, account, character, null);
 
+    /// <summary>A holder of inventories by its entity (<c>inventoryState[h:4711]</c>): a player, a chest, a villager.</summary>
+    public static GateKey Holder(EntityId holder) => new(GateKeyKind.Holder, holder.Value, 0, null);
+
     /// <summary>A character by its account and its character id (a GUID), as Kiln.Saves' character key names it: the key's
     /// words are the id's first and last 8 bytes, its text <c>c:&lt;account, 16 hex&gt;.&lt;id, 32 hex&gt;</c> (the form
     /// the Gate's saves and <c>kiln:gate</c> requests use).</summary>
@@ -201,7 +204,8 @@ public readonly record struct GateKey
     public override string ToString() => Text ?? Kind switch
     {
         GateKeyKind.Entity => B == 0 ? $"e:{A}" : $"e:{A}.{B}",
-        GateKeyKind.Character => $"c:{A:x16}.{B}",
+        GateKeyKind.Character => B == 0 ? $"c:{A:x16}.account" : $"c:{A:x16}.{B}",
+        GateKeyKind.Holder => $"h:{A}",
         GateKeyKind.Item => $"ie:{A}.{B}",
         GateKeyKind.World => "world",
         GateKeyKind.Pet => $"pet:{A}",

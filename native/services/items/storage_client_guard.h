@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (player storage's client guard)
 #pragma once
 #include "services/kiln_hooks.h"
 #include "services/kiln_types.h"

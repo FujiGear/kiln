@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (rules.*: the build cursor waivers)
 // kiln.rules' build cursor waivers (feature rules.cursor; docs/re/rules.md 2.1; docs/kiln/services/rules.md "Building"):
 // the bits of the cursor's refusal flags (keen::ecs::CursorFlag) a player's rules waive are cleared where the game
 // stores them.

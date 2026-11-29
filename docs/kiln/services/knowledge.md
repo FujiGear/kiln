@@ -315,3 +315,9 @@ A lab `knowledge` (Admin password in its `enshrouded_server.json`), a LOCAL char
 - **Results.** `KnowledgeResult` implements `IKilnResult`: through the interface `Reason` is null when `Ok`; the
   record's own `Reason` may still carry a note then, as before.
 - **Threads.** `[TickThreadOnly]` on the reads and changes of knowledge, the journal and the world's progress.
+
+## The Gate (since 0.2.0-dev.32)
+
+A player's knowledge is the Gate's `playerState[c:..].knowledge` list (grant and revoke through kiln.knowledge, each mod's own
+grants put back at its removal) and its actions grantKnowledge / revokeKnowledge. grant and revoke keep their behaviour and
+tell the Gate a mod's change for a player once applied (a noted action).

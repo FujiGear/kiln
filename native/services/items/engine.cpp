@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder itemState inventoryState (kiln.items' engine: the inventory transaction the binders' actions run)
 // kiln.items: calls into the game's inventory code. Plain data only (no destructors), so every entry point can wrap
 // its body in __try. Layouts: docs/re/items.md (svn 1285601, cross-checked against EMF 0.3.3's notes for 1269579 /
 // 1273043, MIT).

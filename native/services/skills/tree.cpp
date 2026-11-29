@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (nodes: the expanded skill tree the unlocks name)
 // kiln.skills: node definitions and the expanded keen::SkillTreeResource.
 //
 // Layout (the game's reflection; docs/re/abilities.md section 4):

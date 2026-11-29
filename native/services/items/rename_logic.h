@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (the rename action's rules, without game memory)
 // kiln.items v9 (since 0.2.0-dev.30.3, GitHub issue #112): renaming a container, the rules without game memory. The
 // text check (what the game's rename message and text field take) and the steps of the game's own rename handler
 // (docs/re/items.md section 14), run against `RenameOps`: rename.cpp binds them to the game, tests/rename_test.cpp to a

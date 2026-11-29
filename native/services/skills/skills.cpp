@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (nodes: mod nodes in the game's skill tree and the saved unlocks' guard)
 // kiln.skills: mod nodes in the game's own skill tree, and a guard for saved unlocks of nodes that are gone
 // (kiln_skills.h; evidence docs/re/abilities.md section 4; symbols sigdb/symbols/server.d/skills.json, shared by the
 // client).

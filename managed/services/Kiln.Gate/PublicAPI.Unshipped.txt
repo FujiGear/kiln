@@ -299,6 +299,7 @@
 [KILNX032]static Kiln.GateActions.Receipt(Kiln.GateTicket ticket) -> string?
 [KILNX032]static Kiln.GateActions.Records() -> string!
 [KILNX032]static Kiln.GateActions.ResultWithReceipt(this Kiln.GateTicket ticket) -> System.Threading.Tasks.Task<Kiln.GateActionResult!>!
+[KILNX032]static Kiln.GateKey.Holder(Kiln.EntityId holder) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Character(ulong account, System.Guid character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Id(string! kilnId) -> Kiln.GateKey
@@ -465,3 +466,71 @@
 [KILNX032]static Kiln.WorldState.Craft(Kiln.GateKey key, Kiln.GateKey station, long recipe, long? count = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.WorldState.Collect(Kiln.GateKey key, Kiln.GateKey station) -> Kiln.GateAction!
 [KILNX032]static Kiln.WorldState.CraftSource(Kiln.GateKey key, string! op, long? handle = null) -> Kiln.GateAction!
+[KILNX032]Kiln.PlayerKeys
+[KILNX032]static Kiln.PlayerKeys.Character(System.Guid characterId) -> Kiln.GateKey
+[KILNX032]static Kiln.PlayerKeys.Inventory(Kiln.EntityId holder) -> Kiln.GateKey
+[KILNX032]static Kiln.PlayerKeys.Of(Kiln.PlayerRef player) -> Kiln.GateKey
+[KILNX032]Kiln.CharacterState
+[KILNX032]const Kiln.CharacterState.Name = "playerState" -> string!
+[KILNX032]static readonly Kiln.CharacterState.Level -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.Experience -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.ExperienceNeeded -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.SkillPoints -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.SkillPointsTotal -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.CharacterState.Nodes -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CharacterState.Knowledge -> Kiln.GateField<string!>!
+[KILNX032]Kiln.CharacterState.Rules
+[KILNX032]static readonly Kiln.CharacterState.Rules.FlyAnywhere -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.BuildOutsideBases -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreNoBuildZones -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreEnemies -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreShroud -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.IgnoreBasePermissions -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.ShroudFreeze -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.GlideUnlimited -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.GlideBoost -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.GlideSteer -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.FreeCrafting -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.KeepConsumables -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.Flight -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.Noclip -> Kiln.GateField<bool>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.BuildCost -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.BuildRefund -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Rules.DigDamage -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Health -> Kiln.GateField<int>!
+[KILNX032]Kiln.CharacterState.Attributes
+[KILNX032]static readonly Kiln.CharacterState.Attributes.Stamina -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Attributes.Mana -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Attributes.BodyHeat -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.CharacterState.Attributes.Oxygen -> Kiln.GateField<double>!
+[KILNX032]static Kiln.CharacterState.AddExperience(Kiln.GateKey key, long amount, long? source = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.GiveSkillPoints(Kiln.GateKey key, long points) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.Respec(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.Unlock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.Lock(Kiln.GateKey key, long node, bool? force = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.GrantKnowledge(Kiln.GateKey key, long id, long? value = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CharacterState.RevokeKnowledge(Kiln.GateKey key, long id) -> Kiln.GateAction!
+[KILNX032]Kiln.ItemState
+[KILNX032]const Kiln.ItemState.Name = "itemState" -> string!
+[KILNX032]static readonly Kiln.ItemState.Durability -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.DurabilityMax -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.Level -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.Rarity -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.Enhancements -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.PowerScale -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.ItemState.ArmourScale -> Kiln.GateField<double>!
+[KILNX032]static readonly Kiln.ItemState.Fuel -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.FuelMax -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.Gem -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.GemLevel -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.Dye -> Kiln.GateField<int>!
+[KILNX032]static readonly Kiln.ItemState.Equipped -> Kiln.GateField<bool>!
+[KILNX032]Kiln.InventoryState
+[KILNX032]const Kiln.InventoryState.Name = "inventoryState" -> string!
+[KILNX032]static readonly Kiln.InventoryState.Slots -> Kiln.GateField<string!>!
+[KILNX032]static Kiln.InventoryState.Give(Kiln.GateKey key, string! item, long? count = null, long? level = null, long? rarity = null, long? slot = null, bool? allOrNothing = null, bool? notify = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.InventoryState.Take(Kiln.GateKey key, string! item, long? count = null, long? slot = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.InventoryState.Move(Kiln.GateKey key, long from, long to, long? toSlot = null, long? count = null, string? item = null, bool? actionBar = null, bool? equipped = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.InventoryState.Equip(Kiln.GateKey key, long slot, long? equipmentSlot = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.InventoryState.Unequip(Kiln.GateKey key, long equipmentSlot) -> Kiln.GateAction!
+[KILNX032]static Kiln.InventoryState.Rename(Kiln.GateKey key, string! text) -> Kiln.GateAction!

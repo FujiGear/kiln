@@ -1068,6 +1068,23 @@ have no durability of their own, so an axe with a rule stood in as the armor a h
 repair, a world change dropping queued changes (a host test proves it), a debit the skill saved, the world's durability
 setting off, the game client (on since 0.2.0-dev.29; check `16b-g` still needs to confirm the predicted bar in a hosted and a joined game).
 
+## The Gate: itemState and inventoryState (since 0.2.0-dev.32)
+
+kiln.items is the binder of two of the Gate's instance registries (docs/kiln/services/gate.md; the pages
+docs/kiln/modding/registries/itemState.md and inventoryState.md): `itemState[ie:<item entity>.<stamp>]` (durability,
+durabilityMax, level, rarity, enhancements as gear writes; powerScale, armourScale at once; fuel; read-only fuelMax, gem,
+gemLevel, dye, equipped) and `inventoryState[h:<holder>]` (the slots view; the actions give, take, move, equip, unequip,
+rename, each PENDING until the program ran it, with a receipt). Kiln.Gate: `ItemState.Durability`, `InventoryState.Give(...)`,
+keys `GateKey.Of(ItemInstanceRef)` and `GateKey.Holder(EntityId)`.
+
+The table's members keep their behaviour for every caller and tell the Gate what a call did once it finished: gear writes,
+upgrades, scales and fuel are the caller's ONCE values (owned, journaled, reverted at the mod's removal when the item still
+holds the value it wrote, in Conflicts); give, take, move, equip and rename are the caller's noted actions (counted per action
+and mod, never reverted). Two members are new: `KILN_ITEMS_GEAR_DURABILITY` (a gear write of current durability, the
+request's `durability` word) and `gear_scale_by` (gear_scale with the caller's owner; the unowned gear_scale is told under
+kiln.items' own owner). Not told yet: fuel_keep's refills, equipment sets, player storage, the forge's gem actions, socket
+rolls and the transfer handlers' decisions (the lane G8 report).
+
 ## C (native plugins and services)
 ```c
 const KilnItemsApi* it = api->service((KilnStr){"kiln.items", 10}, 1);   /* in on_ready */

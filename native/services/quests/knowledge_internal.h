@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (what knowledge.cpp and catalog.cpp share)
 // kiln.knowledge (kiln-quests.dll): what knowledge.cpp and catalog.cpp share.
 #pragma once
 #include <windows.h>

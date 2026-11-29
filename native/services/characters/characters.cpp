@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder playerState (the character identity the playerState key is made of: CharacterId per player slot)
 // kiln.characters: reads the game's CharacterId out of the 16 player records (docs/re/characters.md). kiln.players owns the
 // records (it finds and validates them); this service only adds one field, so kiln.players' frozen KilnPlayer stays as it is.
 #include <windows.h>

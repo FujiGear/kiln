@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (quick stack and move all: the game's own transfers, their rules and events)
 // kiln.items: the hooks on the game's quick stack and move all, and transfer rules, handlers and reports
 // (docs/re/items.md section 13).
 //

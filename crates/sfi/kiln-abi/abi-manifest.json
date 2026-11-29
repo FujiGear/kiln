@@ -3272,7 +3272,7 @@
           "size": 144
         }
       },
-      "sha256": "a81ce0c85827abc28a8fcec71436b865d94a9bb33ce7c71da8bada62761cb7e7"
+      "sha256": "fd4f3eb65e0faab64a4cf8e53f5d5108e9ae5485a25cd288cc79827d75d7acf5"
     },
     "native/core/abi/services/kiln_gate_actions.h": {
       "function_macros": [],
@@ -3793,6 +3793,7 @@
             "fuel_read": 112,
             "gear_read": 304,
             "gear_scale": 344,
+            "gear_scale_by": 392,
             "gear_scale_read": 352,
             "gear_status": 312,
             "gear_upgrade": 336,
@@ -3828,7 +3829,7 @@
             "transfer_report": 168,
             "transfer_rule": 152
           },
-          "size": 392
+          "size": 400
         },
         "KilnItemsChange": {
           "align": 8,
@@ -3953,12 +3954,13 @@
           "align": 4,
           "fields": {
             "available": 20,
+            "durability": 32,
             "durability_max": 28,
             "entity": 8,
             "flags": 4,
             "item": 16,
             "level": 24,
-            "reserved": 32,
+            "reserved": 36,
             "reserved0": 22,
             "size": 0,
             "stamp": 12,
@@ -4588,7 +4590,7 @@
           "size": 40
         }
       },
-      "sha256": "1cabf6fa8cf3d1737b770c160eac0a19e8ff8f3076d9c1829280bdae9b2a9c98"
+      "sha256": "970e7c67b8e60feef000817a368bbb79ac9a394408e88dbbed99551d919956fc"
     },
     "native/core/abi/services/kiln_items_inventory_kinds.h": {
       "function_macros": [],
@@ -6992,10 +6994,11 @@
             "map_reveal": 48,
             "noclip": 64,
             "set": 8,
+            "set_by": 72,
             "set_local": 32,
             "status": 40
           },
-          "size": 72
+          "size": 80
         },
         "KilnRulesCreative": {
           "align": 8,
@@ -7068,7 +7071,7 @@
           "size": 256
         }
       },
-      "sha256": "aaeea7cd6dd8e854d25c86a862ca375a58f0f450d106ef4e9c2b5380246c7e60"
+      "sha256": "4af38a1c6a91496f08fc2ad7856cbca08e59aadc806b38db3643a411d2a88f5b"
     },
     "native/core/abi/services/kiln_saves.h": {
       "function_macros": [],
@@ -11126,7 +11129,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "b1cf12584b34b9738d0eb68aa33fac69b71b3e168cc1b26276644e2bccb3b1cf",
+    "src/layout.rs": "213347c9f4886809c3cfcfee93c90e0321ee6a7e1143470cef163c6421a83914",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_action_speed.rs": "3e7eedc0d4f2aa70a47fc1b915a7cc15a008a4f4b8427887d1c1afeb3912a794",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
@@ -11161,7 +11164,7 @@
     "src/services/kiln_gemcraft.rs": "07cb3321ad95f3ec8b694f78a02d561a14002338c8ee536b2df6fe17c8f1a4e6",
     "src/services/kiln_hooks.rs": "e753bb3c895c620ba747dfd33fe44b666ad763d160f356cbc9ea696e2cb3634d",
     "src/services/kiln_item_costs.rs": "03ee279dcc3e9f4d9ac01b84bc12943d37cfa7bdbf2c0a8b03b20e780582e43e",
-    "src/services/kiln_items.rs": "b0c11e99a56546276015ef5ba2bb7a0057c080763b9cd0267e02eeeb71bb64d0",
+    "src/services/kiln_items.rs": "bbc31b2c66da92f6ef4afbced01011daceacf21fba72232e5b06b3b4d3721975",
     "src/services/kiln_items_inventory_kinds.rs": "8527dd431495bac7067076e59756f8ca82c3113c07e79603247356dee89c3fe2",
     "src/services/kiln_items_storage.rs": "391c254d91450e0f3c935d59c3d4917ce6aafe49fd7b645d1de00ee38f6d1c07",
     "src/services/kiln_labbot.rs": "0c8e5c497330252ee83e0b866da9ca6f01814b0e61145a677774d256554a82ce",
@@ -11189,7 +11192,7 @@
     "src/services/kiln_render.rs": "0d63717bf1a2388f2bf5e03ad5ffe2fc5be815c9522ff4fa124151c4853ccb91",
     "src/services/kiln_repl.rs": "49a43d82f7481a93068e9f63735be39c0420ad3b8945338ed84369debc2689e1",
     "src/services/kiln_routines.rs": "c8465a921ab6157d0e176802cfb3e6fa09c2ea2ecd23220ef2643309561b148b",
-    "src/services/kiln_rules.rs": "074b85bf024b8c53bfa21e7744ff4005fe6ebfa78c7aa5ccb3bc077cff3bc37b",
+    "src/services/kiln_rules.rs": "1bd75571b28cc8a4c1e5e104d29baa8bc44638747e5d22df228bee750714045b",
     "src/services/kiln_saves.rs": "5fd5115e53d4752eb34066f5ffde817ecaa7d3d252643a8baa0c1b8e7ecbfdbd",
     "src/services/kiln_screen.rs": "16e368975e8826d818a3647791e26b2d35443263f8044e3e482f3eb97a49299e",
     "src/services/kiln_settings.rs": "c2b371407f1abf45cdc8e813343cd7d11b6933efbd63b83409e0ddefc4b87626",

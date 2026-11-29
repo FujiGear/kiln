@@ -210,6 +210,10 @@ typedef struct KilnRulesApi {
     /* since 0.2.0-dev.27 (check header.size): what the NoClip hook did for `entity` (a player or one of the other player
      * characters `set` accepts; 0 = the totals only). KILN_ERR_UNAVAILABLE when the hook is off on this build or side. */
     KilnResult(KILN_CALL* noclip)(KilnEntity entity, KilnRulesNoClip* out);
+    /* since 0.2.0-dev.32 (check header.size): `set` with the caller's owner (the Gate, lane G8): each rule it changes is
+     * told to the Gate's playerState under that owner (owned, journaled, in Conflicts; DESIGN 2.3). `set` itself is told
+     * under kiln.rules' own owner. Same arguments and answers as `set`. */
+    KilnResult(KILN_CALL* set_by)(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer* rules);
 } KilnRulesApi;
 
 #ifdef __cplusplus

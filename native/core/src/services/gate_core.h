@@ -132,6 +132,8 @@ public:
     KilnResult register_raw(KilnOwner service, const KilnGateRawBackend* b);
     KilnResult register_frame(KilnOwner service, const KilnGateFrameBackend* b);
     KilnResult mod_reload(KilnStr mod, uint32_t phase);
+    KilnResult register_alias(KilnOwner service, uint32_t field, KilnStr target, KilnGateAliasKeyFn map, void* user);  // G8
+    KilnResult register_claim(KilnOwner service, KilnStr claimed, uint32_t field, KilnGateAliasKeyFn map, void* user);  // G8
 
     // ---- the core's hooks ----
     void turn(uint32_t world_kind, uint64_t step);

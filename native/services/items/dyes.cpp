@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder inventoryState (crafting sources: a holder's slots read for dyes; kiln.items' own service code)
 // Registered crafting sources also supply dyes (#125). A source row sends an item id, never a chest slot. The
 // reserved secondary slot index 0xff survives the full-u8 input wire; without this entry hook SlotInfo refuses it.
 // The entry only resolves a live slot. The payment rechecks the registration, player generation and access inside
