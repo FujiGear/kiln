@@ -8,7 +8,7 @@ namespace Kiln.Terrain.Tests;
 public sealed class BiomeMapTests
 {
     // a 4 x 3 map at origin (-16, 8), 8 m cells; row r, column c holds (r * 4 + c) % 9
-    private static byte[] Map(int originX = -16, int originZ = 8, uint w = 4, uint h = 3, float scale = 8, int? count = null, int pad = 4)
+    private static byte[] Map(int originX = -16, int originZ = 8, uint w = 4, uint h = 3, uint scale = 8, int? count = null, int pad = 4)
     {
         var cells = (int)(w * h);
         var b = new byte[BiomeMap.HeaderSize + pad + cells];
@@ -24,10 +24,25 @@ public sealed class BiomeMapTests
     }
 
     [Fact]
+    public void TheGamesHeaderAsTheLabReadIt()
+    {
+        // the first 28 bytes of 509feadb… as kiln.assets gave them on the lab server (0.2.0-dev.31.33), then one cell
+        var b = Convert.FromHexString("00000000000000000005000000050000080000000800000000001900");
+        Assert.Equal(BiomeMap.HeaderSize, b.Length);
+        var full = new byte[b.Length + 1280 * 1280];
+        b.CopyTo(full, 0);
+        full[b.Length] = 1;
+        Assert.True(BiomeMap.Parse(full, out var m, out var problem), problem);
+        Assert.Equal((0, 0, 1280, 1280, 8u), (m.OriginX, m.OriginZ, m.Width, m.Height, m.Scale));
+        Assert.Equal(Biome.Grassland, m.At(3, 5));
+        Assert.Equal(Biome.Default, m.At(9, 5));
+    }
+
+    [Fact]
     public void ACellIsFoundByXAndZFromTheOrigin()
     {
         Assert.True(BiomeMap.Parse(Map(), out var m, out var problem), problem);
-        Assert.Equal((4, 3, 8f), (m.Width, m.Height, m.Scale));
+        Assert.Equal((4, 3, 8u), (m.Width, m.Height, m.Scale));
         Assert.Equal(Biome.Default, m.At(-16, 8));                 // row 0, column 0
         Assert.Equal(Biome.Default, m.At(-8.5, 15.9));             // still row 0, column 0 (column 0 ends at -8)
         Assert.Equal(Biome.Grassland, m.At(-8, 8));                // row 0, column 1
@@ -41,10 +56,11 @@ public sealed class BiomeMapTests
     }
 
     [Theory]
-    [InlineData(0u, 3u, 8f, null)]
-    [InlineData(4u, 3u, 0f, null)]
-    [InlineData(4u, 3u, 8f, 11)]
-    public void AMapOfAnotherShapeIsRefused(uint w, uint h, float scale, int? count)
+    [InlineData(0u, 3u, 8u, null)]
+    [InlineData(4u, 3u, 0u, null)]
+    [InlineData(4u, 3u, 2048u, null)]
+    [InlineData(4u, 3u, 8u, 11)]
+    public void AMapOfAnotherShapeIsRefused(uint w, uint h, uint scale, int? count)
     {
         Assert.False(BiomeMap.Parse(Map(w: w, h: h, scale: scale, count: count), out _, out var problem));
         Assert.NotEmpty(problem);

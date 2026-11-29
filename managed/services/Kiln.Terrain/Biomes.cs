@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // The biome of a place (since 0.2.0-dev.31.33, mod API 0.2.30; Living Legends' Sidekick lines): a read of the game's own
 // biome map, keen::BiomeMapResource (type 0x6287e034, GUID 509feadb-4c60-425f-9c7c-deeefd9b6920, the same bytes on the
-// server and the client): a 28-byte header (origin int2 +0, size uint2 +8, metres per cell f32 +0x10, a BlobArray of one
-// keen::Biome byte per cell +0x14) and the cells, row by row along Z, each row along X (docs/re/build.md "Baked base").
+// server and the client): a 28-byte header (origin int2 +0, size uint2 +8, metres per cell u32 +0x10, a BlobArray of one
+// keen::Biome byte per cell +0x14: its offset from the field, then the count) and the cells, row by row along Z, each
+// row along X (docs/re/build.md "Baked base"; lab 0.2.0-dev.31.33: origin 0 0, 1280 x 1280, 8, offset 8, 1,638,400).
 // Read once per game session through kiln.assets; nothing is hooked or written. terrain.biomes (editing) stays off.
 namespace Kiln;
 
@@ -125,7 +126,7 @@ internal sealed class BiomeMap
 {
     public const int HeaderSize = 28;
     public int OriginX, OriginZ, Width, Height;
-    public float Scale;
+    public uint Scale;
     public byte[] Cells = [];
 
     public static bool Parse(ReadOnlySpan<byte> b, out BiomeMap map, out string problem)
@@ -137,11 +138,11 @@ internal sealed class BiomeMap
         map.OriginZ = BitConverter.ToInt32(b[4..]);
         var w = BitConverter.ToUInt32(b[8..]);
         var h = BitConverter.ToUInt32(b[12..]);
-        map.Scale = BitConverter.ToSingle(b[16..]);
+        map.Scale = BitConverter.ToUInt32(b[16..]);  // whole metres (a float here read 1.1e-44, which the game's FPU mode made 0)
         var rel = BitConverter.ToInt32(b[20..]);
         var count = BitConverter.ToUInt32(b[24..]);
         if (w == 0 || h == 0 || w > 16384 || h > 16384) return Fail($"a size of {w} x {h} cells", out problem);
-        if (!(map.Scale > 0 && map.Scale < 1024)) return Fail($"{map.Scale} m per cell", out problem);
+        if (map.Scale is 0 or > 1024) return Fail($"{map.Scale} m per cell", out problem);
         if ((ulong)w * h != count) return Fail($"{count} cells for {w} x {h}", out problem);
         var at = 20L + rel;  // a BlobArray's offset counts from the field itself
         if (at < HeaderSize || at + count > b.Length) return Fail($"cells at {at} ({count}) outside the {b.Length} bytes", out problem);

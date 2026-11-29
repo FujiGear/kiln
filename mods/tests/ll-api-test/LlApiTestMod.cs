@@ -103,8 +103,9 @@ public sealed class LlApiTestMod : Mod
             if (raw is not null)
             {
                 Directory.CreateDirectory(Context.DataDirectory);
-                File.WriteAllBytes(Path.Combine(Context.DataDirectory, "biome-map.bin"), raw);
-                Info($"biome map resource: {raw.Length} bytes, head {Convert.ToHexString(raw.AsSpan(0, Math.Min(64, raw.Length)))}");
+                var dump = Path.Combine(Context.DataDirectory, "biome-map.bin");
+                File.WriteAllBytes(dump, raw);
+                Info($"biome map resource: {raw.Length} bytes, head {Convert.ToHexString(raw.AsSpan(0, Math.Min(64, raw.Length)))}, written to {dump}");
             }
             else Info("biome map resource: not there");
         }
