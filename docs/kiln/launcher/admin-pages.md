@@ -226,7 +226,7 @@ What the first part of the deck-out adds (lane B6):
 |---|---|---|
 | Combat page, "Tally" tab (`CombatTally`) | per player since the last reset: damage dealt to creatures and to players, damage taken, kills, player kills, deaths, kills per death; every column sorts; the totals above it; Reset (asks first) starts counting again. Reads `combat_tally` once and follows the `tally` topic | `combat_tally`, topic `tally` |
 | Players page, the selected player's "Session" (`players/SessionPanel`) | the server user group (its name where `permissions_get` gives the ids, else the only group with the same rights) and the rights it gives, the Kiln permission groups, the team (colour, leader), the admin powers that are on, and from the host's log how long they have been on, their last seen, time played (Kilnwarden: the last 30 days), joins and first seen | the players op's `userGroupId`, `rights`, `team`, `powers`; `host.usePlayerActivity` |
-| Players page, the table | an "On for" column and a "Team" column where there is something to show | as above |
+| Players page, the table | a "Team" column (the team's colour and name) where a player is in a team | the players op's `team` |
 | Players page, "Everyone seen" | the players the host's log knows but who are not on now join the list, with joins and time played (`sessions.ts seenRows`) | `host.usePlayerActivity` |
 | (Kilnwarden's overview, not this package) | the "Server stats" card: uptime, Kiln and mod API, game build, players and slots, frame and tick time (p50, p95, max), CPU, memory, GC, entities, the world save and its last save | `server_stats`, topic `metrics` |
 

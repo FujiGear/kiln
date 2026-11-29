@@ -72,13 +72,12 @@ test.describe("the Players page's session view", () => {
     await page.goto(HARNESS("players"));
     const brannoc = page.getByRole("row", { name: /Brannoc/ });
     await expect(brannoc).toBeVisible(LOAD);
-    await expect(page.getByRole("columnheader", { name: "On for" })).toBeVisible();
-    await expect(brannoc).toContainText("1 h 30 min");
     const session = page.getByTestId("player-session");
     await expect(session).toContainText("Group id 2");
     await expect(session).toContainText("Kick and ban");
     await expect(session).toContainText("Extend the base");
     await expect(session).toContainText("On for");
+    await expect(session).toContainText("1 h 30 min");
     await expect(session).toContainText("Joins");
     await expect(session).toContainText("12");
     // the second player: a team and powers
@@ -102,7 +101,6 @@ test.describe("the Players page's session view", () => {
     await page.goto(HARNESS("players"));
     await expect(page.getByRole("row", { name: /Brannoc/ })).toBeVisible(LOAD);
     await expect(page.getByTestId("player-session")).toContainText("Kick and ban");
-    await expect(page.getByRole("columnheader", { name: "On for" })).toHaveCount(0);
     await expect(page.getByTestId("player-session")).not.toContainText("Joins");
   });
 
@@ -110,7 +108,6 @@ test.describe("the Players page's session view", () => {
     await page.goto("/#/servers/lab/admin/players");
     await expect(page.getByRole("row", { name: /Brannoc/ })).toBeVisible(LOAD);
     await expect(page.getByTestId("player-session")).toHaveCount(0);
-    await expect(page.getByRole("columnheader", { name: "On for" })).toHaveCount(0);
     await expect(page.getByRole("columnheader", { name: "Team" })).toHaveCount(0);
     await expect(page.getByText("Kick and ban")).toHaveCount(0);
     await expect(page.getByText("Ember Guard")).toHaveCount(0);

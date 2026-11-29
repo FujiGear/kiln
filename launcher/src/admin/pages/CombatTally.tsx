@@ -31,7 +31,7 @@ export default function CombatTally() {
     if (!(await confirm({ title: t("kwDeck.tally.resetTitle"), body: <p>{t("kwDeck.tally.resetBody", { count: total.players })}</p>, ok: t("kwDeck.tally.reset"), danger: true }))) return;
     reset.mutate({ reset: true });
   };
-  const num = (key: string, header: string, get: (r: TallyRow) => number, width = "112px") =>
+  const num = (key: string, header: string, get: (r: TallyRow) => number, width = "96px") =>
     ({ key, header, width, align: "right" as const, sort: (a: TallyRow, b: TallyRow) => get(a) - get(b), render: (r: TallyRow) => <span className="k-mono">{fmtN(get(r))}</span> });
   return (
     <Card title={t("kwDeck.tally.title")} sub={since ? t("kwDeck.tally.since", { when: whenS(since) }) : t("kwDeck.tally.sub")}
@@ -53,15 +53,15 @@ export default function CombatTally() {
           rowKey={(r) => r.steamId}
           maxHeight={560}
           columns={[
-            { key: "name", header: t("kwDeck.tally.colPlayer"), sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <NameId name={r.name || t("admin.players.unknown")} id={r.steamId} /> },
-            num("dealt", t("kwDeck.tally.colDealt"), dealt, "104px"),
-            num("dealtCreatures", t("kwDeck.tally.colDealtCreatures"), (r) => r.dealtCreatures, "124px"),
-            num("dealtPlayers", t("kwDeck.tally.colDealtPlayers"), (r) => r.dealtPlayers, "124px"),
-            num("taken", t("kwDeck.tally.colTaken"), (r) => r.taken, "96px"),
-            num("kills", t("kwDeck.tally.colKills"), (r) => r.kills, "88px"),
-            num("playerKills", t("kwDeck.tally.colPlayerKills"), (r) => r.playerKills, "112px"),
-            num("deaths", t("kwDeck.tally.colDeaths"), (r) => r.deaths, "88px"),
-            { key: "kd", header: t("kwDeck.tally.colKd"), width: "76px", align: "right", sort: (a, b) => killsPerDeath(a) - killsPerDeath(b), render: (r) => <span className="k-mono">{fmtKd(r)}</span> },
+            { key: "name", header: t("kwDeck.tally.colPlayer"), width: "minmax(170px, 1fr)", sort: (a, b) => a.name.localeCompare(b.name), render: (r) => <NameId name={r.name || t("admin.players.unknown")} id={r.steamId} /> },
+            num("dealt", t("kwDeck.tally.colDealt"), dealt, "84px"),
+            num("dealtCreatures", t("kwDeck.tally.colDealtCreatures"), (r) => r.dealtCreatures, "104px"),
+            num("dealtPlayers", t("kwDeck.tally.colDealtPlayers"), (r) => r.dealtPlayers, "92px"),
+            num("taken", t("kwDeck.tally.colTaken"), (r) => r.taken, "78px"),
+            num("kills", t("kwDeck.tally.colKills"), (r) => r.kills, "66px"),
+            num("playerKills", t("kwDeck.tally.colPlayerKills"), (r) => r.playerKills, "104px"),
+            num("deaths", t("kwDeck.tally.colDeaths"), (r) => r.deaths, "74px"),
+            { key: "kd", header: t("kwDeck.tally.colKd"), width: "62px", align: "right", sort: (a, b) => killsPerDeath(a) - killsPerDeath(b), render: (r) => <span className="k-mono">{fmtKd(r)}</span> },
           ]}
           empty={<EmptyState title={t("kwDeck.tally.empty")} hint={t("kwDeck.tally.emptyHint")} />}
         />
