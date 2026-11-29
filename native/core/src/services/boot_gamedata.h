@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (boot: the definitions read of OnBoot, before the registry stage: Kiln's own offline game-data snapshot files, never game memory; from resources-ready on the registries and their views answer, G3)
 // kiln.boot's offline game-data view (kiln_boot.h read_resource; Kiln.IReadOnlyGameData.Read): a reader of the boot
 // game-data snapshot, format 1 (docs/kiln/modding/boot-gamedata.md). The snapshot is made before the start by
 // `kiln boot-snapshot`; this reads it and nothing else: never a live registry, never the game's archive beyond the

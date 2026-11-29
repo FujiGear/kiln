@@ -18,4 +18,8 @@
   <ItemGroup>
     <ProjectReference Include="../../services/Kiln.Quests/Kiln.Quests.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the shared fake of what Kiln's one reader asks kiln.content (FlameLimitsTests) -->
+    <Compile Include="../../Kiln.TestKit/Shared/RegistryReadsFake.cs" Link="Shared/RegistryReadsFake.cs" />
+  </ItemGroup>
 </Project>

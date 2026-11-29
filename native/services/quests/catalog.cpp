@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder knowledge (the knowledge catalog's identity: names of knowledge ids, the NPC roster and the journal's ids, which no registry or view entry carries as Kiln ids; read once at the world's first step)
 // kiln.knowledge's catalog: names for knowledge ids and queries, the NPC roster and the journal, read from the game's
 // own data at the world's first step (tick thread):
 //  - NpcCollection through the NpcRegistry singleton (the array npc_unlock_state_server walks; its unlock bit i is

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (boot: finds kiln.eml.archive and kiln.eml.startup in Kiln's own kiln-eml.dll for boot_archive_eml.h; no game memory)
 // kiln.boot's kiln-backend sources in kiln-core.dll (boot_archive_eml.h): whether this start runs the kiln backend
 // (kiln.launch), kiln.eml.archive from kiln-eml's early export, and the identity of the generation kiln-eml committed
 // for this launch. Handed to kiln.boot when the DLL loads.

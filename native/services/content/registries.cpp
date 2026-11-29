@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (kiln.content's entry tables: where the definitions kinds' slots are in the game's registries; Kiln's own readers take the values through kiln.registry and kiln.registry.view, G3)
 // kiln.content: snapshots of the game's registries (svn 1285601 layouts in docs/re/content.md):
 //  - items:   world singleton g38_items::ItemRegistry, HashMap<ItemId, ItemInfo*> at +items.map
 //  - recipes: g38_items::RecipeRegistry, HashMap<RecipeId, RecipeInfo*> at +recipes.map (RecipeInfo lives inline in

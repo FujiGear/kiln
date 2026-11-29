@@ -15,5 +15,7 @@
   <ItemGroup>
     <!-- the shared fake kiln.items.storage, tested here row by row as Kiln.Saves calls it (ItemsStorageFakeTests) -->
     <Compile Include="../../Kiln.TestKit/Shared/ItemsStorageFake.cs" Link="Shared/ItemsStorageFake.cs" />
+    <!-- the shared fake of what Kiln's one reader asks kiln.content (RegistryReadsTests) -->
+    <Compile Include="../../Kiln.TestKit/Shared/RegistryReadsFake.cs" Link="Shared/RegistryReadsFake.cs" />
   </ItemGroup>
 </Project>

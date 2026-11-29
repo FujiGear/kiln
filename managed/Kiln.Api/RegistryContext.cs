@@ -273,6 +273,7 @@ internal static class RegistryRuntime
     internal static void PublishReady(RegistryReadyPhase phase, ulong generation, RegistryWorld? world)
     {
         LastReady = new(phase, generation, world);
+        RegistryReads.Kick();  // Kiln's own readers: the new generation's rows are read on a worker now, not at the first read
         Ready?.Invoke(phase, generation, world);
     }
 }
