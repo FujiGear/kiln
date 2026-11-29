@@ -13,4 +13,6 @@
   <Import Project="$(MSBuildThisFileDirectory)Kiln.ImpactNatives.targets" Condition="Exists('$(MSBuildThisFileDirectory)Kiln.ImpactNatives.targets')" />
   <!-- The layout stamp (kiln.gametypes.json) of a mod that compiles against Kiln.Game (docs/kiln/typegen.md). -->
   <Import Project="$(MSBuildThisFileDirectory)Kiln.GameTypes.targets" Condition="Exists('$(MSBuildThisFileDirectory)Kiln.GameTypes.targets')" />
+  <!-- the typed form of the mod's own declared registries (registries/*.json, G13) -->
+  <Import Project="$(MSBuildThisFileDirectory)Kiln.DeclaredRegistries.targets" Condition="Exists('$(MSBuildThisFileDirectory)Kiln.DeclaredRegistries.targets')" />
 </Project>

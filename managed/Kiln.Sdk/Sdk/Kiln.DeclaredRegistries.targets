@@ -1,0 +1,35 @@
+<Project>
+  <!--
+    Kiln.DeclaredRegistries: the typed form of the mod's own declared registries (the Gate, DESIGN 6.2;
+    docs/kiln/modding/registries/declared.md). For every registries/<name>.json of the project, the KilnDeclaredRegistries task
+    (Kiln.Sdk.Tasks.dll) writes a class <TypeName>Registry and an entry type <TypeName>Entry into
+    obj/Kiln.DeclaredRegistries.g.cs, compiled with the mod: Name, Current (the resolved values), Watch, one property per field.
+    The files themselves are copied into the mod folder (KilnModFolders' registries), where kiln.content declares them when
+    the game starts. Imported by Sdk.targets after Kiln.Mod.targets (which sets _KilnTasksDir).
+
+    Properties (optional):
+      KilnDeclaredRegistries           false: no typed form (the registries are still declared from the files)
+      KilnDeclaredRegistriesNamespace  the generated types' namespace (default: $(RootNamespace).Registries)
+    Warning KILN040: a file has no typed form (it says why).
+  -->
+  <UsingTask TaskName="Kiln.Sdk.KilnDeclaredRegistries" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" Condition="'$(KilnRepoMode)' != 'true'" />
+  <UsingTask TaskName="Kiln.Sdk.KilnDeclaredRegistries" AssemblyFile="$(_KilnTasksDir)Kiln.Sdk.Tasks.dll" TaskFactory="TaskHostFactory" Condition="'$(KilnRepoMode)' == 'true'" />
+
+  <Target Name="KilnDeclaredRegistries" BeforeTargets="CoreCompile" Condition="'$(KilnDeclaredRegistries)' != 'false'">
+    <ItemGroup>
+      <_KilnDeclaredRegistry Include="$(MSBuildProjectDirectory)/registries/*.json" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_KilnDeclaredNamespace>$(KilnDeclaredRegistriesNamespace)</_KilnDeclaredNamespace>
+      <_KilnDeclaredNamespace Condition="'$(_KilnDeclaredNamespace)' == ''">$(RootNamespace).Registries</_KilnDeclaredNamespace>
+    </PropertyGroup>
+    <KilnDeclaredRegistries Files="@(_KilnDeclaredRegistry)" ModId="$(KilnModId)" Namespace="$(_KilnDeclaredNamespace)"
+                            OutputFile="$(IntermediateOutputPath)Kiln.DeclaredRegistries.g.cs">
+      <Output TaskParameter="Generated" PropertyName="_KilnDeclaredGenerated" />
+    </KilnDeclaredRegistries>
+    <ItemGroup Condition="'$(_KilnDeclaredGenerated)' != ''">
+      <Compile Include="$(_KilnDeclaredGenerated)" />
+      <FileWrites Include="$(_KilnDeclaredGenerated)" />
+    </ItemGroup>
+  </Target>
+</Project>
