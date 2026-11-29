@@ -101,6 +101,13 @@ typedef struct KilnChatApi {
     KilnResult(KILN_CALL* inject)(uint32_t connection, KilnStr text);
     /* Newest inbox line: info and a copy of its text (NUL-terminated, cut to `capacity`). Tick thread only. */
     KilnResult(KILN_CALL* last_line)(KilnChatLineInfo* info, char* text, size_t capacity);
+    /* ---- since 0.2.0-dev.32 (the Gate, lane G10): the same calls owned by the caller's KilnOwner. Each is an action of
+     * the Gate's "chat" kind (chat[world].send / say / inject, docs/kiln/services/gate.md "Actions"), recorded for that
+     * owner (the Conflicts page: which mods speak in chat); the calls above are recorded for kiln.chat itself. Same
+     * threads and results as the calls above. Check header.size before calling them. */
+    KilnResult(KILN_CALL* send_by)(KilnOwner owner, KilnEntity to, KilnStr text, uint32_t* delivered);
+    KilnResult(KILN_CALL* say_by)(KilnOwner owner, KilnEntity speaker, KilnStr text, KilnEntity to);
+    KilnResult(KILN_CALL* inject_by)(KilnOwner owner, uint32_t connection, KilnStr text);
 } KilnChatApi;
 
 #ifdef __cplusplus

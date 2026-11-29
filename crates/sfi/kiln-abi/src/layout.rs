@@ -906,7 +906,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatLineInfo, account) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatLineInfo, text_len) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatLineInfo, reserved) == 28);
-    assert!(core::mem::size_of::<crate::services::kiln_chat::KilnChatApi>() == 80);
+    assert!(core::mem::size_of::<crate::services::kiln_chat::KilnChatApi>() == 104);
     assert!(core::mem::align_of::<crate::services::kiln_chat::KilnChatApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, subscribe) == 8);
@@ -918,6 +918,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, status) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, inject) == 64);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, last_line) == 72);
+    assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, send_by) == 80);
+    assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, say_by) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatApi, inject_by) == 96);
     assert!(core::mem::size_of::<crate::services::kiln_client::KilnClientState>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_client::KilnClientState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_client::KilnClientState, size) == 0);

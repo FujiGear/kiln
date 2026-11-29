@@ -1249,15 +1249,18 @@
             "find_player": 48,
             "header": 0,
             "inject": 64,
+            "inject_by": 96,
             "last_line": 72,
             "players": 40,
             "say": 32,
+            "say_by": 88,
             "send": 24,
+            "send_by": 80,
             "status": 56,
             "subscribe": 8,
             "unsubscribe": 16
           },
-          "size": 80
+          "size": 104
         },
         "KilnChatLineInfo": {
           "align": 8,
@@ -1314,7 +1317,7 @@
           "size": 48
         }
       },
-      "sha256": "99e695fbe2d5f96a1a559c581fa753f53d7fb12e45b8a0634371cc7a0f54259c"
+      "sha256": "55a6d1799a3087b24fd58116c9052d6de067e0ab9b18eb8465a96e5ba71f0f72"
     },
     "native/core/abi/services/kiln_client.h": {
       "function_macros": [],
@@ -10910,7 +10913,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "f078b1bdfd9c966f9af7ec0339aa7c523c1edd799cfe7497c29aab9219e3df41",
+    "src/layout.rs": "450c7d448e58a39bc2cd4501256d056789f9f03de55a3b1d14a7e5af3501059d",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10921,7 +10924,7 @@
     "src/services/kiln_camera.rs": "ae8af992fc075f61140c42b7864c0391b93a31ea214fe47ac9c8200cd157c0f7",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "bca47af090c16626fd671ffeb33c09528e1ace89543f4069770c0b4f8e4c1d96",
-    "src/services/kiln_chat.rs": "79e3b08c8c6678ece24cdbfd1cc62011acf5501a5185f4b323db61e459c0b4e7",
+    "src/services/kiln_chat.rs": "c8afcf716da76e5349dafdf42e07f5d0bb6b357b958702dafe56c5e15b6d3eda",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
     "src/services/kiln_client_crosshair.rs": "09a1563a385122b9a6c5952bc016876c03c4c72a31fe41ef76ccff8702a27dda",
     "src/services/kiln_combat.rs": "9169650eb5d67472f057e80219789229e51a5d7e17435b5d39af0434c8880006",
