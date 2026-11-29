@@ -4,7 +4,10 @@ using System.Globalization;
 namespace Kiln;
 
 /// <summary>The game's item registry (through kiln.items) plus display names from the shipped item catalog
-/// (Data/items.tsv, generated from the Enshrouded Save Editor's data/items.json, MIT).</summary>
+/// (Data/items.tsv, generated from the Enshrouded Save Editor's data/items.json, MIT). Since 0.2.0-dev.32 (the Gate's one
+/// reader) the values the items registry covers (maxStack, rarity, levels) are the registry's result wherever a writer
+/// changed them, and the catalog is read again at each registry generation: Items.Get sees registry edits, data packs and
+/// Content code, also a live change after it was made.</summary>
 internal static unsafe class ItemCatalog
 {
     private sealed record Shipped(uint Id, string Debug, string Name, string Category);
@@ -16,6 +19,7 @@ internal static unsafe class ItemCatalog
     private static Dictionary<string, ItemInfo> _byNameCi = new(StringComparer.OrdinalIgnoreCase);
     private static Dictionary<string, List<ItemInfo>> _byDisplay = new(StringComparer.OrdinalIgnoreCase);
     private static uint _loadedCount;
+    private static ulong _rowsGeneration;
     private static Dictionary<uint, Shipped>? _shipped;
 
     private static Dictionary<uint, Shipped> ShippedNames()
@@ -45,10 +49,14 @@ internal static unsafe class ItemCatalog
     {
         if (t == null) return _all;
         var count = t->ItemCount();
-        if (count == 0 || count == _loadedCount) return _all;
+        // the Gate's one reader (dev.32 G3): the items registry's result for every field a writer changed (registry edits,
+        // data packs, Content code), read again at each registry generation, so a live Registry.Change shows here too
+        var rows = RegistryReads.Rows;
+        var generation = rows?.Generation ?? 0;
+        if (count == 0 || (count == _loadedCount && generation == _rowsGeneration)) return _all;
         lock (Gate)
         {
-            if (count == _loadedCount) return _all;
+            if (count == _loadedCount && generation == _rowsGeneration) return _all;
             var shipped = ShippedNames();
             var list = new List<ItemInfo>((int)count);
             for (uint i = 0; i < count; i++)
@@ -58,6 +66,7 @@ internal static unsafe class ItemCatalog
                 if (t->ItemAt(i, &n) != ItemsNative.Ok) continue;
                 list.Add(Convert(in n, shipped));
             }
+            if (rows is not null && rows.Any("items")) list = WithRegistry(list, rows);
             var byId = new Dictionary<uint, ItemInfo>(list.Count);
             var byName = new Dictionary<string, ItemInfo>(StringComparer.Ordinal);
             var byNameCi = new Dictionary<string, ItemInfo>(StringComparer.OrdinalIgnoreCase);
@@ -84,8 +93,67 @@ internal static unsafe class ItemCatalog
             _byDisplay = byDisplay;
             _all = list;
             _loadedCount = count;
+            _rowsGeneration = generation;
             return _all;
         }
+    }
+
+    // ---- the items registry's values (the Gate's one reader)
+
+    /// <summary>The items registry's id of each catalog item (its rule, schema/registry/items.json "ids"): the debug name
+    /// in lower case, game:item_&lt;id&gt; without one; of items sharing a name, one whose GUID-suffixed id the rows name
+    /// takes that id, and the plain name is given only when one item is left for it (otherwise it is ambiguous: no overlay).</summary>
+    internal static Dictionary<uint, string> RegistryIds(IReadOnlyList<ItemInfo> list, RegistryRows rows)
+    {
+        var ids = new Dictionary<uint, string>(list.Count);
+        var byName = new Dictionary<string, List<ItemInfo>>(StringComparer.Ordinal);
+        foreach (var it in list)
+        {
+            var name = it.Name.Length > 0 ? "game:" + it.Name.ToLowerInvariant() : $"game:item_{it.Id.Value:x8}";
+            if (!byName.TryGetValue(name, out var same)) byName[name] = same = [];
+            same.Add(it);
+        }
+        foreach (var (name, same) in byName)
+        {
+            if (same.Count == 1)
+            {
+                ids[same[0].Id.Value] = name;
+                continue;
+            }
+            var plain = new List<ItemInfo>();
+            foreach (var it in same)
+            {
+                var suffixed = $"{name}~{it.Guid.ToString("N")[..8]}";
+                if (rows.Entry("items", suffixed) is not null) ids[it.Id.Value] = suffixed;
+                else plain.Add(it);
+            }
+            if (plain.Count == 1) ids[plain[0].Id.Value] = name;
+            else if (rows.Entry("items", name) is not null)
+                RegistryReads.LogOnce(LogLevel.Warn, $"items: {plain.Count} items are named {name[5..]}: Items.Get shows the game's values of them, not the registry's ({name})");
+        }
+        return ids;
+    }
+
+    /// <summary>An item with the registry's result of each field a writer changed: maxStack, rarity, levels.min, levels.max.</summary>
+    internal static ItemInfo WithRegistry(ItemInfo it, IReadOnlyDictionary<string, System.Text.Json.Nodes.JsonNode?> fields)
+    {
+        var r = it;
+        if (fields.TryGetValue("maxStack", out var stack) && RegistryReads.Number(stack) is { } s) r = r with { MaxStack = (int)s };
+        if (fields.TryGetValue("rarity", out var rarity) && rarity is System.Text.Json.Nodes.JsonValue rv && rv.TryGetValue(out string? rn) &&
+            Enum.TryParse<ItemRarity>(rn, true, out var parsed) && Enum.IsDefined(parsed))
+            r = r with { Rarity = parsed };
+        if (fields.TryGetValue("levels.min", out var min) && RegistryReads.Number(min) is { } lo) r = r with { LevelMin = (int)lo };
+        if (fields.TryGetValue("levels.max", out var max) && RegistryReads.Number(max) is { } hi) r = r with { LevelMax = (int)hi };
+        return r;
+    }
+
+    private static List<ItemInfo> WithRegistry(List<ItemInfo> list, RegistryRows rows)
+    {
+        var ids = RegistryIds(list, rows);
+        for (var i = 0; i < list.Count; i++)
+            if (ids.TryGetValue(list[i].Id.Value, out var id) && rows.Entry("items", id) is { } fields)
+                list[i] = WithRegistry(list[i], fields);
+        return list;
     }
 
     private static ItemInfo Convert(in ItemsNative.ItemInfo n, Dictionary<uint, Shipped> shipped)
