@@ -1162,7 +1162,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnAttributeValue, has_max) == 37);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnAttributeValue, is_current) == 38);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnAttributeValue, reserved) == 39);
-    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatApi>() == 128);
+    assert!(core::mem::size_of::<crate::services::kiln_combat::KilnCombatApi>() == 160);
     assert!(core::mem::align_of::<crate::services::kiln_combat::KilnCombatApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, health) == 8);
@@ -1180,6 +1180,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, attribute_set) == 104);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, attribute_add) == 112);
     assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, hold_filter) == 120);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, set_health_by) == 128);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, heal_by) == 136);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, attribute_set_by) == 144);
+    assert!(core::mem::offset_of!(crate::services::kiln_combat::KilnCombatApi, attribute_add_by) == 152);
     assert!(core::mem::size_of::<crate::services::kiln_component_changes::KilnComponentWatchRequestV1>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_component_changes::KilnComponentWatchRequestV1>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_component_changes::KilnComponentWatchRequestV1, size) == 0);
@@ -1595,7 +1599,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnRulesStatus, job_ticks) == 160);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnRulesStatus, job_calls) == 168);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnRulesStatus, job_tick_hz) == 176);
-    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 320);
+    assert!(core::mem::size_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 336);
     assert!(core::mem::align_of::<crate::services::kiln_creatures::KilnCreaturesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, status) == 8);
@@ -1637,6 +1641,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, ai_switch) == 296);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, ai_switch_get) == 304);
     assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, target_prefer) == 312);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, gate_set) == 320);
+    assert!(core::mem::offset_of!(crate::services::kiln_creatures::KilnCreaturesApi, gate_below) == 328);
     assert!(core::mem::size_of::<crate::services::kiln_decisions::KilnEventEntityKey>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_decisions::KilnEventEntityKey>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_decisions::KilnEventEntityKey, entity) == 0);
@@ -4109,7 +4115,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetHitQuery, root_class) == 50);
     assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetHitQuery, target_class) == 51);
     assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetHitQuery, reserved) == 52);
-    assert!(core::mem::size_of::<crate::services::kiln_pets::KilnPetsApi>() == 96);
+    assert!(core::mem::size_of::<crate::services::kiln_pets::KilnPetsApi>() == 112);
     assert!(core::mem::align_of::<crate::services::kiln_pets::KilnPetsApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetsApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetsApi, bind) == 8);
@@ -4123,6 +4129,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetsApi, set_owner_entity) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetsApi, set_hostile) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetsApi, withdraw) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetsApi, state_publish) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_pets::KilnPetsApi, state_noted) == 104);
     assert!(core::mem::size_of::<crate::services::kiln_playeranim::KilnPaGameState>() == 48);
     assert!(core::mem::align_of::<crate::services::kiln_playeranim::KilnPaGameState>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_playeranim::KilnPaGameState, size) == 0);

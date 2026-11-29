@@ -153,11 +153,23 @@ public static unsafe class Attributes
         var before = Before(t, entity, ids.Value.CurrentId);
         CombatNative.AttributeValue v = default;
         v.Size = (uint)sizeof(CombatNative.AttributeValue);
-        var rc = add ? t->AttributeAdd(entity.Value, ids.Value.CurrentId, value, &v) : t->AttributeSet(entity.Value, ids.Value.CurrentId, value, &v);
+        var rc = Native(t, entity, ids.Value.CurrentId, value, add, &v);
         if (rc != CombatNative.Ok) return false;
         result = Reading(v);
         Posted(entity, result, before);
         return true;
+    }
+
+    // The write itself, as before; with the Gate's runtime (the owner-carrying members) the Gate's creatureState journals it
+    // under the calling mod (attributes.stamina, ...).
+    private static int Native(CombatNative.TableV2* t, EntityId entity, uint attributeId, int value, bool add, CombatNative.AttributeValue* v)
+    {
+        var v4 = CombatNative.V4;
+        var owner = Services.CallerOwner;  // 0 outside mod code: Kiln's own writes are not a mod's
+        if (v4 != null && owner != 0)
+            return add ? v4->AttributeAddBy(owner, entity.Value, attributeId, value, v)
+                       : v4->AttributeSetBy(owner, entity.Value, attributeId, value, v);
+        return add ? t->AttributeAdd(entity.Value, attributeId, value, v) : t->AttributeSet(entity.Value, attributeId, value, v);
     }
 
     // The current value before a write, read only while someone listens for CombatChangedEvent.
@@ -190,7 +202,7 @@ public static unsafe class Attributes
         var before = Before(t, entity, attributeId);
         CombatNative.AttributeValue v = default;
         v.Size = (uint)sizeof(CombatNative.AttributeValue);
-        var rc = add ? t->AttributeAdd(entity.Value, attributeId, value, &v) : t->AttributeSet(entity.Value, attributeId, value, &v);
+        var rc = Native(t, entity, attributeId, value, add, &v);
         if (rc != CombatNative.Ok) throw new InvalidOperationException($"{api}({entity}, 0x{attributeId:X8}): {CombatNative.DescribeAttribute(rc)}");
         var reading = Reading(v);
         Posted(entity, reading, before);

@@ -283,7 +283,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pacing.h `KilnPacingApi.status` @40 `0.2.0`
 
 ## services/kiln_pets.h — service `kiln.pets`
-### KilnPetsApi — 96 bytes
+### KilnPetsApi — 112 bytes
 - kiln_pets.h `KilnPetsApi.bind` @8 `0.2.29` — A guard row for a body the owner bound in kiln.creature_control.
 - kiln_pets.h `KilnPetsApi.activate` @16 `0.2.29` — A staging row becomes a pet's guarded body (its final lease is Active).
 - kiln_pets.h `KilnPetsApi.inspect_body` @24 `0.2.29` — The row now.
@@ -295,6 +295,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_pets.h `KilnPetsApi.set_owner_entity` @72 `0.2.29` — The owner's player entity changed (a login): owner heals and hostile pairs follow it.
 - kiln_pets.h `KilnPetsApi.set_hostile` @80 `0.2.29` — Declares (on 1) or ends (on 0) a consensual hostility between two player entities, for pets of the...
 - kiln_pets.h `KilnPetsApi.withdraw` @88 `0.2.29` — Two-phase protection loss, phase 1: every row is marked ProtectionLost at once (and stays guarded); new...
+- kiln_pets.h `KilnPetsApi.state_publish` @96 `0.2.29` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnPetsApi, state_noted) +...
+- kiln_pets.h `KilnPetsApi.state_noted` @104 `0.2.29`
 
 ## services/kiln_playeranim.h — service `kiln.playeranim`
 ### KilnPlayerAnimApi — 104 bytes

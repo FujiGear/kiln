@@ -178,7 +178,7 @@ class InstanceKind(unittest.TestCase):
             t.close()
 
     def test_the_repository_is_unchanged(self):
-        """No instance schema is committed by G2 (G7-G9 add them): the repository's outputs are the definitions' only."""
+        """The repository's outputs are current, the instance registries' included (G7-G9 add them)."""
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
         out = rg.render(m, rg.read_lock(REPO))

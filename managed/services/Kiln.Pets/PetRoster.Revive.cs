@@ -36,7 +36,7 @@ internal sealed partial class PetRoster
     /// leave the world (world-clock seconds).</summary>
     internal const double DecorPartsSeconds = 3;
 
-    private void StartRevive(Op op, PetState p)
+    private void StartRevive(Op op, PetRecord p)
     {
         if (p.Life != PetLife.Downed)
         {
@@ -74,7 +74,7 @@ internal sealed partial class PetRoster
         AdvanceRevive(op, p);
     }
 
-    private void AdvanceRevive(Op op, PetState p)
+    private void AdvanceRevive(Op op, PetRecord p)
     {
         var rv = (Revival)op.Extra!;
         switch (op.Phase)
@@ -267,7 +267,7 @@ internal sealed partial class PetRoster
     private static string? Quoted(Task<string?> quote) =>
         quote.IsCompletedSuccessfully ? quote.Result : $"CostUnavailable: {quote.Exception?.GetBaseException().Message ?? "the quote failed"}";
 
-    private string? ChannelBroken(Op op, PetState p, Revival rv)
+    private string? ChannelBroken(Op op, PetRecord p, Revival rv)
     {
         if (rv.CancelRequested) return "CanceledNoCost: the revive was canceled (nothing was taken)";
         var owner = _world.OnlineOwner(p.Owner);
@@ -281,7 +281,7 @@ internal sealed partial class PetRoster
         return null;
     }
 
-    private string? Recheck(Op op, PetState p, Revival rv)
+    private string? Recheck(Op op, PetRecord p, Revival rv)
     {
         if (p.Life != PetLife.Downed) return "CanceledNoCost: the pet is no longer downed";
         if (PetsRuntime.Definition(p.Definition) is not { } def || PetsRuntime.CanonicalJson(def) != PetsRuntime.CanonicalJson(rv.Def))
@@ -295,14 +295,14 @@ internal sealed partial class PetRoster
         return null;
     }
 
-    private void DropPreview(Op op, PetState p)
+    private void DropPreview(Op op, PetRecord p)
     {
         if (op.Body is { } b) _world.Retire(b, PetChangeCause.Request);
         op.Body = null;
         p.Snapshot = null;
     }
 
-    private void EndChannel(Op op, PetState p, string reason, PetChangeCause cause)
+    private void EndChannel(Op op, PetRecord p, string reason, PetChangeCause cause)
     {
         if (p.ReviveOperation is not null || p.Transition == PetTransition.Reviving)
             Mutate(p, op.OperationId, cause, s =>
@@ -325,7 +325,7 @@ internal sealed partial class PetRoster
 
     /// <summary>A channel is cut by the world, not a request (the owner left, the pet went down meanwhile). A debit in
     /// flight settles first: its receipt goes into the answer (CanceledCostCommitted), never lost behind a CanceledNoCost.</summary>
-    private void CancelChannel(PetState p, PetChangeCause cause)
+    private void CancelChannel(PetRecord p, PetChangeCause cause)
     {
         if (p.Running is { Kind: Kind.Revive } op && !op.Source.Task.IsCompleted)
         {
@@ -347,7 +347,7 @@ internal sealed partial class PetRoster
 
     /// <summary>CancelRevive: the named channel ends; a later channel is never ended by a delayed cancel; a revive that
     /// completed is not undone (AlreadyCompleted).</summary>
-    private void CancelRevive(Op op, PetState p)
+    private void CancelRevive(Op op, PetRecord p)
     {
         if (p.Running is { Kind: Kind.Revive } running && running.OperationId == op.CancelTarget && !running.Source.Task.IsCompleted)
         {

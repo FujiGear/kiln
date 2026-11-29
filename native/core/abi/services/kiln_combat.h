@@ -296,6 +296,23 @@ typedef struct KilnCombatApi {
      * between two steps is served from the next hit on, and hits are held from now if the mask asks for it. The
      * listener's return value still sets the whole mask at each step; only that narrows it. Any thread. */
     KilnResult(KILN_CALL* hold_filter)(const KilnEntity* entities, uint32_t count, uint32_t interest);
+
+    /* ---- since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnCombatApi, attribute_add_by) +
+     * sizeof(void*)) ----
+     * set_health, heal, attribute_set and attribute_add with the caller's owner: the same write at the same point, with the
+     * same results and threads as the members above (a mod built before the Gate keeps its numbers), and the Gate's
+     * creatureState journals it under `owner` (docs/kiln/services/gate.md): a value write as a ONCE of that owner (reverted
+     * on its removal when the field still holds the value written, else kept and reported drifted), a heal as a counted
+     * action (never reverted). `owner` is the caller's own KilnOwner: a mod's (Kiln.Combat passes the calling mod's), a
+     * native mod's or plugin's, or a hosted package's sub-owner from kiln.gate bind_foreign (EMF passes its emf:<mod>
+     * owners, so Conflicts names the package). Owner 0 is INVALID_ARGUMENT; a revoked owner is REVOKED and nothing is
+     * written. The owner-less members above keep working and are not journaled. */
+    KilnResult(KILN_CALL* set_health_by)(KilnOwner owner, KilnEntity entity, int32_t value, int32_t* out_applied);
+    KilnResult(KILN_CALL* heal_by)(KilnOwner owner, KilnEntity entity, int32_t amount, int32_t* out_healed);
+    KilnResult(KILN_CALL* attribute_set_by)(KilnOwner owner, KilnEntity entity, uint32_t attribute_id, int32_t value,
+                                            KilnAttributeValue* out);
+    KilnResult(KILN_CALL* attribute_add_by)(KilnOwner owner, KilnEntity entity, uint32_t attribute_id, int32_t delta,
+                                            KilnAttributeValue* out);
 } KilnCombatApi;
 
 #ifdef __cplusplus

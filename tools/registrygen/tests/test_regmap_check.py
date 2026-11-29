@@ -236,8 +236,12 @@ class Checks(unittest.TestCase):
         bad = copy.deepcopy(rows)
         bad["rare"]["paths"] = ["on"]                         # not a bitmask
         self.assertTrue(any("things.rare" in e and "bitmask" in e for e in self.run_check(bad, s).errors))
+        live, ws = copy.deepcopy(rows), copy.deepcopy(s)
+        live["rare"]["backend"] = "live"                      # dev.32 round 3 (G7): one bit written live (bind_flag)
+        ws["fields"]["rare"] = {"type": "bool", "ops": "set", "applies": "now"}
+        self.assertEqual(self.run_check(live, ws).errors, [])
         bad = copy.deepcopy(rows)
-        bad["rare"]["backend"] = "live"                       # no writer of one bit yet
+        bad["rare"]["backend"] = "boot"                       # no boot writer of one bit
         self.assertTrue(any("things.rare" in e for e in self.run_check(bad, s).errors))
 
     # dev.32 round 2 (buffs.tick.interval): an impactConfig value whose config id depends on the entry's Impact program

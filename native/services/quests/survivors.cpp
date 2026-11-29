@@ -9,6 +9,8 @@
 // other-entity writes (registered at on_ready). No child step is ever cancelled (a request drains instead), so nothing a
 // request started can land after its terminal result (NoMutationAfterTerminal); the price is that a request whose child
 // hangs stays DRAINING (no thread is killed).
+// gate: binder creatureState (a survivor request is creatureState's survivorRequest action of the asking owner, counted in
+// the Gate's action records on the survivor's entity while it is in the world)
 #include <windows.h>
 
 #include <algorithm>
@@ -33,6 +35,7 @@
 #include "services/kiln_spawn.h"
 #include "services/kiln_survivors.h"
 #include "services/kiln_world.h"
+#include "../combat/gate_note.h"
 #include "survivors_core.h"
 
 namespace kiln::survivors {
@@ -385,6 +388,7 @@ std::vector<std::unique_ptr<Req>> g_active;  // tick thread
 ResultCache g_results;
 EventRing g_events;
 std::atomic<uint64_t> g_next{1}, g_submitted{0}, g_ended{0};
+kc::gatenote::Notes g_gate_notes;  // survivor requests as creatureState actions (counted under the asking owner)
 
 void publish_progress(const Req& r) {
     KilnSurvivorProgress p{};
@@ -1214,9 +1218,21 @@ KilnResult KILN_CALL t_submit(KilnOwner owner, const KilnSurvivorRequest* in, ui
     p.request = r->id;
     p.state = KILN_SURV_QUEUED;
     set_text(p.reason, sizeof p.reason, "queued for the next world step");
-    std::lock_guard lock(g_mu);
-    g_progress[r->id] = p;
-    g_inbox.push_back(std::move(r));
+    const uint32_t npc = in->npc_id, op = in->op;
+    {
+        std::lock_guard lock(g_mu);
+        g_progress[r->id] = p;
+        g_inbox.push_back(std::move(r));
+    }
+    // the Gate: counted as the owner's survivorRequest on the survivor's entity (no entity: not in the world, not counted)
+    KilnSurvivorState st{};
+    st.size = sizeof st;
+    if (t_get(npc, &st) == KILN_OK && st.entity) {
+        char args[96], receipt[48];
+        std::snprintf(args, sizeof args, "{\"request\":{\"op\":%u,\"npc\":%u}}", op, npc);
+        std::snprintf(receipt, sizeof receipt, "{\"request\":%llu}", static_cast<unsigned long long>(*out));
+        g_gate_notes.noted(owner, "survivorRequest", st.entity, args, receipt, "Survivors.Submit");
+    }
     return KILN_OK;
 }
 KilnResult KILN_CALL t_result(uint64_t id, KilnSurvivorResult* out) {
@@ -1265,6 +1281,7 @@ const T* svc(const char* name, uint32_t v) {
 void survivors_main(const KilnApi* api, KilnOwner owner) {
     A = api;
     O = owner;
+    g_gate_notes.init(api, owner);
     load_layout();
     KilnHandle h = 0;
     api->subscribe_world(owner, &on_world, nullptr, &h);

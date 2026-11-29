@@ -10,6 +10,8 @@
 // The links go in with the first assignment (kiln.hooks adds links while the game runs) and stay: without a list of
 // villagers each costs one load and one branch. Nothing is installed while routines.decisions is off (or a policy
 // holds it); then assign, remove and resume answer KILN_ERR_UNAVAILABLE and the game chooses alone.
+// gate: binder creatureState (a villager's routine: assign, remove and resume are creatureState's assignRoutine /
+// removeRoutine / resumeRoutine actions of the asking owner, counted in the Gate's action records)
 #include <windows.h>
 
 #include <cstdarg>
@@ -28,6 +30,7 @@
 #include "services/kiln_spawn.h"
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
+#include "../combat/gate_note.h"
 #include "state.h"
 
 namespace {
@@ -36,6 +39,7 @@ using namespace kroutines;
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
+kc::gatenote::Notes g_gate_notes;  // the routine changes as creatureState actions (counted under the asking owner)
 const KilnWorldApi* W = nullptr;
 const KilnSpawnApi* g_spawn = nullptr;  // an entity's template (its NpcId): ActiveNpcState is template data, not per entity
 const KilnCapsApi* g_caps = nullptr;
@@ -399,6 +403,16 @@ void KILN_CALL on_owner_retiring(KilnOwner retiring, void*) {
 
 // ------------------------------------------------------------------------------------------------- the table ----
 
+// A routine change asked by an owner, counted as its creatureState action on the villager's entity (when it is in the world)
+void gate_noted(KilnOwner owner, const char* action, uint32_t npc_id, KilnResult rc, const char* source) {
+    auto it = g_entity.find(npc_id);
+    if (it == g_entity.end() || it->second == kTwice) return;
+    char receipt[48];
+    std::snprintf(receipt, sizeof receipt, "{\"npc\":%u}", npc_id);
+    g_gate_notes.noted(owner, action, it->second, action[0] == 'a' ? "{\"plan\":{}}" : "{}", receipt, source,
+                       rc == KILN_OK ? KILN_GATE_APPLIED : KILN_GATE_REFUSED, rc == KILN_OK ? "" : "gate:refused: kiln.routines refused it");
+}
+
 // What a change needs before it is queued: the tick thread, the capability, a world, and the links.
 KilnResult ready() {
     if (!on_tick()) return KILN_ERR_WRONG_THREAD;
@@ -413,19 +427,24 @@ KilnResult KILN_CALL assign(KilnOwner owner, uint32_t npc_id, KilnStr plan_json,
     std::string problem;
     const KilnResult rc = g_book.assign(owner, npc_id, std::string_view(plan_json.ptr, plan_json.len), done, user, ticket, &problem);
     if (rc == KILN_ERR_INVALID_ARGUMENT) RT_W("assign for villager 0x%08x refused: %s", npc_id, problem.c_str());
+    gate_noted(owner, "assignRoutine", npc_id, rc, "Routines.Assign");
     return rc;
 }
 
 KilnResult KILN_CALL remove(KilnOwner owner, uint32_t npc_id, KilnRoutineDone done, void* user, uint64_t* ticket) {
     if (ticket) *ticket = 0;
     if (KilnResult rc = ready(); rc != KILN_OK) return rc;
-    return g_book.remove(owner, npc_id, done, user, ticket);
+    const KilnResult rc = g_book.remove(owner, npc_id, done, user, ticket);
+    gate_noted(owner, "removeRoutine", npc_id, rc, "Routines.Remove");
+    return rc;
 }
 
 KilnResult KILN_CALL resume(KilnOwner owner, uint32_t npc_id, KilnRoutineDone done, void* user, uint64_t* ticket) {
     if (ticket) *ticket = 0;
     if (KilnResult rc = ready(); rc != KILN_OK) return rc;
-    return g_book.resume(owner, npc_id, done, user, ticket);
+    const KilnResult rc = g_book.resume(owner, npc_id, done, user, ticket);
+    gate_noted(owner, "resumeRoutine", npc_id, rc, "Routines.Resume");
+    return rc;
 }
 
 KilnResult KILN_CALL inspect(uint32_t npc_id, char* json, size_t cap, size_t* out_len) {
@@ -553,6 +572,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     if (api->abi_version != KILN_ABI_VERSION || api->size < sizeof(KilnApi)) return KILN_ERR_UNAVAILABLE;
     g_api = api;
     g_owner = owner;
+    g_gate_notes.init(api, owner);
     info->id = ks(KILN_ROUTINES_SERVICE);
     info->version = ks("1");
     info->on_ready = &on_ready;

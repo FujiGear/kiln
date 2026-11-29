@@ -1484,7 +1484,9 @@
             "loot.slots.max",
             "sight.range",
             "sight.engageRange",
-            "tamingSteps"
+            "tameable",
+            "tamingSteps",
+            "favoriteBait"
           ]
         },
         "edit": {

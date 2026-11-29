@@ -267,7 +267,10 @@ public static unsafe class Combat
         var watched = Events.HasSubscribers<CombatChangedEvent>();
         var before = watched && TryGetHealth(entity, out var was) ? was.Current : (int?)null;
         int applied = 0;
-        var rc = t->SetHealth(entity.Value, value, &applied);
+        // the same write as before; with the Gate's runtime it is journaled under the calling mod (creatureState.health)
+        var v4 = CombatNative.V4;
+        var owner = Services.CallerOwner;  // 0 outside mod code: Kiln's own writes are not a mod's
+        var rc = v4 != null && owner != 0 ? v4->SetHealthBy(owner, entity.Value, value, &applied) : t->SetHealth(entity.Value, value, &applied);
         if (rc != CombatNative.Ok) throw new InvalidOperationException($"Combat.SetHealth({entity}): {CombatNative.Describe(rc)}");
         if (before is { } b && b != applied) Changed(entity, "Health", b, applied);
         return applied;
@@ -301,7 +304,10 @@ public static unsafe class Combat
             amount = ev.Amount;
         }
         int healed = 0;
-        var rc = t->Heal(entity.Value, amount, &healed);
+        // the same heal as before; with the Gate's runtime it is counted as the calling mod's creatureState heal action
+        var v4 = CombatNative.V4;
+        var owner = Services.CallerOwner;
+        var rc = v4 != null && owner != 0 ? v4->HealBy(owner, entity.Value, amount, &healed) : t->Heal(entity.Value, amount, &healed);
         if (rc != CombatNative.Ok) throw new InvalidOperationException($"Combat.Heal({entity}): {CombatNative.Describe(rc)}");
         return healed;
     }

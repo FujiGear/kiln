@@ -497,7 +497,7 @@ public sealed class ClearanceTests : IDisposable
     {
         var m = new Mover();
         var f = new PetFollower();
-        var pet = new PetState { Id = new PetId(Guid.NewGuid()), Body = new PetBody(new EntityRef(new EntityId(3000), 1), 1, 1), Presence = PetPresence.Live, Life = PetLife.Ready };
+        var pet = new PetRecord { Id = new PetId(Guid.NewGuid()), Body = new PetBody(new EntityRef(new EntityId(3000), 1), 1, 1), Presence = PetPresence.Live, Life = PetLife.Ready };
         var owner = new PetOwner(new CharacterKey(1, Guid.NewGuid()), new EntityRef(new EntityId(1), 1), new WorldPosition(20, 0, 0), 10, 1);
         f.Step(pet, def, owner, m, 0);
         return (f, m);

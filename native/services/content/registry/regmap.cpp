@@ -251,8 +251,8 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         if (row.conv == "impactConfig" && row.config == "program" && (row.programs.empty() || row.paths.size() != 2))
             errs->push_back(q + ": a program config row has the configurations and the program as paths and maps each program it knows (\"programs\")"), ok = false;
         // one named bit of a bitmask, a bool (creatures.tameable); read-only until Kiln has a writer of one bit
-        if (row.conv == "flag" && (row.values.size() != 1 || row.paths.size() != 1 || row.backend != Backend::None))
-            errs->push_back(q + ": a flag row is read-only and maps one Kiln name to one bit of its bitmask (\"values\")"), ok = false;
+        if (row.conv == "flag" && (row.values.size() != 1 || row.paths.size() != 1 || (row.backend != Backend::None && row.backend != Backend::Live)))
+            errs->push_back(q + ": a flag row maps one Kiln name to one bit of its bitmask (\"values\"), read only or live"), ok = false;
         if (row.conv == "component" && (row.values.size() != row.paths.size() || row.backend != Backend::None))
             errs->push_back(q + ": a component row is read-only and maps one Kiln name to each of its component types (\"values\")"), ok = false;
         // dev.32 R2d: a raw map's row, the configurations, says that what a key means is not proven; no other row says it

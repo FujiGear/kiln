@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (the NPC roster's capacity behind survivors: boot-time hooks for behaviour, no mod value, D7)
 // kiln.knowledge's roster (package 17c; chapter 17.3 decisions I2 and I7; the consumer audit docs/re/npc-roster.md;
 // the portable part roster_core.h; signatures sigdb/symbols/{server,client}.d/dev29-17c-roster-cap.json).
 //

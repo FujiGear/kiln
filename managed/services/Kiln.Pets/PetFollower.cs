@@ -85,7 +85,7 @@ internal sealed class PetFollower
         }
     }
 
-    public void Step(PetState p, PetDefinition def, PetOwner owner, IPetMover m, double now)
+    public void Step(PetRecord p, PetDefinition def, PetOwner owner, IPetMover m, double now)
     {
         if (p.Body is not { } body) return;
         _tried += double.IsNaN(_lastNow) ? 0 : Math.Clamp(now - _lastNow, 0, MaxStepSeconds);
@@ -175,7 +175,7 @@ internal sealed class PetFollower
     // PetMovementMode.Brain: the creature's brain moves it (it reads the order); Kiln writes no input of its own, only puts a
     // far pet next to its owner when the definition allows catch-up (never while it stays), and ends an attack whose
     // target is gone
-    private void Brain(PetState p, PetDefinition def, PetOwner owner, IPetMover m, double now, PetBody body)
+    private void Brain(PetRecord p, PetDefinition def, PetOwner owner, IPetMover m, double now, PetBody body)
     {
         Forget(m);
         _route = null;

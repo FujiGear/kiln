@@ -27,6 +27,7 @@
     <ProjectReference Include="../Kiln.Players/Kiln.Players.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Saves/Kiln.Saves.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Pets/Kiln.Pets.csproj" Private="false" />
+    <ProjectReference Include="../Kiln.Gate/Kiln.Gate.csproj" Private="false" />
     <!-- the owners' views of their attempts: channel kiln:taming -->
     <ProjectReference Include="../Kiln.Network/Kiln.Network.csproj" Private="false" />
   </ItemGroup>

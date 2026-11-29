@@ -248,7 +248,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_client_game_input.h `KilnClientGameInputApi.unsubscribe` @32 `0.2.28` — Ends a subscribe or repeat.
 
 ## services/kiln_combat.h — service `kiln.combat`
-### KilnCombatApi — 128 bytes
+### KilnCombatApi — 160 bytes
 - kiln_combat.h `KilnCombatApi.health` @8 — NOT_FOUND: no such entity or it has no Health component.
 - kiln_combat.h `KilnCombatApi.set_health` @16 — Sets current health (clamped to 0..max) with the attribute system's own add (formulas re-evaluated).
 - kiln_combat.h `KilnCombatApi.heal` @24 — Adds 'amount' (> 0) up to max, silently (no HitEvent). *out_healed = health actually added.
@@ -264,6 +264,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_combat.h `KilnCombatApi.attribute_set` @104 `0.2.0` — Sets a pair's current value, clamped to [min, max] (min: the pair's minimum attribute, else 0), through...
 - kiln_combat.h `KilnCombatApi.attribute_add` @112 `0.2.0` — Adds 'delta' (negative to spend) to a pair's current value, clamped like attribute_set.
 - kiln_combat.h `KilnCombatApi.hold_filter` @120 `0.2.2` — since 0.2.0-dev.27 (appended; check header.size >= offsetof(KilnCombatApi, hold_filter) + sizeof(void*))...
+- kiln_combat.h `KilnCombatApi.set_health_by` @128 `0.2.29` — since 0.2.0-dev.32 round 3, the Gate (appended; check header.size >= offsetof(KilnCombatApi...
+- kiln_combat.h `KilnCombatApi.heal_by` @136 `0.2.29`
+- kiln_combat.h `KilnCombatApi.attribute_set_by` @144 `0.2.29`
+- kiln_combat.h `KilnCombatApi.attribute_add_by` @152 `0.2.29`
 
 ## services/kiln_component_changes.h — service `kiln.component_changes`
 ### KilnComponentChangesApiV1 — 144 bytes
@@ -338,7 +342,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creature_control.h `KilnCreatureControlApi.release_body` @88 `0.2.3` — Drops the owner's binding reference.
 
 ## services/kiln_creatures.h — service `kiln.creatures`
-### KilnCreaturesApi — 320 bytes
+### KilnCreaturesApi — 336 bytes
 - kiln_creatures.h `KilnCreaturesApi.status` @8 — any thread
 - kiln_creatures.h `KilnCreaturesApi.template_count` @16 — catalog (thread-safe) ----
 - kiln_creatures.h `KilnCreaturesApi.template_at` @24 — sorted by name
@@ -378,6 +382,8 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_creatures.h `KilnCreaturesApi.ai_switch` @296 — The game's AI switch for one creature (DynamicEnemy01BehaviorState.enabled), a layer of 'owner': off while...
 - kiln_creatures.h `KilnCreaturesApi.ai_switch_get` @304 — 1 when the AI runs, 0 when it is off.
 - kiln_creatures.h `KilnCreaturesApi.target_prefer` @312 — Holds 'target' as the creature's combat target for 'seconds': the game keeps a target while its next...
+- kiln_creatures.h `KilnCreaturesApi.gate_set` @320 `0.2.29` — since 0.2.0-dev.32 round 3 (the Gate; check header.size >= offsetof(KilnCreaturesApi, gate_below) +...
+- kiln_creatures.h `KilnCreaturesApi.gate_below` @328 `0.2.29` — The value beneath the Gate's layer: the top owner layer, else the value before the first change, else the...
 
 ## services/kiln_decisions.h — service `kiln.decisions`
 ### KilnDecisionsApiV1 — 184 bytes

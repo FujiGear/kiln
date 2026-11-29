@@ -298,4 +298,6 @@ pub struct KilnCreaturesApi {
     pub ai_switch: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32) -> KilnResult>,
     pub ai_switch_get: Option<unsafe extern "C" fn(KilnEntity, *mut u32) -> KilnResult>,
     pub target_prefer: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, KilnEntity, f32) -> KilnResult>,
+    pub gate_set: Option<unsafe extern "C" fn(KilnOwner, KilnEntity, u32, u32, *const KilnCreatureValue) -> KilnResult>,
+    pub gate_below: Option<unsafe extern "C" fn(KilnEntity, u32, u32, *mut KilnCreatureValue) -> KilnResult>,
 }

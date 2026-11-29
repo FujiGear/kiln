@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder creatureState (kiln.combat registers the Gate's creatureState kind: gate_binder.cpp, creature_state.h)
 // kiln.combat: health, hits, invulnerability and combat events on the server world.
 //
 // Engine path (docs/re/combat.md): impact programs queue HitCandidates (0x150 B) in impact::ImpactSystem's pending
@@ -31,6 +32,7 @@
 
 #include "attr_table.h"
 #include "combat_internal.h"
+#include "gate_binder.h"
 #include "hold_filter.h"
 #include "kiln_api.h"
 #include "kiln_hook.hpp"
@@ -178,6 +180,11 @@ std::unordered_map<uint32_t, Corpse> g_corpses;
 std::unordered_map<uint32_t, std::unordered_set<KilnOwner>> g_god;     // invulnerable -> holders
 std::unordered_map<uint32_t, int32_t> g_god_floor;                      // last health seen
 std::atomic<uint32_t> g_god_count{0};
+// The Gate's state of god mode (creatureState.invulnerable, gate_binder.cpp): forced on is the sentinel holder below in g_god;
+// forced off is an entry here (the old holders of Combat.SetInvulnerable are overridden while it lasts). Under g_mu.
+constexpr KilnOwner kGateGodHolder = ~KilnOwner{0};
+std::unordered_set<uint32_t> g_god_off;
+std::atomic<uint32_t> g_god_off_count{0};
 // Fall damage held for the listener: seen in fall_damage_infliction (worker) with its pct zeroed, reported in Pre,
 // decided, and applied by the same program in the next step (docs/re/combat.md "Fall damage").
 struct FallHeld {
@@ -255,7 +262,7 @@ bool is_player_id(uint32_t e) { return e >= 1 && e <= 1023; }
 bool god_has(uint32_t e) {
     if (g_god_count.load(std::memory_order_relaxed) == 0) return false;
     std::lock_guard lock(g_mu);
-    return g_god.count(e) != 0;
+    return g_god.count(e) != 0 && (g_god_off_count.load(std::memory_order_relaxed) == 0 || !g_god_off.count(e));
 }
 
 bool position_of(uint32_t e, KilnVec3* out) {
@@ -774,6 +781,8 @@ void reset_world(const char* why) {
         g_god.clear();
         g_god_floor.clear();
         g_god_count.store(0);
+        g_god_off.clear();
+        g_god_off_count.store(0);
         g_fall_held.clear();
         g_fall_decided.clear();
         g_fall_pending.store(0);
@@ -784,6 +793,7 @@ void reset_world(const char* why) {
     g_system.store(nullptr);
     g_world.store(0, std::memory_order_release);
     g_bound_world = 0;
+    kc::gatebind::world_reset();
     LOGI("server world closed (%s): %zu held hit(s) and %zu damage request(s) dropped, %zu god-mode hold(s) and %zu "
          "tracked entit(ies) forgotten; waiting for the next server world", why, held, requests, gods, tracked);
 }
@@ -817,6 +827,7 @@ void god_floors() {
     {
         std::lock_guard lock(g_mu);
         for (auto& [e, floor] : g_god_floor) {
+            if (g_god_off.count(e)) continue;  // the Gate forced god mode off (creatureState.invulnerable)
             int32_t cur = 0, max = 0;
             if (!read_health(world(), registry(), e, &cur, &max)) continue;
             if (cur < floor)
@@ -925,6 +936,7 @@ void on_pre_impl(const KilnTickInfo* tick) {
     if (!registry()) return;
     resolve_attributes_if_due(tick->step);
     god_floors();
+    kc::gatebind::pre(tick->step);  // the Gate's damage / kill actions and the old API's hits answered
 
     const KilnCombatListenerFn fn = g_listener.load();
     const uint32_t interest = fn ? g_interest.load() : 0;
@@ -1714,7 +1726,7 @@ KilnResult t_heal(KilnEntity e, int32_t amount, int32_t* healed) {
     return KILN_OK;
 }
 
-KilnResult t_damage(KilnOwner owner, const KilnDamageRequest* req, uint64_t* out_id) {
+KilnResult damage_impl(KilnOwner owner, const KilnDamageRequest* req, uint64_t* out_id) {
     if (!req || req->size < sizeof(KilnDamageRequest) || !req->target) return KILN_ERR_INVALID_ARGUMENT;
     if (!(req->flags & KILN_DAMAGE_KILL) && req->amount == 0) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_hits_ok || !world() || !registry() || !g_system.load()) return KILN_ERR_UNAVAILABLE;
@@ -1800,6 +1812,18 @@ KilnResult t_damage(KilnOwner owner, const KilnDamageRequest* req, uint64_t* out
     return KILN_OK;
 }
 
+// The old API's hit (Combat.Damage / Kill, EMF's, a native mod's): the same request, counted as its owner's creatureState
+// damage / kill action when it concludes (never journaled: the health it took is the action's effect).
+KilnResult t_damage(KilnOwner owner, const KilnDamageRequest* req, uint64_t* out_id) {
+    uint64_t id = 0;
+    const KilnResult rc = damage_impl(owner, req, &id);
+    if (out_id) *out_id = id;
+    if (rc == KILN_OK && req)
+        kc::gatebind::note_hit(owner, id, req->target, (req->flags & KILN_DAMAGE_KILL) != 0, req->amount,
+                               (req->flags & KILN_DAMAGE_KILL) ? "Combat.Kill" : "Combat.Damage");
+    return rc;
+}
+
 KilnResult t_hit_status(uint64_t id, KilnHitStatus* out) {
     if (!out || out->size < sizeof(KilnHitStatus)) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lock(g_mu);
@@ -1834,10 +1858,16 @@ KilnResult t_set_invulnerable(KilnOwner owner, KilnEntity e, bool on) {
     g_god_count.store(static_cast<uint32_t>(g_god.size()));
     return KILN_OK;
 }
+KilnResult t_set_invulnerable_gated(KilnOwner owner, KilnEntity e, bool on) {
+    const KilnResult rc = t_set_invulnerable(owner, e, on);
+    if (rc == KILN_OK) kc::gatebind::god_hold(owner, e, on);  // the holder's Gate pin (session only), outside g_mu
+    return rc;
+}
 
 bool t_invulnerable(KilnEntity e) { return god_has(e); }
 
 KilnResult t_release_owner(KilnOwner owner) {
+    kc::gatebind::owner_released(owner);
     std::lock_guard lock(g_mu);
     for (auto it = g_god.begin(); it != g_god.end();) {
         it->second.erase(owner);
@@ -1947,12 +1977,129 @@ KilnResult KILN_CALL t_hold_filter(const KilnEntity* entities, uint32_t count, u
     return KILN_OK;
 }
 
+// ---- the Gate (creatureState): the writes with their caller's owner, journaled under it ----
+KilnResult value_note(KilnOwner owner, KilnEntity e, const char* field, KilnGateKey* key, KilnContentValue* before) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t f = kc::gatebind::field_index(field);
+    if (f != UINT32_MAX) kc::gatebind::value(e, f, key, before);
+    return KILN_OK;
+}
+void value_noted(KilnOwner owner, KilnEntity e, const char* field, const KilnGateKey& key, const KilnContentValue& before, const char* source) {
+    const uint32_t f = kc::gatebind::field_index(field);
+    KilnGateKey k2{};
+    KilnContentValue after{};
+    if (f == UINT32_MAX || before.type == KILN_CV_NONE || !kc::gatebind::value(e, f, &k2, &after)) return;
+    if (after.i == before.i) return;  // nothing changed: nothing to journal
+    kc::gatebind::note_value(owner, f, key, before, after, source);
+}
+const char* attr_field(uint32_t id) {
+    int slot = 0;
+    const AttrPair* ap = attr_pair_of(id, &slot);
+    if (!ap) return nullptr;
+    switch (ap->p.kind) {
+        case KILN_ATTR_HEALTH: return "health";
+        case KILN_ATTR_STAMINA: return "attributes.stamina";
+        case KILN_ATTR_MANA: return "attributes.mana";
+        case KILN_ATTR_BODY_HEAT: return "attributes.bodyHeat";
+        case KILN_ATTR_OXYGEN: return "attributes.oxygen";
+        default: return nullptr;
+    }
+}
+KilnResult t_set_health_by(KilnOwner owner, KilnEntity e, int32_t value, int32_t* applied) {
+    KilnGateKey key{};
+    KilnContentValue before{};
+    if (KilnResult rc = value_note(owner, e, "health", &key, &before); rc != KILN_OK) return rc;
+    const KilnResult rc = t_set_health(e, value, applied);
+    if (rc == KILN_OK) value_noted(owner, e, "health", key, before, "Combat.SetHealth");
+    return rc;
+}
+KilnResult t_heal_by(KilnOwner owner, KilnEntity e, int32_t amount, int32_t* healed) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    int32_t h = 0;
+    const KilnResult rc = t_heal(e, amount, &h);
+    if (healed) *healed = h;
+    if (rc == KILN_OK) {
+        int32_t cur = 0, max = 0;
+        if (world() && registry()) read_health(world(), registry(), e, &cur, &max);
+        kc::gatebind::note_heal(owner, e, amount, h, cur, "Combat.Heal");
+    }
+    return rc;
+}
+KilnResult attr_by(KilnOwner owner, KilnEntity e, uint32_t id, int32_t v, bool relative, KilnAttributeValue* out) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    const char* field = attr_field(id);
+    KilnGateKey key{};
+    KilnContentValue before{};
+    if (field) value_note(owner, e, field, &key, &before);
+    const KilnResult rc = relative ? t_attribute_add(e, id, v, out) : t_attribute_set(e, id, v, out);
+    if (rc == KILN_OK && field) value_noted(owner, e, field, key, before, relative ? "Attributes.Add" : "Attributes.Set");
+    return rc;
+}
+KilnResult t_attribute_set_by(KilnOwner owner, KilnEntity e, uint32_t id, int32_t v, KilnAttributeValue* out) { return attr_by(owner, e, id, v, false, out); }
+KilnResult t_attribute_add_by(KilnOwner owner, KilnEntity e, uint32_t id, int32_t d, KilnAttributeValue* out) { return attr_by(owner, e, id, d, true, out); }
+
+// The binder's Ops over kiln.combat's own code (gate_binder.cpp; its writes are the Gate's, never noted again)
+kc::gatebind::CombatSide combat_side() {
+    kc::gatebind::CombatSide s;
+    s.health = [](uint32_t e, KilnHealth* out) { out->size = sizeof *out; return t_health(e, out); };
+    s.set_health = [](uint32_t e, int32_t v) { int32_t a = 0; return t_set_health(e, v, &a); };
+    s.attr_get = [](uint32_t e, uint32_t kind, int32_t* out) -> KilnResult {
+        KilnAttributeIds ids{};
+        ids.size = sizeof ids;
+        if (KilnResult rc = t_attribute_ids(kind, &ids); rc != KILN_OK) return rc;
+        KilnAttributeValue v{};
+        v.size = sizeof v;
+        if (KilnResult rc = t_attribute_get(e, ids.current_id, &v); rc != KILN_OK) return rc;
+        *out = v.current;
+        return KILN_OK;
+    };
+    s.attr_set = [](uint32_t e, uint32_t kind, int32_t v) -> KilnResult {
+        KilnAttributeIds ids{};
+        ids.size = sizeof ids;
+        if (KilnResult rc = t_attribute_ids(kind, &ids); rc != KILN_OK) return rc;
+        return t_attribute_set(e, ids.current_id, v, nullptr);
+    };
+    s.god_has = [](uint32_t e) { return god_has(e); };
+    s.god_holders = [](uint32_t e) {
+        std::lock_guard lock(g_mu);
+        auto it = g_god.find(e);
+        if (it == g_god.end()) return false;
+        for (KilnOwner o : it->second)
+            if (o != kGateGodHolder) return true;
+        return false;
+    };
+    s.god_gate = [](uint32_t e, int state) {
+        int32_t cur = -1, max = 0;
+        const bool readable = state == 1 && world() && registry() && read_health(world(), registry(), e, &cur, &max);
+        std::lock_guard lock(g_mu);
+        if (state == 1) {
+            g_god[e].insert(kGateGodHolder);
+            if (!g_god_floor.count(e) && readable) g_god_floor[e] = cur;
+        } else if (auto it = g_god.find(e); it != g_god.end()) {
+            it->second.erase(kGateGodHolder);
+            if (it->second.empty()) {
+                g_god.erase(it);
+                g_god_floor.erase(e);
+            }
+        }
+        if (state == 0) g_god_off.insert(e);
+        else g_god_off.erase(e);
+        g_god_count.store(static_cast<uint32_t>(g_god.size()));
+        g_god_off_count.store(static_cast<uint32_t>(g_god_off.size()));
+    };
+    s.damage = [](KilnOwner owner, const KilnDamageRequest* req, uint64_t* id) { return damage_impl(owner, req, id); };
+    s.hit_status = [](uint64_t id, KilnHitStatus* out) { out->size = sizeof *out; return t_hit_status(id, out); };
+    s.heal = [](uint32_t e, int32_t amount, int32_t* healed) { return t_heal(e, amount, healed); };
+    return s;
+}
+
 const KilnCombatApi kTable = {
     {sizeof(KilnCombatApi), KILN_COMBAT_VERSION},
-    &t_health, &t_set_health, &t_heal, &t_damage, &t_hit_status, &t_set_invulnerable, &t_invulnerable,
+    &t_health, &t_set_health, &t_heal, &t_damage, &t_hit_status, &t_set_invulnerable_gated, &t_invulnerable,
     &t_release_owner, &t_set_listener, &t_status,
     &t_attribute_ids, &t_attribute_get, &t_attribute_set, &t_attribute_add,
     &t_hold_filter,  // since 0.2.0-dev.27
+    &t_set_health_by, &t_heal_by, &t_attribute_set_by, &t_attribute_add_by,  // since 0.2.0-dev.32 round 3 (the Gate)
 };
 
 // ============================================================================ boot ===============================
@@ -2137,6 +2284,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
                                : KILN_ERR_UNAVAILABLE;
     if (wrc != KILN_OK) LOGI("no world events (rc %d): per-world state resets when a new server world starts", wrc);
     kc::speed::boot(api, owner);  // kiln.combat.speed (action speed): its own table, links only once a rate is set
+    kc::gatebind::boot(api, owner, combat_side());  // the Gate's creatureState kind (no Gate on this core: nothing)
     // Published even when parts are off on this build: those functions return KILN_ERR_UNAVAILABLE, status() says so.
     return api->register_service(owner, KilnStr{KILN_COMBAT_SERVICE, std::strlen(KILN_COMBAT_SERVICE)}, &kTable);
 }

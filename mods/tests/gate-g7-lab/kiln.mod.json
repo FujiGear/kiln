@@ -1,0 +1,11 @@
+{
+  "id": "gate-g7-lab",
+  "name": "the Gate's creatureState and petState: lab probe (G7)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "gate": 1,
+  "entryAssembly": "GateG7Lab.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab servers only (dev.32 round 3, lane G7): the command g7 drives creatureState (a held min health under a creature's hits, once writes, the old APIs' journal), petState's held taming refunds over a restart, and the creatures registry's taming fields. Logs 'gate-g7: ...' lines."
+}
