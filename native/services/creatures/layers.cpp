@@ -18,6 +18,10 @@
 #include <cstdio>
 #include <map>
 #include <malloc.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 
 #include "internal.h"
 
@@ -51,6 +55,8 @@ struct Copy {
     TypeInfo type;
     void* original = nullptr;  // the shared template data the slot held
     uint8_t* data = nullptr;   // the private copy
+    bool nearby = false;       // in its own allocation near the original (alloc_near), not on the heap
+    std::vector<uint32_t> relative;  // its BlobArray/BlobString fields, re-pointed at the original's data (refl.cpp)
     std::vector<FieldOv> fields;
     bool warned = false;
 };
@@ -66,6 +72,7 @@ std::unordered_map<KilnEntity, EntityState> g_ents;
 struct Pending {
     uint8_t* p;
     uint64_t at;
+    bool nearby;
 };
 std::vector<Pending> g_free;
 std::mutex g_release_mu;
@@ -363,7 +370,7 @@ EntityState* state_of(KilnEntity e, bool create) {
     if (it != g_ents.end()) {
         if (alive(it->second, world())) return &it->second;
         // stale (despawned and the id reused before the Pre check): drop it
-        for (auto& c : it->second.copies) g_free.push_back({c.data, g_step + kFreeDelaySteps});
+        for (auto& c : it->second.copies) g_free.push_back({c.data, g_step + kFreeDelaySteps, c.nearby});
         g_ents.erase(it);
     }
     if (!create) return nullptr;
@@ -393,6 +400,46 @@ std::string split_component(std::string_view component, std::string_view path, s
     return std::string(path.substr(dot + 1));
 }
 
+// A copy with self-relative fields must lie within an s32 of the template's arrays (rebase_relative), and the heap can
+// be far more than 2 GB from the game's resources under high-entropy ASLR: such a copy gets its own allocation granule
+// within 1 GB of the template data, as kiln.ui's code copies do near the image. Null when none is free there.
+uint8_t* alloc_near(const void* original, size_t size) {
+    SYSTEM_INFO si{};
+    GetSystemInfo(&si);
+    const uintptr_t gran = si.dwAllocationGranularity ? si.dwAllocationGranularity : 0x10000;
+    const uintptr_t o = reinterpret_cast<uintptr_t>(original), reach = 0x40000000;
+    int budget = 4096;  // VirtualQuery calls: never a long scan
+    for (uintptr_t a = o & ~(gran - 1); a > gran && o - a < reach && budget-- > 0;) {  // downwards
+        MEMORY_BASIC_INFORMATION m{};
+        if (!VirtualQuery(reinterpret_cast<void*>(a), &m, sizeof m)) break;
+        if (m.State == MEM_FREE) {
+            if (void* p = VirtualAlloc(reinterpret_cast<void*>(a), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE))
+                return static_cast<uint8_t*>(p);
+            a -= gran;
+        } else {
+            const uintptr_t base = reinterpret_cast<uintptr_t>(m.AllocationBase) & ~(gran - 1);
+            a = base > gran && base < a ? base - gran : a - gran;
+        }
+    }
+    for (uintptr_t a = (o + gran) & ~(gran - 1); a - o < reach && budget-- > 0;) {  // upwards
+        MEMORY_BASIC_INFORMATION m{};
+        if (!VirtualQuery(reinterpret_cast<void*>(a), &m, sizeof m)) break;
+        if (m.State == MEM_FREE)
+            if (void* p = VirtualAlloc(reinterpret_cast<void*>(a), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE))
+                return static_cast<uint8_t*>(p);
+        const uintptr_t next = (reinterpret_cast<uintptr_t>(m.BaseAddress) + m.RegionSize + gran - 1) & ~(gran - 1);
+        if (next <= a) break;
+        a = next;
+    }
+    return nullptr;
+}
+
+void free_copy(uint8_t* p, bool nearby) {
+    if (!p) return;
+    if (nearby) VirtualFree(p, 0, MEM_RELEASE);
+    else _aligned_free(p);
+}
+
 void** slot_of(KilnEntity e, uint32_t hash) {
     void** s = nullptr;
     if (!seh_template_slot(world(), hash, e, &s)) return nullptr;
@@ -416,7 +463,7 @@ void retire_copy(KilnEntity e, Copy& c, bool entity_alive) {
         if (s && seh_read(s, &cur, 8) && cur == c.data) seh_write(s, &c.original, 8);
         mark_request(e, MK_AI);
     }
-    g_free.push_back({c.data, g_step + kFreeDelaySteps});
+    g_free.push_back({c.data, g_step + kFreeDelaySteps, c.nearby});
     c.data = nullptr;
 }
 
@@ -600,14 +647,25 @@ KilnResult copy_set(KilnOwner owner, KilnEntity e, std::string_view component_in
         c.component = comp;
         c.type = type;
         c.original = cur;
-        c.data = static_cast<uint8_t*>(_aligned_malloc(type.size ? type.size : 16, 16));
+        // the game's bytes, with the arrays still the template's (a plain copy would read them next to the copy):
+        // a type with arrays is copied near the template data
+        if (!relative_fields(type, &c.relative, &err)) {
+            KC_W("ai_set %s.%s on %u: no private copy: %s", comp.c_str(), path.c_str(), e, err.c_str());
+            drop_if_empty(e);
+            return KILN_ERR_UNAVAILABLE;
+        }
+        const size_t bytes = type.size ? type.size : 16;
+        if (!c.relative.empty()) c.nearby = (c.data = alloc_near(cur, bytes)) != nullptr;
+        if (!c.data) c.data = static_cast<uint8_t*>(_aligned_malloc(bytes, 16));
         if (!c.data) return KILN_ERR_INTERNAL;
-        if (!seh_read(cur, c.data, type.size)) {
-            _aligned_free(c.data);
-            return KILN_ERR_INTERNAL;
+        if (const KilnResult r = copy_component(type, cur, c.data, &c.relative, &err); r != KILN_OK) {
+            if (r == KILN_ERR_UNAVAILABLE) KC_W("ai_set %s.%s on %u: no private copy: %s", comp.c_str(), path.c_str(), e, err.c_str());
+            free_copy(c.data, c.nearby);
+            drop_if_empty(e);
+            return r;
         }
         if (!seh_write(slot, &c.data, 8)) {
-            _aligned_free(c.data);
+            free_copy(c.data, c.nearby);
             return KILN_ERR_INTERNAL;
         }
         st->copies.push_back(std::move(c));
@@ -682,6 +740,10 @@ KilnResult copy_refresh(KilnEntity e, uint32_t* out_count) {
         if (e && id != e) continue;
         for (auto& c : st.copies) {
             if (!c.data || !seh_read(c.original, c.data, c.type.size)) continue;
+            if (!rebase_relative(c.data, c.original, c.type.size, c.relative)) {
+                blank_relative(c.data, c.type.size, c.relative);  // no arrays rather than another entity's bytes
+                KC_W("entity %u: its %s copy no longer reaches the template's arrays; they read empty", st.e, c.component.c_str());
+            }
             for (auto& f : c.fields) write_override(c, f);
             ++n;
         }
@@ -736,7 +798,7 @@ void layers_pre() {
             EntityState& st = it->second;
             if (!alive(st, w)) {
                 KC_D("entity %u is gone: %zu value(s) and %zu copy(ies) dropped", st.e, st.fields.size(), st.copies.size());
-                for (auto& c : st.copies) g_free.push_back({c.data, g_step + kFreeDelaySteps});
+                for (auto& c : st.copies) g_free.push_back({c.data, g_step + kFreeDelaySteps, c.nearby});
                 it = g_ents.erase(it);
                 continue;
             }
@@ -759,7 +821,7 @@ void layers_pre() {
     marks_expire();
     for (auto it = g_free.begin(); it != g_free.end();) {
         if (g_step >= it->at) {
-            if (it->p) _aligned_free(it->p);
+            free_copy(it->p, it->nearby);
             it = g_free.erase(it);
         } else {
             ++it;

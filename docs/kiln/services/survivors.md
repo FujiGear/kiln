@@ -104,10 +104,18 @@ authorization. A mod that offers them to players does its own permission check.
    restart `Find(id).Bed` is the same bed with a new entity id.
 3. **Game-origin changes are events.** A player assigning with the summon tool, a destroyed bed or the game's bed upkeep
    raise `SurvivorAssignmentChangedEvent` with `ByKiln == false` (Kiln compares the roster's beds at most once a second).
+   The upkeep drops a bed whose NPC's home moved beyond the bed radius (a `Villager.Teleport`, a `Summon` or the summon
+   tool far away): `OldBed` the bed, `NewBed` None, `After.Home` the new home. That drop clears both ends for good; walking
+   the NPC back does not restore it, an assignment does.
 4. **What a bed is.** An entity with the game's NPC bed component: a single bed, or each sleeping place of a double bed.
    A double bed's frame is not one (`NotABed`).
 5. **Home range.** A bed farther from the NPC's home than its own bed radius (the template's, 50 m for the vanilla
-   survivors) is refused (`BedOutOfHomeRange`): the game would never go there. Move the NPC first (`Summon`).
+   survivors) is refused (`BedOutOfHomeRange`): the game would never go there. Move the NPC first (`Summon`, or
+   `Villager.Teleport`: both move the home). `Villager.Follow` and `Villager.Stay` never move the home (since
+   0.2.0-dev.31.32; before, their Reset did, and a follower lost his bed): see
+   [npcs.md](npcs.md#villagers-follow-stay-home-and-bed-since-020-dev3132). While one runs far from home, Kiln widens
+   that villager's bed radius in his private template copy, so this check accepts a far bed then; the game would drop it
+   again once the follow ends.
 6. **Routines** (villager routines) go through the game's own bed search: they read `Find(id).Bed` and follow
    `SurvivorAssignmentChangedEvent`, and never write a bed link themselves.
 7. **Bodies** (a mod's own NPC with a roster entry) are survivors like any other.
