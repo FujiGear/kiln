@@ -7,7 +7,7 @@ COPY kiln /usr/local/bin/kiln
 RUN chmod 0755 /usr/local/bin/kiln && /usr/local/bin/kiln --version
 USER 1000:1000
 ENV HOME=/tmp KILN_DATA_DIR=/tmp/kiln
-EXPOSE 8798
+EXPOSE 8777
 ENTRYPOINT ["/usr/local/bin/kiln", "mcp"]
 # compose.yml gives the real arguments; alone, the image serves a bundle mounted at /data on loopback
-CMD ["--http", "127.0.0.1:8798", "--path", "/kiln/mcp", "--data", "/data/current.zip"]
+CMD ["--http", "127.0.0.1:8777", "--path", "/kiln/mcp", "--data", "/data/current.zip"]

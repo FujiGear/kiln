@@ -91,7 +91,7 @@ current one, `https://frostdev.io/kiln/mcp/data.zip`) once into that cache. `--o
 ## Running the hosted kind yourself
 
 ```sh
-kiln mcp --http 127.0.0.1:8798 --data kiln-mcp-data-0.2.0-dev.31.30.zip     # http://127.0.0.1:8798/mcp
+kiln mcp --http 127.0.0.1:8777 --data kiln-mcp-data-0.2.0-dev.31.30.zip     # http://127.0.0.1:8777/mcp
 ```
 
 Only the knowledge tools are there: an HTTP server never lists or runs a project tool. Options: `--path` (default
@@ -123,7 +123,7 @@ bundle version is also in `serverInfo`. The server logs counts and errors once a
   on Kiln's data folder; each command it runs takes its own, as on the command line.
 - **Hosting**: `tools/mcp-host/` (Dockerfile around the release's Linux `kiln`, compose file, `deploy.sh`, the nginx
   locations), runbook in the frostdev.io repository (`ops/kiln-mcp.md`). The container runs on loothing-vps like the
-  relay: host network, `127.0.0.1:8798`, read-only, the bundle folder mounted read-only. `tools/release/publish.sh`
+  relay: host network, `127.0.0.1:8777`, read-only, the bundle folder mounted read-only. `tools/release/publish.sh`
   puts each release's bundle in `/opt/frostdev-downloads/kiln/mcp/` and moves `current.zip` there forward.
 - **Tests**: `crates/kiln-cli/tests/mcp_*.rs` against `crates/kiln-cli/tests/mcp-fixture/` (a small bundle):
   the handshake, `tools/list`, each knowledge tool, refusals and caps, the log rules, the issue draft, HTTP streaming,
