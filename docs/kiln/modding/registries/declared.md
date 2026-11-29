@@ -82,7 +82,12 @@ kiln:rarityRolls gives ...", "blocks: kiln:lootTables gives ...", "registry: kil
 ## Limits
 
 512 fields and 65,536 entries per declared registry, 256 declared registries per process, 64 files per mod, 1 MiB per
-declaration, 16 MiB per entries document. A changed declaration takes effect at the next start. A binder's entries given
+declaration, 16 MiB per entries document, 32 levels of nesting. Kiln holds at most 1,048,576 values of one declared
+registry (every entry's fields with their defaults, a list's elements one each): a declaration's or a binder's entries past
+that are refused, and entries other mods add past it are left out (kiln.log and registry.json's declared rows say how many).
+A mod holds at most 256 live changes at once (revert one first), and every mod's together at most 64 MiB of IR. A
+declaration whose ref names a registry nobody declares is left out of the stage, and kiln.log says so. A changed
+declaration takes effect at the next start. A binder's entries given
 after the stage recompose the registry with the stage's edits and the live changes; an edit refused at the stage because
 the binder's entry was not there yet applies once the entry comes, and registry.json then shows it applied (its field
 row and writer; the stage's refusal of it goes).
