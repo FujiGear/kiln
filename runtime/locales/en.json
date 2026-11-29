@@ -213,6 +213,7 @@
     "note": {
       "aside_emf": "EMF: stepped aside for the real EMF.",
       "aside_emf_why": "EMF: stepped aside for the real EMF ({reason}).",
+      "shroudtopia_aside": "Also seen by Shroudtopia, which stood aside.",
       "aside": "Stepped aside: another {engine} loader runs these mods.",
       "aside_why": "Stepped aside: another {engine} loader runs these mods ({reason}).",
       "emf_idle": "EMF went idle on this game build: {reason}",

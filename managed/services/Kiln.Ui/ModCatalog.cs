@@ -677,6 +677,8 @@ internal static class ModCatalog
         // (after ShroudForge took the EML rows of its own packages that it runs)
         Guard("eml", () => SfSettingsUnused(b));
         Guard("enshwick", () => Enshwick(b, bootDoc));
+        // (last: every other engine's rows are made)
+        Guard("shroudtopia", () => ShroudtopiaStoodAside(b));
 
         var engines = new List<CatalogEngine>();
         var all = new List<CatalogMod>();
@@ -1212,6 +1214,57 @@ internal static class ModCatalog
 
     /// <summary>The word of an EML row whose package ShroudForge has switched off (kiln-eml's state too).</summary>
     internal const string OffInShroudForge = "off-in-shroudforge";
+
+    // ---- a Shroudtopia row that only says it stood aside (HadToRegister, 2026-11-28: AZJ Loot Multiplier) ----
+
+    /// <summary>The loaded module's path in kiln-shroudtopia's own-loader reason (native/plugins/shroudtopia/src/plugin.cpp:
+    /// "already in this process, loaded by another loader from &lt;path&gt; before kiln-shroudtopia (...)"), or null. The
+    /// DLL the engine scanned (the row's folder) can be another copy with the same bytes; this one is the one the other
+    /// loader has.</summary>
+    internal static string? LoadedByAnotherLoader(string? reason)
+    {
+        const string from = "loaded by another loader from ", before = " before kiln-shroudtopia";
+        if (reason is null || reason.IndexOf(from, StringComparison.Ordinal) is not (>= 0 and var start)) return null;
+        start += from.Length;
+        var end = reason.IndexOf(before, start, StringComparison.Ordinal);
+        return end > start ? reason[start..end] : null;
+    }
+
+    /// <summary>kiln-shroudtopia finds every Shroudtopia module in the game's mods folder, and a DLL that another loader
+    /// already has in this process (ShroudForge's EML runtime loader, a proxy loader, a native mod) it never creates a second
+    /// time: the mod's row says <c>own-loader</c>. That mod already has its row under the engine that runs it, with its
+    /// switch and settings, so the Shroudtopia page listed it twice ("Loaded", with the stand-aside line). The stand-aside
+    /// row goes, and the owner's row says so in one short note. The owner is the row of another engine whose folder is the
+    /// DLL's (the DLL the other loader has, or the one scanned) or holds it. A Shroudtopia mod that Shroudtopia runs, and a
+    /// row that failed, stay as they are.</summary>
+    private static void ShroudtopiaStoodAside(Builder b)
+    {
+        if (!b.Mods.TryGetValue("shroudtopia", out var rows)) return;
+        for (var i = rows.Count - 1; i >= 0; i--)
+        {
+            var m = rows[i];
+            if (m.Word != "own-loader" || m.NeedsAttention) continue;
+            var dlls = new List<string>();
+            if (LoadedByAnotherLoader(m.Reason) is { } loaded) dlls.Add(loaded);
+            if (m.Folder is { Length: > 0 } scanned) dlls.Add(scanned);
+            var owner = (Kind: (string?)null, Index: -1);
+            foreach (var kind in EngineOrder)
+            {
+                if (kind == "shroudtopia" || !b.Mods.TryGetValue(kind, out var list)) continue;
+                var at = list.FindIndex(o => o.Folder is { Length: > 0 } f && dlls.Any(d => SamePath(f, d) || ParentOf(d) is { } dir && SamePath(f, dir)));
+                if (at < 0) continue;
+                owner = (kind, at);
+                break;
+            }
+            if (owner.Kind is not { } ownerKind) continue;
+            rows.RemoveAt(i);
+            var ownerRows = b.Mods[ownerKind];
+            var note = KilnText.T("catalog.note.shroudtopia_aside");
+            var was = ownerRows[owner.Index].Reason;
+            if (was is null) ownerRows[owner.Index] = ownerRows[owner.Index] with { Reason = note };
+            else if (!was.Contains(note, StringComparison.Ordinal)) ownerRows[owner.Index] = ownerRows[owner.Index] with { Reason = was + " " + note };
+        }
+    }
 
     /// <summary>An EML mod the player put into ShroudForge's mods folder by hand, which ShroudForge keeps switched off (a
     /// legacy EML package has no extended.mod.json until its switch is first turned on). The words promised to a player on
