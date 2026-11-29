@@ -280,7 +280,7 @@ fn exchange(
     })?;
     // the header, the identity and every root value were checked on these bytes: all of them are depended on
     let depends = vec![1u8; before.len()];
-    ecs.compare_exchange(handle, component.component, before, mask, after, &depends)
+    ecs.compare_exchange_for(Some(host), handle, component.component, before, mask, after, &depends)
 }
 
 /// ShroudForge's `update_attribute` (update_attribute.rs): one attribute set on the entity, its whole root recalculated

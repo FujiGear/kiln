@@ -708,7 +708,8 @@ fn write_selected(
         if attribute {
             depends.fill(1);
         }
-        ecs.compare_exchange(
+        ecs.compare_exchange_for(
+            Some(host),
             selected.entity,
             selected.component.component,
             before,
