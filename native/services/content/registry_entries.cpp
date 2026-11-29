@@ -11,10 +11,12 @@
 #include <mutex>
 
 namespace kc {
-// kiln.gamedata's clone definitions (gamedata_clones.cpp; gamedata.h declares them for its own files)
+// kiln.gamedata's clone definitions (gamedata_clones.cpp; gamedata.h declares them for its own files, in kc::gd)
+namespace gd {
 KilnResult clones_define(KilnOwner owner, uint32_t section, const std::string& json, bool pack, const std::string& source,
                          std::string* report);
 uint32_t clones_forget_unbound(KilnOwner owner);
+}  // namespace gd
 bool nc_registered_guid(uint32_t kind, const std::string& guid, std::string* why);  // newcontent.cpp
 
 EntryBackend registry_entry_backend(const std::string& registry, uint32_t* kind) {
@@ -462,7 +464,7 @@ bool registry_entry_define_native(const registry::EntryRef& ref, const registry:
         std::lock_guard lock(store_mutex());
         rc = nc_define(owner, kind, body.dump(), false, "registry:" + ref.id, &report);
     } else if (backend == EntryBackend::GameData) {
-        rc = clones_define(owner, kind, body.dump(), false, "registry:" + ref.id, &report);
+        rc = gd::clones_define(owner, kind, body.dump(), false, "registry:" + ref.id, &report);
         uint8_t g[16]{};
         if (rc == KILN_OK && guid_parse(body.value("guid", ""), g)) clones_registry_mark(g);
     } else {
@@ -491,7 +493,7 @@ void registry_entry_forget_native(const registry::EntryRef& ref) {
         owner = it->second;
         if (backend == EntryBackend::Content) nc_forget_unbound(owner);
     }
-    if (backend == EntryBackend::GameData) clones_forget_unbound(owner);
+    if (backend == EntryBackend::GameData) gd::clones_forget_unbound(owner);
     else if (backend == EntryBackend::Skills)
         if (const KilnSkillsApi* s = skills_api(); s && s->undefine_owner) s->undefine_owner(owner);
 }
