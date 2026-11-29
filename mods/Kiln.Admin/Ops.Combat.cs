@@ -8,10 +8,12 @@ internal static partial class Ops
     // Deaths with killer from kiln.combat (replaces the health-polling grave markers when available).
     private static readonly List<JsonObject> CombatDeaths = [];
     private static EventSubscription? _deathSub;
+    private static Logger? _combatLog;
 
     static partial void RegisterCombat(Bridge bridge, Logger log)
     {
         if (!Combat.Available) return;
+        _combatLog = log;
         // {entity} -> {entity, health, healthMax, dead, god}
         bridge.Register("health", req =>
         {
@@ -28,12 +30,25 @@ internal static partial class Ops
             var healed = Combat.Heal(p.Entity, amount);
             return new JsonObject { ["entity"] = p.Entity.Value, ["healed"] = healed, ["health"] = Combat.GetHealth(p.Entity)?.Current };
         });
-        // {entity, on} -> god mode for a player (held by Kiln.Admin; ends when Kiln.Admin unloads)
+        // {entity, on?} -> god mode for a player: the God switch of the player's powers (Ops.Powers.cs), a Kiln.Rules rule
+        // set for that player that ends when they leave. Without Kiln.Rules it is Kiln.Combat's hold, kept in GodHeld
+        // below and released when the player leaves (or their entity is gone, or the entity id belongs to someone else
+        // now) and when Kiln.Admin unloads: Kiln.Combat's hold is per entity, and entity ids are reused.
+        GodHeld.Clear();
+        if (Players.Available)
+        {
+            Players.Left += GodLeft;
+            Players.Joined += GodJoined;
+        }
         bridge.Register("god", req =>
         {
             var p = RequirePlayer(req);
-            var on = req["on"]?.GetValue<bool>() ?? !Combat.IsInvulnerable(p.Entity);
-            Combat.SetInvulnerable(p.Entity, on);
+            if (req["on"] is not null && (req["on"] is not JsonValue ov || !ov.TryGetValue<bool>(out _)))
+                throw new AdminError("on must be true or false");
+            var on = req["on"] is JsonValue v && v.TryGetValue<bool>(out var b) ? b : !Combat.IsInvulnerable(p.Entity);
+            if (!Players.Available) throw new AdminError("god mode needs Kiln.Players, which this server does not have");
+            var flags = CurrentPowers(p)?.Flags ?? default;
+            SetPowers(p, flags with { God = on });
             return new JsonObject { ["entity"] = p.Entity.Value, ["god"] = Combat.IsInvulnerable(p.Entity) };
         });
         // {entity} -> kill a player or an enemy (a killing blow, no credit: no XP for anyone who hit it before)
@@ -81,6 +96,43 @@ internal static partial class Ops
             CombatDeaths.Add(o);
             if (CombatDeaths.Count > 50) CombatDeaths.RemoveAt(0);
         });
+    }
+
+    // Entities Kiln.Admin holds god mode for -> the SteamID64 of the player it was given to.
+    private static readonly Dictionary<uint, ulong> GodHeld = [];
+    private static int _godCheck;
+
+    private static void GodLeft(Player player) => ReleaseGod(player.Entity.Value, $"{player.Name} left");
+
+    // A join with an entity id that is still held for someone else (a leave not seen yet): that hold ends first.
+    private static void GodJoined(Player player)
+    {
+        if (GodHeld.TryGetValue(player.Entity.Value, out var steam) && steam != player.SteamId)
+            ReleaseGod(player.Entity.Value, $"entity {player.Entity.Value} is {player.Name}'s now");
+    }
+
+    /// <summary>Every ~1 s (AdminMod's tick): a held entity that is no longer its player's (gone, despawned, out of
+    /// the game, another player's now) loses god mode, also when no leave or join was reported for it.</summary>
+    internal static void GodCheck()
+    {
+        if (GodHeld.Count == 0 || ++_godCheck % 25 != 0 || !Players.Available) return;
+        foreach (var (e, steam) in GodHeld.ToList())
+            if (Players.Find(new EntityId(e)) is not { InGame: true } p || p.SteamId != steam)
+                ReleaseGod(e, "its player is no longer in game with that entity");
+    }
+
+    private static void ReleaseGod(uint entity, string why)
+    {
+        if (!GodHeld.Remove(entity) || !Combat.Available) return;
+        try
+        {
+            Combat.SetInvulnerable(new EntityId(entity), false);
+            _combatLog?.Info($"god mode of entity {entity} ended: {why}");
+        }
+        catch (Exception e) when (e is InvalidOperationException or KilnUnavailableException)
+        {
+            _combatLog?.Warn($"god mode of entity {entity}: could not end it ({e.Message})");
+        }
     }
 
     /// <summary>god, and the live health (the Health attribute, the same read as the health op). A player character

@@ -117,6 +117,9 @@ internal static unsafe class RulesRuntime
             lock (Gate)
                 if (PlayersByEntity.TryGetValue(e.Peer.Player, out var s)) s.ClientSent = false;
         });
+        // A player who leaves loses their rules at the next step, not at the next periodic look (up to a second later):
+        // the next player who joins gets the same entity id, and must never start with the last one's god mode.
+        if (Players.Available) Events.On<PlayerLeftEvent>(_ => Dirty());
         Log(LogLevel.Info, $"Kiln.Rules up: {Describe(Rules.Status())}");
     }
 
@@ -412,7 +415,8 @@ internal static unsafe class RulesRuntime
             {
                 if (!PlayersByEntity.TryGetValue(p.Entity, out s!))
                 {
-                    if (eff.IsDefault && !Creative.IsOn(p.Entity)) continue;  // Creative still owns a session lifetime
+                    // Creative still owns a session lifetime; a paid skill record is told to the player's game
+                    if (eff.IsDefault && !Creative.IsOn(p.Entity) && !RulesSkillCost.HasRecord(p.Entity)) continue;
                     PlayersByEntity[p.Entity] = s = new PlayerState(p.Entity) { Handle = p.Handle };
                 }
             }
@@ -457,6 +461,8 @@ internal static unsafe class RulesRuntime
         if (!Equals(before.Water, eff.Water)) Water(s);
         // falls (Kiln.Combat's fall event)
         RulesFalls.Changed(eff);
+        // skill unlock cost (kiln.skills' PointsSpent hook)
+        if (before.SkillCost != eff.SkillCost) RulesSkillCost.Set(s.Entity, eff.SkillCost);
     }
 
     // The server world's hooks get the player's rules, but the glider's only for a game that runs them too (the host's
@@ -533,6 +539,7 @@ internal static unsafe class RulesRuntime
         foreach (var k in s.Water) k.Dispose();
         s.Water.Clear();
         SetInvulnerable(s, false);
+        RulesSkillCost.Set(s.Entity, 1);
         Log(LogLevel.Info, $"player {s.Entity} left: their rules ended");
     }
 
@@ -554,7 +561,7 @@ internal static unsafe class RulesRuntime
 
     private static void SyncClient(PlayerState s)
     {
-        var part = Held(s);
+        var part = Held(s) with { SkillDiscount = RulesSkillCost.Discount(s.Entity) };
         if (!CanPredictFlight(s.Entity)) part = part.WithoutFlight;
         if ((part.Flags & RulesNative.NoClip) != 0 && !CanPredictNoClip(s.Entity)) part = part.WithoutNoClip;
         if ((part.Flags & RulesNative.GlideSteer) != 0 && !CanPredictSteer(s.Entity)) part = part.WithoutSteer;
@@ -570,6 +577,8 @@ internal static unsafe class RulesRuntime
         }
         if (host)
         {
+            // the host's own skill screen needs no copy of the skill cost: its player is the server world's, whose
+            // factor and record kiln.skills counts on the screen too (cost_client ignores that player)
             RulesNet.SetLocal(part);
         }
         else if (!RulesNet.Send(s.Entity, part))

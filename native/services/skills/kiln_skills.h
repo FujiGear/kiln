@@ -140,6 +140,13 @@ typedef struct KilnSkillsShadowChange {
     uint8_t reserved;
 } KilnSkillsShadowChange;
 
+/* One level of a node a player took while a skill cost factor applied (cost_paid): the game's price minus what was paid. */
+typedef struct KilnSkillsPaid {
+    uint32_t node;
+    uint16_t discount;
+    uint16_t reserved;
+} KilnSkillsPaid;
+
 typedef struct KilnSkillsApi {
     KilnServiceHeader header; /* { sizeof(KilnSkillsApi), KILN_SKILLS_VERSION } */
     KilnResult(KILN_CALL* status)(KilnSkillsStatus* out);
@@ -225,6 +232,36 @@ typedef struct KilnSkillsApi {
     KilnResult(KILN_CALL* shadow_reset)(uint32_t world, KilnEntity entity, uint32_t* out_levels);
     KilnResult(KILN_CALL* shadow_linked)(uint32_t world, KilnEntity entity, const void* ui, void* tree, uint32_t without,
                                          int32_t* out_ok);
+    /* ---- skill unlock cost (PlayerRules.SkillCost; mod API 0.2.30). Appended: check header.size before use. The game's
+     * unlock handler asks Reachable, then PointsSpent + the node's price <= the player's points, then NodeSet; with a
+     * factor the PointsSpent hook takes the node's discount off that check, and NodeSet records the level with it. Every
+     * PointsSpent of the player (the unlock check, the join check's budget, the respec's price, a client's screen) then
+     * answers the game's sum less the recorded discounts of what is still taken. Needs the shadow hooks (shadow_on).
+     * cost_set: the player's factor, 0 free .. 1 the game's price. Any thread.
+     * cost_paid: the player's record: one row per level of a node (node, discount), lowest level first; a level taken
+     *   without the record (Kiln's own unlock, another world) has discount 0, and rows follow the node's level at every
+     *   unlock and unlearn. Any thread.
+     * cost_paid_set: replaces the record (a saved one, at the join) and marks it given: the player's join check may now
+     *   judge the tree (cost_wait). Any thread.
+     * cost_discount: *out = the record's discounts of what the player has taken now (on the server's tick; elsewhere every
+     *   row): what their client is told. Any thread.
+     * cost_client: game client: the local player's factor and the server's count of their record (the rules channel).
+     *   Ignored for a hosting game's own player, whose server record is the one that counts.
+     * cost_seq: counts every change of any record (an unlock, an unlearn, a respec, the join check's reset, cost_paid_set).
+     * cost_wait: on: the game's join check of each joined player (an entity of the players' records; never a lab's
+     *   player-template entity) waits (the game's own "not ready yet", up to 10 s) until cost_paid_set gave their record,
+     *   so levels taken under a factor never count at the game's price there. Also on
+     *   once any factor < 1 or a non-empty record is set. A world stop forgets which records were given.
+     * cost_forget: the player left: their record and factor go, and the join check of the next player with this entity
+     *   waits for theirs. */
+    KilnResult(KILN_CALL* cost_set)(uint32_t world, KilnEntity entity, float factor);
+    KilnResult(KILN_CALL* cost_paid)(uint32_t world, KilnEntity entity, KilnSkillsPaid* out, uint32_t capacity, uint32_t* out_count);
+    KilnResult(KILN_CALL* cost_paid_set)(uint32_t world, KilnEntity entity, const KilnSkillsPaid* rows, uint32_t count);
+    KilnResult(KILN_CALL* cost_discount)(uint32_t world, KilnEntity entity, int32_t* out_points);
+    KilnResult(KILN_CALL* cost_client)(float factor, int32_t discount);
+    uint64_t(KILN_CALL* cost_seq)(void);
+    KilnResult(KILN_CALL* cost_wait)(int32_t on);
+    KilnResult(KILN_CALL* cost_forget)(uint32_t world, KilnEntity entity);
 } KilnSkillsApi;
 
 #ifdef __cplusplus

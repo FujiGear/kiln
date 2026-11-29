@@ -18,6 +18,7 @@ namespace Kiln;
 /// <item><see cref="Water"/>: the most generous wins (the fastest rate; the items of every rule set).</item>
 /// <item><see cref="GlideBoost"/>, <see cref="GlideSteer"/>: the most generous wins (each value separately).</item>
 /// <item><see cref="CharacterFlight"/>: an explicit <see cref="CharacterFlightMode.Off"/> wins, then the widest mode.</item>
+/// <item><see cref="SkillCost"/>: the smallest wins (the server's <c>minSkillCost</c> is its floor).</item>
 /// <item><see cref="NoClip"/>: a switch like the others (an explicit false wins), and each rule set's request is used up
 /// by a death or a teleport of the player (see the member).</item>
 /// </list>
@@ -160,6 +161,28 @@ public sealed record PlayerRules
     /// <summary>The player's water containers get water back (Kiln.Items' refill policies).</summary>
     public WaterRule? Water { get; init; }
 
+    // ---- skills ----
+
+    private readonly double? _skillCost;
+
+    /// <summary>What unlocking a skill node costs, as a factor of the game's points: 0 = free, 0.5 = half, null = the
+    /// game's. Server: the count kiln.skills' PointsSpent hook gives the unlock check, the login budget check and the
+    /// respec cost; a Kiln client's skill screen gets it with the other client rules. Merged across rule sets as the
+    /// smallest. Range 0..1 (ArgumentOutOfRangeException otherwise). Since mod API 0.2.30.</summary>
+    /// <remarks>What a node cost when it was unlocked is kept (per player, saved in <c>kiln/data/kiln-rules</c>): the
+    /// points count what was paid, so ending the rule later never leaves a player over budget, and a respec refunds what
+    /// was paid, not the game's price. Half rounds the price up (a 1-point node still costs 1). Capabilities
+    /// <c>rules.skill_cost</c> (server) and <c>rules.skill_cost.client</c> (a Kiln client's screen and prediction). A
+    /// game without Kiln may still show "not enough points" on its skill screen and not send the unlock.</remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not 0..1.</exception>
+    public double? SkillCost
+    {
+        get => _skillCost;
+        init => _skillCost = value is { } v && (!double.IsFinite(v) || v < 0 || v > 1)
+            ? throw new ArgumentOutOfRangeException(nameof(SkillCost), v, "skillCost is a factor 0..1 (0 free, 0.5 half, 1 the game's)")
+            : value;
+    }
+
     /// <summary>What <c>/creative</c> requests in addition to the preset where it says nothing. Effective rules still
     /// enforce the server's limits and feature availability; an explicit false in the preset keeps a request off.</summary>
     public static PlayerRules CreativeExtras { get; } = new() { FreeCrafting = true, KeepConsumables = true };
@@ -194,8 +217,17 @@ public sealed record PlayerRules
 
     /// <summary>Reads rules from JSON (camelCase members, comments allowed). Throws <see cref="JsonException"/> naming
     /// the member that is wrong or unknown.</summary>
-    public static PlayerRules FromJson(string json) =>
-        JsonSerializer.Deserialize<PlayerRules>(json, Json) ?? throw new JsonException("empty rules");
+    public static PlayerRules FromJson(string json)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<PlayerRules>(json, Json) ?? throw new JsonException("empty rules");
+        }
+        catch (ArgumentOutOfRangeException e)
+        {
+            throw new JsonException($"{(e.ParamName is { } n ? char.ToLowerInvariant(n[0]) + n[1..] : "a member")}: {e.ActualValue} is out of range", e);
+        }
+    }
 
     /// <summary>These rules as indented JSON with camelCase members; members that are not set are left out. <see cref="FromJson"/> reads it back.</summary>
     public string ToJson() => JsonSerializer.Serialize(this, Json);
@@ -218,6 +250,7 @@ public sealed record PlayerRules
         Water = other.Water ?? Water,
         CharacterFlight = other.CharacterFlight ?? CharacterFlight,
         NoClip = other.NoClip ?? NoClip,
+        SkillCost = other.SkillCost ?? SkillCost,
     };
 
     /// <summary>Out-of-range values, by member name; empty when the rules are fine.</summary>
@@ -423,6 +456,10 @@ public sealed record EffectiveRules
     /// <summary>The character flies without collision (<see cref="PlayerRules.NoClip"/>). False again after a death or
     /// a teleport, until a rule set asks anew.</summary>
     public bool NoClip { get; init; }
+
+    /// <summary>The factor of the game's price that unlocking a skill node costs, 0 to 1 (<see cref="PlayerRules.SkillCost"/>);
+    /// 1 when no rule set says. Since mod API 0.2.30.</summary>
+    public double SkillCost { get; init; } = 1;
     // Authored by the server from real altar bounds, then sent as the same flight bit to prediction. The actor's
     // IsNearBuildingZone is unsuitable: BuildOutsideBases can force it, and the client does not query server bases.
     internal bool FlightAreaAllowed { get; init; }
@@ -442,7 +479,7 @@ public sealed record EffectiveRules
                              !IgnoreBasePermissions && !KeepBuildsOutsideBases && BuildCost == 1 && BuildRefund == 1 && !FreeCrafting && !KeepConsumables && DigDamage == 1 &&
                              !Invulnerable && !NoFallDamage && MinHealth == 0 && MinStamina == 0 && MinMana == 0 && !FreezeShroudTimer &&
                              MinShroudTime == 0 && !UnlimitedGliding && GlideSink == 1 && GlideBoost is null && GlideSteer is null && Water is null &&
-                             CharacterFlight == CharacterFlightMode.Off && !NoClip;
+                             CharacterFlight == CharacterFlightMode.Off && !NoClip && SkillCost == 1;
 
     internal RulesNativePart Native => new(
         (FlyAnywhere ? RulesNative.FlyAnywhere : 0) | (BuildOutsideBases ? RulesNative.BuildOutsideBases : 0) |
@@ -455,7 +492,8 @@ public sealed record EffectiveRules
             ? RulesNative.CharacterFlight : 0) | (NoClip ? RulesNative.NoClip : 0),
         (float)BuildCost, (float)BuildRefund, (float)DigDamage, (float)MinShroudTime, (float)GlideSink,
         (float)(GlideBoost?.Thrust ?? 0), (float)(GlideBoost?.MaxSpeed ?? 0), (float)(GlideBoost?.Lift ?? 0),
-        (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0));
+        (float)(GlideBoost?.Coast ?? 0), (float)(GlideBoost?.Climb ?? 0), (float)(GlideSteer?.MaxClimbAngle ?? 0),
+        (float)SkillCost);
 
     /// <summary>The same values, ignoring <see cref="From"/>.</summary>
     public bool SameAs(EffectiveRules o) => this with { From = o.From, Denied = o.Denied } == o;
@@ -492,6 +530,7 @@ public sealed record EffectiveRules
         if (CharacterFlight != CharacterFlightMode.Off)
             parts.Add(CharacterFlight == CharacterFlightMode.BuildingArea ? "character flight (building areas)" : "character flight");
         if (NoClip) parts.Add("NoClip");
+        if (SkillCost != 1) parts.Add(SkillCost == 0 ? "free skills" : $"skills x{SkillCost:0.##}");
         return string.Join(", ", parts);
     }
 }
@@ -517,6 +556,13 @@ internal static class RulesMath
             var m = 1.0;
             foreach (var (_, r) in sets)
                 if (get(r) is { } v && double.IsFinite(v) && v >= 0) m *= v;
+            return m;
+        }
+        double Smallest(Func<PlayerRules, double?> get)
+        {
+            var m = 1.0;
+            foreach (var (_, r) in sets)
+                if (get(r) is { } v && double.IsFinite(v)) m = Math.Min(m, Math.Clamp(v, 0, 1));
             return m;
         }
         double Floor(Func<PlayerRules, double?> get)
@@ -559,6 +605,7 @@ internal static class RulesMath
             Water = Water(sets.Select(s => s.Rules.Water)),
             CharacterFlight = Flight(sets.Select(s => s.Rules.CharacterFlight)),
             NoClip = Switch(r => r.NoClip),
+            SkillCost = Smallest(r => r.SkillCost),
             From = sets.Where(s => s.Set is not null).Select(s => s.Set!).ToArray(),
         };
         return limits.Hold(e);
@@ -633,9 +680,13 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
     double MaxHealthFloor = 1, double MaxManaFloor = 1, bool AllowWater = true, bool AllowFreezeShroudTimer = true,
     double MaxShroudFloor = 1, bool AllowUnlimitedGliding = true, bool AllowGlideBoost = true, double MaxGlideSpeed = 60,
     bool AllowNoFallDamage = true, bool AllowFreeCrafting = true, bool AllowKeepConsumables = true, bool AllowCharacterFlight = false,
-    bool AllowGlideSteer = true, double MaxGlideSteerAngle = GlideSteerRule.AngleLimit, bool AllowNoClip = false)
+    bool AllowGlideSteer = true, double MaxGlideSteerAngle = GlideSteerRule.AngleLimit, bool AllowNoClip = false,
+    double MinSkillCost = 0)
 {
     public static readonly RulesLimits Default = new();
+
+    // minSkillCost as a factor 0..1 (NaN: 0, the default)
+    private double SkillCostFloor => double.IsNaN(MinSkillCost) ? 0 : Math.Clamp(MinSkillCost, 0, 1);
 
     public EffectiveRules Hold(EffectiveRules e)
     {
@@ -685,7 +736,9 @@ internal sealed record RulesLimits(bool AllowFlyAnywhere = true, bool AllowBuild
             CharacterFlight = e.CharacterFlight != CharacterFlightMode.Off && Cap(true, AllowCharacterFlight, "characterFlight")
                 ? e.CharacterFlight : CharacterFlightMode.Off,
             NoClip = Cap(e.NoClip, AllowNoClip, "noClip"),
+            SkillCost = Math.Max(e.SkillCost, SkillCostFloor),
         };
+        if (e.SkillCost < SkillCostFloor) denied.Add("skillCost");
         if (e.Water is not null && !AllowWater) denied.Add("water");
         r = r with { KeepBuildsOutsideBases = r.KeepBuildsOutsideBases && r.BuildOutsideBases };
         return denied.Count == 0 ? r : r with { Denied = denied };

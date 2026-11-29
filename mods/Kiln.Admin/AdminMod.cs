@@ -36,6 +36,7 @@ public sealed class AdminMod : Mod
         _bridge.Register("ping", _ => new JsonObject { ["pong"] = true, ["clock"] = _step / 24.5, ["kiln"] = Game.KilnVersion });
         _bridge.Register("status", _ => Status());
         Ops.DataDirectory = Context.DataDirectory;
+        Ops.ModDirectory = Context.Info.Directory;
         Ops.UpdatesCancel = new CancellationTokenSource();
         Ops.TickScheduler = Context.Scheduler;  // the writes after a guard request hop onto the tick thread (OpsTick.cs)
         Ops.AdminVersion = Context.Info.Version;
@@ -53,6 +54,7 @@ public sealed class AdminMod : Mod
         Ops.RegisterStatsSafe(_bridge, Log);   // server_stats (Ops.Stats.cs)
         Ops.RegisterTallySafe(_bridge, Log);   // combat_tally and the "tally" topic (Ops.Tally.cs)
         Ops.RegisterRulesSafe(_bridge, Log);
+        Ops.RegisterItemEditsSafe(_bridge, Log);
         Ops.RegisterReplicationSafe(_bridge, Log);
         Ops.RegisterProtectSafe(_bridge, Log);  // teams, PvP, /team, bases, protected objects, chest labels (Ops.Protect.cs)
         _restartHost = new GameRestartHost(Log, Context.DataDirectory);
@@ -105,6 +107,7 @@ public sealed class AdminMod : Mod
         _restart?.Tick();
         Ops.CreaturesStep();  // spawners and raids, about once a second (Ops.Creatures.cs)
         Ops.ProtectStep(tick.Step);  // PvP groups every 10 steps, bases and locked objects every 125 (Ops.Protect.cs)
+        Ops.GodCheck();
         _tcp?.Drain();
         if (tick.Step % PollEverySteps == 0) _bridge.Poll();
         if (tick.Step % StateEverySteps == 0)

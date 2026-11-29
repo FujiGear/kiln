@@ -12,6 +12,10 @@ out=$KILN_OUT/skills-host-test
 mkdir -p "$out"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
   -I"$here/.." -I"$here/../../../core/abi" "$here/test_player_scan.cpp" -o "$out/test_player_scan"
+# what skill unlocks cost under a factor (cost_ledger.h, PlayerRules.SkillCost, 0.2.0-dev.31.33)
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  -I"$here/.." -I"$here/../../../core/abi" "$here/test_cost_ledger.cpp" -o "$out/test_cost_ledger"
+"$out/test_cost_ledger"
 "$out/test_player_scan"
 # kiln.skills.client's pure part (client_view_logic.h, 0.2.0-dev.31.13), and its sigdb rows on read-only exe copies
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \

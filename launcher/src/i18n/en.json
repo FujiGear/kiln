@@ -1589,6 +1589,61 @@
       "labelClears": "empty clears the name",
       "rename": "Rename",
       "unavailable": "Bases cannot be read here"
+    },
+    "powers": {
+      "title": "Powers",
+      "endsOnLeave": "Every power ends when the player leaves.",
+      "noOp": "This Kiln.Admin has no powers ops (Kiln 0.2.0-dev.31.33 or later).",
+      "failed": "Could not change {name}'s powers",
+      "god": "God",
+      "godHint": "No damage from anything.",
+      "stamina": "Stamina",
+      "staminaHint": "Stamina never runs out.",
+      "mana": "Mana",
+      "manaHint": "Mana never runs out.",
+      "noFall": "No fall damage",
+      "noFallHint": "Falls from any height do nothing.",
+      "aura": "Heal aura",
+      "auraHint": "Players within 12 m regain 4 % of their health every 2 s.",
+      "healNow": "Heal now",
+      "healed": "{name} healed"
+    },
+    "itemEdits": {
+      "noOp": "This Kiln.Admin has no item edit ops (Kiln 0.2.0-dev.31.33 or later).",
+      "item": "Item",
+      "itemHint": "The item's Kiln id, as the items registry names it.",
+      "field": "Field",
+      "pickField": "Pick a field",
+      "value": "Value",
+      "range": "{min} to {max}",
+      "yes": "Yes",
+      "no": "No",
+      "save": "Save edit",
+      "saved": "Saved edits",
+      "appliedNow": "It applies now, and again at every start.",
+      "atRestart": "It applies at the next restart, and at every start after it.",
+      "when": "Applies",
+      "revert": "Revert",
+      "reverted": "Edit reverted",
+      "revertRestart": "The game's value comes back at the next restart.",
+      "none": "No saved edits.",
+      "applies": {
+        "now": "now",
+        "worldLoad": "at world load",
+        "restart": "at restart"
+      }
+    },
+    "progressionRules": {
+      "noOp": "This Kiln.Admin has no progression rule ops (Kiln 0.2.0-dev.31.33 or later).",
+      "levelCap": "Level cap",
+      "points": "Skill points per level",
+      "games": "the game's",
+      "running": "This start runs with {n}.",
+      "skillCost": "Skill unlocks cost",
+      "skillCostHint": "For everyone. Players need Kiln on their game for its skill screen to allow the cheaper unlocks.",
+      "normal": "Normal",
+      "half": "Half",
+      "free": "Free"
     }
   },
   "deck": {
