@@ -159,6 +159,10 @@ public:
     uint64_t change_serial(uint32_t world_kind);
     void set_view(uint32_t field, const KilnGateKey& key, const std::vector<HoldView>& holds);
 
+    // ---- gate_host.h (G5a: the Native tier's already-applied raw writes and patches) ----
+    KilnResult note_raw(KilnOwner owner, const RawNote& note);
+    KilnResult raw_closed(KilnHandle patch, std::string_view outcome);
+
     // ---- tests and tick-stats ----
     Config& config() { return cfg_; }
     struct Stats {
