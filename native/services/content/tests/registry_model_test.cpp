@@ -9,7 +9,9 @@
 // with gd::resolve / gd::node_json) on hand-made types.
 #include <cstdarg>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
+#include <fstream>
 #include <stdexcept>
 
 #include "../registry/model.h"
@@ -23,6 +25,7 @@ void byte_blob_type(uintptr_t unreadable);
 void wrapped_id_type();
 void item_type();  // keen::ItemInfo {itemId u32 +0, objectId Guid +4, maxStackSize u16 +0x14, debugName BlobString +0x18}, 40 bytes
 void sequence_types();  // keen::actor::ActorSequenceResource with sub-sequences whose events are variants
+void config_types();    // test::Buffish {impactValues Configurations}: Sint32, Time and an enum config (variants 0x1001..0x1003)
 }
 }  // namespace kc
 
@@ -117,9 +120,16 @@ TreeView world() {
                                       {{"isNpc", true}, {"workshopGuid", g(503)}, {"workshopId", 0xc86873f9}, {"item", 1004}, {"itemRef", g(4)}}})}});
     v.add("keen::SkillTreeResource", g(610),
           {{"nodes", json::array({{{"id", 0x4475e8dd}, {"costs", 3}, {"maxLevel", 0}, {"type", "ActiveSkill"}, {"classAlignment", "Neutral"},
-                                   {"activeSkillUnlock", 1002}, {"activeSkillUnlockRef", g(2)}},
+                                   {"activeSkillUnlock", 1002}, {"activeSkillUnlockRef", g(2)},
+                                   {"configValues", {{"0x0a0c87e7", {{"$config", "Sint32ImpactConfig"}, {"value", 30}}}}},
+                                   {"incomingLinks", json::array({77})}, {"outgoingLinks", json::array({78})}},
                                   {{"id", 0x8efcc472}, {"costs", 0}, {"maxLevel", 3}, {"type", "Root"}, {"classAlignment", "Mage"},
-                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}}})}});
+                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()},
+                                   {"incomingLinks", json::array()}, {"outgoingLinks", json::array({77})}},
+                                  {{"id", 0xa598792e}, {"costs", 2}, {"maxLevel", 3}, {"type", "PassiveSkill"}, {"classAlignment", "Mage"},
+                                   {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                   {"configValues", {{"0x0a0c87e7", {{"$config", "ScaledFloatImpactConfig"}, {"value", 0.0}, {"scaleFactor", 0.1}}}}},
+                                   {"incomingLinks", json::array({{{"value", 78}}})}, {"outgoingLinks", json::array()}}})}});
     v.add("keen::LootableItemsResource", kLootItems,
           {{"globalRarityDropRates", json::array({40.59, 27.35, 17.06, 9.71, 5.29})},
            {"items", json::array({{{"itemId", 1001}, {"stackSizeMin", 1}, {"stackSizeMax", 4}}, {{"itemId", 1002}, {"stackSizeMin", 1}, {"stackSizeMax", 1}}})}});
@@ -152,8 +162,15 @@ TreeView world() {
     // dev.32: the buff collection (records named by their 32-bit id) and action sequences (named by their first part; events
     // are variants, {"$type": <brief>, ...} in a tree)
     v.add("keen::BuffTypeCollectionResource", g(520),
-          {{"buffs", json::array({{{"buffTypeId", 0xcdbe9c80u}, {"slot", "Rested"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 5.0}, {"isSaved", true}},
-                                  {{"buffTypeId", 0x5f425fafu}, {"slot", "Debuff"}, {"applyType", "Invalid"}, {"defaultLifeTime", 10.0}, {"isSaved", false}}})}});
+          {{"buffs", json::array({{{"buffTypeId", 0xcdbe9c80u}, {"slot", "Rested"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 5.0}, {"isSaved", true},
+                                   {"impact", "91715e7c-46b6-4dae-9058-09780481a9bb"}, {"impactValues", json::object()}},
+                                  // dev.32 round 2: a burn (its program one regmap/common/buffs.json maps for tick.interval): one Sint32
+                                  // amount (its magnitude) and its wait between ticks
+                                  {{"buffTypeId", 0x5f425fafu}, {"slot", "Debuff"}, {"applyType", "Invalid"}, {"defaultLifeTime", 10.0}, {"isSaved", false},
+                                   {"impact", "51a10f44-8a11-46e4-90a1-ff5abd0b8b9b"},
+                                   {"impactValues", {{"0xfe2ff8bc", {{"$config", "Sint32ImpactConfig"}, {"value", 3}}},
+                                                     {"0x765574f2", {{"$config", "TimeImpactConfig"}, {"value", 0.9}}},
+                                                     {"0xe21b4b72", {{"$config", "TimeImpactConfig"}, {"value", 0.0}}}}}}})}});
     auto seq = [&](int n, const std::string& name, json events) {
         v.add("keen::actor::ActorSequenceResource", g(n), {{"resourceId", g(n)}, {"subSequences", json::array({{{"name", name}, {"length", 2.0}, {"events", events}}})}});
     };
@@ -229,7 +246,7 @@ void entries_and_ids(const std::string& dir) {
     check(ids_of(*f.m, "balance") == "game:balance", "the one balance table: " + ids_of(*f.m, "balance"));
     check(ids_of(*f.m, "stations") == "game:sword_t1,game:station_b326e042,game:item_000003ec",
           "stations take the id of the item that builds them, else station_<id>: " + ids_of(*f.m, "stations"));
-    check(ids_of(*f.m, "skills") == "game:skill_4475e8dd,game:skill_8efcc472", "skill nodes by their node id: " + ids_of(*f.m, "skills"));
+    check(ids_of(*f.m, "skills") == "game:skill_4475e8dd,game:skill_8efcc472,game:skill_a598792e", "skill nodes by their node id: " + ids_of(*f.m, "skills"));
     const auto* station = f.m->find("stations", "game:sword_t1");
     check(station && station->num == 0x4da88f73 && station->guid == g(501), "a station's number is its own 32-bit id (what recipes name), not its item's");
     check(ids_of(*f.m, "buffs") == "game:buff_cdbe9c80,game:buff_5f425faf", "buffs: buff_<32-bit id> (no debug name): " + ids_of(*f.m, "buffs"));
@@ -291,6 +308,11 @@ void values(const std::string& dir) {
     check(f.val("buffs", "game:buff_cdbe9c80", "duration") == Value::number(5.0) && f.val("buffs", "game:buff_5f425faf", "duration") == Value::number(10.0), "buffs.duration (time)");
     check(f.val("buffs", "game:buff_cdbe9c80", "stacking") == Value::text("refresh") && f.val("buffs", "game:buff_5f425faf", "stacking") == Value::text("keep"), "buffs.stacking");
     check(f.val("buffs", "game:buff_cdbe9c80", "kind") == Value::text("rested") && f.val("buffs", "game:buff_5f425faf", "saved") == Value::boolean(false), "buffs read-only");
+    check(f.val("buffs", "game:buff_5f425faf", "magnitude") == Value::number(3) && f.val("buffs", "game:buff_cdbe9c80", "magnitude").kind == Value::None,
+          "buffs.magnitude: the buff's one whole or fractional config, null without one");
+    check(f.val("buffs", "game:buff_5f425faf", "tick.interval") == Value::number(0.9), "buffs.tick.interval: the config its program maps (not the other time)");
+    check(f.val("buffs", "game:buff_cdbe9c80", "tick.interval").kind == Value::None, "a program the row does not map: null, never a guess");
+    check(f.val("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "length") == Value::number(2.0), "abilities.length: the first part's length");
     check(f.val("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "timing.release") == Value::number(0.65), "eventTime: the first spawn's time");
     check(f.val("abilities", "game:attack_player_staff_fixedanim_fireball_fast", "timing.cost") == Value::number(0.65), "eventTime: the first payment's time");
     check(f.val("abilities", "game:npc_turn~0000025a", "timing.hit") == Value::number(0.25), "eventTime of the other entry");
@@ -666,6 +688,188 @@ void creatures_arsenals_perks(const std::string& dir) {
 
 // dev.32 TAME review: a wild animal's taming on the creatures registry, from its template's Wildlife: tameable (one bit of
 // its features, a flag row), its steps, its favourite bait (a template by GUID alone); a creature with no Wildlife has none.
+// dev.32 round 2: impacts are the templates that run an impact program: a projectile (the Projectile component first), an area;
+// a lifetime (a dynamic component's time), a push-back (an enum config by its id; null where the configurations do not hold it, as
+// the base view gives it, never a note per entry); a buff of a mapped program whose record lacks the time: null
+void impacts_and_absent_configs(const std::string& dir) {
+    Fixture f(dir);
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    tmpl(420, "Projectile_Player_Staff_Fireball_1", json::array({{{"$type", "Impact"}}, {{"$type", "Projectile"}}, {{"$type", "LifeTime"}, {"lifeTime", 5.0}},
+        {{"$type", "ImpactConfiguration"}, {"configValues", {{"0xe5254945", {{"$config", "PushBackForceConfig"}, {"value", "Small"}}}}}}}));
+    tmpl(421, "Explosion_Player_Spell_Fireball_1", json::array({{{"$type", "Impact"}}, {{"$type", "LifeTime"}, {"lifeTime", 1.0}},
+        {{"$type", "ImpactConfiguration"}, {"configValues", {{"0xe5254945", nullptr}}}}}));
+    tmpl(422, "Prop_Crate", json::array({{{"$type", "Health"}}}));  // no impact program: no entry
+    f.view.values[g(520)]["buffs"].push_back({{"buffTypeId", 0x2771d636u}, {"slot", "Debuff"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 0.3},
+                                              {"isSaved", false}, {"impact", "11dc1506-843b-4034-8d54-6a17dfc9682a"},
+                                              {"impactValues", {{"0xe21b4b72", nullptr}}}});  // the world's buff collection, one record more
+    check(ids_of(*f.m, "impacts") == "game:projectile_player_staff_fireball_1,game:explosion_player_spell_fireball_1", "impacts: " + ids_of(*f.m, "impacts"));
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "kind") == Value::text("projectile") &&
+              f.val("impacts", "game:explosion_player_spell_fireball_1", "kind") == Value::text("area"),
+          "kind: a projectile when the template holds a Projectile, else an area");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "lifetime") == Value::number(5.0), "lifetime: a time");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "pushBack") == Value::text("small"), "pushBack: the config's game name as Kiln's");
+    check(f.val("impacts", "game:explosion_player_spell_fireball_1", "pushBack").kind == Value::None, "an impact without the config: null");
+    check(f.val("buffs", "game:buff_2771d636", "tick.interval").kind == Value::None, "a buff of a mapped program without the time: null");
+    for (const std::string& n : f.m->take_notes())
+        check(n.find("impacts.pushBack") == std::string::npos && n.find("tick.interval") == std::string::npos, "no note for an absent config: " + n);
+}
+
+// dev.32 R2d: a buff's raw map (buffs.configs): every config of its record by id, each with its own kind (an enum config with its
+// value names, a reference read as such), the keys that are its magnitude or its tick interval (covers, so a raw edit of them
+// composes as that field), the base cache keeping the covers, and a key edit's need decoding the map with the named fields
+void raw_map_configs(const std::string& dir) {
+    Fixture f(dir);
+    f.view.values[g(520)]["buffs"].push_back({{"buffTypeId", 0x2771d636u}, {"slot", "Debuff"}, {"applyType", "ResetTime"}, {"defaultLifeTime", 0.3},
+                                              {"isSaved", false}, {"impact", "11dc1506-843b-4034-8d54-6a17dfc9682a"},
+                                              {"impactValues", {{"0xe21b4b72", {{"$config", "TimeImpactConfig"}, {"value", 0.2}}},
+                                                                {"0xc24ecbbb", {{"$config", "FloatImpactConfig"}, {"value", -0.5}}},
+                                                                {"0xe5254945", {{"$config", "PushBackForceConfig"}, {"value", "Small"}, {"$values", {"None", "Small", "Big"}}}},
+                                                                {"0x5adb2644", {{"$config", "BuffImpactConfig"}, {"value", "11ba3313-8166-481a-933f-000000000001"}}},
+                                                                {"0x0a0c87e7", {{"$config", "Uint32ImpactConfig"}, {"value", 4}}}}}});
+    std::string kind;
+    Value v;
+    std::vector<std::string> names;
+    const Value burn = f.val("buffs", "game:buff_5f425faf", "configs");
+    check(burn.kind == Value::Struct && burn.keys == std::vector<std::string>{"0x765574f2", "0xe21b4b72", "0xfe2ff8bc"}, "configs: the record's keys, in order");
+    check(map_cell(burn, "0xfe2ff8bc", &kind, &v) && kind == "sint32" && v == Value::integer(3), "a Sint32 config: sint32, a whole number");
+    check(map_cell(burn, "0x765574f2", &kind, &v) && kind == "time" && v == Value::number(0.9), "a time config: time, in seconds");
+    const Value shock = f.val("buffs", "game:buff_2771d636", "configs");
+    check(map_cell(shock, "0xc24ecbbb", &kind, &v) && kind == "float" && v == Value::number(-0.5), "a float config");
+    check(map_cell(shock, "0xe5254945", &kind, &v, &names) && kind == "enum" && v == Value::text("Small") && names == std::vector<std::string>{"None", "Small", "Big"},
+          "an enum config: the game's value name and its value names");
+    check(map_cell(shock, "0x5adb2644", &kind, &v) && kind == "reference" && v.kind == Value::Text, "a buff reference config: read as a reference");
+    check(map_cell(shock, "0x0a0c87e7", &kind, &v) && kind == "uint32" && v == Value::integer(4), "a Uint32 config: uint32");
+    const Value rested = f.val("buffs", "game:buff_cdbe9c80", "configs");
+    check(rested.kind == Value::Struct && rested.keys.empty(), "a record without configs: an empty map, never null");
+    // a key edit needs the map, and the fill decodes the named fields with it and says which keys are theirs
+    Batch b;
+    std::vector<Refusal> rf;
+    std::string err;
+    check(parse_batch(std::string(R"({"ir": 1, "mod": "m", "stage": "alter", "edits": [{"registry": "buffs", "select": {"id": "game:buff_5f425faf"}, "field": "configs.0xfe2ff8bc", "op": 4}]})"),
+                      f.schema, &b, &rf, &err) && rf.empty(), "a key edit parses: " + err);
+    ModInput m;
+    m.id = "m", m.batches = {b};
+    const model::Need need = model::needs_of(f.schema, {m});
+    check(need.fields.count("buffs") && need.fields.at("buffs").count("configs") && !need.fields.at("buffs").count("configs.0xfe2ff8bc"), "a key edit needs its map");
+    BaseModel base;
+    f.m->fill(need, &base);
+    const BaseModel::Entry* e = nullptr;
+    const BaseModel::Entry* sh = nullptr;
+    for (const auto& x : base.registries["buffs"]) {
+        if (x.id == "game:buff_5f425faf") e = &x;
+        if (x.id == "game:buff_2771d636") sh = &x;
+    }
+    check(e && e->fields.count("configs") && e->fields.count("magnitude") && e->fields.count("tick.interval"), "the map with the named fields it can be");
+    check(e && e->covers == std::map<std::string, std::string>{{"configs.0x765574f2", "tick.interval"}, {"configs.0xfe2ff8bc", "magnitude"}},
+          "covers: the burn's magnitude (its one Sint32 or float config) and tick interval (its program's config)");
+    check(sh && sh->covers == std::map<std::string, std::string>{{"configs.0xc24ecbbb", "magnitude"}, {"configs.0xe21b4b72", "tick.interval"}},
+          "the shock: its one float config is its magnitude (a Uint32 config is no amount the row names), its program's wait its tick");
+    const Result r = compose(f.schema, base, {}, {m});
+    const auto mag = r.fields.find(FieldRef{"buffs", "game:buff_5f425faf", "magnitude"});
+    check(mag != r.fields.end() && mag->second.result == Value::number(4) && mag->second.chain.back().raw_map == "configs.0xfe2ff8bc" &&
+              !r.fields.count(FieldRef{"buffs", "game:buff_5f425faf", "configs.0xfe2ff8bc"}),
+          "the decoded base composes a covered key as its named field");
+}
+
+// dev.32 R2d: the model reads a record's configurations from the game's bytes by config id ("0x%08x", never a program's name for
+// them), each with its type and an enum config's value names (model_bytes.cpp over gd::configs_at); the raw map's decode
+// (configMap) gives each key its kind
+void raw_map_live_bytes(const std::string&) {
+    kc::rbtest::config_types();
+    std::string b(0x80, '\0');
+    auto put32 = [&](size_t at, uint32_t v) { std::memcpy(&b[at], &v, 4); };
+    auto put64 = [&](size_t at, int64_t v) { std::memcpy(&b[at], &v, 8); };
+    put32(0x00, 0x10 - 0x00), put32(0x04, 3);  // simple: three variants at 0x10
+    put32(0x08, 0), put32(0x0c, 0);           // scaled: none
+    const uint32_t hashes[3] = {0x1001, 0x1002, 0x1003}, sizes[3] = {8, 16, 8};
+    const size_t data[3] = {0x40, 0x50, 0x60};
+    for (size_t i = 0; i < 3; ++i) {
+        const size_t v = 0x10 + i * 12;
+        put32(v, hashes[i]), put32(v + 4, static_cast<uint32_t>(data[i] - (v + 4))), put32(v + 8, sizes[i]);
+    }
+    put32(0x40, 0xfe2ff8bc), put32(0x44, 3);               // Sint32 3
+    put32(0x50, 0x765574f2), put64(0x58, 900000000);       // Time 0.9 s
+    put32(0x60, 0xe5254945), b[0x64] = 1;                  // PushBackForce Small
+    json out;
+    std::string why;
+    check(model::bytes_member(b.data(), b.size(), "test::Buffish", "impactValues", &out, &why) && out.is_object() && out.size() == 3,
+          "the configurations by id: " + out.dump() + " " + why);
+    check(out.contains("0xfe2ff8bc") && out["0xfe2ff8bc"]["$config"] == "Sint32ImpactConfig" && out["0xfe2ff8bc"]["value"] == 3,
+          "a Sint32 config: its type and value, keyed by its id");
+    check(out.contains("0x765574f2") && out["0x765574f2"]["$config"] == "TimeImpactConfig" && out["0x765574f2"]["value"].is_number() &&
+              out["0x765574f2"]["value"].get<double>() > 0.899 && out["0x765574f2"]["value"].get<double>() < 0.901,
+          "a time config in seconds: " + out.dump());
+    check(out.contains("0xe5254945") && out["0xe5254945"]["value"] == "Small" && out["0xe5254945"]["$values"] == json::array({"None", "Small", "Big"}),
+          "an enum config: the game's name and every value name of its enum");
+    map::RegistryMap rm;
+    map::Row row;
+    row.field = "configs", row.conv = "configMap", row.paths = {"impactValues"};
+    FieldSpec f;
+    f.name = "configs", f.type = FieldType::Map;
+    model::MemberFn get = [&](const std::string& path, json* o, std::string* w) { return model::bytes_member(b.data(), b.size(), "test::Buffish", path, o, w); };
+    const auto v = model::decode(rm, row, f, get, nullptr, {}, &why);
+    std::string kind;
+    Value cell;
+    std::vector<std::string> names;
+    check(v && map_cell(*v, "0xfe2ff8bc", &kind, &cell) && kind == "sint32" && cell == Value::integer(3), "decode: a sint32 key");
+    check(v && map_cell(*v, "0x765574f2", &kind, &cell) && kind == "time", "decode: a time key");
+    check(v && map_cell(*v, "0xe5254945", &kind, &cell, &names) && kind == "enum" && cell == Value::text("Small") && names.size() == 3, "decode: an enum key");
+}
+
+// dev.32 J1c: an item's impact configs as items fields (a gem's scaled damage and debuff duration, a food's buff duration, its
+// bonus, a potion's heal), read from the config the item holds whatever its kind (the live source gives a config as its struct's
+// members, "value" one of them); an item without one reads null, never a note; an impact's sphere radius (its shape's one member,
+// the first sphere of its normal collider) and gravity factor, null where the template has none
+void item_configs_and_impact_shapes(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::ItemInfo", g(30), {{"itemId", 1030}, {"objectId", g(30)}, {"debugName", "T1_Gem_GemOfBleeding"}, {"maxStackSize", 1},
+        {"impactValues", {{"0x5e34f09b", {{"$config", "ScaledSint32ImpactConfig"}, {"scaleFactor", 2.6}, {"function", "WeaponPowerCreep"}, {"value", 8}}},
+                          {"0x3ff81f2b", {{"$config", "ScaledTimeImpactConfig"}, {"scaleFactor", 0.5}, {"value", 6.0}}}}}});
+    f.view.add("keen::ItemInfo", g(31), {{"itemId", 1031}, {"objectId", g(31)}, {"debugName", "Food_T6_dish_hydration_CoffeeBlack"}, {"maxStackSize", 10},
+        {"impactValues", {{"0xbee6d4a9", {{"$config", "TimeImpactConfig"}, {"value", 3300.0}}},
+                          {"0x6fcbc14e", {{"$config", "Sint32ImpactConfig"}, {"value", 30}}},
+                          {"0x0f614860", {{"$config", "FloatImpactConfig"}, {"value", 0.06}}}}}});
+    f.view.add("keen::ItemInfo", g(32), {{"itemId", 1032}, {"objectId", g(32)}, {"debugName", "Consumable_Potion_Health_T4"}, {"maxStackSize", 10},
+        {"impactValues", {{"0xbbe4bf53", {{"$config", "Sint32ImpactConfig"}, {"value", 800}}}}}});
+    // items 0.1.4: the amounts of the buffs items apply (a bandage's heal share, a mana-over-time potion's gain, a spell's whole one)
+    f.view.add("keen::ItemInfo", g(33), {{"itemId", 1033}, {"objectId", g(33)}, {"debugName", "Consumable_Bandage_T1"}, {"maxStackSize", 20},
+        {"impactValues", {{"0x703d61ca", {{"$config", "FloatImpactConfig"}, {"value", 0.04}}}}}});
+    f.view.add("keen::ItemInfo", g(34), {{"itemId", 1034}, {"objectId", g(34)}, {"debugName", "Ammo_T1_Spell_ManaLeechBeam_Channel_lvl5"}, {"maxStackSize", 1},
+        {"impactValues", {{"0xec54a581", {{"$config", "Sint32ImpactConfig"}, {"value", 10}}}}}});
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    auto sphere = [](double r) {
+        return json{{"$type", "ColliderResourceComponent"}, {"colliders", json::array({{{"dataArray", json::array({
+            {{"$type", "keen::ecs::BoxColliderData"}, {"shape", {{"halfSize", {1, 1, 1}}}}},
+            {{"$type", "keen::ecs::SphereColliderData"}, {"shape", {{"radius", r}}}}})}}})}};
+    };
+    tmpl(430, "Projectile_Player_Staff_Fireball_1", json::array({{{"$type", "Impact"}}, {{"$type", "Projectile"}}, sphere(0.25),
+        {{"$type", "StaticGravityModifier"}, {"modifier", 0.1}}}));
+    tmpl(431, "Explosion_Box_Area", json::array({{{"$type", "Impact"}}, {{"$type", "ColliderResourceComponent"}, {"colliders", json::array({{{"dataArray", json::array({
+        {{"$type", "keen::ecs::BoxColliderData"}, {"shape", {{"halfSize", {2, 2, 2}}}}}})}}})}}}));
+    check(f.val("items", "game:t1_gem_gemofbleeding", "gem.damage") == Value::number(8), "gem.damage: a scaled whole-number config's value");
+    check(f.val("items", "game:t1_gem_gemofbleeding", "gem.debuffDuration") == Value::number(6.0), "gem.debuffDuration: a scaled time config's seconds");
+    check(f.val("items", "game:food_t6_dish_hydration_coffeeblack", "buff.duration") == Value::number(3300.0), "buff.duration: a time config");
+    check(f.val("items", "game:food_t6_dish_hydration_coffeeblack", "bonus.stamina") == Value::number(30) &&
+              f.val("items", "game:food_t6_dish_hydration_coffeeblack", "bonus.meleeDamage") == Value::number(0.06), "a food's bonus amounts");
+    check(f.val("items", "game:consumable_potion_health_t4", "restore.health") == Value::number(800), "restore.health: a potion's heal");
+    check(f.val("items", "game:consumable_potion_health_t4", "gem.damage").kind == Value::None &&
+              f.val("items", "game:t1_gem_gemofbleeding", "buff.duration").kind == Value::None, "an item without the config: null");
+    check(f.val("items", "game:consumable_bandage_t1", "restore.healthShare") == Value::number(0.04) &&
+              f.val("items", "game:ammo_t1_spell_manaleechbeam_channel_lvl5", "restore.manaGain") == Value::number(10) &&
+              f.val("items", "game:consumable_bandage_t1", "restore.manaGain").kind == Value::None, "the amounts of the buffs items apply");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "radius") == Value::number(0.25), "radius: the first sphere's");
+    check(f.val("impacts", "game:projectile_player_staff_fireball_1", "gravity") == Value::number(0.1), "gravity: the factor of its own");
+    check(f.val("impacts", "game:explosion_box_area", "radius").kind == Value::None && f.val("impacts", "game:explosion_box_area", "gravity").kind == Value::None,
+          "an impact of another shape, without a gravity factor: null");
+    for (const std::string& n : f.m->take_notes())
+        check(n.find("gem.") == std::string::npos && n.find("buff.duration") == std::string::npos && n.find("impacts.radius") == std::string::npos &&
+                  n.find("impacts.gravity") == std::string::npos, "no note for an absent value: " + n);
+}
+
 void creatures_taming(const std::string& dir) {
     Fixture f(dir);
     auto tmpl = [&](int n, const std::string& name, json comps) {
@@ -686,6 +890,49 @@ void creatures_taming(const std::string& dir) {
     check(f.val("creatures", "game:enemy_vukah_melee", "tameable").kind == Value::None && f.val("creatures", "game:enemy_vukah_melee", "tamingSteps").kind == Value::None &&
               f.val("creatures", "game:enemy_vukah_melee", "favoriteBait").kind == Value::None,
           "a creature with no Wildlife has no taming: null");
+}
+
+// dev.32 R3c: storage entries are the templates with an inventory or a water source's component, with their template's ids;
+// craftingStock and water are whether the template holds the component (never null), areaDeposit a value of the crafting
+// stock component (null on a template without it); traits container and station.
+void storage_registry(const std::string& dir) {
+    Fixture f(dir);
+    auto tmpl = [&](int n, const std::string& name, json comps) {
+        f.view.add("keen::ecs::TemplateResource", g(n), {{"name", name}, {"components", std::move(comps)}});
+    };
+    tmpl(430, "Prop_Decoration_T1_Storage_24_Magic", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", true}},
+                                                                   {{"$type", "InventorySetup"}, {"genericSlotCount", 24}}}));
+    tmpl(431, "Prop_Decoration_T1_Storage_24", json::array({{{"$type", "InventorySetup"}, {"genericSlotCount", 24}}}));
+    tmpl(432, "T1_Charcoal_Kiln_Factory", json::array({{{"$type", "FactoryStation"}}, {{"$type", "InventorySetup"}, {"genericSlotCount", 4}}}));
+    tmpl(433, "Prop_NPC_Water_Well_a", json::array({{{"$type", "Fuel"}}, {{"$type", "FuelCraftingStock"}}}));
+    tmpl(434, "Prop_Crate_Plain", json::array({{{"$type", "Health"}}}));  // no inventory, no water: no entry
+    tmpl(435, "Scatter_Coffeetree_Refill", json::array({{{"$type", "InventoryCraftingStock"}, {"canReceiveAreaDeposit", false}},
+                                                         {{"$type", "InventorySetup"}}}));
+    check(ids_of(*f.m, "storage") == "game:prop_decoration_t1_storage_24_magic,game:prop_decoration_t1_storage_24,game:t1_charcoal_kiln_factory,"
+                                     "game:prop_npc_water_well_a,game:scatter_coffeetree_refill",
+          "storage: the templates with an inventory or a water source's component, with their template's ids: " + ids_of(*f.m, "storage"));
+    check(f.val("storage", "game:prop_decoration_t1_storage_24_magic", "craftingStock") == Value::boolean(true) &&
+              f.val("storage", "game:scatter_coffeetree_refill", "craftingStock") == Value::boolean(true),
+          "craftingStock: the template holds the crafting stock component");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24", "craftingStock") == Value::boolean(false) &&
+              f.val("storage", "game:prop_npc_water_well_a", "craftingStock") == Value::boolean(false),
+          "an ordinary chest and a well are no crafting stock: false, never null");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24_magic", "areaDeposit") == Value::boolean(true) &&
+              f.val("storage", "game:scatter_coffeetree_refill", "areaDeposit") == Value::boolean(false),
+          "areaDeposit: the crafting stock's own switch");
+    check(f.val("storage", "game:prop_decoration_t1_storage_24", "areaDeposit").kind == Value::None, "areaDeposit of a container that is no crafting stock: null");
+    check(f.val("storage", "game:prop_npc_water_well_a", "water") == Value::boolean(true) &&
+              f.val("storage", "game:prop_decoration_t1_storage_24_magic", "water") == Value::boolean(false),
+          "water: the well holds the water source's component, the chest does not");
+    model::Need need;
+    need.registries.insert("storage");
+    need.traits.insert("storage");
+    BaseModel base;
+    f.m->fill(need, &base);
+    const auto& es = base.registries["storage"];
+    check(es.size() == 5 && es[0].traits.count("container") && !es[0].traits.count("station") && es[2].traits.count("container") &&
+              es[2].traits.count("station") && !es[3].traits.count("container"),
+          "traits: container (an inventory), station (a production station)");
 }
 }  // namespace
 
@@ -732,6 +979,78 @@ void notes_count_the_entries_read(const std::string& dir) {
 
 // dev.32: a selector's traits over skills (active: the node unlocks an ability) and a where on recipes.station (a stations id)
 // pick the entries a data pack means; composed over the decoded base.
+// dev.32 R3c: a node's amount (its amount config's value) and growth (a scaled one's factor), null where it has none; the
+// nodes linked with it, either way (a link id in one's outgoing and the other's incoming list); the grows trait
+void skill_values_and_links(const std::string& dir) {
+    Fixture f(dir);
+    check(f.val("skills", "game:skill_4475e8dd", "amount") == Value::number(30) && f.val("skills", "game:skill_a598792e", "amount") == Value::number(0),
+          "amount: the config's value (a Sint32 one's 30, a scaled one's base 0)");
+    check(f.val("skills", "game:skill_a598792e", "amountPerLevel") == Value::number(0.1) || f.val("skills", "game:skill_a598792e", "amountPerLevel").as_double() == 0.1,
+          "amountPerLevel: a scaled config's factor");
+    check(f.val("skills", "game:skill_4475e8dd", "amountPerLevel").kind == Value::None && f.val("skills", "game:skill_8efcc472", "amount").kind == Value::None,
+          "a simple config does not grow, a root has no amount: null");
+    check(f.val("skills", "game:skill_4475e8dd", "links") == Value::of_list({Value::text("game:skill_8efcc472"), Value::text("game:skill_a598792e")}),
+          "links: the root links into it, it links on to the passive: " + f.val("skills", "game:skill_4475e8dd", "links").text_of());
+    check(f.val("skills", "game:skill_8efcc472", "links") == Value::of_list({Value::text("game:skill_4475e8dd")}) &&
+              f.val("skills", "game:skill_a598792e", "links") == Value::of_list({Value::text("game:skill_4475e8dd")}),
+          "either way, a link id as a one-value struct too");
+    model::Need need;
+    need.registries.insert("skills");
+    need.traits.insert("skills");
+    BaseModel base;
+    f.m->fill(need, &base);
+    bool grows = false, others = false;
+    for (const auto& e : base.registries["skills"]) (e.id == "game:skill_a598792e" ? grows : others) |= e.traits.count("grows") > 0;
+    check(grows && !others, "the grows trait: a node whose amount grows with its level");
+}
+
+// review of R3c: six of the game's 65 attribute nodes hold no amount config (cost 5, no effect; server f0d824be's skill tree),
+// so "where": {"kind": "attribute"} with a relative amount op was refused whole ("amount has no number to change here": an edit
+// is all or nothing) and the SkillCosts sample doubled no node. The sample's skills value edits, composed over a tree like the
+// game's, change every node that has the value and leave the others alone, refusing nothing.
+void skill_value_sample_selects_nodes_with_the_value(const std::string& dir) {
+    Fixture f(dir);
+    f.view.add("keen::SkillTreeResource", g(610),
+               {{"nodes", json::array({{{"id", 0x11111111}, {"costs", 1}, {"maxLevel", 0}, {"type", "Attribute"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                        {"configValues", {{"0x0a0c87e7", {{"$config", "Sint32ImpactConfig"}, {"value", 1}}}}}},
+                                       {{"id", 0x22222222}, {"costs", 5}, {"maxLevel", 0}, {"type", "Attribute"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()}},
+                                       {{"id", 0x33333333}, {"costs", 1}, {"maxLevel", 3}, {"type", "PassiveSkill"}, {"classAlignment", "Mage"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"},
+                                        {"configValues", {{"0x0a0c87e7", {{"$config", "ScaledFloatImpactConfig"}, {"value", 0.0}, {"scaleFactor", 0.1}}}}}},
+                                       {{"id", 0x44444444}, {"costs", 0}, {"maxLevel", 0}, {"type", "Root"}, {"classAlignment", "Neutral"},
+                                        {"activeSkillUnlock", 0}, {"activeSkillUnlockRef", "none"}, {"configValues", json::object()}}})}});
+    // the sample's own edits of skills.amount and amountPerLevel (a data pack's alter list, as the stage lowers it)
+    const std::string sample = std::string(__FILE__).substr(0, std::string(__FILE__).rfind("/native/")) + "/mods/samples/SkillCosts/content/skill-costs.json";
+    std::ifstream in(sample);
+    check(in.good(), "the sample reads: " + sample);
+    const json pack = json::parse(in, nullptr, true, true);
+    json edits = json::array();
+    for (const json& e : pack["registry"]["alter"])
+        if (e.value("registry", "") == "skills" && (e.value("field", "") == "amount" || e.value("field", "") == "amountPerLevel")) edits.push_back(e);
+    check(edits.size() == 2, "the sample edits amount and amountPerLevel: " + edits.dump());
+    std::vector<ModInput> mods(1);
+    mods[0].id = "skill-costs";
+    Batch b;
+    std::vector<Refusal> refused;
+    std::string err;
+    const json doc = {{"ir", 1}, {"mod", "skill-costs"}, {"stage", "alter"}, {"source", "content/skill-costs.json"}, {"edits", edits}};
+    check(parse_batch(doc, f.schema, &b, &refused, &err) && refused.empty(), "the batch parses: " + err);
+    mods[0].batches.push_back(b);
+    BaseModel base;
+    f.m->fill(model::needs_of(f.schema, mods), &base);
+    const Result r = compose(f.schema, base, {}, mods);
+    std::string refusals;
+    for (const auto& x : r.refused) refusals += x.registry + "[" + x.id + "]." + x.field + ": " + x.reason + "; ";
+    check(r.refused.empty(), "nothing is refused: " + refusals);
+    const auto amount = r.fields.find(FieldRef{"skills", "game:skill_11111111", "amount"});
+    check(amount != r.fields.end() && amount->second.result.as_double() == 2, "the attribute node with an amount gives twice as much: 1 -> 2");
+    check(!r.fields.count(FieldRef{"skills", "game:skill_22222222", "amount"}), "the attribute node without one is not selected");
+    const auto growth = r.fields.find(FieldRef{"skills", "game:skill_33333333", "amountPerLevel"});
+    check(growth != r.fields.end() && std::abs(growth->second.result.as_double() - 0.15) < 1e-9, "the growing passive grows half as much again: 0.1 -> 0.15");
+}
+
 void skills_and_stations_selectors(const std::string& dir) {
     Fixture f(dir);
     std::vector<ModInput> mods(1);
@@ -765,8 +1084,11 @@ int main(int argc, char** argv) {
         {"byte_array_bounds", byte_array_bounds}, {"single_scalar_structs", single_scalar_structs}, {"entries_and_ids", entries_and_ids}, {"values", values}, {"needs_and_compose", needs_and_compose},
         {"encode_writes", encode_writes},     {"id_table", id_table}, {"live_bytes", live_bytes}, {"live_event_times", live_event_times},
         {"notes_per_field", notes_per_field}, {"notes_count_the_entries_read", notes_count_the_entries_read},
-        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming},
-        {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry}};
+        {"creatures_arsenals_perks", creatures_arsenals_perks}, {"creatures_taming", creatures_taming}, {"impacts_and_absent_configs", impacts_and_absent_configs}, {"raw_map_configs", raw_map_configs}, {"raw_map_live_bytes", raw_map_live_bytes},
+        {"item_configs_and_impact_shapes", item_configs_and_impact_shapes},
+        {"skills_and_stations_selectors", skills_and_stations_selectors}, {"world_rules", world_rules}, {"hooks_registry", hooks_registry},
+        {"storage_registry", storage_registry}, {"skill_values_and_links", skill_values_and_links},
+        {"skill_value_sample_selects_nodes_with_the_value", skill_value_sample_selects_nodes_with_the_value}};
     for (const auto& [name, fn] : groups) {
         try {
             fn(dir);

@@ -41,10 +41,12 @@ internal sealed class PetBody(EntityRef entity, ulong worldEpoch, ulong generati
 /// <param name="Position">Where it is.</param>
 /// <param name="ProtectionLost">Kiln can no longer protect it (its rows or a capability went away).</param>
 /// <param name="ControlLost">A lease of the pet's ended without its asking (the broker failed it): why; null otherwise.</param>
+/// <param name="NoHealth">The body has no health at all (the game's peaceful wildlife has no Health component): it cannot be
+/// hurt to a down; only a lost body, the engine's dead flag or a latched down count.</param>
 internal readonly record struct PetBodyReading(bool Exists, int Health, int HealthMax, bool Dead, bool DownPending, WorldPosition Position, bool ProtectionLost = false,
-    string? ControlLost = null)
+    string? ControlLost = null, bool NoHealth = false)
 {
-    public bool Lethal => Exists && (Dead || DownPending || Health <= 0);
+    public bool Lethal => Exists && (Dead || DownPending || (!NoHealth && Health <= 0));
 }
 
 internal enum PetBodyPoll { Pending, Ready, Failed }
@@ -90,7 +92,27 @@ internal interface IPetWorld
     bool Order(PetBody body, PetOrder order, EntityRef target, out string? reason);
     /// <summary>Removes the body (its producers revoked first) and confirms it is gone; false when it is still there.</summary>
     bool Retire(PetBody body, PetChangeCause cause);
+    /// <summary>A downed pet's decorative body (PetDownedOutcome.Body): an inert body of the pet's creature at
+    /// <c>request.Position</c>, on no side, invulnerable and harmless, held still; null with the reason when none could be
+    /// made. Retired with <see cref="Retire"/>.</summary>
+    PetBody? CreateDecor(PetBodyRequest request, out string? reason);
+    /// <summary>Each step while it lies: it is held still in the Dead animation state (while the broker lets it); false when
+    /// it is gone.</summary>
+    bool HoldDecor(PetBody decor);
+    /// <summary>A creature a pet record is made over (Pets.Adopt), as the game has it now; null when it is not there.</summary>
+    PetSourceReading? ReadSource(EntityRef creature);
+    /// <summary>Removes an adopted creature's own body once its record is made (kiln.spawn); false when it could not.</summary>
+    bool RemoveSource(EntityRef creature);
 }
+
+/// <summary>A creature to adopt (Pets.Adopt): what it is and how it is now.</summary>
+/// <param name="Alive">It exists and is not dead.</param>
+/// <param name="IsPlayer">It is a player.</param>
+/// <param name="IsPet">It is a pet's body already.</param>
+/// <param name="Template">Its template.</param>
+/// <param name="Health">Its health.</param>
+/// <param name="HealthMax">Its maximum health (0: unknown).</param>
+internal readonly record struct PetSourceReading(bool Alive, bool IsPlayer, bool IsPet, Guid Template, int Health, int HealthMax);
 
 /// <summary>The per-character record documents in the world's save, with the receipts of what each staging serialized.</summary>
 internal interface IPetStore

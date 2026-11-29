@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Taming (since 0.2.0-dev.32)
 
-Kiln makes taming possible: attempts, steps with exact costs and receipts, replay-safe requests, timeouts, events, and a
+Kiln provides the framework for taming mods (players see nothing new until they run a mod that uses it). It makes taming possible: attempts, steps with exact costs and receipts, replay-safe requests, timeouts, events, and a
 pet record when the tame commits. **What taming is in your mod is your choice**:
 - which creatures;
 - what each step costs;
@@ -9,7 +9,86 @@ pet record when the tame commits. **What taming is in your mod is your choice**:
 - how long an attempt may last;
 - the pet it makes.
 
-The service page is [services/taming.md](../services/taming.md); a whole mod is `mods/samples/TamingSample`.
+The service page is [services/taming.md](../services/taming.md); a whole mod is `mods/samples/TamingSample`. What the pet is after
+the tame: [pets.md](pets.md).
+
+## Make it: a wolf the player tames in two steps
+
+The player weakens a wolf to 40 % health, then feeds it two bait items. A server mod of one data file and one class.
+
+1. Make the project ([mdk.md](mdk.md)): `dotnet new kiln-mod -n WolfTamer`, with `<KilnModId>wolf-tamer</KilnModId>` and
+   `<KilnServices>Taming;Pets;Blocks;Items;Creatures;Players;Chat;World</KilnServices>` in the `.csproj`.
+2. Declare the taming as data, in `blocks/taming.json`: the bait item, the pet and the taming itself.
+
+   ```json
+   {
+     "format": 1,
+     "items": { "wolf-bait": { "name": "Wolf Bait", "stack": 20 } },
+     "pets": { "tame-wolf": { "creature": "game:enemy_wildbeast_wolf_earlygame", "name": "Tamed Wolf" } },
+     "tamings": {
+       "wolf": { "creatures": ["game:enemy_wildbeast_wolf_earlygame"], "pet": "tame-wolf",
+                 "steps": [ { "kind": "weaken", "maxHealthFraction": 0.4 }, { "kind": "feed", "item": "wolf-bait", "count": 2 } ],
+                 "refund": "refundOnFail" } }
+   }
+   ```
+
+3. Drive the attempt from commands. Each action carries a new request id and the token of the last answer
+   ([the details](#drive-an-attempt)):
+
+   ```csharp
+   public sealed class WolfTamerMod : Mod
+   {
+       private readonly Dictionary<PlayerRef, TamingProgress> _attempts = [];
+
+       [Command("tame begin", Description = "start taming the nearest wolf (3 m)")]
+       private async Task Begin(CommandContext c)
+       {
+           if (!Taming.Available) throw new CommandException($"taming is off: {Capabilities.Why(Taming.Capability)}");
+           var who = PlayerRef.Of(c.Source.Player);
+           var at = World.Position(c.Source.Player) ?? throw new CommandException("your position is not known");
+           foreach (var wolf in Creatures.Near(at, 3))
+           {
+               var r = await Taming.Begin(who, EntityRef.Of(wolf), "wolf-tamer:wolf", TamingRequest.New());
+               if (r.Refusal == TamingRefusal.TemplateMismatch) continue;                // not a wolf
+               if (r.Progress is { } p) _attempts[who] = p;
+               c.Reply(r.Ok ? "taming started: /tame step, then /tame feed" : $"refused: {r.Reason}");
+               return;
+           }
+           c.Reply("no wolf within 3 m");
+       }
+
+       [Command("tame step", Description = "the step that takes no item (weaken)")]
+       private async Task Step(CommandContext c)
+       {
+           if (!Taming.Available) throw new CommandException($"taming is off: {Capabilities.Why(Taming.Capability)}");
+           var who = PlayerRef.Of(c.Source.Player);
+           var p = _attempts[who];
+           var r = await Taming.Advance(who, p.Id, TamingRequest.New(p.Token));
+           if (r.Progress is { } next) _attempts[who] = next;
+           c.Reply(r.Ok ? $"step {r.Progress!.CompletedSteps}/{r.Progress.TotalSteps}" : $"refused: {r.Reason}");
+       }
+
+       [Command("tame feed", Description = "pay the feeding step from the first slot that can")]
+       private async Task Feed(CommandContext c)
+       {
+           if (!Taming.Available) throw new CommandException($"taming is off: {Capabilities.Why(Taming.Capability)}");
+           var who = PlayerRef.Of(c.Source.Player);
+           var p = _attempts[who];
+           var choices = Taming.Choices(who, p.Id);
+           if (!choices.Ok || choices.Choices.Count == 0) throw new CommandException(choices.Reason ?? "nothing pays this step");
+           var r = await Taming.Advance(who, p.Id, TamingRequest.New(choices.Token), choices.Choices[0].Selection);
+           if (r.Progress is { } next) _attempts[who] = next;
+           c.Reply(r.Ok ? (r.Pet is { } pet ? $"tamed: your new pet {pet.Id}" : "fed") : $"refused: {r.Reason}");
+       }
+   }
+   ```
+
+4. Build and deploy, join, carry two `Wolf Bait` (your mod's item block: [item-blocks.md](item-blocks.md)), and stand next to a wolf you
+   have hurt to under 40 %. `/tame begin`, `/tame step`, `/tame feed`: the wolf is taken from the world, and a Tamed Wolf stands next to you as a
+   Kiln.Pets record. A failure that is not yours gives the paid bait back (`refundOnFail`).
+
+Everything else on this page is the reference for the choices in step 2: which steps, what they cost, what is refunded, how long
+an attempt lasts, what the pet is. The same choices from C# and every step kind follow.
 
 ## Declare a taming
 
@@ -17,7 +96,7 @@ C#, with ids from the registries (creatures by their creatures registry id, item
 
 ```csharp
 Blocks.Define("tame-wolf", new PetBlock { Creature = "game:enemy_wildbeast_wolf_earlygame", Name = "Tamed Wolf" });
-Taming.Define(new TamingDefinition
+var defined = Taming.Define(new TamingDefinition
 {
     Id = "my-mod:wolf",
     Creatures = ["game:enemy_wildbeast_wolf_earlygame"],
@@ -25,6 +104,7 @@ Taming.Define(new TamingDefinition
     Pet = "my-mod:tame-wolf",
     Refund = TamingRefundPolicy.RefundOnFail,
 });
+if (!defined.Ok) Log.Warn($"{defined.Refusal}: {defined.Reason}");   // DefinitionInUse: attempts of the old one run
 ```
 
 JSON, the same definition (`Taming.DefineJson`; one object or an array):
@@ -34,8 +114,19 @@ JSON, the same definition (`Taming.DefineJson`; one object or an array):
   "steps": [ { "kind": "weaken", "maxHealthFraction": 0.4 },
              { "kind": "feed", "item": "game:food_t1_raw_bad_meat_leanmeat", "count": 2 } ],
   "rangeMeters": 3, "requireThresholdUntilCommit": true, "inactivitySeconds": 30, "maxAttemptSeconds": 300,
-  "refund": "refundOnFail", "removeTarget": true, "summonPet": true }
+  "refund": "refundOnFail", "removeTarget": true, "summonPet": true, "holdRefundsSeconds": 0 }
 ```
+
+The schema is [`schema/kiln-taming.schema.json`](../../../schema/kiln-taming.schema.json) (page:
+[schemas/kiln-taming.md](schemas/kiln-taming.md)): keep your tamings in `tamings/*.json` and `kiln lint` and the editor
+check them (comments and trailing commas allowed, as `DefineJson` reads them); read the file and pass its text to
+`Taming.DefineJson` in `OnLoad`.
+
+**A refund for a player who left** is your choice too: with `RefundOnFail` or `Escrow`, `holdRefundsSeconds` (C#
+`HoldRefunds`, a `TimeSpan`; default zero: none) is how long Kiln holds the refund of an owner who is not in game when
+the attempt ends, and gives it to the same character once they are back in the same server world
+(`TamingRefundsReturnedEvent`; `TamingRefundsForfeitedEvent` when the hold or the world ends first, its `Cause`
+`TamingRefundsForfeitedEvent.Expired` or `.WorldEnded`). A full inventory keeps it held and it is tried again.
 
 Step kinds:
 
@@ -65,7 +156,8 @@ them, so a mod's own items work in JSON too. It compiles to the `TamingDefinitio
 `<mod id>:<name>`, which `Taming.Begin` takes.
 
 ```json
-{ "items": { "wolf-bait": { "name": "Wolf Bait", "stack": 20 } },
+{ "format": 1,
+  "items": { "wolf-bait": { "name": "Wolf Bait", "stack": 20 } },
   "pets": { "tame-wolf": { "creature": "game:enemy_wildbeast_wolf_earlygame", "name": "Tamed Wolf" } },
   "tamings": {
     "wolf": { "creatures": ["game:enemy_wildbeast_wolf_earlygame"], "pet": "tame-wolf",
@@ -88,8 +180,9 @@ Blocks.Define("wolf", new TamingBlock
 
 - **Items:** a game item (`Food_T2_Dog_Bait`, a `GameItems` constant) or an item block of this mod (its name) or of
   another (`other-mod:name`). A feed step takes a plain stack item, a tool step a gear item.
-- **Creatures:** a game creature by its creatures registry id (`game:...`, a trailing `*` for a prefix of game ids), or a
-  creature block (its name, or `other-mod:name`).
+- **Creatures:** each named as a `PetBlock`'s `Creature` is (`PartRef<CreatureBlock>`): a game creature by its creatures
+  registry id (`game:...`, a trailing `*` for a prefix of game ids), or a creature block (its handle, its name,
+  `other-mod:name`, or one written in place).
 - **Pet:** a pet block (inline, its name, `other-mod:name`), or the id of a pet a mod defined in code.
 - **Errors** are `BlockError`s naming the field (`steps[1].count`). An item the game's catalog does not have while the
   block compiles (a game client's `OnLoad`, the SDK's bake, a dedicated server before Kiln.Items reads the catalog) is
@@ -99,18 +192,21 @@ Blocks.Define("wolf", new TamingBlock
 
 ## Drive an attempt
 
-Every action sends your request id and the token of the last answer. Use a new id for each intended action, and the same
-id when you resend the same action after a network hiccup.
+Every action sends a `TamingRequest`: your request id and the token of the last answer (`progress.Token`,
+`choices.Token`). `TamingRequest.New(token)` makes a new id for each intended action; send the same request again when you
+resend the same action after a network hiccup. It is the same shape as Kiln.Pets' `PetRequest`.
 
 ```csharp
-var r = Taming.Begin(player, EntityRef.Of(wolf), "my-mod:wolf", Guid.NewGuid());
-var p = r.Progress!;                                        // the token: p.StepChallenge, p.Revision, p.CompletedSteps
-r = await Taming.Advance(player, p.Id, new TamingToken(Guid.NewGuid(), p.StepChallenge, p.Revision, p.CompletedSteps));   // weaken: no selection
+if (!Taming.Available) return;                              // taming.steps: a server world runs
+var r = await Taming.Begin(player, EntityRef.Of(wolf), "my-mod:wolf", TamingRequest.New());
+var p = r.Progress!;                                        // p.Token: the challenge, the revision and the step
+r = await Taming.Advance(player, p.Id, TamingRequest.New(p.Token));   // weaken: no selection
 p = r.Progress!;
-var pick = Taming.Choices(player, p.Id).Choices[0].Selection;   // the server's read of the slot the player chose
-r = await Taming.Advance(player, p.Id, new TamingToken(Guid.NewGuid(), p.StepChallenge, p.Revision, p.CompletedSteps), pick);
+var choices = Taming.Choices(player, p.Id);
+var pick = choices.Choices[0].Selection;                    // the server's read of the slot the player chose
+r = await Taming.Advance(player, p.Id, TamingRequest.New(choices.Token), pick);
 if (r.Ok && r.Pet is { } pet) { /* tamed: pet is the new Kiln.Pets record */ }
-else if (r.Reason?.StartsWith("CommitDeferred") == true) { /* every step paid: Taming.Retry later, nothing more is taken */ }
+else if (r.Refusal == TamingRefusal.CommitDeferred) { /* every step paid: Taming.Retry later, nothing more is taken */ }
 ```
 
 - **Feed and tool steps** take a selection: one slot, read by the server (`Taming.Choices`, or `ItemSelection.Of` of
@@ -125,7 +221,7 @@ else if (r.Reason?.StartsWith("CommitDeferred") == true) { /* every step paid: T
 |---|---|
 | the steps and their costs | takes each cost exactly from the selected slot, once per request id, and receipts it |
 | `Refund`: keep paid steps (default), give them back on a failure that is not the player's, or hold them in escrow until the tame | settles the policy at the end, refunds each receipt once, never refunds an uncertain one |
-| `InactivitySeconds`, `MaxAttemptSeconds`, `RangeMeters` | runs them in simulation time, settles a cost in flight before it ends an attempt |
+| `InactivityTimeout`, `MaxAttemptDuration` (JSON `inactivitySeconds`, `maxAttemptSeconds`), `RangeMeters` | runs them in simulation time, settles a cost in flight before it ends an attempt |
 | `Creatures` | refuses others (`TemplateMismatch`) before any cost |
 | `Pet`, `RemoveTarget`, `SummonPet` | holds the roster slot from Begin, refuses a full roster before the last cost, grants the record, then removes the wild body and summons the pet |
 | cancel `TamingBeginningEvent`, `TamingAdvancingEvent`, `TamingCommittingEvent` | spends nothing for a canceled step; the token stays valid |
@@ -138,8 +234,20 @@ A wild dog, cat, goat, bunny, catdeer, turkey, yak, capybara or sanddigger tames
 3. at its required steps it becomes a farm animal.
 
 Kiln does not change any of it. `NativeTaming.Read` shows where an animal is, the native events report progress and the
-tame, and `NativeTaming.PetStep` (experimental, KILNX002: not yet proven to make the game count a step; opt in with
-`NoWarn` KILNX002) lets a server mod drive it. `NativeTaming.PlaceBait` is refused until a lab proves a bait the game
-senses (`taming.native_bait` off): today the player places the bait with the game's own bait item. A `NativeStep` in a definition
-follows the game's count, so your taming can be the game's, Kiln's, or both. The game does not record who tamed an animal:
-your mod decides that.
+tame, and `NativeTaming.PetStep(creature, player)` lets a server mod make a step for a player in game (the game counts
+it: lab-proven; a player who is not in game is refused, `OwnerOffline`). `PetStep(creature)`, with nobody named, is
+still experimental (KILNX002) until a real client shows the pet animation; opt in with `NoWarn` KILNX002. `NativeTaming.PlaceBait` is
+refused until a lab proves a bait the game senses (`taming.native_bait` off): the player throws the bait with the game's
+own bait item, and that one the animal senses and eats (lab-proven with a bot player). A `NativeStep` in a definition
+follows the game's count, so your taming can be the game's, Kiln's, or both.
+
+**Who made a step.** The game keeps no owner, but Kiln reads who petted from the game's own state while the step happens:
+`NativeTamingProgressEvent.By`, and `NativeTamedEvent.TamedBy` with `StepsBy` for the tame (`taming.native_observe`).
+`NativeTaming.PetStep(creature, player)` makes the server's step that player's. What an owner means is still your mod's
+choice: these say who petted.
+
+**Your own creature.** `NativeTaming.Hook("my-mod:fox", new NativeTamingHook { Progress = ..., Tamed = ... })` routes the
+game's taming of your creature (a creature block on a tameable wild animal's body, or any creatures registry id or
+prefix) to your mod, and its `Tamed` answer says whether the game's farm animal stays (`Keep`, the default) or goes
+(`Remove`: you made something of your own of it, such as a pet record). Your hook runs as your mod, as an event handler
+does.

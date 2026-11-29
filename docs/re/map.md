@@ -190,7 +190,8 @@ guessed frame delay establishes that native UI has finished reading their bytes.
 Custom cache is reset and fully rebuilt on each generation change; entries above 1024 drop silently. [seen, session 1]
 Counts were normal/label/special 833/6/1; custom 0→528 on opening map→529 after adding a pin. Initial zero was lazy
 cache state, not an empty save. [seen, session 2] Local append produced a copied icon and yellow diamond, removed
-within 3 s after stopping injection; no hover-name tooltip. Existing Render world label stayed world-locked.
+within 3 s after stopping injection; no hover-name tooltip (its text view was empty: "The tooltip's name" below).
+Existing Render world label stayed world-locked.
 
 ### The list in a frame (GitHub #159; client 26430625 `5d9ef2f1…`) [static]
 
@@ -242,6 +243,103 @@ the list's end and `append_rows` writes them over in place, so they are never th
 whose clear did not run. A ticked step without Kiln's Post (the core removes a tick subscriber that faults) drops the
 kept rows, so they never outlive the Post that would move or remove them. Without the feature the rows are written at
 the Post only.
+
+### The tooltip's name (GitHub #160; client 26430625 `5d9ef2f1…`) [static]
+
+Read 2026-11-28 from the client exe (capstone over `.pdata` and call/rip xrefs, never run), for cykel-far's request that
+`MapLabel.NativeTooltip` show a marker's `Text` when the map's cursor is on it. Pinned by
+`tools/sigport/tests/test_markers_map_text.py`; sigdb feature `markers.map_tooltip_text`
+(`sigdb/symbols/client.d/dev31-markers-map-text.json`). All of it runs in the UI frame, on the main thread.
+
+1. **The hover.** The map canvas `0xc36070` rebuilds its marker layer `0xda4770` when a list count changed (`0xc362db`),
+   then clears the hovered entry (canvas `+0x28` and `+0x20`, `0xc36566`) and hit-tests the layer's items again
+   (`0xd9ee20`, `0xc3656e`), every frame. So the hovered entry is a slot below the list's current count. Later it calls
+   the **crosshair window** `0xc2eea0` ("CrosshairWindow", `0xc37b6b`) with it.
+2. **The tooltip.** The crosshair window takes the entry's title and the line under it from `TooltipTexts` `0xd1df80`
+   (`0xc2f4f7`) and draws **no tooltip when the title is empty** (`0xc2f4fc` to `0xc2fabc`). The title is a native text
+   line (`ui/NativeTextLine` `0xb1da10` at `0xc2f74c`, the view at `rbp-0x80`), the line under it another (`0xc2fa77`).
+   `TooltipTexts` starts from the name resolver (`0xd1dfb4`) and changes it for a few types only:
+   - Ancient Spire (`0xa17072be` fast travel, `0x98b2d65d` locked, `mapmarker_tower_locked`): the type's own name
+     ("Ancient Spire") is the title and the entry's name goes to the line under it (`0xd1e007..0xd1e060`).
+   - Water Source (`0x4293eae5`, `mapmarker_playerWaterSource`): always the type's own name; the entry's name is not
+     shown (`0xd1e062`).
+   - A Hint-visibility or investigation (`0xafce0c5f`) entry can take its quest's text by marker id (`+8`); id 0 finds
+     none (`0xd3a1f0` returns null for 0, `0xd39cc0` an empty view).
+3. **The name resolver** `0xd3d350` (`void(Name* out, const MapEntry*)`, `Name` = `{ptr, u64 len, fnv64}`), in this
+   order:
+   1. **the entry's text view**: when `+0x58` (length) is not 0, `PlayerText(&tmp, entry + 0x50)` (`0xd3d394`), its
+      result when its status byte is 0, else an empty name;
+   2. the custom-pin text view (`+0x70` length not 0): `{+0x68, +0x70, +0x78}` as it is (`0xd3d3f0`);
+   3. the attention marker (`0xeb250f27`) at the entity and position of the record at GameUiData `+0x14020`: the loca
+      text at `+0x4d30`;
+   4. byte `+0x9c` set: a name by the entity (`0xd44530`, `0xd44230`);
+   5. the type (`0xd3cf90`): a custom-pin type (`isCustomMarkerType`, `+0x19`) is the loca text at `+0xaea0`
+      ("Custom marker"; `0xd3d4e8`);
+   6. the LocaTagComponent hash `+0x38`: 0 is an empty name (`0xd3d529`); Hint or investigation entries the quest's
+      name (above), else the loca text of `+0x38`.
+   The layer calls it too (four sites) and keeps the result in its items (`+0x18`), but the canvas does not draw that
+   copy (`0xc34650` reads the item's flags, type and icon); the hover path calls the resolver again every frame.
+4. **PlayerText** `0xd28af0` (`Result*(Result* out, const StringView* text)`, 40 call sites in 36 UI functions: the
+   game's path for text players write). `0xa49b40` copies the bytes into a 1 KiB buffer (the heap beyond), through the
+   platform's text filter when the game has one (UiApp `+0x10` → `+0x110`, `0x1091f30`: a virtual call; more than
+   1024 bytes refused there), else as they are; then `"%k"` is formatted into the **UI's
+   string buffer** (`0x11b0da0`: UiApp `+0x18`, its array at `+0x6b10`; "!!! String buffer out of memory !!!" when it
+   is full) with the escape argument `0x89a9e0`: a `\` before every `\` and `<` (`0xd28b85`, `0xd28bc9`), so a text
+   carries no markup. Byte by byte: UTF-8's lead and continuation bytes are never `\` or `<`. The result is that copy
+   with its 64-bit FNV-1a of sign-extended bytes.
+5. **The game's writers of the two views.** The append `0x302970` clears `+0x50`, `+0x58`, `+0x60` and `+0x68`,
+   `+0x70`, `+0x78` of every entry it adds. `replicate_map_markers_for_ui` fills `+0x50` (view) and `+0x60` (hash) only
+   from the entity's CustomPlayerString (its string id through `0xe8ecd0`; no string, no write: `0x3167d7`), the hash
+   a wrapping 64-bit FNV-1a over each byte sign-extended (`0x316830`). `custom_map_markers_ui` `0x3087f0` fills
+   `+0x68`/`+0x78` from the registry node's inline text (`+0x20`, length byte `+0xa0`): **the player's own pins carry
+   their own names** in that second view, and an unnamed one falls to "Custom marker" (step 5 above).
+
+So the normal list already has a per-row text field the tooltip honours first: route (a). A row's text view is its name
+everywhere the game names a map entry (the tooltip, the locator lists `0xbb9b80`/`0xcf1fd0`/`0xcf2900`, the panel
+`0xc2fb40`), through the same filter and escaping as a name another player wrote. What kiln.markers makes of it is
+below; for modders: docs/kiln/services/markers.md, "The map tooltip".
+
+**The tooltip text (0.2.0-dev.31.30, GitHub #160).** A marker with `MarkerMapLabel.NativeTooltip` and `markers.map_text`
+on gets its text into its own entry's view: `+0x50` the record's bytes, `+0x58` their length, `+0x60` the game's hash of
+them (`map_list.cpp` `map_row`, `encode_entry`); everything else in the entry is as before, and `MapLabel.None` rows are
+byte for byte the rows of 31.29. `markers.map_text` is on when `markers.map` is and the sigdb feature
+`markers.map_tooltip_text` resolved with the text view at `+0x50`/`+0x58`/`+0x60`; else it is off with its reason, kiln.log
+says so once, and `Set` keeps refusing NativeTooltip. What that rests on:
+- **Lifetime.** The view points into kiln.markers' text arena: interned once, in 64 KiB chunks that never move and are
+  never freed while the process lives. A removed marker's or an old text's bytes stay valid, so a view the game still
+  holds is never a dangling pointer. The game copies the bytes (PlayerText) each time it names the entry and keeps only
+  its copy, in its own string buffer.
+- **Encoding.** Both sides are UTF-8 bytes with a length, no terminator. Kiln's text rule (at most 128 bytes, strict
+  UTF-8, no control characters) is inside PlayerText's 1 KiB buffer and the filter's 1024-byte limit; the escaping can at
+  most double it. CJK goes through as bytes; the game draws it with its own font group (its default group carries Noto
+  Serif SC and KR), not with Kiln's overlay fonts of 0.2.0-dev.31.24.
+- **Thread.** Kiln writes the entries at the client Post and after every client SimStep (MapKeep, "The list in a frame"),
+  on the main thread after the step's jobs joined; the UI frame that names the hovered entry runs on the same thread
+  outside SimStep. The two never overlap.
+- **No stale text.** The text, position and type of a row come from the same Post's snapshot and are written together,
+  whole (the entry is cleared first). The hover is a slot below the current count, hit-tested again every frame, and the
+  tooltip names it from the slot each frame (step 1). A removed marker is in no row the next Post writes; the slot it
+  had is then another Kiln row (with that row's text), a game row (the append cleared the view) or beyond the count.
+  Turning NativeTooltip off (or the row going off) writes the row without a view from the next Post on.
+- **Game rows untouched.** Kiln writes only beyond the game's count, as before; the game's own rows get their views from
+  the append (cleared) and replicate (an entity's CustomPlayerString), never from Kiln.
+- **Cost.** Kiln: one 64-bit FNV over at most 128 bytes per NativeTooltip row and Post; the steps in between copy the
+  kept rows as before. The game: per frame while the cursor is on the icon, one copy, filter and escape of at most 128
+  bytes (what it does for any named entry).
+
+**The layer keeps a slot's icon (0.2.0-dev.31.30).** The marker layer `0xda4770` is rebuilt only when one of
+the four list counts or the custom-pin generation (`+0x36e9fc`) changed, or the map's filter and locator menus ask for
+it (the writers of canvas `+0xc1b4`; the canvas constructor `0xb20760` sets it too). The rebuild looks up each entry's
+type (`0xd32e90`) and keeps it in the item (`+8`); the canvas draws the item through `0xb20a40` with that kept type and
+the entry's live position (`+0x10`, `+0x20`). So a slot shows the icon of the row it held at the last rebuild. Until
+this review Kiln wrote its map rows best first (priority, then camera distance), so two rows of different icon types
+swapped slots, and icons, whenever the camera or a followed marker changed which was nearer, while the tooltip (named
+from the slot every frame) followed the row. Since 0.2.0-dev.31.30 the map's rows go into the list in a slot order
+without priority or distance (source, namespace, generation, key; `select.cpp` `admit`), so a slot keeps its row while
+the set of admitted rows stays the same. Still open (pre-existing, not changed): a marker set again with another icon,
+or one marker replaced by another in the same Post, at the same count, keeps the old icon on an open map until the next
+rebuild; the tooltip follows at once. A fix would have to make the layer rebuild (a count change or one of the game's
+own triggers), which is not a small change for a 31.x patch.
 
 ### Compass, projection and names [static] [refl]
 
@@ -297,3 +395,98 @@ path in the bounded traced graph. At this MID, entity/parent are u32 `[RBP+0x3cb
 observation must coexist with the unknown-template guard, including skipped creates. A watcher relying only on
 canonical CreateEntity can miss this reuse. Runtime client watcher coverage was not proved; lifecycle reuse and
 serial/handle designs are in chapter 04, not an engine-owned generation-field claim.
+
+## 8. The map screen: view, cursor and context menu (GitHub issue 154; client 26430625, static only)
+
+C `5d9ef2f1…`. Capstone and Ghidra 12 headless decompiles (no auto-analysis) of a copied exe; nothing of it was run.
+Kiln's use: `native/core/src/services/ui_map.cpp` (kiln.map, `sigdb/symbols/client.d/map-view.json`, anchors in
+`native/core/tests/map_view_sigdb_test.py`) and Kiln.Map. EMF 0.6.9 (MIT, `src/core/marker_capture.cpp`,
+`map_click.cpp`) reads the same two rectangles live through its HUD editor's hook on every `UiScopeOpen`; Kiln reads them
+at two cold sites instead **[dis] [emf]**.
+
+### The chain **[dis] [decomp]**
+- The in-game menu (`0xbe87d0`) calls the map menu `0xc2e190` (once, `0xbe93d5`): "mapRoot", "[GameUi] Map Menu opened".
+  Its state blocks live in the UI's hash-keyed store: the **map screen** (key `0x5fdfdfa7d03d1b65`, 0x58318 bytes) and
+  the **view block** (key `0x5fd5fba7d034f674`, 0x270 bytes; the screen's `+8` points at it).
+- `UiScopeOpen` `0xa3cb10(scope, {name, len, fnv64})`: `scope[0]` = the parent node, `scope+8` = the node `0x11c4c60`
+  finds or makes for the name's hash (it lives from frame to frame); `UiNodeRect` `0x11b67d0` is `node+0x114`, the
+  laid-out `{x, y, w, h}` in UI units of the frame before.
+- The map menu opens **"MapCenteringFrame"** at `rsp+0x58` (`0xc2eca8`), places it at the view's `+0x1f0/+0x1f4`, then
+  calls **MapCanvas** `0xc36070(mapScreen*)` (`0xc2ece9`, its only caller) and closes the frame (`0xc2ecf3`). Its
+  rectangle is where the map shows: Kiln's mid `ui/MapCenteringOpen` (`0xc2ecad`, right after the open) reads it.
+- MapCanvas opens "mouseZoomPivot" (placed at the view's `+0x18c/+0x190`) and inside it **"mapScaled"**: placed at minus
+  the pan (`+0x1f8/+0x1fc`), sized `zoom * size` (`+0x10 * +0x38`, `+0x10 * +0x3c`), then calls **MapCanvasDraw**
+  `0xd7c690(scope*, view*)` with that scope (`0xc36410`, its only caller). So the previous frame's rectangle of mapScaled
+  is the whole world: x from 0 at its left edge to `size.x` metres at its right, z from 0 at its bottom to `size.z` at
+  its top. Kiln's raw link on MapCanvasDraw reads the node rect and the view block.
+
+### The view block (0x270 bytes) **[decomp]**
+| Offset | Field |
+|---|---|
+| `+0x10` | zoom: UI units per metre (interpolated between zoom steps; `+0x238` the target) |
+| `+0x20/+0x24` | the gamepad cursor on the map (metres, y down), used while the pad drives the UI (`0xa4dc00`) |
+| `+0x28/+0x2c` | the mouse cursor on the map (metres, y down) |
+| `+0x38/+0x3c` | the map's size in metres (from G38UiPlayData `+0x36e9d0/+0x36e9d4`; the map menu returns at once while either is 0) |
+| `+0x40…`, count byte `+0x54` | zoom steps; `+0x58` = the fit scale (a constant / min(size)); the step index at `*(+0x258)` |
+| `+0x18c/+0x190` | the zoom pivot (mouseZoomPivot's place) |
+| `+0x1f0/+0x1f4` | MapCenteringFrame's place; `+0x1f8/+0x1fc` the pan |
+
+The map screen's `+0x48/+0x50/+0x58` is the world point under the cursor as the game keeps it, signed 32.32 metres:
+`x = cursor.x * 2^32`, `z = (cursor.y - size.z) * -1 * 2^32` (MapCanvas `0xc36497`; zero while the cursor is off the map).
+On close the map menu stores the view's `+0x20/+0x24` back into the play UI block (`+0x31f40`), the centre it reopens at.
+
+### The game's own context menu: the "(Waypoint)" menu and a marker's menu **[decomp] [owner's client]**
+Corrected in the dev.32 review (2026-11-27), after the owner's screenshot from a real client: a plain right-click on empty
+map, in the in-game menu's WORLD tab, opens a popup titled "(Waypoint)" with three buttons, **Send Ping**, **Create
+Marker** and **Set Waypoint**. The lane's first reading ("the game opens no menu at all on plain ground") was wrong: the
+ground is the map screen's own **free target** at `+0x38`, and the game opens its ContextActions for it.
+
+- The map screen's `+0xf8` is its open sub-menu: 0 None, 1 MarkerLocator, 2 MarkerTypeFilter, 3 **ContextActions**,
+  4 CustomMarker ("[GameUi] Map: Open %k", `0xd51080`).
+- A **target** is a record: `[0]` an id, `+0x10/+0x18/+0x20` its position (signed 32.32 metres), `+0x30` its type hash,
+  `+0x34`, `+0x9c` flags. The screen's `+0x28` is the hovered target, `+0x38` the free target (type `0xeb250f27`; its
+  position is the world point under the cursor, written by MapCanvas `0xc364c2` while no context target is set), and
+  `+0x542e8` the **context target**: while it is set the map's input handler `0xc2fb40` builds and draws ContextActions
+  for it (sub-menu 3, `0xc2fde5`), and a choice or a click outside clears it again (`0xc30970`).
+- **What sets the context target** (every write to `+0x542e8` in `.text`): a marker's button (`0xc34650`, MapCanvas's per
+  target widget: its `0xa471b0(widget, &state, 1, …)` click, `0xc356c5`), the input handler's controller path
+  (`0xc30780`: `0xa4dc00` is true while a controller drives the UI, input action 0 then targets the hovered target or the
+  free one), and input action 0x4f with nothing hovered (`0xc3011a`). On empty map with the mouse, the canvas's second
+  button (`0xd4f390`: `0xa47170(scope, …, 2, …)` clicked without a drag) answers 5 from `0xd4e6f0`, and the input handler
+  then places the free target at the cursor (`+0x48/+0x50/+0x58`) and hovers it (`+0x28 = +0x38`, `0xc2fef9`); the
+  menu that opens is the free target's. Which mouse button each of the UI's indices 1 and 2 is, and the frame order on
+  the way to the open, were not proven statically; the owner's client shows the open on one plain right-click.
+- **The entries** (`0xd1dc50(list, screen, target)`, at most 16 input-action descriptors of 0x48 bytes): 0x50 for every
+  target but the player's own: **Send Ping** (its handler queues event 0x47 with the target's position, `0xc30297`);
+  0x4a for the free target type only: **Create Marker** (opens CustomMarker, sub-menu 4); 0x4f unless the free target
+  is empty: **Set Waypoint** (its label is the UI text at `+0x2430`, `+0x2450` when the target is the current waypoint,
+  `+0x2440` for a marker; the exe's text keys `mapSetWaypoint`, `mapRemoveWaypoint` and `mapSetAsWaypoint` are in the
+  same table, `0x16c9330`); 0x4b for a custom marker (edit or remove); 0x4c for target types the type table marks; 0x4d
+  for three target types (a travel action: `FastTravel`). So the free target gets exactly the three buttons of the
+  screenshot. The title comes from `0xd1df80(target, …)`; for the free target it is most likely the text key
+  `freeWaypointLabel` (`0x1c8a828`), not traced.
+- A chosen entry is the game's input action of that id; the menu is drawn through `0xb7bab0` ("ContextMenuWindow", the
+  window the inventory's item menu shares, PopupWindowBegin `0xb1c880`).
+- **The mouse input it rides on:** the UI's buttons read the mouse through its input state (`0xa47170`/`0xa471b0` →
+  `0x11b7160`), which is fed from the game window's mouse messages. Kiln's kiln.ui.input sees those messages first and
+  can keep a press, and its release, from the game (an owning listener, kiln_ui_input.h). A right press the game never
+  sees is no click, so no menu opens. The mask `0xd4f390` passes to `0xa47170` (bits 0, 3, 4, 6) was not decoded:
+  whether the game opens its menu with Ctrl, Shift or Alt held is for a client to show.
+- Correction: docs/re/game-ui.md called `0xcc0b20` "the map's context menu". That address is inside the Social menu
+  (`0xcbe6d0`, "SocialMenuBase", the players list): its ContextMenuWindow is the player list's menu, not the map's.
+
+### What Kiln builds on it (kiln.map v1, Kiln.Map)
+- **The view:** the two rectangles, the zoom, the size, the mouse cursor, and the UI system's viewport and pixels per unit
+  (the slot mapping, game-ui.md "Inventory slots"), published after each UI frame; a frame that did not draw the map
+  publishes "closed". Screen-to-world: `x = (u - map.x) / map.w * size.x`, `z = (1 - (v - map.y) / map.h) * size.z`.
+- **The menu: a Kiln popup at the cursor, not rows in the game's ContextActions.** The game's entries are input
+  actions with fixed ids that its own handler checks; a mod's entry has none. Rows in that menu would need a mid inside
+  the shared `0xb7bab0` (also the backpack's and the chest's item menu) scoped by return address, and native entry rows
+  as kiln.ui.chest draws them; their look, focus and activation could not be checked without a game client. Kiln's own
+  popup needs no game state and is tested on the host.
+- **The game's menu stays the game's (owner, 11-27):** Kiln takes a right-click from it only where a mod asked: a
+  cancelled `MapGameMenu.Opening`, or `MapGameMenu.Rebind` to another trigger (Shift+right-click in the sample). That is a
+  decision at the press in Kiln's listener; nothing of the game is hooked or written for it. Kiln's popup takes a plain
+  right-click only where the game does not get it.
+- **Not read:** the explored-map (fog) mask, the game's own markers under the cursor (the `+0x38` target), the sub-menu
+  byte. A later minimap, fog or canvas reads more of this block; nothing in v1 has to change for that.

@@ -13,6 +13,7 @@
 #include "emf_internal.h"
 #include "slow_parts.h"
 #include "v26_model.h"
+#include "ws_value.h"
 
 namespace kemf {
 
@@ -741,10 +742,12 @@ bool api_ws_set(const char* key, double value, uint32_t flags) {
     std::lock_guard lock(g_ws_mutex);
     const WsEntry* e = key ? ws_find_locked(key) : nullptr;
     if (!e) return refuse(m, "world_setting_set", format("unknown setting %s", key ? key : "?").c_str()), false;
-    const bool whole = e->kind != KILN_SETTING_FLOAT && e->kind != KILN_SETTING_DURATION;
-    if (!std::isfinite(value) || value < e->min - 1e-9 || value > e->max + 1e-9 || (whole && value != std::floor(value))) {
+    // dev.32 (owner 2026-11-27, "no limits for mods"; EMF mods are mods): no range, only what the setting can store (ws_value.h;
+    // kiln.settings refuses the rest when the queued change is written: a whole number that does not fit the field, an option
+    // that is not in the list)
+    if (const std::string why = kemf::ws_value_refusal(e->kind, value); !why.empty()) {
         refuse(m, "world_setting_set",
-               format("%s: allowed %g to %g%s", e->key.c_str(), e->min, e->max, whole ? " (whole)" : "").c_str());
+               format("%s: %s (the game's own range is %g to %g; a value outside it is allowed)", e->key.c_str(), why.c_str(), e->min, e->max).c_str());
         return false;
     }
     if ((flags & EMF_WS_PERSIST) && !g_ws_persist_slot)

@@ -27,6 +27,16 @@ internal enum ManifestClients
     Mod = 2,
 }
 
+/// <summary><c>"views"</c> of kiln.mod.json (0.2.0-dev.32): what a mod whose code uses registry views needs at a start.</summary>
+internal enum ManifestViews
+{
+    /// <summary>The default: the registry prepares its values while the game loads, so the mod's first stable view read is ready.</summary>
+    Prepare = 0,
+    /// <summary>The mod reads only advanced views (the game's data by type), which never need the registry's values: the start
+    /// prepares nothing for it.</summary>
+    Advanced = 1,
+}
+
 /// <summary><c>"boot"</c> of kiln.mod.json: none, <c>true</c> (a failure drops the mod's boot content) or <c>"required"</c> (a failure stops the start).</summary>
 internal enum ManifestBoot
 {
@@ -79,6 +89,7 @@ internal sealed class Manifest
         "gate",  // 0.2.0-dev.32 round 3: 0 or 1, the Gate's generation of the mod (Kiln.Sdk writes 1; GateGeneration.cs)
         "steamMessages",  // 0.2.0-dev.30.3: the mod opens its own Steam peer message leases (Kiln.Network's SteamMessages)
         "systems",  // dev.29 06a: {"replaces": [program names]}, a declaration for tools (Kiln.Systems); the host only accepts it
+        "views",  // 0.2.0-dev.32: "prepare" (default) or "advanced" (the mod reads only advanced registry views)
     ];
 
     /// <summary>A component's short name, as kiln.world takes it in <c>"writes"</c>.</summary>
@@ -123,6 +134,10 @@ internal sealed class Manifest
     /// <summary><c>"steamMessages": true</c>: the mod talks to Steam users directly (its own Steam peer message leases,
     /// Kiln.Network's SteamMessages). The host admits the mod's native owner to kiln.net's leases when it makes it.</summary>
     public bool SteamMessages { get; init; }
+
+    /// <summary><c>"views"</c> (0.2.0-dev.32): <c>"advanced"</c> when the mod reads only advanced registry views, so the start
+    /// skips preparing the registry's values for it (RegistryHost's order says <c>"views": "advanced"</c>).</summary>
+    public ManifestViews Views { get; init; }
 
     /// <summary><c>"boot"</c>: the mod's Mod.OnBoot runs before the game is entered (chapter 08).</summary>
     public ManifestBoot Boot { get; init; }
@@ -277,6 +292,14 @@ internal sealed class Manifest
                     _ => throw Bad("steamMessages must be true or false"),
                 };
 
+            var views = Str(root, "views") switch
+            {
+                null => ManifestViews.Prepare,
+                "prepare" => ManifestViews.Prepare,
+                "advanced" => ManifestViews.Advanced,
+                var v => throw Bad($"views '{v}' must be prepare or advanced"),
+            };
+
             // "boot": the mod's Mod.OnBoot runs before the game is entered (chapter 08); "required": a failure of its boot content stops the
             // start, true: it drops only that mod's boot contribution
             var boot = ManifestBoot.None;
@@ -318,6 +341,7 @@ internal sealed class Manifest
                 Exports = exports,
                 Advanced = advanced,
                 SteamMessages = steamMessages,
+                Views = views,
                 Tests = ParseTests(root),
                 BuiltWith = builtWith,
                 Gate = gate,

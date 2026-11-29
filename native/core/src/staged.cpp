@@ -537,6 +537,7 @@ std::string mod_version(const fs::path& dir) {
 struct Staged {
     std::string id, version, from;
     std::vector<FileEntry> files, removes;
+    bool remove = false;  // a mod: its folder goes (update_remove, 0.2.0-dev.31.31); no files, version ""
 };
 
 // kiln/staged/<unit>/staged.json and its files, checked now: the format, every path, the receipt it was planned on (a
@@ -549,11 +550,28 @@ bool load_staged(Ctx& c, const Unit& u, Staged& s, std::string& why) {
     if (str(doc, "kind") != (u.kiln ? "kiln" : "mod")) return why = std::string("staged.json: kind is not ") + (u.kiln ? "kiln" : "mod"), false;
     s.version = str(doc, "version");
     s.from = str(doc, "from");
-    if (s.version.empty()) return why = "staged.json: no version", false;
+    // A mod's removal (update_remove): "remove": true, no files and the version after the change "" (not installed).
+    // Anything else under "remove" is not a removal: a mod's staged.json has no other use for it.
+    if (const auto rm = doc.find("remove"); !u.kiln && rm != doc.end()) {
+        if (!rm->is_boolean() || !rm->get<bool>()) return why = "staged.json: remove is not true", false;
+        s.remove = true;
+    }
+    if (s.remove) {
+        if (!s.version.empty()) return why = "staged.json: a removal has the version \"\" (not installed)", false;
+    } else if (s.version.empty()) {
+        return why = "staged.json: no version", false;
+    }
     if (!u.kiln) {
         s.id = str(doc, "id");
         if (str(doc, "folder") != u.folder) return why = "staged.json: folder is not " + u.folder, false;
         if (s.id.empty()) return why = "staged.json: no id", false;
+    }
+    if (s.remove) {
+        // nothing is placed: no file is listed and none sits next to staged.json
+        const auto f = doc.find("files");
+        if (f == doc.end() || !f->is_array() || !f->empty()) return why = "staged.json: a removal lists no files", false;
+        if (present(dir / "files")) return why = "a removal stages no files, but " + u.staged_dir() + "/files is there", false;
+        return true;
     }
     std::set<std::string> seen;
     if (!doc.contains("files")) return why = "staged.json: no files", false;
@@ -606,6 +624,17 @@ bool plan_update(Ctx& c, const Unit& u, const Staged& s, Tx& tx, std::string& wh
     tx.op = "update";
     tx.version = s.version;
     const std::string base = u.tx_dir() + "/prev";
+    if (!u.kiln && s.remove) {
+        // the folder goes into the kept version (one rollback puts it back); nothing loads it, so no probation
+        Step st{u.root(), "", u.kept_path(base, u.root()), true};
+        if (!target_ok(c, u, st.target, why)) return false;
+        if (!present(c.abs(st.target))) return why = st.target + " is not there (nothing to remove)", false;
+        tx.from = mod_version(c.abs(st.target));
+        tx.version.clear();
+        tx.steps.push_back(std::move(st));
+        tx.probation = json();
+        return true;
+    }
     if (!u.kiln) {
         Step st{u.root(), u.staged_dir() + "/files", u.kept_path(base, u.root()), false};
         if (!target_ok(c, u, st.target, why)) return false;
@@ -1148,12 +1177,14 @@ void staged_update(Ctx& c, const Unit& u) {
     Tx tx;
     std::string why;
     const bool loaded = load_staged(c, u, s, why);
-    if (loaded && !room_to_apply(c, u, s.version)) {
+    // a removal takes no room (it frees some), like a rollback: it never waits for free space
+    if (loaded && !s.remove && !room_to_apply(c, u, s.version)) {
         ++c.sum.held;
         return;
     }
     if (!loaded || !plan_update(c, u, s, tx, why)) {
-        c.log(Level::Error, u.name() + ": the staged update" + (s.version.empty() ? "" : " to " + s.version) + " is refused and removed: " + why);
+        const std::string what = s.remove ? "staged removal" : "staged update" + (s.version.empty() ? std::string() : " to " + s.version);
+        c.log(Level::Error, u.name() + ": the " + what + " is refused and removed: " + why);
         record(c, u, record_id() + "-" + u.key(), "update", false, s.version, s.from, why);
         drop_staged(c, u);
         remove_file(attempts_file(c, u));
@@ -1161,9 +1192,12 @@ void staged_update(Ctx& c, const Unit& u) {
         return;
     }
     if (!run_tx(c, u, tx)) return;
-    c.log(Level::Info, u.name() + ": updated to " + tx.version + " (from " + version_text(tx.from) +
-                           "); the replaced version is kept for one rollback" +
-                           (u.kiln ? "" : "; Kiln.Host confirms it when it loads"));
+    if (s.remove)
+        c.log(Level::Info, u.name() + ": removed (it was " + version_text(tx.from) + "); the removed version is kept for one rollback");
+    else
+        c.log(Level::Info, u.name() + ": updated to " + tx.version + " (from " + version_text(tx.from) +
+                               "); the replaced version is kept for one rollback" +
+                               (u.kiln ? "" : "; Kiln.Host confirms it when it loads"));
     ++c.sum.applied;
 }
 

@@ -333,7 +333,36 @@
     "curseModifier": "Normal",
     "flameLevelFogRemoval": 11
    },
-   "write_supported": true
+   "write_supported": true,
+   "ranges": {
+    "playerHealthFactor": {"min": 0.25, "max": 4},
+    "playerManaFactor": {"min": 0.25, "max": 4},
+    "playerStaminaFactor": {"min": 0.25, "max": 4},
+    "playerBodyHeatFactor": {"min": 0.5, "max": 2},
+    "playerDivingTimeFactor": {"min": 0.75, "max": 2},
+    "foodBuffDurationFactor": {"min": 0.5, "max": 2},
+    "fromHungerToStarving": {"min": 300000000000, "max": 1200000000000},
+    "shroudTimeFactor": {"min": 0.5, "max": 2},
+    "miningDamageFactor": {"min": 0.5, "max": 2},
+    "plantGrowthSpeedFactor": {"min": 0.25, "max": 2},
+    "resourceDropStackAmountFactor": {"min": 0.25, "max": 2},
+    "factoryProductionSpeedFactor": {"min": 0.25, "max": 2},
+    "perkUpgradeRecyclingFactor": {"min": 0, "max": 1},
+    "perkCostFactor": {"min": 0.25, "max": 2},
+    "experienceCombatFactor": {"min": 0.25, "max": 2},
+    "experienceMiningFactor": {"min": 0, "max": 2},
+    "experienceExplorationQuestsFactor": {"min": 0.25, "max": 2},
+    "enemyDamageFactor": {"min": 0.25, "max": 2.5},
+    "enemyHealthFactor": {"min": 0.25, "max": 4},
+    "enemyStaminaFactor": {"min": 0.5, "max": 2},
+    "enemyPerceptionRangeFactor": {"min": 0.5, "max": 2},
+    "bossDamageFactor": {"min": 0.2000000029802322, "max": 5},
+    "bossHealthFactor": {"min": 0.2000000029802322, "max": 4},
+    "threatBonus": {"min": 0.25, "max": 4},
+    "dayTimeDuration": {"min": 120000000000, "max": 3600000000000},
+    "nightTimeDuration": {"min": 120000000000, "max": 3600000000000},
+    "flameLevelFogRemoval": {"min": 1, "max": 11}
+   }
   },
   "time_get": {
    "hours": 16.674041883680555,

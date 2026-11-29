@@ -36,6 +36,8 @@
 #    the GitHub publish time in New York); publish.sh prints the command that commits it, then roadmap.py deploy updates
 #    and deploys the frostdev.io checkout in KILN_SITE_DIR (default ~/Work/frostdev.io). A roadmap failure never fails or
 #    undoes the release: a loud warning names the retry, and the exit status is the release's.
+# 2b. The hosted MCP server (a release, never a test build): sdk/kiln-mcp-data-<version>.zip into $KILN_RELEASE_DIR/mcp/,
+#    and its current.zip link moves forward (latest_mcp below; docs/kiln/modding/mcp.md, tools/mcp-host).
 # The nginx locations for /kiln/updates/ and /kiln/downloads/ must be live on the host first (releasing.md).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -165,6 +167,27 @@ latest_api() {
   else echo "WARNING: $host:$remote/api now names $name, but https://frostdev.io/kiln/api/ is not served: add the nginx location /kiln/api/ (alias $remote/api/)" >&2; fi
 }
 
+# the hosted Kiln MCP server's data (a release, never a test build; docs/kiln/modding/mcp.md): the release's
+# sdk/kiln-mcp-data-<name>.zip, already uploaded in downloads/<name>/sdk/, is copied into $remote/mcp/ and the current.zip
+# link there moves to it, only forward (latest.py, as for /kiln/api/). The server (tools/mcp-host, the folder mounted
+# read-only) sees the new file within a minute; nothing restarts. A failure is a warning: the release is out by then.
+latest_mcp() {
+  local z=kiln-mcp-data-$name.zip current="" rc=0
+  [[ -f $dir/sdk/$z ]] || { echo "no sdk/$z in $dir: the hosted MCP server keeps its data"; return 0; }
+  if ((dry)); then echo "would read which release $host:$remote/mcp/current.zip names, and move it only to this one or a newer one"
+  else current=$(ssh "$host" readlink "$remote/mcp/current.zip" 2>/dev/null || true); fi
+  current=${current#kiln-mcp-data-}; current=${current%.zip}
+  python3 -I "$repo_dir/tools/docs-site/latest.py" newer "$name" "$current" >/dev/null || rc=$?
+  if ((rc == 1)); then echo "the hosted MCP server keeps the newer $current"; return 0; fi
+  ((rc == 0)) || { echo "WARNING: the MCP data not moved: latest.py failed ($rc)" >&2; return 0; }
+  if ! r ssh "$host" "mkdir -p $remote/mcp && cp -f $remote/downloads/$name/sdk/$z $remote/mcp/.$z.new && mv -f $remote/mcp/.$z.new $remote/mcp/$z && ln -sfn $z $remote/mcp/.current.new && mv -T $remote/mcp/.current.new $remote/mcp/current.zip"; then
+    echo "WARNING: the hosted MCP server's data was not moved to $name (above). The release itself is published." >&2
+    return 0
+  fi
+  ((dry)) && return 0
+  echo "$host:$remote/mcp/current.zip is $name (the hosted MCP server loads it within a minute; check https://frostdev.io/kiln/mcp/health)"
+}
+
 echo "== frostdev.io ($host:$remote)"
 if ask "Upload $name to $host:$remote/downloads/$name and switch the manifests of ${channels[*]}?"; then
   r ssh "$host" mkdir -p "$remote/downloads" "${channels[@]/#/$remote/updates/}"
@@ -186,6 +209,7 @@ if ask "Upload $name to $host:$remote/downloads/$name and switch the manifests o
   done
   ((dry)) || { curl -fsSI "https://frostdev.io/kiln/downloads/$name/SHA256SUMS" >/dev/null && echo "downloads reachable"; }
   if ((sdk_site)) && [[ $channel != beta ]]; then latest_api; fi
+  [[ $channel != beta ]] && latest_mcp
 fi
 
 # the fixed pre-release that holds a channel's latest.json on GitHub (created when missing)

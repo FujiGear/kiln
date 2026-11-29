@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: MIT
 // kiln.staged (src/staged.cpp as it is): staged mod and Kiln updates applied at the start, with rollback.
 //   - the path rules (traversal, absolute, drive, device names, Kiln's own folders);
-//   - a mod update, a new mod, .disabled carried over, the kept version, the probation record;
+//   - a mod update, a new mod, a mod's removal (update_remove), .disabled carried over, the kept version, the probation record;
 //   - refusals: a bad checksum, a file the manifest does not list, a missing file, a path outside the unit, a link in the
 //     staged files or on the way to the target, an id that is not the mod's, a Kiln update planned on another install;
 //   - a requested rollback; the automatic rollback of a mod that failed to load (or whose start ended while it loaded)
 //     and of a Kiln update whose next start did not confirm it, once and never in a loop;
 //   - every crash point: a child process runs the start and ends itself at the k-th change (each rename and journal
-//     write), for every k, in five scenarios; the next start must see the old version before it tries again (or the
+//     write), for every k, in six scenarios; the next start must see the old version before it tries again (or the
 //     new one when the crash came after the commit) and end with the new version; a crash while putting back too;
 //   - a change interrupted three times is dropped; a rename that fails puts everything back; a damaged or foreign
 //     journal is left alone;
@@ -131,6 +131,8 @@ static Env env_for(const fs::path& game, Log* log, bool server = true) {
     return e;
 }
 static fs::path staged(const fs::path& game) { return game / "kiln" / "staged"; }
+static uint64_t g_fake_free = uint64_t{1} << 50;  // the test's free space (main installs the hook, children included)
+static uint64_t fake_free(const fs::path&) { return g_fake_free; }
 
 // ---- a mod ----
 static Tree mod_files(const std::string& id, const std::string& version) {
@@ -154,6 +156,14 @@ static void stage_mod(const fs::path& game, const std::string& folder, const std
     put(dir / "staged.json", doc.dump(2));
 }
 static Tree mod_view(const fs::path& game, const std::string& folder = "m") { return tree(game / "kiln" / "mods" / folder); }
+// What Kiln.Admin's update_remove writes (0.2.0-dev.31.31): staged.json only, "remove": true, no files, the version "".
+static void stage_removal(const fs::path& game, const std::string& folder, const std::string& id, const std::string& from,
+                          const std::function<void(json&)>& edit = {}) {
+    json doc = {{"format", 1}, {"kind", "mod"}, {"folder", folder}, {"id", id}, {"version", ""}, {"from", from}, {"remove", true},
+                {"staged", "2026-11-28T10:00:00Z"}, {"by", "test"}, {"files", json::array()}};
+    if (edit) edit(doc);
+    put(staged(game) / "mods" / folder / "staged.json", doc.dump(2));
+}
 
 // ---- Kiln ----
 static const std::string kReceipt1 = R"({"format":1,"runtime":{"version":"0.2.0-dev.30.9"},"files":[]})";
@@ -502,6 +512,90 @@ static void test_disabled_carried_over() {
     want[".disabled"] = "";
     CHECK_MSG(mod_view(g) == want, log.all());
     fs::remove_all(g);
+}
+
+// A staged removal (update_remove): the folder goes into the kept version, nothing is watched, a rollback puts it back.
+static void test_mod_removal() {
+    const fs::path g = fresh("mod-removal");
+    write_tree(g / "kiln" / "mods" / "m", mod_files("m", "1.0.0"));
+    put(g / "kiln" / "mods" / "m" / ".disabled", "");  // switched off first: removed all the same, and kept as it was
+    put(g / "kiln" / "mods" / "other" / "kiln.mod.json", "{\"id\":\"other\",\"version\":\"1\"}");
+    stage_removal(g, "m", "m", "1.0.0");
+    Log log;
+    Summary s = boot(Kind::Mods, g, &log);
+    CHECK_MSG(s.applied == 1 && s.failed == 0 && s.held == 0, log.all());
+    CHECK(!there(g / "kiln" / "mods" / "m"));
+    CHECK(mod_view(g, "other").size() == 1);  // the other mod is not touched
+    Tree was = mod_files("m", "1.0.0");
+    was[".disabled"] = "";
+    CHECK(tree(staged(g) / "previous" / "mods" / "m" / "files") == was);
+    const json kept = read_json(staged(g) / "previous" / "mods" / "m" / "kept.json");
+    CHECK(kept.value("version", "") == "1.0.0" && kept.value("replacedBy", "x").empty() && kept.value("reason", "") == "update");
+    CHECK(kept["entries"].size() == 1 && kept["entries"][0].value("path", "") == "kiln/mods/m" && kept["entries"][0].value("before", "") == "present");
+    CHECK(!there(staged(g) / "probation" / "mod.m.json"));  // nothing loads it: no probation, so no automatic rollback
+    CHECK(!there(staged(g) / "mods" / "m"));
+    CHECK_MSG(log.has("mod folder m: removed (it was 1.0.0); the removed version is kept for one rollback"), log.all());
+    auto r = results(g);
+    CHECK(r.size() == 1 && r[0].value("op", "") == "update" && r[0].value("ok", false) && r[0].value("version", "x").empty() &&
+          r[0].value("from", "") == "1.0.0");
+    // the next start has nothing to do
+    Log l2;
+    s = boot(Kind::Mods, g, &l2);
+    CHECK_MSG(s.applied == 0 && s.rolled_back == 0 && s.failed == 0, l2.all());
+    // a requested rollback puts it back as it was (switched off), and keeps "not installed" for a rollback of that
+    put(staged(g) / "rollback" / "mod.m.json", json{{"format", 1}, {"unit", "mod.m"}, {"by", "kilnwarden"}}.dump());
+    Log l3;
+    s = boot(Kind::Mods, g, &l3);
+    CHECK_MSG(s.rolled_back == 1, l3.all());
+    CHECK(mod_view(g) == was);
+    CHECK_MSG(l3.has("mod folder m: rolled back to 1.0.0 (from (not installed), requested by kilnwarden)"), l3.all());
+    const json back = read_json(staged(g) / "previous" / "mods" / "m" / "kept.json");
+    CHECK(back.value("version", "x").empty() && back.value("replacedBy", "") == "1.0.0" && back["entries"][0].value("before", "") == "absent");
+    fs::remove_all(g);
+
+    // a removal takes no room: it never waits for free space
+    const fs::path f = fresh("mod-removal-full");
+    write_tree(f / "kiln" / "mods" / "m", mod_files("m", "1.0.0"));
+    stage_removal(f, "m", "m", "1.0.0");
+    g_fake_free = 1;
+    Log l4;
+    s = boot(Kind::Mods, f, &l4);
+    g_fake_free = uint64_t{1} << 50;
+    CHECK_MSG(s.applied == 1 && s.held == 0 && !there(f / "kiln" / "mods" / "m"), l4.all());
+    fs::remove_all(f);
+
+    // refused and dropped, nothing changed
+    struct Bad {
+        const char* name;
+        std::function<void(const fs::path&)> setup;
+        const char* reason;
+    };
+    const Bad bad[] = {
+        {"nothing-there", [](const fs::path& x) { stage_removal(x, "gone", "gone", "1.0.0"); }, "kiln/mods/gone is not there (nothing to remove)"},
+        {"with-files", [](const fs::path& x) { stage_removal(x, "m", "m", "1.0.0", [](json& d) { d["files"] = manifest_of(mod_files("m", "2.0.0")); }); },
+         "a removal lists no files"},
+        {"files-folder", [](const fs::path& x) { stage_removal(x, "m", "m", "1.0.0"); write_tree(staged(x) / "mods" / "m" / "files", mod_files("m", "2.0.0")); },
+         "a removal stages no files"},
+        {"a-version", [](const fs::path& x) { stage_removal(x, "m", "m", "1.0.0", [](json& d) { d["version"] = "2.0.0"; }); },
+         "a removal has the version \"\""},
+        {"remove-false", [](const fs::path& x) { stage_removal(x, "m", "m", "1.0.0", [](json& d) { d["remove"] = false; d["version"] = "2.0.0"; }); },
+         "remove is not true"},
+        {"no-id", [](const fs::path& x) { stage_removal(x, "m", "m", "1.0.0", [](json& d) { d["id"] = ""; }); }, "staged.json: no id"},
+    };
+    for (const auto& b : bad) {
+        const fs::path x = fresh(std::string("removal-refused-") + b.name);
+        write_tree(x / "kiln" / "mods" / "m", mod_files("m", "1.0.0"));
+        b.setup(x);
+        Log lb;
+        const Summary sb = boot(Kind::Mods, x, &lb);
+        CHECK_MSG(sb.failed == 1 && sb.applied == 0, std::string(b.name) + ": " + lb.all());
+        CHECK_MSG(mod_view(x) == mod_files("m", "1.0.0"), b.name);
+        CHECK_MSG(!there(staged(x) / "mods" / "m") && !there(staged(x) / "mods" / "gone") && !there(staged(x) / "tx"), b.name);
+        CHECK_MSG(lb.has("is refused and removed") && lb.has(b.reason), std::string(b.name) + ": " + lb.all());
+        const auto rb = results(x);
+        CHECK_MSG(rb.size() == 1 && !rb[0].value("ok", true), b.name);
+        fs::remove_all(x);
+    }
 }
 
 static void refused(const char* name, const std::function<void(const fs::path&)>& setup, const std::string& reason) {
@@ -915,8 +1009,6 @@ static void test_short_names() {
 
 // Free space: a start applies a staged update only when the volume of kiln/staged keeps 2 GiB plus the world's savegame
 // folder free; otherwise the update waits, staged, with a line in kiln.log (never dropped for it). Rollbacks never wait.
-static uint64_t g_fake_free = uint64_t{1} << 50;  // the test's free space (main installs the hook, children included)
-static uint64_t fake_free(const fs::path&) { return g_fake_free; }
 static void test_free_space() {
     constexpr uint64_t kGiB2 = uint64_t{2} << 30;
     const fs::path g = fresh("free-space");
@@ -1085,6 +1177,19 @@ static void test_crash_points() {
                      [](const fs::path& g) { stage_mod(g, "m", "m", "1.0.0", mod_files("m", "1.0.0")); },
                      [](const fs::path& g) { return mod_view(g); }, Tree{}, mod_files("m", "1.0.0"), {}};
     crash_everywhere(mod_new);
+    Scenario mod_removal{"mod-removal", Kind::Mods,
+                         [](const fs::path& g) {
+                             write_tree(g / "kiln" / "mods" / "m", mod_files("m", "1.0.0"));
+                             stage_removal(g, "m", "m", "1.0.0");
+                         },
+                         [](const fs::path& g) { return mod_view(g); }, mod_files("m", "1.0.0"), Tree{},
+                         [](const fs::path& g) {
+                             CHECK(!there(g / "kiln" / "mods" / "m"));
+                             CHECK(tree(staged(g) / "previous" / "mods" / "m" / "files") == mod_files("m", "1.0.0"));
+                             CHECK(!there(staged(g) / "probation" / "mod.m.json"));
+                             CHECK(!there(staged(g) / "mods" / "m"));
+                         }};
+    crash_everywhere(mod_removal);
     Scenario kiln_update{"kiln-update", Kind::Kiln, &setup_kiln, &kiln_view, kiln_old(), kiln_new(),
                          [](const fs::path& g) {
                              CHECK(read_json(staged(g) / "probation" / "kiln.json").value("state", "") == "booting");
@@ -1280,6 +1385,7 @@ int main(int argc, char** argv) {
     test_mod_update_and_rollbacks();
     test_mod_loading_state_and_new_mod();
     test_disabled_carried_over();
+    test_mod_removal();
     test_refusals();
 #ifndef _WIN32
     test_link_on_the_way();

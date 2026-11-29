@@ -63,7 +63,7 @@ internal static partial class Ops
     /// <summary>{supported, via, code, request: the restart under way or the last one | null}.</summary>
     private static JsonObject RestartJson()
     {
-        var o = (Restart?.Support ?? RestartSupport.FromEnvironment()).ToJson();
+        var o = (Restart?.Support ?? RestartSupport.FromEnvironment(SupervisorDirectory)).ToJson();
         o["request"] = Restart?.Info();
         return o;
     }

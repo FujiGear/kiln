@@ -350,6 +350,8 @@ void KILN_CALL on_ready(void*) {
     hk::setLog(&sink);
     const auto mods = g_game / "shrouded_engine_tweaks" / "mods";
     rt::configure(u8(mods), &sink);
+    // SET-NOLIMITS: the SET mods' widened settings bounds, as their layers, before the registry's stage
+    rt::keepSettingsBounds(g_api, u8(g_state / "settings-bounds.json"));
     rt::onModsReported(&on_mods_reported);
     g_initialized = true;
     {  // GetGameBuild(): the exe's link time stamp, as SET reports it

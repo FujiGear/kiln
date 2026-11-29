@@ -24,6 +24,13 @@ internal interface IRegistryCells
 
     /// <summary>Records a list edit.</summary>
     void ListOp(int listField, RegistryListOp op, IReadOnlyList<object?> values);
+
+    /// <summary>A raw map field's configs (dev.32 R2d): each key with its kind on the entry, its value and an enum's names, in
+    /// order; empty when the entry has none.</summary>
+    IReadOnlyList<RegistryRawValue> MapCells(int mapField);
+
+    /// <summary>Records an absolute edit of one key of a raw map field (key: "0x" and 8 lower-case hex digits).</summary>
+    void SetKey(int mapField, string key, object? value);
 }
 
 internal static class RegistryCells
@@ -115,6 +122,31 @@ internal static class RegistryCells
                 return at;
         }
         throw Mismatch(field, o, "one of " + string.Join(", ", names));
+    }
+
+    // An enum whose one value is no value (loot.fixedRarity's "none", C#'s null; dev.32 api-shape): the index of the others.
+    internal static int? OptionalEnum(IRegistryCells c, int field, int index, string[] names, string none)
+    {
+        var o = Get(c, field, index);
+        if (o is null || (o is string n && n == none))
+            return null;
+        if (o is string s)
+        {
+            int at = Array.IndexOf(names, s);
+            if (at >= 0)
+                return at;
+        }
+        throw Mismatch(field, o, none + " or one of " + string.Join(", ", names));
+    }
+
+    internal static void SetOptionalEnum(IRegistryCells c, int field, int index, string[] names, string none, int? value)
+    {
+        if (value is not { } v)
+        {
+            c.Set(field, index, none);
+            return;
+        }
+        SetEnum(c, field, index, names, v);
     }
 
     internal static uint Flags(IRegistryCells c, int field, int index, string[] names)

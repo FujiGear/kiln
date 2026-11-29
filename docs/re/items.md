@@ -961,3 +961,82 @@ invariant failure never rolled back).
 Equip leaves, which players save every day, but no save/load was run); the HUD/ability side reading an equipped spell
 instance; replication to a joined client. The createPide output for an eternal spell (its components) was not compared
 with a crafted one: it is the same call, not a copy of it.
+
+## 23. Item impact configs as items fields (dev.32 J1c; server 26430253 `f0d824be…`, client 26430625 `5d9ef2f1…`) **[dis] [data]**
+Evidence for `regmap/common/items.json` `gem.*`, `buff.duration`, `bonus.*`, `restore.*`. The census: `out/j1b/re` of the dev.32 wave
+(184 config ids over 3,347 items, decoded offline with tools/kfc from the server's archive) and the config vocabulary
+(tools/impact/data/configs.json: the impact programs' own variable names).
+
+**Where the values are.** An item's `impactValues` (`keen::impact::Configurations`) holds two lists of variants, `simple` and
+`scaled`. A simple config's value is its `value` member (Sint32, Uint32, float, Time, an enum, a reference); a scaled one
+(`ScaledSint32ImpactConfig`, `ScaledFloatImpactConfig`, `ScaledTimeImpactConfig`, `ScaledUint32ImpactConfig`) has
+`scaleFactor` (float), `function` (`WeaponPowerCreep`, `Linear`, `Percentage`, `None`), `source` (the attribute it scales over,
+`Self` and the item's level for a gem) and then `value`, so its value lies elsewhere in the variant than a plain config's of the
+same storage (a `Sint32ImpactConfig`'s at +0x4c, a `ScaledSint32ImpactConfig`'s at +0x68 after `scaleFactor` +0x4c, `function` +0x50
+and `source` +0x54; the scaled types derive from `ScaledImpactConfig`): the proof producer and kilnctl count and prove it as a kind of its
+own (`scaledSint32`, `scaledFloat`, `scaledTime`, `scaledUint32`; regmap/README.md). kiln.gamedata and kiln.content's model find a
+config by its id in either list (`gamedata_walk.cpp` resolve, `simple` then `scaled`), so the registry's paths do not change with
+the kind. Each config with a `locaTag` has one `uiValues` row (FNV-1a of the tag) the tooltip shows, scaled by its
+`valueFormat` (Normal, Percentage ×100, Duration in ms): the live back-end writes it with the value (`value_slot`, as for costs).
+
+| Kiln field | Config | Kind on this build | Holders |
+|---|---|---|---|
+| `gem.damage` | `0x5e34f09b` (Scaled_Damage_Cut, _Fire, _Fog, _Poison, ...) | ScaledSint32 | 16 gems |
+| `gem.debuffDuration` | `0x3ff81f2b` | ScaledTime | 6 gems (Bleeding, Burning, Puncturing, Toxic Betrayal, Currents, Cleansing) |
+| `buff.duration` | `0xbee6d4a9` (BuffDuration, PrimerBuffDuration) | Time | 146 items: 133 food, gems' primer buffs |
+| `bonus.health` / `stamina` / `mana` | `0x9d74c0c0` / `0x6fcbc14e` / `0xcdfaf8a5` (Health_Max_Adder, Stamina_Max_Adder, Mana_Max_Adder) | Sint32 | 176 / 154 / 107: food, rings, armour |
+| `bonus.healthRegen` / `staminaRegen` / `manaRegen` | `0xc24ecbbb` / `0xa22ca171` / `0x4e133b42` | Sint32 (staminaRegen: one float, a boot armour) | 102 / 141 / 174 |
+| `bonus.meleeDamage` / `rangedDamage` / `magicDamage` | `0x0f614860` / `0xc0d6755c` / `0x4bf0438d` | float (a share) | 29 / 34 / 19 |
+| `restore.health` | `0xbbe4bf53` (HealthChange) | Sint32 on the health potions; the six heal-over-time ones (`_..._HoT`) hold it twice, a Sint32 and a float, and Kiln's field is the first: the float on T2_T3, T5, T6 and T7, the Sint32 on T1 and T4 (the record's 8 Sint32 entries are the 6 potions and those 2). Which of the two their heal reads is not traced (impact_initialize logs a type mismatch for a config whose type is not the program variable's) | 14 items (20 configs) |
+| `restore.mana` | `0x6c5a64fb` (ManaChange) | Sint32 | 10 mana potions |
+| `restore.healthShare` | `0x703d61ca` (HealPercentage) | float (a share) | 4 bandages |
+| `restore.manaGain` | `0xec54a581` (ManaGain) | float on the 5 mana-over-time potions, Sint32 on the 8 mana leech beam spells | 13 |
+| `bonus.movement` | `0x65d4559d` (MovementMod) | float (a share) | the bad butter, a gem, two test items |
+| `bonus.attribute` | `0x0a0c87e7` (Value, beside an AttributeReferenceConfig naming the attribute) | Sint32 on the attribute flasks, float on armour | 20 (the record: 17 float, 3 Sint32) |
+| `gem.debuffDamageMod` | `0x854ea8fa` (AttackMod) | float | the Gems of Bleeding and Burning |
+| `bonus.fellDamage` (TM2, items 0.1.5) | `0xc106d384` (DamageMod_Against_Fogger_Value in the elixir's buff program) | float (a share) | the Fog Elixir (0.1); Food_WheatProduct_Bread holds 0.25 that its food program never reads |
+| `staminaCost` (dev.31) | `0x727d7f78` | Sint32 on 46 items, **ScaledSint32 on 2** (`Ability_Jump_*_Submerged`: value 0, scale 0.1 / 0.25, function Percentage) | 48 |
+
+The last row is why a scaled kind is no change of the shipped rows' mapping: `items.staminaCost` already held two scaled configs on
+this build, counted as Sint32 by the dev.31 producer (it classified by the value's storage); from dev.32 J1c the producer counts
+them as `scaledSint32` and the lab must round-trip one of them.
+
+Items 0.1.4 (after the review of R2c's scan: 7 of the 56 buffs with one amount are applied only by items that carry their own, docs/re/abilities.md
+section 11) maps those items' amounts: the bandages', the mana-over-time potions', the bad butter's slow, the attribute flasks', the
+bleed and burn gems'; the health potions' is `restore.health`.
+
+**The Fog Elixir (TM2, items 0.1.5: `bonus.fellDamage`) [data].** `Consumable_Potion_Flask_Fog_Elixir` holds two configs:
+`0xc106d384` = 0.1 (FloatImpactConfig, valueFormat Percentage) and `0xbc3567e0` = -120 (Sint32, Duration: the config the fog armour
+(+30) and rings (+60) hold, time in the Shroud, not mapped). It applies buff `0xff24634f` (its `equipment.appliedBuff`
+a7b37acd-..., FNV-1a of that GUID; 30 minutes), whose program `afcd83e6` has one config-bound variable, DamageMod_Against_Fogger_Value
+(`0xc106d384`), and calls getRoot then applyAttributeValue with attribute `e7c1f1fe-4f65-4461-a42c-df0c14213816`, operation 0 (add).
+The food buff program `3c0f204c` applies the same attribute as its Damage_Vs_Fogger from config `0x71c6311b` (the night herb tea's
+0.15, a ring's 0.05). So the elixir adds to the player's damage against the Fell (damage dealt), as the herb tea does: a positive
+share, +10% on this build (guides of other versions say +30%). Other programs bind `0xc106d384` to other things: SusceptabilityValue
+(`cbb5ff34`, `f447bac3`: attribute `9e147516-...`, damage taken) and DamageMod (`922ec26a`, six 15 s buffs); no item holds the config
+for those. Food_WheatProduct_Bread holds `0xc106d384` = 0.25 (Normal), but its food program `3c0f204c` binds no variable to it: an
+edit of bread's value is applied and changes nothing. A food's or ring's damage against the Fell (`0x71c6311b`) is not mapped.
+
+**When the game reads them [dis].** impact_initialize (`0x197250`, client `0x3f5ed0`; docs/re/abilities.md section 1) copies
+configs into an impact instance once, as it starts: the template's `ImpactConfiguration`, the BuffType's, the used item's
+(`UsedItem`, `0x191c10`) and `ImpactItemConfig` (`0x1933b0`, the used item and its ammunition) `ItemInfo.impactValues`, a later one
+overriding an id an earlier one set. So:
+- **gems**: `equipment_impacts` (`0x147330`) spawns a gem impact for the gem in a worn item's socket (the held item when the hotbar
+  selects it, the shield, armour, rings, ammo, the spell; docs/kiln/services/gems.md) with the gem's configs and level: read when
+  the gem impact starts (equip, hotbar switch, a socket change); one already running keeps them (the gem docs' lab: Puncturing's
+  base doubled ran with the new value after the switch);
+- **food and potions**: the use sequence (`UseItem_Food_Buff`, `UseItem_Potion_Health`) applies the item's buff with the used item,
+  and the buff's impact instance takes the BuffType's configs and then the item's: the food buffs carry their 20 to 22 attribute
+  configs at 0 and the potions their amount at 0 (section 11 of abilities.md), so the item's own values are what a use applies,
+  read at each use; a buff already running keeps what it started with. `buff.duration` is the buff's time for that use (Kiln.Blocks'
+  food items set it, ItemCompiler `ConfigFoodDuration`), times the world's food duration factor (abilities.md section 10);
+- **gear** (`bonus.*` on rings and armour): the worn item's own impact in `equipment_impacts`, started when it is put on; it keeps
+  its configs while worn.
+
+All of them are read when an impact starts, so their `applies` is `now` ("the next use, equip or switch"), as items' costs and
+`buffs.magnitude` are. No save holds them (a running buff's remaining time is saved, not its item's duration; a lower bonus
+clamps health the way taking gear off does), so no saves check.
+
+**Multiplayer.** The effects run on the server (gem programs, buffs, attributes); the tooltip rows are the client's own copy:
+a Kiln client gets the registry's values through kiln.gamedata's content sync, a vanilla client shows the game's numbers
+(`joinedClient` now, as the costs).

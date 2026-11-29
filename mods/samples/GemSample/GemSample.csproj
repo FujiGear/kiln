@@ -1,7 +1,8 @@
 <Project>
   <!-- GemSample (docs/kiln/services/gems-new.md, "New gems: data"): a new gem from a data pack alone, and a tweak of a
        game gem. content/gems.json clones the Gem of Bleeding as the Gem of Deep Cuts (its own GUID, name, texts, icon,
-       rarity and numbers, the Bleeding program named explicitly) and makes the game's Gem of Bleeding last longer. The
+       rarity and numbers, the Bleeding program named explicitly); content/gems-registry.json makes the game's Gem of Bleeding
+       last longer (a registry edit of items.gem.debuffDuration, since 0.2.0-dev.32). The
        code only reads the values back into the log. Side both: a client needs the new gem to show it.
        Build: dotnet build mods/samples/GemSample/GemSample.csproj -t:KilnDeploy -p:KilnModsDir=<folder> -->
   <Import Project="../../../managed/Kiln.Sdk/Sdk/Sdk.props" />
