@@ -76,7 +76,7 @@ export function CreaturePickerView({ rows, has, loading, by = "name", value, onC
       options={options}
       loading={loading}
       unavailable={!has && !options.length}
-      unavailableHint={t("admin.pick.creature.noCatalog")}
+      unavailableHint={by === "guid" ? undefined : t("admin.pick.creature.noCatalog")}
       placeholder={placeholder ?? t("admin.pick.creature.placeholder")}
       rawPlaceholder={by === "guid" ? t("admin.spawn.pasteGuid") : t("admin.spawners.whatPlaceholder")}
     />

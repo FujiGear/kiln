@@ -11,7 +11,7 @@ import { FIELD, NeedsOp, definitionName, useModItemNames, useServerId, withAdmin
 import { OfflineNote } from "../ConnectionBar";
 import { Choice } from "../pick/controls";
 import { ContentEntryPicker, entryKey, type EntryRef } from "../pick/EntryPicker";
-import { AdvancedJson, TypedInput, contentSpec, parseContentValue, toContentValue, type ValueSpec } from "../pick/fields";
+import { AdvancedJson, TypedInput, contentSpec, parseContentValue, toContentValue } from "../pick/fields";
 import { ItemIcon } from "../pick/icons";
 import type { ContentEntry, ContentField, ContentKind, ContentStatus, ContentValue, PackReport, RecipeStack } from "../types";
 import {
@@ -82,10 +82,6 @@ function Lookup() {
   );
 }
 
-/** A chance reads as 0 to 1 in small steps (the registries store it as a fraction). */
-const hinted = (spec: ValueSpec, path: string): ValueSpec =>
-  spec.kind === "float" && /chance|probability/i.test(path) ? { ...spec, min: 0, max: 1, step: 0.05 } : spec;
-
 /** A recipe's ingredients or results as rows: the item's icon and name, and how many (a stepper where the registry lets
  *  the count be set). */
 function IngredientRows({ title, stacks, prefix, count }: { title: string; stacks?: RecipeStack[]; prefix: string; count: (path: string, shown: ReactNode) => ReactNode }) {
@@ -145,7 +141,7 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
   });
   /** A field's typed control: at once for a switch, a choice or chips; for a number when it is entered or stepped. */
   const editor = (f: ContentField) => {
-    const spec = hinted(contentSpec(f), f.path);
+    const spec = contentSpec(f);
     return <TypedInput spec={spec} value={parseContentValue(spec, f.value)} aria-label={f.path} disabled={set.isPending && set.variables?.field === f.path} onChange={(v) => apply(f, toContentValue(spec, v))} />;
   };
   /** A cell of the rows above: the field's control where the registry has that field and lets it be set, else the text. */
