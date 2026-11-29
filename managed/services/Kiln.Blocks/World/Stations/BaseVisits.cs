@@ -10,10 +10,11 @@ public enum BaseLeaveReason
 {
     /// <summary>The player walked (or glided, or was moved) out of the base's zone.</summary>
     Moved = 0,
-    /// <summary>The player left the world (disconnect, kick, shutdown) while in the base.</summary>
+    /// <summary>The player left the world (a disconnect, a kick) while in the base. A world that stops posts nothing for
+    /// the players still in it, and the next world's first look only learns where its players stand.</summary>
     PlayerLeft = 1,
     /// <summary>The base is gone or has another id now (an altar removed, bases merged or split): the player may still
-    /// stand in what is now another base, which a <see cref="BaseEnteredEvent"/> right after says.</summary>
+    /// stand in what is now another base, which a <see cref="BaseEnteredEvent"/> right after says, or in none.</summary>
     BaseChanged = 2,
 }
 
@@ -109,20 +110,35 @@ internal static class BaseVisits
     {
         if (!Listening)
         {
-            Last.Clear();  // a later handler starts from a fresh look (its first look posts nothing)
+            // a later handler starts from a fresh look (its first look posts nothing)
+            Last.Clear();
+            _first = true;
             return;
         }
         var now = Environment.TickCount64;
         if (now < _next) return;
         _next = now + PollMs;
         if (!Bases.Available || !Lifecycle.IsServerRunning) return;
+        // another server world: its entity ids name other players, and its first look only learns
+        var session = Lifecycle.ServerSession;
+        if (session != _session)
+        {
+            _session = session;
+            Last.Clear();
+            _first = true;
+        }
         var seen = new List<Seen>();
+        var unseen = new List<EntityId>();
         try
         {
             foreach (var p in Players.All)
             {
                 var at = Players.PositionOf(p.Entity) ?? p.Position;
-                if (at is not { } pos) continue;
+                if (at is not { } pos)
+                {
+                    unseen.Add(p.Entity);  // in game without a position this look (loading, a fast travel): no change
+                    continue;
+                }
                 seen.Add(new Seen(p.Entity, Bases.At(pos)?.Id ?? BaseId.None, pos));
             }
         }
@@ -130,7 +146,7 @@ internal static class BaseVisits
         {
             return;
         }
-        foreach (var c in Diff(Last, seen, first: _first, exists: static id => Bases.Get(id) is not null))
+        foreach (var c in Diff(Last, seen, first: _first, exists: static id => Bases.Get(id) is not null, unseen: unseen))
         {
             switch (c)
             {
@@ -146,16 +162,19 @@ internal static class BaseVisits
     }
 
     private static bool _first = true;
+    private static long _session = long.MinValue;
 
     /// <summary>The changes from what the watch knew (<paramref name="last"/>: player -> base, updated in place) to this
     /// look. A player seen for the first time in a base (a join): entered. A player no longer in game who was in a base:
-    /// left (PlayerLeft). A base the player left that no longer exists (<paramref name="exists"/> says no) while they stand
-    /// in another: BaseChanged; else Moved. The first look (<paramref name="first"/>) only learns. Pure apart from
+    /// left (PlayerLeft); one in game without a position this look (<paramref name="unseen"/>) changes nothing. A base the
+    /// player left that no longer exists (<paramref name="exists"/> says no): BaseChanged, whether they stand in another
+    /// or in none; else Moved. The first look (<paramref name="first"/>) only learns. Pure apart from
     /// <paramref name="last"/>; for the tests.</summary>
-    internal static List<Change> Diff(Dictionary<EntityId, BaseId> last, IReadOnlyList<Seen> now, bool first, Func<BaseId, bool>? exists = null)
+    internal static List<Change> Diff(Dictionary<EntityId, BaseId> last, IReadOnlyList<Seen> now, bool first, Func<BaseId, bool>? exists = null,
+        IReadOnlyCollection<EntityId>? unseen = null)
     {
         var changes = new List<Change>();
-        var present = new HashSet<EntityId>();
+        var present = new HashSet<EntityId>(unseen ?? []);
         foreach (var s in now)
         {
             present.Add(s.Player);
@@ -164,7 +183,7 @@ internal static class BaseVisits
             if (first || (known && had == s.Base)) continue;
             if (known && !had.IsNone)
             {
-                var gone = exists is not null && !s.Base.IsNone && !exists(had);
+                var gone = exists is not null && !exists(had);
                 changes.Add(new Left(s.Player, had, s.Base, gone ? BaseLeaveReason.BaseChanged : BaseLeaveReason.Moved));
             }
             if (!s.Base.IsNone) changes.Add(new Entered(s.Player, s.Base, known ? had : BaseId.None, s.Position));

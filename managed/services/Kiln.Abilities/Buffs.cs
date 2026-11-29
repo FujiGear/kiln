@@ -106,9 +106,11 @@ public static partial class Abilities
     /// new overload); otherwise as <see cref="ApplyBuff(EntityId, Guid, TimeSpan?, EntityId)"/>: the game's own
     /// applyBuff, the buff's default lifetime when <paramref name="duration"/> is null, the impact's root
     /// <paramref name="source"/>, and the task gives the short-lived impact entity. A bad argument (buff id 0, no target, a
-    /// target with no position) faults the task, as for the GUID overload. Tick thread, server: on a dedicated server, and
-    /// in a game that hosts its world (a solo world too); a joined player's game sees the buff's icon as the game sends
-    /// it. Since mod API 0.2.30.</summary>
+    /// target with no position) faults the task, as for the GUID overload. An id no BuffType of the game has is not
+    /// checked here: the game's applyBuff finds no buff, logs "[apply buff] Unknown Buff" and applies nothing, and the task
+    /// still gives the impact entity (read <see cref="BuffsOf"/> to see what the entity has). Tick thread, server: on a
+    /// dedicated server, and in a game that hosts its world (a solo world too); a joined player's game sees the buff's
+    /// icon as the game sends it. Since mod API 0.2.30.</summary>
     [TickThreadOnly]
     public static Task<EntityId> ApplyBuffById(EntityId target, uint buffId, TimeSpan? duration = null, EntityId source = default)
     {

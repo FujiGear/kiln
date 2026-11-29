@@ -222,7 +222,10 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   GUID no data references. The game's applyBuff hashes the reference and reads nothing else (docs/re/abilities.md, "Buff
   references are hashes"), so Kiln passes 16 bytes with that id's FNV-1a, the same bytes `RemoveBuff(target, buffId)`
   passes (one per id, made once). Otherwise as `ApplyBuff`: the same program, the same task (the impact entity), a bad
-  argument (id 0, no target) faults the task. A name of its own rather than an `ApplyBuff` overload: a method group of
+  argument (id 0, no target) faults the task. An id the game has no BuffType for is not refused: the game's applyBuff
+  looks the id up (getBuffType), finds nothing, logs `[apply buff] Unknown Buff '...'` and applies nothing, and the task
+  still completes with the impact entity (static, server 26430253: the ApplyBuff native `+0x17ce7e` calls `0x933700`,
+  and a null type takes the log path `0x575890` and returns before `applyBuffCore`); check `BuffsOf` when it matters. A name of its own rather than an `ApplyBuff` overload: a method group of
   mod API 0.2.0-dev.26 takes no new overload (Kiln.Contract.Tests' OldCallShapesTests). Server, tick thread: a dedicated
   server, and a game that hosts its world (solo too); a joined player's game shows the buff's icon as the game sends it.
   ```csharp

@@ -244,6 +244,19 @@ internal sealed class VillagerFollows
         }
     }
 
+    /// <summary>Since 0.2.0-dev.31.33: a mod's <c>Villager.SetRanges</c> or <c>ResetRanges</c> changed the layers of this
+    /// villager's private copy, and the layer written last is the one the game reads. Kiln's widened leash goes back on top
+    /// (it is wider than any SetRanges: <c>Villager.MaxRange</c> is 256 m, Kiln widens in steps of LeashStep), so a mod's
+    /// smaller value written during a long Follow never brings the follower home; a leash Kiln has not widened is read
+    /// again and widened at once if the villager stands farther out than the new ranges reach.</summary>
+    internal void RangesChanged(EntityId entity)
+    {
+        if (!_all.TryGetValue(entity, out var f) || f.Session != _game.Session) return;
+        if (f.Widened && _game.Widen(f.V, f.Leash - 1)) return;
+        f.Leash = _game.LeashOf(f.V);
+        if (_game.TryGetPosition(f.V.Entity, out var me)) Reach(f, me);
+    }
+
     /// <summary>The owner (a mod) unloads: its follows and stays end.</summary>
     internal void Retire(object owner)
     {
@@ -322,7 +335,11 @@ internal sealed unsafe class GameVillagers : IVillagerGame
     private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
 
     // Kiln's own owner of the leash layer: a mod's Ai.Reset or CreatureRef.Reset never drops it, and it never drops a mod's.
-    private static readonly Creatures.OwnerKey Owner = Creatures.OwnerKey.Named("kiln.villagers:leash");
+    // Since 0.2.0-dev.31.33 Villager.HoldAt widens with an owner of its own ("kiln.villagers:hold", VillagerHolds.cs), so
+    // neither one's NarrowAll drops the other's layers.
+    private readonly Creatures.OwnerKey Owner;
+
+    internal GameVillagers(string owner = "kiln.villagers:leash") => Owner = Creatures.OwnerKey.Named(owner);
     private const string Npc = "ActiveNpcState", BedRadius = "searchTargetSetup.bedRadius", TargetRadius = "searchTargetSetup.targetRadius";
 
     public long NowMs => Clock.ElapsedMilliseconds;
