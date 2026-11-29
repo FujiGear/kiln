@@ -24,10 +24,21 @@ fn rented(id: &str) -> Result<(ServerInstance, RentedSpec), Error> {
     Ok((s, record::load(id)?))
 }
 
-fn need_secret(id: &str) -> Result<Secret, Error> {
-    secret::store().get(id).ok_or_else(|| {
-        Error::new(ErrorCode::AuthFailed, "Enter the server's password: it is not kept on this PC.").with_detail(serde_json::json!({ "needSecret": true }))
-    })
+/// The secret a connection of `spec` uses: the kept one; for a key file none (a key without a passphrase; one that has
+/// a passphrase fails to load and asks for it).
+fn need_secret(id: &str, spec: &RentedSpec) -> Result<Secret, Error> {
+    if let Some(s) = secret::store().get(id) {
+        return Ok(s);
+    }
+    if matches!(spec.auth, kiln_manage::rented::Auth::Key { .. }) {
+        return Ok(Secret::default());
+    }
+    Err(Error::new(ErrorCode::AuthFailed, "Enter the server's password: it is not kept on this PC.").with_detail(serde_json::json!({ "needSecret": true })))
+}
+
+/// The kept secret goes only to the host, port, protocol and login it was kept for.
+fn same_login(a: &RentedSpec, b: &RentedSpec) -> bool {
+    a.host.eq_ignore_ascii_case(&b.host) && a.port == b.port && a.protocol == b.protocol && a.user == b.user && a.auth == b.auth
 }
 
 /// What a test of the connection found.
@@ -58,8 +69,9 @@ pub async fn rented_test(spec: RentedSpec, secret: Option<String>, server_id: Op
     blocking(move || {
         let secret = match (secret.filter(|s| !s.is_empty()), &server_id) {
             (Some(s), _) => Secret::new(s),
-            (None, Some(id)) => secret::store().get(id).unwrap_or_default(),
-            (None, None) => Secret::default(),
+            // the kept password only for the login it was kept for (an edited host gets none of it)
+            (None, Some(id)) if record::load(id).is_ok_and(|saved| same_login(&saved, &spec)) => secret::store().get(id).unwrap_or_default(),
+            (None, _) => Secret::default(),
         };
         test_spec(&spec, &secret)
     })
@@ -79,8 +91,14 @@ pub struct RentedLinked {
 pub async fn rented_add(name: String, spec: RentedSpec, secret: String, remember: bool) -> Result<RentedLinked, Error> {
     blocking(move || {
         let server = record::add(&name, &spec)?;
-        let place = secret::store().set(&server.id, &Secret::new(secret), remember)?;
-        Ok(RentedLinked { server, secret: place })
+        match secret::store().set(&server.id, &Secret::new(secret), remember) {
+            Ok(place) => Ok(RentedLinked { server, secret: place }),
+            Err(e) => {
+                // no server half linked: the record goes again
+                let _ = instance::remove(&server.id, false);
+                Err(e)
+            }
+        }
     })
     .await
 }
@@ -89,12 +107,21 @@ pub async fn rented_add(name: String, spec: RentedSpec, secret: String, remember
 #[tauri::command]
 pub async fn rented_update(server_id: String, name: Option<String>, spec: RentedSpec, secret: Option<String>, remember: bool) -> Result<RentedLinked, Error> {
     blocking(move || {
-        rented(&server_id)?;
+        let (_, old) = rented(&server_id)?;
         let server = record::update(&server_id, name.as_deref(), &spec)?;
         let place = match secret {
             Some(s) => secret::store().set(&server_id, &Secret::new(s), remember)?,
-            None if secret::store().has_keyring() && secret::store().get(&server_id).is_some() && remember => Place::Keyring,
-            None => Place::Memory,
+            // another login: the kept password was not for it
+            None if !same_login(&old, &spec) => {
+                secret::store().clear(&server_id)?;
+                Place::Memory
+            }
+            None => match secret::store().get(&server_id) {
+                // the same password, kept as the player says now (off: out of the keyring, in memory until the
+                // launcher closes)
+                Some(cur) => secret::store().set(&server_id, &cur, remember)?,
+                None => Place::Memory,
+            },
         };
         Ok(RentedLinked { server, secret: place })
     })
@@ -148,7 +175,7 @@ pub async fn rented_trust(server_id: String, trust: kiln_manage::rented::TrustRe
 #[tauri::command]
 pub async fn rented_status(app: AppHandle, server_id: String) -> Result<TaskId, Error> {
     let (s, spec) = rented(&server_id)?;
-    let secret = need_secret(&server_id)?;
+    let secret = need_secret(&server_id, &spec)?;
     Ok(spawn_task(&app, "rented_status", format!("Reading {}", s.name), move |p| to_value(ops::status(&dirs()?, &server_id, &spec, &secret, p)?)))
 }
 
@@ -156,7 +183,7 @@ pub async fn rented_status(app: AppHandle, server_id: String) -> Result<TaskId, 
 #[tauri::command]
 pub async fn rented_plan(app: AppHandle, server_id: String, request: Request) -> Result<TaskId, Error> {
     let (s, spec) = rented(&server_id)?;
-    let secret = need_secret(&server_id)?;
+    let secret = need_secret(&server_id, &spec)?;
     Ok(spawn_task(&app, "rented_plan", format!("Planning a change on {}", s.name), move |p| to_value(ops::plan(&dirs()?, &server_id, &spec, &secret, &request, p)?)))
 }
 
@@ -164,7 +191,7 @@ pub async fn rented_plan(app: AppHandle, server_id: String, request: Request) ->
 #[tauri::command]
 pub async fn rented_kiln_plan(app: AppHandle, server_id: String, version: String) -> Result<TaskId, Error> {
     let (s, spec) = rented(&server_id)?;
-    let secret = need_secret(&server_id)?;
+    let secret = need_secret(&server_id, &spec)?;
     Ok(spawn_task(&app, "rented_kiln_plan", format!("Planning Kiln {version} on {}", s.name), move |p| {
         to_value(kiln_manage::rented::kiln::plan(&dirs()?, &server_id, &spec, &secret, &version, p)?)
     }))
@@ -178,7 +205,7 @@ pub async fn rented_drop_plan(app: AppHandle, server_id: String, paths: Vec<Stri
         return Err(Error::invalid("Nothing to add."));
     }
     let (s, spec) = rented(&server_id)?;
-    let secret = need_secret(&server_id)?;
+    let secret = need_secret(&server_id, &spec)?;
     let paths: Vec<std::path::PathBuf> = paths.into_iter().map(std::path::PathBuf::from).collect();
     Ok(spawn_task(&app, "rented_drop_plan", format!("Reading the drop for {}", s.name), move |p| {
         to_value(ops::plan_drop(&dirs()?, &server_id, &spec, &secret, &paths, p)?)
@@ -189,7 +216,7 @@ pub async fn rented_drop_plan(app: AppHandle, server_id: String, paths: Vec<Stri
 #[tauri::command]
 pub async fn rented_apply(app: AppHandle, server_id: String, plan_id: String) -> Result<TaskId, Error> {
     let (s, spec) = rented(&server_id)?;
-    let secret = need_secret(&server_id)?;
+    let secret = need_secret(&server_id, &spec)?;
     let kiln = ops::pending(&server_id)?.is_some_and(|p| p.what == "kiln");
     Ok(spawn_task(&app, "rented_apply", format!("Writing to {}", s.name), move |p| {
         let d = dirs()?;

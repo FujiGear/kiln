@@ -69,6 +69,15 @@ fn ssh_error(what: &str, e: russh::Error) -> Error {
     Error::new(ErrorCode::Network, format!("{what}: {e}"))
 }
 
+/// A failure during the login: never tried again by the session (a host may lock the account after failed tries).
+fn login_error(e: russh::Error) -> Error {
+    Error::new(ErrorCode::Refused, format!("the login: {e}"))
+}
+
+fn refused_login(spec: &RentedSpec) -> Error {
+    Error::new(ErrorCode::AuthFailed, format!("{} refused the login for {}", spec.host, spec.user)).with_detail(serde_json::json!({ "needSecret": true }))
+}
+
 impl Sftp {
     pub fn connect(spec: &RentedSpec, secret: &Secret) -> Result<Sftp> {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| Error::new(ErrorCode::Internal, format!("runtime: {e}")))?;
@@ -102,8 +111,12 @@ impl Sftp {
                 let pass = (!secret.is_empty()).then(|| secret.expose().to_string());
                 Some(russh::keys::load_secret_key(path, pass.as_deref()).map_err(|e| {
                     let msg = e.to_string();
-                    let code = if msg.to_ascii_lowercase().contains("passphrase") || msg.contains("decrypt") { ErrorCode::AuthFailed } else { ErrorCode::InvalidArgument };
-                    Error::new(code, format!("the key file {path}: {msg}"))
+                    let low = msg.to_ascii_lowercase();
+                    if low.contains("passphrase") || low.contains("decrypt") || low.contains("encrypted") {
+                        Error::new(ErrorCode::AuthFailed, format!("the key file {path} needs its passphrase ({msg})")).with_detail(serde_json::json!({ "needSecret": true }))
+                    } else {
+                        Error::new(ErrorCode::InvalidArgument, format!("the key file {path}: {msg}"))
+                    }
                 })?)
             }
             Auth::Password => None,
@@ -121,16 +134,22 @@ impl Sftp {
             };
             let ok = match key {
                 Some(k) => {
-                    let hash = h.best_supported_rsa_hash().await.map_err(|e| ssh_error("the login", e))?.flatten();
-                    h.authenticate_publickey(spec.user.clone(), russh::keys::PrivateKeyWithHashAlg::new(Arc::new(k), hash)).await.map_err(|e| ssh_error("the login", e))?.success()
+                    let hash = h.best_supported_rsa_hash().await.map_err(login_error)?.flatten();
+                    h.authenticate_publickey(spec.user.clone(), russh::keys::PrivateKeyWithHashAlg::new(Arc::new(k), hash)).await.map_err(login_error)?.success()
                 }
-                None => match h.authenticate_password(spec.user.clone(), secret.expose().to_string()).await.map_err(|e| ssh_error("the login", e))? {
-                    russh::client::AuthResult::Success => true,
-                    russh::client::AuthResult::Failure { remaining_methods, .. }
-                        if remaining_methods.contains(&russh::MethodKind::KeyboardInteractive) =>
-                    {
-                        // a host that asks for the password as a prompt
-                        let mut r = h.authenticate_keyboard_interactive_start(spec.user.clone(), None::<String>).await.map_err(|e| ssh_error("the login", e))?;
+                None => {
+                    // which methods the server takes, so the password is sent once: as a password, or as the answer to
+                    // a prompt when the server only asks that way
+                    let methods = match h.authenticate_none(spec.user.clone()).await.map_err(login_error)? {
+                        russh::client::AuthResult::Success => None,
+                        russh::client::AuthResult::Failure { remaining_methods, .. } => Some(remaining_methods),
+                    };
+                    match methods {
+                        None => true,
+                        Some(m) if m.contains(&russh::MethodKind::Password) || !m.contains(&russh::MethodKind::KeyboardInteractive) =>
+                            h.authenticate_password(spec.user.clone(), secret.expose().to_string()).await.map_err(login_error)?.success(),
+                        Some(_) => {
+                        let mut r = h.authenticate_keyboard_interactive_start(spec.user.clone(), None::<String>).await.map_err(login_error)?;
                         let mut rounds = 0;
                         loop {
                             match r {
@@ -138,18 +157,22 @@ impl Sftp {
                                 russh::client::KeyboardInteractiveAuthResponse::Failure { .. } => break false,
                                 russh::client::KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } if rounds < 3 => {
                                     rounds += 1;
+                                    // one prompt is the password; a server asking more than that once is not answered
+                                    if prompts.len() > 1 && rounds > 1 {
+                                        break false;
+                                    }
                                     let answers = prompts.iter().map(|_| secret.expose().to_string()).collect();
-                                    r = h.authenticate_keyboard_interactive_respond(answers).await.map_err(|e| ssh_error("the login", e))?;
+                                    r = h.authenticate_keyboard_interactive_respond(answers).await.map_err(login_error)?;
                                 }
                                 _ => break false,
                             }
                         }
+                        }
                     }
-                    _ => false,
-                },
+                }
             };
             if !ok {
-                return Err(Error::new(ErrorCode::AuthFailed, format!("{} refused the login for {}", spec.host, spec.user)));
+                return Err(refused_login(&spec));
             }
             let ch = h.channel_open_session().await.map_err(|e| ssh_error("opening SFTP", e))?;
             ch.request_subsystem(true, "sftp").await.map_err(|e| ssh_error("opening SFTP", e))?;

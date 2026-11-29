@@ -46,6 +46,25 @@ fn is_exe(p: &str) -> bool {
     p.to_ascii_lowercase().ends_with(".exe")
 }
 
+/// The files the host lists in the folders that hold `paths` (each folder listed once): size and time as the listing
+/// gives them, so a plan and its check before the write compare the same kind of answer.
+fn listed(s: &mut Session, paths: impl IntoIterator<Item = String>) -> Result<BTreeMap<String, (u64, Option<i64>)>> {
+    let mut parents: BTreeSet<String> = BTreeSet::new();
+    for p in paths {
+        parents.insert(RPath::new(&p)?.parent().unwrap_or_default().as_str().to_string());
+    }
+    let mut out = BTreeMap::new();
+    for d in &parents {
+        let dp = RPath::new(d)?;
+        for e in s.list(&dp)?.unwrap_or_default() {
+            if e.kind == Kind::File {
+                out.insert(dp.child(&e.name)?.as_str().to_string(), (e.size, e.mtime));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Plans Kiln `version` (a bundle in the launcher's Runtime list) for the server. Nothing on the server changes.
 pub fn plan(dirs: &DataDirs, id: &str, spec: &super::RentedSpec, secret: &super::Secret, version: &str, progress: &mut dyn Progress) -> Result<Plan> {
     plan_at(dirs, id, Layout::of(id)?, &mut super::ops::open(spec, secret)?, version, progress)
@@ -92,20 +111,8 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
         }
     }
     // what the host has where the files go (each folder listed once)
-    let mut parents: BTreeSet<String> = BTreeSet::new();
     let olds: BTreeMap<String, &ReceiptFile> = old.iter().flat_map(|o| o.files.iter()).map(|f| (f.path.clone(), f)).collect();
-    for p in files.iter().map(|f| f.path.as_str()).chain(olds.keys().map(String::as_str)) {
-        parents.insert(RPath::new(p)?.parent().unwrap_or_default().as_str().to_string());
-    }
-    let mut there: BTreeMap<String, (u64, Option<i64>)> = BTreeMap::new();
-    for d in &parents {
-        let dp = RPath::new(d)?;
-        for e in s.list(&dp)?.unwrap_or_default() {
-            if e.kind == Kind::File {
-                there.insert(dp.join(&e.name)?.as_str().to_string(), (e.size, e.mtime));
-            }
-        }
-    }
+    let mut there = listed(s, files.iter().map(|f| f.path.clone()).chain(olds.keys().cloned()).chain([RECEIPT.to_string()]))?;
     // a server unzipped by hand: Kiln's own folders become exactly the new version's
     let new_paths: BTreeSet<String> = files.iter().map(|f| f.path.to_ascii_lowercase()).collect();
     let mut extra: Vec<String> = Vec::new();
@@ -179,7 +186,7 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, versi
     let rp = RPath::new(RECEIPT)?.on(&stage);
     std::fs::create_dir_all(rp.parent().expect("parent")).map_err(crate::util::io_at(&rp, "creating"))?;
     crate::util::write_json_atomic(&rp, &receipt)?;
-    let had_receipt = there.contains_key(RECEIPT) || s.stat(&RPath::new(RECEIPT)?)?.is_some();
+    let had_receipt = there.contains_key(RECEIPT);
     if had_receipt {
         retire.push(RECEIPT.into());
     }
@@ -247,15 +254,10 @@ pub fn apply_at(dirs: &DataDirs, _id: &str, spec: &super::RentedSpec, layout: La
         .ok_or_else(|| Error::new(ErrorCode::Conflict, "That plan is no longer waiting: review the Kiln install again."))?;
     let kp: KilnPlan = crate::util::read_json(&pd.join("kiln.json"))?.ok_or_else(|| Error::new(ErrorCode::Conflict, "The Kiln plan is incomplete: review it again."))?;
     push::recover(s, &layout, progress)?;
-    // the host must still have what the plan was made from
-    let mut now: BTreeMap<String, (u64, Option<i64>)> = BTreeMap::new();
-    for k in plan.base.keys() {
-        if let Some(e) = s.stat(&RPath::new(k)?)?.filter(|e| e.kind == Kind::File) {
-            now.insert(k.clone(), (e.size, e.mtime));
-        }
-    }
-    let same = plan.base.iter().all(|(k, (size, t))| now.get(k).is_some_and(|(s2, t2)| s2 == size && (t.is_none() || t2.is_none() || t == t2)))
-        && now.len() == plan.base.len();
+    // the host must still have what the plan was made from (listed as the plan listed it), and nothing where a new file goes
+    let now = listed(s, plan.base.keys().cloned().chain(kp.upload.iter().cloned()))?;
+    let same = plan.base.iter().all(|(k, v)| now.get(k) == Some(v))
+        && kp.upload.iter().all(|u| plan.base.contains_key(u) || !now.contains_key(u));
     if !same {
         drop_plan(&layout)?;
         return Err(Error::new(ErrorCode::Conflict, "Kiln's files on the server changed since this plan was made. Review it again."));
@@ -263,8 +265,12 @@ pub fn apply_at(dirs: &DataDirs, _id: &str, spec: &super::RentedSpec, layout: La
     s.allow_proxy(true);
     let r = push::token()?;
     let stage_remote = RPath::new(&format!("kiln/.kiln-up-{r}"))?;
-    let backup_remote = RPath::new(&format!("kiln/backups/rented-{}-{r}", crate::util::ts_compact(crate::util::now_unix())))?;
-    let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: vec![stage_remote.as_str().into()], done: Vec::new(), parked: Vec::new() };
+    // the backup is made under a temporary name and gets its own only once the install is in: a failed install leaves
+    // no empty backup behind to count among the kept ones
+    let backup_name = format!("rented-{}-{r}", crate::util::ts_compact(crate::util::now_unix()));
+    let backup_remote = RPath::new(&format!("kiln/backups/.kiln-up-{r}-{backup_name}"))?;
+    let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: vec![stage_remote.as_str().into(), backup_remote.as_str().into()],
+        done: Vec::new(), parked: Vec::new(), proxy: true };
     push::save(&layout, &j)?;
     let local = pd.join("kiln-stage");
     let staged = (|| -> Result<()> {
@@ -323,22 +329,30 @@ pub fn apply_at(dirs: &DataDirs, _id: &str, spec: &super::RentedSpec, layout: La
         return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(serde_json::json!({ "putBack": back })));
     }
     s.allow_proxy(false);
-    // the staging folder (now only empty folders), and Kiln backups beyond the newest two
+    // in: from here on an interruption finishes the cleanup, it never puts the install back
+    j.phase = Phase::Clean;
     j.parked.push(stage_remote.as_str().into());
-    let mut olds: Vec<String> = s.list(&RPath::new("kiln/backups")?)?.unwrap_or_default().into_iter()
+    push::save(&layout, &j)?;
+    let backups = RPath::new("kiln/backups")?;
+    let kept = backups.join(&backup_name)?;
+    if s.stat(&backup_remote).ok().flatten().is_some() && s.rename(&backup_remote, &kept).is_err() {
+        progress.report(None, &format!("the backup of the old files stays at {backup_remote}"));
+    }
+    // Kiln backups beyond the newest two (failures here change nothing that matters: the install is in)
+    let mut olds: Vec<String> = s.list(&backups).ok().flatten().unwrap_or_default().into_iter()
         .filter(|e| e.kind == Kind::Dir && e.name.starts_with("rented-")).map(|e| e.name).collect();
     olds.sort();
     olds.reverse();
     for old in olds.into_iter().skip(KEEP_BACKUPS) {
-        let from = RPath::new("kiln/backups")?.join(&old)?;
-        let rm = RPath::new("kiln/backups")?.join(&format!(".kiln-rm-{r}-{old}"))?;
-        if s.rename(&from, &rm).is_ok() {
-            j.parked.push(rm.as_str().into());
-        }
+        let (Ok(from), Ok(rm)) = (backups.child(&old), backups.child(&format!(".kiln-rm-{r}-{old}"))) else { continue };
+        // into the journal first: a rename that happened is cleaned up even after an interruption
+        j.parked.push(rm.as_str().into());
+        push::save(&layout, &j)?;
+        let _ = s.rename(&from, &rm);
     }
     let _ = push::clean(s, &layout, &mut j, progress)?;
     drop_plan(&layout)?;
-    let pulled = mirror::pull(s, &layout, progress)?;
+    let (pulled, _) = mirror::pull_listing(s, &layout, &[RPath::new(RECEIPT)?, RPath::new(PROXY)?], progress)?;
     let id = plan.server.clone();
     super::ops::status_after(&id, spec, &layout, pulled)
 }

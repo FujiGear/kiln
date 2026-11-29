@@ -15,4 +15,8 @@ docker run -d --rm --cpu-shares 2 --name "$name" -v "$work/id.pub:/keys/id.pub:r
 for _ in $(seq 1 50); do (exec 3<>/dev/tcp/127.0.0.1/2222) 2>/dev/null && (exec 3<>/dev/tcp/127.0.0.1/2121) 2>/dev/null && break; sleep 0.2; done
 export KILN_RENTED_TEST="sftp,2222,kiln,kiln-test-pass,game;sftp-key,2222,kiln,$work/id,/home/kiln/game;ftps-explicit,2121,kiln,kiln-test-pass,game;ftps-implicit,9990,kiln,kiln-test-pass,/home/kiln/game;ftp,2122,kiln,kiln-test-pass,game"
 cd "$root"
-${CARGO:-cargo} test -p kiln-manage --features rented --test rented_live "$@" -- --nocapture
+rc=0
+${CARGO:-cargo} test -p kiln-manage --features rented --test rented_live "$@" -- --nocapture || rc=$?
+# every removal of a mod folder that held a link deleted the link, never what it points to
+docker exec "$name" test -f /home/kiln/outside/canary.txt || { echo "rented-test: the canary outside the game folder is gone" >&2; rc=1; }
+exit $rc

@@ -180,13 +180,33 @@ fn walk(s: &mut Session, dir: &RPath, depth: usize, out: &mut Listing) -> Result
     Ok(())
 }
 
+/// What the folder above lists for `p` (the same kind of answer a walk gets, so a pull and the check before a write
+/// compare alike: a host without exact times gives the listing's minute both times); a dot name a host's listing hides
+/// is asked for by name, without a time, as a walk does. `cache`: listings already read.
+fn entry_at(s: &mut Session, p: &RPath, cache: &mut BTreeMap<String, Option<Vec<Entry>>>) -> Result<Option<Entry>> {
+    let Some(parent) = p.parent() else { return Ok(Some(Entry { name: String::new(), kind: Kind::Dir, size: 0, mtime: None })) };
+    if !cache.contains_key(parent.as_str()) {
+        let l = s.list(&parent)?;
+        cache.insert(parent.as_str().to_string(), l);
+    }
+    let found = cache[parent.as_str()].as_ref().and_then(|l| l.iter().find(|e| e.name == p.name()).cloned());
+    if found.is_none() && p.name().starts_with('.') && !s.lists_dotfiles() && cache[parent.as_str()].is_some() {
+        return Ok(s.stat(p)?.filter(|e| e.kind == Kind::File).map(|e| Entry { name: p.name().to_string(), mtime: None, ..e }));
+    }
+    Ok(found)
+}
+
 /// Lists one tracked folder (or file) on the host, recursively.
 pub fn list_path(s: &mut Session, p: &RPath) -> Result<Listing> {
+    list_path_cached(s, p, &mut BTreeMap::new())
+}
+
+fn list_path_cached(s: &mut Session, p: &RPath, cache: &mut BTreeMap<String, Option<Vec<Entry>>>) -> Result<Listing> {
     let mut out = Listing::default();
-    match s.stat(p)? {
+    match entry_at(s, p, cache)? {
         Some(e) if e.kind == Kind::Dir => walk(s, p, p.depth(), &mut out)?,
         Some(e) if e.kind == Kind::File => {
-            out.files.insert(p.as_str().to_string(), e);
+            out.files.insert(p.as_str().to_string(), Entry { name: p.name().to_string(), ..e });
         }
         Some(e) if e.kind == Kind::Link => out.skipped.push(format!("{p}: a link (not followed)")),
         _ => {}
@@ -197,23 +217,17 @@ pub fn list_path(s: &mut Session, p: &RPath) -> Result<Listing> {
 /// Lists everything the mirror tracks on the host.
 pub fn list_remote(s: &mut Session) -> Result<Listing> {
     let mut out = Listing::default();
-    for t in TREES {
-        let l = list_path(s, &RPath::new(t)?)?;
+    let mut cache = BTreeMap::new();
+    for t in TREES.iter().chain(FILES.iter()) {
+        let l = list_path_cached(s, &RPath::new(t)?, &mut cache)?;
+        // a single file only as a file (FILES): a folder at such a name is not followed
+        if FILES.contains(t) && !l.dirs.is_empty() {
+            out.skipped.push(format!("{t}: a folder where a file was expected"));
+            continue;
+        }
         out.files.extend(l.files);
         out.dirs.extend(l.dirs);
         out.skipped.extend(l.skipped);
-    }
-    for f in FILES {
-        let p = RPath::new(f)?;
-        if let Some(e) = s.stat(&p)? {
-            match e.kind {
-                Kind::File => {
-                    out.files.insert(f.to_string(), e);
-                }
-                Kind::Link => out.skipped.push(format!("{f}: a link (not followed)")),
-                _ => {}
-            }
-        }
     }
     Ok(out)
 }
@@ -264,21 +278,28 @@ pub fn scan_local(root: &Path) -> Result<BTreeMap<String, (u64, Option<std::time
 
 /// Brings the mirror to the host's state.
 pub fn pull(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) -> Result<PullReport> {
+    pull_listing(s, layout, &[], progress).map(|(r, _)| r)
+}
+
+/// [`pull`], fetching every file in `force` again whatever its listing says (what a write just changed: a host whose
+/// listing has only minutes may show the same size and minute), and the listing it pulled from.
+pub fn pull_listing(s: &mut Session, layout: &Layout, force: &[RPath], progress: &mut dyn Progress) -> Result<(PullReport, Listing)> {
     progress.report(None, &format!("reading the server's mods ({})", s.describe()));
     let listing = list_remote(s)?;
     let mirror = layout.mirror();
     std::fs::create_dir_all(&mirror).map_err(crate::util::io_at(&mirror, "creating"))?;
     let mut index: Index = crate::util::read_json(&layout.index())?.unwrap_or_default();
     index.format = 1;
-    let precise = s.precise_times();
     let mut report = PullReport { files: listing.files.len() as u32, skipped: listing.skipped.clone(), ..Default::default() };
     let total = listing.files.len().max(1);
     for (i, (rel, e)) in listing.files.iter().enumerate() {
         let p = RPath::new(rel)?;
         let local = p.on(&mirror);
         let want = Seen { size: e.size, mtime: e.mtime };
-        // (the engine receipt's size differs here: its keys are this PC's paths)
-        let fresh = precise && e.mtime.is_some() && index.files.get(rel) == Some(&want)
+        // the size and the time the host listed last time (on a host without exact times, to the minute or the day);
+        // the engine receipt's size differs here: its keys are this PC's paths
+        let forced = force.iter().any(|f| p.within(f));
+        let fresh = !forced && e.mtime.is_some() && index.files.get(rel) == Some(&want)
             && std::fs::metadata(&local).is_ok_and(|m| m.is_file() && (m.len() == e.size || rel == ENGINE_RECEIPT));
         if fresh {
             continue;
@@ -323,7 +344,26 @@ pub fn pull(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) -> Re
     index.files.retain(|k, _| listing.files.contains_key(k));
     crate::util::write_json_atomic(&layout.index(), &index)?;
     progress.report(Some(1.0), &format!("{} files on the server, {} fetched", report.files, report.fetched));
-    Ok(report)
+    Ok((report, listing))
+}
+
+/// What [`fingerprint`] answers for `places`, from a listing already made (the pull a plan was made from).
+pub fn fingerprint_of(listing: &Listing, places: &[RPath]) -> BTreeMap<String, (u64, Option<i64>)> {
+    let mut out = BTreeMap::new();
+    for p in places {
+        let under = format!("{}/", p.as_str());
+        for (k, e) in &listing.files {
+            if k == p.as_str() || k.starts_with(&under) {
+                out.insert(k.clone(), (e.size, e.mtime));
+            }
+        }
+        for d in &listing.dirs {
+            if d == p.as_str() || d.starts_with(&format!("{}/", p.as_str())) {
+                out.insert(format!("{d}/"), (0, None));
+            }
+        }
+    }
+    out
 }
 
 /// The listing of the given places (for the check before a plan is written: did the host change since?).

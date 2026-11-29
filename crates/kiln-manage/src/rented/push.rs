@@ -44,12 +44,16 @@ pub struct Journal {
     pub format: u32,
     pub plan: String,
     pub phase: Phase,
-    /// Staged uploads (deleted when the change is put back).
+    /// Staged uploads (deleted when the change is put back: a staged unit swapped in and moved back is one of them
+    /// again, so the list keeps every name until the push ends).
     pub staged: Vec<String>,
     /// Swap steps done, in order.
     pub done: Vec<Step>,
     /// Old and removed units waiting for the cleanup.
     pub parked: Vec<String>,
+    /// The steps may move the game folder's dinput8.dll (a Kiln install): putting them back may too.
+    #[serde(default)]
+    pub proxy: bool,
 }
 
 pub(crate) fn save(layout: &Layout, j: &Journal) -> Result<()> {
@@ -100,17 +104,43 @@ pub fn upload_tree(s: &mut Session, from: &Path, to: &RPath, progress: &mut dyn 
     Ok(n)
 }
 
+/// Puts one step back, from what the host has now: a step that never ran (the launcher stopped between writing the
+/// journal and the step, or the host refused it) or that was put back already is left as it is, so every step can be
+/// put back again after any interruption.
 fn undo(s: &mut Session, step: &Step) -> Result<()> {
     match step {
-        Step::Renamed { from, to } => s.rename(&RPath::new(to)?, &RPath::new(from)?),
-        Step::Touched { path } => s.remove_file(&RPath::new(path)?),
-        Step::Deleted { path } => s.touch(&RPath::new(path)?),
+        Step::Renamed { from, to } => {
+            let (f, t) = (RPath::new(from)?, RPath::new(to)?);
+            match (s.stat(&f)?.is_some(), s.stat(&t)?.is_some()) {
+                (false, true) => s.rename(&t, &f),
+                // never moved, or moved back already
+                (true, false) => Ok(()),
+                (true, true) => Err(Error::new(ErrorCode::Conflict, format!("both {f} and {t} are on the server: put back by hand"))),
+                // neither: nothing is left to move back
+                (false, false) => Ok(()),
+            }
+        }
+        Step::Touched { path } => {
+            let p = RPath::new(path)?;
+            if s.stat(&p)?.is_some() { s.remove_file(&p) } else { Ok(()) }
+        }
+        Step::Deleted { path } => {
+            let p = RPath::new(path)?;
+            if s.stat(&p)?.is_none() { s.touch(&p) } else { Ok(()) }
+        }
     }
 }
 
 /// Puts the swap back (every done step, in reverse), then deletes what was staged. Ok(false) when a step could not be
 /// put back (the journal stays for the next try).
 pub(crate) fn roll_back(s: &mut Session, layout: &Layout, j: &mut Journal, progress: &mut dyn Progress) -> Result<bool> {
+    s.allow_proxy(j.proxy);
+    let r = roll_back_steps(s, layout, j, progress);
+    s.allow_proxy(false);
+    r
+}
+
+fn roll_back_steps(s: &mut Session, layout: &Layout, j: &mut Journal, progress: &mut dyn Progress) -> Result<bool> {
     while let Some(step) = j.done.last().cloned() {
         if let Err(e) = undo(s, &step) {
             progress.report(None, &format!("could not put back {step:?}: {}", e.message));
@@ -171,15 +201,12 @@ pub fn recover(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) ->
 }
 
 /// A rename written to the journal before it runs (and taken out again when the host refused it).
+/// The step stays in the journal whatever the answer: a rename whose answer was lost may have happened, and putting it
+/// back ([`undo`]) looks at the host first.
 pub(crate) fn journaled_rename(s: &mut Session, layout: &Layout, j: &mut Journal, from: &RPath, to: &RPath) -> Result<()> {
     j.done.push(Step::Renamed { from: from.as_str().into(), to: to.as_str().into() });
     save(layout, j)?;
-    if let Err(e) = s.rename(from, to) {
-        j.done.pop();
-        save(layout, j)?;
-        return Err(e);
-    }
-    Ok(())
+    s.rename(from, to)
 }
 
 /// What the push did.
@@ -199,7 +226,7 @@ pub fn push(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, progress
         return Err(Error::new(ErrorCode::Conflict, "The server's files changed since this plan was made (someone else, or the host). Review the change again."));
     }
     let r = token()?;
-    let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: Vec::new(), done: Vec::new(), parked: Vec::new() };
+    let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: Vec::new(), done: Vec::new(), parked: Vec::new(), proxy: false };
     save(layout, &j)?;
     let mut uploaded = 0;
     // 1. stage
@@ -274,7 +301,6 @@ pub fn push(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, progress
                     renamed(s, &mut j, &p, &old)?;
                     j.parked.push(old.as_str().into());
                     renamed(s, &mut j, up, &p)?;
-                    j.staged.retain(|x| x != up.as_str());
                 }
                 Change::Add { path, .. } => {
                     let p = RPath::new(path)?;
@@ -283,7 +309,6 @@ pub fn push(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, progress
                         return Err(Error::new(ErrorCode::Conflict, format!("{p} appeared on the server meanwhile")));
                     }
                     renamed(s, &mut j, up, &p)?;
-                    j.staged.retain(|x| x != up.as_str());
                 }
             }
             save(layout, &j)?;

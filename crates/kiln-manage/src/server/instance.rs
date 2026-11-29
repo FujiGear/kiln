@@ -540,6 +540,13 @@ fn import_kilnctl(_id: &str, _dir: &Path, _name: &str) -> Result<ServerInstance>
 /// (never a Steam library's install, never while it runs).
 pub fn remove(id: &str, delete_files: bool) -> Result<()> {
     let s = get(id)?;
+    // a rented server: what this PC keeps for it goes first (refused while a change to it runs); nothing on the host
+    if s.runner == ServerRunner::Rented {
+        if delete_files {
+            return Err(Error::new(ErrorCode::Refused, "The launcher never deletes a rented server's files: remove it from the launcher only."));
+        }
+        super::rented::forget_files(id)?;
+    }
     if super::run::status(&s).map(|st| st.pid.is_some()).unwrap_or(false) {
         return Err(Error::new(ErrorCode::Conflict, format!("{id} is running; stop it first")));
     }
@@ -564,9 +571,6 @@ pub fn remove(id: &str, delete_files: bool) -> Result<()> {
         if f.exists() {
             std::fs::remove_file(&f).map_err(crate::util::io_at(&f, "deleting"))?;
         }
-    }
-    if s.runner == ServerRunner::Rented {
-        super::rented::forget_files(id)?;
     }
     Ok(())
 }

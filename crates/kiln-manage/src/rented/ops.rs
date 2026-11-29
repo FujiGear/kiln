@@ -113,9 +113,12 @@ impl Here {
     }
     /// Connected and current: an interrupted push finished or put back, a waiting plan dropped, the mirror pulled.
     fn ready(&self, s: &mut Session, progress: &mut dyn Progress) -> Result<PullReport> {
+        self.ready_listing(s, progress).map(|(r, _)| r)
+    }
+    fn ready_listing(&self, s: &mut Session, progress: &mut dyn Progress) -> Result<(PullReport, mirror::Listing)> {
         push::recover(s, &self.layout, progress)?;
         self.discard()?;
-        mirror::pull(s, &self.layout, progress)
+        mirror::pull_listing(s, &self.layout, &[], progress)
     }
     fn instance(&self) -> ServerInstance {
         mirror_instance(&self.id, &self.layout)
@@ -229,7 +232,7 @@ pub fn plan(dirs: &DataDirs, id: &str, spec: &RentedSpec, secret: &Secret, req: 
 
 pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: &Request, progress: &mut dyn Progress) -> Result<Plan> {
     let here = Here::new(dirs, id, layout)?;
-    here.ready(s, progress)?;
+    let (_, listing) = here.ready_listing(s, progress)?;
     let m = here.layout.mirror();
     plan::snapshot(&m, &here.base())?;
     let made = (|| -> Result<Vec<Change>> {
@@ -276,7 +279,8 @@ pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, req: 
         changes,
         base: Default::default(),
     };
-    p.base = mirror::fingerprint(s, &p.places())?;
+    // the host's state the plan (and its backup) was made from: the pull's own listing, not a later one
+    p.base = mirror::fingerprint_of(&listing, &p.places());
     crate::util::write_json_atomic(&here.plan_file(), &p)?;
     Ok(p)
 }
@@ -414,10 +418,10 @@ pub fn apply_at(dirs: &DataDirs, id: &str, spec: &RentedSpec, layout: Layout, s:
     }
     let backup = back_up(dirs, id, &plan, &here.base())?;
     let r = push::push(s, &here.layout, &plan, &here.layout.mirror(), progress);
-    // the mirror goes back to what the host has, whatever happened, then follows it
+    // the mirror goes back to what the host has, whatever happened, then follows it (what the plan touched fetched again)
     here.discard()?;
     r?;
-    let pulled = mirror::pull(s, &here.layout, progress)?;
+    let (pulled, _) = mirror::pull_listing(s, &here.layout, &plan.places(), progress)?;
     let status = status_of(id, spec, &here.layout, pulled)?;
     Ok(Applied { plan, backup, status })
 }

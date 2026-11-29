@@ -20,6 +20,8 @@ pub struct Fail {
     pub code: ErrorCode,
     /// put/get: the bytes that go through before the connection breaks.
     pub after: Option<usize>,
+    /// Matching operations let through before the failures start.
+    pub skip: u32,
 }
 
 #[derive(Default)]
@@ -31,6 +33,8 @@ pub struct State {
     pub clock: i64,
     pub hide_dotfiles: bool,
     pub reconnects: u32,
+    /// Listings give times to the minute only (FTP's LIST); stat stays exact (MDTM).
+    pub coarse_list: bool,
 }
 
 #[derive(Clone)]
@@ -65,9 +69,6 @@ impl Fake {
     pub fn read(&self, p: &str) -> Option<Vec<u8>> {
         self.0.lock().unwrap().files.get(p).map(|f| f.0.clone())
     }
-    pub fn has_dir(&self, p: &str) -> bool {
-        self.0.lock().unwrap().dirs.contains(p)
-    }
     pub fn fail(&self, f: Fail) {
         self.0.lock().unwrap().fails.push(f);
     }
@@ -94,8 +95,14 @@ fn parent(p: &str) -> &str {
     p.rfind('/').map(|i| &p[..i]).unwrap_or("")
 }
 
+/// A path starting with `=` matches exactly, else as a part.
 fn take_fail(s: &mut State, op: &str, p: &str) -> Option<Fail> {
-    let i = s.fails.iter().position(|f| f.op == op && p.contains(&f.path) && f.times > 0)?;
+    let hit = |f: &Fail| f.op == op && f.times > 0 && match f.path.strip_prefix('=') { Some(x) => p == x, None => p.contains(&f.path) };
+    let i = s.fails.iter().position(hit)?;
+    if s.fails[i].skip > 0 {
+        s.fails[i].skip -= 1;
+        return None;
+    }
     s.fails[i].times -= 1;
     Some(s.fails[i].clone())
 }
@@ -121,7 +128,9 @@ impl Transport for Fake {
         let under = |k: &str| if d.is_empty() { !k.contains('/') } else { k.starts_with(&format!("{d}/")) && !k[d.len() + 1..].contains('/') };
         let name = |k: &str| k.rsplit('/').next().unwrap().to_string();
         let mut out: Vec<Entry> = s.dirs.iter().filter(|k| under(k)).map(|k| Entry { name: name(k), kind: Kind::Dir, size: 0, mtime: None }).collect();
-        out.extend(s.files.iter().filter(|(k, _)| under(k)).map(|(k, v)| Entry { name: name(k), kind: Kind::File, size: v.0.len() as u64, mtime: Some(v.1) }));
+        let coarse = s.coarse_list;
+        out.extend(s.files.iter().filter(|(k, _)| under(k)).map(|(k, v)| Entry { name: name(k), kind: Kind::File, size: v.0.len() as u64,
+            mtime: Some(if coarse { v.1 - v.1.rem_euclid(60) } else { v.1 }) }));
         if hide {
             out.retain(|e| !e.name.starts_with('.'));
         }

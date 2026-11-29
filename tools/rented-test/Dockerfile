@@ -11,6 +11,12 @@ RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 
     && chown -R kiln:kiln /home/kiln && chmod 700 /home/kiln/.ssh \
     && openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=kiln-rented-test" -keyout /etc/ssl/private/vsftpd.key -out /etc/ssl/certs/vsftpd.pem 2>/dev/null \
     && ssh-keygen -A >/dev/null
+# a mod folder per test server with a link to a folder outside the game folder, and a canary there that must survive
+RUN mkdir -p /home/kiln/outside && echo canary > /home/kiln/outside/canary.txt \
+    && for i in 0 1 2 3 4; do d=/home/kiln/game/kiln/mods/with-link-$i; mkdir -p $d \
+       && printf '{"id":"with-link-%s","version":"1.0.0","apiVersion":"0.2","entryAssembly":"W.dll"}' $i > $d/kiln.mod.json \
+       && ln -s /home/kiln/outside $d/escape; done \
+    && chown -R -h kiln:kiln /home/kiln/game /home/kiln/outside
 COPY vsftpd-*.conf /etc/
 COPY sshd-test.conf /etc/ssh/sshd_config.d/kiln-test.conf
 COPY start.sh /start.sh

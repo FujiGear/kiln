@@ -303,13 +303,17 @@ Credential Manager, `Kiln Launcher/rented/<id>`). Off, or without a keyring, it 
 closes, and the page asks for it again (`auth_failed` with `detail.needSecret`). It is never written to a file or a log;
 removing the server forgets it.
 
-**Keys and certificates** (trust on first use, as ssh's known_hosts, but Kiln's own pins): an SFTP host key is always
+**Keys and certificates** (trust on first use, as ssh's known_hosts, but Kiln's own pins; a changed host, port or
+protocol drops the pin, a changed login does not: the key is the server's): an SFTP host key is always
 checked against the pinned `SHA256:` fingerprint. An FTPS certificate a public CA vouches for (the roots rustls ships)
 passes; one nobody vouches for (self-signed, as many game hosts' FTP servers use, expired, made for another name) fails
 the connection with `consent_required` and `detail.trust` {kind, fingerprint, what, reason, was}. The page shows the
 fingerprint and the reason; Trust pins it (`rented_trust`, or the spec's `pin` while linking). A pinned key or
 certificate passes by its fingerprint only; any other one, also one a CA vouches for, is refused again with the one
-trusted before (`was`), and the page says to ask the host first. A changed host, port or protocol drops the pin.
+trusted before (`was`), and the page says to ask the host first. A certificate a CA vouches for is not pinned (they
+are replaced every few months): if one is later replaced by a self-signed one, the page shows it as "not known yet",
+not as "changed". The kept password goes only to the host, port, protocol and login it was kept for: a test of an
+edited connection asks for it again.
 
 **What the launcher writes there.** Inside `kiln/` and `mods/` only, plus the game folder's `dinput8.dll` while Kiln is
 installed (`rented::transport::may_write`). It deletes only what it renamed to a `.kiln-up-`, `.kiln-old-` or `.kiln-rm-`
@@ -321,7 +325,12 @@ refused with the reason; place those by hand.
 1. A pull brings the mirror `<data>/servers/rented/<id>/mirror` to the host's state: `kiln/mods`, `kiln/native`,
    `kiln/eml/mods`, `kiln/disabled`, `kiln/kept-mod-files`, `mods`, and the single files `kiln/.install.json`,
    `kiln/state/server-library.json`, `boot.json`, `mods.json`, `kiln/kiln.json`, `dinput8.dll` and Kilnwarden's
-   `launcher-endpoint.json`. Only files whose size or time changed are fetched again. Links on the host are not followed.
+   `launcher-endpoint.json`. Only files whose size or listed time changed are fetched again (an FTP server without
+   MLSD lists times to the minute only: a change of the same size within the same minute by someone else is not seen
+   until the next one; what the launcher itself just wrote is always fetched again). Links on the host are never
+   followed: SFTP asks without following them, FTP's Unix listing (`ls -l`) says which entries are links, also on
+   servers whose MLSD gives a link the type of what it points to; removing a mod folder with a link in it removes the
+   link only.
 2. The plan: the mirror is copied aside (its times kept), and the Mods page's own code runs on it as on a server on this
    PC: `server::add::add` (a drop's confirmed entries, the Library's copies and markers), `control::set_enabled`,
    `control::remove_folder` (one folder, hand-placed ones too: the backup keeps a copy), or a backup put back.
@@ -333,9 +342,12 @@ refused with the reason; place those by hand.
    (Backups of changes: Put back plans it again). Then the push: every new or changed unit uploaded beside its place as
    `.kiln-up-<r>-<name>` (each file's size checked); then renames only, each written to the local journal before it
    runs: the old unit to `.kiln-old-`, the new one into place; a removed one to `.kiln-rm-`; the engine receipt last. A
-   failed step puts every earlier one back, in reverse ("Nothing on the server changed"). Then the parked trees are
-   deleted; files a running Windows server keeps open stay listed and go at the next change. A launcher that stopped in
-   the middle finds the journal at the next connection: a swap that did not finish is put back.
+   failed step puts every earlier one back, in reverse ("Nothing on the server changed"). Putting a step back looks at
+   the host first, so a step the journal names but that never ran (the launcher stopped between the two) or one put
+   back already is left as it is, and a staged copy that was swapped in and moved back is deleted with the others. Then
+   the parked trees are deleted; files a running Windows server keeps open stay listed and go at the next change. A
+   launcher that stopped in the middle finds the journal at the next connection: a swap that did not finish is put
+   back; once the swap is done, only the cleanup is finished.
 4. The mirror is pulled again. The plan's notes say to restart the server from the host's panel; native and engine
    mods, and Kiln, need the server stopped there first (the plan's "The server is stopped in my host's panel").
 
@@ -344,9 +356,12 @@ installer picks for a server (`install::resolve_components`: the receipt's, plus
 (rented hosts refuse them, a server never runs them: the server pack leaves them out too). Only files that differ from
 the receipt go up; config files only when missing. A server unzipped by hand (no receipt) gets every file, and its
 `kiln/dotnet`, `kiln/host`, `kiln/services`, `kiln/sigdb` end up exactly the new version's. Each new file is uploaded to
-`kiln/.kiln-up-<r>/`, then, journaled: each old file moved to `kiln/backups/rented-<stamp>-<r>/` on the host (the
-backup, renames only), the new one moved into place, `dinput8.dll` second to last, the receipt `kiln/.install.json`
-last. The two newest such backups are kept. Another loader's `dinput8.dll` (ShroudForge, EMF, ...) is never replaced:
+`kiln/.kiln-up-<r>/`, then, journaled: each old file moved to a backup folder under a temporary name in
+`kiln/backups/` (renames only), the new one moved into place, `dinput8.dll` second to last, the receipt
+`kiln/.install.json` last; the journal records that these steps may move `dinput8.dll`, so putting them back after an
+interruption may too. Once all are in, the backup gets its name `kiln/backups/rented-<stamp>-<r>/` (a failed install
+leaves none), and the two newest such backups are kept. The check before the write compares the host's listing with
+the plan's listing, so hosts whose listing has minutes only (vsftpd) compare alike. Another loader's `dinput8.dll` (ShroudForge, EMF, ...) is never replaced:
 the page says to install Kiln by hand from the server pack's KILN-SERVER-README.txt.
 
 **Transfers.** One connection at a time. Passive FTP only (EPSV, else PASV), data connections only to the address the
@@ -354,8 +369,10 @@ control connection reached (a PASV reply's address is ignored), binary, the data
 connection's TLS session (vsftpd's `require_ssl_reuse`, FileZilla Server's session resumption). Listings: MLSD where the
 server has it, else `LIST -a`/`LIST` in the Unix or DOS form, and the dot names the mod logic reads asked for by name
 on servers that hide them. An upload or download that breaks off goes on where the host's copy stopped (REST/APPE,
-SFTP offsets) after a reconnect, at most 3 tries with growing pauses; a refused login is never tried again (hosts lock
-accounts); FTP's 4xx answers count as "try again". The speed limit caps both directions.
+SFTP offsets) after a reconnect, at most 3 tries with growing pauses; FTP's 421, 425, 426, 450 and 451 answers count
+as "try again". A login is never tried again by a retry, whatever the answer (hosts lock accounts after failed tries):
+a refused one asks for the password; over SFTP the server's methods are asked first, so the password is sent once
+(as a password, or as the answer to a prompt). The speed limit caps both directions.
 
 **No process control.** Start, Stop and Restart are refused for a rented server (`run::refuse_rented`); its status is
 `unknown`. The page links the host's panel when the player gave it, and names Kilnwarden when it is installed there,
@@ -369,7 +386,9 @@ with a button to its own address when its `launcher-endpoint.json` has an https 
   be trusted once. Plain FTP only when the host has nothing else.
 - Hosts that refuse `.exe` uploads: Kiln's install leaves them out, as the server pack does.
 - Some hosts keep files open while the server runs (Windows hosts): stop the server in the panel before a Kiln update,
-  a native mod or an engine mod; Kiln mods can be replaced while it runs (they load at the next start).
+  a native mod or an engine mod. Kiln loads Kiln mods from memory, so their DLLs are not held open, and their folders
+  can usually be swapped while the server runs (they load at the next start); whether a Windows host allows the folder
+  rename then has not been seen yet. If it refuses, the change is put back and the plan says so: stop the server first.
 
 Tests: `crates/kiln-manage/src/rented/tests.rs` and the modules' own (a fake host: scope, resumes, plans, push, rollback,
 journal, leftovers), `tests/rented.rs` (the whole flow on a folder host, Kiln from a bundle), `tests/rented_live.rs`

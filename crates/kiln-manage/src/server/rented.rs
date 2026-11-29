@@ -271,7 +271,8 @@ pub fn add(name: &str, spec: &RentedSpec) -> Result<ServerInstance> {
     Ok(s)
 }
 
-/// Changes a linked server's connection (and name). A changed host, port, protocol or login drops the pinned key.
+/// Changes a linked server's connection (and name). A changed host, port or protocol drops the pinned key (a key
+/// belongs to the server, not to the login).
 pub fn update(id: &str, name: Option<&str>, spec: &RentedSpec) -> Result<ServerInstance> {
     let mut s = super::instance::get(id)?;
     if s.runner != ServerRunner::Rented {
@@ -297,6 +298,14 @@ pub fn update(id: &str, name: Option<&str>, spec: &RentedSpec) -> Result<ServerI
 /// changes; the backups of its changes stay in `<data>/backups/rented/<id>`.
 pub fn forget_files(id: &str) -> Result<()> {
     let d = folder(id)?;
+    // a change that runs holds the server's lock (crate::rented::mirror::Layout::lock): its journal must stay
+    if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(d.join(".lock")) {
+        match f.try_lock() {
+            Ok(()) => drop(f),
+            Err(std::fs::TryLockError::WouldBlock) => return Err(Error::new(ErrorCode::Busy, "A change to this server is running: remove it when it is done.")),
+            Err(std::fs::TryLockError::Error(e)) => return Err(crate::util::io_at(&d, "locking")(e)),
+        }
+    }
     if d.exists() {
         std::fs::remove_dir_all(&d).map_err(crate::util::io_at(&d, "deleting"))?;
     }

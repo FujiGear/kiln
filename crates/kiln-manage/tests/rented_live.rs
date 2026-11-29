@@ -51,6 +51,22 @@ fn connect(spec: &mut RentedSpec, secret: &Secret) -> Session {
     }
 }
 
+/// A runtime bundle (a Kiln proxy, the core, a config file), as tests/rented.rs makes one.
+fn bundle(dirs: &kiln_manage::paths::DataDirs, root: &Path, tag: &str) -> String {
+    let st = root.join(format!("stage-{tag}"));
+    put(&st, "kiln-runtime.json", br#"{
+  "format": 1, "kiln": "0.2.0-dev", "abi": 2, "api": "0.2.28", "dotnet": "10.0.14",
+  "components": { "core": { "sides": ["server", "client"], "default": true } },
+  "config": ["kiln/kiln.json"]
+}"#);
+    put(&st, "core/dinput8.dll", &kiln_manage::pe::build_test_dll(&["DirectInput8Create", "GetdfDIJoystick", "KilnProxyInfo"], format!("KilnProxy/2 0.2.0-dev+{tag}\0").as_bytes()));
+    put(&st, "core/kiln/kiln-core.dll", format!("core {tag}").as_bytes());
+    put(&st, "core/kiln/kiln.json", b"{}\n");
+    put(&st, "core/kiln/dotnet/dotnet.exe", b"MZ");
+    let zip = kiln_manage::bundle::create(&st, &root.join(format!("out-{tag}")), &kiln_manage::bundle::CreateOptions { source_date_epoch: 1_793_793_600, git: "f01d3a5".into() }).unwrap();
+    kiln_manage::bundle::import(dirs, &zip).unwrap().version
+}
+
 fn put(root: &Path, rel: &str, data: &[u8]) {
     let p = root.join(rel);
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -64,7 +80,7 @@ fn every_local_test_server_takes_the_whole_flow() {
         eprintln!("KILN_RENTED_TEST not set: no local test servers, skipped");
         return;
     }
-    for (mut spec, secret) in list {
+    for (n, (mut spec, secret)) in list.into_iter().enumerate() {
         let what = spec.describe();
         eprintln!("== {what}");
         let t = Tmp(std::env::temp_dir().join(format!("km-rented-live-{}-{}", spec.port, std::process::id())));
@@ -99,6 +115,19 @@ fn every_local_test_server_takes_the_whole_flow() {
         s.upload(&big, &RPath::new("kiln/mods/by-hand/H.dll").unwrap()).unwrap();
         let st = ops::status_at(&dirs, "live", &spec, layout.clone(), &mut s, &mut NoProgress).unwrap();
         assert!(st.mods.iter().any(|m| m.folder == "by-hand"), "{what}: {st:?}");
+        // a link on the host inside a mod folder (the image makes one per server, to a folder outside the game folder):
+        // never followed, and removing the folder removes the link only (run.sh checks the canary it points to)
+        let linked = format!("with-link-{n}");
+        if st.mods.iter().any(|m| m.folder == linked) {
+            assert!(st.pulled.skipped.iter().any(|x| x.contains(&format!("{linked}/escape"))), "{what}: {:?}", st.pulled.skipped);
+            assert!(!layout.mirror().join(format!("kiln/mods/{linked}/escape")).exists());
+            let p = ops::plan_at(&dirs, "live", layout.clone(), &mut s, &ops::Request::Remove { folder: linked.clone() }, &mut NoProgress).unwrap();
+            ops::apply_at(&dirs, "live", &spec, layout.clone(), &mut s, &p.id, &mut NoProgress).unwrap_or_else(|e| panic!("{what} remove {linked}: {e:?}"));
+            assert!(s.stat(&RPath::new(&format!("kiln/mods/{linked}")).unwrap()).unwrap().is_none(), "{what}");
+            eprintln!("== {what}: {linked} removed, its link to a folder outside never followed");
+        } else {
+            panic!("{what}: the image's {linked} is not listed: {:?}", st.mods.iter().map(|m| &m.folder).collect::<Vec<_>>());
+        }
         assert_eq!(std::fs::read(layout.mirror().join("kiln/mods/by-hand/H.dll")).unwrap().len(), 3 << 20);
         // off, on, removed with a backup, put back
         for (req, check) in [
@@ -132,6 +161,17 @@ fn every_local_test_server_takes_the_whole_flow() {
         std::fs::write(&half, vec![1u8; 1 << 20]).unwrap();
         s.upload(&half, &RPath::new("kiln/mods/.kiln-up-test-resume").unwrap()).unwrap();
         s.remove_file(&RPath::new("kiln/mods/.kiln-up-test-resume").unwrap()).unwrap();
+        // Kiln twice over the link (an install or update, then the other version): what the plan lists and what the
+        // check before the write lists must agree on every protocol (vsftpd: LIST to the minute, MDTM to the second)
+        let (va, vb) = (bundle(&dirs, &t.0, "a"), bundle(&dirs, &t.0, "b"));
+        for v in [&va, &vb] {
+            let p = kiln_manage::rented::kiln::plan_at(&dirs, "live", layout.clone(), &mut s, v, &mut NoProgress).unwrap_or_else(|e| panic!("{what} plan Kiln {v}: {e:?}"));
+            let st = kiln_manage::rented::kiln::apply_at(&dirs, "live", &spec, layout.clone(), &mut s, &p.id, &mut NoProgress)
+                .unwrap_or_else(|e| panic!("{what} write Kiln {v}: {e:?}"));
+            assert_eq!(st.kiln.as_ref().map(|k| k.version.as_str()), Some(v.as_str()), "{what}");
+            assert!(s.stat(&RPath::new("kiln/dotnet/dotnet.exe").unwrap()).unwrap().is_none(), "{what}: no .exe uploaded");
+        }
+        eprintln!("== {what}: Kiln installed and updated over the link");
         eprintln!("== {what}: ok");
     }
 }

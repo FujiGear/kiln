@@ -393,7 +393,8 @@ struct Throttled<'a, T> {
 impl<T> Throttled<'_, T> {
     fn account(&mut self, n: usize) -> std::io::Result<()> {
         if self.meter.cancel.load(Ordering::Relaxed) {
-            return Err(std::io::Error::new(std::io::ErrorKind::Interrupted, "canceled"));
+            // not Interrupted: std's copy loops try an interrupted read or write again
+            return Err(std::io::Error::other(CANCELED));
         }
         self.moved += n as u64;
         self.meter.bytes.fetch_add(n as u64, Ordering::Relaxed);
@@ -429,12 +430,16 @@ impl<T: Write> Write for Throttled<'_, T> {
     }
 }
 
+const CANCELED: &str = "canceled by the player";
+
 /// Maps an I/O error of a connection to the error codes the session retries on.
 pub fn net_error(what: &str, e: std::io::Error) -> Error {
     use std::io::ErrorKind as K;
+    if e.to_string() == CANCELED {
+        return Error::new(ErrorCode::Canceled, "canceled");
+    }
     let code = match e.kind() {
         K::TimedOut | K::WouldBlock => ErrorCode::Timeout,
-        K::Interrupted if e.to_string() == "canceled" => ErrorCode::Canceled,
         K::ConnectionReset | K::ConnectionAborted | K::ConnectionRefused | K::BrokenPipe | K::UnexpectedEof | K::NotConnected
         | K::Interrupted | K::HostUnreachable | K::NetworkUnreachable | K::NetworkDown | K::AddrNotAvailable => ErrorCode::Network,
         _ => ErrorCode::Network,

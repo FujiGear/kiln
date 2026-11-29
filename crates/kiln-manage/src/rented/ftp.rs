@@ -268,15 +268,24 @@ impl Ftp {
             let Stream::Plain(sock) = c.s else { unreachable!() };
             self.ctrl = Some(Ctrl { s: Stream::Tls(self.handshake(sock)?), buf: Vec::new() });
         }
+        // the login: answered once, never tried again by the session (a host may lock the account after failed tries)
+        let login_error = |what: &str, code: u16, text: &str| match code {
+            530 | 532 => Error::new(ErrorCode::AuthFailed, format!("The server refused the login ({code} {}).", text.lines().next().unwrap_or("").trim()))
+                .with_detail(serde_json::json!({ "needSecret": true })),
+            _ => Error::new(ErrorCode::Refused, format!("{what}: the server answered {code} {}", text.lines().next().unwrap_or("").trim())),
+        };
         let user = format!("USER {}", self.spec.user);
         let (code, text) = self.cmd(&user)?;
         match code {
             230 => {}
             331 => {
                 let pass = format!("PASS {}", self.secret.expose());
-                self.expect(&pass, &[230, 202])?;
+                let (code, text) = self.cmd(&pass)?;
+                if code != 230 && code != 202 {
+                    return Err(login_error("the password", code, &text));
+                }
             }
-            _ => return Err(reply_error("the user name", code, &text)),
+            _ => return Err(login_error("the user name", code, &text)),
         }
         if self.tls.is_some() {
             self.expect("PBSZ 0", &[200])?;
@@ -381,6 +390,36 @@ impl Ftp {
             _ => Err(reply_error("CWD", code, &text)),
         }
     }
+
+    /// `LIST -a` (dot names too), else `LIST`, parsed; None when the folder is not there (vsftpd's LIST says nothing
+    /// for a missing folder: CWD asks first).
+    fn list_unix(&mut self, abs: &str) -> Result<Option<Vec<Entry>>> {
+        if !self.dir_exists(abs)? {
+            return Ok(None);
+        }
+        let now = crate::util::now_unix();
+        if self.list_a != Some(false) {
+            match self.read_listing(&format!("LIST -a {abs}")) {
+                Ok(Some(text)) => {
+                    self.list_a = Some(true);
+                    return Ok(Some(parse_list(&text, now)));
+                }
+                // the folder is there (CWD said so): a server that takes "-a" for a name answers like this
+                Ok(None) => self.list_a = Some(false),
+                Err(e) if e.code == ErrorCode::Io || e.code == ErrorCode::NotFound => self.list_a = Some(false),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(Some(self.read_listing(&format!("LIST {abs}"))?.map(|t| parse_list(&t, now)).unwrap_or_default()))
+    }
+
+    /// What the folder above lists for `p` (the Unix listing: a link is a link, never what it points to).
+    fn kind_in_parent(&mut self, p: &RPath) -> Result<Option<Entry>> {
+        let Some(parent) = p.parent() else { return Ok(Some(Entry { name: String::new(), kind: Kind::Dir, size: 0, mtime: None })) };
+        let abs = self.abs(&parent);
+        let name = p.name().to_string();
+        Ok(self.list_unix(&abs)?.and_then(|l| l.into_iter().find(|e| e.name == name)))
+    }
 }
 
 impl Transport for Ftp {
@@ -400,25 +439,20 @@ impl Transport for Ftp {
         let abs = self.abs(dir);
         if self.feat.mlsd {
             let Some(text) = self.read_listing(&format!("MLSD {abs}"))? else { return Ok(None) };
-            return Ok(Some(text.lines().filter_map(parse_mlsd).collect()));
-        }
-        // LIST says nothing for a folder that is not there (vsftpd): ask first
-        if !self.dir_exists(&abs)? {
-            return Ok(None);
-        }
-        let now = crate::util::now_unix();
-        if self.list_a != Some(false) {
-            match self.read_listing(&format!("LIST -a {abs}")) {
-                Ok(Some(text)) => {
-                    self.list_a = Some(true);
-                    return Ok(Some(parse_list(&text, now)));
+            let mut entries: Vec<Entry> = text.lines().filter_map(parse_mlsd).collect();
+            // some servers' MLSD gives a link the type of what it points to: the Unix listing (ls -l, which never
+            // follows a link) says which folders are links, and those are never entered
+            if entries.iter().any(|e| e.kind == Kind::Dir) {
+                let unix = self.list_unix(&abs)?.unwrap_or_default();
+                for e in entries.iter_mut().filter(|e| e.kind == Kind::Dir) {
+                    if unix.iter().any(|u| u.name == e.name && u.kind == Kind::Link) {
+                        e.kind = Kind::Link;
+                    }
                 }
-                Ok(None) => return Ok(None),
-                Err(e) if e.code == ErrorCode::Io || e.code == ErrorCode::NotFound => self.list_a = Some(false),
-                Err(e) => return Err(e),
             }
+            return Ok(Some(entries));
         }
-        Ok(self.read_listing(&format!("LIST {abs}"))?.map(|t| parse_list(&t, now)))
+        self.list_unix(&abs)
     }
 
     fn stat(&mut self, p: &RPath) -> Result<Option<Entry>> {
@@ -426,14 +460,31 @@ impl Transport for Ftp {
         let name = p.name().to_string();
         if self.feat.mlsd {
             let (code, text) = self.cmd(&format!("MLST {abs}"))?;
-            return match code {
-                250 => Ok(text.lines().skip(1).find_map(|l| parse_mlsd(l.trim_start())).map(|e| Entry { name, ..e })),
-                550 | 501 => Ok(None),
-                _ => Err(reply_error("MLST", code, &text)),
+            let e = match code {
+                250 => text.lines().skip(1).find_map(|l| parse_mlsd(l.trim_start())).map(|e| Entry { name, ..e }),
+                550 | 501 => None,
+                _ => return Err(reply_error("MLST", code, &text)),
             };
+            // a folder by MLST may be a link (see list): the Unix listing of the folder above says
+            if let Some(d) = &e
+                && d.kind == Kind::Dir
+                && !p.is_root()
+                && self.kind_in_parent(p)?.is_some_and(|u| u.kind == Kind::Link)
+            {
+                return Ok(Some(Entry { kind: Kind::Link, ..d.clone() }));
+            }
+            return Ok(e);
         }
-        if p.is_root() || self.dir_exists(&abs)? {
+        if p.is_root() {
             return Ok(Some(Entry { name, kind: Kind::Dir, size: 0, mtime: None }));
+        }
+        // a folder (or a link): the Unix listing of the folder above, which never follows a link (CWD would)
+        if self.dir_exists(&abs)? {
+            return Ok(Some(match self.kind_in_parent(p)? {
+                Some(u) if u.kind == Kind::Link => Entry { name, kind: Kind::Link, size: 0, mtime: u.mtime },
+                Some(u) => Entry { name, kind: Kind::Dir, size: 0, mtime: u.mtime },
+                None => Entry { name, kind: Kind::Dir, size: 0, mtime: None },
+            }));
         }
         let (code, text) = self.cmd(&format!("SIZE {abs}"))?;
         match code {
@@ -644,7 +695,13 @@ fn parse_list_line(line: &str, now: i64) -> Option<Entry> {
             toks.push((s, &line[s..i]));
         }
     }
-    let m = (3..toks.len().saturating_sub(2)).find(|&k| MONTHS.contains(&toks[k].1.to_ascii_lowercase().as_str()) && toks[k + 1].1.parse::<u32>().is_ok())?;
+    // the date: a month, a day 1-31, then a time or a year, after a size (a group or a user named like a month is skipped)
+    let m = (3..toks.len().saturating_sub(3)).find(|&k| {
+        MONTHS.contains(&toks[k].1.to_ascii_lowercase().as_str())
+            && toks[k - 1].1.parse::<u64>().is_ok()
+            && toks[k + 1].1.parse::<u32>().is_ok_and(|d| (1..=31).contains(&d))
+            && (toks[k + 2].1.contains(':') || (toks[k + 2].1.len() == 4 && toks[k + 2].1.parse::<u32>().is_ok()))
+    })?;
     let size: u64 = toks[m - 1].1.parse().ok()?;
     let month = MONTHS.iter().position(|x| *x == toks[m].1.to_ascii_lowercase())? as u32 + 1;
     let day: u32 = toks[m + 1].1.parse().ok()?;
@@ -670,12 +727,24 @@ fn parse_list_line(line: &str, now: i64) -> Option<Entry> {
 
 fn parse_dos(line: &str) -> Option<Entry> {
     // 11-28-26  12:34PM       <DIR>          name   |   11-28-26  12:34PM               123 name
-    let mut it = line.split_whitespace();
-    let date = it.next()?;
-    let time = it.next()?;
-    let what = it.next()?;
-    let rest_at = line.find(what)? + what.len();
-    let name = line[rest_at..].trim_start().to_string();
+    // the first three fields by position (a size can also appear in the date or the time: never searched for)
+    let mut fields = Vec::new();
+    let b = line.as_bytes();
+    let mut i = 0;
+    while fields.len() < 3 && i < b.len() {
+        while i < b.len() && b[i] == b' ' {
+            i += 1;
+        }
+        let st = i;
+        while i < b.len() && b[i] != b' ' {
+            i += 1;
+        }
+        if st < i {
+            fields.push(&line[st..i]);
+        }
+    }
+    let [date, time, what] = fields[..] else { return None };
+    let name = line[i..].trim_start().to_string();
     if name.is_empty() {
         return None;
     }
@@ -737,6 +806,11 @@ mod tests {
             ("night-owl", Kind::Dir, 0), ("Hoarders Helper.json", Kind::File, 12), ("link", Kind::Link, 0), ("last-year.txt", Kind::File, 77),
         ]);
         assert_eq!(l[3].mtime, Some(crate::util::days_from_civil(2025, 12, 31) * 86400 + 23 * 3600 + 59 * 60), "a date ahead is last year's");
+        // a group named like a month, a size that also appears in the time
+        let g = parse_list("-rw-r--r-- 1 1000 Jan 12 Nov 28 12:34 tricky\n", now);
+        assert_eq!(g.iter().map(|e| (e.name.as_str(), e.size)).collect::<Vec<_>>(), vec![("tricky", 12)]);
+        let x = parse_list("11-28-26  12:12PM               12 12.txt\r\n", now);
+        assert_eq!(x.iter().map(|e| (e.name.as_str(), e.size)).collect::<Vec<_>>(), vec![("12.txt", 12)]);
         let d = parse_list("11-28-26  12:34PM       <DIR>          kiln\r\n11-28-26  09:05AM            1,234 a b.txt\r\n", now);
         assert_eq!(d.iter().map(|e| (e.name.as_str(), e.kind, e.size)).collect::<Vec<_>>(), vec![("kiln", Kind::Dir, 0), ("a b.txt", Kind::File, 1234)]);
         assert_eq!(d[0].mtime, Some(crate::util::days_from_civil(2026, 11, 28) * 86400 + 12 * 3600 + 34 * 60));

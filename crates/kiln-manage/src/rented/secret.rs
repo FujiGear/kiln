@@ -50,6 +50,11 @@ impl Secrets {
 
     /// Keeps the secret: in the keyring when `remember` and there is one (checked by reading it back), else in memory.
     pub fn set(&self, id: &str, secret: &Secret, remember: bool) -> Result<Place> {
+        if secret.is_empty() {
+            // nothing to keep (a key file without a passphrase): none in either place
+            self.clear(id)?;
+            return Ok(Place::Memory);
+        }
         self.memory.lock().unwrap().insert(id.to_string(), secret.clone());
         if remember && let Some(r) = &self.ring {
             r.set(id, secret)?;
@@ -270,6 +275,10 @@ mod tests {
         assert_eq!(s.get("gtx").unwrap().expose(), "other");
         s.clear("gtx").unwrap();
         assert!(s.get("gtx").is_none());
+        // an empty secret (a key without a passphrase) is kept nowhere and asks for nothing
+        let e = Secrets::with(Some(Box::new(Ring::default())));
+        assert_eq!(e.set("gtx", &Secret::new(""), true).unwrap(), Place::Memory);
+        assert!(e.get("gtx").is_none());
         // no keyring: memory, also when asked to keep it
         let m = Secrets::with(None);
         assert_eq!(m.set("gtx", &Secret::new("p"), true).unwrap(), Place::Memory);
