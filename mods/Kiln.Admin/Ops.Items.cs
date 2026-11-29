@@ -25,6 +25,7 @@ internal static partial class Ops
                     if (!s.ItemEntity.IsNone) o["pide"] = s.ItemEntity.Value;
                     if (s.IsGear) { o["level"] = s.Level; o["rarity"] = s.Rarity?.ToString(); o["equipped"] = s.IsEquipped; }
                     if (Items.Get(s.Item) is { } info) o["name"] = info.DisplayName ?? mod.GetValueOrDefault(info.Name) ?? info.Label;
+                    if (!s.Item.IsNone) o["displayName"] = Items.Get(s.Item) is { } shown ? ItemDisplayName(shown, mod) : s.DisplayName;
                     slots.Add(o);
                 }
                 inventories.Add(new JsonObject { ["link"] = i + 1, ["entity"] = entity.Value, ["category"] = category.ToString(), ["slots"] = slots });
@@ -79,6 +80,7 @@ internal static partial class Ops
         ["id"] = i.Id.Value, ["name"] = i.DisplayName ?? modNames.GetValueOrDefault(i.Name) ?? i.Name, ["debug"] = i.Name, ["gear"] = i.IsGear,
         ["category"] = EnumName(i.Category), ["rarity"] = EnumName(i.Rarity), ["maxStack"] = i.MaxStack,
         ["levelMin"] = i.LevelMin, ["levelMax"] = i.LevelMax, ["blueprint"] = i.IsBlueprint,
+        ["displayName"] = ItemDisplayName(i, modNames),
     };
 
     private static string EnumName<T>(T value) where T : struct, Enum =>
@@ -107,4 +109,11 @@ internal static partial class Ops
 
         static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
     }
+
+    /// <summary>What players call an item, never null and never its debug name as it stands (since 0.2.0-dev.31.35; the
+    /// <c>displayName</c> of item_search hits and inventory slots): <see cref="ItemInfo.Label"/> (the game's text, Kiln's
+    /// shipped name, the name the mod's definition gives), with the mods' definition names by debug name before a name
+    /// made from the debug name (<see cref="DisplayNames.FromDebugName"/>).</summary>
+    internal static string ItemDisplayName(ItemInfo i, IReadOnlyDictionary<string, string> modNames) =>
+        i.LabelSource == DisplayNameSource.Derived && modNames.GetValueOrDefault(i.Name) is { Length: > 0 } mod ? mod : i.Label;
 }

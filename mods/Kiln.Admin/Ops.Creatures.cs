@@ -56,6 +56,7 @@ internal static partial class Ops
                 ["guid"] = t.Id.ToString(), ["name"] = t.Name, ["display"] = t.DisplayName, ["kind"] = t.Kind.ToString().ToLowerInvariant(),
                 ["faction"] = t.Faction.ToString(), ["level"] = t.Level, ["levelMax"] = t.LevelMax, ["boss"] = t.IsBoss,
                 ["arsenal"] = t.Arsenal == Guid.Empty ? null : t.Arsenal.ToString(), ["runtime"] = t.IsRuntime, ["loaded"] = t.IsLoaded,
+                ["displayName"] = t.Label,  // since 0.2.0-dev.31.35: never empty ("display" stays the catalog's name or "")
             })]);
         });
         // {x, y, z, radius}
@@ -234,6 +235,7 @@ internal static partial class Ops
     private static JsonObject? CreatureJson(CreatureInfo? i) => i is null ? null : new JsonObject
     {
         ["entity"] = i.Entity.Value, ["template"] = i.Template.ToString(), ["templateName"] = i.TemplateName,
+        ["displayName"] = i.DisplayName,  // since 0.2.0-dev.31.35
         ["kind"] = i.Kind.ToString().ToLowerInvariant(), ["hasAi"] = i.HasAi, ["state"] = i.State.ToString(),
         ["awarenessState"] = i.AwarenessState, ["awareness"] = Math.Round(i.Awareness, 3), ["faction"] = i.Faction.ToString(),
         ["level"] = i.Level, ["levelMax"] = i.LevelMax, ["health"] = i.Health, ["healthMax"] = i.HealthMax,

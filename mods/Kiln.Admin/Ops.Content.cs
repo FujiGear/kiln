@@ -84,7 +84,7 @@ internal static partial class Ops
             var r = new JsonObject
             {
                 ["kind"] = kind.ToString().ToLowerInvariant(), ["id"] = $"0x{entry.Id:x8}", ["name"] = entry.Name,
-                ["guid"] = entry.Guid.ToString(), ["modified"] = entry.Modified, ["fields"] = fields,
+                ["guid"] = entry.Guid.ToString(), ["modified"] = entry.Modified, ["fields"] = fields, ["displayName"] = entry.DisplayName,
             };
             if (kind == ContentKind.Recipes)
             {

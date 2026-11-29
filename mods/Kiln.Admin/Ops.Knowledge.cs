@@ -123,6 +123,7 @@ internal static partial class Ops
             ["name"] = n.Name, ["npcId"] = Hex(n.NpcId), ["unlock"] = QueryJson(n.Unlock), ["unlocked"] = n.Unlocked,
             ["worldKnowledge"] = n.Unlock.IsEmpty ? null : Knowledge.TryQuery(EntityId.None, n.Unlock, KnowledgeMode.Shared),
             ["craftingAssistant"] = n.CraftingAssistant, ["workshop"] = Hex(n.Workshop), ["summonItem"] = Hex(n.SummonItem),
+            ["displayName"] = n.DisplayName,  // since 0.2.0-dev.31.35
         })]));
         bridge.Register("knowledge_security", _ => SecurityJson(Knowledge.Security.Current));
         // {vetoClientKnowledge?, checkDialogue?, dialogueRange?, logClientKnowledge?, save?}
@@ -251,6 +252,7 @@ internal static partial class Ops
     {
         ["name"] = q.Name, ["entryId"] = Hex(q.EntryId), ["nameTag"] = Hex(q.NameTag), ["source"] = q.Source.ToString(),
         ["type"] = q.Type.ToString(), ["main"] = q.IsMain, ["tutorial"] = q.IsTutorial, ["steps"] = q.Steps.Count, ["rewards"] = q.Rewards,
+        ["displayName"] = q.DisplayName,  // since 0.2.0-dev.31.35
     };
 
     private static JsonObject SecurityJson(KnowledgeSecurity s) => new()
