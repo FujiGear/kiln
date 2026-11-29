@@ -42,7 +42,8 @@ same bytes on the server and the client: docs/re/build.md) once per game session
 cell up after that (any thread; height does not matter). `Biomes.Extent` is the map's corner, cells and cell size.
 Capability `terrain.biome_map` (pending until the first call; off with the reason when kiln.assets cannot read the map
 or it has another shape). A read only: changing biomes (`terrain.biomes`) is not built. The game's region names (the
-map's labels, a dungeon's name) are not biomes: they are the map's markers.
+map's labels, a dungeon's name) are not biomes: `Places.At(position)` answers those (since 0.2.0-dev.31.35, Kiln.Blocks:
+[places.md](places.md)).
 ```csharp
 if (Biomes.At(villager.Position!.Value) == Biome.Wetland) Npcs.Say(villager.Entity, "My boots never dry out here.");
 ```

@@ -366,7 +366,6 @@ internal sealed class PlaceTable
     /// 9-0). Static: 679 of the 804 places decode to a turn about the up axis alone, as map labels are placed.</summary>
     internal static (double X, double Y, double Z, double W) Orientation(uint v)
     {
-        if (v != uint.MaxValue) return (0, 0, 0, 1);  // red
         var largest = (int)(v >> 30);
         Span<double> c = stackalloc double[3];
         for (var k = 0; k < 3; k++)
@@ -396,7 +395,6 @@ internal sealed class PlaceTable
     {
         table = new PlaceTable { All = [] };
         problem = "";
-        if (chunk.Length >= 0) return Fail("red: not read yet", out problem);
         if (!BlobArray(chunk, ChunkTemplates, 16, out var tAt, out var tN)) return Fail("its template list", out problem);
         if (!BlobArray(chunk, ChunkEntities, EntitySize, out var eAt, out var eN)) return Fail("its entity list", out problem);
         if (!BlobArray(chunk, SpawnEntries, 4, out var sAt, out var sN)) return Fail("its spawn entries", out problem);
@@ -578,7 +576,6 @@ internal static class PlaceVisits
         Func<WorldPosition, Place?> at, bool first, IReadOnlyCollection<EntityId>? unseen = null)
     {
         var changes = new List<PlaceChangedEvent>();
-        if (changes.Count == 0) return changes;  // red
         var present = new HashSet<EntityId>(unseen ?? []);
         foreach (var (player, pos) in now)
         {
