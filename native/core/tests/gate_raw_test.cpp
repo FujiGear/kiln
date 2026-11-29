@@ -451,6 +451,59 @@ void test_reload_keeps_raw() {
     }
 }
 
+// review of G5a: coalescing one owner's noted writes of one place never hides a value someone else wrote in between
+void test_coalescing_keeps_others() {
+    {
+        // another mod wrote the place between two of A's writes: A's second write is its own row, so A's removal puts
+        // back the other mod's value, and both removed in one turn unwind to the bytes before A's first write
+        Fixture f;
+        uint8_t* d = f.mem.data;
+        const uintptr_t a = reinterpret_cast<uintptr_t>(d) + 1300;
+        const KilnOwner ma = f.core.make("mod:a"), mb = f.core.make("mod:b");
+        std::memcpy(d + 1300, le32(1).data(), 4);
+        f.g->note_raw(ma, note(a, le32(0), le32(1)));
+        std::memcpy(d + 1300, le32(7).data(), 4);
+        f.g->note_raw(mb, note(a, le32(1), le32(7)));
+        std::memcpy(d + 1300, le32(2).data(), 4);
+        f.g->note_raw(ma, note(a, le32(7), le32(2)));
+        f.turn();
+        f.core.revoke(ma);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 1300) == 7, "A's removal puts back B's value written between A's writes (7), not the bytes before A's first (0)");
+        Fixture g;
+        d = g.mem.data;
+        const uintptr_t b = reinterpret_cast<uintptr_t>(d) + 1300;
+        const KilnOwner ga = g.core.make("mod:a"), gb = g.core.make("mod:b");
+        std::memcpy(d + 1300, le32(2).data(), 4);
+        g.g->note_raw(ga, note(b, le32(0), le32(1)));
+        g.g->note_raw(gb, note(b, le32(1), le32(7)));
+        g.g->note_raw(ga, note(b, le32(7), le32(2)));
+        g.turn();
+        g.core.revoke(ga);
+        g.core.revoke(gb);
+        for (int i = 0; i < 3; ++i) g.turn();
+        check(g.u32(d, 1300) == 0 && !has(report(*g.g), "drifted"), "both removed in one turn: the place unwinds to 0, nothing drifted");
+    }
+    {
+        // the game changed the place between two of A's writes: A's removal puts back the game's value beneath A's last
+        // write (50), not a stale one from before its first (0)
+        Fixture f;
+        uint8_t* d = f.mem.data;
+        const uintptr_t a = reinterpret_cast<uintptr_t>(d) + 1400;
+        const KilnOwner ma = f.core.make("mod:a");
+        std::memcpy(d + 1400, le32(2).data(), 4);
+        f.g->note_raw(ma, note(a, le32(0), le32(1)));
+        f.g->note_raw(ma, note(a, le32(50), le32(2)));
+        f.g->note_raw(ma, note(a, le32(2), le32(2)));  // the same value again, nothing changed it in between
+        f.turn();
+        const std::string rep = report(*f.g);
+        check(has(rep, "\"writes\":3"), "one owner's writes of one place stay one row");
+        f.core.revoke(ma);
+        for (int i = 0; i < 3; ++i) f.turn();
+        check(f.u32(d, 1400) == 50, "A's removal puts back the game's value beneath its last write (50), not a stale one (0)");
+    }
+}
+
 // review of G5a: a server stop (session_end) is not a removal: a noted raw write stays through the mods' unload
 void test_session_end_keeps_raw() {
     Fixture f;
@@ -486,6 +539,7 @@ int main() {
     test_noted_patch();
     test_note_raw_never_waits();
     test_reload_keeps_raw();
+    test_coalescing_keeps_others();
     test_session_end_keeps_raw();
     return finish("gate_raw_test");
 }

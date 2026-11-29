@@ -2925,13 +2925,22 @@ struct Gate::Impl {
     void note_raw_row(World& W, Entry& e) {
         const RawNote& n = *e.rn;
         const OwnerSnap& o = tsnap(W, e.owner);
-        // the same owner writing the same place again (a value written every step): one row, its first bytes before and
-        // its last after (the journal of that place, not one row per write: D10)
+        // the same owner writing the same place again (a value written every step): one row, its last bytes after (the
+        // journal of that place, not one row per write: D10). Only when that owner's row is the newest open row of the
+        // place (review of G5a): another writer's row in between (another mod's write, a Gate RAW_WRITE) leaves this write
+        // a row of its own, so each removal puts back the bytes beneath its own write and removals unwind in order
         if (e.kind == KILN_GATE_RAW_WRITE) {
             std::lock_guard l(W.tmx);
-            for (auto it = W.raw.rbegin(); it != W.raw.rend(); ++it)
-                if (it->noted && !it->closed && !it->orphan && it->owner == e.owner && it->kind == KILN_GATE_RAW_WRITE &&
-                    it->address == n.address && it->n == n.after.size()) {
+            const uintptr_t lo = n.address, hi = n.address + n.after.size();
+            for (auto it = W.raw.rbegin(); it != W.raw.rend(); ++it) {
+                if (it->closed || it->address >= hi || it->address + it->n <= lo) continue;  // another place, or put back
+                if (!(it->noted && !it->orphan && it->owner == e.owner && it->kind == KILN_GATE_RAW_WRITE &&
+                      it->address == n.address && it->n == n.after.size()))
+                    break;  // someone else's row (or another range) holds the place: a new row
+                {
+                    // the game changed the place since this owner's last write (the bytes beneath this write are not that
+                    // write's): the removal puts back the game's value beneath the last write, not a stale one
+                    if (n.before != it->after) it->before = n.before;
                     it->after = n.after, it->step = W.step, it->removal = n.removal;
                     ++it->writes;
                     if (o.revoked) {
@@ -2943,6 +2952,7 @@ struct Gate::Impl {
                     W.serial.fetch_add(1, std::memory_order_relaxed);
                     return;
                 }
+            }
         }
         KilnGateRawBackend rb{};
         {
