@@ -761,6 +761,10 @@ bool g_closed = false;  // tick thread
 // At the process's exit: the sidecar's last write (the world's close queued it) reaches the disk (on_unload's limit is 3 s).
 void KILN_CALL on_unload(void*) { tracker::flush(2000); }
 
+// Every service's kiln_plugin_main has run: kiln-time.dll (loaded after kiln-spawn.dll) publishes the Gate's worldState
+// hub, so the spawn and destroy actions are served from the first step, not from the 64th (review of G9).
+void KILN_CALL on_ready(void*) { attach_world_state(); }
+
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     if (ev->kind != KILN_WORLD_SERVER) return;
     if (ev->event == KILN_WORLD_STOPPING) {
@@ -1352,6 +1356,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         logw("kiln.spawn: no game-log mirror; tracked records are re-found by the periodic scan only");
     tracker::on_slow_disk(&on_slow_disk);
     info->on_unload = &on_unload;
+    info->on_ready = &on_ready;
     g_ok = true;
     attach_world_state();
     logi("kiln.spawn: ready (world from %s; destroy %s, engine templates %s, entity scan %s; %zu shipped catalog entries)",

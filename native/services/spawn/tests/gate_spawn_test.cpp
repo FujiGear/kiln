@@ -334,8 +334,14 @@ int main() {
     std::filesystem::create_directories(g_data_dir);
     KilnPluginInfo info{};
     info.size = sizeof info;
+    g_hub_up = false;  // kiln-time.dll loads after kiln-spawn.dll: its hub is not there at kiln.spawn's start
     const KilnResult rc = kiln_plugin_main(&g_fake_api, 42, &info);
     check(rc == KILN_OK && g_ok, "kiln.spawn starts on the fake core");
+    check(g_attached == 0 && !g_ws.load(), "no hub at kiln.spawn's start: nothing attached yet");
+    g_hub_up = true;
+    if (info.on_ready) info.on_ready(info.user);
+    check(info.on_ready && g_attached == 2 && g_ws.load(),
+          "at ready (every service's main ran) the spawn and destroy parts attach: served from the first step, not the 64th");
     if (rc != KILN_OK || !g_ok) return std::printf("gate_spawn_test: kiln.spawn did not start (%d)\n", rc), 1;
     g_started = true;
     g_world_running = true;
