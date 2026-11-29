@@ -400,6 +400,18 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_registry.h `KilnRegistryApi.subscribe_ready` @72 `0.2.17` — fn runs at START, on the stage thread right after the stage, and at each WORLDLOAD (each application of...
 - kiln_registry.h `KilnRegistryApi.unsubscribe` @80 `0.2.17` — Removes a subscription of subscribe_stage or subscribe_ready.
 
+## services/kiln_registry_declared.h — service `kiln.registry.declared`
+### KilnRegistryDeclaredApi — 80 bytes
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.declare` @8 `0.2.29` — Declares a registry from its schema document, as owner's mod (a native mod's or a plugin's owner...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.entries` @16 `0.2.29` — A binder registry's entries, {"\<kiln id>": {"\<field>": \<value>, ...}}, replacing the ones given before...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.resolved_json` @24 `0.2.29` — One declared registry's resolved values: {"registry", "generation", "backend", "staged", "entries"...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.read` @32 `0.2.29` — One value as JSON. view: KILN_REGISTRY_VIEW_BASE (0) or KILN_REGISTRY_VIEW_RESOLVED (2).
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.change` @40 `0.2.29` — A live change of declared registries after the stage: one IR document of owner's mod (kiln.registry's edit...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.revert` @48 `0.2.29`
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.subscribe` @56 `0.2.29` — fn gets a declared registry's resolved values at the stage's end and after every change ("*": every...
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.unsubscribe` @64 `0.2.29`
+- kiln_registry_declared.h `KilnRegistryDeclaredApi.list_json` @72 `0.2.29` — Every declaration: [{"registry", "declaredBy", "source", "backend", "schema"}], and the refused ones.
+
 ## services/kiln_registry_live.h — service `kiln.registry.live`
 ### KilnRegistryLiveApi — 56 bytes
 - kiln_registry_live.h `KilnRegistryLiveApi.begin` @8 `0.2.17`
@@ -534,9 +546,3 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_settings.h `KilnSettingsApi.resend` @72 — Asks the game to send the settings block to every player with the next server-info message.
 - kiln_settings.h `KilnSettingsApi.save` @80 — Writes the live values into enshrouded_server.json (status.config_path) with "gameSettingsPreset"...
 - kiln_settings.h `KilnSettingsApi.last_error` @88 — The calling thread's last refusal or error text of set/reset/save ("" if none).
-
-## services/kiln_skills_client.h — service `kiln.skills.client`
-### KilnSkillsClientApi — 32 bytes
-- kiln_skills_client.h `KilnSkillsClientApi.state` @8 `0.2.22`
-- kiln_skills_client.h `KilnSkillsClientApi.nodes` @16 `0.2.22`
-- kiln_skills_client.h `KilnSkillsClientApi.links` @24 `0.2.22`
