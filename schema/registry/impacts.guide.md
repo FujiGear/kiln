@@ -42,6 +42,11 @@ Kiln.Registry.Registries.For(context).Alter(stage =>
 `RegistryViews.Find("impacts")` is the stable view (863 impacts on the current server build: 339 projectiles, 524 areas). The
 advanced view `template` lists every template and reports `CoveredBy` where this registry maps the member ([views.md](views.md)).
 
+Since 0.2.0-dev.32 an entry's `Template` is its template in that view, every component readable by kind
+(`stage.Impacts["game:projectile_player_staff_fireball_1"].Template.Get<double>("components[staticGravityModifier].modifier")`; [views.md](views.md#kinds-of-value-a-templates-components)). A component path this registry maps one to one names the
+field (`CoveredBy`, or `Covers` for one index), and `stage.View("template")[id].Set(path, value)` edits it as this registry's field
+(at WorldLoad, HotReload or in `Registries.Change`; never inside GameStart, where views are not open yet).
+
 ## Worked example
 
 Fireball I's bolt flies 1.5 times as fast for two thirds of its time, so it reaches as far, Light Burst's first blast pushes
