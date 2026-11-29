@@ -1487,9 +1487,36 @@ void test_int3_complete_kept() {
           "the ONCE's removal compares against the kept 400: reverted (100), not drifted");
 }
 
+// INT3: a client world's action asked while no client world runs (the main menu) is refused at once with gate:no_world,
+// never queued for the next world (it ran there, in another session: review-gate-g15's seam)
+void test_int3_menu_actions() {
+    Fixture f;
+    f.core.side = KILN_SIDE_CLIENT;
+    f.core.worlds[KILN_WORLD_SERVER] = false;
+    f.core.worlds[KILN_WORLD_CLIENT] = false;  // the main menu
+    Creatures local;
+    local.registry = "localThings";
+    local.world_kind = KILN_WORLD_CLIENT, local.side = KILN_SIDE_CLIENT;
+    check(local.add(*f.g, f.svc), "a client kind with an action registers");
+    for (uint64_t i = 1; i <= 2; ++i) local.spawn(i);
+    const KilnOwner a = f.mod("a");
+    KilnGateWrite aw = wr(local.field(6), Creatures::key(1), vi(0), KILN_GATE_OP_SET, KILN_GATE_ACTION);
+    uint64_t t = 0;
+    check(f.g->write(a, &aw, &t) == KILN_OK && res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:no_world"),
+          "an action in the main menu: REFUSED gate:no_world (" + std::string(res(*f.g, t).reason) + ")");
+    f.core.worlds[KILN_WORLD_CLIENT] = true;  // a world starts
+    f.turn(KILN_WORLD_CLIENT);
+    check(local.get(1).health == 100, "the next world runs no action asked in the menu");
+    uint64_t t2 = 0;
+    f.g->write(a, &aw, &t2);
+    f.turn(KILN_WORLD_CLIENT);
+    check(res(*f.g, t2).outcome == KILN_GATE_APPLIED && local.get(1).health == 110, "in a world the action runs at its turn");
+}
+
 }  // namespace
 
 int main() {
+    test_int3_menu_actions();
     test_int3_away_removal();
     test_int3_complete_kept();
     test_g5b_loaders();

@@ -302,7 +302,9 @@ A server-owned field written on a joined client becomes a request (`request()`, 
 (`gate_host.h` `set_request_sink`), and the server applies it only when a server-side mod accepts it (`apply_request`, under
 the accepting mod's owner, with source `client:<steam id> via <mod>`). Without a channel the write is refused
 `gate:server_owned`. A client-owned kind (camera, UI, local visuals) exists only in the client's Gate and is refused
-`gate:client_owned` on a server. Client views of the server's holds come in through `set_view`.
+`gate:client_owned` on a server. Client views of the server's holds come in through `set_view`. An action of a client
+world's kind asked while no client world runs (the main menu) is refused at once, `gate:no_world` (INT3), never queued for
+the next world; the old front-ends (`Audio.Play`, `Screen.*`, ...) keep working in menus as before and are only recorded.
 
 ## Binders (`kiln.internal.gate`, Kiln's services only)
 

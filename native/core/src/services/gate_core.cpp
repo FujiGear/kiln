@@ -1551,6 +1551,12 @@ struct Gate::Impl {
         }
         if (f->desc.flags & KILN_GATE_F_READ_ONLY) { *reason = "gate:read_only: " + f->name + " cannot be written"; return; }
         if (std::string s = side_reason(*k, *f, request_ok); !s.empty()) { *reason = s; return; }
+        // INT3: an action of a client world asked while none runs (the main menu) is refused now, never queued for the next
+        // world (it would run there, in another session: review-gate-g15)
+        if (action_field && !k->builtin_raw && world_of(*k) != KILN_WORLD_SERVER && !env.has_world(env.user, world_of(*k))) {
+            *reason = "gate:no_world: " + k->registry + "." + f->name + " acts in a game world and none runs now (the main menu); ask again in one";
+            return;
+        }
         if (k->builtin_raw || action_field) return;
         if (e.key.kind != k->desc.key_kind && !(k->desc.key_kind == KILN_GATE_KEY_WORLD && e.key.kind == KILN_GATE_KEY_NONE)) {
             *reason = "gate:no_key: " + k->registry + " is keyed by key kind " + std::to_string(k->desc.key_kind);
