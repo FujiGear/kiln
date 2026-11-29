@@ -30,6 +30,12 @@ void session_stopping(uint32_t, uint32_t) {}
 void tick_hops(uint32_t) {}
 bool tasks_window(uint32_t, bool, kiln::tasks_stats::WindowSnapshot*) { return false; }  // no pool: lines keep their older shape
 }  // namespace tasks_svc
+namespace gate {
+// kiln.gate (services/gate_service.cpp, gate_core.cpp) is not part of this probe: no mod's writes or holds are queued, so a
+// world's Gate turn (tick.cpp gate_turn, after its last Pre subscriber) has nothing to apply. The probe checks the tick's own
+// fault recovery; a fault inside the Gate's turn is the Gate's (gate_turn catches it, the step goes on).
+void turn(uint32_t, uint64_t) {}
+}  // namespace gate
 namespace window_clock {
 // kiln.window_clock (package 07) is not part of this probe: no window service, so nothing to begin or end
 void world_started() {}
