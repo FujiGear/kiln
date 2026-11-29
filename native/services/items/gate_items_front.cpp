@@ -100,7 +100,7 @@ void KILN_CALL give_done(const KilnItemsResult* r, void* user) {
 }  // namespace
 
 KilnResult give(bool take, KilnOwner owner, const KilnItemsRequest* r, KilnItemsDoneFn done, void* user, uint64_t* out, SubmitFn submit) {
-    if (from_gate() || !gi::started() || !r || owner == 0) return submit(take, owner, r, done, user, out);
+    if (from_gate() || !gi::started() || !r || r->size < sizeof *r || owner == 0) return submit(take, owner, r, done, user, out);
     auto* s = new GiveShim{owner, done, user, {}, take ? 1u : 0u};
     json a = {{"itemId", r->item}, {"count", r->count}};
     if (r->slot) a["slot"] = r->slot;
@@ -135,7 +135,7 @@ void KILN_CALL move_done(const KilnItemsMoveResult* r, void* user) {
 }  // namespace
 
 KilnResult move(KilnOwner owner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void* user, uint64_t* out, MoveFn submit) {
-    if (from_gate() || !gi::started() || !r || owner == 0) return submit(owner, r, done, user, out);
+    if (from_gate() || !gi::started() || !r || r->size < sizeof *r || owner == 0) return submit(owner, r, done, user, out);
     auto* s = new MoveShim{owner, done, user, {}, 0};
     s->args = json{{"kind", r->kind}, {"from", r->slot}, {"to", r->to}, {"toSlot", r->to_slot}, {"count", r->count}}.dump();
     uint64_t t = 0;
@@ -167,7 +167,7 @@ void KILN_CALL equip_done(const KilnItemsEquipResult* r, void* user) {
 }  // namespace
 
 KilnResult equip(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void* user, uint64_t* out) {
-    if (from_gate() || !gi::started() || !r || owner == 0) return kitems::equip_submit(owner, r, done, user, out);
+    if (from_gate() || !gi::started() || !r || r->size < sizeof *r || owner == 0) return kitems::equip_submit(owner, r, done, user, out);
     const bool off = (r->flags & KILN_ITEMS_EQUIP_UNEQUIP) != 0;
     auto* s = new EquipShim{owner, done, user, {}, off ? 1u : 0u};
     s->args = off ? json{{"equipmentSlot", r->equipment_slot}}.dump() : json{{"slot", r->slot}, {"equipmentSlot", r->equipment_slot}}.dump();
@@ -183,7 +183,7 @@ KilnResult equip(KilnOwner owner, const KilnItemsEquipRequest* r, KilnItemsEquip
 }
 
 KilnResult give_equip(KilnOwner owner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void* user, uint64_t* out) {
-    if (from_gate() || !gi::started() || !r || owner == 0) return kitems::give_equip_submit(owner, r, done, user, out);
+    if (from_gate() || !gi::started() || !r || r->size < sizeof *r || owner == 0) return kitems::give_equip_submit(owner, r, done, user, out);
     auto* s = new EquipShim{owner, done, user, {}, 2u};
     s->args = json{{"itemId", r->item}, {"count", r->count}, {"equipmentSlot", r->equipment_slot}}.dump();
     uint64_t t = 0;
@@ -213,7 +213,7 @@ void KILN_CALL rename_done(const KilnItemsRenameResult* r, void* user) {
 
 KilnResult rename(KilnOwner owner, const KilnItemsRenameRequest* r, KilnItemsRenameDoneFn done, void* user, uint64_t* out,
                   KilnItemsRenameResult* refusal) {
-    if (from_gate() || !gi::started() || !r || owner == 0) return kitems::rename_submit(owner, r, done, user, out, refusal);
+    if (from_gate() || !gi::started() || !r || r->size < sizeof *r || owner == 0) return kitems::rename_submit(owner, r, done, user, out, refusal);
     auto* s = new RenameShim{owner, done, user, {}, 0};
     s->args = json{{"text", std::string(r->text, std::min<uint32_t>(r->len, KILN_ITEMS_NAME_CAPACITY))}}.dump(-1, ' ', false, json::error_handler_t::replace);
     uint64_t t = 0;
@@ -308,7 +308,7 @@ KilnResult fuel(KilnOwner owner, const KilnItemsFuelRequest* r, KilnItemsFuelDon
 
 // ---- scales ----
 KilnResult gear_scale(KilnOwner owner, const KilnItemsGearScale* s) {
-    if (from_gate() || !gi::started() || !s) return kitems::scale_set(s);
+    if (from_gate() || !gi::started() || !s || s->size < sizeof *s) return kitems::scale_set(s);
     KilnItemsGearScale before{};
     before.size = sizeof before;
     const bool had = kitems::scale_read(s->entity, s->stamp, &before) == KILN_OK;

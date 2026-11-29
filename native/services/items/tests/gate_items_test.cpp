@@ -22,17 +22,31 @@ using kiln::gate::ActionStore;
 using kiln::gate::Gate;
 namespace gi = kiln::gate_items;
 
-// kiln.items' own members the front-ends call (gate_items_front.cpp; their real ones need the game): never reached here
+// The native submitters need the game. The stubs observe whether a short request
+// reaches legacy validation with the caller's original arguments.
 namespace kitems {
-KilnResult equip_submit(KilnOwner, const KilnItemsEquipRequest*, KilnItemsEquipDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult give_equip_submit(KilnOwner, const KilnItemsGiveEquipRequest*, KilnItemsEquipDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult rename_submit(KilnOwner, const KilnItemsRenameRequest*, KilnItemsRenameDoneFn, void*, uint64_t*, KilnItemsRenameResult*) {
+template<class Request, class Callback>
+KilnResult validate_prefix(const Request* r, Callback done) {
+    if (r && r->size < sizeof *r) {
+        check(!done, "short request reached the legacy validator with its original (empty) callback");
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
     return KILN_ERR_UNAVAILABLE;
+}
+KilnResult equip_submit(KilnOwner, const KilnItemsEquipRequest* r, KilnItemsEquipDoneFn done, void*, uint64_t*) {
+    return validate_prefix(r, done);
+}
+KilnResult give_equip_submit(KilnOwner, const KilnItemsGiveEquipRequest* r, KilnItemsEquipDoneFn done, void*, uint64_t*) {
+    return validate_prefix(r, done);
+}
+KilnResult rename_submit(KilnOwner, const KilnItemsRenameRequest* r, KilnItemsRenameDoneFn done, void*, uint64_t*, KilnItemsRenameResult*) {
+    return validate_prefix(r, done);
 }
 KilnResult gear_write(KilnOwner, const KilnItemsGearRequest*, KilnItemsGearDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult gear_upgrade(KilnOwner, const KilnItemsUpgradeRequest*, KilnItemsUpgradeDoneFn, void*, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult scale_set(const KilnItemsGearScale*) { return KILN_ERR_UNAVAILABLE; }
-KilnResult scale_read(KilnEntity, uint32_t, KilnItemsGearScale*) { return KILN_ERR_UNAVAILABLE; }
+KilnResult scale_set(const KilnItemsGearScale* s) { return s && s->size < sizeof *s ? KILN_ERR_INVALID_ARGUMENT : KILN_ERR_UNAVAILABLE; }
+int scale_reads = 0;
+KilnResult scale_read(KilnEntity, uint32_t, KilnItemsGearScale*) { ++scale_reads; return KILN_ERR_UNAVAILABLE; }
 StampTable& stamps() {
     static StampTable t;
     return t;
@@ -393,6 +407,38 @@ KilnResult submit_answers_at_once(bool, KilnOwner, const KilnItemsRequest* r, Ki
     if (out) *out = 4242;
     return KILN_OK;
 }
+void test_short_legacy_requests() {
+    namespace front = kiln::gate_items_front;
+    Fixture f;
+    const KilnOwner owner = f.mod("old");
+    // All objects have full backing storage. Only the size word belongs to the declared prefix.
+    KilnItemsRequest give{};
+    give.size = sizeof give.size;
+    auto submit = [](bool, KilnOwner, const KilnItemsRequest* r, KilnItemsDoneFn done, void*, uint64_t*) {
+        return kitems::validate_prefix(r, done);
+    };
+    for (bool take : {false, true})
+        check(front::give(take, owner, &give, nullptr, nullptr, nullptr, submit) == KILN_ERR_INVALID_ARGUMENT, "short give/take");
+    KilnItemsMoveRequest move{};
+    move.size = sizeof move.size;
+    auto move_submit = [](KilnOwner, const KilnItemsMoveRequest* r, KilnItemsMoveDoneFn done, void*, uint64_t*) {
+        return kitems::validate_prefix(r, done);
+    };
+    check(front::move(owner, &move, nullptr, nullptr, nullptr, move_submit) == KILN_ERR_INVALID_ARGUMENT, "short move");
+    KilnItemsEquipRequest equip{};
+    equip.size = sizeof equip.size;
+    check(front::equip(owner, &equip, nullptr, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT, "short equip");
+    KilnItemsGiveEquipRequest both{};
+    both.size = sizeof both.size;
+    check(front::give_equip(owner, &both, nullptr, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT, "short give-equip");
+    KilnItemsRenameRequest rename{};
+    rename.size = sizeof rename.size;
+    check(front::rename(owner, &rename, nullptr, nullptr, nullptr, nullptr) == KILN_ERR_INVALID_ARGUMENT, "short rename");
+    KilnItemsGearScale scale{};
+    scale.size = sizeof scale.size;
+    const int reads = kitems::scale_reads;
+    check(front::gear_scale(owner, &scale) == KILN_ERR_INVALID_ARGUMENT && kitems::scale_reads == reads, "short scale skips the before read");
+}
 void test_front_callback_before_return() {
     Fixture f;
     const KilnOwner old = f.mod("old");
@@ -660,6 +706,7 @@ int main() {
     test_item_values();
     test_old_api_and_revert();
     test_inventory();
+    test_short_legacy_requests();
     test_front_callback_before_return();
     test_saved_with_the_world();
     test_leave_and_back();

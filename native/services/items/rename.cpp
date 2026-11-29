@@ -156,7 +156,8 @@ KilnResult rename_submit(KilnOwner owner, const KilnItemsRenameRequest* r, KilnI
                          uint64_t* out_ticket, KilnItemsRenameResult* out_refusal) {
     KilnItemsRenameResult refusal{};
     auto refuse = [&](KilnResult rc, int32_t status, const char* msg) {
-        fill(&refusal, status, 0, r ? r->entity : 0, msg);
+        const bool has_entity = r && r->size >= offsetof(KilnItemsRenameRequest, entity) + sizeof r->entity;
+        fill(&refusal, status, 0, has_entity ? r->entity : 0, msg);
         if (out_refusal) *out_refusal = refusal;
         return rc;
     };
