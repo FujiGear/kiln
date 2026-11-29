@@ -301,6 +301,34 @@ public class ProducerTests
         finally { Marshal.FreeHGlobal(memory); }
     }
 
+    // TM3 (dev.32 round 3, G7's creatures rows): a "flag" row (one named bit of a bitmask, creatures.tameable) probes as a bool
+    // does, the other way; the regproof found no probe for it ("no probe x92") and left the row unproven
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void A_flag_row_probes_the_other_way(bool read, bool expected)
+    {
+        var probe = (JsonNode?)Call("Probe", JsonValue.Create(read), new JsonObject { ["conv"] = "flag" }, Array.Empty<string>());
+        Assert.NotNull(probe);
+        Assert.Equal(expected, probe!.GetValue<bool>());
+    }
+
+    // TM3: creatures.favoriteBait (a ref row) takes another bait template, a game:foodbait_* id of the templates table (the
+    // live binder refuses any other template, "is not a bait"); the regproof had no ids for it ("no probe x39")
+    [Fact]
+    public void A_favorite_bait_probe_is_another_bait_template()
+    {
+        var templates = new JsonObject();
+        for (var i = 0; i < 80; i++) templates[$"g{i}"] = $"game:scatter_loot_{i}";
+        templates["b1"] = "game:foodbait_t2_dog";
+        templates["b2"] = "game:foodbait_t2_cat";
+        var ids = (IReadOnlyList<string>)Call("RefIds", new JsonObject { ["templates"] = templates }, "favoriteBait")!;
+        Assert.Equal(new[] { "game:foodbait_t2_dog", "game:foodbait_t2_cat" }, ids);
+        var probe = (JsonNode?)Call("Probe", JsonValue.Create("game:foodbait_t2_dog"), new JsonObject { ["conv"] = "ref" }, ids);
+        Assert.Equal("game:foodbait_t2_cat", probe!.GetValue<string>());
+        Assert.Empty((IReadOnlyList<string>)Call("RefIds", new JsonObject { ["templates"] = templates }, "visualTemplate")!);
+    }
+
     private static object? Call(string name, params object?[] args) =>
         typeof(RegistryProofTestMod).GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, args);
 

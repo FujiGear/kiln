@@ -480,6 +480,18 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         return false;
     }
 
+    /// <summary>The ids a reference field's probe may take (64 at most): the referenced table's Kiln ids (items, input
+    /// categories, perks); creatures.favoriteBait's are the bait templates only (game:foodbait_*: the live binder refuses any
+    /// other template, TM3); a field of no known table has none.</summary>
+    internal static IReadOnlyList<string> RefIds(JsonObject idTables, string leafName)
+    {
+        var table = leafName switch { "item" => "items", "category" => "inputCategories", "perks" => "perks", "favoriteBait" => "templates", _ => "" };
+        if (table.Length == 0) return new List<string>();
+        var all = idTables[table]?.AsObject().Select(p => (string?)p.Value).Where(v => v != null).Cast<string>() ?? Enumerable.Empty<string>();
+        if (leafName == "favoriteBait") all = all.Where(v => v.StartsWith("game:foodbait_", StringComparison.Ordinal));
+        return all.Take(64).ToList();
+    }
+
     private static JsonNode? Probe(JsonNode? v, JsonObject row, IReadOnlyList<string> otherIds)
     {
         var conv = (string?)row["conv"] ?? "";
@@ -494,7 +506,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                 return v is JsonValue f && f.TryGetValue<double>(out var x) ? JsonValue.Create(x == 0 ? 1.0 : Math.Round(x * 1.25, 4)) : null;
             case "time":
                 return v is JsonValue t && t.TryGetValue<double>(out var s) ? JsonValue.Create(s + 1) : null;
-            case "bool":
+            case "bool": case "flag": // a flag row (one named bit of a bitmask: creatures.tameable) reads and writes as a bool
                 return v is JsonValue b && b.TryGetValue<bool>(out var bb) ? JsonValue.Create(!bb) : null;
             case "enum":
                 return values.FirstOrDefault(k => k != (string?)v) is { } other ? JsonValue.Create(other) : null;
@@ -764,9 +776,9 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         var rawPaths = paths.Select(p => !element ? p : registry == "drops" ? $"[0].{p}" : $"{listPath}[0].{p}").ToList();
         var conv = (string?)row["conv"] ?? "";
         var leafName = element ? field[(field.IndexOf("[].", StringComparison.Ordinal) + 3)..] : field;
-        // the table a reference names (the schema's target): items, input categories, perks; others get no probe
-        var table = conv is "ref" or "refList" ? leafName switch { "item" => "items", "category" => "inputCategories", "perks" => "perks", _ => "" } : "";
-        var ids = table.Length > 0 ? idTables[table]?.AsObject().Select(p => (string?)p.Value).Where(v => v != null).Cast<string>().Take(64).ToList() ?? new() : new List<string>();
+        // the table a reference names (the schema's target): items, input categories, perks, a bait template; others get no probe
+        var table = conv is "ref" or "refList" ? leafName switch { "item" => "items", "category" => "inputCategories", "perks" => "perks", "favoriteBait" => "templates", _ => "" } : "";
+        IReadOnlyList<string> ids = table.Length > 0 ? RefIds(idTables, leafName) : new List<string>();
         if (conv == "impactConfig" && (string?)row["config"] != "shown" && ConfigId((string?)row["config"]) is null)
         {
             Log.Info($"registry-proof-test: no sample of {q}: Kiln has no config id for {(string?)row["config"]}");
