@@ -43,6 +43,12 @@ internal interface ICreatureHost
     void Attack(EntityRef creature, EntityId target);
 
     void Broadcast(string text);
+
+    /// <summary>Once a loop pass, after the spawners and raids: the host's own upkeep (forgotten health factors).</summary>
+    void Pass() { }
+
+    /// <summary>Kiln.Admin unloads: what the host holds goes.</summary>
+    void Release() { }
 }
 
 /// <summary>The spawn budget the spawners and raids share: at most <see cref="Cap"/> of their creatures alive (or on
@@ -152,8 +158,18 @@ internal static class CreatureOrders
     /// <summary>On a server: refuses a <c>what</c> that is neither a variant nor a known template (null = fine).</summary>
     public static Func<string, string?>? CheckWhat { get; set; }
 
-    /// <summary>1 (the game's) is kept as null.</summary>
-    public static double? Health(JsonObject o) => One(CreatureDataFile.OptRange(o, "health", HealthMin, HealthMax));
+    /// <summary>On a server: refuses a health factor where it cannot apply (null = fine; unset while the saved
+    /// spawners and groups load, so they stay).</summary>
+    public static Func<string?>? CheckHealth { get; set; }
+
+    /// <summary>The health factor: the creature takes 1/h of each hit's damage (GameCreatureHost). 1 (the game's) is
+    /// kept as null.</summary>
+    public static double? Health(JsonObject o)
+    {
+        var h = One(CreatureDataFile.OptRange(o, "health", HealthMin, HealthMax));
+        if (h is not null && CheckHealth?.Invoke() is { } problem) throw new AdminError(problem);
+        return h;
+    }
 
     public static double? Damage(JsonObject o) => One(CreatureDataFile.OptRange(o, "damage", DamageMin, DamageMax));
 

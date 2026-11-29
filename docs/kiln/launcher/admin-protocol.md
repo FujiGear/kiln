@@ -353,10 +353,15 @@ Kilnwarden only: the Kiln Launcher does not show these (owner, 2026-11-29); its 
 - **Budget.** Spawners and raids together keep at most 256 creatures up and spawn at most 16 a second. Their creatures
   are Transient (never written to the save) and go when Kiln.Admin unloads (a reload leaves none behind).
 - **Level, health, damage** (spawners, group lines, `creature_spawn`). Level and damage (and a line's loot) go into a
-  private creature variant Kiln.Admin registers for each distinct setting (at most 256 a session); health, which the
-  game derives and does not let anyone write, is a factor on the damage the creature takes: its Physical, Cut, Pierce,
-  Blunt, Poison, Explosion, Fire, Fog, Ice and Lightning susceptibilities are divided by it right after the spawn, as
-  one of Kiln.Admin's layers. Health and damage 1 mean the game's.
+  private creature variant Kiln.Admin registers for each distinct setting (at most 256 a session). Health, which the
+  game derives and does not let anyone write, is a factor on the damage of every hit the creature takes: health ×2 takes
+  half of each hit (the fraction carries to the next hit), ×0.5 twice as much. It applies in Kiln.Combat's
+  `EntityHurtEvent`, after the game's armour, susceptibilities, block and crit, so weapons, spells, weak spots, AI
+  attacks and Kiln.Combat hits all count; `kill` stays a kill. Kiln.Admin's handler names only these creatures, so
+  kiln.combat holds only their hits (and their own attacks) for one step (about 41 ms); the creature's health bar
+  shows the game's maximum. A server without Kiln.Combat's hits refuses a health factor (level and damage still
+  work); at most 1024 creatures have one at a time. Health and damage 1 mean the game's. The factors end when
+  Kiln.Admin unloads (creatures `creature_spawn` keeps then take full damage).
 - **Topics.** `spawners`: `{at, alive, spawners: [{id, alive, active, nextRespawnAt, error}]}`; `raids`: `{at, alive,
   active: [run]}`. Pushed at most once a second, and only when something but `at` changed.
 - **Lab switch.** `kiln/data/kiln-admin/config.json` `"creatures": {"labPlayerCharacters": true}` (off by default):

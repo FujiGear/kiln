@@ -182,15 +182,26 @@ public sealed class SpawnerTestMod : Mod
             Check(ci.Level == 12, $"level 12 asked, {ci.Level} (plain: {pi.Level}); health {ci.Health}/{ci.HealthMax}");
             Check(Math.Abs(ci.DamageMultiplier - 1.5 * pi.DamageMultiplier) < 0.01, $"damage x1.5: {ci.DamageMultiplier:0.###} vs plain {pi.DamageMultiplier:0.###}");
             var kinds = new[] { DamageKind.Physical, DamageKind.Pierce, DamageKind.Fire };
-            var line = string.Join(", ", kinds.Select(k => $"{k} {Creatures.Of(mine[0]).Resistance[k]:0.###}/{Creatures.Of(plain).Resistance[k]:0.###}"));
-            Check(kinds.All(k => Math.Abs(Creatures.Of(mine[0]).Resistance[k] - Creatures.Of(plain).Resistance[k] / 2) < 0.01), $"health x2 halves the susceptibilities: {line}");
-            // what a plain hit through Kiln.Combat does to each (informative: whether this path reads susceptibility)
+            Check(kinds.All(k => Math.Abs(Creatures.Of(mine[0]).Resistance[k] - Creatures.Of(plain).Resistance[k]) < 0.001),
+                "health leaves the susceptibilities as the game has them: " +
+                string.Join(", ", kinds.Select(k => $"{k} {Creatures.Of(mine[0]).Resistance[k]:0.###}/{Creatures.Of(plain).Resistance[k]:0.###}")));
+            // health x2 = half of each hit's damage, through Kiln.Admin's EntityHurtEvent handler: a Kiln.Combat hit
+            // (posted inside the call) through the damage op ...
             var h0 = Combat.GetHealth(mine[0])?.Current ?? 0;
             var p0 = Combat.GetHealth(plain)?.Current ?? 0;
-            await Op("damage", new JsonObject { ["entity"] = mine[0].Value, ["amount"] = 40 });
-            await Op("damage", new JsonObject { ["entity"] = plain.Value, ["amount"] = 40 });
-            await Steps(10);
-            Info($"a 40-point Kiln.Combat hit: the spawner's creature lost {h0 - (Combat.GetHealth(mine[0])?.Current ?? 0):0.#}, the plain one {p0 - (Combat.GetHealth(plain)?.Current ?? 0):0.#}");
+            var hit = await Op("damage", new JsonObject { ["entity"] = mine[0].Value, ["amount"] = 40 });
+            var hitPlain = await Op("damage", new JsonObject { ["entity"] = plain.Value, ["amount"] = 40 });
+            var lost = h0 - (hit?["health"]?.GetValue<int>() ?? h0);
+            var lostPlain = p0 - (hitPlain?["health"]?.GetValue<int>() ?? p0);
+            Check(lost == 20 && lostPlain == 40, $"health x2: a 40-point hit takes {lost} from the spawner's creature, {lostPlain} from the plain one");
+            // ... and a hit held and reported like the engine's own (weapons, spells, AI attacks): the path player hits take
+            if (mine.Count > 1 && Combat.GetHealth(mine[1]) is { } g0)
+            {
+                var r = await Combat.Damage(mine[1], 40, EntityId.None, new DamageOptions { AsGameHit = true, NoCredit = true });
+                Check(r.State == HitState.Applied && r.HealthBefore - r.HealthAfter == 20,
+                    $"health x2 on a hit held like the game's: {r.State}, {r.HealthBefore} -> {r.HealthAfter} (was {g0.Current}/{g0.Max})");
+            }
+            else Check(false, "a second spawner creature for the game-hit check");
         }
         Gone(plain);
 

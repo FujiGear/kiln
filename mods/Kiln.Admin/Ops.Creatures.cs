@@ -39,6 +39,7 @@ internal static partial class Ops
         RegisterRaids(bridge, log, host, budget);
         // after the saved spawners and raids are in: a template a mod registers later must not drop them at load
         CreatureOrders.CheckWhat = GameCreatureHost.CheckWhat;
+        CreatureOrders.CheckHealth = GameCreatureHost.CheckHealth;
         _loops = new CreatureLoops(host, budget, log);
         bridge.Register("creature_status", _ => CreatureStatusJson());
         // {filter?, kind?: enemy|wildlife|animal|villager}
@@ -136,7 +137,8 @@ internal static partial class Ops
             return new JsonObject { ["reset"] = cr.Reset() };
         });
         // {what: variant id | template name/GUID, x, y, z | place, count?, level? 1-100, health? 0.25-10, damage? 0.1-10};
-        // tagged "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's)
+        // tagged "admin", kept when Kiln.Admin unloads (level, health and damage then go back to the template's; health is
+        // a factor on the damage each hit does, GameCreatureHost)
         bridge.RegisterAsync("creature_spawn", async req =>
         {
             var what = Str(req, "what") ?? throw new AdminError("what required (a variant id or template name)");
@@ -148,6 +150,8 @@ internal static partial class Ops
             var level = CreatureDataFile.OptInt(req, "level", CreatureOrders.LevelMin, CreatureOrders.LevelMax);
             var health = CreatureOrders.Health(req);
             var damage = CreatureOrders.Damage(req);
+            if (health is not null && host.HealthTracked + count > HealthFactors.Max)
+                throw new AdminError($"at most {HealthFactors.Max} creatures with a health factor at once ({host.HealthTracked} now)");
             var order = new CreatureOrder(what, at, level, health, damage, "game", "admin", Transient: false, DespawnOnUnload: false);
             var ids = new JsonArray();
             for (var i = 0; i < count; i++)
@@ -283,25 +287,98 @@ internal static partial class Ops
     }
 }
 
-/// <summary>The spawner and raid loops on a server: Kiln.Creatures, Kiln.Spawn, Kiln.Players, Kiln.Chat.
+/// <summary>Health factors: a creature with health ×h takes 1/h of the damage of every hit, so it lasts h times as
+/// long. A creature's maximum health is derived (level, players) and not writable, and its damage susceptibilities are
+/// not proven to reach every hit (Kiln.Combat's hits ignore them, weak spots are parts with their own), so the factor
+/// applies where every hit's final damage is: Kiln.Combat's <see cref="EntityHurtEvent"/> (after the engine's armour,
+/// susceptibilities, block and crit). The fraction a hit leaves (5 damage at ×2 is 2.5) carries over to the next hit
+/// on the same creature, so the total is exact. Pure bookkeeping; <see cref="GameCreatureHost"/> holds the
+/// subscription.</summary>
+internal sealed class HealthFactors
+{
+    /// <summary>At most this many creatures with a factor at once (kiln.combat's hold filter takes 4096 entities).</summary>
+    public const int Max = 1024;
+
+    private sealed class Entry(EntityRef creature, double factor)
+    {
+        public readonly EntityRef Creature = creature;
+        public readonly double Factor = factor;
+        public double Carry;
+    }
+
+    private readonly Dictionary<EntityId, Entry> _by = [];
+
+    public int Count => _by.Count;
+    public IReadOnlyCollection<EntityId> Entities => _by.Keys;
+
+    /// <summary>Gives <paramref name="creature"/> health ×<paramref name="factor"/> (a factor of 1 removes it). False when
+    /// <see cref="Max"/> creatures have one already.</summary>
+    public bool Add(EntityRef creature, double factor)
+    {
+        if (creature.IsNone || !double.IsFinite(factor) || factor <= 0) throw new ArgumentOutOfRangeException(nameof(factor));
+        if (factor == 1)
+        {
+            Remove(creature.Id);
+            return true;
+        }
+        if (!_by.ContainsKey(creature.Id) && _by.Count >= Max) return false;
+        _by[creature.Id] = new Entry(creature, factor);
+        return true;
+    }
+
+    public bool Remove(EntityId creature) => _by.Remove(creature);
+
+    public double? FactorOf(EntityId creature) => _by.TryGetValue(creature, out var e) ? e.Factor : null;
+
+    public EntityRef? RefOf(EntityId creature) => _by.TryGetValue(creature, out var e) ? e.Creature : null;
+
+    /// <summary>The damage a hit of <paramref name="amount"/> does to <paramref name="target"/>; null when it has no
+    /// factor.</summary>
+    public int? Scale(EntityId target, int amount)
+    {
+        if (!_by.TryGetValue(target, out var e)) return null;
+        var exact = Math.Max(0, amount) / e.Factor + e.Carry;
+        var n = exact >= int.MaxValue ? int.MaxValue : (int)Math.Floor(exact);
+        e.Carry = exact - n;
+        return n;
+    }
+
+    /// <summary>Forgets the creatures <paramref name="alive"/> says are gone; how many.</summary>
+    public int Prune(Func<EntityRef, bool> alive)
+    {
+        var gone = _by.Where(kv => !alive(kv.Value.Creature)).Select(kv => kv.Key).ToList();
+        foreach (var id in gone) _by.Remove(id);
+        return gone.Count;
+    }
+
+    public void Clear() => _by.Clear();
+}
+
+/// <summary>The spawner and raid loops on a server: Kiln.Creatures, Kiln.Spawn, Kiln.Players, Kiln.Chat, Kiln.Combat.
 /// <para>Level, damage and loot go into a private variant per distinct (what, level, damage, loot) that Kiln.Admin
-/// registers (removed when it unloads); health, which is derived and not writable, goes through the creature's damage
-/// susceptibilities: each of <see cref="HealthKinds"/> is divided by the factor right after the spawn, as one of
-/// Kiln.Admin's layers, so the template's own weak points stay.</para></summary>
+/// registers (removed when it unloads). Health, which is derived and not writable, is a factor on the damage each hit
+/// does (<see cref="HealthFactors"/>), through one <see cref="EntityHurtEvent"/> handler whose entity filter names the
+/// creatures that have one: kiln.combat holds only their hits (and their own attacks) for that one step, the rest of
+/// the world's hits are untouched. The handler is Kiln.Admin's, so the factors end when it unloads.</para></summary>
 internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : ICreatureHost
 {
-    /// <summary>The damage kinds a health factor divides (the computed Magical slots and the terraforming ones are left:
-    /// Fire, Fog, Ice and Lightning already sit under Magical).</summary>
-    internal static readonly DamageKind[] HealthKinds =
-    [
-        DamageKind.Physical, DamageKind.Cut, DamageKind.Pierce, DamageKind.Blunt, DamageKind.Poison, DamageKind.Explosion,
-        DamageKind.Fire, DamageKind.Fog, DamageKind.Ice, DamageKind.Lightning,
-    ];
     public const int PrivateVariantsMax = 256;
     private readonly Dictionary<string, string> _variants = new(StringComparer.OrdinalIgnoreCase);
     private readonly Random _rng = new();
-    private bool _healthWarned;
+    private readonly HealthFactors _health = new();
+    private EventSubscription? _hurt;
+    private bool _healthDirty, _healthWarned;
     private Guid? _playerTemplate;
+
+    /// <summary>Health factors work here: kiln.combat sees the engine's hits.</summary>
+    public static bool HealthAvailable => Combat.HitsAvailable;
+
+    /// <summary>On a server: refuses a health factor when <see cref="HealthAvailable"/> is false (null = fine).</summary>
+    public static string? CheckHealth() =>
+        HealthAvailable ? null : "health needs Kiln.Combat's hits, which this server does not have (level and damage work)";
+
+    /// <summary>Creatures with a health factor now.</summary>
+    public int HealthTracked => _health.Count;
 
     public long NowMs => Environment.TickCount64;
     public long UnixMs => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -338,8 +415,9 @@ internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : I
         {
             Tag = order.Tag, Flags = order.Transient ? SpawnFlags.Transient : SpawnFlags.None, DespawnOnUnload = order.DespawnOnUnload,
         });
-        if (order.Health is { } h) ScaleHealth(e, h);
-        return RefOf(e);
+        var r = RefOf(e);
+        if (order.Health is { } h) TrackHealth(r, h);
+        return r;
     }
 
     private static EntityRef RefOf(EntityId e)
@@ -355,18 +433,80 @@ internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : I
         }
     }
 
-    private void ScaleHealth(EntityId e, double h)
+    private void TrackHealth(EntityRef creature, double factor)
+    {
+        var why = !HealthAvailable ? "kiln.combat does not see hits on this server"
+            : !_health.Add(creature, factor) ? $"more than {HealthFactors.Max} creatures have one" : null;
+        if (why is null)
+        {
+            Resubscribe();  // now, so the creature's first hit is already held for the handler
+            return;
+        }
+        if (!_healthWarned) log.Warn($"kiln-admin: a health factor could not be applied ({why}); such creatures keep the game's health");
+        _healthWarned = true;
+    }
+
+    /// <summary>One handler with a filter of exactly the creatures that have a factor (a filter is fixed when made, so a
+    /// change of the set subscribes anew; the old one goes after the new one is in, so no hit slips through between).</summary>
+    private void Resubscribe()
+    {
+        _healthDirty = false;
+        var old = _hurt;
+        _hurt = null;
+        try
+        {
+            if (_health.Count > 0)
+                _hurt = Events.On<EntityHurtEvent>(OnHurt, EventFilter.ForEntities(_health.Entities), EventPriority.Low);
+        }
+        catch (Exception ex) when (ex is KilnUnavailableException or ArgumentException or InvalidOperationException)
+        {
+            if (!_healthWarned) log.Warn($"kiln-admin: health factors are off ({ex.Message}); creatures keep the game's health");
+            _healthWarned = true;
+            _health.Clear();
+        }
+        old?.Dispose();
+    }
+
+    private void OnHurt(EntityHurtEvent e)
+    {
+        if (_health.RefOf(e.Target) is not { } creature) return;
+        if (!SafeIsAlive(creature))
+        {
+            _health.Remove(e.Target);  // the id is another entity's now
+            _healthDirty = true;
+            return;
+        }
+        // Combat.Kill (Kiln.Admin's kill op, other mods' kills) is a Kiln hit of exactly the target's health: it stays a
+        // kill (a smaller amount would turn it into plain damage)
+        if (e.Origin == CombatOrigin.Kiln && e.Lethal && e.Amount == e.HealthBefore) return;
+        if (_health.Scale(e.Target, e.Amount) is { } n) e.Amount = n;
+    }
+
+    private static bool SafeIsAlive(EntityRef r)
     {
         try
         {
-            var cr = Creatures.Of(e);
-            foreach (var k in HealthKinds) cr.Resistance[k] = (float)(cr.Resistance[k] / h);
+            return r.IsAlive;
         }
-        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is KilnUnavailableException or InvalidOperationException)
         {
-            if (!_healthWarned) log.Warn($"kiln-admin: a health factor could not be applied ({ex.Message}); creatures keep the game's health");
-            _healthWarned = true;
+            return Spawn.Exists(r.Id);
         }
+    }
+
+    /// <summary>Once a loop pass: forgets the factors of creatures that are gone and narrows the handler's filter.</summary>
+    public void Pass()
+    {
+        if (_health.Prune(SafeIsAlive) > 0) _healthDirty = true;
+        if (_healthDirty) Resubscribe();
+    }
+
+    /// <summary>Kiln.Admin unloads: the handler goes (it would with the mod, too) and with it every factor.</summary>
+    public void Release()
+    {
+        _health.Clear();
+        _hurt?.Dispose();
+        _hurt = null;
     }
 
     /// <summary>The private variant for an order's level, damage and loot (null when the order needs none).</summary>
@@ -414,6 +554,7 @@ internal sealed class GameCreatureHost(Logger log, bool labPlayerCharacters) : I
 
     public void Destroy(EntityRef creature)
     {
+        if (_health.Remove(creature.Id)) _healthDirty = true;
         try
         {
             Spawn.DestroyIfAlive(creature);
@@ -451,6 +592,7 @@ internal sealed class CreatureLoops(ICreatureHost host, CreatureBudget budget, L
             var acts = host.Activators();
             Ops.Spawners?.Engine.Step(acts);
             Ops.Raids?.Engine.Step(acts);
+            host.Pass();
             Push();
         }
         catch (Exception e)
@@ -485,6 +627,7 @@ internal sealed class CreatureLoops(ICreatureHost host, CreatureBudget budget, L
     {
         Ops.Spawners?.Engine.Stop();
         Ops.Raids?.Engine.StopAll();
+        host.Release();
     }
 }
 
