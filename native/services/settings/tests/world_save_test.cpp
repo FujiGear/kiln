@@ -2,7 +2,10 @@
 // kiln.settings: Save() on a client-hosted world (world_save.h) over a fake of the game's save system (Save2) on the host:
 // the slot record's address, the field mapping (the record's 144-byte GameSettings, its Custom preset, the "changed" state
 // the save system writes), settings the record does not hold refused, a joined game refused, nothing written when the
-// feature is off or the world is not the save system's current one, and the fallback without the game's store.
+// feature is off or the world is not the save system's current one, and the fallback without the game's store. And what
+// netjunk saw on 31.31: the running world's own saves (autosave, a player leaving, the shutdown save) write the copy of
+// the slot's settings the save system loaded at the world's start, and leaving the world reads every slot back from
+// disk, so the saved values must reach that copy too.
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -78,6 +81,23 @@ constexpr uintptr_t kInstance = kBase + 0x100;
 constexpr uintptr_t kSave2 = kBase + 0x10000;
 constexpr uintptr_t kName = kBase + 0x2000;
 
+// Client 26430625: the save system's running copy of the world it loaded (docs/re/world-settings.md section 3): what its
+// world saves (0xE1B550, on the save thread) write as the slot's info and settings, filled from the file only when the
+// world loads (0xDEAB20).
+constexpr uintptr_t kLoadedSlot = 0xb7297;      // u16: the slot id of the loaded world
+constexpr uintptr_t kLoadedPreset = 0xb7358;    // u8: its preset (the settings entry is written only with Custom)
+constexpr uintptr_t kLoadedSettings = 0xb7370;  // its 144-byte GameSettings
+constexpr uintptr_t kWorldJob = 0xb7290;        // u32: 1 while the save thread loads or saves that world
+
+// The world slot's file as far as these tests need it: the info's preset and the settings entry (written only when the
+// preset is Custom; without it the world starts with its preset's values).
+struct File {
+    uint8_t preset = 0;
+    bool has_settings = false;
+    std::vector<uint8_t> settings;
+};
+File g_file;
+
 // A hosted world in slot `slot` (storage 0, index 2 -> id 0x0003) whose record holds `preset` and a block of 0x11 bytes.
 uintptr_t world(const Layout& L, uint16_t slot = 0x0003, uint8_t preset = 0, const char* name = "Embervale") {
     g_mem.assign(0x10000 + 0x119400, 0);
@@ -94,7 +114,40 @@ uintptr_t world(const Layout& L, uint16_t slot = 0x0003, uint8_t preset = 0, con
     put<uint64_t>(rec + L.slot_name + 8, std::strlen(name));
     put<uint8_t>(rec + L.slot_preset, preset);
     std::memset(g_mem.data() + (rec + L.slot_settings - kBase), 0x11, 144);
+    // the world was loaded from its file: the save system's running copy holds the same values
+    put<uint16_t>(kSave2 + kLoadedSlot, slot);
+    put<uint8_t>(kSave2 + kLoadedPreset, preset);
+    std::memset(g_mem.data() + (kSave2 + kLoadedSettings - kBase), 0x11, 144);
+    put<uint32_t>(kSave2 + kWorldJob, 0);
+    g_file = File{preset, preset == 4, std::vector<uint8_t>(144, 0x11)};
     return rec;
+}
+
+// The game's save system over the fake, as client 26430625 has it (docs/re/world-settings.md section 3).
+// The slot pump (0xE2F410 -> 0xE28260 -> the save thread's 0xDFB950 / 0xE38470): a record marked changed is written to
+// its file (the info's preset; the settings entry when Custom) and is clean again.
+void game_pump(const Layout& L, uintptr_t rec) {
+    if (get<uint8_t>(rec) != 4) return;
+    put<uint8_t>(rec, 2);
+    g_file.preset = get<uint8_t>(rec + L.slot_preset);
+    g_file.has_settings = g_file.preset == 4;
+    if (g_file.has_settings) std::memcpy(g_file.settings.data(), g_mem.data() + (rec + L.slot_settings - kBase), 144);
+}
+// One of the running world's own saves (0xE1B550: the 30-second autosave, a player leaving, the shutdown save): the
+// info and the settings entry from the save system's running copy, not from the record.
+void game_world_save() {
+    g_file.preset = get<uint8_t>(kSave2 + kLoadedPreset);
+    g_file.has_settings = g_file.preset == 4;
+    if (g_file.has_settings) std::memcpy(g_file.settings.data(), g_mem.data() + (kSave2 + kLoadedSettings - kBase), 144);
+    else g_file.settings.assign(144, 0);  // the file is written whole: no settings entry
+}
+// Leaving the world (0xDDF650 from the play state's exit): the save system reads every slot back from disk (0xDDF360),
+// which is what the main menu then shows and what the next start uses.
+void game_leave_and_reload(const Layout& L, uintptr_t rec) {
+    put<uint16_t>(kSave2 + kLoadedSlot, 0);
+    put<uint8_t>(rec + L.slot_preset, g_file.preset);
+    std::memcpy(g_mem.data() + (rec + L.slot_settings - kBase), g_file.settings.data(), 144);
+    put<uint8_t>(rec, 2);
 }
 
 // The game's store as the game has it (WorldSettingsStore at client 0xE23AC0): the current world's record gets the block,
@@ -316,6 +369,32 @@ void test_store_refusals_write_nothing() {
     CHECK(get<uint8_t>(r3) == 2 && get<uint8_t>(r3 + 0xd8) == 0x11, "and the record is as it was");
 }
 
+// netjunk's report (31.31): Save() said the record holds them and is marked for writing, the world closed, and the
+// main menu and every later start had the old values. The slot pump did write them, then the world's own saves wrote
+// the copy loaded at the start back over them, and leaving the world read the file back into the record.
+void test_saved_values_survive_the_worlds_own_saves() {
+    for (uint8_t preset : {uint8_t{4}, uint8_t{0}}) {  // a world already on Custom (his), and one on Default
+        const std::string tag = preset == 4 ? "a Custom world: " : "a Default world: ";
+        const Layout L = layout();
+        const uintptr_t rec = world(L, 0x0103, preset, "A New Beginning");
+        Target t;
+        std::string why, msg;
+        CHECK(find(L, kMem, kInstance, t, why), tag + "found: " + why);
+        std::vector<uint8_t> img(144, 0x5A);
+        bool direct = true;
+        CHECK(store(L, kMem, 0xE23AC0, &fake_store, t, img, direct, msg), tag + "stored: " + msg);
+        game_pump(L, rec);     // the next frame: the slot is written
+        game_world_save();     // the player leaves
+        game_world_save();     // the shutdown save
+        game_leave_and_reload(L, rec);
+        CHECK(g_file.preset == 4 && g_file.has_settings, tag + "the file's last write has the Custom preset and the settings");
+        CHECK(g_file.settings == img, tag + "the file's settings are the saved ones, not the world's start values");
+        CHECK(get<uint8_t>(rec + L.slot_preset) == 4, tag + "after leaving, the record (the main menu) is Custom");
+        CHECK(std::memcmp(g_mem.data() + (rec + L.slot_settings - kBase), img.data(), 144) == 0,
+              tag + "after leaving, the record (the main menu, the next start) holds the saved values");
+    }
+}
+
 void test_gate() {
     std::string why;
     // {hosting, in_world, ready, feature}
@@ -361,6 +440,7 @@ int main() {
     test_store_through_the_game();
     test_store_direct_fallback();
     test_store_refusals_write_nothing();
+    test_saved_values_survive_the_worlds_own_saves();
     test_gate();
     test_message();
     std::printf("SUMMARY settings-world-save-test: %d checks, %d failed\n", checks, failed);
