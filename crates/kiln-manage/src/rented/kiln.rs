@@ -1,0 +1,344 @@
+//! Kiln itself on a rented server, from a runtime bundle the launcher has: the server's components as the installer
+//! picks them ([`crate::install::resolve_components`], [`crate::install::plan`]: the receipt's components, plus new
+//! defaults), without any `.exe` (rented hosts refuse them, and a server never runs them: the server pack leaves them
+//! out too). Only files that differ from the server's receipt go up; a server unzipped by hand (no receipt) gets every
+//! file, and its `kiln/dotnet`, `kiln/host`, `kiln/services` and `kiln/sigdb` end up exactly the new version's, as the
+//! manual update in dedicated-servers.md does.
+//!
+//! Writing it: every new file is uploaded under `kiln/.kiln-up-<r>/` first; then, journaled as a mod push is, each old
+//! file is moved to `kiln/backups/rented-<stamp>/` on the host (the backup: renames only, so it works for files a
+//! running Windows server holds open) and the new one moved into place, `dinput8.dll` second to last and the receipt
+//! `kiln/.install.json` last. A failure puts every step back. The two newest such backups are kept on the host.
+//! `dinput8.dll` is the one file outside kiln/ the launcher writes, and only when the one there is Kiln's or none.
+
+use super::mirror::{self, Layout};
+use super::path::RPath;
+use super::plan::{Change, Plan};
+use super::push::{self, Journal, Phase};
+use super::transport::{Kind, Session, PROXY};
+use crate::install::{InstallReceipt, ReceiptFile, ReceiptRuntime};
+use crate::manifest::RunSide;
+use crate::paths::DataDirs;
+use crate::task::Progress;
+use crate::{Error, ErrorCode, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Folders a server-pack install replaces whole (Kiln.Admin's Staging.PackFolders).
+const PACK_FOLDERS: [&str; 4] = ["kiln/dotnet", "kiln/host", "kiln/services", "kiln/sigdb"];
+const RECEIPT: &str = "kiln/.install.json";
+/// Kiln backups the launcher made on the host that are kept.
+const KEEP_BACKUPS: usize = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct KilnPlan {
+    version: String,
+    /// Files to upload (game-relative), from the stage folder.
+    upload: Vec<String>,
+    /// Files moved into the backup (not in the new version, or replaced by a new copy).
+    retire: Vec<String>,
+    /// Folders to create.
+    dirs: Vec<String>,
+}
+
+fn is_exe(p: &str) -> bool {
+    p.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// Plans Kiln `version` (a bundle in the launcher's Runtime list) for the server. Nothing on the server changes.
+pub fn plan(dirs: &DataDirs, id: &str, spec: &super::RentedSpec, secret: &super::Secret, version: &str, progress: &mut dyn Progress) -> Result<Plan> {
+    plan_at(dirs, id, Layout::of(id)?, &mut super::ops::open(spec, secret)?, version, progress)
+}
+
+pub fn plan_at(dirs: &DataDirs, id: &str, layout: Layout, s: &mut Session, version: &str, progress: &mut dyn Progress) -> Result<Plan> {
+    let bundle = crate::bundle::list(dirs)?
+        .into_iter()
+        .find(|b| b.version == version)
+        .ok_or_else(|| Error::not_found(format!("No runtime bundle {version}: import it on the Runtime page.")))?;
+    let _lock = layout.lock()?;
+    push::recover(s, &layout, progress)?;
+    drop_plan(&layout)?;
+    mirror::pull(s, &layout, progress)?;
+    let m = layout.mirror();
+    let class = crate::pe::classify_proxy(&m.join(PROXY))?;
+    match class.kind {
+        crate::pe::ProxyKind::None | crate::pe::ProxyKind::Kiln => {}
+        other => {
+            let name = serde_json::to_value(other).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+            return Err(Error::new(ErrorCode::Refused, format!(
+                "The server's dinput8.dll belongs to another loader ({name}). The launcher only replaces Kiln's own: install Kiln there by hand as the server pack's KILN-SERVER-README.txt says.")));
+        }
+    }
+    progress.report(None, "checking the runtime bundle");
+    let manifest = crate::bundle::verify(&bundle.file, progress)?;
+    let old = crate::install::read_receipt(&m)?;
+    if let Some(o) = &old
+        && o.side != RunSide::Server
+    {
+        return Err(Error::new(ErrorCode::Conflict, "The receipt on the server says it is a game client's Kiln."));
+    }
+    let choice = crate::install::resolve_components(&manifest, RunSide::Server, old.as_ref(), None)?;
+    let all = crate::install::plan(&manifest, RunSide::Server, Some(&choice.components))?;
+    let skipped_exe = all.iter().filter(|f| is_exe(&f.path)).count();
+    let files: Vec<_> = all.into_iter().filter(|f| !is_exe(&f.path)).collect();
+    if !files.iter().any(|f| f.path == PROXY) {
+        return Err(Error::invalid(format!("the bundle's server components have no {PROXY}")));
+    }
+    for f in &files {
+        let p = RPath::new(&f.path)?;
+        if !(super::transport::may_write(&p, true)) || f.path.eq_ignore_ascii_case(RECEIPT) {
+            return Err(Error::new(ErrorCode::Refused, format!("the bundle names {}, which the launcher does not write on a rented server", f.path)));
+        }
+    }
+    // what the host has where the files go (each folder listed once)
+    let mut parents: BTreeSet<String> = BTreeSet::new();
+    let olds: BTreeMap<String, &ReceiptFile> = old.iter().flat_map(|o| o.files.iter()).map(|f| (f.path.clone(), f)).collect();
+    for p in files.iter().map(|f| f.path.as_str()).chain(olds.keys().map(String::as_str)) {
+        parents.insert(RPath::new(p)?.parent().unwrap_or_default().as_str().to_string());
+    }
+    let mut there: BTreeMap<String, (u64, Option<i64>)> = BTreeMap::new();
+    for d in &parents {
+        let dp = RPath::new(d)?;
+        for e in s.list(&dp)?.unwrap_or_default() {
+            if e.kind == Kind::File {
+                there.insert(dp.join(&e.name)?.as_str().to_string(), (e.size, e.mtime));
+            }
+        }
+    }
+    // a server unzipped by hand: Kiln's own folders become exactly the new version's
+    let new_paths: BTreeSet<String> = files.iter().map(|f| f.path.to_ascii_lowercase()).collect();
+    let mut extra: Vec<String> = Vec::new();
+    if old.is_none() && class.kind == crate::pe::ProxyKind::Kiln {
+        for pf in PACK_FOLDERS {
+            let l = mirror::list_path(s, &RPath::new(pf)?)?;
+            for (k, e) in l.files {
+                there.insert(k.clone(), (e.size, e.mtime));
+                if !new_paths.contains(&k.to_ascii_lowercase()) && !is_exe(&k) {
+                    extra.push(k);
+                }
+            }
+        }
+    }
+    let mut upload = Vec::new();
+    let mut retire = Vec::new();
+    let mut changes = Vec::new();
+    for f in &files {
+        let at = there.get(&f.path);
+        if f.config && at.is_some() {
+            continue; // a config file the player may have changed: installed only when missing
+        }
+        let same = olds.get(&f.path).is_some_and(|o| o.sha256 == f.sha256) && at.is_some_and(|(size, _)| *size == f.size);
+        if same {
+            continue;
+        }
+        upload.push(f.path.clone());
+        if at.is_some() {
+            retire.push(f.path.clone());
+            changes.push(Change::Replace { path: f.path.clone(), files: 1, bytes: f.size });
+        } else {
+            changes.push(Change::Add { path: f.path.clone(), files: 1, bytes: f.size });
+        }
+    }
+    for (p, o) in &olds {
+        if !new_paths.contains(&p.to_ascii_lowercase()) && !o.config && there.contains_key(p) && !is_exe(p) {
+            retire.push(p.clone());
+            changes.push(Change::Remove { path: p.clone(), files: 1 });
+        }
+    }
+    for p in extra {
+        if !retire.contains(&p) {
+            retire.push(p.clone());
+            changes.push(Change::Remove { path: p, files: 1 });
+        }
+    }
+    // the receipt, always (it says which version and files Kiln has there now)
+    let now = crate::util::now_rfc3339();
+    let bundle_sha = crate::bundle::zip_sha256(&bundle.file)?;
+    let receipt = InstallReceipt {
+        format: 1,
+        install_id: match &old { Some(o) => o.install_id.clone(), None => crate::util::uuid_v4()? },
+        installed: old.as_ref().map(|o| o.installed.clone()).unwrap_or_else(|| now.clone()),
+        updated: old.as_ref().map(|_| now.clone()),
+        installer: Some(format!("kiln-launcher {} (rented server)", crate::VERSION)),
+        runtime: ReceiptRuntime { version: manifest.version.clone(), sha256: bundle_sha, components: choice.components.clone(), deselected: Some(choice.deselected.clone()) },
+        side: RunSide::Server,
+        platform: None,
+        game: None,
+        files: files.iter().map(|f| ReceiptFile { path: f.path.clone(), sha256: f.sha256.clone(), size: Some(f.size), component: Some(f.component.clone()), config: f.config }).collect(),
+        replaced: old.as_ref().map(|o| o.replaced.clone()).unwrap_or_default(),
+    };
+    // stage the files on this PC
+    let pd = layout.plan();
+    std::fs::create_dir_all(&pd).map_err(crate::util::io_at(&pd, "creating"))?;
+    let stage = pd.join("kiln-stage");
+    let todo: Vec<_> = files.iter().filter(|f| upload.contains(&f.path)).cloned().collect();
+    if !todo.is_empty() {
+        crate::bundle::extract(&bundle.file, &todo, &stage, progress)?;
+    }
+    let rp = RPath::new(RECEIPT)?.on(&stage);
+    std::fs::create_dir_all(rp.parent().expect("parent")).map_err(crate::util::io_at(&rp, "creating"))?;
+    crate::util::write_json_atomic(&rp, &receipt)?;
+    let had_receipt = there.contains_key(RECEIPT) || s.stat(&RPath::new(RECEIPT)?)?.is_some();
+    if had_receipt {
+        retire.push(RECEIPT.into());
+    }
+    upload.push(RECEIPT.into());
+    changes.push(if had_receipt { Change::Replace { path: RECEIPT.into(), files: 1, bytes: std::fs::metadata(&rp)?.len() } } else { Change::Add { path: RECEIPT.into(), files: 1, bytes: std::fs::metadata(&rp)?.len() } });
+    let dirs_needed: Vec<String> = crate::install::standard_dirs(RunSide::Server);
+    let mut notes = vec![
+        "Stop the server in your host's panel before Kiln is written, and start it there afterwards: a running server holds Kiln's files.".to_string(),
+        "The files Kiln replaces stay on the server in kiln/backups/ (the two newest updates are kept).".to_string(),
+    ];
+    if skipped_exe > 0 {
+        notes.push(format!("{skipped_exe} .exe file(s) of the runtime are left out: rented hosts refuse them, and a server does not use them."));
+    }
+    if let Some(o) = &old {
+        notes.insert(0, format!("Kiln {} -> {}", o.runtime.version, manifest.version));
+    }
+    let base: BTreeMap<String, (u64, Option<i64>)> = there.into_iter().filter(|(k, _)| upload.contains(k) || retire.contains(k)).collect();
+    let kp = KilnPlan { version: manifest.version.clone(), upload, retire, dirs: dirs_needed };
+    crate::util::write_json_atomic(&pd.join("kiln.json"), &kp)?;
+    let p = Plan {
+        format: 1,
+        id: push::token()?,
+        server: id.into(),
+        created: now,
+        what: "kiln".into(),
+        title: match &old { Some(o) if o.runtime.version != manifest.version => format!("Update Kiln {} to {}", o.runtime.version, manifest.version), Some(_) => format!("Repair Kiln {}", manifest.version), None => format!("Install Kiln {}", manifest.version) },
+        upload_bytes: changes.iter().map(Change::upload_bytes).sum(),
+        upload_files: changes.iter().filter(|c| matches!(c, Change::Add { .. } | Change::Replace { .. })).count() as u32,
+        notes,
+        changes,
+        base,
+    };
+    crate::util::write_json_atomic(&pd.join("plan.json"), &p)?;
+    Ok(p)
+}
+
+fn drop_plan(layout: &Layout) -> Result<()> {
+    let base = layout.plan().join("base");
+    if base.is_dir() {
+        let m = layout.mirror();
+        if m.exists() {
+            std::fs::remove_dir_all(&m).map_err(crate::util::io_at(&m, "replacing"))?;
+        }
+        std::fs::rename(&base, &m).map_err(crate::util::io_at(&base, "restoring"))?;
+    }
+    let p = layout.plan();
+    if p.exists() {
+        std::fs::remove_dir_all(&p).map_err(crate::util::io_at(&p, "deleting"))?;
+    }
+    Ok(())
+}
+
+/// Writes the waiting Kiln plan `plan_id`.
+pub fn apply(dirs: &DataDirs, id: &str, spec: &super::RentedSpec, secret: &super::Secret, plan_id: &str, progress: &mut dyn Progress) -> Result<super::ops::RentedStatus> {
+    apply_at(dirs, id, spec, Layout::of(id)?, &mut super::ops::open(spec, secret)?, plan_id, progress)
+}
+
+pub fn apply_at(dirs: &DataDirs, _id: &str, spec: &super::RentedSpec, layout: Layout, s: &mut Session, plan_id: &str, progress: &mut dyn Progress)
+                -> Result<super::ops::RentedStatus> {
+    let _ = dirs;
+    let _lock = layout.lock()?;
+    let pd = layout.plan();
+    let plan: Plan = crate::util::read_json(&pd.join("plan.json"))?
+        .filter(|p: &Plan| p.id == plan_id && p.what == "kiln")
+        .ok_or_else(|| Error::new(ErrorCode::Conflict, "That plan is no longer waiting: review the Kiln install again."))?;
+    let kp: KilnPlan = crate::util::read_json(&pd.join("kiln.json"))?.ok_or_else(|| Error::new(ErrorCode::Conflict, "The Kiln plan is incomplete: review it again."))?;
+    push::recover(s, &layout, progress)?;
+    // the host must still have what the plan was made from
+    let mut now: BTreeMap<String, (u64, Option<i64>)> = BTreeMap::new();
+    for k in plan.base.keys() {
+        if let Some(e) = s.stat(&RPath::new(k)?)?.filter(|e| e.kind == Kind::File) {
+            now.insert(k.clone(), (e.size, e.mtime));
+        }
+    }
+    let same = plan.base.iter().all(|(k, (size, t))| now.get(k).is_some_and(|(s2, t2)| s2 == size && (t.is_none() || t2.is_none() || t == t2)))
+        && now.len() == plan.base.len();
+    if !same {
+        drop_plan(&layout)?;
+        return Err(Error::new(ErrorCode::Conflict, "Kiln's files on the server changed since this plan was made. Review it again."));
+    }
+    s.allow_proxy(true);
+    let r = push::token()?;
+    let stage_remote = RPath::new(&format!("kiln/.kiln-up-{r}"))?;
+    let backup_remote = RPath::new(&format!("kiln/backups/rented-{}-{r}", crate::util::ts_compact(crate::util::now_unix())))?;
+    let mut j = Journal { format: 1, plan: plan.id.clone(), phase: Phase::Stage, staged: vec![stage_remote.as_str().into()], done: Vec::new(), parked: Vec::new() };
+    push::save(&layout, &j)?;
+    let local = pd.join("kiln-stage");
+    let staged = (|| -> Result<()> {
+        s.mkdir_all(&RPath::new("kiln")?)?;
+        for d in &kp.dirs {
+            s.mkdir_all(&RPath::new(d)?)?;
+        }
+        let total = kp.upload.len().max(1);
+        for (i, f) in kp.upload.iter().enumerate() {
+            let p = RPath::new(f)?;
+            let to = stage_remote.join(f)?;
+            s.mkdir_all(&to.parent().unwrap_or_default())?;
+            progress.report(Some(0.1 + 0.8 * i as f32 / total as f32), &format!("uploading {f}"));
+            s.upload(&p.on(&local), &to)?;
+        }
+        Ok(())
+    })();
+    if let Err(e) = staged {
+        push::roll_back(s, &layout, &mut j, progress)?;
+        drop_plan(&layout)?;
+        return Err(e);
+    }
+    j.phase = Phase::Swap;
+    push::save(&layout, &j)?;
+    // order: retired files that get no new copy, then the files (dinput8.dll second to last), the receipt last
+    let mut order: Vec<String> = kp.retire.iter().filter(|r| !kp.upload.contains(r)).cloned().collect();
+    let mut files: Vec<String> = kp.upload.iter().filter(|f| !f.eq_ignore_ascii_case(PROXY) && f.as_str() != RECEIPT).cloned().collect();
+    files.sort();
+    if kp.upload.iter().any(|f| f.eq_ignore_ascii_case(PROXY)) {
+        files.push(PROXY.into());
+    }
+    files.push(RECEIPT.into());
+    order.extend(files);
+    let swapped = (|| -> Result<()> {
+        for f in &order {
+            let p = RPath::new(f)?;
+            if kp.retire.contains(f) {
+                let to = backup_remote.join(f)?;
+                s.mkdir_all(&to.parent().unwrap_or_default())?;
+                push::journaled_rename(s, &layout, &mut j, &p, &to)?;
+            }
+            if kp.upload.contains(f) {
+                s.mkdir_all(&p.parent().unwrap_or_default())?;
+                if s.stat(&p)?.is_some() {
+                    return Err(Error::new(ErrorCode::Conflict, format!("{p} appeared on the server meanwhile")));
+                }
+                push::journaled_rename(s, &layout, &mut j, &stage_remote.join(f)?, &p)?;
+            }
+        }
+        Ok(())
+    })();
+    if let Err(e) = swapped {
+        let back = push::roll_back(s, &layout, &mut j, progress)?;
+        drop_plan(&layout)?;
+        let how = if back { "Nothing on the server changed: every step was put back." } else { "Some steps could not be put back yet; the next connection tries again." };
+        return Err(Error::new(e.code, format!("{} {how}", e.message)).with_detail(serde_json::json!({ "putBack": back })));
+    }
+    s.allow_proxy(false);
+    // the staging folder (now only empty folders), and Kiln backups beyond the newest two
+    j.parked.push(stage_remote.as_str().into());
+    let mut olds: Vec<String> = s.list(&RPath::new("kiln/backups")?)?.unwrap_or_default().into_iter()
+        .filter(|e| e.kind == Kind::Dir && e.name.starts_with("rented-")).map(|e| e.name).collect();
+    olds.sort();
+    olds.reverse();
+    for old in olds.into_iter().skip(KEEP_BACKUPS) {
+        let from = RPath::new("kiln/backups")?.join(&old)?;
+        let rm = RPath::new("kiln/backups")?.join(&format!(".kiln-rm-{r}-{old}"))?;
+        if s.rename(&from, &rm).is_ok() {
+            j.parked.push(rm.as_str().into());
+        }
+    }
+    let _ = push::clean(s, &layout, &mut j, progress)?;
+    drop_plan(&layout)?;
+    let pulled = mirror::pull(s, &layout, progress)?;
+    let id = plan.server.clone();
+    super::ops::status_after(&id, spec, &layout, pulled)
+}

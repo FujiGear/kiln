@@ -21,7 +21,7 @@ server = ["dep:toml"]                   # server::instance: kilnctl instance fil
 gameart = ["dep:zstd", "dep:bcdec_rs", "dep:image-webp", "dep:png", "dep:flate2"]  # gameart: read the game's KFC4 data, decode BCn, write WebP, read PNG
 cooktools = []                          # cooktools: carries the cook tools (build.rs embeds tools/{animcook,impact,kfc,modelcook,soundcook})
 # rented: a rented server's folder over SFTP (russh, pure Rust with ring) or FTP/FTPS (Kiln's own client on rustls)
-rented = ["server", "dep:russh", "dep:russh-sftp", "dep:tokio", "dep:rustls", "dep:webpki-roots", "dep:base64"]
+rented = ["server", "zip", "dep:russh", "dep:russh-sftp", "dep:tokio", "dep:rustls", "dep:webpki-roots", "dep:base64"]
 full = ["zip", "sevenz", "http", "admin", "jsonc", "saves", "server", "gameart", "cooktools"]
 # sfi_scan: the pre-select inventory of ShroudForge packages for Kiln's interpreter. Kept
 # out of `full`: sfi-package turns on serde_json's preserve_order for the whole graph.
@@ -62,6 +62,16 @@ tokio = { version = "1", optional = true, default-features = false, features = [
 webpki-roots = { version = "1", optional = true }
 sfi-package = { path = "../sfi/sfi-package", optional = true }
 sfi-policy = { path = "../sfi/sfi-policy", optional = true }
+
+# a rented server's flow over a fake host: plans through the Mods page's logic, backups, Kiln from a bundle
+[[test]]
+name = "rented"
+required-features = ["rented"]
+
+# against local test servers only (Docker, 127.0.0.1): skipped unless KILN_RENTED_TEST_* name them
+[[test]]
+name = "rented_live"
+required-features = ["rented"]
 
 [[test]]
 name = "sfi_scan"

@@ -38,6 +38,7 @@ fn host_with_v1() -> (Fake, crate::library::TempDir, Layout) {
     let f = Fake::new();
     f.file("kiln/mods/night-owl/kiln.mod.json", b"{\"id\":\"night-owl\",\"version\":\"1.0.0\"}");
     f.file("kiln/mods/night-owl/NightOwl.dll", b"v1 dll");
+    f.file("kiln/mods/night-owl/.kiln-source.json", b"{}");
     f.file("kiln/mods/keep/kiln.mod.json", b"{\"id\":\"keep\"}");
     f.file("enshrouded_server.json", b"{}");
     let t = temp("rented-push");
@@ -110,6 +111,7 @@ fn a_pull_fetches_only_what_changed_and_follows_the_host() {
     let m = layout.mirror();
     assert_eq!(std::fs::read(m.join("kiln/mods/night-owl/NightOwl.dll")).unwrap(), b"v1 dll");
     assert!(!m.join("enshrouded_server.json").exists(), "only the tracked places are pulled");
+    assert!(m.join("kiln/mods/night-owl/.kiln-source.json").is_file(), "a synced mod's marker is no temp name");
     f.clear_ops();
     let r = mirror::pull(&mut session(&f), &layout, &mut NoProgress).unwrap();
     assert_eq!(r.fetched, 0, "{:?}", f.ops());
@@ -174,11 +176,11 @@ fn a_push_swaps_whole_folders_in_and_leaves_nothing_staged() {
     assert_eq!(p.changes.len(), 2, "{:?}", p.changes);
     f.clear_ops();
     let r = push::push(&mut session(&f), &layout, &p, &work, &mut NoProgress).unwrap();
-    assert_eq!(r.uploaded, 3);
+    assert_eq!(r.uploaded, 4, "marker, manifest, the new dll, extra.txt");
     assert!(r.leftovers.is_empty());
     assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v2 dll");
     assert_eq!(f.read("kiln/mods/keep/.disabled").unwrap(), b"");
-    assert!(f.tree().iter().all(|p| !p.contains(".kiln-")), "{:?}", f.tree());
+    assert!(f.tree().iter().all(|p| !super::transport::TEMP_PREFIXES.iter().any(|t| p.contains(t))), "{:?}", f.tree());
     assert!(!layout.journal().exists());
     // the new copy was complete before the old one moved: every upload comes before the first rename
     let ops = f.ops();
@@ -223,7 +225,7 @@ fn an_interrupted_push_is_put_back_at_the_next_connection() {
     // next time: put back first
     push::recover(&mut session(&f), &layout, &mut NoProgress).unwrap();
     assert_eq!(f.read("kiln/mods/night-owl/NightOwl.dll").unwrap(), b"v1 dll");
-    assert!(f.tree().iter().all(|p| !p.contains(".kiln-")), "{:?}", f.tree());
+    assert!(f.tree().iter().all(|p| !super::transport::TEMP_PREFIXES.iter().any(|t| p.contains(t))), "{:?}", f.tree());
     assert!(!layout.journal().exists());
 }
 
@@ -260,5 +262,5 @@ fn files_the_host_keeps_in_use_are_deleted_at_the_next_change() {
     let p2 = plan_of(&layout.mirror(), &work2, &f);
     let r2 = push::push(&mut session(&f), &layout, &p2, &work2, &mut NoProgress).unwrap();
     assert!(r2.leftovers.is_empty());
-    assert!(f.tree().iter().all(|p| !p.contains(".kiln-")), "{:?}", f.tree());
+    assert!(f.tree().iter().all(|p| !super::transport::TEMP_PREFIXES.iter().any(|t| p.contains(t))), "{:?}", f.tree());
 }

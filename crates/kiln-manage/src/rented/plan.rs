@@ -188,7 +188,7 @@ pub fn diff(base: &Path, work: &Path) -> Result<Vec<Change>> {
     let mut out = Vec::new();
     for u in &units {
         let p = RPath::new(u)?;
-        if !may_write(&p, false) || u.split('/').any(|s| s.starts_with(".kiln-")) {
+        if !may_write(&p, false) || u.split('/').any(super::transport::is_temp_name) {
             return Err(Error::new(ErrorCode::Refused, format!("{u}: a rented server takes changes inside kiln/ and mods/ only")));
         }
         if u.eq_ignore_ascii_case(&format!("mods/{}", crate::engine_mods::ENSHWICK_LOADER_FOLDER)) {

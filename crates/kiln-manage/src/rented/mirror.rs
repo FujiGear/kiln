@@ -103,7 +103,7 @@ fn walk(s: &mut Session, dir: &RPath, depth: usize, out: &mut Listing) -> Result
     out.dirs.insert(dir.as_str().to_string());
     let mut names: BTreeSet<String> = BTreeSet::new();
     for e in entries {
-        if e.name.starts_with(".kiln-") || e.name == "." || e.name == ".." {
+        if super::transport::is_temp_name(&e.name) || e.name == "." || e.name == ".." {
             continue; // the launcher's own staged or parked trees
         }
         let p = match dir.join(&e.name) {

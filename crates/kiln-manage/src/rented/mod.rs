@@ -24,9 +24,15 @@
 pub mod path;
 pub mod transport;
 pub mod localfs;
+pub mod ftp;
+pub mod tls;
+pub mod sftp;
+pub mod secret;
 pub mod mirror;
 pub mod plan;
 pub mod push;
+pub mod ops;
+pub mod kiln;
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]

@@ -52,7 +52,7 @@ pub struct Journal {
     pub parked: Vec<String>,
 }
 
-fn save(layout: &Layout, j: &Journal) -> Result<()> {
+pub(crate) fn save(layout: &Layout, j: &Journal) -> Result<()> {
     crate::util::write_json_atomic(&layout.journal(), j)
 }
 
@@ -67,7 +67,7 @@ fn leftovers_file(layout: &Layout) -> std::path::PathBuf {
     layout.root.join("leftovers.json")
 }
 
-fn token() -> Result<String> {
+pub(crate) fn token() -> Result<String> {
     Ok(crate::hash::hex(&crate::util::random_bytes::<4>()?))
 }
 
@@ -110,7 +110,7 @@ fn undo(s: &mut Session, step: &Step) -> Result<()> {
 
 /// Puts the swap back (every done step, in reverse), then deletes what was staged. Ok(false) when a step could not be
 /// put back (the journal stays for the next try).
-fn roll_back(s: &mut Session, layout: &Layout, j: &mut Journal, progress: &mut dyn Progress) -> Result<bool> {
+pub(crate) fn roll_back(s: &mut Session, layout: &Layout, j: &mut Journal, progress: &mut dyn Progress) -> Result<bool> {
     while let Some(step) = j.done.last().cloned() {
         if let Err(e) = undo(s, &step) {
             progress.report(None, &format!("could not put back {step:?}: {}", e.message));
@@ -130,7 +130,7 @@ fn roll_back(s: &mut Session, layout: &Layout, j: &mut Journal, progress: &mut d
     Ok(true)
 }
 
-fn clean(s: &mut Session, layout: &Layout, j: &mut Journal, progress: &mut dyn Progress) -> Result<Vec<String>> {
+pub(crate) fn clean(s: &mut Session, layout: &Layout, j: &mut Journal, progress: &mut dyn Progress) -> Result<Vec<String>> {
     j.phase = Phase::Clean;
     save(layout, j)?;
     let mut left: Vec<String> = crate::util::read_json::<Leftovers>(&leftovers_file(layout))?.map(|l| l.paths).unwrap_or_default();
@@ -166,6 +166,18 @@ pub fn recover(s: &mut Session, layout: &Layout, progress: &mut dyn Progress) ->
         Phase::Clean => {
             clean(s, layout, &mut j, progress)?;
         }
+    }
+    Ok(())
+}
+
+/// A rename written to the journal before it runs (and taken out again when the host refused it).
+pub(crate) fn journaled_rename(s: &mut Session, layout: &Layout, j: &mut Journal, from: &RPath, to: &RPath) -> Result<()> {
+    j.done.push(Step::Renamed { from: from.as_str().into(), to: to.as_str().into() });
+    save(layout, j)?;
+    if let Err(e) = s.rename(from, to) {
+        j.done.pop();
+        save(layout, j)?;
+        return Err(e);
     }
     Ok(())
 }
@@ -217,16 +229,7 @@ pub fn push(s: &mut Session, layout: &Layout, plan: &Plan, work: &Path, progress
     j.phase = Phase::Swap;
     save(layout, &j)?;
     let swapped = (|| -> Result<()> {
-        let renamed = |s: &mut Session, j: &mut Journal, from: &RPath, to: &RPath| -> Result<()> {
-            j.done.push(Step::Renamed { from: from.as_str().into(), to: to.as_str().into() });
-            save(layout, j)?;
-            if let Err(e) = s.rename(from, to) {
-                j.done.pop();
-                save(layout, j)?;
-                return Err(e);
-            }
-            Ok(())
-        };
+        let renamed = |s: &mut Session, j: &mut Journal, from: &RPath, to: &RPath| journaled_rename(s, layout, j, from, to);
         for c in &plan.changes {
             progress.report(None, &format!("{c:?}"));
             match c {

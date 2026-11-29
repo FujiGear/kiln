@@ -75,6 +75,15 @@ pub const ATTEMPTS: u32 = 3;
 /// The game folder's own file Kiln's install writes (Kiln's loader, next to enshrouded_server.exe).
 pub const PROXY: &str = "dinput8.dll";
 
+/// The names the launcher gives what it stages (`.kiln-up-`), parks before a swap (`.kiln-old-`) or parks to delete
+/// (`.kiln-rm-`). Nothing else starts with them (a synced mod's marker is `.kiln-source.json`: not one of these).
+pub const TEMP_PREFIXES: [&str; 3] = [".kiln-up-", ".kiln-old-", ".kiln-rm-"];
+
+/// One of the launcher's staged or parked names.
+pub fn is_temp_name(name: &str) -> bool {
+    TEMP_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
 fn top_is_ours(p: &RPath) -> bool {
     p.segments().next().is_some_and(|s| s.eq_ignore_ascii_case("kiln") || s.eq_ignore_ascii_case("mods"))
 }
@@ -89,10 +98,10 @@ pub fn may_write(p: &RPath, proxy: bool) -> bool {
     }
 }
 
-/// May the launcher delete `p`? A mod's `.disabled` switch, or anything at or under a `.kiln-` name (what the launcher
-/// parked or staged), inside `kiln/` and `mods/` below their top folders.
+/// May the launcher delete `p`? A mod's `.disabled` switch, or anything at or under one of [`TEMP_PREFIXES`] (what the
+/// launcher parked or staged), inside `kiln/` and `mods/` below their top folders.
 pub fn may_delete(p: &RPath) -> bool {
-    p.depth() >= 2 && top_is_ours(p) && (p.name() == ".disabled" || p.segments().skip(1).any(|s| s.starts_with(".kiln-")))
+    p.depth() >= 2 && top_is_ours(p) && (p.name() == ".disabled" || p.segments().skip(1).any(is_temp_name))
 }
 
 fn refused(what: &str, p: &RPath) -> Error {
@@ -462,7 +471,7 @@ mod tests {
             assert!(may_delete(&p(ok)), "{ok}");
         }
         for no in ["kiln/mods/x", "kiln/mods/x/x.dll", "kiln", "mods", "kiln/kiln-old-x","dinput8.dll", ".kiln-rm-x", "savegame/.kiln-rm-x",
-                   "kiln/state/server-library.json", "mods/x/.disabledx"] {
+                   "kiln/state/server-library.json", "mods/x/.disabledx", "kiln/mods/x/.kiln-source.json", "kiln/mods/.kiln-x"] {
             assert!(!may_delete(&p(no)), "{no}");
         }
     }
