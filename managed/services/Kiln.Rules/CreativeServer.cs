@@ -406,7 +406,8 @@ internal static class CreativeServer
     }
 
     /// <summary>What the menu is told about a request it made: the command's long answer stays in chat.</summary>
-    internal static CreativeResult MenuResult(CreativeAsk kind, bool on, CreativeResult r) => r;
+    internal static CreativeResult MenuResult(CreativeAsk kind, bool on, CreativeResult r) =>
+        kind == CreativeAsk.Creative && r.Ok ? r with { Message = on ? "Creative mode is on." : "Creative mode is off." } : r;
 
     private static void Answer(EntityId player, CreativeResult r, bool local)
     {

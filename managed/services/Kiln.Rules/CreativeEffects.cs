@@ -102,27 +102,27 @@ internal static class CreativeEffects
 {
     public static readonly CreativeEffect[] All =
     [
-        new(1, "building-flight", "Building flight + carry body", "FlyAnywhere", "FlightCarriesBody"),
-        new(2, "build-outside", "Build outside bases + keep builds", "BuildOutsideBases", "KeepBuildsOutsideBases"),
-        new(3, "no-build-zones", "Ignore no-build zones", "IgnoreNoBuildZones"),
+        new(1, "building-flight", "Fly while building", "FlyAnywhere", "FlightCarriesBody"),
+        new(2, "build-outside", "Build outside bases", "BuildOutsideBases", "KeepBuildsOutsideBases"),
+        new(3, "no-build-zones", "Build in no-build zones", "IgnoreNoBuildZones"),
         new(4, "near-enemies", "Build near enemies", "IgnoreEnemiesNearby"),
-        new(5, "build-in-shroud", "Build in Shroud", "BuildInShroud"),
-        new(6, "base-permissions", "Ignore base permissions", "IgnoreBasePermissions"),
-        new(7, "building-costs", "Building costs + refunds", "BuildCost", "BuildRefund"),
+        new(5, "build-in-shroud", "Build in the Shroud", "BuildInShroud"),
+        new(6, "base-permissions", "Build in other players' bases", "IgnoreBasePermissions"),
+        new(7, "building-costs", "Building costs and refunds", "BuildCost", "BuildRefund"),
         new(8, "free-crafting", "Free crafting", "FreeCrafting"),
-        new(9, "no-consume", "Keep consumables / ammunition", "KeepConsumables"),
+        new(9, "no-consume", "Keep consumables", "KeepConsumables"),
         new(10, "mining", "Mining damage", "DigDamage"),
-        new(11, "invulnerability", "Invulnerability + health floor", "Invulnerable", "MinHealth"),
-        new(12, "no-fall", "No fall damage (not landing grace)", "NoFallDamage"),
-        new(13, "stamina", "Stamina floor", "MinStamina"),
-        new(14, "mana", "Mana floor", "MinMana"),
-        new(15, "shroud-timer", "Shroud timer freeze + floor", "FreezeShroudTimer", "MinShroudTime"),
-        new(16, "unlimited-gliding", "Unlimited glider duration", "UnlimitedGliding"),
-        new(17, "glider-sink", "Glider sink multiplier", "GlideSink"),
+        new(11, "invulnerability", "Invulnerability", "Invulnerable", "MinHealth"),
+        new(12, "no-fall", "No fall damage", "NoFallDamage"),
+        new(13, "stamina", "Keep stamina up", "MinStamina"),
+        new(14, "mana", "Keep mana up", "MinMana"),
+        new(15, "shroud-timer", "Freeze the Shroud timer", "FreezeShroudTimer", "MinShroudTime"),
+        new(16, "unlimited-gliding", "Unlimited gliding", "UnlimitedGliding"),
+        new(17, "glider-sink", "Glider fall speed", "GlideSink"),
         new(18, "glider-boost", "Glider boost", "GlideBoost"),
         new(19, "glider-steering", "Glider steering", "GlideSteer"),
-        new(20, "water", "Water refill", "Water"),
-        new(21, "character-flight", "Character flight (not building/glider flight)", "CharacterFlight"),
+        new(20, "water", "Water refills", "Water"),
+        new(21, "character-flight", "Character flight", "CharacterFlight"),
         new(22, "no-clip", "No clip", "NoClip"),
     ];
 
@@ -240,8 +240,8 @@ public static partial class Creative
         if (next != set.Rules) Update(set, next);
         CreativeServer.Push(player);
         var state = Effects(player).Single(e => e.Name == effect.Name);
-        return new(true, true, $"{effect.Label}: Creative {(state.Requested ? "on" : "off")}; effective {state.Effective}." +
-            (state.OtherOwners ? " Other owners also grant this effect." : ""));
+        return new(true, true, $"{effect.Label} is {(state.Requested ? "on" : "off")}." +
+            (state.OtherOwners ? " Another mod or rule also grants it, so it may still apply." : ""));
     }
 
     /// <summary>Fresh status of every named effect, including locked/excluded effects. Requested and Locked describe
