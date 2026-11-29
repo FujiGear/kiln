@@ -63,10 +63,16 @@ static void rate_table() {
 }
 
 static void routes() {
-    CHECK(item_kind_of_slot(kSlotMelee) == KILN_ACTION_MELEE);
-    CHECK(item_kind_of_slot(kSlotTool) == KILN_ACTION_TOOL);
-    CHECK(item_kind_of_slot(kSlotRange) == KILN_ACTION_BOW && item_kind_of_slot(kSlotMidRange) == KILN_ACTION_BOW);
-    CHECK(item_kind_of_slot(0) == kNone && item_kind_of_slot(7 /* Spell */) == kNone && item_kind_of_slot(18 /* Shield */) == kNone);
+    for (bool gear : {false, true}) {
+        CHECK(item_kind_of(kSlotMelee, gear) == KILN_ACTION_MELEE);
+        CHECK(item_kind_of(kSlotTool, gear) == KILN_ACTION_TOOL);
+        CHECK(item_kind_of(kSlotRange, gear) == KILN_ACTION_BOW && item_kind_of(kSlotMidRange, gear) == KILN_ACTION_BOW);
+        CHECK(item_kind_of(0, gear) == kNone && item_kind_of(7 /* Spell */, gear) == kNone && item_kind_of(18 /* Shield */, gear) == kNone);
+    }
+    // pickaxes: slot BuildTool (Tool_T1_Pickaxe_Scrap_Grassland, category BuildTools), gear with an item entity of its
+    // own (durability). The Construction Hammer and the blueprint shapes share that slot and have none: never a tool.
+    CHECK(item_kind_of(3 /* BuildTool */, true) == KILN_ACTION_TOOL);
+    CHECK(item_kind_of(3 /* BuildTool */, false) == kNone);
     // melee: light (Primary, tap, hold) and heavy; not block, parry, evade, secondary
     for (uint16_t t : {kPrimary, kPrimaryTap, kPrimaryHold, kHeavy}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown) == KILN_ACTION_MELEE);
     for (uint16_t t : {0, 5, 7, 8, 9, 10, 12, 20}) CHECK(classify(t, KILN_ACTION_MELEE, kRangedUnknown) == kNone);

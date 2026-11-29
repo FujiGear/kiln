@@ -47,15 +47,18 @@ enum Trigger : uint16_t {
     // docs/re/actionspeed-audit.md). Falls and deaths use it too, without an item (their writer clears the context).
     kExternalOverride = 24,
 };
-enum EquipSlot : uint8_t { kSlotMelee = 1, kSlotTool = 2, kSlotMidRange = 4, kSlotRange = 5 };
+enum EquipSlot : uint8_t { kSlotMelee = 1, kSlotTool = 2, kSlotBuildTool = 3, kSlotMidRange = 4, kSlotRange = 5 };
 constexpr uint8_t kWeaponBow = 0, kRangedUnknown = 0xFF;
 
-// The item part of the routes: an equipment slot type to the kind its actions can be (Bow = any ranged weapon; the
-// actor's ranged weapon type decides at classification).
-inline int item_kind_of_slot(uint8_t slot) {
+// The item part of the routes: an item's equipment slot type (and whether it is gear, with an item entity of its own) to
+// the kind its actions can be (Bow = any ranged weapon; the actor's ranged weapon type decides at classification).
+// Pickaxes sit in the BuildTool slot (Tool_T1_Pickaxe_Scrap_Grassland, category BuildTools), next to the Construction
+// Hammer and the blueprint shapes; only the pickaxes are gear (durability), so only they are tools.
+inline int item_kind_of(uint8_t slot, bool gear) {
     switch (slot) {
     case kSlotMelee: return KILN_ACTION_MELEE;
     case kSlotTool: return KILN_ACTION_TOOL;
+    case kSlotBuildTool: return gear ? KILN_ACTION_TOOL : kNone;
     case kSlotMidRange:
     case kSlotRange: return KILN_ACTION_BOW;
     default: return kNone;

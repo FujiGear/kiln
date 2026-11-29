@@ -403,13 +403,17 @@ void build_items() {
         KilnItemInfo info{};
         info.size = sizeof info;
         if (g_items_api->item_at(i, &info) != KILN_OK) continue;
-        const int kind = item_kind_of_slot(info.equip_slot);
+        const int kind = item_kind_of(info.equip_slot, info.gear != 0);
         if (kind != kNone) list.push_back(KilnActionItemKind{info.id, static_cast<uint8_t>(kind), {}});
     }
     if (list.size() > ItemKinds::kMax) list.resize(ItemKinds::kMax);
     if (g_item_kinds.set(list.data(), static_cast<uint32_t>(list.size()))) {
         g_local_catalog = true;
-        LOGI("%zu of %u items classified (melee weapons, tools, ranged weapons) from kiln.items' catalog", list.size(), n);
+        uint32_t per[kKinds] = {};
+        for (const auto& it : list) ++per[it.kind];
+        LOGI("%zu of %u items classified from kiln.items' catalog: %u melee weapons, %u tools (pickaxes included), %u ranged "
+             "weapons",
+             list.size(), n, per[KILN_ACTION_MELEE], per[KILN_ACTION_TOOL], per[KILN_ACTION_BOW]);
     }
 }
 
