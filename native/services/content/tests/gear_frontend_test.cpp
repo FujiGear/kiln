@@ -1128,6 +1128,25 @@ void gate_document_first_use(const std::string& dir) {
     std::printf("gear-frontend: a Gate document's start: its first use composes the document's edits over the whole base (%d checks so far)\n", checks);
 }
 
+// Review of G4: two boot documents of one mod built for the Gate, of the same field, compose in the order the boot plan has them
+// (the later one wins, as their resource patches did): each document's batch is placed after the mod's earlier documents, all of
+// them before its data files. They were each put first, so the earlier document won.
+void gate_documents_keep_their_order(const std::string& dir) {
+    lists_types();
+    const Game g;
+    const Lists l;
+    boothook::OldDoc first = doc_on(kBalance, "keen::BalancingTable", {{"playerLevelCap", 60}}, "gearmod", "first");
+    boothook::OldDoc second = doc_on(kBalance, "keen::BalancingTable", {{"playerLevelCap", 70}}, "gearmod", "second");
+    first.generation = second.generation = 1;
+    const Start s = start_lists(dir, g, l, 4.0f, {first, second});
+    std::vector<stage::BootOutcome> out;
+    const std::vector<uint8_t> reg = registry_way(s, kBalance, lists_bytes(g, l), &out);
+    uint32_t cap = 0;
+    std::memcpy(&cap, reg.data() + 76, 4);
+    check(cap == 70, "the later document wins, as its resource patch did: 70 (" + std::to_string(cap) + ")");
+    std::printf("gear-frontend: a Gate mod's documents compose in their order (%d checks so far)\n", checks);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1155,7 +1174,8 @@ int main(int argc, char** argv) {
     // review of G4: each case on its own, so one red does not hide the next
     int failed = 0;
     for (const auto& [name, fn] : std::vector<std::pair<const char*, void (*)(const std::string&)>>{
-             {"gate_document_first_use", gate_document_first_use}}) {
+             {"gate_document_first_use", gate_document_first_use},
+             {"gate_documents_keep_their_order", gate_documents_keep_their_order}}) {
         try {
             fn(argv[1]);
         } catch (const std::exception& e) {

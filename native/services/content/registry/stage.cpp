@@ -374,29 +374,40 @@ void write_base_cache(const Env& env, const std::string& family, model::Source& 
 // needs did not hold (merged in, entry by entry, never replacing what is there). *batches: each (mod, batch), for the kept plan
 // (a start that takes it composes nothing: they are the live back-end's batches then, as a callback's turns are). A start
 // whose documents have no such row is as before. Returns how many documents were taken.
+// One document's batch in its mod's input: after the mod's earlier documents (*placed counts them per mod), before its data files
+// and code edits; the mod placed by the load order when it has no input yet. The composing start and a start on its kept plan
+// (plan_cache.h Plan::docs) both place them here, so both give the live back-end the same inputs.
+void place_document_batch(std::vector<ModInput>* inputs, const std::vector<std::pair<std::string, std::string>>& order, const std::string& mod,
+                          const Batch& batch, std::map<std::string, size_t>* placed) {
+    auto it = std::find_if(inputs->begin(), inputs->end(), [&](const ModInput& in) { return in.id == mod; });
+    if (it == inputs->end()) {
+        auto rank = [&](const std::string& id) {
+            for (size_t i = 0; i < order.size(); ++i)
+                if (order[i].first == id) return i;
+            return order.size();
+        };
+        const size_t r = rank(mod);
+        it = std::find_if(inputs->begin(), inputs->end(), [&](const ModInput& in) { return rank(in.id) > r; });
+        ModInput in;
+        in.id = mod;
+        in.generation = 1;
+        it = inputs->insert(it, std::move(in));
+    }
+    it->generation = 1;
+    size_t& at = (*placed)[mod];
+    it->batches.insert(it->batches.begin() + static_cast<std::ptrdiff_t>(std::min(at, it->batches.size())), batch);
+    ++at;
+}
+
 size_t take_document_edits(std::vector<OldWrite>* old, std::vector<ModInput>* inputs, const std::vector<std::pair<std::string, std::string>>& order,
                            const Schema& schema, model::Model* m, BaseModel* base, std::vector<std::pair<std::string, Batch>>* batches) {
     std::vector<ModInput> taken;
+    std::map<std::string, size_t> placed;
     size_t n = 0;
     for (const OldWrite& w : *old) {
         if (!w.batch) continue;
         ++n;
-        auto it = std::find_if(inputs->begin(), inputs->end(), [&](const ModInput& in) { return in.id == w.mod; });
-        if (it == inputs->end()) {
-            auto rank = [&](const std::string& mod) {
-                for (size_t i = 0; i < order.size(); ++i)
-                    if (order[i].first == mod) return i;
-                return order.size();
-            };
-            const size_t r = rank(w.mod);
-            it = std::find_if(inputs->begin(), inputs->end(), [&](const ModInput& in) { return rank(in.id) > r; });
-            ModInput in;
-            in.id = w.mod;
-            in.generation = 1;
-            it = inputs->insert(it, std::move(in));
-        }
-        it->generation = 1;
-        it->batches.insert(it->batches.begin(), *w.batch);
+        place_document_batch(inputs, order, w.mod, *w.batch, &placed);
         if (batches) batches->emplace_back(w.mod, *w.batch);
         ModInput one;
         one.id = w.mod, one.batches = {*w.batch};
