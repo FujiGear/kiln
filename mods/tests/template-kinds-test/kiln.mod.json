@@ -1,0 +1,10 @@
+{
+  "id": "template-kinds-test",
+  "name": "Template components through the views (lab only)",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "entryAssembly": "TemplateKindsTest.dll",
+  "side": "server",
+  "clients": "none",
+  "description": "Lab-only (dev.32 J1d): reads two component types of one template (the Fireball projectile's lifetime and gravity factor) and a creature's level through the template view's kinds, checks them against the impacts and creatures registries, edits the lifetime and the level through the view (registry edits of impacts.lifetime and creatures.level), reads them back, takes them back, and checks that a view edit inside GameStart is refused. PASS/FAIL lines and a SUMMARY in kiln.log."
+}
