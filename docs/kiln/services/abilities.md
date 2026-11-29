@@ -237,10 +237,11 @@ destroyed before the first run). Keys: a variable alias or debug name of the pro
   26430253: `0x15e130`, called from the ApplyBuff native at `0x17cf19`): a new buff entity gets `LifeTime {lifeTime =
   the duration asked for, endOfLife = 0}` (lifetime_init sets the end) and a `BuffNetworkData` (`0x15f3e0`,
   `0x15f477`). For a buff the entity already has in that slot (`0x15e45b`) it reads the buff type's `applyType` (+5):
-  `Invalid` refuses, `ResetTime` (1) sets the end of the one buff entity to now + **its own** lifetime (`0x15e6af`:
+  `Invalid` refuses (the buff keeps its end; no game buff of that kind was looked for), `ResetTime` (1) sets the end of the one buff entity to now + **its own** lifetime (`0x15e6af`:
   `[+8] = now + [+0]`, then the `AppliedBuffEvent`), so the new duration is ignored (the "6 s buff renewed by a 60 s
   ApplyBuff showed 5.7 s" above), and `ReplaceAtEnd` (2) and `Replace` (3), or another buff type in the slot, destroy the
-  old buff entity and make a new one of the new duration in the same call (`0x15e49d`). So `RenewBuff` finds the buff
+  old buff entity and make a new one of the new duration in the same call (`0x15e49d`; whether the slot lookup before it,
+  `0x161540`, holds a `ReplaceAtEnd` buff back by the type's `buffReapplyPercentage` was not traced). So `RenewBuff` finds the buff
   entity in the target's BuffContainer (kiln.players), stores the new lifetime at `+0` of its `LifeTime` and
   `BuffNetworkData` (both `{lifeTime +0, endOfLife +8}`), and then runs the game's own applyBuff with that duration:
   the game's renewal sets the end, and what the game sends a joined player for its own renewals is sent for this one.
