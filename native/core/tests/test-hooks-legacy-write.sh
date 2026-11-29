@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Host test of the immediate writer from hooks_gate.cpp, with in-memory copies and a recording Gate queue.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out=${KILN_OUT:-$here/../../build}/hooks-legacy-write
+mkdir -p "$out"
+sed -n '/^\/\/ lands now/,/^\/\/ a generation-1 owner:/{ /^\/\/ a generation-1 owner:/!p; }' \
+    "$here/../src/services/hooks_gate.cpp" > "$out/write_now.inc"
+sed -n '/^KilnResult write_bytes(/,/^}/p' "$here/../src/services/hooks.cpp" > "$out/write_bytes.inc"
+"${CXX:-c++}" -std=c++20 -O1 -Wall -Wextra -Werror -pthread -I"$here/../abi" -I"$out" \
+    "$here/hooks_legacy_write_test.cpp" -o "$out/test"
+"$out/test"

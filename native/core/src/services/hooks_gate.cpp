@@ -416,13 +416,16 @@ KilnResult t_read(const void* ra, KilnOwner owner, uintptr_t a, void* dst, size_
 // lands now (before the Gate's behaviour), then recorded as `o`'s raw entry
 KilnResult write_now(Caller& c, KilnOwner o, uintptr_t a, const void* src, size_t n, KilnOwner requester, uint32_t removal,
                      const char* source) {
+    // Serialize immediate legacy writers through the queue push, so their notes follow mutation order.
+    // The code lock protects the before-image and the write itself, and is released before calling the Gate.
+    static std::mutex writers;
+    std::lock_guard lock(writers);
     std::string after(n, '\0');
     if (!copy_bytes(after.data(), reinterpret_cast<uintptr_t>(src), n)) return KILN_ERR_NOT_FOUND;  // as poke's copy would
-    std::string before(n, '\0');
-    const bool have_before = n <= 4096 && copy_bytes(before.data(), a, n);
-    const KilnResult rc = write_bytes(a, after.data(), n, requester);
+    std::string before;
+    const KilnResult rc = write_bytes(a, after.data(), n, requester, n <= 4096 ? &before : nullptr);
     if (rc != KILN_OK) return rc;
-    if (!have_before || !o) {
+    if (before.empty() || !o) {
         c.unrecorded.fetch_add(1, std::memory_order_relaxed);
         return rc;
     }

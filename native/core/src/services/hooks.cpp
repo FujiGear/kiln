@@ -290,11 +290,13 @@ void set_native_tier(const NativeTier* t) { g_tier.store(t, std::memory_order_re
 
 bool copy_bytes(void* dst, uintptr_t src, size_t n) { return seh::copy(dst, reinterpret_cast<const void*>(src), n); }
 
-KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester) {
+KilnResult write_bytes(uintptr_t addr, const void* src, size_t n, KilnOwner requester, std::string* before) {
     if (!src || n == 0) return KILN_ERR_INVALID_ARGUMENT;
     KILN_GUARD("write", KILN_ERR_INTERNAL, {
+        if (before) before->resize(n);
         auto code_guard = code::registry().lock();
         if (protected_refusal("write", requester ? requester : kNoOwner, addr, n)) return KILN_ERR_UNAVAILABLE;
+        if (before && !copy_bytes(before->data(), addr, n)) before->clear();
         const bool ok = poke(addr, src, n);
         code::registry().touch_locked();  // not a patch: its bytes stay unowned (FOREIGN); a failed copy may have changed some
         return ok ? KILN_OK : KILN_ERR_NOT_FOUND;
