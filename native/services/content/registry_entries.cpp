@@ -567,20 +567,38 @@ std::map<std::string, registry::json> registry_skill_links(const RegistryLive& i
     std::map<std::string, json> out;
     for (const auto& [ref, fo] : in.result.fields) {
         if (ref.registry != "skills" || ref.field != "links" || !ref.id.starts_with("game:") || fo.result.kind != Value::List) continue;
-        const registry::ChainRow* last = nullptr;
+        std::vector<registry::ChainRow> rows;  // the mods' registry rows, in chain order
         for (const registry::ChainRow& r : fo.chain)
-            if (r.kind == registry::WriterKind::Registry && !r.stand_in && !r.mod.empty()) last = &r;
+            if (r.kind == registry::WriterKind::Registry && !r.stand_in && !r.mod.empty()) rows.push_back(r);
         const auto me = in.nums.find("skills|" + ref.id);
-        if (!last || me == in.nums.end() || !me->second) continue;
-        std::set<std::string> base;
-        if (fo.base.kind == Value::List)
-            for (const Value& v : fo.base.list)
-                if (v.kind == Value::Text) base.insert(v.t);
+        if (rows.empty() || me == in.nums.end() || !me->second) continue;
+        auto names = [](const Value& v) {
+            std::set<std::string> s;
+            if (v.kind == Value::List)
+                for (const Value& x : v.list)
+                    if (x.kind == Value::Text) s.insert(x.t);
+            return s;
+        };
+        const std::set<std::string> base = names(fo.base);
+        // review-gate-g6b: each added link is the mod of the row that put it in the value (the last one to, if one took it out
+        // again), not the field's last row's: kiln.skills holds it under that mod's owner
+        std::map<std::string, std::string> by;
+        const registry::RegistrySpec* rs = in.schema ? in.schema->registry("skills") : nullptr;
+        if (const registry::FieldSpec* spec = rs ? rs->field("links") : nullptr) {
+            std::set<std::string> before = base;
+            for (size_t k = 0; k < rows.size(); ++k) {
+                const std::set<std::string> now = names(registry::evaluate(std::vector<registry::ChainRow>(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(k + 1)), fo.base, *spec));
+                for (const std::string& n : now)
+                    if (!before.count(n)) by[n] = rows[k].mod;
+                before = now;
+            }
+        }
         for (const Value& v : fo.result.list) {
             if (v.kind != Value::Text || base.count(v.t) || !v.t.starts_with("game:") || v.t == ref.id) continue;
             const auto other = in.nums.find("skills|" + v.t);
             if (other == in.nums.end() || !other->second) continue;
-            json& list = out[last->mod];
+            const auto who = by.find(v.t);
+            json& list = out[who != by.end() ? who->second : rows.back().mod];
             if (list.is_null()) list = json::array();
             list.push_back({{"from", hex_id(other->second)}, {"to", hex_id(me->second)}});
         }

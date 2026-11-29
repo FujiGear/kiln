@@ -601,6 +601,28 @@ void skill_links_without_entries() {
     g6(calls == 1 && given.empty(), "a start with neither: kiln.skills is told there are none (a mod's earlier links are taken back)");
 }
 
+// review-gate-g6b: a link a start adds is its own mod's (the row that put it in the value), not the mod of the field's last row: kiln.skills
+// holds it under that mod's owner and takes it back with that mod
+void skill_links_by_their_mod() {
+    RegistryLive in = g6_live();
+    auto schema = std::make_shared<registry::Schema>(*in.schema);
+    auto& links = schema->registries["skills"].fields["links"];
+    links.read_only = false, links.ops = FieldOps::List, links.applies = Applies::Now;
+    in.schema = schema;
+    in.nums["skills|game:skill_00000002"] = 2u;
+    registry::BaseModel::Entry third;
+    third.id = "game:skill_00000002", third.fields = {{"cost", registry::Value::integer(1)}, {"kind", registry::Value::text("passive")}};
+    in.base.registries["skills"].push_back(third);
+    in.mods = {g6_mod(in, "linker", {{{"registry", "skills"}, {"select", {{"id", "game:skill_4475e8dd"}}}, {"field", "links"},
+                                      {"list", {{"append", json::array({"game:skill_00000002"})}}}}}, "alter"),
+               g6_mod(in, "cutter", {{{"registry", "skills"}, {"select", {{"id", "game:skill_4475e8dd"}}}, {"field", "links"},
+                                      {"list", {{"remove", json::array({"game:skill_00000001"})}}}}}, "alter")};
+    compose_into(in);
+    const auto docs = registry_skill_links(in);
+    g6(docs.size() == 1 && docs.count("linker") && docs.at("linker") == json::array({{{"from", "0x00000002"}, {"to", "0x4475e8dd"}}}),
+       "the added link is linker's, though cutter's row is the field's last: " + json(docs).dump());
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     {
@@ -619,6 +641,7 @@ int main() {
     loot_pin();
     skill_links_at_start();
     skill_links_without_entries();
+    skill_links_by_their_mod();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }
