@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // kiln.world internals shared by the service's translation units. Engine facts (offsets, signatures) are resolved
 // from sigdb/symbols/server.d/world.json; docs/re/world.md has the evidence for each.
 #pragma once

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.queries: per-frame reads of live state, the Gate's frame views; reads only)
 // kiln.queries (services/kiln_queries.h): the first voxel surface on a segment, and the entities whose origin is inside
 // a sphere or a box. Read-only; server world; tick thread. docs/kiln/services/queries.md, docs/re/queries.md.
 //

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Opt-in in-game check of the ECS reads from a task thread (for the owner's checks and labs; off by default): enabled
 // when <kiln>/data/kiln.world/ecs-read-check exists at boot. While a server world runs (a dedicated server, or a
 // client that hosts), every 20 s, 6 rounds at most:

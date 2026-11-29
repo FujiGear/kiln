@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.decisions: event:Decision answers through the Gate's event writer; the producers' hooks are the binder's)
 // kiln.decisions: which world a hooked game program runs in, with nothing of Windows in it (tests/world_gate_test.cpp
 // runs it on the host with made-up memory).
 //

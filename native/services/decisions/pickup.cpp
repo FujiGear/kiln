@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.decisions: event:Decision answers through the Gate's event writer; the producers' hooks are the binder's)
 // kiln.decisions, the walk-over pickup producer (kind 2): the entry hook at events/PickupInRange (the helper the
 // game's walk-over program loot_pickup_in_range calls), the exposure samples at both window calls, the discovery of
 // drops and receivers, and ReevaluatePickup. The rules are in pickup_core.h; this file gives them the game. The

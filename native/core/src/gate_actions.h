@@ -38,6 +38,7 @@
 #include "gate_internal.h"
 #include "nlohmann/json.hpp"
 #include "services/kiln_gate_actions.h"
+#include "services/kiln_registry.h"
 
 #define KILN_GATE_ACTIONS_INTERNAL_SERVICE "kiln.internal.gate.actions"
 #define KILN_GATE_ACTIONS_INTERNAL_VERSION 1u

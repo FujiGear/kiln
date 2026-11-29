@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Tracked writes (kiln.world v3): the one Kiln system program "kiln_world_writes" that changes a component of any
 // entity through the game's own WriteOther, with the job's tracker, so the save and replication see the change.
 // The component types come from the mods' manifests ("writes", read at boot by boot_programs.cpp) and from native

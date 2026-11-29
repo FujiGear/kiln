@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl's send watch and capture (kiln_repl.h watch / remove / capture; the dossier's chapter 11 §4.1 "Server watch",
 // §2.3, §2.6, §5.2 "Surfaces").
 //

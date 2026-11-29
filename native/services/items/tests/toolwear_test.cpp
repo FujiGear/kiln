@@ -5,6 +5,7 @@
 // that totals are exact (a debit of 7 is 7, never "changed at all"). Every byte below is invented.
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
 #include <cstring>
 #include <map>
 #include <limits>
@@ -516,7 +517,68 @@ static void test_spawn_frame_is_consumed_before_original() {
     CHECK(drained(changes) == 1 && changes[0].before == 180 && changes[0].after == 173 && !active.armed);
 }
 
+// lane G10: the registry band above the rules (G11's items.toolWear back-end), the rule owners, and the per-use counts the
+// Gate gets at the turn (lock-free on the per-use path); the per-use cost of the counting
+static void test_gate_uses_and_registry_band() {
+    State& s = *g_state;
+    fake::reset(s);
+    s.registry.set(fake::kPickaxe, -1);
+    const uint64_t a = 0x501, b = 0x502;
+    CHECK(s.rules.set(fake::kPickaxe, 7));
+    s.rules.set_owner(fake::kPickaxe, a);
+    const uint64_t before = s.uses.pending();
+    CHECK(wear_item(0x56854, fake::kActor, fake::kTool, -1) == -7);
+    CHECK(s.uses.pending() == before + 1);  // one use of a's rule
+    uint64_t owner = 0;
+    CHECK(effective_cost(s, fake::kPickaxe, &owner) == 7 && owner == a);
+    // the registry band wins over the rules while it has the item, and the uses go to its writer
+    CHECK(s.registry.set(fake::kPickaxe, 3));
+    s.registry.set_owner(fake::kPickaxe, b);
+    CHECK(wear_item(0x56854, fake::kActor, fake::kTool, -1) == -3);
+    CHECK(effective_cost(s, fake::kPickaxe, &owner) == 3 && owner == b);
+    // taken away: the rules again
+    CHECK(s.registry.set(fake::kPickaxe, -1));
+    CHECK(wear_item(0x56854, fake::kActor, fake::kTool, -1) == -7);
+    uint64_t ua = 0, ub = 0;
+    s.uses.take([&](uint64_t o, uint64_t n, const void*) -> uint64_t {
+        if (o == a) ua += n;
+        if (o == b) ub += n;
+        return n;
+    });
+    CHECK(ua == 2 && ub == 1 && s.uses.pending() == 0);
+    // no rule: the game's own debit, nothing counted
+    CHECK(s.rules.set(fake::kPickaxe, -1));
+    CHECK(wear_item(0x56854, fake::kActor, fake::kTool, -1) == -1 && s.uses.pending() == 0);
+    Change c[8];
+    while (drained(c)) {}
+    // the per-use cost of what lane G10 added (the registry probe and the bump), on one thread and on four at once
+    kiln::gate::UseCounter u;
+    Rules reg, rules;
+    rules.set(fake::kPickaxe, 7);
+    rules.set_owner(fake::kPickaxe, a);
+    const int kN = 2000000;
+    auto run = [&] {
+        for (int i = 0; i < kN; ++i) {
+            uint64_t o = 0;
+            int32_t r = reg.find(fake::kPickaxe, &o);
+            if (r < 0) r = rules.find(fake::kPickaxe, &o);
+            if (r >= 0) u.bump(o);
+        }
+    };
+    const auto t0 = std::chrono::steady_clock::now();
+    run();
+    const double one = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t0).count() / kN;
+    const auto t1 = std::chrono::steady_clock::now();
+    std::vector<std::thread> ts;
+    for (int i = 0; i < 4; ++i) ts.emplace_back(run);
+    for (auto& t : ts) t.join();
+    const double four = std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - t1).count() / kN;
+    CHECK(u.pending() == 5ull * kN);
+    std::printf("toolwear per-use Gate cost: %.1f ns per use on one thread, %.1f ns per use with 4 threads on one owner\n", one, four);
+}
+
 int main() {
+    test_gate_uses_and_registry_band();
     test_weapon_site();
     test_authority();
     test_spawn_site();

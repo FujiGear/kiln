@@ -6061,7 +6061,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_types::KilnEcsRegistryRow, flags) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_types::KilnEcsRegistryRow, reserved) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_types::KilnEcsRegistryRow, type_identity) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_types::KilnTypesApi>() == 216);
+    assert!(core::mem::size_of::<crate::services::kiln_types::KilnTypesApi>() == 224);
     assert!(core::mem::align_of::<crate::services::kiln_types::KilnTypesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_types::KilnTypesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_types::KilnTypesApi, status) == 8);
@@ -6090,6 +6090,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_types::KilnTypesApi, type_impact_name) == 192);
     assert!(core::mem::offset_of!(crate::services::kiln_types::KilnTypesApi, in_system_callback) == 200);
     assert!(core::mem::offset_of!(crate::services::kiln_types::KilnTypesApi, ecs_registry) == 208);
+    assert!(core::mem::offset_of!(crate::services::kiln_types::KilnTypesApi, event_post_by) == 216);
     assert!(core::mem::size_of::<crate::services::kiln_ui::KilnUiStatus>() == 200);
     assert!(core::mem::align_of::<crate::services::kiln_ui::KilnUiStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_ui::KilnUiStatus, size) == 0);

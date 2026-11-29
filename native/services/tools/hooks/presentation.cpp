@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder tools (kiln.tools: tool strokes counted per family owner as the Gate's event:ToolAction, lock-free; families reach it through one path, G13's kiln:toolFamilies feeds it)
 #include "../presentation_api.h"
 #include "../presentation.h"
 #include "../held_observer.h"

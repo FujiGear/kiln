@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl (native/core/abi/services/kiln_repl.h): the game's ECS replication, read only. This file: the service's
 // start (features, symbols, layout), the send-step hook that gives the GameServer, the per-Pre snapshot of which peer
 // stands behind each machine, the registry's component facts, and the table. Engine facts: docs/re/network.md (the
@@ -14,6 +15,8 @@
 #include <mutex>
 #include <vector>
 
+#include "../../core/src/gate_events.h"
+#include "msgcore.h"
 #include "kiln_hook.hpp"
 #include "repl.h"
 #include "services/kiln_caps.h"
@@ -316,7 +319,26 @@ const KilnReplApi kTable = {{sizeof(KilnReplApi), KILN_REPL_VERSION}, &t_capabil
 // kiln.repl.lab (since 0.2.0-dev.31): the harness's later functions, in a table of their own
 const KilnReplLabApi kLabTable = {{sizeof(KilnReplLabApi), KILN_REPL_LAB_VERSION}, &lab_payload, &lab_hook_cost};
 
+// The Gate's event writer of replication messages (lane G10, D4): a message hook's drop or rewrite is its mod's write of
+// one message, counted per (field, mod) by the Gate (event:ReplMessage[event].drop / .rewrite); the hook chain applies it
+// as before.
+kiln::gate::events::Kind g_gate_message("event:ReplMessage", {{"drop", KILN_REGISTRY_TYPE_BOOL}, {"rewrite", KILN_REGISTRY_TYPE_INT}});
+void on_message_answer(KilnOwner owner, int32_t answer, const KilnReplMessage& m) {
+    KilnContentValue v{};
+    v.type = answer == KILN_REPL_DROP ? KILN_CV_BOOL : KILN_CV_INT;
+    v.i = answer == KILN_REPL_DROP ? 1 : static_cast<int64_t>(m.length);
+    v.f = static_cast<double>(v.i);
+    kiln::gate::events::Dispatch scope(g_gate_message, &m, sizeof m);
+    g_gate_message.write(owner, answer == KILN_REPL_DROP ? 0 : 1, v, &m);
+}
+
 void KILN_CALL on_ready(void*) {
+    {
+        const auto* gi = static_cast<const KilnGateInternalApi*>(
+            g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+        const auto* gate = static_cast<const KilnGateApi*>(g_api->service(KilnStr{KILN_GATE_SERVICE, sizeof KILN_GATE_SERVICE - 1}, KILN_GATE_VERSION));
+        if (gi && gate && g_gate_message.attach(gi, gate, g_owner)) msg::g_on_answer = &on_message_answer;
+    }
     if (g_side == KILN_SIDE_SERVER) lab_ready(g_side);
     net_ready();
     g_measure.store(lab_allowed(), std::memory_order_relaxed);  // lab servers time the hooks' own code

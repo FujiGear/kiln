@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl.net's sidecar tracking (kiln_repl.h "tracking (sidecars)"; repl.h "track.cpp"; DESIGN "Native ABI": track,
 // peer_entities). Which entities each peer was sent and lost on its client channel, for Kiln's own channel 12.
 //

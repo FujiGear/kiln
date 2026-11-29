@@ -150,4 +150,5 @@ pub struct KilnTypesApi {
     pub type_impact_name: Option<unsafe extern "C" fn(*const KilnType, *mut core::ffi::c_char, usize, *mut usize) -> KilnResult>,
     pub in_system_callback: Option<unsafe extern "C" fn() -> u32>,
     pub ecs_registry: Option<unsafe extern "C" fn(u32, *mut KilnEcsRegistryInfo, *mut KilnEcsRegistryRow, u32, *mut u32) -> KilnResult>,
+    pub event_post_by: Option<unsafe extern "C" fn(KilnOwner, usize, u32, *const core::ffi::c_void, u32) -> KilnResult>,
 }

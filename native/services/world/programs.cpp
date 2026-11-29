@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // ECS program registration (EMF docs/engine_parts/re_custom_programs.md §2, §5-§7, re-verified on svn 1285601):
 // kiln.world hooks the game's RegisterAllPrograms (the last program-registration call of the server world setup),
 // calls the original, then registers every accepted Kiln program with the game's own RegisterProgram. Names are

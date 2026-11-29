@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.queries: per-frame reads of live state, the Gate's frame views; reads only)
 // kiln.queries, paths (services/kiln_queries.h, "paths"): the game's own path search for callers that are not creatures.
 // The game's path queries are created, read and destroyed through a world program's command buffer and context
 // (docs/re/queries.md), so the work is done by one program of Kiln's own, kiln_queries_path, once per server step:

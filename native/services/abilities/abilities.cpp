@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.abilities: event:ImpactStarting through the Gate's event writer; the Impact VM's engine access is the binder's)
 // kiln.abilities: the game's Impact VM for mods (instances, natives, programs). Evidence: docs/re/abilities.md.
 // Usage: docs/kiln/services/abilities.md. Table: native/core/abi/services/kiln_abilities.h.
 //

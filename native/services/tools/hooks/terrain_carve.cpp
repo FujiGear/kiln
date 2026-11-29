@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder tools (kiln.tools: tool strokes counted per family owner as the Gate's event:ToolAction, lock-free; families reach it through one path, G13's kiln:toolFamilies feeds it)
 // Scoped edits inside vanilla terraforming, never Build.Dig/the cell writer. Mining yield, replication and building
 // history remain the game's own operation. Engine evidence: docs/re/terrain-tool-carve.md.
 #ifdef _WIN32

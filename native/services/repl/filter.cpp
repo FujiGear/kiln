@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl.net's per-peer snapshot filters (kiln_repl.h filter_add / filter_set_peers; the dossier's chapter 15 §4 M3
 // "Site", "Faults", "Filter lists", "Consistency"; DESIGN slice B1).
 //

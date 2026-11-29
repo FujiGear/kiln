@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Foreign views (since 0.2.0-dev.29, chapter 06c 9.1): code that runs inside one of the game's ECS programs and holds
 // that program's iterator (kiln.abilities' natives inside impact_simulation: NativeCtx+0x30 is its iterator) reads and
 // writes other entities through the program's own other_read / other_write accessors, with the job's storage, tracker

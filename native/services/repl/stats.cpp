@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.repl: event:ReplMessage hook answers through the Gate's event writer; filters and tracking are behaviour hooks, D7)
 // kiln.repl's per-peer stats (kiln_repl.h stats_enable / peer_stats; the dossier's chapter 11 §4.1, §2.5, §2.6).
 //
 // Four raw detours, installed while any owner holds the stats (the first enable zeroes the counters, the last disable

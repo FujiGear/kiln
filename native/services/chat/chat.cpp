@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder chat (kiln.chat: chat[world].send/say/inject, actions of the Gate)
 // kiln.chat: players' chat lines in, server lines out (docs/re/chat.md).
 //
 // Game side:
