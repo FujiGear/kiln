@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // The hold-safe lookups of kiln.world's engine backend; see ecs_lookup.h. No wait, lock, allocation, log or KilnApi
 // call in this file (tests/lint_hold.py).
 #include <algorithm>

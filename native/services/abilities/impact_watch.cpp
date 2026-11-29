@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.abilities: event:ImpactStarting through the Gate's event writer; the Impact VM's engine access is the binder's)
 // kiln.abilities: the impact pool watch (since 0.2.0-dev.29.19; inbox 116). Read-only: it never writes game memory,
 // hooks nothing of its own and calls no game function but the getters kiln.abilities already uses (GetComponent,
 // getProgram). Pure parts and their reasons: impact_watch.h. Layout and evidence: docs/re/impact.md "The impact memory

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder event (kiln.abilities: event:ImpactStarting through the Gate's event writer; the Impact VM's engine access is the binder's)
 // kiln.abilities: engine layouts and guarded engine calls (svn 1285601 layouts, resolved through
 // sigdb/symbols/server.d/abilities.json; evidence in docs/re/abilities.md). No C++ object with a destructor lives in a
 // __try frame; every raw read of game memory is guarded.

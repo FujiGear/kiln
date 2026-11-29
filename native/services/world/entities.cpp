@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Entity access on the tick thread: components through the game's GetComponent / GetEntityTransform (core symbols),
 // "every entity with component X" by walking the world's entity map and testing each entity's archetype bitset.
 // Map and record layouts: docs/re/world.md ("Entity map").

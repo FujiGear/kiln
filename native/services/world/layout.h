@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // The iterator layout of an ECS program: which qword of the engine's iterator holds which name of the program's
 // descriptor (re_custom_programs.md section 6.1; docs/re/world.md). Kiln's own programs (programs.cpp) and the game's
 // programs that kiln.world wraps (wraps.cpp, through layout.cpp's game_layout) use the same algorithm:

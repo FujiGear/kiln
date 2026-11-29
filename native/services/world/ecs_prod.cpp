@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // Production wiring of kiln.world's verified-copy ECS reads (ecs_reads.cpp): the engine backend (ecs_engine.cpp) over
 // kiln.internal.engine, Kiln's own world facts (KilnApi.session and game_world_session, sampled twice), each owner's
 // reload epoch (ecs_epochs.h, dropped when kiln.hooks says the owner retires) and the world.ecs_read capability row.

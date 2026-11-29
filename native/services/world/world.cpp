@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder frame (kiln.world: the Gate's frame back-end and frame kind; component reads, tracked writes, CAS, programs and wraps are its engine side: gate_frame.h)
 // kiln.world: the server world's ECS for other services (native/core/abi/services/kiln_world.h).
 // Resolves its symbols and layout constants (sigdb/symbols/server.d/world.json), hooks RegisterAllPrograms, registers
 // its own system program (teleport pushes, "the world is live"), and publishes the table. Every piece fails soft: a
