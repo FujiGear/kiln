@@ -7,7 +7,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_gate_actions.h `KilnGateActionsApi.catalog_json` @8 `0.2.29` — every action of every registered binder, as JSON: [{"action": "creatureState.damage", "ref"...
 - kiln_gate_actions.h `KilnGateActionsApi.find` @16 `0.2.29` — one action by name ("creatureState.damage") or, with name empty, by its field handle (out->size set).
 - kiln_gate_actions.h `KilnGateActionsApi.receipt_json` @24 `0.2.29` — one call's receipt as JSON (what the game did), kept as long as the ticket's result (10 minutes, or until...
-- kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `0.2.29` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"}]...
+- kiln_gate_actions.h `KilnGateActionsApi.records_json` @32 `0.2.29` — the action records: {"actions": [{"action", "who", "calls", "noted", "refused", "pending", "lastStep"...
 
 ## services/kiln_gemcraft.h — service `kiln.gemcraft`
 ### KilnGemcraftApi — 120 bytes
@@ -371,13 +371,15 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_progress.h `KilnProgressApi.mark` @40 `0.2.2`
 
 ## services/kiln_queries.h — service `kiln.queries`
-### KilnQueriesApi — 56 bytes
+### KilnQueriesApi — 72 bytes
 - kiln_queries.h `KilnQueriesApi.ray_voxels` @8 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.entities` @16 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_submit` @24 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_cancel` @32 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_poll` @40 `0.2.3`
 - kiln_queries.h `KilnQueriesApi.path_retire` @48 `0.2.3`
+- kiln_queries.h `KilnQueriesApi.ray_voxels_by` @56 `0.2.29` — since 0.2.0-dev.32 (the Gate, lane G10).
+- kiln_queries.h `KilnQueriesApi.entities_by` @64 `0.2.29`
 
 ## services/kiln_registry.h — service `kiln.registry`
 ### KilnRegistryApi — 88 bytes
@@ -447,7 +449,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 ### KilnReplLabApi — 24 bytes
 - kiln_repl.h `KilnReplLabApi.payload` @8 `0.2.17` — The payload (the bytes after the message header) of the newest message of 'kind' (KILN_REPL_KIND_CREATE or...
 - kiln_repl.h `KilnReplLabApi.hook_cost` @16 `0.2.17` — What kiln.repl's own hook code costs (measured on lab servers only), since the last call with reset =...
-### KilnReplNetApi — 144 bytes
+### KilnReplNetApi — 152 bytes
 - kiln_repl.h `KilnReplNetApi.capabilities` @8 `0.2.17`
 - kiln_repl.h `KilnReplNetApi.remove` @16 `0.2.17` — Any handle this table returned (track, filter, message hook); any thread; takes effect before the next...
 - kiln_repl.h `KilnReplNetApi.track` @24 `0.2.17` — Tracking.
@@ -465,6 +467,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_repl.h `KilnReplNetApi.schema_decode` @120 `0.2.17` — Decodes length bytes into out (zeroed first; out_size at least the schema's size).
 - kiln_repl.h `KilnReplNetApi.schema_encode` @128 `0.2.17`
 - kiln_repl.h `KilnReplNetApi.peers` @136 `0.2.17` — Each machine's peer as the last Pre saw it (kiln_repl.h "Machines and peers"): out_peers[m] the peer...
+- kiln_repl.h `KilnReplNetApi.message_inject_by` @144 `0.2.29` — since 0.2.0-dev.32 (the Gate, lane G10).
 
 ## services/kiln_routines.h — service `kiln.routines`
 ### KilnRoutinesApi — 88 bytes
@@ -499,7 +502,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.path` @40 — any thread.
 - kiln_saves.h `KilnSavesApi.set_pump_interval` @48 — Also call the pump every 'steps' server-world steps in Pre, with kind 0 (0 = only for events).
 - kiln_saves.h `KilnSavesApi.stage_progress` @56 `0.2.4` — Appended v1 (0.2.0-dev.29.3; check header.size, and KILN_SAVES_CAN_STAGE_BARRIER in status.features).
-- kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.26` — Appended (0.2.0-dev.32, the Gate; check header.size).
+- kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.29` — Appended (0.2.0-dev.32, the Gate; check header.size).
 
 ## services/kiln_screen.h — service `kiln.screen`
 ### KilnScreenApi — 56 bytes

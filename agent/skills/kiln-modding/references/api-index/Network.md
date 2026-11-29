@@ -26,7 +26,7 @@
 ## DirHashException — A folder cannot be hashed (symlink inside, bad name, two names equal after NFC, not a folder).
 - `DirHashException(string message)`
 
-## GateRequestEvent `0.2.26` — Server: a client asked the server's Gate to write a server-owned field (channel `kiln:gate`).
+## GateRequestEvent `0.2.29` — Server: a client asked the server's Gate to write a server-owned field (channel `kiln:gate`).
 - `Accept() -> void` — Accepts the request: the server's Gate writes it under the calling mod's owner.
 - `AcceptedBy { get; } -> string?` — The mod that accepted the request (null: none yet).
 - `Arguments { get; } -> string?` — An action's arguments or a list op, as JSON; null when there are none.
@@ -45,10 +45,10 @@
 - `TargetsSender { get; } -> bool` — The key is the sender's own player entity, or its character.
 - `Value { get; } -> object?` — The value: a `Boolean`, a `Int64`, a `Double` (time values: seconds), or null (an action, or a list op in...
 
-## GateRequestKind `0.2.26` — What a client asked for.
+## GateRequestKind `0.2.29` — What a client asked for.
 enum: Once, Action
 
-## GateRequestOp `0.2.26` — How a once write combines with the field's value.
+## GateRequestOp `0.2.29` — How a once write combines with the field's value.
 enum: Set, Add, Mul
 
 ## `INetMessage<TSelf>` — A message body type with its own codec (Forge: a message class with encode/decode).
