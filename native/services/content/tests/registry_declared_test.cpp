@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../registry/declared.h"
+#include "../registry/declared_table.h"
 #include "../registry/report.h"
 #include "kiln_api.h"
 
@@ -377,12 +378,79 @@ static void kiln_schemas(const char* dir) {
     }
 }
 
+
+// kiln.registry.declared's C table over a Host: owners bound to mods, Kiln's own owners, callbacks, copies out.
+static std::string fake_mod(KilnOwner o, bool* revoked) {
+    *revoked = o == 99;
+    return o == 1 ? "busy-hands" : o == 2 ? "faster-saws" : std::string();
+}
+static std::string fake_text(KilnOwner o) { return o == 3 ? "service:kiln-items" : o == 4 ? "kiln.blocks" : o == 5 ? "native:rogue" : ""; }
+static const Schema* fake_known() {
+    static const Schema s = builtin();
+    return &s;
+}
+static int g_calls = 0;
+static std::string g_last;
+static void KILN_CALL on_values(KilnStr reg, KilnStr text, uint64_t, void*) {
+    ++g_calls;
+    g_last = std::string(reg.ptr, reg.len) + "=" + std::string(text.ptr, text.len);
+}
+static void c_table() {
+    Host h;
+    TableEnv env;
+    env.bound_mod = &fake_mod;
+    env.owner_text = &fake_text;
+    env.known = &fake_known;
+    const KilnRegistryDeclaredApi* t = table(env, &h);
+    CHECK(t->header.size == sizeof(KilnRegistryDeclaredApi) && t->header.version == 1, "the table's header");
+    char rep[4096];
+    size_t n = 0;
+    const std::string doc = kWorkshops;
+    CHECK(t->declare(1, KilnStr{doc.data(), doc.size()}, rep, sizeof rep, &n) == KILN_OK, "declare as the mod's owner");
+    CHECK(t->declare(2, KilnStr{doc.data(), doc.size()}, rep, sizeof rep, &n) == KILN_ERR_INVALID_ARGUMENT &&
+              std::string(rep).find("declaredBy is \\\"busy-hands\\\"") != std::string::npos, "another mod's owner cannot declare it");
+    CHECK(t->declare(99, KilnStr{doc.data(), doc.size()}, rep, sizeof rep, &n) == KILN_ERR_REVOKED, "a revoked owner");
+    CHECK(t->declare(0, KilnStr{doc.data(), doc.size()}, rep, sizeof rep, &n) == KILN_ERR_INVALID_ARGUMENT, "owner 0");
+    std::string own = R"({"registrySchema": 1, "registry": "kiln:things", "declaredBy": "kiln", "version": "0.1.0", "backend": "binder", "doc": "x",
+      "applies": "now", "fields": {"n": {"type": "int", "min": 0, "max": 9, "ops": "number"}}})";
+    CHECK(t->declare(5, KilnStr{own.data(), own.size()}, rep, sizeof rep, &n) == KILN_ERR_INVALID_ARGUMENT, "a native mod's owner cannot declare kiln:");
+    CHECK(t->declare(3, KilnStr{own.data(), own.size()}, rep, sizeof rep, &n) == KILN_OK, "a Kiln service's owner declares kiln:things");
+    const std::string ents = R"({"kiln:a": {"n": 3}})", reg = "kiln:things";
+    CHECK(t->entries(1, KilnStr{reg.data(), reg.size()}, KilnStr{ents.data(), ents.size()}, rep, sizeof rep, &n) == KILN_ERR_INVALID_ARGUMENT,
+          "a mod's owner cannot give a Kiln registry's entries");
+    CHECK(t->entries(4, KilnStr{reg.data(), reg.size()}, KilnStr{ents.data(), ents.size()}, rep, sizeof rep, &n) == KILN_OK, "Kiln's managed component gives them");
+    KilnHandle sub = 0;
+    CHECK(t->subscribe(4, KilnStr{reg.data(), reg.size()}, &on_values, nullptr, &sub) == KILN_OK && sub, "subscribe");
+    h.take(Result{}, {});
+    CHECK(g_calls == 1 && g_last.rfind("kiln:things={", 0) == 0, "the C callback gets the stage's values");
+    char buf[8];
+    CHECK(t->resolved_json(KilnStr{reg.data(), reg.size()}, buf, sizeof buf, &n) == KILN_ERR_BUFFER_TOO_SMALL && n > 8, "buffer too small names the length");
+    std::string big(n + 1, '\0');
+    CHECK(t->resolved_json(KilnStr{reg.data(), reg.size()}, big.data(), big.size(), &n) == KILN_OK && json::parse(big.c_str())["entries"]["kiln:a"]["n"] == 3, "resolved_json");
+    const std::string ws = "busy-hands:workshops", id = "busy-hands:sawmill", f = "speed";
+    char val[64];
+    CHECK(t->read(2, KilnStr{ws.data(), ws.size()}, KilnStr{id.data(), id.size()}, KilnStr{f.data(), f.size()}, val, sizeof val, &n) == KILN_OK && std::string(val) == "1.5", "read");
+    const std::string ir = R"({"ir": 1, "mod": "faster-saws", "stage": "alter", "edits": [{"registry": "busy-hands:workshops", "select": {"id": "busy-hands:sawmill"}, "field": "speed", "op": {"mul": 2}}]})";
+    KilnHandle ch = 0;
+    CHECK(t->change(2, KilnStr{ir.data(), ir.size()}, &ch, rep, sizeof rep, &n) == KILN_OK && ch, "change through the table");
+    CHECK(t->read(2, KilnStr{ws.data(), ws.size()}, KilnStr{id.data(), id.size()}, KilnStr{f.data(), f.size()}, val, sizeof val, &n) == KILN_OK && std::string(val) == "3.0", "the change reads back");
+    KilnHandle none = 7;
+    CHECK(t->change(4, KilnStr{ir.data(), ir.size()}, &none, rep, sizeof rep, &n) == KILN_ERR_INVALID_ARGUMENT && none == 0, "Kiln's own owner makes no mod's change");
+    CHECK(t->revert(2, ch) == KILN_OK, "revert");
+    CHECK(t->unsubscribe(sub) == KILN_OK && t->unsubscribe(sub) == KILN_ERR_NOT_FOUND, "unsubscribe");
+    std::string list(1 << 16, '\0');
+    CHECK(t->list_json(list.data(), list.size(), &n) == KILN_OK && json::parse(list.c_str())["declared"].size() == 2, "list_json");
+    CHECK(kiln_owner("service:kiln-tools") && kiln_owner("kiln.decisions.managed") && kiln_owner("host") && !kiln_owner("mod:kiln") && !kiln_owner("native:x"),
+          "Kiln's own owners");
+}
+
 int main(int argc, char** argv) {
     loader();
     refusals();
     stage_composes_and_reports();
     binder();
     declarations_over_time();
+    c_table();
     kiln_schemas(argc > 1 ? argv[1] : nullptr);
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

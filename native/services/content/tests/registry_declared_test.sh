@@ -11,6 +11,6 @@ mkdir -p "$out"
 echo "== registry-declared-test (host)"
 r=$here/../registry
 g++ -std=c++20 -O1 -g -Wall -Wextra -Wno-unused-function -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -I"$here/../../../core/abi" -I"$here/../../../third_party" \
-    "$here/registry_declared_test.cpp" "$r/declared.cpp" "$r/ir.cpp" "$r/compose.cpp" "$r/report.cpp" -o "$out/registry-declared-test"
+    -I"$here/../../../core/abi" -I"$here/../registry" -I"$here/../../../third_party" \
+    "$here/registry_declared_test.cpp" "$r/declared.cpp" "$r/declared_table.cpp" "$r/ir.cpp" "$r/compose.cpp" "$r/report.cpp" -o "$out/registry-declared-test"
 (cd "$out" && "$out/registry-declared-test" "$here/../../../../schema/registry/kiln")

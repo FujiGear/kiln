@@ -1,0 +1,546 @@
+{
+ "generated": "tools/registrygen/declared_gen.py from schema/registry/kiln/*.json",
+ "registries": {
+  "kiln:clearance": {
+   "backend": "binder",
+   "fields": {
+    "build": {
+     "applies": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "byBody": {
+     "applies": "now",
+     "readOnly": true,
+     "type": "bool"
+    },
+    "horizontalSpace": {
+     "applies": "now",
+     "max": 100,
+     "min": 0,
+     "readOnly": true,
+     "type": "float"
+    },
+    "scale": {
+     "applies": "now",
+     "max": 100,
+     "min": 0,
+     "readOnly": true,
+     "type": "float"
+    },
+    "source": {
+     "applies": "now",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "server",
+      "mod",
+      "kiln"
+     ]
+    },
+    "verticalSpace": {
+     "applies": "now",
+     "max": 100,
+     "min": 0,
+     "readOnly": true,
+     "type": "float"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:itemCosts": {
+   "backend": "binder",
+   "fields": {
+    "count": {
+     "applies": "now",
+     "max": 100000,
+     "min": 1,
+     "readOnly": true,
+     "type": "int"
+    },
+    "item": {
+     "applies": "now",
+     "readOnly": true,
+     "registry": "items",
+     "type": "ref"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:lootTables": {
+   "backend": "binder",
+   "fields": {
+    "entries": {
+     "applies": "now",
+     "of": "struct",
+     "ops": "list",
+     "readOnly": false,
+     "type": "list"
+    },
+    "entries[].chance": {
+     "applies": "now",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "entries[].countMax": {
+     "applies": "now",
+     "max": 65535,
+     "min": 1,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "entries[].countMin": {
+     "applies": "now",
+     "max": 65535,
+     "min": 1,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "entries[].item": {
+     "applies": "now",
+     "readOnly": true,
+     "registry": "items",
+     "type": "ref"
+    },
+    "entries[].weight": {
+     "applies": "now",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "pick": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "enum",
+     "values": [
+      "each",
+      "one"
+     ]
+    },
+    "rolls": {
+     "applies": "now",
+     "max": 64,
+     "min": 1,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:modValues": {
+   "backend": "binder",
+   "fields": {
+    "initial": {
+     "applies": "now",
+     "max": 9.3e+18,
+     "min": -9.3e+18,
+     "readOnly": true,
+     "type": "float"
+    },
+    "kind": {
+     "applies": "now",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "counter",
+      "currency",
+      "experience"
+     ]
+    },
+    "max": {
+     "applies": "now",
+     "max": 9.3e+18,
+     "min": -9.3e+18,
+     "readOnly": true,
+     "type": "float"
+    },
+    "min": {
+     "applies": "now",
+     "max": 9.3e+18,
+     "min": -9.3e+18,
+     "readOnly": true,
+     "type": "float"
+    },
+    "persistence": {
+     "applies": "now",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "world",
+      "carried"
+     ]
+    },
+    "scale": {
+     "applies": "now",
+     "max": 6,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "thresholds": {
+     "applies": "now",
+     "max": 256,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "version": {
+     "applies": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:playerRules": {
+   "backend": "binder",
+   "fields": {
+    "buildCost": {
+     "applies": "now",
+     "max": 100,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "buildInShroud": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "buildOutsideBases": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "buildRefund": {
+     "applies": "now",
+     "max": 100,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "digDamage": {
+     "applies": "now",
+     "max": 1000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "flightCarriesBody": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "flyAnywhere": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "freezeShroudTimer": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "glideSink": {
+     "applies": "now",
+     "max": 100,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "ignoreBasePermissions": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "ignoreEnemiesNearby": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "ignoreNoBuildZones": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "invulnerable": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "keepBuildsOutsideBases": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "keepConsumables": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "minHealth": {
+     "applies": "now",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "minMana": {
+     "applies": "now",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "minShroudTime": {
+     "applies": "now",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "minStamina": {
+     "applies": "now",
+     "max": 1,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "noClip": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "noFallDamage": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    },
+    "unlimitedGliding": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "bool"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:rarityRolls": {
+   "backend": "binder",
+   "fields": {
+    "items": {
+     "applies": "now",
+     "max": 1024,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "sources": {
+     "applies": "now",
+     "ops": "set",
+     "readOnly": false,
+     "type": "flags",
+     "values": [
+      "craft",
+      "loot",
+      "give"
+     ]
+    },
+    "weights.common": {
+     "applies": "now",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "weights.epic": {
+     "applies": "now",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "weights.legendary": {
+     "applies": "now",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "weights.rare": {
+     "applies": "now",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    },
+    "weights.uncommon": {
+     "applies": "now",
+     "max": 1000000,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "float"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:stationMenus": {
+   "backend": "binder",
+   "fields": {
+    "baseWorkshop": {
+     "applies": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "placement": {
+     "applies": "now",
+     "of": "struct",
+     "ops": "list",
+     "readOnly": false,
+     "type": "list"
+    },
+    "placement[].recipe": {
+     "applies": "now",
+     "max": 4294967295,
+     "min": 1,
+     "readOnly": true,
+     "type": "int"
+    },
+    "placement[].set": {
+     "applies": "now",
+     "max": 27,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "placement[].tab": {
+     "applies": "now",
+     "max": 14,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "tabs": {
+     "applies": "now",
+     "of": "struct",
+     "ops": "list",
+     "readOnly": false,
+     "type": "list"
+    },
+    "tabs[].icon": {
+     "applies": "now",
+     "max": 14,
+     "min": 0,
+     "ops": "number",
+     "readOnly": false,
+     "type": "int"
+    },
+    "tabs[].sets": {
+     "applies": "now",
+     "max": 28,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "workshop": {
+     "applies": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  },
+  "kiln:toolFamilies": {
+   "backend": "binder",
+   "fields": {
+    "materials": {
+     "applies": "now",
+     "max": 64,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "pool": {
+     "applies": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    },
+    "primary": {
+     "applies": "now",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "none",
+      "remove",
+      "add"
+     ]
+    },
+    "secondary": {
+     "applies": "now",
+     "readOnly": true,
+     "type": "enum",
+     "values": [
+      "none",
+      "remove",
+      "add"
+     ]
+    },
+    "tool": {
+     "applies": "now",
+     "max": 4294967295,
+     "min": 0,
+     "readOnly": true,
+     "type": "int"
+    }
+   },
+   "version": "0.1.0"
+  }
+ }
+}
