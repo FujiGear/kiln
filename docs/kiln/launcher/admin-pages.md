@@ -43,7 +43,7 @@ nowhere in the Kiln Launcher (owner, 2026-11-29; the host decides which pages it
 | `raids` (`AdminRaidsPage`) | running raids (phase, alive/total, time left, stop), raids (group, target zone or place, schedule, only while a player is there, warning, launch now), group templates (lines: what, count, level/health/damage, loot) with launch now at a target | groups_list, groups_set, groups_remove, raids_list, raids_set, raids_remove, raid_launch, raid_stop, zones_list, places_list; topic `raids` |
 
 Their typed calls, limits and the topic hook (`useAdminTopic`) are in `src/admin/api/creatures-admin.ts`
-(`KILNWARDEN_ONLY_PAGES`, `CREATURES_ADMIN_OPS`, `CREATURES_ADMIN_TOPICS`).
+(`CREATURES_ADMIN_PAGES`, `CREATURES_ADMIN_OPS`, `CREATURES_ADMIN_TOPICS`, for `catalog.ts`'s host gate).
 
 Input is validated before anything reaches the game (SteamID64s, nodes, group names,
 backup names, field paths, amounts 1..10000, spawn counts 1..20, radius 1..2000 m, coordinates ±1e6, waypoint names

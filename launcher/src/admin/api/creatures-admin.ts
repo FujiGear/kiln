@@ -5,7 +5,8 @@
 // KILNWARDEN ONLY (owner 2026-11-29, spec section 7 answer 4): these features are for Kilnwarden's panel. The pages
 // that use this module (pages/AdminSpawnersPage.tsx, pages/AdminRaidsPage.tsx) are exported through @kiln/admin-ui but
 // listed nowhere in the Kiln Launcher: the host gating lives in catalog.ts / index.tsx (lane B6), from
-// KILNWARDEN_ONLY_PAGES and CREATURES_ADMIN_OPS below.
+// CREATURES_ADMIN_PAGES, CREATURES_ADMIN_OPS and CREATURES_ADMIN_TOPICS below (catalog.ts has its own
+// KILNWARDEN_ONLY_PAGES, the host gate; these lists feed it).
 import { useEffect, useMemo, useState } from "react";
 import { adminTransport, onAdminTopic, useAdminCaller, useAdminServerId, useAdminState, type AdminCall, type AdminPos } from "../../api/admin";
 import type { Json, ServerId } from "../../api/shared";
@@ -13,7 +14,7 @@ import type { Json, ServerId } from "../../api/shared";
 // ---------------------------------------------------------------- what B6 registers (Kilnwarden only)
 
 /** The admin pages of this lane, by route segment: Kilnwarden only, never in the launcher's own page list. */
-export const KILNWARDEN_ONLY_PAGES = ["spawners", "raids"] as const;
+export const CREATURES_ADMIN_PAGES = ["spawners", "raids"] as const;
 
 /** The ops of this lane (all new in 0.2.0-dev.31.33 apart from creature_spawn, which gained fields). */
 export const CREATURES_ADMIN_OPS = [
