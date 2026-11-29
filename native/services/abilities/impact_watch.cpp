@@ -487,8 +487,8 @@ void log_orphans(uint32_t kind, const World& w, const Scan& c, const char* why) 
         std::snprintf(head, sizeof head, "kiln.abilities: impact pool (%s world, %s): %u of %u live impact instances are orphaned", kind_name(kind),
                       why, orphans, c.live);
     else
-        std::snprintf(head, sizeof head, "kiln.abilities: impact pool (%s world): %u of %u live impact instances are orphaned (%+lld since the "
-                      "last count)", kind_name(kind), orphans, c.live,
+        std::snprintf(head, sizeof head, "kiln.abilities: impact pool (%s world): %u of %u live impact instances are orphaned (%+lld in the last "
+                      "minute)", kind_name(kind), orphans, c.live,
                       static_cast<long long>(orphans) - static_cast<long long>(w.last_orphans));
     char body[600];
     std::snprintf(body, sizeof body, ": the game never ends these (%u with their impact entity gone, %u whose impact entity runs another "

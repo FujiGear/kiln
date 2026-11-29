@@ -421,4 +421,40 @@ instance becomes **orphaned**, alive until the world ends, when no live `Impact.
   `ImpactInitialized` was never added: the command buffer allocation `0x5f9f60` can fail, and then nothing marks the
   entity initialized; the next run overwrites `impactId` and the earlier instance is orphaned).
 
-Which of the two produced the leaks of kiln#116 is not known from the exe alone.
+**The command buffer refuses when full** [static]. `0x5f9f60(ctx, buffer, op, size, entity)` is how every program
+queues a structural change (add a component: op 3, remove: 4, destroy the entity: 1 through `items/CmdDestroyEntity`):
+the buffer is `{data +0, capacity +8, used +0x10, count +0x14}`; when `used` (16-aligned) plus the command's size is over
+`capacity` it returns 0, logs nothing and the caller goes on. impact_initialize (S `0x19768d`) adds `ImpactInitialized`
+this way right after `createImpactInstance` and its `impactId` store, and skips the add when the call returns 0: the
+entity then matches impact_initialize's query (`without ImpactHalted, ImpactInitialized`) in the next step, gets a second
+instance, and the first is orphaned while its entity lives, then with its entity gone. The other two users here fail
+soft: `lifetime` and impact_cleanup try their destroy again in the next step (nothing changed for them). A step that
+queues very many commands (a world load or a teleport streams a whole area in) is where a full buffer is likeliest;
+that it is what fills kiln#116's pool is the lead the second look (below) tests, not a finding.
+
+Which of the two produced the leaks of kiln#116 is not known from the exe alone. Since 0.2.0-dev.31.33 kiln.abilities
+records, for each new instance, what its entity was in the next Pre (owned, its Impact already holding another instance,
+or gone; for an owned one, whether `ImpactInitialized` is there yet) and looks at the owned ones once more one step
+later (its entity now running another instance is the double initialization above), and counts the orphans by program
+and maker each minute; the opt-in cleanup (`kiln.json` `impacts.orphanCleanup`)
+ends orphans whose entity is gone through `impact/ScheduleEnd`, the call the destroy callback makes
+(docs/kiln/services/abilities.md "Makers and orphaned instances").
+
+**A LifeTime ends an impact entity the normal way** [static]. `lifetime_init` (S `0x217bf0`, an init program: new
+entities) sets `endOfLife` = now + `lifeTime` when `endOfLife` is 0 (saturating for the ±infinite values). `lifetime`
+(S `0x217830`) compares the ECS time with `endOfLife`; past it, unless a Health/Aging rule takes the entity (`0x217590`,
+for entities with those components) or `preventDestroy` (+0x11) is set, it issues the destroy command
+(`items/CmdDestroyEntity` `0x5fbe20`); the command flush destroys the entity in mode 1 (`0x63cdc0` → `0x63e8a0`), so the
+Impact destroy callback runs and the instance ends through DrainEnds, shutdown code first. This is what ends a melee
+hit (`0c3a7176`, LifeTime about 0.15 s) and what kiln.content gives the four stamina templates of `1704a6f1`
+(`gamedata_impactlife.cpp`, 2 s): an entity that halted stays halted (ImpactHalted keeps impact_simulation away), and the
+LifeTime is what removes it.
+
+**Program `1704a6f1` (id `0x565222b9`)** [data] (`tools/impact dis` of the dedicated server's data, 26430253, read from
+a lab's copy): its `code` is straight-line with no RVM and no wait: getRoot, getSelf, getLockedTarget, getHitTarget,
+getTransform, fetchAttribute of the target's stamina; 0 already: HALT; else changeAttributeValue (the caster's attribute
+× `StamDamageMul` 1.5 + `BaseStamDamage` off the target's stamina), fetch again; still above 0: HALT; at 0:
+createDamageSetup (all zero), applyDamage with `hitReactionType` LongStun (the stun), DSELF. Its `codeShutdown` is a
+single HALT. So the stamina hit is done in the instance's first run, a 2 s LifeTime ends a halted one with nothing left
+to do, and ending it runs no code. The melee hit `0c3a7176` by contrast loops (onEvent, forEachCollisionInStream,
+applyDamage, RVM, back to the start) until its entity is destroyed; its shutdown is also a single HALT.
