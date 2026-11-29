@@ -261,6 +261,52 @@ bool draw_text(const TextDraw* d, uintptr_t* node_out) {
     }
 }
 
+// kiln.ui.hudline: a call of the game's code from a mid hook on the UI thread (XpLineUpdate, XpLineDraw,
+// CenterMessagePush), and one of Kiln's rows drawn as XpLineDraw draws its label (HudLineDraw, ui_values_internal.h).
+// No C++ objects with destructors here (__try).
+using Game2Fn = uint64_t(__fastcall*)(uintptr_t a, uintptr_t b);
+bool call_game(uintptr_t fn, uintptr_t a, uintptr_t b, uint64_t* rax) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        *rax = reinterpret_cast<Game2Fn>(fn)(a, b);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.hudline call of the game's HUD", reinterpret_cast<const void*>(fn));
+        return false;
+    }
+}
+
+using ChildFrameFn = void*(__fastcall*)(void* frame, uint64_t id);
+using FrameFn = void(__fastcall*)(void* frame);
+using MarginsFn = void(__fastcall*)(void* node, const void* margins);
+bool draw_hud_line(const HudLineDraw* d) {
+    crash::Capture cap{};
+    unsigned long code = 0;
+    __try {
+        alignas(16) uint8_t frame[0x80];  // the game's child frame object is 0x28 bytes (0xa3cbd0 writes through +0x22)
+        alignas(16) uint8_t obj[0x200];   // the game's text object is 0x150 bytes (its constructor writes through +0x140)
+        std::memset(frame, 0, sizeof frame);
+        std::memset(obj, 0, sizeof obj);
+        reinterpret_cast<ChildFrameFn>(d->child_fn)(frame, 0);
+        reinterpret_cast<TextLineFn>(d->line_fn)(obj, &d->text, reinterpret_cast<const void*>(d->style), 0);
+        obj[d->shown] = 1;
+        uint16_t flags = 0;
+        std::memcpy(&flags, obj + d->flags, 2);
+        flags |= 8;
+        std::memcpy(obj + d->flags, &flags, 2);
+        std::memcpy(obj + d->size_field, &d->small_size, 4);
+        reinterpret_cast<MarginsFn>(d->margins_fn)(*reinterpret_cast<void**>(obj + d->node), d->margins);
+        reinterpret_cast<FrameFn>(d->plate_fn)(frame);
+        reinterpret_cast<TextDrawFn>(d->draw_fn)(obj);
+        reinterpret_cast<FrameFn>(d->end_fn)(frame);
+        return true;
+    } __except (crash::filter(GetExceptionInformation(), &cap, &code)) {
+        crash::report(cap, "kiln.ui.hudline line in the +XP column", reinterpret_cast<const void*>(d->line_fn));
+        return false;
+    }
+}
+
 bool node_rect(uintptr_t fn, uintptr_t node, float out[4]) {
     __try {
         const float* r = reinterpret_cast<NodeRectFn>(fn)(reinterpret_cast<void*>(node));
@@ -462,6 +508,8 @@ void wire() {
     e.call_click = &call_click;
     e.cursor_client = &cursor_client;
     e.screen_target = &screen_target;
+    e.call_game = &call_game;
+    e.draw_hud_line = &draw_hud_line;
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
 }
 
@@ -479,7 +527,8 @@ bool init() {
                                             "ui.values.hud",    "ui.values.tooltip_lines", "ui.slots.inspect",
                                             "ui.gemforge.inspect", "gems.sockets", "ui.gemforge.sources",
                                             "ui.tooltip.lines", "ui.tooltip.values", "ui.slots.click",
-                                            "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons"};
+                                            "ui.inventory.panels", "ui.slots.tint", "ui.chest.buttons",
+                                            "ui.hud.lines", "ui.hud.banner"};
     if (!env().layout_supported())
         for (uint32_t k = 0; k < kLists; ++k)
             if (row_of(k)) disable_kind(k, "private UI layout is not measured for this client image");
@@ -519,3 +568,6 @@ KILN_SERVICE(ui_slots, KILN_UI_SLOTS_SERVICE, KILN_UI_SLOTS_VERSION, kiln::uival
 KILN_SERVICE(ui_tints, KILN_UI_TINTS_SERVICE, KILN_UI_TINTS_VERSION, kiln::uivalues::tints_table(), &inventory_init);
 
 KILN_SERVICE(ui_chest, KILN_UI_CHEST_SERVICE, KILN_UI_CHEST_VERSION, kiln::uivalues::chest_table(), &inventory_init);
+
+// Kiln.Blocks' notices in the game's HUD (0.2.0-dev.31.35): hooks go in at its first prepare, nothing at boot.
+KILN_SERVICE(ui_hudline, KILN_UI_HUDLINE_SERVICE, KILN_UI_HUDLINE_VERSION, kiln::uivalues::hudline_table(), &inventory_init);
