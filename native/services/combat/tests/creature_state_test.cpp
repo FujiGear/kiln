@@ -441,6 +441,43 @@ void test_old_invulnerable_immediate() {
     check(ho && hn && god(4), "a generation-1 mod's pin keeps god mode on when the old holder lets go");
 }
 
+// The binder's CLAMPED answer (the game kept another value) is the write's result: CLAMPED with the value the game kept, and
+// the journal and the removal see that value (G1a's core; G7's seam)
+void test_binder_clamp_is_the_result() {
+    Fixture f;
+    const KilnOwner m = f.mod("m");
+    const uint64_t t = f.put(m, "attributes.stamina", 2, vi(900));
+    f.turn();
+    const KilnGateResult r = res(*f.g, t);
+    check(r.outcome == KILN_GATE_CLAMPED && r.after.i == 200 && has(r.reason, "gate:range"),
+          "a write past the pair's maximum: CLAMPED, after 200 (the game's clamp), with the binder's reason (outcome " +
+              std::to_string(r.outcome) + ", after " + std::to_string(r.after.i) + ")");
+    f.core.revoke(m);
+    for (int i = 0; i < 3; ++i) f.turn();
+    check(f.game.ents[2].attr[KILN_ATTR_STAMINA] == 50 && !has(report(*f.g), "drifted"),
+          "the removed mod's clamped write is reverted (200 -> 50), not reported drifted (stamina " +
+              std::to_string(f.game.ents[2].attr[KILN_ATTR_STAMINA]) + ")");
+    // a hold the game clamps records no game change of its own each step
+    Fixture h;
+    h.hold(h.mod("k"), "attributes.stamina", 2, KILN_GATE_PIN, vi(900));
+    for (int i = 0; i < 4; ++i) h.turn();
+    const std::string jr = journal(*h.g, "creatureState[e:2.1].attributes.stamina");
+    check(h.game.ents[2].attr[KILN_ATTR_STAMINA] == 200 && has(jr, "\"game\":{\"count\":0,"),
+          "a pin the game clamps (900 -> 200) is no game change (" + jr.substr(0, 400) + ")");
+    // a clamped ONCE is the value beneath a later hold: a max hold never raises it, even once the game's bound moves
+    Fixture x;
+    x.put(x.mod("w"), "attributes.stamina", 2, vi(900));
+    x.turn();  // the game keeps 200
+    x.hold(x.mod("cap"), "attributes.stamina", 2, KILN_GATE_MAX, vi(500));
+    x.turn();
+    x.game.ents[2].attr_max = 1000;  // the game raises the pair's maximum (a level up); nothing else changes
+    x.turn();
+    x.turn();
+    check(x.game.ents[2].attr[KILN_ATTR_STAMINA] == 200,
+          "a max hold of 500 over a write the game clamped to 200 never raises it (stamina " +
+              std::to_string(x.game.ents[2].attr[KILN_ATTR_STAMINA]) + ")");
+}
+
 void test_revert_and_keep_on_removal() {
     Fixture f;
     const KilnOwner a = f.mod("a"), k = f.mod("k");
@@ -555,8 +592,8 @@ void test_clamps_and_refusals() {
     const KilnOwner m = f.mod("m");
     const uint64_t t = f.put(m, "attributes.stamina", 1, vi(900));
     f.turn();
-    // the core answers APPLIED with the value it asked for (it takes no binder CLAMPED yet: a seam for G1a's core); the game kept 200
-    check(res(*f.g, t).outcome != KILN_GATE_REFUSED && f.game.ents[1].attr[KILN_ATTR_STAMINA] == 200,
+    // CLAMPED with the value the game kept (test_binder_clamp_is_the_result)
+    check(res(*f.g, t).outcome == KILN_GATE_CLAMPED && f.game.ents[1].attr[KILN_ATTR_STAMINA] == 200,
           "a value past the pair's maximum: the game's own clamp keeps 200 (not a refusal)");
     const uint64_t t2 = f.put(m, "attributes.mana", 1, vi(10));
     f.turn();
@@ -709,6 +746,7 @@ int main() {
     test_min_hold_never_prevents_death();
     test_min_hold_composed_never_revives();
     test_old_invulnerable_immediate();
+    test_binder_clamp_is_the_result();
     test_revert_and_keep_on_removal();
     test_stale_key();
     test_invulnerable_inline();

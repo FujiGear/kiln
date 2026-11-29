@@ -21,8 +21,9 @@
  *  - a binder never calls back into kiln.gate's write/hold while it holds its own lock; a write it performed itself (an
  *    old path, an action's effect, a hosted loader's diff) is told with note(), a write another writer made to a field
  *    the Gate holds or journals with foreign();
- *  - write() answers in *out (outcome APPLIED, REFUSED with a gate: token, or PENDING when the value is written later:
- *    an ECS tracked write; then complete(out->ticket, result) when it is known, at the latest a few steps later).
+ *  - write() answers in *out (outcome APPLIED, CLAMPED with the value the game kept in after when it kept another one (its
+ *    bounds: the Gate reports that value and compares with it), REFUSED with a gate: token, or PENDING when the value is
+ *    written later: an ECS tracked write; then complete(out->ticket, result) when it is known, at the latest a few steps later).
  *    out arrives with size, ticket, step, field and before set; the binder sets outcome, after and reason.
  *
  * Lock order (normative): the Gate's queue lock is a leaf; the turn holds no Gate lock across binder calls; binder locks

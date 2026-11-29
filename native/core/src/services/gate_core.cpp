@@ -1923,6 +1923,11 @@ struct Gate::Impl {
         }
     }
 
+    // the value a binder's write left: the one asked, or the one the game kept (CLAMPED with its after)
+    static Value kept(const KilnGateResult& r, const Value& asked) {
+        return r.outcome == KILN_GATE_CLAMPED && r.after.type != KILN_CV_NONE ? r.after : asked;
+    }
+
     Cell& cell(World& W, const CellKey& ck, const KilnGateKey& key) {
         auto it = W.cells.find(ck);
         if (it != W.cells.end()) return it->second;
@@ -2164,6 +2169,10 @@ struct Gate::Impl {
             wrote = true;
         }
         const bool pending = wrote && br.outcome == KILN_GATE_PENDING;
+        // the binder's CLAMPED (the game kept another value: its bounds) is what the field holds now: the results, the journal
+        // and the next compare see that value, never the one asked
+        const bool bclamped = wrote && br.outcome == KILN_GATE_CLAMPED && br.after.type != KILN_CV_NONE;
+        const Value out = bclamped ? br.after : hv;
         // journal rows (D10: only where a mod is)
         const bool any = std::any_of(ws.begin(), ws.end(), [](const W1& x) { return x.ok; }) || !c.holds.empty();
         if (any) {
@@ -2174,19 +2183,20 @@ struct Gate::Impl {
                 OwnerRow& r = row_of_locked(W, c, x.o(), KILN_GATE_ONCE);
                 // the value beneath this owner's first write: same-turn writes journal as if one came after the other
                 if (r.writes == 0 || r.orphan) r.before = x.below;
-                r.after = &x == &ws.back() ? hv : x.v;
+                r.after = &x == &ws.back() ? out : x.v;
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
                 if (r.orphan) { r.orphan = false; if (W.orphans) --W.orphans; }
                 ++r.writes;
                 ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after);
             }
-            c.last = hv, c.has_last = true, c.touched = W.step;
-            c.published = hv, c.has_published = true;
+            c.last = out, c.has_last = true, c.touched = W.step;
+            c.published = out, c.has_published = true;
         }
-        if (any || c.journal) publish(W, c, hv);  // only what the journal or a hold keeps (nothing for untouched values)
-        c.left = hv, c.has_left = true;
-        c.unheld = v, c.has_unheld = true, c.held_made = !same(hv, v);
+        if (any || c.journal) publish(W, c, out);  // only what the journal or a hold keeps (nothing for untouched values)
+        c.left = out, c.has_left = true;
+        // beneath the holds: the ONCE writes' value, or, when no hold changed it and the game clamped it, what the game kept
+        c.unheld = bclamped && same(hv, v) ? out : v, c.has_unheld = true, c.held_made = !same(hv, v);
         c.checked_step = W.step;
         // same-turn lines: two or more absolute writes of different owners
         if (absolutes.size() >= 2) {
@@ -2206,8 +2216,10 @@ struct Gate::Impl {
             if (pending) {
                 pend(W, x.e->ticket, current, hv, multi);
             } else if (changer && !same(hv, v)) {
-                finish(W.kind, x.e->ticket, KILN_GATE_CLAMPED, &current, &hv,
+                finish(W.kind, x.e->ticket, KILN_GATE_CLAMPED, &current, &out,
                        "gate:range: held by " + changer->label + " (" + hold_name(changer->kind) + ")", multi);
+            } else if (bclamped) {
+                finish(W.kind, x.e->ticket, KILN_GATE_CLAMPED, &current, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", multi);
             } else {
                 finish(W.kind, x.e->ticket, KILN_GATE_APPLIED, &current, &hv, "", multi);
             }
@@ -2215,6 +2227,7 @@ struct Gate::Impl {
         for (HoldRec* h : c.holds)
             if (h->ticket) {
                 if (pending) pend(W, std::exchange(h->ticket, 0), current, hv, KILN_GATE_RESULT_HOLD);
+                else if (bclamped) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_CLAMPED, &current, &out, br.reason[0] ? br.reason : "gate:range: the game kept another value", 0);
                 else finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_APPLIED, &current, &hv, "", 0);
             }
         if (holds_changed) {
@@ -2421,10 +2434,11 @@ struct Gate::Impl {
                 bwrite(W, b, c.gkey, bw, &r, cur);
                 outcome = r.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                 if (r.outcome != KILN_GATE_REFUSED) {
+                    const Value k = kept(r, c.unheld);
                     std::lock_guard l(W.tmx);
-                    c.left = c.unheld, c.last = c.unheld, c.held_made = false;
-                    c.published = c.unheld, c.has_published = true;
-                    publish(W, c, c.unheld);
+                    c.left = k, c.last = k, c.held_made = false;
+                    c.published = k, c.has_published = true;
+                    publish(W, c, k);
                 }
             } else {
                 outcome = "reverted";
@@ -2501,8 +2515,9 @@ struct Gate::Impl {
             bwrite(W, b, c.gkey, bw, &r, cur);
             if (r.outcome != KILN_GATE_REFUSED) {
                 ++W.stats.hold_writes;
+                now = kept(r, hv);  // the game kept another value (CLAMPED): that one, so the next check sees no game change
                 std::lock_guard l(W.tmx);
-                c.last = hv, c.has_last = true;
+                c.last = now, c.has_last = true;
             } else {
                 now = cur;
             }
@@ -3204,11 +3219,12 @@ struct Gate::Impl {
                     bwrite(W, b, c.gkey, bw, &res, cur);
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                     if (res.outcome != KILN_GATE_REFUSED) {
+                        const Value k = kept(res, target);
                         std::lock_guard l(W.tmx);
-                        c.last = target, c.left = target;
+                        c.last = k, c.left = k;
                         c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
-                        c.published = target, c.has_published = true;
-                        publish(W, c, target);
+                        c.published = k, c.has_published = true;
+                        publish(W, c, k);
                     }
                 } else {
                     outcome = "reverted";
@@ -3373,11 +3389,12 @@ struct Gate::Impl {
         bwrite(W, b, c.gkey, bw, &res, cur);
         if (res.outcome == KILN_GATE_REFUSED) return refused(res.reason[0] ? res.reason : "the binder refused");
         if (list) return;
+        const Value k = kept(res, target);
         std::lock_guard l(W.tmx);
-        c.last = target, c.left = target, c.has_last = c.has_left = true;
+        c.last = k, c.left = k, c.has_last = c.has_left = true;
         c.unheld = r.last, c.has_unheld = true, c.held_made = !same(target, r.last);
-        c.published = target, c.has_published = true;
-        publish(W, c, target);
+        c.published = k, c.has_published = true;
+        publish(W, c, k);
     }
     KilnOwner live_owner_of_locked_free(const std::string& mod) {
         // jmu is held by the caller; live_owner_of takes omu only (a leaf after jmu is fine: never the other way round)
