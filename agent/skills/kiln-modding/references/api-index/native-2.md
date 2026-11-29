@@ -484,7 +484,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_rules.h `KilnRulesApi.noclip` @64 `0.2.2` — since 0.2.0-dev.27 (check header.size): what the NoClip hook did for 'entity' (a player or one of the...
 
 ## services/kiln_saves.h — service `kiln.saves`
-### KilnSavesApi — 64 bytes
+### KilnSavesApi — 72 bytes
 - kiln_saves.h `KilnSavesApi.status` @8 — any thread
 - kiln_saves.h `KilnSavesApi.request` @16 — any thread.
 - kiln_saves.h `KilnSavesApi.next_event` @24 — any thread.
@@ -492,6 +492,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_saves.h `KilnSavesApi.path` @40 — any thread.
 - kiln_saves.h `KilnSavesApi.set_pump_interval` @48 — Also call the pump every 'steps' server-world steps in Pre, with kind 0 (0 = only for events).
 - kiln_saves.h `KilnSavesApi.stage_progress` @56 `0.2.4` — Appended v1 (0.2.0-dev.29.3; check header.size, and KILN_SAVES_CAN_STAGE_BARRIER in status.features).
+- kiln_saves.h `KilnSavesApi.gate_table` @64 `0.2.26` — Appended (0.2.0-dev.32, the Gate; check header.size).
 
 ## services/kiln_screen.h — service `kiln.screen`
 ### KilnScreenApi — 56 bytes

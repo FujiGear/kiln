@@ -124,6 +124,7 @@ internal sealed class GateKeys
     private readonly Dictionary<string, EntityId> _used = new(StringComparer.Ordinal);     // this staging: text -> entity
     private readonly Dictionary<EntityId, string> _textOf = [];                            // this staging: entity -> text
     private HashSet<EntityId> _attached = [];                                              // entities given a key at the last staging
+    private readonly HashSet<EntityId> _matched = [];                                      // entities a saved key was matched to at this load
     private readonly Dictionary<Guid, CharacterKey> _characters = [];                      // characters seen (id -> key)
     private Dictionary<string, ServiceEntityData.Replay>? _replays;
 
@@ -172,7 +173,11 @@ internal sealed class GateKeys
     internal static string F1(double v) => v.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>A world load is about to be decided: what was matched before means nothing now.</summary>
-    internal void BeginLoad() => _replays = null;
+    internal void BeginLoad()
+    {
+        _replays = null;
+        _matched.Clear();
+    }
 
     /// <summary>The pump: EntityData may have found entities since.</summary>
     internal void Refresh() => _replays = null;
@@ -183,6 +188,7 @@ internal sealed class GateKeys
         _textOf.Clear();
         _attached = [];
         _replays = null;
+        _matched.Clear();
     }
 
     internal void BeginStage()
@@ -191,14 +197,37 @@ internal sealed class GateKeys
         _textOf.Clear();
     }
 
-    /// <summary>The staging is over: entities that had a key at the last staging and have no saved record now lose it.</summary>
+    /// <summary>The staging is over: entities that had a key at the last staging and have no live record now lose it, but
+    /// not one a saved record was matched to at this load: a record the Gate carries (set aside: its mod failed to load, Q2)
+    /// still names it, and the saves keep that record.</summary>
     internal void EndStage()
     {
         var now = new HashSet<EntityId>(_textOf.Keys);
         if (_world.Entities is { } store)
             foreach (var e in _attached)
-                if (!now.Contains(e)) store.Set(e, Scope, ValueKey, null);
+                if (!now.Contains(e) && !_matched.Contains(e)) store.Set(e, Scope, ValueKey, null);
         _attached = now;
+    }
+
+    /// <summary>The key an entity carries already (loaded with it, or given at an earlier staging); null when none.</summary>
+    private static string? CarriedText(ServiceEntityData.IStore store, EntityId e)
+    {
+        if (store.Get(e, Scope, ValueKey) is not { } json) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<string>(json) is { } t && t.StartsWith("t:", StringComparison.Ordinal) ? t : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Another entity carries this key text (an attachment loaded with the world).</summary>
+    private bool TakenElsewhere(string text, EntityId e)
+    {
+        _replays ??= Replays();
+        return _replays.TryGetValue(text, out var r) && r.Entity != e;
     }
 
     /// <summary>The persistent key of a live key; null: it has no saved identity (the record is session only).</summary>
@@ -228,8 +257,15 @@ internal sealed class GateKeys
                 }
                 if (_textOf.TryGetValue(e, out var have)) return have;
                 if (_world.Identity(e) is not { } id || _world.Entities is not { } store) return null;
-                var text = $"t:{id.Template:D}@{F1(id.Position.X)},{F1(id.Position.Y)},{F1(id.Position.Z)}";
-                for (var n = 2; _used.ContainsKey(text); n++) text = $"t:{id.Template:D}@{F1(id.Position.X)},{F1(id.Position.Y)},{F1(id.Position.Z)}#{n}";
+                // the key the entity carries already stays its key (review of G1b): every record that names it, a set-aside
+                // one in the saves included, still does after the creature moved. A new key: its place, made unique
+                var text = CarriedText(store, e);
+                if (text is null || _used.ContainsKey(text))
+                {
+                    var place = $"t:{id.Template:D}@{F1(id.Position.X)},{F1(id.Position.Y)},{F1(id.Position.Z)}";
+                    text = place;
+                    for (var n = 2; _used.ContainsKey(text) || TakenElsewhere(text, e); n++) text = $"{place}#{n}";
+                }
                 if (!store.Set(e, Scope, ValueKey, JsonSerializer.Serialize(text))) return null;
                 _used[text] = e;
                 _textOf[e] = text;
@@ -280,6 +316,7 @@ internal sealed class GateKeys
             if (r.Reason is not null || r.Entity.IsNone) return Waiting;
             kind = Entity;
             a = r.Entity.Value;
+            _matched.Add(r.Entity);  // a record the Gate may carry names it: its key stays on it (EndStage)
             return Matched;
         }
         return NoMatcher;
