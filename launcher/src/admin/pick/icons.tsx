@@ -10,7 +10,7 @@
 // The glyphs are the launcher's own icon set (lucide-react: line icons, no game art), so a tile without game art is
 // safe to show anywhere (the golden screenshots hold only these). Nothing is ever fetched from anywhere else.
 import {
-  Anvil, Archive, Box, Coins, Dices, Fish, FlaskConical, Gem, Ghost, GitBranch, Hammer, KeyRound, ListOrdered, Music, Package, Palette, PawPrint, Pickaxe,
+  Anvil, Archive, Box, Castle, Coins, Dices, Fish, FlaskConical, Gem, Ghost, GitBranch, Hammer, KeyRound, ListOrdered, Music, Package, Palette, PawPrint, Pickaxe,
   Rabbit, ScrollText, Shield, Shirt, Skull, Sparkles, Star, Sword, Swords, Target, User, Wheat, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -69,7 +69,7 @@ const GLYPHS: Readonly<Record<string, LucideIcon>> = {
   // creature kinds
   enemy: Skull, wildlife: PawPrint, animal: Rabbit, villager: User, creature: Ghost,
   // the pages' own
-  node: KeyRound, item: Package,
+  node: KeyRound, item: Package, base: Castle,
 };
 
 /** The glyph for a kind of thing; the plain item box for one nothing here knows. */

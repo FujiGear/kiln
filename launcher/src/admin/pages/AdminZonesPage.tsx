@@ -118,7 +118,7 @@ function ZoneFormCard({ form: f, setForm, players, names, onSave, saving, extend
             <Choice aria-label={t("admin.zones.pvpLabel")} value={f.pvp ?? ""} onChange={(v) => set({ pvp: (v || null) as ZoneForm["pvp"] })} options={[{ value: "", label: t("admin.zones.pvp.none") }, { value: "safe", label: t("admin.zones.pvp.safe") }, { value: "arena", label: t("admin.zones.pvp.arena") }]} />
           </Field>
           <Field label={t("admin.zones.baseLabel")} hint={t("admin.zones.baseHint")}>
-            <NamedPicker aria-label={t("admin.zones.baseLabel")} kind="templates" value={f.base ?? null} onChange={(base) => set({ base })} none={t("admin.zones.noBase")}
+            <NamedPicker aria-label={t("admin.zones.baseLabel")} kind="base" value={f.base ?? null} onChange={(base) => set({ base })} none={t("admin.zones.noBase")}
               options={bases.filter((b) => b.present || b.key === f.base).map((b) => ({ id: b.key, name: b.name || t("admin.bases.unnamed"), sub: b.key }))} />
           </Field>
         </>

@@ -137,6 +137,9 @@ test("an entry's tile: the kind's glyph where there is no picture, the edge in t
   // a glyph per kind of thing: they are not the same drawing
   const glyph = (kind: string) => renderToStaticMarkup(<Tile kind={kind} />).replace(/^.*?<svg/, "<svg");
   expect(new Set(["Weapons", "Equipment", "Tools", "Consumables", "Materials", "recipes", "loot", "drops", "enemy", "wildlife", "villager", "node"].map(glyph)).size).toBe(12);
+  // a base (Zones' "Base" picker) has its own glyph: not a creature template's paw, not the plain item box
+  expect(glyph("base")).not.toBe(glyph("templates"));
+  expect(glyph("base")).not.toBe(glyph("item"));
   // a creature: its kind's glyph, a boss with the boss edge
   expect(renderToStaticMarkup(<CreatureIcon kind="enemy" boss />)).toMatch(/class="ka-tile ka-edge-boss ka-icon-none"/);
   expect(renderToStaticMarkup(<CreatureIcon kind="dragon" />)).toMatch(/class="ka-tile ka-icon-none"/);
