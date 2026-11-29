@@ -262,6 +262,235 @@ inline Control parse_control(std::string_view s) {
     return is("dump") ? Control::Dump : is("off") ? Control::Off : Control::None;
 }
 
+// ==== since 0.2.0-dev.31.33 (kiln#116, Fuzen777): who made each instance, and the ones the game can no longer end ====
+// How an instance ends (docs/re/impact.md section 10, "How an instance ends"): its entity's Impact component
+// {program +0 (16 B), programId +0x10, impactId +0x14} is what the game ends it through. The component's destroy
+// callback (registered for keen::ecs::Impact at world setup) and impact_cleanup (an instance that ran DSELF) put the
+// impactId on the ImpactSystem's pending list and set ShutdownScheduled; impact_simulation drains that list at the start
+// of its next run: the shutdown code runs, the memory is freed, the slot goes back to the pool. An instance whose entity
+// is gone, or whose entity's Impact now holds another instance, is on no list and never will be: it stays for the
+// session. That is the leak of kiln#116.
+constexpr uint8_t kShutdownScheduled = 0x80;  // keen::impact::Flags::ShutdownSheduled (instance +0x1F2)
+constexpr uint32_t kImpactComponent = 0xd6086b0du;  // keen::ecs::Impact (FNV-1a-32 of the name)
+enum class Fate : uint8_t { Owned, Ending, Replaced, Gone };
+// flags: the instance's; have_impact: its entity has an Impact component; impact_id: that component's impactId.
+inline Fate fate_of(uint8_t flags, bool have_impact, uint32_t impact_id, uint32_t id) {
+    if (flags & kShutdownScheduled) return Fate::Ending;
+    if (!have_impact) return Fate::Gone;
+    return impact_id == id ? Fate::Owned : Fate::Replaced;
+}
+inline bool orphaned(Fate f) { return f == Fate::Gone || f == Fate::Replaced; }
+inline const char* fate_text(Fate f) {
+    switch (f) {
+        case Fate::Owned: return "its impact entity runs it";
+        case Fate::Ending: return "ending (on the game's end list)";
+        case Fate::Replaced: return "its impact entity runs another instance";
+        case Fate::Gone: return "impact entity gone";
+    }
+    return "?";
+}
+
+// ---- the creation ring: what createImpactInstance's detour saw, for the world's thread to look at in its next Pre ----
+// Writers: the game's job threads, wait-free (one fetch_add, five stores; no lock, no allocation). One reader per ring.
+// seq of slot t % N: 2t+1 while ticket t is written, 2t+2 when it is done; a reader N behind loses the oldest.
+struct Made {
+    uint32_t id, program, entity, ms;
+};
+template <size_t N>
+struct MadeRing {
+    static_assert(N >= 2 && (N & (N - 1)) == 0, "N: a power of two");
+    struct Slot {
+        std::atomic<uint64_t> seq{0};
+        std::atomic<uint32_t> id{0}, program{0}, entity{0}, ms{0};
+    };
+    Slot s[N];
+    std::atomic<uint64_t> head{0};
+    void push(uint32_t id, uint32_t program, uint32_t entity, uint32_t ms) {
+        const uint64_t t = head.fetch_add(1, std::memory_order_relaxed);
+        Slot& x = s[t & (N - 1)];
+        x.seq.store(2 * t + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        x.id.store(id, std::memory_order_relaxed);
+        x.program.store(program, std::memory_order_relaxed);
+        x.entity.store(entity, std::memory_order_relaxed);
+        x.ms.store(ms, std::memory_order_relaxed);
+        x.seq.store(2 * t + 2, std::memory_order_release);
+    }
+};
+template <size_t N>
+struct MadeReader {
+    uint64_t tail = 0, lost = 0;
+    // The next creation in order; false: none yet (or the next one is still being written: next time).
+    bool pop(MadeRing<N>& r, Made* out) {
+        for (;;) {
+            const uint64_t h = r.head.load(std::memory_order_acquire);
+            if (tail >= h) return false;
+            if (h - tail > N) {
+                lost += h - N - tail;
+                tail = h - N;
+            }
+            auto& x = r.s[tail & (N - 1)];
+            const uint64_t want = 2 * tail + 2, s1 = x.seq.load(std::memory_order_acquire);
+            if (s1 == want) {
+                const Made m{x.id.load(std::memory_order_relaxed), x.program.load(std::memory_order_relaxed),
+                             x.entity.load(std::memory_order_relaxed), x.ms.load(std::memory_order_relaxed)};
+                std::atomic_thread_fence(std::memory_order_acquire);
+                if (x.seq.load(std::memory_order_relaxed) == want) {
+                    *out = m;
+                    ++tail;
+                    return true;
+                }
+            } else if (s1 < want) {
+                return false;  // its writer has the ticket and has not finished
+            }
+            ++lost;  // a later ticket took the slot while this one was read
+            ++tail;
+        }
+    }
+};
+// Sampled resolution: of `queued` creations popped in one Pre, which are looked at with a budget of `budget` (an even
+// stride from the first); every one while they fit.
+inline bool sample(uint64_t i, uint64_t queued, uint32_t budget) {
+    if (!budget) return false;
+    if (queued <= budget) return true;
+    const uint64_t stride = (queued + budget - 1) / budget;
+    return i % stride == 0;
+}
+constexpr uint32_t kNever = UINT32_MAX;
+// Milliseconds from `then` to `now` on the wrapping 32-bit clock; kNever stays kNever.
+inline uint32_t since(uint32_t now, uint32_t then) { return then == kNever ? kNever : now - then; }
+
+// ---- makers: (the hit entity's template, its hierarchy root's template) pairs, interned; index 0 = not sampled ----
+template <size_t N>
+struct MakerSet {
+    static_assert(N >= 2, "N: at least one maker");
+    uint8_t h[N][16] = {}, r[N][16] = {};
+    uint32_t n = 1, over = 0;
+    uint16_t intern(const uint8_t hit[16], const uint8_t root[16]) {
+        for (uint32_t i = 1; i < n; ++i)
+            if (std::memcmp(h[i], hit, 16) == 0 && std::memcmp(r[i], root, 16) == 0) return static_cast<uint16_t>(i);
+        if (n == N) return ++over, 0;
+        std::memcpy(h[n], hit, 16);
+        std::memcpy(r[n], root, 16);
+        return static_cast<uint16_t>(n++);
+    }
+    const uint8_t* hit(uint32_t i) const { return h[i < n ? i : 0]; }
+    const uint8_t* root(uint32_t i) const { return r[i < n ? i : 0]; }
+    uint32_t size() const { return n; }
+    void clear() { n = 1, over = 0; }
+};
+
+// ---- one instance's maker, looked at in the Pre after its creation (one world's thread only) ----
+struct MadeInfo {
+    uint16_t maker = 0;      // MakerSet index (0: none known)
+    uint8_t first = 0;       // Fate at that first look
+    uint8_t has_pos = 0;
+    uint32_t root = 0;       // the hit entity's ImpactHierarchy root
+    float pos[3] = {};       // the hit entity's position then (metres)
+    uint32_t after_load = kNever, after_teleport = kNever;  // ms from the world's start / the last teleport to the creation
+};
+// Keyed like the age table (system and slot, key_of): a reused slot's new instance takes its entry; the full id is
+// checked on every get. A full probe window gives up its home entry (counted in evicted).
+template <size_t N, size_t Probe>
+struct InfoTable {
+    static_assert(N >= 2 && (N & (N - 1)) == 0 && Probe >= 1 && Probe <= N, "N: a power of two");
+    struct Entry {
+        uint64_t key = 0;  // 0: free (system index 0 is never used)
+        uint32_t id = 0;
+        MadeInfo v;
+    };
+    Entry e[N];
+    uint64_t evicted = 0;
+    static size_t home(uint64_t k) {
+        k ^= k >> 33;
+        k *= 0xc4ceb9fe1a85ec53ull;
+        k ^= k >> 33;
+        return static_cast<size_t>(k & (N - 1));
+    }
+    void put(uint64_t key, uint32_t id, const MadeInfo& v) {
+        size_t i = home(key), free = N;
+        for (size_t p = 0; p < Probe; ++p, i = (i + 1) & (N - 1)) {
+            if (e[i].key == key) return void(e[i] = Entry{key, id, v});
+            if (!e[i].key && free == N) free = i;
+        }
+        if (free == N) ++evicted, free = home(key);
+        e[free] = Entry{key, id, v};
+    }
+    const MadeInfo* get(uint64_t key, uint32_t id) const {
+        size_t i = home(key);
+        for (size_t p = 0; p < Probe; ++p, i = (i + 1) & (N - 1))
+            if (e[i].key == key) return e[i].id == id ? &e[i].v : nullptr;
+        return nullptr;
+    }
+    size_t used() const {
+        size_t c = 0;
+        for (const auto& x : e) c += x.key != 0;
+        return c;
+    }
+    void clear() {
+        for (auto& x : e) x = Entry{};
+        evicted = 0;
+    }
+};
+
+// ---- orphaned instances by (program, maker): a fixed open-addressing table, filled by one walk ----
+struct PairTop {
+    uint32_t program;
+    uint16_t maker;
+    uint32_t count;
+};
+template <size_t N>
+struct PairCounts {
+    static_assert(N >= 2 && (N & (N - 1)) == 0, "N: a power of two");
+    uint64_t keys[N] = {};
+    uint32_t counts[N] = {};  // 0 = free
+    size_t n = 0;
+    uint32_t sum = 0, over = 0;
+    void clear() {
+        std::fill(std::begin(counts), std::end(counts), 0u);
+        n = 0;
+        sum = over = 0;
+    }
+    void add(uint32_t program, uint16_t maker) {
+        ++sum;
+        const uint64_t k = (static_cast<uint64_t>(program) << 16) | maker;
+        size_t i = static_cast<size_t>((k * 0x9E3779B97F4A7C15ull) >> 40) & (N - 1);
+        for (size_t p = 0; p < N; ++p, i = (i + 1) & (N - 1)) {
+            if (counts[i] && keys[i] == k) return void(++counts[i]);
+            if (!counts[i]) {
+                if (n == N) break;
+                keys[i] = k, counts[i] = 1, ++n;
+                return;
+            }
+        }
+        ++over;
+    }
+    // The k largest, largest first; ties: the lower (program, maker) first.
+    size_t top(PairTop* out, size_t k) const {
+        size_t got = 0;
+        for (size_t i = 0; i < N; ++i) {
+            if (!counts[i]) continue;
+            const PairTop t{static_cast<uint32_t>(keys[i] >> 16), static_cast<uint16_t>(keys[i] & 0xffff), counts[i]};
+            auto before = [](const PairTop& a, const PairTop& b) {
+                return a.count > b.count || (a.count == b.count && (a.program < b.program || (a.program == b.program && a.maker < b.maker)));
+            };
+            size_t pos = got;
+            while (pos > 0 && before(t, out[pos - 1])) {
+                if (pos < k) out[pos] = out[pos - 1];
+                --pos;
+            }
+            if (pos < k) {
+                out[pos] = t;
+                if (got < k) ++got;
+            }
+        }
+        return got;
+    }
+    uint32_t total() const { return sum; }
+    size_t distinct() const { return n; }
+    uint32_t overflow() const { return over; }
+};
+
 // ---- the Windows side (impact_watch.cpp), called by abilities.cpp ----
 // is_vanilla(program, &known): whether the game's own ImpactRegistry list holds the program (known false: no list).
 using VanillaFn = bool (*)(uint32_t program, bool* known);
@@ -271,7 +500,8 @@ using VanillaFn = bool (*)(uint32_t program, bool* known);
 namespace kab::iw {
 // From kiln_plugin_main, after kab::E is filled: resolves the offsets and subscribes the server and client worlds' Pre.
 void init(const KilnApi* api, KilnOwner owner, VanillaFn is_vanilla);
-// createImpactInstance's detour (job threads), after the game returned the new instance's id.
-void on_created(uintptr_t system, uint32_t id);
+// createImpactInstance's detour (job threads), after the game returned the new instance's id (program and entity: the
+// detour's arguments).
+void on_created(uintptr_t system, uint32_t id, uint32_t program, uint32_t entity);
 }  // namespace kab::iw
 #endif

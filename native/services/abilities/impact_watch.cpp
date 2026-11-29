@@ -3,9 +3,14 @@
 // hooks nothing of its own and calls no game function but the getters kiln.abilities already uses (GetComponent,
 // getProgram). Pure parts and their reasons: impact_watch.h. Layout and evidence: docs/re/impact.md "The impact memory
 // pool". What players and support read: docs/kiln/services/abilities.md "Impact memory watch".
+// Since 0.2.0-dev.31.33 (kiln#116, Fuzen777): the server world's new instances are looked at in the next Pre (what made
+// them: the hit entity's template, its hierarchy root and that one's template, its position, how long after the world's
+// load and the last teleport), and each world counts its orphaned instances (the game never ends them: docs/re/impact.md
+// "How an instance ends") once a minute and at each warning, by program and maker.
 //
 // Threads: on_created runs on the game's job threads inside createImpactInstance (kiln.abilities' hk_create): two
-// relaxed loads, one GetTickCount64 and one lock-free table write; no lock, no allocation. Everything else runs in a
+// relaxed loads, one GetTickCount64, one lock-free table write and (server world) one wait-free ring push; no lock, no
+// allocation. Everything else runs in a
 // world's Pre on that world's thread (the server world: the tick thread; a client's own world: its main thread), when
 // none of that world's jobs run. Per-world state is touched only by its own world's thread.
 #include <windows.h>
@@ -19,6 +24,7 @@
 #include "engine.h"
 #include "impact_watch.h"
 #include "kiln_api.h"
+#include "services/kiln_gameplay.h"
 #include "services/kiln_spawn.h"
 
 namespace kab::iw {
@@ -34,6 +40,7 @@ bool g_spawn_looked = false;
 int64_t c_used = -1, c_cap = -1, c_pool = -1, c_blocks = -1, c_block_count = -1, c_pool_blocks = -1, c_live = -1,
         c_peak = -1, c_block_slots = -1, c_block_cap = -1, c_block_live = -1, c_slot_program = -1;
 int64_t c_world_storage = -1, c_storage_clock = -1, c_storage_period = -1;  // the ECS clock (LifeTime's end)
+int64_t c_comp_instance = -1;  // impact/comp.instance (feature impact.end): Impact.impactId; -1: no orphan counts
 constexpr uint64_t kBlockStride = 0x40, kSlotSize = 0x200;  // the reporter's shl 6 / shl 9 (in the patterns)
 constexpr uint32_t kLifeTime = 0xf22c253cu;                  // keen::ecs::LifeTime {lifeTime, endOfLife, enforce, prevent, triggered}
 constexpr uint64_t kMaxBlocks = 256, kMaxSlotsPerBlock = 1u << 16, kMaxVisits = 1u << 18;
@@ -48,6 +55,25 @@ std::wstring g_control_file;
 
 AgeTable<16384, 64> g_ages;  // 256 KiB, constant-initialised
 
+// since 0.2.0-dev.31.33 (kiln#116): the server world's creations, looked at in its next Pre (sampled: kLookBudget a Pre)
+constexpr size_t kMadeRing = 8192;
+constexpr uint32_t kLookBudget = 32;           // creations looked at per Pre at most (kiln.spawn reads, 3 GetComponent)
+constexpr uint32_t kScanChecks = 8192;         // instances an orphan count looks at (one GetComponent each) at most
+constexpr uint32_t kScanEveryMs = 60 * 1000;   // the per-minute orphan count
+constexpr uint32_t kEarlyMs = 60 * 1000;       // "within a minute of the world's load or a teleport"
+MadeRing<kMadeRing> g_made;                    // 160 KiB; writers: job threads (on_created), reader: the server world
+MadeReader<kMadeRing> g_made_rd;
+MakerSet<256> g_makers;                        // the server world's thread
+InfoTable<8192, 32> g_info;                    // 384 KiB, the server world's thread
+std::atomic<uint32_t> g_teleport_ms{kNever};   // the last teleport kiln.gameplay reported (server world, Post)
+bool g_gameplay_looked = false;
+void subscribe_teleports();
+
+// One orphan count of a world's pool (the counts by program and maker are World's).
+struct Scan {
+    uint32_t live = 0, checked = 0, owned = 0, ending = 0, replaced = 0, gone = 0, unchecked = 0, known = 0, early = 0;
+    bool ok = false;
+};
 struct World {
     uintptr_t world = 0, sys = 0;
     uint32_t session = 0;  // KilnWorldEvent.session of the world this state is for (0: no start seen)
@@ -55,6 +81,13 @@ struct World {
     Thresholds th;
     uint64_t next_ms = 0;
     uint32_t dump_seen = 0;
+    // since 0.2.0-dev.31.33
+    uint32_t start_ms = 0, next_scan_ms = 0;
+    uint32_t last_orphans = 0;
+    bool counted = false;                      // an orphan count was logged this session
+    uint64_t looked = 0, unsampled = 0, ended_unseen = 0;  // the server world's creations since the last count
+    uint32_t first[4] = {};                    // their Fate at the first look, since the last count
+    PairCounts<1024> orphans, early;           // the last count's orphans by (program, maker); those made early
 };
 World g_world[KILN_WORLD_KINDS];
 std::atomic<uint32_t> g_session[KILN_WORLD_KINDS] = {};  // each kind's last KilnWorldEvent.session at its start
@@ -197,10 +230,209 @@ std::string entity_text(uint32_t kind, uint32_t entity) {
     return b;
 }
 
+// ---- since 0.2.0-dev.31.33 (kiln#116): makers and orphans ----
+bool zero16(const uint8_t* g) {
+    for (int i = 0; i < 16; ++i)
+        if (g[i]) return false;
+    return true;
+}
+// A template's name ("Enemy_Vukah_Brawler"), else its GUID; "none" for an all-zero GUID.
+std::string template_name(const uint8_t g[16]) {
+    if (zero16(g)) return "none";
+    KilnTemplateInfo t{};
+    t.size = sizeof t;
+    KilnGuid kg{};
+    std::memcpy(kg.b, g, 16);
+    if (const KilnSpawnApi* sp = spawn(); sp && sp->template_get(&kg, &t) == KILN_OK && t.name[0]) return t.name;
+    char s[48];
+    std::snprintf(s, sizeof s, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", g[3], g[2], g[1], g[0], g[5],
+                  g[4], g[7], g[6], g[8], g[9], g[10], g[11], g[12], g[13], g[14], g[15]);
+    return s;
+}
+// "made by <hit template> (root <root template>)", or why no maker is known.
+std::string maker_text(uint16_t maker) {
+    if (!maker) return "maker not recorded";
+    return "made by " + template_name(g_makers.hit(maker)) + " (root " + template_name(g_makers.root(maker)) + ")";
+}
+
+// The template of an entity of the server world into g (all zero: none, or gone); its position into pos.
+bool entity_template(uint32_t entity, uint8_t g[16], float pos[3]) {
+    std::memset(g, 0, 16);
+    const KilnSpawnApi* sp = spawn();
+    if (!entity || !sp) return false;
+    KilnEntitySnapshot snap{};
+    snap.size = sizeof snap;
+    if (sp->entity_info(entity, &snap) != KILN_OK) return false;
+    if (snap.has_template) std::memcpy(g, snap.template_guid.b, 16);
+    if (pos) pos[0] = snap.position.x, pos[1] = snap.position.y, pos[2] = snap.position.z;
+    return true;
+}
+
+// The Impact component of an entity: whether there is one and the instance it holds.
+bool impact_of(uintptr_t world, uint32_t entity, uint32_t* impact_id) {
+    uint64_t size = 0;
+    const auto* c = static_cast<const uint8_t*>(component(world, kImpactComponent, entity, &size));
+    *impact_id = 0;
+    return c && size >= static_cast<uint64_t>(c_comp_instance) + 4 && read_bytes(c + c_comp_instance, impact_id, 4);
+}
+
+// The server world's Pre: the creations since the last one, kLookBudget of them looked at (an even sample beyond that).
+void look_at_new(World& w) {
+    const uint64_t queued = g_made.head.load(std::memory_order_acquire) - g_made_rd.tail;
+    Made m{};
+    for (uint64_t i = 0; i < kMadeRing && g_made_rd.pop(g_made, &m); ++i) {
+        if (!sample(i, queued, kLookBudget)) {
+            ++w.unsampled;
+            continue;
+        }
+        uint8_t* inst = instance(w.sys, m.id);
+        uint8_t flags = 0;
+        if (!inst || !read_bytes(inst + E.inst_flags, &flags, 1)) {
+            ++w.ended_unseen;  // ended (and maybe its slot reused) before this Pre: nothing to record
+            continue;
+        }
+        uint32_t iid = 0;
+        const bool have = impact_of(w.world, m.entity, &iid);
+        MadeInfo v;
+        v.first = static_cast<uint8_t>(fate_of(flags, have, iid, m.id));
+        uint8_t hit[16], root_t[16] = {};
+        v.has_pos = entity_template(m.entity, hit, v.pos) ? 1 : 0;
+        uint64_t size = 0;
+        if (const auto* h = static_cast<const uint8_t*>(component(w.world, kImpactHierarchy, m.entity, &size)); h && size >= 8)
+            read_bytes(h + 4, &v.root, 4);
+        if (v.root && v.root != m.entity) entity_template(v.root, root_t, nullptr);
+        v.maker = g_makers.intern(hit, root_t);
+        v.after_load = since(m.ms, w.start_ms);
+        v.after_teleport = since(m.ms, g_teleport_ms.load(std::memory_order_relaxed));
+        g_info.put(key_of(1, m.id), m.id, v);
+        ++w.looked;
+        ++w.first[v.first & 3];
+    }
+}
+
+// One orphan count of the world's pool into w.orphans / w.early and *out (every live instance, at most kScanChecks of
+// them looked at). False on a fault (the watch is off then).
+bool count_orphans(uint32_t kind, World& w, Scan* out) {
+    *out = Scan{};
+    w.orphans.clear();
+    w.early.clear();
+    if (c_comp_instance < 0) return false;
+    uint64_t visited = 0;
+    const bool server = kind == KILN_WORLD_SERVER;
+    bool bad = false;
+    if (!walk(w.sys, [&](uintptr_t slot) {
+            ++out->live;
+            if (out->checked >= kScanChecks) return void(++out->unchecked);
+            const uintptr_t inst = slot + static_cast<uintptr_t>(c_slot_program - E.inst_program);
+            uint32_t id = 0, program = 0, entity = 0;
+            uint8_t flags = 0;
+            if (!rd(inst, &id) || !rd(inst + E.inst_program, &program) || !rd(inst + E.inst_entity, &entity) ||
+                !rd(inst + E.inst_flags, &flags))
+                return void(bad = true);
+            ++out->checked;
+            uint32_t iid = 0;
+            const bool have = impact_of(w.world, entity, &iid);
+            const Fate f = fate_of(flags, have, iid, id);
+            if (f == Fate::Owned) return void(++out->owned);
+            if (f == Fate::Ending) return void(++out->ending);
+            ++(f == Fate::Gone ? out->gone : out->replaced);
+            const MadeInfo* v = server ? g_info.get(key_of(1, id), id) : nullptr;
+            const uint16_t maker = v ? v->maker : 0;
+            out->known += v != nullptr;
+            w.orphans.add(program, maker);
+            if (v && (v->after_load < kEarlyMs || v->after_teleport < kEarlyMs)) {
+                w.early.add(program, maker);
+                ++out->early;
+            }
+        }, &visited) || bad) {
+        fault("the instance pool");
+        return false;
+    }
+    out->ok = true;
+    return true;
+}
+
+// "843 x 0c3a7176-... (the game's generic melee hit: ...) made by X (root Y), 612 within a minute of a load or teleport;
+// ..." for the top 5 (program, maker) pairs of the last count.
+std::string orphan_list(const World& w) {
+    PairTop top[5], early[64];
+    const size_t n = w.orphans.top(top, 5), ne = w.early.top(early, 64);
+    std::string list;
+    for (size_t i = 0; i < n; ++i) {
+        const std::string g = guid_of(w.sys, top[i].program);
+        uint32_t e = 0;
+        for (size_t k = 0; k < ne; ++k)
+            if (early[k].program == top[i].program && early[k].maker == top[i].maker) e = early[k].count;
+        char b[96];
+        std::snprintf(b, sizeof b, "%s%u x ", i ? "; " : "", top[i].count);
+        list += b + g + label_of(g, top[i].program) + " " + maker_text(top[i].maker);
+        if (e) {
+            std::snprintf(b, sizeof b, ", %u of them made within a minute of the world's load or a teleport", e);
+            list += b;
+        }
+    }
+    return n ? list : "none";
+}
+
+// The orphan count's line: at a warning (why = "75% warning") or once a minute while there are orphans (why = nullptr).
+void log_orphans(uint32_t kind, const World& w, const Scan& c, const char* why) {
+    const uint32_t orphans = c.gone + c.replaced;
+    char head[400];
+    if (why)
+        std::snprintf(head, sizeof head, "kiln.abilities: impact pool (%s world, %s): %u of %u live impact instances are orphaned", kind_name(kind),
+                      why, orphans, c.live);
+    else
+        std::snprintf(head, sizeof head, "kiln.abilities: impact pool (%s world): %u of %u live impact instances are orphaned (%+lld since the "
+                      "last count)", kind_name(kind), orphans, c.live,
+                      static_cast<long long>(orphans) - static_cast<long long>(w.last_orphans));
+    char body[600];
+    std::snprintf(body, sizeof body, ": the game never ends these (%u with their impact entity gone, %u whose impact entity runs another "
+                  "instance; %u more are on the game's end list)%s", c.gone, c.replaced, c.ending,
+                  c.unchecked ? " (the count looked at the first 8192 instances only)" : "");
+    std::string line = std::string(head) + body;
+    if (orphans) {
+        char k[160];
+        std::snprintf(k, sizeof k, "; by program and maker (the maker is known for %u of them, %u made within a minute of the world's load "
+                      "or a teleport): ", c.known, c.early);
+        line += (kind == KILN_WORLD_SERVER ? std::string(k) : std::string("; by program: ")) + orphan_list(w);
+    }
+    if (orphans) logw("%s", line.c_str());
+    else logi("%s", line.c_str());
+    if (!why && kind == KILN_WORLD_SERVER && (w.looked || w.unsampled)) {
+        const uint32_t gone = w.first[static_cast<int>(Fate::Gone)], replaced = w.first[static_cast<int>(Fate::Replaced)];
+        (gone || replaced ? logw : logi)(
+            "kiln.abilities: impact pool (server world): new instances since the last line: %llu looked at in the step after their "
+            "creation (%llu more not sampled, %llu ended before Kiln looked); at that first look %u had their impact entity gone and "
+            "%u had an impact entity that already ran another instance", static_cast<unsigned long long>(w.looked),
+            static_cast<unsigned long long>(w.unsampled), static_cast<unsigned long long>(w.ended_unseen), gone, replaced);
+    }
+}
+
 void log_instance(uint32_t kind, uintptr_t world, size_t n, uintptr_t slot, int64_t t, uint32_t now) {
     const uintptr_t inst = slot + static_cast<uintptr_t>(c_slot_program - E.inst_program);
     uint32_t id = 0, entity = 0;
-    if (!rd(inst, &id) || !rd(inst + E.inst_entity, &entity)) return fault("an impact instance");
+    uint8_t flags = 0;
+    if (!rd(inst, &id) || !rd(inst + E.inst_entity, &entity) || !rd(inst + E.inst_flags, &flags)) return fault("an impact instance");
+    // since 0.2.0-dev.31.33: what the game can still do with it, and what made it (looked at in the step after its creation)
+    std::string made;
+    if (c_comp_instance >= 0) {
+        uint32_t iid = 0;
+        const bool have = impact_of(world, entity, &iid);
+        made = std::string("; ") + fate_text(fate_of(flags, have, iid, id));
+    }
+    if (const MadeInfo* v = kind == KILN_WORLD_SERVER ? g_info.get(key_of(1, id), id) : nullptr) {
+        char b[240];
+        int k = std::snprintf(b, sizeof b, "; %s", maker_text(v->maker).c_str());
+        if (k > 0 && v->has_pos && k < static_cast<int>(sizeof b))
+            k += std::snprintf(b + k, sizeof b - k, " at (%.1f, %.1f, %.1f)", v->pos[0], v->pos[1], v->pos[2]);
+        if (k > 0 && v->after_load != kNever && k < static_cast<int>(sizeof b))
+            k += std::snprintf(b + k, sizeof b - k, ", %.1f s after the world's load", v->after_load / 1000.0);
+        if (k > 0 && v->after_teleport != kNever && k < static_cast<int>(sizeof b))
+            k += std::snprintf(b + k, sizeof b - k, ", %.1f s after a teleport", v->after_teleport / 1000.0);
+        if (k > 0 && k < static_cast<int>(sizeof b))
+            std::snprintf(b + k, sizeof b - k, "; at the first look: %s", fate_text(static_cast<Fate>(v->first & 3)));
+        made += b;
+    }
     char age[48] = "age unknown";
     if (t != kUnknownAge) std::snprintf(age, sizeof age, "age %.1f s", static_cast<double>(-t) / 1000.0);
     // LifeTime of the hit entity (the countdown that should have ended it) and ImpactHierarchy's root (the attacker)
@@ -222,8 +454,8 @@ void log_instance(uint32_t kind, uintptr_t world, size_t n, uintptr_t slot, int6
     uint32_t root = 0;
     if (const auto* h = static_cast<const uint8_t*>(component(world, kImpactHierarchy, entity, &size)); h && size >= 8)
         read_bytes(h + 4, &root, 4);
-    logi("kiln.abilities: impact pool (%s world): [%zu] impact 0x%08x, %s; hit entity %s, %s; attacker/owner %s", kind_name(kind),
-         n, id, age, entity_text(kind, entity).c_str(), life, entity_text(kind, root).c_str());
+    logi("kiln.abilities: impact pool (%s world): [%zu] impact 0x%08x, %s; hit entity %s, %s; attacker/owner %s%s", kind_name(kind),
+         n, id, age, entity_text(kind, entity).c_str(), life, entity_text(kind, root).c_str(), made.c_str());
     (void)now;
 }
 
@@ -256,6 +488,7 @@ bool dump(uint32_t kind, World& w, const Reading& r, const char* why, bool oldes
          static_cast<double>(r.capacity) / (1024.0 * 1024.0), static_cast<unsigned long long>(r.live),
          n ? list.c_str() : "none", static_cast<unsigned long long>(visited), g_counts.distinct(),
          g_counts.overflow() ? ", more than the list holds" : "");
+    if (Scan c; count_orphans(kind, w, &c)) log_orphans(kind, w, c, why);
     if (!oldest || !n) return true;
     g_oldest.clear();
     const uint32_t now = now_ms(), want = top[0].id, idx = index_of(kind);
@@ -325,9 +558,20 @@ void step(uint32_t kind) {
         w.world = world;
         w.session = session;
         w.dump_seen = g_dump_gen.load();
+        w.start_ms = now_ms();
+        w.next_scan_ms = w.start_ms + kScanEveryMs;
+        if (kind == KILN_WORLD_SERVER) {  // nothing of the last world's makers: its creations are skipped, not looked at
+            g_made_rd.tail = g_made.head.load(std::memory_order_acquire);
+            g_info.clear();
+            g_makers.clear();
+        }
     }
     if (w.layout_bad) return;
     const uint32_t now = now_ms();
+    if (kind == KILN_WORLD_SERVER && w.sys && w.announced && c_comp_instance >= 0) {
+        if (!g_gameplay_looked) subscribe_teleports();
+        look_at_new(w);  // every Pre: a melee hit's entity lives a few steps
+    }
     const bool dump_asked = w.dump_seen != g_dump_gen.load();
     if (!dump_asked && static_cast<int32_t>(now - static_cast<uint32_t>(w.next_ms)) < 0) return;
     w.next_ms = now + 500;
@@ -375,6 +619,34 @@ void step(uint32_t kind) {
         const uint32_t gen = g_dump_gen.load();
         if (dump(kind, w, r, "requested", true)) w.dump_seen = gen;
     }
+    // since 0.2.0-dev.31.33: the orphan count, once a minute; a line while there are orphans (and one when they are gone)
+    if (c_comp_instance >= 0 && !g_faulted.load() && static_cast<int32_t>(now - w.next_scan_ms) >= 0) {
+        w.next_scan_ms = now + kScanEveryMs;
+        Scan c;
+        if (count_orphans(kind, w, &c)) {
+            const uint32_t orphans = c.gone + c.replaced;
+            if (orphans || (w.counted && w.last_orphans)) {
+                log_orphans(kind, w, c, nullptr);
+                w.counted = true;
+            }
+            w.last_orphans = orphans;
+            w.looked = w.unsampled = w.ended_unseen = 0;
+            std::fill(std::begin(w.first), std::end(w.first), 0u);
+        }
+    }
+}
+
+uint32_t KILN_CALL on_gameplay(KilnGameplayEvent* ev, void*) {
+    if (ev && ev->kind == KILN_GAMEPLAY_TELEPORTED) g_teleport_ms.store(now_ms(), std::memory_order_relaxed);
+    return KILN_GAMEPLAY_KEEP;
+}
+// Once, from the server world's first Pre with the watch on: "after a teleport" in the makers needs kiln.gameplay.
+void subscribe_teleports() {
+    g_gameplay_looked = true;
+    const auto* gp = static_cast<const KilnGameplayApi*>(g_api->service(KilnStr{KILN_GAMEPLAY_SERVICE, sizeof KILN_GAMEPLAY_SERVICE - 1}, 1));
+    KilnHandle h = 0;
+    if (!gp || !gp->subscribe || gp->subscribe(g_owner, 1u << KILN_GAMEPLAY_TELEPORTED, &on_gameplay, nullptr, &h) != KILN_OK)
+        logi("kiln.abilities: impact pool watch: kiln.gameplay is not there; the makers of new instances leave out the time since a teleport");
 }
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) { step(tick && tick->size >= 8 ? tick->world_kind : KILN_WORLD_SERVER); }
@@ -415,6 +687,9 @@ void init(const KilnApi* api, KilnOwner owner, VanillaFn is_vanilla) {
     c_world_storage = cst("world.storage");
     c_storage_clock = cst("storage.clock");
     c_storage_period = cst("storage.clock_period");
+    // since 0.2.0-dev.31.33 (kiln#116): the game's end path (feature impact.end): without it no makers and no orphan counts
+    if (api->feature(KilnStr{"impact.end", 10})) c_comp_instance = cst("impact/comp.instance");
+    if (c_comp_instance != 0x14 && c_comp_instance >= 0) c_comp_instance = -1;  // keen::ecs::Impact.impactId on every build seen
     // the walk's two sources must agree: the report's blocks/count (ImpactSystem-relative) and PoolAlloc's (pool-relative)
     if (c_used < 0 || c_cap < 0 || c_pool <= 0 || c_live < 0 || c_peak < 0 || c_blocks != c_pool + c_pool_blocks ||
         c_block_count != c_blocks + 8 || c_block_slots < 0 || c_block_cap < 0 || c_block_live < 0 ||
@@ -436,10 +711,13 @@ void init(const KilnApi* api, KilnOwner owner, VanillaFn is_vanilla) {
     g_on.store(true);
 }
 
-void on_created(uintptr_t system, uint32_t id) {
+void on_created(uintptr_t system, uint32_t id, uint32_t program, uint32_t entity) {
     if (!g_on.load(std::memory_order_relaxed)) return;
     const uint32_t idx = system == g_sys[0].load(std::memory_order_relaxed) ? 1 : system == g_sys[1].load(std::memory_order_relaxed) ? 2 : 0;
-    if (idx) g_ages.insert_id(key_of(idx, id), id, now_ms());
+    if (!idx) return;
+    const uint32_t ms = now_ms();
+    g_ages.insert_id(key_of(idx, id), id, ms);
+    if (idx == 1) g_made.push(id, program, entity, ms);  // the server world: who made it, looked at in its next Pre
 }
 
 }  // namespace kab::iw

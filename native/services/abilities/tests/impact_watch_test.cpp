@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Host tests of kiln.abilities' impact pool watch (impact_watch.h, since 0.2.0-dev.29.19; inbox 116): the layout check,
 // the threshold crossings with their hysteresis, the per-program counts and their top five, the oldest-K pick and the
-// lock-free age table (insert, overwrite, clear, full, wrap), and the control file's words.
+// lock-free age table (insert, overwrite, clear, full, wrap), and the control file's words. Since 0.2.0-dev.31.33
+// (kiln#116): an instance's fate (owned, ending, replaced, gone), the creation ring (order, lapping, four writers), the
+// sampling stride, the makers, the per-instance maker table and the counts by program and maker.
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -188,6 +190,140 @@ static void test_control() {
           "anything else: nothing");
 }
 
+static void test_fate() {
+    check(fate_of(0x01, true, 0x0700000a, 0x0700000a) == Fate::Owned, "its entity's Impact runs it: owned");
+    check(fate_of(0x01, false, 0, 0x0700000a) == Fate::Gone, "no Impact on its entity: gone");
+    check(fate_of(0x01, true, 0x0800000a, 0x0700000a) == Fate::Replaced, "its entity's Impact runs another instance: replaced");
+    check(fate_of(0x01, true, 0, 0x0700000a) == Fate::Replaced, "an Impact whose instance is 0 does not run it either");
+    check(fate_of(0x81, false, 0, 0x0700000a) == Fate::Ending && fate_of(0x80, true, 0x0800000a, 0x0700000a) == Fate::Ending,
+          "ShutdownScheduled: the game ends it at its next simulation step, whatever its entity");
+    check(orphaned(Fate::Gone) && orphaned(Fate::Replaced) && !orphaned(Fate::Owned) && !orphaned(Fate::Ending),
+          "orphaned: gone or replaced, the two the game never ends");
+    check(std::strcmp(fate_text(Fate::Gone), "impact entity gone") == 0 && std::strlen(fate_text(Fate::Replaced)) > 0 &&
+              std::strlen(fate_text(Fate::Owned)) > 0 && std::strlen(fate_text(Fate::Ending)) > 0,
+          "fate texts");
+}
+
+static void test_made_ring() {
+    static MadeRing<8> r;
+    MadeReader<8> rd;
+    Made m{};
+    check(!rd.pop(r, &m), "empty: nothing");
+    for (uint32_t i = 1; i <= 5; ++i) r.push(0x01000000u | i, 175368754u, 109050 + i, 1000 + i);
+    uint32_t got = 0, ok = 0;
+    while (rd.pop(r, &m)) ok += m.id == (0x01000000u | (got + 1)) && m.entity == 109051 + got && m.ms == 1001 + got, ++got;
+    check(got == 5 && ok == 5 && rd.lost == 0, "five pushes, five pops in creation order, every field");
+    // lapped: 20 pushes into 8 slots before the reader comes back: the 8 newest, 12 lost
+    for (uint32_t i = 0; i < 20; ++i) r.push(i + 1, 7, 500 + i, i);
+    got = 0;
+    uint32_t first = 0;
+    while (rd.pop(r, &m)) {
+        if (!got) first = m.entity;
+        ++got;
+    }
+    check(got == 8 && first == 500 + 12 && rd.lost == 12, "a reader 20 behind an 8-slot ring: the newest 8, the 12 oldest lost");
+    // a slot that is being written stops the reader until it is done
+    r.push(1, 2, 3, 4);
+    const uint64_t t = r.head.load() - 1;
+    r.s[t & 7].seq.store(2 * t + 1);  // as if its writer were between its two stores
+    check(!rd.pop(r, &m), "a slot being written: not yet");
+    r.s[t & 7].seq.store(2 * t + 2);
+    check(rd.pop(r, &m) && m.entity == 3 && !rd.pop(r, &m), "then it pops");
+}
+
+static void test_made_ring_threads() {
+    static MadeRing<1 << 14> r;
+    MadeReader<1 << 14> rd;
+    std::vector<std::thread> th;
+    for (uint32_t w = 0; w < 4; ++w)
+        th.emplace_back([w] {
+            for (uint32_t i = 0; i < 2000; ++i) r.push((w << 24) | i, w, w * 100000 + i, i);
+        });
+    uint32_t popped = 0, bad = 0, last[4] = {0, 0, 0, 0};
+    bool seen[4] = {false, false, false, false};
+    Made m{};
+    auto drain = [&] {
+        while (rd.pop(r, &m)) {
+            const uint32_t w = m.program;
+            if (w > 3 || m.entity != w * 100000 + (m.id & 0xffffff) || m.ms != (m.id & 0xffffff) || (seen[w] && m.ms <= last[w])) ++bad;
+            else seen[w] = true, last[w] = m.ms;
+            ++popped;
+        }
+    };
+    for (int k = 0; k < 200; ++k) drain();  // reading while they write
+    for (auto& x : th) x.join();
+    drain();
+    check(popped == 8000 && bad == 0 && rd.lost == 0, "four writers, one reader: 8000 whole entries, each writer's in its order");
+}
+
+static void test_sampling() {
+    uint32_t picked = 0;
+    for (uint64_t i = 0; i < 20; ++i) picked += sample(i, 20, 32);
+    check(picked == 20, "under the budget: every creation is resolved");
+    picked = 0;
+    for (uint64_t i = 0; i < 1000; ++i) picked += sample(i, 1000, 32);
+    check(picked >= 32 && picked <= 33, "1000 queued, budget 32: about 32, evenly spread");
+    check(sample(0, 1000, 32) && !sample(1, 1000, 32), "the stride starts at the first");
+    check(!sample(0, 10, 0), "no budget: nothing");
+    check(since(5000, 2000) == 3000 && since(5000, kNever) == kNever && since(0x10, 0xFFFFFFF0u) == 0x20, "since: wraps, never stays never");
+}
+
+static void test_makers() {
+    MakerSet<4> s;
+    const uint8_t a[16] = {1}, b[16] = {2}, none[16] = {};
+    check(s.size() == 1 && s.intern(a, b) == 1 && s.intern(a, b) == 1, "index 0 is 'not sampled'; one maker once");
+    check(s.intern(b, a) == 2 && s.intern(a, none) == 3, "the order of hit and root templates matters; no root is a maker too");
+    check(s.intern(none, none) == 0 && s.over == 1, "a full set (index 0 reserved, 3 makers): the next is counted, index 0");
+    check(std::memcmp(s.hit(2), b, 16) == 0 && std::memcmp(s.root(2), a, 16) == 0, "a maker's templates");
+    s.clear();
+    check(s.size() == 1 && s.over == 0 && s.intern(b, b) == 1, "clear");
+}
+
+static void test_info_table() {
+    InfoTable<16, 4> t;
+    MadeInfo v{};
+    v.maker = 3;
+    v.first = static_cast<uint8_t>(Fate::Owned);
+    v.root = 4242;
+    check(t.get(key_of(1, 0x01000005), 0x01000005) == nullptr, "empty: nothing");
+    t.put(key_of(1, 0x01000005), 0x01000005, v);
+    const MadeInfo* g = t.get(key_of(1, 0x01000005), 0x01000005);
+    check(g && g->maker == 3 && g->root == 4242, "put, get");
+    check(t.get(key_of(1, 0x02000005), 0x02000005) == nullptr, "another generation of the slot: not this instance's record");
+    v.maker = 4;
+    t.put(key_of(1, 0x02000005), 0x02000005, v);
+    check(t.get(key_of(1, 0x01000005), 0x01000005) == nullptr && t.get(key_of(1, 0x02000005), 0x02000005)->maker == 4 && t.used() == 1,
+          "a reused slot's new instance takes the entry");
+    // a full probe window evicts its oldest entry, counted
+    std::vector<uint32_t> same;
+    for (uint32_t id = 1; same.size() < 5 && id < 100000; ++id)
+        if (InfoTable<16, 4>::home(key_of(1, id)) == 6) same.push_back(id);
+    InfoTable<16, 4> f;
+    for (int i = 0; i < 5; ++i) v.maker = static_cast<uint16_t>(10 + i), f.put(key_of(1, same[i]), same[i], v);
+    check(f.evicted == 1 && f.get(key_of(1, same[4]), same[4]) && f.get(key_of(1, same[4]), same[4])->maker == 14,
+          "a fifth key with one home: put, one entry evicted");
+    f.clear();
+    check(f.used() == 0 && f.get(key_of(1, same[4]), same[4]) == nullptr, "clear");
+}
+
+static void test_pair_counts() {
+    PairCounts<8> c;
+    for (int i = 0; i < 4; ++i) c.add(175368754u, 2);
+    for (int i = 0; i < 2; ++i) c.add(0x565222b9u, 0);
+    c.add(0x565222b9u, 1);
+    c.add(175368754u, 0);
+    PairTop top[3];
+    const size_t n = c.top(top, 3);
+    check(n == 3 && top[0].program == (175368754u) && top[0].maker == 2 && top[0].count == 4, "the largest pair first");
+    check(top[1].program == 0x565222b9u && top[1].maker == 0 && top[1].count == 2, "then the next");
+    check(c.total() == 8 && c.distinct() == 4, "totals");
+    PairCounts<2> small;
+    small.add(1, 1), small.add(2, 2), small.add(3, 3);
+    check(small.overflow() == 1 && small.distinct() == 2, "a full table counts the overflow");
+    c.clear();
+    check(c.total() == 0 && c.top(top, 3) == 0, "clear");
+}
+
 int main() {
     test_layout();
     test_thresholds();
@@ -196,10 +332,18 @@ int main() {
     test_age_table();
     test_age_table_threads();
     test_control();
+    test_fate();
+    test_made_ring();
+    test_made_ring_threads();
+    test_sampling();
+    test_makers();
+    test_info_table();
+    test_pair_counts();
     if (g_fail) {
         std::printf("impact_watch_test: %d failure(s)\n", g_fail);
         return 1;
     }
-    std::puts("impact_watch_test: layout check, thresholds, top programs, oldest pick, age table, control words");
+    std::puts("impact_watch_test: layout check, thresholds, top programs, oldest pick, age table, control words, fates, creation "
+              "ring, sampling, makers, maker table, counts by program and maker");
     return 0;
 }
