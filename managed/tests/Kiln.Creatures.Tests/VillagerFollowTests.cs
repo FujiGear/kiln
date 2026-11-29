@@ -376,8 +376,8 @@ public sealed class VillagerFollowTests
         w.Others[Player] = air;
         w.Run(f, 5);
         Assert.DoesNotContain(w.Commands, c => c.StartsWith("teleport"));
-        Assert.True(w.Of(v).Position.DistanceTo(air) > 40, "he stays on the ground behind");
         Assert.Contains(w.Commands, c => c.StartsWith("goto"));  // he walks after the player meanwhile
+        // (the fake's walk arrives at once, in the air; that his leash keeps him out there is the next test's)
         var landed = Home with { X = Home.X + 160 };
         w.Others[Player] = landed;
         w.Airborne.Remove(Player);
