@@ -28,7 +28,7 @@ public sealed class TaskClientPostTests : TaskTest
     {
         try
         {
-            FakeKilnClient.Active = false;
+            FakeKilnClient.Uninstall();
         }
         finally
         {
@@ -189,10 +189,24 @@ internal static unsafe class FakeKilnClient
     internal static void Install(Kiln.TestKit.RecordingBackend backend)
     {
         backend.Tables["kiln.client"] = (nint)s_table;
-        var table = Field("_table");
-        table.SetValue(null, Pointer.Box(s_table, table.FieldType));
-        Field("_subscribed").SetValue(null, 0);
+        UseTable(s_table);
         Active = true;
+    }
+
+    /// <summary>Takes the table away from Kiln.Client again, so the next test's Kiln.Client looks its own up. Kept, the
+    /// fake would answer every later test (inactive: side 0, a dedicated server), and GameInputTests, run after this
+    /// class in xunit's random order, failed with "GameInput is client only: this is a dedicated server".</summary>
+    internal static void Uninstall()
+    {
+        Active = false;
+        UseTable(null);
+    }
+
+    private static void UseTable(Table* t)
+    {
+        var table = Field("_table");
+        table.SetValue(null, Pointer.Box(t, table.FieldType));
+        Field("_subscribed").SetValue(null, 0);
 
         static FieldInfo Field(string name) =>
             typeof(Client).GetField(name, BindingFlags.NonPublic | BindingFlags.Static) ?? throw new MissingFieldException(nameof(Client), name);
