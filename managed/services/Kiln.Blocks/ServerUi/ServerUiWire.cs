@@ -266,8 +266,9 @@ internal static partial class ServerUiWire
 
     /// <summary>Opens a base64 seal into a new pinned buffer (the caller clears it) and gives the value's length; null when
     /// it is not base64, too long for <paramref name="maxBytes"/>, not sealed to this key with this info and aad, or badly
-    /// padded.</summary>
-    public static byte[]? Unseal(ReadOnlySpan<byte> privateKey, byte[] info, byte[] aad, string? sealedBase64, int maxBytes, out int length)
+    /// padded. <paramref name="publicKey"/>: the private key's public key when the caller keeps it (else empty).</summary>
+    public static byte[]? Unseal(ReadOnlySpan<byte> privateKey, byte[] info, byte[] aad, string? sealedBase64, int maxBytes, out int length,
+        ReadOnlySpan<byte> publicKey = default)
     {
         length = 0;
         if (sealedBase64 is null) return null;
@@ -276,7 +277,7 @@ internal static partial class ServerUiWire
         var raw = new byte[maxSealed];
         if (!Convert.TryFromBase64String(sealedBase64, raw, out var n) || n < Hpke.SealedSize(PadBlock) || (n - Hpke.EncSize - Hpke.TagSize) % PadBlock != 0) return null;
         var plain = GC.AllocateArray<byte>(n - Hpke.EncSize - Hpke.TagSize, pinned: true);
-        if (!Hpke.Open(privateKey, info, aad, raw.AsSpan(0, n), plain))
+        if (!Hpke.Open(privateKey, info, aad, raw.AsSpan(0, n), plain, publicKey))
         {
             CryptographicOperations.ZeroMemory(plain);
             return null;

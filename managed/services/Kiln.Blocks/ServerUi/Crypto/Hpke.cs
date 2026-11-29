@@ -155,8 +155,9 @@ internal static class Hpke
         }
     }
 
-    /// <summary>Decap(enc, skR): the shared secret; false when the Diffie-Hellman result is all zeros.</summary>
-    internal static bool Decap(ReadOnlySpan<byte> enc, ReadOnlySpan<byte> skR, Span<byte> sharedSecret)
+    /// <summary>Decap(enc, skR): the shared secret; false when the Diffie-Hellman result is all zeros. <paramref name="knownPkR"/>
+    /// is skR's public key when the caller keeps it (one scalar multiplication fewer per open), else empty.</summary>
+    internal static bool Decap(ReadOnlySpan<byte> enc, ReadOnlySpan<byte> skR, Span<byte> sharedSecret, ReadOnlySpan<byte> knownPkR = default)
     {
         Span<byte> dh = stackalloc byte[KeySize];
         Span<byte> pkR = stackalloc byte[KeySize];
@@ -164,7 +165,8 @@ internal static class Hpke
         {
             X25519.ScalarMult(skR, enc, dh);
             if (X25519.IsZero(dh)) return false;
-            X25519.PublicKey(skR, pkR);
+            if (knownPkR.Length == KeySize) knownPkR.CopyTo(pkR);
+            else X25519.PublicKey(skR, pkR);
             SharedSecret(dh, enc, pkR, sharedSecret);
             return true;
         }
@@ -255,8 +257,10 @@ internal static class Hpke
 
     /// <summary>OpenBase(enc, skR, info, aad, ct): the plaintext into <paramref name="plaintext"/>
     /// (<paramref name="sealedMessage"/>.Length - 48 bytes). False for anything that is not a seal of this suite to this key
-    /// with this info and aad (nothing is written then).</summary>
-    public static bool Open(ReadOnlySpan<byte> skR, ReadOnlySpan<byte> info, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> sealedMessage, Span<byte> plaintext)
+    /// with this info and aad (nothing is written then). <paramref name="pkR"/>: skR's public key when the caller keeps it
+    /// (it must be that key: it goes into the KEM context), else empty.</summary>
+    public static bool Open(ReadOnlySpan<byte> skR, ReadOnlySpan<byte> info, ReadOnlySpan<byte> aad, ReadOnlySpan<byte> sealedMessage, Span<byte> plaintext,
+        ReadOnlySpan<byte> pkR = default)
     {
         if (skR.Length != KeySize || sealedMessage.Length < EncSize + TagSize) return false;
         var n = sealedMessage.Length - EncSize - TagSize;
@@ -266,7 +270,7 @@ internal static class Hpke
         Span<byte> nonce = stackalloc byte[NonceSize];
         try
         {
-            if (!Decap(sealedMessage[..EncSize], skR, shared)) return false;
+            if (!Decap(sealedMessage[..EncSize], skR, shared, pkR)) return false;
             KeySchedule(shared, info, key, nonce);
             return ChaChaPoly.Open(key, nonce, sealedMessage.Slice(EncSize, n), sealedMessage.Slice(EncSize + n, TagSize), aad, plaintext);
         }

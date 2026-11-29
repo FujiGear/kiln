@@ -212,6 +212,69 @@ public sealed class ServerUiCryptoTests
         Assert.False(Hpke.Open(skR, info, aad, new byte[20], []));
     }
 
+    // ---- against .NET's own (OpenSSL or CNG where it has them): the same bytes for random inputs of every size ---------
+
+    [Fact]
+    public void ChaCha20_Poly1305_gives_the_platforms_bytes_for_random_inputs_and_opens_them()
+    {
+        if (!System.Security.Cryptography.ChaCha20Poly1305.IsSupported) return;  // Wine and older Windows have none: the vectors above hold there
+        var rng = new Random(20261129);
+        for (var n = 0; n < 300; n += n < 70 ? 1 : 37)
+        {
+            var key = new byte[32]; var nonce = new byte[12]; var pt = new byte[n]; var aad = new byte[rng.Next(0, 80)];
+            rng.NextBytes(key); rng.NextBytes(nonce); rng.NextBytes(pt); rng.NextBytes(aad);
+            var ct = new byte[n]; var tag = new byte[16];
+            ChaChaPoly.Seal(key, nonce, pt, aad, ct, tag);
+            using var platform = new System.Security.Cryptography.ChaCha20Poly1305(key);
+            var ct2 = new byte[n]; var tag2 = new byte[16];
+            platform.Encrypt(nonce, pt, ct2, tag2, aad);
+            Assert.Equal(Convert.ToHexString(ct2), Convert.ToHexString(ct));
+            Assert.Equal(Convert.ToHexString(tag2), Convert.ToHexString(tag));
+            var back = new byte[n];
+            Assert.True(ChaChaPoly.Open(key, nonce, ct, tag, aad, back));
+            Assert.Equal(pt, back);
+        }
+    }
+
+    [Fact]
+    public void HKDF_gives_the_platforms_bytes_for_random_inputs()
+    {
+        var rng = new Random(29);
+        foreach (var (ikm, salt, info, len) in new[] { (22, 13, 10, 42), (80, 0, 0, 32), (32, 32, 200, 255), (1, 64, 1, 1), (64, 100, 50, 8160) })
+        {
+            var i = new byte[ikm]; var s = new byte[salt]; var f = new byte[info];
+            rng.NextBytes(i); rng.NextBytes(s); rng.NextBytes(f);
+            var prk = new byte[32];
+            Hkdf.Extract(s, i, prk);
+            var want = new byte[32];
+            System.Security.Cryptography.HKDF.Extract(System.Security.Cryptography.HashAlgorithmName.SHA256, i, s, want);
+            Assert.Equal(want, prk);
+            var okm = new byte[len];
+            Hkdf.Expand(prk, f, okm);
+            var wantOkm = new byte[len];
+            System.Security.Cryptography.HKDF.Expand(System.Security.Cryptography.HashAlgorithmName.SHA256, prk, wantOkm, f);
+            Assert.Equal(wantOkm, okm);
+        }
+    }
+
+    [Fact]
+    public void An_open_with_the_kept_public_key_is_the_open_without_it()
+    {
+        var sk = new byte[32];
+        X25519.NewPrivateKey(sk);
+        var pk = new byte[32];
+        X25519.PublicKey(sk, pk);
+        var sealedMsg = new byte[Hpke.SealedSize(64)];
+        Hpke.Seal(pk, "info"u8, "aad"u8, new byte[64], sealedMsg);
+        var a = new byte[64];
+        var b = new byte[64];
+        Assert.True(Hpke.Open(sk, "info"u8, "aad"u8, sealedMsg, a));
+        Assert.True(Hpke.Open(sk, "info"u8, "aad"u8, sealedMsg, b, pk));
+        var other = new byte[32];
+        X25519.PublicKey(new byte[32] { 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9 }, other);
+        Assert.False(Hpke.Open(sk, "info"u8, "aad"u8, sealedMsg, b, other));  // the key goes into the KEM context: a wrong one never opens
+    }
+
     [Fact]
     public void A_small_order_key_is_refused_by_the_KEM()
     {
