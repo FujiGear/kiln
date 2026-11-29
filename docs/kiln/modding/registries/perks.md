@@ -4,7 +4,7 @@
 
 The game's perks: what a perk on an item grants. Its value (the number its tooltip shows), the armour and the damage bonus of the simple perks.
 
-Schema version 0.1.0, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.PerkEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
+Schema version 0.1.1, experimental (KILNX031: may change in any release until it is marked stable). C# entry type `Kiln.Registry.PerkEntry`. What registries are, the stages, the conflict rules and how ids are made: [README](README.md).
 
 Edits per call: 4,096. One `OnRegistry` callback (one phase of one entry point) or one `Registries.Change` takes at most this many edits of this registry; a call with more is refused whole, with the reason in kiln.log and registry.json, and nothing of it applies (the other calls do). The default for a registry whose schema declares none (4,096).
 
@@ -20,7 +20,7 @@ Applies: `now` = takes effect at the next use; `worldLoad` = takes effect when a
 Groups of fields:
 
 - `armor`: The armour the perk adds, as a share of the item's armour per kind. Read whenever the wearer's armour is computed.
-- `damage`: The damage bonus the perk adds, as a share per kind of damage. When the game reads it is not traced yet: refused until a Kiln update proves it.
+- `damage`: The damage bonus the perk adds to its weapon's hits, as a share per kind of damage. Read at each hit's start, for every unlocked perk of the weapon used: the next hit takes it. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads healing or the four whole-number kinds (wood, stone, metal, explosion) from a perk, so edits of those stay refused.
 
 | Field | Type | Applies | Ops | Since | Mapping | Joined client | About |
 |---|---|---|---|---|---|---|---|
@@ -35,20 +35,20 @@ Groups of fields:
 | `armor.ice` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of ice armour the perk adds. |
 | `armor.shroud` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of shroud armour the perk adds. |
 | `armor.lightning` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of lightning armour the perk adds. |
-| `damage.enabled` | bool | worldLoad | set | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The perk adds damage (only the simple damage perks do in the game). |
-| `damage.cut` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of cutting damage the perk adds. |
-| `damage.pierce` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of piercing damage the perk adds. |
-| `damage.blunt` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of blunt damage the perk adds. |
-| `damage.fire` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of fire damage the perk adds. |
-| `damage.ice` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of ice damage the perk adds. |
-| `damage.shroud` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of shroud damage the perk adds. |
-| `damage.lightning` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of lightning damage the perk adds. |
-| `damage.poison` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of poison damage the perk adds. |
-| `damage.healing` | float 0..10 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of healing damage the perk adds. |
-| `damage.wood` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of wood damage the perk adds. |
-| `damage.stone` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of stone damage the perk adds. |
-| `damage.metal` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of metal damage the perk adds. |
-| `damage.explosion` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: when the game reads a perk's damage bonus is not traced yet | unknown | The share of explosion damage the perk adds. |
+| `damage.enabled` | bool | now | set | 0.1.0 | mapped | now | The perk adds damage (only the simple damage perks do in the game). |
+| `damage.cut` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of cutting damage the perk adds. |
+| `damage.pierce` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of piercing damage the perk adds. |
+| `damage.blunt` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of blunt damage the perk adds. |
+| `damage.fire` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of fire damage the perk adds. |
+| `damage.ice` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of ice damage the perk adds. |
+| `damage.shroud` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of shroud damage the perk adds. |
+| `damage.lightning` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of lightning damage the perk adds. |
+| `damage.poison` | float 0..10 | now | number | 0.1.0 | mapped | now | The share of poison damage the perk adds. |
+| `damage.healing` | float 0..10 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of healing damage the perk adds. |
+| `damage.wood` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of wood damage the perk adds. |
+| `damage.stone` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of stone damage the perk adds. |
+| `damage.metal` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of metal damage the perk adds. |
+| `damage.explosion` | int 0..1000000 | worldLoad | number | 0.1.0 | unproven: the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing | unknown | The share of explosion damage the perk adds. |
 
 ## Entries
 
@@ -64,7 +64,9 @@ perks also have `armor.*`: the share of the item's armour they add per kind.
 
 - `"field": "value", "op": {"mul": 2}`; `"field": "armor.fire", "op": 0.25`; `"armor.enabled"` is `true` or `false`.
 - A perk whose game value is a whole number takes whole numbers only: a fraction is refused (`not_exact: ...`), never rounded.
-- `damage.*` (the simple damage perks' bonus) is **refused** on this build until a Kiln update traces when the game reads it.
+- `damage.*` (the simple damage perks' bonus, since round 3) applies **now**: each hit's start adds the shares of every unlocked
+  perk of the weapon used. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads `healing`,
+  `wood`, `stone`, `metal` or `explosion` from a perk, so edits of those stay refused (unproven, with that reason).
 - A perk's effect reads `value` when it starts: equipping the item, unlocking the perk. An effect already running keeps its value
   until it starts again.
 
@@ -107,12 +109,12 @@ README's. The values apply at the next use and the tooltip follows.
 ## In multiplayer
 
 `value` and `armor.*` are synced (Joined client `now`): a joined Kiln client gets the server's layer, so its tooltip and armour
-match; a vanilla client keeps its own numbers while the server's decide. `damage.*` is `unknown` (refused). A pack of perk edits is
+match; a vanilla client keeps its own numbers while the server's decide. `damage.*` reaches a Kiln client through the content sync (`now`), as `armor.*`; healing and the whole-number kinds are `unknown` (refused). A pack of perk edits is
 `clients: kiln` for matching tooltips ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 
 ## Known limits
 
-- `damage.*` is refused until the game's read time is traced; it ships as `unproven` on this build.
+- `damage.healing`, `.wood`, `.stone`, `.metal` and `.explosion` are refused: the game never reads them from a perk (docs/re/creatures.md 16).
 - A perk's value is read when its effect starts: effects running at the edit keep the old value.
 - A perk is not added or removed here: the items' `perks` lists decide where it appears.
 - Not yet seen in a real game: a perk edit in play, and a joined client's tooltip after a server edit.

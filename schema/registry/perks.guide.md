@@ -6,7 +6,9 @@ perks also have `armor.*`: the share of the item's armour they add per kind.
 
 - `"field": "value", "op": {"mul": 2}`; `"field": "armor.fire", "op": 0.25`; `"armor.enabled"` is `true` or `false`.
 - A perk whose game value is a whole number takes whole numbers only: a fraction is refused (`not_exact: ...`), never rounded.
-- `damage.*` (the simple damage perks' bonus) is **refused** on this build until a Kiln update traces when the game reads it.
+- `damage.*` (the simple damage perks' bonus, since round 3) applies **now**: each hit's start adds the shares of every unlocked
+  perk of the weapon used. The game adds cut, pierce, blunt, fire, ice, shroud, lightning and poison; it never reads `healing`,
+  `wood`, `stone`, `metal` or `explosion` from a perk, so edits of those stay refused (unproven, with that reason).
 - A perk's effect reads `value` when it starts: equipping the item, unlocking the perk. An effect already running keeps its value
   until it starts again.
 
@@ -49,12 +51,12 @@ README's. The values apply at the next use and the tooltip follows.
 ## In multiplayer
 
 `value` and `armor.*` are synced (Joined client `now`): a joined Kiln client gets the server's layer, so its tooltip and armour
-match; a vanilla client keeps its own numbers while the server's decide. `damage.*` is `unknown` (refused). A pack of perk edits is
+match; a vanilla client keeps its own numbers while the server's decide. `damage.*` reaches a Kiln client through the content sync (`now`), as `armor.*`; healing and the whole-number kinds are `unknown` (refused). A pack of perk edits is
 `clients: kiln` for matching tooltips ([choosing clients](README.md#registry-only-packs-choosing-clients)).
 
 ## Known limits
 
-- `damage.*` is refused until the game's read time is traced; it ships as `unproven` on this build.
+- `damage.healing`, `.wood`, `.stone`, `.metal` and `.explosion` are refused: the game never reads them from a perk (docs/re/creatures.md 16).
 - A perk's value is read when its effect starts: effects running at the edit keep the old value.
 - A perk is not added or removed here: the items' `perks` lists decide where it appears.
 - Not yet seen in a real game: a perk edit in play, and a joined client's tooltip after a server edit.

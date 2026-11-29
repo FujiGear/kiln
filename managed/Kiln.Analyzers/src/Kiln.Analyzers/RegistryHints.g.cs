@@ -21,7 +21,7 @@ internal static class RegistryHints
         ("limits", "0.1.0"),
         ("loot", "0.1.0"),
         ("lootRules", "0.1.0"),
-        ("perks", "0.1.0"),
+        ("perks", "0.1.1"),
         ("randomLoot", "0.1.0"),
         ("recipes", "0.1.0"),
         ("skills", "0.1.1"),

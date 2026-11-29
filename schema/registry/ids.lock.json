@@ -1818,11 +1818,14 @@
     },
     "perks": {
       "id": 8,
-      "version": "0.1.0",
+      "version": "0.1.1",
       "since": "0.1.0",
       "history": [
         {
           "version": "0.1.0"
+        },
+        {
+          "version": "0.1.1"
         }
       ],
       "fields": {
@@ -1938,7 +1941,7 @@
           "id": 12,
           "since": "0.1.0",
           "kind": "bool",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "set",
           "readOnly": false
         },
@@ -1946,7 +1949,7 @@
           "id": 13,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1956,7 +1959,7 @@
           "id": 14,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1966,7 +1969,7 @@
           "id": 15,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1976,7 +1979,7 @@
           "id": 16,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1986,7 +1989,7 @@
           "id": 17,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -1996,7 +1999,7 @@
           "id": 18,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -2006,7 +2009,7 @@
           "id": 19,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,
@@ -2016,7 +2019,7 @@
           "id": 20,
           "since": "0.1.0",
           "kind": "float",
-          "applies": "worldLoad",
+          "applies": "now",
           "ops": "number",
           "readOnly": false,
           "min": 0,

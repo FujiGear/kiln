@@ -113,33 +113,27 @@
         "damageModifier.distribution.physicalBluntDamage"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.cut": {
       "paths": [
         "damageModifier.distribution.physicalCutDamage"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.enabled": {
       "paths": [
         "damageModifier.isSet"
       ],
       "conv": "bool",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.explosion": {
       "paths": [
@@ -149,19 +143,17 @@
       "read": "unknown",
       "backend": "live",
       "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
     },
     "damage.fire": {
       "paths": [
         "damageModifier.distribution.magicalFireDamage"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.healing": {
       "paths": [
@@ -171,30 +163,26 @@
       "read": "unknown",
       "backend": "live",
       "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
     },
     "damage.ice": {
       "paths": [
         "damageModifier.distribution.magicalIceDamage"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.lightning": {
       "paths": [
         "damageModifier.distribution.magicalLightningDamage"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.metal": {
       "paths": [
@@ -204,41 +192,35 @@
       "read": "unknown",
       "backend": "live",
       "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
     },
     "damage.pierce": {
       "paths": [
         "damageModifier.distribution.physicalPierceDamage"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.poison": {
       "paths": [
         "damageModifier.distribution.poisonDamage"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.shroud": {
       "paths": [
         "damageModifier.distribution.magicalFogDamage"
       ],
       "conv": "float",
-      "read": "unknown",
+      "read": "now",
       "backend": "live",
-      "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "evidence": "docs/re/creatures.md section 16 (G11): a hit's damage writer 0x192250 (impact_initialize's used items) adds, for each unlocked perk of the used weapon (PerkContainerNew.unlockedPerks over ItemInfo.perkIds, PerkRegistry find 0x93f8e0, the resident Perk), its damageModifier shares when isSet (+0x90): cut, pierce, blunt, fire, ice, shroud, lightning, poison (+0x5c..+0x74, +0x7c; 0x192367..0x1923e3), at each impact start; client twin 0x3f10c7; the client's perk tooltip 0xc4d8b5 sums the nine float shares of its own copy"
     },
     "damage.stone": {
       "paths": [
@@ -248,8 +230,8 @@
       "read": "unknown",
       "backend": "live",
       "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
     },
     "damage.wood": {
       "paths": [
@@ -259,8 +241,8 @@
       "read": "unknown",
       "backend": "live",
       "state": "unproven",
-      "reason": "when the game reads a perk's damage bonus is not traced yet",
-      "evidence": "no code that reads a perk's damageModifier was traced yet (docs/re/creatures.md 16)"
+      "reason": "the game adds only eight kinds of a perk's damage to a hit and never reads this one from a perk, so an edit of it would change nothing",
+      "evidence": "docs/re/creatures.md section 16 (G11): the damage writer 0x192250, the only server reader of a perk's damageModifier, adds eight of its shares and never this one (healing +0x78, wood, stone, metal, explosion +0x80..+0x8c); the client's tooltip 0xc4d8b5 shows healing's share"
     },
     "value": {
       "paths": [

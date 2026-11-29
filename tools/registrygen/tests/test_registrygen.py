@@ -852,8 +852,10 @@ class Repository(unittest.TestCase):
         for name in ("creatures", "arsenals", "perks"):
             self.assertIn(name, m.registries)
             r = m.registries[name]
-            # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review)
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]), ("0.1.1" if name == "creatures" else "0.1.0", "experimental", "KILNX031"))
+            # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review); perks 0.1.1 since round 3 (G11:
+            # perks.damage's traced read time)
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]),
+                             ({"creatures": "0.1.1", "perks": "0.1.1"}.get(name, "0.1.0"), "experimental", "KILNX031"))
             self.assertEqual(r.doc["entry"], {"add": False, "remove": False})
         rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
         self.assertTrue(rows["creatures.kind"].read_only)
@@ -868,8 +870,12 @@ class Repository(unittest.TestCase):
         self.assertFalse(rows["creatures.faction"].read_only)
         self.assertEqual(rows["arsenals.attacks"].ops, "list")
         self.assertEqual(rows["arsenals.attacks[].chance"].list_path, "attacks")
-        # the perk damage bonus: its read time is not traced, so it ships the cautious applies (never now)
-        self.assertEqual(rows["perks.damage.cut"].applies, "worldLoad")
+        # the perk damage bonus (round 3, G11: traced): the eight kinds a hit adds apply now; healing and the whole-number kinds,
+        # which the game never reads from a perk, keep the cautious applies of an unproven row (never now)
+        self.assertEqual(rows["perks.damage.cut"].applies, "now")
+        self.assertEqual(rows["perks.damage.enabled"].applies, "now")
+        self.assertEqual({k: rows["perks.damage." + k].applies for k in ("healing", "wood", "stone", "metal", "explosion")},
+                         dict.fromkeys(("healing", "wood", "stone", "metal", "explosion"), "worldLoad"))
         self.assertEqual(rows["perks.value"].applies, "now")
         self.assertEqual(rows["perks.value"].spec.get("min"), -100000)
 
