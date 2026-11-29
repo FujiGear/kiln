@@ -25,7 +25,7 @@ namespace kiln::game_input {
 
 constexpr uint32_t kMaxSubscriptions = 64;
 constexpr uint8_t kSlotMelee = 1;   // keen::EquipmentSlotType MeleeWeapon
-constexpr uint8_t kSlotTool = 2;    // Tool (axes)
+constexpr uint8_t kSlotTool = 2;    // Tool (axes, but also the fishing rods, instruments and the camera)
 constexpr uint8_t kSlotBuildTool = 3;  // BuildTool: pickaxes, but also the Construction Hammer, blueprints, water containers
 constexpr uint8_t kSlotRanged = 5;  // RangeWeapon (bows and staffs; wands are MidRangeWeapon 4)
 // keen::ItemFlag bits (KilnItemInfo.item_flags): a BuildTool item is a tool when it is gear that digs (HasPIDE and

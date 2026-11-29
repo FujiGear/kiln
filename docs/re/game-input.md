@@ -104,12 +104,13 @@ at the same instruction.
 
 ## The held item's kind
 The held item id is the writer's own lookup key (`0x3af56d`). Kiln classifies it through kiln.items' catalog
-(`KilnItemInfo.equip_slot`, `ItemInfo +0x104`, `keen::EquipmentSlotType`): MeleeWeapon (1) is Melee, Tool (2) is Tool,
-BuildTool (3) is Tool when the item is gear that digs (`KilnItemInfo.item_flags` HasPIDE 0x2 and IsTerraformer 0x80: the
-pickaxes, docs/re/actionspeed-audit.md finding 2; the Construction Hammer, blueprints and water containers share the slot
-and stay none; since 0.2.0-dev.31.34, before which a held pickaxe read none),
-RangeWeapon (5) is Bow when `NetworkRangedWeapon` holds that item as a bow, or, while it holds another item, when the
-item's name has "Bow" in it (bows and staffs share RangeWeapon; wands are MidRangeWeapon 4, docs/re/abilities.md).
+(`KilnItemInfo.equip_slot`, `ItemInfo +0x104`, `keen::EquipmentSlotType`): MeleeWeapon (1) is Melee, Tool (2) is Tool
+(the axes, and also the fishing rods, instruments and the camera: the game's item table puts them in that slot,
+launcher/src/editor/data/items.json), BuildTool (3) is Tool when the item is gear that digs (`KilnItemInfo.item_flags`
+HasPIDE 0x2 and IsTerraformer 0x80: the pickaxes, docs/re/actionspeed-audit.md finding 2; the Construction Hammer,
+blueprints and water containers share the slot and stay none; since 0.2.0-dev.31.34, before which a held pickaxe read
+none), RangeWeapon (5) is Bow when `NetworkRangedWeapon` holds that item as a bow, or, while it holds another item, when
+the item's name has "Bow" in it (bows and staffs share RangeWeapon; wands are MidRangeWeapon 4, docs/re/abilities.md).
 
 ## Kiln's own input state, and why the two input paths do not fight
 - **kiln.ui's raw input** (`native/services/ui/input.cpp`, `input_own.cpp`): window messages and raw input records,
