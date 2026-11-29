@@ -34,6 +34,19 @@ Call it from mod code on the tick thread, on the server side (a dedicated server
 0.2.0-dev.29, with hosted behavior still unconfirmed). `Apply` waits for the world to run, so a mod may call it from `OnLoad`. The sample
 `mods/samples/OreVein` does both shapes: a heightfield from C# and a voxel volume from `vein.json`.
 
+## The biome of a place (since 0.2.0-dev.31.33)
+`Biomes.At(position)` says which of the game's biomes a place is in (`Biome`: `Default`, `Grassland`, `Desert`,
+`Wetland`, `Steppes`, `Deepforest`, `ColdHeights`, `TallTrees`, `AncientLand`, the game's own `keen::Biome` names), or
+null off the map. It reads the game's biome map (`keen::BiomeMapResource` `509feadb…`, 1280 x 1280 cells of 8 m, the
+same bytes on the server and the client: docs/re/build.md) once per game session through kiln.assets, and only looks a
+cell up after that (any thread; height does not matter). `Biomes.Extent` is the map's corner, cells and cell size.
+Capability `terrain.biome_map` (pending until the first call; off with the reason when kiln.assets cannot read the map
+or it has another shape). A read only: changing biomes (`terrain.biomes`) is not built. The game's region names (the
+map's labels, a dungeon's name) are not biomes: they are the map's markers.
+```csharp
+if (Biomes.At(villager.Position!.Value) == Biome.Wetland) Npcs.Say(villager.Entity, "My boots never dry out here.");
+```
+
 ## What it cannot do
 - **Take ground away again.** `Forget` and removing the mod do not undo the cells; indefinite retention through vanilla saves outside bases has not been established. A plan that should be reversible keeps
   what it replaced itself (`Build.Read` before, `Build.Write` after), or uses `Transient` (gone after the next restart,

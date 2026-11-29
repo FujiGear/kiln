@@ -30,6 +30,14 @@ question the game asks at a decision. A villager without a plan runs the game's 
 | `routines.anchors` | "go to this place" tasks | always, in this version (policy) |
 | `routines.jobs` | production work at a station | always, in this version (policy) |
 
+Why those two are off (0.2.0-dev.31.33, asked again for Living Legends): an anchor needs an arrival the game confirms
+(its walk stops 2 to 3 m short, may end on another floor, and a place farther from home than the template's larger
+radius + 1 m is undone by the game's way home, which teleports the villager home; docs/re/creatures.md §16) and a lab
+or client check of the arrival with a player near; a job needs a whole job layer (station and inventory reservation,
+one input and output transaction, restart idempotency), costed at 5 to 8 days in the work package. For "go there and
+wait", use `Villager.HoldAt(spot, hold)` ([npcs.md](npcs.md#holding-a-villager-since-020-dev3133)): it is a manual
+command, so it suspends a routine on that villager until `Resume`.
+
 `routines.decisions` is not held by the client gate: nothing ships switched off in 0.2.0-dev.31. Its real-game check is
 the guided check `16g-cc16g`, "Unconfirmed" until the owner has played it. A joined client never decides for villagers:
 the server does, and a game without Kiln that joins sees the villagers as the server moves them.
@@ -147,6 +155,10 @@ the start of the next step and the task completes on that step's Post. What the 
   `Reason = "WorldLoading"`: call again at a later step. Once they can, a call first binds the saved routines, so a
   change made early is never undone by them.
 - **Revisions** count the changes of all assignments of a world and never go back, also across a restart.
+- **Kiln's holds** (since 0.2.0-dev.31.33): while a `Villager.HoldAt(spot, hold)` or a `Follow` holds a villager, the
+  hooks decide for it in the routine's place (it stands, it stays awake) and its routine is suspended as by a manual
+  command (`ManualSuspended`, `LastReason` `ManualCommand`); after the hold the routine stays suspended until `Resume`,
+  which ends a hold (`Villager.Release`) as it ends a Follow.
 - **Manual commands suspend.** `Villager.GoTo`, `Teleport`, `Stay` or `Follow` (or any other source of the game's Reset
   or GoTo command that the villager takes: a native plugin, another loader) suspend its routine: the running task ends
   `Suspended`, the assignment becomes `ManualSuspended` (event reason `ManualSuspended`), and the game decides for the
