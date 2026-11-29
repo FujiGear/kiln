@@ -214,8 +214,9 @@ void registry_yield_test() {
     std::vector<std::string> notes;
     const size_t n = yield_to_registry(&tweaks, w, cell_of, &notes);
     check("yield.counts-the-fields-left-out", n == 2, std::to_string(n));
-    check("yield.keeps-the-tweaks-other-fields", tweaks.size() == 2 && tweaks[0].block == "harder" && !tweaks[0].strength.hardness && tweaks[0].strength.health == 900);
-    check("yield.drops-a-tweak-with-nothing-left", tweaks.size() == 2 && tweaks[1].block == "wood" && tweaks[1].strength.hardness == 1);
+    check("yield.keeps-the-tweaks-other-fields", tweaks.size() == 3 && tweaks[0].block == "harder" && !tweaks[0].strength.hardness && tweaks[0].strength.health == 900);
+    check("yield.keeps-a-tweak-with-no-strength-left", tweaks.size() == 3 && tweaks[1].block == "soil" && !tweaks[1].strength.any() && tweaks[2].block == "wood" &&
+                                                          tweaks[2].strength.hardness == 1);
     check("yield.names-the-registry-edit", notes.size() == 2 && notes[0].find("harder") != std::string::npos && notes[0].find("materials[game:building_0000001b].hardness") != std::string::npos &&
                                                notes[0].find("rocks") != std::string::npos,
           notes.empty() ? "" : notes[0]);
@@ -225,6 +226,23 @@ void registry_yield_test() {
     std::vector<RegistryWrite> one{w.empty() ? RegistryWrite{"materials", "game:building_0000001b", "hardness", "rocks"} : w[0]};
     one[0].field = "health";
     check("yield.a-building-write-is-not-a-terrain-cells", yield_to_registry(&crossed, one, wrong, &notes) == 0 && crossed.size() == 1);
+    // review of G11: a tweak's surface (its look, which kiln.surfaces reads through tweak_at on a client) is no strength field: a
+    // surface-only tweak of a material the registry never names, and one whose every strength field the registry has, stay with
+    // their surface (old mods keep their looks)
+    Tweak d;  // a look only
+    d.mod = "old", d.block = "look", d.material = "WoodRough", d.cell = 143;
+    d.definition = R"({"material":"WoodRough","surface":{"albedo":"wood.png"}})";
+    Tweak e;  // the registry's hardness and a look
+    e.mod = "old", e.block = "harder-look", e.material = "StoneRough", e.cell = 155;
+    e.strength.hardness = 5;
+    e.definition = R"({"material":"StoneRough","strength":{"hardness":"Hard"},"surface":{"albedo":"stone.png"}})";
+    std::vector<Tweak> looks{d, e};
+    std::vector<std::string> look_notes;
+    const size_t left = yield_to_registry(&looks, w, cell_of, &look_notes);
+    check("yield.a-tweaks-surface-stays",
+          left == 1 && looks.size() == 2 && looks[0].block == "look" && looks[1].block == "harder-look" && !looks[1].strength.any() &&
+              looks[1].definition.find("surface") != std::string::npos,
+          std::to_string(left) + " left out, " + std::to_string(looks.size()) + " tweak(s) kept");
     // the merge then writes only what is left: the registry's bytes stay
     const Layouts L = layouts();
     Bytes reg = registry({143, 155}, -1);

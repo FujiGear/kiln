@@ -251,7 +251,8 @@ inline const char* const kMaterialRegistries[] = {"materials", "terrainMaterials
 std::vector<RegistryWrite> registry_material_writes(const std::string& report, std::string* why);
 // Leaves out of `tweaks` every strength field a registry edit wrote for that tweak's material (cell_of: a write's Kiln id ->
 // its cell, -1 when it names no game material; a write of the wrong registry for the cell, terrain against building, names no
-// such material either). A tweak with nothing left is dropped. One line per field left out goes in *notes. Returns how many.
+// such material either). A tweak with no strength field left stays: its surface is no registry field. One line per field left
+// out goes in *notes. Returns how many.
 size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryWrite>& written,
                          const std::function<int(const RegistryWrite&)>& cell_of, std::vector<std::string>* notes);
 // A game material's Kiln id in the materials registries (their id rule, regmap/common/materials.json and terrainMaterials.json):

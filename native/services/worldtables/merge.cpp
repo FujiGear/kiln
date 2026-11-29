@@ -1818,7 +1818,8 @@ size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryW
         by.emplace(std::make_pair(cell, w.field), &w);
     }
     size_t n = 0;
-    std::vector<Tweak> kept;
+    // every tweak stays, also one with no strength field left: its surface (a client's look, kiln.surfaces through tweak_at) is
+    // no field of these registries, and the merge writes no strength of a tweak without one
     for (Tweak& t : *tweaks) {
         const auto leave = [&](auto& member, const char* field) {
             if (!member) return;
@@ -1836,9 +1837,7 @@ size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryW
         leave(t.strength.breaks, "breaks");
         leave(t.strength.items_per_blocks, "blocksPerLoot");  // a block's itemsPerBlocks
         leave(t.strength.drops, "loot");  // a block's drops
-        if (t.strength.any()) kept.push_back(std::move(t));
     }
-    *tweaks = std::move(kept);
     return n;
 }
 

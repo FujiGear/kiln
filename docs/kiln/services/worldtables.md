@@ -69,7 +69,8 @@ hardness, health, breaks and blocksPerLoot per material, and the loot item read-
   service's merge reads them (kiln-content.dll loads and registers first). A registry edit is a layer above the older writers,
   so a `MaterialTweakBlock` leaves out each field a registry edit wrote for that material, and kiln.log says so:
   `worldtables: tweak harder (mod old): StoneRough hardness is left as the registry has it: materials[game:building_0000001b].hardness (mod rocks) sits above this block`.
-  The tweak's other fields apply; a tweak with nothing left is dropped. With no registry edit of a material nothing here changes.
+  The tweak's other fields apply, and its `surface` always does (a look is no registry field), also when the registry has every
+  strength field the tweak sets. With no registry edit of a material nothing here changes.
 - The service reads which fields a registry edit wrote from kiln.registry's report (`report_json`); without kiln.registry (or before
   its stage ends) every tweak applies as written.
 - A relative registry edit (`mul`, `add`) computes on the game's value (or a resource patch's), not on a tweak's: the tweak lies
