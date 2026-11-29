@@ -93,4 +93,22 @@ public sealed class VillagerCombatFakeTests
         Assert.Equal(VillagerCombatRefusal.Unavailable,
             kiln.Run(() => VillagerCombat.Fight(vc.AddVillager(Home), new VillagerFightOrder.Hold(Home))).Refusal);
     }
+
+    [Fact]
+    public void AStyleWithoutMovesThatLandIsRefusedAsInTheBuild()
+    {
+        using var kiln = new KilnHarness();
+        kiln.Boot();
+        var vc = kiln.VillagerCombat;
+        var gunther = vc.AddVillager(Home);
+        var r = kiln.Run(() => VillagerCombat.Fight(gunther, new VillagerFightOrder.Hold(Home),
+            new VillagerFightOptions { Style = VillagerFightStyle.Greatsword }));
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, r.Refusal);
+        Assert.Contains("weapon tag", r.Reason);
+        Assert.False(vc.WorkerSkipped(gunther));
+        Assert.Null(kiln.Run(() => VillagerCombat.Get(gunther)));
+        Assert.True(kiln.Run(() => VillagerCombat.Fight(gunther, new VillagerFightOrder.Hold(Home),
+            new VillagerFightOptions { Style = VillagerFightStyle.DualDaggers })).Ok);
+        Assert.Equal(VillagerFightStyle.DualDaggers, kiln.Run(() => VillagerCombat.Get(gunther))!.Style);
+    }
 }

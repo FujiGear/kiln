@@ -35,8 +35,9 @@ internal sealed class VillagerCombatFake : IKitFake
         "Kiln.Creatures' VillagerCombat (Fight, Order, Stand, Get, Fighting, CanFight, Available) and its three events on the " +
         "kit's game side: the villagers, players and hostiles the test adds (KilnHarness.VillagerCombat), each villager's two " +
         "brains (worker skipped, enemy brain on) and guard mode as Kiln sets them, downings the test plays (Down) with the " +
-        "policy's time on the harness's virtual clock, a Watch's alarm from the hostiles near its post. Offline: the game's " +
-        "brains themselves (nothing walks or fights), hits, the moves"));
+        "policy's time on the harness's virtual clock, a Watch's alarm from the hostiles near its post, the build's refusal of a " +
+        "style without moves that land (greatsword, hammer). Offline: the game's brains themselves (nothing walks or fights), " +
+        "hits, the moves played"));
 
     public static VillagerCombatState StateOf(KilnHarness harness) => KitFakes.State<VillagerCombatState>(harness);
 }
@@ -56,6 +57,7 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
         public VillagerDownedPolicy Policy = VillagerDownedPolicy.Default;
         public long DownedAtMs = -1;  // the driver's downing (-1: none)
         public EntityId Target;
+        public Guid Arsenal;
     }
 
     private KilnHarness? _harness;
@@ -191,10 +193,24 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
         }
     }
 
-    public void Values(EntityId v, int level, double healthFactor, double damageFactor, VillagerFightStyle style)
+    // The build's own rule without a game: a style without moves that land on a villager (greatsword and hammer in this
+    // build) is refused with VillagerMoves' words; the others play (the villager graph's merge is assumed, as in a start with
+    // bodies) with their arsenal's fixed id.
+    public string? Moves(VillagerFightStyle style, out Guid arsenal)
+    {
+        var s = VillagerMoves.At((int)style);
+        arsenal = s is { Landing.Count: > 0 } ? s.Arsenal : Guid.Empty;
+        return s is null ? $"{style} is not a fight style" : s.Landing.Count == 0 ? VillagerMoves.WhyNot(s.Key) : null;
+    }
+
+    public void Values(EntityId v, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal)
     {
         Calls.Add($"{v}: level {level}, health x{healthFactor}, damage x{damageFactor}, {style}");
-        if (Of(v) is { } x) x.Level = level;
+        if (Of(v) is { } x)
+        {
+            x.Level = level;
+            x.Arsenal = arsenal;
+        }
     }
 
     public void Combat(EntityId v, bool on) { }
@@ -213,7 +229,11 @@ internal sealed class VillagerCombatState : IVillagerCombatGame
 
     public void Clear(EntityId v)
     {
-        if (Of(v) is { } x) x.Level = 1;
+        if (Of(v) is { } x)
+        {
+            x.Level = 1;
+            x.Arsenal = Guid.Empty;
+        }
     }
 
     public (int Current, int Max)? Health(EntityId v) => Of(v) is { } x ? (x.Health, x.MaxHealth) : null;

@@ -25,6 +25,9 @@ public sealed class VillagerFightTests
         public readonly Dictionary<ModContext, Action> Retired = [];
         public bool BrainTakes = true, WorkerTakes = true;
         public bool DownedInDriver;
+        public readonly Dictionary<VillagerFightStyle, string> StylesOff = [];
+        public Func<string>? CombatThrows;  // the game refuses the Combat feature (a native refusal throws)
+        public static Guid ArsenalOf(VillagerFightStyle s) => new($"00000000-0000-0000-0000-00000000000{(int)s}");
 
         public long NowMs => Now;
         public long Session => World;
@@ -63,9 +66,19 @@ public sealed class VillagerFightTests
             return was;
         }
         public void ForgetDowning(EntityId v) => Calls.Add("forget downing");
-        public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style) =>
-            Calls.Add($"values level {level} health x{health} damage x{damage} {style}");
-        public void Combat(EntityId v, bool on) => Calls.Add(on ? "combat on" : "combat off");
+        public string? Moves(VillagerFightStyle style, out Guid arsenal)
+        {
+            Calls.Add($"moves {style}");
+            arsenal = StylesOff.ContainsKey(style) ? Guid.Empty : ArsenalOf(style);
+            return StylesOff.GetValueOrDefault(style);
+        }
+        public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style, Guid arsenal) =>
+            Calls.Add($"values level {level} health x{health} damage x{damage} {style}{(arsenal == ArsenalOf(style) ? "" : " arsenal " + arsenal)}");
+        public void Combat(EntityId v, bool on)
+        {
+            Calls.Add(on ? "combat on" : "combat off");
+            if (on && CombatThrows != null) throw new NotSupportedException(CombatThrows());
+        }
         public void Escort(EntityId v, EntityId player, double distance, double catchUp) => Calls.Add($"escort {player} {distance} {catchUp}");
         public void Post(EntityId v, WorldPosition post, double radius, double leash) => Calls.Add($"post {post} {radius} {leash}");
         public void Attack(EntityId v, EntityId target) => Calls.Add($"attack {target}");
@@ -386,7 +399,9 @@ public sealed class VillagerFightTests
         public void Downing(EntityId v, VillagerDownedPolicy policy, bool targetable) => inner.Downing(v, policy, targetable);
         public bool ReleaseDowning(EntityId v) => inner.ReleaseDowning(v);
         public void ForgetDowning(EntityId v) => inner.ForgetDowning(v);
-        public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style) => inner.Values(v, level, health, damage, style);
+        public string? Moves(VillagerFightStyle style, out Guid arsenal) => inner.Moves(style, out arsenal);
+        public void Values(EntityId v, int level, double health, double damage, VillagerFightStyle style, Guid arsenal) =>
+            inner.Values(v, level, health, damage, style, arsenal);
         public void Combat(EntityId v, bool on) => inner.Combat(v, on);
         public void Escort(EntityId v, EntityId player, double distance, double catchUp) => inner.Escort(v, player, distance, catchUp);
         public void Post(EntityId v, WorldPosition post, double radius, double leash) => inner.Post(v, post, radius, leash);
@@ -438,6 +453,78 @@ public sealed class VillagerFightTests
         Assert.Contains("values level 40 health x2 damage x1 Hammer", g.Calls);
     }
 
+    [Fact]
+    public void AStyleWhoseMovesCannotPlayIsRefusedBeforeAnythingChanges()
+    {
+        // VillagerMoves.WhyNot's reason (greatsword and hammer in this build: their hits need a weapon tag): NotCombatReady,
+        // and he keeps what he had; never the body's own arsenal
+        var (g, f, mod) = Setup();
+        g.StylesOff[VillagerFightStyle.Hammer] = "hammer's moves cannot land on a villager in this build";
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = VillagerFightStyle.Hammer }, mod);
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, r.Refusal);
+        Assert.Contains("hammer's moves cannot land", r.Reason);
+        Assert.Null(f.Get(Gunther));
+        Assert.Equal(["moves Hammer"], g.Calls);  // no Follow ended, no worker, no brain, no values
+        Assert.Empty(g.Events);
+        // a fighter: a new order with such a style is refused, his fight goes on as it was
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions(), mod).Ok);
+        g.Calls.Clear();
+        g.Events.Clear();
+        r = f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions { Style = VillagerFightStyle.Hammer }, mod);
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, r.Refusal);
+        var s = f.Get(Gunther)!;
+        Assert.Equal((VillagerCombatMode.Fighting, VillagerFightStyle.SwordAndShield), (s.Mode, s.Style));
+        Assert.IsType<VillagerFightOrder.Hold>(s.Order);
+        Assert.Equal(["moves Hammer"], g.Calls);
+        // Order checks his style again
+        g.StylesOff[VillagerFightStyle.SwordAndShield] = "the villager graph has no combat moves";
+        Assert.Equal(VillagerCombatRefusal.NotCombatReady, f.Order(V(Gunther), new VillagerFightOrder.Hold(Home, 20, 40), mod).Refusal);
+        Assert.Equal(VillagerCombatMode.Fighting, f.Get(Gunther)!.Mode);
+        Assert.Empty(g.Events);
+    }
+
+    [Fact]
+    public void HisStylesArsenalIsSetWithHisValues()
+    {
+        // the style's arsenal (VillagerMoves.Arsenal) goes on him with every order, before his brain goes on
+        var (g, f, mod) = Setup();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = VillagerFightStyle.DualDaggers }, mod).Ok);
+        Assert.Contains("values level 1 health x1 damage x1 DualDaggers", g.Calls);  // ArsenalOf(DualDaggers), the one Moves gave
+        Assert.True(g.Calls.IndexOf("moves DualDaggers") < g.Calls.IndexOf("values level 1 health x1 damage x1 DualDaggers"));
+        Assert.True(g.Calls.IndexOf("values level 1 health x1 damage x1 DualDaggers") < g.Calls.IndexOf("brain on"));
+        Assert.Equal(VillagerFightStyle.DualDaggers, f.Get(Gunther)!.Style);
+        g.Calls.Clear();
+        Assert.True(f.Fight(V(Gunther), new VillagerFightOrder.Hold(Home), new VillagerFightOptions { Style = VillagerFightStyle.Unarmed }, mod).Ok);
+        Assert.Contains("values level 1 health x1 damage x1 Unarmed", g.Calls);
+    }
+
+    [Fact]
+    public void AGameRefusalInTheSwitchLeavesACivilianNotAHalfSwitchedFighter()
+    {
+        // a native refusal throws from the game side (Creatures.Check): the order is refused, his worker runs again and his
+        // enemy brain is off, nothing of the order stays
+        var (g, f, mod) = Setup();
+        g.CombatThrows = () => "entity 2001: features: unavailable";
+        var r = f.Fight(V(Gunther), new VillagerFightOrder.Escort(Player), new VillagerFightOptions(), mod);
+        Assert.False(r.Ok);
+        Assert.Equal(VillagerCombatRefusal.Unavailable, r.Refusal);
+        Assert.Contains("features: unavailable", r.Reason);
+        Assert.Null(f.Get(Gunther));
+        Assert.True(g.Calls.IndexOf("brain on") < g.Calls.LastIndexOf("brain off"));
+        Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+        Assert.Contains("guard Civilian", g.Calls);
+        // a Watch's alarm that the game refuses: a civilian who keeps watching
+        g.CombatThrows = null;
+        Assert.True(f.Fight(V(Hannah), new VillagerFightOrder.Watch(Home), new VillagerFightOptions(), mod).Ok);
+        g.CombatThrows = () => "entity 2002: features: unavailable";
+        g.Foes.Add((Vukah, Home with { X = 1005 }));
+        g.Calls.Clear();
+        g.Now += VillagerFights.WatchMs;
+        f.Pump();
+        Assert.Equal(VillagerCombatMode.Civilian, f.Get(Hannah)!.Mode);
+        Assert.True(g.Calls.LastIndexOf("brain off") < g.Calls.LastIndexOf("worker on"));
+    }
+
     // ---- the fight's hold (VillagerHolds) ----
 
     [Fact]
@@ -469,5 +556,67 @@ public sealed class VillagerFightTests
         var old = new VillagerHolds { NativeHold = _ => true, NativeHoldWith = (_, _) => false, NativeRelease = _ => { }, Available = () => true };
         old.Retain(e, npc, VillagerHolds.ForFight);
         Assert.False(old.SkipsWorker(e));
+    }
+}
+
+/// <summary>VillagerCombat's style hooks are lane vc-anim's VillagerMoves (docs/kiln/services/villager-moves.md, "The internal
+/// contract"): GameVillagerCombat.Moves refuses with WhyNot's words and gives VillagerMoves.Arsenal's id, which Values sets on
+/// the fighter (CreatureRef.Arsenal). Through VillagerMoves' seams; no native table.</summary>
+[Collection("VillagerMoves")]
+public sealed class VillagerCombatStyleTests : IDisposable
+{
+    private readonly Func<PlayerAnimGraphState> _graph = VillagerMoves.Graph;
+    private readonly Func<uint, bool> _enters = VillagerMoves.Enters;
+    private readonly Func<string> _why = VillagerMoves.GraphWhy;
+    private readonly Func<Guid, ArsenalSpec, string, Guid> _write = VillagerMoves.Write;
+    private readonly List<(Guid Id, string Source)> _written = [];
+
+    public VillagerCombatStyleTests()
+    {
+        VillagerMoves.Reset();
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
+        VillagerMoves.Enters = _ => true;
+        VillagerMoves.Write = (id, _, source) =>
+        {
+            _written.Add((id, source));
+            return id;
+        };
+    }
+
+    public void Dispose()
+    {
+        VillagerMoves.Graph = _graph;
+        VillagerMoves.Enters = _enters;
+        VillagerMoves.GraphWhy = _why;
+        VillagerMoves.Write = _write;
+        VillagerMoves.Reset();
+    }
+
+    [Fact]
+    public void TheStylesArsenalIsVillagerMovesAndAStyleThatCannotPlayIsRefused()
+    {
+        var game = new GameVillagerCombat();
+        // the moves that land: their arsenal, written once
+        Assert.Null(game.Moves(VillagerFightStyle.SwordAndShield, out var sword));
+        Assert.Equal(VillagerMoves.Find("swordAndShield")!.Arsenal, sword);
+        Assert.Null(game.Moves(VillagerFightStyle.SwordAndShield, out _));
+        Assert.Null(game.Moves(VillagerFightStyle.Unarmed, out var fists));
+        Assert.Null(game.Moves(VillagerFightStyle.DualDaggers, out var daggers));
+        Assert.Equal([(sword, "kiln:villager-moves/swordAndShield"), (fists, "kiln:villager-moves/unarmed"),
+            (daggers, "kiln:villager-moves/dualDaggers")], _written);
+        Assert.Equal(sword, VillagerCombat.StyleArsenal(VillagerFightStyle.SwordAndShield));
+        // greatsword and hammer: refused with VillagerMoves' words, nothing written, no arsenal
+        Assert.Equal(VillagerMoves.WhyNot("greatsword"), game.Moves(VillagerFightStyle.Greatsword, out var none));
+        Assert.Equal(Guid.Empty, none);
+        Assert.NotNull(game.Moves(VillagerFightStyle.Hammer, out _));
+        Assert.Equal(3, _written.Count);
+        // the villager graph without the merge: every style is refused with the merge's reason
+        VillagerMoves.Reset();
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Untouched;
+        Assert.Equal(VillagerMoves.WhyNot("unarmed"), game.Moves(VillagerFightStyle.Unarmed, out _));
+        // the arsenal writer's refusal is the order's
+        VillagerMoves.Graph = () => PlayerAnimGraphState.Merged;
+        VillagerMoves.Write = (_, _, _) => throw new ArgumentException("arsenal villager-dualDaggers: no such sequence");
+        Assert.Equal("arsenal villager-dualDaggers: no such sequence", game.Moves(VillagerFightStyle.DualDaggers, out _));
     }
 }

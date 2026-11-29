@@ -23,6 +23,9 @@ public sealed partial class KilnHarness
 /// player is removed, an attack when its target is killed.</para>
 /// <para><b>Not modelled</b> (offline): the game's brains themselves (no one walks, fights or is hit), the moves, catch-up
 /// teleports, the capability row (<c>VillagerCombat.Available</c> is true unless <see cref="SetUnavailable"/>).</para>
+/// <para><b>Styles.</b> As the build has them: a style whose moves cannot land on a villager (greatsword and hammer in this
+/// build: their hits need a weapon tag) is refused with <c>NotCombatReady</c> and the build's reason; the others play, as in a
+/// start whose villager graph got the player's combat moves.</para>
 /// </remarks>
 public sealed class HarnessVillagerCombat
 {

@@ -49,8 +49,11 @@ internal interface IVillagerCombatGame
     bool ReleaseDowning(EntityId villager);
     /// <summary>The driver forgets him.</summary>
     void ForgetDowning(EntityId villager);
-    /// <summary>His level, health and damage factors and his moves (layers of Kiln's owner on his enemy brain).</summary>
-    void Values(EntityId villager, int level, double healthFactor, double damageFactor, VillagerFightStyle style);
+    /// <summary>Why <paramref name="style"/>'s moves cannot play on a villager here (VillagerMoves.WhyNot: the villager graph's
+    /// merge, moves that land); null when they can, with <paramref name="arsenal"/> their arsenal (written on the first ask).</summary>
+    string? Moves(VillagerFightStyle style, out Guid arsenal);
+    /// <summary>His level, health and damage factors and his style's arsenal (layers of Kiln's owner on his enemy brain).</summary>
+    void Values(EntityId villager, int level, double healthFactor, double damageFactor, VillagerFightStyle style, Guid arsenal);
     /// <summary>The Combat feature of his enemy brain (off in his body's template).</summary>
     void Combat(EntityId villager, bool on);
     void Escort(EntityId villager, EntityId player, double distance, double catchUp);
@@ -209,30 +212,47 @@ internal sealed class VillagerFights
             return No(VillagerCombatRefusal.OrderedByAnotherMod, $"villager {v.Entity}: mod {f.Mod?.Info.Id ?? "?"}'s order holds him");
         if (f is { Mode: VillagerCombatMode.Downed } && !StaysDown(f))
             return No(VillagerCombatRefusal.Downed, $"villager {v.Entity}: he is down and gets up on his own");
+        // his style's moves (lane vc-anim's VillagerMoves): never a fight with his body's own arsenal, which does not work on a
+        // villager's body
+        if (_game.Moves(options.Style, out var arsenal) is { } noMoves)
+            return No(VillagerCombatRefusal.NotCombatReady, $"villager {v.Entity}: {options.Style}: {noMoves}");
         // (his villager state is his worker's: while it is skipped the state is the one he had)
         if (f is not { WorkerSkipped: true } && _game.StateOf(v.Entity) == VillagerState.WaitingCloseToPlayer)
             return No(VillagerCombatRefusal.Busy, $"villager {v.Entity}: a player is talking with him");
         if (Refused(order) is { } r) return r;
+        var fresh = f == null;
         if (f == null)
         {
             f = new Entry { V = v, Mod = mod, Order = order, Options = options, Session = _game.Session };
             _all[v.Entity] = f;
             Watch(mod);
-            _game.EndKilnCommands(v);  // a Follow, Stay or HoldAt ends: the fight is his order now
         }
         var from = f.Mode;
-        if (from == VillagerCombatMode.Downed) GetUp(f);
-        if (f.Mode == VillagerCombatMode.Fighting && !ReferenceEquals(f.Order, order)) _game.StopOrders(v.Entity);
-        f.Order = order;
-        f.Options = options;
-        _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style);
-        if (order is VillagerFightOrder.Watch && f.Mode != VillagerCombatMode.Fighting) Civilian(f);
-        else if (!Engage(f)) return Undo(f, "kiln.routines or kiln.creatures refused the brain switch");
+        try
+        {
+            if (fresh) _game.EndKilnCommands(v);  // a Follow, Stay or HoldAt ends: the fight is his order now
+            if (from == VillagerCombatMode.Downed) GetUp(f);
+            if (f.Mode == VillagerCombatMode.Fighting && !ReferenceEquals(f.Order, order)) _game.StopOrders(v.Entity);
+            f.Order = order;
+            f.Options = options;
+            _game.Values(v.Entity, LevelFor(f), options.HealthFactor, options.DamageFactor, options.Style, arsenal);
+            if (order is VillagerFightOrder.Watch && f.Mode != VillagerCombatMode.Fighting) Civilian(f);
+            else if (!Engage(f, out var why)) return Undo(f, why);
+        }
+        catch (Exception ex) when (Refusal(ex))
+        {
+            // a native refusal (Creatures.Check throws): nothing of the order stays half done
+            return Undo(f, $"the game refused a part of the order ({ex.Message})");
+        }
         if (from == VillagerCombatMode.Downed)  // his mod ordered him up
             _game.Post(new VillagerRecoveredEvent(f.V, VillagerDownedOutcome.StayDown, _game.Health(v.Entity)?.Current ?? 0, f.Mod?.Info));
         Changed(f, from, VillagerCombatChange.Order);
         return Ok();
     }
+
+    // What the game side throws when a native call refuses (Creatures.Check, the arsenal writer, a missing service)
+    internal static bool Refusal(Exception ex) =>
+        ex is InvalidOperationException or ArgumentException or NotSupportedException or KeyNotFoundException or KilnUnavailableException;
 
     internal VillagerCombatResult Order(Villager v, VillagerFightOrder order, ModContext? mod)
     {
@@ -264,8 +284,9 @@ internal sealed class VillagerFights
 
     // Fighting: his worker skipped, his enemy brain on. A villager in bed or in a seat gets the game's GoTo first (it takes
     // him out of either); the switch follows once he is up (or after WakeMs).
-    private bool Engage(Entry f)
+    private bool Engage(Entry f, out string why)
     {
+        why = "";
         f.Mode = VillagerCombatMode.Fighting;
         f.CalmSinceMs = -1;
         if (!f.WorkerSkipped && f.WakeUntilMs == 0 && Wakes(_game.StateOf(f.V.Entity)) && _game.TryGetPosition(f.V.Entity, out var at))
@@ -274,28 +295,38 @@ internal sealed class VillagerFights
             f.WakeUntilMs = _game.NowMs + WakeMs;
             return true;
         }
-        return Switch(f);
+        return Switch(f, out why);
     }
 
-    private bool Switch(Entry f)
+    // False (with why) when the game refused a part: the caller makes him a civilian again (Undo, or Civilian for a Watch)
+    private bool Switch(Entry f, out string why)
     {
+        why = "kiln.routines or kiln.creatures refused the brain switch";
         f.WakeUntilMs = 0;
         var e = f.V.Entity;
-        if (!f.WorkerSkipped)
+        try
         {
-            if (!_game.Worker(f.V, run: false)) return false;
-            f.WorkerSkipped = true;
+            if (!f.WorkerSkipped)
+            {
+                if (!_game.Worker(f.V, run: false)) return false;
+                f.WorkerSkipped = true;
+            }
+            if (!f.BrainOn)
+            {
+                if (!_game.Brain(e, true)) return false;  // the caller undoes the worker's half (Civilian)
+                f.BrainOn = true;
+            }
+            _game.Guard(e, VillagerCombatMode.Fighting, f.Options.Targetable);
+            _game.Downing(e, f.Options.Downed, f.Options.Targetable);
+            _game.Combat(e, true);
+            Apply(f);
+            return true;
         }
-        if (!f.BrainOn)
+        catch (Exception ex) when (Refusal(ex))
         {
-            if (!_game.Brain(e, true)) return false;  // the caller undoes the worker's half (Civilian)
-            f.BrainOn = true;
+            why = $"the game refused a part of the switch ({ex.Message})";
+            return false;
         }
-        _game.Guard(e, VillagerCombatMode.Fighting, f.Options.Targetable);
-        _game.Downing(e, f.Options.Downed, f.Options.Targetable);
-        _game.Combat(e, true);
-        Apply(f);
-        return true;
     }
 
     private void Apply(Entry f)
@@ -319,20 +350,27 @@ internal sealed class VillagerFights
         }
     }
 
-    // Civilian: his enemy brain off, his worker back; the order (a Watch) stays his.
+    // Civilian: his enemy brain off, his worker back; the order (a Watch) stays his. The switch comes first and is never left
+    // half done: then the order's parts on his enemy brain (off by then) go, a refusal there only logged.
     private void Civilian(Entry f)
     {
         var e = f.V.Entity;
         f.Mode = VillagerCombatMode.Civilian;
         f.WakeUntilMs = 0;
         f.CalmSinceMs = -1;
-        _game.Combat(e, false);
-        _game.StopOrders(e);
         _game.Brain(e, false);
         f.BrainOn = false;
         _game.Guard(e, VillagerCombatMode.Civilian, false);
         if (f.WorkerSkipped) _game.Worker(f.V, run: true);
         f.WorkerSkipped = false;
+        Quietly(f, "the Combat feature", () => _game.Combat(e, false));
+        Quietly(f, "his order's parts", () => _game.StopOrders(e));
+    }
+
+    private void Quietly(Entry f, string what, Action a)
+    {
+        try { a(); }
+        catch (Exception ex) when (Refusal(ex)) { _game.Warn($"villager {f.V.Entity}: {what} could not be undone: {ex.Message}"); }
     }
 
     private VillagerCombatResult Undo(Entry f, string why)
@@ -356,7 +394,7 @@ internal sealed class VillagerFights
     private void Forget(Entry f)
     {
         Civilian(f);
-        _game.Clear(f.V.Entity);
+        Quietly(f, "Kiln's layers on his enemy brain", () => _game.Clear(f.V.Entity));
         _game.ForgetDowning(f.V.Entity);
         _all.Remove(f.V.Entity);
     }
@@ -412,10 +450,10 @@ internal sealed class VillagerFights
         f.Mode = VillagerCombatMode.Downed;
         f.DownSinceMs = _game.NowMs;
         f.OwnThen = null;
-        _game.Combat(e, false);
-        _game.StopOrders(e);
         _game.Brain(e, false);  // he lies where he fell: both brains off (his worker stays skipped)
         f.BrainOn = false;
+        Quietly(f, "the Combat feature", () => _game.Combat(e, false));
+        Quietly(f, "his order's parts", () => _game.StopOrders(e));
         var ev = new VillagerDowningEvent(f.V, attacker, f.Options.Downed, f.Mod?.Info);
         _game.Post(ev);
         if (ev.Then != f.Options.Downed.Then)
@@ -442,9 +480,9 @@ internal sealed class VillagerFights
         if (outcome == VillagerDownedOutcome.Recover)
         {
             f.Mode = VillagerCombatMode.Fighting;
-            if (!Switch(f))  // his worker never ran meanwhile; his brain comes back on
+            if (!Switch(f, out var why))  // his worker never ran meanwhile; his brain comes back on
             {
-                Undo(f, "kiln.creatures refused his enemy brain");
+                Undo(f, why);
                 return;
             }
             Changed(f, VillagerCombatMode.Downed, VillagerCombatChange.Recovered);
@@ -507,7 +545,7 @@ internal sealed class VillagerFights
                 return;
             case VillagerCombatMode.Fighting when f.WakeUntilMs > 0:
                 if (!Wakes(_game.StateOf(e)) || now >= f.WakeUntilMs)
-                    if (!Switch(f)) Undo(f, "kiln.routines or kiln.creatures refused the brain switch");
+                    if (!Switch(f, out var refused)) Undo(f, refused);
                 return;
         }
         switch (f.Order)
@@ -528,8 +566,12 @@ internal sealed class VillagerFights
                 if (f.Mode == VillagerCombatMode.Civilian)
                 {
                     if (!near || _game.StateOf(e) == VillagerState.WaitingCloseToPlayer) return;
-                    if (Engage(f)) Changed(f, VillagerCombatMode.Civilian, VillagerCombatChange.Alarm);
-                    else Civilian(f);
+                    if (Engage(f, out var why)) Changed(f, VillagerCombatMode.Civilian, VillagerCombatChange.Alarm);
+                    else
+                    {
+                        _game.Warn($"villager {e}: the alarm: {why}; he stays a civilian and keeps watching");
+                        Civilian(f);
+                    }
                     return;
                 }
                 if (near) f.CalmSinceMs = -1;
