@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (guarded reads and subscriber calls of the gameplay events)
 // Structured-exception guards around game memory walks and subscriber callbacks. No frame here holds a C++ object
 // with a destructor, as __try requires.
 #include <windows.h>

@@ -29,6 +29,21 @@ Actions: `spawn` (kiln.spawn: a template at a position; receipt `entity`), `dest
 the way the building helper places it; receipt `entity`), `terrain` (a voxel shape edit: dig, add, flatten, smooth, paint,
 replace; receipt `cellsChanged`, `blocksWritten`).
 
+Noted actions (their Gate forms ship unproven, refused `gate:unproven`; the old calls are counted per (action, mod) in the
+Gate's action records and Conflicts): `zone` (kiln.gameplay zones: an owned rule table, gone with its mod), `spawnRule`
+(natural-spawn replacement rules: owned; lane G11's spawns registry takes them over), `offer` (interaction offer
+components), `inject` (request events), `craft` and `collect` (kiln.stations submit and collect), `craftSource` (crafting
+sources added or removed).
+
+**Per-call decisions are event writes** (owner decision 4, lane G10's writers, `native/core/src/gate_events.h`):
+
+| Kind | Fields | Who writes |
+|---|---|---|
+| `event:Gameplay` | `craft`, `interact`, `loot`, `pickup`, `build`, `teleport`, `spawn`, `entity`, `discard` (bool: a subscriber's cancel or allow), `zone` (int: a zone's denials, counted lock-free on the game's threads and flushed at the next Pre) | the subscriber's owner; the zone's owner |
+| `event:Station` | `craftStock`, `fill`, `respecStock`, `buildStock`, `lockStock` (int: an answer Kiln gave the game's own query that changed what it counts) | kiln.items (the rows come from the server through members that name no owner) |
+
+The decisions are applied exactly as before (D5); the Gate counts them per (event field, mod) and who overrode whom.
+
 **The old APIs stay** (owner decision 6) and keep their numbers: `Time.Set`, `Time.SetSpeed`, `Time.SetCycle`,
 `Time.SetWeather`/`ReleaseWeather`, `Settings.Set`/`Reset`, `WorldProgress.SetFlameLevel`, `Spawn.*`, `Build.*`, `Terrain.*`
 write at once as before, for mods of both generations. The Gate's journal and records name the calling mod: a value setter
@@ -61,6 +76,8 @@ attaches the part it serves:
 | `flameLevel` | kiln.knowledge | native/services/quests/flame.cpp |
 | `spawn`, `destroy` | kiln.spawn | native/services/spawn/spawn.cpp |
 | `build`, `terrain` | kiln.build | native/services/build/build.cpp |
+| (noted only) `zone`, `spawnRule`, `offer`, `inject` | kiln.gameplay | native/services/gameplay/gameplay.cpp |
+| (noted only) `craft`, `collect`, `craftSource` | kiln.stations | native/services/items/stations.cpp |
 
 - `attach(service, part)`: the part serves every field starting with its prefix (`settings.`) or equal to it; `bind` gives
   the part's own id per field (NOT_FOUND leaves a field unserved). One part per field. A field no part serves is unmapped

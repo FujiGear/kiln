@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (zones: owned rule tables; a zone's denial is an event:Gameplay zone write of its owner)
 // Protection zones: checked synchronously inside the game's building / terraforming / spawning code (worker threads)
 // and in Pre for the intercepted events. Zone sets are immutable snapshots published with an atomic pointer; the old
 // snapshot is freed in Post of the next step, after WaitWorldJobs, when no worker can still be reading it.
 #include <algorithm>
 
 #include "internal.h"
+#include "../../core/src/gate_counter.h"
 #include "services/kiln_players.h"
 
 namespace kg {
@@ -200,6 +202,23 @@ KilnResult zone_remove(uint32_t id) {
     g_dirty = true;
     publish();
     return KILN_OK;
+}
+
+kiln::gate::UseCounter& zone_uses() {
+    static kiln::gate::UseCounter c;
+    return c;
+}
+
+void gate_zone_denied(uint32_t zone_id) {
+    if (const KilnOwner o = zone_owner(zone_id)) zone_uses().bump(o);
+}
+
+KilnOwner zone_owner(uint32_t id) {
+    const ZoneSet* s = g_current.load(std::memory_order_acquire);
+    if (!s || !id) return 0;
+    for (auto& zn : s->zones)
+        if (zn.id == id) return zn.owner;
+    return 0;
 }
 
 bool zone_denies(KilnEntity player, KilnVec3 p, uint32_t action, uint32_t* out_zone) {

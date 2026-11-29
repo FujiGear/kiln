@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder gameplay (kiln_gameplay's own program: the injects and offer components worldState's inject and offer count)
 // kiln_gameplay: Kiln's own system program (registered through kiln.world). It sends the game's request events that
 // inject() queued, with the game's own emitter, so they reach the game's handlers (and kiln.gameplay's Pre) exactly as a
 // client's or a villager's would: CraftRecipeEvent (handle_crafting_events), AcceptOfferedInteractionEvent
