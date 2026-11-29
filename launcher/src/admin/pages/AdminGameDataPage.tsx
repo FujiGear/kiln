@@ -105,7 +105,7 @@ function EntryCard({ hit }: { hit: Hit }) {
     const wasGame = typed && !templateFieldChanged(f);
     const before = f.value;
     return set.mutateAsync({ section: hit.section, entry: hit.name, path: f.path, value: value as never }).then((r) => {
-      toast.ok(t("admin.gameData.setDone", { n: r.applied }), f.path, { actions: [{ label: t("common.undo"), onClick: () => (wasGame ? undo(f.path) : set.mutate(
+      toast.ok(t("admin.gameData.setDone", { n: r.applied }), f.path, { actions: wasGame && !canReset ? [] : [{ label: t("common.undo"), onClick: () => (wasGame ? undo(f.path) : set.mutate(
         { section: hit.section, entry: hit.name, path: f.path, value: before as never },
         { onSuccess: (x) => { toastOk(t("admin.gameData.setDone", { n: x.applied }), f.path); refresh(); }, onError: (e) => toastError(e) },
       )) }] });
@@ -162,6 +162,7 @@ function EntryCard({ hit }: { hit: Hit }) {
 /** Advanced: a path and a pack value typed by hand (multipliers like {"mul": 1.5}, paths the rows do not list). */
 function PathByHand({ hit, onDone }: { hit: Hit; onDone: () => void }) {
   const t = useT();
+  const canReset = useHasOp("gamedata_reset");
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
   const [value, setValue] = useState("");
@@ -180,7 +181,7 @@ function PathByHand({ hit, onDone }: { hit: Hit; onDone: () => void }) {
             <TextInput aria-label={t("admin.gameData.value")} mono placeholder={t("admin.gameData.valuePlaceholder")} value={value} onChange={(e) => setValue(e.target.value)} style={{ width: 170 }} />
             <Button size="s" variant="primary" disabled={!path.trim() || !value.trim()} loading={set.isPending}
               onClick={() => set.mutate({ section: hit.section, entry: hit.name, path: path.trim(), value: packValue(value.trim()) as never })}>{t("admin.gameData.set")}</Button>
-            <Button size="s" variant="ghost" disabled={!path.trim()} loading={reset.isPending} onClick={() => reset.mutate({ section: hit.section, entry: hit.name, path: path.trim() })}>{t("common.reset")}</Button>
+            {canReset ? <Button size="s" variant="ghost" disabled={!path.trim()} loading={reset.isPending} onClick={() => reset.mutate({ section: hit.section, entry: hit.name, path: path.trim() })}>{t("common.reset")}</Button> : null}
           </div>
           {cur.data && path.trim() ? (
             <div className="k-hint k-mono">{cur.data.writable ? t("admin.gameData.fieldInfo", { type: cur.data.type, value: show(cur.data.value), original: show(cur.data.original) }) : t("admin.gameData.fieldInfoRo", { type: cur.data.type, value: show(cur.data.value), original: show(cur.data.original) })}</div>

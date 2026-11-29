@@ -14,6 +14,18 @@ async function kilnwardenHost(page: Page) {
   await page.addInitScript(() => { (window as unknown as { __kilnHarnessHost: unknown }).__kilnHarnessHost = { kind: "kilnwarden" }; });
 }
 
+test("a session with gamedata_set alone has no reset or first-edit Undo", async ({ page }) => {
+  await kapServer(page, (world) => { world.ops = world.ops.filter((op) => op !== "gamedata_reset"); });
+  await page.goto(HARNESS("gamedata"));
+  await page.getByRole("radiogroup", { name: "Section" }).getByRole("radio", { name: "templates" }).click(LOAD);
+  await page.getByRole("table", { name: "Entries" }).getByText("template_test_A").click(LOAD);
+  await page.getByRole("button", { name: "Advanced: set a path by hand" }).click();
+  await expect(page.getByRole("button", { name: "Reset", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "More: Health.max" }).click();
+  await expect(page.getByText("Set: 1 value(s) changed")).toBeVisible(LOAD);
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toHaveCount(0);
+});
+
 test.describe("Kilnwarden's Raids > New group", () => {
   test("the Creature field is a picker: search, arrows, Enter, Esc; the stored id's name; a raw id", async ({ page }) => {
     await kilnwardenHost(page);

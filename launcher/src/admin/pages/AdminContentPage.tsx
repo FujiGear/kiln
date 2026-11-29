@@ -140,7 +140,7 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
     return set.mutateAsync({ kind, entry: x.name, field: f.path, value }).then((r) => {
       patchField(f.path, r);
       setErrors(({ [f.path]: _d, ...rest }) => rest);
-      toast.ok(`${x.name}.${f.path} = ${r.value}`, t("admin.content.untilReload"), { actions: [{ label: t("common.undo"), onClick: () => back(f, before) }] });
+      toast.ok(`${x.name}.${f.path} = ${r.value}`, t("admin.content.untilReload"), { actions: before.changed || canReset ? [{ label: t("common.undo"), onClick: () => back(f, before) }] : [] });
       if (inRows(f.path)) void q.refetch();
     }, (e: Error) => { setErrors((o) => ({ ...o, [f.path]: e.message })); });
   };
@@ -223,6 +223,8 @@ function EntryView({ kind, name }: { kind: ContentKind; name: string }) {
 /** Older Kiln.Admin without content_entry: one field at a time (content_get/content_set/content_reset). */
 function SingleField({ kind, entry }: { kind: ContentKind; entry: string }) {
   const t = useT();
+  const canSet = useHasOp("content_set");
+  const canReset = useHasOp("content_reset");
   const [field, setField] = useState("");
   const [cur, setCur] = useState<ContentValue | null>(null);
   const [val, setVal] = useState("");
@@ -241,9 +243,11 @@ function SingleField({ kind, entry }: { kind: ContentKind; entry: string }) {
         {cur ? (
           <div className="ka-inline">
             <span>{rich("admin.content.nowGame", { value: <b className="k-mono">{cur.value}</b>, original: <span className="k-mono">{cur.original}</span> })}</span>
-            <TextInput aria-label={t("admin.content.newValue")} placeholder={t("admin.content.newValuePlaceholder")} value={val} onChange={(e) => setVal(e.target.value)} style={{ width: 160 }} />
-            <Button size="s" onClick={() => ok() && set.mutate({ kind, entry, field: field.trim(), value: parsed() })}>{t("admin.gameData.set")}</Button>
-            <Button size="s" variant="ghost" onClick={() => ok() && reset.mutate({ kind, entry, field: field.trim() })}>{t("common.reset")}</Button>
+            {canSet ? <>
+              <TextInput aria-label={t("admin.content.newValue")} placeholder={t("admin.content.newValuePlaceholder")} value={val} onChange={(e) => setVal(e.target.value)} style={{ width: 160 }} />
+              <Button size="s" onClick={() => ok() && set.mutate({ kind, entry, field: field.trim(), value: parsed() })}>{t("admin.gameData.set")}</Button>
+            </> : null}
+            {canReset ? <Button size="s" variant="ghost" onClick={() => ok() && reset.mutate({ kind, entry, field: field.trim() })}>{t("common.reset")}</Button> : null}
           </div>
         ) : null}
       </div>
