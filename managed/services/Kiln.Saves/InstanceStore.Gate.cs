@@ -115,10 +115,13 @@ internal sealed partial class InstanceStore
     // Gate's next turn moves them before it checks a hold, so the old key is never taken for gone in between).
     private readonly Dictionary<EntityRef, string> _departed = new();        // a ref the item had -> its record id
     private readonly Dictionary<string, EntityRef> _departedRefs = new(StringComparer.OrdinalIgnoreCase);  // and back
+    private readonly HashSet<string> _departedMarked = new(StringComparer.OrdinalIgnoreCase);  // its record has Kiln's mark: asked
+                                                                                                // again per check, O(1)
 
     /// <summary>The item's going is not decided, or its record waits for its player: remembered under the ref it had.</summary>
     private void Departed(LiveItem live)
     {
+        _departedMarked.Remove(live.RecordId);
         if (_departedRefs.Remove(live.RecordId, out var was)) _departed.Remove(was);
         _departed[live.Ref.Entity] = live.RecordId;
         _departedRefs[live.RecordId] = live.Ref.Entity;
@@ -128,6 +131,7 @@ internal sealed partial class InstanceStore
     /// move to the item's ref now, when the record carries Kiln's mark (the Gate saved or asked about it).</summary>
     private void Returned(string record, InstanceValues values, ItemInstanceRef now)
     {
+        _departedMarked.Remove(record);
         if (!_departedRefs.Remove(record, out var was)) return;
         _departed.Remove(was);
         if (was != now.Entity && values.ByMod.ContainsKey(GateOwner)) GateRecords.Retarget(new ItemInstanceRef(was, now.Item), now);
@@ -136,6 +140,7 @@ internal sealed partial class InstanceStore
     /// <summary>A record's item is gone for good (destroyed, dropped): its old ref names nothing any more.</summary>
     private void Forgotten(string record)
     {
+        _departedMarked.Remove(record);
         if (_departedRefs.Remove(record, out var was)) _departed.Remove(was);
     }
 
@@ -155,9 +160,11 @@ internal sealed partial class InstanceStore
             return true;
         }
         if (!_departed.TryGetValue(item.Entity, out var record)) return false;
+        if (_departedMarked.Contains(record)) return true;  // still waiting: a record that goes is forgotten at once or by the tick
         if (WaitingValues(record) is { } values)
         {
             Mark(values);
+            _departedMarked.Add(record);
             return true;
         }
         Forgotten(record);
