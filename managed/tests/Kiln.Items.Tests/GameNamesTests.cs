@@ -16,12 +16,14 @@ public sealed class GameNamesTests : IDisposable
     public GameNamesTests()
     {
         GameNames.ResetForTests();
+        GameTextStore.ResetForTests();
         DefinedNames.ResetForTests();
     }
 
     public void Dispose()
     {
         GameNames.ResetForTests();
+        GameTextStore.ResetForTests();
         DefinedNames.ResetForTests();
     }
 

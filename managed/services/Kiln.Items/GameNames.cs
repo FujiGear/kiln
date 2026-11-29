@@ -156,8 +156,9 @@ internal static class GameNames
     /// <summary>Tests: the data to answer from (null: the game's again).</summary>
     internal static Func<string>? LanguageOverride;
 
-    /// <summary>Tests: the game's data, and a GameTextStore source that ships <paramref name="language"/> with the table
-    /// <paramref name="texts"/> (read now; null: a table not readable yet, as while the game has not opened its content index).</summary>
+    /// <summary>Tests: the game's data; with <paramref name="texts"/> also a GameTextStore source that ships
+    /// <paramref name="language"/> with that table (read now; GameNames' texts are the store's since dev.32 G3b). Null: the
+    /// store's source stays the one the test set (or the game's).</summary>
     internal static void UseForTests(GameNameLayout layout, Dictionary<uint, Guid> items, Dictionary<uint, (uint, uint)> workshops,
         Dictionary<uint, (uint, uint)> recipes, string language, Dictionary<uint, string>? texts, Dictionary<uint, uint>? itemTags = null)
     {
@@ -169,19 +170,23 @@ internal static class GameNames
             if (itemTags != null) foreach (var (k, v) in itemTags) ItemTags[k] = v;
             LanguageOverride = () => language;
         }
+        if (texts is null) return;
         GameTextStore.UseSource(new TestTexts(language, texts));
-        if (texts != null) GameTextStore.LoadAsync(language, CancellationToken.None).GetAwaiter().GetResult();  // read now, as a test expects
+        _testTexts = true;
+        GameTextStore.LoadAsync(language, CancellationToken.None).GetAwaiter().GetResult();  // read now, as a test expects
     }
 
-    // a store source that ships one language with a given table (null: the table is not readable yet, as while it loads)
-    private sealed class TestTexts(string language, Dictionary<uint, string>? texts) : IGameTextSource
+    private static bool _testTexts;
+
+    // a store source that ships one language with a given table
+    private sealed class TestTexts(string language, Dictionary<uint, string> texts) : IGameTextSource
     {
         public string? Unavailable => null;
         public IReadOnlyList<string> Languages => [language];
         public Dictionary<uint, string>? Read(string l, out string reason)
         {
-            reason = l == language ? (texts is null ? "not readable yet" : "") : GameTextStore.NotShipped(l, Languages);
-            return l == language && texts is not null ? new Dictionary<uint, string>(texts) : null;
+            reason = l == language ? "" : GameTextStore.NotShipped(l, Languages);
+            return l == language ? new Dictionary<uint, string>(texts) : null;
         }
     }
 
@@ -196,7 +201,8 @@ internal static class GameNames
             ItemTags.Clear();
             LanguageOverride = null;
         }
-        GameTextStore.UseSource(null);
+        if (_testTexts) GameTextStore.UseSource(null);  // only the source UseForTests set
+        _testTexts = false;
     }
 
     /// <summary>The language the texts are wanted in: the game's ("de-de") on a client, "en-us" on a server.</summary>
