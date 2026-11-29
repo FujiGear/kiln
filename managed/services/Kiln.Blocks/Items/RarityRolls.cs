@@ -88,6 +88,7 @@ internal static class RarityRollRuntime
     private static int _published = -1;       // rules set in kiln.items now (-1: never set)
     private static int _catalogCount = -1;    // the item registry's size at the last resolve
     private static long _session = -1;        // Lifecycle.ServerSession at the last resolve
+    private static long _registryChanges;     // RarityRollRegistry.Changes at the last resolve
 
     /// <summary>What is wrong with a block, by field: <see cref="BlockError"/>.</summary>
     internal static void Check(string what, RarityRollBlock block)
@@ -199,8 +200,9 @@ internal static class RarityRollRuntime
         }
         var count = Kiln.Items.All.Count;
         bool dirty;
-        lock (Gate) dirty = _dirty;
+        lock (Gate) dirty = _dirty || _registryChanges != RarityRollRegistry.Changes;  // kiln:rarityRolls' values changed (G13)
         if (!dirty && count == _catalogCount && Lifecycle.ServerSession == _session) return;
+        _registryChanges = RarityRollRegistry.Changes;
         Def[] defs;
         lock (Gate)
         {
@@ -210,7 +212,7 @@ internal static class RarityRollRuntime
         _catalogCount = count;
         _session = Lifecycle.ServerSession;
         var catalog = Kiln.Items.All.Select(i => (i.Id.Value, i.Name)).ToArray();
-        var rules = Resolve(defs, catalog, LootRuntime.IdOf, Note);
+        var rules = Resolve(RarityRollRegistry.Apply(defs), catalog, LootRuntime.IdOf, Note);  // kiln:rarityRolls (G13)
         Publish(rules);
     }
 

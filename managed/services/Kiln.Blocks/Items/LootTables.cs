@@ -116,6 +116,7 @@ internal sealed class LootPlan
     /// <summary>Rolls the table, one stack per item (an item over 65535 is more than one stack: no pickup holds more).</summary>
     public IReadOnlyList<LootStack> Roll(Random rng)
     {
+        if (LootTableRegistry.Override(this) is var o && !ReferenceEquals(o, this)) return o.Roll(rng);  // kiln:lootTables (G13)
         var got = new List<(string Item, long Count)>();
         void Add(Entry e)
         {
@@ -208,6 +209,8 @@ internal static partial class Compiler
         var plan = LootPlanOf(ctx, t, "");
         LootChecks(ctx, low, plan, "");
         low.Json["lootTable"] = plan.ToJson();
+        var mod = ctx.Mod.Id;
+        low.AfterCommit(() => LootTableRegistry.Register(mod, name, plan));  // kiln:lootTables (G13)
         return new LootTableHandle(ctx.Mod.Id, name, BlockIds.Derive(ctx.Mod.Id, "loot", name), $"{ctx.Mod.Id}.{name}", t, plan);
     }
 
@@ -306,6 +309,7 @@ internal static class LootRuntime
             foreach (var v in ByVariant.Where(x => x.Value.Mod == mod).Select(x => x.Key).ToList()) ByVariant.Remove(v);
             Ids.Clear();
         }
+        LootTableRegistry.Forget(mod);  // kiln:lootTables (G13)
     }
 
     // The subscription is made here, from the service's own tick: one made while a mod's code runs would end with the mod.

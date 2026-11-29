@@ -24,6 +24,7 @@
     <!-- the upgrade station's lab test stands a chest in for the player (UpgradeStations' seams) -->
     <InternalsVisibleTo Include="UpgradeStationTest" />
     <InternalsVisibleTo Include="KindsFaultTest" />
+    <ProjectReference Include="../Kiln.Registry/Kiln.Registry.csproj" Private="false" />
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Content/Kiln.Content.csproj" Private="false" />
     <ProjectReference Include="../Kiln.Assets/Kiln.Assets.csproj" Private="false" />
