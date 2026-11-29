@@ -330,6 +330,54 @@ void with_the_request() {
 
 }
 
+// round 3 (G11): a read-only reference of a registry that has boot rows (balance.unlockCost.item, materials.loot) is sampled from
+// the base, where the id table resolves it, as a registry without boot rows has its read-only rows sampled; the boot copy has
+// no ids, so a reference read there was null and kilnctl judged the row "changed"
+void boot_registry_read_only_reference() {
+    kc::rbtest::balance_type();
+    const Schema schema = generated_schema();
+    TreeView view;
+    view.add("keen::ItemInfo", g(1), {{"itemId", 1001}, {"objectId", g(1)}, {"debugName", "Rune"}, {"maxStackSize", 10}});
+    view.add("keen::BalancingTable", kBalance, {{"playerLevelCap", 55}, {"skillPointsPerLevel", 4}, {"perkCostItem", g(1)}});
+    std::map<std::string, std::string> files;
+    proof::Env e;
+    e.read_data = [&](const std::string& rel) -> std::optional<std::string> {
+        return rel == proof::kRequest ? std::optional<std::string>("{}") : std::nullopt;
+    };
+    e.write_data = [&](const std::string& rel, const std::string& text) { return files[rel] = text, true; };
+    e.source = [&](std::string*) {
+        return model::tree_source(view, [&](const std::string& type, std::vector<KilnAssetKey>* out, std::string*) {
+            for (const std::string& gu : view.types[type]) out->push_back(key_of(gu, type));
+            return true;
+        });
+    };
+    e.bytes = [&](const KilnAssetKey& k, std::vector<uint8_t>* out, std::string* why) {
+        if (k.type != kiln::boot_gd::fnv1a32("keen::BalancingTable")) return *why = "only the balance table here", false;
+        return *out = balance_bytes(55, 4), true;
+    };
+    e.regmap = [](map::RegMap* out, std::vector<std::string>*) {
+        *out = regmap();
+        std::vector<std::string> errs;
+        map::load_common(json::parse(std::string(R"({"regmap": 1, "registry": "balance",
+            "entries": {"kind": "single", "resourceType": "keen::BalancingTable", "resourceGuid": ")") + kBalance + R"(", "unnamed": "balance"},
+            "rows": {"levelCap": {"paths": ["playerLevelCap"], "conv": "int", "read": "restart", "backend": "boot"},
+                     "unlockCost.item": {"paths": ["perkCostItem"], "conv": "ref", "read": "now", "backend": "none"}}})"),
+                         &out->registries["balance"], &errs);
+        return errs.empty();
+    };
+    e.common_files = [] { return std::vector<std::pair<std::string, std::string>>{{"balance.json", "{}"}}; };
+    e.schema = &schema;
+    e.side = "server", e.exe_sha256 = kExe, e.writer = "none";
+    proof::run(e);
+    const json rt = json::parse(files.at("proof/roundtrip-server-boot.json"));
+    std::map<std::string, json> by;
+    for (const json& s : rt["samples"]) by[s["field"]] = s;
+    check(by.count("balance.levelCap") && by["balance.levelCap"]["readBack"] == 56, "the boot row still round-trips in the boot copy");
+    check(by.count("balance.unlockCost.item") && by["balance.unlockCost.item"]["read"] == "game:rune" && !by["balance.unlockCost.item"].contains("error") &&
+              !by["balance.unlockCost.item"].contains("probe"),
+          "the read-only reference reads its item's id from the base, never written: " + (by.count("balance.unlockCost.item") ? by["balance.unlockCost.item"].dump() : rt["samples"].dump()));
+}
+
 // dev.32 R3c: the storage registry's boot samples: craftingStock (a hasComponent row the boot back-end writes) on the first
 // entry that takes the probe (a well, without an inventory, refuses it: the next entry), its raw value whether the template
 // holds the component; water (read-only) on an entry that reads true
@@ -469,7 +517,8 @@ int main() {
                                                        {"with_the_request", with_the_request},
                                                        {"hooks_registry_samples", hooks_registry_samples},
                                                        {"boot_time_raw_is_nanoseconds", boot_time_raw_is_nanoseconds},
-                                                       {"storage_boot_samples", storage_boot_samples}};
+                                                       {"storage_boot_samples", storage_boot_samples},
+                                                       {"boot_registry_read_only_reference", boot_registry_read_only_reference}};
     for (const auto& [name, fn] : groups) {
         try {
             fn();
