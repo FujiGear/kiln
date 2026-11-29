@@ -277,6 +277,75 @@ public sealed class RegistryViewsTests : IDisposable
         context.Close();
     }
 
+    // review of J1d: an edit through a view resolves its path once per view and kind, not once per edit: the catalog is read once
+    // (it never changes while the process runs), a view's fields and a kind's fields are asked once, and a registry entry's Template
+    // reads no catalog again
+    [Fact]
+    public void EditsThroughAViewReadTheCatalogOnce()
+    {
+        var context = Context(RegistryEntryPoint.Manual);
+        using var scope = context.Enter();
+        var views = 0;
+        var probe = new CountingViews(_fake, () => views++);
+        RegistryViews.Override = probe;
+        Kiln.Registry.Registries.For(context).Alter(stage =>
+        {
+            for (int i = 0; i < 20; i++)
+            {
+                stage.View("template")["game:fireball"].Set("components[lifeTime].lifeTime", 2.0 + i);
+                stage.View("template")["game:fireball"].Set("components[level#0].dataStorage[0]", i);
+            }
+            _ = stage.Impacts["game:fireball"].Template;
+            _ = stage.Creatures["game:fireball"].Template;
+        });
+        Assert.Equal(1, views);
+        Assert.True(probe.Fields <= 1, $"{probe.Fields} field lists");
+        Assert.Equal(2, probe.Kinds);
+        Assert.Equal(40, JsonNode.Parse(context.CaptureIr()!)!["edits"]!.AsArray().Count);
+        context.Close();
+        Assert.Same(RegistryViews.Find("template"), RegistryViews.Find("template"));
+    }
+
+    // review of J1d: a start whose order names a view reader (Kiln.Host sets RegistryRuntime.ViewReaders) warms the C# catalog on a
+    // pool thread at the registry's ready, as the stage warms the native one, so the first Find or edit through a view on the tick
+    // parses nothing; a start without one warms nothing
+    [Fact]
+    public void AStartWithAViewReaderWarmsTheCatalogOffTheTick()
+    {
+        var threads = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        var quiet = new CountingViews(_fake, () => threads.Enqueue(Environment.CurrentManagedThreadId));
+        RegistryViews.Override = quiet;
+        try
+        {
+            RegistryRuntime.ViewReaders = false;
+            RegistryRuntime.PublishReady(RegistryReadyPhase.Start, 7, null);
+            Thread.Sleep(300);
+            Assert.Empty(threads);  // no view reader in the order: nothing warmed
+            var probe = new CountingViews(_fake, () => threads.Enqueue(Environment.CurrentManagedThreadId));
+            RegistryViews.Override = probe;
+            RegistryRuntime.ViewReaders = true;
+            RegistryRuntime.PublishReady(RegistryReadyPhase.Start, 8, null);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (threads.IsEmpty && DateTime.UtcNow < deadline) Thread.Sleep(5);
+            Assert.True(threads.TryPeek(out var warmer), "the ready warmed the catalog");
+            Assert.NotEqual(Environment.CurrentManagedThreadId, warmer);
+            Assert.NotNull(RegistryViews.Find("template"));  // the tick's first call: waits for the warm, parses nothing itself
+            Assert.Single(threads);
+        }
+        finally { RegistryRuntime.ViewReaders = false; }
+    }
+
+    private sealed class CountingViews(FakeViews inner, Action onViews) : RegistryViews.IBackend
+    {
+        public int Fields, Kinds;
+        public int Views(out string text) { onViews(); return inner.Views(out text); }
+        int RegistryViews.IBackend.Fields(string view, out string text) { Fields++; return inner.Fields(view, out text); }
+        public int Read(string view, string id, string field, out string text) => inner.Read(view, id, field, out text);
+        public int Select(string view, string selector, out string text) => inner.Select(view, selector, out text);
+        public int Entry(string view, string id, out string text) => inner.Entry(view, id, out text);
+        public int KindFields(string view, string kind, out string text) { Kinds++; return inner.KindFields(view, kind, out text); }
+    }
+
     [Fact]
     public void AnEditThroughAViewIsRefusedInsideGameStartWithTheReason()
     {

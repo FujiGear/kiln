@@ -85,6 +85,10 @@ struct Env {
     // first registry read finds it ready instead of decoding the game's data on the caller's thread (dev.32 J1b). Unset: warm()
     // does nothing and the first use prepares the base, as before.
     std::function<void(std::function<void()> fn)> post_work;
+    // review of J1d: asks the view service to build its catalog on Kiln's worker, at the end of a start whose order names a mod that
+    // reads registry views, so a first view call from the tick (an edit through a view, in Registries.Change) finds it built. Unset:
+    // nothing (the first call builds it).
+    std::function<void()> warm_views;
     std::function<bool(const std::string& registry, bool add, std::string* why)> entry_support;
     // kiln.content's stack guard on (store.cpp guard_set): before a start (or a rollback) gives an item a lower max stack than a
     // world already started with (plans/index.json "stacks"), so the game keeps the bigger stacks a save holds whole

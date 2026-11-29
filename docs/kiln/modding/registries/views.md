@@ -58,6 +58,14 @@ lab's server build:
   else of the registry waits meanwhile. A mod that reads **only advanced views** never needs those values: its kiln.mod.json says
   `"views": "advanced"` and the start skips preparing them for it (kiln.log: `... reads advanced registry views only ...`); the
   default, `"prepare"`, is the behaviour above ([manifest.md](../manifest.md));
+- the catalog (every view's fields) is built once per process, about 0.1 to 0.2 s on the lab's server. Since 0.2.0-dev.32 a start
+  whose load order has a mod that reads views (Kiln.Host sees `RegistryViews`, `RegistryView`, `RegistryViewEntry`, an entry's
+  `Template`, or an edit through a view, `RegistryStage.View`) builds it on Kiln's worker at the end of the registry stage, and
+  Kiln.Registry reads it once on a pool thread at the registry's ready (each view's fields and kinds are then asked once per
+  process), so the first call from a tick finds it built; that matters for an edit through a view, which `Registries.Change` makes on the tick. A
+  call while the worker builds it waits for it. A mod Kiln.Host cannot see (another DLL, native code), or one that calls in the
+  first moments after the stage, can build it itself: call `RegistryViews.Find(...)` from `Task.Run` at load to be sure. Each
+  kind's fields are derived at the first call that needs them (about 1.3 ms each);
 - an advanced view's first `Select`, read or `Snapshot` lists its entries, reading each one's name: about 0.2 s for
   `itemInfo` (4,268 entries) or `template` (12,269); Kiln keeps the listing until the type's resources change;
 - a `Snapshot` decodes every field, every element of every list: up to about 1.2 s for one resource with long lists
@@ -127,7 +135,11 @@ the registry's own entries (`Entry`), and takes edits; every other path is read-
 registry field to edit instead, if any). Today that is the template paths the impacts and creatures registries map: a
 component's lifetime, gravity factor, sphere radius, level and level cap, scale, speeds, resistances, loot slots, sight and
 the like; an enum (`creatures.faction`), a formula or a configuration (`impacts.pushBack`, inside the configuration list the view
-does not read) is edited through its registry field. A template that is no entry of that registry (a template without an Impact
+does not read) is edited through its registry field. A registry field covers a view's path through the view only when the
+registry's ids are the view's (`Entry`): the template registries (keyed by the templates) and `perks` (the perk view names perks
+as perks does). `items` (over `itemInfo`) and `abilities` (over `actorSequence`) name their entries by rules of their own, so
+an id in the view can be another entry there: their fields show as `CoveredBy`, are read-only through the view, and are edited
+as registry fields. A template that is no entry of that registry (a template without an Impact
 component, for impacts) is refused per entry at the change, with the reason in registry.json.
 
 **Not inside GameStart.** Views open after the registry stage, so an edit through a view works at WorldLoad, HotReload, ModLoad
@@ -145,7 +157,7 @@ the field's schema type first.
 | What | Stable view | Advanced view |
 |---|---|---|
 | view | the registry's name | the type's name without its namespaces and a `Resource` suffix, lower camel case (`npcDialog`); a name a registry holds, or that two or more types derive, is none of theirs: each gets its namespaced form (`ecsTemplate`) where only it derives that, else `<name>_<8 hex>` (below) |
-| entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>`; a resource in several parts is one entry per part (below). A GUID's text is the game's (`023b8911-d151-4d56-887b-40c0f09da660`, as the registries, the game's data and `Guid.ToString()` write it; before 0.2.0-dev.32 final the views wrote the first three groups' bytes the other way round) |
+| entry ids | the registry's ([README.md](README.md#ids)) | the same rule: `game:<debug name in lower case>`, clash suffixes `~<8 hex>`; an entry without a name `game:<view in lower case>_<first 8 hex of its GUID>`; a resource in several parts is one entry per part (below). A GUID's text is the game's (`023b8911-d151-4d56-887b-40c0f09da660`, as the registries, the game's data and `Guid.ToString()` write it; before 0.2.0-dev.32 final the views wrote the first three groups' bytes the other way round). A view whose entries are a registry's (`template`: the impacts, creatures and storage registries are keyed by the templates; `perk`) keeps its ids with that registry's pins from Kiln's build record, so an entry has one id in both on every game build; the alias table's `ids` rows pin the other advanced views' |
 | fields | the schema's | each member's name in lower camel case, dotted through structs (`setup.radius`); a list is a field of its own and its elements' fields are `<list>[].<field>`; read one with an index (`rewardItems[2].count`) |
 | values | the schema's | numbers, `true`/`false`, an enum's or flags' values in lower camel case, ids, text, lists |
 

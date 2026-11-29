@@ -88,6 +88,8 @@ public sealed class TemplateKindsTestMod : Mod
         if (templates is null) return;
         var comps = templates.Field("components");
         var fieldsMs = clock.Elapsed.TotalMilliseconds;
+        // review of J1d: this mod reads views, so the stage's end built the catalog on Kiln's worker: the first call above found it
+        Check(fieldsMs < 50, $"the first view call, on the tick, found the catalog built at the stage's end ({fieldsMs:F1} ms)");
         Check(comps is { Type: RegistryViewFieldType.List, Element: RegistryViewFieldType.Variant, Readable: true },
             $"template.components is a list of kinds of value: {comps?.Type}/{comps?.Element}, {comps?.State} ({fieldsMs:F0} ms with the catalog)");
         var kinds = comps?.Kinds ?? [];
@@ -148,6 +150,8 @@ public sealed class TemplateKindsTestMod : Mod
         Check(!templates[Fireball].TryGet<double>("components[lifeTime#5].lifeTime", out _, out var why5), $"the sixth lifeTime: {why5}");
         Check(templates.Kind("components[nope]") is null, "components[nope] is no kind");
 
+        Review(templates);
+
         // edits through the view: the registry edits of the covering fields
         string? enumWhy = null, plainWhy = null;
         _lifeChange = Registries.Change(stage =>
@@ -163,6 +167,39 @@ public sealed class TemplateKindsTestMod : Mod
         Check(plainWhy?.Contains("no registry field covers it") == true, $"an uncovered member is read-only: {plainWhy}");
         _levelChange = Registries.Change(stage => stage.View("template")[Vukah].Set(Level, 33));
         Check(_levelChange.Result.Ok, $"Registries.Change through the view, {Vukah} {Level} 33: {_levelChange.Result.Outcome} {_levelChange.Result.Reason}");
+    }
+
+    // review of J1d: a GUID a live API gave (Kiln.Spawn's template catalog) selects the template's Kiln id (the views write the game's
+    // GUID text); a component's id field names the view's entry; the world scene's chunks are entries of their own, the global chunk
+    // part 1600; a registry with ids of its own (items over itemInfo) is read-only through its view
+    private void Review(RegistryView templates)
+    {
+        var guid = Spawn.Lookup("Projectile_Player_Staff_Fireball_1")?.Id;
+        var byGuid = guid is { } g ? templates.Select("guid:" + g) : [];
+        Check(byGuid.Count == 1 && byGuid[0].Value == Fireball, $"guid:{guid} (Kiln.Spawn) selects {string.Join(", ", byGuid.Select(x => x.Value))}");
+        string? animal = null, bait = null;
+        Registries.Read(stage =>
+        {
+            foreach (var c in stage.Creatures.Select("*"))
+                if (c.FavoriteBait is { } b) { (animal, bait) = (c.Id.Value, b.Value); break; }
+        });
+        var food = animal is null ? null : templates[animal].TryGet<string>("components[wildlife].tamingSetup.favoriteFood", out var f, out var whyFood) ? f : whyFood;
+        Check(animal is not null && food == bait, $"{animal}: components[wildlife].tamingSetup.favoriteFood = {food}, creatures.favoriteBait {bait}");
+        var chunks = RegistryViews.Find("sceneEntityChunk");
+        var global = chunks?.Select("*.p1600") ?? [];
+        var entities = global.Count > 0 ? chunks![global[0]].Get<JsonNode>("entities")?.AsArray().Count ?? 0 : 0;
+        var scene = global.Count > 0 ? global[0].Value![..global[0].Value!.LastIndexOf(".p", StringComparison.Ordinal)] : "";
+        var parts = scene.Length > 0 ? chunks!.Select(scene + ".p*").Count : 0;
+        Check(global.Count >= 1 && entities > 0 && parts >= 1600,
+            $"sceneEntityChunk: the global chunk {string.Join(", ", global.Select(x => x.Value).Take(2))} has {entities} entities; {scene} has {parts} more parts");
+        var stack = RegistryViews.Find("itemInfo")?.Field("maxStackSize");
+        string? why = null;
+        Registries.Change(stage =>
+        {
+            try { stage.View("itemInfo")["game:material_t1_wood_logs"].Set("maxStackSize", 5); } catch (ArgumentException x) { why = x.Message; }
+        });
+        Check(stack is { CoveredBy: "items.maxStack", Entry: false, ReadOnly: true } && why?.Contains("over entries of its own") == true,
+            $"itemInfo.maxStackSize is items.maxStack's member, read-only through the view: {why}");
     }
 
     private void ReadBack()

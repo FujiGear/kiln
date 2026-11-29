@@ -243,7 +243,10 @@ field where one covers the member, or the old path (a data pack section, a resou
 creatures or storage entry's `Template` is its template's view entry. Edits through a view are registry edits of the covering
 field: `Registries.Change(stage => stage.View("template")[id].Set("components[lifeTime].lifeTime", 2.5))` edits
 `impacts.lifetime` (exact rows over the registry's own entries only; others throw `ArgumentException` naming the field to edit);
-never inside GameStart (views open after the stage: `InvalidOperationException`).
+never inside GameStart (views open after the stage: `InvalidOperationException`). Only registries whose ids are the view's take
+edits through it (the template registries, perks); items and abilities fields stay read-only there. `Select("guid:" + guid)` on
+an advanced view is the Kiln id of a GUID a live API gave (Kiln.Spawn's `Template`); a resource in several parts (the world
+scene's chunks) is one entry per part, part k `<id>.p<k>`.
 
 ## Checks
 

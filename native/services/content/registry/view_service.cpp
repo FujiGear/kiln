@@ -158,7 +158,7 @@ Service::Listing Service::entries(const View& v, std::string* why) {
         game.push_back(std::move(e));
     }
     std::vector<std::string> notes;
-    es->ids = part_ids(v, aliases_, game, parts, &notes);
+    es->ids = part_ids(v, aliases_, game, parts, &notes, have_rm_ ? &rm_ : nullptr);  // the record's pins, as the registries' (one table)
     for (const std::string& n : notes) note(n);
     for (size_t i = 0; i < es->ids.size(); ++i) {
         es->by_id[es->ids[i]] = i;
@@ -203,6 +203,13 @@ std::shared_ptr<const KindView> Service::kind_view(const View& v, const ViewFiel
     std::optional<TypeDesc> t = env_.describe ? env_.describe(k.type) : std::nullopt;
     if (!t) return *why = v.name + "." + variant.path + "[" + k.name + "]: its fields cannot be listed on this game build", nullptr;
     auto kv = std::make_shared<KindView>(derive_kind(v, variant, k, *t, aliases_, have_rm_ ? &rm_ : nullptr));
+    // an id field names the view of its referenced type, as the catalog's own fields do (review of J1d: a kind's named none, so a
+    // component's reference read as the GUID text)
+    for (ViewField& f : kv->fields)
+        if (!f.ref_type.empty()) {
+            const auto it = catalog_.by_type.find(f.ref_type);
+            f.ref = it == catalog_.by_type.end() ? "" : it->second;
+        }
     mark_writable(&kv->fields, schema_);
     kinds_[key] = kv;
     return kv;
@@ -481,6 +488,11 @@ KilnResult Service::entry(const std::string& view, const std::string& id, std::s
     }
     *out = json{{"view", view}, {"id", id}, {"tier", v->stable ? "stable" : "advanced"}, {"fields", fields}, {"refused", refused}}.dump();
     return KILN_OK;
+}
+
+void Service::warm() {
+    std::string why;
+    prepare(&why);
 }
 
 KilnResult Service::kind_fields(const std::string& view, const std::string& kind, std::string* out) {

@@ -746,6 +746,116 @@ int main() {
         CHECK(p.select("items", "guid:023b8911-d151-4d56-887b-40c0f09da660", &text) == KILN_ERR_INVALID_ARGUMENT);
     }
 
+    // ---- review of J1d: one id table: the template view's listing takes the build record's pins of Kiln's template table (the ids
+    // impacts, creatures and storage give), not the alias table's
+    {
+        Game h;
+        quests(h);
+        templates(h);
+        auto e = template_env(h);
+        auto plain = e.regmap;
+        e.regmap = [plain](map::RegMap* rm) {
+            if (!plain(rm)) return false;
+            rm->build.aliases.pinned["templates|" + guid(31)] = "game:stone_kept";  // a template renamed by a game update
+            return true;
+        };
+        e.aliases = [](views::Aliases* a, std::vector<std::string>*) {
+            a->ids.pinned["template|" + guid(30)] = "game:fireball_elsewhere";  // never used: the record's table names templates
+            return true;
+        };
+        views::Service p(std::move(e));
+        std::string text;
+        CHECK(p.select("template", "*", &text) == KILN_OK &&
+              json::parse(text, nullptr, false) == json::parse(R"(["game:projectile_fireball","game:stone_kept"])"));
+        CHECK(has(h.log, "is not used"));
+    }
+
+    // ---- review of J1d: the catalog is built on Kiln's worker at the end of a start with a view reader (Service::warm; the stage
+    // asks through Env::warm_views): a first call from another thread afterwards (the tick: an edit through a view runs in
+    // Registries.Change) builds nothing, and a call that races the warm waits for it instead of building the catalog twice
+    {
+        Game h;
+        quests(h);
+        templates(h);
+        auto e = template_env(h);
+        std::mutex mu;
+        std::vector<std::thread::id> describers;
+        std::promise<void> entered, release;
+        std::shared_future<void> go = release.get_future().share();
+        bool first = true;
+        auto described = e.describe;
+        e.describe = [&, described](const std::string& type) {
+            bool wait = false;
+            {
+                std::lock_guard l(mu);
+                describers.push_back(std::this_thread::get_id());
+                if (first) first = false, wait = true;
+            }
+            if (wait) entered.set_value(), go.wait();
+            return described(type);
+        };
+        views::Service p(std::move(e));
+        std::thread::id warmer;
+        std::thread worker([&] { warmer = std::this_thread::get_id(); p.warm(); });
+        auto building = entered.get_future();
+        building.wait_for(std::chrono::seconds(5));  // the warm is building the catalog (a build that never starts: the tick builds it)
+        KilnResult raced = KILN_ERR_UNAVAILABLE;
+        std::string raced_out;
+        std::thread tick([&] { raced = p.fields("template", &raced_out); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        release.set_value();
+        worker.join();
+        tick.join();
+        size_t built = 0;
+        bool on_worker = true;
+        {
+            std::lock_guard l(mu);
+            built = describers.size();
+            for (const auto& id : describers) on_worker = on_worker && id == warmer;
+        }
+        CHECK(raced == KILN_OK && raced_out.find("\"components\"") != std::string::npos);  // the racing call waited and answered
+        CHECK(built > 0 && on_worker);                                                       // built once, on the worker
+        std::string out;
+        CHECK(p.views(&out) == KILN_OK && p.fields("template", &out) == KILN_OK);
+        {
+            std::lock_guard l(mu);
+            CHECK(describers.size() == built);  // later calls build nothing on their thread
+        }
+    }
+
+    // ---- review of J1d: an id field inside a kind of value (a component naming an item, a creature's favorite bait naming a
+    // template) names the other view's entry, as the view's own id fields do: a kind's catalog resolves its rows' references like the
+    // catalog's (none was: such a field read as the GUID text and its row named no "ref")
+    {
+        Game h;
+        quests(h);
+        static constexpr uint32_t kDen = 0x5555;
+        h.res[kDen] = {{key(50, kDen), json::parse(R"({"name": "Wolf", "components": [{"$type": "keen::ecs::Bait", "food": "00000000-0000-0000-0000-00000000000a"}]})")}};
+        auto e = env(h);
+        auto plain = e.resource_types;
+        e.resource_types = [plain](std::string* why) {
+            auto t = plain(why);
+            t.emplace_back("keen::DenResource", kDen);
+            return t;
+        };
+        auto described = e.describe;
+        e.describe = [described](const std::string& type) -> std::optional<TypeDesc> {
+            if (type == "keen::DenResource") return root(type, kDen, {{"name", leaf(TypeKind::Text)}, {"components", list(variant({{"keen::ecs::Bait", 0x501}}))}});
+            if (type == "keen::ecs::Bait") return root(type, 0x501, {{"food", ref("keen::ItemInfo")}});
+            return described(type);
+        };
+        e.member = [&h](const KilnAssetKey& k, const std::string&, const std::string& path, json* out, std::string* why) {
+            for (const auto& [kk, doc] : h.res[k.type])
+                if (std::memcmp(kk.guid, k.guid, 16) == 0) return path.empty() ? (*out = doc, true) : walk(doc, path, out, why);
+            return *why = "no such resource", false;
+        };
+        views::Service p(std::move(e));
+        std::string text;
+        CHECK(p.kind_fields("den", "components[bait]", &text) == KILN_OK && json::parse(text, nullptr, false)["fields"][0].value("ref", "") == "itemInfo");
+        CHECK(p.read("den", "game:wolf", "components[bait].food", &text) == KILN_OK && text == "\"game:wood\"");
+        CHECK(p.read("den", "game:wolf", "components[bait]", &text) == KILN_OK && json::parse(text, nullptr, false).value("food", "") == "game:wood");
+    }
+
     std::printf("registry-view-service-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

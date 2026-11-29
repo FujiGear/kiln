@@ -159,12 +159,19 @@ ServiceEnv make_env() {
 
 }  // namespace
 
+static Service* g_bound = nullptr;  // the service bind_view_service registered (review of J1d: warm_catalog)
+
 void bind_view_service() {
     if (!g_api) return;
     static Service& service = *new Service(make_env());  // never destroyed: the table lives as long as the process
+    g_bound = &service;
     const KilnResult rc = g_api->register_service(g_owner, KilnStr{KILN_REGISTRY_VIEW_SERVICE, sizeof(KILN_REGISTRY_VIEW_SERVICE) - 1},
                                                   view_table(&service));
     if (rc != KILN_OK) LOGW("registry: kiln.registry.view rc %d", rc);
+}
+
+void warm_catalog() {
+    if (g_bound) g_bound->warm();
 }
 
 }  // namespace kc::registry::views

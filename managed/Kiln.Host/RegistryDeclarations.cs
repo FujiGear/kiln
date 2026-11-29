@@ -52,7 +52,10 @@ internal static class RegistryDeclarations
     // through them, and the first such read prepared the whole base on the caller's thread (the tick, 4 to 11 s on the lab). The
     // order's "views": true flag has the stage decode it at resources-ready instead, as for a mod that uses the registry API
     // (the game's load takes those seconds; lab: the first read 1 ms at content ready).
-    private static readonly string[] ViewClasses = ["RegistryViews"];
+    // review of J1d: an edit through a view (RegistryStage.View: RegistryViewEdits, RegistryViewEdit), a registry entry's template
+    // (the generated Template: RegistryViewEntry) and a kept view (RegistryView) read views without naming RegistryViews; the
+    // start then also builds the view catalog on Kiln's worker (stage Env::warm_views), as an edit through a view runs on the tick
+    private static readonly string[] ViewClasses = ["RegistryViews", "RegistryView", "RegistryViewEntry", "RegistryViewEdits", "RegistryViewEdit"];
     internal static bool ReadsViews(string assembly)
     {
         try { if (!File.Exists(assembly)) return false; }
