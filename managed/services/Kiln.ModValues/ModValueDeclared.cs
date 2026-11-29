@@ -36,7 +36,7 @@ internal static unsafe class ModValueDeclared
         foreach (var d in defs)
             entries[d.Qualified] = new JsonObject
             {
-                ["kind"] = ModValueRules.Lower(d.Kind),
+                ["kind"] = Def.Lower(d.Kind),
                 ["min"] = (double)d.Min, ["max"] = (double)d.Max, ["initial"] = (double)d.Initial,
                 ["scale"] = d.Scale,
                 ["persistence"] = d.Persistence == ModValuePersistence.Carried ? "carried" : "world",

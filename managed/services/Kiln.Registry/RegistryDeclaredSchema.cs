@@ -103,7 +103,7 @@ internal static class DeclaredSchemas
         return new RegistryFieldSpec(id, field, type, element, applies, ops, values["min"]?.GetValue<double>(), values["max"]?.GetValue<double>(),
             type == RegistryFieldType.Flags ? enumValues?.Length ?? 0 : maxItems, enumValues, values["registry"]?.GetValue<string>(), spec["unit"]?.GetValue<string>(), null,
             readOnly, spec["optional"]?.GetValue<bool>() ?? false, spec["fixedLength"]?.GetValue<int>() ?? 0, spec["lengthField"]?.GetValue<string>(),
-            spec["lengthOffset"]?.GetValue<int>() ?? 0, since) { JoinedClient = spec["joinedClient"]?.GetValue<string>() ?? "unknown" };
+            spec["lengthOffset"]?.GetValue<int>() ?? 0, since) { JoinedClient = spec["joinedClient"]?.GetValue<string>() ?? "serverOnly" };  // a declaration that gives none: serverOnly (KL213 says so)
     }
 
     private static RegistryApplies? Applies(string? a) => a switch
