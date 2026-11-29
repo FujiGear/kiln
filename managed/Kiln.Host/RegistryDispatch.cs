@@ -1012,6 +1012,7 @@ internal sealed partial class ModManager
             if ((RegistryDeclarations.PointsOf(type) & RegistryEntryPoint.GameStart) == 0) { alc.Unload(); return null; }
             owner = _host.OwnerCreate("registry-author:" + manifest.Id);
             var context = HostAccess.CreateContext(Info(manifest, directory), owner, Path.Combine(_dataDirectory, manifest.Id));
+            context.GateGeneration = GateGeneration.Of(manifest);  // G11b: the mod's Gate generation (ModContext.GateGeneration)
             var instance = (Mod)Activator.CreateInstance(type)!; HostAccess.Bind(instance, context);
             return (instance, context, alc);
         }

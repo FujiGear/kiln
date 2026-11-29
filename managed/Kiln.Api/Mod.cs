@@ -189,6 +189,13 @@ public sealed class ModContext
     /// <summary>Native owner id: everything this mod registers in the core is revoked with it.</summary>
     internal ulong Owner { get; init; }
 
+    /// <summary>The mod's Gate generation (DESIGN 3.3, owner decision D5): 1 for a mod built for the Gate (its writes and registry
+    /// edits stack on the value beneath), 0 for one built before it (its numbers stay what they were). Kiln.Host sets it when it
+    /// makes the context, from the start's composition (GateGeneration.Of over kiln.mod.json, what the stage's order rows say):
+    /// the one managed source of a mod's generation, for the old APIs' front-ends that route a Gate mod's call to the registry
+    /// (G11b: Gems.AllowSockets). 0 for Kiln's own contexts and in tests that do not set it.</summary>
+    internal int GateGeneration { get; set; }
+
     /// <summary>Services use this to attribute work (and callbacks) to the calling mod. Tick thread only.</summary>
     [ThreadStatic] internal static ModContext? CurrentMod;
 
