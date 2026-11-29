@@ -53,8 +53,9 @@ public:
         return gate::field_by_name(registry, r.name) == by_id ? Migration::Same : Migration::Renamed;
     }
 
-    // The order rows (set_mod_order) say loaded or failed; their silence is no evidence (until kiln.content passes the
-    // rows, every mod reads as absent there): Kiln.Saves' lists (managed mods, kiln-core's native mods) say what is gone.
+    // The order rows (set_mod_order: Kiln.Host's order as kiln.content passes it, every ordered mod "loaded", sent before
+    // any mod loads) say loaded or failed; their silence is no evidence (plugins and hosted packages are in no row).
+    // Kiln.Saves' answer (managed mods, kiln-core's native mods) wins over them in the engine: it knows which failed.
     OwnerState owner_state(const std::string& mod) override {
         switch (gate::mod_state(mod)) {
             case gate::ModState::Loaded: return OwnerState::Loaded;
@@ -79,6 +80,12 @@ public:
         if (rc != KILN_OK) return Match::Waiting;
         live = Key{k.kind, k.a, k.b};
         return Match::Matched;
+    }
+
+    bool alive(const std::string& registry, uint32_t lock_id, const Key& live) override {
+        const uint32_t field = gate::field_by_lock_id(registry, lock_id);
+        if (!field) return true;  // no field here: the core's refusal says so
+        return gate::key_alive(field, KilnGateKey{sizeof(KilnGateKey), live.kind, live.a, live.b}) == 1;
     }
 
     Applied adopt(const std::string& registry, const Record& r, const Key& live, std::string& reason) override {
@@ -118,6 +125,12 @@ private:
             lr.removal = g.removal == KILN_GATE_REMOVAL_KEEP ? kRemovalKeep : kRemovalRevert;
             lr.base = val(g.base);
             lr.last = val(g.last);
+            if (!g.last_json.empty()) {  // a list row: its lists (JSON arrays) are the values
+                lr.base = Value{};
+                lr.base.list = g.base_json;
+                lr.last = Value{};
+                lr.last.list = g.last_json;
+            }
             lr.game.count = g.game_count;
             lr.game.step = g.game_step;
             lr.game.last = val(g.game_last);
@@ -125,8 +138,8 @@ private:
         });
     }
     bool build(const std::string& registry, const Record& r, const Key& live, gate::Record& g, std::string& reason) const {
-        if (!r.base.list.empty() || !r.last.list.empty() || !r.lo.list.empty() || !r.hi.list.empty()) {
-            reason = "gate:not_exact: a list field's saved value is not restored on this build";
+        if (!r.lo.list.empty() || !r.hi.list.empty()) {
+            reason = "gate:not_exact: a hold's bounds are scalar values (a list field has no holds)";
             return false;
         }
         g.world_kind = world_;
@@ -150,6 +163,8 @@ private:
         g.removal = r.removal == kRemovalKeep ? KILN_GATE_REMOVAL_KEEP : KILN_GATE_REMOVAL_REVERT;
         g.base = cv(r.base);
         g.last = cv(r.last);
+        g.base_json = r.base.list;  // a list row's lists (the core restores the row and, for a value its binder keeps,
+        g.last_json = r.last.list;  // writes the list back; a removal compares them as JSON)
         g.game_count = r.game.count;
         g.game_step = r.game.step;
         g.game_last = cv(r.game.last);

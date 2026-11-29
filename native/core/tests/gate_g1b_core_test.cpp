@@ -35,6 +35,7 @@ namespace {
 kiln::gate::Gate* g_real = nullptr;
 KilnResult KILN_CALL t_result(uint64_t t, KilnGateResult* out) { return g_real->result(t, out); }
 KilnResult KILN_CALL t_owner_info(KilnOwner o, KilnGateOwnerInfo* out) { return g_real->owner_info(o, out); }
+KilnResult KILN_CALL t_resolve(KilnStr r, KilnGateField* f, KilnGateKey* k) { return g_real->resolve(r, f, k); }
 KilnGateApi g_api{};
 KilnGateInternalApi g_internal{};
 }  // namespace
@@ -46,6 +47,7 @@ const KilnGateInternalApi* table_internal() { return g_real ? &g_internal : null
 void for_each_record(uint32_t w, bool saved_only, const std::function<void(const Record&)>& fn) { g_real->for_each_record(w, saved_only, fn); }
 KilnResult persist_key(uint32_t f, const KilnGateKey& k, std::string* out) { return g_real->persist_key(f, k, out); }
 KilnResult match_key(uint32_t f, std::string_view p, KilnGateKey* out) { return g_real->match_key(f, p, out); }
+int32_t key_alive(uint32_t f, const KilnGateKey& k) { return g_real->key_alive(f, k); }
 uint32_t field_by_name(std::string_view r, std::string_view f) { return g_real->field_by_name(r, f); }
 uint32_t field_by_lock_id(std::string_view r, uint32_t id) { return g_real->field_by_lock_id(r, id); }
 ModState mod_state(std::string_view mod) { return g_real->mod_state(mod); }
@@ -86,7 +88,9 @@ struct World {
     Creatures cr;
     KilnOwner svc = 0;
     uint64_t step = 0;
-    explicit World(uint32_t side = KILN_SIDE_SERVER) {
+    // restore: buffs (a list) and level are values the binder keeps itself (KILN_GATE_F_RESTORE: nothing the game saves),
+    // with ids.lock ids 9 and 4
+    explicit World(uint32_t side = KILN_SIDE_SERVER, bool restore = false) {
         core.side = side;
         if (side == KILN_SIDE_CLIENT) {  // a joined client: its own world only (a hosting one writes the server's itself)
             core.worlds[KILN_WORLD_SERVER] = false;
@@ -100,6 +104,12 @@ struct World {
         cr.build();
         cr.descs[0].lock_id = 1;
         cr.descs[1].lock_id = 7;
+        if (restore) {
+            cr.descs[3].lock_id = 4;
+            cr.descs[3].flags |= KILN_GATE_F_RESTORE;
+            cr.descs[5].lock_id = 9;
+            cr.descs[5].flags |= KILN_GATE_F_RESTORE;
+        }
         g->register_kind(svc, &cr.kind, &cr.kind_id, &cr.first);
         for (uint64_t i = 1; i <= 8; ++i) cr.spawn(i);
     }
@@ -110,6 +120,7 @@ struct World {
 int main() {
     g_api.header = {sizeof g_api, KILN_GATE_VERSION};
     g_api.result = &t_result;
+    g_api.resolve = &t_resolve;
     g_internal.header = {sizeof g_internal, KILN_GATE_INTERNAL_VERSION};
     g_internal.owner_info = &t_owner_info;
 
@@ -204,6 +215,220 @@ int main() {
         check(net->view_next(9, ks(interest), 65536, KILN_GATE_NET_RESET, up.data(), up.size(), &len) == KILN_OK &&
                   has(up.substr(0, len), R"("m":"keep")") && has(up.substr(0, len), R"("f":"stamina")"),
               "server: a peer's join snapshot carries the hold (its mod, its field)");
+
+        // a client-owned kind (G15: camera, UI) is each client's own: the server refuses a request for it before its mods
+        Creatures cam;
+        cam.registry = "cameraState";
+        cam.side = KILN_SIDE_CLIENT;
+        cam.world_kind = KILN_WORLD_CLIENT;
+        cam.build();
+        check(w.g->register_kind(w.svc, &cam.kind, &cam.kind_id, &cam.first) == KILN_OK, "server: a client-owned kind is known here too");
+        char cw[160] = {};
+        check(net->check(ks("cameraState[e:1.1].stamina"), cw, sizeof cw) == KILN_ERR_UNAVAILABLE && has(cw, "gate:client_owned"),
+              "server: a request for a client-owned field is refused gate:client_owned before the mods see it");
+        check(net->check(ks("creatureState[e:2.1].health"), cw, sizeof cw) == KILN_OK && cw[0] == 0,
+              "server: a server-owned field goes on to the mods");
+        check(net->check(ks("nosuch[e:1.1].x"), cw, sizeof cw) == KILN_OK, "server: a ref this Gate does not resolve is not refused there");
+    }
+
+    // ---- a list field and values a binder keeps itself, over a restart (G7's taming refunds, G8's lists) ----
+    {
+        std::vector<std::pair<std::string, std::string>> saved;
+        {
+            World w(KILN_SIDE_SERVER, true);
+            w.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"},{"mod":"gone","gate":1,"state":"loaded"}])"));
+            const KilnOwner tamer = w.core.make("mod:tamer"), gone = w.core.make("mod:gone");
+            const std::string regen = R"(["regen"])", haste = R"(["haste"])";
+            KilnGateWrite l1 = wr(w.cr.field(5), Creatures::key(4), KilnContentValue{});
+            l1.json = ks(regen);
+            KilnGateWrite l2 = wr(w.cr.field(5), Creatures::key(6), KilnContentValue{});
+            l2.json = ks(haste);
+            KilnGateWrite lv = wr(w.cr.field(3), Creatures::key(5), vi(7));
+            KilnGateWrite hp = wr(w.cr.field(0), Creatures::key(7), vi(333));
+            uint64_t t = 0;
+            check(w.g->write(tamer, &l1, &t) == KILN_OK && w.g->write(gone, &l2, &t) == KILN_OK && w.g->write(tamer, &lv, &t) == KILN_OK &&
+                      w.g->write(tamer, &hp, &t) == KILN_OK,
+                  "lists: tamer's list op on creature 4, gone's on creature 6, tamer's level 7 on creature 5 and health 333 on 7");
+            w.turn();
+            check(w.cr.get(4).buffs == regen && w.cr.get(6).buffs == haste && w.cr.get(5).level == 7 && w.cr.get(7).health == 333,
+                  "lists: all applied at the turn");
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.set_kiln("test");
+            saved = e.stage(4000, 0);
+            bool list = false, lvl = false, other = false;
+            for (const auto& [scope, text] : saved)
+                for (const gs::Record& r : gs::decode(text).bundle.records) {
+                    list |= r.owner == "tamer" && r.key == "t:wolf@4" && r.field == 9 && r.kind == gs::Kind::Once && r.base.list == "[]" &&
+                            r.last.list == regen;
+                    other |= r.owner == "gone" && r.key == "t:wolf@6" && r.field == 9 && r.last.list == haste;
+                    lvl |= r.owner == "tamer" && r.key == "t:wolf@5" && r.field == 4 && r.last.i == 7 && r.base.i == 1;
+                }
+            check(list && other, "lists: a list field's rows are staged with the list before the mod's first op and after its last");
+            check(lvl, "lists: the binder-owned level's once row is staged");
+        }
+        {
+            World w(KILN_SIDE_SERVER, true);  // a new process: the binder kept nothing (buffs [], level 1); the game kept health
+            w.g->set_mod_order(ks(R"([{"mod":"tamer","gate":1,"state":"loaded"}])"));
+            const KilnOwner tamer = w.core.make("mod:tamer");
+            KilnGateWrite st = wr(w.cr.field(1), Creatures::key(8), vf(60));  // tamer's new instance is running (the Gate knows it)
+            uint64_t t0 = 0;
+            check(w.g->write(tamer, &st, &t0) == KILN_OK, "restart: tamer loaded and writes");
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.ents[6].buffs = R"([ "haste" ])";  // gone's list is still there (spaces: the binder's own text form)
+                w.cr.ents[7].health = 333;             // the game's save kept tamer's health
+            }
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(saved, 4000, 0);
+            w.turn();
+            size_t once_list = 0, once_level = 0, once_health = 0, revert_list = 0;
+            {
+                std::lock_guard l(w.cr.mu);
+                for (const auto& c : w.cr.calls) {
+                    once_list += c.bind == KILN_GATE_BIND_ONCE && c.field == 5 && c.a == 4 && (c.flags & KILN_GATE_BIND_F_SAVED) && c.json == R"(["regen"])";
+                    once_level += c.bind == KILN_GATE_BIND_ONCE && c.field == 3 && c.a == 5 && (c.flags & KILN_GATE_BIND_F_SAVED) && c.value.i == 7;
+                    once_health += c.bind == KILN_GATE_BIND_ONCE && c.field == 0;
+                    revert_list += c.bind == KILN_GATE_BIND_REVERT && c.field == 5 && c.a == 6 && (c.flags & KILN_GATE_BIND_F_SAVED) && c.json == "[]";
+                }
+            }
+            check(once_list == 1 && w.cr.get(4).buffs == R"(["regen"])",
+                  "restart: tamer's saved list is written back to the binder that keeps it (BIND_ONCE, saved, the whole list)");
+            check(once_level == 1 && w.cr.get(5).level == 7, "restart: tamer's binder-owned level 7 is written back (BIND_ONCE, saved)");
+            check(once_health == 0 && w.cr.get(7).health == 333, "restart: a field the game saves is not written again (journal row only)");
+            check(revert_list == 1 && w.cr.get(6).buffs == "[]",
+                  "restart: gone is not installed: its list still held its value (compared as JSON), the list before it came back");
+            const std::string rep = report(*w.g);
+            check(has(rep, R"("mod":"gone")") && has(rep, "reverted"), "restart: the core's report has gone's reverted list");
+            // the restored rows are the mod's journal rows again: the next save has them
+            const auto again = e.stage(4001, 0);
+            bool list = false, lvl = false;
+            for (const auto& [scope, text] : again)
+                for (const gs::Record& r : gs::decode(text).bundle.records) {
+                    list |= r.owner == "tamer" && r.field == 9 && r.last.list == R"(["regen"])" && r.base.list == "[]";
+                    lvl |= r.owner == "tamer" && r.field == 4 && r.last.i == 7;
+                }
+            check(list && lvl, "restart: the restored list and level rows are saved again");
+            // tamer unloads: the restored level is reverted (compare-before-write) like any once row
+            w.core.revoke(tamer);
+            for (int i = 0; i < 40; ++i) w.turn();
+            check(w.cr.get(5).level == 1, "restart: tamer removed later: its restored level reverts to the value before it");
+        }
+    }
+
+    // ---- a server stop: the mods unload before the final save (G9's lab1). A revoke while the session ends is no removal:
+    // nothing is reverted or released, the final save stages the mods' records as live; the next load re-arms them (the
+    // mod loads) or removes them (the mod was uninstalled meanwhile: D11 at the load) ----
+    {
+        std::vector<std::pair<std::string, std::string>> final_save;
+        {
+            World w;
+            w.g->set_mod_order(ks(R"([{"mod":"lab","gate":1,"state":"loaded"}])"));
+            const KilnOwner lab = w.core.make("mod:lab");
+            KilnGateHold h = hd(w.cr.field(1), Creatures::key(1), KILN_GATE_PIN, vf(1.7));
+            KilnHandle hh = 0;
+            KilnGateWrite hp = wr(w.cr.field(0), Creatures::key(2), vi(300));
+            uint64_t t = 0;
+            check(w.g->hold(lab, &h, &hh, nullptr) == KILN_OK && w.g->write(lab, &hp, &t) == KILN_OK, "stop: lab pins stamina 1.7 and writes health 300");
+            w.turn();
+            w.g->session_ending(KILN_WORLD_SERVER);  // Kiln.Saves: the server is stopping (before the mods unload)
+            w.core.revoke(lab);                      // Kiln.Host unloads it (server stopping)
+            for (int i = 0; i < 40; ++i) w.turn();
+            w.cr.ents[1].stamina = 9;                // the game changes it after the unload
+            w.turn();
+            const std::string rep = report(*w.g);
+            bool removed = false;
+            for (const char* o : {"reverted", "released", "kept", "drifted", "dropped"})
+                removed |= has(rep, std::string(R"("outcome":")") + o + '"');
+            check(w.cr.get(2).health == 300 && !removed,
+                  "stop: the unload at a server stop reverts nothing and journals no removal");
+            check(w.cr.get(1).stamina == 1.7, "stop: ... the hold stays armed to the end of the session");
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.set_kiln("test");
+            final_save = e.stage(6000, 0);
+            bool hold = false, once = false;
+            for (const auto& [scope, text] : final_save)
+                for (const gs::Record& r : gs::decode(text).bundle.records) {
+                    hold |= r.owner == "lab" && r.kind == gs::Kind::Hold && r.key == "t:wolf@1" && r.lo.f == 1.7;
+                    once |= r.owner == "lab" && r.kind == gs::Kind::Once && r.key == "t:wolf@2" && r.last.i == 300;
+                }
+            check(hold && once, "stop: the final save stages the unloaded mod's hold and once write as live records");
+        }
+        {
+            World w;  // the restart, lab still installed: its pin is re-armed
+            w.g->set_mod_order(ks(R"([{"mod":"lab","gate":1,"state":"loaded"}])"));
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.ents[2].health = 300;  // the game saved the health
+            }
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(final_save, 6000, 0);
+            w.turn();
+            check(w.cr.get(1).stamina == 1.7 && w.cr.get(2).health == 300, "stop: after the restart the pin is re-armed and the write stays");
+        }
+        {
+            World w;  // the restart, lab uninstalled meanwhile: D11 at the load
+            w.g->set_mod_order(ks("[]"));
+            {
+                std::lock_guard l(w.cr.mu);
+                w.cr.ents[2].health = 300;
+            }
+            gs::HostCore hc;
+            Keys keys;
+            gs::Engine e(hc, keys);
+            e.load(final_save, 6000, 0);
+            w.turn();
+            check(w.cr.get(2).health == 100 && has(report(*w.g), R"("outcome":"reverted")"),
+                  "stop: ... uninstalled meanwhile: its write is reverted at the next load (D11)");
+        }
+        {
+            World w;  // without the stop: an unload is a removal, as before
+            const KilnOwner lab = w.core.make("mod:lab");
+            KilnGateWrite hp = wr(w.cr.field(0), Creatures::key(2), vi(300));
+            uint64_t t = 0;
+            w.g->write(lab, &hp, &t);
+            w.turn();
+            w.core.revoke(lab);
+            for (int i = 0; i < 40; ++i) w.turn();
+            check(w.cr.get(2).health == 100, "stop: ... an unload in a running session still reverts (D11)");
+        }
+    }
+
+    // ---- an uninstalled mod's record whose key names nothing at the load (a character not in game) waits for it ----
+    {
+        World w;
+        w.g->set_mod_order(ks("[]"));
+        {
+            std::lock_guard l(w.cr.mu);
+            w.cr.ents.erase(6);  // not here now
+        }
+        gs::Bundle b;
+        b.registry = "creatureState";
+        b.schema = "0.1.0";
+        gs::Record r;
+        r.key = "t:wolf@6", r.field = 1, r.name = "health", r.owner = "gone2", r.generation = 1, r.kind = gs::Kind::Once;
+        r.base.type = gs::kCvInt, r.base.i = 100, r.last.type = gs::kCvInt, r.last.i = 444;
+        b.records = {r};
+        gs::HostCore hc;
+        Keys keys;
+        gs::Engine e(hc, keys);
+        e.load({{"creatureState", gs::encode(b)}}, 5000, 0);
+        w.turn();
+        check(!has(report(*w.g), R"("outcome":"dropped")") && e.carried() == 1,
+              "removal: a key that names nothing now is not dropped: the removal waits");
+        w.cr.spawn(6);
+        w.cr.set_health(6, 444);
+        e.pump(1000);
+        w.turn();
+        check(w.cr.get(6).health == 100 && e.carried() == 0 && has(report(*w.g), R"("mod":"gone2","ref":"creatureState[e:6.1].health","outcome":"reverted")"),
+              "removal: ... reverted (compare-before-write) once the key names its thing");
     }
 
     // ---- a client: its Gate's writes of server-owned fields become requests; the server's views reach it ----

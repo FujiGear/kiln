@@ -28,6 +28,9 @@ struct NetCore {
     virtual void holds(std::vector<Entry>& out) = 0;
     // client: one entry's holds as the server sent them (empty: gone)
     virtual void set_view(const Entry& e) = 0;
+    // server: why a client may not ask the server for `ref` at all ("" when it may: also a ref this Gate does not
+    // resolve, which the mods and the core's write decide)
+    virtual std::string refusal(const std::string& /*ref*/) { return {}; }
 };
 
 void set_core(NetCore* core);

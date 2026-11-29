@@ -170,6 +170,12 @@ KilnResult KILN_CALL t_report(char* buf, size_t cap, size_t* len) {
     return copy_out(engine().report_json(), buf, cap, len);
 }
 
+KilnResult KILN_CALL t_session_end() {
+    std::lock_guard lock(g_mutex);
+    gate::session_ending(KILN_WORLD_SERVER);
+    return KILN_OK;
+}
+
 const KilnGateRecordsApi kTable = {{sizeof(KilnGateRecordsApi), KILN_GATE_RECORDS_VERSION},
                                 sizeof(KilnGateRecordsApi),
                                 0,
@@ -178,7 +184,8 @@ const KilnGateRecordsApi kTable = {{sizeof(KilnGateRecordsApi), KILN_GATE_RECORD
                                 &t_stage,
                                 &t_pump,
                                 &t_close,
-                                &t_report};
+                                &t_report,
+                                &t_session_end};
 }  // namespace
 
 void set_core(Core* core) {

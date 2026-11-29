@@ -192,6 +192,9 @@ struct Core {
     // match (Host answers false / NoMatcher). Default: none.
     virtual bool persist_key(const std::string&, uint32_t /*lock_id*/, const Key&, std::string&) { return false; }
     virtual Match match_key(const std::string&, uint32_t /*lock_id*/, const std::string&, Key&) { return Match::NoMatcher; }
+    // Whether a matched live key names its thing now for the field's binder (a character not in game: false). A removal
+    // waits for it (the core could not compare-before-write and would drop the record). Default: yes.
+    virtual bool alive(const std::string& /*registry*/, uint32_t /*lock_id*/, const Key&) { return true; }
     // A record was set aside at this load (its key matched nothing, its mod failed to load, ...): for the core's report.
     virtual void note_parked(const std::string& /*registry*/, const std::string& /*key*/, const std::string& /*mod*/,
                              const std::string& /*why*/) {}
@@ -202,7 +205,9 @@ struct Host {
     // the persistent form of a live key; false: it has none (a session-only entity): the record is not saved
     virtual bool persist(const std::string& registry, const Key& live, std::string& text) = 0;
     virtual Match match(const std::string& registry, const std::string& text, Key& live, std::string& reason) = 0;
-    virtual OwnerState owner_state(const std::string& mod) = 0;  // managed mods (Mods.All)
+    virtual OwnerState owner_state(const std::string& mod) = 0;  // managed mods (Mods.All), kiln-core's native mods: this
+                                                                  // answer wins over the core's (its order rows are
+                                                                  // Kiln.Host's order from before any mod loaded)
 };
 
 // What happened to the saved records of a load, for reports (gate.removed[], gate.parked[]) and kiln.log.

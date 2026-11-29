@@ -38,7 +38,7 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
     {
         public double Tokens = PeerBytesPerSecond, RequestTokens = RequestBurst;
         public long LastMs, LastRequestMs, LastResyncMs = long.MinValue / 2;
-        public bool Reset = true, SentAny;
+        public bool Reset = true, SentAny, Joined;
     }
 
     private readonly Dictionary<uint, PeerState> _peers = [];
@@ -69,6 +69,13 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             return;
         }
         s.RequestTokens -= 1;
+        // a client-owned field (camera, UI: each client's own Gate) is never the server's to write: refused before any mod
+        // is asked, so no mod's acceptance can make the server write it (review of G1b, from G15)
+        if (native.Refusal(parsed.Ref) is { } notHere)
+        {
+            Refuse(sender, parsed.Ticket, notHere);
+            return;
+        }
         var ident = identity();
         var (_, key, _) = GateRequestEvent.Split(parsed.Ref);
         var targets = !sender.Player.IsNone &&
@@ -143,6 +150,11 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             s.Tokens = Math.Min(PeerBytesPerSecond, s.Tokens + (now - s.LastMs) / 1000.0 * PeerBytesPerSecond);
             s.LastMs = now;
             if (keys.Count == 0 && !s.SentAny) continue;  // no mod holds anything: nothing to send, nothing to build
+            // the one join snapshot is free (DESIGN 2.7); a start-over the client asks for later is paid out of its 4 KiB/s
+            // like the deltas (review of G1b: a client asking every second got 64 KiB/s): it waits until the peer's budget
+            // is out of debt, and its bytes put it back in debt
+            var paid = !s.Reset || s.Joined;
+            if (s.Reset && s.Joined && s.Tokens < 0) continue;
             var budget = s.Reset ? JoinSnapshotBytes : (int)s.Tokens;
             if (budget < 256) continue;  // over its 4 KiB/s: the newest state goes at a later pass
             var interest = Interest(peer, keys, ident);
@@ -151,7 +163,8 @@ internal sealed class GateNetServer(IGateNetNative native, IGateNetSend send, Fu
             send.View(peer, update);
             Updates++;
             UpdateBytes += update.Length;
-            if (!s.Reset) s.Tokens -= update.Length;
+            if (paid) s.Tokens -= update.Length;
+            if (s.Reset) s.Joined = true;
             s.Reset = false;
             s.SentAny = true;
         }

@@ -66,6 +66,15 @@ enum {
     KILN_GATE_BIND_ACTION = 9  /* action(): json holds the arguments */
 };
 
+/* KilnGateBindWrite.flags: KilnGateWrite.flags as the write asked, and the Gate's own bits */
+enum {
+    KILN_GATE_BIND_F_SAVED = 1u << 16 /* the value is a saved record's (the gate/ bundles, G1b), written at a world's load:
+                                         BIND_ONCE of a KILN_GATE_F_RESTORE field puts back a loaded mod's value; BIND_REVERT
+                                         of a KILN_GATE_F_LIST field puts back an uninstalled mod's list (the value before
+                                         its first op: the binder kept no layer of it over the restart). A list's json is
+                                         then the whole list, as read_json gives it, not list ops */
+};
+
 /* KilnGateKindDesc.flags */
 enum {
     KILN_GATE_KIND_LAYERED = 1u << 0,         /* the binder keeps its own owner layers (kiln.content): the Gate forwards
@@ -155,7 +164,8 @@ typedef struct KilnGateKindDesc {
     /* 1: the key names a live thing; 0: it is gone or names another one now (gate:stale_key); optional */
     int32_t(KILN_CALL* key_alive)(void* user, const KilnGateKey* key);
     KilnResult(KILN_CALL* read)(void* user, const KilnGateKey* key, uint32_t field, KilnContentValue* out);
-    /* lists (and anything read_json asks of the kind); optional */
+    /* lists (and anything read_json asks of the kind); optional. A KILN_GATE_F_LIST field's value is a JSON array: the
+     * Gate reads it before an owner's first list op and after each (the gate/ bundles save both) */
     KilnResult(KILN_CALL* read_json)(void* user, const KilnGateKey* key, uint32_t field, char* buf, size_t cap,
                                      size_t* out_len);
     KilnResult(KILN_CALL* write)(void* user, const KilnGateKey* key, const KilnGateBindWrite* w, KilnGateResult* out);

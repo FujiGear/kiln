@@ -48,6 +48,7 @@ KilnResult match_key(uint32_t field, std::string_view persisted, KilnGateKey* ou
     *out = KilnGateKey{sizeof(KilnGateKey), KILN_GATE_KEY_PET, 9, 0};
     return KILN_OK;
 }
+int32_t key_alive(uint32_t, const KilnGateKey&) { return 1; }
 uint32_t field_by_name(std::string_view registry, std::string_view field) {
     auto it = g_fields.find(std::string(registry) + "/" + std::string(field));
     return it == g_fields.end() ? 0 : it->second;

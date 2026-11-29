@@ -19,6 +19,7 @@ pub const KILN_GATE_F_HOLD_STEP_LIMIT: i32 = 16;
 pub const KILN_GATE_F_LAYERED: i32 = 128;
 pub const KILN_GATE_F_LIST: i32 = 32;
 pub const KILN_GATE_F_READ_ONLY: i32 = 1;
+pub const KILN_GATE_F_RESTORE: i32 = 256;
 pub const KILN_GATE_F_SAVED: i32 = 4;
 pub const KILN_GATE_GEN_GAME_BASE: i32 = 0;
 pub const KILN_GATE_GEN_STACK: i32 = 1;

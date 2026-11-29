@@ -141,8 +141,8 @@ internal sealed class GateKeys
         _ => 0,
     };
 
-    // A character id (a GUID) in the key's two words; an account-only key (no character id on this build): the account in
-    // `a`, 0 in `b`.
+    // A character id (a GUID) in the key's two words (kiln_gate.h KILN_GATE_KEY_CHARACTER, Kiln.Gate's GateKey.Character); an
+    // account-only key (no character id on this build): the account in `a`, 0 in `b`.
     internal static (ulong A, ulong B) Words(CharacterKey c)
     {
         if (c.Id == Guid.Empty) return (c.Account, 0);
