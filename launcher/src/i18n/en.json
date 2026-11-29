@@ -853,6 +853,9 @@
           "WeaponGem": "Weapon gems",
           "ColorPalette": "Dyes"
         }
+      },
+      "name": {
+        "guess": "A readable guess made from the game's internal name: no display name is known for this one."
       }
     },
     "crashes": {
