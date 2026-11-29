@@ -354,7 +354,9 @@ KilnResult Service::find_field(const View& v, const std::string& generic, Found*
 namespace {
 constexpr size_t kMaxPlans = 4096;
 // A path's shape: each index in brackets as "#" ("entities[12].transform.positionX0" -> "entities[#].transform.positionX0"); false:
-// it has no index. Every path of one shape without a kind reads the same row, its member path with the path's own indices.
+// it has no index. Every path of one shape without a kind reads the same row, its member path with the path's own indices. An index
+// is 1 to 9 digits, as game_path and kind_generic take one (Codex R2-08: a longer run took a warm shape's plan, "[0000000000]"
+// read element 0 where a cold read refused it).
 bool shape_of(const std::string& field, std::string* shape) {
     bool any = false;
     shape->clear();
@@ -363,7 +365,7 @@ bool shape_of(const std::string& field, std::string* shape) {
         if (field[i] != '[' || i + 1 >= field.size() || !std::isdigit(static_cast<unsigned char>(field[i + 1]))) continue;
         size_t e = i + 1;
         while (e < field.size() && std::isdigit(static_cast<unsigned char>(field[e]))) ++e;
-        if (e >= field.size() || field[e] != ']') continue;  // not one index ("[2a]"): as written
+        if (e >= field.size() || field[e] != ']' || e - i - 1 > 9) continue;  // not one index ("[2a]", ten digits): as written
         shape->push_back('#');
         i = e - 1, any = true;
     }

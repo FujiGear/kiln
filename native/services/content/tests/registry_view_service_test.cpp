@@ -1082,6 +1082,24 @@ int main(int argc, char** argv) {
         CHECK(lines == 1);
     }
 
+    // ---- Codex R2-08: an index of more digits than a path takes is refused whether or not a plan of the path's shape is kept (a
+    // warm shape read "[0000000000]" as element 0; the shape took any run of digits)
+    {
+        Game h;
+        quests(h);
+        views::Service t(env(h));
+        std::string out, cold;
+        const std::string bad = "rewardItems[0000000000].count";
+        const KilnResult refused = t.read("quest", "game:quest_main", bad, &cold);  // cold
+        CHECK(refused != KILN_OK && cold.find("rewardItems[0000000000].count") != std::string::npos);
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[0].count", &out) == KILN_OK && out == "2");  // the shape's plan kept
+        CHECK(t.read("quest", "game:quest_main", bad, &out) == refused && out == cold);
+        CHECK(t.read_many("quest", json{{"ids", "*"}, {"fields", {bad}}}.dump(), &out) == KILN_OK);
+        const json a = json::parse(out, nullptr, false);
+        CHECK(a.contains("refused") && a["refused"].contains("0") && a["entries"][0]["values"][0].is_null());
+        CHECK(t.read("quest", "game:quest_main", "rewardItems[000000000].count", &out) == KILN_OK && out == "2");  // nine digits: an index
+    }
+
     // ---- Codex R2-05: a batch's selector (a glob, a name, guid:) selects in the listing the batch reads (it selected in a listing of its
     // own: a resource replaced between the two left a selected entry missing and dropped one the batch's listing had)
     {
