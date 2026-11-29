@@ -131,6 +131,8 @@
 .ka-place.t2 span { font-size: 13.5px; }
 .ka-place.t3 span { font-size: 12px; letter-spacing: .18em; }
 .ka-map[data-ltier="0"] .ka-place, .ka-map[data-ltier="1"] .ka-place.t2, .ka-map[data-ltier="1"] .ka-place.t3, .ka-map[data-ltier="2"] .ka-place.t3 { display: none; }
+.ka-player[data-team] i { background: var(--tc); box-shadow: 0 0 0 2px #0b0806, 0 0 8px var(--tc); }
+.ka-player[data-team] i::after { border-color: var(--tc); }
 .ka-player i { position: absolute; inset: 2px; background: var(--k-gold-400); transform: rotate(45deg); box-shadow: 0 0 0 2px #0b0806, 0 0 8px rgba(249, 199, 79, .8); }
 .ka-player i::after { content: ''; position: absolute; inset: -7px; border: 2px solid rgba(249, 199, 79, .55); animation: ka-ring 2.2s ease-out infinite; }
 .ka-player span { position: absolute; left: 50%; top: calc(18px + var(--row, 0) * 15px); transform: translateX(-50%); white-space: nowrap; font: 500 15px/1 var(--k-font-ui); color: var(--k-text-0);

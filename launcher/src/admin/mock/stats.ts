@@ -9,12 +9,20 @@ type Obj = Record<string, unknown>;
 type Any = any;
 
 export const STATS_OPS = ["server_stats", "combat_tally"];
+/** The other lanes' ops the map reads (lane B3's places, lane B4's teams and bases): a little of each, so a test sees the map's additions. */
+export const MAP_DECK_OPS = ["places_list", "places_set", "teams_list", "bases_list"];
 export const STATS_TOPICS = ["tally"];
+
+const n = (req: Obj, k: string): number => {
+  const v = req[k];
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new OpError(`${k} must be a number`);
+  return v;
+};
 
 /** Adds the ops, the "tally" topic and the players' fields to a MockWorld (called from its constructor). */
 export function installStats(w: MockWorld) {
   const W = w as unknown as Record<string, unknown> & { ops: string[]; topics: string[]; playerList: () => Any[] };
-  for (const op of STATS_OPS) if (!W.ops.includes(op)) W.ops.push(op);
+  for (const op of [...STATS_OPS, ...MAP_DECK_OPS]) if (!W.ops.includes(op)) W.ops.push(op);
   W.topics ??= [];
   for (const t of STATS_TOPICS) if (!W.topics.includes(t)) W.topics.push(t);
 
@@ -24,6 +32,7 @@ export function installStats(w: MockWorld) {
     { steamId: "76561198000000102", name: "Ysolde", dealtCreatures: 9120, dealtPlayers: 450, taken: 3100, kills: 77, playerKills: 1, deaths: 1 },
     { steamId: "76561198000000103", name: "Corvin", dealtCreatures: 1200, dealtPlayers: 0, taken: 980, kills: 9, playerKills: 0, deaths: 0 },
   ].map((r) => ({ ...r, since }));
+  const places: Any[] = [{ name: "Ember Gate", pos: { x: 4300, y: 61, z: 1900 }, note: "" }];
   const startedAt = Date.now() - 26 * 3600 * 1000;
   Object.assign(W, {
     op_server_stats: () => ({
@@ -39,6 +48,24 @@ export function installStats(w: MockWorld) {
       } else if (req.reset !== undefined && typeof req.reset !== "boolean") throw new OpError("reset must be true or false");
       return JSON.parse(JSON.stringify(rows)) as Any;
     },
+    op_places_list: () => JSON.parse(JSON.stringify(places)) as Any,
+    op_places_set: (req: Obj) => {
+      const name = typeof req.name === "string" ? req.name.trim() : "";
+      if (!name) throw new OpError("name required");
+      const at = { name, pos: { x: n(req, "x"), y: n(req, "y"), z: n(req, "z") }, note: typeof req.note === "string" ? req.note : "" };
+      const i = places.findIndex((p) => p.name === name);
+      if (i >= 0) places[i] = at;
+      else places.push(at);
+      return JSON.parse(JSON.stringify(places)) as Any;
+    },
+    op_teams_list: () => [{ id: "t-ember", name: "Ember Guard", color: "#e5530a", friendlyFire: false, members: ["76561198000000102"], leaders: ["76561198000000102"], names: {}, online: null, createdBy: null }],
+    // the fixture's first base (two altars, one base) belongs to that team and is protected
+    op_bases_list: () => [{
+      id: "6f1c2a90-0000-4000-8000-000000000001", present: true, key: "6f1c2a90-0000-4000-8000-000000000001", name: "Brannoc's hall",
+      altars: [{ entity: 5101, id: "6f1c2a90-0000-4000-8000-000000000001" }, { entity: 5102, id: "6f1c2a90-0000-4000-8000-000000000002" }],
+      team: "t-ember", players: [], founder: null, zone: null,
+      protect: { on: true, build: true, kinds: ["door", "container"], transfer: true, altar: true, allowAdmins: true },
+    }],
     tallyTopic: () => ({ at: Date.now(), since, rows: JSON.parse(JSON.stringify(rows)) }),
   });
   // the players op and the state push carry the new fields: a user group with its rights, the second player in a team with a power on

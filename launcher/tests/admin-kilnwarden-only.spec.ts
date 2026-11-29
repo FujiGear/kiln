@@ -113,3 +113,55 @@ test.describe("the Players page's session view", () => {
     await expect(page.getByText("Ember Guard")).toHaveCount(0);
   });
 });
+
+test.describe("the map's additions", () => {
+  const MAP = HARNESS("map");
+
+  test("Kilnwarden: a team's colour on its player's dot, the base's team and protection on its altars, saved places listed and made from a spot's menu", async ({ page }) => {
+    await kilnwardenHost(page);
+    const kap = await kapServer(page);
+    await page.goto(MAP);
+    await expect(page.locator(".ka-map.leaflet-container")).toBeVisible(LOAD);
+    // the second mock player is in Ember Guard: their dot is drawn in the team's colour
+    await expect(page.locator(".ka-player[data-team]")).toHaveCount(1, LOAD);
+    await expect(page.locator(".ka-player").first()).toBeVisible();
+    // the first base is Ember Guard's and protected: its altars say so
+    await page.locator(".ka-altar", { hasText: "Brannoc's hall" }).hover();
+    await expect(page.locator(".ka-tip", { hasText: "Team: Ember Guard" })).toBeVisible(LOAD);
+    await expect(page.locator(".ka-tip", { hasText: "Protected base" })).toBeVisible();
+    // the Live tab's places
+    const places = page.getByTestId("map-places");
+    await expect(places).toContainText("Ember Gate", LOAD);
+    expect(kap.frames.some((f) => f.t === "req" && f.op === "places_list")).toBe(true);
+    expect(kap.frames.some((f) => f.t === "req" && f.op === "bases_list")).toBe(true);
+    // a spot's menu saves a place
+    await page.locator(".ka-map.leaflet-container").click({ button: "right", position: { x: 300, y: 300 } });
+    await page.getByRole("menuitem", { name: "Save place here…" }).click();
+    await page.getByPlaceholder(/name/i).fill("Fishing hole");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(places).toContainText("Fishing hole", LOAD);
+    expect(kap.frames.filter((f) => f.t === "req" && f.op === "places_set").map((f) => (f.args as { name: string }).name)).toEqual(["Fishing hole"]);
+  });
+
+  test("the launcher: plain gold dots, no base lines, no places, none of those requests", async ({ page }) => {
+    await page.goto("/#/servers/lab/admin/map");
+    await expect(page.locator(".ka-map.leaflet-container")).toBeVisible(LOAD);
+    await expect(page.locator(".ka-player").first()).toBeVisible(LOAD);
+    await expect(page.locator(".ka-player[data-team]")).toHaveCount(0);
+    await page.locator(".ka-altar", { hasText: "Brannoc's hall" }).hover();
+    await expect(page.locator(".ka-tip", { hasText: "One base with 2 altars" })).toBeVisible(LOAD);
+    await expect(page.locator(".ka-tip", { hasText: "Ember Guard" })).toHaveCount(0);
+    await expect(page.locator(".ka-tip", { hasText: "Protected base" })).toHaveCount(0);
+    await expect(page.getByTestId("map-places")).toHaveCount(0);
+  });
+
+  test("a web host that is not Kilnwarden asks for none of it", async ({ page }) => {
+    const kap = await kapServer(page);
+    await page.goto(MAP);
+    await expect(page.locator(".ka-player").first()).toBeVisible(LOAD);
+    await expect(page.getByTestId("map-altars")).toBeVisible(LOAD);
+    await expect(page.getByTestId("map-places")).toHaveCount(0);
+    await expect(page.locator(".ka-player[data-team]")).toHaveCount(0);
+    expect(kap.frames.filter((f) => f.t === "req" && ["places_list", "bases_list", "teams_list"].includes(String(f.op)))).toEqual([]);
+  });
+});
