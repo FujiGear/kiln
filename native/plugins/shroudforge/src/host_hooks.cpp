@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hooks (hosted ShroudForge's engine hooks are behaviour, D7; its archive pass is named per package in the archive journal)
 // The adapter's side of the host interface (kfc_host.h): kfc-runtime asks Kiln to find its six engine-hook places in the
 // exe file's bytes and to hook them with kiln.hooks v2. Without this, the runtime scans live code and refuses a place
 // that another DLL already changed.

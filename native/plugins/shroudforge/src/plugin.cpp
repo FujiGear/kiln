@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (hosted ShroudForge: voxel writes through kiln.build write_by under shroudforge:runtime; the archive pass named per package in the archive journal)
 // kiln-shroudforge.dll: a Kiln plugin (<game>/kiln/plugins/) that runs ShroudForge's Lua mods unchanged by driving a
 // ShroudForge runtime (github.com/bonsaibauer/shroudforge, MIT) through its exported C functions. Docs:
 // docs/kiln/shroudforge-compat.md. This DLL is MIT and holds no GPL implementation; processes.cpp credits the adapted SF MIT helper launcher.

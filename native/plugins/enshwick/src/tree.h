@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (kiln-enshwick's file tree checks: no game data)
 #pragma once
 #include "logic.h"
 #include <filesystem>

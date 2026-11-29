@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "../../compat/gate_owner.h"
 #include "joined_notice.h"
 #include "kfc_host.h"
 #include "sf_internal.h"
@@ -42,6 +43,10 @@ namespace {
 
 const KilnApi* v_api = nullptr;
 KilnOwner v_owner = 0;
+// G5b: the ShroudForge runtime's voxel writes go through kiln.build write_by under the Gate sub-owner "shroudforge:runtime"
+// (kfc-runtime runs every ShroudForge Lua mod in one runtime, and its host interface names no package, so the runtime is the
+// package Kiln can name; the terrain action's records in kiln.gate say so). An older kiln.build: write as before.
+KilnOwner v_sub = 0;
 std::atomic<JoinedRefusalFn> v_on_joined{nullptr};
 std::atomic<const KilnBuildApi*> v_build{nullptr};
 
@@ -127,7 +132,11 @@ voxels::Io build_io(const KilnBuildApi* b) {
     io.read = [](void* u, const int32_t o[3], const uint32_t d[3], KilnVoxel* out, std::size_t cap) {
         return static_cast<KilnBuildApi*>(u)->read(o, d, out, cap);
     };
-    io.write = [](void* u, const KilnBuildWrite* w, KilnBuildResult* r) { return static_cast<KilnBuildApi*>(u)->write(w, r); };
+    io.write = [](void* u, const KilnBuildWrite* w, KilnBuildResult* r) {
+        const auto* b = static_cast<KilnBuildApi*>(u);
+        if (v_sub && b->header.size >= offsetof(KilnBuildApi, write_by) + sizeof(void*) && b->write_by) return b->write_by(v_sub, w, r);
+        return b->write(w, r);
+    };
     io.detail = [](void* u) { return build_detail(static_cast<KilnBuildApi*>(u)); };
     io.grid = [](void* u, KilnBuildGrid* g) { return static_cast<KilnBuildApi*>(u)->grid(g); };
     return io;
@@ -302,6 +311,7 @@ void host_voxels_on_joined(JoinedRefusalFn fn) { v_on_joined.store(fn, std::memo
 void host_voxels_attach(const KilnApi* api, KilnOwner owner, KfcHost* table) {
     v_api = api;
     v_owner = owner;
+    v_sub = kcompat::gate::sub_owner(api, owner, "shroudforge", "runtime");
     table->voxel_write_ready = &voxel_write_ready;
     table->voxel_write = &voxel_write;
 }
