@@ -423,13 +423,15 @@ struct World {
         binds.push_back(Bind{npc, dynamic == 1 ? v.dynamic() : dynamic, plan_of(plan), active, runtimes.back().get()});
         return *runtimes.back();
     }
-    // Kiln's hold on the villager (since 0.2.0-dev.31.33): the hold's own plan, always active
-    Runtime& hold(Villager& v) {
+    // Kiln's hold on the villager (since 0.2.0-dev.31.33): the hold's own plan, always active; skip_worker (since
+    // 0.2.0-dev.31.34): a hold with KILN_ROUTINES_HOLD_SKIP_WORKER (a fighting villager)
+    Runtime& hold(Villager& v, bool skip_worker = false, uintptr_t dynamic = 1) {
         uint32_t npc;
         std::memcpy(&npc, v.tmpl, 4);
         runtimes.push_back(std::make_unique<Runtime>());
-        Bind b{npc, v.dynamic(), hold_plan(), true, runtimes.back().get()};
+        Bind b{npc, dynamic == 1 ? v.dynamic() : dynamic, hold_plan(), true, runtimes.back().get()};
         b.hold = true;
+        b.skip_worker = skip_worker;
         binds.push_back(b);
         return *runtimes.back();
     }
@@ -1230,6 +1232,37 @@ void test_hold_takes_commands_without_suspending() {
     CHECK(v.state() == native::Idle && v.vanilla == 0);
 }
 
+// ------------------------------------------------------- since 0.2.0-dev.31.34: a hold that skips the worker ----
+
+void test_skip_worker_hold_runs_no_worker() {
+    // Kiln.Creatures' villager combat: while his combat body's enemy brain moves him, the game's villager worker does
+    // not run for him at all (no command, no interrupt pass, no state machine, no way home)
+    World w;
+    Villager v(7), u(8), s(9);
+    Runtime& rt = w.hold(v, true);
+    w.hold(u);
+    Runtime& stale = w.hold(s, true, 0x1234);  // another world's copy of the villager: the game's code runs
+    w.pre();
+    v.state() = native::Roam;
+    v.command_state = 1;  // a Reset (state Start) waits for him: not taken while the worker is skipped
+    w.run(v, [](Villager& x) {
+        entry_commands(x.ctx);
+        dispatch(x, native::PhaseUpdate);
+    });
+    CHECK(v.threads.empty() && v.calls.empty() && v.state() == native::Roam);
+    CHECK(rt.n_events == 0 && rt.decisions == 0 && !rt.manual);
+    CHECK_EQ(w.engine.stats.skipped_workers.load(), 1u);
+    CHECK_EQ(w.engine.stats.owned.load(), 0u);
+    // a hold without the flag runs the worker: it stands at its decision
+    w.update(u);
+    CHECK(u.threads.size() == 1 && u.state() == native::Idle);
+    // the stale copy: the game's worker, no skip
+    w.update(s);
+    CHECK(s.threads.size() == 1 && stale.decisions == 0);
+    CHECK_EQ(w.engine.stats.skipped_workers.load(), 1u);
+    CHECK_EQ(w.engine.stats.stale.load(), 1u);
+}
+
 }  // namespace
 
 void test_state();  // state_test part, below
@@ -1268,6 +1301,7 @@ int main(int argc, char** argv) {
     test_hold_stands_at_every_decision();
     test_hold_keeps_awake_from_the_start();
     test_hold_takes_commands_without_suspending();
+    test_skip_worker_hold_runs_no_worker();
     test_threads();
     test_state();
     std::printf("kiln.routines: %d passed, %d failed\n", g_pass, g_fail);
@@ -1718,7 +1752,7 @@ void test_holds_in_the_book() {
     // bad arguments
     CHECK_EQ(s.book.hold(0, 7, 0), KILN_ERR_INVALID_ARGUMENT);
     CHECK_EQ(s.book.hold(1, 0, 0), KILN_ERR_INVALID_ARGUMENT);
-    CHECK_EQ(s.book.hold(1, 7, 2), KILN_ERR_INVALID_ARGUMENT);  // no flag is defined yet
+    CHECK_EQ(s.book.hold(1, 7, 2), KILN_ERR_INVALID_ARGUMENT);  // a flag that is not defined
     CHECK_EQ(s.book.release(1, 7), KILN_ERR_NOT_FOUND);
     CHECK(!s.book.held(7));
     // a hold: the villager stands from the next Pre, and no event or completion comes of it
@@ -1791,8 +1825,50 @@ void test_hold_limit() {
     CHECK_EQ(s.book.hold(1, 1, 0), KILN_OK);  // one already held is no new one
 }
 
+void test_skip_worker_holds_in_the_book() {
+    // since 0.2.0-dev.31.34: KILN_ROUTINES_HOLD_SKIP_WORKER, and holding a held villager again sets its flags (a fight
+    // ends while a Follow's hold stays: the worker runs again, the villager still stands at his decisions)
+    Service s;
+    Villager v(7);
+    s.where[7] = v.dynamic();
+    CHECK_EQ(kHoldFlags, KILN_ROUTINES_HOLD_SKIP_WORKER);
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER | 2u), KILN_ERR_INVALID_ARGUMENT);
+    CHECK(!s.book.held(7));
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER), KILN_OK);
+    CHECK_EQ(s.book.hold_flags(7), KILN_ROUTINES_HOLD_SKIP_WORKER);
+    s.pre();
+    s.world.update(v);
+    s.post();
+    CHECK(v.threads.empty() && v.state() == native::DecideTask);
+    CHECK_EQ(s.world.engine.stats.skipped_workers.load(), 1u);
+    // held again without the flag: from the next Pre the worker runs, and the hold's plan decides
+    CHECK_EQ(s.book.hold(1, 7, 0), KILN_OK);
+    CHECK_EQ(s.book.hold_flags(7), 0u);
+    CHECK_EQ(s.book.holding(), 1u);
+    s.pre();
+    s.world.update(v);
+    s.post();
+    CHECK(v.threads.size() == 1 && v.state() == native::Idle && v.vanilla == 0);
+    // and skipped again
+    CHECK_EQ(s.book.hold(1, 7, KILN_ROUTINES_HOLD_SKIP_WORKER), KILN_OK);
+    s.pre();
+    s.world.update(v);
+    s.post();
+    CHECK_EQ(v.threads.size(), 1u);
+    CHECK_EQ(s.world.engine.stats.skipped_workers.load(), 2u);
+    // released: the game's worker and the game's choice
+    CHECK_EQ(s.book.release(1, 7), KILN_OK);
+    CHECK_EQ(s.book.hold_flags(7), 0u);
+    v.state() = native::DecideTask;
+    s.pre();
+    s.world.update(v);
+    s.post();
+    CHECK(v.threads.size() == 2 && v.vanilla == 1);
+}
+
 void test_state() {
     test_holds_in_the_book();
+    test_skip_worker_holds_in_the_book();
     test_a_hold_suspends_a_routine();
     test_holds_go_with_their_owner_and_the_world();
     test_hold_limit();

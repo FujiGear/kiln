@@ -22,6 +22,10 @@
 //                           hold_plan(): Idle at every decision, the keep-awake prefix at every SleepCheck outside one (also
 //                           before its first decision: it may be walking the GoTo that brought it), and no command it takes
 //                           counts as manual (Kiln's own re-sent GoTo is one of them).
+//   A hold that skips the worker (since 0.2.0-dev.31.34, KILN_ROUTINES_HOLD_SKIP_WORKER: a fighting villager whose enemy
+//                           brain moves him): Worker returns without the game's worker, so nothing of it runs for him
+//                           (commands, the interrupt pass, the state machine, the way home); none of the nested hooks
+//                           sees him. A stale or foreign copy still runs the game's worker.
 #include "engine.h"
 
 #include <cstring>
@@ -183,6 +187,11 @@ void Engine::on_worker(void* ctx) {
     if (slot->dynamic != reinterpret_cast<uintptr_t>(dyn)) {
         stats.stale.fetch_add(1, std::memory_order_relaxed);
         return game.worker_next(ctx);
+    }
+    if (slot->skip_worker) {
+        // another brain moves him this step: the game's worker stays out (the record is left as it was)
+        stats.skipped_workers.fetch_add(1, std::memory_order_relaxed);
+        return;
     }
     stats.owned.fetch_add(1, std::memory_order_relaxed);
     t_auth = Auth{ctx, slot, false};

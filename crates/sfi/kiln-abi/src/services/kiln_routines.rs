@@ -5,6 +5,7 @@ use crate::*;
 pub type KilnRoutineDone = Option<unsafe extern "C" fn(*const KilnRoutineResult, *mut core::ffi::c_void)>;
 pub type KilnRoutineEventFn = Option<unsafe extern "C" fn(KilnStr, *mut core::ffi::c_void)>;
 pub const KILN_ROUTINES_FEATURE: &[u8] = b"routines.decisions\0";
+pub const KILN_ROUTINES_HOLD_SKIP_WORKER: u32 = 1;
 pub const KILN_ROUTINES_MAX_HOLDS: u32 = 4096;
 pub const KILN_ROUTINES_MAX_PLAN_BYTES: u32 = 16384;
 pub const KILN_ROUTINES_MAX_QUEUED: u32 = 256;
@@ -46,4 +47,5 @@ pub struct KilnRoutinesApi {
     pub claim_mod: Option<unsafe extern "C" fn(KilnOwner, KilnStr) -> KilnResult>,
     pub hold: Option<unsafe extern "C" fn(KilnOwner, u32, u32) -> KilnResult>,
     pub release: Option<unsafe extern "C" fn(KilnOwner, u32) -> KilnResult>,
+    pub hold_flags: Option<unsafe extern "C" fn() -> u32>,
 }

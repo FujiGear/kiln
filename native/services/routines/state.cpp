@@ -119,14 +119,18 @@ void Book::revoke_owner(KilnOwner owner) {
 }
 
 KilnResult Book::hold(KilnOwner owner, uint32_t npc_id, uint32_t flags) {
-    if (!owner || !npc_id || flags) return KILN_ERR_INVALID_ARGUMENT;
+    if (!owner || !npc_id || (flags & ~kHoldFlags)) return KILN_ERR_INVALID_ARGUMENT;
     auto it = holds_.find(npc_id);
     if (it != holds_.end()) {
+        // the one hold: its owner and flags are the latest call's (a fight's hold that becomes a Follow's again)
         it->second.owner = owner;
+        it->second.flags = flags;
         return KILN_OK;
     }
     if (holds_.size() >= KILN_ROUTINES_MAX_HOLDS) return KILN_ERR_BUFFER_TOO_SMALL;
-    holds_[npc_id].owner = owner;
+    Hold& h = holds_[npc_id];
+    h.owner = owner;
+    h.flags = flags;
     return KILN_OK;
 }
 
@@ -372,6 +376,7 @@ void Book::pre(uint64_t step, const Resolver& where) {
     for (auto& [npc, h] : holds_) {
         Bind b{npc, where ? where(npc) : 0, hold_plan(), true, h.runtime.get()};
         b.hold = true;
+        b.skip_worker = (h.flags & KILN_ROUTINES_HOLD_SKIP_WORKER) != 0;
         binds.push_back(std::move(b));
     }
     engine_.publish(std::move(binds), step);

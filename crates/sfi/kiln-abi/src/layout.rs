@@ -4469,7 +4469,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutineResult, npc_id) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutineResult, reason_code) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutineResult, reason) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_routines::KilnRoutinesApi>() == 104);
+    assert!(core::mem::size_of::<crate::services::kiln_routines::KilnRoutinesApi>() == 112);
     assert!(core::mem::align_of::<crate::services::kiln_routines::KilnRoutinesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, assign) == 8);
@@ -4484,6 +4484,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, claim_mod) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, hold) == 88);
     assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, release) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_routines::KilnRoutinesApi, hold_flags) == 104);
     assert!(core::mem::size_of::<crate::services::kiln_rules::KilnRulesPlayer>() == 56);
     assert!(core::mem::align_of::<crate::services::kiln_rules::KilnRulesPlayer>() == 4);
     assert!(core::mem::offset_of!(crate::services::kiln_rules::KilnRulesPlayer, size) == 0);
