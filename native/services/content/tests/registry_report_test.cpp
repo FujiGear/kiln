@@ -444,6 +444,26 @@ int main(int argc, char** argv) {
         CHECK(splice_members(text, json::object()) == text && splice_members("no brace", m) == "no brace", "splice_members: nothing to add or no brace: as it is");
     }
 
+    // ---- review-gate-g14: the refresh writes the file again from the stage text the file got (GateRefresh), never reading the
+    // stage's report again, parsing it or dumping it (it can be megabytes; the members change every 5 s while a world plays:
+    // event and action counts, the game's changes under a hold) ----
+    {
+        GateRefresh f(5000);
+        CHECK(f.look(0) && !f.look(4999) && f.look(5000), "refresh: the tick looks at most every 5 s");
+        f.posted();
+        CHECK(!f.look(20000), "refresh: no look while a refresh waits");
+        f.done();
+        CHECK(f.look(20000), "refresh: looks again once it ran");
+        CHECK(!f.stale("k1"), "refresh: before the file is written, nothing to write again");
+        const auto stage = std::make_shared<const std::string>(report_json(s, r, meta).dump(1));
+        f.written(stage, "k1");
+        CHECK(!f.stale("k1"), "refresh: the file has these members: no write");
+        const auto again = f.stale("k2");
+        CHECK(again && again.get() == stage.get(), "refresh: other members: the stage text the file got, as it is (not read again, not parsed)");
+        f.written(again, "k2");
+        CHECK(!f.stale("k2"), "refresh: written, the file has them");
+    }
+
     // ---- the refresh's cost (DESIGN 9.1; printed, loosely bounded: an ASan build): the Gate's members of a report with 10,000
     // held instance keys over 2,000 fields, 1,024 removals and 500 raw rows, converted, keyed and spliced (the report writer's
     // thread every 5 s at most while they change; the tick only reads a clock) ----

@@ -432,22 +432,19 @@ registry::json gate_members_now() {
 
 // registry.json, one writer at a time (the stage's reports, under its own write lock, and the asset registry's and the Gate's
 // rewrites below), each with the asset registry and the Gate's members spliced in, the asset generation and the Gate
-// members' key noted (assets_section.h Refresh; gate_report_tick). members: the Gate's members already read (a refresh's),
-// else read now.
+// members' key noted (assets_section.h Refresh; report.h GateRefresh, gate_report_tick). stage: the stage's text (shared: a
+// Gate refresh writes the file again from the one it got, never a copy); members, key: the Gate's members already read and
+// their key (a refresh's), else read now.
 std::mutex g_report_file_mu;
 std::mutex g_assets_refresh_mu;
 assets_section::Refresh g_assets_refresh;  // under g_assets_refresh_mu
-struct GateRefresh {
-    uint64_t next_ms = 0;
-    bool waiting = false;
-    std::string in_file;  // gate_members_key of the members the file holds
-};
 std::mutex g_gate_refresh_mu;
-GateRefresh g_gate_refresh;  // under g_gate_refresh_mu
-bool write_registry_json(const std::string& text, const registry::json* members = nullptr) {
+registry::GateRefresh g_gate_refresh;  // under g_gate_refresh_mu: the stage text the file got and its members' key
+bool write_registry_json(std::shared_ptr<const std::string> stage, const registry::json* members = nullptr, const std::string* key = nullptr) {
     uint64_t gen = 0;
     const registry::json gate = members ? *members : gate_members_now();
-    const std::string doc = registry::splice_members(with_assets_section(text, &gen), gate);
+    const std::string doc = registry::splice_members(with_assets_section(*stage, &gen), gate);
+    std::string in_file = key ? *key : registry::gate_members_key(gate);
     std::lock_guard l(g_report_file_mu);
     if (!write_whole(u8(api_path(KILN_PATH_STATE)) / u8"registry.json", doc)) return false;
     {
@@ -455,9 +452,10 @@ bool write_registry_json(const std::string& text, const registry::json* members 
         g_assets_refresh.written(gen);
     }
     std::lock_guard r(g_gate_refresh_mu);
-    g_gate_refresh.in_file = registry::gate_members_key(gate);
+    g_gate_refresh.written(std::move(stage), std::move(in_file));
     return true;
 }
+bool write_registry_json(const std::string& text) { return write_registry_json(std::make_shared<const std::string>(text)); }
 
 Env make_env() {
     Env e;
@@ -1016,35 +1014,31 @@ void assets_report_tick() {
 
 // G14: the Gate's members change with every hold, write, removal and action, and no registry report follows them. So the tick
 // looks at most every 5 s (a clock read and this lock), and the report writer's thread reads the Gate's members and writes
-// registry.json again only when they changed (their key: everything but the read time and the turn counters).
+// registry.json again only when they changed (their key: everything but the read time and the turn counters), from the stage
+// text the file got last (report.h GateRefresh: the stage's report is not read again, parsed or dumped; review-gate-g14).
 void gate_report_tick() {
     {
         std::lock_guard r(g_gate_refresh_mu);
-        const uint64_t now = now_ms();
-        if (now < g_gate_refresh.next_ms || g_gate_refresh.waiting) return;
-        g_gate_refresh.next_ms = now + 5000;
+        if (!g_gate_refresh.look(now_ms())) return;
     }
     const Phase ph = runner().phase();
     if (ph != Phase::Start && ph != Phase::WorldLoad) return;  // the start's report is written (or being written)
     {
         std::lock_guard r(g_gate_refresh_mu);
-        g_gate_refresh.waiting = true;
+        g_gate_refresh.posted();
     }
     report_writer().post([] {
         const registry::json members = gate_members_now();
-        bool changed = false;
+        const std::string key = registry::gate_members_key(members);
+        std::shared_ptr<const std::string> stage;
         {
             std::lock_guard r(g_gate_refresh_mu);
-            changed = registry::gate_members_key(members) != g_gate_refresh.in_file;
+            stage = g_gate_refresh.stale(key);
         }
-        std::string text;
-        if (changed && runner().report_json(&text) == KILN_OK) {
-            const json doc = json::parse(text, nullptr, false);
-            if (!write_registry_json(doc.is_discarded() ? text : doc.dump(1, ' ', false, json::error_handler_t::replace), &members))
-                LOGW("registry: state/registry.json could not be written (the Gate's live values changed)");
-        }
+        if (stage && !write_registry_json(std::move(stage), &members, &key))
+            LOGW("registry: state/registry.json could not be written (the Gate's live values changed)");
         std::lock_guard r(g_gate_refresh_mu);
-        g_gate_refresh.waiting = false;
+        g_gate_refresh.done();
     });
 }
 

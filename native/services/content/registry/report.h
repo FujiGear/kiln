@@ -14,6 +14,7 @@
 // no clock, no lock.
 #pragma once
 #include <functional>
+#include <memory>
 
 #include "compose.h"
 
@@ -119,6 +120,33 @@ std::string gate_members_key(const json& members);
 // The members spliced into registry.json's text before its last brace (never parsed: the text can be megabytes). No
 // closing brace, or no members: the text as it is.
 std::string splice_members(const std::string& text, const json& members);
+// When registry.json is written again for the Gate's members (stage_service.cpp gate_report_tick; review-gate-g14). Every
+// writer of the file says what it wrote (written(): the stage's text, before the asset registry and the Gate's members, and
+// the key of the members it got); the tick looks at most every `every_ms` while no refresh waits (look(), then posted());
+// the report writer's thread reads the members and, when their key differs from the file's, writes the file again from
+// stale()'s text, the stage text the file got last: the stage's report is never read again, parsed or dumped for a refresh
+// (it can be megabytes, and the members change every few seconds while a world plays). The caller holds its own lock.
+class GateRefresh {
+   public:
+    explicit GateRefresh(uint64_t every_ms = 5000) : every_(every_ms) {}
+    bool look(uint64_t now_ms) {
+        if (now_ms < next_ || waiting_) return false;
+        next_ = now_ms + every_;
+        return true;
+    }
+    void posted() { waiting_ = true; }
+    void done() { waiting_ = false; }
+    void written(std::shared_ptr<const std::string> stage, std::string key) { stage_ = std::move(stage), key_ = std::move(key); }
+    // the stage text to write again with members of `key`; null: no file written yet, or the file has these members
+    std::shared_ptr<const std::string> stale(const std::string& key) const { return stage_ && key != key_ ? stage_ : nullptr; }
+
+   private:
+    uint64_t every_ = 5000, next_ = 0;
+    bool waiting_ = false;
+    std::shared_ptr<const std::string> stage_;
+    std::string key_;
+};
+
 // A removal's outcome as the Gate wrote it ("reverted", "released: reverted", "kept: the list before it is not known",
 // "dropped: the key names nothing now") -> {word, detail}: reverted, kept, drifted, parked, dropped, released, pending,
 // uncertain, restored, unpatched; anything else "other" with the whole text as its detail.
