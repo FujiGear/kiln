@@ -4217,7 +4217,7 @@
       "version": "0.2.0-dev.31.32",
       "status": "next",
       "title": "A readable creative menu, free crafting and altars on the map",
-      "summary": "The creative menu says what each power does in plain words, free crafting works without the materials on hand, god mode from an admin page ends with its player, the server pack uploads to hosts that block .exe files, the admin map shows your Flame Altars, and Kiln provides the framework for coloured mod pins on the world map.",
+      "summary": "The creative menu says what each power does in plain words, free crafting works without the materials on hand, god mode from an admin page ends with its player, the server pack uploads to hosts that block .exe files, the admin map shows your Flame Altars, and Kiln provides the framework for coloured mod pins on the world map and for attack speed mods on bows, pickaxes and tool skills.",
       "patch": true,
       "features": [
         {
@@ -4264,6 +4264,13 @@
           "title": "One row for a mod Shroudtopia stood aside for",
           "text": "A mod that another engine runs and Shroudtopia stood aside for, such as AZJ Loot Multiplier under ShroudForge, shows in the Kiln menu once, with a note (thanks HadToRegister).",
           "area": "compat",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Attack speed on bows, pickaxes and tool skills",
+          "text": "Kiln provides the framework for attack speed mods such as Combat And Attack Tweaks to speed up bow shots, pickaxe swings and tool skills too, and joined players now get the server's speeds for their own swings and shots (thanks p0nx77 and the Combat And Attack Tweaks author).",
+          "area": "api",
           "kind": "fix",
           "gamePending": true
         }
