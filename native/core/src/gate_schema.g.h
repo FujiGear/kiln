@@ -7,6 +7,7 @@
 
 #include "gate_internal.h"
 #include "services/kiln_registry.h"
+#include "gate_actions.h"
 
 namespace kiln::gate::schema {
 
@@ -195,7 +196,66 @@ inline constexpr KilnGateFieldDesc kWorldStateFields[] = {
     {{"flameLevel", 10}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
      KILN_GATE_F_SAVED | KILN_GATE_F_GAME_REPLICATES, KILN_GATE_SAVE_WORLD, KILN_REGISTRY_MAPPED, 1179708u,
      1.0, 255.0, {"", 0}},
+    {{"spawn", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}},
+    {{"destroy", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}},
+    {{"build", 5}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}},
+    {{"terrain", 7}, KILN_REGISTRY_TYPE_INT, KILN_REGISTRY_APPLIES_NOW, 0u, KILN_GATE_CADENCE_DEFAULT,
+     KILN_GATE_F_ACTION, KILN_GATE_SAVE_SESSION, KILN_REGISTRY_MAPPED, 0u,
+     1.0, 0.0, {"", 0}},
 };
 inline constexpr uint32_t kWorldStateFieldCount = sizeof(kWorldStateFields) / sizeof(kWorldStateFields[0]);
+// worldState's actions (kiln::gate::actions::Table; field kWorldStateField<Name>, table index kWorldStateAct<Name>)
+inline constexpr uint32_t kWorldStateFieldSpawn = 60;
+inline constexpr uint32_t kWorldStateActSpawn = 0;
+inline constexpr KilnGateActionArg kWorldStateSpawnArgs[] = {
+    {{"template", 8}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The template's name, display name or GUID text (Spawn.Templates).", 65}},
+    {{"position", 8}, KILN_GATE_ARG_VEC3, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"Where, in metres (placed exactly there: pick a point on the ground).", 68}},
+    {{"yaw", 3}, KILN_GATE_ARG_NUMBER, 0u, -3600.0, 3600.0, {nullptr, 0}, {"Rotation about up, degrees.", 27}},
+    {{"level", 5}, KILN_GATE_ARG_INT, 0u, 0.0, 65535.0, {nullptr, 0}, {"The level (0: the template's).", 30}},
+    {{"tag", 3}, KILN_GATE_ARG_STRING, 0u, 1.0, 0.0, {nullptr, 0}, {"A label kept with the tracked record.", 37}},
+};
+inline constexpr uint32_t kWorldStateFieldDestroy = 61;
+inline constexpr uint32_t kWorldStateActDestroy = 1;
+inline constexpr KilnGateActionArg kWorldStateDestroyArgs[] = {
+    {{"entity", 6}, KILN_GATE_ARG_KEY, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The entity (e:<id>.<generation>, or e:<id>).", 44}},
+};
+inline constexpr uint32_t kWorldStateFieldBuild = 62;
+inline constexpr uint32_t kWorldStateActBuild = 2;
+inline constexpr KilnGateActionArg kWorldStateBuildArgs[] = {
+    {{"template", 8}, KILN_GATE_ARG_STRING, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"A template name, or the debug name of an item that places one.", 62}},
+    {{"position", 8}, KILN_GATE_ARG_VEC3, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"Where, in metres (exact).", 25}},
+    {{"yaw", 3}, KILN_GATE_ARG_NUMBER, 0u, -3600.0, 3600.0, {nullptr, 0}, {"Rotation about up, degrees.", 27}},
+};
+inline constexpr uint32_t kWorldStateFieldTerrain = 63;
+inline constexpr uint32_t kWorldStateActTerrain = 3;
+inline constexpr KilnGateActionArg kWorldStateTerrainArgs[] = {
+    {{"op", 2}, KILN_GATE_ARG_ENUM, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {"dig,add,flatten,smooth,paint,replace", 36}, {"What the edit does.", 19}},
+    {{"shape", 5}, KILN_GATE_ARG_ENUM, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {"box,sphere,cylinder", 19}, {"The shape.", 10}},
+    {{"center", 6}, KILN_GATE_ARG_VEC3, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"The shape's center, metres.", 27}},
+    {{"half", 4}, KILN_GATE_ARG_VEC3, KILN_GATE_ARG_REQUIRED, 1.0, 0.0, {nullptr, 0}, {"Box: half extents; sphere: radius in x; cylinder: radius in x, half height in y (metres).", 89}},
+    {{"material", 8}, KILN_GATE_ARG_INT, 0u, 0.0, 255.0, {nullptr, 0}, {"add, paint, replace, flatten: the voxel material.", 49}},
+    {{"fromMaterial", 12}, KILN_GATE_ARG_INT, 0u, 0.0, 255.0, {nullptr, 0}, {"replace: the material that is replaced.", 39}},
+    {{"levelY", 6}, KILN_GATE_ARG_NUMBER, 0u, -100000.0, 100000.0, {nullptr, 0}, {"flatten: the surface height (default: center.y).", 48}},
+    {{"strength", 8}, KILN_GATE_ARG_NUMBER, 0u, 0.0, 1.0, {nullptr, 0}, {"smooth: per pass.", 17}},
+    {{"passes", 6}, KILN_GATE_ARG_INT, 0u, 1.0, 8.0, {nullptr, 0}, {"smooth: passes.", 15}},
+    {{"transient", 9}, KILN_GATE_ARG_BOOL, 0u, 1.0, 0.0, {nullptr, 0}, {"Gone after a restart (not added to the save regions).", 53}},
+};
+inline constexpr KilnGateActionDesc kWorldStateActions[] = {
+    {sizeof(KilnGateActionDesc), 60, {"spawn", 5}, {"Spawns one entity of a template where the game creates it (kiln.spawn: the engine's own spawn), tracked with the asking mod as its origin. A template the engine does not know is refused (gate:no_key).", 200}, {"{\"entity\":\"key\"}", 16}, kWorldStateSpawnArgs, 5u,
+     KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 61, {"destroy", 7}, {"Destroys a non-player entity (kiln.spawn; players' entities are refused) and drops its tracked record.", 102}, {nullptr, 0}, kWorldStateDestroyArgs, 1u,
+     0u},
+    {sizeof(KilnGateActionDesc), 62, {"build", 5}, {"Places a prop the way the game's building helper does (kiln.build): a template, or an item that places one, at a position; dismantling it gives the item back.", 158}, {"{\"entity\":\"key\"}", 16}, kWorldStateBuildArgs, 3u,
+     KILN_GATE_ACTION_F_RECEIPT},
+    {sizeof(KilnGateActionDesc), 63, {"terrain", 7}, {"A voxel shape edit through the engine's own writer (kiln.build shape: dig, add, flatten, smooth, paint, replace in a box, sphere or cylinder). Kiln adds the chunks it touches to the world's save regions unless transient.", 220}, {"{\"cellsChanged\":\"int\",\"blocksWritten\":\"int\"}", 44}, kWorldStateTerrainArgs, 10u,
+     KILN_GATE_ACTION_F_RECEIPT},
+};
+inline constexpr uint32_t kWorldStateActionCount = sizeof(kWorldStateActions) / sizeof(kWorldStateActions[0]);
 
 }  // namespace kiln::gate::schema

@@ -985,5 +985,156 @@
       "state": "proven",
       "doc": "The Mother Flame's level (the world's progress). A write sets it through the game's own attribute functions in the next step; the game's formula limits it to its maximum (the result says CLAMPED then)."
     }
+  },
+  "actions": {
+    "spawn": {
+      "doc": "Spawns one entity of a template where the game creates it (kiln.spawn: the engine's own spawn), tracked with the asking mod as its origin. A template the engine does not know is refused (gate:no_key).",
+      "arguments": {
+        "template": {
+          "type": "string",
+          "doc": "The template's name, display name or GUID text (Spawn.Templates)."
+        },
+        "position": {
+          "type": "vec3",
+          "doc": "Where, in metres (placed exactly there: pick a point on the ground)."
+        },
+        "yaw": {
+          "type": "number",
+          "min": -3600,
+          "max": 3600,
+          "required": false,
+          "doc": "Rotation about up, degrees."
+        },
+        "level": {
+          "type": "int",
+          "min": 0,
+          "max": 65535,
+          "required": false,
+          "doc": "The level (0: the template's)."
+        },
+        "tag": {
+          "type": "string",
+          "required": false,
+          "doc": "A label kept with the tracked record."
+        }
+      },
+      "receipt": {
+        "entity": "key"
+      },
+      "state": "proven"
+    },
+    "destroy": {
+      "doc": "Destroys a non-player entity (kiln.spawn; players' entities are refused) and drops its tracked record.",
+      "arguments": {
+        "entity": {
+          "type": "key",
+          "doc": "The entity (e:<id>.<generation>, or e:<id>)."
+        }
+      },
+      "state": "proven"
+    },
+    "build": {
+      "doc": "Places a prop the way the game's building helper does (kiln.build): a template, or an item that places one, at a position; dismantling it gives the item back.",
+      "arguments": {
+        "template": {
+          "type": "string",
+          "doc": "A template name, or the debug name of an item that places one."
+        },
+        "position": {
+          "type": "vec3",
+          "doc": "Where, in metres (exact)."
+        },
+        "yaw": {
+          "type": "number",
+          "min": -3600,
+          "max": 3600,
+          "required": false,
+          "doc": "Rotation about up, degrees."
+        }
+      },
+      "receipt": {
+        "entity": "key"
+      },
+      "state": "proven"
+    },
+    "terrain": {
+      "doc": "A voxel shape edit through the engine's own writer (kiln.build shape: dig, add, flatten, smooth, paint, replace in a box, sphere or cylinder). Kiln adds the chunks it touches to the world's save regions unless transient.",
+      "arguments": {
+        "op": {
+          "type": "enum",
+          "values": [
+            "dig",
+            "add",
+            "flatten",
+            "smooth",
+            "paint",
+            "replace"
+          ],
+          "doc": "What the edit does."
+        },
+        "shape": {
+          "type": "enum",
+          "values": [
+            "box",
+            "sphere",
+            "cylinder"
+          ],
+          "doc": "The shape."
+        },
+        "center": {
+          "type": "vec3",
+          "doc": "The shape's center, metres."
+        },
+        "half": {
+          "type": "vec3",
+          "doc": "Box: half extents; sphere: radius in x; cylinder: radius in x, half height in y (metres)."
+        },
+        "material": {
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "required": false,
+          "doc": "add, paint, replace, flatten: the voxel material."
+        },
+        "fromMaterial": {
+          "type": "int",
+          "min": 0,
+          "max": 255,
+          "required": false,
+          "doc": "replace: the material that is replaced."
+        },
+        "levelY": {
+          "type": "number",
+          "min": -100000,
+          "max": 100000,
+          "required": false,
+          "doc": "flatten: the surface height (default: center.y)."
+        },
+        "strength": {
+          "type": "number",
+          "min": 0,
+          "max": 1,
+          "required": false,
+          "doc": "smooth: per pass."
+        },
+        "passes": {
+          "type": "int",
+          "min": 1,
+          "max": 8,
+          "required": false,
+          "doc": "smooth: passes."
+        },
+        "transient": {
+          "type": "bool",
+          "required": false,
+          "doc": "Gone after a restart (not added to the save regions)."
+        }
+      },
+      "receipt": {
+        "cellsChanged": "int",
+        "blocksWritten": "int"
+      },
+      "state": "proven"
+    }
   }
 }

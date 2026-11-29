@@ -137,4 +137,47 @@ public static class WorldState
     }
     /// <summary>The Mother Flame's level (the world's progress). A write sets it through the game's own attribute functions in the next step; the game's formula limits it to its maximum (the result says CLAMPED then).</summary>
     public static readonly global::Kiln.GateField<int> FlameLevel = new("worldState", "flameLevel");
+    /// <summary>Spawns one entity of a template where the game creates it (kiln.spawn: the engine's own spawn), tracked with the asking mod as its origin. A template the engine does not know is refused (gate:no_key).</summary>
+    public static global::Kiln.GateAction Spawn(global::Kiln.GateKey key, string template, global::System.Numerics.Vector3 position, double? yaw = null, long? level = null, string? tag = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("template", template);
+        a.Set("position", position.X, position.Y, position.Z);
+        if (yaw != null) a.Set("yaw", yaw.Value);
+        if (level != null) a.Set("level", level.Value);
+        if (tag != null) a.Set("tag", tag);
+        return global::Kiln.GateActions.Of(Name, key, "spawn", a);
+    }
+    /// <summary>Destroys a non-player entity (kiln.spawn; players' entities are refused) and drops its tracked record.</summary>
+    public static global::Kiln.GateAction Destroy(global::Kiln.GateKey key, global::Kiln.GateKey entity)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("entity", entity);
+        return global::Kiln.GateActions.Of(Name, key, "destroy", a);
+    }
+    /// <summary>Places a prop the way the game's building helper does (kiln.build): a template, or an item that places one, at a position; dismantling it gives the item back.</summary>
+    public static global::Kiln.GateAction Build(global::Kiln.GateKey key, string template, global::System.Numerics.Vector3 position, double? yaw = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("template", template);
+        a.Set("position", position.X, position.Y, position.Z);
+        if (yaw != null) a.Set("yaw", yaw.Value);
+        return global::Kiln.GateActions.Of(Name, key, "build", a);
+    }
+    /// <summary>A voxel shape edit through the engine's own writer (kiln.build shape: dig, add, flatten, smooth, paint, replace in a box, sphere or cylinder). Kiln adds the chunks it touches to the world's save regions unless transient.</summary>
+    public static global::Kiln.GateAction Terrain(global::Kiln.GateKey key, string op, string shape, global::System.Numerics.Vector3 center, global::System.Numerics.Vector3 half, long? material = null, long? fromMaterial = null, double? levelY = null, double? strength = null, long? passes = null, bool? transient = null)
+    {
+        var a = new global::Kiln.GateArgs();
+        a.Set("op", op);
+        a.Set("shape", shape);
+        a.Set("center", center.X, center.Y, center.Z);
+        a.Set("half", half.X, half.Y, half.Z);
+        if (material != null) a.Set("material", material.Value);
+        if (fromMaterial != null) a.Set("fromMaterial", fromMaterial.Value);
+        if (levelY != null) a.Set("levelY", levelY.Value);
+        if (strength != null) a.Set("strength", strength.Value);
+        if (passes != null) a.Set("passes", passes.Value);
+        if (transient != null) a.Set("transient", transient.Value);
+        return global::Kiln.GateActions.Of(Name, key, "terrain", a);
+    }
 }

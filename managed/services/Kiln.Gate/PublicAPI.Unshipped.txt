@@ -360,3 +360,7 @@
 [KILNX032]static readonly Kiln.WorldState.Settings.CurseModifier -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.WorldState.Settings.FlameLevelFogRemoval -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.WorldState.FlameLevel -> Kiln.GateField<int>!
+[KILNX032]static Kiln.WorldState.Spawn(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null, long? level = null, string? tag = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Destroy(Kiln.GateKey key, Kiln.GateKey entity) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Build(Kiln.GateKey key, string! template, System.Numerics.Vector3 position, double? yaw = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.WorldState.Terrain(Kiln.GateKey key, string! op, string! shape, System.Numerics.Vector3 center, System.Numerics.Vector3 half, long? material = null, long? fromMaterial = null, double? levelY = null, double? strength = null, long? passes = null, bool? transient = null) -> Kiln.GateAction!
