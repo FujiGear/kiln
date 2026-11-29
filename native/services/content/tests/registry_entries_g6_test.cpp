@@ -571,6 +571,36 @@ void skill_links_at_start() {
     g6(given == docs, "the start's preparation hands them over (RegistryLive::define_links)");
 }
 
+// review-gate-g6b: a start whose mods add no entry (no definitions: the stage service used to call registry_entries_prepare only
+// with some) still hands kiln.skills the links its mods add between game nodes; a start with neither hands over none
+void skill_links_without_entries() {
+    RegistryLive in = g6_live();
+    auto schema = std::make_shared<registry::Schema>(*in.schema);
+    auto& links = schema->registries["skills"].fields["links"];
+    links.read_only = false, links.ops = FieldOps::List, links.applies = Applies::Now;
+    in.schema = schema;
+    in.nums["skills|game:skill_00000002"] = 2u;
+    registry::BaseModel::Entry third;
+    third.id = "game:skill_00000002", third.fields = {{"cost", registry::Value::integer(1)}, {"kind", registry::Value::text("passive")}};
+    in.base.registries["skills"].push_back(third);
+    in.mods = {g6_mod(in, "linker", {{{"registry", "skills"}, {"select", {{"id", "game:skill_4475e8dd"}}}, {"field", "links"},
+                                      {"list", {{"append", json::array({"game:skill_00000002"})}}}}}, "alter")};
+    compose_into(in);
+    g6(in.result.definitions.empty(), "the start adds no entry");
+    std::map<std::string, json> given;
+    int calls = 0;
+    in.define_links = [&](const std::map<std::string, json>& d) { given = d, ++calls; };
+    in.define_entry = [](const auto&, const auto&, auto*) { return true; };
+    registry_entries_start(&in);
+    g6(calls == 1 && given.count("linker") && given.at("linker") == json::array({{{"from", "0x00000002"}, {"to", "0x4475e8dd"}}}),
+       "its links between game nodes still go to kiln.skills for the start's tree: " + json(given).dump());
+    in.mods.clear();
+    compose_into(in);
+    given = {{"stale", json::array()}}, calls = 0;
+    registry_entries_start(&in);
+    g6(calls == 1 && given.empty(), "a start with neither: kiln.skills is told there are none (a mod's earlier links are taken back)");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     {
@@ -588,6 +618,7 @@ int main() {
     skills_owned();
     loot_pin();
     skill_links_at_start();
+    skill_links_without_entries();
     std::printf("registry-entries-g6-test: %d checks, %d failed\n", g6_checks, g6_failures);
     return g6_failures ? 1 : 0;
 }

@@ -491,6 +491,11 @@ void registry_entries_prepare(RegistryLive* target) {
     }
 }
 
+void registry_entries_start(RegistryLive* in) {
+    if (!in->result.definitions.empty()) return registry_entries_prepare(in);
+    if (in->define_links) in->define_links(registry_skill_links(*in));  // G6b's links need no added entry
+}
+
 // ---- the native back-ends ------------------------------------------------------------------------------------------
 namespace {
 const KilnSkillsApi* skills_api() {

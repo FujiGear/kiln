@@ -132,6 +132,10 @@ bool registry_live_initialize_entry(uint32_t kind, const Entry& entry, const std
 registry::json registry_entry_definition(const registry::EntryRef& ref, const registry::EntryDefinition& definition,
                                          const RegistryLive& in, std::string* why);
 void registry_entries_prepare(RegistryLive* in);
+// review-gate-g6b: what each start gives the definition back-ends, whatever its mods add: the added entries
+// (registry_entries_prepare, which hands over the links too) or, a start that adds no entry, the links its mods add between
+// nodes of the game's skill tree alone (RegistryLive::define_links; none: kiln.skills takes a mod's earlier ones back).
+void registry_entries_start(RegistryLive* in);
 bool registry_entry_define_native(const registry::EntryRef&, const registry::json&, std::string* why);
 void registry_entry_forget_native(const registry::EntryRef&);
 // Snapshot the installed schema for lowering pack sections outside the store lock.

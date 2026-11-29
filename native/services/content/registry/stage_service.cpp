@@ -1109,7 +1109,7 @@ void bind_service() {
         in.owner_name = &owner_text;
         in.runtime_writes = &runtime_writes_now;
         wire_entries(in);  // the older front-ends' definitions are adopted at each world's begin (registry_live.cpp), a deferred base's when it is installed
-        if (!in.result.definitions.empty()) registry_entries_prepare(&in);
+        registry_entries_start(&in);  // the added entries, and the links between game skill nodes (review-gate-g6b: with no entry too)
         Result reconciled = in.result;
         const auto schema = in.schema;
         registry_live_install(std::move(in));
