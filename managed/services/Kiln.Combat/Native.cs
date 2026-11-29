@@ -145,6 +145,29 @@ internal static unsafe class CombatNative
         public delegate* unmanaged[Cdecl]<uint*, uint, uint, int> HoldFilter;  // entities, count, interest bits to turn on now
     }
 
+    /// <summary>Since 0.2.0-dev.32 round 3 (appended): the writes with the caller's owner, journaled by the Gate's
+    /// creatureState under the calling mod (set_health_by, heal_by, attribute_set_by, attribute_add_by).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct TableV4
+    {
+        public TableV3 V3;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int, int*, int> SetHealthBy;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int, int*, int> HealBy;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, int, AttributeValue*, int> AttributeSetBy;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, int, AttributeValue*, int> AttributeAddBy;
+    }
+
+    /// <summary>The table with the owner-carrying writes, or null (kiln.combat missing, or a runtime before the Gate's).</summary>
+    public static TableV4* V4
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableV4)) return null;
+            return (TableV4*)t;
+        }
+    }
+
     /// <summary>The table with hold_filter, or null (kiln.combat missing, or an older runtime's).</summary>
     public static TableV3* V3
     {
