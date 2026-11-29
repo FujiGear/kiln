@@ -754,6 +754,10 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return null; }
     }
 
+    /// <summary>A Kiln-valued row's raw values (items.toolWear): its one reading as it is (already a JSON value; null when the
+    /// service did not answer).</summary>
+    internal static JsonArray KilnRaw(JsonNode? reading) => new(reading);
+
     private static (bool Ok, bool Pending, int? PerDebit, string Reason) ToolWearStateOf(uint item)
     {
         try { return Items.ToolWearStatus(new ItemId(item)) is var s ? (s.Ok, s.Pending, s.PerDebit, s.Reason) : default; }
@@ -818,7 +822,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         }
         // a structured value (list, reference, unlock...) is not one scalar member: its raw view is the entry's resource bytes;
         // a scalar of a recipe's list element (outputs[].count), which Content.Get does not address, from the game's stacks
-        JsonArray RawOf(Probed e, AssetKey? key) => conv == "toolWear" ? new JsonArray(JsonValue.Create(ToolWearRaw(e.Id))) :
+        JsonArray RawOf(Probed e, AssetKey? key) => conv == "toolWear" ? KilnRaw(ToolWearRaw(e.Id)) :
             new(rawPaths.Select((p, i) => FlagsRaw(conv, conv == "impactConfig" ? ConfigOf(e, row, paths[0])?.Raw : Raw(e, p)) ?? (registry == "recipes" && element && Compared.Contains(conv) ? StackRaw(e, listPath, paths[i]) : null)
                 ?? (Compared.Contains(conv) ? null : JsonValue.Create("resource:" + BytesSha(key)))).ToArray());
         var tries = 0;

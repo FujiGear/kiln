@@ -600,4 +600,14 @@ public class ProducerTests
         Assert.Contains("UnsupportedTool x1", why);
         Assert.Contains("an older rule x1", why);
     }
+    // INT3b (the regproof lab's second run: "FAIL System.ArgumentException: A JsonNode cannot be used as a value" in SampleOf's
+    // RawOf): a Kiln-valued row's one raw reading (items.toolWear: kiln.toolwear's cost) is already a JSON value; the raw
+    // values are that reading as it is, one per sample (null when kiln.toolwear did not answer)
+    [Fact]
+    public void A_kiln_valued_rows_raw_is_its_one_reading()
+    {
+        Assert.Equal("[3]", ((JsonArray)Call("KilnRaw", (JsonNode?)JsonValue.Create(3))!).ToJsonString());
+        Assert.Equal("[-1]", ((JsonArray)Call("KilnRaw", (JsonNode?)JsonValue.Create(-1))!).ToJsonString());
+        Assert.Equal("[null]", ((JsonArray)Call("KilnRaw", (JsonNode?)null)!).ToJsonString());
+    }
 }
