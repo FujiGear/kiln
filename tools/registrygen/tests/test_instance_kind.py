@@ -42,7 +42,7 @@ CREATURE = {
 class InstanceKind(unittest.TestCase):
     def tree(self, inst=None):
         t = Tree(MINI)
-        t.write(inst or CREATURE, "creatureState")
+        t.write(inst or CREATURE, (inst or CREATURE)["registry"])
         return t
 
     def errors_of(self, inst):
@@ -161,6 +161,51 @@ class InstanceKind(unittest.TestCase):
             self.assertEqual(out, rg.render(rg.load(t.root), t.lock()))
         finally:
             t.close()
+
+    def test_a_text_leaf_and_a_language_key(self):
+        # dev.32 G3b (localTexts): the game's texts, read-only, inside a list of a client view keyed by language and page
+        texts = {
+            "registrySchema": 1, "registry": "localTexts", "version": "0.1.0", "stability": "experimental", "experimentalId": "KILNX032",
+            "doc": "Texts.", "kind": "instance", "key": "language", "side": "client", "worldKind": "client",
+            "fields": {
+                "languages": {"type": "list", "of": {"type": "text"}, "readOnly": True, "save": "session"},
+                "pages": {"type": "int", "min": 1, "max": 9, "readOnly": True, "save": "session"},
+                "texts": {"type": "list", "readOnly": True, "save": "session", "of": {"type": "struct", "fields": {
+                    "tag": {"type": "int", "min": 0, "max": 4294967295}, "text": {"type": "text"}}}},
+            },
+        }
+        self.assertEqual(self.errors_of(texts), [])
+        t = self.tree(texts)
+        try:
+            rg.update_lock(t.root)
+            out = rg.render(rg.load(t.root), t.lock())
+            native = out[rg.GATE_NATIVE]
+            self.assertIn("inline constexpr uint32_t kLocalTextsKey = KILN_GATE_KEY_ID;", native)
+            self.assertIn('{{"texts", 5}, KILN_REGISTRY_TYPE_LIST', native)
+            self.assertNotIn("texts[].text", native)  # a list element's leaf is no field of its own
+            self.assertEqual(t.lock()["registries"]["localTexts"]["fields"]["languages"]["element"], "text")
+            self.assertIn("| `languages` | list of text |", out[f"{rg.DOCS}/localTexts.md"])
+            self.assertIn('global::Kiln.GateField<string> Texts', out[f"{rg.GATE_CS_DIR}/LocalTexts.gen.cs"])
+        finally:
+            t.close()
+
+        def bad(change, needle, base=texts):
+            s = copy.deepcopy(base)
+            change(s)
+            errs = self.errors_of(s)
+            self.assertTrue(any(needle in e for e in errs), f"{needle!r} not in {errs}")
+        bad(lambda s: s["fields"].update(title={"type": "text", "readOnly": True}), "a list's element or a leaf of a list's elements")
+        bad(lambda s: s["fields"]["languages"].update(readOnly=False, ops="list"), "a text is read-only")
+        bad(lambda s: s["fields"]["texts"]["of"]["fields"]["text"].update(readOnly=False, ops="set"), "a text is read-only")
+        bad(lambda s: s.update(key="locale"), "key is one of")
+        # a definitions registry names texts by id, never holds them
+        d = copy.deepcopy(MINI)
+        d["fields"]["rows"]["of"]["fields"]["label"] = {"type": "text", "readOnly": True}
+        tree = Tree(d)
+        try:
+            self.assertTrue(any("a text is a Gate instance registry's" in e for e in rg.load(tree.root).errors))
+        finally:
+            tree.close()
 
     def test_no_regmap_rows(self):
         t = self.tree()

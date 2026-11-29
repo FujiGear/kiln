@@ -67,7 +67,7 @@ HINT_EXACT = ("int", "float", "bool", "time")
 
 APPLIES = ("now", "worldLoad", "restart")
 JOINED_CLIENT = ("now", "worldLoad", "rejoin", "restart", "serverOnly", "localOnly", "unknown")
-TYPES = ("int", "float", "bool", "enum", "flags", "ref", "time", "struct", "list", "map")
+TYPES = ("int", "float", "bool", "enum", "flags", "ref", "time", "struct", "list", "map", "text")
 NUMBERS = ("int", "float", "time")
 RESERVED_MODS = ("game", "kiln")
 OPS_FOR = {"int": ("number", "set"), "float": ("number", "set"), "time": ("number", "set"), "bool": ("set",),
@@ -474,7 +474,9 @@ FIELD_KEYS = {"type", "doc", "applies", "ops", "readOnly", "min", "max", "unit",
 # ---------------------------------------------------------------- instance registries (the Gate, DESIGN 2.1-2.3)
 
 INSTANCE_KEYS = {"entity": "KILN_GATE_KEY_ENTITY", "character": "KILN_GATE_KEY_CHARACTER", "item": "KILN_GATE_KEY_ITEM",
-                 "holder": "KILN_GATE_KEY_HOLDER", "world": "KILN_GATE_KEY_WORLD", "pet": "KILN_GATE_KEY_PET"}
+                 "holder": "KILN_GATE_KEY_HOLDER", "world": "KILN_GATE_KEY_WORLD", "pet": "KILN_GATE_KEY_PET",
+                 # dev.32 G3b (localTexts): a language and a page of its table ("de-de", "de-de:3"), the binder's key text
+                 "language": "KILN_GATE_KEY_ID"}
 HOLD_KINDS = ("pin", "min", "max", "range")
 CADENCES = ("step", "change", "inline")
 INSTANCE_ONLY = ("holds", "cadence", "holdLimit", "save", "replicates")
@@ -645,6 +647,9 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
         if t not in TYPES:
             errors.append(f"{q}: type {t!r} is not one of {', '.join(TYPES)}")
             continue
+        # dev.32 G3b: a text leaf (the game's texts, localTexts): read-only, inside an instance registry's list only
+        if t == "text" and not text_ok(reg, list_path, bool(spec.get("readOnly", read_only)), q, errors):
+            continue
         a = spec.get("applies", applies)
         if a is None:
             errors.append(f"{q}: no applies (now, worldLoad or restart), on the field or its parent")
@@ -706,6 +711,8 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
             if not isinstance(of, dict) or of.get("type") not in TYPES:
                 errors.append(f"{q}: a list needs \"of\" (its element)")
                 continue
+            if of.get("type") == "text" and not text_ok(reg, path, bool(spec.get("readOnly", read_only)), q + "[]", errors):
+                continue
             if of.get("type") == "list":
                 errors.append(f"{q}: a list of lists is not supported")
                 continue
@@ -739,6 +746,23 @@ def walk(reg, fields, prefix, applies, list_path, read_only, errors, known):
         if t in ("enum", "flags"):
             row.enum_type = spec.get("typeName") or reg.type_name + pascal(path.replace("[]", ""))
         reg.rows.append(row)
+
+
+def text_ok(reg, list_path, ro, q, errors):
+    """A text leaf (dev.32 G3b): the game's own texts in a Gate view (localTexts), so only read-only, only in an instance
+    registry, only a list's element or a leaf of its elements (the Gate's descriptors have no text value; its lists read as
+    JSON). Definitions registries name texts by id, never hold them."""
+    ok = True
+    if not reg.instance:
+        errors.append(f"{q}: a text is a Gate instance registry's (a definitions registry names texts by id)")
+        ok = False
+    if not ro:
+        errors.append(f"{q}: a text is read-only (a view of the game's texts)")
+        ok = False
+    if not list_path:
+        errors.append(f"{q}: a text is a list's element or a leaf of a list's elements (read as JSON)")
+        ok = False
+    return ok
 
 
 def check_ops(q, spec, t, ro, errors):
