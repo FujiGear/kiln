@@ -24,8 +24,9 @@
 //    owner's is kiln.gate's RAW_WRITE (NOW on the raw world's thread, else queued);
 //  - read / read_owned: kiln.gate raw_read under the calling module's owner / the owner (classified, counted);
 //  - patch: lands now (as before), recorded as the owner's raw patch; unpatch, revoke and revoke_owner close it;
-//  - Kiln's own modules (kiln-core.dll, kiln-*.dll: binders and their translation) keep the plain bodies: their reads and
-//    writes are binder access, not mods' raw entries;
+//  - Kiln's own binder code (kiln-core.dll and the kiln/services DLLs of this build, told by api.cpp's loader) keeps the
+//    plain bodies: its reads and writes are binder access, not mods' raw entries. Plugins, native mods and hosted loaders'
+//    DLLs are callers like any other, whatever their file name;
 //  - without kiln.gate (an early plugin before the services start, safe idle, a build without the Gate) every member
 //    is what it was before the Gate.
 // KilnApi symbol/constant/singleton/server_world are counted per calling module the same way (no game memory is read
@@ -65,7 +66,8 @@ struct Range {
 };
 struct Module {
     uintptr_t lo = 0, hi = 0;  // the image
-    bool exe = false, own = false;
+    bool exe = false;
+    bool kiln = false;         // Kiln's image: kiln-core.dll, a kiln/services DLL of this build, a kiln-*.dll
     std::string file;          // lower-case file name
 };
 
@@ -74,6 +76,16 @@ std::vector<Module> g_mods;        // sorted by lo
 std::vector<Range> g_exe;          // the game exe's header and sections, sorted
 std::once_flag g_exe_once;
 HMODULE g_self = nullptr;          // kiln-core.dll (this module)
+std::mutex g_own_mu;
+std::vector<uintptr_t> g_own;      // kiln/services DLLs of this build (api.cpp load_one: native_own_module)
+
+// Kiln's own binder code: kiln-core.dll and the kiln/services DLLs of this build. Their kiln.hooks reads and writes are
+// binder access, not raw entries. A plugin, a native mod or a hosted loader's DLL is never "own", whatever its name.
+bool own_code(uintptr_t module_base) {
+    if (g_self && module_base == reinterpret_cast<uintptr_t>(g_self)) return true;
+    std::lock_guard l(g_own_mu);
+    return std::find(g_own.begin(), g_own.end(), module_base) != g_own.end();
+}
 
 std::string lower(std::string s) {
     for (char& c : s) c = static_cast<char>((c >= 'A' && c <= 'Z') ? c - 'A' + 'a' : c);
@@ -153,7 +165,7 @@ bool module_at(uintptr_t a, Module* out) {
     const HMODULE h = reinterpret_cast<HMODULE>(mbi.AllocationBase);
     m.file = file_of(h);
     m.exe = m.lo == image().base;
-    m.own = h == g_self || modules::kiln_own_name(m.file);
+    m.kiln = h == g_self || modules::kiln_own_name(m.file) || own_code(m.lo);
     std::unique_lock l(g_mods_mu);
     auto it = std::lower_bound(g_mods.begin(), g_mods.end(), m.lo, [](const Module& x, uintptr_t v) { return x.lo < v; });
     if (it != g_mods.end() && it->lo == m.lo) *it = m;  // a module loaded again at the same base
@@ -172,7 +184,7 @@ uint32_t classify_one(uintptr_t a, uintptr_t* end) {
         return *end = a + 1, KILN_GATE_RAW_GAME_RDATA;  // between sections: padding of the image
     }
     Module m;
-    if (module_at(a, &m)) return *end = m.hi, m.own ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
+    if (module_at(a, &m)) return *end = m.hi, m.kiln ? KILN_GATE_RAW_KILN_IMAGE : KILN_GATE_RAW_OTHER_IMAGE;
     MEMORY_BASIC_INFORMATION mbi{};
     if (!VirtualQuery(reinterpret_cast<const void*>(a), &mbi, sizeof mbi)) return *end = a + 4096, KILN_GATE_RAW_UNMAPPED;
     *end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
@@ -322,8 +334,11 @@ Caller& module_caller(const void* return_address) {
         auto it = g_by_module.find(key);
         if (it != g_by_module.end()) return *it->second;
     }
+    if (!g_self)
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(&own_code), &g_self);
     auto c = std::make_unique<Caller>();
-    c->own = known && m.own;
+    c->own = known && own_code(m.lo);
     c->who = "hooks:" + (known ? (m.file.empty() ? std::string("module") : m.file) : std::string("unknown-code"));
     std::unique_lock l(g_callers_mu);
     return *g_by_module.emplace(key, std::move(c)).first->second;
@@ -508,6 +523,12 @@ void map_section(void* json, const char* /*phase*/) {
 [[maybe_unused]] const bool g_installed = (set_native_tier(&kTier), true);
 
 }  // namespace
+
+// a kiln/services DLL of this build (api.cpp load_one, before its kiln_plugin_main runs): Kiln's own binder code
+void native_own_module(uintptr_t module_base) {
+    std::lock_guard l(g_own_mu);
+    if (std::find(g_own.begin(), g_own.end(), module_base) == g_own.end()) g_own.push_back(module_base);
+}
 
 // ---- KilnApi's advanced members (api.cpp): the Native tier's answers, counted per calling module ----------------------
 KilnResult native_symbol(const void* caller, std::string_view name, uintptr_t* out) {

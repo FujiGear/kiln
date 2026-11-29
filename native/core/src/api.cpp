@@ -75,6 +75,7 @@ KilnResult native_symbol(const void* caller, std::string_view name, uintptr_t* o
 KilnResult native_constant(const void* caller, std::string_view name, int64_t* out);
 uintptr_t native_singleton(const void* caller, uintptr_t world, std::string_view name);
 uintptr_t native_server_world(const void* caller);
+void native_own_module(uintptr_t module_base);  // a kiln/services DLL of this build: Kiln's own binder code
 }  // namespace kiln::hooks
 // The caller of a KilnApi member: the module whose code called it (the advanced members take no owner)
 #if defined(_MSC_VER) && !defined(__clang__)
@@ -548,6 +549,7 @@ void load_one(const std::filesystem::path& file, const char* kind) {
     if (std::string_view(kind) == "service") {
         std::string why;
         service = grant_internal(owner, dll_build_stamp(h), why);
+        if (service) hooks::native_own_module(reinterpret_cast<uintptr_t>(h));  // binder code: no raw entries of its own
         if (!service) {
             const std::string text = name + ": " + why + ": loaded without Kiln-internal tables";
             KLOG_W("service %s", text.c_str());

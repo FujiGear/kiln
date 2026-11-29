@@ -2,7 +2,8 @@
 // The Native tier through the Gate (dev.32 round 3, G5a) under Wine, no game: the real kiln.hooks (hooks*.cpp), its
 // Native tier (hooks_gate.cpp), and the real Gate (gate_core.cpp + gate_service.cpp), with the rest of kiln-core
 // stubbed. The "game" is this exe (its .text, .rdata and .data); gate-native-mod.dll plays an old native mod calling
-// kiln.hooks' old members, kiln-gate-own.dll one of Kiln's own modules (the same code under a kiln-*.dll name).
+// kiln.hooks' old members, kiln-gate-own.dll a kiln/services DLL of this build (Kiln's own binder code: api.cpp's loader
+// tells the Native tier), kiln-gate-plugin.dll a plugin with a kiln-*.dll name (a caller like any other).
 //  - classification of real memory: the exe's code, read-only data and data, private and executable pages, reserved,
 //    no-access and guard pages, another module's and Kiln's own image, a range over two classes;
 //  - the old write lands when it is made (any thread) and is recorded at the next turn as the calling module's raw entry
@@ -369,7 +370,7 @@ void test_classification(const Mod& mod, const Mod& own) {
           "an unknown symbol, no length, a zero length and a game path resolve to nothing here");
 }
 
-void test_old_members(const Mod& mod, const Mod& own) {
+void test_old_members(const Mod& mod, const Mod& own, const Mod& plug) {
     auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     const auto p = reinterpret_cast<uintptr_t>(page);
     // the old write from a job thread: lands before the call returns, recorded at the next turn
@@ -391,6 +392,11 @@ void test_old_members(const Mod& mod, const Mod& own) {
     check(own.write(H, p + 32, &w, 4) == KILN_OK && u32(p + 32) == 0x5555, "Kiln's own module writes as before");
     turn();
     check(!has(report(), addr(p + 32, 4)), "...and is no mod's raw entry");
+    // a plugin's DLL named kiln-*.dll is no service of Kiln's: its write is its raw entry
+    check(plug.write(H, p + 40, &w, 4) == KILN_OK, "a kiln-*.dll plugin writes");
+    turn();
+    check(has(report(), "\"ref\":\"" + addr(p + 40, 4) + "\",\"kind\":\"write\",\"who\":\"hooks:kiln-gate-plugin.dll\""),
+          "...recorded as its raw entry: a file name makes no module Kiln's own");
     // results as before
     check(mod.write(H, 0x10, &w, 4) == KILN_ERR_NOT_FOUND, "the old write into unmapped memory: KILN_ERR_NOT_FOUND as before");
     uint32_t r = 0;
@@ -530,9 +536,10 @@ int main() {
     g_state_dir = std::filesystem::path(tmp) / L"kiln-hooks-gate-test";
     setup_image();
     g_counter = reinterpret_cast<uintptr_t>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-    const Mod mod = load_mod(L"gate-native-mod.dll"), own = load_mod(L"kiln-gate-own.dll");
-    check(mod.h && own.h && mod.write && own.write, "the test DLLs load");
-    if (!mod.h || !own.h) return 1;
+    const Mod mod = load_mod(L"gate-native-mod.dll"), own = load_mod(L"kiln-gate-own.dll"), plug = load_mod(L"kiln-gate-plugin.dll");
+    check(mod.h && own.h && plug.h && mod.write && own.write && plug.write, "the test DLLs load");
+    if (!mod.h || !own.h || !plug.h) return 1;
+    kiln::hooks::native_own_module(reinterpret_cast<uintptr_t>(own.h));  // as api.cpp's load_one for a kiln/services DLL
     auto* hooks = service("kiln.hooks");
     auto* gate = service("kiln.gate");
     check(hooks && gate, "kiln.hooks and kiln.gate are registered services");
@@ -549,7 +556,7 @@ int main() {
     check(kiln::gate::table_internal()->set_mod_order(KilnStr{order.data(), order.size()}) == KILN_OK, "the load order: old (0), new (1)");
     kiln::gate::world_started(KILN_WORLD_SERVER, 1);
     test_classification(mod, own);
-    test_old_members(mod, own);
+    test_old_members(mod, own, plug);
     test_owned(mod);
     test_patches(mod);
     test_views_report(mod);
