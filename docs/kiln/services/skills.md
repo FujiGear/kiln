@@ -212,7 +212,8 @@ test `tests/test_cost_ledger.cpp`). Kiln.Rules drives them; mods use `PlayerRule
   if it ran before Kiln.Rules gave the player's record, levels taken under a factor would count at the game's price,
   and a tree over budget is reset whole. With `cost_wait` on (Kiln.Rules turns it on at its start; any factor or saved
   record does too), the login guard answers the game's own "not ready yet" (`out[0] = 1`, as while the player's knowledge
-  loads, S `0xe01e8`) until `cost_paid_set` gave the player's record, for up to 10 s; the caller (S `0xd4886`, C
+  loads, S `0xe01e8`) until `cost_paid_set` gave the player's record, for up to 10 s (a joined player only: an entity of
+  the players' records; a lab's player-template entity is judged at once, as before); the caller (S `0xd4886`, C
   `0x2e88e6`) skips that player for the step, keeps `initialized` at 0 and asks again. kiln.log: `the game's join check of
   entity N waited M ms for the player's paid record`, or after 10 s a warning that it judges without it. `cost_forget` at
   the leave (and a world stop) makes the next player with that entity wait for theirs.

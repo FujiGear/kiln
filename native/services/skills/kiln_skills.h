@@ -248,8 +248,9 @@ typedef struct KilnSkillsApi {
      * cost_client: game client: the local player's factor and the server's count of their record (the rules channel).
      *   Ignored for a hosting game's own player, whose server record is the one that counts.
      * cost_seq: counts every change of any record (an unlock, an unlearn, a respec, the join check's reset, cost_paid_set).
-     * cost_wait: on: the game's join check of each player waits (the game's own "not ready yet", up to 10 s) until
-     *   cost_paid_set gave their record, so levels taken under a factor never count at the game's price there. Also on
+     * cost_wait: on: the game's join check of each joined player (an entity of the players' records; never a lab's
+     *   player-template entity) waits (the game's own "not ready yet", up to 10 s) until cost_paid_set gave their record,
+     *   so levels taken under a factor never count at the game's price there. Also on
      *   once any factor < 1 or a non-empty record is set. A world stop forgets which records were given.
      * cost_forget: the player left: their record and factor go, and the join check of the next player with this entity
      *   waits for theirs. */
