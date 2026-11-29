@@ -39,6 +39,9 @@ internal sealed class FakeVillagerWorld : IVillagerGame
     public int TeleportSteps { get; set; }
 
     public readonly Dictionary<EntityId, WorldPosition> Others = [];
+
+    /// <summary>Targets in the air now (a player gliding, falling or flying).</summary>
+    public readonly HashSet<EntityId> Airborne = [];
     public readonly Dictionary<EntityId, Npc> Npcs = [];
     public readonly List<string> Commands = [];
     public readonly List<string> Warnings = [];
@@ -65,6 +68,8 @@ internal sealed class FakeVillagerWorld : IVillagerGame
         }
         return Others.TryGetValue(entity, out position);
     }
+
+    public bool InAir(EntityId entity) => Airborne.Contains(entity);
 
     public bool TryGetHome(EntityId entity, out WorldPosition home)
     {

@@ -380,7 +380,7 @@ Unchanged game paths, driven by the roster entry:
 |---|---|---|---|
 | `GoTo(pos)` | stays | stays | The game's GoToPosition. Ignored in state Start (no player near). A target beyond the leash: the game takes him home on the way. Ends a Follow or a Stay |
 | `Teleport(pos, yaw)` | **moves there** | dropped when the new home is beyond the bed radius | The game's Reset (what its summon tool does). Use it to move a villager's home on purpose |
-| `Follow(target, distance, catchUp)` | stays | stays | A GoTo when he is farther than `distance` + 2 m, the engine's teleport (fast travel's, with a ground search, 1.5 m beside the target) beyond `catchUp` m. Kiln widens his leash for him alone while he has to go farther, in a private copy of his template that is never saved |
+| `Follow(target, distance, catchUp)` | stays | stays | A GoTo when he is farther than `distance` + 2 m, the engine's teleport (fast travel's, with a ground search, 1.5 m beside the target) beyond `catchUp` m. Since 0.2.0-dev.31.34 the catch-up waits while a player target is in the air (gliding, falling or flying, Kiln's character flight included: the ground search looks only about 10 m around the spot, so he would land in mid-air) and goes once the player has landed; he walks after the player meanwhile. Kiln widens his leash for him alone while he has to go farther, in a private copy of his template that is never saved |
 | `Stay()` | stays | stays | Holds him where he stands: Kiln walks him back when he is more than 4 m off, and teleports him back from beyond 40 m. His own routine still runs in between (he may turn, sit or take a step). Calling it again at the same spot changes nothing |
 | `StopFollowing()` | stays | stays | Ends a Follow **or a Stay**. A villager farther than his leash from home is then taken home by the game, with his bed |
 | `SetHome(pos)` (since 0.2.0-dev.31.33) | **set to `pos`** | dropped when `pos` is beyond the bed radius | He stays where he stands: the game's home field alone, through its write tracking (saved). See "A villager's home" below |
@@ -685,7 +685,26 @@ bool held = v.IsHeld;                                  // a HoldAt or a Follow r
 v.Release();                                           // the game decides for it again, where it stands
 VillagerRanges? r = v.Ranges;                          // its bed and work radius (50 m and 8 m for the vanilla villagers)
 v.SetRanges(bed: 120, work: 30);                       // this villager's only; the calling mod's layer
+
+// since 0.2.0-dev.31.34 (mod API 0.2.31)
+Villagers.AppearedOrPresent += v => { /* those already there first, then each one that appears */ };
 ```
+
+### A villager appears (since 0.2.0-dev.31.34)
+
+`Villagers.AppearedOrPresent` (Living Legends #30) raises every villager in the server world once: first those already
+there when you subscribe (at the start of the next step), then each one that appears, whether the world loads, a
+villager streams in as a player comes near, a mod spawns an NPC template or a recruit arrives. It is the villagers' form
+of `Players.JoinedOrPresent`: each handler gets its own pass, it is raised in your mod's tick on the tick thread, and it
+goes when your mod unloads. The game raises nothing when a villager's entity comes into the world, so Kiln looks: one pass
+over the entities with `DynamicActiveNpcState` about once a second while a handler is subscribed (and at once for a new
+handler's first pass), so a villager is raised within about a second. A villager is its entity and `NpcId` in one server
+world: one that goes (streamed out, destroyed) and comes back is raised again, and another world (a hosted world loaded
+again) starts over. Nothing is raised on a joined client.
+
+Why an event of its own and not `VillagerStateEvent` from `Invalid`: that event is posted once to every subscriber and
+reports changes of villagers already known; giving it an arrival would send every existing subscriber a burst at each
+world load, and it could not give a handler subscribed later the villagers already there.
 
 Day plans are [routines.md](routines.md); beds, stations and quest calls: "Related pages" above.
 

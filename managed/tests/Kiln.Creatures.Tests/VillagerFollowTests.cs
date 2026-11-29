@@ -361,4 +361,58 @@ public sealed class VillagerFollowTests
         Assert.Contains(w.Commands, c => c.StartsWith("goto"));
         Assert.DoesNotContain(w.Commands, c => c.StartsWith("reset"));
     }
+
+    // Living Legends #34 (Marshall): on a long glide the follower fell more than 40 m behind, the catch-up put him beside
+    // the player in mid-air (the engine's ground search finds nothing within its 10 m), he fell, fell behind and was
+    // teleported again, over and over. The catch-up waits while the target is in the air and goes once it has landed.
+    [Fact]
+    public void The_catch_up_waits_while_the_target_is_in_the_air_and_goes_once_it_lands()
+    {
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        w.Run(f, 1);
+        w.Airborne.Add(Player);
+        var air = Home with { X = Home.X + 120, Y = Home.Y + 90 };  // a glide far off and high up
+        w.Others[Player] = air;
+        w.Run(f, 5);
+        Assert.DoesNotContain(w.Commands, c => c.StartsWith("teleport"));
+        Assert.Contains(w.Commands, c => c.StartsWith("goto"));  // he walks after the player meanwhile
+        // (the fake's walk arrives at once, in the air; that his leash keeps him out there is the next test's)
+        var landed = Home with { X = Home.X + 160 };
+        w.Others[Player] = landed;
+        w.Airborne.Remove(Player);
+        w.Run(f, 2);
+        Assert.Single(w.Commands, c => c.StartsWith("teleport"));
+        Assert.True(w.Of(v).Position.DistanceTo(landed) < 3, $"caught up on landing: {w.Of(v).Position}");
+        Assert.Equal(Home, w.Of(v).Home);
+    }
+
+    // Review of ll-api3: while the catch-up waits he walks after the player with a GoTo, and the player can be farther
+    // out than his leash (51 m from home for the game's villagers). The leash has to reach there, as it does for the
+    // catch-up, or the game takes him home.
+    [Fact]
+    public void While_the_catch_up_waits_his_leash_reaches_the_player_and_the_game_never_takes_him_home()
+    {
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        w.Run(f, 1);
+        w.Airborne.Add(Player);
+        w.Others[Player] = Home with { X = Home.X + 120, Y = Home.Y + 8 };  // a low glide, far out
+        w.Run(f, 3);
+        Assert.DoesNotContain(w.Commands, c => c.StartsWith("teleport"));
+        Assert.True(w.Of(v).Position.DistanceTo(Home) > 51, $"he walked out after the player: {w.Of(v).Position}");
+        Assert.Equal(Home, w.Of(v).Home);
+        Assert.Equal(Bed, w.Of(v).Bed);
+    }
+
+    // A target whose state cannot be read (not a player, or kiln.players unavailable) is caught up as before.
+    [Fact]
+    public void A_target_not_known_to_be_in_the_air_is_caught_up_at_once()
+    {
+        var (w, f, v) = Setup();
+        f.Follow(v, Player, 4, 40, owner: null);
+        w.Others[Player] = Home with { X = Home.X + 300 };
+        w.Run(f, 1);
+        Assert.Single(w.Commands, c => c.StartsWith("teleport"));
+    }
 }

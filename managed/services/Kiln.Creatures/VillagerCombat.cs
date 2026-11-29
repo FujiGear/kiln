@@ -124,7 +124,11 @@ public enum VillagerCombatRefusal
 /// <param name="Ok">It was taken.</param>
 /// <param name="Refusal">Why not (<see cref="VillagerCombatRefusal.None"/> when it was).</param>
 /// <param name="Reason">In words, for a log line (empty when it was taken).</param>
-public sealed record VillagerCombatResult(bool Ok, VillagerCombatRefusal Refusal, string Reason);
+public sealed record VillagerCombatResult(bool Ok, VillagerCombatRefusal Refusal, string Reason) : IKilnResult
+{
+    // since 0.2.0-dev.31.34 (Kiln.Contract.Tests' ConformanceTests): IKilnResult's reason is null when it was taken
+    string? IKilnResult.Reason => Ok ? null : Reason;
+}
 
 /// <summary>Villager combat: a mod's orders to the game's villagers who can fight in this start (their template got a combat
 /// body from a <c>VillagerCombatBlock</c>). Kiln switches a villager between his two brains: as a civilian his routine runs

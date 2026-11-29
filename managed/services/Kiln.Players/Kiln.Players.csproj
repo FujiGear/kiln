@@ -16,6 +16,8 @@
     <InternalsVisibleTo Include="Kiln.Network.Tests" />
     <!-- the contract tests: the rows' names and the progression change events -->
     <InternalsVisibleTo Include="Kiln.Contract.Tests" />
+    <!-- Abilities.RenewBuff finds the buff entity (PlayerStates.BuffEntityOf, since 0.2.0-dev.31.34) -->
+    <InternalsVisibleTo Include="Kiln.Abilities" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
