@@ -194,6 +194,10 @@ ASCII form, so a look-alike name shows as what it is) with **Open**, **Copy** an
 the system browser (Windows: `ShellExecuteW` "open"; under Proton that is the host's browser through winebrowser).
 - Only an absolute `https` URL (`http` only for 127.0.0.1, ::1 or localhost), at most 2048 characters, with no user name or
   password, no spaces, backslashes or control characters.
+- The dialog, the browser and Copy all get the link's ASCII form: the scheme, the ASCII (punycode) host the dialog shows,
+  a port that is not the scheme's own, and the path, query and fragment percent-escaped. No quote, space, angle bracket
+  or other non-ASCII or splitting character ever reaches `ShellExecuteW`, which puts the link into the browser's
+  registered command line.
 - `UrlOpenResult`: `Opened`; `Declined` (Cancel, or Copy: the link went to the clipboard and was not opened); `Refused` (a
   URL that breaks the rules, or the game window does not have the focus: a warn-once log line says why, never the URL,
   which may be a one-time link); `Unavailable` (no overlay to ask: a dedicated server, or a game without Kiln's overlay).

@@ -2,9 +2,14 @@
 // Client.OpenUrl (mod API 0.2.30, docs/kiln/client.md "Opening a link"): a link in the player's browser, only after the
 // player said so in a Kiln dialog that shows the full host. The URL rules here are also the server windows' (Kiln.Blocks
 // ServerLinkRow): an absolute https URL (http only for 127.0.0.1, ::1 or localhost), at most 2048 characters, no user info.
-// A refused URL is never written to a log (it may be a one-time link): only why it was refused, once per reason.
+// A refused URL is never written to a log (it may be a one-time link): only why it was refused, once per reason. What the
+// dialog names, the browser opens and Copy puts on the clipboard is the link's ASCII form (UrlRules.Canonical): the ASCII
+// host the dialog shows and the rest percent-escaped, so no quote, space or other character a protocol handler's command
+// line could split on ever reaches ShellExecuteW.
 // Capability client.open_url: a game client whose overlay can ask.
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Kiln;
 
@@ -81,8 +86,47 @@ internal static class UrlRules
     public static string HostOf(string url)
     {
         var u = new Uri(url, UriKind.Absolute);
+        return AsciiHost(u);
+    }
+
+    private static string AsciiHost(Uri u)
+    {
         var host = u.HostNameType == UriHostNameType.IPv6 ? u.Host : u.IdnHost;
-        return u.IsDefaultPort ? host : $"{host}:{u.Port}";
+        return u.IsDefaultPort ? host : $"{host}:{u.Port.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    /// <summary>The link as the browser and the clipboard get it: the scheme, the ASCII host the dialog shows (with a port
+    /// that is not the scheme's own), and the path, query and fragment percent-escaped. Only printable ASCII without a quote,
+    /// a space, angle brackets, a backslash, braces, a bar, a caret or a backtick: ShellExecuteW puts the link into the
+    /// protocol handler's registered command line ("%1"), where a quote would end the argument and start another. Null when
+    /// <see cref="Problem"/> refuses the link or its ASCII form is longer than <see cref="MaxLength"/>.</summary>
+    public static string? Canonical(string? url)
+    {
+        if (Problem(url) is not null) return null;
+        var u = new Uri(url!, UriKind.Absolute);
+        var s = u.Scheme + "://" + AsciiHost(u) + u.GetComponents(UriComponents.PathAndQuery | UriComponents.Fragment, UriFormat.UriEscaped);
+        if (s.Length > MaxLength) return null;
+        foreach (var c in s)
+            if (c is <= ' ' or >= '\x7f' or '"' or '<' or '>' or '\\' or '^' or '`' or '{' or '|' or '}') return null;
+        return s;
+    }
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    /// <summary>The host the dialog would show for a link given as UTF-8 (a server window's Sensitive link, which becomes a
+    /// string only for Show, Open and Copy): only the scheme and the authority are decoded, never the path or the query
+    /// that hold the credential. Null when they are not those of a link <see cref="Problem"/> allows.</summary>
+    public static string? HostOfUtf8(ReadOnlySpan<byte> url)
+    {
+        var sep = url.IndexOf("://"u8);
+        if (sep is <= 0 or > 16) return null;
+        var rest = url[(sep + 3)..];
+        var end = rest.IndexOfAny("/?#"u8);
+        var head = url[..(sep + 3 + (end < 0 ? rest.Length : end))];
+        string origin;
+        try { origin = StrictUtf8.GetString(head) + "/"; }
+        catch (DecoderFallbackException) { return null; }
+        return Problem(origin) is null ? HostOf(origin) : null;
     }
 }
 
@@ -126,6 +170,13 @@ internal static class UrlOpener
             WarnOnce(problem);
             return UrlOpenResult.Refused;
         }
+        // from here on only the ASCII form: the dialog names its host, the browser and the clipboard get it
+        if (UrlRules.Canonical(url) is not { } ascii)
+        {
+            WarnOnce("a link that has no plain ASCII form of at most 2048 characters");
+            return UrlOpenResult.Refused;
+        }
+        url = ascii;
         if (!IsGameClient() || Prompt is not { } prompt) return UrlOpenResult.Unavailable;
         if (!HasFocus())
         {

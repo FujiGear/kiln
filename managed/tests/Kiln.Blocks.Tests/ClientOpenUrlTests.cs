@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Client.OpenUrl (Kiln.Client Client.OpenUrl.cs, mod API 0.2.30) without a game: the URL rules (https only, http only for
 // 127.0.0.1, ::1 and localhost, 2048 characters, no user info, no spaces or control characters), the host the dialog shows
-// (ASCII, so look-alike letters cannot pass for another site), and the steps on fakes: refused before any dialog, no
-// dialog without an overlay or without the focus, each answer's result, and a refusal's log line never quoting the URL.
+// (ASCII, so look-alike letters cannot pass for another site), the ASCII form the browser and the clipboard get (no quote,
+// space or non-ASCII character reaches ShellExecuteW), a Sensitive link's host read from its bytes, and the steps on fakes:
+// refused before any dialog, no dialog without an overlay or without the focus, each answer's result, and a refusal's log
+// line never quoting the URL.
 using Xunit;
 
 namespace Kiln.BlockTests;
@@ -96,6 +98,42 @@ public sealed class ClientOpenUrlTests : IDisposable
         _answer = UrlPromptAnswer.Unavailable;
         Assert.Equal(UrlOpenResult.Unavailable, await Client.OpenUrl(url));
         Assert.Empty(_warnings);
+    }
+
+    [Theory]
+    // a quote would end ShellExecuteW's "%1" in a browser's registered command line and start an argument of its own
+    [InlineData("https://example.com/a\"--new-window", "https://example.com/a%22--new-window", "example.com")]
+    [InlineData("https://example.com/x?q=<script>{}|^`", "https://example.com/x?q=%3Cscript%3E%7B%7D%7C%5E%60", "example.com")]
+    // the host the browser gets is the one the dialog showed: ASCII (punycode), never the look-alike letters
+    [InlineData("https://аpple.com/päth#frä", "https://xn--pple-43d.com/p%C3%A4th#fr%C3%A4", "xn--pple-43d.com")]
+    // a right-to-left override in the path cannot turn the link around anywhere it is shown or pasted
+    [InlineData("https://example.com/‮gpj.exe", "https://example.com/%E2%80%AEgpj.exe", "example.com")]
+    [InlineData("https://EXAMPLE.com:8443/claim?t=Ab_9-.~", "https://example.com:8443/claim?t=Ab_9-.~", "example.com:8443")]
+    [InlineData("http://[::1]:8790/setup", "http://[::1]:8790/setup", "[::1]:8790")]
+    public async Task The_browser_and_the_clipboard_get_the_links_ASCII_form(string url, string sent, string host)
+    {
+        Assert.Equal(sent, UrlRules.Canonical(url));
+        Assert.Equal(UrlOpenResult.Opened, await Client.OpenUrl(url));
+        Assert.Equal([(sent, host)], _asked);
+        Assert.Equal([sent], _launched);
+        _answer = UrlPromptAnswer.Copy;
+        await Client.OpenUrl(url);
+        Assert.Equal([sent], _copied);
+        Assert.All(_launched.Concat(_copied), u => Assert.DoesNotContain(u, c => c is <= ' ' or >= '\x7f' or '"' or '<' or '>' or '\\' or '`' or '{' or '|' or '}' or '^'));
+    }
+
+    [Fact]
+    public void A_sensitive_links_host_comes_from_its_bytes_without_the_rest_becoming_a_string()
+    {
+        Assert.Equal("example.kiln.nexus", UrlRules.HostOfUtf8("https://example.kiln.nexus/claim?t=one-time"u8));
+        Assert.Equal("example.kiln.nexus:8443", UrlRules.HostOfUtf8("https://example.kiln.nexus:8443?t=one-time"u8));
+        Assert.Equal("xn--pple-43d.com", UrlRules.HostOfUtf8(System.Text.Encoding.UTF8.GetBytes("https://аpple.com#x")));
+        Assert.Equal("127.0.0.1:8790", UrlRules.HostOfUtf8("http://127.0.0.1:8790/setup"u8));
+        Assert.Null(UrlRules.HostOfUtf8("http://evil.example/claim"u8));
+        Assert.Null(UrlRules.HostOfUtf8("https://user@example.com/"u8));
+        Assert.Null(UrlRules.HostOfUtf8("javascript:alert(1)"u8));
+        Assert.Null(UrlRules.HostOfUtf8("https://exa mple.com/"u8));
+        Assert.Null(UrlRules.HostOfUtf8([0x68, 0x74, 0x74, 0x70, 0x73, 0x3a, 0x2f, 0x2f, 0xff, 0x2f]));  // https://<not UTF-8>/
     }
 
     [Fact]
