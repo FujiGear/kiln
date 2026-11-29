@@ -7,7 +7,9 @@ import { useMemo, useState } from "react";
 import { useAdminCall, useAdminQuery } from "../../../api/admin";
 import { useHostOp } from "../../catalog";
 import { useT } from "../../../i18n";
-import { Badge, Button, Field, NumberInput, Select, Table, TextInput, toastError, toastOk } from "../../ui";
+import { Choice, Stepper } from "../../pick/controls";
+import { ItemNamePicker } from "../../pick/ItemPicker";
+import { Badge, Button, Field, Table, toastError, toastOk } from "../../ui";
 
 /** item_edit_fields: one editable single-value field of the items registry. */
 export interface ItemEditField {
@@ -75,22 +77,22 @@ export function ItemEditsPanel({ item }: { item?: string }) {
     <div className="ka-item-edits">
       {canSet ? <>
       <Field label={t("admin.itemEdits.item")} hint={t("admin.itemEdits.itemHint")}>
-        <TextInput value={id} onChange={(e) => setId(e.target.value)} placeholder="game:material_t1_wood_logs" spellCheck={false} />
+        <ItemNamePicker aria-label={t("admin.itemEdits.item")} value={id} onChange={(name) => setId(name)} />
       </Field>
       <Field label={t("admin.itemEdits.field")} badges={spec && <AppliesBadge applies={spec.applies} />}>
-        <Select value={field} onChange={(f) => { setField(f); setValue(null); }}
-          options={[{ value: "", label: t("admin.itemEdits.pickField") }, ...(fields.data ?? []).map((f) => ({ value: f.field, label: f.field }))]} />
+        <Choice aria-label={t("admin.itemEdits.field")} value={field} onChange={(f) => { setField(f); setValue(null); }} placeholder={t("admin.itemEdits.pickField")}
+          options={(fields.data ?? []).map((f) => ({ value: f.field, label: f.field }))} />
       </Field>
       {spec && (
         <Field label={t("admin.itemEdits.value")} hint={spec.min != null || spec.max != null ? t("admin.itemEdits.range", { min: spec.min ?? "", max: spec.max ?? "" }) : undefined}>
           {spec.type === "bool" ? (
-            <Select value={value === null ? "" : String(value)} onChange={(v) => setValue(v === "true")}
-              options={[{ value: "", label: "" }, { value: "true", label: t("admin.itemEdits.yes") }, { value: "false", label: t("admin.itemEdits.no") }]} />
+            <Choice aria-label={t("admin.itemEdits.value")} value={value === null ? "" : String(value)} onChange={(v) => setValue(v === "true")}
+              options={[{ value: "true", label: t("admin.itemEdits.yes") }, { value: "false", label: t("admin.itemEdits.no") }]} />
           ) : spec.type === "enum" ? (
-            <Select value={typeof value === "string" ? value : ""} onChange={setValue}
-              options={[{ value: "", label: "" }, ...(spec.values ?? []).map((v) => ({ value: v, label: v }))]} />
+            <Choice aria-label={t("admin.itemEdits.value")} value={typeof value === "string" ? value : ""} onChange={setValue} options={spec.values ?? []} />
           ) : (
-            <NumberInput value={typeof value === "number" ? value : null} integer={spec.type === "int"} min={spec.min ?? undefined} max={spec.max ?? undefined} onCommit={setValue} />
+            <Stepper label={t("admin.itemEdits.value")} value={typeof value === "number" ? value : null} integer={spec.type === "int"} min={spec.min ?? undefined} max={spec.max ?? undefined}
+              step={spec.type === "int" ? 1 : 0.1} start={spec.min ?? 0} unit={spec.type === "time" ? spec.unit ?? "s" : spec.unit ?? undefined} onCommit={setValue} />
           )}
         </Field>
       )}

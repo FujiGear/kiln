@@ -285,6 +285,10 @@ export interface AdminHost {
   kind?: AdminHostKind;
   /** Base URL of the local game art (map/..., data/...); undefined: /assets-local/ (catalog.ts assetsRoot). */
   assetsRoot?: () => string | undefined;
+  /** Base URL of the game's item icons, laid out as the launcher's own game art (`icons/<debug name>_icon.webp`, mods'
+   *  items through `modded/items.json`; docs/kiln/launcher/gameart.md). Absent or undefined: this host has no item
+   *  icons, and the pickers draw a neutral tile (admin/pick/icons.tsx). */
+  itemIconsRoot?: () => string | undefined;
   /** A hook: the map art's state, to probe again when the host made it. */
   useArtStatus: () => AdminArtStatus | undefined;
   /** A hook: what the Map page says while it has no map art, given the art's state (useArtStatus); undefined: the

@@ -136,3 +136,36 @@
 .ka-pick-note { padding: 6px 10px; font-size: 15px; color: var(--k-text-2); }
 .ka-pick-typed { color: var(--k-text-1); }
 .ka-pick-icon { flex: none; display: inline-grid; place-items: center; }
+/* an entry's picture (pick/icons.tsx): the game's item icon, or the neutral tile */
+.ka-icon { flex: none; display: block; object-fit: contain; border-radius: var(--k-radius-s); }
+.ka-icon-none rect { fill: var(--k-bg-3); stroke: var(--k-line-strong); stroke-width: 2; }
+.ka-icon-none path, .ka-icon-none circle { fill: var(--k-text-3); }
+/* rarity: the game's colours, always beside the word */
+.ka-rarity-common { color: var(--k-text-0); }
+.ka-rarity-uncommon { color: var(--k-ok); }
+.ka-rarity-rare { color: var(--k-info); }
+.ka-rarity-epic { color: #c9a2f2; }
+.ka-rarity-legendary { color: var(--k-gold-400); }
+
+/* value controls (pick/controls.tsx): a number between its step buttons with its unit; chips that are on or off; swatches */
+.ka-stepper { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.ka-stepper > .k-input { text-align: center; padding-left: 6px; padding-right: 6px; }
+.ka-step { flex: none; }
+.ka-unit { margin-left: 4px; font-size: 15px; color: var(--k-text-2); white-space: nowrap; }
+.ka-flagchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ka-flagchip { min-height: 28px; padding: 0 10px; border: 0; border-radius: var(--k-radius-s); background: none; box-shadow: inset 0 0 0 1px var(--k-line-strong);
+  color: var(--k-text-2); font: inherit; font-size: 15.5px; cursor: pointer; }
+.ka-flagchip:hover:not(:disabled) { color: var(--k-text-0); box-shadow: inset 0 0 0 1px var(--k-line-hot); }
+.ka-flagchip.on { color: var(--k-text-0); background: var(--k-warm-2); box-shadow: inset 0 0 0 1px var(--k-ember-400); }
+.ka-flagchip:disabled { opacity: .55; cursor: not-allowed; }
+.ka-swatches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ka-swatch { position: relative; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--k-line-strong); }
+.ka-swatch.on { box-shadow: 0 0 0 2px var(--k-bg-1), 0 0 0 4px var(--k-text-0); }
+.ka-swatch:disabled { opacity: .55; cursor: not-allowed; }
+.ka-swatch-custom { display: inline-grid; place-items: center; overflow: hidden; background: conic-gradient(#e5484d, #ffc53d, #46a758, #3e63dd, #8e4ec6, #e5484d); }
+.ka-swatch-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ka-swatch-custom:focus-within { box-shadow: 0 0 0 2px var(--k-bg-1), 0 0 0 4px var(--k-gold-400); }
+.ka-item-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ka-item-cell > .k-name-id { min-width: 0; flex: 1; }
+.ka-item-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.ka-seg button:disabled { opacity: .55; cursor: not-allowed; }

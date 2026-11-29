@@ -1,12 +1,12 @@
-// Shared admin pieces: op gating, player picker, item picker, coordinate inputs,
-// validation helpers (so bad input never reaches the game).
-import { useMemo, useState, type ReactNode } from "react";
+// Shared admin pieces: op gating, player picker, item names, coordinate inputs,
+// validation helpers (so bad input never reaches the game). The pickers (creatures, items, entries) are ./pick.
+import { useMemo, type ReactNode } from "react";
 import { useParams } from "react-router-dom";
 import { AdminProvider, useAdminQuery, useAdminServerId, useAdminState, useHasOp, useInAdminProvider, type AdminPlayer, type AdminPos, type KnownOp } from "../api/admin";
 import type { ServerId } from "../api/shared";
 import { t as tr, useT } from "../i18n";
 import type { ItemHit } from "./types";
-import { Banner, Select, SuggestInput, TextInput, useDebounced, type Suggestion } from "./ui";
+import { Banner, Select, TextInput } from "./ui";
 
 // ---------------------------------------------------------------- provider for pages mounted on their own
 
@@ -110,41 +110,6 @@ export function itemNames(i: ItemHit, mod: ReadonlyMap<string, string>): { name:
   const debug = i.debug ?? (mod.has(i.name) ? i.name : null);
   const name = (debug ? mod.get(debug) : undefined) ?? i.name;
   return { name, debug: debug && debug !== name ? debug : null };
-}
-
-// ---------------------------------------------------------------- item picker (item_search over the server's items)
-
-export function ItemPicker({ value, onPick, placeholder, id }: { value: ItemHit | null; onPick: (i: ItemHit | null) => void; placeholder?: string; id?: string }) {
-  const t = useT();
-  const [text, setText] = useState(value?.name ?? "");
-  const q = useDebounced(text.trim(), 180);
-  const has = useHasOp("item_search");
-  const search = useAdminQuery<ItemHit[]>("item_search", { q }, { enabled: has && q.length >= 2 && q !== value?.name, staleTime: 60_000 });
-  const mod = useModItemNames();
-  const sugg = useMemo<Suggestion<ItemHit>[]>(
-    () => (search.data ?? []).map((i) => {
-      const n = itemNames(i, mod);
-      return { key: String(i.id), label: n.name, sub: <span className="k-mono">{n.debug ? `${n.debug} · ` : ""}#{i.id}{i.gear ? t("admin.common.gearTag") : ""}</span>, value: { ...i, name: n.name } };
-    }),
-    [search.data, mod, t],
-  );
-  return (
-    <SuggestInput
-      id={id}
-      value={text}
-      placeholder={has ? placeholder ?? t("admin.common.searchItems") : t("admin.common.noItemSearch")}
-      onChange={(v) => {
-        setText(v);
-        const m = /^#?(\d{3,})$/.exec(v.trim());
-        onPick(m ? { id: Number(m[1]), name: `#${m[1]}`, gear: false } : null);
-      }}
-      suggestions={q === value?.name ? [] : sugg}
-      onPick={(s) => {
-        setText(s.value.name);
-        onPick(s.value);
-      }}
-    />
-  );
 }
 
 // ---------------------------------------------------------------- coordinates

@@ -5,7 +5,9 @@
 import { useState } from "react";
 import { adminHost, useAdminCall, useAdminQuery, useAdminState, useHasOp, type AdminPlayer, type AdminPlayerActivity } from "../../api/admin";
 import { rich, useT } from "../../i18n";
-import { CoordInputs, ItemPicker, NeedsOp, coordText, parseCoords, playerName, rarityLabel, useServerId, withAdmin, type CoordText } from "../common";
+import { CoordInputs, NeedsOp, coordText, parseCoords, playerName, useServerId, withAdmin, type CoordText } from "../common";
+import { Stepper } from "../pick/controls";
+import { ItemPicker, RarityChoice } from "../pick/ItemPicker";
 import { OfflineNote } from "../ConnectionBar";
 import { hostHasFeature, useHostOp } from "../catalog";
 import { knownPlayers, saveWaypoint, useHistory } from "../history";
@@ -17,8 +19,6 @@ import {
 } from "../ui";
 import SessionPanel from "./players/SessionPanel";
 import { PowersPanel } from "./players/PowersPanel";
-
-const RARITIES = ["", "Common", "Uncommon", "Rare", "Epic", "Legendary"];
 
 const noActivity = (): AdminPlayerActivity[] | null | undefined => undefined;
 
@@ -217,16 +217,12 @@ function GiveRow({ p }: { p: AdminPlayer }) {
     <div className="ka-tool">
       <label className="k-label" htmlFor={`give-${p.entity}`}>{t("admin.players.giveItem")}</label>
       <ItemPicker id={`give-${p.entity}`} value={item} onPick={setItem} placeholder={t("admin.players.searchItems")} />
-      <div className="ka-inline" style={{ flexWrap: "nowrap" }}>
-        <NumberInput aria-label={t("admin.players.amount")} value={count} integer min={1} max={10000} onCommit={setCount} />
-        {item?.gear ? (
-          <>
-            <NumberInput aria-label={t("admin.players.level")} placeholder={t("admin.players.levelPlaceholder")} value={level} integer min={1} max={100} onCommit={setLevel} />
-            <Select aria-label={t("admin.players.rarity")} value={rarity} onChange={setRarity} options={RARITIES.map((r) => ({ value: r, label: r ? rarityLabel(r) : t("admin.players.rarity") }))} />
-          </>
-        ) : null}
+      <div className="ka-inline">
+        <Stepper label={t("admin.players.amount")} value={count} integer min={1} max={10000} onCommit={(v) => setCount(v ?? 1)} />
+        {item?.gear ? <Stepper label={t("admin.players.level")} placeholder={t("admin.players.levelPlaceholder")} value={level} nullable integer min={1} max={100} start={item.levelMin || 1} onCommit={setLevel} /> : null}
         <Button size="s" disabled={!has || !item} loading={give.isPending} onClick={send}>{t("admin.players.give")}</Button>
       </div>
+      {item?.gear ? <RarityChoice value={rarity} onChange={setRarity} own={t("admin.items.rarityOwn")} /> : null}
     </div>
   );
 }

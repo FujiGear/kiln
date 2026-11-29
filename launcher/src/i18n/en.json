@@ -795,6 +795,30 @@
           "villager": "Villagers",
           "misc": "Other creatures"
         }
+      },
+      "item": {
+        "raw": "Item number, e.g. #471823515",
+        "rawName": "Debug name, or a Kiln id (mod:name)",
+        "stack": "stacks to {n}",
+        "blueprint": "blueprint",
+        "category": {
+          "Customization": "Customization",
+          "Equipment": "Armor",
+          "Weapons": "Weapons",
+          "Tools": "Tools",
+          "Instrument": "Instruments",
+          "FishingRod": "Fishing rods",
+          "BuildTools": "Building tools",
+          "Consumables": "Consumables",
+          "Ammunition": "Ammunition",
+          "Materials": "Materials",
+          "Blueprints": "Blueprints",
+          "Currency": "Currency",
+          "Collectibles": "Collectibles",
+          "AnimalFood": "Animal food",
+          "WeaponGem": "Weapon gems",
+          "ColorPalette": "Dyes"
+        }
       }
     },
     "crashes": {
