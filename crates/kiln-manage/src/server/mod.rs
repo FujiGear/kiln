@@ -18,6 +18,8 @@ pub mod procs;
 pub mod proton;
 pub mod query;
 pub mod remote;
+/// Rented servers' records (the transfers: crate::rented, feature `rented`).
+pub mod rented;
 pub mod run;
 pub mod settings;
 pub mod steamcmd;

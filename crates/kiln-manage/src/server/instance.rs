@@ -35,6 +35,9 @@ pub enum ServerRunner {
     Windows,
     /// Another machine over SSH.
     Remote,
+    /// A rented server at a game host, reached only through its file access (SFTP, FTPS, FTP): no process control,
+    /// the host restarts it from its own panel (server::rented, crate::rented).
+    Rented,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -561,6 +564,9 @@ pub fn remove(id: &str, delete_files: bool) -> Result<()> {
         if f.exists() {
             std::fs::remove_file(&f).map_err(crate::util::io_at(&f, "deleting"))?;
         }
+    }
+    if s.runner == ServerRunner::Rented {
+        super::rented::forget_files(id)?;
     }
     Ok(())
 }
