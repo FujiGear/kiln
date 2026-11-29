@@ -327,7 +327,8 @@ another machine or over the internet.
 - **Villager animation graph** (since 0.2.0-dev.31.34, villager combat). Compared the same way: in a start with villager
   combat bodies every side merges the player's combat machines into the villager graph ([services/villager-moves.md](services/villager-moves.md)),
   and the join compares the hashes (`kiln.playeranim.villager` in HELLO and WELCOME, zeros for the game's own villager graph or
-  a side without it). A different one is refused under `modSync: warn` too; `off` lets it in and logs a warning. Code:
+  a side without it). A server with the merge refuses a different one under `modSync: warn` too (`off` lets it in and logs a
+  warning); a server without it lets a client with it in and logs a line (it never sends a villager a combat state). Code:
   `managed/services/Kiln.Network/VillagerGraphGate.cs`. Not run with a real client.
 - A client without Kiln gets none of this. Refused or let in, see docs/kiln/network.md "Clients without Kiln".
   Real-client runs of that are still open (launches on hold).

@@ -3,7 +3,7 @@
 Kiln provides the framework for villager companions that fight: a villager on the player's skeleton plays the player's own
 combat moves. This page is the animation side: kiln.playeranim's merge of the player's combat machines into the villager
 graph, and the move sets (one arsenal per fight style) Kiln owns. The body and the death guard are
-`docs/kiln/services/villager-bodies.md` (lane vc-body); the orders (`VillagerCombat`) are on [npcs.md](npcs.md); the evidence and the plan are
+`docs/kiln/services/villager-bodies.md` (lane vc-body); the orders (`VillagerCombat`) are `docs/kiln/services/villager-combat.md` (lane vc-brain); the evidence and the plan are
 [docs/re/villager-combat.md](../../re/villager-combat.md) §1.5, §4.2 and §4.5. Asked for by Marshall (Living Legends).
 
 | Layer | Where |
@@ -54,23 +54,28 @@ both merges; `"testVillagerMissingField"` is a lab switch. `kiln/data/playeranim
 the reason, the hash, the capability row, the merge's report, the number of entry ids and the times.
 
 **Join.** The merged graph is the same bytes on every side with the same game build and the same boot mods. HELLO and WELCOME
-carry the villager graph's hash (`kiln.playeranim.villager`); a server refuses a client that serves another one (modSync off:
-a warning instead), as for the player graph.
+carry the villager graph's hash (`kiln.playeranim.villager`). A server with the merge refuses a client that serves the game's own
+villager graph or another merge (modSync off: a warning instead), as for the player graph. A server without it (no villager
+combat bodies there) lets a client with it in, with a line in its log: the server never sends a villager a combat state id, and
+the villager's own states are the same bytes in both graphs, so a player with a villager combat mod for his own worlds can still
+join other servers.
 
 ## The move sets
 
 `VillagerMoves` (Kiln.Creatures, internal) holds one arsenal per style, made of the player's own attack sequences, owned by Kiln
 (`kiln:villager-moves`), GUID `UUIDv5(kiln:arsenal:villager-<key>)`, written the first time a style is asked for in a process and
-never removed. Each move is the player's sequence for one attack state; light moves in Normal, Retaliate and CounterAttack with
-threat 3, the heavy one in Normal with threat 5 and half a metre more reach. No rules: the brain's tuning premade does the rest.
+never removed (one source per style, `kiln:villager-moves/<key>`, so writing one style keeps the others). Each move is the player's
+sequence for one attack state; light moves in Normal, Retaliate and CounterAttack with threat 3, the heavy one in Normal with
+threat 5 and half a metre more reach. Only the moves whose hits land on a villager go in (below). No rules: the brain's tuning
+premade does the rest.
 
-| Style (`VillagerFightStyle`) | Key | Moves | Reach | Hits land |
+| Style (`VillagerFightStyle`) | Key | Moves | Reach | In this build |
 |---|---|---|---|---|
-| Unarmed | `unarmed` | `Attack_Unarmed_01`, `_02` | 1.8 m | yes |
-| SwordAndShield | `swordAndShield` | `Attack_Sword_Shield_01`, `_02`, `_03`, `Attack_Heavy` | 2.5 m | the three slashes; the heavy one needs a tag |
-| Greatsword | `greatsword` | `Attack_Greatsword_01`, `_02`, `_03`, `Attack_Greatsword_Heavy` | 3 m | needs a tag |
-| Hammer | `hammer` | `Attack_Hammer_OverHead_01`, `_02`, `Attack_Hammer_Whirl_01`, `Attack_Heavy_01` | 3 m | needs a tag |
-| DualDaggers | `dualDaggers` | `Attack_Dual_Daggers_01`, `_02`, `_03`, `Attack_Heavy` | 2 m | yes |
+| Unarmed | `unarmed` | `Attack_Unarmed_01`, `_02` | 1.8 m | both moves |
+| SwordAndShield | `swordAndShield` | `Attack_Sword_Shield_01`, `_02`, `_03`, `Attack_Heavy` | 2.5 m | the three slashes; the heavy one is left out (it needs a tag) |
+| Greatsword | `greatsword` | `Attack_Greatsword_01`, `_02`, `_03`, `Attack_Greatsword_Heavy` | 3 m | **refused** (every hit needs a tag) |
+| Hammer | `hammer` | `Attack_Hammer_OverHead_01`, `_02`, `Attack_Hammer_Whirl_01`, `Attack_Heavy_01` | 3 m | **refused** (every hit needs a tag) |
+| DualDaggers | `dualDaggers` | `Attack_Dual_Daggers_01`, `_02`, `_03`, `Attack_Heavy` | 2 m | all four |
 
 The sequence of each state: among the player's sequences that enter only that state, those with an impact that needs no skill,
 then those whose impacts need no entity tag, then the fewest tagged events, then the lowest GUID (the script that picked them:
@@ -78,8 +83,10 @@ then those whose impacts need no entity tag, then the fewest tagged events, then
 
 **Tags.** The greatsword's, the hammer's and the sword's heavy hits spawn their impact only on an entity that carries an item
 sequence tag (`keen::ItemSequence.sequenceEntityTag`: the player's weapon sets it while its sequences play). A villager has
-none, so those moves play but do not hit. `VillagerMoves.CarryTags` (`f4e499fe-…` and `20106134-…`) are the two tags that make
-each of them land once; putting them on a body (its template's `EntityTagContainer`) is a body change, not made in this build.
+none, so those moves would swing and never land. They are not in the arsenals (`Style.Landing`), and a style with no other move
+(greatsword, hammer) is refused: `WhyNot` gives the reason and `Arsenal` throws it, so `VillagerCombat` refuses the order
+(`NotCombatReady`). `VillagerMoves.CarryTags` (`f4e499fe-…` and `20106134-…`) are the two tags that make each of them land once;
+putting them on a body (its template's `EntityTagContainer`, lane vc-body) and proving it in a lab is what lifts this, a later build.
 
 **Poses by weapon.** The player's hit, block, die, stun and combat idle poses are picked by the weapon set input `0x6287fe46`,
 which the game writes from `EquipmentAnimationSets.primaryAnimationSet` (`locomotion_animation`; `equipment_visuals` keeps it,
@@ -91,8 +98,8 @@ such component: the poses take the select's default (the first, unarmed) until a
 | Member | Says |
 |---|---|
 | `VillagerMoves.Keys` | the styles in `VillagerFightStyle`'s order, camelCase: `Keys[(int)style]` |
-| `VillagerMoves.Find(key)`, `At(index)` | the `Style`: `Key`, `Index`, `Reach`, `PrimaryAnimationSet`, `AnimationSetId`, `Moves`, `Arsenal` (its fixed GUID), `Plain` |
-| `VillagerMoves.WhyNot(key)` | null when the style's moves can play here (the villager graph is merged and enters every move's state), else the reason: refuse the order with it (`NotCombatReady`) |
+| `VillagerMoves.Find(key)`, `At(index)` | the `Style`: `Key`, `Index`, `Reach`, `PrimaryAnimationSet`, `AnimationSetId`, `Moves`, `Landing` (the moves its arsenal holds), `Arsenal` (its fixed GUID), `Plain` |
+| `VillagerMoves.WhyNot(key)` | null when the style's moves can play here (it has moves that land, and the villager graph is merged and enters each one's state), else the reason: refuse the order with it (`NotCombatReady`); greatsword and hammer are refused in this build |
 | `VillagerMoves.Arsenal(key)` | tick thread: the style's arsenal GUID, written on the first ask; throws `InvalidOperationException(WhyNot)` when it can't play. Set it as the fighting villager's per-entity arsenal (`CreatureRef.Arsenal`) |
 | `VillagerMoves.CarryTags` | the entity tags that let the tagged moves land |
 | PlayerAnimStates' internal VillagerGraph, VillagerGraphHash, VillagerEnters(id) | the merge's state, the served graph's hash, whether it enters a state on an id |
