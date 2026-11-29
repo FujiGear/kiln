@@ -154,7 +154,8 @@ typedef struct KilnPetsApi {
      * own the records. state_publish hands it what changed, as one JSON document: {"pets": [{"id": "<guid>", "summoned":
      * bool, "order": 0 follow | 1 stay | 2 attack, "downed": bool, "level": n, "health": n, "healthMax": n}], "attempts":
      * [{"id": "<guid>", "progress": n, "steps": n}], "gone": ["<guid>", ...]} (members left out keep their values; a key is
-     * petState[pet:<guid>]). INVALID_ARGUMENT: not that document. Any thread; kiln.pets still calls no managed code.
+     * petState[pet:<guid>]). `owner` is the publisher's (0: Kiln.Pets or Kiln.Taming itself; nothing is attributed to it).
+     * INVALID_ARGUMENT: not that document. Any thread; kiln.pets still calls no managed code.
      * state_noted counts one request Kiln.Pets performed for `owner` (the asking mod) as petState's action (summon, dismiss,
      * command, revive, release) in the Gate's action records: never journaled, never reverted. NOT_FOUND: no such action;
      * UNAVAILABLE: no Gate on this core. Any thread. */

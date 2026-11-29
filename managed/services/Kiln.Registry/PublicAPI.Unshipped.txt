@@ -76,6 +76,7 @@
 [KILNX031]Kiln.Registry.CreatureEntry.Faction.get -> Kiln.Registry.CreatureFaction
 [KILNX031]Kiln.Registry.CreatureEntry.Faction.set -> void
 [KILNX031]Kiln.Registry.CreatureEntry.FavoriteBait.get -> Kiln.Registry.RegistryId?
+[KILNX031]Kiln.Registry.CreatureEntry.FavoriteBait.set -> void
 [KILNX031]Kiln.Registry.CreatureEntry.Health.get -> Kiln.Registry.CreatureHealth!
 [KILNX031]Kiln.Registry.CreatureEntry.Id.get -> Kiln.Registry.RegistryId
 [KILNX031]Kiln.Registry.CreatureEntry.Kind.get -> Kiln.Registry.RegistryCreatureKind
@@ -91,6 +92,7 @@
 [KILNX031]Kiln.Registry.CreatureEntry.Sight.get -> Kiln.Registry.CreatureSight!
 [KILNX031]Kiln.Registry.CreatureEntry.Speed.get -> Kiln.Registry.CreatureSpeeds!
 [KILNX031]Kiln.Registry.CreatureEntry.Tameable.get -> bool
+[KILNX031]Kiln.Registry.CreatureEntry.Tameable.set -> void
 [KILNX031]Kiln.Registry.CreatureEntry.TamingSteps.get -> int
 [KILNX031]Kiln.Registry.CreatureEntry.TamingSteps.set -> void
 [KILNX031]Kiln.Registry.CreatureEntry.Xp.get -> double

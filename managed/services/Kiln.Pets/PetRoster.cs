@@ -6,7 +6,7 @@
 // the committed bytes hold.
 namespace Kiln;
 
-internal sealed class PetState
+internal sealed class PetRecord
 {
     // kept in the record
     public PetId Id;
@@ -80,7 +80,7 @@ internal sealed partial class PetRoster
     private readonly IPetWorld _world;
     private readonly IPetStore _store;
     private readonly Dictionary<CharacterKey, OwnerState> _owners = [];
-    private readonly Dictionary<PetId, PetState> _pets = [];
+    private readonly Dictionary<PetId, PetRecord> _pets = [];
     private readonly List<Op> _queue = [];
     private readonly Dictionary<(CharacterKey, Guid), Op> _retained = [];
     private readonly HashSet<CharacterKey> _online = [];
@@ -96,7 +96,7 @@ internal sealed partial class PetRoster
     internal Func<PetDowningEvent, PetDowningEvent> AskDowning { get; set; } = e => Events.Post(e);
     /// <summary>Whether a target may be attacked by the pet; null: yes, else the reason. Default: the pets' target rule
     /// (PetTargetRule) on what the world says of the target.</summary>
-    internal Func<PetState, EntityRef, string?> TargetCheck { get; set; }
+    internal Func<PetRecord, EntityRef, string?> TargetCheck { get; set; }
 
     /// <summary>Character pairs a mod declared hostile (PvP by mod rule), each ordered.</summary>
     private readonly HashSet<(CharacterKey, CharacterKey)> _hostile = [];
@@ -117,7 +117,7 @@ internal sealed partial class PetRoster
     /// <summary>Every declared pair, once each (the test kit lists them).</summary>
     internal IReadOnlyList<(CharacterKey A, CharacterKey B)> HostilePairs => _hostile.ToList();
 
-    private string? DefaultTargetCheck(PetState p, EntityRef target)
+    private string? DefaultTargetCheck(PetRecord p, EntityRef target)
     {
         var def = p.Snapshot ?? PetsRuntime.Definition(p.Definition);
         if (def is null) return "DefinitionUnknown";
@@ -129,7 +129,7 @@ internal sealed partial class PetRoster
     internal sealed class OwnerState(CharacterKey key)
     {
         public readonly CharacterKey Key = key;
-        public readonly List<PetState> Pets = [];
+        public readonly List<PetRecord> Pets = [];
         public bool Dirty;
         public string? Unread;   // a document Kiln could not read: kept as it is, never overwritten
         public readonly List<string> Kept = [];   // records of a read document that did not read: written back as they were
@@ -163,7 +163,7 @@ internal sealed partial class PetRoster
         return o is null ? [] : o.Pets.Where(p => p.Life != PetLife.Released).Select(p => p.View(_epoch)).ToList();
     }
 
-    internal PetState? State(PetId id) => _pets.GetValueOrDefault(id);
+    internal PetRecord? State(PetId id) => _pets.GetValueOrDefault(id);
 
     /// <summary>The owner's view of their pets (released ones left out), for the channel kiln:pets.</summary>
     internal IReadOnlyList<PetViewEntry> ViewOf(CharacterKey owner)
@@ -186,7 +186,7 @@ internal sealed partial class PetRoster
         }
         return list;
     }
-    internal IEnumerable<PetState> AllStates => _pets.Values;
+    internal IEnumerable<PetRecord> AllStates => _pets.Values;
     internal IPetWorld World => _world;
 
     public bool DefinitionInUse(string id) =>
@@ -235,10 +235,11 @@ internal sealed partial class PetRoster
                 : Task.FromResult(new PetResult(false, "RequestConflict: this operation id was used for another request", Get(op.Pet), op.OperationId, []));
         _retained[key] = op;
         _queue.Add(op);
+        PetsGate.Noted(op.Kind, op.Pet, op.Payload, "Pets." + op.Kind);  // the Gate counts a mod's request (petState's action)
         return op.Source.Task;
     }
 
-    private void Complete(Op op, bool ok, string? reason, PetState? p)
+    private void Complete(Op op, bool ok, string? reason, PetRecord? p)
     {
         if (op.Source.Task.IsCompleted) return;
         op.DoneAt = _world.Now;
@@ -381,7 +382,7 @@ internal sealed partial class PetRoster
         }
     }
 
-    private void RetireForLeave(PetState p, PetChangeCause cause)
+    private void RetireForLeave(PetRecord p, PetChangeCause cause)
     {
         ReadInto(p);
         if (!_world.Retire(p.Body!, cause))
@@ -437,7 +438,7 @@ internal sealed partial class PetRoster
                         o.Kept.Add(PetRecordJson.Record(r).ToJsonString());
                         continue;
                     }
-                    var p = new PetState
+                    var p = new PetRecord
                     {
                         Id = r.Id, Owner = key, Definition = r.Definition, Life = r.Life, WantsSummoned = r.WantsSummoned, Order = r.RequestedOrder,
                         Level = r.Level, HealthFraction = r.Life == PetLife.Downed ? 0 : r.HealthFraction, LastHealthMax = r.LastHealthMax,
@@ -446,6 +447,7 @@ internal sealed partial class PetRoster
                     };
                     o.Pets.Add(p);
                     _pets[p.Id] = p;
+                    PetsGate.Changed(p.View(_epoch));  // the Gate's petState knows a pet once its owner's records are read
                 }
             }
         }
@@ -457,7 +459,7 @@ internal sealed partial class PetRoster
 
     /// <summary>19d §4.5: current wounds are read again before any voluntary retirement (dismiss, release, logout, an
     /// unload): a lethal reading or a latched down is a down, never hidden by the voluntary path.</summary>
-    private bool DownedNow(PetState p, out PetChangeCause cause)
+    private bool DownedNow(PetRecord p, out PetChangeCause cause)
     {
         cause = PetChangeCause.NativeLethal;
         if (p.Body is null) return false;
@@ -468,11 +470,11 @@ internal sealed partial class PetRoster
     }
 
     /// <summary>A down the final save staging captured, or one the body shows now (<see cref="DownedNow"/>); null when none.</summary>
-    private PetChangeCause? DownBefore(PetState p) => p.PendingDown ?? (DownedNow(p, out var cause) ? cause : (PetChangeCause?)null);
+    private PetChangeCause? DownBefore(PetRecord p) => p.PendingDown ?? (DownedNow(p, out var cause) ? cause : (PetChangeCause?)null);
 
     /// <summary>A down takes over a dismiss or a release in flight: it settles as the definition (or PetDowningEvent) says, and
     /// the request reports it. A release of a pet that is down then goes on (as <see cref="Release"/> does).</summary>
-    private void DownDuring(Op op, PetState p, PetChangeCause cause)
+    private void DownDuring(Op op, PetRecord p, PetChangeCause cause)
     {
         BeginDown(p, cause);
         if (op.Kind != Kind.Release)
@@ -485,7 +487,7 @@ internal sealed partial class PetRoster
         else ReleaseBodyless(op, p);
     }
 
-    private void ReadInto(PetState p)
+    private void ReadInto(PetRecord p)
     {
         if (p.Body is null) return;
         var r = _world.Read(p.Body);
@@ -565,7 +567,7 @@ internal sealed partial class PetRoster
 
     /// <summary>A pet goes down: the mods choose what it becomes, its producers are revoked and its combat body retired;
     /// only once the body is gone does the pet settle and PetDownedEvent go out.</summary>
-    private void BeginDown(PetState p, PetChangeCause cause)
+    private void BeginDown(PetRecord p, PetChangeCause cause)
     {
         if (p.Running is { } op && op.Kind is not (Kind.Dismiss or Kind.Release))
             Complete(op, false, $"BodyDowned: the pet went down ({cause})", p);
@@ -620,7 +622,7 @@ internal sealed partial class PetRoster
         }
     }
 
-    private void ContinueDown(PetState p)
+    private void ContinueDown(PetRecord p)
     {
         if (p.Body is not null && !_world.Retire(p.Body, p.DownCause ?? PetChangeCause.NativeLethal))
         {
@@ -631,7 +633,7 @@ internal sealed partial class PetRoster
         SettleDown(p);
     }
 
-    private void SettleDown(PetState p)
+    private void SettleDown(PetRecord p)
     {
         var cause = p.DownCause ?? PetChangeCause.NativeLethal;
         var outcome = p.DownOutcome ?? PetDownedOutcome.RecoveryAnchor;
@@ -670,7 +672,7 @@ internal sealed partial class PetRoster
 
     /// <summary>A decorative body of <paramref name="p"/>'s creature lying at <paramref name="at"/>; null (logged) when none
     /// can be made: the pet then lies as a bodyless anchor.</summary>
-    private PetBody? MakeDecor(PetState p, WorldPosition at)
+    private PetBody? MakeDecor(PetRecord p, WorldPosition at)
     {
         if (_world.OnlineOwner(p.Owner) is not { } owner || (p.Snapshot ?? PetsRuntime.Definition(p.Definition)) is not { } def ||
             PetCreatures.Resolve(def.Creature, out _) is not { Problem: null } creature)
@@ -710,7 +712,7 @@ internal sealed partial class PetRoster
     /// <summary>The engine side of followers; null: bodies are not moved (no follower in this process).</summary>
     internal IPetMover? Mover { get; set; }
 
-    private void DropSession(PetState p)
+    private void DropSession(PetRecord p)
     {
         if (p.Session is PetFollower f && Mover is not null) f.Forget(Mover);
         p.Session = null;
@@ -826,13 +828,13 @@ internal sealed partial class PetRoster
         }
     }
 
-    private PetOwner? Refuse(Op op, PetState p, string? why)
+    private PetOwner? Refuse(Op op, PetRecord p, string? why)
     {
         Complete(op, false, why ?? "OwnerOffline: the owner is not in game", p);
         return null;
     }
 
-    private void Advance(Op op, PetState p)
+    private void Advance(Op op, PetRecord p)
     {
         switch (op.Kind)
         {
@@ -861,7 +863,7 @@ internal sealed partial class PetRoster
 
     /// <summary>A new Ready record of <paramref name="def"/> for the op's owner, not yet added; null when the owner's
     /// records cannot take it (the op is completed with why): unreadable records, a cap, no level.</summary>
-    private PetState? NewRecord(Op op, PetDefinition def, PetOwner? online)
+    private PetRecord? NewRecord(Op op, PetDefinition def, PetOwner? online)
     {
         var o = EnsureLoaded(op.OwnerKey);
         if (o is null)
@@ -895,10 +897,10 @@ internal sealed partial class PetRoster
             }
             level = owner.Level;
         }
-        return new PetState { Id = new PetId(Guid.NewGuid()), Owner = op.OwnerKey, Definition = def.Id, Life = PetLife.Ready, Level = Math.Clamp(level, 1, PetDefinitionRules.MaxLevel), Presence = PetPresence.Absent };
+        return new PetRecord { Id = new PetId(Guid.NewGuid()), Owner = op.OwnerKey, Definition = def.Id, Life = PetLife.Ready, Level = Math.Clamp(level, 1, PetDefinitionRules.MaxLevel), Presence = PetPresence.Absent };
     }
 
-    private void AddRecord(PetState p)
+    private void AddRecord(PetRecord p)
     {
         EnsureLoaded(p.Owner)!.Pets.Add(p);
         _pets[p.Id] = p;
@@ -971,7 +973,7 @@ internal sealed partial class PetRoster
     private int LiveOf(CharacterKey owner) => _pets.Values.Count(x => x.Owner == owner && (x.Body is not null || x.Transition == PetTransition.Spawning));
     private int LiveOfDefinition(string def) => _pets.Values.Count(x => x.Definition == def && (x.Body is not null || x.Transition == PetTransition.Spawning));
 
-    private void Summon(Op op, PetState p)
+    private void Summon(Op op, PetRecord p)
     {
         if (p.Life == PetLife.Downed)
         {
@@ -1055,7 +1057,7 @@ internal sealed partial class PetRoster
         AdvanceSummon(op, p);
     }
 
-    private void AdvanceSummon(Op op, PetState p)
+    private void AdvanceSummon(Op op, PetRecord p)
     {
         if (op.Phase != 1 || op.Body is not { } body) return;
         var poll = _world.Poll(body, op.Since, out var why);
@@ -1098,7 +1100,7 @@ internal sealed partial class PetRoster
     }
 
     /// <summary>A pet's body became live (package 3/4 start its lease and follower).</summary>
-    internal event Action<PetState>? BodyActivated;
+    internal event Action<PetRecord>? BodyActivated;
 
     /// <summary>Why a body of <paramref name="creature"/> cannot move as <paramref name="def"/> says (null: it can). Define
     /// checks it when the creature catalog is readable then; a definition made before that (a mod's OnLoad on a dedicated
@@ -1108,7 +1110,7 @@ internal sealed partial class PetRoster
             ? $"CreatureUnsupported: movement mode EngineGuard is the game's enemy guard; {def.Creature} is {creature.Kind.ToString().ToLowerInvariant()} (use QueryInput)"
             : null;
 
-    private void SummonAnchor(Op op, PetState p)
+    private void SummonAnchor(Op op, PetRecord p)
     {
         var def = PetsRuntime.Definition(p.Definition);
         if (p.Presence == PetPresence.RecoveryAnchor && p.Anchor is { } at && at.DistanceTo(op.Owner.Position) <= AnchorMeters)
@@ -1136,7 +1138,7 @@ internal sealed partial class PetRoster
 
     // ---- dismiss and release ----
 
-    private void Dismiss(Op op, PetState p)
+    private void Dismiss(Op op, PetRecord p)
     {
         if (p.Body is not null && DownedNow(p, out var downed))
         {
@@ -1172,7 +1174,7 @@ internal sealed partial class PetRoster
         Complete(op, true, null, p);
     }
 
-    private void Release(Op op, PetState p)
+    private void Release(Op op, PetRecord p)
     {
         if (p.Body is not null && DownedNow(p, out var downed))
         {
@@ -1201,7 +1203,7 @@ internal sealed partial class PetRoster
         ReleaseBodyless(op, p);
     }
 
-    private void ReleaseBodyless(Op op, PetState p)
+    private void ReleaseBodyless(Op op, PetRecord p)
     {
         CancelChannel(p, PetChangeCause.Request);
         Mutate(p, op.OperationId, PetChangeCause.Request, s =>
@@ -1214,7 +1216,7 @@ internal sealed partial class PetRoster
         Complete(op, true, null, p);
     }
 
-    private void AdvanceRetire(Op op, PetState p)
+    private void AdvanceRetire(Op op, PetRecord p)
     {
         if (op.Phase != 1 || p.Body is null) return;
         // 19d §4.5: every try of the voluntary destroy reads the wounds again (a try retried while a rider gets off, or after
@@ -1249,7 +1251,7 @@ internal sealed partial class PetRoster
 
     // ---- orders ----
 
-    private void Command(Op op, PetState p)
+    private void Command(Op op, PetRecord p)
     {
         if (p.Life != PetLife.Ready || p.Body is null)
         {
@@ -1285,14 +1287,14 @@ internal sealed partial class PetRoster
     }
 
     /// <summary>A live pet's order changed (package 3/4 move its lease and follower).</summary>
-    internal event Action<PetState>? OrderChanged;
+    internal event Action<PetRecord>? OrderChanged;
 
     // ---- changes ----
 
-    private void Mutate(PetState p, Guid operation, PetChangeCause cause, Action<PetState> change, params Func<PetChange, PetChangeEvent>[] events) =>
+    private void Mutate(PetRecord p, Guid operation, PetChangeCause cause, Action<PetRecord> change, params Func<PetChange, PetChangeEvent>[] events) =>
         Mutate(p, operation, cause, change, p.View(_epoch), events);
 
-    private void Mutate(PetState p, Guid operation, PetChangeCause cause, Action<PetState> change, bool bump, params Func<PetChange, PetChangeEvent>[] events)
+    private void Mutate(PetRecord p, Guid operation, PetChangeCause cause, Action<PetRecord> change, bool bump, params Func<PetChange, PetChangeEvent>[] events)
     {
         var before = p.View(_epoch);
         change(p);
@@ -1300,14 +1302,14 @@ internal sealed partial class PetRoster
         Changed(p, operation, cause, before, events);
     }
 
-    private void Mutate(PetState p, Guid operation, PetChangeCause cause, Action<PetState> change, PetSnapshot before, params Func<PetChange, PetChangeEvent>[] events)
+    private void Mutate(PetRecord p, Guid operation, PetChangeCause cause, Action<PetRecord> change, PetSnapshot before, params Func<PetChange, PetChangeEvent>[] events)
     {
         change(p);
         p.StateRevision++;
         Changed(p, operation, cause, before, events);
     }
 
-    private void Changed(PetState p, Guid operation, PetChangeCause cause, PetSnapshot before, Func<PetChange, PetChangeEvent>[] events)
+    private void Changed(PetRecord p, Guid operation, PetChangeCause cause, PetSnapshot before, Func<PetChange, PetChangeEvent>[] events)
     {
         if (_owners.TryGetValue(p.Owner, out var o)) o.Dirty = true;
         var after = p.View(_epoch);
@@ -1317,7 +1319,7 @@ internal sealed partial class PetRoster
     }
 
     /// <summary>Any change of a pet (the owners' view publisher marks its owner dirty).</summary>
-    internal event Action<PetState>? Changes;
+    internal event Action<PetRecord>? Changes;
 
     // ---- the save ----
 
@@ -1371,7 +1373,7 @@ internal sealed partial class PetRoster
 
     /// <summary>The final staging writes a down that has not settled yet as it will settle (Downed, no health, the anchor
     /// SettleDown keeps), with its own revision; SettleDown then posts it under that revision.</summary>
-    private void CaptureDown(PetState p)
+    private void CaptureDown(PetRecord p)
     {
         p.Life = PetLife.Downed;
         p.HealthFraction = 0;

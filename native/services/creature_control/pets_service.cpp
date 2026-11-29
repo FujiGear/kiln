@@ -110,8 +110,8 @@ petstate::Binder& pet_state() {
 }
 bool g_pet_state_on = false;
 
-KilnResult KILN_CALL p_state_publish(KilnOwner owner, KilnStr json) {
-    if (!owner || !json.ptr || json.len > (4u << 20)) return KILN_ERR_INVALID_ARGUMENT;
+KilnResult KILN_CALL p_state_publish(KilnOwner, KilnStr json) {  // the publisher (Kiln.Pets, Kiln.Taming): no attribution
+    if (!json.ptr || json.len > (4u << 20)) return KILN_ERR_INVALID_ARGUMENT;
     std::string why;
     if (!pet_state().publish(std::string_view(json.ptr, json.len), &why)) {
         static std::atomic<int> logged{0};

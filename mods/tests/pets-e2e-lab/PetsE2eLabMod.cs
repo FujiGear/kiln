@@ -397,7 +397,7 @@ public sealed partial class PetsE2eLabMod : Mod
             o["anchor"] = Pos(an);
             if (op is { } a) o["anchorDistance"] = R(an.DistanceTo(a));
         }
-        // the follower (PetState.Session): its limit and catch-ups, by reflection
+        // the follower (PetRecord.Session): its limit and catch-ups, by reflection
         if (Field(Runtime("Roster"), "_pets") is IDictionary pets && pets.Contains(p.Id) && Field(pets[p.Id], "Session") is { } f)
         {
             o["limited"] = Prop(f, "Limited") as string;

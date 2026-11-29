@@ -693,6 +693,14 @@ unlocked once one of them is. Example: [SkillCosts sample](../../../../mods/samp
   { "registry": "skills", "select": { "id": "game:skill_*", "has": ["grows"] }, "field": "amountPerLevel", "op": { "mul": 1.5 } } ] } }
 ```
 
+**Instance kinds** (0.2.0-dev.32: [creatureState](creatureState.md), [petState](petState.md)) are Gate kinds of live
+values, not registry layers: ContentSync never carries them, and a joined client asks the server through the Gate (its write
+is a request the server refuses unless a server mod accepts it). There `now` means a joined client sees the server's value
+now: the game replicates it (a creature's health, its attribute pairs, its scale), or the Gate's client view carries it
+(invulnerable's holds; a pet's and a taming attempt's state through kiln:pets and kiln:taming to its owner). `serverOnly`
+means a client never gets the value (kiln.creatures' factors, resistances, loot and faction, the relations, the held taming
+refunds): what the client sees is the outcome, a hit that hurt less, a creature that does not attack.
+
 ### Registry-only packs: choosing `clients`
 
 `clients: "kiln"` always bars vanilla clients by the normal join policy, even if every edit is server-only. For a

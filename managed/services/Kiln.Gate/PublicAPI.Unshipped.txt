@@ -1,4 +1,9 @@
 #nullable enable
+[KILNX032]Kiln.CreatureState
+[KILNX032]Kiln.CreatureState.Attributes
+[KILNX032]Kiln.CreatureState.Loot
+[KILNX032]Kiln.CreatureState.Relations
+[KILNX032]Kiln.CreatureState.Resist
 [KILNX032]Kiln.Gate
 [KILNX032]Kiln.GateAction
 [KILNX032]Kiln.GateAction.<Clone>$() -> Kiln.GateAction!
@@ -222,6 +227,10 @@
 [KILNX032]Kiln.GateValueType.Int = 2 -> Kiln.GateValueType
 [KILNX032]Kiln.GateValueType.None = 0 -> Kiln.GateValueType
 [KILNX032]Kiln.GateValueType.Time = 4 -> Kiln.GateValueType
+[KILNX032]Kiln.PetState
+[KILNX032]Kiln.PetState.Taming
+[KILNX032]const Kiln.CreatureState.Name = "creatureState" -> string!
+[KILNX032]const Kiln.PetState.Name = "petState" -> string!
 [KILNX032]override Kiln.GateAction.Equals(object? obj) -> bool
 [KILNX032]override Kiln.GateAction.GetHashCode() -> int
 [KILNX032]override Kiln.GateAction.ToString() -> string!
@@ -248,6 +257,16 @@
 [KILNX032]override Kiln.GateResult.ToString() -> string!
 [KILNX032]override Kiln.GateValue.GetHashCode() -> int
 [KILNX032]override Kiln.GateValue.ToString() -> string!
+[KILNX032]static Kiln.CreatureState.AcquireControl(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.AssignRoutine(Kiln.GateKey key, string! plan) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.Damage(Kiln.GateKey key, long amount, Kiln.GateKey? attacker = null, string? reaction = null, long? pushBack = null, double? aggro = null, bool? silent = null, bool? noCredit = null, bool? forceInterrupt = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.Heal(Kiln.GateKey key, long amount) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.Kill(Kiln.GateKey key, Kiln.GateKey? attacker = null, bool? noCredit = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.ReleaseControl(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.RemoveRoutine(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.ResumeRoutine(Kiln.GateKey key) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.Say(Kiln.GateKey key, long tag, long? ms = null) -> Kiln.GateAction!
+[KILNX032]static Kiln.CreatureState.SurvivorRequest(Kiln.GateKey key, string! request) -> Kiln.GateAction!
 [KILNX032]static Kiln.Gate.Act(Kiln.GateAction! action) -> Kiln.GateTicket
 [KILNX032]static Kiln.Gate.Begin() -> Kiln.GateTransaction!
 [KILNX032]static Kiln.Gate.Frame(Kiln.WorldKind world = Kiln.WorldKind.Server) -> Kiln.GateFrame
@@ -273,8 +292,8 @@
 [KILNX032]static Kiln.GateActions.Records() -> string!
 [KILNX032]static Kiln.GateActions.ResultWithReceipt(this Kiln.GateTicket ticket) -> System.Threading.Tasks.Task<Kiln.GateActionResult!>!
 [KILNX032]static Kiln.GateKey.Holder(Kiln.EntityId holder) -> Kiln.GateKey
-[KILNX032]static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Character(ulong account, System.Guid character) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Id(string! kilnId) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.ItemRecord(ulong record) -> Kiln.GateKey
 [KILNX032]static Kiln.GateKey.Of(Kiln.EntityId entity) -> Kiln.GateKey
@@ -295,28 +314,6 @@
 [KILNX032]static Kiln.GateResult.operator ==(Kiln.GateResult? left, Kiln.GateResult? right) -> bool
 [KILNX032]static Kiln.GateValue.operator !=(Kiln.GateValue left, Kiln.GateValue right) -> bool
 [KILNX032]static Kiln.GateValue.operator ==(Kiln.GateValue left, Kiln.GateValue right) -> bool
-~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
-~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
-~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool
-[KILNX032]const Kiln.CreatureState.Name = "creatureState" -> string!
-[KILNX032]const Kiln.PetState.Name = "petState" -> string!
-[KILNX032]Kiln.CreatureState
-[KILNX032]Kiln.CreatureState.Attributes
-[KILNX032]Kiln.CreatureState.Loot
-[KILNX032]Kiln.CreatureState.Relations
-[KILNX032]Kiln.CreatureState.Resist
-[KILNX032]Kiln.PetState
-[KILNX032]Kiln.PetState.Taming
-[KILNX032]static Kiln.CreatureState.AcquireControl(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.AssignRoutine(Kiln.GateKey key, string! plan) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.Damage(Kiln.GateKey key, long amount, Kiln.GateKey? attacker = null, string? reaction = null, long? pushBack = null, double? aggro = null, bool? silent = null, bool? noCredit = null, bool? forceInterrupt = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.Heal(Kiln.GateKey key, long amount) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.Kill(Kiln.GateKey key, Kiln.GateKey? attacker = null, bool? noCredit = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.ReleaseControl(Kiln.GateKey key) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.RemoveRoutine(Kiln.GateKey key) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.ResumeRoutine(Kiln.GateKey key) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.Say(Kiln.GateKey key, long tag, long? ms = null) -> Kiln.GateAction!
-[KILNX032]static Kiln.CreatureState.SurvivorRequest(Kiln.GateKey key, string! request) -> Kiln.GateAction!
 [KILNX032]static Kiln.PetState.Command(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.PetState.Dismiss(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
 [KILNX032]static Kiln.PetState.Release(Kiln.GateKey key, string? request = null) -> Kiln.GateAction!
@@ -343,8 +340,8 @@
 [KILNX032]static readonly Kiln.CreatureState.Relations.Fogger -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.HitAll -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.HitOthers -> Kiln.GateField<string!>!
-[KILNX032]static readonly Kiln.CreatureState.Relations.PlayerAlly -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.Player -> Kiln.GateField<string!>!
+[KILNX032]static readonly Kiln.CreatureState.Relations.PlayerAlly -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.Scavenger -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.Skeleton -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.CreatureState.Relations.Vukah -> Kiln.GateField<string!>!
@@ -376,6 +373,9 @@
 [KILNX032]static readonly Kiln.PetState.Taming.HeldRefunds -> Kiln.GateField<string!>!
 [KILNX032]static readonly Kiln.PetState.Taming.Progress -> Kiln.GateField<int>!
 [KILNX032]static readonly Kiln.PetState.Taming.Steps -> Kiln.GateField<int>!
+~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
+~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
+~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool
 [KILNX032]Kiln.CharacterState
 [KILNX032]const Kiln.CharacterState.Name = "playerState" -> string!
 [KILNX032]static readonly Kiln.CharacterState.Level -> Kiln.GateField<int>!

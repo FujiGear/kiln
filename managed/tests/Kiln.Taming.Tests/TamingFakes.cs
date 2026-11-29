@@ -80,7 +80,7 @@ internal sealed class FakeTamingCosts : ITamingCosts
         RefundsTo.Add((paid, holder, requestId));
         return Task.FromResult(RefundToAnswer?.Invoke(paid, holder, requestId) ?? new CostReceipt(paid.Item, paid.Taken, paid.Taken, true)
         {
-            RequestId = requestId, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Selection = paid.Selection! with { InventoryOwner = holder },
+            RequestId = requestId, RefundOf = paid.RequestId, Kind = CostKind.StackRefund, Selection = paid.Selection is { } sel ? sel with { InventoryOwner = holder } : null,  // a restored receipt has none
         });
     }
 }

@@ -17,7 +17,7 @@ One pet's live state (Kiln.Pets' roster record) and one tame attempt's (Kiln.Tam
 | `healthMax` | int 0..1000000000 | - | - | world | read-only; Its maximum health (the last body's). |
 | `taming.progress` | int 0..255 | - | - | world | read-only; The attempt's steps done. |
 | `taming.steps` | int 0..255 | - | - | world | read-only; The steps the attempt needs. |
-| `taming.heldRefunds` | list of entries | - | - | world | The refunds Kiln.Taming holds for the attempt's owner while they are away (TamingDefinition.HoldRefunds): Kiln.Taming's own value, saved with the world in the Gate's gate/ bundle and handed back to it at the next load, so a held refund survives a server restart. Each element is one paid receipt; it also carries Kiln.Taming's record of the hold (owner, definition, time left), which only Kiln.Taming reads. List ops: {"set": [...]} replaces the list, {"clear": true} empties it. |
+| `taming.heldRefunds` | list of entries | - | - | world | The refunds Kiln.Taming holds for owners who were away when an attempt ended (TamingDefinition.HoldRefunds), one list per taming mod under a key of its own (petState[pet:<the mod's hold record>], written under that mod's owner): Kiln.Taming's own value, saved with the world in the Gate's gate/ bundle and handed back to it at the next load, so a held refund survives a server restart. Each element is one paid receipt; it also carries Kiln.Taming's record of the hold (owner, definition, time left), which only Kiln.Taming reads. List ops: {"set": [...]} replaces the list, {"clear": true} empties it. |
 
 | Action | Arguments | What it does |
 |---|---|---|

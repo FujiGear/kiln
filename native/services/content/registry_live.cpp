@@ -643,6 +643,104 @@ void bind_flags(const std::shared_ptr<Binding>& b, const Field* f) {
         }});
 }
 
+// ---- flag: one named bit of a bitmask, a bool (creatures.tameable; lane G7 of dev.32 round 3); the other bits stay as the
+// game has them. `need` (optional): a member of the same entry that must not be all zero for the bit to be set (tameable:
+// the pet interaction sequence; the game cannot tame a wild animal without one, nor without the Animal component, and on this
+// build the one goes with the other: out/gate-g7/re/wildlife-census.json); clearing the bit is always accepted. ----
+void bind_flag(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int32_t field_index, uintptr_t at, const Field& f,
+               uintptr_t req_at, const Field* need, std::string need_why) {
+    const Field fc = f;
+    const std::optional<Field> req = need ? std::optional<Field>(*need) : std::nullopt;
+    LayerEval ev = [b, fc, req, req_at, need_why](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        const rmap::Row* row = b->row ? &*b->row : nullptr;
+        const std::string kiln = row && row->values.size() == 1 ? row->values.begin()->first : std::string();
+        const int bit = flag_bit(fc, row, kiln);
+        if (bit < 0) return fail(b, *why = "\"" + kiln + "\" is not a bit of " + kiln_field_name(b->ref) + " on this game build");
+        const uint64_t mask = static_cast<uint64_t>(decode(fc, below).i);
+        const bool was = (mask >> bit) & 1;
+        const Value v = registry::evaluate(b->rows, Value::boolean(was), b->spec);
+        if (v.kind != Value::Bool) return fail(b, *why = kiln_field_name(b->ref) + " is true or false");
+        if (v.b && !was && req) {
+            uint8_t rb[kSlotBytes] = {};
+            const uint8_t n = static_cast<uint8_t>(std::min<size_t>(req->bytes, kSlotBytes));
+            bool any = false;
+            if (below_band(b->band, req_at, n, rb))
+                for (uint8_t i = 0; i < n; ++i) any |= rb[i] != 0;
+            if (!any) return fail(b, *why = need_why);
+        }
+        KilnContentValue kv{};
+        kv.type = KILN_CV_INT;
+        kv.i = static_cast<int64_t>(v.b ? mask | (1ull << bit) : mask & ~(1ull << bit));
+        kv.f = static_cast<double>(kv.i);
+        if (!encode_kiln(fc, kv, out, why, kiln_field_name(b->ref))) return fail(b, *why);
+        return true;
+    };
+    if (!put_at(b, kind, id, field_index, -1, at, fc.bytes, std::move(ev))) return (void)fail(b, "the field is not readable");
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{at, fc.bytes}},
+        [b, fc](const std::vector<SlotBytes>& bytes, std::vector<double>*) -> std::optional<Value> {
+            const rmap::Row* row = b->row ? &*b->row : nullptr;
+            const std::string kiln = row && row->values.size() == 1 ? row->values.begin()->first : std::string();
+            const int bit = flag_bit(fc, row, kiln);
+            if (bit < 0) return std::nullopt;
+            return Value::boolean((static_cast<uint64_t>(decode(fc, bytes[0].data()).i) >> bit) & 1);
+        }});
+}
+
+// ---- ref: one reference member (a GUID: an ObjectReference / TemplateReference, 16 bytes in one slot) as a Kiln id of the
+// field's ref registry (lane G7 of dev.32 round 3: creatures.favoriteBait; generic for every scalar ref row). The game's GUID
+// of an id comes from the stage's ids (g.in->ids "<registry>|<id>"); an id the stage does not know is refused, never
+// written as a dangling reference; null (an optional ref) writes the zero GUID ("none"). `check` (optional, per row): a
+// rule of the row's own on the id it names (favoriteBait: a bait template), refusing with its reason. ----
+using RefCheck = bool (*)(const std::string& id, std::string* why);
+Value ref_kiln(const std::string& reg, const uint8_t* bytes) {
+    bool zero = true;
+    for (int i = 0; i < 16; ++i) zero = zero && bytes[i] == 0;
+    if (zero) return Value{};
+    const std::string guid = lower(guid_text(bytes));
+    auto it = g.kiln_by_guid.find(reg + "|" + guid);
+    return Value::text(it != g.kiln_by_guid.end() ? it->second : "#guid:" + guid);
+}
+bool ref_guid(const std::string& reg, const Value& v, uint8_t out[16]) {
+    if (v.kind != Value::Text || v.t.empty()) return false;
+    if (v.t.rfind("#guid:", 0) == 0) return guid_parse(v.t.substr(6), out);
+    auto it = g.in->ids.find(reg + "|" + v.t);
+    return it != g.in->ids.end() && !it->second.empty() && guid_parse(it->second, out);
+}
+void bind_ref(const std::shared_ptr<Binding>& b, uint32_t kind, uint32_t id, int32_t field_index, uintptr_t at, const Field& f,
+              RefCheck check) {
+    const Field fc = f;
+    const std::string reg = b->spec.ref;
+    LayerEval ev = [b, fc, reg, check](const uint8_t* below, uint8_t, uint8_t* out, std::string* why) {
+        const Value under = ref_kiln(reg, below);
+        const Value v = registry::evaluate(b->rows, under, b->spec);
+        if (v == under) {  // nothing to change: the game's bytes stay as they are
+            std::memcpy(out, below, fc.bytes);
+            return true;
+        }
+        if (v.kind == Value::None) {
+            if (!b->spec.optional) return fail(b, *why = kiln_field_name(b->ref) + " names an entry (it cannot be cleared)");
+            std::memset(out, 0, fc.bytes);
+            return true;
+        }
+        uint8_t guid[16] = {};
+        if (!ref_guid(reg, v, guid))
+            return fail(b, *why = (v.kind == Value::Text ? v.t : v.text_of()) + " is no entry of " + reg + " in this world");
+        if (check && v.kind == Value::Text && !check(v.t, why)) return fail(b, *why);
+        std::memcpy(out, guid, 16);
+        return true;
+    };
+    if (!put_at(b, kind, id, field_index, -1, at, fc.bytes, std::move(ev))) return (void)fail(b, "the field is not readable");
+    fields_target().insert_or_assign(b->ref, LiveField{b->spec, {{at, fc.bytes}},
+        [reg](const std::vector<SlotBytes>& bytes, std::vector<double>*) -> std::optional<Value> { return ref_kiln(reg, bytes[0].data()); }});
+}
+// creatures.favoriteBait: a wild animal senses only a placed bait entity of exactly this template; the game's baits are its
+// FoodBait_* templates (docs/re/taming.md 2). A mod's own template (another namespace) is the mod's to make a bait.
+bool bait_check(const std::string& id, std::string* why) {
+    if (id.rfind("game:", 0) != 0 || id.rfind("game:foodbait_", 0) == 0) return true;
+    *why = id + " is not a bait: a wild animal eats only a placed bait (the game's game:foodbait_* templates, or a mod's own)";
+    return false;
+}
+
 // ---- optionalEnum: [the switch (bool), the enum], one Kiln name; "none" is the switch off, the enum then left as it is ----
 Value optional_kiln(const Field& sw, const Field& en, const rmap::Row* row, const uint8_t* swb, const uint8_t* enb) {
     if (decode(sw, swb).i == 0) return Value::text("none");
@@ -1421,6 +1519,32 @@ void bind_section(const std::shared_ptr<Binding>& b, const registry::FieldRef& f
         if (b->spec.type == registry::FieldType::Bool) return bind_section_scalar(b, s);
         return bind_section_impact(b, s);
     }
+    // dev.32 round 3 (G7): one bit of a bitmask (creatures.tameable) and one reference (creatures.favoriteBait), live
+    if (rw.conv == "flag") {
+        if (!section_slot(b, section, rows, rw.paths[0], &s)) return;
+        if (s.f.enum_kind != KILN_CONTENT_FLAGS || !s.f.en)
+            return refuse_mapping(fr, rows, std::string("the game's value of this field is not a bitmask on this game build") + kMappingUpdate, member0);
+        if (!s.f.writable && (!g.reading || g.initializing_entry)) return refuse_mapping(fr, rows, "the game's value of this field is read-only on this game build", member0);
+        GdValueSlot need;
+        bool has_need = false;
+        std::string need_why;
+        if (fr.registry == "creatures" && fr.field == "tameable") {
+            std::string w;
+            has_need = gd_value_slot(section, b->entry, "Wildlife.tamingPetInteractionSequence", &need, &w);
+            need_why = "the game cannot tame it: its template has no pet interaction sequence (and no farm-animal component), so the "
+                       "game never offers the petting that counts a taming step nor makes it a farm animal; tameable stays false";
+            if (!has_need && (!g.reading || g.initializing_entry))
+                return refuse_mapping(fr, rows, "the pet interaction sequence a tameable animal needs is missing on this game build", member0);
+        }
+        return bind_flag(b, s.kind, s.id, s.field, s.addr, s.f, has_need ? need.addr : 0, has_need ? &need.f : nullptr, need_why);
+    }
+    if (rw.conv == "ref" && rw.paths.size() == 1 && !b->spec.ref.empty()) {
+        if (!section_slot(b, section, rows, rw.paths[0], &s)) return;
+        if (s.f.bytes != 16 || !(s.f.ref || s.f.vt == KILN_CV_GUID))
+            return refuse_mapping(fr, rows, std::string("the game's value of this field is not a 16-byte reference on this game build") + kMappingUpdate, member0);
+        if (!s.f.writable && (!g.reading || g.initializing_entry)) return refuse_mapping(fr, rows, "the game's value of this field is read-only on this game build", member0);
+        return bind_ref(b, s.kind, s.id, s.field, s.addr, s.f, fr.registry == "creatures" && fr.field == "favoriteBait" ? &bait_check : nullptr);
+    }
     if (rw.conv == "int" || rw.conv == "float" || rw.conv == "bool" || rw.conv == "time" || rw.conv == "enum") {
         if (!section_slot(b, section, rows, rw.paths[0], &s)) return;
         if (s.f.ref || s.f.vt == KILN_CV_GUID)  // a GUID or a reference is no plain value: a mapping this build broke
@@ -1608,6 +1732,32 @@ void bind_band(const registry::FieldRef& fr, const registry::FieldOutcome& fo, c
             return refuse_mapping(fr, rows, std::string("the game's value of this field is not a bitmask on this game build") + kMappingUpdate, member0);
         if (writing && !f->writable) return refuse_mapping(fr, rows, "the game's value of this field is read-only on this game build", member0);
         return bind_flags(b, f);
+    }
+    if (conv == "flag") {  // one named bit of a bitmask, a bool (creatures.tameable)
+        const Field* f = rw.paths.size() == 1 ? sc.find(rw.paths[0]) : nullptr;
+        if (!f) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
+        if (f->enum_kind != KILN_CONTENT_FLAGS || !f->en)
+            return refuse_mapping(fr, rows, std::string("the game's value of this field is not a bitmask on this game build") + kMappingUpdate, member0);
+        if (writing && !f->writable) return refuse_mapping(fr, rows, "the game's value of this field is read-only on this game build", member0);
+        // creatures.tameable: setting the bit asks for the pet interaction sequence of the same Wildlife (G7's census)
+        const Field* req = nullptr;
+        std::string req_why;
+        if (fr.registry == "creatures" && fr.field == "tameable") {
+            req = sc.find("Wildlife.tamingPetInteractionSequence");
+            req_why = "the game cannot tame it: its template has no pet interaction sequence (and no Animal component), so the "
+                      "game never offers the petting that counts a taming step nor makes it a farm animal; tameable stays false";
+            if (!req && writing) return refuse_mapping(fr, rows, "the pet interaction sequence a tameable animal needs is missing on this game build", member0);
+        }
+        return bind_flag(b, b->kind, b->entry.id, index_of(b->kind, f), b->entry.addr + f->offset, *f, req ? b->entry.addr + req->offset : 0, req, req_why);
+    }
+    if (conv == "ref" && rw.paths.size() == 1 && !b->spec.ref.empty()) {  // one reference member (creatures.favoriteBait)
+        const Field* f = sc.find(rw.paths[0]);
+        if (!f) return refuse_mapping(fr, rows, std::string("the game's value of this field is missing on this game build") + kMappingUpdate, member0);
+        if (f->bytes != 16 || !(f->ref || f->vt == KILN_CV_GUID))
+            return refuse_mapping(fr, rows, std::string("the game's value of this field is not a 16-byte reference on this game build") + kMappingUpdate, member0);
+        if (writing && !f->writable) return refuse_mapping(fr, rows, "the game's value of this field is read-only on this game build", member0);
+        return bind_ref(b, b->kind, b->entry.id, index_of(b->kind, f), b->entry.addr + f->offset, *f,
+                        fr.registry == "creatures" && fr.field == "favoriteBait" ? &bait_check : nullptr);
     }
     if (conv == "optionalEnum") {  // [the switch, the enum] (loot.fixedRarity)
         const Field* sw = rw.paths.size() == 2 ? sc.find(rw.paths[0]) : nullptr;

@@ -1388,7 +1388,7 @@
     },
     "creatures": {
       "id": 7,
-      "version": "0.1.1",
+      "version": "0.1.2",
       "since": "0.1.0",
       "history": [
         {
@@ -1396,6 +1396,9 @@
         },
         {
           "version": "0.1.1"
+        },
+        {
+          "version": "0.1.2"
         }
       ],
       "fields": {
@@ -1791,8 +1794,8 @@
           "since": "0.1.1",
           "kind": "bool",
           "applies": "now",
-          "ops": "none",
-          "readOnly": true
+          "ops": "set",
+          "readOnly": false
         },
         "tamingSteps": {
           "id": 39,
@@ -1809,8 +1812,8 @@
           "since": "0.1.1",
           "kind": "ref",
           "applies": "now",
-          "ops": "none",
-          "readOnly": true,
+          "ops": "set",
+          "readOnly": false,
           "optional": true
         }
       },
