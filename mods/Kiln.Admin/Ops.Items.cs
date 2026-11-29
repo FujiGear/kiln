@@ -63,13 +63,21 @@ internal static partial class Ops
         {
             var q = req["q"]?.GetValue<string>() ?? throw new AdminError("q required");
             var mod = ModItemNames();
-            var hits = Items.Search(q, 50).ToList();
-            foreach (var (debug, shown) in mod)
-                if (hits.Count < 50 && shown.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) && Items.Lookup(debug) is { } extra &&
-                    !hits.Any(h => h.Id == extra.Id))
-                    hits.Add(extra);
-            return new JsonArray([.. hits.Select(i => (JsonNode)ItemHitJson(i, mod))]);
+            return new JsonArray([.. ItemsCalled(q, mod).Select(i => (JsonNode)ItemHitJson(i, mod))]);
         });
+    }
+
+    /// <summary>The items found by a text, as the admin pages search them (item_search, content_search): by the name
+    /// players see or the debug name (Items.Search), then a mod's items by the names their definitions give them. At
+    /// most 50.</summary>
+    internal static List<ItemInfo> ItemsCalled(string q, IReadOnlyDictionary<string, string> modNames)
+    {
+        var hits = Items.Search(q, 50).ToList();
+        foreach (var (debug, shown) in modNames)
+            if (hits.Count < 50 && shown.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase) && Items.Lookup(debug) is { } extra &&
+                !hits.Any(h => h.Id == extra.Id))
+                hits.Add(extra);
+        return hits;
     }
 
     /// <summary>One item_search hit. <c>category</c> and <c>rarity</c> are the enums' names (ItemCategory, ItemRarity); a

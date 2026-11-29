@@ -68,6 +68,33 @@ public sealed class ContentNamesTests
     }
 
     [Fact]
+    public void A_search_ranks_by_the_name_players_see_as_by_the_debug_name()
+    {
+        // "iron sword" is nobody's debug name: the entry players call exactly that comes first, as an exact debug name does
+        Assert.Equal(0, Ops.ContentSearchRank("Weapon_Sword_T2", "Iron Sword", "iron sword"));
+        Assert.Equal(1, Ops.ContentSearchRank("Weapon_Sword_T4", "Iron Sword of Dawn", "iron sword"));
+        Assert.Equal(2, Ops.ContentSearchRank("Weapon_Sword_T5", "Glowing Iron Sword", "iron sword"));
+        // the debug name as before (equal, starts with, has it); whichever of the two names ranks better counts
+        Assert.Equal(0, Ops.ContentSearchRank("Weapon_Sword_T2", null, "weapon_sword_t2"));
+        Assert.Equal(1, Ops.ContentSearchRank("Weapon_Sword_T2", "Iron Sword", "weapon"));
+        Assert.Equal(1, Ops.ContentSearchRank("Weapon_Sword_T2", "Iron Sword", "iron"));
+        Assert.Equal(2, Ops.ContentSearchRank("Drop_Wolf", null, "wolf"));
+    }
+
+    [Fact]
+    public void A_recipe_is_found_by_what_it_makes()
+    {
+        // recipe id -> its first result's item, as the recipes registry lists them (0: a recipe that makes no one item)
+        var r = new Ops.RecipeResults([(0x10u, 7u), (0x11u, 328060575u), (0x12u, 7u), (0x13u, 0u)]);
+        Assert.Equal(new uint[] { 0x10, 0x12 }, r.Making(7));
+        Assert.Equal(new uint[] { 0x11 }, r.Making(328060575));
+        Assert.Empty(r.Making(9));
+        Assert.Equal(7u, r.ResultOf(0x12));
+        Assert.Null(r.ResultOf(0x13));
+        Assert.Null(r.ResultOf(0x99));
+    }
+
+    [Fact]
     public void A_recipe_stack_names_its_item()
     {
         var o = Ops.RecipeStackJson(new RecipeStack(new ItemId(7), 6), "Material_T1_Wood_Logs", Logs, NoModNames);

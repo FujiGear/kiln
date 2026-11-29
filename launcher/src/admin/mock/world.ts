@@ -480,11 +480,13 @@ export class MockWorld {
     const q = typeof req.q === "string" ? req.q.trim() : "";
     if (!q) throw new OpError("q required");
     const ql = q.toLowerCase();
-    // found by debug name, by id, and (an item, as item_search finds it) by the name players see
+    // found by debug name, by id, and by the name players see (an item's, a recipe's result's: Ops.Content.cs); an exact
+    // name first, then one that starts with the text, whichever of the two names it is (ContentSearchRank)
     const shown = (n: Any) => String(this.subject(kind, n).display ?? "").toLowerCase();
+    const rank = (n: Any) => Math.min(...[n.name.toLowerCase(), shown(n)].map((s) => (s === ql ? 0 : s.startsWith(ql) ? 1 : 2)));
     return (this.fx.content.names[kind] ?? [])
-      .filter((n) => n.name.toLowerCase().includes(ql) || n.id === q || (kind === "items" && shown(n).includes(ql)))
-      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(ql)) - Number(!b.name.toLowerCase().startsWith(ql)) || a.name.length - b.name.length)
+      .filter((n) => n.name.toLowerCase().includes(ql) || n.id === q || shown(n).includes(ql))
+      .sort((a, b) => rank(a) - rank(b) || a.name.length - b.name.length)
       .slice(0, typeof req.limit === "number" ? req.limit : 30)
       .map((n) => ({ ...n, modified: [...this.changes.keys()].some((k) => k.startsWith(`${kind}|${n.name}|`)), ...this.subject(kind, n) }));
   }

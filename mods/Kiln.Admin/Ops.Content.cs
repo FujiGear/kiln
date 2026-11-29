@@ -36,7 +36,9 @@ internal static partial class Ops
         });
         // {kind, q, limit?} -> entries whose debug name or display name contains q (or whose id is q):
         // [{id, name, modified, display?, item?, icon?, rarity?, category?, gear?}]. Since 0.2.0-dev.31.35 an entry says
-        // what players call it (ContentHitJson): the admin pages never show a debug name as the name.
+        // what players call it (ContentHitJson): the admin pages never show a debug name as the name. An item and its loot
+        // data are found by the item's display name, a recipe by the display name of what it makes, and an entry whose
+        // display name is q comes first as one whose debug name is q does (ContentSearchRank).
         bridge.Register("content_search", req =>
         {
             var kind = ContentKindOf(req);
@@ -44,24 +46,37 @@ internal static partial class Ops
             var q = req["q"]?.GetValue<string>()?.Trim() ?? "";
             if (q.Length == 0) throw new AdminError("q required");
             var limit = req["limit"] is JsonValue lv && lv.TryGetValue<double>(out var l) ? (int)Math.Clamp(l, 1, 200) : 30;
-            var mod = ModItemNames();
+            // the kinds that stand for an item (an item, its loot data, a recipe: what it makes); a drop table stands for none
+            var named = (kind is ContentKind.Items or ContentKind.Loot or ContentKind.Recipes) && Items.Available;
+            var mod = named ? ModItemNames() : NoNames;
+            var recipes = named && kind == ContentKind.Recipes ? RecipeResultsOf(reg) : null;
             var hits = new List<ContentEntry>();
-            if (reg.Get(q) is { } exact) hits.Add(exact);
+            var seen = new HashSet<uint>();
+            void Add(ContentEntry e) { if (hits.Count < 400 && seen.Add(e.Id)) hits.Add(e); }
+            if (reg.Get(q) is { } exact) Add(exact);
             var n = reg.Count;
             for (var i = 0; i < n && hits.Count < 400; i++)
             {
                 var e = reg[i];
-                if (e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) && hits.All(h => h.Id != e.Id)) hits.Add(e);
+                if (e.Name.Contains(q, StringComparison.OrdinalIgnoreCase)) Add(e);
             }
-            // an item is found by the name players see too ("copper ore" finds Material_T2_Ore_Copper), as item_search
-            // finds it; its registry entry (and its loot data) has the item's id
-            if ((kind is ContentKind.Items or ContentKind.Loot) && Items.Available)
-                foreach (var i in Items.Search(q, 50))
-                    if (hits.Count < 400 && hits.All(h => h.Id != i.Id.Value) && reg.Get(i.Id.Value) is { } byName) hits.Add(byName);
+            // found by the name players see too ("copper ore" finds Material_T2_Ore_Copper; "iron sword" its recipes), as
+            // item_search finds the item: an item's registry entry (and its loot data) has the item's id
+            if (named)
+                foreach (var item in ItemsCalled(q, mod))
+                {
+                    if (hits.Count >= 400) break;
+                    if (recipes is null) { if (reg.Get(item.Id.Value) is { } e) Add(e); }
+                    else foreach (var id in recipes.Making(item.Id.Value)) if (!seen.Contains(id) && reg.Get(id) is { } e) Add(e);
+                }
+            // what each hit stands for: an item's (or its loot data's) own item, a recipe's result from the index; read once per
+            // hit, before the ranking, so no recipe's results are read here
+            ItemInfo? Subject(ContentEntry e) => !named ? null : recipes is null ? ContentSubject(kind, e) : recipes.ResultOf(e.Id) is { } made ? ItemOf(new ItemId(made)) : null;
             return new JsonArray([.. hits
-                .OrderBy(e => e.Name.Equals(q, StringComparison.OrdinalIgnoreCase) ? 0 : e.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 1 : 2)
-                .ThenBy(e => e.Name.Length).Take(limit)
-                .Select(e => (JsonNode)ContentHitJson(e.Id, e.Name, e.Modified, ContentSubject(kind, e), mod))]);
+                .Select(e => (Entry: e, Item: Subject(e)))
+                .OrderBy(x => ContentSearchRank(x.Entry.Name, x.Item is { } i ? ItemShownName(i, mod) : null, q))
+                .ThenBy(x => x.Entry.Name.Length).Take(limit)
+                .Select(x => (JsonNode)ContentHitJson(x.Entry.Id, x.Entry.Name, x.Entry.Modified, x.Item, mod))]);
         });
         // {kind, entry} -> {id, name, guid, modified, display?, item?, icon?, rarity?, category?, gear?,
         // fields[{path, type, writable, value, original, changed}], inputs/outputs | stacks}; the stacks name their items
@@ -226,6 +241,71 @@ internal static partial class Ops
         o["rarity"] = EnumName(subject.Rarity);
         o["category"] = EnumName(subject.Category);
         if (subject.IsGear) o["gear"] = true;
+    }
+
+    private static readonly Dictionary<string, string> NoNames = new(StringComparer.Ordinal);
+
+    /// <summary>Where a content_search hit stands: 0 when its debug name or the name players see is the text typed, 1 when
+    /// one starts with it, else 2 (it has it, or was found by its id). Whichever of the two names ranks better counts, so
+    /// "iron sword" puts the Iron Sword first although no debug name holds that text.</summary>
+    internal static int ContentSearchRank(string debug, string? shown, string q)
+    {
+        static int Of(string? s, string q) =>
+            s is null ? 3 : s.Equals(q, StringComparison.OrdinalIgnoreCase) ? 0 : s.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 1 : 2;
+        return Math.Min(Of(debug, q), Of(shown, q));
+    }
+
+    /// <summary>The recipes by what they make (their first result's item, as <see cref="ContentSubject"/> names a recipe),
+    /// for content_search: a recipe is found by that item's display name, and named after it, without reading every
+    /// recipe's results on each search.</summary>
+    internal sealed class RecipeResults
+    {
+        private readonly Dictionary<uint, uint> _result = [];
+        private readonly Dictionary<uint, List<uint>> _making = [];
+
+        /// <param name="recipes">Each recipe's id and its first result's item (0: none: it makes no one item).</param>
+        public RecipeResults(IEnumerable<(uint Recipe, uint Item)> recipes)
+        {
+            foreach (var (recipe, item) in recipes)
+            {
+                if (item == 0 || !_result.TryAdd(recipe, item)) continue;
+                if (!_making.TryGetValue(item, out var list)) _making[item] = list = [];
+                list.Add(recipe);
+            }
+        }
+
+        /// <summary>The recipes whose first result is this item, in the registry's order.</summary>
+        public IReadOnlyList<uint> Making(uint item) => _making.TryGetValue(item, out var list) ? list : [];
+
+        /// <summary>The item a recipe makes (its first result), or null.</summary>
+        public uint? ResultOf(uint recipe) => _result.TryGetValue(recipe, out var item) ? item : null;
+    }
+
+    // tick thread only (the bridge's ops run there); read again when the registries were applied again (a world load, a
+    // pack reload) or hold another number of recipes (a mod's new ones)
+    private static (ulong Generation, int Count, RecipeResults Results)? _recipeResults;
+
+    private static RecipeResults RecipeResultsOf(ContentRegistry recipes)
+    {
+        var generation = Content.Status()?.Generation ?? 0;
+        var count = recipes.Count;
+        if (_recipeResults is { } c && c.Generation == generation && c.Count == count) return c.Results;
+        var pairs = new List<(uint, uint)>(count);
+        for (var i = 0; i < count; i++)
+        {
+            try
+            {
+                var e = recipes[i];
+                pairs.Add((e.Id, e.Outputs.FirstOrDefault() is { Item.IsNone: false } first ? first.Item.Value : 0));
+            }
+            catch (Exception x) when (x is ArgumentException or KeyNotFoundException or InvalidOperationException)
+            {
+                // a recipe whose results cannot be read is still found by its debug name
+            }
+        }
+        var results = new RecipeResults(pairs);
+        _recipeResults = (generation, count, results);
+        return results;
     }
 
     /// <summary>The item a registry entry stands for: an item entry and its loot data are the item itself (the entry's

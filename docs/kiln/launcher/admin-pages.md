@@ -194,10 +194,12 @@ The owner's words for them: "modern, sleek, animated, and clean", and "I hate sh
   4. a readable guess made from the debug name (`prettyDebugName`: "Material_T2_Ore_Copper" → "Copper Ore (T2)"),
      drawn as a guess (`<Name>`, `.ka-name-guess`: slanted, a little quieter, a tooltip that says what it is).
   An entry is still found and picked by its debug name or id typed whole (`PickOption.aliases`), and the registries'
-  items are found by display name too.
+  items, their loot data and the recipes that make them are found by the item's display name too.
 - **The open list** is drawn on the page's body (a portal, `position: fixed`; `logic.ts` `placeList`): at least 360 px
   wide whatever its box, moved left to stay in the window, above the box where there is no room below, never clipped
-  by a scroll box, and it follows its box while it is open. On a window 640 px wide or narrower it is a **sheet**: the
+  by a scroll box, and it follows its box while it is open (not drawn while the box is scrolled out of sight:
+  `inView`). In a modal dialog it is drawn inside the dialog (`listHost`), where screen readers keep to while the
+  dialog is open. On a window 640 px wide or narrower it is a **sheet**: the
   window's width, from under the box to the window's foot, with a grip, what it lists and a close button.
 - **Tiles** (`pick/icons.tsx`): every entry stands on a 38 px tile, a little lighter than the page, its edge in the
   item's rarity (a boss: ember; a mod's: blue). Inside is the game's icon where the host has it, else a glyph for the

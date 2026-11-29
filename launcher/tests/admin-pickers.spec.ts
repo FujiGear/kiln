@@ -315,6 +315,12 @@ test.describe("the launcher's own pages (mock mode)", () => {
     // an entry is found by the name players see, not only by its debug name
     await box.fill("test axe");
     await expect(list.getByRole("group", { name: "Items" }).getByRole("option").first().locator(".ka-pick-name")).toHaveText(/^Test Axe T\d$/, LOAD);
+    // and a recipe by the name of what it makes (its row is named after it): Recipe_Test_Weapon_Axe_T1 for "test axe t1",
+    // first, as the item whose name that is
+    await expect(list.getByRole("group", { name: "Recipes" }).getByRole("option").first().locator(".ka-pick-name")).toHaveText(/^Test Axe T\d$/, LOAD);
+    await box.fill("test axe t1");
+    await expect(list.getByRole("group", { name: "Recipes" }).getByRole("option").first()).toContainText("Recipe_Test_Weapon_Axe_T1", LOAD);
+    await expect(list.getByRole("group", { name: "Items" }).getByRole("option").first()).toContainText("Test_Weapon_Axe_T1");
     // an entry nobody has a display name for (a drop table): a readable guess, marked as one; the debug name small
     await box.fill("Drop_Test_Creature_A");
     const drop = list.getByRole("option", { name: /Drop_Test_Creature_A/ });
