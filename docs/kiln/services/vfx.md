@@ -152,6 +152,16 @@ var r = Blocks.Define("frost_burst", new VfxBlock { Particles = [ /* ... */ ] },
   must judge all three coloured bursts, and the budget must stay unchanged after playing. Both parts have separate catalogue
   entries, so an earlier single-part Pass cannot complete this proof.
 
+## In the asset registry (0.2.0-dev.32 round 3)
+
+Every VFX resource kiln.vfx serves (a mod's built block, its materials and textures) is a layer of kiln.assets' asset registry
+([assets.md](assets.md), "The asset registry"), owned by kiln.vfx for the mod named on it. Each block is
+also an asset of its own, `<mod>:vfx/<block>` (kind vfx), declared through kiln.assets `ref_declare` when the boot build serves it
+and when `define_json` / `define_vfx_result` answers (state `registered`, or `pending: registered from the next start`); the VFX
+resource it is served as lists it in `usedBy`. registry.json's `assets` member shows both. A play (`play`, `stop`, `set_param`,
+`bind_guid`) is a per-call effect of its owner (`stop_owner` on the owner's revoke), not a registry entry (owner decision 4);
+its client-side Gate kind is the client lane's (G15).
+
 ## Threads
 `FxUpdate` runs on the client world's thread (measured). The queue runs inside it, with the access rights the game's own FX calls have. Nothing in the VFX path takes a
 lock, so a call from anywhere else could corrupt its free lists. Mods never call the game directly.
