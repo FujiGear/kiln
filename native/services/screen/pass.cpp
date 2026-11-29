@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localScreen (the swapchain and the Vulkan objects of the game's present: kiln.screen's pass draws its effects there for the
+// client-owned kind localScreen, schema/registry/localScreen.json; DESIGN 8.1 G15)
 #ifndef VK_NO_PROTOTYPES
 #define VK_NO_PROTOTYPES
 #endif
