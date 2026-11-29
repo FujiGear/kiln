@@ -6,7 +6,7 @@
   "version": "0.1.0",
   "stability": "experimental",
   "experimentalId": "KILNX032",
-  "doc": "One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and, as aliases, its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity while it is in game). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.",
+  "doc": "One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.",
   "kind": "instance",
   "key": "character",
   "fields": {
@@ -308,7 +308,7 @@
       "cadence": "step",
       "holdLimit": "step",
       "replicates": "game",
-      "doc": "Alias of creatureState.health of the character's entity while it is in game (one value, one stack; refused gate:no_key while the character is away).",
+      "doc": "The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's entity: one stack, kept and saved by character, applied to the entity the character plays now; refused gate:no_key while it is not in game).",
       "state": "proven",
       "joinedClient": "now"
     },
@@ -328,7 +328,7 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "Alias of creatureState.attributes.stamina of the character's entity.",
+          "doc": "The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character).",
           "state": "proven",
           "joinedClient": "now"
         },
@@ -345,7 +345,7 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "Alias of creatureState.attributes.mana of the character's entity.",
+          "doc": "The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character).",
           "state": "proven",
           "joinedClient": "now"
         },
@@ -362,7 +362,7 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "Alias of creatureState.attributes.bodyHeat of the character's entity.",
+          "doc": "The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept by character).",
           "state": "proven",
           "joinedClient": "now"
         },
@@ -379,7 +379,7 @@
           ],
           "cadence": "step",
           "replicates": "game",
-          "doc": "Alias of creatureState.attributes.oxygen of the character's entity.",
+          "doc": "The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by character).",
           "state": "proven",
           "joinedClient": "now"
         }

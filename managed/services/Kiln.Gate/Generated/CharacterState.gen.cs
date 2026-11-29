@@ -3,7 +3,7 @@
 #nullable enable
 namespace Kiln;
 
-/// <summary>One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and, as aliases, its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity while it is in game). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back. The Gate's instance registry playerState: one value per character key.</summary>
+/// <summary>One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back. The Gate's instance registry playerState: one value per character key.</summary>
 [global::System.Diagnostics.CodeAnalysis.Experimental("KILNX032")]
 public static class CharacterState
 {
@@ -61,18 +61,18 @@ public static class CharacterState
         /// <summary>x the damage a player's tools deal to terrain and blocks (1 = the game's). (holds pin, min, max (step))</summary>
         public static readonly global::Kiln.GateField<double> DigDamage = new("playerState", "rules.digDamage");
     }
-    /// <summary>Alias of creatureState.health of the character's entity while it is in game (one value, one stack; refused gate:no_key while the character is away). (holds pin, min, max (step); the game acts on it inside one step: a hold restores it after the step)</summary>
+    /// <summary>The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's entity: one stack, kept and saved by character, applied to the entity the character plays now; refused gate:no_key while it is not in game). (holds pin, min, max (step); the game acts on it inside one step: a hold restores it after the step)</summary>
     public static readonly global::Kiln.GateField<int> Health = new("playerState", "health");
     /// <summary>The <c>attributes</c> fields.</summary>
     public static class Attributes
     {
-        /// <summary>Alias of creatureState.attributes.stamina of the character's entity. (holds pin, min, max, range (step))</summary>
+        /// <summary>The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> Stamina = new("playerState", "attributes.stamina");
-        /// <summary>Alias of creatureState.attributes.mana of the character's entity. (holds pin, min, max, range (step))</summary>
+        /// <summary>The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> Mana = new("playerState", "attributes.mana");
-        /// <summary>Alias of creatureState.attributes.bodyHeat of the character's entity. (holds pin, min, max, range (step))</summary>
+        /// <summary>The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> BodyHeat = new("playerState", "attributes.bodyHeat");
-        /// <summary>Alias of creatureState.attributes.oxygen of the character's entity. (holds pin, min, max, range (step))</summary>
+        /// <summary>The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by character). (holds pin, min, max, range (step))</summary>
         public static readonly global::Kiln.GateField<double> Oxygen = new("playerState", "attributes.oxygen");
     }
     /// <summary>Grants experience the way the game's quest rewards do: the game counts it in its next step and levels up. The game finishes it in a later step (its result is pending first).</summary>

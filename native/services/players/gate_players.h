@@ -10,8 +10,9 @@
 //    the game's skill functions, each owner's own unlocks are its layer, put back at its removal);
 //  - knowledge (a list: grant / revoke through kiln.knowledge, layered per owner like nodes);
 //  - rules.* (Kiln's per-player rules: kiln.rules get / set_by, applied at once);
-//  - health and attributes.* are aliases of creatureState's fields of the character's entity (register_alias): one value,
-//    one stack, refused gate:no_key while the character is not in game;
+//  - health and attributes.* are the character's creature values: playerState claims creatureState's keys that are a
+//    character's entity (kiln.internal.gate register_claim), so both refs are this one character cell (one stack, the
+//    persistent identity), applied through kiln.combat to whatever entity the character plays now (a rejoin re-targets);
 //  - actions addExperience, giveSkillPoints, respec, unlock, lock, grantKnowledge, revokeKnowledge (G10's Table).
 // Old APIs (kiln.progression submit, kiln.knowledge grant / revoke, kiln.rules set) keep their immediate behaviour and tell
 // the Gate (coordinator rule 11-28): value setters note() ONCE under the caller's owner, actions Table::noted().
@@ -75,6 +76,9 @@ struct Backend {
     int (*knowledge_done)(void* user, uint64_t request, std::string* why) = nullptr;
     KilnResult (*rules_get)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_set)(void* user, KilnEntity e, const KilnRulesPlayer& r) = nullptr;
+    // the character's creature values on its entity now (kiln.combat's own unjournaled get / set; attr: KILN_ATTR_*)
+    KilnResult (*combat_get)(void* user, KilnEntity e, uint32_t attr, int32_t* out) = nullptr;
+    KilnResult (*combat_set)(void* user, KilnEntity e, uint32_t attr, int32_t value) = nullptr;
     // the world step (results and notes carry it)
     uint64_t (*step)(void* user) = nullptr;
 };

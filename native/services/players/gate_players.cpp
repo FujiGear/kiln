@@ -15,6 +15,7 @@
 #include <tuple>
 
 #include "../../core/src/gate_schema.g.h"
+#include "services/kiln_combat.h"
 
 namespace kiln::gate_players {
 
@@ -200,6 +201,7 @@ struct State {
     std::unique_ptr<act::Table> table;
     uint32_t level = 0, experience = 0, needed = 0, points = 0, points_total = 0, nodes = 0, knowledge = 0;
     std::vector<RuleField> rules;
+    uint32_t attr_index[6] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};  // KILN_ATTR_* -> field
     std::mutex mu;  // a leaf: accounts, layers, knowledge polls, the dedupe of held writes (never across a Gate call)
     std::map<std::pair<uint64_t, uint64_t>, uint64_t> accounts;
     std::map<LayerKey, Layer> layers;
@@ -212,6 +214,11 @@ uint32_t index_of(std::string_view name) {
     for (uint32_t i = 0; i < schema::kCharacterStateFieldCount; ++i)
         if (act::sv(schema::kCharacterStateFields[i].name) == name) return i;
     return UINT32_MAX;
+}
+uint32_t attr_of(uint32_t field) {
+    for (uint32_t a = 1; a <= 5; ++a)
+        if (S->attr_index[a] == field) return a;
+    return 0;
 }
 const RuleField* rule_of(uint32_t field) {
     for (const auto& r : S->rules)
@@ -314,6 +321,12 @@ KilnResult KILN_CALL k_read(void*, const KilnGateKey* key, uint32_t f, KilnConte
             case Rule::Refund: *out = vflt(p.build_refund); break;
             case Rule::Dig: *out = vflt(p.dig_damage); break;
         }
+        return KILN_OK;
+    }
+    if (const uint32_t attr = attr_of(f)) {
+        int32_t v = 0;
+        if (!S->be.combat_get || S->be.combat_get(S->be.user, e, attr, &v) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+        *out = attr == KILN_ATTR_HEALTH ? vint(v) : vflt(v);
         return KILN_OK;
     }
     if (f == S->level || f == S->experience || f == S->needed || f == S->points || f == S->points_total) {
@@ -477,6 +490,14 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
         out->after = w->value;
         return KILN_OK;
     }
+    if (const uint32_t attr = attr_of(w->field)) {
+        const double d = w->value.type == KILN_CV_FLOAT || w->value.type == KILN_CV_TIME ? w->value.f : static_cast<double>(w->value.i);
+        const int32_t v = static_cast<int32_t>(d < -2147483648.0 ? -2147483648.0 : d > 2147483647.0 ? 2147483647.0 : d);
+        if (!S->be.combat_set || S->be.combat_set(S->be.user, e, attr, v) != KILN_OK)
+            return refuse(out, "gate:refused: kiln.combat took no value for the character's entity"), KILN_OK;
+        out->after = attr == KILN_ATTR_HEALTH ? vint(v) : vflt(v);
+        return KILN_OK;
+    }
     if (w->field != S->level && w->field != S->experience)
         return refuse(out, "gate:read_only: this playerState field cannot be written"), KILN_OK;
     const int64_t v = w->value.type == KILN_CV_FLOAT ? static_cast<int64_t>(w->value.f) : w->value.i;
@@ -545,18 +566,25 @@ KilnResult KILN_CALL k_persist(void* u, const KilnGateKey* key, char* buf, size_
 }
 KilnResult KILN_CALL k_match(void* u, KilnStr text, KilnGateKey* out) { return k_resolve(u, text, out); }
 
-// ---- aliases: the character's creature values are creatureState's (one stack) ----
-KilnResult KILN_CALL alias_map(void*, const KilnGateKey* key, char* buf, size_t cap, size_t* len) {
-    const KilnEntity e = entity_of(key);
-    if (!e) return KILN_ERR_NOT_FOUND;
-    *len = static_cast<size_t>(std::snprintf(buf, cap, "e:%u", e));
+// ---- claims: creatureState of a character's entity is the character's cell (one stack, kept by character) ----
+KilnResult KILN_CALL claim_map(void*, const KilnGateKey* key, char* buf, size_t cap, size_t* len) {
+    if (!key || key->kind != KILN_GATE_KEY_ENTITY || key->a == 0 || key->a > 0xffffffffull) return KILN_ERR_NOT_FOUND;
+    uint64_t a = 0, b = 0, account = 0;
+    if (!S || !S->be.key_of || !S->be.key_of(S->be.user, static_cast<KilnEntity>(key->a), &a, &b, &account)) return KILN_ERR_NOT_FOUND;
+    if (account) {
+        std::lock_guard l(S->mu);
+        S->accounts[{a, b}] = account;
+    }
+    const std::string t = format_char(a, b, account);
+    if (t.size() >= cap) return KILN_ERR_BUFFER_TOO_SMALL;
+    *len = static_cast<size_t>(std::snprintf(buf, cap, "%s", t.c_str()));
     return KILN_OK;
 }
-constexpr const char* kAliases[][2] = {{"health", "creatureState.health"},
-                                       {"attributes.stamina", "creatureState.attributes.stamina"},
-                                       {"attributes.mana", "creatureState.attributes.mana"},
-                                       {"attributes.bodyHeat", "creatureState.attributes.bodyHeat"},
-                                       {"attributes.oxygen", "creatureState.attributes.oxygen"}};
+constexpr std::pair<const char*, uint32_t> kCreature[] = {{"health", KILN_ATTR_HEALTH},
+                                                           {"attributes.stamina", KILN_ATTR_STAMINA},
+                                                           {"attributes.mana", KILN_ATTR_MANA},
+                                                           {"attributes.bodyHeat", KILN_ATTR_BODY_HEAT},
+                                                           {"attributes.oxygen", KILN_ATTR_OXYGEN}};
 
 }  // namespace
 
@@ -609,10 +637,13 @@ bool start(const KilnGateInternalApi* gate, const KilnGateActionsInternalApi* ac
     S->table->on(schema::kCharacterStateActGrantKnowledge, &a_grant, nullptr);
     S->table->on(schema::kCharacterStateActRevokeKnowledge, &a_revoke, nullptr);
     S->table->attach(actions, service, d, S->first);
-    if (gate->header.size >= offsetof(KilnGateInternalApi, register_alias) + sizeof(gate->register_alias))
-        for (const auto& [name, target] : kAliases)
-            if (const uint32_t i = index_of(name); i != UINT32_MAX)
-                gate->register_alias(service, S->first + i, KilnStr{target, std::strlen(target)}, &alias_map, nullptr);
+    for (const auto& [name, attr] : kCreature)
+        if (const uint32_t i = index_of(name); i != UINT32_MAX) {
+            S->attr_index[attr] = i;
+            const std::string claimed = std::string("creatureState.") + name;
+            if (gate->header.size >= offsetof(KilnGateInternalApi, register_claim) + sizeof(gate->register_claim) && gate->register_claim)
+                gate->register_claim(service, KilnStr{claimed.data(), claimed.size()}, S->first + i, &claim_map, nullptr);
+        }
     return true;
 }
 

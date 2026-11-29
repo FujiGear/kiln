@@ -2,7 +2,7 @@
 
 Generated from schema/registry/playerState.json by tools/registrygen/registrygen.py: edit the schema, never this page.
 
-One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and, as aliases, its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity while it is in game). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.
+One character's live values while it plays on this server: its progression (level, experience, skill points, skill nodes), its knowledge, Kiln's per-player rules and its creature values (health, stamina, mana, body heat, oxygen: creatureState of the character's entity is this registry's, whatever entity the character plays). Keyed by the character (Kiln.Saves' CharacterKey), so a value a mod holds is saved with the world and re-armed when the character comes back.
 
 - Key: `character` (one value per character); side: server; version 0.1.0, experimental (KILNX032)
 - Values are live: a write applies at the Gate's next turn (one-time, owned by the mod), a hold is re-applied at its cadence until released. Kiln.Gate: `CharacterState.<Field>`; refs: `playerState[<key>].<field>`.
@@ -33,11 +33,11 @@ One character's live values while it plays on this server: its progression (leve
 | `rules.buildCost` | float 0..100 | pin, min, max | step | session | unproven: writes refused (no lab proof of this field on this game build yet); x what placing takes (1 = the game's; 0 = free). |
 | `rules.buildRefund` | float 0..100 | pin, min, max | step | session | unproven: writes refused (no lab proof of this field on this game build yet); x what dismantling gives back (1 = the game's). |
 | `rules.digDamage` | float 0..100 | pin, min, max | step | session | unproven: writes refused (no lab proof of this field on this game build yet); x the damage a player's tools deal to terrain and blocks (1 = the game's). |
-| `health` | int 0..1000000 | pin, min, max | step | world | the game acts on it inside one step: a min hold does not prevent what the game did meanwhile; replicated by game; Alias of creatureState.health of the character's entity while it is in game (one value, one stack; refused gate:no_key while the character is away). |
-| `attributes.stamina` | float 0..100000 | pin, min, max, range | step | world | replicated by game; Alias of creatureState.attributes.stamina of the character's entity. |
-| `attributes.mana` | float 0..100000 | pin, min, max, range | step | world | replicated by game; Alias of creatureState.attributes.mana of the character's entity. |
-| `attributes.bodyHeat` | float 0..100000 | pin, min, max, range | step | world | replicated by game; Alias of creatureState.attributes.bodyHeat of the character's entity. |
-| `attributes.oxygen` | float 0..100000 | pin, min, max, range | step | world | replicated by game; Alias of creatureState.attributes.oxygen of the character's entity. |
+| `health` | int 0..1000000 | pin, min, max | step | world | the game acts on it inside one step: a min hold does not prevent what the game did meanwhile; replicated by game; The character's health: creatureState.health of the entity it plays is this value (playerState claims a player's entity: one stack, kept and saved by character, applied to the entity the character plays now; refused gate:no_key while it is not in game). |
+| `attributes.stamina` | float 0..100000 | pin, min, max, range | step | world | replicated by game; The character's stamina: creatureState.attributes.stamina of the entity it plays is this value (one stack, kept by character). |
+| `attributes.mana` | float 0..100000 | pin, min, max, range | step | world | replicated by game; The character's mana: creatureState.attributes.mana of the entity it plays is this value (one stack, kept by character). |
+| `attributes.bodyHeat` | float 0..100000 | pin, min, max, range | step | world | replicated by game; The character's body heat: creatureState.attributes.bodyHeat of the entity it plays is this value (one stack, kept by character). |
+| `attributes.oxygen` | float 0..100000 | pin, min, max, range | step | world | replicated by game; The character's oxygen: creatureState.attributes.oxygen of the entity it plays is this value (one stack, kept by character). |
 
 | Action | Arguments | What it does |
 |---|---|---|

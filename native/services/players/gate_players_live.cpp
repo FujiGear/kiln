@@ -18,6 +18,7 @@
 #include "../characters/kiln_characters.h"
 #include "../quests/kiln_knowledge.h"
 #include "services/kiln_players.h"
+#include "services/kiln_combat.h"
 
 namespace kiln::gate_players_live {
 namespace {
@@ -131,6 +132,47 @@ KilnResult rules_set(void*, KilnEntity e, const KilnRulesPlayer& in) {
     const KilnRulesApi* r = rules();
     return r ? r->set_by(g_owner, e, &in) : KILN_ERR_UNAVAILABLE;
 }
+const KilnCombatApi* combat() {
+    return table<KilnCombatApi>(KILN_COMBAT_SERVICE, KILN_COMBAT_VERSION, offsetof(KilnCombatApi, attribute_set) + sizeof(void*));
+}
+uint32_t attr_id(const KilnCombatApi* c, uint32_t kind) {
+    KilnAttributeIds ids{};
+    ids.size = sizeof ids;
+    ids.kind = kind;
+    return c->attribute_ids(kind, &ids) == KILN_OK ? ids.current_id : 0;
+}
+// kiln.combat's own members without an owner: not journaled by creatureState (the Gate already owns the binder's write)
+KilnResult combat_get(void*, KilnEntity e, uint32_t attr, int32_t* out) {
+    const KilnCombatApi* c = combat();
+    if (!c) return KILN_ERR_UNAVAILABLE;
+    if (attr == KILN_ATTR_HEALTH) {
+        KilnHealth h{};
+        h.size = sizeof h;
+        const KilnResult rc = c->health(e, &h);
+        if (rc == KILN_OK) *out = h.current;
+        return rc;
+    }
+    const uint32_t id = attr_id(c, attr);
+    if (!id) return KILN_ERR_UNAVAILABLE;
+    KilnAttributeValue v{};
+    v.size = sizeof v;
+    const KilnResult rc = c->attribute_get(e, id, &v);
+    if (rc == KILN_OK) *out = v.value;
+    return rc;
+}
+KilnResult combat_set(void*, KilnEntity e, uint32_t attr, int32_t value) {
+    const KilnCombatApi* c = combat();
+    if (!c) return KILN_ERR_UNAVAILABLE;
+    if (attr == KILN_ATTR_HEALTH) {
+        int32_t applied = 0;
+        return c->set_health(e, value, &applied);
+    }
+    const uint32_t id = attr_id(c, attr);
+    if (!id) return KILN_ERR_UNAVAILABLE;
+    KilnAttributeValue v{};
+    v.size = sizeof v;
+    return c->attribute_set(e, id, value, &v);
+}
 uint64_t step(void*) { return g_step.load(std::memory_order_relaxed); }
 
 // ---- kiln.internal.players.gate: other DLLs' old APIs ----
@@ -165,9 +207,10 @@ void ready() {
     b.entity_of = &entity_of, b.key_of = &key_of, b.progression = &progression, b.nodes = &nodes, b.submit = &submit;
     b.knowledge = &know_list, b.knowledge_change = &know_change, b.knowledge_done = &know_done;
     b.rules_get = &rules_get, b.rules_set = &rules_set, b.step = &step;
+    b.combat_get = &combat_get, b.combat_set = &combat_set;
     std::string why;
     g_started = kiln::gate_players::start(gate, acts, g_owner, b, &why);
-    const std::string line = g_started ? "players: playerState is a kind of the Gate (progression, knowledge, rules; health and attributes are creatureState's)"
+    const std::string line = g_started ? "players: playerState is a kind of the Gate (progression, knowledge, rules; a character's health and attributes: it claims creatureState of its entity)"
                                        : "players: the Gate did not take playerState (" + why + "); its old APIs work as before";
     g_api->log(g_owner, g_started ? KILN_LOG_INFO : KILN_LOG_WARN, KilnStr{line.data(), line.size()});
 }

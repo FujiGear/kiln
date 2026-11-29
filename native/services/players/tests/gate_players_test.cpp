@@ -8,6 +8,7 @@
 #include "../../../core/src/services/gate_actions_store.h"
 #include "../gate_players.h"
 #include "services/kiln_registry.h"
+#include "services/kiln_combat.h"
 
 #include <deque>
 #include <set>
@@ -43,6 +44,7 @@ struct Game {
     uint64_t next = 1, step = 1;
     int submits = 0, rules_sets = 0;
     uint32_t refuse_node = 0;  // an unlock the game refuses
+    Creatures* cr = nullptr;   // the creatures kiln.combat writes (the character's entity)
 
     static Game* of(void* u) { return static_cast<Game*>(u); }
     gp::Backend backend() {
@@ -116,6 +118,20 @@ struct Game {
             return KILN_OK;
         };
         b.step = [](void* u) { return of(u)->step; };
+        b.combat_get = [](void* u, KilnEntity e, uint32_t attr, int32_t* out) -> KilnResult {
+            if (!of(u)->cr || attr != KILN_ATTR_HEALTH) return KILN_ERR_UNAVAILABLE;
+            std::lock_guard l(of(u)->cr->mu);
+            auto it = of(u)->cr->ents.find(e);
+            if (it == of(u)->cr->ents.end()) return KILN_ERR_NOT_FOUND;
+            *out = static_cast<int32_t>(it->second.health);
+            return KILN_OK;
+        };
+        b.combat_set = [](void* u, KilnEntity e, uint32_t attr, int32_t v) -> KilnResult {
+            if (!of(u)->cr || attr != KILN_ATTR_HEALTH) return KILN_ERR_UNAVAILABLE;
+            std::lock_guard l(of(u)->cr->mu);
+            of(u)->cr->ents[e].health = v;
+            return KILN_OK;
+        };
         return b;
     }
     // the game's step: kiln.progression's program runs the queue, its results come back (callbacks), knowledge applies
@@ -194,6 +210,7 @@ KilnGateInternalApi internal_table() {
     t.register_frame = [](KilnOwner s, const KilnGateFrameBackend* b) { return g_gate->register_frame(s, b); };
     t.mod_reload = [](KilnStr m, uint32_t p) { return g_gate->mod_reload(m, p); };
     t.register_alias = [](KilnOwner s, uint32_t f, KilnStr t2, KilnGateAliasKeyFn m, void* u) { return g_gate->register_alias(s, f, t2, m, u); };
+    t.register_claim = [](KilnOwner s, KilnStr c, uint32_t f, KilnGateAliasKeyFn m, void* u) { return g_gate->register_claim(s, c, f, m, u); };
     return t;
 }
 
@@ -249,6 +266,7 @@ struct Fixture {
         p.rules.size = sizeof(KilnRulesPlayer);
         p.rules.build_cost = 1, p.rules.build_refund = 1, p.rules.dig_damage = 1;
         game.players[1] = p;
+        game.cr = &cr;
         std::string why;
         check(gp::start(&table, &kActions, svc, game.backend(), &why), "the binder registers playerState (" + why + ")");
         // the schema ships the fields unproven until the lab: the test proves the binder's mapping
@@ -453,10 +471,11 @@ void test_rules_and_actions() {
     check(f.game.players[1].level == 5, "the old mod's removal put the level back (5): " + std::to_string(f.game.players[1].level));
 }
 
-void test_alias() {
+void test_claim() {
     Fixture f;
     const KilnOwner a = f.mod("a"), b = f.mod("b");
     f.g->set_mod_order(ks(R"([{"mod":"a","gate":1},{"mod":"b","gate":1}])"));
+    f.g->set_mapping(gp::field("health"), KILN_REGISTRY_MAPPED, ks(""));
     KilnGateHold h = hd(0, KilnGateKey{}, KILN_GATE_PIN, vi(400));
     const std::string r = ref("health");
     h.ref = ks(r);
@@ -467,14 +486,34 @@ void test_alias() {
     KilnHandle h2h = 0;
     f.g->hold(b, &h2, &h2h, nullptr);
     f.turn();
-    check(f.cr.get(1).health == 450, "the alias and creatureState are one stack: pin 400 then min 450");
+    check(f.cr.get(1).health == 450, "creatureState of the character's entity is the character's cell: one stack, pin 400 then min 450");
+    check(journal(*f.g, "creatureState[e:1.1].health") == journal(*f.g, r) && has(journal(*f.g, r), "\"who\":\"b\""),
+          "both refs' journal is the character cell's");
     f.g->release(b, h2h, 0);
     f.turn();
-    check(f.cr.get(1).health == 400, "b released: a's pin through the alias stays (400)");
-    // the character leaves: the alias has no cell
+    check(f.cr.get(1).health == 400, "b released: a's pin stays (400)");
+    // a rejoin: the character plays a new entity id; its hold follows it
+    f.cr.spawn(4);
+    f.game.players[4] = f.game.players[1];
     f.game.players.erase(1);
-    const uint64_t t = f.put(a, ref("health"), vi(1));
-    check(res(*f.g, t).outcome == KILN_GATE_REFUSED && has(res(*f.g, t).reason, "gate:no_key"), "a character not in game: the alias is gate:no_key");
+    f.turn();
+    check(f.cr.get(4).health == 400, "after a rejoin on entity 4 the character's pin applies there (400)");
+    bool ply = false, cre = false;
+    f.g->for_each_record(KILN_WORLD_SERVER, false, [&](const kiln::gate::Record& rec) {
+        ply |= rec.registry == "playerState" && rec.field_name == "health";
+        cre |= rec.registry == "creatureState";
+    });
+    check(ply && !cre, "the hold is saved by character (playerState), not by the old entity");
+    // a creature that is no player keeps creatureState's own cell
+    f.cr.spawn(3);
+    const uint64_t t = f.put(a, "creatureState[e:3.1].health", vi(77));
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_APPLIED && f.cr.get(3).health == 77, "a creature that is no player: creatureState's own cell (77)");
+    f.game.players.clear();
+    const uint64_t t2 = f.put(a, ref("health"), vi(1));
+    f.turn();
+    const KilnGateResult r2 = res(*f.g, t2);
+    check(r2.outcome != KILN_GATE_APPLIED, std::string("a character not in game: not written (") + r2.reason + ")");
 }
 
 }  // namespace
@@ -484,6 +523,6 @@ int main() {
     test_values();
     test_lists_and_revert();
     test_rules_and_actions();
-    test_alias();
+    test_claim();
     return finish("gate_players_test");
 }
