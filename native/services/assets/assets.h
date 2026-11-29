@@ -327,6 +327,8 @@ std::string store_registry_entry(const std::string& asset_id);  // one entry's J
 uint64_t store_registry_generation();                             // moves with every change of a layer
 namespace reg { struct Snapshot; }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot();  // the built entries (cached per generation)
+// The entries that hold one asset id's (the kept build when current, else that entry alone: what a Gate read needs)
+std::shared_ptr<const reg::Snapshot> store_registry_snapshot_of(const std::string& asset_id);
 KilnResult op_ref_declare(KilnOwner owner, KilnStr json);
 KilnResult op_ref_remove(KilnOwner owner, KilnStr id);
 void store_remove_layer(KilnOwner owner, const KilnAssetKey& key, const std::string& asset_id);

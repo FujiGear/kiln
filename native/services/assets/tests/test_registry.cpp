@@ -237,6 +237,12 @@ int main() {
             std::snprintf(g, sizeof g, "99999999-0000-0000-0000-%012d", i);
             put(i % 2 ? mod_a : mod_b, key(g, perf_type), "P", KILN_ASSET_PUT_NEW);
         }
+        const auto c0 = std::chrono::steady_clock::now();
+        const std::string cold = store_registry_entry("retex-b:resource.51515151/99999999-0000-0000-0000-000000000002");
+        const auto c1 = std::chrono::steady_clock::now();
+        std::printf("COST 10,000 layers: one entry with no kept build (a Gate read after a change) %.3f ms\n",
+                    std::chrono::duration<double, std::milli>(c1 - c0).count());
+        check(!cold.empty() && json::parse(cold)["layers"].size() == 1, "one entry is built alone when no build is kept");
         const auto t0 = std::chrono::steady_clock::now();
         const std::string big = store_registry_json();
         const auto t1 = std::chrono::steady_clock::now();

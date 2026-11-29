@@ -1156,10 +1156,43 @@ void copy_ctx(reg::Registration* r, const RegCtx& c) {
 }
 // Every live registration in the store's order (under g_mu): resources (the last bound one of a key is served), blobs (the
 // last of a hash), references.
+reg::Registration reg_of(const ResItem& it);
+reg::Registration reg_of(const BlobItem& b);
+reg::Registration reg_of(const RefItem& x);
 std::vector<reg::Registration> registrations_locked() {
     std::vector<reg::Registration> out;
     out.reserve(g_items.size() + g_blobs.size() + g_refs.size());
-    for (const ResItem& it : g_items) {
+    for (const ResItem& it : g_items) out.push_back(reg_of(it));
+    for (const BlobItem& b : g_blobs) out.push_back(reg_of(b));
+    for (const RefItem& x : g_refs) out.push_back(reg_of(x));
+    return out;
+}
+// The registrations one entry is made of (under g_mu): the resource items of its key (g_item_at), the blobs of its hash or
+// registered for it, and every reference (they are few; a reference names the asset it uses). What a Gate read of one asset
+// needs, without building every entry.
+std::vector<reg::Registration> registrations_of_locked(const reg::Id& id) {
+    std::vector<reg::Registration> out;
+    const std::string canon = reg::canonical(id);
+    std::string why;
+    if (id.form == reg::Id::Resource) {
+        Key k;
+        std::memcpy(k.g, id.guid, 16);
+        k.type = id.type;
+        k.part = id.part;
+        if (const auto at = g_item_at.find(k); at != g_item_at.end())
+            for (size_t i : at->second) out.push_back(reg_of(g_items[i]));
+    }
+    for (const BlobItem& b : g_blobs) {
+        bool mine = id.form == reg::Id::Blob && b.hash.size == id.size && b.hash.h0 == id.h0 && b.hash.h1 == id.h1 && b.hash.h2 == id.h2;
+        if (!mine && !b.ctx.for_asset.empty())
+            if (const auto of = reg::parse_id(b.ctx.for_asset, &why)) mine = reg::canonical(*of) == canon;
+        if (mine) out.push_back(reg_of(b));
+    }
+    for (const RefItem& x : g_refs) out.push_back(reg_of(x));
+    return out;
+}
+reg::Registration reg_of(const ResItem& it) {
+    {
         reg::Registration r;
         r.what = reg::Registration::Resource;
         r.owner = it.owner;
@@ -1172,9 +1205,11 @@ std::vector<reg::Registration> registrations_locked() {
         r.skip_why = it.vfx_refused ? "the game's VFX table has no room for it (see kiln.log)" : it.skip_why;
         copy_ctx(&r, it.ctx);
         if (!it.mod.empty()) r.mod = it.mod;
-        out.push_back(std::move(r));
+        return r;
     }
-    for (const BlobItem& b : g_blobs) {
+}
+reg::Registration reg_of(const BlobItem& b) {
+    {
         reg::Registration r;
         r.what = reg::Registration::Blob;
         r.owner = b.owner;
@@ -1182,9 +1217,11 @@ std::vector<reg::Registration> registrations_locked() {
         r.size = b.hash.size, r.h0 = b.hash.h0, r.h1 = b.hash.h1, r.h2 = b.hash.h2;
         r.is_override = b.is_override, r.game = b.is_override, r.bound = true;
         copy_ctx(&r, b.ctx);
-        out.push_back(std::move(r));
+        return r;
     }
-    for (const RefItem& x : g_refs) {
+}
+reg::Registration reg_of(const RefItem& x) {
+    {
         reg::Registration r;
         r.what = reg::Registration::Ref;
         r.owner = x.owner;
@@ -1192,9 +1229,8 @@ std::vector<reg::Registration> registrations_locked() {
         r.ref_id = x.id, r.ref_kind = x.kind, r.ref_asset = x.asset, r.ref_state = x.state;
         r.via = "ref", r.origin = "kiln", r.source = x.source.empty() ? "kiln" : x.source, r.mod = x.mod, r.label = x.label;
         r.bound = true;
-        out.push_back(std::move(r));
+        return r;
     }
-    return out;
 }
 // The built entries, kept until the next change (the Gate's reads ask often; a build walks every registration).
 std::mutex g_snap_mu;  // after g_mu, never before; the build runs under it alone (owner names ask the Gate: no store lock held)
@@ -1227,8 +1263,27 @@ void set_owner_names(OwnerNameFn fn) {
 }
 uint64_t store_registry_generation() { return g_reg_gen.load(std::memory_order_acquire); }
 std::string store_registry_json() { return reg::report_json(*snapshot()); }
-std::string store_registry_entry(const std::string& asset_id) { return reg::entry_json(*snapshot(), asset_id); }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot() { return snapshot(); }
+// One entry: from the kept build when it is current, else built from that entry's registrations alone (a Gate read on a world's
+// thread never builds every entry: 10,000 layers take a fraction of a second to build).
+std::shared_ptr<const reg::Snapshot> store_registry_snapshot_of(const std::string& asset_id) {
+    {
+        std::lock_guard lock(g_snap_mu);
+        if (g_snap && g_snap->generation == g_reg_gen.load(std::memory_order_acquire)) return g_snap;
+    }
+    std::string why;
+    const auto id = reg::parse_id(asset_id, &why);
+    if (!id || (id->form != reg::Id::Resource && id->form != reg::Id::Blob && id->form != reg::Id::Ref))
+        return std::make_shared<reg::Snapshot>();
+    std::vector<reg::Registration> regs;
+    {
+        std::lock_guard lock(g_mu);
+        drain_retired_locked();
+        regs = registrations_of_locked(*id);
+    }
+    return std::make_shared<reg::Snapshot>(reg::build(regs, &owner_name, nullptr));
+}
+std::string store_registry_entry(const std::string& asset_id) { return reg::entry_json(*store_registry_snapshot_of(asset_id), asset_id); }
 
 // One owner's layer of one asset off (the Gate's empty override): its resource item of the key, and the blobs it registered for
 // that asset (a retexture's pixels, an icon's); another owner's layers stay.

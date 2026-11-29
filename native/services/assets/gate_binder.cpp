@@ -107,6 +107,12 @@ KilnResult KILN_CALL format_key(void*, const KilnGateKey* key, char* buf, size_t
 }
 int32_t KILN_CALL key_alive(void*, const KilnGateKey* key) { return key_id(key) ? 1 : 0; }
 
+// The asset id of a key (a resource's, in the game's namespace: the canonical key is what matters)
+void key_text_of(const reg::Id& id, std::string* out) {
+    *out = id.form == reg::Id::Blob ? reg::blob_id("game", id.size, id.h0, id.h1, id.h2)
+                                    : reg::resource_id("game", id.type, id.guid, id.part, id.kind == "icon");
+}
+
 // The entry of a key (nullptr: no layer yet: a game asset nobody layers)
 const reg::Entry* entry_of(const reg::Snapshot& s, const reg::Id& id) {
     const auto it = s.entries.find(reg::canonical(id));
@@ -117,7 +123,9 @@ std::string field_json(const reg::Id& id, uint32_t field) {
         uint64_t bits = 0;
         return id.form == reg::Id::Place && loaded_scalar_now(asset_key(id), id.offset, id.width, &bits) ? std::to_string(bits) : "null";
     }
-    const auto snap = store_registry_snapshot();
+    std::string text;
+    key_text_of(id, &text);
+    const auto snap = id.form == reg::Id::Ref ? store_registry_snapshot() : store_registry_snapshot_of(text);
     const reg::Entry* e = entry_of(*snap, id);
     if (field == f_kind) {
         const std::string kind = e ? e->kind : id.form == reg::Id::Blob ? "blob" : id.kind == "resource" ? reg::kind_of(id.type, false) : id.kind;
@@ -180,12 +188,6 @@ KilnResult KILN_CALL journal_json(void*, const KilnGateKey* key, uint32_t, char*
     } catch (...) {
         return KILN_ERR_INTERNAL;
     }
-}
-
-// The asset id of a key (a resource's, in the game's namespace: the canonical key is what matters)
-void key_text_of(const reg::Id& id, std::string* out) {
-    *out = id.form == reg::Id::Blob ? reg::blob_id("game", id.size, id.h0, id.h1, id.h2)
-                                    : reg::resource_id("game", id.type, id.guid, id.part, id.kind == "icon");
 }
 
 // One owner's override layer of an asset: the bytes of a file of its own mod's assets folder, or of another asset of the same
