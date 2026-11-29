@@ -35,7 +35,8 @@ public enum SettingFlags
     PlayersRead = 0x02,
     /// <summary>Applies to what happens next (a spawn, a death, a loot roll), not to the past.</summary>
     NextEvent = 0x04,
-    /// <summary><see cref="SettingInfo.Min"/>/<see cref="SettingInfo.Max"/> are the server readme's documented range.</summary>
+    /// <summary><see cref="SettingInfo.Min"/>/<see cref="SettingInfo.Max"/> are the setting's range: the game's own (Kiln's
+    /// <c>difficulty</c> registry, since mod API 0.2.29), else the server readme's documented one.</summary>
     DocumentedRange = 0x08,
     /// <summary>A field of this game build that Kiln does not know: writable only with <c>anyValue</c>.</summary>
     Unknown = 0x10,
@@ -43,6 +44,10 @@ public enum SettingFlags
     Changed = 0x20,
     /// <summary>The live effect was observed in a Kiln lab.</summary>
     Verified = 0x40,
+    /// <summary>The value is outside <see cref="SettingInfo.Min"/>..<see cref="SettingInfo.Max"/>, the game's own range: a mod set
+    /// it (Kiln does not limit mods' values), and the game keeps it at the next start through that mod's widened bound in Kiln's
+    /// <c>difficulty</c> registry. Mod API 0.2.29.</summary>
+    OutsideGameRange = 0x80,
 }
 
 /// <summary>One game setting with its current value. Values are JSON-friendly: <see cref="bool"/>, <see cref="double"/>,
@@ -57,10 +62,12 @@ public enum SettingFlags
 /// <param name="Initial">The world's own value: what the settings held when Kiln first read them.
 /// <see cref="Settings.Reset"/> goes back to it.</param>
 /// <param name="Default">The game's "Default" preset value (from the server readme); null when it is not known.</param>
-/// <param name="Min">The lowest value <see cref="Settings.Set"/> accepts without <c>anyValue</c>. For a duration,
-/// nanoseconds; for an enum, the lowest option value.</param>
-/// <param name="Max">The highest value <see cref="Settings.Set"/> accepts without <c>anyValue</c>. For a duration,
-/// nanoseconds; for an enum, the highest option value.</param>
+/// <param name="Min">The lowest value of the game's own range: the bound of Kiln's <c>difficulty</c> registry (with other mods'
+/// edits of it, without the bounds Kiln widens for mods' values), else the server readme's. Not a limit since mod API 0.2.29:
+/// <see cref="Settings.Set"/> takes values outside it (<see cref="OutsideGameRange"/>). For a duration, nanoseconds; for an
+/// enum, the lowest option value.</param>
+/// <param name="Max">The highest value of the game's own range (as <paramref name="Min"/>). For a duration, nanoseconds; for an
+/// enum, the highest option value.</param>
 /// <param name="Options">The option names of an enum setting, in the game's order; empty for the other kinds.</param>
 /// <param name="Offset">The setting's byte offset in the game's settings block (for diagnostics).</param>
 public sealed record SettingInfo(
@@ -84,6 +91,9 @@ public sealed record SettingInfo(
     public bool PlayersRead => (Flags & SettingFlags.PlayersRead) != 0;
     /// <summary>True when the value differs from the world's own value (<see cref="SettingFlags.Changed"/>).</summary>
     public bool Changed => (Flags & SettingFlags.Changed) != 0;
+    /// <summary>True when the value is outside <see cref="Min"/>..<see cref="Max"/>, the game's own range
+    /// (<see cref="SettingFlags.OutsideGameRange"/>): a mod set it. Mod API 0.2.29.</summary>
+    public bool OutsideGameRange => (Flags & SettingFlags.OutsideGameRange) != 0;
 }
 
 /// <summary>The result of <see cref="Settings.Set"/>: the value before and after (after = what the game holds now).</summary>
@@ -311,9 +321,18 @@ public static unsafe partial class Settings
     /// Changes a setting now and sends the settings to every player (unless <paramref name="resend"/> is false).
     /// <paramref name="value"/>: bool, any number, a <see cref="TimeSpan"/> or a nanosecond count for durations, an
     /// option name or value for choices, or text ("1.5", "on", "Rare", "45m"); a <see cref="JsonElement"/> works too.
-    /// Values outside the documented range are refused unless <paramref name="anyValue"/>.
+    /// No range limits a mod's value (mod API 0.2.29, owner decision "no limits for mods, allow them to break things"): it is
+    /// refused only where its kind or its storage needs it (a finite number a float32 holds for a factor: the settings' JSON,
+    /// enshrouded_server.json, and the registry's bounds have no NaN or infinity; a whole number for whole numbers and durations,
+    /// one that fits the game's field; on or off; an option of the list). A value outside the game's own range
+    /// (<see cref="SettingInfo.Min"/>..<see cref="SettingInfo.Max"/>) is set as any other: kiln.log says so once per setting,
+    /// <see cref="SettingInfo.OutsideGameRange"/> is true, and Kiln widens that bound for the calling mod in its
+    /// <c>difficulty</c> registry from the next start, so the game keeps the value after a restart (and <see cref="Save"/>).
+    /// The mod's value back inside the range drops the widening; a mod not installed at a start has none. The game's own
+    /// admin menu and the launcher's server settings keep the game's ranges. <paramref name="anyValue"/>: needed only for a
+    /// setting Kiln does not know on this game build (<see cref="SettingFlags.Unknown"/>).
     /// </summary>
-    /// <exception cref="ArgumentException">the value is refused (the message says why and gives the range)</exception>
+    /// <exception cref="ArgumentException">the value is refused (the message says why: its kind or what the setting can store)</exception>
     /// <exception cref="KeyNotFoundException">no such setting</exception>
     /// <exception cref="InvalidOperationException">not ready yet, or not on the tick thread</exception>
     [TickThreadOnly]
@@ -397,22 +416,30 @@ public static unsafe partial class Settings
     }
 
     /// <summary>
-    /// Writes the live values into enshrouded_server.json with <c>"gameSettingsPreset": "Custom"</c> (the game ignores
-    /// <c>gameSettings</c> otherwise), keeping every other key; the previous file stays as <c>.kiln-backup</c>. The game
-    /// reads the file when it starts. Returns what was done ("saved 38 settings ...").
+    /// Makes the live values permanent and returns what was done. On a dedicated server: writes them into
+    /// enshrouded_server.json with <c>"gameSettingsPreset": "Custom"</c> (the game ignores <c>gameSettings</c> otherwise),
+    /// keeping every other key; the previous file stays as <c>.kiln-backup</c>; the game reads the file when it starts
+    /// ("saved 38 settings ..."). On a client-hosted or single-player world: writes them into the world's own settings
+    /// with the Custom preset, the record the game saves with the world, its world settings show and the world starts
+    /// with ("saved 38 settings (2 changed) to the world 'Embervale' ..."); the game stores them on its next frame.
     /// </summary>
-    /// <exception cref="IOException">the file could not be read, parsed or written</exception>
+    /// <exception cref="IOException">the live settings or hosted world's save slot record could not be read, or the
+    /// dedicated server's configuration file could not be read, parsed or written</exception>
+    /// <exception cref="InvalidOperationException">not ready yet, or Save is refused: a joined game (the world's settings
+    /// are its host's), a world with no save slot of its own (an adventure), or capability <c>settings.world_save</c>
+    /// off on this game build; the message says which</exception>
     [TickThreadOnly]
     [RequiresCapability(Caps.Service)]
     public static string Save()
     {
-        Require("Settings.Save");
+        // Native Save distinguishes a joined game from a host still waiting for its settings.
+        Require("Settings.Save", requireReady: false);
         var buf = stackalloc byte[1024];
-        nuint len;
+        nuint len = 0;
         var rc = T->Save(0, buf, 1024, &len);
+        if (rc == Unavailable || rc == WrongThread) Check(rc, "save");
         var msg = Encoding.UTF8.GetString(buf, (int)Math.Min(len, 1023));
         if (rc == Ok) return msg;
-        if (rc == Unavailable || rc == WrongThread) Check(rc, "save");
         throw new IOException(msg.Length > 0 ? msg : LastError());
     }
 
@@ -425,7 +452,7 @@ public static unsafe partial class Settings
         return s;
     }
 
-    private static void Require(string api)
+    private static void Require(string api, bool requireReady = true)
     {
         if (T == null)
         {
@@ -433,7 +460,7 @@ public static unsafe partial class Settings
             throw ServiceCaps.Unavailable(Caps.Service, "kiln.settings is unavailable on this game build");
         }
         Services.RequireTickThread(api);
-        if (Native().Ready == 0)
+        if (requireReady && Native().Ready == 0)
             throw new InvalidOperationException("kiln.settings: the live settings are not found yet (they are from the end of the server's first world step)");
     }
 
@@ -528,6 +555,16 @@ public static unsafe partial class Settings
     private static ValueN Int(long v) => new() { Kind = 0, Integer = v, Number = v };
     private static ValueN Num(double v) => new() { Kind = (uint)SettingKind.Float, Number = v, Integer = (long)v };
 
+    /// <summary>Tests (Kiln.Api.Tests): what <see cref="Set"/> hands kiln.settings for <paramref name="value"/>, a value for a
+    /// setting of <paramref name="kind"/> (no options): the whole number (durations: nanoseconds) and the number, or false and why.</summary>
+    internal static bool ConvertValue(SettingKind kind, object? value, out long integer, out double number, out string error)
+    {
+        var ok = Convert(new Meta("setting", kind, [], []), value, out var v, out error);
+        integer = v.Integer;
+        number = v.Number;
+        return ok;
+    }
+
     // Turns whatever a caller (or a JSON request) passes into a native value of the setting's kind.
     private static bool Convert(Meta m, object? value, out ValueN v, out string error)
     {
@@ -561,6 +598,11 @@ public static unsafe partial class Settings
                     error = $"{m.Name}: expects {Expect(m)}, not a duration";
                     return false;
                 }
+                if (t.Ticks > long.MaxValue / 100 || t.Ticks < long.MinValue / 100)
+                {
+                    error = Beyond(m, t);
+                    return false;
+                }
                 v = Int(t.Ticks * 100);
                 return true;
             case string s:
@@ -569,16 +611,31 @@ public static unsafe partial class Settings
             {
                 var d = System.Convert.ToDouble(value, CultureInfo.InvariantCulture);
                 if (m.Kind == SettingKind.Float) v = Num(d);
-                else if (d == Math.Floor(d) && Math.Abs(d) < 9e15) v = Int((long)d);
-                else
+                else if (!double.IsFinite(d) || d != Math.Floor(d))
                 {
                     error = $"{m.Name}: needs a whole number";
+                    return false;
+                }
+                else if (Whole(d) is { } w) v = Int(w);
+                else
+                {
+                    error = Beyond(m, d);
                     return false;
                 }
                 return true;
             }
             case sbyte or byte or short or ushort or int or uint or long or ulong:
             {
+                if (value is ulong u && u > long.MaxValue)
+                {
+                    if (m.Kind == SettingKind.Float) v = Num(u);
+                    else
+                    {
+                        error = Beyond(m, u);
+                        return false;
+                    }
+                    return true;
+                }
                 var l = System.Convert.ToInt64(value, CultureInfo.InvariantCulture);
                 v = m.Kind == SettingKind.Float ? Num(l) : Int(l);
                 return true;
@@ -588,6 +645,15 @@ public static unsafe partial class Settings
                 return false;
         }
     }
+
+    // A whole count the game's 64-bit field holds (since 0.2.0-dev.32 no range limits a mod's value, so this is a duration's and
+    // a whole number's storage check; review of OWNER-CALLS: TimeSpan.MaxValue and doubles past 2^63 were cast unchecked and
+    // wrapped); null for a count past it. d is finite and whole.
+    private static long? Whole(double d) => double.IsFinite(d) && d >= -9223372036854775808.0 && d < 9223372036854775808.0 ? (long)d : null;
+
+    private static string Beyond(Meta m, object value) =>
+        $"{m.Name}: {System.Convert.ToString(value, CultureInfo.InvariantCulture)} is beyond what the game's 64-bit " +
+        (m.Kind == SettingKind.Duration ? "nanosecond count holds" : "whole number holds");
 
     private static bool Parse(Meta m, string s, out ValueN v, out string error)
     {
@@ -623,9 +689,15 @@ public static unsafe partial class Settings
                 (string suffix, double ns)[] units = [("min", 60e9), ("m", 60e9), ("h", 3600e9), ("s", 1e9), ("ns", 1)];
                 foreach (var (suffix, ns) in units)
                     if (t.EndsWith(suffix, StringComparison.Ordinal) &&
-                        double.TryParse(t[..^suffix.Length], NumberStyles.Float, inv, out var x))
+                        double.TryParse(t[..^suffix.Length], NumberStyles.Float, inv, out var x) && double.IsFinite(x))
                     {
-                        v = Int((long)Math.Round(x * ns));
+                        // review of OWNER-CALLS: "1e12h" was cast unchecked (a negative count kiln.settings then wrote)
+                        if (Whole(Math.Round(x * ns)) is not { } count)
+                        {
+                            error = Beyond(m, s);
+                            return false;
+                        }
+                        v = Int(count);
                         return true;
                     }
                 if (long.TryParse(t, NumberStyles.Integer, inv, out var raw))

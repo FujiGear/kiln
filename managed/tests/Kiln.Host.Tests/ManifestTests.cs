@@ -73,6 +73,30 @@ public sealed class ManifestTests
         Assert.Empty(m.Warnings);
     }
 
+    // TM2 (owner, review of J1b): "views": "advanced" says a mod reads only advanced views, so the start need not prepare the
+    // registry's values for it; the default is "prepare" (what a mod whose code uses RegistryViews gets since J1b)
+    [Theory]
+    [InlineData(null, nameof(ManifestViews.Prepare))]
+    [InlineData("prepare", nameof(ManifestViews.Prepare))]
+    [InlineData("advanced", nameof(ManifestViews.Advanced))]
+    public void Views_defaults_to_prepare_and_can_say_advanced(string? views, string expected)  // ManifestViews is internal
+    {
+        var extra = views is null ? "" : $$""","views":"{{views}}" """;
+        var m = Manifest.Parse($$"""{"id":"v","version":"1.0.0","apiVersion":"0.2","entryAssembly":"V.dll","side":"server"{{extra}}}""");
+        Assert.Equal(expected, m.Views.ToString());
+        Assert.Empty(m.Warnings);
+    }
+
+    [Theory]
+    [InlineData("\"stable\"")]
+    [InlineData("true")]
+    public void Views_takes_only_prepare_or_advanced(string value)
+    {
+        var e = Assert.Throws<InvalidDataException>(() =>
+            Manifest.Parse($$"""{"id":"v","version":"1.0.0","apiVersion":"0.2","entryAssembly":"V.dll","views":{{value}}}"""));
+        Assert.Contains("views", e.Message);
+    }
+
     [Fact]
     public void A_mod_without_entryAssembly_is_a_mod_of_data_only()
     {

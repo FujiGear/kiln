@@ -28,7 +28,7 @@ internal sealed class FakeWorld : IPetWorld
     {
         public uint Entity;
         public int Health = 100, Max = 100;
-        public bool Dead, DownPending, ProtectionLost;
+        public bool Dead, DownPending, ProtectionLost, NoHealth;
         public string? ControlLost;
         public WorldPosition Position;
         public int ReadyIn;
@@ -65,8 +65,17 @@ internal sealed class FakeWorld : IPetWorld
     public PetOwner? OnlineOwner(CharacterKey key) => Online.TryGetValue(key, out var o) ? o : null;
     public IReadOnlyList<PetOwner> OnlineOwners() => Online.Values.ToList();
 
-    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner) =>
-        GroundOn ? new WorldPosition(near.X + Math.Max(minRadius, 1), near.Y, near.Z) : null;
+    /// <summary>A decorative body's parts, as the game makes them with a creature (lab: a wolf's hookshot and weak-spot
+    /// entities, within the placement's keep-away of every spot near it): while one lies, and for this long after it went,
+    /// no spot near it is free, whatever entity the placement leaves out. Negative: no parts.</summary>
+    public double DecorPartsSeconds { get; set; } = -1;
+    private double _partsUntil = double.NegativeInfinity;
+
+    public WorldPosition? SafeGround(WorldPosition near, double minRadius, double maxRadius, PetDefinition definition, PetCreatureInfo? creature, EntityId owner)
+    {
+        if (DecorPartsSeconds >= 0 && (Decors.Any(Bodies.ContainsKey) || Now < _partsUntil)) return null;
+        return GroundOn ? new WorldPosition(near.X + Math.Max(minRadius, 1), near.Y, near.Z) : null;
+    }
 
     public PetBody? CreateBody(PetBodyRequest request, out string? reason)
     {
@@ -108,7 +117,7 @@ internal sealed class FakeWorld : IPetWorld
 
     public PetBodyReading Read(PetBody body) =>
         Bodies.TryGetValue(body.Entity.Id.Value, out var b) && body.WorldEpoch == WorldEpoch
-            ? new PetBodyReading(true, b.Health, b.Max, b.Dead, b.DownPending, b.Position, b.ProtectionLost, b.ControlLost)
+            ? new PetBodyReading(true, b.Health, b.Max, b.Dead, b.DownPending, b.Position, b.ProtectionLost, b.ControlLost, b.NoHealth)
             : new PetBodyReading(false, 0, 0, false, false, default);
 
     public readonly Dictionary<CharacterKey, int> OwnerHp = [];
@@ -126,9 +135,44 @@ internal sealed class FakeWorld : IPetWorld
         return true;
     }
 
+    public string? DecorRefusal { get; set; }
+    public readonly List<uint> Decors = [];
+    public int Holds;
+
+    public PetBody? CreateDecor(PetBodyRequest request, out string? reason)
+    {
+        reason = DecorRefusal;
+        if (reason is not null) return null;
+        var b = new FakeBody { Entity = _next++, Position = request.Position, Request = request };
+        Bodies[b.Entity] = b;
+        Decors.Add(b.Entity);
+        Log.Add($"decor {b.Entity} for {request.Pet}");
+        return new PetBody(new EntityRef(new EntityId(b.Entity), 7), WorldEpoch, ++_gen) { Tag = b };
+    }
+
+    public bool HoldDecor(PetBody decor)
+    {
+        if (!Bodies.ContainsKey(decor.Entity.Id.Value)) return false;
+        Holds++;
+        return true;
+    }
+
+    public readonly Dictionary<uint, PetSourceReading> Sources = [];
+    public readonly List<uint> Removed = [];
+    public bool RemoveRefuses { get; set; }
+    public PetSourceReading? ReadSource(EntityRef creature) => Sources.TryGetValue(creature.Id.Value, out var s) ? s : null;
+
+    public bool RemoveSource(EntityRef creature)
+    {
+        if (RemoveRefuses || !Sources.Remove(creature.Id.Value)) return false;
+        Removed.Add(creature.Id.Value);
+        return true;
+    }
+
     public bool Retire(PetBody body, PetChangeCause cause)
     {
         if (RetireRefuses) return false;
+        if (DecorPartsSeconds >= 0 && Decors.Contains(body.Entity.Id.Value) && Bodies.ContainsKey(body.Entity.Id.Value)) _partsUntil = Now + DecorPartsSeconds;
         Bodies.Remove(body.Entity.Id.Value);
         Log.Add($"retire {body.Entity.Id.Value} {cause}");
         return true;

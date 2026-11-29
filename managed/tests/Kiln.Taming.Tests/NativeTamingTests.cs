@@ -66,6 +66,20 @@ public sealed class NativeTamingTests : IDisposable
             return PlayOk;
         }
 
+        public double Now { get; set; } = 50;
+        public readonly List<(EntityId Entity, PlayerRef Player)> InGame = new();
+        public IReadOnlyList<(EntityId Entity, PlayerRef Player)> PlayersInGame() => InGame;
+        public readonly Dictionary<EntityId, string> Ids = new();
+        public string? CreatureIdOf(EntityId e) => Ids.TryGetValue(e, out var id) ? id : null;
+        public readonly List<EntityId> Destroyed = new();
+        public Exception? DestroyThrows;
+        public bool Destroy(EntityId e)
+        {
+            if (DestroyThrows is { } x) throw x;
+            Destroyed.Add(e);
+            return Alive.Remove(e);
+        }
+
         // as the game has it (lab 11-27): the taming setup in the Wildlife template, read by its reflection paths; the
         // entity has DynamicWildlife and no Wildlife component
         public void AddDog(EntityId e, byte steps = 2, bool tameable = true, Guid? petSequence = null, Guid? template = null)

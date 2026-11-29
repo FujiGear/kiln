@@ -63,6 +63,12 @@ struct Reflected {
     std::vector<Field> fields;
 };
 
+// The game's store of a world's own settings (sigdb settings/WorldSettingsStore, docs/re/world-settings.md):
+// void (Save2* save2, const keen::ecs::GameSettings* settings, uint8 preset), on the game's main thread.
+using WorldStoreFn = void(__fastcall*)(uintptr_t save2, const void* settings, uint8_t preset);
+// Calls it under a guard (kset::world::StoreFn). False when it faulted.
+bool call_world_store(uintptr_t fn, uintptr_t save2, const void* settings, uint32_t preset);
+
 using TypeByHashFn = uintptr_t(__fastcall*)(uint32_t hash);
 // TypeByHash under a guard. 0 when it faulted or the type is unknown.
 uintptr_t type_by_hash(TypeByHashFn fn, uint32_t hash);

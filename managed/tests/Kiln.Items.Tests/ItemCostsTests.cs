@@ -429,4 +429,42 @@ public sealed unsafe class ItemCostsTests : IDisposable
         Assert.Equal("AlreadyRefunded", after.Refusal.ToString());
         Assert.Equal(4, _table.Submitted.Count);
     }
+
+    // ---- TAME-2: a refund into the same person's inventories in a later session (a player who left and came back) -----
+
+    private static readonly EntityRef Returned = new(new EntityId(4), 91);
+
+    [Fact]
+    public void A_refund_to_the_holder_of_now_names_that_holder_and_the_cost_slot_still_once_per_paid_receipt()
+    {
+        var paid = Paid();
+        // the player who paid left: a refund to the receipt's own holder is refused, nothing is submitted
+        ItemCosts.Runtime.SessionOf = e => e == Returned.Id ? (true, true, 0x77ul) : e == Player.Id ? (true, false, 0ul) : (false, false, 0ul);
+        Assert.Equal(CostRefusal.StaleSession, Now(ItemCosts.Refund(paid, Guid.NewGuid())).Refusal);
+        Assert.Single(_table.Submitted);
+        // they came back as entity 4: the refund goes there, with the cost's slot as the preferred one (the game picks
+        // another when that slot is not one of the new holder's)
+        var id = Guid.NewGuid();
+        var back = ItemCosts.Refund(paid, id, Returned);
+        var c = _table.Submitted[1];
+        Assert.Equal((ItemCostsNative.StackRefund, 4u, Slot.Value, Bait, 2u, 0x77ul), (c.Kind, c.Holder, c.Slot, c.Item, c.Amount, c.CharacterSession));
+        Assert.Same(back, ItemCosts.Refund(paid, id, Returned));                       // the same request: the same task
+        Assert.Equal(CostRefusal.AlreadyRefunded, Now(ItemCosts.Refund(paid, Guid.NewGuid(), Returned)).Refusal);
+        _table.Settle(101, ItemCostsNative.Committed, taken: 2);
+        ItemCosts.Runtime.Pump();
+        var r = Now(back);
+        Assert.Equal((true, 2, paid.RequestId, Returned), (r.Committed, r.Taken, r.RefundOf, r.Selection!.InventoryOwner));
+        Assert.Equal(CostRefusal.AlreadyRefunded, Now(ItemCosts.Refund(paid, Guid.NewGuid())).Refusal);   // never again, by any path
+        Assert.Equal(2, _table.Submitted.Count);
+    }
+
+    [Fact]
+    public void A_refund_to_another_holder_still_runs_only_in_the_world_it_was_paid_in_and_never_to_no_one()
+    {
+        var paid = Paid();
+        Assert.Throws<ArgumentException>(() => { _ = ItemCosts.Refund(paid, Guid.NewGuid(), EntityRef.None); });
+        _table.Epoch = 6;
+        Assert.Equal(CostRefusal.WrongWorld, Now(ItemCosts.Refund(paid, Guid.NewGuid(), Returned)).Refusal);
+        Assert.Single(_table.Submitted);
+    }
 }

@@ -240,6 +240,187 @@ class Checks(unittest.TestCase):
         bad["rare"]["backend"] = "live"                       # no writer of one bit yet
         self.assertTrue(any("things.rare" in e for e in self.run_check(bad, s).errors))
 
+    # dev.32 round 2 (buffs.tick.interval): an impactConfig value whose config id depends on the entry's Impact program
+    def test_a_program_config_row_maps_each_program_to_its_config_id(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["tick"] = {"type": "time", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["tick"] = {"paths": ["configs", "ref"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live",
+                        "programs": {"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "0x765574f2"}}
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+        for bad_progs, word in (({}, "maps each program"), (None, "maps each program"),
+                                ({"51A10F44-8A11-46E4-90A1-FF5ABD0B8B9B": "0x765574f2"}, "lower case"),
+                                ({"51a10f44-8a11-46e4-90a1-ff5abd0b8b9b": "WaitTime"}, "config id")):
+            bad = copy.deepcopy(rows)
+            if bad_progs is None:
+                del bad["tick"]["programs"]
+            else:
+                bad["tick"]["programs"] = bad_progs
+            errs = self.run_check(bad, s, types).errors
+            self.assertTrue(any("things.tick" in e and word in e for e in errs), (bad_progs, errs))
+        bad = copy.deepcopy(rows)
+        bad["tick"]["paths"] = ["configs", "size"]  # the program is a reference, never a number
+        self.assertTrue(any("things.tick" in e and "program" in e for e in self.run_check(bad, s, types).errors))
+        bad = copy.deepcopy(rows)
+        bad["tick"]["config"] = "0x765574f2"  # programs only with the program form
+        self.assertTrue(any("things.tick" in e and "programs is for" in e for e in self.run_check(bad, s, types).errors))
+
+    # TM2 (review of R2c): with an exe, each program a "program" row lists is read from the game's data beside it (the .kfc): its
+    # code must hold a Time variable bound to the mapped config id, or a game update that changed a listed program under the same
+    # GUID would keep the row's old meaning unseen (the proof round-trips one program; the reflection diff never sees code)
+    def test_with_an_exe_each_mapped_program_holds_its_time_variable(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["tick"] = {"type": "time", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        g1, g2 = "51a10f44-8a11-46e4-90a1-ff5abd0b8b9b", "11dc1506-843b-4034-8d54-6a17dfc9682a"
+        rows["tick"] = {"paths": ["configs", "ref"], "conv": "impactConfig", "config": "program", "read": "now", "backend": "live",
+                        "programs": {g1: "0x765574f2", g2: "0xe21b4b72"}}
+        T_TIME, T_FLOAT = rc.IMPACT_TIME_TYPE, 0xe89f7410
+
+        def check(programs):
+            tree = Tree(rows, s)
+            try:
+                db = rc.TypeDb.from_refl(types)
+                db.programs = programs  # the exe's program data: guid -> [(configId, variable type)], None: not in this build's data
+                return rc.check(tree.root, db).errors
+            finally:
+                tree.close()
+        good = {g1: [(0, T_FLOAT), (0x765574f2, T_TIME)], g2: [(0xe21b4b72, T_TIME)]}
+        self.assertEqual(check(lambda g: good.get(g)), [])
+        for name, progs, word in (
+                ("a program gone", {g1: good[g1]}, "not in this build's data"),
+                ("the config bound to a float", {g1: [(0x765574f2, T_FLOAT)], g2: good[g2]}, "no time value bound to 0x765574f2"),
+                ("the config unbound", {g1: [(0x11111111, T_TIME)], g2: good[g2]}, "no time value bound to 0x765574f2")):
+            errs = check(lambda g, p=progs: p.get(g))
+            self.assertTrue(any("things.tick" in e and word in e for e in errs), (name, errs))
+        # an exe whose game data cannot be read (no .kfc beside it) cannot vouch for the programs
+        errs = check(rc.NO_PROGRAM_DATA)
+        self.assertTrue(any("things.tick" in e and ".kfc" in e for e in errs), errs)
+        # without an exe (the committed sigdb types) there is no program data and nothing to check
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+
+    # dev.32 J1c (items.gem.*): an impactConfig row names its config (a Kiln name, shown, program or 0x and 8 hex digits), and on a
+    # build's reflection every config kind the producer and kilnctl name (scaled ones included) must hold its value in the
+    # storage its kind says (a scaled whole-number config whose value became a float is another kind: its exactness rule)
+    def test_config_rows_name_their_config_and_the_kinds_hold_their_storage(self):
+        def kinds(scaled_value="keen::sint32"):
+            return {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                              if t["name"] == "keen::Thing" else t for t in TYPES["types"]] + [
+                T("keen::sint32", 7, 4),
+                T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0), ("scaled", "keen::uint32", 8)]),
+                T("keen::impact::ImpactConfig", 18, 64, fields=[("configId", "keen::uint32", 48)]),
+                T("keen::impact::Sint32ImpactConfig", 18, 72, inner="keen::impact::ImpactConfig", fields=[("value", "keen::sint32", 64)]),
+                T("keen::impact::ScaledSint32ImpactConfig", 18, 96, inner="keen::impact::ImpactConfig",
+                  fields=[("scaleFactor", "keen::float32", 64), ("value", scaled_value, 88)]),
+                T("keen::impact::ScaledTimeImpactConfig", 18, 96, inner="keen::impact::ImpactConfig",
+                  fields=[("scaleFactor", "keen::float32", 64), ("value", "keen::Time", 88)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["damage"] = {"type": "float", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["damage"] = {"paths": ["configs"], "conv": "impactConfig", "config": "0x5e34f09b", "read": "now", "backend": "live"}
+        self.assertEqual(self.run_check(rows, s, kinds()).errors, [])
+        for name in ("ManaCost", "StaminaCost", "shown"):
+            ok = copy.deepcopy(rows)
+            ok["damage"]["config"] = name
+            self.assertEqual(self.run_check(ok, s, kinds()).errors, [], name)
+        for bad_config in ("0x5E34F09B", "Scaled_Damage_Cut", "0x5e34f09", "", None):
+            bad = copy.deepcopy(rows)
+            if bad_config is None:
+                del bad["damage"]["config"]
+            else:
+                bad["damage"]["config"] = bad_config
+            errs = self.run_check(bad, s, kinds()).errors
+            self.assertTrue(any("things.damage" in e and "names its config" in e for e in errs), (bad_config, errs))
+        # a scaled whole-number kind's value retyped to a float on this build: the kind's storage is not its own
+        errs = self.run_check(rows, s, kinds("keen::float32")).errors
+        self.assertTrue(any("things.damage" in e and "ScaledSint32ImpactConfig" in e and "scaledSint32" in e for e in errs), errs)
+        # a kind's type the build lacks (ScaledFloat, Uint32 here) is none of the row's business; the table covers every kind
+        self.assertEqual({k for k, _, _ in rc.CONFIG_KINDS} >= {"sint32", "float", "time", "scaledSint32", "scaledFloat", "scaledTime"}, True)
+        # TM2 (R3c's skills.amountPerLevel on J1c's check): "0x<id>.<member>" names a member of the config (a scaled config's
+        # growth, scaleFactor): its kind is the member's own storage, which every scaled kind's type the build has must hold as a
+        # number; a member no scaled type has, or one stored otherwise, is refused
+        member = copy.deepcopy(rows)
+        member["damage"]["config"] = "0x5e34f09b.scaleFactor"
+        self.assertEqual(self.run_check(member, s, kinds()).errors, [])
+        for bad_member in ("0x5e34f09b.nope", "0x5e34f09b.value.x", "0x5e34f09b.", "0x5E34F09B.scaleFactor"):
+            bad = copy.deepcopy(rows)
+            bad["damage"]["config"] = bad_member
+            errs = self.run_check(bad, s, kinds()).errors
+            self.assertTrue(any("things.damage" in e for e in errs), (bad_member, errs))
+        self.assertEqual(rc.config_member("0x5e34f09b.scaleFactor"), ("0x5e34f09b", "scaleFactor"))
+        self.assertEqual(rc.config_member("0x5e34f09b"), ("0x5e34f09b", None))
+    # review of dev.32 round 2 (impacts.pushBack): an impactConfig row of an enum field maps each of the schema's values to the
+    # game's name, as an enum row does (the binder writes a Kiln value only through the row's values; one the row lacks would be
+    # refused at every edit, a row without values would read no entry and refuse every edit); a number config has no values
+    def test_an_enum_impact_config_row_maps_every_schema_value(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["push"] = {"type": "enum", "values": ["none", "big"], "applies": "now", "ops": "set"}
+        s["fields"]["amount"] = {"type": "float", "min": 0, "max": 9, "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["push"] = {"paths": ["configs"], "conv": "impactConfig", "config": "0xe5254945", "values": {"none": "None", "big": "Big"},
+                        "read": "now", "backend": "live"}
+        rows["amount"] = {"paths": ["configs"], "conv": "impactConfig", "config": "0x765574f2", "read": "now", "backend": "live"}
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+        for change, word in ((lambda r: r["push"]["values"].pop("big"), "the schema's value big has no game name"),
+                             (lambda r: r["push"].pop("values"), "the schema's value none has no game name"),
+                             (lambda r: r["push"]["values"].update(huge="Huge"), "huge is not a value of the schema's field"),
+                             (lambda r: r["amount"].update(values={"big": "Big"}), "values are for an impactConfig row of an enum field")):
+            bad = copy.deepcopy(rows)
+            change(bad)
+            errs = self.run_check(bad, s, types).errors
+            self.assertTrue(any(word in e for e in errs), (word, errs))
+
+    # dev.32 R2d: a raw map row (conv configMap, a raw-tier map field): every config of the entry by its id. Kiln proves its
+    # mechanics per build; what a key means differs per program and is not proven, so the row says so ("meaning": "unproven",
+    # with a reason in Kiln words), and only a raw-tier field's row may say it (a named field's meaning is always proven)
+    MEANING = "what each config does differs per program; Kiln proves its read, write and revert, not its meaning"
+
+    def config_map(self):
+        types = {"types": [dict(t, fields=t["fields"] + [{"name": "configs", "type": "keen::impact::Configurations", "offset": 40}])
+                           if t["name"] == "keen::Thing" else t for t in TYPES["types"]] +
+                 [T("keen::impact::Configurations", 18, 16, fields=[("simple", "keen::uint32", 0)])]}
+        s = copy.deepcopy(SCHEMA)
+        s["fields"]["configs"] = {"type": "map", "keys": "configId", "tier": "raw", "applies": "now", "ops": "number"}
+        rows = copy.deepcopy(ROWS)
+        rows["configs"] = {"paths": ["configs"], "conv": "configMap", "read": "now", "backend": "live", "meaning": "unproven",
+                           "meaningReason": self.MEANING}
+        return types, s, rows
+
+    def test_a_config_map_row_is_the_configurations_and_says_its_meaning_is_unproven(self):
+        types, s, rows = self.config_map()
+        self.assertEqual(self.run_check(rows, s, types).errors, [])
+        for change, word in ((lambda r: r["configs"].update(paths=["size"]), "configurations"),
+                             (lambda r: r["configs"].pop("meaning"), "meaning"),
+                             (lambda r: r["configs"].update(meaning="proven"), "meaning"),
+                             (lambda r: r["configs"].pop("meaningReason"), "meaningReason"),
+                             (lambda r: r["configs"].update(meaningReason="keen::impact::Configurations differ"), "Kiln words"),
+                             (lambda r: r["size"].update(meaning="unproven", meaningReason=self.MEANING), "meaning"),
+                             (lambda r: r["configs"].update(conv="impactConfig", config="0x765574f2"), "configMap"),
+                             (lambda r: r["size"].update(conv="configMap"), "configMap")):
+            bad = copy.deepcopy(rows)
+            change(bad)
+            errs = self.run_check(bad, s, types).errors
+            self.assertTrue(any(word in e for e in errs), (word, errs))
+
+    def test_the_record_names_a_raw_rows_unproven_meaning(self):
+        types, s, rows = self.config_map()
+        t = Tree(rows, s)
+        try:
+            rec, _ = rc.record(t.root, rc.TypeDb.from_refl(dict(types, exe_sha256="ab" * 32)), "server", "1", "2")
+            self.assertEqual(rec["rows"]["things.configs"], "ok")  # its mechanics are a mapping like any other
+            self.assertEqual(rec["meaning"], {"things.configs": "unproven: " + self.MEANING})
+        finally:
+            t.close()
+
     def test_static_array_holds_max_items(self):
         s = copy.deepcopy(SCHEMA)
         s["fields"]["three"]["maxItems"] = 4
@@ -548,6 +729,57 @@ class TemplateRoots(unittest.TestCase):
         rows["home"]["paths"] = ["Level.dataStorage[0]"]
         errs = self.run_beasts(rows).errors
         self.assertTrue(any("beasts.home" in e and "the reference" in e for e in errs), errs)
+
+    # dev.32 R3c (storage.craftingStock, storage.water): a bool that is whether the template holds a component; the boot
+    # back-end adds or removes it; "needs" names the components a template must hold to be given it
+    def test_a_has_component_row_is_a_bool_over_one_component(self):
+        beasts = copy.deepcopy(BEASTS)
+        beasts["fields"]["herds"] = {"type": "bool", "applies": "restart", "ops": "set"}
+        beasts["fields"]["prowls"] = {"type": "bool", "readOnly": True, "applies": "restart"}
+        rows = copy.deepcopy(BEAST_ROWS)
+        rows["herds"] = {"paths": ["Herd"], "conv": "hasComponent", "needs": ["Level"], "read": "restart", "backend": "boot"}
+        rows["prowls"] = {"paths": ["Prowl"], "conv": "hasComponent", "read": "restart", "backend": "none"}
+
+        def errs(rows, schema=beasts):
+            global BEASTS
+            keep = BEASTS
+            BEASTS = schema
+            try:
+                return self.run_beasts(rows).errors
+            finally:
+                BEASTS = keep
+        self.assertEqual(errs(rows), [])
+        bad = copy.deepcopy(rows)
+        bad["herds"]["paths"] = ["Herd.home"]                    # a member, not a component
+        self.assertTrue(any("beasts.herds" in e and "one component type" in e for e in errs(bad)), errs(bad))
+        bad = copy.deepcopy(rows)
+        bad["herds"]["paths"] = ["Herd", "Prowl"]                # one component
+        self.assertTrue(any("beasts.herds" in e and "one component type" in e for e in errs(bad)), errs(bad))
+        bad = copy.deepcopy(rows)
+        bad["herds"]["needs"] = ["Nope"]                          # needs: component types
+        self.assertTrue(any("beasts.herds" in e and "needs Nope" in e for e in errs(bad)), errs(bad))
+        bad = copy.deepcopy(rows)
+        bad["herds"]["backend"] = "live"                          # the component list changes at the start only
+        self.assertTrue(any("beasts.herds" in e for e in errs(bad)), errs(bad))
+        s = copy.deepcopy(beasts)
+        s["fields"]["herds"]["type"] = "int"                      # a bool
+        s["fields"]["herds"]["min"], s["fields"]["herds"]["max"], s["fields"]["herds"]["ops"] = 0, 1, "number"
+        self.assertTrue(any("beasts.herds" in e and "bool" in e for e in errs(rows, s)), errs(rows, s))
+
+    def test_template_traits_name_schema_traits_and_component_types(self):
+        global BEASTS
+        keep = BEASTS
+        BEASTS = copy.deepcopy(BEASTS)
+        BEASTS["traits"] = {"home": "has a home"}
+        base = {"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name", "withComponent": ["Prowl", "Herd"]}
+        try:
+            self.assertEqual(self.run_beasts(entries=dict(base, traits={"home": ["Herd"]})).errors, [])
+            errs = self.run_beasts(entries=dict(base, traits={"home": ["Nope"]})).errors
+            self.assertTrue(any("entries.traits.home Nope" in e for e in errs), errs)
+            errs = self.run_beasts(entries=dict(base, traits={"lair": ["Herd"]})).errors
+            self.assertTrue(any("entries.traits.lair: the schema has no such trait" in e for e in errs), errs)
+        finally:
+            BEASTS = keep
 
     def test_with_component_names_component_types_of_templates(self):
         errs = self.run_beasts(entries={"kind": "resource", "resourceType": "keen::ecs::TemplateResource", "name": "name",

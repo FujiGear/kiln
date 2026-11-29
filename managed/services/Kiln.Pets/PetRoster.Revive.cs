@@ -28,7 +28,13 @@ internal sealed partial class PetRoster
         public string? Cut;           // the world cut the channel while its debit settled (logout, unload): why
         public Op? CancelOp;
         public double PreviewSince;
+        public bool LaidAside;        // the pet's decorative body went for the revived one: a revive that fails lays one down again
+        public double LaidAsideAt;
     }
+
+    /// <summary>How long a revive's placement waits, after the decorative body went, for the parts the game made with it to
+    /// leave the world (world-clock seconds).</summary>
+    internal const double DecorPartsSeconds = 3;
 
     private void StartRevive(Op op, PetState p)
     {
@@ -89,7 +95,7 @@ internal sealed partial class PetRoster
                 }
                 if (asked.Canceled)
                 {
-                    Complete(op, false, $"ReviveRefused: {(asked.CanceledBy is { } by ? $"mod {by}" : "a mod")} refused it (nothing was taken)", p);
+                    Complete(op, false, $"RefusedByMod: {(asked.CanceledBy is { } by ? $"mod {by}" : "a mod")} refused it (nothing was taken)", p);
                     return;
                 }
                 rv.StartedAt = op.Owner.Position;
@@ -133,9 +139,21 @@ internal sealed partial class PetRoster
                     EndChannel(op, p, costGone, PetChangeCause.Channel);
                     return;
                 }
+                // a decorative body lying at the anchor gets up as the revived one: it goes first, and the placement waits a
+                // moment for the world to let it go with the parts the game made with it (lab: a wolf's hookshot and weak-spot
+                // entities stood within the keep-away of every spot near the anchor, so leaving the decor's own entity out
+                // was not enough: NoSafeGround)
+                if (p.Decor is { } lying)
+                {
+                    if (!_world.Retire(lying, PetChangeCause.Channel)) return;   // tried again next step (also one the world lost: its guard row goes)
+                    Mutate(p, Guid.Empty, PetChangeCause.Channel, s => s.Decor = null, bump: false);
+                    rv.LaidAside = true;
+                    rv.LaidAsideAt = _world.Now;
+                }
                 var spot = _world.SafeGround(p.Anchor!.Value, 0, 2, rv.Def, rv.Creature, op.Owner.Entity.Id);
                 if (spot is null)
                 {
+                    if (rv.LaidAside && _world.Now - rv.LaidAsideAt < DecorPartsSeconds) return;   // its parts may still be there: tried again next step
                     EndChannel(op, p, "NoSafeGround: no safe ground at the recovery anchor", PetChangeCause.Channel);
                     return;
                 }
@@ -271,7 +289,8 @@ internal sealed partial class PetRoster
         if (LiveOf(p.Owner) >= rv.Def.Caps.LivePerCharacter) return "Capacity: no live slot for the revived pet";
         if (!_world.CanMakeBodies(out var off)) return off;
         var creature = PetCreatures.Resolve(rv.Def.Creature, out var why);
-        if (creature is null || creature.Problem is not null) return creature?.Problem ?? why;
+        if (creature is null) return why;
+        if ((creature.Problem ?? MovementProblem(rv.Def, creature)) is { } problem) return problem;
         rv.Creature = creature;
         return null;
     }
@@ -293,6 +312,13 @@ internal sealed partial class PetRoster
                 s.ReviveElapsed = s.ReviveDuration = 0;
             }, c => new PetReviveCanceledEvent(c));
         Complete(op, false, reason, p);
+        // the decorative body went for the revived one, and there is none: the pet lies as its mod chose again
+        if (op.Extra is Revival { LaidAside: true } laid && p.Life == PetLife.Downed && p.Presence == PetPresence.RecoveryAnchor && p.Decor is null &&
+            p.Anchor is { } at)
+        {
+            laid.LaidAside = false;
+            if (MakeDecor(p, at) is { } again) Mutate(p, Guid.Empty, cause, s => s.Decor = again, bump: false);
+        }
         if (((Revival)op.Extra!).CancelOp is { } cancel) cancel.Costs.AddRange(op.Costs);
         if (((Revival)op.Extra!).CancelOp is { } done) Complete(done, true, null, p);
     }

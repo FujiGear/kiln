@@ -75,7 +75,9 @@ internal static class ServiceTick
          // dev.31 (09 S5): kiln:ui-command, the receiver of joined players' UI commands, also with no UI block mod
          ("Kiln.Blocks", "Kiln.UiCommandStartup"),
          // dev.31 (npc-speech, Marshall/Ryrin's request): the channel kiln:npcspeech, there before anyone joins
-         ("Kiln.Blocks", "Kiln.NpcSpeechStartup")];
+         ("Kiln.Blocks", "Kiln.NpcSpeechStartup"),
+         // dev.32 (MAP, GitHub issue 154): the channel kiln:map (map actions) before anyone joins, and Kiln.Map's rows
+         ("Kiln.Map", "Kiln.MapStartup")];
 
     /// <summary>Of <see cref="AutoStart"/>, the services the host starts right before the mods load (their OnLoad runs
     /// before the first service tick): rows a mod reads in OnLoad and that depend on no mod. Kiln.World's

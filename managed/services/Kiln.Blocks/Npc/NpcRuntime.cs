@@ -113,6 +113,21 @@ public sealed class NpcControl
 
     /// <summary>The creature's own changes, as a mod's layers: level, faction, AI values, overrides.</summary>
     public CreatureRef Creature => Creatures.Of(Entity).As(Block.Owner);
+
+    /// <summary>The pet this creature is, when its body is a pet's of a definition with <see cref="PetMovementMode.Brain"/>
+    /// (Kiln.Pets): its owner, its order (Follow, Stay, Attack), the target of an attack and its state; null when it is no
+    /// pet. Your brain decides what each order means for it (Kiln changes no lease for an order: the body stays under the
+    /// pet's input lease, the game's AI off); the pet's target rule still decides every hit. Since 0.2.0-dev.32.</summary>
+    [ServerOnly, TickThreadOnly]
+    public PetSnapshot? Pet => PetsRuntime.PetOfBody(Entity)?.Pet;
+
+    /// <summary>The player entity of the pet's owner while they are in game (<see cref="Pet"/>); none otherwise. Since
+    /// 0.2.0-dev.32.</summary>
+    [ServerOnly, TickThreadOnly]
+    public EntityId PetOwner => PetsRuntime.PetOfBody(Entity)?.Owner ?? EntityId.None;
+
+    /// <summary>A brain pet's control (PetBrainHost): the lease it writes under is the pet's, never released here.</summary>
+    internal bool AsPet { get; init; }
 }
 
 /// <summary>Where a rule's effect lands.</summary>
@@ -309,6 +324,9 @@ internal static class NpcInput
         return _move >= 0;
     }
 
+    private static bool Authorized(EntityId e) =>
+        Leases.TryGetValue(e.Value, out var lease) ? CreatureControl.CanDriveNow(lease) : !PetsRuntime.IsPetBody(e);
+
     /// <summary>The broker's lease each brain-driven body is moved under (NpcRuntime.Spawned); none when creature_control is off.</summary>
     internal static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, ControlLeaseId> Leases = new();
 
@@ -318,8 +336,9 @@ internal static class NpcInput
     public static void Write(EntityId e, Vector3 move, Vector3? look, uint speed)
     {
         // a body under a lease moves only while the broker says this lease drives it (its SteeringAgent removed, the AI held
-        // off): Pending, Preempted (a rider), released or lost, nothing is written
-        if (Leases.TryGetValue(e.Value, out var lease) && !CreatureControl.CanDriveNow(lease)) return;
+        // off): Pending, Preempted (a rider), released or lost, nothing is written. A pet's body is written only under the
+        // pet's lease (a brain pet's), never without one
+        if (!Authorized(e)) return;
         if (!Resolve())
         {
             if (!_warned) BlocksBridge.Log(LogLevel.Warn, "blocks: a brain asked a body to move, and this build's input fields were not found");
@@ -335,7 +354,7 @@ internal static class NpcInput
 
     public static void Pose(EntityId e, uint state)
     {
-        if (Leases.TryGetValue(e.Value, out var lease) && !CreatureControl.CanDriveNow(lease)) return;
+        if (!Authorized(e)) return;
         if (Resolve() && _state >= 0) World.TryWrite(e, "ActorInput", _state, state);
     }
 }
@@ -415,7 +434,9 @@ internal static class NpcRuntime
     internal static void Register(NpcCreature c)
     {
         lock (Gate) ByVariant[c.Variant] = c;
-        if (c.Brain != null) EnsureTick();
+        if (c.Brain == null) return;
+        EnsureTick();
+        PetsRuntime.Brains ??= PetBrainHost.Instance;   // a creature with a brain may be a brain pet (PetMovementMode.Brain)
     }
 
     internal static NpcCreature? Of(string variant)
@@ -427,6 +448,9 @@ internal static class NpcRuntime
     internal static void Spawned(NpcCreature c, EntityId e)
     {
         if (c.Brain == null) return;
+        // a pet's body is Kiln.Pets': its brain runs only as a brain pet's (PetBrainHost.Start, under the pet's lease), never
+        // taken over here with a lease of its own (the broker would answer Busy) or the game's AI switched off as the mod's
+        if (PetsRuntime.IsPetBody(e)) return;
         lock (Gate)
             if (Driven.ContainsKey(e.Value))
                 return;
@@ -582,9 +606,10 @@ internal static class NpcRuntime
     private static void Release(NpcControl ctl, NpcBrain brain)
     {
         lock (Gate) Driven.Remove(ctl.Entity.Value);
-        // the body's lease ends: the broker restores its SteeringAgent and the game's AI (a body that is gone: its lease failed already)
+        // the body's lease ends: the broker restores its SteeringAgent and the game's AI (a body that is gone: its lease failed already).
+        // A brain pet's lease is the pet's (Kiln.Pets ends it), never released here
         NpcInput.Leased.TryRemove(ctl.Entity.Value, out _);
-        if (NpcInput.Leases.TryGetValue(ctl.Entity.Value, out var lease)) CreatureControl.ReleaseNow(lease);
+        if (!ctl.AsPet && NpcInput.Leases.TryGetValue(ctl.Entity.Value, out var lease)) CreatureControl.ReleaseNow(lease);
         var previous = ModContext.CurrentMod;
         if (ctl.Block.Context is { Alive: true } owner) ModContext.CurrentMod = owner;
         try { brain.Stop(ctl); } catch (Exception) { }
@@ -594,6 +619,46 @@ internal static class NpcRuntime
             // the legacy unleased path while a rider or the broker is restoring this body.
             NpcInput.Leases.TryRemove(ctl.Entity.Value, out _);
             ModContext.CurrentMod = previous;
+        }
+    }
+
+    // ---- brain pets (PetMovementMode.Brain) ----
+
+    /// <summary>Kiln.Pets' brain host: a brain pet's brain runs here under the pet's own base lease.</summary>
+    internal sealed class PetBrainHost : IPetBrains
+    {
+        internal static readonly PetBrainHost Instance = new();
+
+        public bool HasBrain(string variant) => Of(variant)?.Brain != null;
+
+        public void Start(EntityId body, string variant, ControlLeaseId lease)
+        {
+            var c = Of(variant) ?? throw new KeyNotFoundException($"no creature block of variant {variant}");
+            if (c.Brain == null) throw new InvalidOperationException($"creature {c.Name} has no brain");
+            lock (Gate)
+                if (Driven.ContainsKey(body.Value))
+                    return;
+            var brain = c.Brain();
+            var ctl = new NpcControl(body, c) { AsPet = true };
+            NpcInput.Leased.TryRemove(body.Value, out _);
+            NpcInput.Leases[body.Value] = lease;   // its writes only while the pet's lease drives the body
+            lock (Gate) Driven[body.Value] = (ctl, brain);
+            EnsureTick();
+            var previous = ModContext.CurrentMod;
+            if (c.Context is { Alive: true } owner) ModContext.CurrentMod = owner;
+            try { brain.Start(ctl); }
+            catch (Exception x) { BlocksBridge.Log(LogLevel.Error, $"blocks: creature {c.Name}: its brain's Start threw: {x}"); }
+            finally { ModContext.CurrentMod = previous; }
+            BlocksBridge.Log(LogLevel.Info, $"blocks: creature {c.Name}: pet body {body} is driven by its brain");
+        }
+
+        public void Stop(EntityId body)
+        {
+            (NpcControl Control, NpcBrain Brain) d;
+            lock (Gate)
+                if (!Driven.TryGetValue(body.Value, out d))
+                    return;
+            Release(d.Control, d.Brain);
         }
     }
 

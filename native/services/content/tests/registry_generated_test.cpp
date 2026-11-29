@@ -106,11 +106,17 @@ int main() {
     size_t specs = 0;
     for (const auto& [n, r] : s.registries) {
         specs += r.fields.size();
-        // the shipped schema versions: items 0.1.1 since 31.x (block and comfort apply now), balance 0.1.1 since dev.32
-        // (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields, the others 0.1.0; dev.32's skills,
-        // stations, buffs and abilities take no raw game paths (raw: refused), and limits are Kiln's hooks (no raw game path)
-        CHECK(r.version == (n == "items" || n == "balance" || n == "creatures" ? "0.1.1" : "0.1.0") &&
-              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits"));
+        // the shipped schema versions: items 0.1.1 since 31.x (block and comfort apply now) and 0.1.2 since dev.32 round 2
+        // (launch.*), balance 0.1.1 since dev.32 (altarsPerFlameLevel up to 255), creatures 0.1.1 since dev.32's taming fields,
+        // abilities 0.1.1 since round 2 (J1b's sound, visual effect, camera shake and noise moments, R2c's length), buffs 0.1.1
+        // since round 2 (magnitude, tick.interval) and 0.1.2 since R2d (configs, the raw map), items 0.1.3 (gem, buff, bonus,
+        // restore) and 0.1.4 (the amounts of the buffs items apply) since J1c and 0.1.5 since TM2 (bonus.fellDamage), impacts 0.1.1
+        // since J1c (radius, gravity), skills
+        // 0.1.1 since R3c (amount, amountPerLevel, links), difficulty 0.1.1 since dev.32's bounds that reach their value type's own
+        // limits (owner 2026-11-27), the others 0.1.0; dev.32's skills, stations, buffs, abilities and storage take no raw game
+        // paths (raw: refused), and limits are Kiln's hooks (no raw game path)
+        CHECK(r.version == (n == "items" ? "0.1.5" : n == "buffs" ? "0.1.2" : n == "balance" || n == "creatures" || n == "abilities" || n == "impacts" || n == "skills" || n == "difficulty" ? "0.1.1" : "0.1.0") &&
+              r.raw == (n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage"));
     }
     CHECK(specs == std::size(gen::kFields));  // every generated row, leaves of list elements kept
     const RegistrySpec& rec = *s.registry("recipes");
@@ -136,6 +142,14 @@ int main() {
         const FieldSpec* st = buffs ? buffs->field("stacking") : nullptr;
         CHECK(st && st->type == FieldType::Enum && st->enum_values == std::vector<std::string>({"keep", "refresh", "replace", "replaceAtEnd"}));
         CHECK(buffs && buffs->field("kind") && buffs->field("kind")->read_only && buffs->field("saved") && buffs->field("saved")->read_only);
+        // R2d: the raw map, its keys the game's config ids, the raw tier (the generated row's raw flag); a key place reads as it
+        const FieldSpec* cfg = buffs ? buffs->field("configs") : nullptr;
+        CHECK(cfg && cfg->type == FieldType::Map && cfg->raw_tier && cfg->keys == "configId" && cfg->applies == Applies::Now && cfg->ops == FieldOps::Number &&
+              buffs->field("configs.0x765574f2") == cfg);
+        size_t raw_tier = 0;
+        for (const auto& [rn, rr] : s.registries)
+            for (const auto& [fn, ff] : rr.fields) raw_tier += ff.raw_tier;
+        CHECK(raw_tier == 1);  // the only raw-tier field
         for (const char* t : {"timing.release", "timing.hit", "timing.cost", "timing.buff"}) {
             const FieldSpec* f = abil ? abil->field(t) : nullptr;
             CHECK(f && f->type == FieldType::Float && f->applies == Applies::Now && f->min == 0 && f->max == 600);
@@ -323,7 +337,7 @@ int main() {
     meta.regmap = {"server", "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2", "regmap/server/f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2.json", true};
     meta.order = {{"newstuff", "1.0.0", ""}, {"tuner", "1.0.0", ""}, {"remover", "1.0.0", ""}};
     const json doc = report_json(s, r, meta);
-    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.1" && doc["schema"]["registries"].size() == s.registries.size() &&
+    CHECK(doc["schema"]["registrySchema"] == 1 && doc["schema"]["registries"]["items"] == "0.1.5" && doc["schema"]["registries"].size() == s.registries.size() &&
           doc["schema"]["registries"]["creatures"] == "0.1.1" && doc["schema"]["registries"]["randomLoot"] == "0.1.0" &&  // creatures: TAME's fields
           doc["schema"]["registries"]["lootRules"] == "0.1.0");
     bool saw_ms = false, saw_xp = false;

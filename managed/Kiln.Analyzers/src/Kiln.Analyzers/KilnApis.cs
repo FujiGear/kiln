@@ -19,6 +19,7 @@ internal static partial class KilnApis
         public static readonly HashSet<string> Completed = new(CompletedTasks, StringComparer.Ordinal);
         public static readonly HashSet<string> BootWorks = new(KilnApis.BootWorks, StringComparer.Ordinal);
         public static readonly HashSet<string> BootRefused = new(KilnApis.BootRefused, StringComparer.Ordinal);
+        public static readonly HashSet<string> PassWorks = new(KilnApis.PassWorks, StringComparer.Ordinal);
         public static readonly Dictionary<string, string[]> Guards = ParseGuards();
 
         private static Dictionary<string, string[]> ParseGuards()
@@ -102,6 +103,7 @@ internal static partial class KilnApis
         private readonly ConcurrentDictionary<ISymbol, bool> _completed = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, bool> _bootWorks = new(SymbolEqualityComparer.Default);
         private readonly ConcurrentDictionary<ISymbol, bool> _bootRefused = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<ISymbol, bool> _passWorks = new(SymbolEqualityComparer.Default);
 
         public bool RequiresTickThread(ISymbol member) =>
             _tick.GetOrAdd(member, m => Lookup(m, Sets.Tick, TickThreadOnlyAttribute));
@@ -116,6 +118,11 @@ internal static partial class KilnApis
         /// <summary>A Kiln API that Kiln refuses in Mod.OnBoot (the generated BootRefused table).</summary>
         public bool RefusedInBoot(ISymbol member) =>
             _bootRefused.GetOrAdd(member, m => Lookup(m, Sets.BootRefused, "\0"));
+
+        /// <summary>A Kiln API with a registry-pass path of its own (the generated PassWorks table: Config.Register and the world
+        /// configs answer from the pass's inputs inside Mod.OnRegistry, on the pass's thread).</summary>
+        public bool WorksInPass(ISymbol member) =>
+            _passWorks.GetOrAdd(member, m => Lookup(m, Sets.PassWorks, "\0"));
 
         /// <summary>A Kiln API whose returned task is always complete (Task.FromResult): its Result never blocks.</summary>
         public bool ReturnsCompletedTask(ISymbol member) =>

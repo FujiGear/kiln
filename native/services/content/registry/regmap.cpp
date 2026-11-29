@@ -98,7 +98,7 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
     const std::string& r = out->registry;
     const json e = doc.value("entries", json::object());
     static const char* const ekeys[] = {"kind", "resourceType", "array", "resourceGuid", "name", "guid", "id", "unnamed", "nameFrom", "key", "keyMember", "withComponent",
-                                        "sources"};
+                                        "sources", "traits"};
     for (const auto& [k, v] : e.items())
         if (std::none_of(std::begin(ekeys), std::end(ekeys), [&](const char* x) { return k == x; })) errs->push_back(r + ": entries: unknown member \"" + k + "\"");
     const std::string kind = str(e, "kind");
@@ -169,8 +169,21 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
                 else errs->push_back(r + ": entries.withComponent names component types");
             }
     }
+    if (e.contains("traits")) {  // template roots only: a Kiln trait by the components a template holds (dev.32 R3c)
+        const json& tr = e["traits"];
+        if (!tr.is_object() || out->entries.kind != EntryKind::Resource || out->entries.resource_type != "keen::ecs::TemplateResource")
+            errs->push_back(r + ": entries.traits maps a Kiln trait to component types (template entries)");
+        else
+            for (const auto& [trait, comps] : tr.items()) {
+                if (!comps.is_array() || comps.empty()) { errs->push_back(r + ": entries.traits." + trait + " is a list of component types"); continue; }
+                for (const json& c : comps)
+                    if (c.is_string() && !c.get<std::string>().empty()) out->entries.trait_components[trait].push_back(c.get<std::string>());
+                    else errs->push_back(r + ": entries.traits." + trait + " names component types");
+            }
+    }
     if (out->entries.kind == EntryKind::Single && !is_hex_guid(out->entries.resource_guid)) errs->push_back(r + ": entries.resourceGuid is the one resource's GUID");
-    static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize"};
+    static const char* const rkeys[] = {"paths", "conv", "values", "formula", "config", "read", "backend", "clientNeeds", "state", "reason", "evidence", "resize",
+                                        "programs", "meaning", "meaningReason", "needs"};
     const json rows = doc.value("rows", json::object());
     for (const auto& [field, j] : rows.items()) {
         const std::string q = r + "." + field;
@@ -221,11 +234,48 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
         row.formula = str(j, "formula"), row.config = str(j, "config");
         if (row.conv == "formula" && row.formula.empty()) errs->push_back(q + ": a formula row names its formula"), ok = false;
         if (row.conv == "impactConfig" && row.config.empty()) errs->push_back(q + ": an impactConfig row names its config"), ok = false;
+        // dev.32: the config id by the entry's program ("config": "program", buffs.tick.interval): [the configurations, the program]
+        if (j.contains("programs")) {
+            if (!j["programs"].is_object() || row.config != "program") errs->push_back(q + ": programs is for an impactConfig row whose config is \"program\""), ok = false;
+            else
+                for (const auto& [g, id] : j["programs"].items()) {
+                    const std::string v = id.is_string() ? id.get<std::string>() : std::string();
+                    const bool hex_id = v.size() == 10 && v.rfind("0x", 0) == 0 &&
+                                        std::all_of(v.begin() + 2, v.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+                    if (!is_hex_guid(g) || g != lower(g) || !hex_id)
+                        errs->push_back(q + ": programs maps a program's GUID (lower case) to a config id (0x and 8 hex digits)"), ok = false;
+                    else
+                        row.programs[g] = v;
+                }
+        }
+        if (row.conv == "impactConfig" && row.config == "program" && (row.programs.empty() || row.paths.size() != 2))
+            errs->push_back(q + ": a program config row has the configurations and the program as paths and maps each program it knows (\"programs\")"), ok = false;
         // one named bit of a bitmask, a bool (creatures.tameable); read-only until Kiln has a writer of one bit
         if (row.conv == "flag" && (row.values.size() != 1 || row.paths.size() != 1 || row.backend != Backend::None))
             errs->push_back(q + ": a flag row is read-only and maps one Kiln name to one bit of its bitmask (\"values\")"), ok = false;
         if (row.conv == "component" && (row.values.size() != row.paths.size() || row.backend != Backend::None))
             errs->push_back(q + ": a component row is read-only and maps one Kiln name to each of its component types (\"values\")"), ok = false;
+        // dev.32 R2d: a raw map's row, the configurations, says that what a key means is not proven; no other row says it
+        row.meaning = str(j, "meaning"), row.meaning_reason = str(j, "meaningReason");
+        if (row.conv == "configMap" && (row.meaning != "unproven" || row.meaning_reason.empty() || row.paths.size() != 1))
+            errs->push_back(q + ": a raw map row has one path, the configurations, and says its meaning is unproven (\"meaning\", \"meaningReason\")"), ok = false;
+        if (row.conv != "configMap" && (j.contains("meaning") || j.contains("meaningReason")))
+            errs->push_back(q + ": meaning is for a raw map's row (a named field's meaning is proven)"), ok = false;
+        // whether the template holds one component, a bool (dev.32 R3c); written at the start only (the boot back-end adds or
+        // removes it on its copy), "needs": the components a template must hold to be given it
+        if (row.conv == "hasComponent" && (row.paths.size() != 1 || row.paths[0].find_first_of(".[") != std::string::npos || row.backend == Backend::Live))
+            errs->push_back(q + ": a hasComponent row names one component type and is written at the start only (backend boot or none)"), ok = false;
+        // the entries linked with an entry (dev.32 R3c, skills.links): [its incoming link ids, its outgoing link ids], read-only
+        if (row.conv == "nodeLinks" && (row.paths.size() != 2 || row.backend != Backend::None))
+            errs->push_back(q + ": a nodeLinks row names the entry's two lists of link ids (incoming, outgoing) and is read-only"), ok = false;
+        if (j.contains("needs")) {
+            if (!j["needs"].is_array() || row.conv != "hasComponent") errs->push_back(q + ": needs is a hasComponent row's list of component types"), ok = false;
+            else
+                for (const json& c : j["needs"]) {
+                    if (!c.is_string() || c.get<std::string>().empty()) errs->push_back(q + ": needs is a list of component types"), ok = false;
+                    else row.needs.push_back(c.get<std::string>());
+                }
+        }
         if (ok) out->rows[field] = std::move(row);
     }
     return true;
@@ -280,6 +330,10 @@ bool load_record(const json& doc, BuildRecord* out, std::vector<std::string>* er
                 out->reasons[k] = std::move(reason);
             } else errs->push_back("record: reasons." + k + " is text");
         }
+    // dev.32 R2d: a raw map's unproven meaning ("<registry>.<field>": "unproven: <why>"), carried from regmap/common by the proof
+    if (const json meaning = doc.value("meaning", json::object()); meaning.is_object())
+        for (const auto& [k, v] : meaning.items())
+            if (v.is_string()) out->meaning[k] = v.get<std::string>();
     const json a = doc.value("aliases", json::object());
     for (const char* list : {"renames", "suffixes"}) {
         const json items = a.value(list, json::array());

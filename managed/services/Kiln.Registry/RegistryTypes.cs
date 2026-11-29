@@ -86,6 +86,8 @@ public sealed class RegistryFieldAttribute : Attribute
 
     /// <summary>Multiplayer visibility: now, worldLoad, rejoin, restart, serverOnly, localOnly, or unknown. Separate from local Applies.</summary>
     public string JoinedClient { get; set; } = "unknown";
+    /// <summary>The raw tier (since 0.2.0-dev.32): a raw map, whose keys' meaning is not proven.</summary>
+    public bool Raw { get; set; }
 }
 
 /// <summary>The type of a registry field.</summary>
@@ -110,6 +112,10 @@ public enum RegistryFieldType
     List,
     /// <summary>A list's element with fields of its own.</summary>
     Struct,
+    /// <summary>A raw map (since 0.2.0-dev.32, <c>buffs.configs</c>): every config of an entry by the game's config id, each valued
+    /// by its own kind there (<see cref="RegistryRawMap"/>); an edit names one key (<c>configs.0x765574f2</c>). The raw tier
+    /// (<see cref="RegistryFieldSpec.Raw"/>).</summary>
+    Map,
 }
 
 /// <summary>What edits a field takes.</summary>
@@ -174,6 +180,9 @@ public sealed class RegistryFieldSpec
     public RegistryApplies Applies { get; }
     /// <summary>When a joined Kiln client consumes a server edit: now, worldLoad, rejoin, restart, serverOnly, localOnly, or unknown. See the registry guide.</summary>
     public string JoinedClient { get; internal init; } = "unknown";
+    /// <summary>The raw tier (since 0.2.0-dev.32, a raw map): Kiln proves on each game build that an edit is read, written and taken
+    /// back, never what a key means (the regmap row's meaning is unproven by design). Named fields are never raw.</summary>
+    public bool Raw { get; internal init; }
     /// <summary>What edits the field takes.</summary>
     public RegistryOps Ops { get; }
     /// <summary>The lowest value (a list of numbers: of its elements).</summary>
@@ -218,7 +227,7 @@ public static partial class RegistrySchema
     public static IReadOnlyDictionary<string, string> Versions => s_versions;
 
     /// <summary>How many edits of each registry one call takes (the schema's editsPerCall, 4096 where it declares none): one
-    /// OnRegistry callback (one phase of one entry point) or one Registry.Change. A call with more edits of a registry is
+    /// OnRegistry callback (one phase of one entry point) or one Registries.Change. A call with more edits of a registry is
     /// refused whole, with the reason in kiln.log and registry.json; the mod's other calls still apply.</summary>
     public static IReadOnlyDictionary<string, int> EditsPerCall => s_editsPerCall;
 
@@ -230,7 +239,8 @@ public static partial class RegistrySchema
         string key = Normalise(qualifiedField);
         foreach (var f in s_fields)
             if (string.Equals(f.Field, key, StringComparison.Ordinal))
-                return f;
+                // a key place ("<field>.0x<8 hex>") is a raw map's only: after another field it is no field (review of R2d)
+                return f.Type != RegistryFieldType.Map && !string.Equals(key, qualifiedField, StringComparison.Ordinal) && IsKeyPlace(qualifiedField) ? null : f;
         return key.Contains(':') ? DeclaredSchemas.Find(key) : null;  // a declared registry's field (kiln.registry.declared)
     }
 
@@ -240,8 +250,18 @@ public static partial class RegistrySchema
     public static bool Knows(string registry) =>
         s_versions.ContainsKey(registry ?? throw new ArgumentNullException(nameof(registry))) || (registry.Contains(':') && DeclaredSchemas.Has(registry));
 
+    // "<path>.0x<8 hex digits>" with no list index: a raw map key's place (dev.32 R2d)
+    internal static bool IsKeyPlace(string field)
+    {
+        int dot = field.LastIndexOf('.');
+        return dot > 0 && field.IndexOf('[') < 0 && RegistryRawMap.TryParseKey(field[(dot + 1)..], out _);
+    }
+
     internal static string Normalise(string field)
     {
+        // a raw map's key ("buffs.configs.0x765574f2", dev.32 R2d) reads as its map, as a list's index reads as []
+        int dot = field.LastIndexOf('.');
+        if (dot > 0 && RegistryRawMap.TryParseKey(field[(dot + 1)..], out _) && field.IndexOf('[') < 0) return field[..dot];
         var sb = new System.Text.StringBuilder(field.Length);
         for (int i = 0; i < field.Length; i++)
         {

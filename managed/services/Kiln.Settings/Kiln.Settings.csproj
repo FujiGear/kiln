@@ -10,4 +10,8 @@
   <ItemGroup>
     <ProjectReference Include="../../Kiln.Api/Kiln.Api.csproj" Private="false" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- the value conversion (SettingsValuesTests): a mod's value has no range since 0.2.0-dev.32, only its storage's check -->
+    <InternalsVisibleTo Include="Kiln.Api.Tests" />
+  </ItemGroup>
 </Project>

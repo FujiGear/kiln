@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Mod-declared registries (kiln.registry.declared, native/core/abi/services/kiln_registry_declared.h; the Gate, DESIGN 6.2;
 // docs/kiln/modding/registries/declared.md). A mod declares a registry of its own, "<mod>:<name>", by a file
-// registries/<name>.json in its folder or by Registry.Declare in OnLoad; other mods edit it as they edit the game's registries
+// registries/<name>.json in its folder or by Registries.Declare in OnLoad; other mods edit it as they edit the game's registries
 // (data packs' "registry" sections, OnRegistry through RegistryStage.Entries("<mod>:<name>"), Registry.ChangeDeclared after
-// the stage), Conflicts shows every writer, and the declaring mod reads the resolved values (Registry.Declared, Watch, or the
+// the stage), Conflicts shows every writer, and the declaring mod reads the resolved values (Registries.Declared, WatchDeclared, or the
 // typed class its build generates from registries/*.json). Kiln's own data is declared the same way: kiln:rarityRolls,
 // kiln:lootTables, kiln:itemCosts, kiln:playerRules, kiln:modValues, kiln:toolFamilies, kiln:clearance, kiln:stationMenus.
 using System.Diagnostics.CodeAnalysis;
@@ -28,13 +28,13 @@ public sealed class RegistryDeclareResult
     public override string ToString() => Ok ? "ok" : string.Join("; ", Errors);
 }
 
-/// <summary>A live change of declared registries (<see cref="Registry.ChangeDeclared"/>): its handle (0 when nothing of it
+/// <summary>A live change of declared registries (<see cref="Registries.ChangeDeclared"/>): its handle (0 when nothing of it
 /// was taken), how many edits were taken, and why the others were refused.</summary>
 [Experimental("KILNX031")]
 public sealed class DeclaredChange
 {
     internal DeclaredChange(ulong handle, int accepted, IReadOnlyList<string> refused) => (Handle, Accepted, Refused) = (handle, accepted, refused);
-    /// <summary>What <see cref="Registry.RevertDeclared"/> takes back; 0 when nothing of it was taken.</summary>
+    /// <summary>What <see cref="Registries.RevertDeclared"/> takes back; 0 when nothing of it was taken.</summary>
     public ulong Handle { get; }
     /// <summary>The edits taken.</summary>
     public int Accepted { get; }
@@ -112,7 +112,7 @@ public sealed class DeclaredRegistryValues
     }
 }
 
-public static partial class Registry
+public static partial class Registries
 {
     /// <summary>Declares a registry of this mod from a schema document (the format of <c>registries/&lt;name&gt;.json</c>:
     /// registrySchema 1 with <c>"registry": "&lt;this mod&gt;:&lt;name&gt;"</c>, <c>"declaredBy"</c>, <c>"backend"</c>, the
@@ -228,7 +228,7 @@ internal static class KilnDeclared
     /// them (never under a Kiln lock): a service marshals to its own thread.</summary>
     internal static IDisposable Watch(string registry, Action<DeclaredRegistryValues> changed) => DeclaredWatchers.Add(registry, changed, null);
 
-    internal static DeclaredRegistryValues? Values(string registry) => Registry.Declared(registry);
+    internal static DeclaredRegistryValues? Values(string registry) => Registries.Declared(registry);
 }
 
 /// <summary>The process's one native subscription ("*") and the managed handlers by registry.</summary>
@@ -245,7 +245,7 @@ internal static unsafe class DeclaredWatchers
         if (mod is not null) mod.Retiring += () => { lock (Gate) Handlers.Remove(item); };
         EnsureSubscribed();
         // already resolved: the current values at once (as the native subscription gives a new subscriber)
-        if (Registry.Declared(registry) is { Staged: true } now) fn(now);
+        if (Registries.Declared(registry) is { Staged: true } now) fn(now);
         return new Stop(() => { lock (Gate) Handlers.Remove(item); });
     }
 

@@ -40,7 +40,7 @@ public sealed class AdminLifecycleTests : AdminTest
                 Assert.NotNull(Ops.Restart);
                 Assert.NotSame(previous, Ops.UpdatesCancel);
                 Assert.False(Ops.UpdatesCancel.IsCancellationRequested);
-                foreach (var op in new[] { "repl_stats", "server_restart", "server_restart_cancel", "login_mint", "update_stage", "update_rollback" })
+                foreach (var op in new[] { "repl_stats", "server_restart", "server_restart_cancel", "login_mint", "update_stage", "update_remove", "update_rollback" })
                     Assert.True(Backend.Logged(op), $"{op} missing after load: {Backend.All()}");
                 Assert.Equal(tcp, Ops.Tcp is not null);
                 if (tcp)
