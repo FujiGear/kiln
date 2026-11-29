@@ -46,7 +46,8 @@ struct Record {
     uint32_t cadence = 0;               // KILN_GATE_CADENCE_* as asked
     uint32_t removal = KILN_GATE_REMOVAL_REVERT;
     uint32_t flags = 0;                 // KILN_GATE_SESSION
-    KilnContentValue base{};            // the field before this mod's first touch
+    KilnContentValue base{};            // what removing this row puts back: a ONCE row's value beneath the mod's first
+                                        // write; a hold row's value beneath the holds (= last when they changed nothing)
     KilnContentValue last{};            // the value Kiln last wrote for this mod
     uint64_t since = 0;                 // the step of the first touch
     uint64_t game_count = 0, game_step = 0;  // the game's coalesced changes since

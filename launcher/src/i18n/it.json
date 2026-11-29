@@ -2468,6 +2468,7 @@
         "other": "{names} richiedono un Kiln più recente."
       },
       "graphicsTool": "{name} è installato ({file})",
+      "streamlineNote": "Da solo, l'overlay di Kiln nel gioco si fa da parte accanto a esso: entrambi si agganciano alla presentazione dei fotogrammi del gioco, e insieme facevano chiudere il gioco all'avvio. Le scorciatoie di Kiln e la voce Mod allora funzionano ancora; le finestre, gli HUD e la pagina delle mod di Kiln non vengono mostrati.",
       "settingAsi": "Un'impostazione di Steam per Ultimate ASI Loader",
       "notLoading": "Kiln non si carica",
       "didNotStart": "Kiln non è partito",
@@ -2771,6 +2772,7 @@
       "desktopHint": "Con la sua icona, così anche la barra delle applicazioni e il dock mostrano l'icona di Kiln. Kiln lo tiene puntato a questa AppImage.",
       "desktopHintFile": "Con la sua icona, così anche la barra delle applicazioni e il dock mostrano l'icona di Kiln. Kiln lo tiene puntato a questa AppImage. {file}",
       "desktopHintForeign": "Con la sua icona, così anche la barra delle applicazioni e il dock mostrano l'icona di Kiln. Kiln lo tiene puntato a questa AppImage. {file} non è di Kiln: attivando questa opzione viene sostituito.",
+      "desktopHintIntegrated": "Gear Lever (o un altro integratore di AppImage) ha già aggiunto Kiln al menu delle applicazioni: {file}. Kiln non aggiunge una seconda voce.",
       "desktopOn": "Kiln Launcher è nel menu app",
       "desktopOff": "Kiln Launcher è fuori dal menu app"
     },
@@ -2846,9 +2848,15 @@
         "unknown": "Nella cartella del gioco c'è un altro strumento grafico ({file})",
         "frameCap": "Il limite fotogrammi e le impostazioni DLSS di Kiln si fanno da parte; l'indicatore funziona ancora.",
         "frameCapUpscaler": "Il limite fotogrammi, le impostazioni DLSS e la scelta dell'upscaler di Kiln si fanno da parte; l'indicatore funziona ancora.",
+        "overlay": "Il limite fotogrammi, le impostazioni DLSS e la scelta dell'upscaler di Kiln si fanno da parte, e così l'overlay di Kiln: l'indicatore appare solo mentre «Disegna comunque l'overlay di Kiln» è attivo.",
         "dlss": "Le impostazioni DLSS di Kiln si fanno da parte; il limite fotogrammi e l'indicatore funzionano ancora.",
         "upscaler": "Accanto al gioco ci sono i file di un altro strumento di upscaling ({file})",
         "upscalerOnly": "La scelta dell'upscaler di Kiln si fa da parte; il limite fotogrammi, le impostazioni DLSS e l'indicatore funzionano ancora."
+      },
+      "overlayAnyway": {
+        "label": "Disegna comunque l'overlay di Kiln (può bloccarsi all'avvio con la generazione fotogrammi)",
+        "hint": "Dal prossimo avvio del gioco, le finestre, gli HUD e la pagina delle mod di Kiln compaiono accanto a {tools}. Se poi il gioco si chiude all'avvio, disattiva questa opzione: finché è attiva, Kiln riprova a ogni avvio.",
+        "hintNoTool": "L'overlay di Kiln viene disegnato a ogni avvio del gioco, anche dopo un avvio che si è chiuso mentre si avviava. Disattiva questa opzione per lasciar decidere di nuovo Kiln."
       },
       "labels": {
         "fpsCap": "Limite fotogrammi",
@@ -3069,6 +3077,9 @@
     "activateProfile": "Attiva questo profilo nel gioco selezionato per modificare le impostazioni di ShroudForge.",
     "ownFolder": "Questa è una tua cartella, non una copia messa da Kiln: Kiln cambia solo l'impostazione che modifichi qui.",
     "none": "Nessuna impostazione.",
+    "openFile": "Apri {file}",
+    "noFileYet": "{file} non esiste ancora: Shroudtopia lo crea al primo avvio del gioco con questo profilo, o quando cambi un'impostazione qui.",
+    "notInGame": "Il {file} usato da ShroudForge non è ancora nella cartella mods del gioco: ci sarà quando questo profilo sarà attivo nel gioco.",
     "titleOf": "Impostazioni di {name}",
     "title": "Impostazioni",
     "modalHint": "Mod {kind}. Le modifiche vengono scritte subito; il gioco le legge al prossimo avvio."

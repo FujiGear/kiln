@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: MIT
+// Kiln.Gate's types (docs/kiln/services/gate.md; native/core/abi/services/kiln_gate.h): the field and key forms, write and hold
+// kinds, outcomes and results. The names are Kiln's only; the raw space (GateRaw) is the Advanced exception.
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+
+namespace Kiln;
+
+/// <summary>Where a field's values live (kiln_gate.h KILN_GATE_SPACE_*).</summary>
+[Experimental("KILNX032")]
+public enum GateSpace
+{
+    /// <summary>Definitions: today's registries (items, recipes, ...); a write is the mod's registry layer.</summary>
+    Definitions = 1,
+    /// <summary>Instance registries: one creature's, character's, item's, holder's or the world's live values.</summary>
+    Instance = 2,
+    /// <summary>Per-frame state (positions, velocities, poses): read through <see cref="GateFrame"/>.</summary>
+    Frame = 3,
+    /// <summary>Per-cast fields, written from inside an event's dispatch.</summary>
+    Event = 4,
+    /// <summary>The Native tier (Advanced): bytes by game path, symbol or address (<see cref="GateRaw"/>).</summary>
+    Raw = 5,
+    /// <summary>The asset registry: references to models, textures, sounds, VFX and more.</summary>
+    Asset = 6,
+    /// <summary>A registry a mod (or Kiln) declared: <c>"&lt;mod&gt;:&lt;name&gt;"</c>.</summary>
+    Declared = 7,
+}
+
+/// <summary>A relative or absolute write (kiln_gate.h KILN_GATE_OP_*). Relative ops compute on the field's value at the
+/// Gate's turn (the value beneath).</summary>
+[Experimental("KILNX032")]
+public enum GateOp
+{
+    /// <summary>The value as given.</summary>
+    Set = 0,
+    /// <summary>The value beneath plus the value given.</summary>
+    Add = 1,
+    /// <summary>The value beneath times the value given.</summary>
+    Mul = 2,
+}
+
+/// <summary>What happens to a write or a hold when its mod goes (unloaded, disabled, removed).</summary>
+[Experimental("KILNX032")]
+public enum GateRemoval
+{
+    /// <summary>The default: <see cref="Revert"/> (for <see cref="GateHold.Release"/>: the hold's own choice).</summary>
+    Default = 0,
+    /// <summary>The value before the mod's write comes back, when the field still holds the mod's value (else it stays and
+    /// the report says "drifted").</summary>
+    Revert = 1,
+    /// <summary>The value stays as plain game data.</summary>
+    Keep = 2,
+}
+
+/// <summary>How often a hold is re-applied (kiln_gate.h KILN_GATE_CADENCE_*). A mod may ask for <see cref="Step"/> of any field;
+/// <see cref="Change"/> and <see cref="Inline"/> only of a field whose default they are.</summary>
+[Experimental("KILNX032")]
+public enum GateCadence
+{
+    /// <summary>The field's own cadence.</summary>
+    Default = 0,
+    /// <summary>Checked every world step at the field's hold point.</summary>
+    Step = 1,
+    /// <summary>Re-applied when the field's binder sees it written.</summary>
+    Change = 2,
+    /// <summary>Enforced inside the game's own code path (invulnerability).</summary>
+    Inline = 3,
+}
+
+/// <summary>A hold's kind (kiln_gate.h KILN_GATE_PIN ..).</summary>
+[Experimental("KILNX032")]
+public enum GateHoldKind
+{
+    /// <summary>The field stays at the value.</summary>
+    Pin = 1,
+    /// <summary>The field never stays below the value.</summary>
+    Min = 2,
+    /// <summary>The field never stays above the value.</summary>
+    Max = 3,
+    /// <summary>The field stays between the value and the maximum.</summary>
+    Range = 4,
+}
+
+/// <summary>What became of a write (kiln_gate.h KILN_GATE_QUEUED ..).</summary>
+[Experimental("KILNX032")]
+public enum GateOutcome
+{
+    /// <summary>Waiting for the Gate's next turn.</summary>
+    Queued = 0,
+    /// <summary>Applied as asked.</summary>
+    Applied = 1,
+    /// <summary>Applied, then a hold changed it (<see cref="GateResult.Reason"/> names the hold's mod).</summary>
+    Clamped = 2,
+    /// <summary>Refused; <see cref="GateResult.Reason"/> starts with a stable <c>gate:</c> token.</summary>
+    Refused = 3,
+    /// <summary>Dropped: its key went away, its mod was unloaded or its transaction aborted.</summary>
+    Dropped = 4,
+    /// <summary>Its binder answers in a later turn.</summary>
+    Pending = 5,
+    /// <summary>The binder never answered: a <see cref="Pending"/> write still without an answer after the results' keep time (10
+    /// minutes). Whether it happened is not known (<see cref="GateResult.Reason"/>: <c>gate:no_binder</c>); read the field to see.</summary>
+    Uncertain = 6,
+}
+
+/// <summary>The kind of thing a key names (kiln_gate.h KILN_GATE_KEY_*).</summary>
+[Experimental("KILNX032")]
+public enum GateKeyKind
+{
+    /// <summary>No key.</summary>
+    None = 0,
+    /// <summary>A live entity: id and generation (<c>e:4711.3</c>).</summary>
+    Entity = 1,
+    /// <summary>A character: account and character id (<c>c:0110000100abcdef.2</c>).</summary>
+    Character = 2,
+    /// <summary>An item instance: its record, or its entity and stamp (<c>i:5f1c09aa31d2e0b4</c>, <c>ie:9120.7</c>).</summary>
+    Item = 3,
+    /// <summary>An inventory's holder (<c>h:&lt;holder&gt;</c>).</summary>
+    Holder = 4,
+    /// <summary>The running world (<c>world</c>).</summary>
+    World = 5,
+    /// <summary>A pet record (<c>pet:&lt;id&gt;</c>).</summary>
+    Pet = 6,
+    /// <summary>A definitions entry by its Kiln id (<c>game:material_t1_wood_logs</c>).</summary>
+    Id = 7,
+    /// <summary>An event kind (no per-cast key).</summary>
+    Event = 8,
+    /// <summary>A raw place (Advanced).</summary>
+    Raw = 9,
+    /// <summary>An asset by its id.</summary>
+    Asset = 10,
+}
+
+/// <summary>Which thing of a registry a value belongs to: one creature, one character, one item, the world, a definitions
+/// entry. Its <see cref="ToString"/> is the text form a ref holds between the brackets
+/// (<c>creatureState[e:4711.3].health</c>).</summary>
+[Experimental("KILNX032")]
+public readonly record struct GateKey
+{
+    private GateKey(GateKeyKind kind, ulong a, ulong b, string? text)
+    {
+        Kind = kind;
+        A = a;
+        B = b;
+        Text = text;
+    }
+
+    /// <summary>What the key names.</summary>
+    public GateKeyKind Kind { get; }
+
+    /// <summary>The key's first number (its meaning is the kind's: an entity id, an account, a record id).</summary>
+    public ulong A { get; }
+
+    /// <summary>The key's second number (an entity's generation, a character id).</summary>
+    public ulong B { get; }
+
+    /// <summary>The Kiln id of a definitions key (<see cref="GateKeyKind.Id"/>), or the text of a key Kiln resolves itself.</summary>
+    public string? Text { get; }
+
+    /// <summary>A live entity by its id (any generation: the one alive now).</summary>
+    public static GateKey Of(EntityId entity) => new(GateKeyKind.Entity, entity.Value, 0, null);
+
+    /// <summary>A live entity by its id and serial (refused <c>gate:stale_key</c> once the id names another entity).</summary>
+    public static GateKey Of(EntityRef entity) => new(GateKeyKind.Entity, entity.Id.Value, entity.Serial, null);
+
+    /// <summary>One item in the world by its entity and serial.</summary>
+    public static GateKey Of(ItemInstanceRef item) => new(GateKeyKind.Item, item.Entity.Id.Value, item.Entity.Serial, null);
+
+    /// <summary>A character by its account and character id.</summary>
+    public static GateKey Character(ulong account, ulong character) => new(GateKeyKind.Character, account, character, null);
+
+    /// <summary>An item instance by its saved record id.</summary>
+    public static GateKey ItemRecord(ulong record) => new(GateKeyKind.Item, record, 0, "i:" + record.ToString("x16", CultureInfo.InvariantCulture));
+
+    /// <summary>A pet by its record id.</summary>
+    public static GateKey Pet(ulong record) => new(GateKeyKind.Pet, record, 0, null);
+
+    /// <summary>A definitions entry by its Kiln id (<c>game:material_t1_wood_logs</c>, <c>&lt;mod&gt;:&lt;name&gt;</c>).</summary>
+    /// <exception cref="ArgumentException">An empty id.</exception>
+    public static GateKey Id(string kilnId)
+    {
+        if (string.IsNullOrWhiteSpace(kilnId)) throw new ArgumentException("a Kiln id", nameof(kilnId));
+        return new(GateKeyKind.Id, 0, 0, kilnId.Trim().ToLowerInvariant());
+    }
+
+    /// <summary>The running world.</summary>
+    public static GateKey World { get; } = new(GateKeyKind.World, 0, 0, null);
+
+    /// <summary>The text form a ref holds between its brackets: <c>e:4711.3</c>, <c>c:0110000100abcdef.2</c>, <c>world</c>,
+    /// <c>game:wood</c>.</summary>
+    public override string ToString() => Text ?? Kind switch
+    {
+        GateKeyKind.Entity => B == 0 ? $"e:{A}" : $"e:{A}.{B}",
+        GateKeyKind.Character => $"c:{A:x16}.{B}",
+        GateKeyKind.Item => $"ie:{A}.{B}",
+        GateKeyKind.World => "world",
+        GateKeyKind.Pet => $"pet:{A}",
+        _ => "",
+    };
+}
+
+/// <summary>One named value of a registry, typed: <c>CreatureState.Health</c> (generated by tools/registrygen for every instance
+/// registry), or one a mod makes for a registry it names. A field is the same for every key: the key says whose value.</summary>
+/// <typeparam name="T">The value's type: <see cref="bool"/>, <see cref="int"/>, <see cref="long"/>, <see cref="uint"/>,
+/// <see cref="float"/>, <see cref="double"/>, or <see cref="string"/> (enum names, ids, and any value as JSON).</typeparam>
+[Experimental("KILNX032")]
+public sealed class GateField<T>
+{
+    /// <summary>A field of a registry: <c>new GateField&lt;int&gt;("creatureState", "health")</c>.</summary>
+    /// <exception cref="ArgumentException">An empty registry or field name, or brackets in either.</exception>
+    public GateField(string registry, string name, GateSpace space = GateSpace.Instance)
+    {
+        if (string.IsNullOrWhiteSpace(registry) || registry.IndexOfAny(['[', ']']) >= 0) throw new ArgumentException("a registry name", nameof(registry));
+        if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['[', ']']) >= 0) throw new ArgumentException("a field name", nameof(name));
+        if (!GateValues.Supported(typeof(T))) throw new ArgumentException($"a Gate field holds bool, int, long, uint, float, double or string, not {typeof(T).Name}");
+        Registry = registry;
+        Name = name;
+        Space = space;
+    }
+
+    /// <summary>The registry (<c>creatureState</c>).</summary>
+    public string Registry { get; }
+
+    /// <summary>The field's Kiln name (<c>attributes.stamina</c>).</summary>
+    public string Name { get; }
+
+    /// <summary>Where its values live.</summary>
+    public GateSpace Space { get; }
+
+    /// <summary>The ref of this field for one key: <c>creatureState[e:4711.3].health</c>.</summary>
+    public string RefOf(GateKey key) => $"{Registry}[{key}].{Name}";
+
+    /// <summary><c>creatureState.health</c>.</summary>
+    public override string ToString() => Registry + "." + Name;
+
+    // the field's handle once resolved (process-stable while its binder is loaded); 0: not yet
+    internal uint Handle;
+    internal GateFieldInfo? Info;
+    internal int Generation;
+}
+
+/// <summary>A value as the Gate reports it (a write's value before and after its turn).</summary>
+[Experimental("KILNX032")]
+public readonly record struct GateValue(GateValueType Type, long Integer, double Number)
+{
+    /// <summary>The value as text: <c>true</c>, <c>250</c>, <c>1.5</c>, or empty for none.</summary>
+    public override string ToString() => Type switch
+    {
+        GateValueType.Bool => Integer != 0 ? "true" : "false",
+        GateValueType.Int => Integer.ToString(CultureInfo.InvariantCulture),
+        GateValueType.Float or GateValueType.Time => Number.ToString("R", CultureInfo.InvariantCulture),
+        _ => "",
+    };
+}
+
+/// <summary>A <see cref="GateValue"/>'s type (kiln_content.h KILN_CV_*).</summary>
+[Experimental("KILNX032")]
+public enum GateValueType
+{
+    /// <summary>No value.</summary>
+    None = 0,
+    /// <summary>true or false.</summary>
+    Bool = 1,
+    /// <summary>A whole number (enums and flag sets too).</summary>
+    Int = 2,
+    /// <summary>A number.</summary>
+    Float = 3,
+    /// <summary>A time in seconds.</summary>
+    Time = 4,
+    /// <summary>A reference (read-only).</summary>
+    Guid = 5,
+}
+
+/// <summary>What became of one write, hold or transaction.</summary>
+[Experimental("KILNX032")]
+public sealed record GateResult(GateOutcome Outcome, ulong Ticket, ulong Step, GateValue Before, GateValue After, string Reason) : IKilnResult
+{
+    /// <summary>Applied (as asked, or clamped by a hold).</summary>
+    public bool Ok => Outcome is GateOutcome.Applied or GateOutcome.Clamped;
+
+    string? IKilnResult.Reason => Ok && Reason.Length == 0 ? null : Reason;
+
+    /// <summary>Another mod wrote the same field in the same turn (both applied, in order; the report names both).</summary>
+    public bool SameTurn { get; init; }
+}
+
+/// <summary>A write's receipt: refused at once (<see cref="Ok"/> false, <see cref="Reason"/>), or queued for the Gate's next turn,
+/// whose outcome <see cref="Result"/> gives.</summary>
+[Experimental("KILNX032")]
+public readonly struct GateTicket : IKilnResult
+{
+    internal GateTicket(ulong ticket, string? reason)
+    {
+        Ticket = ticket;
+        Reason = reason;
+    }
+
+    /// <summary>The ticket (never 0 when queued).</summary>
+    public ulong Ticket { get; }
+
+    /// <summary>True when the write was queued.</summary>
+    public bool Ok => Ticket != 0 && Reason is null;
+
+    /// <summary>Why the write was refused at once (a stable <c>gate:</c> token first); null when it was queued.</summary>
+    public string? Reason { get; }
+
+    /// <summary>The write's outcome, after the Gate's turn that applied it (in the world's Pre). A write refused at once gives a
+    /// <see cref="GateOutcome.Refused"/> result at once.</summary>
+    public Task<GateResult> Result => Ok
+        ? GateNotices.Await(Ticket)
+        : Task.FromResult(new GateResult(GateOutcome.Refused, Ticket, 0, default, default, Reason ?? "gate:refused"));
+
+    /// <summary>The outcome so far, without waiting (<see cref="GateOutcome.Queued"/> until its turn).</summary>
+    public GateResult Poll() => Ok ? Gate.PollResult(Ticket) : new GateResult(GateOutcome.Refused, Ticket, 0, default, default, Reason ?? "gate:refused");
+}
+
+/// <summary>A hold on one field of one key: the Gate re-applies it at the field's cadence until it is released (or its mod goes,
+/// with its <see cref="GateRemoval"/> choice). Dispose releases it with that choice.</summary>
+[Experimental("KILNX032")]
+public sealed class GateHold : IDisposable, IKilnResult
+{
+    internal GateHold(ulong handle, ulong ticket, string? reason)
+    {
+        Handle = handle;
+        Ticket = new GateTicket(ticket, reason);
+        Reason = reason;
+    }
+
+    internal ulong Handle { get; private set; }
+
+    /// <summary>The hold's first application (its result says whether the field took it).</summary>
+    public GateTicket Ticket { get; }
+
+    /// <summary>True while the Gate holds the field for this hold.</summary>
+    public bool Ok => Handle != 0;
+
+    /// <summary>Why the hold was refused; null when it holds.</summary>
+    public string? Reason { get; }
+
+    /// <summary>Ends the hold. <paramref name="removal"/>: the hold's own choice (<see cref="GateRemoval.Default"/>), revert or keep.</summary>
+    [AnyThread]
+    public bool Release(GateRemoval removal = GateRemoval.Default)
+    {
+        if (Handle == 0) return false;
+        var ok = Gate.ReleaseHold(Handle, removal);
+        Handle = 0;
+        return ok;
+    }
+
+    /// <summary>Release with the hold's own removal choice.</summary>
+    public void Dispose() => Release();
+}
+
+/// <summary>An action: a call into the game's own code (give, take, damage, spawn, teleport, ...) at the Gate's next turn,
+/// recorded with the mod that asked. <paramref name="Ref"/>: the action's field with its key
+/// (<c>inventoryState[h:...].give</c>); <paramref name="Arguments"/>: its arguments as JSON (each registry's docs).</summary>
+[Experimental("KILNX032")]
+public sealed record GateAction(string Ref, string Arguments);
+
+/// <summary>Several writes in one turn, all or nothing (a refusal of one refuses all). Dispose without
+/// <see cref="Commit"/> aborts them.</summary>
+[Experimental("KILNX032")]
+public sealed class GateTransaction : IDisposable
+{
+    internal GateTransaction(ulong txn, string? reason)
+    {
+        Txn = txn;
+        Reason = reason;
+    }
+
+    internal ulong Txn { get; private set; }
+
+    /// <summary>Why the transaction could not begin; null when it did.</summary>
+    public string? Reason { get; }
+
+    /// <summary>One write of the transaction (its own ticket; the whole transaction's is <see cref="Commit"/>'s).</summary>
+    [AnyThread]
+    public GateTicket Write<T>(GateField<T> field, GateKey key, T value, GateOp op = GateOp.Set, GateRemoval removal = GateRemoval.Default,
+        string? source = null) =>
+        Txn == 0 ? new GateTicket(0, Reason ?? "gate:txn: the transaction is over") : Gate.WriteIn(field, key, value, op, removal, source, Txn);
+
+    /// <summary>Queues every write of the transaction for one turn; the ticket's result is the whole transaction's.</summary>
+    [AnyThread]
+    public GateTicket Commit()
+    {
+        if (Txn == 0) return new GateTicket(0, Reason ?? "gate:txn: the transaction is over");
+        var t = Gate.CommitTxn(Txn);
+        Txn = 0;
+        return t;
+    }
+
+    /// <summary>Aborts the writes not committed.</summary>
+    public void Dispose()
+    {
+        if (Txn == 0) return;
+        Gate.AbortTxn(Txn);
+        Txn = 0;
+    }
+}
+
+/// <summary>The Gate's report: owners, holds, journals, refusals and the turn's cost, as JSON (registry.json's Gate sections
+/// are made from it).</summary>
+[Experimental("KILNX032")]
+public sealed record GateReport(string Json);
+
+/// <summary>A place of the raw tier (Advanced, the Native tier): <c>sym:&lt;name&gt;+0x18:4</c>, <c>addr:0x7ff6...:4</c>, or
+/// <c>game:&lt;view&gt;/&lt;id&gt;/&lt;member path&gt;</c>.</summary>
+[Experimental("KILNX032")]
+public readonly record struct GateRawRef(string Text)
+{
+    /// <summary>The ref as <c>raw[...]</c>.</summary>
+    public override string ToString() => "raw[" + Text + "]";
+}
+
+// what resolve() said of a field
+internal sealed record GateFieldInfo(uint Handle, GateSpace Space, uint Type, uint Holds, uint Flags, GateKeyKind KeyKind, string Reason)
+{
+    public bool ReadOnly => (Flags & GateNative.FReadOnly) != 0;
+}
+
+// The value conversions of Gate.Read and Gate.Write: T <-> kiln_content.h's value.
+internal static class GateValues
+{
+    public static bool Supported(Type t) =>
+        t == typeof(bool) || t == typeof(int) || t == typeof(long) || t == typeof(uint) || t == typeof(float) || t == typeof(double) || t == typeof(string);
+
+    public static GateNative.Value To<T>(T value)
+    {
+        var v = new GateNative.Value();
+        switch (value)
+        {
+            case bool b: v.Type = GateNative.CvBool; v.I = b ? 1 : 0; v.F = v.I; break;
+            case int i: v.Type = GateNative.CvInt; v.I = i; v.F = i; break;
+            case long l: v.Type = GateNative.CvInt; v.I = l; v.F = l; break;
+            case uint u: v.Type = GateNative.CvInt; v.I = u; v.F = u; break;
+            case float f: v.Type = GateNative.CvFloat; v.F = f; break;
+            case double d: v.Type = GateNative.CvFloat; v.F = d; break;
+            default: throw new ArgumentException($"{typeof(T).Name} is not a scalar Gate value");
+        }
+        return v;
+    }
+
+    // one branch per type: a chain of ?: would take double as its type and box every number as one (a cast to int then throws)
+    public static T From<T>(GateNative.Value v)
+    {
+        var real = v.Type is GateNative.CvFloat or GateNative.CvTime;
+        object r;
+        if (typeof(T) == typeof(bool)) r = real ? v.F != 0 : v.I != 0;
+        else if (typeof(T) == typeof(int)) r = checked((int)(real ? Math.Round(v.F) : v.I));
+        else if (typeof(T) == typeof(long)) r = real ? (long)Math.Round(v.F) : v.I;
+        else if (typeof(T) == typeof(uint)) r = checked((uint)(real ? Math.Round(v.F) : v.I));
+        else if (typeof(T) == typeof(float)) r = (float)(real ? v.F : v.I);
+        else if (typeof(T) == typeof(double)) r = real ? v.F : v.I;
+        else throw new ArgumentException($"{typeof(T).Name} is read as JSON (Gate.ReadJson)");
+        return (T)r;
+    }
+
+    public static GateValue Public(GateNative.Value v) => new((GateValueType)v.Type, v.I, v.F);
+}

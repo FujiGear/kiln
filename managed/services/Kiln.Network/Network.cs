@@ -520,6 +520,14 @@ public static class Network
     /// <summary>The settings in use (<c>kiln/config/network.json</c>).</summary>
     public static NetworkConfig Config => NetEngine.Config;
 
+    /// <summary>Effect replay sync (0.2.0-dev.32), on this server: a joining Kiln client opts in every ShroudForge or EML package this
+    /// server replays from its recorded effect and the client has a record of, in its own opt-in file, and its player is told a restart
+    /// applies it. On when <c>network.json</c> sets <c>replaySync</c> or a mod sets this to true; a mod setting false takes back only its
+    /// own request, and a mod's request goes when it unloads. The sync wins over a joining player's own opt-out of such a package
+    /// (owner decision).
+    /// Default: off (mechanism, not policy: each game keeps its player's own opt-ins). Read it for the state that is in force.</summary>
+    public static bool ReplaySync { get => NetEngine.ReplaySyncOn; set => NetEngine.RequestReplaySync(value); }
+
     /// <summary>Re-reads <c>kiln/config/network.json</c>.</summary>
     public static void ReloadConfig() => NetEngine.ReloadConfig();
 

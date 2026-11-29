@@ -189,6 +189,7 @@ json Op::to_json() const {
     if (max) o["max"] = *max;
     if (raise_only) o["raiseOnly"] = true;
     if (lower_only) o["lowerOnly"] = true;
+    if (base_game) o["base"] = "game";
     return o;
 }
 
@@ -363,7 +364,9 @@ bool raw_op_shape(const json& v, const std::string& path, std::string* err) {
     FieldSpec any;  // relative ops: numbers whatever the member's type; the member says at composition whether it is a number
     any.name = what, any.type = FieldType::Float;
     Op op;
-    return op_of(v, any, &op, err);
+    if (!op_of(v, any, &op, err)) return false;
+    if (op.base_game) return *err = what + ": \"base\": \"game\" is for a Kiln field's op, not a raw path", false;
+    return true;
 }
 
 bool selector_of(const json& j, Selector* s, std::string* err) {
@@ -492,6 +495,7 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
             FieldSpec named = *leaf;  // messages name the place as the edit does ("outputs[0].item"), not the bare leaf
             named.name = out->field;
             if (!op_of(e["op"], named, &out->op, err)) return false;
+            if (out->op.base_game) return *err = out->field + ": \"base\": \"game\" is for a whole field's number, not a list element's", false;
             return ops_allow(*lf, *out, err);
         }
         if (lf->element == FieldType::Struct) {  // a whole element with fields: {"set": {...}} (a plain object would read as an op)
@@ -505,6 +509,7 @@ bool edit_of(const json& e, const Batch& b, const Schema& schema, Edit* out, std
         el.type = lf->element;
         el.name = out->field;
         if (!op_of(e["op"], el, &out->op, err)) return false;
+        if (out->op.base_game) return *err = out->field + ": \"base\": \"game\" is for a whole field's number, not a list element's", false;
         return ops_allow(*lf, *out, err);
     }
     const FieldSpec* f = reg->field(out->field);
@@ -591,10 +596,15 @@ bool op_of(const json& j, const FieldSpec& f, Op* op, std::string* err) {
         } else if (k == "raiseOnly" || k == "lowerOnly") {
             if (!v.is_boolean()) return *err = f.name + ": \"" + k + "\" takes true or false", false;
             (k == "raiseOnly" ? op->raise_only : op->lower_only) = v.get<bool>();
+        } else if (k == "base") {  // the Gate: "game" computes the op on the game's value, not the value beneath
+            if (!v.is_string() || v.get<std::string>() != "game") return *err = f.name + ": \"base\" is \"game\" (the game's value as the op's base)", false;
+            op->base_game = true;
         } else {
-            return *err = f.name + ": unknown operation \"" + k + "\" (set, mul, add, min, max, raiseOnly, lowerOnly)", false;
+            return *err = f.name + ": unknown operation \"" + k + "\" (set, mul, add, min, max, raiseOnly, lowerOnly, base)", false;
         }
     }
+    if (op->base_game && !op->mul && !op->add && !op->min && !op->max && !op->raise_only && !op->lower_only)
+        return *err = f.name + ": \"base\": \"game\" goes with a relative op (mul, add, min, max, raiseOnly, lowerOnly)", false;
     if (op->min && op->max && *op->min > *op->max) return *err = f.name + ": min must not be greater than max", false;
     if (op->raise_only && op->lower_only) return *err = f.name + ": raiseOnly and lowerOnly together change nothing", false;
     return true;

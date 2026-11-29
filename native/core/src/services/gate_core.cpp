@@ -176,7 +176,7 @@ bool normalize(const Value& in, uint32_t reg_type, Value* out, std::string* why)
 constexpr uint32_t kRowHold = 101;        // an armed hold of the mod
 constexpr uint32_t kRowHoldClosed = 201;  // a hold released or removed
 constexpr uint32_t kRowClosed = 301;      // a ONCE row its removal closed (reverted, kept, drifted)
-constexpr uint32_t kRowList = 401;        // list ops (the binder's; kept on removal)
+constexpr uint32_t kRowList = 401;        // list ops (reverted on removal through the binder: BIND_REVERT of the list)
 
 constexpr uint64_t kInfTurn = std::numeric_limits<uint64_t>::max();      // restored, waiting for the mod's instance
 constexpr uint64_t kReloadTurn = std::numeric_limits<uint64_t>::max() - 1;  // held through a mod_reload BEGIN..END
@@ -518,7 +518,6 @@ struct Gate::Impl {
         uint64_t game_count = 0, game_step = 0;
         Value game_last{};
         std::string game_who;
-        bool game_since_hold = false;
         bool compacted = false;
         std::vector<HoldRec*> holds;
         bool inline_armed = false;
@@ -527,6 +526,10 @@ struct Gate::Impl {
         bool dirty = false, in_rr = false, recompose = false;
         Value left{};
         bool has_left = false;
+        // the value beneath the holds when Kiln last composed the cell (left = the holds over it); held_made: the holds
+        // changed it (left is theirs). A hold that goes is recomposed away over unheld, never over its own result
+        Value unheld{};
+        bool has_unheld = false, held_made = false;
         Value published{};
         bool has_published = false;
         std::vector<HoldView> view;
@@ -565,12 +568,18 @@ struct Gate::Impl {
         Entry* e;
         const OwnerSnap* op;
         Value v{};
+        Value below{};  // the value beneath it in the turn's order (the earlier writes' result): its revert target
         bool ok = false;
         const OwnerSnap& o() const { return *op; }
     };
     struct Group {
         std::vector<Entry> entries;
         bool cell = true;
+    };
+    struct CkLess {
+        bool operator()(const CellKey& a, const CellKey& b) const {
+            return std::tie(a.field, a.kind, a.a, a.b) < std::tie(b.field, b.kind, b.a, b.b);
+        }
     };
 
     struct World {
@@ -611,6 +620,10 @@ struct Gate::Impl {
         size_t journal_cells = 0, journal_bytes = 0, orphans = 0;
         size_t waiting = 0;  // of the orphans: restored rows waiting for their mod's live owner (kInfTurn)
         Stats stats;
+        // the world thread's own hold work (each world's turn runs on its own thread: a hosting client's server world
+        // and client world at the same time): CHANGE-cadence cells to re-check, AFTER_PROGRAMS cells per binder kind
+        std::vector<CellKey> dirty;
+        std::unordered_map<uint32_t, std::set<CellKey, CkLess>> after_programs;  // kind index -> cells
         std::unordered_map<std::string, uint64_t> action_counts;  // "<registry>.<field>\x1f<mod>"
         std::unordered_map<std::string, uint64_t> refusal_counts; // "<mod>\x1f<token>\x1f<space>"
         std::unordered_set<std::string> logged;
@@ -639,6 +652,8 @@ struct Gate::Impl {
         uint32_t world = 0;
         KilnOwner owner = 0;
         std::string mod;
+        uint32_t field = 0;  // the hold's cell: a release queued before its hold armed groups with it (per-field FIFO)
+        KilnGateKey key{};
     };
     std::mutex hmu;
     std::unordered_map<KilnHandle, HoldHandle> hold_handles;
@@ -795,8 +810,10 @@ struct Gate::Impl {
     }
 
     // results are kept 10 minutes or until read twice (DESIGN 1.5), and at most cfg.results_max finished ones: the oldest
-    // go first. Open ones (QUEUED, PENDING) are never dropped. Cost: the expired front of the creation order only.
-    void prune_results(uint64_t now) {
+    // go first. Open ones are never dropped: a QUEUED one waits in a queue or a transaction (both bounded); a PENDING one
+    // whose binder never answered within the keep time becomes UNCERTAIN (then kept as a finished one). Cost: the expired
+    // front of the creation order only.
+    void prune_results(World& W, uint64_t now) {
         std::lock_guard l(rmu);
         size_t budget = 4096 + results.size() / 8;  // a bounded amount of work per turn
         while (!result_order.empty() && budget--) {
@@ -806,11 +823,26 @@ struct Gate::Impl {
             const bool expired = now - created > cfg.result_keep_us;
             const bool over = results.size() > cfg.results_max;
             if (!expired && !over) break;
-            const bool open = it->second.r.outcome == KILN_GATE_QUEUED || it->second.r.outcome == KILN_GATE_PENDING;
+            bool open = it->second.r.outcome == KILN_GATE_QUEUED || it->second.r.outcome == KILN_GATE_PENDING;
             result_order.pop_front();
+            if (it->second.r.outcome == KILN_GATE_PENDING && expired) {
+                it->second.r.outcome = KILN_GATE_UNCERTAIN;
+                set_reason(it->second.r.reason, "gate:no_binder: the binder never said what became of the write");
+                if (it->second.world == W.kind) W.finished.push_back(t);  // its notice (another world's: no notice)
+                open = true;  // kept as a finished result from now
+            }
             if (open) result_order.emplace_back(t, now);  // still waiting: looked at again later
             else results.erase(it);
         }
+    }
+
+    // a finished ticket for the world's next delivery (outside its turn; W.tmx held). A world that does not run in this
+    // process never delivers (a joined client's server world, a dedicated server's client world): its list keeps the
+    // newest per_world_queue only (the results stay readable through result())
+    void notice_later(World& W, uint64_t ticket) {
+        W.finished.push_back(ticket);
+        if (W.finished.size() > cfg.per_world_queue && !env.has_world(env.user, W.kind))
+            W.finished.erase(W.finished.begin(), W.finished.begin() + static_cast<std::ptrdiff_t>(W.finished.size() - cfg.per_world_queue));
     }
 
     void deliver(World& W) {
@@ -1227,6 +1259,8 @@ struct Gate::Impl {
             std::lock_guard l(xmu);
             auto it = txns.find(w->txn);
             if (it == txns.end() || it->second.owner != owner) return KILN_ERR_NOT_FOUND;
+            // a transaction lands in one turn: at most one turn's per-owner bound of writes (gate:queue_full)
+            if (it->second.writes.size() >= cfg.per_owner_turn) return KILN_ERR_BUFFER_TOO_SMALL;
             e.ticket = new_ticket(owner, field, wk, 0, &key);
             *ticket = e.ticket;
             it->second.writes.push_back(std::move(e));
@@ -1295,7 +1329,7 @@ struct Gate::Impl {
         World& W = worlds[wk];
         std::lock_guard tl(W.tmx);  // the turn's counters and its notice list are the turn's
         ++W.stats.refused;
-        W.finished.push_back(t);
+        notice_later(W, t);
         note_refusal(W, o.mod, reason, space);
     }
 
@@ -1472,7 +1506,7 @@ struct Gate::Impl {
                 }
                 return KILN_ERR_BUFFER_TOO_SMALL;
             }
-            hold_handles[handle] = HoldHandle{wk, owner, o.mod};
+            hold_handles[handle] = HoldHandle{wk, owner, o.mod, field, key};
             ++holds_world[wk];
             ++holds_per_mod[o.mod];
         }
@@ -1651,7 +1685,7 @@ struct Gate::Impl {
         hold_phase(W, step, KILN_GATE_POINT_PRE, 0);
         const uint64_t t2 = env.now_us(env.user);
         expire_orphans(W);
-        prune_results(t2);
+        prune_results(W, t2);
         W.stats.turn_us_last = static_cast<uint32_t>(std::min<uint64_t>(t2 - t0, UINT32_MAX));
         W.stats.turn_us_max = std::max(W.stats.turn_us_max, W.stats.turn_us_last);
         W.stats.holds_us_last = static_cast<uint32_t>(std::min<uint64_t>(t2 - t1, UINT32_MAX));
@@ -1667,10 +1701,17 @@ struct Gate::Impl {
     CellKey cell_of(uint32_t field, const KilnGateKey& key) {
         return CellKey{field, key.kind, key.a, key.b};
     }
+    // a hold's cell: an armed hold's, else (its Hold entry still queued) the one hold() or restore() recorded
     bool cell_of_hold(World& W, KilnHandle h, CellKey* out) {
         auto it = W.holds.find(h);
-        if (it == W.holds.end()) return false;
-        *out = cell_of(it->second->field, it->second->key);
+        if (it != W.holds.end()) {
+            *out = cell_of(it->second->field, it->second->key);
+            return true;
+        }
+        std::lock_guard l(hmu);
+        auto hh = hold_handles.find(h);
+        if (hh == hold_handles.end() || !hh->second.field) return false;
+        *out = cell_of(hh->second.field, hh->second.key);
         return true;
     }
 
@@ -1721,7 +1762,26 @@ struct Gate::Impl {
             if (layered) return process_layer(W, first);
             if (list) return process_list(W, first);
         }
+        const Entry& e0 = g.entries.front();
+        CellKey ck{};
+        const bool known = e0.op == Op::Release ? cell_of_hold(W, e0.handle, &ck) : (ck = cell_of(e0.field, e0.key), true);
         compose_cell(W, g.entries, nullptr);
+        if (known) drop_if_untouched(W, ck);
+    }
+
+    // a cell that keeps nothing (no journal record, no hold, no client view: its writes were refused or dropped, its key
+    // names nothing) is not kept: cells and published values grow only with what the journal and the holds bound
+    void drop_if_untouched(World& W, const CellKey& ck) {
+        auto it = W.cells.find(ck);
+        if (it == W.cells.end()) return;
+        const Cell& c = it->second;
+        if (c.journal || !c.holds.empty() || !c.view.empty() || c.in_rr || c.inline_armed || c.dirty) return;
+        {
+            std::lock_guard l(W.tmx);
+            W.cells.erase(it);
+        }
+        std::lock_guard l(W.pmu);
+        W.published.erase(ck);
     }
 
     // a binder call under the fault guard; false: it faulted (the kind is marked failed)
@@ -1889,7 +1949,9 @@ struct Gate::Impl {
     }
 
     // the journal is over its bounds: compact closed records (no hold, the field no longer the mods'), then drop the
-    // oldest of those (counted); records with holds are never dropped (the hold limit bounds them)
+    // oldest of those (counted); records with holds are never dropped (the hold limit bounds them). One pass makes room
+    // for an eighth of the bounds: a pass per new record once the journal is full would cost O(n log n) per record
+    // (seconds per step on a busy server)
     void compact(World& W, Cell* keep) {
         std::vector<Cell*> closed;
         for (auto& [k, c] : W.cells)
@@ -1902,6 +1964,8 @@ struct Gate::Impl {
             ++W.stats.journal_compacted;
         }
         if (W.journal_cells <= cfg.journal_records && W.journal_bytes <= cfg.journal_bytes) return;
+        const size_t lo_records = cfg.journal_records - cfg.journal_records / 8;
+        const size_t lo_bytes = cfg.journal_bytes - cfg.journal_bytes / 8;
         std::vector<Cell*> cand;
         for (auto& [k, c] : W.cells)
             if (&c != keep && c.journal && c.holds.empty()) cand.push_back(&c);
@@ -1911,13 +1975,18 @@ struct Gate::Impl {
             return a->touched < b->touched;
         });
         for (Cell* c : cand) {
-            if (W.journal_cells <= cfg.journal_records && W.journal_bytes <= cfg.journal_bytes) break;
-            for (const OwnerRow& r : c->rows) if (r.orphan && W.orphans) --W.orphans;
-            W.journal_bytes -= std::min(W.journal_bytes, sizeof(Cell) + c->rows.size() * sizeof(OwnerRow));
+            if (W.journal_cells <= lo_records && W.journal_bytes <= lo_bytes) break;
+            for (const OwnerRow& r : c->rows) {
+                if (r.orphan && W.orphans) --W.orphans;
+                if (r.orphan && r.deadline == kInfTurn && W.waiting) --W.waiting;
+            }
+            W.journal_bytes -= std::min(W.journal_bytes, journal_cost(*c));  // what journal_touch and row_of_locked added
             --W.journal_cells;
             ++W.stats.journal_dropped;
             const CellKey ck = c->key;
             W.cells.erase(ck);
+            std::lock_guard pl(W.pmu);
+            W.published.erase(ck);
         }
     }
 
@@ -1941,7 +2010,7 @@ struct Gate::Impl {
         if (!b.ok || b.failed) {
             const std::string why = !b.ok ? "gate:unmapped: no such field" : "gate:no_binder: the binder of " + b.reg() + " faulted";
             for (Entry& e : es) {
-                if (e.op == Op::Hold) forget_handle(e.handle);
+                if ((e.op == Op::Hold || e.op == Op::Restore) && e.handle) forget_handle(e.handle);  // a restored hold's too
                 finish(W.kind, e.ticket, KILN_GATE_REFUSED, nullptr, nullptr, why);
             }
             if (txn_reason) *txn_reason = why;
@@ -1992,7 +2061,12 @@ struct Gate::Impl {
             if (a.o().rank == SIZE_MAX && a.o().mod != x.o().mod) return a.o().mod < x.o().mod;
             return a.e->seq < x.e->seq;
         });
+        // the holds compose over the value beneath them: the ONCE writes' result, or, when only the holds changed and the
+        // field still holds what Kiln left, the value beneath the holds then (never the holds' own result: a hold that
+        // went must not leave its clamp behind)
+        const bool beneath = cfg.holds && c.has_left && c.has_unheld && same(current, c.left);
         Value v = current;
+        bool any_write = false;
         std::string last_label;
         KilnOwner last_owner = 0;
         uint32_t last_gen = 0;
@@ -2006,12 +2080,15 @@ struct Gate::Impl {
                 if (txn_reason) { *txn_reason = why; return false; }
                 continue;
             }
+            x.below = v;
             v = nv;
             x.v = nv;
             x.ok = true;
+            any_write = true;
             last_label = x.o().label, last_owner = x.e->owner, last_gen = x.o().gen;
             if (x.e->wop == KILN_GATE_OP_SET && ws.size() > 1) absolutes.emplace_back(x.o().label, nv);
         }
+        if (!any_write && beneath) v = c.unheld;
         HoldRec* changer = nullptr;
         const Value hv = apply_holds(c, v, &changer);
         bool wrote = false;
@@ -2046,19 +2123,21 @@ struct Gate::Impl {
             for (W1& x : ws) {
                 if (!x.ok) continue;
                 OwnerRow& r = row_of_locked(W, c, x.o(), KILN_GATE_ONCE);
-                if (r.writes == 0 || r.orphan) r.before = current;
+                // the value beneath this owner's first write: same-turn writes journal as if one came after the other
+                if (r.writes == 0 || r.orphan) r.before = x.below;
                 r.after = &x == &ws.back() ? hv : x.v;
                 r.value = x.e->value, r.op = x.e->wop, r.step = W.step, r.wall_us = W.turn_wall;
                 r.removal = x.e->removal, r.source = x.e->source, r.owner = x.e->owner;
                 if (r.orphan) { r.orphan = false; if (W.orphans) --W.orphans; }
                 ++r.writes;
-                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, current, r.after);
+                ring_push(c, W.step, KILN_GATE_ONCE, x.o().label, x.below, r.after);
             }
             c.last = hv, c.has_last = true, c.touched = W.step;
             c.published = hv, c.has_published = true;
         }
-        publish(W, c, hv);
+        if (any || c.journal) publish(W, c, hv);  // only what the journal or a hold keeps (nothing for untouched values)
         c.left = hv, c.has_left = true;
+        c.unheld = v, c.has_unheld = true, c.held_made = !same(hv, v);
         c.checked_step = W.step;
         // same-turn lines: two or more absolute writes of different owners
         if (absolutes.size() >= 2) {
@@ -2098,6 +2177,14 @@ struct Gate::Impl {
 
     std::string key_text_bind(const Bind& b, const KilnGateKey& key) { return key_text_desc(b.desc, b.raw, key); }
 
+    // what a journal record counts against the journal's byte bound (journal_touch and row_of_locked add it up)
+    static size_t journal_cost(const Cell& c) {
+        if (!c.journal) return 0;
+        size_t n = sizeof(Cell);
+        for (const OwnerRow& r : c.rows) n += sizeof(OwnerRow) + r.mod.size() + r.label.size();
+        return n;
+    }
+
     OwnerRow& row_of_locked(World& W, Cell& c, const OwnerSnap& o, uint32_t kind) {
         for (OwnerRow& r : c.rows)
             if (r.mod == o.mod && r.kind == kind) return r;
@@ -2118,9 +2205,7 @@ struct Gate::Impl {
         it->second.r.before = before;
         it->second.r.after = after;
         it->second.r.flags |= flags;
-        pending_by_ticket[ticket] = true;
     }
-    std::unordered_map<uint64_t, bool> pending_by_ticket;  // under rmu
 
     // a relative or absolute op on the value beneath, in the field's type
     bool op_value(const Bind& b, const Value& v, const Entry& e, Value* out, std::string* why) {
@@ -2174,7 +2259,6 @@ struct Gate::Impl {
         c.game_last = now;
         c.game_step = W.step;
         c.game_who.assign(who);
-        c.game_since_hold = true;
         ++W.stats.game_changes;
     }
 
@@ -2208,7 +2292,6 @@ struct Gate::Impl {
             std::lock_guard l(W.tmx);
             c.holds.push_back(&h);
             W.holds.emplace(h.handle, std::move(rec));
-            c.game_since_hold = false;
         }
         journal_touch(W, c, h.has_before ? h.before : cur);
         {
@@ -2224,22 +2307,16 @@ struct Gate::Impl {
             W.rr.push_back(c.key);
         }
         if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS) {
-            after_programs[b.kind_index].insert(c.key);
+            W.after_programs[b.kind_index].insert(c.key);
         }
         c.recompose = true;
         return true;
     }
-    struct CkLess {
-        bool operator()(const CellKey& a, const CellKey& b) const {
-            return std::tie(a.field, a.kind, a.a, a.b) < std::tie(b.field, b.kind, b.a, b.b);
-        }
-    };
-    std::unordered_map<uint32_t, std::set<CellKey, CkLess>> after_programs;  // kind index -> cells (world thread)
 
-    void remove_hold_rec(World& W, Cell& c, HoldRec* h, bool forget) {
+    void remove_hold_rec(World& W, Cell& c, HoldRec* h, bool forget, const char* why = "gate:no_hold: replaced") {
         if (h->orphan && W.orphans) --W.orphans;
         const KilnHandle handle = h->handle;
-        if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_DROPPED, nullptr, nullptr, "gate:no_hold: replaced");
+        if (h->ticket) finish(W.kind, std::exchange(h->ticket, 0), KILN_GATE_DROPPED, nullptr, nullptr, why);
         {
             std::lock_guard l(W.tmx);
             c.holds.erase(std::remove(c.holds.begin(), c.holds.end(), h), c.holds.end());
@@ -2258,51 +2335,57 @@ struct Gate::Impl {
         return true;
     }
 
-    // a hold goes (release or removal): revert as a ONCE against the value the hold left, or keep
+    // a hold goes (release or removal): the value beneath the holds comes back (compare-before-write: only while the field
+    // still holds what Kiln left), or, KEEP, the value stays as plain game data
     void end_hold(World& W, Cell& c, const Bind& b, HoldRec* h, uint32_t how, const std::string& ref, const char* why) {
         const std::string mod = h->mod, label = h->label;
-        const bool had_before = h->has_before;
-        const Value before = h->before;
-        remove_hold_rec(W, c, h, true);
+        remove_hold_rec(W, c, h, true, "gate:no_hold: released before it applied");
         {
             std::lock_guard l(W.tmx);
             for (OwnerRow& r : c.rows)
                 if (r.mod == mod && r.kind == kRowHold) r.kind = kRowHoldClosed;  // a closed hold row
         }
         std::string outcome = "kept";
+        Value cur{};
+        const bool live = alive(b, c.gkey) == 1 && bread(b, c.gkey, &cur) == KILN_OK;
         if (how == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
+            // the kept value is plain game data from now on: the holds that stay compose over it
+            if (live && c.has_left && same(cur, c.left)) c.unheld = cur, c.has_unheld = true, c.held_made = false;
+            if (!c.holds.empty() && cfg.holds) check_cell(W, c, b, W.step);
         } else if (!c.holds.empty()) {
-            outcome = "released";  // other holds still decide the value
-            c.recompose = true;
-        } else {
-            Value cur{};
-            if (alive(b, h_key(c)) == 1 && bread(b, c.gkey, &cur) == KILN_OK) {
-                if (c.has_left && same(cur, c.left)) {
-                    // the game's own value without the hold: its last change seen, else the value before the hold
-                    const Value target = c.game_since_hold ? c.game_last : before;
-                    if ((had_before || c.game_since_hold) && !same(target, cur)) {
-                        KilnGateBindWrite bw{};
-                        bw.bind = KILN_GATE_BIND_REVERT;
-                        bw.value = target, bw.hi = target;
-                        KilnGateResult r{};
-                        bwrite(W, b, c.gkey, bw, &r, cur);
-                        outcome = r.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
-                        if (r.outcome != KILN_GATE_REFUSED) c.left = target, c.last = target;
-                    } else {
-                        outcome = "reverted";
-                    }
-                } else {
-                    outcome = "drifted";
+            outcome = "released";  // the holds that stay decide the value, recomposed over the value beneath them now
+            if (cfg.holds) check_cell(W, c, b, W.step);
+            else c.recompose = true;
+        } else if (!live) {
+            outcome = "dropped";
+        } else if (!c.has_left) {
+            outcome = "reverted";  // released before it applied: nothing of it is in the field
+        } else if (same(cur, c.left)) {
+            // the holds made the value: put back the one beneath them (a write they clamped, the game's last change
+            // they undid, the value before the hold); a value no hold changed (another mod's write) stays
+            if (c.held_made && c.has_unheld && !same(c.unheld, cur)) {
+                KilnGateBindWrite bw{};
+                bw.bind = KILN_GATE_BIND_REVERT;
+                bw.value = c.unheld, bw.hi = c.unheld;
+                KilnGateResult r{};
+                bwrite(W, b, c.gkey, bw, &r, cur);
+                outcome = r.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
+                if (r.outcome != KILN_GATE_REFUSED) {
+                    std::lock_guard l(W.tmx);
+                    c.left = c.unheld, c.last = c.unheld, c.held_made = false;
+                    c.published = c.unheld, c.has_published = true;
+                    publish(W, c, c.unheld);
                 }
             } else {
-                outcome = "dropped";
+                outcome = "reverted";
             }
+        } else {
+            outcome = "drifted";
         }
         removed_row(W, mod, ref, std::string(why) + ": " + outcome, outcome == "drifted" ? c.game_who : std::string());
         sync_inline(W, c, b, c.gkey);
     }
-    static KilnGateKey h_key(const Cell& c) { return c.gkey; }
 
     // inline cadence: the binder enforces the composed interval of the cell's inline holds
     void sync_inline(World& W, Cell& c, const Bind& b, const KilnGateKey& key) {
@@ -2352,8 +2435,13 @@ struct Gate::Impl {
         }
         Value cur{};
         if (bread(b, c.gkey, &cur) != KILN_OK) return;
+        const bool beneath = c.has_left && c.has_unheld && same(cur, c.left);
         if (c.has_left && !same(cur, c.left)) game_change(W, c, cur, "game");
-        const Value hv = apply_holds(c, cur, nullptr);
+        // the holds over the value beneath them: the game's new value when it changed the field, else the one they
+        // composed over last time (the same result while the holds are the same: clamps are idempotent)
+        const Value base = beneath ? c.unheld : cur;
+        const Value hv = apply_holds(c, base, nullptr);
+        Value now = hv;
         if (!same(hv, cur)) {
             KilnGateBindWrite bw{};
             bw.bind = KILN_GATE_BIND_HOLD;
@@ -2366,11 +2454,14 @@ struct Gate::Impl {
                 ++W.stats.hold_writes;
                 std::lock_guard l(W.tmx);
                 c.last = hv, c.has_last = true;
+            } else {
+                now = cur;
             }
         }
-        c.left = hv, c.has_left = true;
-        c.published = hv, c.has_published = true;
-        publish(W, c, hv);
+        c.left = now, c.has_left = true;
+        c.unheld = base, c.has_unheld = true, c.held_made = !same(now, base);
+        c.published = now, c.has_published = true;
+        publish(W, c, now);
     }
 
     void hold_phase(World& W, uint64_t step, uint32_t point, uint32_t only_kind) {
@@ -2378,14 +2469,14 @@ struct Gate::Impl {
         const uint64_t t0 = env.now_us(env.user);
         uint64_t lag_max = 0;
         // CHANGE: cells a binder reported written
-        for (auto it = dirty.begin(); it != dirty.end();) {
-            if (it->first != W.kind) { ++it; continue; }
-            auto c = W.cells.find(it->second);
+        std::vector<CellKey> changed;
+        changed.swap(W.dirty);
+        for (const CellKey& ck : changed) {
+            auto c = W.cells.find(ck);
             if (c != W.cells.end() && c->second.dirty) {
                 const Bind b = bind_of(c->second.key.field);
                 if (b.ok && !b.failed) check_cell(W, c->second, b, step);
             }
-            it = dirty.erase(it);
         }
         if (point != KILN_GATE_POINT_PRE) return;
         // STEP at PRE: round-robin within the budget, lag reported for cells not reached
@@ -2421,7 +2512,6 @@ struct Gate::Impl {
         W.stats.hold_lag_max = static_cast<uint32_t>(std::min<uint64_t>(lag_max, UINT32_MAX));
         (void)only_kind;
     }
-    std::vector<std::pair<uint32_t, CellKey>> dirty;  // (world, cell): CHANGE-cadence cells to re-check (turn only)
 
     KilnResult run_holds(uint32_t kind_id, uint64_t step) {
         if (t_in_turn) return KILN_ERR_WRONG_THREAD;
@@ -2435,8 +2525,8 @@ struct Gate::Impl {
         World& W = worlds[wk];
         std::lock_guard tl(W.tmx);
         ++t_in_turn;
-        auto it = after_programs.find(kind_id - 1);
-        if (it != after_programs.end()) {
+        auto it = W.after_programs.find(kind_id - 1);
+        if (it != W.after_programs.end()) {
             std::vector<CellKey> gone;
             for (const CellKey& ck : it->second) {
                 auto c = W.cells.find(ck);
@@ -2472,6 +2562,7 @@ struct Gate::Impl {
         ++r.writes;
         ring_push(c, W.step, e.kind, o.label, e.value, e.hi);
         c.last = e.hi, c.has_last = true, c.touched = W.step, c.left = e.hi, c.has_left = true;
+        c.unheld = e.hi, c.has_unheld = true, c.held_made = false;  // a plain write: beneath any hold
         c.published = e.hi, c.has_published = true;
         publish(W, c, e.hi);
     }
@@ -2482,7 +2573,7 @@ struct Gate::Impl {
         for (HoldRec* h : c.holds) change |= h->armed && h->cadence == KILN_GATE_CADENCE_CHANGE;
         if (change && !c.dirty) {
             c.dirty = true;
-            dirty.emplace_back(W.kind, c.key);
+            W.dirty.push_back(c.key);
         }
     }
 
@@ -2557,8 +2648,9 @@ struct Gate::Impl {
         if (r.outcome == KILN_GATE_REFUSED) note_refusal(W, o.mod, r.reason, b.space);
     }
 
-    // a list field's ops (json) go to the binder as they are; journaled as a ONCE of the owner. The Gate cannot put a
-    // list back itself: on removal the row says "kept (list ops)" unless the binder reverts them through its own actions
+    // a list field's ops (json) go to the binder as they are; journaled as a list row of the owner with its removal
+    // choice. The Gate cannot put a list back itself: on removal (D11) it asks the binder (BIND_REVERT of the field for
+    // the owner: the binder keeps each owner's list ops as its layers) and reports "kept: <why>" when the binder cannot
     void process_list(World& W, Entry& e) {
         const Bind b = bind_of(e.field);
         const std::string ref = b.ok ? b.reg() + "[" + key_text_bind(b, e.key) + "]." + b.nm() : "?";
@@ -2586,8 +2678,9 @@ struct Gate::Impl {
             Cell& c = cell(W, cell_of(e.field, e.key), e.key);
             journal_touch(W, c, Value{});
             std::lock_guard l(W.tmx);
-            OwnerRow& row = row_of_locked(W, c, o, kRowList);  // a list row: kept on removal
-            row.step = W.step, row.source = e.source, row.owner = e.owner, row.removal = KILN_GATE_REMOVAL_KEEP;
+            OwnerRow& row = row_of_locked(W, c, o, kRowList);
+            row.step = W.step, row.source = e.source, row.owner = e.owner, row.removal = e.removal;
+            if (row.orphan) { row.orphan = false; if (W.orphans) --W.orphans; }
             ++row.writes;
             ring_push(c, W.step, KILN_GATE_ONCE, o.label, Value{}, Value{});
             c.touched = W.step;
@@ -2750,15 +2843,29 @@ struct Gate::Impl {
                 if (it == ci.end()) { ci.emplace(ck, cells.size()); cells.emplace_back(); cells.back().push_back(std::move(e)); }
                 else cells[it->second].push_back(std::move(e));
             }
+            // a rollback leaves no trace: the cells (journal rows, published and composed values), the turn's results
+            // and notices so far, and the counters are put back as they were before the transaction
+            struct CellSnap {
+                CellKey ck;
+                bool existed = false;
+                Cell cell;
+            };
+            std::vector<CellSnap> snaps;
+            for (auto& ce : cells) {
+                CellSnap sn;
+                sn.ck = cell_of(ce.front().field, ce.front().key);
+                auto it = W.cells.find(sn.ck);
+                if (it != W.cells.end()) sn.existed = true, sn.cell = it->second;
+                snaps.push_back(std::move(sn));
+            }
+            const size_t fins0 = W.fins.size(), finished0 = W.finished.size(), pubs0 = W.pubs.size();
+            const Stats stats0 = W.stats;
             std::vector<uint64_t> tickets;
             for (auto& ce : cells) {
                 Value before{};
                 std::string r;
-                // results of a transaction's writes wait until all are known
-                const size_t fin0 = W.finished.size();
                 if (!compose_cell(W, ce, &before, &r, &tickets)) {
                     why = r.empty() ? "gate:txn: a write was refused" : r;
-                    W.finished.resize(fin0);
                     break;
                 }
                 applied.emplace_back(std::vector<Entry>(), before);
@@ -2772,9 +2879,29 @@ struct Gate::Impl {
                     bw.value = before, bw.hi = before;
                     KilnGateResult r{};
                     bwrite(W, bi, es.front().key, bw, &r, before);
-                    auto it = W.cells.find(cell_of(es.front().field, es.front().key));
-                    if (it != W.cells.end()) it->second.left = before, it->second.last = before;
                 }
+                {
+                    std::lock_guard l(W.tmx);
+                    for (CellSnap& sn : snaps) {
+                        auto it = W.cells.find(sn.ck);
+                        if (it != W.cells.end()) {
+                            W.journal_bytes -= std::min(W.journal_bytes, journal_cost(it->second));
+                            if (it->second.journal && W.journal_cells) --W.journal_cells;
+                        }
+                        if (sn.existed) {
+                            W.journal_bytes += journal_cost(sn.cell);
+                            if (sn.cell.journal) ++W.journal_cells;
+                            W.cells[sn.ck] = std::move(sn.cell);
+                        } else if (it != W.cells.end()) {
+                            W.cells.erase(it);
+                        }
+                    }
+                }
+                W.pubs.resize(std::min(W.pubs.size(), pubs0));
+                W.fins.resize(std::min(W.fins.size(), fins0));
+                W.finished.resize(std::min(W.finished.size(), finished0));
+                W.stats.applied = stats0.applied, W.stats.clamped = stats0.clamped;
+                W.stats.refused = stats0.refused, W.stats.dropped = stats0.dropped;
                 for (auto& ce : cells)
                     for (Entry& e : ce) finish(W.kind, e.ticket, KILN_GATE_REFUSED, nullptr, nullptr, "gate:txn: " + why);
                 finish(W.kind, t.ticket, KILN_GATE_REFUSED, nullptr, nullptr, why, KILN_GATE_RESULT_TXN);
@@ -2851,7 +2978,7 @@ struct Gate::Impl {
                     ++W.orphans;
                 }
             for (OwnerRow& r : c.rows)
-                if (set.count(r.owner) && !r.orphan && r.kind == KILN_GATE_ONCE) {
+                if (set.count(r.owner) && !r.orphan && (r.kind == KILN_GATE_ONCE || r.kind == kRowList)) {
                     r.orphan = true;
                     r.deadline = deadline_for(W, r.mod);
                     ++W.orphans;
@@ -2974,25 +3101,45 @@ struct Gate::Impl {
         std::string who;
         if (r.removal == KILN_GATE_REMOVAL_KEEP) {
             outcome = "kept";
+        } else if (r.kind == kRowList) {
+            // a list: the binder puts back what this owner's list ops changed (its own layers), or says why it cannot
+            if (alive(b, c.gkey) != 1) {
+                outcome = "dropped";
+            } else {
+                KilnGateBindWrite bw{};
+                bw.bind = KILN_GATE_BIND_REVERT;
+                bw.owner = r.owner, bw.generation = r.gen, bw.removal = KILN_GATE_REMOVAL_REVERT;
+                bw.source = KilnStr{r.source.data(), r.source.size()};
+                KilnGateResult res{};
+                bwrite(W, b, c.gkey, bw, &res, Value{});
+                outcome = res.outcome == KILN_GATE_REFUSED ? std::string("kept: ") + (res.reason[0] ? res.reason : "the binder cannot revert list ops")
+                                                           : "reverted";
+            }
         } else {
             Value cur{};
             if (alive(b, c.gkey) != 1 || bread(b, c.gkey, &cur) != KILN_OK) {
                 outcome = "dropped";
             } else if (same(cur, r.after)) {
-                if (!same(cur, r.before)) {
-                    // compare-before-write: the field still holds this mod's value
+                // compare-before-write: the field still holds this mod's value. The value beneath it comes back,
+                // under the holds that stay (they still apply over it)
+                const Value target = apply_holds(c, r.before, nullptr);
+                if (!same(cur, target)) {
                     KilnGateBindWrite bw{};
                     bw.bind = KILN_GATE_BIND_REVERT;
-                    bw.value = r.before, bw.hi = r.before;
+                    bw.value = target, bw.hi = target;
                     KilnGateResult res{};
                     bwrite(W, b, c.gkey, bw, &res, cur);
                     outcome = res.outcome == KILN_GATE_REFUSED ? "drifted" : "reverted";
                     if (res.outcome != KILN_GATE_REFUSED) {
                         std::lock_guard l(W.tmx);
-                        c.last = r.before, c.left = r.before;
+                        c.last = target, c.left = target;
+                        c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
+                        c.published = target, c.has_published = true;
+                        publish(W, c, target);
                     }
                 } else {
                     outcome = "reverted";
+                    c.unheld = r.before, c.has_unheld = true, c.held_made = !same(target, r.before);
                 }
             } else {
                 outcome = "drifted";
@@ -3084,7 +3231,7 @@ struct Gate::Impl {
             W.rr.push_back(c.key);
         }
         if (h.cadence == KILN_GATE_CADENCE_STEP && b.hold_point == KILN_GATE_POINT_AFTER_PROGRAMS)
-            after_programs[b.kind_index].insert(c.key);
+            W.after_programs[b.kind_index].insert(c.key);
         c.recompose = true;
         return true;
     }
@@ -3196,8 +3343,11 @@ KilnResult Gate::result(uint64_t ticket, KilnGateResult* out) {
 KilnResult Gate::txn_begin(KilnOwner owner, uint64_t* txn) {
     if (!txn) return KILN_ERR_INVALID_ARGUMENT;
     if (const KilnResult rc = impl_->owner_ok(owner)) return rc;
-    const uint64_t id = impl_->next_handle.fetch_add(1, std::memory_order_relaxed);
     std::lock_guard l(impl_->xmu);
+    size_t open = 0;  // bounded: an owner's open transactions (their writes wait in memory until commit or abort)
+    for (const auto& [id, t] : impl_->txns) open += t.owner == owner;
+    if (open >= impl_->cfg.txns_per_owner) return KILN_ERR_BUFFER_TOO_SMALL;
+    const uint64_t id = impl_->next_handle.fetch_add(1, std::memory_order_relaxed);
     impl_->txns[id].owner = owner;
     *txn = id;
     return KILN_OK;
@@ -3914,11 +4064,10 @@ KilnResult Gate::complete(uint64_t ticket, const KilnGateResult* r) {
         std::memcpy(s.reason, r->reason, sizeof s.reason);
         s.reason[sizeof s.reason - 1] = 0;
         world = it->second.world;
-        impl_->pending_by_ticket.erase(ticket);
     }
     Impl::World& W = impl_->worlds[world];
     std::lock_guard tl(W.tmx);
-    W.finished.push_back(ticket);
+    impl_->notice_later(W, ticket);
     return KILN_OK;
 }
 KilnResult Gate::run_holds(uint32_t kind, uint64_t step) { return impl_->run_holds(kind, step); }
@@ -4024,7 +4173,7 @@ void Gate::world_stopping(uint32_t world_kind) {
         in.swap(W.incoming);
     }
     auto drop = [&](Impl::Entry& e) {
-        if (e.op == Impl::Op::Hold) impl_->forget_handle(e.handle);
+        if ((e.op == Impl::Op::Hold || e.op == Impl::Op::Restore) && e.handle) impl_->forget_handle(e.handle);
         if (e.op == Impl::Op::Txn)
             for (Impl::Entry& b : *e.batch) impl_->finish(world_kind, b.ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: the world stopped");
         impl_->finish(world_kind, e.ticket, KILN_GATE_DROPPED, nullptr, nullptr, "gate:stale_key: the world stopped");
@@ -4050,11 +4199,15 @@ void Gate::world_stopping(uint32_t world_kind) {
         W.orphans = 0;
         W.waiting = 0;
         W.parked_records.clear();
+        W.after_programs.clear();  // this world's only: another world's (a hosting client's) keep theirs
+        W.dirty.clear();
+    }
+    {
+        std::lock_guard l(W.pmu);  // the next world's readers never see this one's values (entity ids are reused)
+        W.published.clear();
+        W.pubs.clear();
     }
     for (KilnHandle h : handles) impl_->forget_handle(h);
-    impl_->after_programs.clear();
-    impl_->dirty.erase(std::remove_if(impl_->dirty.begin(), impl_->dirty.end(), [&](const auto& d) { return d.first == world_kind; }),
-                       impl_->dirty.end());
     W.serial.fetch_add(1);
 }
 void Gate::owner_revoked(KilnOwner owner) { impl_->owner_revoked(owner); }
@@ -4083,7 +4236,10 @@ void Gate::for_each_record(uint32_t world_kind, bool saved_only, const std::func
                 r.world_kind = world_kind, r.field = ck.field, r.key = c.gkey, r.registry = b.reg(), r.field_name = b.nm();
                 r.lock_id = lock_id, r.mod = h->mod, r.label = h->label, r.generation = h->gen, r.hold = true;
                 r.hold_kind = h->kind, r.lo = h->lo, r.hi = h->hi, r.cadence = h->cadence, r.removal = h->removal, r.flags = h->flags;
-                r.base = h->has_before ? h->before : c.base, r.last = c.has_left ? c.left : c.last, r.since = h->armed_step;
+                r.last = c.has_left ? c.left : c.last, r.since = h->armed_step;
+                // what the hold's removal puts back: the value beneath the holds while they made the field's value, else
+                // the field as it is (nothing of the holds' in it: remove_absent then has nothing to revert)
+                r.base = c.has_unheld ? (c.held_made ? c.unheld : r.last) : h->has_before ? h->before : c.base;
                 r.game_count = c.game_count, r.game_step = c.game_step, r.game_last = c.game_last;
                 out.push_back(std::move(r));
             }
@@ -4172,7 +4328,7 @@ KilnResult Gate::restore(const Record& r, std::string* why) {
     if (r.hold) {
         e.handle = impl_->next_handle.fetch_add(1, std::memory_order_relaxed);
         std::lock_guard l(impl_->hmu);
-        impl_->hold_handles[e.handle] = Impl::HoldHandle{wk, 0, r.mod};
+        impl_->hold_handles[e.handle] = Impl::HoldHandle{wk, 0, r.mod, r.field, norm_key(r.key)};
         ++impl_->holds_world[wk];
         ++impl_->holds_per_mod[r.mod];
     }
@@ -4229,7 +4385,7 @@ void Gate::complete_request(uint64_t ticket, const KilnGateResult& r) {
     }
     Impl::World& W = impl_->worlds[world];
     std::lock_guard tl(W.tmx);
-    W.finished.push_back(ticket);
+    impl_->notice_later(W, ticket);
 }
 KilnResult Gate::apply_request(KilnOwner accepting, const KilnGateWrite& w, std::string_view source, uint64_t* ticket) {
     if (!ticket) return KILN_ERR_INVALID_ARGUMENT;
@@ -4276,6 +4432,7 @@ Gate::Stats Gate::stats(uint32_t world_kind) {
     s.holds = W.holds.size();
     s.cells = W.cells.size();
     s.journal_bytes = W.journal_bytes;
+    s.notices = W.finished.size();
     std::lock_guard r(impl_->rmu);
     s.results = impl_->results.size();
     return s;

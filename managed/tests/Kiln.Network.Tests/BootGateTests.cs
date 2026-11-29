@@ -213,16 +213,163 @@ public sealed class BootGateTests : IDisposable
     private static ModEntry Loaded(string id, string version) =>
         new(id, id, version, "/mods/" + id, ModSide.Both, ModState.Loaded, null, [], 0, null);
 
-    private void RegistryHello(ModSyncPolicy? policy, string? remote, List<Wire.ModEntry>? mods = null, Func<NetworkConfig, NetworkConfig>? config = null, bool own = true)
+    // P3x (0.2.0-dev.32): a values difference names the registry and field, from the client's kiln.registry.boot.fields in its HELLO
+    // and the server's own bootSync.fields. The decision is the same as before; only the words change.
+    private static readonly Dictionary<string, string> ServerFields = new(StringComparer.Ordinal)
+    {
+        ["difficulty.enemyDamageFactor.max"] = new string('1', 64),
+        ["limits.maxAltars"] = new string('2', 64),
+        ["world.noBuildZones"] = new string('3', 64),
+    };
+
+    [Fact]
+    public void A_registry_values_difference_names_the_registry_and_field()
+    {
+        var client = "1:3:difficulty.enemyDamageFactor.max=" + new string('9', 16) + ",limits.maxAltars=" + new string('2', 16) + ",world.noBuildZones=" + new string('3', 16);
+        RegistryHello(ModSyncPolicy.Refuse, OtherValues, ownFields: ServerFields, remoteFields: client);
+        var reason = LastReject()!.Reason;
+        Assert.Contains("registry boot values differ", reason);
+        Assert.Contains("difficulty.enemyDamageFactor.max", reason);
+        Assert.DoesNotContain("limits.maxAltars", reason);
+        Assert.DoesNotContain("world.noBuildZones", reason);
+    }
+
+    [Fact]
+    public void A_field_only_one_side_changes_is_named_too()
+    {
+        // the client's list is whole (3 of 3): the server's world.noBuildZones is not among its fields, so only the server changes it
+        var client = "1:3:difficulty.enemyDamageFactor.max=" + new string('1', 16) + ",limits.maxAltars=" + new string('2', 16) + ",balance.levelCap=" + new string('4', 16);
+        RegistryHello(ModSyncPolicy.Warn, OtherValues, ownFields: ServerFields, remoteFields: client);
+        var warning = string.Join(" ", LastWelcome()!.Warnings);
+        Assert.Contains("registry boot values differ", warning);
+        Assert.Contains("balance.levelCap and world.noBuildZones", warning);
+    }
+
+    [Fact]
+    public void A_field_a_cut_list_does_not_hold_is_not_named()
+    {
+        // the client had 5 fields and sent 1 (its property's budget): the server's other fields may be among the 4 it left out
+        RegistryHello(ModSyncPolicy.Refuse, OtherValues, ownFields: ServerFields, remoteFields: "1:5:difficulty.enemyDamageFactor.max=" + new string('9', 16));
+        var reason = LastReject()!.Reason;
+        Assert.Contains(" in difficulty.enemyDamageFactor.max.", reason);
+        Assert.DoesNotContain("limits.maxAltars", reason);
+    }
+
+    [Theory]
+    [InlineData(null)]                    // a client of 0.2.0-dev.31.x
+    [InlineData("2:future")]
+    [InlineData("1:2:not a field=xyz")]
+    public void Without_the_clients_fields_the_difference_keeps_its_old_words(string? remoteFields)
+    {
+        RegistryHello(ModSyncPolicy.Refuse, OtherValues, ownFields: ServerFields, remoteFields: remoteFields);
+        Assert.Contains("The registry boot values differ from this server's. Use the server's modpack and settings, then restart the game.", LastReject()!.Reason);
+    }
+
+    [Fact]
+    public void Equal_values_never_name_a_field()
+    {
+        RegistryHello(ModSyncPolicy.Refuse, "1:" + new string('a', 64) + ":" + new string('b', 64), ownFields: ServerFields,
+            remoteFields: "1:1:balance.levelCap=" + new string('4', 16));
+        Assert.Null(LastReject());
+        Assert.Empty(LastWelcome()!.Warnings);
+    }
+
+    [Fact]
+    public void Only_a_hello_carries_the_fields_and_within_the_budget()
+    {
+        var many = Enumerable.Range(0, 200).ToDictionary(i => $"difficulty.field{i:D3}.max", _ => new string('c', 64), StringComparer.Ordinal);
+        global::Kiln.Host.BootFingerprint.RegistrySource = () => RegistryJson(many);
+        try
+        {
+            var hello = BootGate.Properties(hello: true);
+            Assert.True(hello.ContainsKey(BootGate.RegistryKey));
+            var value = hello[BootGate.RegistryFieldsKey];
+            Assert.True(value.Length <= BootGate.MaxValueBytes, value.Length.ToString());
+            var decoded = BootGate.DecodeRegistryFields(value);
+            Assert.NotNull(decoded);
+            Assert.Equal(200, decoded!.Value.Count);
+            Assert.InRange(decoded.Value.Fields.Count, 30, 199);
+            Assert.All(decoded.Value.Fields, kv => Assert.Equal(new string('c', 16), kv.Value));
+            var welcome = BootGate.Properties();
+            Assert.True(welcome.ContainsKey(BootGate.RegistryKey));
+            Assert.False(welcome.ContainsKey(BootGate.RegistryFieldsKey));
+        }
+        finally { global::Kiln.Host.BootFingerprint.RegistrySource = null; }
+    }
+
+    // review-p3x: a HELLO is one frame of the transport's (kiln.net refuses a frame over its max frame, 8000 bytes or the
+    // channel's capacity, and the client takes a server it never got a HELLO to for a vanilla one). The registry part's fields
+    // only name the fields of a values difference, so they are cut to the room the frame has left, or left out: they never push a
+    // HELLO that fits without them past the frame, and the decision's own part (kiln.registry.boot) always goes.
+    [Theory]
+    [InlineData(8000, 5)]     // fits whole
+    [InlineData(8000, 220)]   // a big modpack: the whole list does not fit, part of it does
+    [InlineData(8000, 255)]   // room for a few fields only
+    [InlineData(8000, 300)]   // too big without the fields too (not this part's to fix): at least it adds nothing
+    [InlineData(1200, 5)]     // the smallest frame kiln.net reports
+    public void The_registry_fields_never_push_a_hello_past_the_frame(int max, int modCount)
+    {
+        var many = Enumerable.Range(0, 200).ToDictionary(i => $"difficulty.field{i:D3}.max", _ => new string('c', 64), StringComparer.Ordinal);
+        var props = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["kiln.registry.boot"] = "1:" + new string('a', 64) + ":" + new string('b', 64),
+            [BootGate.RegistryFieldsKey] = BootGate.EncodeRegistryFields(many),
+        };
+        var mods = Enumerable.Range(0, modCount).Select(i => new Wire.ModEntry($"some-community-mod-{i:D3}", "1.2.3", ModSide.Both)).ToList();
+        var hello = new Wire.Hello(Wire.Protocol, "0.2.0-dev.32", 7, mods, [], props);
+        var whole = Wire.EncodeHello(hello);
+        var plain = Wire.EncodeHello(hello with { Properties = props.Where(kv => kv.Key != BootGate.RegistryFieldsKey).ToDictionary(kv => kv.Key, kv => kv.Value) });
+
+        var frame = NetEngine.HelloFrame(hello, max);
+
+        var back = Wire.DecodeHello(frame);
+        Assert.Equal(props["kiln.registry.boot"], back.Properties["kiln.registry.boot"]);
+        Assert.Equal(mods.Count, back.Mods.Count);
+        if (whole.Length <= max) Assert.Equal(whole, frame);  // it fits: as it was
+        else if (plain.Length <= max) Assert.True(frame.Length <= max, $"{frame.Length} bytes over a {max}-byte frame");
+        else Assert.Equal(plain, frame);
+        if (back.Properties.GetValueOrDefault(BootGate.RegistryFieldsKey) is { } sent)
+        {
+            var fields = BootGate.DecodeRegistryFields(sent);
+            Assert.NotNull(fields);
+            Assert.Equal(200, fields!.Value.Count);  // the count still says how many there are
+            Assert.All(fields.Value.Fields, kv => Assert.Equal(new string('c', 16), kv.Value));
+            if (whole.Length > max) Assert.InRange(fields.Value.Fields.Count, 1, 199);
+        }
+    }
+
+    [Fact]
+    public void The_field_list_names_four_then_counts()
+    {
+        Assert.Equal("", BootGate.FieldList([]));
+        Assert.Equal(" in a.b", BootGate.FieldList(["a.b"]));
+        Assert.Equal(" in a.b, c.d and e.f", BootGate.FieldList(["a.b", "c.d", "e.f"]));
+        Assert.Equal(" in a.b, c.d, e.f, g.h and 2 more", BootGate.FieldList(["a.b", "c.d", "e.f", "g.h", "i.j", "k.l"]));
+    }
+
+    private static string RegistryJson(IReadOnlyDictionary<string, string>? fields)
+    {
+        var sync = new System.Text.Json.Nodes.JsonObject { ["values"] = new string('a', 64), ["order"] = new string('b', 64) };
+        if (fields is not null)
+        {
+            var f = new System.Text.Json.Nodes.JsonObject();
+            foreach (var (k, v) in fields) f[k] = v;
+            sync["fields"] = f;
+        }
+        return new System.Text.Json.Nodes.JsonObject { ["bootSync"] = sync }.ToJsonString();
+    }
+
+    private void RegistryHello(ModSyncPolicy? policy, string? remote, List<Wire.ModEntry>? mods = null, Func<NetworkConfig, NetworkConfig>? config = null, bool own = true,
+        IReadOnlyDictionary<string, string>? ownFields = null, string? remoteFields = null)
     {
         // Resolve the same private Host seam the real handshake reads; no boot mod is required for a data-only pack.
-        global::Kiln.Host.BootFingerprint.RegistrySource = () =>
-            "{\"bootSync\":{\"values\":\"" + new string('a', 64) + "\",\"order\":\"" + new string('b', 64) + "\"}}";
+        global::Kiln.Host.BootFingerprint.RegistrySource = () => RegistryJson(ownFields);
         if (!own) global::Kiln.Host.BootFingerprint.RegistrySource = null;
         NetEngine.UseConfigForTests(config is null ? Policy(policy) : config(Policy(policy)));
         Up();
         var props = new Dictionary<string, string>();
         if (remote != null) props["kiln.registry.boot"] = remote;
+        if (remoteFields != null) props["kiln.registry.boot.fields"] = remoteFields;
         NetEngine.OnFrame(P, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, "test", 7, mods ?? [new(Altars, "1.0.0", ModSide.Both)], [], props)));
         global::Kiln.Host.BootFingerprint.RegistrySource = null;
     }
@@ -551,6 +698,68 @@ public sealed class BootGateTests : IDisposable
         Assert.Contains("of A, B and C on your game", BootGate.Reason(["A", "B", "C"]));
         Assert.Contains("their settings", BootGate.Reason(["A", "B"]));
         Assert.Contains("of A, B, C and D (and 2 more)", BootGate.Reason(["A", "B", "C", "D", "E", "F"]));
+    }
+
+    // ------------------------------------------------------------------------------------------------ effect replay (J3c)
+
+    private const string Stacks = "shroudforge:big_stacks";
+    private static readonly string SameValues = "1:" + new string('a', 64) + ":" + new string('b', 64);
+
+    // The server's start snapshot replays big_stacks (its record's digest 0123456789abcdef); the client sends its own replay part.
+    private void ReplayHello(ModSyncPolicy? policy, string registry, string? clientReplay, bool sync = false)
+    {
+        global::Kiln.Host.BootFingerprint.RegistrySource = () =>
+            "{\"bootSync\":{\"values\":\"" + new string('a', 64) + "\",\"order\":\"" + new string('b', 64) + "\"}," +
+            "\"replaySync\":{\"format\":1,\"packages\":[{\"who\":\"" + Stacks + "\",\"state\":\"replayed\",\"record\":\"0123456789abcdef\"}]}}";
+        NetEngine.UseConfigForTests(Policy(policy) with { ReplaySync = sync });
+        NetEngine.OnPeer(P, false);
+        Up();
+        var props = new Dictionary<string, string> { ["kiln.registry.boot"] = registry };
+        if (clientReplay != null) props[ReplayGate.Key] = clientReplay;
+        NetEngine.OnFrame(P, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, "test", 7, [new(Altars, "1.0.0", ModSide.Both)], [], props)));
+        global::Kiln.Host.BootFingerprint.RegistrySource = null;
+    }
+
+    [Fact]
+    public void A_registry_difference_names_the_package_one_side_replays()
+    {
+        ReplayHello(ModSyncPolicy.Refuse, OtherValues, "1:" + Stacks + "=f");
+        var reason = LastReject()!.Reason;
+        Assert.Contains("registry boot values differ", reason);
+        Assert.Contains("this server replays the recorded effect of big_stacks (ShroudForge package)", reason);
+        Assert.Contains("opt it in on your game", reason);
+        Assert.Contains("Effect replay differs", Log());
+    }
+
+    [Fact]
+    public void A_replay_difference_alone_is_a_warning_never_a_refusal()
+    {
+        ReplayHello(ModSyncPolicy.Refuse, SameValues, "1:" + Stacks + "=a");
+        Assert.Null(LastReject());
+        var w = Assert.Single(LastWelcome()!.Warnings, x => x.StartsWith("Effect replay differs", StringComparison.Ordinal));
+        Assert.Contains("its Lua ran on your game instead", w);
+        Assert.False(LastWelcome()!.Properties.ContainsKey(ReplayGate.SyncKey), "sync is off by default");
+    }
+
+    [Fact]
+    public void An_older_client_without_the_replay_part_compares_nothing()
+    {
+        ReplayHello(ModSyncPolicy.Warn, SameValues, null);
+        Assert.DoesNotContain(LastWelcome()!.Warnings, x => x.Contains("Effect replay", StringComparison.Ordinal));
+        ReplayHello(ModSyncPolicy.Warn, SameValues, "1:" + Stacks + "=r:0123456789abcdef");
+        Assert.DoesNotContain(LastWelcome()!.Warnings, x => x.Contains("Effect replay", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void With_replay_sync_the_welcome_asks_the_client_to_follow()
+    {
+        ReplayHello(ModSyncPolicy.Warn, SameValues, "1:");
+        Assert.Contains(LastWelcome()!.Warnings, x => x.Contains("your game does not have that package", StringComparison.Ordinal));
+        ReplayHello(ModSyncPolicy.Warn, SameValues, "1:", sync: true);
+        var welcome = LastWelcome()!;
+        Assert.Equal("1", welcome.Properties[ReplayGate.SyncKey]);
+        Assert.Equal("1:" + Stacks + "=r:0123456789abcdef", welcome.Properties[ReplayGate.Key]);
+        Assert.Contains(welcome.Warnings, x => x.Contains("This server syncs effect replay", StringComparison.Ordinal));
     }
 }
 

@@ -1,0 +1,199 @@
+#nullable enable
+[KILNX032]Kiln.Gate
+[KILNX032]Kiln.GateAction
+[KILNX032]Kiln.GateAction.<Clone>$() -> Kiln.GateAction!
+[KILNX032]Kiln.GateAction.Arguments.get -> string!
+[KILNX032]Kiln.GateAction.Arguments.init -> void
+[KILNX032]Kiln.GateAction.Deconstruct(out string! Ref, out string! Arguments) -> void
+[KILNX032]Kiln.GateAction.Equals(Kiln.GateAction? other) -> bool
+[KILNX032]Kiln.GateAction.GateAction(string! Ref, string! Arguments) -> void
+[KILNX032]Kiln.GateAction.Ref.get -> string!
+[KILNX032]Kiln.GateAction.Ref.init -> void
+[KILNX032]Kiln.GateCadence
+[KILNX032]Kiln.GateCadence.Change = 2 -> Kiln.GateCadence
+[KILNX032]Kiln.GateCadence.Default = 0 -> Kiln.GateCadence
+[KILNX032]Kiln.GateCadence.Inline = 3 -> Kiln.GateCadence
+[KILNX032]Kiln.GateCadence.Step = 1 -> Kiln.GateCadence
+[KILNX032]Kiln.GateField<T>
+[KILNX032]Kiln.GateField<T>.GateField(string! registry, string! name, Kiln.GateSpace space = Kiln.GateSpace.Instance) -> void
+[KILNX032]Kiln.GateField<T>.Name.get -> string!
+[KILNX032]Kiln.GateField<T>.RefOf(Kiln.GateKey key) -> string!
+[KILNX032]Kiln.GateField<T>.Registry.get -> string!
+[KILNX032]Kiln.GateField<T>.Space.get -> Kiln.GateSpace
+[KILNX032]Kiln.GateFrame
+[KILNX032]Kiln.GateFrame.Component(Kiln.EntityId entity, uint componentHash) -> System.ReadOnlySpan<byte>
+[KILNX032]Kiln.GateFrame.Dispose() -> void
+[KILNX032]Kiln.GateFrame.GateFrame() -> void
+[KILNX032]Kiln.GateFrame.Read<T>(Kiln.EntityId entity, uint componentHash) -> T
+[KILNX032]Kiln.GateFrame.ReadsLeft.get -> uint
+[KILNX032]Kiln.GateFrame.Step.get -> ulong
+[KILNX032]Kiln.GateHold
+[KILNX032]Kiln.GateHold.Dispose() -> void
+[KILNX032]Kiln.GateHold.Ok.get -> bool
+[KILNX032]Kiln.GateHold.Reason.get -> string?
+[KILNX032]Kiln.GateHold.Release(Kiln.GateRemoval removal = Kiln.GateRemoval.Default) -> bool
+[KILNX032]Kiln.GateHold.Ticket.get -> Kiln.GateTicket
+[KILNX032]Kiln.GateHoldKind
+[KILNX032]Kiln.GateHoldKind.Max = 3 -> Kiln.GateHoldKind
+[KILNX032]Kiln.GateHoldKind.Min = 2 -> Kiln.GateHoldKind
+[KILNX032]Kiln.GateHoldKind.Pin = 1 -> Kiln.GateHoldKind
+[KILNX032]Kiln.GateHoldKind.Range = 4 -> Kiln.GateHoldKind
+[KILNX032]Kiln.GateKey
+[KILNX032]Kiln.GateKey.A.get -> ulong
+[KILNX032]Kiln.GateKey.B.get -> ulong
+[KILNX032]Kiln.GateKey.Equals(Kiln.GateKey other) -> bool
+[KILNX032]Kiln.GateKey.GateKey() -> void
+[KILNX032]Kiln.GateKey.Kind.get -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKey.Text.get -> string?
+[KILNX032]Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Asset = 10 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Character = 2 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Entity = 1 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Event = 8 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Holder = 4 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Id = 7 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Item = 3 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.None = 0 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Pet = 6 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.Raw = 9 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateKeyKind.World = 5 -> Kiln.GateKeyKind
+[KILNX032]Kiln.GateOp
+[KILNX032]Kiln.GateOp.Add = 1 -> Kiln.GateOp
+[KILNX032]Kiln.GateOp.Mul = 2 -> Kiln.GateOp
+[KILNX032]Kiln.GateOp.Set = 0 -> Kiln.GateOp
+[KILNX032]Kiln.GateOutcome
+[KILNX032]Kiln.GateOutcome.Applied = 1 -> Kiln.GateOutcome
+[KILNX032]Kiln.GateOutcome.Clamped = 2 -> Kiln.GateOutcome
+[KILNX032]Kiln.GateOutcome.Dropped = 4 -> Kiln.GateOutcome
+[KILNX032]Kiln.GateOutcome.Pending = 5 -> Kiln.GateOutcome
+[KILNX032]Kiln.GateOutcome.Queued = 0 -> Kiln.GateOutcome
+[KILNX032]Kiln.GateOutcome.Refused = 3 -> Kiln.GateOutcome
+[KILNX032]Kiln.GateOutcome.Uncertain = 6 -> Kiln.GateOutcome
+[KILNX032]Kiln.GateRaw
+[KILNX032]Kiln.GateRawRef
+[KILNX032]Kiln.GateRawRef.Deconstruct(out string! Text) -> void
+[KILNX032]Kiln.GateRawRef.Equals(Kiln.GateRawRef other) -> bool
+[KILNX032]Kiln.GateRawRef.GateRawRef() -> void
+[KILNX032]Kiln.GateRawRef.GateRawRef(string! Text) -> void
+[KILNX032]Kiln.GateRawRef.Text.get -> string!
+[KILNX032]Kiln.GateRawRef.Text.init -> void
+[KILNX032]Kiln.GateRemoval
+[KILNX032]Kiln.GateRemoval.Default = 0 -> Kiln.GateRemoval
+[KILNX032]Kiln.GateRemoval.Keep = 2 -> Kiln.GateRemoval
+[KILNX032]Kiln.GateRemoval.Revert = 1 -> Kiln.GateRemoval
+[KILNX032]Kiln.GateReport
+[KILNX032]Kiln.GateReport.<Clone>$() -> Kiln.GateReport!
+[KILNX032]Kiln.GateReport.Deconstruct(out string! Json) -> void
+[KILNX032]Kiln.GateReport.Equals(Kiln.GateReport? other) -> bool
+[KILNX032]Kiln.GateReport.GateReport(string! Json) -> void
+[KILNX032]Kiln.GateReport.Json.get -> string!
+[KILNX032]Kiln.GateReport.Json.init -> void
+[KILNX032]Kiln.GateResult
+[KILNX032]Kiln.GateResult.<Clone>$() -> Kiln.GateResult!
+[KILNX032]Kiln.GateResult.After.get -> Kiln.GateValue
+[KILNX032]Kiln.GateResult.After.init -> void
+[KILNX032]Kiln.GateResult.Before.get -> Kiln.GateValue
+[KILNX032]Kiln.GateResult.Before.init -> void
+[KILNX032]Kiln.GateResult.Deconstruct(out Kiln.GateOutcome Outcome, out ulong Ticket, out ulong Step, out Kiln.GateValue Before, out Kiln.GateValue After, out string! Reason) -> void
+[KILNX032]Kiln.GateResult.Equals(Kiln.GateResult? other) -> bool
+[KILNX032]Kiln.GateResult.GateResult(Kiln.GateOutcome Outcome, ulong Ticket, ulong Step, Kiln.GateValue Before, Kiln.GateValue After, string! Reason) -> void
+[KILNX032]Kiln.GateResult.Ok.get -> bool
+[KILNX032]Kiln.GateResult.Outcome.get -> Kiln.GateOutcome
+[KILNX032]Kiln.GateResult.Outcome.init -> void
+[KILNX032]Kiln.GateResult.Reason.get -> string!
+[KILNX032]Kiln.GateResult.Reason.init -> void
+[KILNX032]Kiln.GateResult.SameTurn.get -> bool
+[KILNX032]Kiln.GateResult.SameTurn.init -> void
+[KILNX032]Kiln.GateResult.Step.get -> ulong
+[KILNX032]Kiln.GateResult.Step.init -> void
+[KILNX032]Kiln.GateResult.Ticket.get -> ulong
+[KILNX032]Kiln.GateResult.Ticket.init -> void
+[KILNX032]Kiln.GateSpace
+[KILNX032]Kiln.GateSpace.Asset = 6 -> Kiln.GateSpace
+[KILNX032]Kiln.GateSpace.Declared = 7 -> Kiln.GateSpace
+[KILNX032]Kiln.GateSpace.Definitions = 1 -> Kiln.GateSpace
+[KILNX032]Kiln.GateSpace.Event = 4 -> Kiln.GateSpace
+[KILNX032]Kiln.GateSpace.Frame = 3 -> Kiln.GateSpace
+[KILNX032]Kiln.GateSpace.Instance = 2 -> Kiln.GateSpace
+[KILNX032]Kiln.GateSpace.Raw = 5 -> Kiln.GateSpace
+[KILNX032]Kiln.GateTicket
+[KILNX032]Kiln.GateTicket.GateTicket() -> void
+[KILNX032]Kiln.GateTicket.Ok.get -> bool
+[KILNX032]Kiln.GateTicket.Poll() -> Kiln.GateResult!
+[KILNX032]Kiln.GateTicket.Reason.get -> string?
+[KILNX032]Kiln.GateTicket.Result.get -> System.Threading.Tasks.Task<Kiln.GateResult!>!
+[KILNX032]Kiln.GateTicket.Ticket.get -> ulong
+[KILNX032]Kiln.GateTransaction
+[KILNX032]Kiln.GateTransaction.Commit() -> Kiln.GateTicket
+[KILNX032]Kiln.GateTransaction.Dispose() -> void
+[KILNX032]Kiln.GateTransaction.Reason.get -> string?
+[KILNX032]Kiln.GateTransaction.Write<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value, Kiln.GateOp op = Kiln.GateOp.Set, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, string? source = null) -> Kiln.GateTicket
+[KILNX032]Kiln.GateValue
+[KILNX032]Kiln.GateValue.Deconstruct(out Kiln.GateValueType Type, out long Integer, out double Number) -> void
+[KILNX032]Kiln.GateValue.Equals(Kiln.GateValue other) -> bool
+[KILNX032]Kiln.GateValue.GateValue() -> void
+[KILNX032]Kiln.GateValue.GateValue(Kiln.GateValueType Type, long Integer, double Number) -> void
+[KILNX032]Kiln.GateValue.Integer.get -> long
+[KILNX032]Kiln.GateValue.Integer.init -> void
+[KILNX032]Kiln.GateValue.Number.get -> double
+[KILNX032]Kiln.GateValue.Number.init -> void
+[KILNX032]Kiln.GateValue.Type.get -> Kiln.GateValueType
+[KILNX032]Kiln.GateValue.Type.init -> void
+[KILNX032]Kiln.GateValueType
+[KILNX032]Kiln.GateValueType.Bool = 1 -> Kiln.GateValueType
+[KILNX032]Kiln.GateValueType.Float = 3 -> Kiln.GateValueType
+[KILNX032]Kiln.GateValueType.Guid = 5 -> Kiln.GateValueType
+[KILNX032]Kiln.GateValueType.Int = 2 -> Kiln.GateValueType
+[KILNX032]Kiln.GateValueType.None = 0 -> Kiln.GateValueType
+[KILNX032]Kiln.GateValueType.Time = 4 -> Kiln.GateValueType
+[KILNX032]override Kiln.GateAction.Equals(object? obj) -> bool
+[KILNX032]override Kiln.GateAction.GetHashCode() -> int
+[KILNX032]override Kiln.GateAction.ToString() -> string!
+[KILNX032]override Kiln.GateField<T>.ToString() -> string!
+[KILNX032]override Kiln.GateKey.GetHashCode() -> int
+[KILNX032]override Kiln.GateKey.ToString() -> string!
+[KILNX032]override Kiln.GateRawRef.GetHashCode() -> int
+[KILNX032]override Kiln.GateRawRef.ToString() -> string!
+[KILNX032]override Kiln.GateReport.Equals(object? obj) -> bool
+[KILNX032]override Kiln.GateReport.GetHashCode() -> int
+[KILNX032]override Kiln.GateReport.ToString() -> string!
+[KILNX032]override Kiln.GateResult.Equals(object? obj) -> bool
+[KILNX032]override Kiln.GateResult.GetHashCode() -> int
+[KILNX032]override Kiln.GateResult.ToString() -> string!
+[KILNX032]override Kiln.GateValue.GetHashCode() -> int
+[KILNX032]override Kiln.GateValue.ToString() -> string!
+[KILNX032]static Kiln.Gate.Act(Kiln.GateAction! action) -> Kiln.GateTicket
+[KILNX032]static Kiln.Gate.Begin() -> Kiln.GateTransaction!
+[KILNX032]static Kiln.Gate.Frame(Kiln.WorldKind world = Kiln.WorldKind.Server) -> Kiln.GateFrame
+[KILNX032]static Kiln.Gate.Hold<T>(Kiln.GateField<T>! field, Kiln.GateKey key, Kiln.GateHoldKind kind, T value, T? max = default(T?), Kiln.GateRemoval removal = Kiln.GateRemoval.Default, Kiln.GateCadence cadence = Kiln.GateCadence.Default) -> Kiln.GateHold!
+[KILNX032]static Kiln.Gate.Journal<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> string!
+[KILNX032]static Kiln.Gate.Read<T>(Kiln.GateField<T>! field, Kiln.GateKey key) -> T
+[KILNX032]static Kiln.Gate.ReadJson(string! reference) -> string!
+[KILNX032]static Kiln.Gate.Report() -> Kiln.GateReport!
+[KILNX032]static Kiln.Gate.Write<T>(Kiln.GateField<T>! field, Kiln.GateKey key, T value, Kiln.GateOp op = Kiln.GateOp.Set, Kiln.GateRemoval removal = Kiln.GateRemoval.Default, string? source = null) -> Kiln.GateTicket
+[KILNX032]static Kiln.GateAction.operator !=(Kiln.GateAction? left, Kiln.GateAction? right) -> bool
+[KILNX032]static Kiln.GateAction.operator ==(Kiln.GateAction? left, Kiln.GateAction? right) -> bool
+[KILNX032]static Kiln.GateKey.Character(ulong account, ulong character) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.Id(string! kilnId) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.ItemRecord(ulong record) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.Of(Kiln.EntityId entity) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.Of(Kiln.EntityRef entity) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.Of(Kiln.ItemInstanceRef item) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.Pet(ulong record) -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.World.get -> Kiln.GateKey
+[KILNX032]static Kiln.GateKey.operator !=(Kiln.GateKey left, Kiln.GateKey right) -> bool
+[KILNX032]static Kiln.GateKey.operator ==(Kiln.GateKey left, Kiln.GateKey right) -> bool
+[KILNX032]static Kiln.GateRaw.Patch(Kiln.GateRawRef place, System.ReadOnlySpan<byte> bytes) -> Kiln.GateTicket
+[KILNX032]static Kiln.GateRaw.Read(Kiln.GateRawRef place, System.Span<byte> into) -> bool
+[KILNX032]static Kiln.GateRaw.Write(Kiln.GateRawRef place, System.ReadOnlySpan<byte> bytes, Kiln.GateRemoval removal = Kiln.GateRemoval.Default) -> Kiln.GateTicket
+[KILNX032]static Kiln.GateRawRef.operator !=(Kiln.GateRawRef left, Kiln.GateRawRef right) -> bool
+[KILNX032]static Kiln.GateRawRef.operator ==(Kiln.GateRawRef left, Kiln.GateRawRef right) -> bool
+[KILNX032]static Kiln.GateReport.operator !=(Kiln.GateReport? left, Kiln.GateReport? right) -> bool
+[KILNX032]static Kiln.GateReport.operator ==(Kiln.GateReport? left, Kiln.GateReport? right) -> bool
+[KILNX032]static Kiln.GateResult.operator !=(Kiln.GateResult? left, Kiln.GateResult? right) -> bool
+[KILNX032]static Kiln.GateResult.operator ==(Kiln.GateResult? left, Kiln.GateResult? right) -> bool
+[KILNX032]static Kiln.GateValue.operator !=(Kiln.GateValue left, Kiln.GateValue right) -> bool
+[KILNX032]static Kiln.GateValue.operator ==(Kiln.GateValue left, Kiln.GateValue right) -> bool
+~[KILNX032]override Kiln.GateKey.Equals(object obj) -> bool
+~[KILNX032]override Kiln.GateRawRef.Equals(object obj) -> bool
+~[KILNX032]override Kiln.GateValue.Equals(object obj) -> bool

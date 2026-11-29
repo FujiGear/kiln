@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the registry stage and its tables; it registers the definitions kinds and relays the order's generations)
 // kiln.content registry stage in kiln-content.dll: the tables kiln.registry v1 (native/core/abi/services/kiln_registry.h) and
 // kiln.internal.registry v1 (include/kiln_registry_host.h, Kiln.Host only), and the runner's environment (stage.h): the base
 // is kiln.assets' live bytes at resources-ready through a base view of kiln.content's own (boot_archive_view.h LiveView,
@@ -23,6 +24,7 @@
 #include "../registry_live.h"
 #include "../include/kiln_registry_host.h"
 #include "../../../core/src/owners_internal.h"
+#include "../../../core/src/gate_internal.h"
 #include "kiln_boot_collector.hpp"
 #include "pristine.h"
 #include "archive_base.h"
@@ -39,6 +41,7 @@
 #include "services/kiln_registry_live.h"
 #include "boot_hooks.h"
 #include "proof.h"
+#include "stage_generation.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -49,6 +52,8 @@
 namespace kc {
 bool eml_live_generation(std::string* hex, std::string* why);  // gamedata_bootview_eml.cpp
 }
+// This DLL's Kiln build (native/cmake/kiln_build_stamp.cpp, compiled into every kiln_service DLL): version + "+<date>.<git>".
+extern "C" const char* KILN_CALL kiln_build_stamp(void);
 
 namespace kc::registry::stage {
 
@@ -341,6 +346,7 @@ Env make_env() {
     e.owner_gone = &registry_live_owner_gone;
     e.pid = GetCurrentProcessId();
     e.now = &utc_now;
+    e.build = kiln_build_stamp();  // this DLL's own build (cmake/kiln_build_stamp.cpp): part of the plan cache's key
     {
         const registry::ArchiveBase a = archive_writer();
         e.writer = a.writer;
@@ -388,6 +394,16 @@ Env make_env() {
         for (const fs::path& dir : mod_folder_list()) {
             const std::string id = kiln::boot::mod_id_of(dir);
             if (!id.empty()) out.emplace_back(id, version_of(dir));
+        }
+        return out;
+    };
+    // the Gate (DESIGN 3.3): without Kiln.Host's order, each mod's generation from its own kiln.mod.json (signals 1-3)
+    e.folder_generations = [] {
+        std::map<std::string, uint8_t> out;
+        for (const fs::path& dir : mod_folder_list()) {
+            const std::string id = kiln::boot::mod_id_of(dir);
+            if (id.empty()) continue;
+            if (const auto text = read_whole(dir / L"kiln.mod.json"); text && registry::gate::manifest_generation(*text) == 1) out[id] = 1;
         }
         return out;
     };
@@ -628,10 +644,49 @@ const KilnRegistryApi kTable = {
     &t_status, &t_schema, &t_field_info, &t_subscribe_stage, &t_submit, &t_read, &t_select, &t_report, &t_subscribe_ready, &t_unsubscribe,
 };
 
+// The Gate (DESIGN 3.3): the same order, with each mod's generation, for the Gate's owner table (kiln.internal.gate
+// set_mod_order), so the stage, the store's bands and the Gate's turn agree. A core without the Gate: nothing to hand on.
+void gate_set_mod_order(const std::string& order) {
+    const auto* t = g_api ? static_cast<const KilnGateInternalApi*>(g_api->service(
+                                KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION))
+                          : nullptr;
+    if (!t || t->header.version != KILN_GATE_INTERNAL_VERSION ||
+        t->header.size < offsetof(KilnGateInternalApi, set_mod_order) + sizeof(t->set_mod_order) || !t->set_mod_order)
+        return;
+    const std::string rows = registry::gate::gate_mod_order(order);
+    if (rows.empty()) return;
+    const KilnResult rc = t->set_mod_order(KilnStr{rows.data(), rows.size()});
+    if (rc != KILN_OK) LOGW("registry: the Gate did not take the load order's generations (rc %d)", static_cast<int>(rc));
+}
+
+// v4 (review of G2, the review of G1a's "What G2 must change"): Kiln.Host's hot reload of a mod, its begin and end, handed on to
+// the Gate (kiln.internal.gate mod_reload), so a reload slower than one Gate turn is not taken for an unload. The relay keeps the
+// managed host's view of the core as it is (no binder table for it, api.cpp unchanged): this is the one Gate call it needs.
+KilnResult KILN_CALL h_gate_reload(KilnStr mod, uint32_t phase) {
+    if (!str_ok(mod, 256) || mod.len == 0 || (phase != KILN_REGISTRY_GATE_RELOAD_BEGIN && phase != KILN_REGISTRY_GATE_RELOAD_END))
+        return KILN_ERR_INVALID_ARGUMENT;
+    static_assert(KILN_REGISTRY_GATE_RELOAD_BEGIN == KILN_GATE_RELOAD_BEGIN && KILN_REGISTRY_GATE_RELOAD_END == KILN_GATE_RELOAD_END,
+                  "kiln.internal.registry's reload phases are kiln.internal.gate's");
+    const auto* t = g_api ? static_cast<const KilnGateInternalApi*>(g_api->service(
+                                KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION))
+                          : nullptr;
+    if (!t || t->header.version != KILN_GATE_INTERNAL_VERSION ||
+        t->header.size < offsetof(KilnGateInternalApi, mod_reload) + sizeof(t->mod_reload) || !t->mod_reload)
+        return KILN_ERR_UNAVAILABLE;
+    const KilnResult rc = t->mod_reload(mod, phase);
+    if (rc == KILN_OK)
+        LOGI("registry: the Gate holds mod %.*s's live values through its reload (%s)", static_cast<int>(mod.len), mod.ptr,
+             phase == KILN_REGISTRY_GATE_RELOAD_BEGIN ? "the reload begins" : "the reload ended: what its new copy did not take again goes one turn later");
+    else LOGW("registry: the Gate did not take the %s of mod %.*s's reload (rc %d)", phase == KILN_REGISTRY_GATE_RELOAD_BEGIN ? "begin" : "end",
+                           static_cast<int>(mod.len), mod.ptr, static_cast<int>(rc));
+    return rc;
+}
+
 KilnResult KILN_CALL h_set_order(KilnStr order) {
     if (!str_ok(order, KILN_REGISTRY_MAX_IR_BYTES)) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = runner().set_order(str(order));
     if (rc == KILN_OK) LOGI("registry: Kiln.Host gave the runtime load order (the stage runs mods in it)");
+    if (rc == KILN_OK) gate_set_mod_order(str(order));
     return rc;
 }
 KilnResult KILN_CALL h_set_mode(uint32_t mode) { return runner().set_mode(mode); }
@@ -701,7 +756,7 @@ KilnResult KILN_CALL h_install(uint64_t ticket, uint32_t flags, KilnRegistryLive
 KilnResult KILN_CALL h_discard(uint64_t ticket) { registry_live_discard(ticket); return KILN_OK; }
 KilnResult KILN_CALL h_build_report() { return registry_live_build_report() ? KILN_OK : KILN_ERR_UNAVAILABLE; }
 const KilnRegistryHostApi kHostTable = {{sizeof(KilnRegistryHostApi), KILN_REGISTRY_HOST_VERSION}, &h_set_order, &h_set_mode, &h_read_pass,
-                                        &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report};
+                                        &h_epoch, &h_read_pass_in, &h_prepare, &h_install, &h_discard, &h_build_report, &h_gate_reload};
 
 // ---- the limits registry's hooks (limits.h): installed only when a registry value is not the game's ----
 kiln::RawHook g_altar_hook, g_gift_hook;
@@ -835,7 +890,8 @@ void bind_service() {
             // Retain owned documents, never the callback's stack reference.
             Runner::OldWritesFn old;
             if (!docs.empty()) old = [docs, front_ids](model::Model& model) { return boothook::old_writes(docs, model, &front_ids); };
-            return runner().run(old, freeze, fronts);
+            // the documents' identity: the plan cache (plan_cache.h) keys a start with old paths by it
+            return runner().run(old, freeze, fronts, docs.empty() ? std::string() : boothook::docs_key(docs, front_ids));
         },
         &boothook::write, [](const std::vector<BootOutcome>& o) { runner().finish(o, std::exchange(applied_fronts(), {})); },
         [](const BootResource& rb, std::vector<BootOutcome>* outcomes, std::vector<std::string>* notes) {
@@ -874,6 +930,8 @@ void bind_service() {
         in.base = *h.base;
         in.old = *h.old;
         in.mods = *h.inputs;
+        if (h.generations) in.generations = *h.generations;
+        in.partial_base = h.partial_base;
         in.decoded = *h.decoded;
         in.added_guid = &model::added_guid;
         in.define_entry = &registry_entry_define_native;
@@ -923,7 +981,13 @@ void bind_service() {
         in.runtime_writes = &runtime_writes_now;
         if (!in.result.definitions.empty()) registry_entries_prepare(&in);
         Result reconciled = in.result;
+        const auto schema = in.schema;
         registry_live_install(std::move(in));
+        // the Gate (DESIGN 1.1): the registries are its definitions kinds; a core without the Gate takes none
+        if (const auto* gate = g_api ? static_cast<const KilnGateInternalApi*>(g_api->service(
+                KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof(KILN_GATE_INTERNAL_SERVICE) - 1}, KILN_GATE_INTERNAL_VERSION)) : nullptr;
+            gate && schema)
+            registry_live_gate_register(gate, g_owner, *schema);
         if (h.report) h.report(std::move(reconciled), false); // same start generation; failed definitions must never stay reported as added
     });
     const KilnResult a = g_api->register_service(g_owner, KilnStr{KILN_REGISTRY_SERVICE, sizeof(KILN_REGISTRY_SERVICE) - 1}, &kTable);

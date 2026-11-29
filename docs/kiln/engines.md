@@ -49,7 +49,25 @@ Kiln owns only `dinput8.dll`.
 - Every other kind: chained. The installer moves the DLL to `kiln/chain/<word>-dinput8.dll` and adds it to
   `chain.ini [chain]`. Occupied chain names always get a numbered suffix, even for identical bytes, directories or
   dangling links. Ultimate ASI Loader runs only under names it knows, so it is chained as `xinput9_1_0.dll` next
-  to the game (`..\xinput9_1_0.dll` in chain.ini). If that name is taken (case ignored, even identical bytes), the install is refused.
+  to the game (`..\xinput9_1_0.dll` in chain.ini). If another file has that name (case ignored, a folder or a link
+  as well), the install is refused.
+- Ultimate ASI Loader under both names (0.2.0-dev.31.25, KR-NXM5): `dinput8.dll` is Ultimate ASI Loader and
+  `xinput9_1_0.dll` is Ultimate ASI Loader too (its `IsUltimateASILoader` export). Usually an earlier install chained
+  it and another mod manager (Multi DLL Installer, Vortex) wrote it back over Kiln's proxy; the player can also have
+  put both there. Install and Repair are not refused. The newer copy, by the file version in its VS_VERSION_INFO,
+  runs as `xinput9_1_0.dll`; with the same bytes, the same or no version, the chained copy stays. The other copy goes
+  to the install's backup (`kiln/backups/install-*/` and the launcher's second copy), Kiln's proxy becomes
+  `dinput8.dll`, and `..\xinput9_1_0.dll` is added to `chain.ini [chain]` when it is not there. The install result's
+  `warnings`, the launcher's install notes and the log say which copy went where, that another mod manager likely
+  deployed it there, and to press Repair again if it does so again (never to turn that manager's deployment off: a
+  Vortex purge could then delete what is by then Kiln's `dinput8.dll`, and Multi DLL Installer may have no such
+  switch). A first install says Kiln installed its loader, a Repair or update that it put it back. Receipt: the copy that went to the backup is a `replaced` entry of `dinput8.dll` (`backed-up`,
+  engine `ultimateasiloader`). When the newer copy took the chained name, an earlier install's `chained` entry
+  names the newer bytes, so uninstall puts the newer one back as `dinput8.dll`; without such an entry both originals
+  are recorded and uninstall restores both. A re-deploy after that is caught at Play: every start but vanilla is
+  refused with "dinput8.dll is Ultimate ASI Loader again instead of Kiln's loader ... Repair Kiln on the Runtime
+  page" (`install::ual_over_proxy`, error detail `ualOverProxy`), instead of a start without Kiln. The Runtime page
+  lists `dinput8.dll` among the changed files, and a support report has `proxy-not-kiln`.
   Ultimate ASI Loader that comes later, from the Library, goes to the same place at profile activation ([Files in the
   game folder](#files-in-the-game-folder)).
 - DLLs under any other proxy name are never moved. EML's `dbghelp.dll`, Shroudtopia's `winmm.dll` and SET's
@@ -424,7 +442,9 @@ engines' mods") and 5.8.
   the other kinds; kiln-shroudlink and kiln-ember read the library folder in place.
 - **Settings.** `engine_mods::settings` / `set_setting`. ShroudForge: the settings in `extended.mod.json` (the copy in
   ShroudForge's mods folder), as a JSON Schema with Kiln's `x-kiln-*` hints. Shroudtopia: `mods.<key>` in
-  `<configDir>/shroudtopia/shroudtopia.json`, with the types taken from the values. EMF keeps its ini editor. EML,
+  `<configDir>/shroudtopia/shroudtopia.json`, with the types taken from the values. `openFile` names the file the
+  launcher's "Open <file>" button shows: shroudtopia.json once it exists, ShroudForge's copy in its mods folder (never the
+  Library's). EMF keeps its ini editor. EML,
   SET, Greeneye, Flame, shroudlink and Ember mods declare no settings Kiln edits; Enshwick keeps each mod's settings
   per world (`<save>-mod-settings/<id>/settings.toml`), edited in the game's Mods screen or with `enshwick config`. Settings calls require a valid mod id listed in the requested
   profile. ShroudForge writes require that profile active in the selected game and the folder ShroudForge reads for

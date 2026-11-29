@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the hooks registry's back-end: the limits kind's layers answer the game through these hooks)
 // kiln.content registry stage: the limits registry's back-end (limits.h).
 #include "limits.h"
 

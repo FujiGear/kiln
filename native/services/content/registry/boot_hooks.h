@@ -59,6 +59,11 @@ inline const Hooks* get() { return slot().load(std::memory_order_acquire); }
 // "gearRules@<file>" by gamedata_bootpatch.cpp.
 inline bool front_end_key(const std::string& key) { return key.rfind("gearRules@", 0) == 0; }
 
+// The old documents' identity for the plan cache (plan_cache.h; stage.h Runner::run old_key): a SHA-256 over every document's mod,
+// key, resource, type, sets and list ops, and the front-end candidates. Empty: a value Kiln cannot write as JSON (then the start
+// composes its edits every time).
+std::string docs_key(const std::vector<OldDoc>& docs, const std::set<std::string>& fronts);
+
 // The bridge's own functions (boot_bridge.cpp), host-tested on their own.
 std::vector<OldWrite> old_writes(const std::vector<OldDoc>& docs, model::Model& m, const std::set<std::string>* fronts = nullptr);
 size_t write(const KilnAssetKey& key, const std::string& type, std::vector<uint8_t>* copy, const stage::BootResource& rb,

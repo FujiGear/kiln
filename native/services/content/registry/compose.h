@@ -126,6 +126,14 @@ struct ChainRow {
     std::vector<Value> list_values;
     bool exclusive = false;
     bool front = false;  // an old path's row the registry's back-end writes (OldWrite::front): registry.json "frontEnd"
+    // The Gate (DESIGN 3.2): the generation of the mod behind a Registry or Check row. 0: built before the Gate, its row composed
+    // in the old stack as before; 1: built for the Gate, its row composed after every generation-0 row of every stage (the
+    // live back-end evaluates it in the store's stack band, above code). Old rows (OldWrite) are always 0.
+    uint8_t generation = 0;
+    // An op with "base": "game" (Op::base_game): the game's value it computes on, as the stage saw it (the value below every data
+    // pack, Content code and registry edit: the archive's, the older boot patches', the archive writers'). Every back-end that
+    // evaluates the row (the live one, the boot one, a report) takes it from here, so all of them compute the same number.
+    Value game_base;
     Value after;  // the field's value after this row
 };
 
@@ -174,6 +182,11 @@ public:
 // their stage; then code(stage, view, &batch), if set, adds the edits its callbacks make (C# OnRegistry through Kiln.Host).
 struct ModInput {
     std::string id;
+    // The Gate (DESIGN 3.2, 3.3): 0 = built before the Gate (its edits compose with today's rules and base), 1 = built for it.
+    // compose() runs every generation-0 mod's add, alter and final first, exactly as before, then every generation-1 mod's add,
+    // alter and final over that result, each in load order: a new mod's edit stacks on the old stack's value whatever the load
+    // order (owner answer Q1). A set with no generation-1 mod composes as before the Gate, row for row.
+    uint8_t generation = 0;
     std::vector<Batch> batches;
     // This mod's edits refused before the stage (the IR reader, the build's mapping check): not repeated in the result, but a
     // reference to an entry whose add is among them names that refusal as its cause.
@@ -203,6 +216,14 @@ struct Result {
     std::vector<EntryRef> added, removed;
     std::map<EntryRef, EntryDefinition> definitions;
     std::map<EntryRef, EntryRemoval> removals;
+    // The live back-end's (J3c): a replayed package (its stand-in mod id) taken out of this world whole, and why (a field of it
+    // its saves check refuses, or one it cannot write here) with what stays of it (its restart fields until the next start, review-j3c),
+    // one sentence; registry.json "replay" says it is refused in this world, in these words.
+    std::map<std::string, std::string> stand_ins_out;
+    // The live back-end's (review-j3c): a replayed package that stays in this world though a drop table loaded later refused it
+    // (taking its values off a running world would lower what saves hold without the stack guard), and why; registry.json "replay"
+    // adds it to the package's row.
+    std::map<std::string, std::string> stand_ins_partial;
 };
 
 Result compose(const Schema& schema, const BaseModel& base, const std::vector<OldWrite>& old, const std::vector<ModInput>& mods);

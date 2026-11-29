@@ -186,8 +186,10 @@ when the same intended value is authored at several points.
 
 Contexts carry `EntryPoint`, `Phase`, `World` (Kiln token, kind and bound save id), and `Identity`. Code, point/pass,
 world identity and settings actually observed in that callback contribute to Identity. The stage keeps each start's plan
-("Plans and rollback" below) but never starts from a kept plan by itself: only a rollback someone asks for does. There is
-no plan cache keyed by what the edits read.
+("Plans and rollback" below) but never starts from a kept plan by itself: only a rollback someone asks for does. The plan
+cache ("The plan cache" below, 0.2.0-dev.32) stands in for a `GameStart` callback only for a mod built for the Gate, when its
+code and inputs are those of the kept plan's start: the callback is then not called, and the edits it made at that start are
+taken. Any other `GameStart` callback runs at every start.
 Global `Config.Register<T>()` and `WorldConfig<T>()` can be used as inputs; fallback authoring snapshots do not install
 watchers or write defaults. Register live settings in `OnLoad` to get ordinary change events. Per-world settings are
 refused at GameStart/ModLoad, and while a world's settings are unbound. Later points never write restart-only fields:
@@ -602,6 +604,23 @@ At each start Kiln runs three stages, each across **all** mods (in the load orde
   registry edits; a relative change made through Content is computed on the game's value, 250, not on the registry's)").
   A mod that wants its change to stack on the registry's value makes it a registry edit (a relative op there composes on
   the value below it).
+- **Mods built for the Gate (generation 1, since 0.2.0-dev.32 round 3).** A mod built with the Gate's SDK says `"gate": 1` in
+  its kiln.mod.json ([manifest.md](../manifest.md#built-for-the-gate-gate-since-020-dev32-round-3)). Its registry edits lie in
+  one band above everything an older mod writes, code included, in load order, and each relative op stacks on the value beneath
+  it: BigStacks built for the Gate gives wood logs 2000 x 4 = 8000 over a registry pack of 2000, whatever the load order. A mod
+  without `"gate": 1` (every mod built before the Gate) is generation 0 and keeps the rules above, number for number (BigStacks
+  built before the Gate still gives 1000 next to registry-mixed-test). At the stage, every mod's `add` runs first, in load
+  order, whatever its generation: an added entry is a definition, not a layer, so an older addon still edits the entries of a
+  library rebuilt for the Gate, a `like` copy is the entry as the add stage sees it, and the values an add gives are the entry's
+  own, below every edit (as the game's values are for its own entries). Then every generation-0 mod's alter and final run, then
+  every generation-1 mod's alter and final over that result. `exclusive` and `yield` claims hold across the two: a generation-1
+  edit after an exclusive generation-0 edit of the same field is refused. registry.json lists the generation-1 rows after the
+  rows below them (code included).
+- **`"base": "game"`.** A relative op of a generation-1 mod that wants the game's value as its base, as an older mod's data
+  pack op has it, says so: `{"mul": 4, "max": 9999, "raiseOnly": true, "base": "game"}` computes on the game's value (the
+  archive's, with older boot patches and other loaders' archive values; not another mod's data pack or registry edit) and still
+  takes its place in load order. For a whole number field's relative op only: a list element's op, a raw member path or a plain
+  value with `"base"` is refused with the reason.
 
 ### Who else wrote a field
 
@@ -679,7 +698,8 @@ apply (`notApplied`: the one that failed and those that need it), which effect r
   they wrote is still in the base, and registry edits still win over it, but no row names them; the report says so
   (`base.journal.state` `none`). `base.journal.writer` says whose journal was looked for (`kiln-eml`, or `shroudforge`
   for hosted and installed ShroudForge). Hosted ShroudForge's journal names every package of its pass a ShroudForge
-  package (it runs EML packages as its own), and its packages' content digests are null (no launch plan froze them). (The first start after a Kiln update runs the EML mods again,
+  package (it runs EML packages as its own), with a digest of each package's files (`contentSha256`; next release). EML's own
+  pass gives each mod folder's digest too (next release; before, null). (The first start after a Kiln update runs the EML mods again,
   as kiln-eml's change cache belongs to one kiln-eml build, so an EML start gets its journal then.)
 - **Who published the base** (0.2.0-dev.31.18; before, `base.writer` said `none` on every start but a kiln-mode one, also where
   kiln-eml or hosted ShroudForge had patched the archive): `base.writer` is this start's archive writer: `kiln-eml` (its EML
@@ -765,13 +785,23 @@ decision D6: mechanism, not policy).
 - **Replaying:** in a start whose journal lists an opted-in package as not applied (`notApplied`: its Lua failed, or it
   needs a package that did), on another game build than the one its record was made on, from the same archive writer's
   journal, with the same id, version and content digest (hosted ShroudForge's journal carries a digest of each package's
-  files since this release; EML's own pass carries none: id and version), Kiln adds the record's values as absolute
+  files since this release, EML's own pass each mod folder's, the digest kiln mode's launch plan freezes; a folder it cannot
+  digest has none: id and version), Kiln adds the record's values as absolute
   registry edits of a stand-in writer, `replay.sf.<id>`, before every mod, in the journal's (the plan's) order. Registry
   mods' edits win over them and relative edits compose on them, as on the package's own archive values (D1); a stand-in
   edit never makes another mod's `exclusive` edit a conflict or its `yield` edit stand back. The package's value lay below
   Kiln's older paths, and so does the stand-in: a field an old boot document of a Kiln mod sets keeps that document's value
   (the row says how many), and a package whose field an old boot document changes relatively (it composed on the package's
-  own value) is refused whole. kiln.log says so as a warning, and `registry.json` `replay` lists it (`replayed`, its fields,
+  own value) is refused whole. On a live field the stand-in stands below every data pack too (next release): it is a layer
+  of kiln.content's own, in a band below every pack's, put at each world's load before the packs apply, so a data pack's
+  absolute value wins over it and a pack's or code's relative change (`mul`, `add`, `raiseOnly`, a condition) is computed
+  on it, as kiln.content computed it on the package's own archive value; registry edits compose over the packs as before.
+  The order is the one the registry guide gives every writer (later wins): the game's value, the package's (or its
+  stand-in), Kiln's older paths (boot documents, base rules, data packs), registry edits, `Content.*` code. Wood logs a
+  replayed BigStacks-style package set to 25 under a pack's `{"mul": 4}` are 100, as they were while its Lua ran; under a
+  pack's `30` and a registry mod's `{"mul": 2}`, 60. The Conflicts page lists the stand-in below the packs, with a line
+  (`oldstacks: content/a.json's value 30 lies over the replayed value of replay.sf.betterstacks (25)`). kiln.log says so as
+  a warning, and `registry.json` `replay` lists it (`replayed`, its fields,
   the build its effect was recorded on); its writer rows say `"standIn": true`. The start's plan keeps its edits (the
   input says `"standIn": true`), so a rollback to that plan brings them back as stand-ins with the plan, with no installed
   mod needed for them; a rolled-back start replays nothing else.
@@ -782,15 +812,29 @@ decision D6: mechanism, not policy).
   (`replay.sf.<id>`), an old boot document's relative change of one of its fields, or no record at all: nothing of the
   package is replayed, and `replay` says why (`refused`). A start that cannot read the base records nothing (`none`; the
   next start tries again).
+- **Saves checks, whole:** a replayed package's own values are judged against the value under them on every field of it,
+  restart and live, at the stage (next release; before, a live field only at the world's load, field by field): a field
+  whose edit would change what saves hold in a way Kiln refuses (a narrower level range) refuses the package whole. At
+  each world's load its live fields are judged again, whole: a field of it the saves check refuses there, a lowered max
+  stack where Kiln's stack guard is not available, or a field this world cannot write (an entry it lacks, a value that no
+  longer converts) takes every live layer of the package off for that world. `registry.json` `replay` then says `refused`
+  ("refused in this world: ..."), one refusal row names the package and the field, and kiln.log says so once; its restart
+  fields keep what the start wrote until the next start, which judges the package again. Those words say so ("its 1
+  restart field(s) keep what this start wrote until the next start"), and the Conflicts page still names the package, with
+  the value the game has, on those fields. A drop table the world loads later, after the package's other values are in the
+  game, can refuse it too (its recorded stacks no longer fit the table): taking those values off a running world is then
+  judged as any write is. Where it would lower what saves hold (a max stack, without Kiln's stack guard) or narrow a level
+  range, the package stays replayed in that world and only that table keeps its own values (the refusal row and `replay`
+  say "the package stays replayed in this world"); otherwise the guard goes on first where needed and the package comes off
+  whole.
 - **What it cannot do:** run the package's Lua, create entries, replay contents or anything outside the registries, or
-  follow the game's own new values where the package set a field (the recorded value is set as it was). A data pack's
-  value on a live field (items, recipes) sits below every registry edit, a stand-in's too, while the package's own archive
-  value sat below the pack: on such a field the replayed value wins over the pack, and the Conflicts page says so (a
-  parity difference not yet closed). The saves check of a live field runs at the world's load, field by field: one that
-  refuses a replayed value there leaves that field alone and the rest of the package replayed (restart fields are
-  checked at the stage, and refuse the package whole). Each side keeps its own records, so a joined client replays only what it recorded
-  and opted in itself; boot fields a replay changes take part in the join's comparison as any registry edit does, so a
-  side that replays and one that does not show as registry boot values that differ (opt the package in on both).
+  follow the game's own new values where the package set a field (the recorded value is set as it was). Each side keeps
+  its own records, so a joined client replays only what it recorded and opted in itself; boot fields a replay changes take
+  part in the join's comparison as any registry edit does. The join names every package one side replays and the other
+  does not, and a server (or a mod on it) can turn on replay sync, so joining Kiln clients opt in what it replays and they
+  have a record of, also a package the player switched off (the server's sync wins)
+  ([network.md](../../network.md#effect-replay-at-the-join), next release). A joined Kiln client gets the server's live
+  values through ContentSync, a stand-in's included.
 
 ### Native callback and owner lifetime
 
@@ -821,6 +865,59 @@ List values are arrays of entries in game order. The report keeps the first 64 e
 count in `resultEntriesLeftOut`, `base.entriesLeftOut`, or the writer's `valueEntriesLeftOut`, `listEntriesLeftOut`, or
 `opEntriesLeftOut` as applicable. Formula rows keep the numeric `result` and include `formulaInputs` in evaluation order.
 Power lists the damage factor, attack speed factor, and minimum level. Armor lists the armor share and minimum level.
+
+## The plan cache (0.2.0-dev.32)
+
+A start's **plan cache** keeps what composing its registry edits gave, so the next start with the same inputs does not compose
+them again. It never changes what a start does: a start that takes a kept plan writes the same registry.json, the same
+boot values, the same join part and the same `plans/<sha256>.json` as one that composes.
+
+**What a kept plan is keyed by**: everything the composition reads, as one SHA-256:
+
+| Input | What changes it |
+|---|---|
+| the mods' registry edits | a data pack's `registry` section, a batch submitted before the stage, an edit refused before the stage, a mod's version, the load order, a mod added or removed |
+| the mods' generations | a mod built for the Gate (`"gate": 1`, a build with the current SDK), or one that no longer is: its edits compose above every older mod's |
+| a `GameStart` callback's code and inputs | a mod built for the Gate whose `OnRegistry` runs at `GameStart`: Kiln.Host's fingerprint of every input file of its folder (its code included, by content) and its configuration files (`<configDir>/<id>.json`, every `<configDir>/<id>-*.json`: `Config.Register`'s named and `-server`/`-client` files, and `<configDir>/<id>/`) |
+| the load order, with a keyed `GameStart` callback | every mod Kiln.Host loads and its version, also one without registry content (a callback may add its edits only when another mod is installed) |
+| the older paths | the boot documents below the registry (resource patches, base rules, front-end candidates: `gearRules`) |
+| the game data | any byte of any resource the stage's base was decoded from, a resource of a listed type added or removed (a game update, a ShroudForge or EML package), a value Kiln's hooks read from the game's code (`limits`: no resource holds it) |
+| the archive writer | the ShroudForge or EML packages its change journal names on the game's entries |
+| the mapping | regmap/common or this build's record (a re-proof, `--mark`) |
+| Kiln | its version and build stamp, the registries' schema, the decoder and the composer |
+| the build | the game exe, the side |
+
+Any of them changed and the start composes, as before; kiln.log says what differs from the newest kept plan
+(`registry: plan cache: no kept plan for this start's inputs (they differ from the newest kept plan's in the mods' registry
+edits ...)`), and the start keeps its own plan for next time. The same inputs give `registry: plan cache: this start's inputs
+have a kept plan (<key>, <n> field(s)): the edits are not composed again`, and `registry: stage times: ... compose 0.4 ms (plan
+cache)`.
+
+**A start composes every time** (kiln.log `registry: plan cache: this start composes its edits (<why>)`) when its plan cannot
+be keyed soundly: a `GameStart` callback (`OnRegistry` code) of a build older than the Gate is there (it may read the clock, a
+random roll or another folder, so it runs every time, as before), or Kiln.Host gave no fingerprint of a callback's code and
+inputs, a rollback request is there, effect replay records or
+replays an archive-writer package that start, an edit names raw member paths (the Advanced tier), or
+`kiln/data/content/registry/plan-cache.off` is there (support and labs: no plan is used or kept while it is). A data-only start
+(no mod's code uses the registry API) reads only the part of the game data its edits change and composes; it needs no plan.
+
+**A `GameStart` callback served from the plan** (a mod built for the Gate): kiln.log says `registry: plan cache: the stage
+callbacks of <mods> (OnRegistry at GameStart) were not called: ...`. The edits the callback made at the kept plan's start are its
+edits again: the same values, the same `plans/<sha256>.json`, the same live edits a later change recomposes. Its code is not run
+at that start, so an `OnRegistry` override that must run at every start for something other than its registry edits (a field it
+sets, a log line) does that in `OnLoad`, or keeps `kiln/data/content/registry/plan-cache.off` for testing. What the callback
+reads besides its folder, its configuration and the registry (the clock, a random roll, the network, another mod's files) is not
+part of the key: such a callback's edits are those of the start that kept the plan.
+
+**Files**: `<game>/kiln/data/content/registry/plan-cache/<key>.json`, one per kept plan, and `plan-cache/index.json`. At most
+8 plans and 64 MiB are kept, the most recently used first; a plan over 32 MiB is not kept. A file Kiln did not write there, or
+a plan whose text does not match the digest it carries (cut short, edited), is ignored with a warning and written again:
+never trusted. Deleting the folder loses nothing but the next start's time.
+
+**Cost** (a dedicated server, 0.2.0-dev.32 lab, the PC under load): a start with registry edits spends 1.2 to 1.8 s reading the
+game's base from the base cache, then composing: 242 ms for 9 fields (most of it a fixed cost of indexing the whole base), 364
+ms for 6,812. A kept plan is read and checked in 0.6 ms (8 KiB) and 108 ms (1.6 MiB) and the stage's other steps take 45 to 60
+ms, so the plan cache saves about 180 and 210 ms of those starts. See [limits.md](../limits.md).
 
 ## Plans and rollback
 
@@ -1001,6 +1098,8 @@ Native-tier code (KILN125), info level only ([analyzers.md](../analyzers.md#kiln
 | `schema/registry/migrations/` | id and field renames a breaking schema version ships (applied to every edit, "Versions" above) |
 | `<game>/kiln/data/content/registry/plans/<sha256>.json`, `plans/index.json` | each start's plan (the ones still needed and the newest 10 others are kept: "Which plans are kept"); the last good plan and the plan the last world ran on ("Plans and rollback"); `plans/index.unreadable.json`: an index that could not be read, kept |
 | `<game>/kiln/data/content/registry/rollback.json` | a rollback request (`kilnctl registry rollback`), kept until `--clear` |
+| `<game>/kiln/data/content/registry/plan-cache/<key>.json`, `plan-cache/index.json` | the plan cache (0.2.0-dev.32): the newest 8 plans (64 MiB) by their inputs' key ("The plan cache") |
+| `<game>/kiln/data/content/registry/plan-cache.off` | support and labs: while it is there, no start uses or keeps a plan |
 | `<game>/kiln/data/content/registry/front-ends.off` | support and labs only: while it is there, the older paths stay off the registry from the next start ("Older paths as front-ends") |
 | `schema/registry-section.schema.json` | the data section's schema (generated) |
 | `regmap/` | how each field maps onto the game, per game build (Kiln's part: mods never read it) |

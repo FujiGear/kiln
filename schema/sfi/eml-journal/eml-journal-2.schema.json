@@ -168,7 +168,7 @@
           "$ref": "#/$defs/sha256"
         }
       ],
-      "description": "A plan digest (the package folder's content, its settings: with id and version the identity effect replay keys on); null when no launch plan froze it (an EML start outside kiln mode, the hosted writer)."
+      "description": "A package digest (the package folder's content, its settings: with id and version the identity effect replay keys on). Content: kiln mode's launch plan freezes it; an EML start outside kiln mode gives each mod folder's own (sfi-policy package_content_sha256, 0.2.0-dev.32; null for a folder it cannot digest); hosted ShroudForge gives each package's files (kiln.shroudforge.package-files.v1). Settings: only a launch plan freezes it, null otherwise."
     },
     "path": {
       "type": "string",

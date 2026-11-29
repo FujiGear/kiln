@@ -24,3 +24,7 @@ Kiln.GateRequestOp
 Kiln.GateRequestOp.Add = 1 -> Kiln.GateRequestOp
 Kiln.GateRequestOp.Mul = 2 -> Kiln.GateRequestOp
 Kiln.GateRequestOp.Set = 0 -> Kiln.GateRequestOp
+Kiln.NetworkConfig.ReplaySync.get -> bool
+Kiln.NetworkConfig.ReplaySync.init -> void
+static Kiln.Network.ReplaySync.get -> bool
+static Kiln.Network.ReplaySync.set -> void

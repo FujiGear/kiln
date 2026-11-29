@@ -248,6 +248,82 @@ public sealed class ShroudForgePageTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(Path.Combine(folder, "extended.mod.json")));
     }
 
+    /// <summary>ShroudForge 1.8 option labels written as { label, group } (Gear Up's priorityPick shape; Ezra's report: Kiln
+    /// refused the mod). The page reads them, draws a list's groups as headings over its checkboxes (the ungrouped first,
+    /// then each group as it first appears) and names a single choice's group in its combo item; a checkbox still
+    /// changes its own option, and the list keeps ShroudForge's declared order.</summary>
+    [Fact]
+    public void Grouped_option_labels_are_drawn_under_their_groups()
+    {
+        var folder = Package("""
+            {
+              "priorityPick": { "value": "equipped", "label": "Priority pick",
+                "options": { "equipped": { "label": "Equipped weapon", "group": "Hands" }, "none": { "label": "Nothing" } } },
+              "holstered": { "value": ["sword"], "label": "Holstered weapons", "applyAt": "live",
+                "options": { "sword": { "label": "Sword", "group": "Melee" }, "bow": { "label": "Bow", "group": "Ranged" }, "staff": "Staff" } }
+            }
+            """);
+        var p = ShroudForgeUi.Get(folder, out var error);
+        Assert.True(p is not null, error);
+        Assert.Equal(new string?[] { "Hands", null }, p!.Settings[0].Options.Select(o => o.Group));
+        Assert.Equal(["Sword", "Bow", "Staff"], p.Settings[1].Options.Select(o => o.Label));
+
+        FakeUiTable.Reset();
+        ShroudForgeUi.Draw(_ui, Mod(folder), 1, 1, (_, _, _) => { });
+        lock (FakeUiTable.Texts)
+        {
+            // the headings, in the order the groups first appear, after the ungrouped choice
+            Assert.Equal(["Melee", "Ranged"], FakeUiTable.Texts.Where(x => x is "Melee" or "Ranged" or "Hands"));
+            Assert.DoesNotContain(FakeUiTable.Texts, t => t.Contains("too many", StringComparison.OrdinalIgnoreCase));
+        }
+        // drawn: Staff, Sword, Bow (the value holds the sword)
+        Assert.Equal([0, 1, 0], FakeUiTable.Values.TakeLast(3));
+        var staff = FakeUiTable.Values.Count - 3;
+        FakeUiTable.Reset();
+        FakeUiTable.Set = (staff, 1);
+        ShroudForgeUi.Draw(_ui, Mod(folder), 1, 1, (_, _, _) => { });
+        ShroudForgeUi.Flush();
+        var saved = JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "extended.mod.json")))!["settings"]!["holstered"]!["value"]!;
+        Assert.Equal("""["sword","staff"]""", saved.ToJsonString());
+    }
+
+    /// <summary>What a ShroudForge 1.8 package declares that the page does not use (presets, inputReservations, tab
+    /// groups, assetPreparation) is read past, never refused, and noted once in kiln.log; a re-read of the same package
+    /// does not say it again, and a package without any says nothing. A setting field outside ShroudForge's schema is no
+    /// such field: ShroudForge refuses the mod over it, and so does the page, naming it.</summary>
+    [Fact]
+    public void Fields_the_page_does_not_use_are_noted_once_in_kiln_log()
+    {
+        var folder = Package("""
+            {
+              "level": { "value": 3, "assetPreparation": true },
+              "quality": { "value": "low", "options": { "low": "Low", "custom": "Custom" } }
+            }
+            """, groups: """
+            [{ "label": "Tab", "tab": true, "settings": ["level"] }],
+              "presets": { "quality": { "custom": "custom", "settings": ["level"], "values": { "low": { "level": 1 } } } },
+              "inputReservations": { "contexts": { "c": "C" } }
+            """);
+        Assert.NotNull(ShroudForgeUi.Get(folder, out _));
+        var file = Path.Combine(folder, "extended.mod.json");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("\"value\": 3,", "\"value\": 4,"));  // read again: the same list
+        ShroudForgeUi.Load(folder);
+        Assert.Equal(4, ShroudForgeUi.Get(folder, out _)!.Settings[0].Value!.GetValue<int>());
+        var logs = ((FakeUiTable.Backend)Backend.Current).Logs;
+        string[] notes;
+        lock (logs) notes = logs.Where(l => l.Contains("does not use", StringComparison.Ordinal)).ToArray();
+        var note = Assert.Single(notes);
+        Assert.Contains("ShroudForge mod notes: Kiln's Mods page does not use presets, inputReservations, tab groups (drawn as plain groups), " +
+            "assetPreparation; it shows", note);
+        var plain = Package("""{ "level": { "value": 3 } }""", id: "plain");
+        Assert.NotNull(ShroudForgeUi.Get(plain, out _));
+        lock (logs) Assert.Single(logs, l => l.Contains("does not use", StringComparison.Ordinal));
+        var hidden = Package("""{ "level": { "value": 3, "hidden": true } }""", id: "hidden");
+        Assert.Null(ShroudForgeUi.Get(hidden, out var why));
+        Assert.Contains("ShroudForge would refuse setting level: field \"hidden\" is not one a setting may have", why);
+        lock (logs) Assert.Single(logs, l => l.Contains("does not use", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_small_package_with_a_large_list_rebuilds_its_view_off_the_render_thread()
     {

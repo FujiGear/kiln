@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (kiln.content's guarded reads and writes under the definitions kinds)
 // kiln.content: everything that touches game memory directly. Each __try function holds only plain data (no C++
 // objects with destructors), as SEH requires; the callers build strings and vectors outside.
 #include <windows.h>

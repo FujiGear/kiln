@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the layer store under the definitions kinds: slots, originals, bands, compare-before-write)
 // kiln.content: the layer store. Every changed field (or recipe list header) is a slot keyed by its address in game
 // memory; the slot keeps the game's original bytes and one layer per owner. The newest layer (highest seq) wins;
 // with no layer left the original comes back. Writes go out in batches (store_flush).
@@ -50,7 +51,11 @@ struct SkippedRaw {
 };
 std::vector<SkippedRaw> g_skipped;
 
-bool excluded(const Slot& s, const Layer& l) { return s.foreign && is_registry_seq(l.seq); }
+bool excluded(const Slot& s, const Layer& l) { return s.foreign && is_registry_layer_seq(l.seq); }
+// The layer of owner on a slot that a put of seq replaces: one per owner, and the registry's own owner one more in the stack band
+// (its generation-1 rows over its generation-0 rows and code). No other owner puts stack-band layers, so for every other
+// owner this is exactly "the owner's layer", as before the Gate.
+bool same_layer(const Layer& x, KilnOwner owner, uint64_t seq) { return x.owner == owner && is_stack_seq(x.seq) == is_stack_seq(seq); }
 
 // The originals of the store's slots, mirrored under a leaf lock (review4 NS1): a registry base decoded at first use holds
 // the stage runner's lock and may not take g_mu (store -> runner is the lock order), but it must take Kiln's own writes
@@ -79,18 +84,22 @@ void mark_entry_evals(uint32_t kind, uint32_t id, uintptr_t except);
 
 // The bytes the layers give, in seq order: a plain layer's bytes replace the value, an evaluated layer computes it from the
 // value below (and keeps the result in its bytes, for conflicts and reports). Registry layers of a foreign slot are left out.
-// below_registry: only the layers under the registry band (what a registry layer's value is computed over).
+// below_registry: only the layers under the registry band (what a registry layer's value is computed over). below_stack: every
+// layer under the stack band (what a stack-band layer is computed over: V_old, DESIGN 3.2). The bands are seq ranges and the
+// layers are in seq order, so either is a prefix of the fold; with no stack-band layer the whole fold is today's.
 thread_local int t_fold_depth = 0;  // an evaluated layer reading another slot's value (formulas): never in a cycle
-void fold(Slot& s, uint8_t* out, bool below_registry = false) {
+enum class Below : uint8_t { All, Registry, Stack };
+void fold(Slot& s, uint8_t* out, Below below = Below::All) {
     uint8_t v[kSlotBytes] = {};
     std::memcpy(v, s.original, s.n);
     struct Depth {
         Depth() { ++t_fold_depth; }
         ~Depth() { --t_fold_depth; }
     } depth;
+    const uint64_t stop = below == Below::Registry ? kRegistrySeq : below == Below::Stack ? kStackSeq : 0;
     for (Layer& l : s.layers) {
         if (excluded(s, l)) continue;
-        if (below_registry && l.seq >= kRegistrySeq) break;
+        if (stop && l.seq >= stop) break;
         if (l.eval && t_fold_depth > 4) continue;  // a cycle of evaluated layers: the value below stands
         if (l.eval) {
             uint8_t r[kSlotBytes] = {};
@@ -105,7 +114,7 @@ void fold(Slot& s, uint8_t* out, bool below_registry = false) {
 }
 bool has_registry_layer(const Slot& s) {
     for (const Layer& l : s.layers)
-        if (is_registry_seq(l.seq)) return true;
+        if (is_registry_layer_seq(l.seq)) return true;
     return false;
 }
 std::unordered_map<KilnOwner, std::string> g_labels;
@@ -299,7 +308,7 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
         std::memcpy(ts.original, s.original, s.n);
         txn.touched.try_emplace(addr, std::move(ts));
     }
-    auto l = std::find_if(s.layers.begin(), s.layers.end(), [&](const Layer& x) { return x.owner == owner; });
+    auto l = std::find_if(s.layers.begin(), s.layers.end(), [&](const Layer& x) { return same_layer(x, owner, seq); });
     if (l == s.layers.end()) {
         s.layers.push_back(Layer{owner, seq, {}, source, {}, nullptr});
         l = s.layers.end() - 1;
@@ -310,7 +319,7 @@ bool put_layer(KilnOwner owner, uint64_t seq, uint32_t kind, uint32_t id, int32_
     l->eval = std::move(eval);
     if (bytes) std::memcpy(l->bytes, bytes, n);
     std::sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });
-    if (is_registry_seq(seq)) s.registry = true;
+    if (is_registry_layer_seq(seq)) s.registry = true;
     else s.old_changed = true, ++g_below_gen;
     mark(addr, s);
     if (l->eval) g_evals[{s.kind, s.id}].insert(addr);
@@ -354,6 +363,18 @@ std::vector<uintptr_t> store_owner_slots(KilnOwner owner) {
     return out;
 }
 
+std::vector<std::pair<uintptr_t, uint8_t>> store_owner_bands(KilnOwner owner) {
+    std::lock_guard lock(g_mu);
+    std::vector<std::pair<uintptr_t, uint8_t>> out;
+    for (const auto& [addr, s] : g_slots) {
+        uint8_t bands = 0;
+        for (const Layer& l : s.layers)
+            if (l.owner == owner) bands |= is_stack_seq(l.seq) ? 2 : 1;
+        if (bands) out.emplace_back(addr, bands);
+    }
+    return out;
+}
+
 size_t store_skipped_count() {
     std::lock_guard lock(g_mu);
     return g_skipped.size();
@@ -366,7 +387,8 @@ std::vector<uintptr_t> store_skipped_since(size_t from) {
     return out;
 }
 
-bool store_registry_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign) {
+namespace {
+bool input_below(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign, Below below) {
     if (n == 0 || n > kSlotBytes) return false;
     std::lock_guard lock(g_mu);
     *foreign = false;
@@ -374,9 +396,13 @@ bool store_registry_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign
     if (it == g_slots.end()) return rd(addr, out, n);
     if (it->second.n != n) return false;
     *foreign = it->second.foreign;
-    fold(it->second, out, true);
+    fold(it->second, out, below);
     return true;
 }
+}  // namespace
+
+bool store_registry_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign) { return input_below(addr, n, out, foreign, Below::Registry); }
+bool store_stack_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign) { return input_below(addr, n, out, foreign, Below::Stack); }
 
 uint8_t store_slot_size(uintptr_t addr) {
     std::lock_guard lock(g_mu);
@@ -418,7 +444,7 @@ size_t store_put_prepared_many(KilnOwner owner, std::vector<PreparedLayer>& laye
             std::memcpy(ts.original, s.original, s.n);
             txn.touched.try_emplace(p.addr, std::move(ts));
         }
-        auto l = std::find_if(s.layers.begin(), s.layers.end(), [&](const Layer& x) { return x.owner == owner; });
+        auto l = std::find_if(s.layers.begin(), s.layers.end(), [&](const Layer& x) { return same_layer(x, owner, p.seq); });
         if (l == s.layers.end()) {
             s.layers.push_back(Layer{owner, p.seq, {}, {}, {}, nullptr});
             l = s.layers.end() - 1;
@@ -429,7 +455,7 @@ size_t store_put_prepared_many(KilnOwner owner, std::vector<PreparedLayer>& laye
         if (released && l->eval) released->push_back(std::move(l->eval));  // its last holder may be here: freed by the caller
         l->eval = std::move(p.eval);
         if (s.layers.size() > 1) std::sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });
-        if (is_registry_seq(p.seq)) s.registry = true;
+        if (is_registry_layer_seq(p.seq)) s.registry = true;
         else s.old_changed = true, ++g_below_gen;
         if (p.gate) s.gate = true;
         mark(p.addr, s);
@@ -455,7 +481,7 @@ bool store_effective(uintptr_t addr, uint8_t n, uint8_t* out) {
     return true;
 }
 
-bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval* registry, uint8_t* out) {
+bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval* registry, uint8_t* out, const LayerEval* stack) {
     if (n == 0 || n > kSlotBytes) return false;
     std::lock_guard lock(g_mu);
     auto it = g_slots.find(addr);
@@ -465,7 +491,7 @@ bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval
     if (s.foreign) return rd(addr, out, n);  // another writer owns it for this world: its bytes are what a reader sees
     uint8_t v[kSlotBytes] = {};
     std::memcpy(v, s.original, n);
-    bool applied = false;
+    bool applied = false, stacked = false;
     auto apply_registry = [&] {
         if (applied) return;
         applied = true;
@@ -473,8 +499,16 @@ bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval
         std::string why;
         if (registry && *registry && (*registry)(v, n, r, &why)) std::memcpy(v, r, n);
     };
+    // the stack band (generation-1 rows) over everything below it, code included (DESIGN 3.2); replaced the same way
+    auto apply_stack = [&] {
+        if (stacked) return;
+        stacked = true;
+        uint8_t r[kSlotBytes] = {};
+        std::string why;
+        if (stack && *stack && (*stack)(v, n, r, &why)) std::memcpy(v, r, n);
+    };
     for (const Layer& l : s.layers) {
-        if (is_registry_seq(l.seq)) continue;      // the registry's own layer is replaced by the reader's evaluation
+        if (is_registry_layer_seq(l.seq)) continue;  // the registry's own layers are replaced by the reader's evaluations
         if (l.seq >= kRegistrySeq) apply_registry();  // code above the registry band still wins
         if (l.eval) {
             uint8_t r[kSlotBytes] = {};
@@ -485,6 +519,7 @@ bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval
         }
     }
     apply_registry();
+    apply_stack();
     std::memcpy(out, v, n);
     return true;
 }
@@ -495,7 +530,17 @@ bool store_below_registry(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = g_slots.find(addr);
     if (it == g_slots.end()) return rd(addr, out, n);
     if (it->second.n != n) return false;
-    fold(it->second, out, true);
+    fold(it->second, out, Below::Registry);
+    return true;
+}
+
+bool store_below_stack(uintptr_t addr, uint8_t n, uint8_t* out) {
+    if (n == 0 || n > kSlotBytes) return false;
+    std::lock_guard lock(g_mu);
+    auto it = g_slots.find(addr);
+    if (it == g_slots.end()) return rd(addr, out, n);
+    if (it->second.n != n) return false;
+    fold(it->second, out, Below::Stack);
     return true;
 }
 
@@ -557,7 +602,7 @@ bool store_drop(KilnOwner owner, uintptr_t addr) {
     auto& ls = it->second.layers;
     const size_t before = ls.size();
     for (const Layer& x : ls)
-        if (x.owner == owner && !is_registry_seq(x.seq)) it->second.old_changed = true, ++g_below_gen;
+        if (x.owner == owner && !is_registry_layer_seq(x.seq)) it->second.old_changed = true, ++g_below_gen;
     std::erase_if(ls, [&](const Layer& x) { return x.owner == owner; });
     if (ls.size() == before) return false;
     mark(addr, it->second);
@@ -580,7 +625,7 @@ uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, s
         const size_t before = s.layers.size();
         for (Layer& x : s.layers) {
             if (x.owner != owner) continue;
-            if (!is_registry_seq(x.seq)) s.old_changed = true, ++g_below_gen;
+            if (!is_registry_layer_seq(x.seq)) s.old_changed = true, ++g_below_gen;
             if (released && x.eval) released->push_back(std::move(x.eval));
         }
         std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner; });
@@ -602,6 +647,29 @@ uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, s
     return n;
 }
 
+uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, bool stack,
+                              std::vector<std::shared_ptr<const LayerEval>>* released) {
+    std::lock_guard lock(g_mu);
+    uint32_t n = 0;
+    for (uintptr_t addr : addrs) {
+        auto it = g_slots.find(addr);
+        if (it == g_slots.end()) continue;
+        Slot& s = it->second;
+        const size_t before = s.layers.size();
+        for (Layer& x : s.layers) {
+            if (x.owner != owner || is_stack_seq(x.seq) != stack) continue;
+            if (!is_registry_layer_seq(x.seq)) s.old_changed = true, ++g_below_gen;
+            if (released && x.eval) released->push_back(std::move(x.eval));
+        }
+        std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner && is_stack_seq(x.seq) == stack; });
+        if (s.layers.size() == before) continue;
+        mark(addr, s);
+        mark_entry_evals(s.kind, s.id, addr);
+        ++n;
+    }
+    return n;
+}
+
 uint32_t store_drop_owner(KilnOwner owner) {
     std::lock_guard lock(g_mu);
     txns_forget(owner);  // what an open transaction would put back went with the owner: its rollback restores nothing
@@ -609,7 +677,7 @@ uint32_t store_drop_owner(KilnOwner owner) {
     for (auto& [addr, s] : g_slots) {
         const size_t before = s.layers.size();
         for (const Layer& x : s.layers)
-            if (x.owner == owner && !is_registry_seq(x.seq)) s.old_changed = true, ++g_below_gen;
+            if (x.owner == owner && !is_registry_layer_seq(x.seq)) s.old_changed = true, ++g_below_gen;
         std::erase_if(s.layers, [&](const Layer& x) { return x.owner == owner; });
         if (s.layers.size() != before) {
             mark(addr, s);
@@ -680,6 +748,19 @@ bool store_original(uintptr_t addr, uint8_t n, uint8_t* out) {
     auto it = g_slots.find(addr);
     if (it == g_slots.end() || it->second.n != n) return false;
     std::memcpy(out, it->second.original, n);
+    // J3c: a replayed package's stand-in stands where its archive value stood, below every pack (content.h kStandInSeq)
+    for (const Layer& l : it->second.layers) {
+        if (l.seq >= kPackSeqFloor) break;
+        if (is_standin_seq(l.seq) && !l.eval) std::memcpy(out, l.bytes, n);
+    }
+    return true;
+}
+
+bool store_game_original(uintptr_t addr, uint8_t n, uint8_t* out) {
+    std::lock_guard lock(g_mu);
+    auto it = g_slots.find(addr);
+    if (it == g_slots.end() || it->second.n != n) return false;
+    std::memcpy(out, it->second.original, n);
     return true;
 }
 
@@ -708,7 +789,7 @@ size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten
                 std::string mod, source;
                 bool revert = true;
                 for (const Layer& l : s.layers)
-                    if (is_registry_seq(l.seq)) mod = l.mod, source = l.source, revert = false;
+                    if (is_registry_layer_seq(l.seq)) mod = l.mod, source = l.source, revert = false;
                 if (revert)  // the dropped layer is gone: name the slot only
                     mod.clear();
                 g_skipped.push_back(SkippedRaw{addr, s.kind, s.id, s.field, s.sub, mod, source, revert, s.n, {}});
@@ -915,7 +996,7 @@ TxnOutcome store_txn_rollback(uint64_t id, const std::function<void()>& settle, 
         Slot& s = sl->second;
         std::erase_if(s.layers, [&](const Layer& l) { return l.owner == owner; });
         s.layers.push_back(ts.layer);
-        if (!is_registry_seq(ts.layer.seq)) ++g_below_gen;
+        if (!is_registry_layer_seq(ts.layer.seq)) ++g_below_gen;
         std::stable_sort(s.layers.begin(), s.layers.end(), [](const Layer& a, const Layer& b) { return a.seq < b.seq; });
         mark(addr, s);
     }
@@ -1034,6 +1115,9 @@ std::vector<Conflict> store_conflicts() {
         for (size_t i = 0; i + 1 < top; ++i) {
             const Layer& l = s.layers[i];
             if (excluded(s, l)) continue;
+            // a replayed package's stand-in (content.h kStandInSeq) stands for its archive value, the game's original: a layer over
+            // it is no conflict with it, as none over the game's value is (the registry's report names it; review-j3c)
+            if (is_standin_seq(l.seq)) continue;
             if (l.owner == win.owner || std::memcmp(l.bytes, win.bytes, s.n) == 0) continue;
             if ((!l.mod.empty() || !win.mod.empty()) && !win_mod.empty() && layer_mod(l) == win_mod) continue;
             if (what.empty()) what = slot_what(s, &field, &f);

@@ -22,7 +22,7 @@ internal static class ShroudForgeUi
 {
     /// <summary>What a read or a save left of a package, published as one: the package (or why there is none), the page's
     /// view of it (made on the worker that read it) and a hash of the files it was read from.</summary>
-    private sealed record State(SfPackage? Package, string? Error, View? View, string? Hash, int Texts = -1);
+    private sealed record State(SfPackage? Package, string? Error, View? View, string? Hash, int Texts = -1, bool Library = false);
 
     private sealed class Entry
     {
@@ -94,6 +94,7 @@ internal static class ShroudForgeUi
         string? error = null;
         View? view = null;
         var hash = FilesHash(folder);
+        var library = IsLibraryEntry(folder);
         try
         {
             // the files as last read (and the page's view of them) stay: a re-read of the same bytes makes nothing new
@@ -101,6 +102,7 @@ internal static class ShroudForgeUi
             if (hash is not null && e.Now is { Hash: { } last } now && last == hash && (now.Package is not null || now.Error is not null) &&
                 (now.Error is null || now.Texts == texts)) return;
             package = ShroudForgePackages.Read(folder);
+            NoteUnused(package);
             if (Unreadable(package) is { } why)
             {
                 package = null;
@@ -120,12 +122,36 @@ internal static class ShroudForgeUi
             lock (e)
             {
                 // a save that published while this read ran has newer values than this read may have seen
-                if (e.Generation == generation && (package is not null || error is not null)) e.Now = new State(package, error, view, hash, texts);
+                if (e.Generation == generation && (package is not null || error is not null)) e.Now = new State(package, error, view, hash, texts, library);
             }
             Interlocked.Exchange(ref e.ReadAtMs, Environment.TickCount64);
             Interlocked.Exchange(ref e.Reading, 0);
         }
     }
+
+    /// <summary>The folder is an entry of Kiln's Library (<c>&lt;library&gt;/&lt;kind&gt;/&lt;id&gt;/&lt;version&gt;+&lt;hash8&gt;</c>,
+    /// with its import record <c>&lt;folder&gt;.json</c> beside it; kiln-manage library.rs record_path): files the launcher
+    /// checks against their hash before it copies them, which ShroudForge never runs. A change there breaks the entry (the
+    /// launcher then calls the mod "changed in its folder"), so the page shows such a folder and never writes it. Review of
+    /// 0.2.0-dev.31.24: 0.2.0-dev.31.23's page drew the launcher's compatibility entry from the Library folder and saved
+    /// its switch and settings there (HTR, Nexus 347). Worker threads only (file access).</summary>
+    internal static bool IsLibraryEntry(string folder)
+    {
+        try
+        {
+            var record = folder.TrimEnd('/', '\\') + ".json";
+            var info = new FileInfo(record);
+            if (!info.Exists || info.Length > 1 << 20) return false;
+            using var doc = JsonDocument.Parse(File.ReadAllBytes(record));
+            var r = doc.RootElement;
+            return r.ValueKind == JsonValueKind.Object && r.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String &&
+                   r.TryGetProperty("hash", out var h) && h.ValueKind == JsonValueKind.String && r.TryGetProperty("imported", out _);
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>The page's last read found <paramref name="folder"/> to be a Library entry (<see cref="IsLibraryEntry"/>).</summary>
+    internal static bool IsLibraryCopy(string folder) => Packages.TryGetValue(folder, out var e) && e.Now.Library;
 
     /// <summary>A hash of mod.json and extended.mod.json as they are now, or null when they cannot be read.</summary>
     private static string? FilesHash(string folder)
@@ -279,6 +305,7 @@ internal static class ShroudForgeUi
                 var before = FileBytes(id.Folder);
                 try
                 {
+                    if (IsLibraryEntry(id.Folder)) throw new SfEditException(KilnText.T("shroudforge.library_copy"));
                     var p = id.Key is null
                         ? ShroudForgePackages.SetEnabled(id.Folder, value is JsonValue v && v.GetValueKind() == JsonValueKind.True)
                         : SetSetting(id.Folder, id.Key, value);
@@ -380,6 +407,11 @@ internal static class ShroudForgeUi
         /// <summary>Lists: each option's checkbox label and whether the value holds it.</summary>
         public string[] OptionIds { get; init; } = [];
         public bool[] Chosen { get; init; } = [];
+        /// <summary>Lists whose options have groups (ShroudForge 1.8): the options in the order drawn (the ungrouped first,
+        /// then each group in the order it first appears, each in the declared order), and the group heading drawn before
+        /// each (null: none). Empty when no option has a group.</summary>
+        public int[] OptionOrder { get; init; } = [];
+        public string?[] OptionHeads { get; init; } = [];
         /// <summary>Choices: the combo's items as ImGui takes them, and the one the value is.</summary>
         public byte[] ComboItems { get; init; } = [];
         public int ComboIndex { get; init; }
@@ -491,7 +523,9 @@ internal static class ShroudForgeUi
                 var want = ctl?.Options.FirstOrDefault(o => JsonNode.DeepEquals(o.Value, cond.EqualsValue))?.Label ?? Shown(cond.EqualsValue);
                 disabled = Clip(KilnText.T("shroudforge.only_used_while", ("value", Shown(value)), ("setting", ctl?.Label ?? cond.Setting), ("want", want)), MaxDrawnText);
             }
-            var labels = d.Options.Select(o => Clip(o.Label, MaxDrawnText)).ToArray();
+            // a list draws its groups as headings over its checkboxes; a single choice names its group in the combo item
+            var labels = d.Options.Select(o => Clip(o.Group is { } og && d.Type != "array" ? og + ": " + o.Label : o.Label, MaxDrawnText)).ToArray();
+            var (order, heads) = d.Type == "array" ? GroupOrder(d.Options) : (Array.Empty<int>(), Array.Empty<string?>());
             var text = value is JsonValue jv && jv.TryGetValue<string>(out var str) ? str : Plain(value);
             // Even a one-setting package can have a huge list. Remember its cost on this worker instead of
             // serializing it again on the render thread just because another setting was edited.
@@ -513,6 +547,8 @@ internal static class ShroudForgeUi
                 KeyLabel = d.Control == "keybind" ? Clip(value is JsonValue kv && kv.GetValueKind() == JsonValueKind.String ? SfShortcuts.Label(text) : text, 200) : "",
                 OptionIds = labels.Select((l, oi) => l + "###o" + oi).ToArray(),
                 Chosen = d.Options.Select(o => chosen?.Any(x => JsonNode.DeepEquals(x, o.Value)) == true).ToArray(),
+                OptionOrder = order,
+                OptionHeads = heads,
                 ComboItems = d.Options.Count > 0 ? UiDraw.ComboItems(labels) : [],
                 ComboIndex = combo,
             };
@@ -655,6 +691,13 @@ internal static class ShroudForgeUi
         }
         var now = Current(folder, out var error);
         var p = now.Package;
+        // Kiln's Library copy of the mod (the details name its folder): never written here (IsLibraryEntry)
+        if (now.Library)
+        {
+            label(ui, KilnText.T("shroudforge.labels.settings"), s);
+            using (ui.PushColor(UiColorSlot.Text, GameColors.Warning)) ui.TextWrapped(KilnText.T("shroudforge.library_copy"));
+            return;
+        }
         // what the mod published for the player, which ShroudForge's own window shows in its news (a hosted or installed
         // start: a kiln-backend start never reads ShroudForge's folders)
         if (m.Sfi is null) News(ui, m, folder, p, s, k, label);
@@ -848,6 +891,22 @@ internal static class ShroudForgeUi
         }
     }
 
+    /// <summary>The order a list draws its options in when some have a group (ShroudForge 1.8; its own Modloader shows
+    /// them as tabs): the ungrouped first, then each group in the order it first appears, each in the declared order;
+    /// with the group's heading before its first option. Empty arrays when no option has a group.</summary>
+    internal static (int[] Order, string?[] Heads) GroupOrder(IReadOnlyList<SfOption> options)
+    {
+        if (!options.Any(o => o.Group is not null)) return ([], []);
+        var groups = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var o in options)
+            if (o.Group is { } g) groups.TryAdd(g, groups.Count + 1);
+        var order = Enumerable.Range(0, options.Count).OrderBy(i => options[i].Group is { } g ? groups[g] : 0).ThenBy(i => i).ToArray();
+        var heads = new string?[order.Length];
+        for (var at = 0; at < order.Length; at++)
+            if (options[order[at]].Group is { } g && (at == 0 || options[order[at - 1]].Group != g)) heads[at] = Clip(g, MaxDrawnText);
+        return (order, heads);
+    }
+
     private static string Plain(JsonNode? v) => v switch
     {
         null => "",
@@ -895,8 +954,13 @@ internal static class ShroudForgeUi
             }
             case ("array", _):
             {
-                for (var oi = 0; oi < d.Options.Count; oi++)
+                for (var at = 0; at < d.Options.Count; at++)
                 {
+                    var oi = item.OptionOrder.Length == d.Options.Count ? item.OptionOrder[at] : at;
+                    if (item.OptionOrder.Length == d.Options.Count && item.OptionHeads[at] is { } head)
+                        using (ui.FontSize(14 * k))
+                        using (ui.PushColor(UiColorSlot.Text, GameColors.Muted))
+                            ui.Text(head);
                     var has = item.Chosen[oi];
                     if (!ui.Checkbox(item.OptionIds[oi], ref has) || has == item.Chosen[oi]) continue;
                     // ShroudForge keeps the options' order
@@ -1161,6 +1225,19 @@ internal static class ShroudForgeUi
         return Directory.EnumerateFiles(dir, "*.json").Any(f => ours.IsMatch(Path.GetFileName(f)));
     }
 
+    // the kiln.log note on what a package declares that the page does not use, once per package and list
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Noted = new(StringComparer.Ordinal);
+
+    private static void NoteUnused(SfPackage p)
+    {
+        if (p.Unused.Count == 0) return;
+        var what = string.Join(", ", p.Unused);
+        if (Noted.TryGetValue(p.Folder, out var said) && said == what) return;
+        Noted[p.Folder] = what;
+        UiEngine.Log(LogLevel.Info, $"ShroudForge mod {p.Id}: Kiln's Mods page does not use {what}; it shows and saves the other settings, " +
+            "and leaves these as they are in extended.mod.json (ShroudForge's own Modloader uses them)");
+    }
+
     internal static void ResetForTests()
     {
         lock (Lock)
@@ -1174,6 +1251,7 @@ internal static class ShroudForgeUi
         _activeFrame = 0;
         Packages.Clear();
         NextStart.Clear();
+        Noted.Clear();
     }
 }
 

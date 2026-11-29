@@ -30,6 +30,7 @@
 #include "registry/compose.h"
 #include "registry/regmap.h"
 #include "registry/runtime_writes.h"
+#include "../../core/src/gate_internal.h"
 
 namespace kc {
 namespace registry::stage { struct LiveData; }
@@ -44,6 +45,12 @@ struct RegistryLive {
     registry::BaseModel base;
     std::vector<registry::OldWrite> old;
     std::vector<registry::ModInput> mods;
+    // The Gate (DESIGN 3.3): mod id -> 1 for a mod built for the Gate (the stage's order rows); a mod not here is generation 0.
+    // A live change composes and binds in its mod's generation.
+    std::map<std::string, uint8_t> generations;
+    // start speed (dev.32 round 3): a data-only start's base holds what its edits change (decoded says which fields); prepare
+    // gives the whole one at a first use. Its own sections compose over it; sections naming more prepare the whole base first.
+    bool partial_base = false;
     std::set<std::string> decoded;  // "<registry>.<field>" the base holds values for
     // Kept across a hot reload's recomposition (review finding 6): the refusals the stage made outside compose (its mapping
     // check, skipped mods, unusable sections, faulted callbacks, failed boot writes) and the restart fields' outcomes as the
@@ -189,6 +196,14 @@ bool registry_live_build_report();
 KilnResult registry_live_read(const std::string& registry, const std::string& id, const std::string& field, std::string* out,
                               const std::string& exclude_mod = {}, uint64_t world = 0);
 RegistryLiveStatus registry_live_status();
+// How many times the base's composition index for live changes was built in this process (tests: never at install, once at the
+// first live change's need).
+uint64_t registry_live_prepared_builds();
+// The Gate (DESIGN 1.1, 8.1): the live back-end as kiln.gate's definitions binder. One LAYERED kind per registry of schema (built
+// once, kept for the process); a BIND_LAYER write becomes its owner's registry edit (one retained MANUAL change per owner, replaced
+// whole at each write). registry_live_gate_register hands them to kiln.internal.gate once per process; the number taken.
+std::vector<const KilnGateKindDesc*> registry_live_gate_kinds(const registry::Schema& schema);
+size_t registry_live_gate_register(const KilnGateInternalApi* t, KilnOwner service, const registry::Schema& schema);
 void registry_live_world_begin(uint32_t kind = KILN_WORLD_SERVER);
 void registry_live_world_stop();
 void registry_live_owner_gone(KilnOwner owner); // notification thread: mark only, never call the game

@@ -13,9 +13,10 @@ using System.Text.Json.Nodes;
 
 namespace Kiln.Host;
 
-/// <summary>kiln.internal.registry v3 (kiln_registry_host.h), 80 bytes: field order is the table's. v1 (24 bytes) ends
+/// <summary>kiln.internal.registry v4 (kiln_registry_host.h), 88 bytes: field order is the table's. v1 (24 bytes) ends
 /// after SetMode; ReadPass (v2, 32 bytes) is a runtime pass's read without the reading mod's own layers (review4 NS5); v3
-/// (dev.32 LOOT-2) prepares a Registry.Reauthor turn off the world thread and lands it on the tick.</summary>
+/// (dev.32 LOOT-2, 80 bytes) prepares a Registry.Reauthor turn off the world thread and lands it on the tick; v4 (dev.32 round 3,
+/// the Gate) tells the Gate where a hot reload begins and ends (GateReload, which kiln-content passes on to kiln.internal.gate).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct KilnRegistryHostApi
 {
@@ -29,11 +30,13 @@ internal unsafe struct KilnRegistryHostApi
     public delegate* unmanaged[Cdecl]<ulong, uint, RegistryLiveReply*, nuint, ulong*, nuint, uint*, int> Install;
     public delegate* unmanaged[Cdecl]<ulong, int> Discard;
     public delegate* unmanaged[Cdecl]<int> BuildReport;
+    public delegate* unmanaged[Cdecl]<KilnStr, uint, int> GateReload;
 
     public const string Name = "kiln.internal.registry";
-    public const uint Version1 = 1, Version2 = 2, Version3 = 3;
+    public const uint Version1 = 1, Version2 = 2, Version3 = 3, Version4 = 4;
     public const uint ModeResourcesReady = 0, ModeOnBoot = 1;
-    public const uint SizeV2 = 32;
+    public const uint SizeV2 = 32, SizeV3 = 80;
+    public const uint GateReloadBegin = 1, GateReloadEnd = 2;
     public const uint InstallAnyway = 1;
 }
 /// <summary>kiln.internal.registry v3's KilnRegistryPassCall: one callback's IR of a re-authored pass.</summary>
@@ -56,9 +59,11 @@ internal static unsafe class RegistryHost
     /// <summary>The order as set_order takes it: [{"mod", "version"}], every mod once, in order. A mod whose code uses the
     /// registry API carries "registry": true: the stage then decodes the game's base at resources-ready, before kiln.content
     /// writes packs into resident resource pages (review4 NS1). A mod of one side carries "side": "server" | "client": the join's
-    /// registry fingerprint leaves out the fields it writes (docs/kiln/network.md "Registry boot values and order").</summary>
+    /// registry fingerprint leaves out the fields it writes (docs/kiln/network.md "Registry boot values and order"). A mod built for
+    /// the Gate carries "gate": 1 (GateGeneration.cs): its registry edits compose above every older mod's, in the store's stack band
+    /// (DESIGN 3.2); a mod without it is generation 0, as before the Gate (its row's text is the same as before).</summary>
     internal static string OrderJson(IEnumerable<(string Id, string Version)> order, ISet<string>? registryUsers = null,
-        IReadOnlyDictionary<string, ManifestSide>? sides = null)
+        IReadOnlyDictionary<string, ManifestSide>? sides = null, ISet<string>? gate = null, IReadOnlyDictionary<string, string>? inputs = null)
     {
         var a = new JsonArray();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -69,6 +74,10 @@ internal static unsafe class RegistryHost
             if (registryUsers?.Contains(id) == true) row["registry"] = true;
             if (sides is not null && sides.TryGetValue(id, out var side) && side != ManifestSide.Both)
                 row["side"] = side == ManifestSide.Client ? "client" : "server";
+            if (gate?.Contains(id) == true) row["gate"] = 1;
+            // start speed (dev.32 round 3): a registry user's code and inputs fingerprint (InputsFingerprint): the stage serves its
+            // GameStart OnRegistry from a kept plan when this and every other input are those of the plan's start
+            if (inputs is not null && inputs.TryGetValue(id, out var fp)) row["inputs"] = fp;
             a.Add(row);
         }
         return a.ToJsonString();
@@ -101,22 +110,25 @@ internal static unsafe class RegistryHost
                 log(LogLevel.Info, "registry: no kiln.internal.registry table (kiln-content.dll does not run the registry stage): nothing to hand over");
                 return;
             }
-            if (t->Version < KilnRegistryHostApi.Version1 || t->Version > KilnRegistryHostApi.Version3 || t->Size < 24 ||
+            if (t->Version < KilnRegistryHostApi.Version1 || t->Version > KilnRegistryHostApi.Version4 || t->Size < 24 ||
                 (t->Version == KilnRegistryHostApi.Version2 && t->Size != KilnRegistryHostApi.SizeV2) ||
-                (t->Version == KilnRegistryHostApi.Version3 && t->Size != (uint)sizeof(KilnRegistryHostApi)))
+                (t->Version == KilnRegistryHostApi.Version3 && t->Size != KilnRegistryHostApi.SizeV3) ||
+                (t->Version == KilnRegistryHostApi.Version4 && t->Size != (uint)sizeof(KilnRegistryHostApi)))
             {
-                log(LogLevel.Warn, $"registry: kiln.internal.registry is v{t->Version}, {t->Size} bytes, not v1, v2 of {KilnRegistryHostApi.SizeV2} or v3 of " +
-                                   $"{sizeof(KilnRegistryHostApi)}: the stage runs in the mod folders' order");
+                log(LogLevel.Warn, $"registry: kiln.internal.registry is v{t->Version}, {t->Size} bytes, not v1, v2 of {KilnRegistryHostApi.SizeV2}, v3 of " +
+                                   $"{KilnRegistryHostApi.SizeV3} or v4 of {sizeof(KilnRegistryHostApi)}: the stage runs in the mod folders' order");
                 return;
             }
             var order = mods.RegistryOrder();
             var users = mods.RegistryUsers();
             var sides = new Dictionary<string, ManifestSide>(StringComparer.Ordinal);
             foreach (var mod in order) sides.TryAdd(mod.Id, mod.Side);
-            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides);
+            var gate = mods.GateMods();
+            var json = OrderJson(order.Select(m => (m.Id, m.Version)), users, sides, gate, mods.RegistryInputs(users));
             var rc = NativeCalls.WithUtf8(json, s => t->SetOrder(s));
             log(rc == KilnAbi.Ok ? LogLevel.Info : LogLevel.Warn,
-                rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API"
+                rc == KilnAbi.Ok ? $"registry: stage order = Kiln.Host load order, {order.Count} mod(s), {users.Count} using the registry API" +
+                                   (gate.Count == 0 ? "" : $", {gate.Count} built for the Gate ({string.Join(", ", gate.Order(StringComparer.Ordinal))}: their edits stack above older mods')")
                                  : $"registry: set_order refused the load order (rc {rc})");
             if (mode is null) return;
             var m = mode.Equals("onBoot", StringComparison.OrdinalIgnoreCase) ? KilnRegistryHostApi.ModeOnBoot
@@ -132,6 +144,31 @@ internal static unsafe class RegistryHost
         catch (Exception e)
         {
             log(LogLevel.Warn, $"registry: the load order was not handed over: {e.Message}");
+        }
+    }
+
+    /// <summary>The Gate (review of G2): a hot reload of <paramref name="mods"/> begins (<see cref="KilnRegistryHostApi.GateReloadBegin"/>,
+    /// before their old owners retire) or ends (<see cref="KilnRegistryHostApi.GateReloadEnd"/>, after their new copies loaded, or the
+    /// reload was given up), through kiln.internal.registry v4's gate_reload, which kiln-content passes on to the Gate's mod_reload.
+    /// Between the two the Gate keeps the old owners' holds armed and their one-time writes; without it a reload slower than one Gate
+    /// turn looks like an unload. An older kiln-content.dll (v3 or less) or a core without the Gate: nothing to tell. Never throws.</summary>
+    internal static void GateReload(Func<string, uint, nint> service, IEnumerable<string> mods, uint phase, Action<LogLevel, string> log)
+    {
+        try
+        {
+            var t = (KilnRegistryHostApi*)service(KilnRegistryHostApi.Name, KilnRegistryHostApi.Version4);
+            if (t == null || t->Version < KilnRegistryHostApi.Version4 || t->Size < (uint)sizeof(KilnRegistryHostApi) || t->GateReload == null) return;
+            foreach (var id in mods.Distinct(StringComparer.Ordinal))
+            {
+                var rc = NativeCalls.WithUtf8(id, s => t->GateReload(s, phase));
+                if (rc != KilnAbi.Ok && rc != KilnAbi.ErrUnavailable)
+                    log(LogLevel.Warn, $"reload {id}: the Gate was not told the reload {(phase == KilnRegistryHostApi.GateReloadBegin ? "begins" : "ended")} (rc {rc}): " +
+                                       "a reload slower than one Gate turn may revert its live values");
+            }
+        }
+        catch (Exception e)
+        {
+            log(LogLevel.Warn, $"reload: the Gate was not told of the reload: {e.Message}");
         }
     }
 
@@ -175,6 +212,70 @@ internal sealed partial class ModManager
         var env = new ResolveEnvironment(_kilnVersion, _apiVersion, _options.Side, _options.HasFeature, ResolveEnvironment.NoneLoaded)
             { Hosting = _options.Side == ManifestSide.Client && _options.HostedServerMods, Capability = _options.Capability };
         return Resolver.Resolve(input, env).Order.Where(c => c.Manifest is not null).Select(c => (c.Manifest!.Id, c.Manifest!.Version, c.Manifest!.Side)).ToList();
+    }
+
+    /// <summary>Start speed (dev.32 round 3): what a mod's GameStart OnRegistry can depend on, as one SHA-256: every input file of its
+    /// folder (its code included, by content; BootInputs' rules) and its configuration files (<c>&lt;configDir&gt;/&lt;id&gt;.json</c>, every
+    /// <c>&lt;configDir&gt;/&lt;id&gt;-*.json</c> (Config.Register's named and side files) and <c>&lt;configDir&gt;/&lt;id&gt;/</c>, by their bytes). For a mod built for the Gate, equal fingerprints and equal other inputs (the
+    /// stage's plan cache key) let the stage take the edits the callback made at the earlier start instead of calling it again; an older
+    /// build's callback runs at every start (stage.cpp plan_bypass). Null: an input could not be read (the callback runs).</summary>
+    internal static string? InputsFingerprint(string id, string directory, string? dataDirectory, string? configDirectory)
+    {
+        try
+        {
+            var folder = BootInputs.Read(directory, new[] { dataDirectory, configDirectory }.Where(d => d is not null).Select(d => d!).ToArray());
+            if (folder.Error is not null) return null;
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            hash.AppendData(System.Text.Encoding.UTF8.GetBytes("kiln-gamestart-inputs 1\n" + folder.Hash + "\n"));
+            if (configDirectory is not null && Directory.Exists(configDirectory))
+            {
+                var files = new List<string>();
+                if (File.Exists(Path.Combine(configDirectory, id + ".json"))) files.Add(Path.Combine(configDirectory, id + ".json"));
+                // review of G2: Config.Register's other files of the mod, <id>-<name>.json and <id>[-<name>]-server|-client.json (a server
+                // mod's usual file); another mod whose id starts "<id>-" adds its file here too, which only costs a miss
+                files.AddRange(Directory.EnumerateFiles(configDirectory, id + "-*.json", SearchOption.TopDirectoryOnly)
+                    .Where(f => Path.GetFileName(f).StartsWith(id + "-", StringComparison.Ordinal)));
+                if (Directory.Exists(Path.Combine(configDirectory, id)))
+                    files.AddRange(Directory.EnumerateFiles(Path.Combine(configDirectory, id), "*", SearchOption.AllDirectories));
+                foreach (var f in files.Select(f => (Rel: Path.GetRelativePath(configDirectory, f).Replace('\\', '/'), Path: f)).OrderBy(f => f.Rel, StringComparer.Ordinal))
+                {
+                    hash.AppendData(System.Text.Encoding.UTF8.GetBytes("config " + f.Rel + "\n"));
+                    hash.AppendData(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f.Path)));
+                }
+            }
+            return Convert.ToHexStringLower(hash.GetHashAndReset());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Each registry user's InputsFingerprint (one that cannot be read is left out: its callback runs).</summary>
+    internal Dictionary<string, string> RegistryInputs(ISet<string> users)
+    {
+        var fps = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            var config = KilnPaths.Config is { Length: > 0 } c ? c : null;
+            foreach (var (manifest, directory) in BootCandidates())
+                if (users.Contains(manifest.Id) && InputsFingerprint(manifest.Id, directory, _dataDirectory, config) is { } fp) fps[manifest.Id] = fp;
+        }
+        catch (Exception) { /* fingerprints are an optimisation: a start without them composes as before */ }
+        return fps;
+    }
+
+    /// <summary>The mods of this start built for the Gate (GateGeneration.Of is 1): the stage's order rows say "gate": 1 for them.</summary>
+    internal HashSet<string> GateMods()
+    {
+        var gate = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var (manifest, _) in BootCandidates())
+                if (GateGeneration.Of(manifest) == 1) gate.Add(manifest.Id);
+        }
+        catch (Exception) { /* manifests only: an unreadable one is generation 0, as before the Gate */ }
+        return gate;
     }
 
     /// <summary>The mods whose code references the registry API (OnRegistry, Registry.Change/Read), from metadata only: the

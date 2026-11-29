@@ -692,6 +692,16 @@
       ]
     },
     {
+      "assembly": "Kiln.Gate",
+      "name": "Gate",
+      "summary": "Kiln.Gate (0.2.0-dev.32 round 3, the Gate): the managed face of kiln.gate (native/core/abi/services/kiln_gate.h), the one read and write path to game data",
+      "guides": [
+        "docs/kiln/services/gate.md"
+      ],
+      "capabilities": [],
+      "samples": []
+    },
+    {
       "assembly": "Kiln.Hooks",
       "name": "Hooks",
       "summary": "Detours, mid hooks, memory, patches, pattern scan and sigdb lookups, for advanced mods",

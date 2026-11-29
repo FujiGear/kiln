@@ -8,6 +8,7 @@
 #include <type_traits>
 
 #include "assets.h"
+#include "blob_hash.h"
 #include "bootpack_internal.h"
 #include "contained.h"
 #include "kiln_boot_collector.hpp"
@@ -433,12 +434,20 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
                 ++tex;  // counted as accepted; a flush failure is logged then
             }
         } else if (kind == "blob") {
+            // "hash": the key the game reads the bytes by. One that is not <decimal size>-<h0>-<h1>-<h2> refuses the entry; it
+            // never falls back to a key kiln.assets derives, which the game would not ask for (blob_hash.h, host-tested)
+            HashK fixed{};
+            bool has_hash = false;
+            if (const std::string bad = blob_entry_hash(e, file, &has_hash, &fixed); !bad.empty()) { fail(bad); continue; }
             std::vector<uint8_t> bytes;
             if (!read(fp, &bytes, &why)) { fail("blob " + file + ": " + why); continue; }
             if (!made_here(fp, bytes)) continue;
-            HashK fixed;
+            if (const std::string bad = has_hash ? blob_size_refusal(file, fixed, bytes.size()) : std::string(); !bad.empty()) {
+                fail(bad);
+                continue;
+            }
             KilnResult r;
-            if (e.contains("hash") && parse_hash(e["hash"].get<std::string>(), &fixed)) {
+            if (has_hash) {
                 KilnContentHash ch{fixed.size, fixed.h0, fixed.h1, fixed.h2};
                 r = op_blob_override(owner, &ch, bytes.data(), bytes.size());
             } else {
@@ -556,7 +565,10 @@ KilnResult dump(const std::string& spec, std::string* report) {
     };
     if (spec.rfind("blob:", 0) == 0) {
         HashK hk;
-        if (!parse_hash(spec.substr(5), &hk)) { *report = "bad blob spec"; return KILN_ERR_INVALID_ARGUMENT; }
+        if (!parse_hash(spec.substr(5), &hk)) {
+            *report = "bad blob spec (want blob:<decimal size>-<h0>-<h1>-<h2>, the words in hex)";
+            return KILN_ERR_INVALID_ARGUMENT;
+        }
         std::vector<uint8_t> buf(hk.size);
         size_t n = 0;
         KilnContentHash ch{hk.size, hk.h0, hk.h1, hk.h2};
@@ -1070,7 +1082,12 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         std::string why;
         if (install_resource_hooks(&why)) {
             LOGI("assets: resource service hooked");
-            if (install_content_hooks(&why)) LOGI("assets: content reader hooked"); else LOGW("assets: content off: %s", why.c_str());
+            if (install_content_hooks(&why))
+                LOGI("assets: content reader hooked; %s", ioring_gate_on()
+                         ? "the game's async IO is kept off the Windows 11 I/O ring (its lookups are not found), so it reads Kiln's container through the queue Kiln serves"
+                         : "the game's async IO could NOT be kept off the Windows 11 I/O ring: there, blobs Kiln serves read as an empty file (the game's --disable-ioring launch option avoids it)");
+            else
+                LOGW("assets: content off: %s", why.c_str());
             if (g_client) {
                 if (install_ui_hooks(&why)) LOGI("assets: UI icon cache hooked"); else LOGW("assets: UI icons off: %s", why.c_str());
             }

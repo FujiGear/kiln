@@ -292,12 +292,14 @@ std::function<std::string(KilnOwner)> g_owner_name;  // stage(): RegistryLive::o
 std::vector<registry::RuntimeWrite> g_runtime;      // stage(): RegistryLive::runtime_writes (kiln.assets' records, placed)
 int g_runtime_asked = 0;                            // how often the live back-end asked for them
 std::function<void(RegistryLive&)> g_stage_extra;    // stage(): more base entries, ids and numbers (composed again after it)
+std::map<std::string, uint8_t> g_generations;        // stage(): the Gate's generation of each mod (Kiln.Host's order rows)
 
 void world() {
     g_owner_name = {};
     g_runtime.clear();
     g_runtime_asked = 0;
     g_stage_extra = {};
+    g_generations.clear();
     g_write_limits.clear(); g_before_write = {}; g_after_each_write = {}; g_fail_addrs.clear(); g_integer_impacts.clear();
     g_registry_type_size = [](const char* q) -> uint32_t { return std::string(q) == "keen::KnowledgeQueryData" ? 12u : 0u; };
     std::string e;
@@ -475,7 +477,9 @@ void stage(const std::vector<PackFile>& files, const std::vector<registry::Batch
         if (it == mods.end()) mods.push_back({}), it = mods.end() - 1, it->id = batch.mod;
         it->batches.push_back(batch);
     }
+    for (auto& m : mods) m.generation = g_generations.count(m.id) ? g_generations.at(m.id) : 0;
     RegistryLive in;
+    in.generations = g_generations;
     in.schema = std::make_shared<const registry::Schema>(sc);
     in.on_world_thread = [](uint32_t) { return true; };
     in.regmap = g_regmap;
@@ -1474,6 +1478,42 @@ void drift_probe_kiln_boot_patch() {
     check(!stone["writers"].empty() && stone["writers"][0]["kind"] == "drift" && stone["writers"][0]["value"] == 70,
           "an entry no document wrote is still checked: " + stone.dump());
 }
+// start speed (dev.32 round 3): the handoff builds no second index of the base; the first live change builds it, once. A data-only
+// start's partial base composes its own sections without a first-use preparation; a section that names more prepares the whole
+// base first.
+void lazy_live_index_and_partial_base() {
+    world();
+    g_files = {{"m/content/a.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": 20}]}})"}};
+    auto files = files_of({{"m", "m/content/a.json"}});
+    const uint64_t before = registry_live_prepared_builds();
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(registry_live_prepared_builds() == before, "install and the world's first application build no index of the base");
+    uint64_t h = 0;
+    RegistryLiveReply reply;
+    check(registry_live_begin(77, "change", 4, &h) == KILN_OK, "begin");
+    registry_live_submit(77, h, R"({"ir":1,"mod":"change","stage":"alter","edits":[{"registry":"items","select":"game:material_t1_wood_logs","field":"maxStack","op":{"mul":3}}]})", &reply, nullptr);
+    check(registry_live_commit(77, h, &reply) == KILN_OK && at<uint32_t>(WOOD_AT) == 60, "a live change composes over the pack's 20: 60");
+    check(registry_live_prepared_builds() == before + 1, "the first live change built the index, once");
+    // a partial base (a data-only start): its prepare runs only for sections that name what it does not hold
+    world();
+    int prepares = 0;
+    g_stage_extra = [&prepares](RegistryLive& in) {
+        in.partial_base = true;
+        in.decoded = {"items.maxStack"};
+        in.prepare = [&prepares](registry::stage::LiveData*, std::string* why) { ++prepares; *why = "test: no whole base here"; return false; };
+    };
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(prepares == 0 && at<uint32_t>(WOOD_AT) == 20, "its own sections apply over the partial base, no first-use preparation");
+    // (a registry the partial base holds nothing of: this fixture's stage() marks the items, recipes, loot, drops and skills fields decoded)
+    g_files["m/content/b.json"] = R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "field": "levelCap", "op": 60}]}})";
+    apply_registry_files(files_of({{"m", "m/content/a.json"}, {"m", "m/content/b.json"}}));
+    check(prepares == 1, "a section naming a field the partial base does not hold asks for the whole base first");
+}
+
 // P2: an explicit retained live change, reverted by handle, must compose over packs and never overtake code.
 void live_transactions() {
     world();
@@ -1500,6 +1540,77 @@ void live_transactions() {
 std::string fake_bound_mod(KilnOwner owner, bool* revoked) {
     *revoked = owner == 99;  // revoked (or never made)
     return owner == 77 ? "change" : std::string();  // 55: an owner bound to no mod id
+}
+// The Gate's definitions binder (DESIGN 1.1, 8.1): the registries as LAYERED kinds of kiln.internal.gate (a fake register_kind
+// here: the core's is G1a's); a BIND_LAYER write becomes its owner's registry edit, replaced whole at its next write, composed in
+// the mod's generation; another bind is refused gate:use_a_layer; reads are the registry's.
+std::vector<KilnGateKindDesc> g_gate_registered;
+KilnResult KILN_CALL fake_register_kind(KilnOwner service, const KilnGateKindDesc* d, uint32_t* kind, uint32_t* first) {
+    if (!service || !d || d->size != sizeof(KilnGateKindDesc)) return KILN_ERR_INVALID_ARGUMENT;
+    g_gate_registered.push_back(*d);
+    *kind = static_cast<uint32_t>(g_gate_registered.size()), *first = 100 * *kind;
+    return KILN_OK;
+}
+void gate_definitions_binder() {
+    world(); g_files.clear(); stage({}); registry_live_world_begin(); apply_registry_files({});
+    registry::stage::LiveTableEnv env;
+    env.bound_mod = &fake_bound_mod;
+    env.generation = [] { return uint64_t(1); };
+    registry::stage::live_table(env);
+    KilnGateInternalApi t{};
+    t.header = {sizeof(KilnGateInternalApi), KILN_GATE_INTERNAL_VERSION};
+    t.kind_desc_size = sizeof(KilnGateKindDesc), t.bind_write_size = sizeof(KilnGateBindWrite);
+    t.register_kind = &fake_register_kind;
+    const size_t n = registry_live_gate_register(&t, 5, registry_schema());
+    check(n == registry_schema().registries.size() && n == g_gate_registered.size(), "one kind per registry: " + std::to_string(n));
+    check(registry_live_gate_register(&t, 5, registry_schema()) == 0, "once per process");
+    const KilnGateKindDesc* items = nullptr;
+    for (const KilnGateKindDesc& d : g_gate_registered)
+        if (std::string(d.registry.ptr, d.registry.len) == "items") items = &d;
+    check(items && items->space == KILN_GATE_SPACE_DEF && (items->flags & KILN_GATE_KIND_LAYERED) && items->key_kind == KILN_GATE_KEY_ID, "items: a LAYERED definitions kind");
+    uint32_t ms = UINT32_MAX;
+    for (uint32_t i = 0; items && i < items->field_count; ++i)
+        if (std::string(items->fields[i].name.ptr, items->fields[i].name.len) == "maxStack") ms = i;
+    check(ms != UINT32_MAX && items->fields[ms].type == KILN_REGISTRY_TYPE_INT && (items->fields[ms].flags & KILN_GATE_F_LAYERED), "items.maxStack is a layered int field");
+    KilnGateKey key{};
+    const std::string logs = "Game:Material_T1_Wood_Logs";
+    check(items->resolve_key(items->user, KilnStr{logs.data(), logs.size()}, &key) == KILN_OK && key.kind == KILN_GATE_KEY_ID && key.a, "a Kiln id resolves to the Gate's number");
+    char text[128];
+    size_t len = 0;
+    check(items->format_key(items->user, &key, text, sizeof text, &len) == KILN_OK && std::string(text) == "game:material_t1_wood_logs", "and back, lower case");
+    auto write = [&](uint32_t op, int64_t v, uint32_t bind = KILN_GATE_BIND_LAYER, uint32_t gen = 0) {
+        KilnGateBindWrite w{};
+        w.size = sizeof w, w.bind = bind, w.field = ms, w.op = op, w.owner = 77, w.generation = gen;
+        w.value.type = KILN_CV_INT, w.value.i = v, w.value.f = static_cast<double>(v);
+        const char src[] = "change x3";
+        w.source = KilnStr{src, sizeof src - 1};
+        KilnGateResult r{};
+        r.size = sizeof r;
+        const KilnResult rc = items->write(items->user, &key, &w, &r);
+        return std::make_pair(rc, r);
+    };
+    auto [rc1, r1] = write(KILN_GATE_OP_MUL, 3);
+    check(rc1 == KILN_OK && r1.outcome == KILN_GATE_APPLIED && at<uint32_t>(WOOD_AT) == 30, std::string("x3 over the game's 10: ") + r1.reason);
+    auto [rc2, r2] = write(KILN_GATE_OP_SET, 25);
+    check(r2.outcome == KILN_GATE_APPLIED && at<uint32_t>(WOOD_AT) == 25 && registry_live_status().active == 1,
+          "the owner's next write of the field replaces its layer: 25, one retained change");
+    KilnContentValue v{};
+    check(items->read(items->user, &key, ms, &v) == KILN_OK && v.type == KILN_CV_INT && v.i == 25, "a read is the registry's value");
+    check(items->read_json(items->user, &key, ms, text, sizeof text, &len) == KILN_OK && std::string(text) == "25", "as JSON too");
+    auto [rc3, r3] = write(KILN_GATE_OP_SET, 40, KILN_GATE_BIND_HOLD);
+    check(r3.outcome == KILN_GATE_REFUSED && std::string(r3.reason).rfind("gate:use_a_layer", 0) == 0 && at<uint32_t>(WOOD_AT) == 25, "a hold is refused gate:use_a_layer");
+    auto [rc4, r4] = write(KILN_GATE_OP_SET, 70000);
+    check(r4.outcome == KILN_GATE_REFUSED && at<uint32_t>(WOOD_AT) == 25, std::string("a value out of the field's range is refused, the last layer stays: ") + r4.reason);
+    // a code layer of an old mod over it: the owner (generation 0 by the order rows) stays below code, as any old registry edit
+    set_owner_label(45, "mod bigstacks");
+    uint8_t b[4] = {40, 0, 0, 0};
+    store_put(45, next_code_seq(), KILN_CONTENT_ITEMS, WOOD, 0, -1, A(WOOD_AT), 4, b, "bigstacks x4");
+    store_flush(nullptr);
+    check(at<uint32_t>(WOOD_AT) == 40, "generation 0: old code wins over the owner's layer, as today");
+    g.in->generations["change"] = 1;  // the Gate's word: built for the Gate
+    auto [rc5, r5] = write(KILN_GATE_OP_MUL, 2, KILN_GATE_BIND_LAYER, KILN_GATE_GEN_STACK);
+    check(r5.outcome == KILN_GATE_APPLIED && at<uint32_t>(WOOD_AT) == 80, "generation 1: x2 over old code's 40, in the stack band: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    g_gate_registered.clear();
 }
 bool utf8_whole(const char* s) {
     for (size_t i = 0; s[i];) {
@@ -1665,6 +1776,191 @@ void save_checks_at_world_load() {
     g_registry_stack_guard = &fake_guard, g_guard_ok = true;
 }
 
+// J3c 2: a replayed package's live saves check at the world's load refuses the package whole, never one field of it: its
+// stand-in (effect replay) is all or nothing in every world, as at the stage. A narrower level range (refuse) or a lowered max
+// stack without the stack guard on one of its fields leaves every field of it the game's (the other one too), says so once
+// for the package, and the report knows the package is out of this world (registry.json replay says refused). With the guard,
+// both are written. A rest of the package that the saves never refuse is never written alone.
+registry::Batch stand_in_batch(const std::string& mod, const std::vector<std::pair<registry::FieldRef, registry::json>>& fields) {
+    registry::json edits = registry::json::array();
+    for (const auto& [ref, value] : fields)
+        edits.push_back({{"registry", ref.registry}, {"select", {{"id", ref.id}}}, {"field", ref.field}, {"op", value}});
+    const registry::json doc = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "replay/" + mod + ".json"}, {"edits", edits}};
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string err;
+    if (!registry::parse_batch(doc, registry_schema(), &b, &refused, &err) || !refused.empty()) throw std::runtime_error("stand-in batch: " + err);
+    for (registry::Edit& e : b.edits) e.stand_in = true, e.yield = true;
+    return b;
+}
+// A registry mod's batch of one edit (a mod's code: after the stand-ins, as the stage puts them in front)
+registry::Batch code_batch(const std::string& mod, const registry::FieldRef& ref, const registry::json& op) {
+    const registry::json doc = {{"ir", 1}, {"mod", mod}, {"stage", "alter"}, {"source", "code"},
+                                {"edits", {{{"registry", ref.registry}, {"select", {{"id", ref.id}}}, {"field", ref.field}, {"op", op}}}}};
+    registry::Batch b;
+    std::vector<registry::Refusal> refused;
+    std::string err;
+    if (!registry::parse_batch(doc, registry_schema(), &b, &refused, &err) || !refused.empty()) throw std::runtime_error("code batch: " + err);
+    return b;
+}
+void stand_in_saves_whole() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, levels{"items", "game:sword_t2", "levels.max"};
+    const std::string mod = "replay.sf.betterstacks";
+    g_registry_stack_guard = &fake_guard;
+    auto run = [&](const std::vector<std::pair<registry::FieldRef, registry::json>>& fields) {
+        world();
+        stage({}, {stand_in_batch(mod, fields)});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+    };
+    // a raise of the stacks (no verdict) and a narrower level range (refuse): neither is written
+    g_guard_ok = true;
+    run({{wood, 25}, {levels, 12}});
+    check(at<uint32_t>(WOOD_AT) == 10 && at<uint32_t>(SWORD_AT + 0x14) == 15,
+          "one field's saves check refuses the package whole: the stacks stay the game's 10 (" + std::to_string(at<uint32_t>(WOOD_AT)) + "), the range 15 (" +
+              std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
+    size_t rows = 0;
+    for (const registry::Refusal& r : g_last_report.refused)
+        rows += r.mod == mod && r.reason.find("narrows the level range") != std::string::npos && r.reason.find("nothing of the package is replayed") != std::string::npos;
+    check(rows == 1, "one refusal row names the package, the field and why");
+    check(g_last_report.stand_ins_out.count(mod) && g_last_report.stand_ins_out.at(mod).find("narrows the level range") != std::string::npos,
+          "the report knows the package is out of this world (registry.json replay)");
+    bool kept = false;
+    for (const auto& [ref, fo] : g_last_report.fields)
+        for (const registry::ChainRow& c : fo.chain) kept = kept || (c.stand_in && c.mod == mod);
+    check(!kept, "and lists none of its rows");
+    // a lowered max stack without the stack guard: refused whole too
+    g_guard_ok = false;
+    run({{wood, 5}, {levels, 20}});
+    check(at<uint32_t>(WOOD_AT) == 10 && at<uint32_t>(SWORD_AT + 0x14) == 15, "without the guard the lowered stacks refuse the package whole, its wider range too");
+    // with the guard: both written
+    g_guard_ok = true, g_guard_calls = 0;
+    run({{wood, 5}, {levels, 20}});
+    check(at<uint32_t>(WOOD_AT) == 5 && at<uint32_t>(SWORD_AT + 0x14) == 20 && g_guard_calls > 0 && g_last_report.stand_ins_out.empty(),
+          "with the guard both are written, the guard on first (" + std::to_string(at<uint32_t>(WOOD_AT)) + ", " + std::to_string(at<uint32_t>(SWORD_AT + 0x14)) + ")");
+}
+
+// review-j3c 4: a drop table the world loads later, whose recorded value no longer fits it (another number of stacks after the game
+// update), refuses the package there, in a world already running with the package's other values (its raised max stack). Taking
+// those off now changes what players hold, so it is judged as any write is (saves.h): a lowered max stack needs the stack guard.
+// Without it the package keeps its values in this world and only that table keeps its own; with it, the guard goes on first and
+// the package comes off whole, as before.
+void stand_in_later_table_judges_the_withdrawal() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, wolf{"drops", "game:dt_wolf", "entries"};
+    const std::string mod = "replay.sf.moreloot";
+    registry::json three = registry::json::array();  // the table has two stacks on this build
+    for (int i = 0; i < 3; ++i) three.push_back({{"chance", 0.5}, {"count.max", 9}, {"count.min", 1}, {"item", "game:material_t1_wood_logs"}, {"weight", 1}});
+    g_registry_stack_guard = &fake_guard;
+    for (const bool guard : {false, true}) {
+        world();
+        g_guard_ok = true;
+        stage({}, {stand_in_batch(mod, {{wood, 25}, {wolf, three}})});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+        check(at<uint32_t>(WOOD_AT) == 25 && at<uint32_t>(0x31018) == 3, "the replayed stacks in the world, the drop table not loaded yet");
+        g_guard_ok = guard, g_guard_calls = 0;
+        add_drop_table();
+        {  // drops_table_loaded's steps (no old drop rules or new content here; registry_sync_test links packs.cpp, which has them)
+            std::lock_guard lock(store_mutex());
+            registry_live_table_stand_ins(g_regs[KILN_CONTENT_DROPS].entries[0]);
+            registry_live_table(g_regs[KILN_CONTENT_DROPS].entries[0]);
+        }
+        store_flush(nullptr);
+        apply_registry_files({});
+        const std::string tag = guard ? "with the guard: " : "without the guard: ";
+        check(at<uint32_t>(0x31018) == 3 && at<uint32_t>(0x31058) == 3, tag + "the table keeps its own counts (" + std::to_string(at<uint32_t>(0x31018)) + ")");
+        if (!guard) {
+            check(at<uint32_t>(WOOD_AT) == 25, tag + "the max stack players hold stays the replayed 25, never lowered under them: " + std::to_string(at<uint32_t>(WOOD_AT)));
+            bool said = false;
+            for (const registry::Refusal& r : g_last_report.refused)
+                said = said || (r.mod == mod && r.reason.find("drops[game:dt_wolf].entries") != std::string::npos &&
+                                r.reason.find("stays replayed in this world") != std::string::npos);
+            check(said && !g_last_report.stand_ins_out.count(mod), tag + "one refusal names the table and says the package stays");
+            const registry::json w = json_field(wood), t = json_field(wolf);
+            bool wood_named = false, wolf_named = false;
+            for (const auto& x : w["writers"]) wood_named = wood_named || (x.value("standIn", false) && x.value("mod", "") == mod);
+            for (const auto& x : t["writers"]) wolf_named = wolf_named || (x.value("standIn", false) && x.value("mod", "") == mod);
+            check(wood_named && w["result"] == 25 && !wolf_named, tag + "registry.json: the stand-in on the stacks, none on the table: " + t.dump());
+        } else {
+            check(at<uint32_t>(WOOD_AT) == 10 && g_guard_calls > 0 && g_last_report.stand_ins_out.count(mod),
+                  tag + "the guard on first, then the package off whole: " + std::to_string(at<uint32_t>(WOOD_AT)) + ", guard calls " + std::to_string(g_guard_calls));
+        }
+    }
+    g_guard_ok = true;
+}
+
+// review-j3c 1: two replayed packages on one field stand in the plan's order (the journal's, in which their Lua ran), as the
+// registry composed them: the later package's value is the one in the game, and registry.json says the same value and winner.
+// The stand-ins' own ids (their alphabetical order) never decide it.
+void stand_ins_in_the_plan_order() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"};
+    world();
+    // the journal's order: zeta's Lua ran first, alpha's after it
+    stage({}, {stand_in_batch("replay.sf.zeta", {{wood, 30}}), stand_in_batch("replay.sf.alpha", {{wood, 40}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    const registry::json row = json_field(wood);
+    check(at<uint32_t>(WOOD_AT) == 40, "the later package's value is in the game, as the registry composed it: " + std::to_string(at<uint32_t>(WOOD_AT)) +
+                                           " (registry.json: " + row.dump() + ")");
+    check(row["result"] == 40 && row["winner"] == "replay.sf.alpha", "registry.json says the same value and winner: " + row.dump());
+    std::string values;
+    for (const auto& w : row["writers"])
+        if (w.value("standIn", false)) values += w.value("mod", "") + "=" + w.value("value", registry::json()).dump() + " ";
+    check(values == "replay.sf.zeta=30 replay.sf.alpha=40 ", "each stand-in row with its own value, in the plan's order: " + values);
+}
+
+// review-j3c 2: a replayed package's value that has a tooltip row (an item's mana or stamina cost, a perk's value): the row
+// follows the replayed value, as it followed the package's own archive value, and a registry edit over it as before
+void stand_in_tooltip_follows() {
+    const registry::FieldRef mana{"items", "game:sword_t2", "manaCost"};
+    world();
+    stage({}, {stand_in_batch("replay.sf.cheapmana", {{mana, 15}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    check(at<float>(SWORD_AT + 0x40) == 15.0f, "the replayed manaCost: " + std::to_string(at<float>(SWORD_AT + 0x40)));
+    check(at<int32_t>(SWORD_AT + 0x44) == 15, "its tooltip row follows the replayed value: " + std::to_string(at<int32_t>(SWORD_AT + 0x44)) + " (the game's 10)");
+    // a registry edit that changes nothing over it keeps the replayed tooltip; one that changes it shows its own value (the stand-in
+    // first, as the stage puts it in front of every mod)
+    for (const auto& [mul, want] : std::vector<std::pair<int, int>>{{1, 15}, {2, 30}}) {
+        world();
+        stage({}, {stand_in_batch("replay.sf.cheapmana", {{mana, 15}}), code_batch("m", mana, {{"mul", mul}})});
+        registry_live_world_begin(KILN_WORLD_SERVER);
+        apply_registry_files({});
+        check(at<float>(SWORD_AT + 0x40) == static_cast<float>(want) && at<int32_t>(SWORD_AT + 0x44) == want,
+              "x" + std::to_string(mul) + " over the replayed 15: " + std::to_string(at<float>(SWORD_AT + 0x40)) + ", its tooltip " +
+                  std::to_string(at<int32_t>(SWORD_AT + 0x44)));
+    }
+}
+
+// review-j3c 3: a replayed package taken out of a world at its load (a live field of it refused there) keeps its restart fields as
+// the start's boot back-end wrote them, until the next start (docs: the documented limit). registry.json still names the
+// package on those fields with the value the game has, and the refusal says what stays instead of "nothing is replayed".
+void stand_in_out_keeps_restart_fields() {
+    const registry::FieldRef wood{"items", "game:material_t1_wood_logs", "maxStack"}, cap{"balance", "game:balance", "levelCap"};
+    const std::string mod = "replay.sf.capstacks";
+    g_registry_stack_guard = &fake_guard;
+    g_guard_ok = false;  // the lowered stacks cannot be written in this world: the package's live part comes off whole
+    world();
+    stage({}, {stand_in_batch(mod, {{wood, 5}, {cap, 30}})});
+    registry_live_world_begin(KILN_WORLD_SERVER);
+    apply_registry_files({});
+    g_guard_ok = true;
+    check(at<uint32_t>(WOOD_AT) == 10 && g_last_report.stand_ins_out.count(mod), "the live field is not written: the package is out of this world");
+    const registry::FieldOutcome& fo = g_last_report.fields.at(cap);
+    const bool named = std::any_of(fo.chain.begin(), fo.chain.end(), [&](const registry::ChainRow& c) { return c.stand_in && c.mod == mod; });
+    check(named && fo.result == registry::Value::integer(30),
+          "the restart field keeps the value the start wrote, named as the package's: " + fo.result.text_of() + (named ? "" : " (no stand-in row)"));
+    const registry::json row = json_field(wood);
+    check(row["result"] == 10, "the live field's row has the game's value: " + row.dump());
+    bool said = false, wrong = false;
+    for (const registry::Refusal& r : g_last_report.refused) {
+        if (r.mod != mod) continue;
+        said = said || (r.reason.find("1 restart field") != std::string::npos && r.reason.find("next start") != std::string::npos);
+        wrong = wrong || r.reason.find("nothing of the package is replayed") != std::string::npos;
+    }
+    check(said && !wrong, "the refusal says its restart field stays until the next start, never that nothing of it is replayed");
+}
+
 // dev.32 skills: a skill node's cost is kiln.gamedata's slot (the skills section's store kind): a pack's registry edit, a relative
 // edit over an older skills-section layer, a Manual live change read back and reverted, another writer's value kept and named
 // by its Kiln place, the range, a node missing from this world refused for that entry only, and the saves note of a raise.
@@ -1782,6 +2078,92 @@ void rolled_back_start_live() {
           "a plan mod's live change is applied over the plan (" + std::to_string(at<uint32_t>(WOOD_AT)) + ")");
 }
 
+
+// The Gate (DESIGN 3.2-3.4, owner answer Q1): a generation-1 mod's registry rows are one evaluated layer in the store's stack band,
+// above code; a generation-0 mod's stay in the registry band below code, exactly as before. Wood logs: the game's 10.
+void generation_one_rows_stack_above_code() {
+    const registry::FieldRef logs{"items", "game:material_t1_wood_logs", "maxStack"};
+    const std::string bigstacks = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 4, "max": 9999, "raiseOnly": true}}]}})";
+    const std::string pack2000 = R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": 2000}]}})";
+    auto code40 = [] {  // BigStacks built before the Gate: Content code, its x4 computed on the game's 10
+        set_owner_label(45, "mod bigstacks");
+        uint8_t b[4] = {40, 0, 0, 0};
+        store_put(45, next_code_seq(), KILN_CONTENT_ITEMS, WOOD, 0, -1, A(WOOD_AT), 4, b, "bigstacks x4 max 9999: items *");
+        store_flush(nullptr);
+    };
+    // generation 0 both: registry 2000, code 40 above it: 40 (today's number)
+    world();
+    g_files = {{"registry-mixed-test/content/a.json", pack2000}};
+    auto files = files_of({{"registry-mixed-test", "registry-mixed-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    code40();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 40, "old mods: code over the registry, as today");
+    Slot slot;
+    check(store_slot_copy(A(WOOD_AT), &slot) && std::none_of(slot.layers.begin(), slot.layers.end(), [](const Layer& l) { return is_stack_seq(l.seq); }),
+          "an old set puts nothing in the stack band");
+    // BigStacks built for the Gate (its x4 a registry edit, generation 1) over the old pack 2000 (generation 0): 8000
+    world();
+    g_generations = {{"bigstacks", 1}};
+    g_files = {{"bigstacks/content/a.json", bigstacks}, {"registry-mixed-test/content/a.json", pack2000}};
+    files = files_of({{"bigstacks", "bigstacks/content/a.json"}, {"registry-mixed-test", "registry-mixed-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 8000, "x4 on the old stack's 2000, though bigstacks loads first: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    check(store_slot_copy(A(WOOD_AT), &slot) && slot.layers.size() == 2 && is_registry_seq(slot.layers[0].seq) && is_stack_seq(slot.layers[1].seq),
+          "one layer in the registry band, one in the stack band");
+    auto row = json_field(logs);
+    check(row["result"] == 8000 && row["winner"] == "bigstacks", "the report: 8000, bigstacks last: " + row.dump());
+    // an old code layer arrives (another old mod's Content.* x4 on the game's 10 = 40): the new mod's x4 goes over it
+    code40();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 160, "a generation-1 x4 over old code's 40: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    row = json_field(logs);
+    const auto& w = row["writers"];
+    check(row["result"] == 160 && row["winner"] == "bigstacks" && w.size() >= 3 && w[w.size() - 1]["mod"] == "bigstacks" &&
+              w[w.size() - 2]["who"] == "bigstacks x4 max 9999: items *",
+          "the report: the code row, then the generation-1 row over it: " + row.dump());
+    bool code_wins = false;
+    for (const registry::Line& l : g_last_report.lines) code_wins = code_wins || (l.field == logs && l.winner == "bigstacks x4 max 9999: items *");
+    check(!code_wins, "no \"code wins\" line: code no longer has the last word");
+    // a pass read without bigstacks' own rows: the old stack (code's 40), the other mod's rows in their bands
+    std::string text;
+    check(registry_live_read("items", "game:material_t1_wood_logs", "maxStack", &text, "bigstacks") == KILN_OK && text == "40", "read without its own rows: " + text);
+    check(registry_live_read("items", "game:material_t1_wood_logs", "maxStack", &text, "registry-mixed-test") == KILN_OK && text == "160",
+          "read without the old mod's rows: code still 40 under the stack: " + text);
+    // the new mod removed: the stack band empties, today's 40 again
+    world();
+    g_files = {{"registry-mixed-test/content/a.json", pack2000}};
+    files = files_of({{"registry-mixed-test", "registry-mixed-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 2000, "old mod alone: 2000");
+    // a pack of 2000 built for the Gate over BigStacks built before it (code 40): 2000
+    world();
+    g_generations = {{"pack2000", 1}};
+    g_files = {{"pack2000/content/a.json", pack2000}};
+    files = files_of({{"pack2000", "pack2000/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    code40();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 2000, "a new absolute above old code: " + std::to_string(at<uint32_t>(WOOD_AT)));
+    // "base": "game": a generation-1 BigStacks that keeps the game's value as its base: x4 on the game's 10 = 40, above old code
+    world();
+    g_generations = {{"bigstacks", 1}};
+    g_files = {{"bigstacks/content/a.json", R"({"registry": {"alter": [{"registry": "items", "select": {"id": "game:material_t1_wood_logs"}, "field": "maxStack", "op": {"mul": 4, "max": 9999, "raiseOnly": true, "base": "game"}}]}})"},
+               {"registry-mixed-test/content/a.json", pack2000}};
+    files = files_of({{"bigstacks", "bigstacks/content/a.json"}, {"registry-mixed-test", "registry-mixed-test/content/a.json"}});
+    stage(files);
+    registry_live_world_begin();
+    apply_registry_files(files);
+    check(at<uint32_t>(WOOD_AT) == 40, "base game: x4 on the game's 10, not on the old pack's 2000: " + std::to_string(at<uint32_t>(WOOD_AT)));
+}
 int main() {
     std::vector<std::string> errs;
     g_registry_stack_guard = &fake_guard;  // the host has no game code to patch: the guard as on a build that has it
@@ -1792,6 +2174,9 @@ int main() {
     }
     const std::pair<const char*, void (*)()> tests[] = {
         {"relative_over_packs_and_reload", relative_over_packs_and_reload},
+        {"generation_one_rows_stack_above_code", generation_one_rows_stack_above_code},
+        {"lazy_live_index_and_partial_base", lazy_live_index_and_partial_base},
+        {"gate_definitions_binder", gate_definitions_binder},
         {"callback_order_survives_reloads", callback_order_survives_reloads},
         {"live_recipe_report", live_recipe_report},
         {"live_formula_report", live_formula_report},
@@ -1821,6 +2206,11 @@ int main() {
         {"live_transaction_foreign_revert", live_transaction_foreign_revert},
         {"live_transaction_points_and_revoke", live_transaction_points_and_revoke},
         {"save_checks_at_world_load", save_checks_at_world_load},
+        {"stand_in_saves_whole", stand_in_saves_whole},
+        {"review-j3c stand_ins_in_the_plan_order", stand_ins_in_the_plan_order},
+        {"review-j3c stand_in_tooltip_follows", stand_in_tooltip_follows},
+        {"review-j3c stand_in_out_keeps_restart_fields", stand_in_out_keeps_restart_fields},
+        {"review-j3c stand_in_later_table_judges_the_withdrawal", stand_in_later_table_judges_the_withdrawal},
         {"rolled_back_start_live", rolled_back_start_live},
         {"skills_cost_live", skills_cost_live},
         {"skills_cost_not_a_plain_value", skills_cost_not_a_plain_value},

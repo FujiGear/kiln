@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the store's and the definitions binder's declarations)
 // kiln.content: internal declarations shared by the service's files.
 //   game.cpp       guarded memory access, page-protection-aware writes, near allocation (nearmem.h / nearwin.h), the game's hash maps
 //   refl.cpp       the game's reflection (TypeByHash) -> flattened field schemas
@@ -199,7 +200,29 @@ constexpr uint64_t kCodeSeq = 1ull << 63;  // code layers sort after every data-
 // over packs and the registry, and the registry over packs (owner decision D1).
 constexpr uint64_t kRegistrySeq = 1ull << 62;
 inline uint64_t registry_seq(uint32_t ordinal) { return kRegistrySeq | ordinal; }
+// The generation-0 registry band only (mods built before the Gate): the stack band below is not this band.
 inline bool is_registry_seq(uint64_t seq) { return (seq & (kCodeSeq | kRegistrySeq)) == kRegistrySeq; }
+// The stack band (dev.32 round 3, the Gate: docs DESIGN 3.2, "the flip"): the registry layers of generation-1 mods (built for
+// the Gate) lie in one band above code, one evaluated layer per slot computed over the fold of every band below it, so a
+// relative op of such a mod stacks on the value beneath (V_old: the original, packs, the generation-0 registry band and code,
+// exactly as they are without it). A slot with no stack-band layer folds to today's value, bit for bit. Only the registry's
+// own owner puts layers here; it may hold one layer in the registry band and one in the stack band of the same slot.
+constexpr uint64_t kStackSeq = kCodeSeq | kRegistrySeq;
+inline uint64_t stack_seq(uint32_t ordinal) { return kStackSeq | ordinal; }
+inline bool is_stack_seq(uint64_t seq) { return (seq & kStackSeq) == kStackSeq; }
+// A registry layer of either generation (the registry band or the stack band): what compare-before-write and another writer's
+// slot (Slot::foreign) treat as the registry's.
+inline bool is_registry_layer_seq(uint64_t seq) { return is_registry_seq(seq) || is_stack_seq(seq); }
+// Stand-in layers (effect replay, 0.2.0-dev.32 J3c; registry/replay.h): a band below every data-pack layer (a pack's seq starts at
+// 1 << 44, packs.cpp pack_base), where a replayed ShroudForge/EML package's recorded value stands in for the archive value its
+// Lua no longer writes after a game update. The package's value lay in the game's own data, below every Kiln path (D1); its
+// stand-in lies where that was: a pack's absolute value wins over it, and a pack's or code's relative op, which kiln.content
+// computes on the value below every pack (store_original), is computed on it. Plain bytes only (registry_live.cpp puts them,
+// evaluated once over the game's original at the world's begin), one owner per replayed package.
+constexpr uint64_t kStandInSeq = 1ull << 40;
+constexpr uint64_t kPackSeqFloor = 1ull << 44;
+inline uint64_t standin_seq(uint32_t ordinal) { return kStandInSeq | ordinal; }
+inline bool is_standin_seq(uint64_t seq) { return seq >= kStandInSeq && seq < kPackSeqFloor; }
 // An evaluated layer's value, computed from the value below it (the layers under it, else the original) whenever the slot
 // is flushed: a relative registry edit over whatever a pack or the game gives. false (+ *why): no value, the layer holds
 // the value below unchanged.
@@ -315,6 +338,8 @@ uint8_t store_slot_size(uintptr_t addr);  // the slot's size; 0: no slot there
 // store_below_registry's value, and whether another writer owns the slot for this world (its registry layers are left out).
 bool store_registry_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign);
 std::vector<uintptr_t> store_owner_slots(KilnOwner owner);  // every slot holding a layer of owner, in address order
+// The same with the bands the owner's layers there lie in: bit 0 any band but the stack band, bit 1 the stack band (the Gate).
+std::vector<std::pair<uintptr_t, uint8_t>> store_owner_bands(KilnOwner owner);
 size_t store_skipped_count();                         // compare-before-write skips so far in this world (store_skipped's rows)
 std::vector<uintptr_t> store_skipped_since(size_t from);  // the slots of those from the from-th on
 // The bytes the slot's layers give now (evaluated layers computed, registry layers of a foreign slot left out), before any
@@ -322,10 +347,16 @@ std::vector<uintptr_t> store_skipped_since(size_t from);  // the slots of those 
 bool store_effective(uintptr_t addr, uint8_t n, uint8_t* out);
 // The same, with only the layers below the registry band (packs, the original): the value registry layers are computed over.
 bool store_below_registry(uintptr_t addr, uint8_t n, uint8_t* out);
+// The same, with every layer below the stack band (the original, packs, the generation-0 registry band, code): the value a
+// stack-band layer is computed over (V_old, DESIGN 3.2). memory when there is no slot.
+bool store_below_stack(uintptr_t addr, uint8_t n, uint8_t* out);
+// store_below_stack's value, and whether another writer owns the slot for this world (store_registry_input for the stack band).
+bool store_stack_input(uintptr_t addr, uint8_t n, uint8_t* out, bool* foreign);
 // The slot's value with its registry-band layers replaced by one evaluated layer (none: nullptr), layers below and above
 // it as they are: what a registry reader sees without some registry rows (review4 NS5). Memory when there is no slot or
-// another writer owns it for this world.
-bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval* registry, uint8_t* out);
+// another writer owns it for this world. stack: the same for the stack band (generation-1 rows): its layer is replaced by stack
+// (none: nullptr), evaluated above code; a slot without a stack-band layer and stack nullptr reads as before the Gate.
+bool store_effective_without_registry(uintptr_t addr, uint8_t n, const LayerEval* registry, uint8_t* out, const LayerEval* stack = nullptr);
 // The slot at addr (one that exists: after a put) is a gate, a switch the game reads before the slots it gates (a fixed
 // rarity's useUiRarity before uiRarity): a flush writes it last when it opens (any byte not zero) and first when it closes
 // (all zero), and does not open it when another write of its entry did not land, so no reader sees it on over stale values.
@@ -355,7 +386,15 @@ uint32_t store_drop_owner(KilnOwner owner);         // removes every layer of ow
 // store_drop for each of addrs (dev.32: a registry turn's landing), each entry's evaluated slots flushed again once.
 // released (optional): the dropped layers' evaluations, for the caller to free elsewhere (a binding's last holder).
 uint32_t store_drop_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, std::vector<std::shared_ptr<const LayerEval>>* released = nullptr);
-bool store_original(uintptr_t addr, uint8_t n, uint8_t* out);  // original bytes if the slot exists
+// store_drop_many of the owner's layers in one band only (stack: the stack band; else every other band): a registry turn's landing
+// whose fields left one band of a slot and kept the other.
+uint32_t store_drop_band_many(KilnOwner owner, const std::vector<uintptr_t>& addrs, bool stack,
+                              std::vector<std::shared_ptr<const LayerEval>>* released = nullptr);
+// The value below every pack if the slot exists: its original bytes (the game's), with a replayed package's stand-in layer in
+// their place when it has one (kStandInSeq: what a data pack's or code's op is computed on, as on the package's archive value).
+bool store_original(uintptr_t addr, uint8_t n, uint8_t* out);
+// The game's own original bytes if the slot exists, under any stand-in (registry_live.cpp: what a stand-in is evaluated over).
+bool store_game_original(uintptr_t addr, uint8_t n, uint8_t* out);
 void store_originals(uintptr_t addr, size_t size, uint8_t* out);  // out holds a copy of this memory: what rules changed in it goes back to the original
 // The same without the store's lock (a leaf lock only, safe under another subsystem's lock): bytes holds a copy of
 // [addr, addr + size); every slot fully inside it gets its original bytes back (review4 NS1, the registry's lazy base).
@@ -366,7 +405,7 @@ size_t store_flush(std::string* error);
 // The same; unwritten (optional) receives the address of every slot whose write did not land (memory differs from it after the
 // batch), so a caller can charge a failure to the owner of that slot alone.
 size_t store_flush_checked(std::string* error, std::vector<uintptr_t>* unwritten);
-std::vector<Conflict> store_conflicts();
+std::vector<Conflict> store_conflicts();  // a stand-in layer (kStandInSeq) is never a conflict's loser: it stands for the game's value
 uint32_t store_changed();  // slots whose current bytes differ from the original
 uint64_t store_generation();  // changes with every change of a slot (what store_changed and store_conflicts count follows it)
 void store_for_each(const std::function<void(uintptr_t, const Slot&)>& fn);

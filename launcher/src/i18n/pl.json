@@ -2554,6 +2554,7 @@
         "other": "{names} wymagają nowszego Kiln."
       },
       "graphicsTool": "Zainstalowano {name} ({file})",
+      "streamlineNote": "Sama z siebie nakładka Kiln w grze ustępuje obok niego: oba podpinają się pod wyświetlanie klatek gry, a razem powodowały awarię gry przy starcie. Skróty klawiszowe Kiln i pozycja Mody nadal wtedy działają; okna, HUD-y i strona modów Kiln się nie wyświetlają.",
       "settingAsi": "Jedno ustawienie Steam dla Ultimate ASI Loader",
       "notLoading": "Kiln się nie wczytuje",
       "didNotStart": "Kiln nie wystartował",
@@ -2883,6 +2884,7 @@
       "desktopHint": "Z ikoną, więc pasek zadań i dok też pokazują ikonę Kiln. Kiln pilnuje, by wskazywał na ten AppImage.",
       "desktopHintFile": "Z ikoną, więc pasek zadań i dok też pokazują ikonę Kiln. Kiln pilnuje, by wskazywał na ten AppImage. {file}",
       "desktopHintForeign": "Z ikoną, więc pasek zadań i dok też pokazują ikonę Kiln. Kiln pilnuje, by wskazywał na ten AppImage. {file} nie należy do Kiln: włączenie tego go zastąpi.",
+      "desktopHintIntegrated": "Gear Lever (lub inne narzędzie integrujące AppImage) już dodał Kiln do menu aplikacji: {file}. Kiln nie dodaje drugiego wpisu.",
       "desktopOn": "Kiln Launcher jest w menu aplikacji",
       "desktopOff": "Kiln Launcher zniknął z menu aplikacji"
     },
@@ -2958,9 +2960,15 @@
         "unknown": "W folderze gry jest inne narzędzie graficzne ({file})",
         "frameCap": "Limit klatek i ustawienia DLSS z Kiln ustępują; odczyt nadal działa.",
         "frameCapUpscaler": "Limit klatek, ustawienia DLSS i wybór skalowania z Kiln ustępują; odczyt nadal działa.",
+        "overlay": "Limit klatek, ustawienia DLSS i wybór skalowania z Kiln ustępują, podobnie nakładka Kiln: odczyt widać tylko wtedy, gdy włączone jest „Mimo to rysuj nakładkę Kiln”.",
         "dlss": "Ustawienia DLSS z Kiln ustępują; limit klatek i odczyt nadal działają.",
         "upscaler": "Obok gry są pliki innego narzędzia do skalowania ({file})",
         "upscalerOnly": "Wybór skalowania z Kiln ustępuje; limit klatek, ustawienia DLSS i odczyt nadal działają."
+      },
+      "overlayAnyway": {
+        "label": "Mimo to rysuj nakładkę Kiln (z generowaniem klatek może to spowodować awarię przy starcie)",
+        "hint": "Od następnego uruchomienia gry okna, HUD-y i strona modów Kiln pojawiają się obok {tools}. Jeśli gra zamknie się wtedy przy starcie, wyłącz to: dopóki jest włączone, Kiln próbuje ponownie przy każdym uruchomieniu.",
+        "hintNoTool": "Nakładka Kiln jest rysowana przy każdym uruchomieniu gry, także po takim, które zamknęło się podczas jej uruchamiania. Wyłącz to, aby Kiln znów decydował sam."
       },
       "labels": {
         "fpsCap": "Limit klatek",
@@ -3183,6 +3191,9 @@
     "activateProfile": "Włącz ten profil w wybranej grze, aby edytować ustawienia ShroudForge.",
     "ownFolder": "To twój własny folder, a nie kopia umieszczona przez Kiln: Kiln zmienia tylko to ustawienie, które tu zmienisz.",
     "none": "Brak ustawień.",
+    "openFile": "Otwórz {file}",
+    "noFileYet": "{file} jeszcze nie istnieje: Shroudtopia tworzy go przy pierwszym uruchomieniu gry z tym profilem albo gdy zmienisz tu ustawienie.",
+    "notInGame": "Plik {file}, którego używa ShroudForge, nie jest jeszcze w folderze mods gry: znajdzie się tam, gdy ten profil będzie aktywny w grze.",
     "titleOf": "Ustawienia: {name}",
     "title": "Ustawienia",
     "modalHint": "Mod typu {kind}. Zmiany zapisują się od razu; gra wczyta je przy następnym uruchomieniu."

@@ -386,6 +386,203 @@ fn package_version(version: &str) -> bool {
     })
 }
 
+/// A setting's fields in ShroudForge's `$defs.setting`, the same in its 1.7.9 schema and every 1.8 snapshot. The schema
+/// closes it (`additionalProperties: false`) and ShroudForge checks extended.mod.json against it when it reads a package
+/// (parse_mod_manifest.rs: only unknown top-level fields are tolerated), so a setting with any other field refuses the mod.
+pub const SETTING_FIELDS: [&str; 14] = [
+    "value",
+    "label",
+    "description",
+    "control",
+    "applyAt",
+    "restartRequired",
+    "assetPreparation",
+    "enabledWhen",
+    "min",
+    "max",
+    "step",
+    "minLength",
+    "maxLength",
+    "options",
+];
+
+/// What ShroudForge's own reader and schema refuse in one setting's metadata (`raw`: the setting as declared), in words
+/// naming the field and what it expects; kiln-manage's shroudforge.rs check_metadata says the same. ShroudForge's
+/// `$defs.setting` in its 1.7 and every 1.8 schema snapshot, and read_mod_settings.rs: anything those accept passes.
+/// The rest of the schema is the strict model's, which `read` runs last (its message then is the schema's).
+fn check_metadata(s: &EditorSetting, raw: &Doc) -> std::result::Result<(), String> {
+    if s.value.is_null() || s.value.is_object() {
+        return Err(format!(
+            "value must be a boolean, text, a number or a list, not {}",
+            kind(&s.value)
+        ));
+    }
+    if let Some(field) = raw
+        .as_object()
+        .and_then(|o| o.keys().find(|k| !SETTING_FIELDS.contains(&k.as_str())))
+    {
+        return Err(format!(
+            "field {} is not one a setting may have ({})",
+            quoted(field),
+            SETTING_FIELDS.join(", ")
+        ));
+    }
+    // ShroudForge's reader (read_mod_settings.rs) and schema: control is one of its controls, applyAt "live" or "restart"
+    // (absent: restart, or live when restartRequired is false), restartRequired and assetPreparation true or false
+    if let Some(c) = raw
+        .get("control")
+        .filter(|c| !c.as_str().is_some_and(|c| CONTROLS.contains(&c)))
+    {
+        return Err(format!(
+            "control must be one of {}, not {}",
+            CONTROLS.join(", "),
+            shown(c)
+        ));
+    }
+    if let Some(a) = raw
+        .get("applyAt")
+        .filter(|a| !matches!(a.as_str(), Some("live" | "restart")))
+    {
+        return Err(format!(
+            "applyAt must be \"live\" or \"restart\", not {}",
+            shown(a)
+        ));
+    }
+    for field in ["restartRequired", "assetPreparation"] {
+        if let Some(v) = raw.get(field).filter(|v| !v.is_boolean()) {
+            return Err(format!("{field} must be true or false, not {}", shown(v)));
+        }
+    }
+    if raw
+        .get("restartRequired")
+        .and_then(|v| v.as_bool())
+        .is_some_and(|r| r != (s.apply_at.as_deref() == Some("restart")))
+    {
+        return Err(
+            "applyAt and restartRequired must agree (restartRequired: true goes with applyAt \"restart\")"
+                .into(),
+        );
+    }
+    // ShroudForge's schema: options name at least one choice ("options": {} refuses the mod)
+    if raw
+        .get("options")
+        .is_some_and(|o| o.as_object().is_none_or(|o| o.is_empty()))
+    {
+        return Err("options must name at least one choice".into());
+    }
+    if s.value.is_array() && s.options.as_ref().is_none_or(|o| o.is_empty()) {
+        return Err("a list value needs options naming its choices".into());
+    }
+    for (k, label) in s.options.iter().flatten() {
+        if option_value(s, k).is_none() {
+            let ty = option_type(s);
+            let article = if ty.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                "an"
+            } else {
+                "a"
+            };
+            return Err(format!(
+                "option {} must be written as {article} {ty} like the value",
+                quoted(k)
+            ));
+        }
+        if let Some(why) = label_problem(label) {
+            return Err(format!("option {}'s {why}", quoted(k)));
+        }
+    }
+    // ShroudForge's SettingCondition (deny_unknown_fields) and schema: the two fields and nothing else
+    if s.enabled_when.as_ref().is_some_and(|w| {
+        w.get("setting").and_then(|v| v.as_str()).is_none()
+            || w.get("equals").is_none()
+            || w.as_object().is_some_and(|o| o.len() > 2)
+    }) {
+        return Err(
+            "enabledWhen must name a setting and the value it equals, and nothing else ({ \"setting\": key, \"equals\": value })"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+/// `control`'s values in ShroudForge's `$defs.setting` (its SettingControl).
+pub const CONTROLS: [&str; 12] = [
+    "toggle",
+    "checkbox",
+    "text",
+    "textarea",
+    "number",
+    "slider",
+    "select",
+    "radio",
+    "segmented",
+    "multiselect",
+    "keybind",
+    "color",
+];
+
+/// A value of a package in a message: its JSON text, at most 60 characters of it.
+fn shown(v: &Doc) -> String {
+    let text = v.to_serde().to_string();
+    match text.char_indices().nth(60) {
+        Some((at, _)) => format!("{}...", &text[..at]),
+        None => text,
+    }
+}
+
+/// A key or field name of a package in a message: quoted, and at most 80 characters of it.
+fn quoted(text: &str) -> String {
+    match text.char_indices().nth(80) {
+        Some((at, _)) => format!("{:?}...", &text[..at]),
+        None => format!("{text:?}"),
+    }
+}
+
+/// Why ShroudForge refuses an option's label, or None: `$defs.setting.options` in its 1.8 schemas (which ShroudForge checks
+/// a package against when it reads it) and read_mod_settings.rs. A label is 1 to 120 characters of text, or
+/// `{ "label": text, "group": text }` with nothing else, its label 1 to 120 characters and its group 1 to 60
+/// (jsonschema counts characters, not bytes); kiln-manage's shroudforge.rs label_problem says the same.
+fn label_problem(label: &serde_json::Value) -> Option<String> {
+    const FORM: &str = "label must be text, or { \"label\": text, \"group\": text }";
+    let text = match label {
+        serde_json::Value::String(text) => text,
+        serde_json::Value::Object(o) => {
+            if let Some(field) = o.keys().find(|k| *k != "label" && *k != "group") {
+                return Some(format!(
+                    "label may hold only \"label\" and \"group\", not {}",
+                    quoted(field)
+                ));
+            }
+            if o.get("group").is_some_and(|g| {
+                !g.as_str()
+                    .is_some_and(|g| (1..=60).contains(&g.chars().count()))
+            }) {
+                return Some("group must be text of 1 to 60 characters".into());
+            }
+            match o.get("label").and_then(|l| l.as_str()) {
+                Some(text) => text,
+                None => return Some(FORM.into()),
+            }
+        }
+        _ => return Some(FORM.into()),
+    };
+    (!(1..=120).contains(&text.chars().count()))
+        .then(|| "label must be text of 1 to 120 characters".into())
+}
+
+/// An option's label text: the label itself, or (ShroudForge 1.8) the `label` of `{ "label": text, "group": text }`.
+/// None when ShroudForge refuses it ([`label_problem`]).
+pub fn option_label(label: &serde_json::Value) -> Option<&str> {
+    if label_problem(label).is_some() {
+        return None;
+    }
+    label.as_str().or_else(|| label.get("label")?.as_str())
+}
+
+/// The group an option sorts into (ShroudForge 1.8's `{ "label": text, "group": text }`).
+pub fn option_group(label: &serde_json::Value) -> Option<&str> {
+    label.get("group")?.as_str()
+}
+
 /// Validate package conditions, not the editor's defensive numeric equality. Walk the dependency graph only once.
 fn validate_conditions(settings: &[EditorSetting]) -> Result<()> {
     use std::collections::{HashMap, HashSet};
@@ -520,18 +717,8 @@ pub fn read(manifest: &[u8], extension: Option<&[u8]>) -> Result<EditorPackage> 
         if recover_fraction(s) {
             repair.push(s.key.clone());
         }
-        let raw = &ext["settings"][&s.key];
-        if s.value.is_null() || s.value.is_object() ||
-            !matches!(s.apply_at.as_deref(), Some("live" | "restart")) ||
-            raw.get("restartRequired").and_then(|v| v.as_bool()).is_some_and(|r| r != (s.apply_at.as_deref() == Some("restart"))) ||
-            (s.value.is_array() && s.options.as_ref().is_none_or(|o| o.is_empty())) ||
-            // ShroudForge's schema: options name at least one choice ("options": {} refuses the mod)
-            raw.get("options").is_some_and(|o| o.as_object().is_none_or(|o| o.is_empty())) ||
-            s.options.as_ref().is_some_and(|o| o.iter().any(|(k, label)| option_value(s, k).is_none() || !label.is_string())) ||
-            s.enabled_when.as_ref().is_some_and(|w| w.get("setting").and_then(|v| v.as_str()).is_none() || w.get("equals").is_none())
-        {
-            return Err(invalid(format!("setting {} has invalid metadata", s.key)));
-        }
+        check_metadata(s, &ext["settings"][&s.key])
+            .map_err(|why| invalid(format!("ShroudForge would refuse setting {}: {why}", s.key)))?;
         s.live = runtime && (!patch || s.apply_at.as_deref() == Some("live"));
     }
     validate_conditions(&settings)?;

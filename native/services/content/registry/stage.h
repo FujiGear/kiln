@@ -53,6 +53,12 @@ struct Env {
     std::function<std::vector<DataFile>(const Schema&)> data;
     // The mod folders' order (without .NET: orderSource "folders"): ids with versions.
     std::function<std::vector<std::pair<std::string, std::string>>()> folders;
+    // The Gate (DESIGN 3.3): each mod's generation when the stage runs in the folders' order (no Kiln.Host): the signals of its
+    // kiln.mod.json (registry/stage_generation.h). With Kiln.Host's order its rows say it ("gate": 0 | 1). Unset: every mod 0.
+    std::function<std::map<std::string, uint8_t>()> folder_generations;
+    // The generation of a mod Kiln.Host's order does not name (a plugin's, a native mod's batches): the Gate's owner table once
+    // it is there (declare_generation, native.json "gate"); unset or 0: generation 0, as before the Gate.
+    std::function<uint8_t(const std::string& mod)> generation_of;
     // Files: registry.json under state; the id table, the plans and the cache under kiln.content's data folder (rel paths).
     std::function<bool(const std::string& text)> write_report;
     // Runs fn later on a thread of its own (kiln.content's report writer): a live report's JSON and state/registry.json, so a
@@ -84,8 +90,14 @@ struct Env {
     std::optional<Schema> schema;
     std::function<void(int level, const std::string& line)> log;  // -1 debug ("log_level": "debug"), 0 info, 1 warn, 2 error
     std::function<std::string()> now;                              // RFC 3339 UTC
+    // A monotonic clock in milliseconds (the stage times its steps with it: kiln.log "registry: stage times: ..."); unset: the
+    // process's steady clock.
+    std::function<double()> clock;
     uint32_t pid = 0;
     std::string kiln_version, side, exe_sha256;
+    // Kiln's build stamp (kiln_build_stamp(): the version, "+<yyyymmdd>.<git>"), part of the plan cache's key (plan_cache.h): a
+    // build whose composition may differ never takes another build's plan. Empty: none (host tests).
+    std::string build;
     std::string writer = "none";  // the archive writer of this start (kiln-eml, shroudforge-hosted, shroudforge-installed, external, none)
     json archive;                 // what Kiln knows that writer did and what it rests on (archive_base.h): registry.json base.archive
     // The archive writer's change journal (archive_journal.h): its text and the generation this start's archive writer
@@ -176,6 +188,11 @@ struct LiveHandoff {
     std::string rollback;
     // review: the mods a rolled-back start leaves out (registry.json rollback.leftOut): their live changes are RestartRequired too.
     std::vector<std::string> left_out;
+    // The Gate: every mod's generation this start (mod id -> 1 for a mod built for the Gate; a mod not here is 0): a live change's
+    // edits compose and bind in its mod's generation.
+    const std::map<std::string, uint8_t>* generations = nullptr;
+    // start speed: the base holds what this data-only start's edits change; prepare gives the whole one at a first use
+    bool partial_base = false;
 };
 
 class Runner {
@@ -208,8 +225,10 @@ class Runner {
     std::vector<BootResource> run(const OldWritesFn& old, const std::vector<std::pair<KilnAssetKey, std::string>>& freeze);
     // fronts: the front-end candidates among the old documents (OldWrite::front; id "<mod>/<key>", the resource's type). With
     // any, the stage reads the base at resources-ready (they need their fields' values), even when no mod has registry content.
+    // old_key (0.2.0-dev.32): the old documents' identity (boot_hooks.h docs_key), so the plan cache (plan_cache.h) can key a
+    // start with old paths; empty with old set: such a start composes its edits every time.
     std::vector<BootResource> run(const OldWritesFn& old, const std::vector<std::pair<KilnAssetKey, std::string>>& freeze,
-                                  const std::vector<std::pair<std::string, std::string>>& fronts);
+                                  const std::vector<std::pair<std::string, std::string>>& fronts, const std::string& old_key = {});
     // fronts: what the resource patch writer did with each front-end document the stage handed it (BootResource::front).
     void finish(const std::vector<BootOutcome>& boot, const std::vector<FrontEnd>& fronts = {});
     // This start's front-end documents as reported (registry.json "frontEnds"), after finish.

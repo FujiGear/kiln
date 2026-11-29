@@ -123,8 +123,14 @@
       "description": "Written by Kiln.Sdk when it builds the mod: {\"version\", \"created\"}, the Kiln build of the Kiln.Api it compiled against. Kiln and the launcher compare it with the game's runtime and name a mod built against a newer Kiln (update Kiln on the Runtime page). Leave it out of a hand-written manifest: the build adds it. Never a reason to refuse a mod: a stamp Kiln can't read is ignored with a warning (KL103).",
       "properties": {
         "version": { "description": "The build as the runtime bundle names it: <semver>+<yyyymmdd>.<git>, e.g. 0.2.0-dev+20261106.0f0a3f6." },
-        "created": { "description": "The commit's time, yyyy-MM-ddTHH:mm:ssZ (the runtime bundle's created): it orders two builds of one day. Another form is dropped." }
+        "created": { "description": "The commit's time, yyyy-MM-ddTHH:mm:ssZ (the runtime bundle's created): it orders two builds of one day. Another form is dropped." },
+        "api": { "description": "The mod API version of the Kiln.Api the mod compiled against (Kiln.Mods.ApiVersion), written by Kiln.Sdk since 0.2.0-dev.32 round 3. At or above the Gate's switch API (0.2.29) the mod is built for the Gate (see \"gate\"). Another form is ignored with a warning." }
       }
+    },
+    "gate": {
+      "description": "The Gate's generation of the mod (0.2.0-dev.32 round 3). 1: built for the Gate: its relative registry and content ops stack on the value beneath them (a mod that multiplies a stack size by 4 over another mod's 2000 gives 8000), and its layers lie above every older mod's whatever the load order. 0: built before the Gate: a relative op keeps the game's value as its base, so its numbers stay what they were (x4 on the game's 250 gives 1000). Kiln.Sdk writes 1 for every build (KilnGate=0 keeps 0); a data-only mod may write it by hand. Without it: 1 when kilnBuild.api, or a data-only mod's apiVersion lower bound, is at least the Gate's switch API, else 0. Never a reason to refuse a mod: another value is ignored with a warning (KL103). Docs: docs/kiln/modding/manifest.md, \"gate\".",
+      "x-kiln-severity": "warning",
+      "enum": [0, 1]
     },
     "updates": {
       "description": "Where new versions of the mod are published, for the launcher's and `kiln updates check`'s update notice (a notice and a link: Kiln never downloads or installs a version by itself). A tagged union by provider; each provider takes only its own properties. Never a reason to refuse a mod: a value Kiln can't read is ignored with a warning (KL103), and a provider this Kiln does not know means \"update checks unsupported\". Docs: docs/kiln/modding/manifest.md, \"updates\".",

@@ -991,9 +991,331 @@ void test_report_json_and_misc() {
     check(n.cr.get(1).health == 100, "note(): ... and reverted when its owner goes");
 }
 
+// ---- review of G1a (review-gate-g1a): one test per finding ----
+
+// A hold's release or removal puts back the value beneath the holds: never a value no hold produced (another mod's
+// write), and a hold that goes takes its own clamp with it when other holds stay.
+void test_review_hold_value_beneath() {
+    Fixture f;
+    f.g->set_mod_order(ks(R"([{"mod":"a","gate":1},{"mod":"b","gate":1}])"));
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    // 1. a max hold that never clamped; another mod's ONCE inside its bound; the release keeps that mod's value
+    const KilnHandle h1 = f.hold(a, 0, 1, KILN_GATE_MAX, KilnContentValue{}, vi(500));
+    f.turn();
+    f.put(b, 0, 1, vi(300));
+    f.turn();
+    f.g->release(a, h1, 0);
+    f.turn();
+    check(f.cr.get(1).health == 300, "release: another mod's write the hold never changed stays (300, was reverted to 100)");
+    // 2. two holds: min 150 (a) and max 200 (b) over 100; a goes: b alone leaves the game's 100
+    const KilnHandle h2 = f.hold(a, 0, 2, KILN_GATE_MIN, vi(150));
+    f.hold(b, 0, 2, KILN_GATE_MAX, KilnContentValue{}, vi(200));
+    f.turn();
+    check(f.cr.get(2).health == 150, "min 150 then max 200 over 100: 150");
+    f.g->release(a, h2, 0);
+    f.turn();
+    f.turn();
+    check(f.cr.get(2).health == 100, "release of the min with the max staying: the min's clamp goes with it (100, stayed 150)");
+    // 3. a ONCE the hold clamped: the release puts back that write (the value beneath the hold), not the pre-hold value
+    const KilnHandle h3 = f.hold(a, 0, 3, KILN_GATE_MIN, vi(150));
+    f.turn();
+    const uint64_t t3 = f.put(b, 0, 3, vi(120));
+    f.turn();
+    check(f.cr.get(3).health == 150 && res(*f.g, t3).outcome == KILN_GATE_CLAMPED, "a ONCE under a min hold: CLAMPED (150)");
+    f.g->release(a, h3, 0);
+    f.turn();
+    check(f.cr.get(3).health == 120, "release: the clamped ONCE's value comes back (120), not the value before the hold (100)");
+    // 4. kept: a hold released with KEEP leaves its value as plain game data, also under another hold that stays
+    const KilnHandle h4 = f.hold(a, 0, 4, KILN_GATE_MIN, vi(150), KilnContentValue{}, KILN_GATE_REMOVAL_KEEP);
+    f.hold(b, 0, 4, KILN_GATE_MAX, KilnContentValue{}, vi(200));
+    f.turn();
+    f.g->release(a, h4, 0);
+    for (int i = 0; i < 3; ++i) f.turn();
+    check(f.cr.get(4).health == 150, "release with KEEP under another hold: the kept value stays (150)");
+    // 5. a ONCE reverted under a hold that stays: the revert goes beneath the hold, the hold still applies
+    const KilnOwner c = f.mod("c");
+    f.put(c, 0, 5, vi(300));
+    f.turn();
+    f.hold(b, 0, 5, KILN_GATE_MIN, vi(200));
+    f.turn();
+    f.core.revoke(c);
+    f.turn();
+    f.turn();
+    check(f.cr.get(5).health == 200, "a ONCE's revert under a min hold: the hold still applies (200, not 100)");
+}
+
+// Per-field FIFO: a hold and its release queued in one turn come before a later write of the field.
+void test_review_release_fifo() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    const KilnHandle h = f.hold(a, 0, 1, KILN_GATE_PIN, vi(700));
+    f.g->release(a, h, 0);
+    const uint64_t t = f.put(b, 0, 1, vi(250));
+    f.turn();
+    check(f.cr.get(1).health == 250 && res(*f.g, t).outcome == KILN_GATE_APPLIED,
+          "hold, release, write in one turn: the write applies after the release (250 APPLIED)");
+    check(!has(report(*f.g), R"("mod":"a","ref":"creatureState[e:1.1].health","outcome":"released: drifted")"),
+          "a hold released before it applied is not reported drifted");
+}
+
+// Same-turn writes of two mods journal as if one came after the other: the later one's revert puts back the earlier one's.
+void test_review_same_turn_revert() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    f.put(a, 0, 1, vi(150));
+    f.put(b, 0, 1, vi(200));
+    f.turn();
+    check(f.cr.get(1).health == 200, "same turn: the later write wins (200)");
+    f.core.revoke(b);
+    f.turn();
+    f.turn();
+    check(f.cr.get(1).health == 150, "the later mod removed: the earlier mod's applied write comes back (150, was 100)");
+    f.core.revoke(a);
+    f.turn();
+    f.turn();
+    check(f.cr.get(1).health == 100, "then the earlier mod removed: the game's value (100)");
+}
+
+// A rolled-back transaction leaves no trace: the published value, the journal, the notices and the counters are as before.
+void test_review_txn_rollback() {
+    Fixture f;
+    const KilnOwner a = f.mod("a");
+    struct Heard {
+        std::map<uint64_t, int> n;
+    } heard;
+    KilnHandle sub = 0;
+    f.g->subscribe(a, (1u << KILN_GATE_APPLIED) | (1u << KILN_GATE_REFUSED),
+                   [](const KilnGateResult* r, KilnStr, void* u) { ++static_cast<Heard*>(u)->n[r->ticket]; }, &heard, &sub);
+    const uint64_t applied0 = f.g->stats(0).applied;
+    uint64_t txn = 0;
+    f.g->txn_begin(a, &txn);
+    KilnGateWrite x1 = wr(f.cr.field(0), Creatures::key(3), vi(333));
+    x1.txn = txn;
+    KilnGateWrite x2 = wr(f.cr.field(0), Creatures::key(4), vi(444));
+    x2.txn = txn;
+    uint64_t u1 = 0, u2 = 0, ut = 0;
+    f.g->write(a, &x1, &u1);
+    f.g->write(a, &x2, &u2);
+    f.cr.refuse_key = 4;
+    f.g->txn_commit(a, txn, &ut);
+    f.turn();
+    f.cr.refuse_key = 0;
+    check(f.cr.get(3).health == 100 && res(*f.g, u1).outcome == KILN_GATE_REFUSED, "txn rolled back (100, REFUSED)");
+    f.core.world_thread[0] = std::thread::id();
+    KilnContentValue v{};
+    const KilnGateKey k3 = Creatures::key(3);
+    const KilnResult rc = f.g->read(a, f.cr.field(0), &k3, &v);
+    f.core.world_thread[0] = std::this_thread::get_id();
+    check(rc != KILN_OK || v.i == 100, "a rolled-back cell's published value is not the rolled-back write (read off-thread: " +
+                                           std::to_string(rc == KILN_OK ? v.i : -1) + ")");
+    check(!has(journal(*f.g, "creatureState[e:3.1].health"), "333"), "the journal has no row of the rolled-back write");
+    check(heard.n[u1] == 1 && heard.n[u2] == 1 && heard.n[ut] == 1, "one notice per ticket of a rolled-back transaction (u1: " +
+                                                                        std::to_string(heard.n[u1]) + ")");
+    check(f.g->stats(0).applied == applied0, "a rolled-back transaction counts nothing applied");
+    // the owner's removal later: nothing to revert, nothing reported drifted for the rolled-back cell
+    f.core.revoke(a);
+    f.turn();
+    f.turn();
+    check(!has(report(*f.g), R"("ref":"creatureState[e:3.1].health","outcome":"drifted")"), "no drifted row for a rolled-back cell");
+}
+
+// World-thread state is per world: a hosting client's client world stopping leaves the server world's after-programs holds.
+void test_review_world_state_per_world() {
+    Fixture p;
+    p.core.side = KILN_SIDE_CLIENT;
+    p.core.worlds[0] = p.core.worlds[2] = true;  // a hosting client: server and client worlds
+    Creatures ecs;
+    ecs.registry = "frameTest";
+    ecs.hold_point = KILN_GATE_POINT_AFTER_PROGRAMS;
+    ecs.add(*p.g, p.svc);
+    ecs.spawn(1);
+    const KilnOwner a = p.mod("a");
+    KilnGateHold eh = hd(ecs.field(0), Creatures::key(1), KILN_GATE_MIN, vi(300));
+    KilnHandle h = 0;
+    p.g->hold(a, &eh, &h, nullptr);
+    p.turn(KILN_WORLD_SERVER);
+    check(ecs.get(1).health == 300, "server AFTER_PROGRAMS hold armed");
+    p.g->world_stopping(KILN_WORLD_CLIENT);
+    ecs.set_health(1, 50);
+    p.g->run_holds(ecs.kind_id, p.step);
+    check(ecs.get(1).health == 300, "the client world stopping leaves the server world's after-programs holds (300, was 50)");
+}
+
+// Nothing grows without bound: cells of writes that left no record, published values of a stopped world.
+void test_review_cells_published_bounded() {
+    Fixture f;
+    const KilnOwner a = f.mod("a");
+    for (uint64_t e = 100; e < 200; ++e) f.put(a, 0, e, vi(5));  // no such entities: DROPPED (stale key)
+    for (uint64_t e = 1; e <= 8; ++e) f.put(a, 0, e, vi(20000 - 1), KILN_GATE_OP_ADD);  // refused at the turn (range)
+    f.turn();
+    check(f.g->stats(0).cells == 0, "writes that left no journal record keep no cell (" + std::to_string(f.g->stats(0).cells) + " cells)");
+    // a stopped world's published values are not the next world's
+    f.put(a, 0, 1, vi(300));
+    f.turn();
+    f.g->world_stopping(KILN_WORLD_SERVER);
+    f.g->world_started(KILN_WORLD_SERVER, 2);
+    f.core.world_thread[0] = std::thread::id();
+    KilnContentValue v{};
+    const KilnGateKey k1 = Creatures::key(1);
+    const KilnResult rc = f.g->read(a, f.cr.field(0), &k1, &v);
+    f.core.world_thread[0] = std::this_thread::get_id();
+    check(rc == KILN_ERR_WRONG_THREAD, "after a world stop an off-thread read has no published value of the old world (rc " +
+                                           std::to_string(rc) + ")");
+}
+
+// Transactions are bounded: writes per transaction (one turn's per-owner bound) and open transactions per owner.
+void test_review_txn_bounded() {
+    kiln::gate::Config c;
+    c.per_owner_turn = 3;
+    Fixture f(c);
+    const KilnOwner a = f.mod("a");
+    uint64_t txn = 0;
+    f.g->txn_begin(a, &txn);
+    int ok = 0, full = 0;
+    for (int i = 0; i < 5; ++i) {
+        KilnGateWrite w = wr(f.cr.field(0), Creatures::key(1 + static_cast<uint64_t>(i)), vi(i + 1));
+        w.txn = txn;
+        uint64_t t = 0;
+        const KilnResult rc = f.g->write(a, &w, &t);
+        ok += rc == KILN_OK;
+        full += rc == KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    check(ok == 3 && full == 2, "a transaction takes at most one turn's per-owner bound of writes (3 of 5)");
+    uint64_t t2 = 0, t3 = 0;
+    int open = 1;
+    while (open < 1000 && f.g->txn_begin(a, &t2) == KILN_OK) ++open;
+    check(open < 1000, "open transactions per owner are bounded (" + std::to_string(open) + " open)");
+    f.g->txn_abort(a, t2);
+    check(f.g->txn_begin(a, &t3) == KILN_OK, "an aborted transaction frees its place");
+}
+
+// A PENDING result its binder never completes does not stay forever: UNCERTAIN after the results' keep time.
+void test_review_pending_timeout() {
+    kiln::gate::Config c;
+    c.result_keep_us = 1000;
+    Fixture f(c);
+    f.cr.pending = true;
+    const KilnOwner a = f.mod("a");
+    const uint64_t t = f.put(a, 0, 1, vi(55));
+    f.turn();
+    check(res(*f.g, t).outcome == KILN_GATE_PENDING, "PENDING");
+    f.core.clock += 5000;
+    f.turn();
+    f.turn();
+    const KilnGateResult r = res(*f.g, t);
+    check(r.outcome == KILN_GATE_UNCERTAIN && has(r.reason, "gate:"), "a PENDING never completed: UNCERTAIN after the keep time (outcome " +
+                                                                          std::to_string(r.outcome) + ")");
+}
+
+// The hold handles of Restore entries that never ran are forgotten (the hold counts per mod stay right).
+void test_review_restore_handles() {
+    kiln::gate::Config c;
+    c.holds_per_owner = 1;
+    Fixture f(c);
+    kiln::gate::Record rh;
+    rh.world_kind = 0, rh.field = f.cr.field(1), rh.key = Creatures::key(1), rh.registry = "creatureState", rh.field_name = "stamina";
+    rh.mod = "keep", rh.generation = 1, rh.hold = true, rh.hold_kind = KILN_GATE_MIN, rh.lo = vf(80), rh.base = vf(50);
+    std::string why;
+    f.g->restore(rh, &why);
+    f.g->world_stopping(KILN_WORLD_SERVER);  // the world stops before its first turn
+    f.g->world_started(KILN_WORLD_SERVER, 2);
+    const KilnOwner k = f.mod("keep");
+    check(f.hold(k, 1, 2, KILN_GATE_MIN, vf(1)) != 0, "a dropped Restore entry does not count against the mod's hold limit");
+}
+
+// The notice list of a world that never turns in this process is bounded (a joined client's refused server holds).
+void test_review_notices_bounded() {
+    kiln::gate::Config c;
+    c.per_world_queue = 64;
+    Fixture f(c);
+    f.core.side = KILN_SIDE_CLIENT;
+    f.core.worlds[0] = false;
+    f.core.worlds[2] = true;
+    const KilnOwner a = f.mod("a");
+    for (int i = 0; i < 200; ++i) {
+        KilnGateHold h = hd(f.cr.field(1), Creatures::key(1), KILN_GATE_PIN, vf(1));
+        KilnHandle out = 0;
+        uint64_t t = 0;
+        f.g->hold(a, &h, &out, &t);
+    }
+    f.turn(KILN_WORLD_CLIENT);
+    check(f.g->stats(0).notices <= 64 && f.g->stats(2).notices <= 64, "notices waiting for a world that never turns stay bounded (" +
+                                                                            std::to_string(f.g->stats(0).notices) + ")");
+}
+
+// D11 for lists: a list write reverts with its owner through the binder (or is kept, and said so).
+void test_review_list_removal() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), k = f.mod("k");
+    KilnGateWrite lw = wr(f.cr.field(5), Creatures::key(2), KilnContentValue{});
+    lw.json = ks(R"(["haste"])");
+    uint64_t t = 0;
+    f.g->write(a, &lw, &t);
+    KilnGateWrite kw = wr(f.cr.field(5), Creatures::key(3), KilnContentValue{});
+    kw.json = ks(R"(["regen"])");
+    kw.removal = KILN_GATE_REMOVAL_KEEP;
+    f.g->write(k, &kw, &t);
+    f.turn();
+    f.core.revoke(a);
+    f.core.revoke(k);
+    f.turn();
+    f.turn();
+    const std::string rep = report(*f.g);
+    check(f.cr.get(2).buffs == "[]" && has(rep, R"("mod":"a","ref":"creatureState[e:2.1].buffs","outcome":"reverted")"),
+          "a list write reverts with its owner through the binder (D11), reported reverted");
+    check(f.cr.get(3).buffs == R"(["regen"])" && has(rep, R"("mod":"k","ref":"creatureState[e:3.1].buffs","outcome":"kept")"),
+          "a list write marked keep stays, reported kept");
+    // a binder that cannot revert a list: kept, and the report says why
+    Fixture g;
+    const KilnOwner b = g.mod("b");
+    KilnGateWrite bw = wr(g.cr.field(5), Creatures::key(4), KilnContentValue{});
+    bw.json = ks(R"(["slow"])");
+    g.g->write(b, &bw, &t);
+    g.turn();
+    g.cr.refuse_writes = true;
+    g.core.revoke(b);
+    g.turn();
+    g.turn();
+    check(g.cr.get(4).buffs == R"(["slow"])" && has(report(*g.g), R"("mod":"b","ref":"creatureState[e:4.1].buffs","outcome":"kept: )"),
+          "a list the binder cannot revert: kept, the report says why");
+}
+
+// A saved hold row carries what its removal puts back: the value beneath the holds (G1b's remove_absent reverts to it).
+void test_review_saved_hold_base() {
+    Fixture f;
+    const KilnOwner a = f.mod("a"), b = f.mod("b");
+    f.hold(a, 0, 1, KILN_GATE_MAX, KilnContentValue{}, vi(500));  // never clamps
+    f.turn();
+    f.put(b, 0, 1, vi(300));
+    f.turn();
+    f.hold(a, 0, 2, KILN_GATE_MIN, vi(150));  // clamps the game's 40
+    f.turn();
+    f.cr.set_health(2, 40);
+    f.turn();
+    int64_t base1 = -1, base2 = -1;
+    f.g->for_each_record(KILN_WORLD_SERVER, true, [&](const kiln::gate::Record& r) {
+        if (r.hold && r.key.a == 1) base1 = r.base.i;
+        if (r.hold && r.key.a == 2) base2 = r.base.i;
+    });
+    check(base1 == 300, "a saved hold that changed nothing: its base is the field as it is (300, was 100)");
+    check(base2 == 40, "a saved hold that clamps: its base is the value beneath it (the game's 40, was 100)");
+}
+
 }  // namespace
 
 int main() {
+    test_review_hold_value_beneath();
+    test_review_release_fifo();
+    test_review_same_turn_revert();
+    test_review_txn_rollback();
+    test_review_world_state_per_world();
+    test_review_cells_published_bounded();
+    test_review_txn_bounded();
+    test_review_pending_timeout();
+    test_review_restore_handles();
+    test_review_notices_bounded();
+    test_review_list_removal();
+    test_review_saved_hold_base();
     test_order_generations();
     test_refusals();
     test_resolve();

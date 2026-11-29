@@ -220,6 +220,29 @@ public static class Descriptors
         "Marshal.Write*) are the mod's own risk on every game update. Where a registry field covers the hooked function (a Kiln-owned " +
         "hook behind a rule, such as limits.maxAltars), the message names it. Since 0.2.0-dev.32.");
 
+    // The Gate (0.2.0-dev.32 round 3, docs/kiln/services/gate.md): hints toward the one path to game data. Info level only,
+    // never an error and never a refusal (owner decision D6: the old APIs stay and become the Gate's front-ends).
+    private const string GateCategory = "Kiln.Gate";
+
+    public static readonly DiagnosticDescriptor GameDataOutsideTheGate = Rule("KILN140",
+        "Game data outside the Gate",
+        "{0} {1} game memory outside the Gate's fields: {2}",
+        GateCategory, DiagnosticSeverity.Info,
+        "Kiln's Gate is the one read and write path to game data: a registry or Gate field (Kiln.Registry, Kiln.Gate's GateField " +
+        "and its generated fields) has an owner, shows in Conflicts, and comes back when the mod goes. Memory.Read/TryRead/ReadBytes/" +
+        "Write/Patch and writes into a game component through a pointer outside a declared ECS program reach memory directly; they " +
+        "keep working (the Gate's raw tier owns them now), but GateRaw names them and a field outlives game updates. Since " +
+        "0.2.0-dev.32 round 3.");
+
+    public static readonly DiagnosticDescriptor RelativeOpNowStacks = Rule("KILN141",
+        "A relative op now stacks on the value beneath",
+        "{0}: a relative op ({1}) of a mod built for the Gate stacks on the value beneath it, other mods' changes included, no longer on the game's value; to keep the game's value as its base, write it as a registry edit with \"base\": \"game\" (or build with KilnGate=0)",
+        GateCategory, DiagnosticSeverity.Info,
+        "A mod built with the Gate's SDK is generation 1 (kiln.mod.json \"gate\": 1): its relative ops (mul, add, raiseOnly, lowerOnly) " +
+        "compute on the value beneath them, so x4 over another mod's 2000 gives 8000. The same op of a mod built before the Gate " +
+        "computes on the game's value (x4 on 250 = 1000), so rebuilding a mod can change its numbers. Conflicts shows both values. " +
+        "Since 0.2.0-dev.32 round 3.");
+
     public static readonly DiagnosticDescriptor ExtensionValueType = Rule("KILN199",
         "Replicated extension value type outside the rule",
         "'{0}' cannot be the value of a replicated extension: {1}",
