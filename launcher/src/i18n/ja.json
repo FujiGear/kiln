@@ -246,7 +246,6 @@
       "namePlaceholder": "本拠地",
       "radiusLabel": "半径（メートル、1～2000）",
       "centre": "中心",
-      "yHeight": "y、高さ",
       "player": "プレイヤー",
       "whereStands": "{name} が立っている場所",
       "noPlayerPos": "そのプレイヤーの位置がありません。",
@@ -291,7 +290,6 @@
       "nobodyOnline": "オンラインなし",
       "searchItems": "サーバーのアイテムを検索…",
       "noItemSearch": "item_search は使えません",
-      "gearTag": " · 装備",
       "enterXyz": "x、y、z を入力してください。",
       "coordsRange": "座標が範囲外です。",
       "yHeight": "y（高さ）",
@@ -631,6 +629,100 @@
       "clearRoute": "ルートを消去",
       "routeEmpty": "マーカーかマップをクリックして「ルート …」を選ぶと、プレイヤーや地点からの距離を測れます。"
     },
+    "pick": {
+      "rawToggle": "詳細: ID をそのまま貼り付け",
+      "listToggle": "一覧に戻る",
+      "useTyped": "「{text}」を入力どおりに使う（ID そのまま）",
+      "loading": "一覧を読み込み中…",
+      "searching": "検索中…",
+      "none": "一致するものがありません。別の言葉で試すか、ID を貼り付けてください。",
+      "typeMore": "検索するには {n} 文字以上入力してください。",
+      "more": "ほかに {n} 件。入力すると一覧を絞り込めます。",
+      "notListed": "このサーバーの一覧にありません",
+      "noCatalog": "このサーバーではここで一覧を出せません（古い Kiln.Admin か、ロールに読む権限がありません）。ID を入力してください。",
+      "results": "一致",
+      "stepLess": "減らす: {label}",
+      "stepMore": "増やす: {label}",
+      "stepClear": "ゲームの値に戻す: {label}",
+      "swatchCustom": "ほかの色",
+      "choose": "選択…",
+      "removeRow": "{value} を削除",
+      "addRow": "値を追加",
+      "advancedJson": "詳細: 生の JSON",
+      "advancedPath": "詳細: パスを手で指定",
+      "badJson": "JSON ではありません。",
+      "on": "オン",
+      "off": "オフ",
+      "unit": {
+        "seconds": "秒",
+        "minutes": "分",
+        "metres": "m",
+        "times": "×"
+      },
+      "creature": {
+        "placeholder": "クリーチャーを名前で検索",
+        "noCatalog": "このサーバーはクリーチャーの一覧を出せません（古い Kiln.Admin か、ロールにカタログを読む権限がありません）。テンプレート名かバリアント ID を入力してください。",
+        "level": "レベル {level}",
+        "levels": "レベル {min}～{max}",
+        "boss": "ボス",
+        "modded": "モッドが追加",
+        "kind": {
+          "enemy": "敵",
+          "wildlife": "野生動物",
+          "animal": "動物",
+          "villager": "村人",
+          "misc": "その他のクリーチャー"
+        }
+      },
+      "spot": {
+        "button": "マップで選ぶ",
+        "title": "マップで場所を選ぶ",
+        "titleFor": "マップで場所を選ぶ: {what}",
+        "hint": "マップ上の場所、マーカー、プレイヤー、ウェイポイント、祭壇をクリックして、「この場所を使う」を選んでください。",
+        "use": "この場所を使う"
+      },
+      "player": {
+        "placeholder": "プレイヤーを名前で検索",
+        "raw": "SteamID64（17 桁）",
+        "online": "オンライン",
+        "inWorld": "ワールド内",
+        "seen": "以前に参加",
+        "add": "プレイヤーを追加: 名前で検索するか SteamID64 を貼り付け",
+        "open": "プレイヤーを開く: 名前で検索するか SteamID64 を貼り付け"
+      },
+      "node": {
+        "placeholder": "権限ノードを検索",
+        "raw": "ノード（例: claims.command.claim、claims.*）"
+      },
+      "entry": {
+        "raw": "項目の名前または 0x ID",
+        "all": "すべて"
+      },
+      "item": {
+        "raw": "アイテム番号（例: #471823515）",
+        "rawName": "デバッグ名または Kiln ID（mod:name）",
+        "stack": "{n} までスタック",
+        "blueprint": "設計図",
+        "category": {
+          "Customization": "外見",
+          "Equipment": "防具",
+          "Weapons": "武器",
+          "Tools": "道具",
+          "Instrument": "楽器",
+          "FishingRod": "釣り竿",
+          "BuildTools": "建築道具",
+          "Consumables": "消耗品",
+          "Ammunition": "弾薬",
+          "Materials": "素材",
+          "Blueprints": "設計図",
+          "Currency": "通貨",
+          "Collectibles": "収集品",
+          "AnimalFood": "動物のエサ",
+          "WeaponGem": "武器の宝石",
+          "ColorPalette": "染料"
+        }
+      }
+    },
     "crashes": {
       "title": "クラッシュレポート",
       "sub": "モッドまたは Kiln 自体でエラーが起きると、Kiln がレポートを書き出します: モッド、例外、モッドリスト、その前後のログ。",
@@ -754,7 +846,10 @@
       "search": "検索",
       "searchSub": "名前、0x ID、GUID で",
       "sectionLabel": "セクション",
-      "searchPlaceholder": "名前に含む…",
+      "pickPlaceholder": "項目を名前、0x ID、GUID で検索",
+      "browseHint": "上ですべてのセクションを検索するか、セクションを選んで項目を一覧表示します。",
+      "resetAll": "項目をリセット",
+      "resetAllTip": "この項目への Kiln.Admin の変更をすべて外す",
       "entries": "項目",
       "nothingFound": "見つかりません",
       "nothingFoundHint": "短い名前で試してください。",
@@ -774,9 +869,7 @@
       "fieldInfo": "{type}: {value}（ゲーム: {original}）",
       "fieldInfoRo": "{type}: {value}（ゲーム: {original}）· 読み取り専用",
       "filterFields": "フィールドを絞り込み",
-      "filterFieldsPlaceholder": "フィールドを絞り込み…",
-      "fields": "フィールド",
-      "type": "型"
+      "filterFieldsPlaceholder": "フィールドを絞り込み…"
     },
     "spawn": {
       "removed": "{n} 体を削除しました",
@@ -866,6 +959,9 @@
       "noDeathsHint": "Kiln はプレイヤーが死亡するたびに、とどめを刺したのが誰か、何かを報告します。"
     },
     "creatures": {
+      "lootMin": "戦利品の枠、最小",
+      "lootMax": "戦利品の枠、最大",
+      "targetPick": "プレイヤーまたはエンティティ ID",
       "anyKind": "すべての種類",
       "title": "クリーチャー",
       "sub": "テンプレート {templates} 個、変更 {creatures} 体、モッドによる変更 {changes} 件。",
@@ -970,7 +1066,9 @@
       "lookUp": "調べる",
       "newContent": "新規コンテンツ",
       "registry": "レジストリ",
-      "searchPlaceholder": "名前または ID で検索（Material_T1_Wood_Logs、0x2b0cf1d5）…",
+      "pickPlaceholder": "項目を名前で検索",
+      "anyOfCategory": "カテゴリ {category} の任意のアイテム",
+      "languages": "言語",
       "debugHint": "ゲームのデバッグ名です。ID も使えます。",
       "lookEmpty": "何か調べてみましょう",
       "lookEmptyHint": "上で検索して、フィールドを読んで変更します。",
@@ -996,7 +1094,6 @@
       "needNumber": "数値を入力してください",
       "needWhole": "整数を入力してください",
       "textMax": "テキストは 2000 文字まで",
-      "seconds": "秒",
       "setTemporary": "{entry}.{field} = {value}（一時的）",
       "fieldRule": "フィールド: maxStackSize や equipment.slot のようなパス",
       "singleSub": "このサーバーの Kiln.Admin はまだフィールドを一覧表示できません: 1 つずつ扱います",
@@ -1120,7 +1217,6 @@
       "checkTitle": "権限を確認",
       "checkSub": "現時点で Kiln が判断する結果",
       "playerOption": "プレイヤー…",
-      "or": "または",
       "nodeCheckPlaceholder": "ノード、例: mymod.command.home",
       "allowedCap": "許可",
       "deniedCap": "拒否",

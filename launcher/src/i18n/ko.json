@@ -246,7 +246,6 @@
       "namePlaceholder": "본 기지",
       "radiusLabel": "반경(미터), 1~2000",
       "centre": "중심",
-      "yHeight": "y, 높이",
       "player": "플레이어",
       "whereStands": "{name}이(가) 서 있는 곳",
       "noPlayerPos": "그 플레이어의 위치가 없습니다.",
@@ -291,7 +290,6 @@
       "nobodyOnline": "접속자 없음",
       "searchItems": "서버 아이템 검색…",
       "noItemSearch": "item_search를 쓸 수 없습니다",
-      "gearTag": " · 장비",
       "enterXyz": "x, y, z를 입력하세요.",
       "coordsRange": "좌표가 범위를 벗어났습니다.",
       "yHeight": "y (높이)",
@@ -631,6 +629,100 @@
       "clearRoute": "경로 지우기",
       "routeEmpty": "마커나 지도를 클릭하고 “경로 …”를 고르면 플레이어나 지점에서의 거리를 잽니다."
     },
+    "pick": {
+      "rawToggle": "고급: ID 그대로 붙여 넣기",
+      "listToggle": "목록으로 돌아가기",
+      "useTyped": "“{text}”을(를) 입력한 그대로 사용 (ID 그대로)",
+      "loading": "목록을 불러오는 중…",
+      "searching": "검색 중…",
+      "none": "일치하는 항목이 없습니다. 다른 단어로 찾거나 ID를 붙여 넣으세요.",
+      "typeMore": "검색하려면 {n}자 이상 입력하세요.",
+      "more": "{n}개 더 있음. 입력하면 목록이 좁혀집니다.",
+      "notListed": "이 서버의 목록에 없음",
+      "noCatalog": "이 서버는 여기서 목록을 제공하지 않습니다 (오래된 Kiln.Admin이거나 역할에 읽기 권한이 없음). ID를 입력하세요.",
+      "results": "일치 항목",
+      "stepLess": "줄이기: {label}",
+      "stepMore": "늘리기: {label}",
+      "stepClear": "게임 값으로 되돌리기: {label}",
+      "swatchCustom": "다른 색",
+      "choose": "선택…",
+      "removeRow": "{value} 제거",
+      "addRow": "값 추가",
+      "advancedJson": "고급: 원본 JSON",
+      "advancedPath": "고급: 경로 직접 지정",
+      "badJson": "JSON이 아닙니다.",
+      "on": "켜짐",
+      "off": "꺼짐",
+      "unit": {
+        "seconds": "초",
+        "minutes": "분",
+        "metres": "m",
+        "times": "×"
+      },
+      "creature": {
+        "placeholder": "이름으로 생물 검색",
+        "noCatalog": "이 서버는 생물 목록을 제공하지 않습니다 (오래된 Kiln.Admin이거나 역할에 카탈로그 읽기 권한이 없음). 템플릿 이름이나 변형 ID를 입력하세요.",
+        "level": "레벨 {level}",
+        "levels": "레벨 {min}–{max}",
+        "boss": "보스",
+        "modded": "모드가 추가",
+        "kind": {
+          "enemy": "적",
+          "wildlife": "야생 동물",
+          "animal": "동물",
+          "villager": "주민",
+          "misc": "기타 생물"
+        }
+      },
+      "spot": {
+        "button": "지도에서 선택",
+        "title": "지도에서 위치 선택",
+        "titleFor": "지도에서 위치 선택: {what}",
+        "hint": "지도에서 위치, 마커, 플레이어, 웨이포인트 또는 제단을 클릭한 다음 “이 위치 사용”을 선택하세요.",
+        "use": "이 위치 사용"
+      },
+      "player": {
+        "placeholder": "이름으로 플레이어 검색",
+        "raw": "SteamID64 (17자리)",
+        "online": "접속 중",
+        "inWorld": "월드 안",
+        "seen": "이전에 접속",
+        "add": "플레이어 추가: 이름으로 검색하거나 SteamID64 붙여 넣기",
+        "open": "플레이어 열기: 이름으로 검색하거나 SteamID64 붙여 넣기"
+      },
+      "node": {
+        "placeholder": "권한 노드 검색",
+        "raw": "노드 (예: claims.command.claim 또는 claims.*)"
+      },
+      "entry": {
+        "raw": "항목 이름 또는 0x ID",
+        "all": "전체"
+      },
+      "item": {
+        "raw": "아이템 번호 (예: #471823515)",
+        "rawName": "디버그 이름 또는 Kiln ID (mod:name)",
+        "stack": "{n}개까지 중첩",
+        "blueprint": "설계도",
+        "category": {
+          "Customization": "꾸미기",
+          "Equipment": "방어구",
+          "Weapons": "무기",
+          "Tools": "도구",
+          "Instrument": "악기",
+          "FishingRod": "낚싯대",
+          "BuildTools": "건축 도구",
+          "Consumables": "소모품",
+          "Ammunition": "탄약",
+          "Materials": "재료",
+          "Blueprints": "설계도",
+          "Currency": "화폐",
+          "Collectibles": "수집품",
+          "AnimalFood": "동물 먹이",
+          "WeaponGem": "무기 보석",
+          "ColorPalette": "염료"
+        }
+      }
+    },
     "crashes": {
       "title": "충돌 보고서",
       "sub": "모드나 Kiln 자체에 오류가 나면 Kiln이 씁니다: 모드, 예외, 모드 목록, 주변 로그.",
@@ -754,7 +846,10 @@
       "search": "검색",
       "searchSub": "이름, 0x ID 또는 GUID로",
       "sectionLabel": "섹션",
-      "searchPlaceholder": "이름 포함…",
+      "pickPlaceholder": "이름, 0x ID 또는 GUID로 항목 검색",
+      "browseHint": "위에서 모든 섹션을 검색하거나, 섹션을 골라 그 항목을 나열하세요.",
+      "resetAll": "항목 초기화",
+      "resetAllTip": "이 항목에 대한 Kiln.Admin의 변경을 모두 되돌립니다",
       "entries": "항목",
       "nothingFound": "찾은 것 없음",
       "nothingFoundHint": "더 짧은 이름으로 해 보세요.",
@@ -774,9 +869,7 @@
       "fieldInfo": "{type}: {value} (게임: {original})",
       "fieldInfoRo": "{type}: {value} (게임: {original}) · 읽기 전용",
       "filterFields": "필드 필터",
-      "filterFieldsPlaceholder": "필드 필터…",
-      "fields": "필드",
-      "type": "유형"
+      "filterFieldsPlaceholder": "필드 필터…"
     },
     "spawn": {
       "removed": "{n}개 제거함",
@@ -866,6 +959,9 @@
       "noDeathsHint": "Kiln은 플레이어가 죽을 때마다 결정타를 가한 대상을 보고합니다."
     },
     "creatures": {
+      "lootMin": "전리품 칸, 최소",
+      "lootMax": "전리품 칸, 최대",
+      "targetPick": "플레이어 또는 엔티티 ID",
       "anyKind": "모든 종류",
       "title": "생물",
       "sub": "템플릿 {templates}개, 바뀐 생물 {creatures}개, 모드에 의한 변경 {changes}개.",
@@ -970,7 +1066,9 @@
       "lookUp": "찾아보기",
       "newContent": "새 콘텐츠",
       "registry": "레지스트리",
-      "searchPlaceholder": "이름이나 ID로 검색 (Material_T1_Wood_Logs, 0x2b0cf1d5)…",
+      "pickPlaceholder": "이름으로 항목 검색",
+      "anyOfCategory": "{category} 분류의 아무 아이템",
+      "languages": "언어",
       "debugHint": "게임의 디버그 이름이며, ID도 됩니다.",
       "lookEmpty": "찾아보기",
       "lookEmptyHint": "위에서 검색한 뒤 필드를 읽고 바꾸세요.",
@@ -996,7 +1094,6 @@
       "needNumber": "숫자를 입력하세요",
       "needWhole": "정수를 입력하세요",
       "textMax": "텍스트는 최대 2000자",
-      "seconds": "초",
       "setTemporary": "{entry}.{field} = {value} (임시)",
       "fieldRule": "필드: maxStackSize나 equipment.slot 같은 경로",
       "singleSub": "이 서버의 Kiln.Admin은 아직 필드 목록을 못 보여 줍니다: 한 번에 한 필드씩",
@@ -1120,7 +1217,6 @@
       "checkTitle": "권한 확인",
       "checkSub": "지금 Kiln이 판단하는 대로",
       "playerOption": "플레이어…",
-      "or": "또는",
       "nodeCheckPlaceholder": "노드 (예: mymod.command.home)",
       "allowedCap": "허용됨",
       "deniedCap": "거부됨",
