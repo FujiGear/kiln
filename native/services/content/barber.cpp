@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder definitions (the client's barber lists of mod-made items: newcontent's item entries, registry_entries.h, listed where their base style is)
 // kiln.content: new hair styles and beards in the barber's and the character screen's lists (barber.h). The lists live in the UI bundle, a resource only a
 // client loads (keen::FbUiBundle.characterCustomizationOptions, a keen::CharacterCustomizationResource: hairItems and beardItems, BlobArrays of 44-byte
 // {knowledgeRequirementQuery, itemReference, previewImage}). Offsets come from the game's reflection. A list that gets entries has its BlobArray header
