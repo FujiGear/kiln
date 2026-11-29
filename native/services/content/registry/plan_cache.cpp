@@ -454,6 +454,11 @@ json plan_json(const Plan& p) {
     for (const auto& [mod, b] : p.turns) turns.push_back({{"mod", mod}, {"batch", batch_json(b)}, {"migrated", b.migrated}});
     json out = {{"old", old}, {"result", result_json(p.result)}, {"saveRefused", refusals_json(p.save_refused)}, {"places", places}, {"turns", turns}};
     if (!p.elements.empty()) out["elements"] = p.elements;  // G4: left out when there are none (a plan without array entries reads as before)
+    if (!p.docs.empty()) {  // G4 (review): the Gate documents' edits, left out when there are none
+        json docs = json::array();
+        for (const auto& [mod, b] : p.docs) docs.push_back({{"mod", mod}, {"batch", batch_json(b)}});
+        out["docs"] = std::move(docs);
+    }
     return out;
 }
 
@@ -497,6 +502,20 @@ bool plan_in(const json& j, const Schema& schema, Plan* out, std::string* why) {
                     }
                 }
                 p.turns.emplace_back(t["mod"].get<std::string>(), std::move(b));
+            }
+        }
+        // G4 (review): the Gate documents' edits (an entry without them had none)
+        if (j.contains("docs")) {
+            const json& docs = at(j, "docs");
+            if (!docs.is_array()) bad("docs is not a list");
+            for (const json& t : docs) {
+                if (!t.is_object() || !t.contains("mod") || !t["mod"].is_string() || !t.contains("batch")) bad("a document's edits are not {mod, batch}");
+                Batch b;
+                std::vector<Refusal> refused;
+                std::string err;
+                if (!parse_batch(t["batch"], schema, &b, &refused, &err)) bad("a boot document's edits cannot be read: " + err);
+                if (!refused.empty()) bad("a boot document's edits have one this Kiln refuses: " + refused.front().reason);
+                p.docs.emplace_back(t["mod"].get<std::string>(), std::move(b));
             }
         }
         *out = std::move(p);

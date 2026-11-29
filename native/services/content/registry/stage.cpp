@@ -1966,8 +1966,13 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         } else if (!inputs.empty()) {
             d.log(0, "registry: plan cache: this start composes its edits (" + plan_off + ")");
         }
-        if (cached) old = cached->old;
-        else if (old_fn) {
+        if (cached) {
+            old = cached->old;
+            // G4 (review): the Gate documents' edits the kept plan's start took into their mods' inputs, placed the same way
+            std::map<std::string, size_t> placed;
+            for (const auto& [mod, b] : cached->docs) place_document_batch(&inputs, order, mod, b, &placed);
+            doc_batches = cached->docs;
+        } else if (old_fn) {
             old = old_fn(*m);
             if (const size_t docs = take_document_edits(&old, &inputs, order, d.schema, m.get(), &base, &doc_batches))
                 d.log(0, "registry: " + std::to_string(docs) + " boot document(s) of mods built for the Gate are their mods' registry edits");
@@ -2289,8 +2294,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         for (const ModInput& in : inputs)
             if (const auto it = d.recorded.find(in.id); it != d.recorded.end())
                 for (const Batch& b : it->second) to_keep->turns.emplace_back(in.id, b);
-        // G4: the Gate documents' edits too: a start that takes this plan composes nothing, they are the live back-end's then
-        for (const auto& t : doc_batches) to_keep->turns.push_back(t);
+        // G4: the Gate documents' edits, which a start that takes this plan places in their mods' inputs again (Plan::docs)
+        to_keep->docs = doc_batches;
     }
     r.refused.insert(r.refused.begin(), pre.begin(), pre.end());
     {

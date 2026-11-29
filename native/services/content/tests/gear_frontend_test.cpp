@@ -1147,6 +1147,70 @@ void gate_documents_keep_their_order(const std::string& dir) {
     std::printf("gear-frontend: a Gate mod's documents compose in their order (%d checks so far)\n", checks);
 }
 
+// Review of G4: a start that took a kept plan (the plan cache) gives a Gate document's edits back as its mod's input, as the start
+// that kept the plan composed them: the mod's first batches (before its data files), the mod placed in the load order when it has
+// no other input. They came back as a GameStart callback's turns, after the mod's data files, and were dropped for a mod without
+// another input: the live back-end's later compositions (a live change, a pack reload, the first use) lost them.
+void gate_documents_from_a_kept_plan(const std::string& dir) {
+    lists_types();
+    const Game g;
+    const Lists l;
+    TreeView view;
+    view.types["keen::BalancingTable"].push_back(kBalance);
+    view.values[kBalance] = lists_tree(g, l);
+    view.types["keen::GameSettingsPresetsResource"].push_back(kPresets);
+    view.values[kPresets] = presets_tree(4.0f, 2.0f);
+    Files files;
+    {  // the build's id table, as in front_only_start
+        stage::Runner first(env_of(&view, &files, dir));
+        first.run({});
+        first.finish({});
+    }
+    boothook::OldDoc mul = doc_on(kBalance, "keen::BalancingTable", {{"playerLevelCap", {{"mul", 2}}}}, "gearmod", "cap");
+    mul.generation = 1;
+    const std::vector<boothook::OldDoc> docs = {mul};
+    struct Seen {
+        std::vector<std::string> mods;     // the live back-end's inputs, in order
+        std::vector<std::string> sources;  // gearmod's batches' sources, in order
+        double cap = 0;
+    };
+    auto start = [&](std::string* how) {
+        files.log.clear();
+        stage::Env e = env_of(&view, &files, dir);
+        e.prepare_live = true;
+        const std::string section = R"({"registry": {"alter": [{"registry": "balance", "select": {"id": "game:balance"}, "field": "durability.start", "op": 150}]}})";
+        e.data = [section](const Schema& schema) { return stage::read_sections("bigmod", "2.0.0", {{"content/b.json", section}}, schema); };
+        stage::Runner r(std::move(e));
+        // bigmod's code uses the registry API: the stage reads the whole base and keeps its plan (no data-only start)
+        r.set_order(R"([{"mod": "gearmod", "version": "1.0.0", "gate": 1}, {"mod": "bigmod", "version": "2.0.0", "registry": true}])");
+        Seen seen;
+        r.set_live([&](const stage::LiveHandoff& h) {
+            for (const ModInput& in : *h.inputs) {
+                seen.mods.push_back(in.id);
+                if (in.id == "gearmod")
+                    for (const Batch& b : in.batches) seen.sources.push_back(b.source);
+            }
+            const auto f = h.result->fields.find({"balance", "game:balance", "levelCap"});
+            if (f != h.result->fields.end()) seen.cap = f->second.result.as_double();
+        });
+        r.run([&](model::Model& m) { return boothook::old_writes(docs, m, nullptr); }, {{mul.res, mul.type}}, {{"gearmod/cap", "keen::BalancingTable"}},
+              boothook::docs_key(docs, {}));
+        r.finish({});
+        for (const std::string& line : files.log)
+            if (has(line, "plan cache") || has(line, "(composed)")) *how += " | " + line;
+        return seen;
+    };
+    std::string how1, how2;
+    const Seen a = start(&how1);
+    const Seen b = start(&how2);
+    check(a.mods == std::vector<std::string>{"gearmod", "bigmod"} && a.sources == std::vector<std::string>{"boot:cap"} && a.cap == 100,
+          "the composing start: the Gate document is gearmod's input, x2 = 100 (" + how1 + ")");
+    check(!has(how1, "(plan cache)") && has(how2, "(plan cache)"), "the second start took the kept plan: " + how1 + " / " + how2);
+    check(b.mods == a.mods && b.sources == a.sources && b.cap == 100,
+          "the start on the kept plan: the same inputs (" + std::to_string(b.mods.size()) + " mods, gearmod's batches " + std::to_string(b.sources.size()) + ")");
+    std::printf("gear-frontend: a kept plan gives a Gate document's edits back as its mod's input (%d checks so far)\n", checks);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1175,7 +1239,8 @@ int main(int argc, char** argv) {
     int failed = 0;
     for (const auto& [name, fn] : std::vector<std::pair<const char*, void (*)(const std::string&)>>{
              {"gate_document_first_use", gate_document_first_use},
-             {"gate_documents_keep_their_order", gate_documents_keep_their_order}}) {
+             {"gate_documents_keep_their_order", gate_documents_keep_their_order},
+             {"gate_documents_from_a_kept_plan", gate_documents_from_a_kept_plan}}) {
         try {
             fn(argv[1]);
         } catch (const std::exception& e) {

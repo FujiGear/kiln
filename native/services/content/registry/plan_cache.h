@@ -56,6 +56,9 @@ struct Plan {
     // G2: the GameStart stage callbacks' turns, in the order they were made (mod, batch): a hit gives them back as those mods'
     // edits without calling the callbacks (only keyed callbacks reach a kept plan: stage.cpp plan_bypass)
     std::vector<std::pair<std::string, Batch>> turns;
+    // G4 (review): the boot documents of mods built for the Gate, as their mods' edits (mod, batch), in the documents' order: a hit
+    // places them in those mods' inputs as the composing start did (stage.cpp place_document_batch), never as callback turns
+    std::vector<std::pair<std::string, Batch>> docs;
 };
 
 // The schema as a digest (a key part: every name, type, range and op of every field and its migrations).
