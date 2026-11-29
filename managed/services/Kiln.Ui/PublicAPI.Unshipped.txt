@@ -1,2 +1,1 @@
 #nullable enable
-Kiln.UiTextFieldFlags.Password = 8 -> Kiln.UiTextFieldFlags

@@ -1311,6 +1311,7 @@ static Kiln.Players.FindBySteamId(ulong steamId) -> Kiln.Player?
 static Kiln.Players.FindPerson(Kiln.PlayerRef person) -> Kiln.Player?
 static Kiln.Players.IsPlayer(Kiln.EntityId entity) -> bool
 static Kiln.Players.Joined -> System.Action<Kiln.Player!>!
+static Kiln.Players.JoinedOrPresent -> System.Action<Kiln.Player!>!
 static Kiln.Players.Kick(Kiln.PlayerRef player, string! reason) -> System.Threading.Tasks.Task<Kiln.KickResult!>!
 static Kiln.Players.Left -> System.Action<Kiln.Player!>!
 static Kiln.Players.PositionOf(Kiln.EntityId entity) -> Kiln.WorldPosition?

@@ -1115,6 +1115,21 @@ Kiln.TestKit.HarnessUiValues.Decisions.get -> System.Collections.Generic.IReadOn
 Kiln.TestKit.HarnessUiValues.DetailLines(Kiln.TestKit.FakeUiItem item) -> System.Collections.Generic.IReadOnlyList<string!>!
 Kiln.TestKit.HarnessUiValues.Draw(uint kind, Kiln.TestKit.FakeUiItem item, Kiln.TestKit.FakeUiBar game) -> Kiln.TestKit.FakeUiBar
 Kiln.TestKit.HarnessUiValues.Registrations.get -> int
+Kiln.TestKit.HarnessVillagerCombat
+Kiln.TestKit.HarnessVillagerCombat.AddHostile(Kiln.WorldPosition at) -> Kiln.EntityId
+Kiln.TestKit.HarnessVillagerCombat.AddPlayer(Kiln.EntityId player, Kiln.WorldPosition at, int level = 1) -> void
+Kiln.TestKit.HarnessVillagerCombat.AddVillager(Kiln.WorldPosition at, bool combatBody = true, int health = 1000) -> Kiln.Villager!
+Kiln.TestKit.HarnessVillagerCombat.BrainOn(Kiln.Villager! villager) -> bool
+Kiln.TestKit.HarnessVillagerCombat.Calls.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.TestKit.HarnessVillagerCombat.Down(Kiln.Villager! villager, Kiln.EntityId attacker = default(Kiln.EntityId)) -> void
+Kiln.TestKit.HarnessVillagerCombat.GuardMode(Kiln.Villager! villager) -> Kiln.VillagerCombatMode
+Kiln.TestKit.HarnessVillagerCombat.Health(Kiln.Villager! villager) -> int
+Kiln.TestKit.HarnessVillagerCombat.Kill(Kiln.EntityId hostile) -> void
+Kiln.TestKit.HarnessVillagerCombat.RemoveHostile(Kiln.EntityId hostile) -> void
+Kiln.TestKit.HarnessVillagerCombat.RemovePlayer(Kiln.EntityId player) -> void
+Kiln.TestKit.HarnessVillagerCombat.SetState(Kiln.Villager! villager, Kiln.VillagerState state) -> void
+Kiln.TestKit.HarnessVillagerCombat.SetUnavailable(string? reason) -> void
+Kiln.TestKit.HarnessVillagerCombat.WorkerSkipped(Kiln.Villager! villager) -> bool
 Kiln.TestKit.HarnessVoxelMaterials
 Kiln.TestKit.HarnessVoxelMaterials.Add(int cellId, string! name, Kiln.ItemId lootItem = default(Kiln.ItemId), int? exchangeRate = null, System.Collections.Generic.IReadOnlyList<Kiln.ItemId>? placingItems = null, string? hardness = null, int healthPoints = 0, System.Guid guid = default(System.Guid)) -> Kiln.TestKit.HarnessVoxelMaterials!
 Kiln.TestKit.HarnessVoxelMaterials.Reads.get -> int
@@ -1227,6 +1242,7 @@ Kiln.TestKit.KilnHarness.UiPlacement.get -> Kiln.TestKit.HarnessUiPlacement!
 Kiln.TestKit.KilnHarness.UiSnapshot.get -> Kiln.TestKit.HarnessUiSnapshot!
 Kiln.TestKit.KilnHarness.UiValues.get -> Kiln.TestKit.HarnessUiValues!
 Kiln.TestKit.KilnHarness.Unload(Kiln.TestKit.ModHandle! mod, bool checkCollected = true) -> void
+Kiln.TestKit.KilnHarness.VillagerCombat.get -> Kiln.TestKit.HarnessVillagerCombat!
 Kiln.TestKit.KilnHarness.VoxelMaterials.get -> Kiln.TestKit.HarnessVoxelMaterials!
 Kiln.TestKit.KilnHarness.World.get -> Kiln.TestKit.HarnessWorld!
 Kiln.TestKit.KilnHarness.WorldTables.get -> Kiln.TestKit.HarnessWorldTables!

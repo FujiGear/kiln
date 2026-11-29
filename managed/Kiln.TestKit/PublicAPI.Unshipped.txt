@@ -1,17 +1,1 @@
 #nullable enable
-Kiln.TestKit.HarnessVillagerCombat
-Kiln.TestKit.HarnessVillagerCombat.AddHostile(Kiln.WorldPosition at) -> Kiln.EntityId
-Kiln.TestKit.HarnessVillagerCombat.AddPlayer(Kiln.EntityId player, Kiln.WorldPosition at, int level = 1) -> void
-Kiln.TestKit.HarnessVillagerCombat.AddVillager(Kiln.WorldPosition at, bool combatBody = true, int health = 1000) -> Kiln.Villager!
-Kiln.TestKit.HarnessVillagerCombat.BrainOn(Kiln.Villager! villager) -> bool
-Kiln.TestKit.HarnessVillagerCombat.Calls.get -> System.Collections.Generic.IReadOnlyList<string!>!
-Kiln.TestKit.HarnessVillagerCombat.Down(Kiln.Villager! villager, Kiln.EntityId attacker = default(Kiln.EntityId)) -> void
-Kiln.TestKit.HarnessVillagerCombat.GuardMode(Kiln.Villager! villager) -> Kiln.VillagerCombatMode
-Kiln.TestKit.HarnessVillagerCombat.Health(Kiln.Villager! villager) -> int
-Kiln.TestKit.HarnessVillagerCombat.Kill(Kiln.EntityId hostile) -> void
-Kiln.TestKit.HarnessVillagerCombat.RemoveHostile(Kiln.EntityId hostile) -> void
-Kiln.TestKit.HarnessVillagerCombat.RemovePlayer(Kiln.EntityId player) -> void
-Kiln.TestKit.HarnessVillagerCombat.SetState(Kiln.Villager! villager, Kiln.VillagerState state) -> void
-Kiln.TestKit.HarnessVillagerCombat.SetUnavailable(string? reason) -> void
-Kiln.TestKit.HarnessVillagerCombat.WorkerSkipped(Kiln.Villager! villager) -> bool
-Kiln.TestKit.KilnHarness.VillagerCombat.get -> Kiln.TestKit.HarnessVillagerCombat!

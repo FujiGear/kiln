@@ -1,4 +1,15 @@
 #nullable enable
+Kiln.Biome
+Kiln.Biome.AncientLand = 8 -> Kiln.Biome
+Kiln.Biome.ColdHeights = 6 -> Kiln.Biome
+Kiln.Biome.Deepforest = 5 -> Kiln.Biome
+Kiln.Biome.Default = 0 -> Kiln.Biome
+Kiln.Biome.Desert = 2 -> Kiln.Biome
+Kiln.Biome.Grassland = 1 -> Kiln.Biome
+Kiln.Biome.Steppes = 4 -> Kiln.Biome
+Kiln.Biome.TallTrees = 7 -> Kiln.Biome
+Kiln.Biome.Wetland = 3 -> Kiln.Biome
+Kiln.Biomes
 Kiln.Terrain
 Kiln.TerrainApplyOptions
 Kiln.TerrainApplyOptions.Cancel.get -> System.Threading.CancellationToken
@@ -192,6 +203,7 @@ Kiln.TerrainVoxelVolume.Deconstruct(out byte[]! Cells) -> void
 Kiln.TerrainVoxelVolume.Equals(Kiln.TerrainVoxelVolume? other) -> bool
 Kiln.TerrainVoxelVolume.TerrainVoxelVolume(byte[]! Cells) -> void
 abstract Kiln.TerrainSource.<Clone>$() -> Kiln.TerrainSource!
+const Kiln.Biomes.Capability = "terrain.biome_map" -> string!
 override Kiln.TerrainConflict.Equals(object? obj) -> bool
 override Kiln.TerrainConflict.GetHashCode() -> int
 override Kiln.TerrainConflict.ToString() -> string!
@@ -224,6 +236,9 @@ override Kiln.TerrainVoxelVolume.GetHashCode() -> int
 override Kiln.TerrainVoxelVolume.ToString() -> string!
 override sealed Kiln.TerrainHeightfield.Equals(Kiln.TerrainSource? other) -> bool
 override sealed Kiln.TerrainVoxelVolume.Equals(Kiln.TerrainSource? other) -> bool
+static Kiln.Biomes.At(Kiln.WorldPosition position) -> Kiln.Biome?
+static Kiln.Biomes.Available.get -> bool
+static Kiln.Biomes.Extent.get -> (double MinX, double MinZ, int Columns, int Rows, double CellSize)?
 static Kiln.Terrain.Applied.get -> System.Collections.Generic.IReadOnlyList<Kiln.TerrainPlanInfo!>!
 static Kiln.Terrain.Apply(Kiln.TerrainPatch! patch, Kiln.TerrainApplyOptions? options = null) -> System.Threading.Tasks.Task<Kiln.TerrainResult!>!
 static Kiln.Terrain.Changed -> System.Action<Kiln.TerrainChangedEvent!>?

@@ -97,6 +97,8 @@ Kiln.EffectiveRules.NoFallDamage.init -> void
 Kiln.EffectiveRules.Player.get -> Kiln.EntityId
 Kiln.EffectiveRules.Player.init -> void
 Kiln.EffectiveRules.SameAs(Kiln.EffectiveRules! o) -> bool
+Kiln.EffectiveRules.SkillCost.get -> double
+Kiln.EffectiveRules.SkillCost.init -> void
 Kiln.EffectiveRules.UnlimitedGliding.get -> bool
 Kiln.EffectiveRules.UnlimitedGliding.init -> void
 Kiln.EffectiveRules.Water.get -> Kiln.WaterRule?
@@ -216,6 +218,8 @@ Kiln.PlayerRules.NoFallDamage.get -> bool?
 Kiln.PlayerRules.NoFallDamage.init -> void
 Kiln.PlayerRules.PlayerRules() -> void
 Kiln.PlayerRules.Problems() -> System.Collections.Generic.IReadOnlyList<string!>!
+Kiln.PlayerRules.SkillCost.get -> double?
+Kiln.PlayerRules.SkillCost.init -> void
 Kiln.PlayerRules.ToJson() -> string!
 Kiln.PlayerRules.UnlimitedGliding.get -> bool?
 Kiln.PlayerRules.UnlimitedGliding.init -> void
@@ -303,6 +307,8 @@ Kiln.RulesPolicy.MaxStaminaFloor.get -> double
 Kiln.RulesPolicy.MaxStaminaFloor.set -> void
 Kiln.RulesPolicy.MinBuildCost.get -> double
 Kiln.RulesPolicy.MinBuildCost.set -> void
+Kiln.RulesPolicy.MinSkillCost.get -> double
+Kiln.RulesPolicy.MinSkillCost.set -> void
 Kiln.RulesPolicy.RulesPolicy() -> void
 Kiln.RulesStatus
 Kiln.RulesStatus.<Clone>$() -> Kiln.RulesStatus!

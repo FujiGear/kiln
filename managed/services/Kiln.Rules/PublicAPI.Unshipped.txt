@@ -1,7 +1,1 @@
 #nullable enable
-Kiln.EffectiveRules.SkillCost.get -> double
-Kiln.EffectiveRules.SkillCost.init -> void
-Kiln.PlayerRules.SkillCost.get -> double?
-Kiln.PlayerRules.SkillCost.init -> void
-Kiln.RulesPolicy.MinSkillCost.get -> double
-Kiln.RulesPolicy.MinSkillCost.set -> void

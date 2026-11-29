@@ -1344,6 +1344,7 @@ Kiln.UiTextFieldFlags
 Kiln.UiTextFieldFlags.EnterReturns = 1 -> Kiln.UiTextFieldFlags
 Kiln.UiTextFieldFlags.Multiline = 4 -> Kiln.UiTextFieldFlags
 Kiln.UiTextFieldFlags.None = 0 -> Kiln.UiTextFieldFlags
+Kiln.UiTextFieldFlags.Password = 8 -> Kiln.UiTextFieldFlags
 Kiln.UiTextFieldFlags.ReadOnly = 2 -> Kiln.UiTextFieldFlags
 Kiln.UiTheme
 Kiln.UiTheme.Base.get -> Kiln.UiStyle
