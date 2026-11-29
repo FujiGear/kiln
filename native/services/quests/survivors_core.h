@@ -59,7 +59,9 @@ inline const char* check_request(const KilnSurvivorRequest* r) {
         break;
     case KILN_SURV_OP_ASSIGN_BED:
     case KILN_SURV_OP_UNASSIGN_BED:
-        if (r->flags || r->recipient) return "bed operations take no flags and no recipient";
+        if (r->recipient) return "bed operations take no recipient";
+        if (r->op == KILN_SURV_OP_ASSIGN_BED ? (r->flags & ~uint32_t(KILN_SURV_ONLY_IF_FREE)) != 0 : r->flags != 0)
+            return "unknown flags (ASSIGN_BED takes ONLY_IF_FREE, UNASSIGN_BED none)";
         if (r->op == KILN_SURV_OP_ASSIGN_BED && r->bed == 0) return "ASSIGN_BED needs a bed";
         if (r->op == KILN_SURV_OP_UNASSIGN_BED && r->bed != 0) return "UNASSIGN_BED takes no bed";
         if (r->authorization == KILN_SURV_AUTH_PLAYER_PERMISSIONS) {

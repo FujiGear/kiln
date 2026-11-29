@@ -718,6 +718,7 @@ struct BedOp {
     double distance = -1;                   // bed to home, -1 unknown
     uint32_t expect_occupant = 0;           // what Pre read: the target bed's NPC and this NPC's bed (review S3)
     KilnEntity expect_bed = 0;
+    bool only_if_free = false;              // ONLY_IF_FREE (Living Legends #38): another NPC on the bed at the write is BedTaken
     bool ran = false, written = false;
     float radius = -1;
     std::string why;
@@ -769,6 +770,12 @@ void KILN_CALL bed_program(KilnProgramCtx* ctx, uint64_t* it, KilnEntity, void*)
         uint32_t now_bed = 0, now_occupant = 0;
         std::memcpy(&now_bed, common + L.common_bed, 4);
         if (bed) std::memcpy(&now_occupant, bed + L.bed_npc, 4);
+        if (op.only_if_free && bed && now_occupant != 0 && now_occupant != op.npc_id && now_occupant != op.expect_occupant) {
+            char b[160];
+            std::snprintf(b, sizeof b, "BedTaken: NPC 0x%08x took the bed in this step before Kiln's write; nothing was written", now_occupant);
+            op.why = b;
+            return;
+        }
         if (now_bed != op.expect_bed || (bed && now_occupant != op.expect_occupant)) {
             op.why = "ChangedByGame: the bed or the survivor's bed changed in this step before Kiln's write; nothing was written";
             return;
@@ -844,6 +851,7 @@ void take_bed(Req& r) {
     op->npc = r.npc;
     op->bed = r.in.bed;
     op->expect_bed = r.old_bed;
+    op->only_if_free = r.in.op == KILN_SURV_OP_ASSIGN_BED && (r.in.flags & KILN_SURV_ONLY_IF_FREE);
     std::vector<KilnEntity> touched;
     if (r.in.op == KILN_SURV_OP_ASSIGN_BED) {
         uint32_t occupant = 0;
@@ -891,6 +899,18 @@ void take_bed(Req& r) {
                 }
             }
         }
+    }
+    // ONLY_IF_FREE (Living Legends #38): another survivor on either end of the bed's relation is an answer, not a displacement
+    if (op->only_if_free && r.displaced_npc) {
+        char b[160];
+        std::snprintf(b, sizeof b, "BedTaken: NPC 0x%08x has the bed; nothing was written", r.displaced_npc);
+        r.displaced = 0;
+        r.displaced_npc = 0;
+        return finish(r, KILN_SURV_REFUSED, b);
+    }
+    if (op->only_if_free && r.displaced) {
+        r.displaced = 0;
+        return finish(r, KILN_SURV_REFUSED, "BedTaken: another NPC names the bed; nothing was written");
     }
     // authorization (D5), before the no-change answer
     ActorView a;

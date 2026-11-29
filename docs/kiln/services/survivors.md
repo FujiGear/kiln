@@ -35,6 +35,7 @@ All members are server-side and run on the tick thread.
 | `Survivors.RecruitWorld(id, options)` | `survivors.recruit` | Unlock for the world, registry confirmation, optionally one summon tool |
 | `Survivors.Summon(id, baseId, position, yaw)` | `survivors.summon` | Into a base: an NPC in the world is moved (its home too), else created; a locked one is recruited first |
 | `Survivors.AssignBed(id, bed, options)`, `UnassignBed(id, options)` | `survivors.assign` | Both ends of the bed relation in one step |
+| `Survivors.AssignBed(id, bed, options, onlyIfFree: true)` | `survivors.assign` | Since 0.2.0-dev.31.35 (mod API 0.2.32): the same, but a bed another survivor holds is refused (`BedTaken`) instead of displacing him |
 
 `SurvivorId` is the game's NpcId (FNV-1a-32 of the NPC template's GUID), the same value as `Villager.NpcId`: store it,
 never an entity id (entity ids change at every load).
@@ -47,8 +48,16 @@ var bed = Survivors.Find(id)!.Bed;
 if (World.TryGetPosition(bed, out var at)) saved.BedAt = at;                // in your world data
 // any later session:
 if (Survivors.FindBedAt(saved.BedAt) is { } again && Survivors.BedOccupant(again) is null)
-    await Survivors.AssignBed(id, again, SurvivorAssignmentOptions.Trusted);
+    await Survivors.AssignBed(id, again, SurvivorAssignmentOptions.Trusted, onlyIfFree: true);
 ```
+
+**Only if it is still free** (since 0.2.0-dev.31.35; Living Legends #38). `BedOccupant` answers now, and the assignment is
+written a step or more later: a survivor (or a player's summon tool) can take the bed in between, and the plain `AssignBed`
+then takes it from him (`DisplacedNpc`). With `onlyIfFree: true` Kiln checks the bed itself: when it takes the request (the
+bed's survivor, or another NPC whose side still names the bed) and again inside its own write, in the step of the write.
+Taken is `Ok == false`, `Completion == Refused`, a reason starting `BedTaken:` (naming the NPC), nothing written. The
+survivor's own side is checked at the write as well (`ChangedByGame` when the game moved him in that step). His own bed
+already is `NoChange`. The three-argument `AssignBed` is unchanged: it still displaces.
 
 A bed a player moved or rebuilt elsewhere is not found there (null): that is a new bed. A wider `radius` gives the
 nearest bed, which can be its neighbour when the one that stood there is gone. Each call scans the origins of the
@@ -91,6 +100,7 @@ form `Code: words`:
 | `NotInWorld`, `Locked`, `NotABed`, `BedOutOfHomeRange` | beds: the NPC must be recruited and in the world, the bed a sleeping place within the NPC's bed radius of its home (read from the NPC's template through the game's GetTemplateComponent; when that cannot be read the check is skipped with one warning in kiln.log) |
 | `ActorNotInGame`, `ActorSessionChanged`, `PermissionsUnknown`, `PermissionDenied`, `BedOutsideBase` | PlayerPermissions |
 | `ChangedByGame` | the game changed the bed or the survivor's bed in the same step before Kiln's write (nothing is written), or the readback after the write does not show it |
+| `BedTaken` | `AssignBed(..., onlyIfFree: true)`: another survivor holds the bed (either end of the relation), when Kiln took the request or at its write; nothing is written (since 0.2.0-dev.31.35) |
 | `WorldChanged`, `QueueTimeout`, `Deadline`, `WorldEnded` | the request's world and budget |
 
 ### Authorization of bed changes

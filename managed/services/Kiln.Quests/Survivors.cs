@@ -228,6 +228,7 @@ public static unsafe class Survivors
         var r = NewRequest(id, SurvivorsNative.OpAssignBed);
         Authorize(ref r, options);
         r.Bed = bed.Value;
+        if (onlyIfFree) r.Flags = SurvivorsNative.OnlyIfFree;
         return r;
     }
 
