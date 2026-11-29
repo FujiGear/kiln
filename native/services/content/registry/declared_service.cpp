@@ -11,6 +11,7 @@
 #include <fstream>
 
 #include "../content.h"
+#include "../menulayout.h"
 #include "../refs.h"
 #include "declared.h"
 #include "declared_kiln.g.h"
@@ -106,6 +107,7 @@ void bind_service(std::string (*bound_mod)(KilnOwner, bool*), std::string (*owne
     if (!g_api) return;
     declare_kiln_own();
     read_mod_files();
+    ml::bind_registry();  // kiln:stationMenus over kiln.stationmenus' layouts
     TableEnv env;
     env.bound_mod = bound_mod;
     env.owner_text = owner_text;

@@ -98,6 +98,13 @@ struct Effective {
 };
 std::vector<Effective> effective();  // sorted by workshop
 bool has_layout(uint32_t workshop);
+// kiln:stationMenus (the Gate's declared registries, lane G13; stationmenus_registry.cpp): per workshop the newest local layer
+// of every owner but `except` (the registry's own layer), and the registry's note of a define or remove (the binder publishes
+// the layouts again; a no-op for the registry's own owner). Any thread, never under the store's lock.
+std::vector<std::shared_ptr<const Record>> newest_local(KilnOwner except);
+void registry_changed(KilnOwner who);
+void set_registry_hook(void (*fn)(KilnOwner who));  // the binder's (unset: registry_changed does nothing)
+void bind_registry();  // stationmenus_registry.cpp: the hook and the binder's subscription (declared_service.cpp calls it)
 uint64_t version();                  // changes whenever effective() may answer otherwise
 uint64_t remote_epoch();             // +1 whenever the remote collection is cleared (left the server, another server)
 
