@@ -279,6 +279,9 @@ void values(const std::string& dir) {
     Fixture f(dir);
     check(f.val("items", "game:material_t1_wood_logs", "maxStack") == Value::integer(10), "int");
     check(f.val("items", "game:sword_t1", "rarity") == Value::text("rare"), "enum: the game's name as Kiln's");
+    // G11b: items.toolWear is Kiln's value (no game member): every item's base is the game's own one-point debit
+    check(f.val("items", "game:sword_t1", "toolWear") == Value::integer(1) && f.val("items", "game:material_t1_wood_logs", "toolWear") == Value::integer(1),
+          "toolWear: the game's own 1 per debit: " + f.val("items", "game:sword_t1", "toolWear").text_of());
     check(f.val("items", "game:sword_t1", "power") == Value::integer(11), "formula gear.power with the balance constants (seed 10, creep 0.15 at level 1: 11)");
     check(f.val("items", "game:sword_t1", "perks").text_of() == "[\"game:perk_strong\"]", "refList: perk GUIDs as Kiln ids, empty slots left out: " + f.val("items", "game:sword_t1", "perks").text_of());
     const Value in = f.val("recipes", "game:craft_planks", "inputs");

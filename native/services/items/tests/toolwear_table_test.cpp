@@ -27,6 +27,8 @@ bool activation_ok = true;
 int activations = 0;
 uintptr_t world = 0x1000;
 std::vector<kitems::toolwear::Change> queue;
+std::map<uint32_t, std::pair<int32_t, uint64_t>> registry;  // G11b: the items.toolWear band (item -> cost, owner)
+std::map<uint64_t, std::string> owner_mods;                  // the Gate's owner table: an owner's mod
 const KilnToolWearApi* table = nullptr;
 KilnOwnerRetiringFn retiring = nullptr;
 void* retiring_user = nullptr;
@@ -69,6 +71,13 @@ bool set_rule(uint32_t item, int32_t cost) {
 int32_t rule(uint32_t item) { return fake::rules.count(item) ? fake::rules[item] : -1; }
 void set_rule_owner(uint32_t item, uint64_t owner) { fake::owners[item] = owner; }
 bool publish_internal(const KilnApi*, uint64_t) { return true; }
+int32_t registry_cost(uint32_t item, uint64_t* owner) {
+    const auto it = fake::registry.find(item);
+    if (it == fake::registry.end()) return -1;
+    if (owner) *owner = it->second.second;
+    return it->second.first;
+}
+std::string owner_mod(uint64_t owner) { return fake::owner_mods.count(owner) ? fake::owner_mods[owner] : std::string(); }
 size_t drain(Change* out, size_t max) {
     size_t n = 0;
     while (n < max && !fake::queue.empty()) {
@@ -196,6 +205,17 @@ int main() {
     CHECK(t->define(B, S("mod-b"), fake::kPickaxe, 2, &b) == KILN_OK && b != a && fake::rules[fake::kPickaxe] == 2);
     s = state(fake::kPickaxe);
     CHECK(s.per_debit == 2 && s.generation == 3 && !std::strcmp(s.owner_mod_id, "mod-b"));
+    // G11b: an items.toolWear value (the registry band, above the rules) is the cost in effect, under its owner's mod; gone, the rule again
+    fake::registry[fake::kPickaxe] = {4, 0x77};
+    fake::owner_mods[0x77] = "wear-mod";
+    s = state(fake::kPickaxe);
+    CHECK(s.has_rule == 1 && s.per_debit == 4 && !std::strcmp(s.owner_mod_id, "wear-mod"));
+    fake::registry[fake::kPickaxe] = {0, 0x78};  // 0: the tool does not wear; an owner of no mod (a data pack's value)
+    s = state(fake::kPickaxe);
+    CHECK(s.has_rule == 1 && s.per_debit == 0 && s.owner_mod_id[0] == 0);
+    fake::registry.clear();
+    s = state(fake::kPickaxe);
+    CHECK(s.per_debit == 2 && !std::strcmp(s.owner_mod_id, "mod-b"));
     // only the owner removes its rule
     CHECK(t->remove(A, b) == KILN_TOOLWEAR_NOT_OWNER && fake::rules[fake::kPickaxe] == 2 && state(fake::kPickaxe).generation == 3);
     CHECK(t->remove(B, 9999) == KILN_ERR_NOT_FOUND && t->remove(B, 0) == KILN_ERR_INVALID_ARGUMENT);

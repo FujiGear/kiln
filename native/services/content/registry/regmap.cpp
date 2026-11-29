@@ -204,13 +204,17 @@ bool load_common(const json& doc, RegistryMap* out, std::vector<std::string>* er
             if (ok) out->rows[field] = row;
             continue;
         }
-        if (!j.contains("paths") || !j["paths"].is_array() || j["paths"].empty()) errs->push_back(q + ": paths names the game's members"), ok = false;
+        row.conv = str(j, "conv");
+        if (is_kiln_valued(row.conv)) {
+            // G11b: Kiln's own value (items.toolWear), held by a Kiln service: no game member, so no paths; live, of its one registry
+            if (j.contains("paths")) errs->push_back(q + ": a " + row.conv + " row names no game member (no paths)"), ok = false;
+            if (r != "items" || str(j, "backend") != "live") errs->push_back(q + ": a " + row.conv + " row is Kiln's value of items, backend live"), ok = false;
+        } else if (!j.contains("paths") || !j["paths"].is_array() || j["paths"].empty()) errs->push_back(q + ": paths names the game's members"), ok = false;
         else
             for (const json& p : j["paths"]) {
                 if (!p.is_string() || p.get<std::string>().empty()) { errs->push_back(q + ": a path is a member name"), ok = false; continue; }
                 row.paths.push_back(p.get<std::string>());
             }
-        row.conv = str(j, "conv");
         if (!is_conv(row.conv)) errs->push_back(q + ": conv \"" + row.conv + "\" is not one of regmap/README.md's conversions"), ok = false;
         if (!read_of(str(j, "read"), &row.read)) errs->push_back(q + ": read is now, worldLoad, restart or unknown"), ok = false;
         const std::string be = str(j, "backend");

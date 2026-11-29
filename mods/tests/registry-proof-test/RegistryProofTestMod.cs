@@ -498,7 +498,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         var values = (row["values"] as JsonObject)?.Select(p => p.Key).ToList() ?? new List<string>();
         switch (conv)
         {
-            case "int": case "stackCount": case "formula":
+            case "int": case "stackCount": case "formula": case "toolWear":  // G11b: a tool's wear per debit, 1 -> 2
                 return v is JsonValue n && n.TryGetValue<double>(out var d) ? JsonValue.Create((long)d + 1) : null;
             case "impactConfig": // float-config probe: fractional even when the current value happens to be whole
                 return v is JsonValue ic && ic.TryGetValue<double>(out var c) ? JsonValue.Create(Math.Floor(c) + (c == Math.Floor(c) + 0.5 ? 1.5 : 0.5)) : null;
@@ -660,7 +660,8 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
             {
                 var row = rowNode!.AsObject();
                 var paths = row["paths"]?.AsArray().Select(p => (string)p!).ToList() ?? new List<string>();
-                if ((string?)row["state"] == "unmapped" || paths.Count == 0) continue;
+                // G11b: a Kiln-valued row (items.toolWear) names no game member: sampled through its Kiln service (ToolWearRaw)
+                if ((string?)row["state"] == "unmapped" || (paths.Count == 0 && (string?)row["conv"] != "toolWear")) continue;
                 var backend = (string?)row["backend"] ?? "";
                 JsonObject? counted = null;
                 if (!LiveSuiteRow(backend, hasBoot) || (rowFilter != null && !rowFilter(row))) continue;
@@ -745,6 +746,20 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         _ => null,
     };
 
+    /// <summary>G11b: items.toolWear's raw value, what kiln.items' per-use debit applies for the item now (kiln.toolwear status:
+    /// the registry's value above the rules); -1 for the game's own one-point debit. Null when kiln.toolwear does not answer.</summary>
+    private static JsonNode? ToolWearRaw(uint item)
+    {
+        try { return JsonValue.Create(Items.ToolWearStatus(new ItemId(item)).PerDebit ?? -1); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return null; }
+    }
+
+    private static bool ToolWearCandidate(uint item)
+    {
+        try { return Items.ToolWearStatus(new ItemId(item)) is { Ok: true, PerDebit: null }; }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { return false; }
+    }
+
     /// <summary>A probe that is a whole number (kilnctl takes only a fractional probe as float evidence and as a Sint32
     /// refusal).</summary>
     internal static bool IsWhole(JsonNode? probe) =>
@@ -786,7 +801,7 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
         }
         // a structured value (list, reference, unlock...) is not one scalar member: its raw view is the entry's resource bytes;
         // a scalar of a recipe's list element (outputs[].count), which Content.Get does not address, from the game's stacks
-        JsonArray RawOf(Probed e, AssetKey? key) =>
+        JsonArray RawOf(Probed e, AssetKey? key) => conv == "toolWear" ? new JsonArray(JsonValue.Create(ToolWearRaw(e.Id))) :
             new(rawPaths.Select((p, i) => FlagsRaw(conv, conv == "impactConfig" ? ConfigOf(e, row, paths[0])?.Raw : Raw(e, p)) ?? (registry == "recipes" && element && Compared.Contains(conv) ? StackRaw(e, listPath, paths[i]) : null)
                 ?? (Compared.Contains(conv) ? null : JsonValue.Create("resource:" + BytesSha(key)))).ToArray());
         var tries = 0;
@@ -805,6 +820,9 @@ public sealed unsafe partial class RegistryProofTestMod : Mod
                     _ => Array.Empty<string?>(),
                 }).Where(r => r != null).Cast<string>().Distinct().Take(64).ToList();
         if (backend != "live" && conv == "bool") candidates = candidates.OrderByDescending(x => Read(registry, x.Id, element ? list : field) == "true");
+        // G11b: items.toolWear takes a value for a tool with an item entity and durability of its own, without an older tool wear
+        // rule (whose cost kiln.items would report beside the registry's base)
+        if (conv == "toolWear") candidates = entries.Where(x => ToolWearCandidate(x.E.Id)).ToList();
         foreach (var (e, id) in candidates)
         {
             if (mode.Length > 0)

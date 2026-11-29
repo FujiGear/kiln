@@ -264,7 +264,13 @@ KilnResult KILN_CALL t_status(uint32_t item, KilnToolWearState* out) {
     {
         std::lock_guard lock(g_mu);
         s.generation = g_generation;
-        if (const Layer* w = item ? winner_locked(item) : nullptr) {
+        uint64_t reg_owner = 0;
+        if (const int32_t rc = item ? registry_cost(item, &reg_owner) : -1; rc >= 0) {
+            // G11b: an items.toolWear value (the registry band, above the rules) is the cost in effect, under its writer's mod
+            s.has_rule = 1;
+            s.per_debit = static_cast<uint32_t>(rc);
+            std::snprintf(s.owner_mod_id, sizeof s.owner_mod_id, "%s", owner_mod(reg_owner).c_str());
+        } else if (const Layer* w = item ? winner_locked(item) : nullptr) {
             s.has_rule = 1;
             s.per_debit = static_cast<uint32_t>(w->cost);
             std::snprintf(s.owner_mod_id, sizeof s.owner_mod_id, "%s", w->mod.c_str());

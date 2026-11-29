@@ -130,7 +130,13 @@ pub struct Row {
 impl Row {
     /// The row maps the field onto members (mapped or unproven); an unmapped row has nothing to prove.
     pub fn has_mapping(&self) -> bool {
-        self.state.as_deref() != Some("unmapped") && !self.paths.is_empty()
+        self.state.as_deref() != Some("unmapped") && (!self.paths.is_empty() || self.kiln_valued())
+    }
+
+    /// A Kiln-valued row (G11b, items.toolWear): no game member holds the value, a Kiln service does; it has no paths, no
+    /// reflection to diff, and its one raw value is the service's own reading (regmap/README.md, regmap.h is_kiln_valued).
+    pub fn kiln_valued(&self) -> bool {
+        self.conv == "toolWear"
     }
 
     /// A write goes through a back-end (live: kiln.content's store at world load; boot: the boot generation; hook: a hooks

@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <string>
 
 #include "../../core/src/gate_counter.h"
 #include "wear.h"
@@ -442,6 +443,10 @@ void set_rule_owner(uint32_t item, uint64_t owner);
 bool set_registry_cost(uint32_t item, int32_t cost, uint64_t owner);
 // Any thread: what the old rules give for the item (-1: none), and whose rule it is.
 int32_t rules_cost(uint32_t item, uint64_t* owner);
+// Any thread: the registry band's value for the item (-1: none), and whose write it is (G11b: kiln.toolwear status reports it).
+int32_t registry_cost(uint32_t item, uint64_t* owner);
+// The mod an owner is bound to in the Gate's owner table ("" when none: Kiln's own owner, a data pack's value), for status.
+std::string owner_mod(uint64_t owner);
 // Any thread: what the per-use point applies now (-1: the game's own debit), and whose value it is.
 int32_t effective_cost(uint32_t item, uint64_t* owner);
 // Tick thread (kiln.items' Pre through tick()): the uses since the last flush, as the Gate's event:ToolWear[event].debit

@@ -221,6 +221,24 @@ class Checks(unittest.TestCase):
         self.assertTrue(any("things.mask" in e and "rare" in e for e in self.run_check(rows).errors))
 
     # dev.32 TAME review: a bool that is one bit of a bitmask (creatures.tameable: Wildlife.enabledFeatures' Tameable)
+    def test_a_tool_wear_row_is_kilns_value_of_the_items_registry(self):
+        """G11b (items.toolWear): conv toolWear names no game member (kiln.items' per-use debit holds the value): a whole number of
+        the items registry, live; a path, another back-end, another registry or another type fails."""
+        items = dict(SCHEMA, registry="items", fields={"size": SCHEMA["fields"]["size"],
+                                                        "wear": {"type": "int", "min": 0, "max": 32767, "applies": "now", "ops": "number"}})
+        rows = {"size": ROWS["size"], "wear": {"conv": "toolWear", "read": "now", "backend": "live"}}
+        r = self.run_check(rows, items)
+        self.assertEqual(r.errors, [])
+        self.assertEqual(r.rows["items.wear"], "ok")
+        for bad in ({"paths": ["size"]}, {"backend": "none"}):
+            e = self.run_check(dict(rows, wear=dict(rows["wear"], **bad)), items).errors
+            self.assertTrue(any("items.wear" in x and "toolWear" in x for x in e), e)
+        e = self.run_check(rows, dict(items, registry="things")).errors  # another registry
+        self.assertTrue(any("things.wear" in x and "toolWear" in x for x in e), e)
+        fl = dict(items, fields=dict(items["fields"], wear={"type": "float", "min": 0, "max": 1, "applies": "now", "ops": "number"}))
+        e = self.run_check(rows, fl).errors  # a whole number
+        self.assertTrue(any("items.wear" in x and "toolWear" in x for x in e), e)
+
     def test_a_flag_row_is_one_named_bit_of_a_bitmask_read_only(self):
         s = copy.deepcopy(SCHEMA)
         s["fields"]["rare"] = {"type": "bool", "readOnly": True, "applies": "now"}

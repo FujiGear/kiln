@@ -292,6 +292,18 @@ bool set_registry_cost(uint32_t item, int32_t cost, uint64_t owner) {
     return true;
 }
 int32_t rules_cost(uint32_t item, uint64_t* owner) { return g.rules.find(item, owner); }
+int32_t registry_cost(uint32_t item, uint64_t* owner) { return g.registry.find(item, owner); }
+std::string owner_mod(uint64_t owner) {
+    if (!owner || !g_api) return {};
+    const auto* gi = static_cast<const KilnGateInternalApi*>(
+        g_api->service(KilnStr{KILN_GATE_INTERNAL_SERVICE, sizeof KILN_GATE_INTERNAL_SERVICE - 1}, KILN_GATE_INTERNAL_VERSION));
+    if (!gi || gi->header.size < offsetof(KilnGateInternalApi, owner_info) + sizeof(void*) || !gi->owner_info) return {};
+    KilnGateOwnerInfo info{};
+    info.size = sizeof info;
+    if (gi->owner_info(owner, &info) != KILN_OK) return {};
+    info.mod[sizeof info.mod - 1] = 0;
+    return info.mod;
+}
 int32_t effective_cost(uint32_t item, uint64_t* owner) { return toolwear::effective_cost(g, item, owner); }
 uint64_t pending_uses() { return g.uses.pending(); }
 
@@ -299,6 +311,9 @@ uint64_t pending_uses() { return g.uses.pending(); }
 KilnResult KILN_CALL i_set_registry_cost(uint32_t item, int32_t cost, KilnOwner owner) {
     if (!item || cost < -1 || cost > kMaxCost) return KILN_ERR_INVALID_ARGUMENT;
     if (g_api && !g_api->on_tick_thread()) return KILN_ERR_WRONG_THREAD;
+    // G11b: a registry value places the hooks as a rule's first define does (activate: once, on the tick); with none placed the
+    // per-use point never runs, so the value is refused rather than kept for nothing
+    if (cost >= 0 && !activate()) return KILN_ERR_UNAVAILABLE;
     return set_registry_cost(item, cost, owner) ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
 }
 int32_t KILN_CALL i_effective_cost(uint32_t item, KilnOwner* owner) {

@@ -43,7 +43,10 @@ enum class Mapping : uint8_t { Mapped = 0, Unmapped = 1, Unproven = 2, Removed =
 inline constexpr const char* kConvs[] = {"int",     "float",   "bool",    "time",         "enum",          "flags",
                                          "ref",     "refList", "formula", "impactConfig", "list",          "stackCount",
                                          "inventoryWalk", "unlock", "optionalEnum", "component", "eventTime", "position", "flag",
-                                         "configMap", "hasComponent", "nodeLinks"};
+                                         "configMap", "hasComponent", "nodeLinks", "toolWear"};
+// A Kiln-valued row (dev.32 round 3, G11b): no game member holds the value, a Kiln service does (items.toolWear: kiln.items'
+// per-use debit through kiln.internal.toolwear); such a row has no paths. The conv names its one registry and back-end.
+inline bool is_kiln_valued(const std::string& conv) { return conv == "toolWear"; }
 
 struct Row {
     std::string field;               // the Kiln field ("maxStack", "inputs[].count")

@@ -175,6 +175,7 @@
             "manaCost",
             "fuel.burnTime",
             "comfort",
+            "toolWear",
             "launch.speed",
             "launch.lift",
             "gem.damage",
