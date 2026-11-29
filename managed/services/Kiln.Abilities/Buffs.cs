@@ -136,8 +136,19 @@ public static partial class Abilities
     [ServerOnly]
     [TickThreadOnly]
     [RequiresCapability(AbilitiesCaps.Buffs)]
-    public static Task<EntityId> RenewBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default) =>
-        Renewal.Renew(target, buffId, duration, source);
+    public static Task<EntityId> RenewBuff(EntityId target, uint buffId, TimeSpan duration, EntityId source = default)
+    {
+        if (BuffRenewal.Refusal(target, buffId, duration) is { } bad) return Task.FromException<EntityId>(bad);
+        try
+        {
+            Game.AssertTickThread();
+        }
+        catch (Exception e)
+        {
+            return Task.FromException<EntityId>(e);
+        }
+        return Renewal.Renew(target, buffId, duration, source);
+    }
 
     internal static readonly BuffRenewal Renewal = new();
 
@@ -156,13 +167,17 @@ public static partial class Abilities
         internal Func<EntityId, uint, TimeSpan, EntityId, Task<EntityId>> Apply = static (target, id, duration, source) =>
             ApplyBuff(target, BuffRefOf(id), duration, source);
 
+        /// <summary>What is wrong with the arguments, or null.</summary>
+        internal static Exception? Refusal(EntityId target, uint buffId, TimeSpan duration) =>
+            buffId == 0 ? new ArgumentException("buff id 0 names no buff", nameof(buffId))
+            : target.IsNone ? new ArgumentException("no target", nameof(target))
+            : !(duration > TimeSpan.Zero && duration <= MaxRenewal)
+                ? new ArgumentOutOfRangeException(nameof(duration), duration, $"a renewal gives a buff more than 0 and at most {MaxRenewal.TotalDays:0} days")
+                : null;
+
         internal Task<EntityId> Renew(EntityId target, uint buffId, TimeSpan duration, EntityId source)
         {
-            if (buffId == 0) return Task.FromException<EntityId>(new ArgumentException("buff id 0 names no buff", nameof(buffId)));
-            if (target.IsNone) return Task.FromException<EntityId>(new ArgumentException("no target", nameof(target)));
-            if (!(duration > TimeSpan.Zero && duration <= MaxRenewal))
-                return Task.FromException<EntityId>(new ArgumentOutOfRangeException(nameof(duration), duration,
-                    $"a renewal gives a buff more than 0 and at most {MaxRenewal.TotalDays:0} days"));
+            if (Refusal(target, buffId, duration) is { } bad) return Task.FromException<EntityId>(bad);
             try
             {
                 // The game's applyBuffCore (S 0x15e130, 26430253) for a buff the entity has in that slot reads the buff

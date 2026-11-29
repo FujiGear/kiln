@@ -29,6 +29,7 @@ internal static partial class KilnApis
         "M:Kiln.Abilities.Programs.Register(System.Byte[],System.Boolean@)", // Abilities.Programs.Register(byte[], out bool): via Abilities.Programs.RegisterCore(byte[], out bool)
         "M:Kiln.Abilities.RemoveBuff(Kiln.EntityId,System.Guid)", // Abilities.RemoveBuff(EntityId, Guid): via Abilities.Remove(EntityId, Guid, uint)
         "M:Kiln.Abilities.RemoveBuff(Kiln.EntityId,System.UInt32)", // Abilities.RemoveBuff(EntityId, uint): via Abilities.Remove(EntityId, Guid, uint)
+        "M:Kiln.Abilities.RenewBuff(Kiln.EntityId,System.UInt32,System.TimeSpan,Kiln.EntityId)", // Abilities.RenewBuff(EntityId, uint, TimeSpan, EntityId): Game.AssertTickThread
         "M:Kiln.Abilities.RunImpact(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(Guid, WorldPosition, ImpactOptions?): Game.AssertTickThread
         "M:Kiln.Abilities.RunImpact(System.String,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunImpact(string, WorldPosition, ImpactOptions?): via Abilities.RunImpact(Guid, WorldPosition, ImpactOptions?)
         "M:Kiln.Abilities.RunProgram(System.Guid,Kiln.WorldPosition,Kiln.ImpactOptions)", // Abilities.RunProgram(Guid, WorldPosition, ImpactOptions?): Game.AssertTickThread
@@ -536,7 +537,9 @@ internal static partial class KilnApis
         "M:Kiln.Network.Kick(Kiln.NetPeer,System.String)", // Network.Kick(NetPeer, string): Game.AssertTickThread
         "M:Kiln.NoClip.Of(Kiln.EntityId)", // NoClip.Of(EntityId): Game.AssertTickThread
         "M:Kiln.NoClip.Set(Kiln.EntityId,System.Boolean)", // NoClip.Set(EntityId, bool): Game.AssertTickThread
+        "M:Kiln.Notices.Show(Kiln.EntityId,System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.Show(EntityId, string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.Show(Kiln.EntityId,System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.Show(EntityId, string, ToastKind, double, bool): Services.RequireTickThread
+        "M:Kiln.Notices.ShowAll(System.String,Kiln.NoticePlace,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAll(string, NoticePlace, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.Notices.ShowAll(System.String,Kiln.ToastKind,System.Double,System.Boolean)", // Notices.ShowAll(string, ToastKind, double, bool): Services.RequireTickThread
         "M:Kiln.NpcView.InPhase(System.String)", // NpcView.InPhase(string): via CreatureRef.Phase.get
         "M:Kiln.NpcView.get_Health", // NpcView.Health.get: via NpcView.Info.get
@@ -825,6 +828,7 @@ internal static partial class KilnApis
         "M:Kiln.Villager.SetHome(Kiln.WorldPosition)", // Villager.SetHome(WorldPosition): via Villagers.SetHome(Villager, WorldPosition)
         "M:Kiln.Villager.SetRanges(System.Nullable{System.Double},System.Nullable{System.Double})", // Villager.SetRanges(double?, double?): via AiAccess.Set(string, double)
         "M:Kiln.Villager.get_Ranges", // Villager.Ranges.get: via AiAccess.GetNumber(string)
+        "M:Kiln.Villagers.add_AppearedOrPresent(System.Action{Kiln.Villager})", // Villagers.AppearedOrPresent.add: Services.RequireTickThread
         "M:Kiln.Voiceover.Narrate(Kiln.VoiceoverId,Kiln.UiText,System.UInt32,System.UInt32)", // Voiceover.Narrate(VoiceoverId, UiText?, uint, uint): via AudioRelay.Voice(byte, VoiceoverId, EntityId, WorldPosition?, EntityId, float)
         "M:Kiln.Voiceover.NarrateFor(Kiln.EntityId,Kiln.VoiceoverId)", // Voiceover.NarrateFor(EntityId, VoiceoverId): via Voiceover.Narrate(VoiceoverId, UiText?, uint, uint)
         "M:Kiln.Voiceover.Play(Kiln.VoiceoverId,Kiln.EntityId,Kiln.UiText)", // Voiceover.Play(VoiceoverId, EntityId, UiText?): Services.RequireTickThread
