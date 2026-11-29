@@ -804,6 +804,16 @@ class Repository(unittest.TestCase):
         self.assertEqual(list(empties(s, "")), [])
         self.assertEqual(s["$defs"]["stations"]["$defs"]["field"].get("not"), {})
 
+    def test_a_read_only_field_that_becomes_writable_is_additive(self):
+        """dev.32 round 3 (G7): readOnly true -> false (its ops none -> set) promises more and breaks no reader."""
+        old = {"kind": "bool", "applies": "now", "ops": "none", "readOnly": True}
+        new = {"kind": "bool", "applies": "now", "ops": "set", "readOnly": False}
+        add, brk = rg.contract_change(old, new)
+        self.assertEqual(brk, [])
+        self.assertIn("readOnly true -> false (now writable)", add)
+        add, brk = rg.contract_change(new, old)  # writable -> read only still breaks writers
+        self.assertTrue(brk)
+
     def test_r1_registries(self):
         m = rg.load(REPO)
         self.assertEqual(m.errors, [])
@@ -853,15 +863,17 @@ class Repository(unittest.TestCase):
         for name in ("creatures", "arsenals", "perks"):
             self.assertIn(name, m.registries)
             r = m.registries[name]
-            # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review)
-            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]), ("0.1.1" if name == "creatures" else "0.1.0", "experimental", "KILNX031"))
+            # creatures 0.1.1: the taming fields added within the 0.1 line (dev.32 TAME review); 0.1.2: tameable and favoriteBait
+            # writable (dev.32 round 3, G7: read only -> writable is additive)
+            self.assertEqual((r.version, r.doc["stability"], r.doc["experimentalId"]), ("0.1.2" if name == "creatures" else "0.1.0", "experimental", "KILNX031"))
             self.assertEqual(r.doc["entry"], {"add": False, "remove": False})
         rows = {f.qualified: f for r in m.registries.values() for f in r.rows}
         self.assertTrue(rows["creatures.kind"].read_only)
         self.assertEqual(rows["creatures.kind"].spec["values"], ["enemy", "wildlife", "animal", "villager"])
         self.assertTrue(rows["creatures.arsenal"].read_only)
-        # a wild animal's taming: tameable and its favourite bait read only, its steps live (dev.32 TAME review)
-        self.assertTrue(rows["creatures.tameable"].read_only and rows["creatures.favoriteBait"].read_only)
+        # a wild animal's taming: tameable and its favourite bait writable since dev.32 round 3 (G7; the TAME review had them read
+        # only), its steps live
+        self.assertFalse(rows["creatures.tameable"].read_only or rows["creatures.favoriteBait"].read_only)
         self.assertFalse(rows["creatures.tamingSteps"].read_only)
         self.assertEqual(rows["creatures.favoriteBait"].spec["registry"], "templates")
         self.assertEqual(rows["creatures.arsenal"].spec["registry"], "arsenals")

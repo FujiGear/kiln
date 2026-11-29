@@ -462,8 +462,8 @@ def check_conv(db, q, conv, types, row, spec):
             for k, v in values.items():
                 if v not in have:
                     errs.append(f"{q}: {k} maps to {v}, which the bitmask's enum does not have")
-        if row.get("backend") != "none":
-            errs.append(f"{q}: a flag row is read-only (backend none): Kiln has no writer of one bit yet")
+        if row.get("backend") not in ("none", "live"):
+            errs.append(f"{q}: a flag row is read only (backend none) or written live (one bit, the others as the game has them)")
     elif conv == "ref" and len(row.get("paths", [])) == 1:
         want(0, lambda r: r["kind"] in (K_OBJECT_REF, K_GUID), "the reference (an object reference or a GUID)")
     elif conv == "ref":

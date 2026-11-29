@@ -882,6 +882,12 @@ def contract_change(old, new):
             add.append(f"values + {', '.join(b[len(a):])}")
         elif k == "applies" and a in APPLIES_RANK and b in APPLIES_RANK and APPLIES_RANK[b] < APPLIES_RANK[a]:
             add.append(f"applies {a} -> {b}")
+        # a read-only field that becomes writable promises more and breaks no reader (dev.32 round 3: creatures.tameable,
+        # creatures.favoriteBait): its ops go from none to the ops of its type
+        elif k == "readOnly" and a is True and b is False:
+            add.append("readOnly true -> false (now writable)")
+        elif k == "ops" and a == "none" and old.get("readOnly") is True and new.get("readOnly") is False:
+            add.append(f"ops none -> {b}")
         else:
             brk.append(f"{k} {a!r} -> {b!r}")
     return add, brk
