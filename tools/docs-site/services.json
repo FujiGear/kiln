@@ -1249,15 +1249,31 @@
       "capabilities": [
         {
           "name": "kiln.decisions",
-          "members": 9
+          "members": 11
         },
         {
           "name": "kiln.registry",
-          "members": 4
+          "members": 9
         },
         {
           "name": "kiln.registry.live",
           "members": 4
+        },
+        {
+          "name": "registry.abilities.add",
+          "members": 1
+        },
+        {
+          "name": "registry.buffs.add",
+          "members": 1
+        },
+        {
+          "name": "registry.creatures.add",
+          "members": 1
+        },
+        {
+          "name": "registry.impacts.add",
+          "members": 1
         },
         {
           "name": "registry.items.add",
@@ -1268,15 +1284,31 @@
           "members": 1
         },
         {
+          "name": "registry.loot.add",
+          "members": 1
+        },
+        {
           "name": "registry.loot.remove",
           "members": 1
         },
         {
-          "name": "registry.recipes.add",
+          "name": "registry.perks.add",
           "members": 1
         },
         {
+          "name": "registry.recipes.add",
+          "members": 2
+        },
+        {
           "name": "registry.recipes.remove",
+          "members": 1
+        },
+        {
+          "name": "registry.skills.add",
+          "members": 2
+        },
+        {
+          "name": "registry.stations.add",
           "members": 1
         }
       ],
