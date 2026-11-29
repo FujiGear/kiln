@@ -372,8 +372,10 @@ private:
         q.reaction = static_cast<uint16_t>(reaction_of(c.args.text("reaction", "none")));
         q.push_back = static_cast<uint8_t>(c.args.integer("pushBack", 0));
         q.aggro = static_cast<float>(c.args.number("aggro", 1.0));
-        q.flags = (kill ? KILN_DAMAGE_KILL : 0u) | (c.args.flag("silent") ? KILN_DAMAGE_SILENT : 0u) |
-                  (c.args.flag("noCredit") ? KILN_DAMAGE_NO_CREDIT : 0u) | (c.args.flag("forceInterrupt") ? KILN_DAMAGE_FORCE_INTERRUPT : 0u);
+        // the flags as uint32_t: an enumerator beside 0u in ?: is -Wextra's "enumerated and non-enumerated type" (g++ 16)
+        const auto flag = [](bool on, uint32_t f) { return on ? f : 0u; };
+        q.flags = flag(kill, KILN_DAMAGE_KILL) | flag(c.args.flag("silent"), KILN_DAMAGE_SILENT) |
+                  flag(c.args.flag("noCredit"), KILN_DAMAGE_NO_CREDIT) | flag(c.args.flag("forceInterrupt"), KILN_DAMAGE_FORCE_INTERRUPT);
         uint64_t id = 0;
         const KilnResult rc = b.ops_.damage(b.ops_.user, c.w.owner, &q, &id);
         if (rc == KILN_ERR_NOT_FOUND) return c.drop("gate:stale_key: the target is gone");
