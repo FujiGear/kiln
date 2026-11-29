@@ -86,6 +86,28 @@ public sealed class CreaturesContractTests : ContractTest
             AssertOffOffline(name, "needs kiln.creatures");
     }
 
+    // Since 0.2.0-dev.31.34 (review of ll-api3): villagers.combat's row was reported only when its reason changed (a cache
+    // of its own, across registry bindings), so under the next binding (the next test here; a binding replaced under
+    // running services in a game) it had no row at all. ConformanceTests' capability check failed whenever an earlier test
+    // had reported Kiln.Creatures' rows (31.33's Kiln.Contract.Tests on win1).
+    [Fact]
+    public void The_villager_rows_are_there_under_every_registry_binding()
+    {
+        string[] rows = [VillagerCombat.Capability, Villagers.HoldCapability, Villagers.HomeCapability];
+        StartRows(typeof(Creatures).Assembly);
+        foreach (var name in rows) Assert.True(Capabilities.Get(name).Reason != CapabilityReason.Unknown, $"{name}: {Capabilities.Why(name)}");
+        try
+        {
+            Kiln.Backend.Current = new OfflineBackend();  // a new binding
+            StartRows(typeof(Creatures).Assembly);
+            foreach (var name in rows) Assert.True(Capabilities.Get(name).Reason != CapabilityReason.Unknown, $"{name} under a new binding: {Capabilities.Why(name)}");
+        }
+        finally
+        {
+            Kiln.Backend.Current = Backend;
+        }
+    }
+
     [Fact]
     public void A_call_that_needs_the_service_throws_unavailable_naming_it()
     {
