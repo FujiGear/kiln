@@ -95,13 +95,15 @@ internal sealed class RegistryRows
         var complete = true;
         if (o["truncated"] is JsonObject t && t["fields"] is JsonValue tf && tf.TryGetValue(out long cut) && cut > 0) complete = false;
         var rows = new Dictionary<string, Dictionary<string, Dictionary<string, JsonNode?>>>(StringComparer.Ordinal);
+        // a member of another kind is no row (never GetValue<string>, which throws on a number or a list: this runs on a worker)
+        static string? Text(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : null;
         foreach (var row in o["fields"] as JsonArray ?? [])
         {
             if (row is not JsonObject r) continue;
             // the raw tier (an Advanced game member path, a raw map key) is no registry field: Kiln's readers never take it
             if (r["raw"] is not null || r["rawMap"] is not null) continue;
-            if (r["registry"]?.GetValue<string>() is not { Length: > 0 } registry || r["id"]?.GetValue<string>() is not { Length: > 0 } id ||
-                r["field"]?.GetValue<string>() is not { Length: > 0 } field || !r.ContainsKey("result")) continue;
+            if (Text(r["registry"]) is not { Length: > 0 } registry || Text(r["id"]) is not { Length: > 0 } id ||
+                Text(r["field"]) is not { Length: > 0 } field || !r.ContainsKey("result")) continue;
             if (r["resultEntriesLeftOut"] is not null)
             {
                 complete = false;  // a list the report cut: its result is not the whole value
@@ -394,6 +396,10 @@ internal static unsafe class RegistryReads
             {
                 Refresh(b, generation);
             }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                LogOnce(LogLevel.Warn, $"registry reads: registry.json could not be read ({e.GetType().Name}: {e.Message}): Kiln's catalogs keep what they read before");
+            }
             finally
             {
                 Volatile.Write(ref _refreshing, 0);
@@ -465,6 +471,11 @@ internal static unsafe class RegistryReads
                 var failures = Interlocked.Increment(ref _prepareFailures);
                 Volatile.Write(ref _prepareAfter, Environment.TickCount64 + RetryDelay.Of(failures, 2000, 60000));
                 if (failures == 3) LogOnce(LogLevel.Warn, $"registry reads: the registry's values could not be prepared ({why}): Kiln's readers keep the game's own values");
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Volatile.Write(ref _prepareAfter, Environment.TickCount64 + 60000);
+                LogOnce(LogLevel.Warn, $"registry reads: the registry's values could not be prepared ({e.GetType().Name}: {e.Message}): Kiln's readers keep the game's own values");
             }
             finally
             {
