@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT
+// gate: binder net (the game's connections: player records, the login failure, the session kick; kiln.net's peers and
+// its kick and admission actions, owned by the calling service; DESIGN 8.1 G1b)
 // kiln.net game access (docs/re/network.md). Each __try function keeps only plain data in its frame.
 #include "game.h"
 

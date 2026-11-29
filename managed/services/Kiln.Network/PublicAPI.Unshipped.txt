@@ -1,4 +1,29 @@
 #nullable enable
+Kiln.GateRequestEvent
+Kiln.GateRequestEvent.Accept() -> void
+Kiln.GateRequestEvent.AcceptedBy.get -> string?
+Kiln.GateRequestEvent.Arguments.get -> string?
+Kiln.GateRequestEvent.Field.get -> string!
+Kiln.GateRequestEvent.Key.get -> string!
+Kiln.GateRequestEvent.Kind.get -> Kiln.GateRequestKind
+Kiln.GateRequestEvent.Mod.get -> string!
+Kiln.GateRequestEvent.Op.get -> Kiln.GateRequestOp
+Kiln.GateRequestEvent.Player.get -> Kiln.EntityId
+Kiln.GateRequestEvent.Ref.get -> string!
+Kiln.GateRequestEvent.Refusal.get -> string?
+Kiln.GateRequestEvent.Refuse(string! reason) -> void
+Kiln.GateRequestEvent.Registry.get -> string!
+Kiln.GateRequestEvent.Sender.get -> Kiln.NetPeer!
+Kiln.GateRequestEvent.Source.get -> string!
+Kiln.GateRequestEvent.TargetsSender.get -> bool
+Kiln.GateRequestEvent.Value.get -> object?
+Kiln.GateRequestKind
+Kiln.GateRequestKind.Action = 2 -> Kiln.GateRequestKind
+Kiln.GateRequestKind.Once = 1 -> Kiln.GateRequestKind
+Kiln.GateRequestOp
+Kiln.GateRequestOp.Add = 1 -> Kiln.GateRequestOp
+Kiln.GateRequestOp.Mul = 2 -> Kiln.GateRequestOp
+Kiln.GateRequestOp.Set = 0 -> Kiln.GateRequestOp
 Kiln.NetworkConfig.ReplaySync.get -> bool
 Kiln.NetworkConfig.ReplaySync.init -> void
 static Kiln.Network.ReplaySync.get -> bool
