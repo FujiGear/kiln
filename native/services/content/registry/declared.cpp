@@ -18,6 +18,20 @@ std::string sha_hex(const std::string& s) { return kiln::boot_gd::hex_of(kiln::b
 
 std::string dump(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
 
+// Whether a JSON value nests deeper than max levels, counted without recursion (nlohmann parses and destroys without it; its
+// writer and its copies recurse: a declaration's digest, its schema kept for views).
+bool too_deep(const json& j, size_t max) {
+    std::vector<std::pair<const json*, size_t>> todo{{&j, 1}};
+    while (!todo.empty()) {
+        const auto [v, d] = todo.back();
+        todo.pop_back();
+        if (!v->is_structured()) continue;
+        if (d > max) return true;
+        for (const json& x : *v) todo.emplace_back(&x, d + 1);
+    }
+    return false;
+}
+
 // Kiln names (registrygen NAME): lower camel case, letters and digits.
 bool kiln_name(const std::string& s) {
     if (s.empty() || s.size() > 64 || !(s[0] >= 'a' && s[0] <= 'z')) return false;
@@ -311,9 +325,32 @@ bool name_ok(const std::string& name, std::string* mod, std::string* local, std:
     return true;
 }
 
+namespace {
+bool parse_checked(const json& doc, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known, Declaration* out,
+                   std::vector<std::string>* errors);
+}  // namespace
+
 bool parse(const json& doc, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known, Declaration* out,
            std::vector<std::string>* errors) {
     *out = Declaration{};
+    // review-gate-g13 R1: a hostile document never throws out of here nor overflows the stack (kiln-content's start and
+    // kiln.registry.declared declare call this): nesting first, before anything walks or copies it; then every member's type
+    if (too_deep(doc, kMaxDepth))
+        return errors->push_back(source + ": the declaration nests deeper than " + std::to_string(kMaxDepth) + " levels"), false;
+    const size_t before = errors->size();
+    try {
+        return parse_checked(doc, mod, source, kiln_own, known, out, errors);
+    } catch (const std::exception& e) {
+        *out = Declaration{};
+        errors->resize(before);
+        errors->push_back(source + ": the declaration could not be read: " + e.what());
+        return false;
+    }
+}
+
+namespace {
+bool parse_checked(const json& doc, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known, Declaration* out,
+                   std::vector<std::string>* errors) {
     const size_t before = errors->size();
     if (!doc.is_object()) return errors->push_back(source + ": a declaration is a JSON object"), false;
     const std::string name = doc.contains("registry") && doc["registry"].is_string() ? doc["registry"].get<std::string>() : "";
@@ -323,6 +360,7 @@ bool parse(const json& doc, const std::string& mod, const std::string& source, b
         if (!top_keys().count(it.key())) err("unknown key \"" + it.key() + "\"");
     for (const char* k : {"registrySchema", "registry", "declaredBy", "version", "doc", "fields"})
         if (!doc.contains(k)) err(std::string("\"") + k + "\" is missing");
+    if (doc.contains("registry") && name.empty()) err("\"registry\" is the registry's name, a text \"<mod>:<name>\"");
     if (doc.contains("registrySchema") && doc["registrySchema"] != 1) err("registrySchema must be 1");
     std::string dmod, local, why;
     if (!name.empty() && !name_ok(name, &dmod, &local, &why)) err(why);
@@ -341,9 +379,9 @@ bool parse(const json& doc, const std::string& mod, const std::string& source, b
     out->mod = kiln_own ? "kiln" : mod;
     out->source = source;
     out->spec.name = name;
-    out->version = doc.value("version", "");
-    if (!version_ok(out->version)) err("version must be <major>.<minor>.<patch>");
-    out->stability = doc.contains("stability") && doc["stability"].is_string() ? doc["stability"].get<std::string>() : "experimental";
+    out->version = doc.contains("version") && doc["version"].is_string() ? doc["version"].get<std::string>() : "";
+    if (!version_ok(out->version)) err("version must be <major>.<minor>.<patch> (a text)");
+    out->stability = !doc.contains("stability") ? "experimental" : doc["stability"].is_string() ? doc["stability"].get<std::string>() : "";
     if (out->stability != "experimental" && out->stability != "stable") err("stability is experimental or stable");
     out->spec.version = out->version;
     if (doc.contains("doc")) {
@@ -452,6 +490,7 @@ bool parse(const json& doc, const std::string& mod, const std::string& source, b
     out->digest = sha_hex(dump(doc));
     return errors->size() == before;
 }
+}  // namespace
 
 bool parse_text(const std::string& text, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known, Declaration* out,
                 std::vector<std::string>* errors) {
@@ -611,8 +650,15 @@ bool Host::provide(const std::string& registry, const std::string& mod, bool kil
             return *why = registry + " is " + x.d.mod + "'s: only its declaring code gives its entries", false;
         std::vector<BaseModel::Entry> got;
         std::vector<std::string> errs;
+        if (too_deep(entries, kMaxDepth)) return *why = "the entries nest deeper than " + std::to_string(kMaxDepth) + " levels", false;
         if (dump(entries).size() > kMaxEntriesBytes) return *why = "an entries document is at most 16 MiB", false;
-        if (!parse_entries(entries, x.d, &got, &errs)) {
+        bool read = false;
+        try {
+            read = parse_entries(entries, x.d, &got, &errs);
+        } catch (const std::exception& e) {
+            errs.assign(1, std::string("the entries could not be read: ") + e.what());
+        }
+        if (!read) {
             *why = errs.empty() ? "the entries cannot be read" : errs.front();
             if (errs.size() > 1) *why += " (and " + std::to_string(errs.size() - 1) + " more)";
             return false;

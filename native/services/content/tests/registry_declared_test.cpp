@@ -481,6 +481,70 @@ static void recompose_cost() {
     CHECK(ms < 5000, "bounded");
 }
 
+// ==== review R1
+// review-gate-g13 R1: a hostile declaration never throws or overflows the stack. A member of the wrong type is refused (a
+// "version" that is a number made nlohmann's value() throw out of the loader, through kiln-content's start and the C table),
+// a "registry" that is no text is refused (it was taken as a registry named ""), and nesting past 32 levels is refused before
+// anything walks it (structs in structs recursed the loader; any member's depth recursed the digest's JSON writer).
+static std::string review_with(const std::string& from, const std::string& to) {
+    std::string s = kWorkshops;
+    const size_t at = s.find(from);
+    if (at != std::string::npos) s.replace(at, from.size(), to);
+    return s;
+}
+static void review_hostile_shapes() {
+    struct Case {
+        const char* what;
+        std::string text, needle;
+    };
+    std::string nested = R"({"type": "int", "min": 0, "max": 9, "ops": "number"})";
+    for (int i = 0; i < 40; ++i) nested = R"({"type": "struct", "fields": {"deep": )" + nested + "}}";
+    const Case cases[] = {
+        {"a version that is no text", review_with("\"version\": \"0.1.0\"", "\"version\": 1"), "version"},
+        {"a stability that is no text", review_with("\"applies\": \"now\",", "\"applies\": \"now\", \"stability\": 2,"), "stability"},
+        {"a name that is no text", review_with("\"registry\": \"busy-hands:workshops\"", "\"registry\": 7"), "\"registry\""},
+        {"structs nested past the limit", review_with("\"powered\":", "\"deep\": " + nested + ", \"powered\":"), "deeper than"},
+    };
+    for (const Case& c : cases) {
+        std::vector<std::string> errs;
+        bool threw = false, ok = false;
+        Declaration d;
+        try {
+            ok = parse_text(c.text, "busy-hands", "registries/workshops.json", false, builtin(), &d, &errs);
+        } catch (const std::exception& e) {
+            threw = true;
+            std::printf("  case \"%s\" threw: %s\n", c.what, e.what());
+        }
+        const bool hit = any_has(errs, c.needle);
+        if (!threw && !hit) {
+            std::printf("  case \"%s\": ok %d, expected \"%s\", got %zu error(s):\n", c.what, ok ? 1 : 0, c.needle.c_str(), errs.size());
+            for (const std::string& e : errs) std::printf("    %s\n", e.c_str());
+        }
+        CHECK(!threw && !ok && hit, c.what);
+    }
+    Host h;
+    std::vector<std::string> errs;
+    bool threw = false;
+    try {
+        h.declare_text(review_with("\"version\": \"0.1.0\"", "\"version\": 1"), "busy-hands", "registries/workshops.json", 0, false, builtin(), &errs);
+    } catch (const std::exception&) {
+        threw = true;
+    }
+    CHECK(!threw && !h.declared("busy-hands:workshops"), "the Host refuses it too, nothing thrown");
+}
+// (last in main: before the fix this one overflowed the stack) an array nested 200,000 deep in an unknown member
+static void review_deep_nesting() {
+    std::string deep(200000, '[');
+    deep += std::string(200000, ']');
+    const std::string text = review_with("\"applies\": \"now\",", "\"applies\": \"now\", \"x\": " + deep + ",");
+    std::fflush(stdout);
+    std::vector<std::string> errs;
+    Declaration d;
+    const bool ok = parse_text(text, "busy-hands", "registries/workshops.json", false, builtin(), &d, &errs);
+    CHECK(!ok && any_has(errs, "deeper than"), "an array nested 200,000 deep is refused, the stack holds");
+}
+// ==== end R1
+
 int main(int argc, char** argv) {
     loader();
     refusals();
@@ -490,6 +554,8 @@ int main(int argc, char** argv) {
     c_table();
     recompose_cost();
     kiln_schemas(argc > 1 ? argv[1] : nullptr);
+    review_hostile_shapes();  // R1
+    review_deep_nesting();  // R1 (last)
     std::printf("registry-declared-test: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

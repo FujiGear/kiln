@@ -69,13 +69,19 @@ void read_mod_files() {
             const std::u8string stem8 = f.stem().u8string();
             const std::string stem(stem8.begin(), stem8.end()), source = "registries/" + stem + ".json";
             std::vector<std::string> errors;
-            const auto text = read_file(f);
+            // review-gate-g13 R1: bounded before it is read; its "registry" compared without throwing (nlohmann's value() threw on
+            // one that is no text, out of kiln-content's start)
+            std::error_code se;
+            const auto size = fs::file_size(f, se);
+            const auto text = se || size > kMaxSchemaBytes ? std::nullopt : read_file(f);
             bool ok = false;
-            if (!text) errors.push_back(source + ": cannot be read");
+            if (!se && size > kMaxSchemaBytes) errors.push_back(source + ": a declaration is at most 1 MiB");
+            else if (!text) errors.push_back(source + ": cannot be read");
             else {
                 const json doc = json::parse(*text, nullptr, false, true);
-                if (doc.is_object() && doc.value("registry", "") != mod + ":" + stem)
-                    errors.push_back(source + ": \"registry\" is \"" + doc.value("registry", "") + "\", the file's name says \"" + mod + ":" + stem + "\"");
+                const std::string named = doc.is_object() && doc.contains("registry") && doc["registry"].is_string() ? doc["registry"].get<std::string>() : std::string();
+                if (doc.is_object() && named != mod + ":" + stem)
+                    errors.push_back(source + ": \"registry\" is \"" + named + "\", the file's name says \"" + mod + ":" + stem + "\"");
                 else ok = host().declare_text(*text, mod, source, 0, false, builtin(), &errors);
             }
             if (ok) {

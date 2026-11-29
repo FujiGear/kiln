@@ -49,6 +49,7 @@ constexpr size_t kMaxEntries = 65536;            // entries of one declared regi
 constexpr size_t kMaxEntriesBytes = 16u << 20;   // one entries document
 constexpr size_t kMaxDeclared = 256;             // declared registries in one process
 constexpr size_t kMaxDocBytes = 4096;            // one doc text
+constexpr size_t kMaxDepth = 32;                 // nesting levels of a declaration or an entries document (the IR's bound; Kiln's own use 8)
 
 // One declared registry: its spec (as the IR and composition read it) and what the declaration says beside it.
 struct Declaration {
@@ -68,6 +69,8 @@ struct Declaration {
 // One declaration from its JSON. mod: who declares it (the folder's mod, the code's owner's mod, "kiln"); kiln_own: Kiln's own
 // schemas (the only ones that may use "kiln:"). known: the registries a ref may name besides other declarations (the built-in
 // schema; refs to declarations are checked by the Host when they are all in). false: *errors says why (every problem found).
+// Nothing is thrown, whatever the document holds: a member of the wrong type is a problem found, and a document nested deeper
+// than kMaxDepth is refused before anything walks or copies it.
 bool parse(const json& doc, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known,
            Declaration* out, std::vector<std::string>* errors);
 bool parse_text(const std::string& text, const std::string& mod, const std::string& source, bool kiln_own, const Schema& known,
