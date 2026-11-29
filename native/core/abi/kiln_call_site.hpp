@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln_call_site.hpp: the game's call that a hooked function runs for when another module's code made the call.
+// gate: binder hooks (behaviour, D7: a hook's view of its own call stack and the exe's PE header; no game data)
 //
 // kiln.hooks' caller() is the return address of the call that entered a target. Some mods redirect the game's own call
 // sites instead of hooking a function's entry (Building Tools 0.34.0 rewrites the building programs' E8 calls of

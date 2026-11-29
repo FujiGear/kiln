@@ -98,8 +98,6 @@ native/plugins/shroudtopia/src/original_memcmp.cpp	G5b	route	ModContext memory.*
 native/plugins/shroudtopia/src/plugin.cpp	G5b	route	ModContext memory.* -> Gate raw entries owned shroudtopia:<mod>; foreign DLL code itself best-effort
 native/proxy/dinput8.cpp	G1a	exempt:process plumbing	exempt: process plumbing (before the game runs)
 native/proxy/image_match.h	G1a	exempt:process plumbing	exempt: process plumbing (before the game runs)
-native/samples/gameplay-late/plugin.cpp	G5a	route	rewritten on kiln.gate (raw views, Gate writes)
-native/samples/native-hello/plugin.cpp	G5a	route	rewritten on kiln.gate (raw views, Gate writes)
 native/samples/native-test/plain.cpp	G5a	route	rewritten on kiln.gate (raw views, Gate writes)
 native/services/abilities/abilities.cpp	G10	route	per-cast: impact/native-wrap/sequence events write through the event Gate; instance vars/attrs -> creatureState (G7 binder)
 native/services/abilities/engine.cpp	G10	route	per-cast: impact/native-wrap/sequence events write through the event Gate; instance vars/attrs -> creatureState (G7 binder)

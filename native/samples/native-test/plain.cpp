@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // native-plain: a DLL mod that knows nothing about Kiln (no init export). Its DllMain appends one line to
 // <its folder>\native-plain.log, so a check can see that and when it was loaded (also from the proxy, phase dllmain).
+// gate: exempt process plumbing (a Kiln-unaware loader fixture: it reads the exe's PE header and entry stub to see
+// whether Kiln's proxy gate jump is there; no game data, and no Kiln API to read through: it loads before kiln-core)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

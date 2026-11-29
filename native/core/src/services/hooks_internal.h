@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder raw (the Native tier's seam: kiln.hooks' memory members' bodies, hooks_gate.cpp's back-end)
 // kiln.hooks as seen from the rest of kiln-core (boot.cpp, other core services). Plugins use the C table instead
 // (abi/services/kiln_hooks.h).
 #pragma once

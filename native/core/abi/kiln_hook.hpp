@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hooks (behaviour, D7: detours and mid hooks stay hooks; a handler's game-memory writes go through kiln.gate)
 // kiln_hook.hpp: a header-only C++ client of kiln.hooks v2 with a safetyhook-like surface, so a service or plugin can
 // swap `safetyhook::InlineHook` / `safetyhook::MidHook` for `kiln::RawHook` / `kiln::MidHook2` and keep its code.
 //
