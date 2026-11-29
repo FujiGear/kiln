@@ -249,6 +249,20 @@ files and `emf/commands.txt` are written and read on a thread of its own. When i
 100 ms, `kiln.log` names the part (`slow tick: kiln-emf's server Pre took ...`, at most once a minute); a file that took
 the disk thread over a second is logged too (`disk: ... took ... ms`).
 
+### Through the Gate (since 0.2.0-dev.32)
+Every EMF mod runs under its own owner in Kiln's Gate, `emf:<mod id>` (generation 0: it keeps the numbers it always had).
+What it changes is named after it in `kiln.gate`'s report and the launcher's Conflicts page, and what it changes in the
+world goes back when the mod is uninstalled (unless the value changed again since):
+- world settings (`world_setting_set`/`_reset`), items, spawns and destroys, attributes, block breaks, teleports and the
+  other calls kiln-emf makes for it go to Kiln's services under that owner;
+- `write_memory` and the writes a mod makes **in place** through `get_component`'s pointer: kiln-emf compares the
+  components a callback asked for when the callback returns (at most 256 components or 64 KiB per callback; past that its
+  writes are not named, `emf.json` counts them in `gate.diffOver`), and records each changed range as the mod's raw entry.
+  The write itself lands at once, exactly as under EMF;
+- no limits for EMF mods' world settings (as for Kiln and SET mods): a value outside the game's own range is kept past a
+  restart, also one set without `EMF_WS_PERSIST` that a `Settings.Save()` wrote into the world, as the mod's own layer
+  `kiln-emf.<mod id>` in the difficulty registry. Uninstalling the mod takes that layer away.
+
 ## Commands
 EMF mods register commands (`tp`, `herald.say`, `raids.status`, ...). On Kiln they run from two places:
 - **Players' chat:** `/<command> args`. The line is consumed, so nobody else sees it. Replies come back as chat lines
