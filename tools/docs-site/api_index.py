@@ -66,7 +66,8 @@ OWN = "(Kiln's own)"
 def _registries(root=Path(__file__).resolve().parents[2]):
     """Every registry Kiln ships, in ids.lock.json's order (Kiln.Registry's purpose names them all, not the first five)."""
     regs = json.loads((root / "schema" / "registry" / "ids.lock.json").read_text(encoding="utf-8"))["registries"]
-    return sorted(regs, key=lambda n: regs[n]["id"])
+    # the Gate's registries (instance, assets) are Kiln.Gate's fields, not Kiln.Registry's typed entries
+    return sorted((n for n in regs if regs[n].get("kind") not in ("instance", "assets")), key=lambda n: regs[n]["id"])
 
 
 SERVICES = {

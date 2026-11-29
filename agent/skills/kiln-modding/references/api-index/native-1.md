@@ -81,7 +81,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_action_speed.h `KilnActionSpeedApi.set_item_kinds` @32 `0.2.28` — A guest: the server's classified items (count \<= 8192).
 
 ## services/kiln_assets.h — service `kiln.assets`
-### KilnAssetsApi — 272 bytes
+### KilnAssetsApi — 296 bytes
 - kiln_assets.h `KilnAssetsApi.icon_register_png` @8 — icon_register_png: 'png' = the bytes of a PNG file (8-bit RGBA/RGB/grey, any size up to 1024x1024; drawn...
 - kiln_assets.h `KilnAssetsApi.icon_register_file` @16
 - kiln_assets.h `KilnAssetsApi.icon_remove` @24
@@ -115,6 +115,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange` @248 `0.2.13` — since 0.2.0-dev.30.3 (check header.size >= offsetof(KilnAssetsApi, loaded_scalar_compare_exchange) +...
 - kiln_assets.h `KilnAssetsApi.loaded_scalar_compare_exchange_named` @256 `0.2.29` — since 0.2.0-dev.32 (check header.size >= offsetof(KilnAssetsApi, loaded_write_records) + sizeof(void*)...
 - kiln_assets.h `KilnAssetsApi.loaded_write_records` @264 `0.2.29`
+- kiln_assets.h `KilnAssetsApi.registry_json` @272 `0.2.29` — since 0.2.0-dev.32 round 3 (check header.size >= offsetof(KilnAssetsApi, ref_remove) + sizeof(void*)): the...
+- kiln_assets.h `KilnAssetsApi.ref_declare` @280 `0.2.29`
+- kiln_assets.h `KilnAssetsApi.ref_remove` @288 `0.2.29`
 
 ## services/kiln_assets_vfx.h — service `kiln.assets.vfx`
 ### KilnAssetsVfxApi — 32 bytes
