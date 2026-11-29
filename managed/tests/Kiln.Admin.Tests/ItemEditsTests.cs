@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#pragma warning disable KILNX031 // the registry schema is experimental
 using System.Text.Json.Nodes;
 using Kiln.TestKit;
 using Xunit;
@@ -22,6 +23,20 @@ public sealed class ItemEditsTests
     [Fact]
     public void Progression_rules_keep_the_level_cap_for_the_next_start_and_apply_the_skill_cost_now() =>
         GodReleaseTests.RunIsolated(nameof(ItemEditsScenarios.Progression), typeof(ItemEditsScenarios));
+
+    // the lab's first live edit (maxStack 777) failed here: "A value of type 'System.Int64' cannot be converted to a 'System.Double'"
+    [Fact]
+    public void A_kept_value_converts_to_the_typed_property_whether_it_was_set_or_read_back()
+    {
+        var stack = Kiln.Registry.RegistrySchema.Find("items.maxStack")!;
+        Assert.Equal(777, Ops.ClrValue(typeof(int), stack, System.Text.Json.Nodes.JsonValue.Create(777L)));
+        Assert.Equal(777, Ops.ClrValue(typeof(int), stack, JsonNode.Parse("777")));
+        Assert.Equal(2.5f, Ops.ClrValue(typeof(float), stack, System.Text.Json.Nodes.JsonValue.Create(2.5)));
+        Assert.Equal(1.5, Ops.ClrValue(typeof(double), stack, JsonNode.Parse("1.5")));
+        Assert.Equal(TimeSpan.FromSeconds(30), Ops.ClrValue(typeof(TimeSpan), stack, System.Text.Json.Nodes.JsonValue.Create(30L)));
+        var rarity = Kiln.Registry.RegistrySchema.Find("items.rarity")!;
+        Assert.Equal(Kiln.Registry.RegistryRarity.Rare, Ops.ClrValue(typeof(Kiln.Registry.RegistryRarity), rarity, System.Text.Json.Nodes.JsonValue.Create("rare")));
+    }
 
     [Fact]
     public void Kept_edits_are_read_again_at_load_and_the_pack_is_written_again_when_it_is_gone() =>

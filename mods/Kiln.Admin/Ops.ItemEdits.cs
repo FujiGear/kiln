@@ -319,12 +319,14 @@ internal static partial class Ops
         }
     }
 
-    private static object ClrValue(Type t, RegistryFieldSpec spec, JsonNode? value)
+    /// <summary>The kept value as the typed registry property takes it (a number kept as a whole number reads as one).</summary>
+    internal static object ClrValue(Type t, RegistryFieldSpec spec, JsonNode? value)
     {
         var v = (JsonValue)value!;
         if (t == typeof(bool)) return v.GetValue<bool>();
         if (t.IsEnum) return Enum.ToObject(t, spec.Values.ToList().FindIndex(x => x == v.GetValue<string>()));
-        var d = v.GetValue<double>();
+        // the value may hold a long (set from an op) or a double (read back from the file): through its JSON text
+        var d = double.Parse(v.ToJsonString(), CultureInfo.InvariantCulture);
         if (t == typeof(TimeSpan)) return TimeSpan.FromSeconds(d);
         if (t == typeof(int)) return checked((int)d);
         if (t == typeof(long)) return (long)d;
