@@ -82,6 +82,10 @@ struct Backend {
     // kiln.world's generation of an entity now (what a creatureState key's b names; false: not known). Any thread. A claimed
     // creatureState key with a generation is the character's only while it names the entity alive now (none: not claimed)
     bool (*generation)(void* user, KilnEntity e, uint32_t* out) = nullptr;
+    // the Kiln identity stamp of the player session on entity e now (../../core/src/entity_stamp.h player(): Kiln.Players'
+    // StampOf, what GateKey.Of(EntityRef) of a player sends in b); false: no player in game there. Any thread. A claimed
+    // creatureState key with a stamp is the character's only while that session plays the entity (none: not claimed)
+    bool (*session_stamp)(void* user, KilnEntity e, uint64_t* out) = nullptr;
     // the world step (results and notes carry it)
     uint64_t (*step)(void* user) = nullptr;
 };

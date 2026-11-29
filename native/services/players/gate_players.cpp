@@ -14,6 +14,7 @@
 #include <set>
 #include <tuple>
 
+#include "../../core/src/entity_stamp.h"
 #include "../../core/src/gate_schema.g.h"
 #include "services/kiln_combat.h"
 
@@ -626,9 +627,16 @@ KilnResult KILN_CALL claim_map(void*, const KilnGateKey* key, char* buf, size_t 
     if (!key || key->kind != KILN_GATE_KEY_ENTITY || key->a == 0 || key->a > 0xffffffffull) return KILN_ERR_NOT_FOUND;
     uint64_t a = 0, b = 0, account = 0;
     if (!S || !S->be.key_of || !S->be.key_of(S->be.user, static_cast<KilnEntity>(key->a), &a, &b, &account)) return KILN_ERR_NOT_FOUND;
-    // a ref with a generation (GateKey.Of(EntityRef)) is the character's only while it names the entity alive now: one of an
-    // earlier generation (the slot's player before, a stale ref) stays creatureState's own, its stale key (review of G8)
-    if (key->b != 0) {
+    // a ref with a generation is the character's only while it names the entity alive now: one of an earlier generation (the
+    // slot's player before, a stale ref) stays creatureState's own, its stale key (review of G8). GateKey.Of(EntityRef) sends
+    // the session's Kiln identity stamp instead (core/src/entity_stamp.h): the character's only while that session plays the
+    // entity (the slot's next session keeps the entity id and maybe its generation; fix-entityref-key)
+    if (key->b > 0xffffffffull) {
+        uint64_t now = 0;
+        if (kiln::entitystamp::place_of(key->b) != kiln::entitystamp::kPlayers || !S->be.session_stamp ||
+            !S->be.session_stamp(S->be.user, static_cast<KilnEntity>(key->a), &now) || now != key->b)
+            return KILN_ERR_NOT_FOUND;
+    } else if (key->b != 0) {
         uint32_t gen = 0;
         if (!S->be.generation || !S->be.generation(S->be.user, static_cast<KilnEntity>(key->a), &gen) || gen != key->b)
             return KILN_ERR_NOT_FOUND;
