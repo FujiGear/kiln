@@ -6,7 +6,7 @@ pub type KilnTimeWeatherDoneFn = Option<unsafe extern "C" fn(*const KilnTimeWeat
 pub const KILN_TIME_SERVICE: &[u8] = b"kiln.time\0";
 pub const KILN_TIME_SET_FORWARD: i32 = 0;
 pub const KILN_TIME_SET_GAME: i32 = 1;
-pub const KILN_TIME_VERSION: u32 = 2;
+pub const KILN_TIME_VERSION: u32 = 3;
 pub const KILN_TIME_WEATHER_DONE: i32 = 0;
 pub const KILN_TIME_WEATHER_DROPPED: i32 = 1;
 pub const KILN_TIME_WEATHER_FAILED: i32 = 2;
@@ -132,4 +132,6 @@ pub struct KilnTimeApi {
     pub weather_room: Option<unsafe extern "C" fn() -> u32>,
     pub weather_change_seq: Option<unsafe extern "C" fn() -> u64>,
     pub weather_changes: Option<unsafe extern "C" fn(u64, *mut KilnTimeWeatherChange, u32, u32, *mut u32) -> KilnResult>,
+    pub set_time_of_day_by: Option<unsafe extern "C" fn(KilnOwner, f64, u32) -> KilnResult>,
+    pub set_time_scale_by: Option<unsafe extern "C" fn(KilnOwner, f32) -> KilnResult>,
 }

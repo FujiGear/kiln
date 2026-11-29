@@ -14,8 +14,8 @@ extern "C" {
 #endif
 
 #define KILN_TIME_SERVICE "kiln.time"
-#define KILN_TIME_VERSION 2u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
-                                 weather_changes; check header.size */
+#define KILN_TIME_VERSION 3u  /* v2 (0.2.0-dev.27): weather_table, weather_layers, weather_set, weather_room, weather_change_seq,
+                                 weather_changes; v3 (0.2.0-dev.32): set_time_of_day_by, set_time_scale_by; check header.size */
 
 /* set_time_of_day modes */
 enum {
@@ -208,6 +208,15 @@ typedef struct KilnTimeApi {
      * Any thread. */
     KilnResult(KILN_CALL* weather_changes)(uint64_t after_seq, KilnTimeWeatherChange* out, uint32_t capacity,
                                            uint32_t item_size, uint32_t* out_count);
+
+    /* ---- v3, since 0.2.0-dev.32 (the Gate): the setters with the caller's owner (check header.size) ---- */
+
+    /* set_time_of_day and set_time_scale as before (the same write at once, the same rules), and the Gate's journal of
+     * worldState.timeOfDay / timeScale names `owner` (docs/kiln/services/worldstate.md): Conflicts shows who set them,
+     * and when the owner's mod is removed its value comes back off if the field still holds it. The v1 members are
+     * journaled under kiln.time itself. KILN_ERR_INVALID_ARGUMENT for owner 0. weather_set already takes its owner. */
+    KilnResult(KILN_CALL* set_time_of_day_by)(KilnOwner owner, double hours, uint32_t mode);
+    KilnResult(KILN_CALL* set_time_scale_by)(KilnOwner owner, float scale);
 } KilnTimeApi;
 
 #ifdef __cplusplus

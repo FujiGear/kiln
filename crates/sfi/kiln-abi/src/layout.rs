@@ -5688,7 +5688,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeWeatherChange, instance_before) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeWeatherChange, instance_after) == 28);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeWeatherChange, now_ns) == 32);
-    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 96);
+    assert!(core::mem::size_of::<crate::services::kiln_time::KilnTimeApi>() == 112);
     assert!(core::mem::align_of::<crate::services::kiln_time::KilnTimeApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, get) == 8);
@@ -5702,6 +5702,8 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, weather_room) == 72);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, weather_change_seq) == 80);
     assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, weather_changes) == 88);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, set_time_of_day_by) == 96);
+    assert!(core::mem::offset_of!(crate::services::kiln_time::KilnTimeApi, set_time_scale_by) == 104);
     assert!(core::mem::size_of::<crate::services::kiln_tools::KilnToolsStatus>() == 32);
     assert!(core::mem::align_of::<crate::services::kiln_tools::KilnToolsStatus>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_tools::KilnToolsStatus, size) == 0);

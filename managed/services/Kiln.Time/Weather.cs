@@ -557,8 +557,9 @@ public static unsafe partial class Time
                 DurationNs = duration is { } d ? d.Ticks * 100 : 0,
             };
             ulong ticket = 0;
-            // owner 0: Kiln's own, so releasing the asking mod's owner drops nothing that is already queued
-            var rc = t->WeatherSet(0, &r, &OnWeatherDone, (void*)key, &ticket);
+            // the asking mod's owner names it in the Gate's journal of worldState.weather.layer<N> (0.2.0-dev.32); kiln.time
+            // drops nothing that is already queued when that owner goes
+            var rc = t->WeatherSet(Services.CallerOwner, &r, &OnWeatherDone, (void*)key, &ticket);
             if (rc == Ok)
             {
                 submitted++;

@@ -7930,7 +7930,9 @@
             "header": 0,
             "reset_weather": 24,
             "set_time_of_day": 16,
+            "set_time_of_day_by": 96,
             "set_time_scale": 32,
+            "set_time_scale_by": 104,
             "time_scale_hold": 40,
             "weather_change_seq": 80,
             "weather_changes": 88,
@@ -7939,7 +7941,7 @@
             "weather_set": 64,
             "weather_table": 48
           },
-          "size": 96
+          "size": 112
         },
         "KilnTimeState": {
           "align": 8,
@@ -8050,7 +8052,7 @@
           "size": 176
         }
       },
-      "sha256": "31ec32f36ce6fc7e33ff0ede5931f1aa9f5d6490e19cad430fb816dae5037c23"
+      "sha256": "9182dead50de1f1f369c95412c6f231b0152f9280babac5e95408e1728cac8f2"
     },
     "native/core/abi/services/kiln_tools.h": {
       "function_macros": [],
@@ -10911,7 +10913,7 @@
   },
   "outputs": {
     "src/bindings.rs": "134028a6a9914076cab3f71f98d356141d4fe36c4d7f51bac6a11819501ed935",
-    "src/layout.rs": "d60150fbe82042402d1e6c633979bd9ccc809a84ea5251b1cf1c8ecd92cd199b",
+    "src/layout.rs": "23a0b616557769bc1bb5780858868f077408bf793b1cff02e69b89b1ccc7d2d5",
     "src/services/kiln_abilities.rs": "a24dff6123db80e30ed1b2e33f87c772a40982ec3ce379347ca96bb81579f6cb",
     "src/services/kiln_assets.rs": "287a32b2aa886078e3e85ab797cdf50d7f52de565d334bdc97544015d4f943a9",
     "src/services/kiln_assets_vfx.rs": "90ed8ce5ad512bbf4f002db3277bc3b439d648ca437a58d4477eac4ce46c3b81",
@@ -10983,7 +10985,7 @@
     "src/services/kiln_surfaces.rs": "d4d991aef0a14f4be7246227b95a0f34161ca23fe04561e9c94d6d2aba0db4a0",
     "src/services/kiln_survivors.rs": "ed6f377e897d0236e33196f19d1be825b230e5d6575129a676ff32da08df2722",
     "src/services/kiln_tasks.rs": "da41943b4ac01aaa77cfb43091e8c209f0e55707c3a3105dd9070313750a6f79",
-    "src/services/kiln_time.rs": "879eaed84cd42ab057cc5c6aa452aef7e0d6636205431e9ef54d1daf8dd4bf93",
+    "src/services/kiln_time.rs": "b389382e4d99b501413e671ca9457fa0abe78333911086a59422fae6ba0d213f",
     "src/services/kiln_tools.rs": "29589637b553d897c23d3ab438dabb493f4ebe359dba5cc1cec5d5f978b341c9",
     "src/services/kiln_toolwear.rs": "bfb7c79cc8ddea86236700983a4deac4d08826a8f4d3ac5648c2fc9e346dcbcb",
     "src/services/kiln_types.rs": "e6eaf5e97d0c284ec9fb98e78e9b2d3c1fb129d0cac1a899009730e2641942eb",
