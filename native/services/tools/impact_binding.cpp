@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
+// gate: binder tools (kiln.tools: tool strokes counted per family owner as the Gate's event:ToolAction, lock-free; families reach it through one path, G13's kiln:toolFamilies feeds it)
 // Generic TerraformImpact binding. Existing gameplay and rules links remain in the continuation chain.
 // Only native immutable values cross simulation workers. No mod delegate, tick-only service or input hook is called.
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#include "../../core/src/gate_events.h"
 #include "impact_binding.h"
 #include "impact_args.h"
 #include "action_trace.h"
@@ -47,6 +49,10 @@ std::condition_variable drained;
 KilnHandle impact_handle=0, owner_watch=0;
 void KILN_CALL owner_retired(KilnOwner owner,void*) {kiln_tools_unbind_programs(owner,0);}
 std::atomic<uint64_t> dispatched{}, refused{};
+// The Gate's per-use counts of tool actions (lane G10, D4): each stroke a family's binding ran is a use of that family's
+// owner, bumped lock-free on the game's thread and flushed at the turn as event:ToolAction[event].stroke writes.
+kiln::gate::UseCounter stroke_uses;
+kiln::gate::events::Kind gate_tool_action("event:ToolAction", {{"stroke", KILN_REGISTRY_TYPE_INT}});
 constexpr ActionExit admitted=ActionExit::Count; // prepare(): every check passed
 struct Admission {
     bool admitted=false;
@@ -228,6 +234,18 @@ void kiln_tools_impact_uninstall() noexcept {
     // Continuations and module code remain resident. Do not null hooks while an unrelated vanilla entry can run.
 }
 uint64_t kiln_tools_actions_dispatched() noexcept {return dispatched.load(std::memory_order_relaxed);}
+// The tick thread (kiln.tools' Pre): the strokes since the last flush, as the Gate's event writes under each family owner.
+size_t kiln_tools_gate_flush(const KilnApi* api,KilnOwner service) noexcept {
+    static bool tried=false;
+    if(!tried && api) {
+        tried=true;
+        const auto* gi=static_cast<const KilnGateInternalApi*>(
+            api->service({KILN_GATE_INTERNAL_SERVICE,sizeof KILN_GATE_INTERNAL_SERVICE-1},KILN_GATE_INTERNAL_VERSION));
+        const auto* gate=static_cast<const KilnGateApi*>(api->service({KILN_GATE_SERVICE,sizeof KILN_GATE_SERVICE-1},KILN_GATE_VERSION));
+        if(gi && gate)gate_tool_action.attach(gi,gate,service);
+    }
+    try {return gate_tool_action.attached() ? gate_tool_action.flush(stroke_uses,0) : 0;} catch(...) {return 0;}
+}
 uint64_t kiln_tools_actions_refused() noexcept {return refused.load(std::memory_order_relaxed);}
 kiln::tools::ActionTrace& kiln_tools_action_trace() noexcept {return action_trace;}
 uint32_t kiln_tools_bound_programs() noexcept {return bound_programs.load(std::memory_order_relaxed);}
@@ -291,6 +309,7 @@ uintptr_t KILN_CALL kiln_tools_impact_detour(KilnHookCall2* call,void*) {
             return refuse(call,ActionExit::ContinuationFault,detail);
         }
         dispatched.fetch_add(1,std::memory_order_relaxed);
+        stroke_uses.bump(binding->owner);  // the Gate: one stroke of the family's owner (lane G10)
         read_result(result,&detail.game,&detail.done);
         action_trace.record(kiln::tools::stroke_outcome(binding->policy.mode,tally,detail.game,detail.done),detail);
         return result;

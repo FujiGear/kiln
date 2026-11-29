@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder tools (kiln.tools: tool strokes counted per family owner as the Gate's event:ToolAction, lock-free; families reach it through one path, G13's kiln:toolFamilies feeds it)
 // Scope the game's terrain cost builder, not InventoryPay. The game applies this exact material list once, copies it
 // into its building history, then mutates voxels. Missing hooks refuse at tool dispatch; failures here return zero
 // from the cost wrapper BEFORE ApplyMaterials/history/voxel mutation. See docs/kiln/services/tool-payment.md.
