@@ -105,11 +105,12 @@ either -> {"t":"bye","reason":"unload"}                  then close
   tick handler (a Post listener costs the server some parallelism). The first push comes about 2 s after `sub`.
   ```
   {"at": 1763913600000, "windowS": 2.003, "steps": 120, "stepsPerS": 59.91,
-   "frameMs": {"avg": 16.7, "p95": 18.1, "max": 20.3}, "tickMs": {"avg": 0.71, "p95": 2.88, "max": 8.1},
+   "frameMs": {"avg": 16.7, "p50": 16.5, "p95": 18.1, "max": 20.3}, "tickMs": {"avg": 0.71, "p50": 0.55, "p95": 2.88, "max": 8.1},
    "memory": {"workingSet": 1060000000, "managedHeap": 21000000}, "cpu": {"percent": 41.2, "cores": 16},
    "gcPauseMs": 4.0, "players": 3}
   ```
-  `at`: Unix milliseconds at the window's end. `frameMs`: from one server step's start to the next (25 steps/s idle,
+  `at`: Unix milliseconds at the window's end. `p50` is there since 0.2.0-dev.31.33 (the median step of the window).
+  `frameMs`: from one server step's start to the next (25 steps/s idle,
   about 60 with players). `tickMs`: one step itself, Kiln's Pre to Post (the world's sim and jobs); null when no step
   finished in the window. `memory`: the process's working set and the managed heap Kiln and every mod share, in
   bytes. `cpu.percent`: process CPU over the window, 100 = one core (null on the first push). `gcPauseMs`: garbage
@@ -498,3 +499,27 @@ ops and topics a user may have.
 - **Restart:** the op `server_restart` (section 11, Kiln.Admin stops the server it runs in) is a `req` like any other.
   The launcher's own restart of a server it manages is a launcher command, never a KAP op, and a web page cannot reach
   it.
+
+## 13. Server stats, the combat tally and the players' session fields (0.2.0-dev.31.33)
+Additions for Kilnwarden's admin deck-out, all within kap/1 (new ops, a new topic, new optional fields). They are
+Kilnwarden's: the Kiln Launcher's own admin pages do not list or show them (owner, 2026-11-29;
+`launcher/src/admin/catalog.ts` has the gate). Typed calls: `launcher/src/admin/api/stats-admin.ts`; the code is in
+`mods/Kiln.Admin/Ops.Stats.cs`, `Ops.Tally.cs` and `Ops.Players.cs`.
+
+| Op | Arguments | Result |
+|---|---|---|
+| `server_stats` | - | `{startedAt, uptimeSeconds, kilnVersion, apiVersion, gameBuild, slots, players, entities, saveBytes, worldFile, lastSaved, autosaveSeconds, saveState}`: `startedAt` and `lastSaved` are ISO 8601 UTC; `uptimeSeconds` since the process started; `apiVersion` the mod API this Kiln serves; `gameBuild` Steam's build id of the game (from the server's `appmanifest_2278520.acf`, beside `common/` or inside the install folder; null when there is none, as in a container); `slots` from `enshrouded_server.json` `slotCount` (else the game's slot count); `players` in game; `entities` `World.EntityCount`; `saveBytes` and `worldFile` (the file's name, no folder) of the world file; `autosaveSeconds` and `saveState` from Kiln.Saves. Every part but the versions and `players` is null when the server cannot read it. The frame and tick times, CPU, memory and GC are the `metrics` topic's |
+| `combat_tally` | reset? (true) | `[{steamId, name, dealtCreatures, dealtPlayers, taken, kills, playerKills, deaths, since}]`, most damage dealt first. With `reset: true` the table is emptied, counting begins at that moment (`since`, unix seconds) and the empty table is the answer; `kiln.log` says who asked (`by`, else the KAP client's name) |
+| `players` (extended) | - | each player also has `userGroupId` (the server user group's id) and `rights` (what that group gives: `kickBan`, `accessInventories`, `editBase`, `editWorld`, `extendBase`; `ReceiveExp` is in every group and not listed), both left out when only the game log is read (it has neither), and `rights` alone left out when the group's rights are unknown, `team` ({id, name, color, leader}) when Kiln.Admin's teams have the player in one, and `powers` ({god, stamina, mana, noFall, aura}, only the switches that are on) when they have any |
+
+- **The tally** counts what kiln.combat sees, observe only (nothing is held, cancelled or changed): `EntityDamagedEvent`
+  gives damage dealt to creatures (a player attacker, a target that is not a player) and to players, and damage taken
+  (a player target, whoever hit); healing, hits that took nothing, and a player's damage to themselves are not counted,
+  and a blow past the health left counts what was left. `EntityDeathEvent` gives deaths (a player victim), kills (the
+  killing blow's root attacker was a player and the victim not) and player kills (the victim a player; never a suicide).
+  A player is a row from their first hit or death; at most 1000 rows. `kills` is the killing blows.
+- **Keeping it:** in memory, written every 5 minutes (when it changed) and at unload to `kiln/data/kiln-admin/tally.json`
+  (`{format: 1, since, rows}`; atomic, never on the tick thread), read at the next start; a file that is not a tally is
+  left alone and a new one starts, with a warning in `kiln.log`.
+- **Topic `tally`** (listed in `ready.topics`; one of the data topics op modules push, see `TcpAdmin.DataTopics`): `{at (unix ms), since (unix s), rows: [...]}` with the op's rows, at most every 2 s and only
+  when the table changed since the last push, to its subscribers only. Nothing is built while nobody is subscribed.

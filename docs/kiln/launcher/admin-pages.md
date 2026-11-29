@@ -202,3 +202,35 @@ console's CSP messages, page errors) and on a page without exactly one `h1`, and
 width; a second test proves the probe sees an inline style attribute. `unit-tests/admin-ui-package.test.ts` also scans
 every module the entry reaches for a style attribute in an HTML string, `setAttribute("style")`, `<style>`, raw HTML
 and `eval`.
+
+## Kilnwarden-only features (0.2.0-dev.31.33)
+The admin deck-out is for Kilnwarden's panel alone (owner, 2026-11-29): the ops may live in Kiln.Admin and the pages and
+panels in this package, which Kilnwarden vendors, but the Kiln Launcher's own host does not list or show any of them.
+The gate is `src/admin/catalog.ts`; nothing else decides it.
+
+- **Which host is it.** `AdminHost.kind` is `"kilnwarden"` for Kilnwarden's panel (its `main.tsx` says so) and absent
+  (or `"launcher"`) for the launcher. A host that says nothing is the launcher: the gate is closed by default.
+- **What the gate has.** `KILNWARDEN_ONLY_OPS` (op to feature), `KILNWARDEN_ONLY_TOPICS`, `KILNWARDEN_ONLY_PAGES`
+  (route segments the launcher neither lists nor routes: `AdminRoutes` mounts a page only where `pageListed(segment)`);
+  `hostIsKilnwarden()`, `hostHasFeature(feature)`, `hostAllowsOp(op)`, `hostAllowsTopic(topic)`, and the hook
+  `useHostOp(op)`, which is `useHasOp(op)` for an op the host may use (false in the launcher for a Kilnwarden-only op,
+  whatever the server serves). A page asks one of these before it shows or calls anything of the deck-out;
+  `unit-tests/admin-kilnwarden-only.test.ts` scans the sources so that no file names such an op past the gate, and
+  `tests/admin-kilnwarden-only.spec.ts` opens the same server in both hosts.
+- **Not in this list.** The kw-altars work of 0.2.0-dev.31.32 (the map's Flame Altars, zones placed by a click on the map)
+  is a separate request and stays in the launcher too.
+
+What the first part of the deck-out adds (lane B6):
+
+| Where | What | Needs |
+|---|---|---|
+| Combat page, "Tally" tab (`CombatTally`) | per player since the last reset: damage dealt to creatures and to players, damage taken, kills, player kills, deaths, kills per death; every column sorts; the totals above it; Reset (asks first) starts counting again. Reads `combat_tally` once and follows the `tally` topic | `combat_tally`, topic `tally` |
+| Players page, the selected player's "Session" (`players/SessionPanel`) | the server user group (its name where `permissions_get` gives the ids, else the only group with the same rights) and the rights it gives, the Kiln permission groups, the team (colour, leader), the admin powers that are on, and from the host's log how long they have been on, their last seen, time played (Kilnwarden: the last 30 days), joins and first seen | the players op's `userGroupId`, `rights`, `team`, `powers`; `host.usePlayerActivity` |
+| Players page, the table | an "On for" column and a "Team" column where there is something to show | as above |
+| Players page, "Everyone seen" | the players the host's log knows but who are not on now join the list, with joins and time played (`sessions.ts seenRows`) | `host.usePlayerActivity` |
+| (Kilnwarden's overview, not this package) | the "Server stats" card: uptime, Kiln and mod API, game build, players and slots, frame and tick time (p50, p95, max), CPU, memory, GC, entities, the world save and its last save | `server_stats`, topic `metrics` |
+
+`AdminHost.usePlayerActivity()` (a hook; Kilnwarden only) answers `AdminPlayerActivity[]`: per player `steamId`, `name`,
+`online`, `joins`, `playedSeconds` and `playedDays` (the window they cover), `sessionSeconds` (while online),
+`firstSeen` and `lastSeen` (ISO 8601); `undefined` while loading, `null` where the host has no log or the user may not read
+it (the page then shows no log columns). Kilnwarden's comes from its activity log.
