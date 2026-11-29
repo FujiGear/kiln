@@ -694,8 +694,14 @@ task answers after the next step (`WorldWriteResult.Ok`; `Unchanged` when it was
 
 From then on the game goes by the new home: with a player near he drifts back to its surroundings in his routine, his
 leash (51 m for the game's villagers) pulls him there, and the bed upkeep drops a bed farther than his bed radius
-(50 m, or `SetRanges(bed: …)`) from it, for good. So keep his bed within that, or give him one near the new home
-(`Survivors.AssignBed`). A `Follow`, `Stay` or `HoldAt` that runs goes on, measured from the new home.
+(50 m, or `SetRanges(bed: …)`) from it, for good, within about a second; a running `Follow`, `Stay` or `HoldAt` widens
+the bed radius with its leash layer, so then the bed goes when it ends. The drop raises `SurvivorAssignmentChangedEvent`
+(`ByKiln` false). So keep his bed within that, or give him one near the new home (`Survivors.AssignBed`). A `Follow`,
+`Stay` or `HoldAt` that runs goes on, measured from the new home.
+
+`SetHome` refuses a place outside the world (`ArgumentException`: 0 to 10240 m east and south, 0 to 2560 m up, with
+512 m to spare), as it refuses NaN and (0, 0, 0). It does not check that he can stand there: the game takes him to that
+very place when it takes him home, so give a place on the ground, not in a wall or under the terrain.
 
 ```csharp
 var home = v.Home;                                     // where he lives now
